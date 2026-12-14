@@ -278,7 +278,7 @@ res_fixed = optimise(HierarchicalRiskParity(; opt = hopt,
 @assert isperm(res_spec.ser.order) && res_fixed.w == res_spec.w
 
 #=
-The `linkage` of an [`HClustAlgorithm`](@ref) names how the tree merges clusters.
+The `linkage` of a [`HierarchicalClusteringAlgorithm`](@ref) names how the tree merges clusters.
 [`WeightedLinkage`](@ref) gives a tree with no inversion, as [`WardLinkage`](@ref) does.
 [`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref) can give a tree with an inversion, a merge
 that sits lower than a merge below it. [`cut_dendrogram`](@ref) cuts such a tree into exactly `k`
@@ -291,8 +291,8 @@ each second-order difference instead of the smallest.
 =#
 
 clr_centroid = clusterise(ClustersEstimator(;
-                                            alg = HClustAlgorithm(;
-                                                                  linkage = CentroidLinkage()),
+                                            alg = HierarchicalClusteringAlgorithm(;
+                                                                                  linkage = CentroidLinkage()),
                                             onc = OptimalNumberClusters(;
                                                                         max_k = n -> n ÷ 2,
                                                                         alg = SecondOrderDifference(;

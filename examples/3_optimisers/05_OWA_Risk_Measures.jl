@@ -39,7 +39,7 @@ This page covers three points about OWA measures.
     299 s with QDLDL. MKL Pardiso runs on x86-64 only. Tulip with
     `KKT_System = Tulip.KKT.K1()` and `KKT_Backend = Tulip.KKT.TlpCholmod.Backend()` needs no
     other binary, and it solved the same problem in 40 s. The approximate one,
-    `ApproxOrderedWeightsArray`, is the default and the fastest. It replaces those constraints with one p-norm constraint for
+    `ApproximateOrderedWeightsArray`, is the default and the fastest. It replaces those constraints with one p-norm constraint for
     each entry of `p`, and it gives an upper bound on the exact risk that is close when the
     weights change almost linearly with rank. Every optimisation on this page uses the
     approximate formulation.
@@ -120,7 +120,7 @@ r_lcrm = OrderedWeightsArray(; w = owa_l_moment_crm(T; k = 5))
 ## 3. Minimising each OWA risk measure
 
 We build a minimum-risk `MeanRisk` portfolio for each OWA measure and print the weights. Every
-measure uses the default `ApproxOrderedWeightsArray`, so Clarabel solves each one as a conic
+measure uses the default `ApproximateOrderedWeightsArray`, so Clarabel solves each one as a conic
 problem.
 =#
 
@@ -156,7 +156,7 @@ plot_stacked_bar_composition(results, rd)
 ## 4. Default approximate formulation
 
 [`OrderedWeightsArray`](@ref) with no arguments uses the Gini mean difference weights,
-`owa_gmd`, and the formulation `ApproxOrderedWeightsArray` with `p = [2, 3, 4, 10, 50]`. This is
+`owa_gmd`, and the formulation `ApproximateOrderedWeightsArray` with `p = [2, 3, 4, 10, 50]`. This is
 the GMD measure of section 3. We print the largest absolute difference between its weights and
 the weights of the `GMD` column. A difference of zero means that the two portfolios are the
 same.
@@ -264,7 +264,7 @@ plot_stacked_bar_composition(lcrm_results, rd)
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Page runs end-to-end under Kaimon (docs env): all eight closed-form OWA measures, the
-#src   default `ApproxOrderedWeightsArray`, both range variants, the `MaximumRatio` objective,
+#src   default `ApproximateOrderedWeightsArray`, both range variants, the `MaximumRatio` objective,
 #src   and the L-moment `g`-sweep solve with Clarabel on the 252-obs / 20-asset slice. No
 #src   warnings or deprecations from the solve or from `plot_stacked_bar_composition`.
 #src - FIXED (this session): the page previously ended on the L-moment table (sections 4–7 were

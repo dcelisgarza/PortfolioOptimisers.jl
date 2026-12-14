@@ -19,18 +19,18 @@ Each configuration of this kind holds an immutable struct or a bits value. A cha
   - [`set_log_limits!`](@ref) / [`with_log_limits`](@ref)
   - [`apply_preferences!`](@ref)
 """
-mutable struct ScopedConfig{T}
+mutable struct ScopedConfiguration{T}
     @atomic default::T
     const scoped::ScopedValue{Union{Nothing, T}}
-    function ScopedConfig{T}(x) where {T}
+    function ScopedConfiguration{T}(x) where {T}
         return new{T}(convert(T, x), ScopedValue{Union{Nothing, T}}(nothing))
     end
 end
-ScopedConfig(x::T) where {T} = ScopedConfig{T}(x)
+ScopedConfiguration(x::T) where {T} = ScopedConfiguration{T}(x)
 """
-    getindex(cfg::ScopedConfig)
+    getindex(cfg::ScopedConfiguration)
 
-Read the active value of a [`ScopedConfig`](@ref). Inside a `with_*` block it is the innermost task-scoped override. In other code it is the global default, which the function reads atomically.
+Read the active value of a [`ScopedConfiguration`](@ref). Inside a `with_*` block it is the innermost task-scoped override. In other code it is the global default, which the function reads atomically.
 
 # Algorithm
 
@@ -43,15 +43,15 @@ Read the active value of a [`ScopedConfig`](@ref). Inside a `with_*` block it is
 
 # Related
 
-  - [`ScopedConfig`](@ref)
+  - [`ScopedConfiguration`](@ref)
   - [`set_default!`](@ref)
   - [`with_config`](@ref)
 """
-Base.getindex(cfg::ScopedConfig) = @something(cfg.scoped[], @atomic(cfg.default))
+Base.getindex(cfg::ScopedConfiguration) = @something(cfg.scoped[], @atomic(cfg.default))
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Replace the global default of a [`ScopedConfig`](@ref) with `x` in one atomic store, and return `x`. An active scoped override does not change.
+Replace the global default of a [`ScopedConfiguration`](@ref) with `x` in one atomic store, and return `x`. An active scoped override does not change.
 
 # Algorithm
 
@@ -69,10 +69,10 @@ Replace the global default of a [`ScopedConfig`](@ref) with `x` in one atomic st
 
 # Related
 
-  - [`ScopedConfig`](@ref)
+  - [`ScopedConfiguration`](@ref)
   - [`with_config`](@ref)
 """
-function set_default!(cfg::ScopedConfig{T}, x) where {T}
+function set_default!(cfg::ScopedConfiguration{T}, x) where {T}
     x = convert(T, x)
     @atomic cfg.default = x
     return x
@@ -80,7 +80,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Run `f()` with the value of the [`ScopedConfig`](@ref) `cfg` set to `x` for the dynamic extent of the call. The previous value comes back when the call exits. The override is task-scoped, so it is thread-safe. A task spawned inside `f` gets the override, and a concurrent task outside `f` does not see it.
+Run `f()` with the value of the [`ScopedConfiguration`](@ref) `cfg` set to `x` for the dynamic extent of the call. The previous value comes back when the call exits. The override is task-scoped, so it is thread-safe. A task spawned inside `f` gets the override, and a concurrent task outside `f` does not see it.
 
 # Algorithm
 
@@ -99,10 +99,10 @@ Run `f()` with the value of the [`ScopedConfig`](@ref) `cfg` set to `x` for the 
 
 # Related
 
-  - [`ScopedConfig`](@ref)
+  - [`ScopedConfiguration`](@ref)
   - [`set_default!`](@ref)
 """
-function with_config(f, cfg::ScopedConfig{T}, x) where {T}
+function with_config(f, cfg::ScopedConfiguration{T}, x) where {T}
     return Base.ScopedValues.with(f, cfg.scoped => convert(T, x))
 end
 """
@@ -114,9 +114,9 @@ It holds one of these values:
   - `true`: The collapse is on, with a line budget that the size of the terminal sets.
   - `n::Int`: The collapse is on, with a fixed line budget of `n`.
 
-It is a [`ScopedConfig`](@ref). [`set_compact_show!`](@ref) sets the global default, and [`with_compact_show`](@ref) sets an override for one scope. [`compact_show_budget`](@ref) reads it together with the per-call `:po_compact` IO property. The `"compact_show"` preference can set the default for a project at load time, through [`apply_preferences!`](@ref).
+It is a [`ScopedConfiguration`](@ref). [`set_compact_show!`](@ref) sets the global default, and [`with_compact_show`](@ref) sets an override for one scope. [`compact_show_budget`](@ref) reads it together with the per-call `:po_compact` IO property. The `"compact_show"` preference can set the default for a project at load time, through [`apply_preferences!`](@ref).
 """
-const COMPACT_SHOW = ScopedConfig{Union{Bool, Int}}(true)
+const COMPACT_SHOW = ScopedConfiguration{Union{Bool, Int}}(true)
 """
     set_compact_show!(x::Bool)
     set_compact_show!(n::Integer)
@@ -129,7 +129,7 @@ Configure whether [`@define_pretty_show`](@ref) collapses large nested structs.
 
 The collapse applies only to output with a limited height, where `get(io, :limit, false)` is `true`. The interactive REPL is such output. Output with no limit, such as `string`, `repr` and a write to a file, always prints in full. The documentation build turns the collapse off, so that the rendered docs show each field. A single call can override the global setting with the `:po_compact` IO property, which takes `false`, `true` or an `Int`.
 
-The function sets the global default in one atomic store, as [`ScopedConfig`](@ref) states. For a temporary, task-scoped override, use [`with_compact_show`](@ref).
+The function sets the global default in one atomic store, as [`ScopedConfiguration`](@ref) states. For a temporary, task-scoped override, use [`with_compact_show`](@ref).
 
 # Algorithm
 
@@ -158,7 +158,7 @@ set_compact_show!(n::Integer) = set_default!(COMPACT_SHOW, Int(n))
     with_compact_show(f, x::Bool)
     with_compact_show(f, n::Integer)
 
-Run `f()` with the collapse setting of [`COMPACT_SHOW`](@ref) set to `x` or `n` for the dynamic extent of the call. The previous setting comes back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfig`](@ref) states, and the global default does not change.
+Run `f()` with the collapse setting of [`COMPACT_SHOW`](@ref) set to `x` or `n` for the dynamic extent of the call. The previous setting comes back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfiguration`](@ref) states, and the global default does not change.
 
 # Algorithm
 
@@ -235,7 +235,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Configuration for whether [`@define_pretty_show`](@ref) renders a field that holds `nothing`.
 
-The [`ScopedConfig`](@ref) [`SHOW_NOTHING_FIELDS`](@ref) holds it, and [`pretty_show_fields`](@ref) reads it. [`set_show_nothing_fields!`](@ref) sets the global default, and [`with_show_nothing_fields`](@ref) sets an override for one scope. No call mutates a value. A change builds a new value with a copy of `by_type`, and stores it in place of the old value. A reader thus never sees a table that is half written.
+The [`ScopedConfiguration`](@ref) [`SHOW_NOTHING_FIELDS`](@ref) holds it, and [`pretty_show_fields`](@ref) reads it. [`set_show_nothing_fields!`](@ref) sets the global default, and [`with_show_nothing_fields`](@ref) sets an override for one scope. No call mutates a value. A change builds a new value with a copy of `by_type`, and stores it in place of the old value. A reader thus never sees a table that is half written.
 
 # Fields
 
@@ -256,7 +256,7 @@ The second form copies `cfg` and changes one per-name entry. A `Bool` `x` sets t
   - [`with_show_nothing_fields`](@ref)
   - [`pretty_show_fields`](@ref)
   - [`show_fields`](@ref)
-  - [`ScopedConfig`](@ref)
+  - [`ScopedConfiguration`](@ref)
 """
 struct ShowNothingFields
     """
@@ -278,7 +278,7 @@ function ShowNothingFields(cfg::ShowNothingFields, name::Symbol, x::Union{Nothin
     return ShowNothingFields(cfg.default, by_type)
 end
 """
-    SHOW_NOTHING_FIELDS = ScopedConfig(ShowNothingFields(false, Dict{Symbol, Bool}()))
+    SHOW_NOTHING_FIELDS = ScopedConfiguration(ShowNothingFields(false, Dict{Symbol, Bool}()))
 
 Global control for whether [`@define_pretty_show`](@ref) renders a field that holds `nothing`.
 
@@ -293,7 +293,8 @@ The package default hides such a field, because a reader at the REPL wants the f
   - [`show_fields`](@ref)
   - [`COMPACT_SHOW`](@ref)
 """
-const SHOW_NOTHING_FIELDS = ScopedConfig(ShowNothingFields(false, Dict{Symbol, Bool}()))
+const SHOW_NOTHING_FIELDS = ScopedConfiguration(ShowNothingFields(false,
+                                                                  Dict{Symbol, Bool}()))
 """
     set_show_nothing_fields!(x::Bool)
     set_show_nothing_fields!(name::Symbol, x::Union{Nothing, Bool})
@@ -308,7 +309,7 @@ Configure whether [`@define_pretty_show`](@ref) renders a field that holds `noth
 
 The per-name form takes a name and not a type, because the preferences that load at start are TOML, and TOML holds no types. The name is the name of the type without its module, so two types with one name in two modules share one entry. The function accepts a name that matches no type, and the entry then has no effect. A type outside the package can also print through [`@define_pretty_show`](@ref), so the function cannot refuse an unknown name.
 
-The function sets the global default in one atomic store, as [`ScopedConfig`](@ref) states. For a temporary, task-scoped override, use [`with_show_nothing_fields`](@ref).
+The function sets the global default in one atomic store, as [`ScopedConfiguration`](@ref) states. For a temporary, task-scoped override, use [`with_show_nothing_fields`](@ref).
 
 # Algorithm
 
@@ -347,7 +348,7 @@ end
     with_show_nothing_fields(f, x::Bool)
     with_show_nothing_fields(f, name::Symbol, x::Union{Nothing, Bool})
 
-Run `f()` with an override of the [`SHOW_NOTHING_FIELDS`](@ref) setting for the dynamic extent of the call. The previous setting comes back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfig`](@ref) states, and the global default does not change. The part of the setting that the call does not name comes from the active value, so a nested override adds to the override around it.
+Run `f()` with an override of the [`SHOW_NOTHING_FIELDS`](@ref) setting for the dynamic extent of the call. The previous setting comes back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfiguration`](@ref) states, and the global default does not change. The part of the setting that the call does not name comes from the active value, so a nested override adds to the override around it.
 
 # Algorithm
 
@@ -388,7 +389,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Global configuration for the fuzzy "did you mean?" suggestions that [`did_you_mean`](@ref) adds to a "variable not in asset universe" message.
 
-The value is immutable. The [`ScopedConfig`](@ref) [`STRING_DISTANCE`](@ref) holds it, and [`did_you_mean`](@ref) reads it. [`set_string_distance!`](@ref) sets the global default, and [`with_string_distance`](@ref) sets an override for one scope.
+The value is immutable. The [`ScopedConfiguration`](@ref) [`STRING_DISTANCE`](@ref) holds it, and [`did_you_mean`](@ref) reads it. [`set_string_distance!`](@ref) sets the global default, and [`with_string_distance`](@ref) sets an override for one scope.
 
 # Fields
 
@@ -396,8 +397,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    StringDistanceConfig(dist::StringDistances.StringDistance,
-                         min_score::Real) -> StringDistanceConfig
+    StringDistanceConfiguration(dist::StringDistances.StringDistance,
+                         min_score::Real) -> StringDistanceConfiguration
 
 ## Validation
 
@@ -410,7 +411,7 @@ $(DocStringExtensions.FIELDS)
   - [`with_string_distance`](@ref)
   - [`did_you_mean`](@ref)
 """
-struct StringDistanceConfig
+struct StringDistanceConfiguration
     """
     The distance that scores a candidate name against the unknown name. The default is `StringDistances.Levenshtein()`.
     """
@@ -419,35 +420,36 @@ struct StringDistanceConfig
     The minimum normalised similarity of a candidate that the function suggests. The default is `0.7`. A value near `1` keeps only an almost exact match, and a value above `1` turns all suggestions off. The inner loop of a meta-optimiser needs that value. A cluster or a subset that does not hold an asset name is correct, the name is not a typo, and a suggestion for it is wrong.
     """
     min_score::Float64
-    function StringDistanceConfig(dist::StringDistances.StringDistance, min_score::Real)
+    function StringDistanceConfiguration(dist::StringDistances.StringDistance,
+                                         min_score::Real)
         @argcheck(min_score > 0,
                   ArgumentError("min_score must be positive; got $(min_score). A value above 1 legitimately disables suggestions, but a zero or negative threshold admits every candidate with any nonzero similarity, making `did_you_mean` echo a real asset name for near-miss probes. A suggestion must never reveal which asset names exist to a caller who guesses."))
         return new(dist, min_score)
     end
 end
 """
-    STRING_DISTANCE = ScopedConfig(StringDistanceConfig(StringDistances.Levenshtein(), 0.7))
+    STRING_DISTANCE = ScopedConfiguration(StringDistanceConfiguration(StringDistances.Levenshtein(), 0.7))
 
 Default string distance configuration for the fuzzy "did you mean?" suggestions that [`did_you_mean`](@ref) adds to a "variable not in asset universe" message. [`did_you_mean`](@ref) reads `STRING_DISTANCE[]`. The `"suggestion_distance"` and `"suggestion_min_score"` preferences can set the defaults for a project at load time, through [`apply_preferences!`](@ref).
 
 # Related
 
-  - [`StringDistanceConfig`](@ref)
+  - [`StringDistanceConfiguration`](@ref)
   - [`set_string_distance!`](@ref)
   - [`with_string_distance`](@ref)
   - [`did_you_mean`](@ref)
 """
-const STRING_DISTANCE = ScopedConfig(StringDistanceConfig(StringDistances.Levenshtein(),
-                                                          0.7))
+const STRING_DISTANCE = ScopedConfiguration(StringDistanceConfiguration(StringDistances.Levenshtein(),
+                                                                        0.7))
 """
     set_string_distance!(; dist::StringDistances.StringDistance, min_score::Real)
 
-Set the global default of the fuzzy-suggestion settings that [`did_you_mean`](@ref) reads. The store is atomic, as [`ScopedConfig`](@ref) states. A keyword that the caller omits keeps its current default. For a temporary, task-scoped override, use [`with_string_distance`](@ref).
+Set the global default of the fuzzy-suggestion settings that [`did_you_mean`](@ref) reads. The store is atomic, as [`ScopedConfiguration`](@ref) states. A keyword that the caller omits keeps its current default. For a temporary, task-scoped override, use [`with_string_distance`](@ref).
 
 # Algorithm
 
  1. Give each keyword that the caller omits the value of its field in the current global default, read atomically. The function does not read a scoped override, so the call changes the global default alone.
- 2. Build a [`StringDistanceConfig`](@ref) from the two keywords. The validation below runs in that constructor.
+ 2. Build a [`StringDistanceConfiguration`](@ref) from the two keywords. The validation below runs in that constructor.
  3. Store it as the global default of [`STRING_DISTANCE`](@ref) through [`set_default!`](@ref).
 
 # Arguments
@@ -457,11 +459,11 @@ Set the global default of the fuzzy-suggestion settings that [`did_you_mean`](@r
 
 # Validation
 
-  - `min_score > 0`. [`StringDistanceConfig`](@ref) checks it. A threshold that is not positive admits every candidate with a nonzero similarity.
+  - `min_score > 0`. [`StringDistanceConfiguration`](@ref) checks it. A threshold that is not positive admits every candidate with a nonzero similarity.
 
 # Returns
 
-  - `cfg::StringDistanceConfig`: The new global default.
+  - `cfg::StringDistanceConfiguration`: The new global default.
 
 # Related
 
@@ -473,20 +475,20 @@ Set the global default of the fuzzy-suggestion settings that [`did_you_mean`](@r
 function set_string_distance!(;
                               dist::StringDistances.StringDistance = (@atomic STRING_DISTANCE.default).dist,
                               min_score::Real = (@atomic STRING_DISTANCE.default).min_score)
-    return set_default!(STRING_DISTANCE, StringDistanceConfig(dist, min_score))
+    return set_default!(STRING_DISTANCE, StringDistanceConfiguration(dist, min_score))
 end
 """
     with_string_distance(f; dist::StringDistances.StringDistance = STRING_DISTANCE[].dist,
                          min_score::Real = STRING_DISTANCE[].min_score)
 
-Run `f()` with an override of the fuzzy-suggestion settings that [`did_you_mean`](@ref) reads, for the dynamic extent of the call. The previous settings come back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfig`](@ref) states, and the global default does not change. A keyword that the caller omits comes from the active value, so a nested override adds to the override around it.
+Run `f()` with an override of the fuzzy-suggestion settings that [`did_you_mean`](@ref) reads, for the dynamic extent of the call. The previous settings come back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfiguration`](@ref) states, and the global default does not change. A keyword that the caller omits comes from the active value, so a nested override adds to the override around it.
 
 Put this call around a meta-optimiser run, with `min_score` above `1`, to stop the suggestions in its inner loops. Other concurrent work keeps its suggestions.
 
 # Algorithm
 
  1. Give each keyword that the caller omits the value of its field in the active value. A nested override then starts from the override around it, and not from the global default.
- 2. Build a [`StringDistanceConfig`](@ref) from the two keywords. The validation below runs in that constructor.
+ 2. Build a [`StringDistanceConfiguration`](@ref) from the two keywords. The validation below runs in that constructor.
  3. Run `f()` with [`STRING_DISTANCE`](@ref) bound to that value through [`with_config`](@ref).
 
 # Arguments
@@ -497,7 +499,7 @@ Put this call around a meta-optimiser run, with `min_score` above `1`, to stop t
 
 # Validation
 
-  - `min_score > 0`. [`StringDistanceConfig`](@ref) checks it.
+  - `min_score > 0`. [`StringDistanceConfiguration`](@ref) checks it.
 
 # Returns
 
@@ -507,14 +509,14 @@ Put this call around a meta-optimiser run, with `min_score` above `1`, to stop t
 
   - [`set_string_distance!`](@ref)
   - [`STRING_DISTANCE`](@ref)
-  - [`StringDistanceConfig`](@ref)
+  - [`StringDistanceConfiguration`](@ref)
   - [`with_config`](@ref)
   - [`did_you_mean`](@ref)
 """
 function with_string_distance(f;
                               dist::StringDistances.StringDistance = STRING_DISTANCE[].dist,
                               min_score::Real = STRING_DISTANCE[].min_score)
-    return with_config(f, STRING_DISTANCE, StringDistanceConfig(dist, min_score))
+    return with_config(f, STRING_DISTANCE, StringDistanceConfiguration(dist, min_score))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -523,7 +525,7 @@ Global resource caps for the parse of an equation. The caps stop a string whose 
 
 A constraint string, a Black-Litterman view string and an entropy-pooling view string are untrusted input. They can come from a configuration file, a spreadsheet or a user interface. All of them go through [`parse_equation`](@ref), which calls `Meta.parse`. [`eval_numeric_functions`](@ref), `collect_terms!` and `has_invalid_plus` then walk the expression tree recursively. With no bound, a deeply nested string, such as tens of thousands of parentheses, gives a tree that uses all of the stack and stops the Julia process. These caps raise a `Meta.ParseError` long before that point.
 
-The values are fixed defaults with a wide margin. A fixed value is the same on the build machine and on the deployment machine, and a value that precompilation measures is not. The value is immutable. The [`ScopedConfig`](@ref) [`EQUATION_LIMITS`](@ref) holds it. [`set_equation_limits!`](@ref) sets the global default, and [`with_equation_limits`](@ref) sets an override for one scope.
+The values are fixed defaults with a wide margin. A fixed value is the same on the build machine and on the deployment machine, and a value that precompilation measures is not. The value is immutable. The [`ScopedConfiguration`](@ref) [`EQUATION_LIMITS`](@ref) holds it. [`set_equation_limits!`](@ref) sets the global default, and [`with_equation_limits`](@ref) sets an override for one scope.
 
 # Fields
 
@@ -543,7 +545,7 @@ $(DocStringExtensions.FIELDS)
   - [`set_equation_limits!`](@ref)
   - [`with_equation_limits`](@ref)
   - [`ResourceLimits`](@ref)
-  - [`ScopedConfig`](@ref)
+  - [`ScopedConfiguration`](@ref)
   - [`parse_equation`](@ref)
 """
 struct EquationLimits
@@ -562,7 +564,7 @@ struct EquationLimits
     end
 end
 """
-    EQUATION_LIMITS = ScopedConfig(EquationLimits(4096, 256))
+    EQUATION_LIMITS = ScopedConfiguration(EquationLimits(4096, 256))
 
 Default global resource caps for the parse of an equation. The caps stop a string whose expression tree is deep enough to use all of the stack. [`parse_equation`](@ref) and each other parser of an equation string read `EQUATION_LIMITS[]`. The `"equation_max_length"` and `"equation_max_depth"` preferences can set the defaults for a project at load time, through [`apply_preferences!`](@ref).
 
@@ -573,13 +575,13 @@ Default global resource caps for the parse of an equation. The caps stop a strin
   - [`with_equation_limits`](@ref)
   - [`parse_equation`](@ref)
 """
-const EQUATION_LIMITS = ScopedConfig(EquationLimits(4096, 256))
+const EQUATION_LIMITS = ScopedConfiguration(EquationLimits(4096, 256))
 """
     set_equation_limits!(; max_length::Integer, max_depth::Integer)
 
 Set the global default of the equation-parser resource caps of [`EQUATION_LIMITS`](@ref).
 
-Raise the caps for a large constraint set that a program wrote. Lower them to accept less untrusted input. A keyword that the caller omits keeps its current default. The store is atomic, as [`ScopedConfig`](@ref) states. For a temporary, task-scoped override, use[`with_equation_limits`](@ref).
+Raise the caps for a large constraint set that a program wrote. Lower them to accept less untrusted input. A keyword that the caller omits keeps its current default. The store is atomic, as [`ScopedConfiguration`](@ref) states. For a temporary, task-scoped override, use[`with_equation_limits`](@ref).
 
 # Algorithm
 
@@ -616,7 +618,7 @@ end
     with_equation_limits(f; max_length::Integer = EQUATION_LIMITS[].max_length,
                          max_depth::Integer = EQUATION_LIMITS[].max_depth)
 
-Run `f()` with an override of the equation-parser resource caps of [`EQUATION_LIMITS`](@ref) for the dynamic extent of the call. The previous caps come back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfig`](@ref) states, and the global default does not change. A keyword that the caller omits comes from the active value, so a nested override adds to the override around it.
+Run `f()` with an override of the equation-parser resource caps of [`EQUATION_LIMITS`](@ref) for the dynamic extent of the call. The previous caps come back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfiguration`](@ref) states, and the global default does not change. A keyword that the caller omits comes from the active value, so a nested override adds to the override around it.
 
 Use it to lower the caps around one batch of untrusted constraint strings, or to raise them for one large constraint set that a program wrote. Other concurrent work keeps its caps.
 
@@ -661,7 +663,7 @@ A draw count, a subset count, the length of a frontier sweep and a histogram bin
 
 Each allocation or loop that a value drives has its own cap, and the name of the cap follows the field that it checks. The caps are not shared, because a linear cap cannot bound a quadratic allocation. The `bins × bins` histogram has its own [`max_bins`](@ref ResourceLimits), and does not share the linear cap on draws.
 
-The defaults are fixed values far above real use. A cap turns a kill by the out-of-memory killer into an error with a type. It does not judge the size that the caller chose. The value is immutable. The [`ScopedConfig`](@ref) [`RESOURCE_LIMITS`](@ref) holds it. [`set_resource_limits!`](@ref) sets the global default, and [`with_resource_limits`](@ref) sets an override for one scope. Use the keyword constructor `ResourceLimits(; …)`. The seven caps have one type and four of them have the value `100_000`, so a positional call can easily put a value in the wrong place.
+The defaults are fixed values far above real use. A cap turns a kill by the out-of-memory killer into an error with a type. It does not judge the size that the caller chose. The value is immutable. The [`ScopedConfiguration`](@ref) [`RESOURCE_LIMITS`](@ref) holds it. [`set_resource_limits!`](@ref) sets the global default, and [`with_resource_limits`](@ref) sets an override for one scope. Use the keyword constructor `ResourceLimits(; …)`. The seven caps have one type and four of them have the value `100_000`, so a positional call can easily put a value in the wrong place.
 
 # Fields
 
@@ -711,7 +713,7 @@ struct ResourceLimits
     """
     max_frontier::Int
     """
-    The maximum number of histogram bins that [`MutualInfoCovariance`](@ref) and [`VariationInfoDistance`](@ref) accept. The default is `10_000`. The joint histogram is a `bins × bins` weights matrix for each pair of assets, so this cap bounds a quadratic allocation of memory. A histogram of `10_000²` cells takes about 800 MB. That size is below the limit of the out-of-memory killer, and far above the 50 bins, approximately, that a real binning gives.
+    The maximum number of histogram bins that [`MutualInformationCovariance`](@ref) and [`VariationOfInformationDistance`](@ref) accept. The default is `10_000`. The joint histogram is a `bins × bins` weights matrix for each pair of assets, so this cap bounds a quadratic allocation of memory. A histogram of `10_000²` cells takes about 800 MB. That size is below the limit of the out-of-memory killer, and far above the 50 bins, approximately, that a real binning gives.
     """
     max_bins::Int
     """
@@ -750,7 +752,7 @@ function ResourceLimits(; max_n_sim::Integer = 1_000_000, max_n_subsets::Integer
                           max_search_grid, max_ep_grid)
 end
 """
-    RESOURCE_LIMITS = ScopedConfig(ResourceLimits())
+    RESOURCE_LIMITS = ScopedConfiguration(ResourceLimits())
 
 Default global resource caps for the estimators that sample or sweep. The caps stop a configuration value that is large enough to use all of the memory, or to keep the process busy for days. Each estimator reads `RESOURCE_LIMITS[]`, and passes the cap to [`assert_resource_cap`](@ref). The `"max_n_sim"`, `"max_n_subsets"`, `"max_frontier"`, `"max_bins"`, `"max_hop_count"`, `"max_search_grid"` and `"max_ep_grid"` preferences can set the defaults for a project at load time, through [`apply_preferences!`](@ref).
 
@@ -761,7 +763,7 @@ Default global resource caps for the estimators that sample or sweep. The caps s
   - [`with_resource_limits`](@ref)
   - [`assert_resource_cap`](@ref)
 """
-const RESOURCE_LIMITS = ScopedConfig(ResourceLimits())
+const RESOURCE_LIMITS = ScopedConfiguration(ResourceLimits())
 """
     set_resource_limits!(; max_n_sim::Integer, max_n_subsets::Integer,
                          max_frontier::Integer, max_bins::Integer,
@@ -770,7 +772,7 @@ const RESOURCE_LIMITS = ScopedConfig(ResourceLimits())
 
 Set the global default of the resource caps of [`RESOURCE_LIMITS`](@ref).
 
-Raise the caps for a large run that a program configured, on a machine with enough memory for it. Lower them to accept less untrusted input. A keyword that the caller omits keeps its current default. The store is atomic, as [`ScopedConfig`](@ref) states. For a temporary, task-scoped override, use[`with_resource_limits`](@ref).
+Raise the caps for a large run that a program configured, on a machine with enough memory for it. Lower them to accept less untrusted input. A keyword that the caller omits keeps its current default. The store is atomic, as [`ScopedConfiguration`](@ref) states. For a temporary, task-scoped override, use[`with_resource_limits`](@ref).
 
 # Algorithm
 
@@ -823,7 +825,7 @@ end
                          max_search_grid::Integer = RESOURCE_LIMITS[].max_search_grid,
                          max_ep_grid::Integer = RESOURCE_LIMITS[].max_ep_grid)
 
-Run `f()` with an override of the resource caps of [`RESOURCE_LIMITS`](@ref) for the dynamic extent of the call. The previous caps come back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfig`](@ref) states, and the global default does not change. A keyword that the caller omits comes from the active value, so a nested override adds to the override around it.
+Run `f()` with an override of the resource caps of [`RESOURCE_LIMITS`](@ref) for the dynamic extent of the call. The previous caps come back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfiguration`](@ref) states, and the global default does not change. A keyword that the caller omits comes from the active value, so a nested override adds to the override around it.
 
 Use it to raise a cap for one large run, while other concurrent work keeps its caps. The library reads a cap where it resolves the value. It reads the caps on `n_sim`, `N`, `bins` and `K` when the caller constructs the estimator. It reads the cap on `n_subsets` when the optimisation resolves its schedule, which can be a [`TimeDependent`](@ref). Put this call around the constructor call for the first four caps, and around the `optimise` call for `n_subsets`.
 
@@ -879,7 +881,7 @@ A cross-validation, a walk-forward, an online selection and a meta-optimiser cal
 
 A cap of `nothing` sets no cap. Each site then keeps the limit that it states, and most sites state none. An integer cap replaces the limit of every site of its level. A cap is at least `1`, so a cap never hides the first message of a site.
 
-The value is immutable. The [`ScopedConfig`](@ref) [`LOG_LIMITS`](@ref) holds it. [`set_log_limits!`](@ref) sets the global default, and [`with_log_limits`](@ref) sets an override for one scope.
+The value is immutable. The [`ScopedConfiguration`](@ref) [`LOG_LIMITS`](@ref) holds it. [`set_log_limits!`](@ref) sets the global default, and [`with_log_limits`](@ref) sets an override for one scope.
 
 # Fields
 
@@ -937,7 +939,7 @@ function LogLimits(; max_warn::Union{Nothing, Integer} = nothing,
     return LogLimits(max_warn, max_info, max_debug)
 end
 """
-    LOG_LIMITS = ScopedConfig(LogLimits())
+    LOG_LIMITS = ScopedConfiguration(LogLimits())
 
 Default global caps on the repeats of one log site, one cap for each log level. A log site reads `LOG_LIMITS[]` through [`log_limit`](@ref). The `"max_warn"`, `"max_info"` and `"max_debug"` preferences can set the defaults for a project at load time, through [`apply_preferences!`](@ref).
 
@@ -948,14 +950,14 @@ Default global caps on the repeats of one log site, one cap for each log level. 
   - [`with_log_limits`](@ref)
   - [`log_limit`](@ref)
 """
-const LOG_LIMITS = ScopedConfig(LogLimits())
+const LOG_LIMITS = ScopedConfiguration(LogLimits())
 """
     set_log_limits!(; max_warn::Union{Nothing, Integer}, max_info::Union{Nothing, Integer},
                     max_debug::Union{Nothing, Integer})
 
 Set the global default of the caps of [`LOG_LIMITS`](@ref) on the repeats of one log site.
 
-Set a cap to limit how many times each site of that level logs one `_id`. Set it to `nothing` to let each site keep its own limit. A keyword that the caller omits keeps its current default. The store is atomic, as [`ScopedConfig`](@ref) states. For a temporary, task-scoped override, use[`with_log_limits`](@ref).
+Set a cap to limit how many times each site of that level logs one `_id`. Set it to `nothing` to let each site keep its own limit. A keyword that the caller omits keeps its current default. The store is atomic, as [`ScopedConfiguration`](@ref) states. For a temporary, task-scoped override, use[`with_log_limits`](@ref).
 
 # Algorithm
 
@@ -994,7 +996,7 @@ end
                     max_info::Union{Nothing, Integer} = LOG_LIMITS[].max_info,
                     max_debug::Union{Nothing, Integer} = LOG_LIMITS[].max_debug)
 
-Run `f()` with an override of the caps of [`LOG_LIMITS`](@ref) on the repeats of one log site, for the dynamic extent of the call. The previous caps come back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfig`](@ref) states, and the global default does not change. A keyword that the caller omits comes from the active value, so a nested override adds to the override around it.
+Run `f()` with an override of the caps of [`LOG_LIMITS`](@ref) on the repeats of one log site, for the dynamic extent of the call. The previous caps come back when the call exits. The override is task-scoped and thread-safe, as [`ScopedConfiguration`](@ref) states, and the global default does not change. A keyword that the caller omits comes from the active value, so a nested override adds to the override around it.
 
 Use it to reduce the log of one long cross-validation, while other concurrent work keeps its log. A logger counts the repeats of an `_id` for as long as the logger exists. A site that reached its limit inside the block thus logs nothing after the block, under the same logger.
 

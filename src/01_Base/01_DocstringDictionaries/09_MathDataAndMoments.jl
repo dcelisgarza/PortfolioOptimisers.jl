@@ -16,6 +16,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :T => "``T``: Number of observations.",#
                  :x_t_obs => "``\\boldsymbol{x}_t``: Asset returns for observation ``t``, the ``t``-th row of the returns matrix.",#
                  :w_t_obs => "``w_{t}``: Observation weight of observation ``t``.",#
+                 :W_obs_diag => "``\\mathbf{W} = \\mathrm{Diag}(\\boldsymbol{w})``: Weight matrix of the observations, `observations × observations`, with the observation weights on its diagonal. It is the identity matrix when the statistic has no weights.",#
                  :N => "``N``: Number of assets.",#
                  :K => "``K``: Number of factors.",#
                  # Sample moments of the returns matrix.
@@ -112,7 +113,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :delta_sb => "``\\delta``: Smyth-Broby contribution of one admitted observation, in place of the Gerber count of one.",#
                  :CDN_sb => "``C``, ``D``, ``N``: Concordant, discordant and neutral observation sets of a pair, over the admitted observations.",#
                  :possum_sb => "``\\mathrm{pos}``, ``\\mathrm{neg}``, ``\\mathrm{nn}``: Contribution sums of a pair over ``C``, ``D`` and ``N``.",#
-                 :poscount_sb => "``c^{+}``, ``c^{-}``, ``c^{0}``: Observation counts of a pair over ``C``, ``D`` and ``N``.",#
+                 :poscount_sb => "``c^{+}``, ``c^{-}``, ``c^{0}``: Observation counts of a pair over ``C``, ``D`` and ``N``. With observation weights, each count is the sum of the weights of its observations.",#
                  :pqu_sb => "``p``, ``q``, ``u``: Concordant, discordant and neutral scores of a pair. The marker prefix selects them from the sums and the counts.",#
                  :h_ij_sb => "``h_{i,\\,j} = p - q``: Net score of the pair, before any division.",#
                  # The higher comoments. `18_Coskewness.jl` and `19_Cokurtosis.jl`

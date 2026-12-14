@@ -251,8 +251,8 @@ end
     # (#2071): it keeps `N`, takes the inverse of its factor, and names the bound of its
     # formulation, the square root unless the expression is a second-order cone.
     front = Frontier(; N = 5)
-    soc = PO.second_moment_bound_val(SOCRiskExpr(), front, 4)
-    sq = PO.second_moment_bound_val(QuadRiskExpr(), front, 4)
+    soc = PO.second_moment_bound_val(SOCRiskExpression(), front, 4)
+    sq = PO.second_moment_bound_val(QuadraticRiskExpression(), front, 4)
     @test (soc.N, soc.factor, soc.bound) == (5, 0.25, LinearBound())
     @test (sq.N, sq.factor, sq.bound) == (5, 0.25, SquareRootBound())
 end
@@ -267,7 +267,7 @@ function mrs_vsk_vr(ub)
     return VarianceSkewKurtosis(;
                                 vr = Variance(; settings = RiskMeasureSettings(; ub = ub)))
 end
-function mrs_vsk_kt(ub; alg2 = SOCRiskExpr())
+function mrs_vsk_kt(ub; alg2 = SOCRiskExpression())
     return VarianceSkewKurtosis(;
                                 kt = Kurtosis(; settings = RiskMeasureSettings(; ub = ub),
                                               alg = alg2))
@@ -288,7 +288,7 @@ end
     # kurtosis term takes a LinearBound, because its functor gives the fourth moment itself.
     for (r, j, lo, hi, owner) in ((mrs_vsk_vr(Frontier(; N = 5)), 1, v_lo, v_hi, Variance),
                                   (mrs_vsk_kt(Frontier(; N = 5)), 2, k_lo, k_hi, Kurtosis),
-                                  (mrs_vsk_kt(Frontier(; N = 5); alg2 = RSOCRiskExpr()), 2, k_lo, k_hi, Kurtosis))
+                                  (mrs_vsk_kt(Frontier(; N = 5); alg2 = RSOCRiskExpression()), 2, k_lo, k_hi, Kurtosis))
         for rr in (r, [r])
             res = optimise(MeanRisk(; opt = opt, r = rr, obj = MaximumReturn()))
             @test all(c -> isa(c, PO.OptimisationSuccess), res.retcode)
@@ -364,9 +364,9 @@ end
     m3(w) = PO.portfolio_third_moment(pr.sk, w)
     r = VarianceSkewKurtosis(;
                              sk = Skewness(;
-                                           settings = MaxRiskMeasureSettings(;
-                                                                             lb = Frontier(;
-                                                                                           N = 5))))
+                                           settings = MaximisationRiskMeasureSettings(;
+                                                                                      lb = Frontier(;
+                                                                                                    N = 5))))
     res = optimise(MeanRisk(; opt = opt, r = r, obj = MaximumReturn()))
     @test all(c -> isa(c, PO.OptimisationSuccess), res.retcode)
     entry = only(res.model[:risk_frontier])
@@ -391,7 +391,7 @@ end
     # The span of a kurtosis owner is the value of its functor, in the units of its
     # formulation. The functor reads the matrix of the model, so a stated matrix moves the
     # span with it (#1846).
-    for (alg2, g) in ((SOCRiskExpr(), sqrt), (RSOCRiskExpr(), identity))
+    for (alg2, g) in ((SOCRiskExpression(), sqrt), (RSOCRiskExpression(), identity))
         kt = factory(Kurtosis(; alg = alg2), pr)
         @test expected_risk(kt, w, MRS_X) ≈ g(m4)
         kt = factory(Kurtosis(; alg = alg2, kt = 2 .* pr.kt), pr)
@@ -710,7 +710,7 @@ end
     owa(alg) = OrderedWeightsArray(; settings = off, w = w1, alg = alg)
     owar(alg) = OrderedWeightsArrayRange(; settings = off, w1 = w1, w2 = w2, alg = alg)
     algs = (ExactOrderedWeightsArray(), SortingNetworkOrderedWeightsArray(),
-            ApproxOrderedWeightsArray())
+            ApproximateOrderedWeightsArray())
     # Measures with a side.
     sided = Any[cvarr(0.05, 0.2), user(cvar(0.05), cvar(0.2)),
                 user(cvarr(0.05, 0.2), cvarr(0.1, 0.3)),

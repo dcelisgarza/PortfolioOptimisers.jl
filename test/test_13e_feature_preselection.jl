@@ -450,8 +450,9 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
                           rd)
         @test D[1, 2] ≈ (1 + 2) / 2 * 2 rtol = 1e-15
         # A ratio metric takes no rescale.
-        D = hand_distance(fdist(StackObservations(; pair = fb); metric = AngularDist()), rd)
-        @test D[1, 3] == AngularDist()([3.0, 4], [5.0, 7])
+        D = hand_distance(fdist(StackObservations(; pair = fb); metric = AngularDistance()),
+                          rd)
+        @test D[1, 3] == AngularDistance()([3.0, 4], [5.0, 7])
         D = hand_distance(fdist(StackObservations(; pair = fb); metric = CosineDist()), rd)
         @test D[1, 2] ≈ CosineDist()([1.0, 2], [2.0, 4]) atol = 1e-15
         # So do the other ratio metrics and the mean deviations (#1771). On this panel (a, c)
@@ -543,7 +544,7 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
         Z = permutedims(reshape([1.0 2 9; 2 4 9; 3 9 5; 4 9 7], 4, 3, 1), (2, 3, 1))
         A = Bool[1 1 0; 1 1 0; 1 0 1; 1 0 1]
         fb = FeatureFallback()
-        metrics = (Euclidean(), AngularDist(), ChiSqDist(), BrayCurtis(), Jaccard())
+        metrics = (Euclidean(), AngularDistance(), ChiSqDist(), BrayCurtis(), Jaccard())
         algs = (LastActiveRow(), AggregateFeatures(), AggregateDistances(; pair = fb),
                 StackObservations(; pair = fb))
         for v in (-9.0, NaN, Inf), metric in metrics, alg in algs
@@ -675,11 +676,11 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
         # The two chord metrics are ratios, so a partial pair takes no rescale. On these
         # non-negative features the orthant chord is the chord times sqrt(2). It raised the
         # refusal that names the method to add (#2397).
-        Dc = distance(fdist(StackObservations(); metric = ChordDist()), Z3; amsk = Ap)
-        Doc = distance(fdist(StackObservations(); metric = OrthantChordDist()), Z3;
+        Dc = distance(fdist(StackObservations(); metric = ChordDistance()), Z3; amsk = Ap)
+        Doc = distance(fdist(StackObservations(); metric = OrthantChordDistance()), Z3;
                        amsk = Ap)
         @test Doc ≈ sqrt(2) .* Dc rtol = 1e-14
-        @test PO.stack_rescale(OrthantChordDist(), 0.3, 1:2, 5) == 0.3
+        @test PO.stack_rescale(OrthantChordDistance(), 0.3, 1:2, 5) == 0.3
         # A metric whose parameters hold one entry per coordinate keeps the entries of the
         # shared coordinates. It then reaches the refusal that names the method to add, where
         # it raised a DimensionMismatch.
@@ -768,9 +769,9 @@ end
                                     ser = sr),
          "SchurComplementHierarchicalRiskParity, a vector of params" =>
              SchurComplementHierarchicalRiskParity(;
-                                                   params = [SchurComplementParams(),
-                                                             SchurComplementParams(;
-                                                                                   gamma = 0.5)],
+                                                   params = [SchurComplementParameters(),
+                                                             SchurComplementParameters(;
+                                                                                       gamma = 0.5)],
                                                    opt = ho, ser = sr),
          "NestedClustered" =>
              NestedClustered(; pe = pe, cle = cle, opti = InverseVolatility(; pe = pe),

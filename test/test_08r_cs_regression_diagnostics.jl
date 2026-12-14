@@ -1069,7 +1069,7 @@ using Statistics
         @test isequal(PO.port_opt_view(C, ["value", "tech"]).X, C.X[[3, 1], [3, 1]])
         # The summary of a view is the view of the summary, and it keeps the labels.
         s = exposure_ic_summary(blk; reduced = true, mt = OverlapMeanTest())
-        @test s isa ExposureICSummaryResult
+        @test s isa ExposureInformationCoefficientSummaryResult
         @test s.nf == ["tech", "value"] && s.fam == ["industry", "style"]
         sv = PO.port_opt_view(s, LabelGroup("style"))
         sr = exposure_ic_summary(PO.port_opt_view(red, LabelGroup("style"));
@@ -1802,7 +1802,7 @@ using Statistics
     function idio_agrees(a, b, label = ""; rtol = 1e-14)
         return parity_compare(a, b; rtol = rtol, name = label).ok
     end
-    # The five numbers of an `IdioCalibrationSummaryResult`. The library defines `==` on no
+    # The five numbers of an `IdiosyncraticCalibrationSummaryResult`. The library defines `==` on no
     # struct, so two summaries compare by their fields.
     summary_values(s) = (s.mean_cs_std, s.median_cs_std, s.mean_kurtosis, s.mean_skewness,
                          s.mean_tail_rate)
@@ -1949,7 +1949,7 @@ using Statistics
         @test idio_agrees(idio_vol_ic(csfm), idio_vol_ic(eps, vs))
         @test idio_agrees(idio_vol_residual_dependence(csfm),
                           idio_vol_residual_dependence(eps, vs))
-        @test idio_calibration_summary(csfm) isa IdioCalibrationSummaryResult
+        @test idio_calibration_summary(csfm) isa IdiosyncraticCalibrationSummaryResult
         @test summary_values(idio_calibration_summary(csfm)) ==
               summary_values(idio_calibration_summary(eps, vs))
         @test summary_values(idio_calibration_summary(csfm; threshold = 2)) ==

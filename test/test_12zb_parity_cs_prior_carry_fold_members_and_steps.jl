@@ -368,9 +368,10 @@ end
                                           series = "MACRO", family = nm)
         end
         e = (0, 90, 91, 92, 93, 250)
-        for (d, L) in ((Reversal(), 1), (EWMomentum(; half_life = 10, skip = 5), 1),
-                       (GrowthRate(; field = "sales_ttm", lag = 5), 1),
-                       (RollingMax(; window = 6), 6)), lag in (1, 2)
+        for (d, L) in
+            ((Reversal(), 1), (ExpWeightedMomentum(; half_life = 10, skip = 5), 1),
+             (GrowthRate(; field = "sales_ttm", lag = 5), 1),
+             (RollingMaximum(; window = 6), 6)), lag in (1, 2)
 
             pe = CrossSectionalFactorPrior(; lambda = 1, ccy...,
                                            factors = [ccy.factors; observed(d, "obs")],

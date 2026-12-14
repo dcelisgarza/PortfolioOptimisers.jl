@@ -249,7 +249,7 @@ end
 #=
 Issues 2225 and 2224. A window of a plain estimator over an Asset Panel that covers no asset made
 the windowed series raise an `IsEmptyError` at its first such window, as the residual of an
-`EWResidualVolatility` does in its warm-up. Its row is now `NaN`, as the row of a window that keeps
+`ExpWeightedResidualVolatility` does in its warm-up. Its row is now `NaN`, as the row of a window that keeps
 no observation is. And a `PortfolioOptimisersCovariance` reduced each window to its Coverage
 Universe whatever its inner estimator was, so over a mask-aware estimator its `var` and its series
 dropped every asset with one gap. The inner estimator now reads the window.
@@ -568,7 +568,7 @@ the pass rebinds it.
     end
 end
 #=
-`regime_method = nothing` is the off switch, added by issue #718 for `EWVolatility`. Before it, the
+`regime_method = nothing` is the off switch, added by issue #718 for `ExpWeightedVolatility`. Before it, the
 only way to read the plain exponentially weighted recursion was a `regime_min_obs` the sample
 cannot reach, which is a property of the data and not of the estimator. The switch advances no
 regime state, so `n_regime_obs` stays at zero and the multiplier stays at one whatever the sample
@@ -800,7 +800,7 @@ end
 Issue #2221, then #2551 and #2584. The variance of a `PortfolioOptimisersCovariance` is the
 diagonal of its processed covariance, so the root method runs `mp` on the fit of each row. Row 1
 is a fit on one observation, so its covariance has no finite entry. Since #2551 the composite
-returns such a matrix as it is, without `mp`, where `Posdef`, `Denoise` and `Detone` raised.
+returns such a matrix as it is, without `mp`, where `PositiveDefinite`, `Denoise` and `Detone` raised.
 The series then has `NaN` in row 1, as the series of the inner estimator has. This testset pins
 each claim of the docstring of the composite.
 =#

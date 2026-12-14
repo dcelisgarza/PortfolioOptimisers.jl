@@ -18,7 +18,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     FactorPrior(;
-        pe::AbstractLowOrderPriorEstimator_A_AF = EmpiricalPrior(),
+        pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
         re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
         ve::StatsBase.CovarianceEstimator = SimpleVariance(),
@@ -84,7 +84,7 @@ FactorPrior
            │              │      │   alg ┼ FullMoment()
            │              │      │     w ┴ nothing
            │              │   mp ┼ MatrixProcessing
-           │              │      │     pdm ┼ Posdef
+           │              │      │     pdm ┼ PositiveDefinite
            │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
            │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
            │              │      │      dn ┼ nothing
@@ -97,7 +97,7 @@ FactorPrior
            │   fill_limit ┼ nothing
            │        x_src ┴ nothing
         mp ┼ MatrixProcessing
-           │     pdm ┼ Posdef
+           │     pdm ┼ PositiveDefinite
            │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
            │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
            │      dn ┼ nothing
@@ -125,8 +125,8 @@ FactorPrior
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset_AssetFactor`](@ref)
   - [`AbstractMatrixProcessingEstimator`](@ref)
   - [`AbstractTimeSeriesRegressionEstimator`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
@@ -142,7 +142,7 @@ FactorPrior
 
   - $(ref_dict[:fan2008]) Section 1.2, Equations 1.3 and 1.4. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct FactorPrior <: AbstractLowOrderPriorEstimator_F
+@propagatable @concrete struct FactorPrior <: AbstractLowOrderPriorEstimator_Factor
     """
     $(field_dict[:pe])
     """
@@ -175,7 +175,7 @@ FactorPrior
     $(field_dict[:x_src_pe])
     """
     x_src
-    function FactorPrior(pe::AbstractLowOrderPriorEstimator_A_AF,
+    function FactorPrior(pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor,
                          mp::AbstractMatrixProcessingEstimator,
                          re::AbstractTimeSeriesRegressionEstimator,
                          ve::StatsBase.CovarianceEstimator, rsd::Bool,
@@ -193,7 +193,8 @@ FactorPrior
                                                                    mtx_sqrt, cache, x_src)
     end
 end
-function FactorPrior(; pe::AbstractLowOrderPriorEstimator_A_AF = EmpiricalPrior(),
+function FactorPrior(;
+                     pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
                      mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                      re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
                      ve::StatsBase.CovarianceEstimator = SimpleVariance(), rsd::Bool = true,
@@ -922,7 +923,7 @@ $(DocStringExtensions.FIELDS)
   - [`assert_factor_residual_config`](@ref)
   - [`HighOrderFactorPriorEstimator`](@ref)
 """
-@concrete struct ResidualBlockConfig
+@concrete struct ResidualBlockConfiguration
     """
     `ve`: The variance estimator that sizes the residual block.
     """
@@ -937,11 +938,11 @@ $(DocStringExtensions.FIELDS)
     rsd
 end
 """
-    factor_residual_config(pe::AbstractPriorEstimator) -> Option{<:ResidualBlockConfig}
+    factor_residual_config(pe::AbstractPriorEstimator) -> Option{<:ResidualBlockConfiguration}
 
 Declare how a prior estimator adds a residual block to the covariance it lifts.
 
-[`HighOrderFactorPriorEstimator`](@ref) subtracts the residual block to recover the systematic covariance, because its residual cokurtosis correction is defined on that covariance. It cannot read `ve` and the repair of `mp` off the fields of the estimator that it wraps. Its `pe` field has the bound [`AbstractLowOrderPriorEstimator_F_AF`](@ref), and in that bound only [`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) carry both fields. The other members wrap a prior, pool priors, or build the asset moments with no residual block, as [`AugmentedBlackLittermanPrior`](@ref) does. A field access on one of them raises a `FieldError`.
+[`HighOrderFactorPriorEstimator`](@ref) subtracts the residual block to recover the systematic covariance, because its residual cokurtosis correction is defined on that covariance. It cannot read `ve` and the repair of `mp` off the fields of the estimator that it wraps. Its `pe` field has the bound [`AbstractLowOrderPriorEstimator_Factor_AssetFactor`](@ref), and in that bound only [`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) carry both fields. The other members wrap a prior, pool priors, or build the asset moments with no residual block, as [`AugmentedBlackLittermanPrior`](@ref) does. A field access on one of them raises a `FieldError`.
 
 The declaration states whether the estimator added a block, and how to re-condition the covariance after a consumer removes the block. The block itself is on the loadings result, at `rr.esigma`, and the fit measured it under its own weights. A prior that embeds this estimator can give the fit weights other than those of `ve`, for example the `w` of a caller on an entropy pooling prior, or the pooled weights of an opinion pool. So a consumer reads the block off `rr`, and does not measure it again under `ve`.
 
@@ -967,24 +968,25 @@ There is no default. A fallback that returns `nothing` cannot tell an estimator 
 # Returns
 
   - `nothing`: The estimator adds no residual block.
-  - `cfg::ResidualBlockConfig`: The variance estimator that sizes the residual block, the positive definite matrix estimator that re-conditions the covariance after a consumer removes the block, and whether the estimator adds the block. A factor prior gives `pdm` from [`matrix_processing_posdef`](@ref) when `rsd` is `true`, and `nothing` when `rsd` is `false`, because no consumer repairs a covariance that has no residual block.
+  - `cfg::ResidualBlockConfiguration`: The variance estimator that sizes the residual block, the positive definite matrix estimator that re-conditions the covariance after a consumer removes the block, and whether the estimator adds the block. A factor prior gives `pdm` from [`matrix_processing_posdef`](@ref) when `rsd` is `true`, and `nothing` when `rsd` is `false`, because no consumer repairs a covariance that has no residual block.
 
 # Related
 
-  - [`ResidualBlockConfig`](@ref)
+  - [`ResidualBlockConfiguration`](@ref)
   - [`factor_lift`](@ref)
   - [`assert_factor_residual_config`](@ref)
   - [`range_tails`](@ref)
   - [`HighOrderFactorPriorEstimator`](@ref)
   - [`FactorPrior`](@ref)
-  - [`AbstractLowOrderPriorEstimator_F_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor_AssetFactor`](@ref)
 """
 function factor_residual_config(pe::AbstractPriorEstimator)
-    return throw(ArgumentError("`factor_residual_config` is not defined for `$(nameof(typeof(pe)))`. Every concrete `AbstractPriorEstimator` must declare its residual block beside its own definition by adding a method returning a `ResidualBlockConfig`, forwarding the estimator it wraps, or returning `nothing` when it adds no residual block."))
+    return throw(ArgumentError("`factor_residual_config` is not defined for `$(nameof(typeof(pe)))`. Every concrete `AbstractPriorEstimator` must declare its residual block beside its own definition by adding a method returning a `ResidualBlockConfiguration`, forwarding the estimator it wraps, or returning `nothing` when it adds no residual block."))
 end
 function factor_residual_config(pe::FactorPrior)
-    return ResidualBlockConfig(pe.ve, pe.rsd ? matrix_processing_posdef(pe.mp) : nothing,
-                               pe.rsd)
+    return ResidualBlockConfiguration(pe.ve,
+                                      pe.rsd ? matrix_processing_posdef(pe.mp) : nothing,
+                                      pe.rsd)
 end
 """
     assert_factor_residual_config(pe::AbstractPriorEstimator, cfg) -> Nothing
@@ -1000,7 +1002,7 @@ A consumer reads `ve`, `pdm` and `rsd` off the answer by property access, which 
 
 # Validation
 
-  - `cfg` is `nothing`, or a [`ResidualBlockConfig`](@ref).
+  - `cfg` is `nothing`, or a [`ResidualBlockConfiguration`](@ref).
 
 # Related
 
@@ -1008,8 +1010,8 @@ A consumer reads `ve`, `pdm` and `rsd` off the answer by property access, which 
   - [`HighOrderFactorPriorEstimator`](@ref)
 """
 function assert_factor_residual_config(pe::AbstractPriorEstimator, cfg)::Nothing
-    @argcheck(isnothing(cfg) || isa(cfg, ResidualBlockConfig),
-              ArgumentError("`factor_residual_config(::$(nameof(typeof(pe))))` must return `nothing` or a `ResidualBlockConfig`. Got\ncfg => $(cfg)::$(typeof(cfg))."))
+    @argcheck(isnothing(cfg) || isa(cfg, ResidualBlockConfiguration),
+              ArgumentError("`factor_residual_config(::$(nameof(typeof(pe))))` must return `nothing` or a `ResidualBlockConfiguration`. Got\ncfg => $(cfg)::$(typeof(cfg))."))
     return nothing
 end
 """

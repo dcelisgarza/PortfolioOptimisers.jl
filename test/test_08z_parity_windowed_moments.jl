@@ -379,7 +379,7 @@ end
     # Found by #1638: the walk read the fields of `estimator_fields` alone, which skips a
     # vector, so a seed window inside a factor list or the scores of a Return Forecast escaped
     # the refusal, and the refit rolled the window with no message.
-    vol(rule) = EWVolatility(; ce = WindowedVariance(; window = 10, rule = rule))
+    vol(rule) = ExpWeightedVolatility(; ce = WindowedVariance(; window = 10, rule = rule))
     function listed(rule)
         return CrossSectionalFactorPrior(; lambda = 1,
                                          factors = ["market" => ConstantExposure(),

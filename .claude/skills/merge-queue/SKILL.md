@@ -87,7 +87,13 @@ Do the first step that is not done. Write a comment on the queue issue at each p
    6. Push once, when § 3.1 lets you. Run `bash code_health/review_stamp.sh carry <pr>`. When it
       says that the patch changed, review what changed, and record the verdict again.
 4. **Merge**, only with the authority of § 6.1 and the criteria of § 6.2. Else stop here, and say
-   in the comment that the pull request is ready.
+   in the comment that the pull request is ready. The turn waiver also covers a parent that is red
+   only on tests that a fix commit of the branch fixes. Those tests, and each test file that
+   reaches the changed lines, must run green locally on the new head. See ADR 0254,
+   § *Amendment (2026-12-14, a red that a fix commit fixes)*.
+   A parent on `main` whose checks still run, with no red check, counts as green. Add the fix of a
+   later red of `main` to the queue as a row at once. See ADR 0254,
+   § *Amendment (2026-12-14, a pending parent)*.
    1. Write the squash body to a file: the release notes block, from `Release notes:` to
       `Closed issues: …`. For a pull request with no version, the commit messages (§ 6.3).
    2. `grep -n -i 'co-authored-by\|generated with' <file>` prints nothing.
@@ -103,6 +109,17 @@ Do the first step that is not done. Write a comment on the queue issue at each p
    the next row.
 
 Do not watch a CI run (§ 7.4). Start other work, and read the run when it ends.
+
+When a run or a subagent holds the next step, wait by § 7.5:
+
+1. Do the next step that does not depend on it, in this order: a step of another row, the body of a
+   review, a build that fits the computer (§ 8.1), the text of a handover.
+2. With no step left, and a long wait, hand over. A wait is long when a run has more than one file
+   left under coverage, a subagent has sent no report, or the maintainer must answer. Finish each
+   merge, push and registration in flight, write the progress of each row to the queue issue, and do
+   § *Hand over*. The next session then starts with a warm cache.
+3. In a short wait, keep the turn open by the wait of the `run-tests` skill. In a long wait, do not
+   wait and read the run again in a loop of calls. Hand over by item 2.
 
 ## Judgements
 
@@ -153,8 +170,8 @@ and `git log`. Record the result of each subagent on the queue issue when it arr
 
 ## Hand over
 
-Hand over after one summary of the context, or after six hours on the queue (§ 7.2). Wait for a
-point with no merge, push or registration in flight.
+Hand over after one summary of the context, or after six hours on the queue (§ 7.2), or at a long
+wait (§ 7.5). Wait for a point with no merge, push or registration in flight.
 
 1. Post a handover comment on the queue issue:
    - the head of `main` and its version, and the state of the last registration;

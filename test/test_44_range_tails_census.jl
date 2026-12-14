@@ -21,7 +21,7 @@
 
     The split is per FORMULATION, not per type. `ValueatRiskRange` decomposes under
     `MIPValueatRisk` and fuses under `DistributionValueatRisk`; `OrderedWeightsArrayRange`
-    decomposes under `ApproxOrderedWeightsArray` and fuses under
+    decomposes under `ApproximateOrderedWeightsArray` and fuses under
     `ExactOrderedWeightsArray`. A census keyed on the type alone would be blind to exactly
     the case that is easiest to get wrong, so both lists hold instances.
     =#
@@ -42,8 +42,8 @@
                  "RelativisticValueatRiskRange" => RelativisticValueatRiskRange(),
                  "ValueatRiskRange/MIPValueatRisk" =>
                      ValueatRiskRange(; alg = MIPValueatRisk()),
-                 "OrderedWeightsArrayRange/ApproxOrderedWeightsArray" =>
-                     OrderedWeightsArrayRange(; alg = ApproxOrderedWeightsArray())]
+                 "OrderedWeightsArrayRange/ApproximateOrderedWeightsArray" =>
+                     OrderedWeightsArrayRange(; alg = ApproximateOrderedWeightsArray())]
 
     #=
     Each entry fuses its two tails into one formulation and must therefore declare NO

@@ -75,7 +75,7 @@ EmpiricalPrior
              │      │   alg ┼ FullMoment()
              │      │     w ┴ nothing
              │   mp ┼ MatrixProcessing
-             │      │     pdm ┼ Posdef
+             │      │     pdm ┼ PositiveDefinite
              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │      │      dn ┼ nothing
@@ -91,7 +91,7 @@ EmpiricalPrior
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_A`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset`](@ref)
   - [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/)
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`SimpleExpectedReturns`](@ref)
@@ -107,7 +107,7 @@ EmpiricalPrior
 
   - $(ref_dict[:meucci2005]) Section 2.6.5, Equations 2.219 and 2.220, Section 3.2, Equation 3.64, and Section 3.3.1, Equation 3.80.
 """
-@propagatable @concrete struct EmpiricalPrior <: AbstractLowOrderPriorEstimator_A
+@propagatable @concrete struct EmpiricalPrior <: AbstractLowOrderPriorEstimator_Asset
     """
     $(field_dict[:ce])
     """

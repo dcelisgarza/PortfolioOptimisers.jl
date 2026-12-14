@@ -118,7 +118,7 @@ Positional and keyword arguments correspond to fields above. The positional cons
 
 `r` takes one risk measure or a vector of them. Each test score and each train score is [`oriented_score`](@ref) with `r_sca`, so each measure is oriented before `r_sca` reduces the vector, and a higher score is always better. A vector whose measures disagree on orientation is admitted. The default `r_sca = nothing` gives the sum, as `SumScalariser()` does. For one measure `r_sca` is inert.
 
-`scorer` takes one search scorer or a vector of them. The search multiplies the values of each scorer by its [`scorer_scale`](@ref), and `s_sca` reduces the values of each candidate to one, through [`candidate_values`](@ref). The values are bigger-is-better, so `MaxScalariser()` gives the best scorer of each candidate. The default `s_sca = nothing` gives the sum. For one scorer `s_sca` and the scale are inert.
+`scorer` takes one search scorer or a vector of them. The search multiplies the values of each scorer by its [`scorer_scale`](@ref), and `s_sca` reduces the values of each candidate to one, through [`candidate_values`](@ref). The values are bigger-is-better, so `MaximumScalariser()` gives the best scorer of each candidate. The default `s_sca = nothing` gives the sum. For one scorer `s_sca` and the scale are inert.
 
 ## One ranking for each value
 
@@ -128,7 +128,7 @@ The search takes no refit, as the `refit` of sklearn does. To fit the winner of 
 
 ## The measures after the search scorer
 
-`r_sca = PerCandidate(sca)` combines the measures once per candidate, after the search scorer reduces the folds or the paths of each measure. The search keeps one score matrix for each of the `K` measures of `r`, as under [`EachValue`](@ref). The scorer reduces each matrix, and `sca` combines the `K` values of each candidate, so the search gives one ranking, or `L` rankings under `s_sca = EachValue()`. A candidate enters only when it finished every fold under every measure. For a sum and [`HighestMeanScore`](@ref) the two stages agree. For [`MaxScalariser`](@ref) they do not, see [`PerCandidate`](@ref).
+`r_sca = PerCandidate(sca)` combines the measures once per candidate, after the search scorer reduces the folds or the paths of each measure. The search keeps one score matrix for each of the `K` measures of `r`, as under [`EachValue`](@ref). The scorer reduces each matrix, and `sca` combines the `K` values of each candidate, so the search gives one ranking, or `L` rankings under `s_sca = EachValue()`. A candidate enters only when it finished every fold under every measure. For a sum and [`HighestMeanScore`](@ref) the two stages agree. For [`MaximumScalariser`](@ref) they do not, see [`PerCandidate`](@ref).
 
 ## The predictions of the kept candidates
 

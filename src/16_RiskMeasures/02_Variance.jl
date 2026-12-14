@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the `JuMP` encodings of a second moment.
 
-A second-moment risk measure gives the encoding a deviation vector and a correction factor, and the encoding selects the quadratic form or the cone that holds the sum of squares. [`SOCRiskExpr`](@ref) reports the square root of the second moment, and the other three encodings report the second moment itself. The functor of the measure reports the units of its model, and the measure reads a bound in `settings.ub` in the same units.
+A second-moment risk measure gives the encoding a deviation vector and a correction factor, and the encoding selects the quadratic form or the cone that holds the sum of squares. [`SOCRiskExpression`](@ref) reports the square root of the second moment, and the other three encodings report the second moment itself. The functor of the measure reports the units of its model, and the measure reads a bound in `settings.ub` in the same units.
 
 The encoding sets the risk expression alone. Every consumer also adds a second-order cone variable that bounds the square root of the second moment. The bound in `settings.ub` and the [`MaximumRatio`](@ref) objective act on that variable, because each needs an expression of degree one in the weights. The cone encodings bound the sum of squares from above, so they are tight when the objective minimises the risk or when a bound holds it.
 
@@ -12,10 +12,10 @@ All concrete types implementing a second-moment `JuMP` encoding should subtype `
 # Related
 
   - [`VarianceFormulation`](@ref)
-  - [`QuadRiskExpr`](@ref)
-  - [`SquaredSOCRiskExpr`](@ref)
-  - [`RSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
+  - [`RSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
 """
 abstract type SecondMomentFormulation <: AbstractAlgorithm end
 """
@@ -23,13 +23,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the second-moment encodings that state the risk as an explicit square.
 
-[`Variance`](@ref) accepts these two and no others. Both report the variance itself. [`QuadRiskExpr`](@ref) states it as a quadratic form in the weights, and [`SquaredSOCRiskExpr`](@ref) states it as the square of a second-order cone variable.
+[`Variance`](@ref) accepts these two and no others. Both report the variance itself. [`QuadraticRiskExpression`](@ref) states it as a quadratic form in the weights, and [`SquaredSOCRiskExpression`](@ref) states it as the square of a second-order cone variable.
 
 # Related
 
   - [`SecondMomentFormulation`](@ref)
-  - [`QuadRiskExpr`](@ref)
-  - [`SquaredSOCRiskExpr`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
   - [`Variance`](@ref)
 """
 abstract type VarianceFormulation <: SecondMomentFormulation end
@@ -61,12 +61,12 @@ Where:
 
   - [`SecondMomentFormulation`](@ref)
   - [`VarianceFormulation`](@ref)
-  - [`SquaredSOCRiskExpr`](@ref)
-  - [`RSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
+  - [`RSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
   - [`Variance`](@ref)
 """
-struct QuadRiskExpr <: VarianceFormulation end
+struct QuadraticRiskExpression <: VarianceFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -95,12 +95,12 @@ Where:
 
   - [`SecondMomentFormulation`](@ref)
   - [`VarianceFormulation`](@ref)
-  - [`QuadRiskExpr`](@ref)
-  - [`RSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
+  - [`RSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
   - [`Variance`](@ref)
 """
-struct SquaredSOCRiskExpr <: VarianceFormulation end
+struct SquaredSOCRiskExpression <: VarianceFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -129,11 +129,11 @@ Where:
 
   - [`SecondMomentFormulation`](@ref)
   - [`VarianceFormulation`](@ref)
-  - [`QuadRiskExpr`](@ref)
-  - [`SquaredSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
 """
-struct RSOCRiskExpr <: SecondMomentFormulation end
+struct RSOCRiskExpression <: SecondMomentFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -162,40 +162,40 @@ Where:
 
   - [`SecondMomentFormulation`](@ref)
   - [`VarianceFormulation`](@ref)
-  - [`QuadRiskExpr`](@ref)
-  - [`SquaredSOCRiskExpr`](@ref)
-  - [`RSOCRiskExpr`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
+  - [`RSOCRiskExpression`](@ref)
 """
-struct SOCRiskExpr <: SecondMomentFormulation end
+struct SOCRiskExpression <: SecondMomentFormulation end
 """
-    const NSkeQuadFormulations = Union{QuadRiskExpr, SquaredSOCRiskExpr}
+    const NSkeQuadFormulations = Union{QuadraticRiskExpression, SquaredSOCRiskExpression}
 
 Groups the two encodings under which [`NegativeSkewness`](@ref) reports the quadratic form of its skewness matrix rather than its square root.
 
-The functor of [`NegativeSkewness`](@ref) dispatches on the group. It returns ``\\boldsymbol{w}^\\intercal \\mathbf{V} \\boldsymbol{w}``, with ``\\mathbf{V}`` the field `V` of the measure, under these two encodings, and the square root under [`SOCRiskExpr`](@ref), so the functor reports the units of the model.
+The functor of [`NegativeSkewness`](@ref) dispatches on the group. It returns ``\\boldsymbol{w}^\\intercal \\mathbf{V} \\boldsymbol{w}``, with ``\\mathbf{V}`` the field `V` of the measure, under these two encodings, and the square root under [`SOCRiskExpression`](@ref), so the functor reports the units of the model.
 
 # Related
 
-  - [`QuadRiskExpr`](@ref)
-  - [`SquaredSOCRiskExpr`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
   - [`NegativeSkewness`](@ref)
 """
-const NSkeQuadFormulations = Union{QuadRiskExpr, SquaredSOCRiskExpr}
+const NSkeQuadFormulations = Union{QuadraticRiskExpression, SquaredSOCRiskExpression}
 """
-    const QuadSecondMomentFormulations = Union{NSkeQuadFormulations, RSOCRiskExpr}
+    const QuadSecondMomentFormulations = Union{NSkeQuadFormulations, RSOCRiskExpression}
 
 Groups the three encodings that report the second moment itself rather than its square root.
 
-The value level of [`SecondMoment`](@ref) dispatches on the group. It returns the variance of the deviations under these three encodings, and the standard deviation under [`SOCRiskExpr`](@ref), so the functor reports the units of the model.
+The value level of [`SecondMoment`](@ref) dispatches on the group. It returns the variance of the deviations under these three encodings, and the standard deviation under [`SOCRiskExpression`](@ref), so the functor reports the units of the model.
 
 # Related
 
   - [`NSkeQuadFormulations`](@ref)
-  - [`RSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
+  - [`RSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
   - [`SecondMoment`](@ref)
 """
-const QuadSecondMomentFormulations = Union{NSkeQuadFormulations, RSOCRiskExpr}
+const QuadSecondMomentFormulations = Union{NSkeQuadFormulations, RSOCRiskExpression}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -331,7 +331,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the portfolio variance, the quadratic form of the weights in a covariance matrix.
 
-`alg` selects the risk expression that the model builds, and each [`VarianceFormulation`](@ref) reports the variance itself. [`QuadRiskExpr`](@ref) states the quadratic form ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, and [`SquaredSOCRiskExpr`](@ref) states ``\\sigma^{2}``, the square of a second-order cone variable with ``\\sigma \\geq \\lVert \\mathbf{G} \\boldsymbol{w} \\rVert_{2}`` and ``\\mathbf{G}^\\intercal \\mathbf{G} = \\mathbf{\\Sigma}``. The model adds ``\\sigma`` under both encodings, because the bound in `settings.ub` and the [`MaximumRatio`](@ref) objective need an expression of degree one in the weights. The bound acts on ``\\sigma`` at the square root of `settings.ub`, so a caller states it in the units of a variance. [`set_risk_constraints!`](@ref) states the model.
+`alg` selects the risk expression that the model builds, and each [`VarianceFormulation`](@ref) reports the variance itself. [`QuadraticRiskExpression`](@ref) states the quadratic form ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, and [`SquaredSOCRiskExpression`](@ref) states ``\\sigma^{2}``, the square of a second-order cone variable with ``\\sigma \\geq \\lVert \\mathbf{G} \\boldsymbol{w} \\rVert_{2}`` and ``\\mathbf{G}^\\intercal \\mathbf{G} = \\mathbf{\\Sigma}``. The model adds ``\\sigma`` under both encodings, because the bound in `settings.ub` and the [`MaximumRatio`](@ref) objective need an expression of degree one in the weights. The bound acts on ``\\sigma`` at the square root of `settings.ub`, so a caller states it in the units of a variance. [`set_risk_constraints!`](@ref) states the model.
 
 When `rc` holds rows, the model uses the semidefinite formulation of [sdprp](@cite) whatever `alg` says. A [`SemiDefinitePhylogeny`](@ref) in the constraints also moves the variance to this formulation. The formulation lifts the weights into a symmetric matrix ``\\mathbf{W}``, and the variance becomes the trace ``\\mathrm{Tr}(\\mathbf{\\Sigma} \\mathbf{W})``. Under [`MaximumRatio`](@ref) the corner of the lift sets the degree of the term, and so the ratio. `ratio_alg` selects it. [`SquareRootRatio`](@ref), the default, gives the Sharpe ratio, as the second-order cone does, and [`LinearRatio`](@ref) gives the excess return per unit of variance. Formulation 10 of [sdprp](@cite) is the second, although that work names it the maximisation of the Sharpe ratio. The first, with its constant corner, is the library's own. `corner` sets the constant corner of the first. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule, and [`rc_variance_constraints!`](@ref) states the rows.
 
@@ -372,7 +372,7 @@ $(DocStringExtensions.FIELDS)
         sigma::Option{<:SigmaSlot} = nothing,
         chol::Option{<:MatNum} = nothing,
         rc::Option{<:LcE_Lc} = nothing,
-        alg::VarianceFormulation = SquaredSOCRiskExpr(),
+        alg::VarianceFormulation = SquaredSOCRiskExpression(),
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
         ratio_alg::RatioFormulation = SquareRootRatio(),
         corner::Option{<:Number} = nothing,
@@ -428,7 +428,7 @@ Variance
       sigma ┼ 3×3 Matrix{Float64}
        chol ┼ nothing
          rc ┼ nothing
-        alg ┼ SquaredSOCRiskExpr()
+        alg ┼ SquaredSOCRiskExpression()
    mtx_sqrt ┼ EigenFallbackSquareRoot()
   ratio_alg ┼ SquareRootRatio()
      corner ┴ nothing
@@ -444,10 +444,10 @@ julia> r(w)
   - [`StandardDeviation`](@ref)
   - [`UncertaintySetVariance`](@ref)
   - [`VarianceFormulation`](@ref)
-  - [`QuadRiskExpr`](@ref)
-  - [`SquaredSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
-  - [`RSOCRiskExpr`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
+  - [`RSOCRiskExpression`](@ref)
   - [`set_risk_constraints!`](@ref)
   - [`scalarise_risk_expression!`](@ref)
   - [`factory`](@ref)
@@ -521,7 +521,7 @@ end
 function Variance(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   sigma::Option{<:SigmaSlot} = nothing, chol::Option{<:MatNum} = nothing,
                   rc::Option{<:LcE_Lc} = nothing,
-                  alg::VarianceFormulation = SquaredSOCRiskExpr(),
+                  alg::VarianceFormulation = SquaredSOCRiskExpression(),
                   mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
                   ratio_alg::RatioFormulation = SquareRootRatio(),
                   corner::Option{<:Number} = nothing)::Variance
@@ -931,7 +931,7 @@ UncertaintySetVariance
             │          │              │      │   alg ┼ FullMoment()
             │          │              │      │     w ┴ nothing
             │          │              │   mp ┼ MatrixProcessing
-            │          │              │      │     pdm ┼ Posdef
+            │          │              │      │     pdm ┼ PositiveDefinite
             │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
             │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
             │          │              │      │      dn ┼ nothing
@@ -949,7 +949,7 @@ UncertaintySetVariance
             │      rng ┼ Random.TaskLocalRNG: Random.TaskLocalRNG()
             │     seed ┼ nothing
             │      ens ┼ nothing
-            │      pdm ┼ Posdef
+            │      pdm ┼ PositiveDefinite
             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
             │       dc ┼ DiagonalOfShape()
@@ -1479,6 +1479,7 @@ risk_input_kind(::Variance) = WeightsInput()
 risk_input_kind(::StandardDeviation) = WeightsInput()
 risk_input_kind(::UncertaintySetVariance) = WeightsInput()
 
-export SOCRiskExpr, QuadRiskExpr, SquaredSOCRiskExpr, RSOCRiskExpr, SquareRootRatio,
-       LinearRatio, Variance, StandardDeviation, UncertaintySetVariance
+export SOCRiskExpression, QuadraticRiskExpression, SquaredSOCRiskExpression,
+       RSOCRiskExpression, SquareRootRatio, LinearRatio, Variance, StandardDeviation,
+       UncertaintySetVariance
 public RatioFormulation

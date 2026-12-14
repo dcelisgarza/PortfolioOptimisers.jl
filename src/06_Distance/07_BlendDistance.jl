@@ -219,7 +219,7 @@ A part is any distance estimator: a [`Distance`](@ref), a [`DistanceDistance`](@
 
 !!! warning "A part whose range is not [0, 1] outweighs the other parts"
 
-    With `scale = nothing`, the blend reads each part in its own units. A [`FeatureDistance`](@ref) under `Distances.Euclidean` or another unbounded metric, a [`Distance`](@ref) under [`LogDistance`](@ref), and a [`DistanceDistance`](@ref) can give distances far above `1`. Such a part then sets the blend at any weight. The bounded forms are the canonical [`Distance`](@ref) of a correlation, [`ChordDist`](@ref) and [`AngularDist`](@ref). Give an unbounded part a scale rule, such as [`MaximumScale`](@ref), with a vector in `scale` that keeps `nothing` for the bounded parts.
+    With `scale = nothing`, the blend reads each part in its own units. A [`FeatureDistance`](@ref) under `Distances.Euclidean` or another unbounded metric, a [`Distance`](@ref) under [`LogDistance`](@ref), and a [`DistanceDistance`](@ref) can give distances far above `1`. Such a part then sets the blend at any weight. The bounded forms are the canonical [`Distance`](@ref) of a correlation, [`ChordDistance`](@ref) and [`AngularDistance`](@ref). Give an unbounded part a scale rule, such as [`MaximumScale`](@ref), with a vector in `scale` that keeps `nothing` for the bounded parts.
 
 !!! note "What a blend gives out of sample"
 
@@ -239,7 +239,7 @@ D_{i,\\,j}^{2} &= \\sum_{k} w_{k} \\dfrac{1 - c_{k,\\,i,\\,j}}{2} = \\dfrac{1 - 
 \\end{align}
 ```
 
-because the normalised weights sum to `1`. So ``D`` is the chord distance of the weighted mean ``\\bar{c}``, and the default [`ChordSimilarity`](@ref) returns ``\\bar{c}`` exactly. ``\\bar{c}`` is also the cosine of the stacked vectors ``(\\sqrt{w_{1}}\\,\\boldsymbol{u}_{1},\\, \\sqrt{w_{2}}\\,\\boldsymbol{u}_{2},\\, \\ldots)`` of the unit-scaled feature vectors ``\\boldsymbol{u}_{k}`` of the parts. The canonical [`Distance`](@ref) of a correlation and [`ChordDist`](@ref) are chord parts. A scale rule or another blend rule breaks the identity. Another blend rule then takes [`ComplementSimilarity`](@ref) by default, and a scale rule keeps the default of the parts, which is not exact.
+because the normalised weights sum to `1`. So ``D`` is the chord distance of the weighted mean ``\\bar{c}``, and the default [`ChordSimilarity`](@ref) returns ``\\bar{c}`` exactly. ``\\bar{c}`` is also the cosine of the stacked vectors ``(\\sqrt{w_{1}}\\,\\boldsymbol{u}_{1},\\, \\sqrt{w_{2}}\\,\\boldsymbol{u}_{2},\\, \\ldots)`` of the unit-scaled feature vectors ``\\boldsymbol{u}_{k}`` of the parts. The canonical [`Distance`](@ref) of a correlation and [`ChordDistance`](@ref) are chord parts. A scale rule or another blend rule breaks the identity. Another blend rule then takes [`ComplementSimilarity`](@ref) by default, and a scale rule keeps the default of the parts, which is not exact.
 
 The same identity holds for orthant chord parts, ``D_{k} = \\sqrt{1 - c_{k}}``, such as [`WalkDistance`](@ref): ``D^{2} = 1 - \\bar{c}``, and [`OrthantChordSimilarity`](@ref) returns ``\\bar{c}``. So a blend whose parts with a positive weight all hold [`OrthantChordSimilarity`](@ref) takes it by default. A blend of a chord part and an orthant chord part has no exact inverse, and it takes [`ChordSimilarity`](@ref). State `sim` for such a blend.
 

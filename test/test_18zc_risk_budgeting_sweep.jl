@@ -1015,9 +1015,11 @@ end
              ("box", s -> UncertaintySetVariance(; ucs = box, settings = s), nothing, 1e4),
              ("ellipsoid", s -> UncertaintySetVariance(; ucs = ell, settings = s), nothing,
               1e4),
-             ("kurtosis", s -> Kurtosis(; alg = SOCRiskExpr(), settings = s), nothing, 1e4),
+             ("kurtosis", s -> Kurtosis(; alg = SOCRiskExpression(), settings = s), nothing,
+              1e4),
              ("approximate kurtosis",
-              s -> Kurtosis(; N = 5, alg = SOCRiskExpr(), settings = s), nothing, 1e4),
+              s -> Kurtosis(; N = 5, alg = SOCRiskExpression(), settings = s), nothing,
+              1e4),
              ("even moment", s -> LowOrderMoment(; alg = EvenMoment(), settings = s),
               nothing, 1),
              ("even lower moment",
@@ -1117,10 +1119,10 @@ end
     box = UncertaintySetVariance(;
                                  ucs = BoxUncertaintySet(; lb = S - 0.1 * abs.(S),
                                                          ub = S + 0.1 * abs.(S)))
-    rsoc = LowOrderMoment(; alg = SecondMoment(; alg2 = RSOCRiskExpr()))
-    soc = LowOrderMoment(; alg = SecondMoment(; alg2 = SOCRiskExpr()))
+    rsoc = LowOrderMoment(; alg = SecondMoment(; alg2 = RSOCRiskExpression()))
+    soc = LowOrderMoment(; alg = SecondMoment(; alg2 = SOCRiskExpression()))
     even = LowOrderMoment(; alg = EvenMoment())
-    kurt = Kurtosis(; alg = SquaredSOCRiskExpr())
+    kurt = Kurtosis(; alg = SquaredSOCRiskExpression())
     sql2 = TrackingRiskMeasure(; tr = WeightsTracking(; w = [0.0, 0, 0, 0, 0.5]),
                                alg = SquaredL2Norm())
     ind, dep = IndependentVariableTracking(), DependentVariableTracking()
@@ -1142,11 +1144,12 @@ end
     budget(r, tr, pl) = RiskBudgeting(; opt = opts(tr, pl), r = r)
     cases = [(utility, Variance(), nothing, (ind, dep)), (utility, rsoc, nothing, (dep,)),
              (ratio, Variance(), nothing, (ind, dep)), (ratio, Variance(), plg, (ind,)),
-             (ratio, Variance(; alg = QuadRiskExpr()), nothing, (dep,)),
+             (ratio, Variance(; alg = QuadraticRiskExpression()), nothing, (dep,)),
              (ratio, rsoc, nothing, (ind, dep)), (ratio, soc, nothing, (ind, dep)),
              (ratio, kurt, nothing, (ind, dep)),
-             (ratio, NegativeSkewness(; alg = SquaredSOCRiskExpr()), nothing, (ind, dep)),
-             (ratio, sql2, nothing, (ind, dep)), (ratio, nested(ind), nothing, (ind, dep)),
+             (ratio, NegativeSkewness(; alg = SquaredSOCRiskExpression()), nothing,
+              (ind, dep)), (ratio, sql2, nothing, (ind, dep)),
+             (ratio, nested(ind), nothing, (ind, dep)),
              (ratio, nested(dep), nothing, (ind,)),
              (budget, StandardDeviation(), nothing, (ind, dep)),
              # Clarabel stops on an independent bound row that does not divide by its bound.
@@ -1192,7 +1195,7 @@ end
     # A bound that does not bind leaves the term of a measure that the objective reads.
     for (head, ri, alg) in
         ((ratio, Variance(), ind), (ratio, Variance(), dep), (budget, Variance(), ind),
-         (budget, box, ind), (budget, Kurtosis(; alg = SOCRiskExpr()), ind),
+         (budget, box, ind), (budget, Kurtosis(; alg = SOCRiskExpression()), ind),
          (budget, VarianceSkewKurtosis(), ind), (budget, Variance(), dep))
         wb = benchmark(ri, alg)
         f = factory(track(ri, wb, alg), prh, RBS_SLV)
@@ -1228,7 +1231,7 @@ end
     end
     # Under a unit budget the objective keeps its term, and the bound takes a second model.
     rb(r) = optimise(RiskBudgeting(; opt = opt, r = r), RBS_RD).model
-    kurt = Kurtosis(; alg = SOCRiskExpr())
+    kurt = Kurtosis(; alg = SOCRiskExpression())
     m = rb([StandardDeviation(), track(kurt, ind; ub = 1.0)])
     @test haskey(m, :tr_iv_2_kurtosis_risk_1) && haskey(m, :tr_iv_2_bound_kurtosis_risk_1)
     m = rb([StandardDeviation(), track(kurt, ind; ub = 1.0, rke = false)])
@@ -1256,9 +1259,9 @@ end
     @test isnothing(PO.variance_risk_bounds_val(sq, nothing))
     fr = PO.variance_risk_bounds_val(sq, Frontier(; N = 3))
     @test fr.N == 3 && fr.factor == 1 && fr.bound === PO.SquareRootBound()
-    sm = PO.second_moment_bound_val(RSOCRiskExpr(), ask, 0.5)
+    sm = PO.second_moment_bound_val(RSOCRiskExpression(), ask, 0.5)
     @test PO.variance_risk_bounds_val(sm, 4.0) ==
-          PO.second_moment_bound_val(RSOCRiskExpr(), 4.0, 0.5)
+          PO.second_moment_bound_val(RSOCRiskExpression(), 4.0, 0.5)
     @test PO.variance_risk_bounds_val(PO.variance_risk_bounds_val(sq, ask), 9.0) == 3.0
     @test PO.reads_risk_term(RiskMeasureSettings(; rke = false, ub = ask))
     @test !PO.reads_risk_term(RiskMeasureSettings(; rke = false, ub = 1.0))
@@ -1317,7 +1320,7 @@ end
                                               RBS_RD)
     for obj in (MinimumRisk(), MaximumRatio())
         e0 = te(solve(obj, nothing).w)
-        for c in (1.5, 0.5), alg in (SquaredSOCRiskExpr(), QuadRiskExpr())
+        for c in (1.5, 0.5), alg in (SquaredSOCRiskExpression(), QuadraticRiskExpression())
             res = solve(obj,
                         RiskTrackingError(; tr = wb, r = Variance(; alg = alg),
                                           err = c * e0))

@@ -58,7 +58,7 @@ ser = HierarchicalSeriation(; cle = clr)
 
 [`HierarchicalRiskParity`](@ref) takes one risk measure or a vector of them. When you pass a
 vector, the scalariser sets how the risks of the measures combine at each split.
-[`SumScalariser`](@ref) adds them. [`MaxScalariser`](@ref) and [`MinScalariser`](@ref) use
+[`SumScalariser`](@ref) adds them. [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref) use
 the measure whose risk is the largest or the smallest. [`LogSumExpScalariser`](@ref) takes a
 smooth maximum, and its `gamma` sets how close it comes to the largest.
 
@@ -74,9 +74,9 @@ r_mix = [ConditionalValueatRisk(),
 hrp_sum = optimise(HierarchicalRiskParity(; r = r_mix, opt = opt, ser = ser,
                                           sca = SumScalariser()))
 hrp_max = optimise(HierarchicalRiskParity(; r = r_mix, opt = opt, ser = ser,
-                                          sca = MaxScalariser()))
+                                          sca = MaximumScalariser()))
 hrp_min = optimise(HierarchicalRiskParity(; r = r_mix, opt = opt, ser = ser,
-                                          sca = MinScalariser()))
+                                          sca = MinimumScalariser()))
 hrp_lse = optimise(HierarchicalRiskParity(; r = r_mix, opt = opt, ser = ser,
                                           sca = LogSumExpScalariser(; gamma = 1e2)))
 
@@ -97,11 +97,13 @@ herc_sum = optimise(HierarchicalEqualRiskContribution(; opt = opt, cle = clr, ri
                                                       ro = r_mix, scai = SumScalariser(),
                                                       scao = SumScalariser()))
 herc_max = optimise(HierarchicalEqualRiskContribution(; opt = opt, cle = clr, ri = r_mix,
-                                                      ro = r_mix, scai = MaxScalariser(),
-                                                      scao = MaxScalariser()))
+                                                      ro = r_mix,
+                                                      scai = MaximumScalariser(),
+                                                      scao = MaximumScalariser()))
 herc_min = optimise(HierarchicalEqualRiskContribution(; opt = opt, cle = clr, ri = r_mix,
-                                                      ro = r_mix, scai = MinScalariser(),
-                                                      scao = MinScalariser()))
+                                                      ro = r_mix,
+                                                      scai = MinimumScalariser(),
+                                                      scao = MinimumScalariser()))
 herc_lse = optimise(HierarchicalEqualRiskContribution(; opt = opt, cle = clr, ri = r_mix,
                                                       ro = r_mix,
                                                       scai = LogSumExpScalariser(;

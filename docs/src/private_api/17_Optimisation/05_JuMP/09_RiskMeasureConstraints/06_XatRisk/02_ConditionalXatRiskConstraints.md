@@ -8,4 +8,6 @@ Description = "Conditional XatRisk Constraints, private API of PortfolioOptimise
 set_worst_loss_constraints!
 set_conditional_risk_constraints!
 set_dr_conditional_risk_constraints!
+set_dr_conditional_compact_constraints!
+set_dr_conditional_cone_constraints!
 ```

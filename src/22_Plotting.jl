@@ -296,7 +296,7 @@ Plot the risk contribution of each asset as a bar chart.
 
 The bars are [`risk_contribution`](@ref) of `w`, rescaled to shares when `percentage` is `true`, and a horizontal line marks their mean when `erc` is `true`. [`plot_composition`](@ref) draws the bars, so an `N` that truncates keeps the order of the asset axis and adds an `Others` bar. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-The bars decompose **one** number, the scalarised aggregate of `r`, so they sum to the aggregate and not to any one element. Under [`MaxScalariser`](@ref) and [`MinScalariser`](@ref) the decomposition is exact only where the argmax is **unique**. At a near tie between two scaled measures the subgradient is a set, and the bars are one admissible answer of several.
+The bars decompose **one** number, the scalarised aggregate of `r`, so they sum to the aggregate and not to any one element. Under [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref) the decomposition is exact only where the argmax is **unique**. At a near tie between two scaled measures the subgradient is a set, and the bars are one admissible answer of several.
 
 The method that takes a fold reads the target weights of the fold and the asset returns that its Held Weights record kept, and it settles the fee against the length of the fold, as [`predict`](@ref) did. Under a Weight Drift the bars are exact to **first order in the drift** only, for the reason [`risk_contribution`](@ref) states. A fold whose scheme set neither `wd` nor a `DriftedWeights` source keeps no record and so no asset returns.
 
@@ -646,7 +646,7 @@ Plot a scatter of two or three measures over a collection of portfolios, coloure
 
 Each point is one portfolio. Its coordinates are [`expected_risk`](@ref) of `x`, `y` and `z`, and its colour is [`expected_risk`](@ref) of `c`. The default colour is the ratio of the return of `x` to its risk. When `factory` is `true`, [`factory`](@ref) binds each measure to the prior and to `slv` first. The prediction arity reads the return series that the fold kept, so its defaults are measures that read a series: [`ConditionalValueatRisk`](@ref), [`MeanReturn`](@ref) and [`MeanReturnRiskRatio`](@ref). A prediction and a walk-forward path draw one point, and a population draws one point per member. With `plt`, the arity draws into that plot. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. The figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a wrapper, [`ExpectedReturnRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref) or [`NonOptimisationRiskRatio`](@ref), and each axis can name its own. Those wrappers are all ratios, so the figure cannot apply a [`MaxScalariser`](@ref) to a **plain** vector of risks. Scalarise the vector with [`expected_risk`](@ref) and plot the numbers for that.
+Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. The figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a wrapper, [`ExpectedReturnRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref) or [`NonOptimisationRiskRatio`](@ref), and each axis can name its own. Those wrappers are all ratios, so the figure cannot apply a [`MaximumScalariser`](@ref) to a **plain** vector of risks. Scalarise the vector with [`expected_risk`](@ref) and plot the numbers for that.
 
 The figure reduces the data once, before it binds and scores the measures, with the reduction that [`expected_risk`](@ref) does. A Prior Result is reduced to the Investable Mask, and the gaps of a [`ReturnsResult`](@ref) become zero through [`filter_held_gaps`](@ref). So one message names a held asset or a Held Gap for all the axes, and the result arity gives one for each result. A prediction arity is finite already, because the fold set the Held Gap to zero once in [`predict`](@ref).
 
@@ -1829,7 +1829,7 @@ Each point is [`expected_risk`](@ref) of `x` and `y` for one portfolio, and its 
 
 A [`ReturnsResult`](@ref) in the second position is a tag and not data. Each result is scored against the prior it was fitted on, on its own investable universe, as [`plot_measures`](@ref) scores a vector of results. A prior in that position scores every portfolio against that one prior. The method that takes weights reads a [`ReturnsResult`](@ref) as data. The figure reduces the prior or the returns data once, before it binds and scores the measures, as [`plot_measures`](@ref) does, so one message names a held asset or a Held Gap for all the axes.
 
-Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. As in [`plot_measures`](@ref) the figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a ratio wrapper, so the figure cannot apply a [`MaxScalariser`](@ref) to a plain vector of risks. The order of the line and the two stars read the scalarised number, so a vector `x` orders the frontier by the aggregate and not by one measure. The axis label joins the element measures with `+`, whichever scalariser formed the number.
+Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. As in [`plot_measures`](@ref) the figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a ratio wrapper, so the figure cannot apply a [`MaximumScalariser`](@ref) to a plain vector of risks. The order of the line and the two stars read the scalarised number, so a vector `x` orders the frontier by the aggregate and not by one measure. The axis label joins the element measures with `+`, whichever scalariser formed the number.
 
 # Arguments
 
@@ -4171,7 +4171,7 @@ function plot_forecast_evaluation_summary end
         cfer::CovarianceForecastEvaluationResult;
         window::Integer = 50,
         diagnostics = (:mahalanobis, :diagonal, :bias),
-        step_weighting::AbstractStepWeighting = DofStepWeighting(),
+        step_weighting::AbstractStepWeighting = DegreesOfFreedomStepWeighting(),
         scored_steps::Bool = false,
         whole_windows::Bool = false,
         kwargs...
@@ -4181,7 +4181,7 @@ function plot_forecast_evaluation_summary end
         names = nothing,
         window::Integer = 50,
         diagnostics = (:mahalanobis, :diagonal, :bias),
-        step_weighting::AbstractStepWeighting = DofStepWeighting(),
+        step_weighting::AbstractStepWeighting = DegreesOfFreedomStepWeighting(),
         scored_steps::Bool = false,
         whole_windows::Bool = false,
         kwargs...

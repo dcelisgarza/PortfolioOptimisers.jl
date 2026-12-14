@@ -128,7 +128,7 @@ HierarchicalEqualRiskContribution
        │          │              │      │   alg ┼ FullMoment()
        │          │              │      │     w ┴ nothing
        │          │              │   mp ┼ MatrixProcessing
-       │          │              │      │     pdm ┼ Posdef
+       │          │              │      │     pdm ┼ PositiveDefinite
        │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
        │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
        │          │              │      │      dn ┼ nothing
@@ -160,7 +160,7 @@ HierarchicalEqualRiskContribution
        │         │      │   alg ┼ FullMoment()
        │         │      │     w ┴ nothing
        │         │   mp ┼ MatrixProcessing
-       │         │      │     pdm ┼ Posdef
+       │         │      │     pdm ┼ PositiveDefinite
        │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
        │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
        │         │      │      dn ┼ nothing
@@ -170,7 +170,7 @@ HierarchicalEqualRiskContribution
        │      de ┼ Distance
        │         │   power ┼ nothing
        │         │     alg ┴ CanonicalDistance()
-       │     alg ┼ HClustAlgorithm
+       │     alg ┼ HierarchicalClusteringAlgorithm
        │         │       linkage ┼ WardLinkage
        │         │               │   presquared ┴ Bool: false
        │         │   branchorder ┴ OptimalLeafOrder()
@@ -180,7 +180,7 @@ HierarchicalEqualRiskContribution
        │         │         │      alg ┼ StandardisedValue
        │         │         │          │   mv ┼ MeanValue
        │         │         │          │      │   w ┴ nothing
-       │         │         │          │   sv ┼ StdValue
+       │         │         │          │   sv ┼ StandardDeviationValue
        │         │         │          │      │           w ┼ nothing
        │         │         │          │      │   corrected ┴ Bool: true
        │         │         │   centre ┴ Bool: false
@@ -193,7 +193,7 @@ HierarchicalEqualRiskContribution
        │       sigma ┼ nothing
        │        chol ┼ nothing
        │          rc ┼ nothing
-       │         alg ┼ SquaredSOCRiskExpr()
+       │         alg ┼ SquaredSOCRiskExpression()
        │    mtx_sqrt ┼ EigenFallbackSquareRoot()
        │   ratio_alg ┼ SquareRootRatio()
        │      corner ┴ nothing
@@ -205,7 +205,7 @@ HierarchicalEqualRiskContribution
        │       sigma ┼ nothing
        │        chol ┼ nothing
        │          rc ┼ nothing
-       │         alg ┼ SquaredSOCRiskExpr()
+       │         alg ┼ SquaredSOCRiskExpression()
        │    mtx_sqrt ┼ EigenFallbackSquareRoot()
        │   ratio_alg ┼ SquareRootRatio()
        │      corner ┴ nothing
@@ -462,7 +462,7 @@ Where:
   - ``u_i``: The combined weight of asset ``i`` before the normalisation.
   - ``v_i``: Share of asset ``i`` in the weight of ``C``.
 
-The four cases are [`SumScalariser`](@ref), [`MaxScalariser`](@ref), [`MinScalariser`](@ref) and [`LogSumExpScalariser`](@ref). `nothing` takes the sum. Under a sum, ``\\boldsymbol{v}`` is the average of the ``\\boldsymbol{v}^{(k)}`` weighted by ``s_k``. A maximum or a minimum selects one measure by its total scaled unitary risk over ``C``, and ``\\boldsymbol{v}`` is that measure's ``\\boldsymbol{v}^{(k)}``. The shares sum to one under every scalariser, so the cluster keeps the weight that the split factors give it.
+The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref) and [`LogSumExpScalariser`](@ref). `nothing` takes the sum. Under a sum, ``\\boldsymbol{v}`` is the average of the ``\\boldsymbol{v}^{(k)}`` weighted by ``s_k``. A maximum or a minimum selects one measure by its total scaled unitary risk over ``C``, and ``\\boldsymbol{v}`` is that measure's ``\\boldsymbol{v}^{(k)}``. The shares sum to one under every scalariser, so the cluster keeps the weight that the split factors give it.
 
 # Arguments
 
@@ -494,8 +494,8 @@ function herc_intra_cluster_weights(sca::Union{Nothing, SumScalariser, LogSumExp
     end
     return u ./= sum(u)
 end
-function herc_intra_cluster_weights(sca::Union{MaxScalariser, MinScalariser}, rs::VecOptRM,
-                                    rkus::VecVecNum, cl::VecInt)
+function herc_intra_cluster_weights(sca::Union{MaximumScalariser, MinimumScalariser},
+                                    rs::VecOptRM, rkus::VecVecNum, cl::VecInt)
     k = scalarise(sca, pairs(rs); by = first) do (k, r)
         return (r.settings.scale * sum(view(rkus[k], cl)), k)
     end[2]

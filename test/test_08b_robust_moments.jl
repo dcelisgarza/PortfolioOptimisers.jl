@@ -2259,7 +2259,7 @@ end
         ce = SmythBrobyCovariance(; alg = SmythBroby1(), pdm = nothing)
         mu = vec(mean(ce.me, X; dims = 1))
         sd = vec(std(ce.ve, X; dims = 1))
-        as_is = PO.smythbroby(ce, X, mu, sd)
+        as_is = PO.smythbroby(ce, X, mu, sd, nothing)
         @test as_is == sb_reference(X, mu, sd)
 
         # The same reference with the gate CENTRED instead: `mu` is subtracted before the
@@ -2301,7 +2301,7 @@ end
         mu = vec(mean(ce.me, X; dims = 1))
         sd = vec(std(ce.ve, X; dims = 1))
         Xc, muc, sdc = copy(X), copy(mu), copy(sd)
-        pol = PO.SmythBrobyKernel(ce.alg, mu, sd, ce.c1, ce.c2, ce.c3, ce.n)
+        pol = PO.SmythBrobyKernel(ce.alg, mu, sd, ce.c1, ce.c2, ce.c3, ce.n, nothing)
 
         rho = Matrix{Float64}(undef, 4, 4)
         PO.gerber_comovement!(rho, ce.ex, X, pol)
@@ -2361,13 +2361,14 @@ end
         # `sb_add_*` fills exactly the slot its name says, and mutates nothing.
         zero_acc = sums()
         d = PO.sb_delta(1.5, 0.5, 2)
-        @test PO.sb_add_pos(SmythBroby1(), zero_acc, 1.5, 0.5, 2) == sums(; pos = d)
-        @test PO.sb_add_pos(SmythBrobyGerber1(), zero_acc, 1.5, 0.5, 2) ==
+        @test PO.sb_add_pos(SmythBroby1(), zero_acc, 1.5, 0.5, 2, 1) == sums(; pos = d)
+        @test PO.sb_add_pos(SmythBrobyGerber1(), zero_acc, 1.5, 0.5, 2, 1) ==
               sums(; pos = d, cpos = 1)
-        @test PO.sb_add_pos(SmythBrobyCount1(), zero_acc, 1.5, 0.5, 2) == sums(; cpos = 1)
-        @test PO.sb_add_neg(SmythBrobyGerber1(), zero_acc, 1.5, 0.5, 2) ==
+        @test PO.sb_add_pos(SmythBrobyCount1(), zero_acc, 1.5, 0.5, 2, 1) ==
+              sums(; cpos = 1)
+        @test PO.sb_add_neg(SmythBrobyGerber1(), zero_acc, 1.5, 0.5, 2, 1) ==
               sums(; neg = d, cneg = 1)
-        @test PO.sb_add_neutral(SmythBrobyGerber1(), zero_acc, 1.5, 0.5, 2) ==
+        @test PO.sb_add_neutral(SmythBrobyGerber1(), zero_acc, 1.5, 0.5, 2, 1) ==
               sums(; nn = d, cnn = 1)
         @test zero_acc == sums()
 
@@ -2375,7 +2376,7 @@ end
         # the fall-through, so its neutral score stays at zero and no reduction reads it.
         for a in (SmythBroby0(), SmythBroby2(), SmythBrobyGerber0(), SmythBrobyGerber2(),
                   SmythBrobyCount0(), SmythBrobyCount2())
-            @test PO.sb_add_neutral(a, zero_acc, 1.5, 0.5, 2) === zero_acc
+            @test PO.sb_add_neutral(a, zero_acc, 1.5, 0.5, 2, 1) === zero_acc
         end
     end
 
@@ -2518,7 +2519,7 @@ end
         # `comovement_unit_diagonal!` runs before `posdef!` because the repair keeps a zero
         # variance and its zero row and column. It never writes the one itself.
         A = [0.0 0.0 0.0; 0.0 1.0 0.5; 0.0 0.5 1.0]
-        PO.posdef!(Posdef(), A)
+        PO.posdef!(PositiveDefinite(), A)
         @test A[1, 1] == 0.0
         @test all(iszero, A[1, :])
         @test all(isfinite, A)
@@ -3028,7 +3029,7 @@ struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
         function rho(a, Xs)
             ce1 = GerberIQCovariance(; alg = a, pdm = nothing, decay = no_decay,
                                      sc = AssetVolatilityGerberIQScaler(), c = 0.1)
-            return PortfolioOptimisers.gerber_IQ(ce1, Xs, sd1)[1, 2]
+            return PortfolioOptimisers.gerber_IQ(ce1, Xs, sd1, nothing)[1, 2]
         end
         @test rho(Gerber0(), X1) == rho(Gerber0(), X0)
         @test rho(Gerber1(), X1) < rho(Gerber1(), X0)

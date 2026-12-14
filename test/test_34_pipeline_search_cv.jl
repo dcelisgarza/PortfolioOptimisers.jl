@@ -496,12 +496,12 @@
         vres = search_cross_validation(ppipe,
                                        GridSearchCrossValidation(["opt" => cands]; cv = cv,
                                                                  r = rv,
-                                                                 r_sca = MaxScalariser(),
+                                                                 r_sca = MaximumScalariser(),
                                                                  train_score = true), pr)
         vcres = search_cross_validation(pipe,
                                         GridSearchCrossValidation(["opt" => cands];
                                                                   cv = ccv, r = rv,
-                                                                  r_sca = MaxScalariser(),
+                                                                  r_sca = MaximumScalariser(),
                                                                   train_score = true), rd)
         for (i, c) in enumerate(cands)
             loop = cross_val_predict(Accessors.set(ppipe, pl, c), pr, cv)
@@ -517,7 +517,7 @@
         rres = search_cross_validation(ppipe,
                                        RandomisedSearchCrossValidation(["opt" => cands];
                                                                        cv = cv, r = rv,
-                                                                       r_sca = MaxScalariser(),
+                                                                       r_sca = MaximumScalariser(),
                                                                        n_iter = 2,
                                                                        seed = 1), pr)
         @test sort(vec(mean(rres.test_scores; dims = 1))) ==

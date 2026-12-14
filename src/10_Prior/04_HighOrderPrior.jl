@@ -602,7 +602,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     HighOrderPriorEstimator(;
-        pe::Onl{<:AbstractLowOrderPriorEstimator_A_F_AF} = EmpiricalPrior(),
+        pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = EmpiricalPrior(),
         kte::Option{<:CokurtosisEstimator} = Cokurtosis(;
             alg = FullMoment()
         ),
@@ -651,7 +651,7 @@ HighOrderPriorEstimator
         │              │      │   alg ┼ FullMoment()
         │              │      │     w ┴ nothing
         │              │   mp ┼ MatrixProcessing
-        │              │      │     pdm ┼ Posdef
+        │              │      │     pdm ┼ PositiveDefinite
         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │              │      │      dn ┼ nothing
@@ -667,7 +667,7 @@ HighOrderPriorEstimator
         │      me ┼ SimpleExpectedReturns
         │         │   w ┴ nothing
         │      mp ┼ MatrixProcessing
-        │         │     pdm ┼ Posdef
+        │         │     pdm ┼ PositiveDefinite
         │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │      dn ┼ nothing
@@ -681,7 +681,7 @@ HighOrderPriorEstimator
         │      me ┼ SimpleExpectedReturns
         │         │   w ┴ nothing
         │      mp ┼ MatrixProcessing
-        │         │     pdm ┼ Posdef
+        │         │     pdm ┼ PositiveDefinite
         │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │      dn ┼ nothing
@@ -697,7 +697,7 @@ HighOrderPriorEstimator
 # Related
 
   - [`AbstractHighOrderPriorEstimator`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A_F_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor`](@ref)
   - [`HighOrderPrior`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`CokurtosisEstimator`](@ref)
@@ -730,7 +730,7 @@ HighOrderPriorEstimator
     $(field_dict[:x_src_pe])
     """
     x_src
-    function HighOrderPriorEstimator(pe::Onl{<:AbstractLowOrderPriorEstimator_A_F_AF},
+    function HighOrderPriorEstimator(pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
                                      kte::Option{<:CokurtosisEstimator},
                                      ske::Option{<:CoskewnessEstimator},
                                      x_src::Option{<:AbstractReturnsSource})
@@ -740,7 +740,7 @@ HighOrderPriorEstimator
     end
 end
 function HighOrderPriorEstimator(;
-                                 pe::Onl{<:AbstractLowOrderPriorEstimator_A_F_AF} = EmpiricalPrior(),
+                                 pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = EmpiricalPrior(),
                                  kte::Option{<:CokurtosisEstimator} = Cokurtosis(;
                                                                                  alg = FullMoment()),
                                  ske::Option{<:CoskewnessEstimator} = Coskewness(;

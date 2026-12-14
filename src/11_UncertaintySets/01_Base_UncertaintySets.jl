@@ -204,7 +204,7 @@ To add a radius algorithm that the library can use, subtype `AbstractUncertainty
 
   - [`NormalKUncertaintyAlgorithm`](@ref)
   - [`GeneralKUncertaintyAlgorithm`](@ref)
-  - [`ChiSqKUncertaintyAlgorithm`](@ref)
+  - [`ChiSquaredKUncertaintyAlgorithm`](@ref)
   - [`k_ucs`](@ref)
   - [`k_norm_ball`](@ref)
 """
@@ -1211,9 +1211,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Computes the radius `k` of the ellipsoid from a sample, as the `1 - q` quantile of the Mahalanobis distances of the sampled estimation errors.
 
-The algorithm makes no assumption about the distribution. It reads the errors that the estimator sampled, from a parametric draw or from a bootstrap resample. [`ChiSqKUncertaintyAlgorithm`](@ref) and [`GeneralKUncertaintyAlgorithm`](@ref) give the radius in closed form.
+The algorithm makes no assumption about the distribution. It reads the errors that the estimator sampled, from a parametric draw or from a bootstrap resample. [`ChiSquaredKUncertaintyAlgorithm`](@ref) and [`GeneralKUncertaintyAlgorithm`](@ref) give the radius in closed form.
 
-The sample must be the estimation **error**, not the estimate. When the errors are normal, the squared Mahalanobis distance of a centred error has a chi-squared distribution. So this algorithm and [`ChiSqKUncertaintyAlgorithm`](@ref) compute one radius in two ways, and they agree to within the noise of the sample. That radius depends only on the dimension and the significance level. A sample of the raw estimates makes the distance **non-central**. The radius then increases with the non-centrality ``T \\hat{\\boldsymbol{\\mu}}^{\\intercal} \\hat{\\mathbf{\\Sigma}}^{-1} \\hat{\\boldsymbol{\\mu}}``, although it must measure only the estimation error.
+The sample must be the estimation **error**, not the estimate. When the errors are normal, the squared Mahalanobis distance of a centred error has a chi-squared distribution. So this algorithm and [`ChiSquaredKUncertaintyAlgorithm`](@ref) compute one radius in two ways, and they agree to within the noise of the sample. That radius depends only on the dimension and the significance level. A sample of the raw estimates makes the distance **non-central**. The radius then increases with the non-centrality ``T \\hat{\\boldsymbol{\\mu}}^{\\intercal} \\hat{\\mathbf{\\Sigma}}^{-1} \\hat{\\boldsymbol{\\mu}}``, although it must measure only the estimation error.
 
 The algorithm measures the distances against the shape matrix that it gets, not against the first shape of the estimator. [`ellipsoidal_set`](@ref) replaces the asymptotic covariance with its diagonal **before** it calls [`k_ucs`](@ref). So under the default `diagonal = true`, the radius is a quantile of the distances against the diagonal shape. The two radii are different, and neither shape always gives the larger radius.
 
@@ -1258,7 +1258,7 @@ NormalKUncertaintyAlgorithm
 
   - [`AbstractUncertaintyKAlgorithm`](@ref)
   - [`GeneralKUncertaintyAlgorithm`](@ref)
-  - [`ChiSqKUncertaintyAlgorithm`](@ref)
+  - [`ChiSquaredKUncertaintyAlgorithm`](@ref)
   - [`k_ucs`](@ref)
 
 # References
@@ -1283,7 +1283,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Computes the radius `k` of the ellipsoid as `sqrt((1 - q) / q)`, a closed form that holds for every distribution of the estimation errors.
 
-The radius is the factor ``\\kappa(\\epsilon)`` of Theorem 1 of [elghaoui2003](@cite), Equation 8, at ``\\epsilon = q``. It reads neither the data nor the shape matrix. The theorem bounds the worst-case value at risk over every distribution with a given mean and covariance. The radius comes from the one-sided Chebyshev inequality of Cantelli. So it holds for every distribution of the estimation errors that has the stated second moment. When the errors are normal, use [`ChiSqKUncertaintyAlgorithm`](@ref), because its radius is smaller there.
+The radius is the factor ``\\kappa(\\epsilon)`` of Theorem 1 of [elghaoui2003](@cite), Equation 8, at ``\\epsilon = q``. It reads neither the data nor the shape matrix. The theorem bounds the worst-case value at risk over every distribution with a given mean and covariance. The radius comes from the one-sided Chebyshev inequality of Cantelli. So it holds for every distribution of the estimation errors that has the stated second moment. When the errors are normal, use [`ChiSquaredKUncertaintyAlgorithm`](@ref), because its radius is smaller there.
 
 The guarantee is a bound in one direction, not a joint region for the full vector. It covers the scalar that a robust row bounds, which is the worst-case value of ``\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\mu}`` at the weights that the model selects. It holds with a probability of at least ``1 - q``. The chi-squared radius gives a joint confidence region for all entries together.
 
@@ -1303,7 +1303,7 @@ The inverse of the form is ``\\left(1 + k^{2}\\right)^{-1} = q``, which is the b
 
   - [`AbstractUncertaintyKAlgorithm`](@ref)
   - [`NormalKUncertaintyAlgorithm`](@ref)
-  - [`ChiSqKUncertaintyAlgorithm`](@ref)
+  - [`ChiSquaredKUncertaintyAlgorithm`](@ref)
   - [`k_ucs`](@ref)
 
 # References
@@ -1343,8 +1343,8 @@ Where:
 # Examples
 
 ```jldoctest
-julia> ChiSqKUncertaintyAlgorithm()
-ChiSqKUncertaintyAlgorithm()
+julia> ChiSquaredKUncertaintyAlgorithm()
+ChiSquaredKUncertaintyAlgorithm()
 ```
 
 # Related
@@ -1363,12 +1363,12 @@ ChiSqKUncertaintyAlgorithm()
   - $(ref_dict[:magnus1979]) Theorem 3.1 (vi).
   - $(ref_dict[:cajas2025]) Equation 11.23. $(ref_dict[:no_original_source])
 """
-struct ChiSqKUncertaintyAlgorithm <: AbstractUncertaintyKAlgorithm end
+struct ChiSquaredKUncertaintyAlgorithm <: AbstractUncertaintyKAlgorithm end
 """
     k_ucs(km::NormalKUncertaintyAlgorithm, q::Number, X::MatNum, sigma_X::MatNum,
           ::Integer)
     k_ucs(::GeneralKUncertaintyAlgorithm, q::Number, args...)
-    k_ucs(::ChiSqKUncertaintyAlgorithm, q::Number, ::Any, ::MatNum, df::Integer)
+    k_ucs(::ChiSquaredKUncertaintyAlgorithm, q::Number, ::Any, ::MatNum, df::Integer)
     k_ucs(type::Number, args...)
 
 Computes the radius `k` of an ellipsoidal uncertainty set at the significance level `q`.
@@ -1388,7 +1388,7 @@ Each of the first three methods does one procedure. The fourth method, `k_ucs(ty
 
  1. Return `sqrt((one(q) - q) / q)` as the radius. The method reads neither `X` nor `sigma_X`, so `args...` takes the two of them.
 
-[`ChiSqKUncertaintyAlgorithm`](@ref):
+[`ChiSquaredKUncertaintyAlgorithm`](@ref):
 
  1. Read the degrees of freedom from `df`, the dimension of the set.
  2. Return the square root of the `1 - q` chi-squared quantile at those degrees of freedom as the radius. The method runs no simulation, so it ignores the sample argument.
@@ -1399,7 +1399,7 @@ Each of the first three methods does one procedure. The fourth method, `k_ucs(ty
   - `q`: Significance level.
   - `X`: Matrix of estimation errors, with one row for each sample. **Every caller gives centred deviations, not levels.** Each row is a deviation from the point estimate, and the method cannot check it. A sample that is not centred makes the distance non-central, and makes the radius too large.
   - `sigma_X`: Shape matrix of the ellipsoid, against which the method measures the distances. It is ``N \\times N`` on the mean axis and ``N^{2} \\times N^{2}`` on the covariance axis. Under its default `diagonal = true`, [`ellipsoidal_set`](@ref) gives the diagonal of the asymptotic covariance. So the method takes the quantile against that diagonal, not against the full matrix.
-  - `df`: Dimension of the set, which [`ucs_dimension`](@ref) gives. [`ChiSqKUncertaintyAlgorithm`](@ref) needs it, because the side of the shape is too large on a full covariance shape, whose rank is ``N(N+1)/2``. [`NormalKUncertaintyAlgorithm`](@ref) ignores it, because its sampled distances contain the dimension. Every method takes it, as every method of [`k_norm_ball`](@ref) does.
+  - `df`: Dimension of the set, which [`ucs_dimension`](@ref) gives. [`ChiSquaredKUncertaintyAlgorithm`](@ref) needs it, because the side of the shape is too large on a full covariance shape, whose rank is ``N(N+1)/2``. [`NormalKUncertaintyAlgorithm`](@ref) ignores it, because its sampled distances contain the dimension. Every method takes it, as every method of [`k_norm_ball`](@ref) does.
   - `args...`: More arguments, which the algorithms that need no sample ignore.
   - `type`: The radius as a number.
 
@@ -1411,7 +1411,7 @@ Each of the first three methods does one procedure. The fourth method, `k_ucs(ty
 
   - [`NormalKUncertaintyAlgorithm`](@ref)
   - [`GeneralKUncertaintyAlgorithm`](@ref)
-  - [`ChiSqKUncertaintyAlgorithm`](@ref)
+  - [`ChiSquaredKUncertaintyAlgorithm`](@ref)
   - [`EllipsoidalUncertaintySetAlgorithm`](@ref)
   - [`ucs_dimension`](@ref)
 
@@ -1430,7 +1430,7 @@ end
 function k_ucs(::GeneralKUncertaintyAlgorithm, q::Number, args...)
     return sqrt((one(q) - q) / q)
 end
-function k_ucs(::ChiSqKUncertaintyAlgorithm, q::Number, ::Any, ::MatNum, df::Integer)
+function k_ucs(::ChiSquaredKUncertaintyAlgorithm, q::Number, ::Any, ::MatNum, df::Integer)
     # The sample and the shape are unused, because the radius reads the dimension alone.
     return sqrt(Distributions.cquantile(Distributions.Chisq(df), q))
 end
@@ -1451,7 +1451,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     EllipsoidalUncertaintySetAlgorithm(;
-        method::Num_UcSK = ChiSqKUncertaintyAlgorithm(),
+        method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
         diagonal::Bool = true
     ) -> EllipsoidalUncertaintySetAlgorithm
 
@@ -1463,7 +1463,7 @@ $(DocStringExtensions.FIELDS)
 ```jldoctest
 julia> EllipsoidalUncertaintySetAlgorithm()
 EllipsoidalUncertaintySetAlgorithm
-    method ┼ ChiSqKUncertaintyAlgorithm()
+    method ┼ ChiSquaredKUncertaintyAlgorithm()
   diagonal ┴ Bool: true
 ```
 
@@ -1493,7 +1493,7 @@ EllipsoidalUncertaintySetAlgorithm
     end
 end
 function EllipsoidalUncertaintySetAlgorithm(;
-                                            method::Num_UcSK = ChiSqKUncertaintyAlgorithm(),
+                                            method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
                                             diagonal::Bool = true)::EllipsoidalUncertaintySetAlgorithm
     return EllipsoidalUncertaintySetAlgorithm(method, diagonal)
 end
@@ -1513,7 +1513,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     NormBallUncertaintySetAlgorithm(;
-        method::Num_UcSK = ChiSqKUncertaintyAlgorithm(),
+        method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
         diagonal::Bool = true,
         p::Number = 2,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot()
@@ -1530,7 +1530,7 @@ The keywords are the fields of the struct.
 ```jldoctest
 julia> NormBallUncertaintySetAlgorithm()
 NormBallUncertaintySetAlgorithm
-    method ┼ ChiSqKUncertaintyAlgorithm()
+    method ┼ ChiSquaredKUncertaintyAlgorithm()
   diagonal ┼ Bool: true
          p ┼ Int64: 2
   mtx_sqrt ┴ EigenFallbackSquareRoot()
@@ -1578,7 +1578,8 @@ NormBallUncertaintySetAlgorithm
                                                                                   mtx_sqrt)
     end
 end
-function NormBallUncertaintySetAlgorithm(; method::Num_UcSK = ChiSqKUncertaintyAlgorithm(),
+function NormBallUncertaintySetAlgorithm(;
+                                         method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
                                          diagonal::Bool = true, p::Number = 2,
                                          mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::NormBallUncertaintySetAlgorithm
     return NormBallUncertaintySetAlgorithm(method, diagonal, p, mtx_sqrt)
@@ -2160,7 +2161,7 @@ Where:
 
 # Related
 
-  - [`ChiSqKUncertaintyAlgorithm`](@ref)
+  - [`ChiSquaredKUncertaintyAlgorithm`](@ref)
   - [`k_ucs`](@ref)
   - [`k_norm_ball`](@ref)
   - [`ellipsoidal_set`](@ref)
@@ -2235,7 +2236,7 @@ end
 
 export ucs, mu_ucs, sigma_ucs, BoxUncertaintySetAlgorithm, BoxUncertaintySet,
        NormalKUncertaintyAlgorithm, GeneralKUncertaintyAlgorithm,
-       ChiSqKUncertaintyAlgorithm, EllipsoidalUncertaintySetAlgorithm,
+       ChiSquaredKUncertaintyAlgorithm, EllipsoidalUncertaintySetAlgorithm,
        NormBallUncertaintySetAlgorithm, EllipsoidalUncertaintySet, SigmaUncertaintySetClass,
        MuUncertaintySetClass, AbstractUncertaintyEpsAlgorithm
 public AbstractUncertaintySetEstimator, AbstractPriorUncertaintySetEstimator,

@@ -135,7 +135,7 @@ The factor list holds four members.
     gives one factor per currency, with an exposure of one on the asset's own currency. `base = "USD"`
     gives the dollar no factor. Each factor return is the column of `rd.E` that the currency names.
   - `"oil"` is an [`ObservedExposure`](@ref). The exposure of each asset is its
-    [`EWMacroSensitivity`](@ref) to the `"OIL"` column of `rd.E`, a beta on oil after the market is
+    [`ExpWeightedMacroSensitivity`](@ref) to the `"OIL"` column of `rd.E`, a beta on oil after the market is
     removed. The factor return is the same `"OIL"` column.
 
 The fit estimates the market and size returns from the returns that are left after it subtracts the
@@ -143,7 +143,9 @@ currency and oil factors.
 =#
 
 style(d) = CompositeExposure(; descriptors = [d], family = "style")
-oil_sensitivity = CompositeExposure(; descriptors = [EWMacroSensitivity(; series = "OIL")],
+oil_sensitivity = CompositeExposure(;
+                                    descriptors = [ExpWeightedMacroSensitivity(;
+                                                                               series = "OIL")],
                                     outlier = nothing, scoring = nothing, family = "macro")
 factors = ["market" => ConstantExposure(), "size" => style(LogMarketCap()),
            "currency" => CurrencyExposure(; base = "USD"),

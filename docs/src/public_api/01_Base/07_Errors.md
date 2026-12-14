@@ -17,7 +17,7 @@ PropertyPathError
 ConflictingArgumentError
 ObservationWeightsError
 NonPositiveWealthError
-PosdefRepairError
+PositiveDefiniteRepairError
 DistanceReaderRefusalError
 NoInvestableAssetError
 SingularFitError

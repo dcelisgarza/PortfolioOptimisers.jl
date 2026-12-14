@@ -161,8 +161,8 @@ end
         base = grid_config("Base", rd)
         ccy = grid_config("Currency", rd)
         msens = "msens" => CompositeExposure(;
-                                             descriptors = [EWMacroSensitivity(; series = "MACRO",
-                                                                               half_life = 10)],
+                                             descriptors = [ExpWeightedMacroSensitivity(; series = "MACRO",
+                                                                                        half_life = 10)],
                                              outlier = nothing, scoring = nothing, family = "msens")
         # An observed member over a Descriptor of the returns reads the returns net of the
         # Currency Factors, a second derived series.

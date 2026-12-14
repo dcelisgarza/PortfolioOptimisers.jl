@@ -244,7 +244,7 @@ Each subtype minimises a sum of squares of the OWA weights. The parameter `T` is
 """
 abstract type SquaredOrderedWeightsArrayAlgorithm{T} <: AbstractOrderedWeightsArrayAlgorithm end
 """
-    const UnionAllSOCRiskExpr = Union{SquaredSOCRiskExpr, RSOCRiskExpr, SOCRiskExpr}
+    const UnionAllSOCRiskExpression = Union{SquaredSOCRiskExpression, RSOCRiskExpression, SOCRiskExpression}
 
 The three conic encodings of the objective of a [`SquaredOrderedWeightsArrayAlgorithm`](@ref).
 
@@ -252,41 +252,42 @@ The three conic encodings of the objective of a [`SquaredOrderedWeightsArrayAlgo
 
 # Related
 
-  - [`SquaredSOCRiskExpr`](@ref)
-  - [`RSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
-  - [`UnionSOCRiskExpr`](@ref)
-  - [`UnionRSOCSOCRiskExpr`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
+  - [`RSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
+  - [`UnionSOCRiskExpression`](@ref)
+  - [`UnionRSOCSOCRiskExpression`](@ref)
 """
-const UnionAllSOCRiskExpr = Union{SquaredSOCRiskExpr, RSOCRiskExpr, SOCRiskExpr}
+const UnionAllSOCRiskExpression = Union{SquaredSOCRiskExpression, RSOCRiskExpression,
+                                        SOCRiskExpression}
 """
-    const UnionSOCRiskExpr = Union{SquaredSOCRiskExpr, SOCRiskExpr}
+    const UnionSOCRiskExpression = Union{SquaredSOCRiskExpression, SOCRiskExpression}
 
 The encodings that bound the objective norm with one second-order cone.
 
-The methods of [`owa_l_moment_crm`](@ref) for these encodings write the row `t ≥ ‖v‖₂`. [`RSOCRiskExpr`](@ref) is not a member, because it writes a rotated cone.
+The methods of [`owa_l_moment_crm`](@ref) for these encodings write the row `t ≥ ‖v‖₂`. [`RSOCRiskExpression`](@ref) is not a member, because it writes a rotated cone.
 
 # Related
 
-  - [`SquaredSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
-  - [`UnionAllSOCRiskExpr`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
+  - [`UnionAllSOCRiskExpression`](@ref)
 """
-const UnionSOCRiskExpr = Union{SquaredSOCRiskExpr, SOCRiskExpr}
+const UnionSOCRiskExpression = Union{SquaredSOCRiskExpression, SOCRiskExpression}
 """
-    const UnionRSOCSOCRiskExpr = Union{RSOCRiskExpr, SOCRiskExpr}
+    const UnionRSOCSOCRiskExpression = Union{RSOCRiskExpression, SOCRiskExpression}
 
 The encodings whose objective is linear in the cone variable `t`.
 
-[`owa_l_moment_crm_sumsq_obj`](@ref) minimises `so * t` for these encodings. [`SquaredSOCRiskExpr`](@ref) is not a member, because it minimises `so * t^2`.
+[`owa_l_moment_crm_sumsq_obj`](@ref) minimises `so * t` for these encodings. [`SquaredSOCRiskExpression`](@ref) is not a member, because it minimises `so * t^2`.
 
 # Related
 
-  - [`RSOCRiskExpr`](@ref)
-  - [`SOCRiskExpr`](@ref)
-  - [`UnionAllSOCRiskExpr`](@ref)
+  - [`RSOCRiskExpression`](@ref)
+  - [`SOCRiskExpression`](@ref)
+  - [`UnionAllSOCRiskExpression`](@ref)
 """
-const UnionRSOCSOCRiskExpr = Union{RSOCRiskExpr, SOCRiskExpr}
+const UnionRSOCSOCRiskExpression = Union{RSOCRiskExpression, SOCRiskExpression}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -294,7 +295,7 @@ Selects the smoothest OWA weights in the L-moment programme of [`OWAJuMP`](@ref)
 
 The objective is the sum of the squared differences of adjacent OWA weights, so the weights change little from one order statistic to the next. Use [`MinimumSumSquares`](@ref) to keep the weights small instead.
 
-`alg` selects the conic encoding of the objective, not the problem. [`SOCRiskExpr`](@ref) minimises ``\\lVert \\boldsymbol{\\theta}_{2:T} - \\boldsymbol{\\theta}_{1:T-1} \\rVert_{2}``, and [`SquaredSOCRiskExpr`](@ref) and [`RSOCRiskExpr`](@ref) minimise its square. The square root is strictly increasing, so the three encodings give one minimiser and return the same OWA weights to solver tolerance. In [`SecondMomentFormulation`](@ref), `alg` changes the units of the reported risk instead.
+`alg` selects the conic encoding of the objective, not the problem. [`SOCRiskExpression`](@ref) minimises ``\\lVert \\boldsymbol{\\theta}_{2:T} - \\boldsymbol{\\theta}_{1:T-1} \\rVert_{2}``, and [`SquaredSOCRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref) minimise its square. The square root is strictly increasing, so the three encodings give one minimiser and return the same OWA weights to solver tolerance. In [`SecondMomentFormulation`](@ref), `alg` changes the units of the reported risk instead.
 
 Equation 15 of [owa2](@cite) prints a maximum of this sum. The library minimises it, which is the convex problem that the name of the type states.
 
@@ -328,7 +329,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MinimumSquaredDistance(;
-        alg::UnionAllSOCRiskExpr = SOCRiskExpr(),
+        alg::UnionAllSOCRiskExpression = SOCRiskExpression(),
     ) -> MinimumSquaredDistance
 
 Keywords correspond to the struct's fields.
@@ -338,7 +339,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> MinimumSquaredDistance()
 MinimumSquaredDistance
-  alg ┴ SOCRiskExpr()
+  alg ┴ SOCRiskExpression()
 ```
 
 # Related
@@ -357,12 +358,12 @@ struct MinimumSquaredDistance{__T_alg} <: SquaredOrderedWeightsArrayAlgorithm{__
     $(field_dict[:alg])
     """
     alg::__T_alg
-    function MinimumSquaredDistance(alg::UnionAllSOCRiskExpr)
+    function MinimumSquaredDistance(alg::UnionAllSOCRiskExpression)
         return new{typeof(alg)}(alg)
     end
 end
 function MinimumSquaredDistance(;
-                                alg::UnionAllSOCRiskExpr = SOCRiskExpr())::MinimumSquaredDistance
+                                alg::UnionAllSOCRiskExpression = SOCRiskExpression())::MinimumSquaredDistance
     return MinimumSquaredDistance(alg)
 end
 """
@@ -372,7 +373,7 @@ Selects the OWA weights of least sum of squares in the L-moment programme of [`O
 
 The objective is a ridge penalty on the OWA weights, so the solution spreads the weight mass over the order statistics and does not concentrate it. Use [`MinimumSquaredDistance`](@ref) to make the weights change smoothly instead.
 
-`alg` selects the conic encoding of the objective, not the problem. [`SOCRiskExpr`](@ref) minimises ``\\lVert \\boldsymbol{\\theta} \\rVert_{2}``, and [`SquaredSOCRiskExpr`](@ref) and [`RSOCRiskExpr`](@ref) minimise its square. The square root is strictly increasing, so the three encodings give one minimiser and return the same OWA weights to solver tolerance. In [`SecondMomentFormulation`](@ref), `alg` changes the units of the reported risk instead.
+`alg` selects the conic encoding of the objective, not the problem. [`SOCRiskExpression`](@ref) minimises ``\\lVert \\boldsymbol{\\theta} \\rVert_{2}``, and [`SquaredSOCRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref) minimise its square. The square root is strictly increasing, so the three encodings give one minimiser and return the same OWA weights to solver tolerance. In [`SecondMomentFormulation`](@ref), `alg` changes the units of the reported risk instead.
 
 # Mathematical definition
 
@@ -404,7 +405,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MinimumSumSquares(;
-        alg::UnionAllSOCRiskExpr = SOCRiskExpr(),
+        alg::UnionAllSOCRiskExpression = SOCRiskExpression(),
     ) -> MinimumSumSquares
 
 Keywords correspond to the struct's fields.
@@ -414,7 +415,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> MinimumSumSquares()
 MinimumSumSquares
-  alg ┴ SOCRiskExpr()
+  alg ┴ SOCRiskExpression()
 ```
 
 # Related
@@ -433,11 +434,12 @@ struct MinimumSumSquares{__T_alg} <: SquaredOrderedWeightsArrayAlgorithm{__T_alg
     $(field_dict[:alg])
     """
     alg::__T_alg
-    function MinimumSumSquares(alg::UnionAllSOCRiskExpr)
+    function MinimumSumSquares(alg::UnionAllSOCRiskExpression)
         return new{typeof(alg)}(alg)
     end
 end
-function MinimumSumSquares(; alg::UnionAllSOCRiskExpr = SOCRiskExpr())::MinimumSumSquares
+function MinimumSumSquares(;
+                           alg::UnionAllSOCRiskExpression = SOCRiskExpression())::MinimumSumSquares
     return MinimumSumSquares(alg)
 end
 """
@@ -944,10 +946,10 @@ For an [`OWAJuMP`](@ref) `method`:
 
 Every row is registered under no name. Under [`MaximumEntropy`](@ref) the method adds no row, and [`owa_l_moment_crm_entropy`](@ref) adds the cone rows of the entropy.
 
-  - Under [`MinimumSquaredDistance`](@ref) with [`SOCRiskExpr`](@ref) or [`SquaredSOCRiskExpr`](@ref): ``(s_c t,\\, s_c \\boldsymbol{d}) \\in \\mathcal{K}_{2}``, which states ``t \\geq \\lVert \\boldsymbol{d} \\rVert_{2}``.
-  - Under [`MinimumSquaredDistance`](@ref) with [`RSOCRiskExpr`](@ref): ``(s_c t,\\, s_c / 2,\\, s_c \\boldsymbol{d}) \\in \\mathcal{Q}_{r}``, which states ``t \\geq \\lVert \\boldsymbol{d} \\rVert_{2}^{2}``.
-  - Under [`MinimumSumSquares`](@ref) with [`SOCRiskExpr`](@ref) or [`SquaredSOCRiskExpr`](@ref): ``(s_c t,\\, s_c \\boldsymbol{\\theta}) \\in \\mathcal{K}_{2}``, which states ``t \\geq \\lVert \\boldsymbol{\\theta} \\rVert_{2}``.
-  - Under [`MinimumSumSquares`](@ref) with [`RSOCRiskExpr`](@ref): ``(s_c t,\\, s_c / 2,\\, s_c \\boldsymbol{\\theta}) \\in \\mathcal{Q}_{r}``, which states ``t \\geq \\lVert \\boldsymbol{\\theta} \\rVert_{2}^{2}``.
+  - Under [`MinimumSquaredDistance`](@ref) with [`SOCRiskExpression`](@ref) or [`SquaredSOCRiskExpression`](@ref): ``(s_c t,\\, s_c \\boldsymbol{d}) \\in \\mathcal{K}_{2}``, which states ``t \\geq \\lVert \\boldsymbol{d} \\rVert_{2}``.
+  - Under [`MinimumSquaredDistance`](@ref) with [`RSOCRiskExpression`](@ref): ``(s_c t,\\, s_c / 2,\\, s_c \\boldsymbol{d}) \\in \\mathcal{Q}_{r}``, which states ``t \\geq \\lVert \\boldsymbol{d} \\rVert_{2}^{2}``.
+  - Under [`MinimumSumSquares`](@ref) with [`SOCRiskExpression`](@ref) or [`SquaredSOCRiskExpression`](@ref): ``(s_c t,\\, s_c \\boldsymbol{\\theta}) \\in \\mathcal{K}_{2}``, which states ``t \\geq \\lVert \\boldsymbol{\\theta} \\rVert_{2}``.
+  - Under [`MinimumSumSquares`](@ref) with [`RSOCRiskExpression`](@ref): ``(s_c t,\\, s_c / 2,\\, s_c \\boldsymbol{\\theta}) \\in \\mathcal{Q}_{r}``, which states ``t \\geq \\lVert \\boldsymbol{\\theta} \\rVert_{2}^{2}``.
 
 Where:
 
@@ -1097,8 +1099,8 @@ Set the objective of a [`SquaredOrderedWeightsArrayAlgorithm`](@ref) programme o
 
 ## Objective
 
-  - Under [`SOCRiskExpr`](@ref) or [`RSOCRiskExpr`](@ref): `Min` of ``s_o t``.
-  - Under [`SquaredSOCRiskExpr`](@ref): `Min` of ``s_o t^{2}``, because the cone row of the caller bounds ``t`` by a norm, not by its square.
+  - Under [`SOCRiskExpression`](@ref) or [`RSOCRiskExpression`](@ref): `Min` of ``s_o t``.
+  - Under [`SquaredSOCRiskExpression`](@ref): `Min` of ``s_o t^{2}``, because the cone row of the caller bounds ``t`` by a norm, not by its square.
 
 Where:
 
@@ -1127,21 +1129,21 @@ Where:
   - $(ref_dict[:owa2])
 """
 function owa_l_moment_crm_sumsq_obj(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                                    <:SquaredOrderedWeightsArrayAlgorithm{<:UnionRSOCSOCRiskExpr}},
+                                                    <:SquaredOrderedWeightsArrayAlgorithm{<:UnionRSOCSOCRiskExpression}},
                                     model::JuMP.Model)
     so = owa_objective_scale(method.so, method.alg)
     t = model[:t]
     JuMP.@objective(model, Min, so * t)
 end
 function owa_l_moment_crm_sumsq_obj(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                                    <:SquaredOrderedWeightsArrayAlgorithm{<:SquaredSOCRiskExpr}},
+                                                    <:SquaredOrderedWeightsArrayAlgorithm{<:SquaredSOCRiskExpression}},
                                     model::JuMP.Model)
     so = owa_objective_scale(method.so, method.alg)
     t = model[:t]
     JuMP.@objective(model, Min, so * t^2)
 end
 function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                          <:MinimumSquaredDistance{<:UnionSOCRiskExpr}},
+                                          <:MinimumSquaredDistance{<:UnionSOCRiskExpression}},
                           weights::MatNum)
     sc = owa_constraint_scale(method.sc, method.alg)
     model = owa_model_setup(method, weights)
@@ -1154,7 +1156,7 @@ function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
     return owa_model_solve(model, method, weights)
 end
 function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                          <:MinimumSquaredDistance{<:RSOCRiskExpr}},
+                                          <:MinimumSquaredDistance{<:RSOCRiskExpression}},
                           weights::MatNum)
     sc = owa_constraint_scale(method.sc, method.alg)
     model = owa_model_setup(method, weights)
@@ -1167,7 +1169,7 @@ function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
     return owa_model_solve(model, method, weights)
 end
 function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                          <:MinimumSumSquares{<:UnionSOCRiskExpr}},
+                                          <:MinimumSumSquares{<:UnionSOCRiskExpression}},
                           weights::MatNum)
     sc = owa_constraint_scale(method.sc, method.alg)
     model = owa_model_setup(method, weights)
@@ -1178,7 +1180,7 @@ function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
     return owa_model_solve(model, method, weights)
 end
 function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                          <:MinimumSumSquares{<:RSOCRiskExpr}},
+                                          <:MinimumSumSquares{<:RSOCRiskExpression}},
                           weights::MatNum)
     sc = owa_constraint_scale(method.sc, method.alg)
     model = owa_model_setup(method, weights)
@@ -1644,7 +1646,7 @@ The vector weights the largest return by ``1`` and the smallest by ``-1``, so th
 
 !!! note
 
-    Under [`ApproxOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than the two tails of `OrderedWeightsArrayRange(; w1 = owa_wr)`, which [`OWA_RG`](@ref) builds. In a minimum-risk [`MeanRisk`](@ref) on seeded returns with ``T = 100`` and ``N = 8``, the fused optimum has an exact risk 9.6 % above the exact optimum, and the two tails reach the exact optimum. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
+    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than the two tails of `OrderedWeightsArrayRange(; w1 = owa_wr)`, which [`OWA_RG`](@ref) builds. In a minimum-risk [`MeanRisk`](@ref) on seeded returns with ``T = 100`` and ``N = 8``, the fused optimum has an exact risk 9.6 % above the exact optimum, and the two tails reach the exact optimum. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
 
 # Mathematical definition
 
@@ -1700,7 +1702,7 @@ The vector is the loss-tail vector at level `alpha` less the reversed loss-tail 
 
 !!! note
 
-    Under [`ApproxOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than the two tails of an [`OrderedWeightsArrayRange`](@ref), which [`OWA_CVaR_RG`](@ref) builds. In a minimum-risk [`MeanRisk`](@ref) on seeded returns with ``T = 100``, ``N = 8`` and ``\\alpha = \\beta = 0.05``, the fused optimum has an exact risk 4.6 % above the exact optimum, and the two tails reach the exact optimum. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
+    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than the two tails of an [`OrderedWeightsArrayRange`](@ref), which [`OWA_CVaR_RG`](@ref) builds. In a minimum-risk [`MeanRisk`](@ref) on seeded returns with ``T = 100``, ``N = 8`` and ``\\alpha = \\beta = 0.05``, the fused optimum has an exact risk 4.6 % above the exact optimum, and the two tails reach the exact optimum. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
 
 # Mathematical definition
 
@@ -1755,7 +1757,7 @@ The vector is the loss-tail vector of [`owa_wcvar`](@ref) at `alphas` and `weigh
 
 !!! note
 
-    Under [`ApproxOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than an [`OrderedWeightsArrayRange`](@ref) with `w1 = T -> owa_wcvar(T, alphas, weights_a)` and `w2 = reverse ∘ (T -> owa_wcvar(T, betas, weights_b))`. The note of [`owa_cvarrg`](@ref) gives the measured gap of the same mechanism. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
+    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than an [`OrderedWeightsArrayRange`](@ref) with `w1 = T -> owa_wcvar(T, alphas, weights_a)` and `w2 = reverse ∘ (T -> owa_wcvar(T, betas, weights_b))`. The note of [`owa_cvarrg`](@ref) gives the measured gap of the same mechanism. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
 
 # Mathematical definition
 
@@ -1815,7 +1817,7 @@ The vector is the tail Gini vector of [`owa_tg`](@ref) at `alpha_i`, `alpha` and
 
 !!! note
 
-    Under [`ApproxOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than the two tails of an [`OrderedWeightsArrayRange`](@ref), which [`OWA_TG_RG`](@ref) builds. In a minimum-risk [`MeanRisk`](@ref) on seeded returns with ``T = 100``, ``N = 8`` and the default levels, the fused optimum has an exact risk 2.1 % above the exact optimum, and the two tails come to 0.2 % above it. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
+    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than the two tails of an [`OrderedWeightsArrayRange`](@ref), which [`OWA_TG_RG`](@ref) builds. In a minimum-risk [`MeanRisk`](@ref) on seeded returns with ``T = 100``, ``N = 8`` and the default levels, the fused optimum has an exact risk 2.1 % above the exact optimum, and the two tails come to 0.2 % above it. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
 
 # Mathematical definition
 
@@ -2112,13 +2114,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the JuMP encodings of an OWA risk measure.
 
-The OWA risk sorts the returns, and a convex programme cannot sort its variables. [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref) encode the sort exactly, at two different costs. [`ApproxOrderedWeightsArray`](@ref) drops the sort and gives an upper bound. The functor of the measure sorts the returns itself and does not read the formulation.
+The OWA risk sorts the returns, and a convex programme cannot sort its variables. [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref) encode the sort exactly, at two different costs. [`ApproximateOrderedWeightsArray`](@ref) drops the sort and gives an upper bound. The functor of the measure sorts the returns itself and does not read the formulation.
 
 # Related
 
   - [`ExactOrderedWeightsArray`](@ref)
   - [`SortingNetworkOrderedWeightsArray`](@ref)
-  - [`ApproxOrderedWeightsArray`](@ref)
+  - [`ApproximateOrderedWeightsArray`](@ref)
   - [`OrderedWeightsArray`](@ref)
   - [`OrderedWeightsArrayRange`](@ref)
 
@@ -2135,7 +2137,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Encodes the exact OWA risk with the linear programme that sorts the sample.
 
-The programme is the dual of the assignment problem that pairs each weight with an order statistic. So it sorts the sample inside the model, and the sort costs `T^2` rows. It adds two vector variables `a` and `b` of length `T` and the `T × T` block of rows ``y_{i} w_{j} \\leq a_{j} + b_{i}``, and the risk is ``\\sum_{t} (a_{t} + b_{t})``. The method of [`set_risk_constraints!`](@ref) for this formulation states the model. For a long sample, [`SortingNetworkOrderedWeightsArray`](@ref) gives the same exact risk at ``O(T \\log^{2} T)`` rows, and [`ApproxOrderedWeightsArray`](@ref) gives an upper bound at a lower cost.
+The programme is the dual of the assignment problem that pairs each weight with an order statistic. So it sorts the sample inside the model, and the sort costs `T^2` rows. It adds two vector variables `a` and `b` of length `T` and the `T × T` block of rows ``y_{i} w_{j} \\leq a_{j} + b_{i}``, and the risk is ``\\sum_{t} (a_{t} + b_{t})``. The method of [`set_risk_constraints!`](@ref) for this formulation states the model. For a long sample, [`SortingNetworkOrderedWeightsArray`](@ref) gives the same exact risk at ``O(T \\log^{2} T)`` rows, and [`ApproximateOrderedWeightsArray`](@ref) gives an upper bound at a lower cost.
 
 The programme pairs the largest weight with the largest sorted return, so it attains ``\\mathrm{sort}(\\boldsymbol{\\omega})^{\\intercal} \\mathrm{sort}(\\hat{\\boldsymbol{r}})``. This is the OWA risk when, and only when, the weight vector is nondecreasing, which is also the condition for the risk measure to be convex. Every weight builder in this package returns such a vector. The programme sorts a weight vector that is out of order, so the model and the functor then disagree.
 
@@ -2143,7 +2145,7 @@ The programme pairs the largest weight with the largest sorted return, so it att
 
   - [`OrderedWeightsArrayFormulation`](@ref)
   - [`SortingNetworkOrderedWeightsArray`](@ref)
-  - [`ApproxOrderedWeightsArray`](@ref)
+  - [`ApproximateOrderedWeightsArray`](@ref)
   - [`OrderedWeightsArray`](@ref)
   - [`set_risk_constraints!`](@ref)
 
@@ -2169,9 +2171,9 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ApproxOrderedWeightsArray(;
+    ApproximateOrderedWeightsArray(;
         p::VecNum = Float64[2, 3, 4, 10, 50]
-    ) -> ApproxOrderedWeightsArray
+    ) -> ApproximateOrderedWeightsArray
 
 Keywords correspond to the struct's fields.
 
@@ -2182,8 +2184,8 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> ApproxOrderedWeightsArray()
-ApproxOrderedWeightsArray
+julia> ApproximateOrderedWeightsArray()
+ApproximateOrderedWeightsArray
   p ┴ Vector{Float64}: [2.0, 3.0, 4.0, 10.0, 50.0]
 ```
 
@@ -2201,19 +2203,19 @@ ApproxOrderedWeightsArray
   - $(ref_dict[:owa1])
   - $(ref_dict[:cajas2025]) Section 7.1.5.
 """
-@concrete struct ApproxOrderedWeightsArray <: OrderedWeightsArrayFormulation
+@concrete struct ApproximateOrderedWeightsArray <: OrderedWeightsArrayFormulation
     """
     $(field_dict[:p_owa])
     """
     p
-    function ApproxOrderedWeightsArray(p::VecNum)
+    function ApproximateOrderedWeightsArray(p::VecNum)
         @argcheck(!isempty(p), IsEmptyError("p cannot be empty"))
         @argcheck(all(x -> x > one(x), p), DomainError(p, "all elements of p must be > 1"))
         return new{typeof(p)}(p)
     end
 end
-function ApproxOrderedWeightsArray(; p::VecNum = Float64[2, 3, 4, 10, 50])
-    return ApproxOrderedWeightsArray(p)
+function ApproximateOrderedWeightsArray(; p::VecNum = Float64[2, 3, 4, 10, 50])
+    return ApproximateOrderedWeightsArray(p)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -2270,7 +2272,7 @@ $(DocStringExtensions.FIELDS)
     OrderedWeightsArray(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         w::OWA_Func_VecNum = owa_gmd,
-        alg::OrderedWeightsArrayFormulation = ApproxOrderedWeightsArray()
+        alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()
     ) -> OrderedWeightsArray
 
 Keywords correspond to the struct's fields.
@@ -2300,7 +2302,7 @@ OrderedWeightsArray
            │      ub ┼ nothing
            │     rke ┴ Bool: true
          w ┼ typeof(owa_gmd): PortfolioOptimisers.owa_gmd
-       alg ┼ ApproxOrderedWeightsArray
+       alg ┼ ApproximateOrderedWeightsArray
            │   p ┴ Vector{Float64}: [2.0, 3.0, 4.0, 10.0, 50.0]
 ```
 
@@ -2310,7 +2312,7 @@ OrderedWeightsArray
   - [`OrderedWeightsArrayFormulation`](@ref)
   - [`ExactOrderedWeightsArray`](@ref)
   - [`SortingNetworkOrderedWeightsArray`](@ref)
-  - [`ApproxOrderedWeightsArray`](@ref)
+  - [`ApproximateOrderedWeightsArray`](@ref)
   - [`RiskMeasureSettings`](@ref)
 
 # References
@@ -2343,7 +2345,7 @@ OrderedWeightsArray
 end
 function OrderedWeightsArray(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                              w::OWA_Func_VecNum = owa_gmd,
-                             alg::OrderedWeightsArrayFormulation = ApproxOrderedWeightsArray())
+                             alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(settings, w, alg)
 end
 # Deferrable slots — see `deferred_slots`. The weight builder carries them, so both the
@@ -2398,7 +2400,7 @@ end
 export MaximumEntropy, ExponentialConeEntropy, RelativeEntropy, MinimumSquaredDistance,
        MinimumSumSquares, NormalisedConstantRelativeRiskAversion, OWAJuMP, owa_gmd,
        owa_cvar, owa_wcvar, owa_tg, owa_wr, owa_rg, owa_cvarrg, owa_wcvarrg, owa_tgrg,
-       owa_l_moment, owa_l_moment_crm, ExactOrderedWeightsArray, ApproxOrderedWeightsArray,
-       OrderedWeightsArray, LinearMoment, OrderedWeightsArrayConditionalValueatRisk,
-       OrderedWeightsArrayTailGini
+       owa_l_moment, owa_l_moment_crm, ExactOrderedWeightsArray,
+       ApproximateOrderedWeightsArray, OrderedWeightsArray, LinearMoment,
+       OrderedWeightsArrayConditionalValueatRisk, OrderedWeightsArrayTailGini
 public AbstractOrderedWeightsArrayFunction

@@ -1,12 +1,12 @@
 ```@meta
-Description = "Mutual info covariance, public API of PortfolioOptimisers.jl: MutualInfoCovariance, cor."
+Description = "Mutual info covariance, public API of PortfolioOptimisers.jl: MutualInformationCovariance, cor."
 ```
 
 # [Mutual info covariance](@id api-mutual-info-covariance)
 
 ```@docs
-MutualInfoCovariance
-cor(ce::MutualInfoCovariance, X::MatNum; dims::Int = 1, kwargs...)
+MutualInformationCovariance
+cor(ce::MutualInformationCovariance, X::MatNum; dims::Int = 1, kwargs...)
 ```
 
 ## References

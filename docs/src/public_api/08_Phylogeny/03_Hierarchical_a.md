@@ -13,7 +13,7 @@ is_leaf
 pre_order
 to_tree
 optimal_number_clusters
-clusterise(cle::ClustersEstimator{<:Any, <:Any, <:HClustAlgorithm, <:Any}, X::MatNum; dims::Int = 1, kwargs...)
+clusterise(cle::ClustersEstimator{<:Any, <:Any, <:HierarchicalClusteringAlgorithm, <:Any}, X::MatNum; dims::Int = 1, kwargs...)
 order_branches!
 assignments
 ```

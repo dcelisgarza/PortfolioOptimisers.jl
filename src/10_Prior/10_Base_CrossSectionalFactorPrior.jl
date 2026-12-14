@@ -1144,7 +1144,7 @@ It fills each gap with zero in its scenarios, see [`scenario_fill`](@ref). The s
 
 !!! warning
 
-    Two factors can have no fitted observation in common. Under [`DependentColumnDrop`](@ref), the dropped member of a family can move from one level to another, so the two levels are fitted at different observations. A step of `f_mp` that reads the values of the factor returns then has no sample for that pair. [`LoGo`](@ref) under a [`VariationInfoDistance`](@ref) gets a `NaN` distance, and raises a `DomainError`. Use a distance that reads the correlation matrix alone, or [`UnmaskedUnfittedReturn`](@ref), which reads the stated values as observations.
+    Two factors can have no fitted observation in common. Under [`DependentColumnDrop`](@ref), the dropped member of a family can move from one level to another, so the two levels are fitted at different observations. A step of `f_mp` that reads the values of the factor returns then has no sample for that pair. [`LoGo`](@ref) under a [`VariationOfInformationDistance`](@ref) gets a `NaN` distance, and raises a `DomainError`. Use a distance that reads the correlation matrix alone, or [`UnmaskedUnfittedReturn`](@ref), which reads the stated values as observations.
 
 # Related
 

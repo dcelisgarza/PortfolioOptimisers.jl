@@ -89,8 +89,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     AugmentedBlackLittermanPrior(;
-        a_pe::AbstractLowOrderPriorEstimator_A_AF = EmpiricalPrior(),
-        f_pe::AbstractLowOrderPriorEstimator_A_AF = EmpiricalPrior(),
+        a_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
+        f_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
         re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
         a_views::Lc_BLV,
@@ -196,7 +196,7 @@ AugmentedBlackLittermanPrior
                │              │      │   alg ┼ FullMoment()
                │              │      │     w ┴ nothing
                │              │   mp ┼ MatrixProcessing
-               │              │      │     pdm ┼ Posdef
+               │              │      │     pdm ┼ PositiveDefinite
                │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
                │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
                │              │      │      dn ┼ nothing
@@ -219,7 +219,7 @@ AugmentedBlackLittermanPrior
                │              │      │   alg ┼ FullMoment()
                │              │      │     w ┴ nothing
                │              │   mp ┼ MatrixProcessing
-               │              │      │     pdm ┼ Posdef
+               │              │      │     pdm ┼ PositiveDefinite
                │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
                │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
                │              │      │      dn ┼ nothing
@@ -232,7 +232,7 @@ AugmentedBlackLittermanPrior
                │   fill_limit ┼ nothing
                │        x_src ┴ nothing
             mp ┼ MatrixProcessing
-               │     pdm ┼ Posdef
+               │     pdm ┼ PositiveDefinite
                │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
                │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
                │      dn ┼ nothing
@@ -280,7 +280,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`BlackLittermanViews`](@ref)
   - [`UniverseSets`](@ref)
@@ -295,7 +295,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
   - $(ref_dict[:cajas2025]) Section 5.2, Equations 5.17 to 5.19. $(ref_dict[:no_original_source])
 """
 @propagatable @concrete struct AugmentedBlackLittermanPrior <:
-                               AbstractLowOrderPriorEstimator_F
+                               AbstractLowOrderPriorEstimator_Factor
     """
     $(field_dict[:a_pe])
     """
@@ -356,8 +356,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
     $(field_dict[:x_src_pe])
     """
     x_src
-    function AugmentedBlackLittermanPrior(a_pe::AbstractLowOrderPriorEstimator_A_AF,
-                                          f_pe::AbstractLowOrderPriorEstimator_A_AF,
+    function AugmentedBlackLittermanPrior(a_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor,
+                                          f_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor,
                                           mp::AbstractMatrixProcessingEstimator,
                                           re::AbstractTimeSeriesRegressionEstimator,
                                           a_views::Lc_BLV, f_views::Lc_BLV,
@@ -389,8 +389,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
     end
 end
 function AugmentedBlackLittermanPrior(;
-                                      a_pe::AbstractLowOrderPriorEstimator_A_AF = EmpiricalPrior(),
-                                      f_pe::AbstractLowOrderPriorEstimator_A_AF = EmpiricalPrior(),
+                                      a_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
+                                      f_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
                                       mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                       re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
                                       a_views::Lc_BLV, f_views::Lc_BLV,

@@ -24,7 +24,7 @@ Some estimators and constraints reduce a vector to one number, such as its minim
 ```@docs
 factory(mv::MeanValue, args...; kwargs...)
 factory(mdv::MedianValue, args...; kwargs...)
-factory(sv::StdValue, args...; kwargs...)
-factory(vv::VarValue, args...; kwargs...)
+factory(sv::StandardDeviationValue, args...; kwargs...)
+factory(vv::VarianceValue, args...; kwargs...)
 factory(msv::StandardisedValue, args...; kwargs...)
 ```

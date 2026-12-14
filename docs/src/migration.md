@@ -2222,6 +2222,135 @@ Each row of a JuMP model has the form `sc * (e) <= 0`, and the objective is mult
 
 Write a finite positive scale. The default of `sc`, `so` and `sc1` is one. A zero `sc2` keeps its meaning: it drops the fixed rows of the earlier stages of a staged entropy pooling.
 
+## From v0.56.5 to v0.56.6
+
+### [The dependence estimators read the observation weights](@id migration-next-weighted-dependence)
+
+A dependence estimator holds a variance estimator in its `ve` field, and `factory(ce, w)` gives the observation weights `w` to it. In the previous release, the estimators below used those weights for the standard deviations alone. Their statistic counted each observation once, so a weighted prior got an unweighted correlation, scaled by weighted standard deviations. Each of them now computes the weighted statistic, with the weights of `ve`:
+
+- `GerberCovariance`: each count of concordant, discordant and neutral co-movements is the sum of the weights of its observations.
+- `SmythBrobyCovariance` and `GerberIQCovariance`: each observation multiplies its score by its weight, and adds its weight to each count.
+- `LowerTailDependenceCovariance`: the quantile is the weighted lower quantile, and the joint tail weight is divided by the geometric mean of the two tail weights.
+- `KendallCovariance`: each pair of observations counts with the product of their weights, in the tie-corrected tau-b.
+- `SpearmanCovariance`: the statistic is the weighted Pearson correlation of the weighted mid-ranks.
+- `MutualInfoCovariance`: each histogram counts the weight of its observations, and each bin rule reads the weighted sample.
+
+With frequency weights, each statistic is the statistic of the sample that repeats each observation by its weight, with two exceptions. The decay of `GerberIQCovariance` reads the position of an observation, and a repeated sample moves the positions. The lower tail dependence of a repeated sample has ties at the quantile. With equal weights, each statistic is the unweighted one. The lower tail dependence equals the unweighted one for equal weights on data with no tie at the quantile. An estimator with no observation weights gives the same matrix as before, bit for bit.
+
+The effective number of observations of each of these estimators, from `effective_observation_count`, now reads the same weights: the sum of frequency weights, and the Kish count of other weights. The `eoc` field of a prior result, and the uncertainty sets and denoisers that read it, change with it.
+
+A call that gives weights to one of these estimators, directly or through a prior, returns a different matrix. To keep the old matrix, give the weights to the standard deviations alone: compute the correlation with no weights, and scale it with the weighted standard deviations.
+
+A binning algorithm or a bin width rule of a user keeps its unweighted use with no change. A weighted estimate of the mutual information calls a method that takes the observation weights as its last argument, and raises a `MethodError` without it. A rule takes observation weights when it adds that method. The `# Interfaces` sections of `AbstractBins` and `BinWidthBins` state its signature.
+
+## From v0.56.6 to v0.56.7
+
+### [The robust CVaR and CDaR register other model entries](@id migration-next-drcvar-compact-form)
+
+`DistributionallyRobustConditionalValueatRisk`, `DistributionallyRobustConditionalDrawdownatRisk` and the two tails of `DistributionallyRobustConditionalValueatRiskRange` now take a compact linear form when no entry of their ambiguity matrix is negative. That is the case when every observation lies in the support of the ball. The model then has `2N + T` variables for the measure in place of `2NT + 3T`, and no infinity-norm cone. On 1000 observations of 100 assets, that is 1200 variables in place of 203000. The optimal value does not change. A sample with an entry outside the support keeps the form of the previous release.
+
+- **The compact form registers other entries.** `model[:u_drcvar_1]`, `model[:v_drcvar_1]`, `model[:s_drcvar_1]`, `model[:tu_drcvar_1]`, `model[:tv_drcvar_1]` and the rows `cu_drcvar_`, `cv_drcvar_`, `cu_drcvar_infnorm_`, `cv_drcvar_infnorm_`, `cu_drcvar_lb_` and `cv_drcvar_lb_` are not in the model, so a read of one of them raises a `KeyError`. The model registers `gu_drcvar_` and `gv_drcvar_`, the dual vectors of the two pieces, `e_drcvar_`, the exceedance of the second piece over the first, and the rows `cgu_drcvar_lb_`, `cgu_drcvar_ub_`, `cgv_drcvar_lb_`, `cgv_drcvar_ub_` and `ce_drcvar_`. The drawdown measure takes the same names with `drcdar`, and the gain tail of a range takes the prefix `gain_`, as before. `lb_*`, `tau_*` and the risk expression `drcvar_risk_` or `drcdar_risk_` keep their names. Read the risk with `model[:drcvar_risk_1]` or `expected_risk`, as before.
+- **The weights move at the tolerance of the solver.** An interior-point solver stops at another point of the new programme. On six cases of the test sample at the default tolerances of Clarabel, the largest difference of a weight from the exact optimum of a simplex solve is 2e-8 to 9e-8, against 1e-6 to 3e-5 in the previous release. On a seventh case, with several equal weights, both forms lie within 2e-6 of it.
+
+## From v0.56.7 to v0.57.0
+
+### [Type names are spelled in full words](@id migration-next-explicit-names)
+
+A type name, and the name of a function that builds a preset of a type, such as `ExpWeightedMomentum`, now spells each of its words in full, as the long names of the library already do. The rename changes no field, no keyword and no result. Replace each name in the left column with the name in the middle column.
+
+An acronym that the glossary defines, `MCD`, `EW` or `IC`, keeps an exported alias, in the right column. Code that uses an alias runs unchanged. `MCDCovariance` has no alias of its own name: write `MinimumCovarianceDeterminant`, or its shorter alias `MCDCov`. Every other old name is removed, and a call with it raises an `UndefVarError`.
+
+The names that are the published name of a method keep their form, for example `MMCovariance`, `SCovariance`, `FastMCD`, `DetMCD`, `GerberIQCovariance`, `PCA` and `KFold`.
+
+The table also holds the internal names that a caller reaches as `PortfolioOptimisers.<name>`.
+
+| Before | Now | Alias |
+| --- | --- | --- |
+| `EWMean` | `ExpWeightedMean` | `EWMean` |
+| `EWVolumeRatio` | `ExpWeightedVolumeRatio` | `EWVolumeRatio` |
+| `EWVolatility` | `ExpWeightedVolatility` | `EWVolatility` |
+| `EWResidualVolatility` | `ExpWeightedResidualVolatility` | `EWResidualVolatility` |
+| `EWBeta` | `ExpWeightedBeta` | `EWBeta` |
+| `EWMacroSensitivity` | `ExpWeightedMacroSensitivity` | `EWMacroSensitivity` |
+| `EWDownsideBeta` | `ExpWeightedDownsideBeta` | `EWDownsideBeta` |
+| `EWMeanState` | `ExpWeightedMeanState` | none |
+| `EWVolatilityState` | `ExpWeightedVolatilityState` | none |
+| `EWBetaState` | `ExpWeightedBetaState` | none |
+| `EWMacroSensitivityState` | `ExpWeightedMacroSensitivityState` | none |
+| `EWDownsideBetaState` | `ExpWeightedDownsideBetaState` | none |
+| `EWMoments` | `ExpWeightedMoments` | none |
+| `EWReturnWindow` | `ExpWeightedReturnWindow` | none |
+| `EWBetaShrinkage` | `ExpWeightedBetaShrinkage` | none |
+| `EWNormalEquations` | `ExpWeightedNormalEquations` | none |
+| `MCDCovariance` | `MinimumCovarianceDeterminant` | `MCDCov` |
+| `MCDReweighting` | `MinimumCovarianceDeterminantReweighting` | `MCDReweighting` |
+| `MCDSmallSampleCorrection` | `MinimumCovarianceDeterminantSmallSampleCorrection` | `MCDSmallSampleCorrection` |
+| `MCDSample` | `MinimumCovarianceDeterminantSample` | none |
+| `AbstractMCDAlgorithm` | `AbstractMinimumCovarianceDeterminantAlgorithm` | none |
+| `MCDShrinkage` | `MinimumCovarianceDeterminantShrinkage` | `MCDShrinkage` |
+| `ChordDist` | `ChordDistance` | none |
+| `OrthantChordDist` | `OrthantChordDistance` | none |
+| `AngularDist` | `AngularDistance` | none |
+| `ICSummaryResult` | `InformationCoefficientSummaryResult` | `ICSummaryResult` |
+| `ForecastICSummaryResult` | `ForecastInformationCoefficientSummaryResult` | `ForecastICSummaryResult` |
+| `ExposureICSummaryResult` | `ExposureInformationCoefficientSummaryResult` | `ExposureICSummaryResult` |
+| `QuadRiskExpr` | `QuadraticRiskExpression` | none |
+| `SOCRiskExpr` | `SOCRiskExpression` | none |
+| `RSOCRiskExpr` | `RSOCRiskExpression` | none |
+| `SquaredSOCRiskExpr` | `SquaredSOCRiskExpression` | none |
+| `Posdef` | `PositiveDefinite` | none |
+| `AbstractPosdefEstimator` | `AbstractPositiveDefiniteEstimator` | none |
+| `PosdefRepairError` | `PositiveDefiniteRepairError` | none |
+| `MutualInfoCovariance` | `MutualInformationCovariance` | none |
+| `VariationInfoDistance` | `VariationOfInformationDistance` | none |
+| `StdValue` | `StandardDeviationValue` | none |
+| `VarValue` | `VarianceValue` | none |
+| `ProdValue` | `ProductValue` | none |
+| `MaxValue` | `MaximumValue` | none |
+| `MinValue` | `MinimumValue` | none |
+| `VecScalar` | `VectorScalar` | none |
+| `IneqBrownianDistanceVariance` | `InequalityBrownianDistanceVariance` | none |
+| `DofStepWeighting` | `DegreesOfFreedomStepWeighting` | none |
+| `SchurComplementParams` | `SchurComplementParameters` | none |
+| `ApproxOrderedWeightsArray` | `ApproximateOrderedWeightsArray` | none |
+| `HClustAlgorithm` | `HierarchicalClusteringAlgorithm` | none |
+| `GerberIQEpsEstimator` | `GerberIQEpsilonEstimator` | none |
+| `IdioCalibrationSummaryResult` | `IdiosyncraticCalibrationSummaryResult` | none |
+| `ChiSqKUncertaintyAlgorithm` | `ChiSquaredKUncertaintyAlgorithm` | none |
+| `AbstractEntropyPoolingOptAlgorithm` | `AbstractEntropyPoolingOptimisationAlgorithm` | none |
+| `EvarDualMinimum` | `EntropicValueatRiskDualMinimum` | none |
+| `EvarAnchor` | `EntropicValueatRiskAnchor` | none |
+| `RlvarShiftMinimum` | `RelativisticValueatRiskShiftMinimum` | none |
+| `RlvarPrimalMinimum` | `RelativisticValueatRiskPrimalMinimum` | none |
+| `RlvarAnchor` | `RelativisticValueatRiskAnchor` | none |
+| `CvarViewSearch` | `ConditionalValueatRiskViewSearch` | none |
+| `ScopedConfig` | `ScopedConfiguration` | none |
+| `StringDistanceConfig` | `StringDistanceConfiguration` | none |
+| `ResidualBlockConfig` | `ResidualBlockConfiguration` | none |
+| `AbstractLowOrderPriorEstimator_A` | `AbstractLowOrderPriorEstimator_Asset` | none |
+| `AbstractLowOrderPriorEstimator_F` | `AbstractLowOrderPriorEstimator_Factor` | none |
+| `AbstractLowOrderPriorEstimator_AF` | `AbstractLowOrderPriorEstimator_AssetFactor` | none |
+| `AbstractHighOrderPriorEstimator_F` | `AbstractHighOrderPriorEstimator_Factor` | none |
+| `AbstractLowOrderPriorEstimator_A_AF` | `AbstractLowOrderPriorEstimator_Asset_AssetFactor` | none |
+| `AbstractLowOrderPriorEstimator_F_AF` | `AbstractLowOrderPriorEstimator_Factor_AssetFactor` | none |
+| `AbstractLowOrderPriorEstimator_A_F_AF` | `AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor` | none |
+| `AbstractHiLoOrderPriorEstimator_F` | `AbstractHighLowOrderPriorEstimator_Factor` | none |
+| `MaxScalariser` | `MaximumScalariser` | none |
+| `MinScalariser` | `MinimumScalariser` | none |
+| `RollingMax` | `RollingMaximum` | none |
+| `MaxRiskMeasureSettings` | `MaximisationRiskMeasureSettings` | none |
+| `Num_VecNum_VecScalar` | `Num_VecNum_VectorScalar` | none |
+| `Num_ArrNum_VecScalar_DynWeights` | `Num_ArrNum_VectorScalar_DynWeights` | none |
+| `EWMomentum` | `ExpWeightedMomentum` | `EWMomentum` |
+| `EWShareTurnover` | `ExpWeightedShareTurnover` | `EWShareTurnover` |
+| `EWAmihudIlliquidity` | `ExpWeightedAmihudIlliquidity` | `EWAmihudIlliquidity` |
+| `EWDownsideVolatility` | `ExpWeightedDownsideVolatility` | `EWDownsideVolatility` |
+| `EWResidualDownsideVolatility` | `ExpWeightedResidualDownsideVolatility` | `EWResidualDownsideVolatility` |
+| `EWMarketBeta` | `ExpWeightedMarketBeta` | `EWMarketBeta` |
+| `UnionAllSOCRiskExpr` | `UnionAllSOCRiskExpression` | none |
+| `UnionSOCRiskExpr` | `UnionSOCRiskExpression` | none |
+| `UnionRSOCSOCRiskExpr` | `UnionRSOCSOCRiskExpression` | none |
+
 ## From v0.57.0 to v0.58.0
 
 ### [The robust measures compute their robust value](@id migration-next-robust-expected-risk)

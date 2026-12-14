@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the fourth central moment of the portfolio returns, or its square root, from the cokurtosis matrix `kt`.
 
-The moment is the quadratic form of ``\\boldsymbol{w} \\otimes \\boldsymbol{w}`` in ``\\mathbf{K}``. It is not divided by the square of the variance, so it is not the kurtosis coefficient, and it is not an excess kurtosis. `alg` selects the quantity that the measure reports: [`SOCRiskExpr`](@ref) reports ``\\sqrt{m_4}``, and each of the [`QuadSecondMomentFormulations`](@ref) reports ``m_4``. The functor and the model read the same matrix, so [`expected_risk`](@ref) gives the value that a bound of the measure holds.
+The moment is the quadratic form of ``\\boldsymbol{w} \\otimes \\boldsymbol{w}`` in ``\\mathbf{K}``. It is not divided by the square of the variance, so it is not the kurtosis coefficient, and it is not an excess kurtosis. `alg` selects the quantity that the measure reports: [`SOCRiskExpression`](@ref) reports ``\\sqrt{m_4}``, and each of the [`QuadSecondMomentFormulations`](@ref) reports ``m_4``. The functor and the model read the same matrix, so [`expected_risk`](@ref) gives the value that a bound of the measure holds.
 
 [`set_risk_constraints!`](@ref) states the model, and neither model is exact. When `N` is `nothing`, the model is problem 13 of [pkurt](@cite), which replaces ``\\boldsymbol{w} \\boldsymbol{w}^\\intercal`` with a lifted matrix and drops the condition that the lift has rank one. When `N` is an integer, the model is the sum of squared quadratic forms of [pkurtapprox](@cite), and a larger `N` is more accurate and more expensive. The library calls the first model the exact formulation and the second the approximate formulation, because only the second truncates the cokurtosis. The `## Relaxation` of each method states the gap.
 
@@ -20,8 +20,8 @@ The moment is the quadratic form of ``\\boldsymbol{w} \\otimes \\boldsymbol{w}``
 ```math
 \\begin{align}
 \\mathrm{Kurt}(\\boldsymbol{w}) &= \\begin{cases}
-  \\sqrt{m_4(\\boldsymbol{w})} & \\text{under } \\texttt{SOCRiskExpr}\\,, \\\\
-  m_4(\\boldsymbol{w}) & \\text{under } \\texttt{QuadRiskExpr}\\,,\\ \\texttt{SquaredSOCRiskExpr}\\,,\\ \\texttt{RSOCRiskExpr}\\,.
+  \\sqrt{m_4(\\boldsymbol{w})} & \\text{under } \\texttt{SOCRiskExpression}\\,, \\\\
+  m_4(\\boldsymbol{w}) & \\text{under } \\texttt{QuadraticRiskExpression}\\,,\\ \\texttt{SquaredSOCRiskExpression}\\,,\\ \\texttt{RSOCRiskExpression}\\,.
 \\end{cases}
 \\end{align}
 ```
@@ -44,7 +44,7 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         kt::Option{<:KtSlot} = nothing,
         N::Option{<:Integer} = nothing,
-        alg::SecondMomentFormulation = SOCRiskExpr(),
+        alg::SecondMomentFormulation = SOCRiskExpression(),
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
     ) -> Kurtosis
 
@@ -80,7 +80,7 @@ Kurtosis
            │     rke ┴ Bool: true
         kt ┼ nothing
          N ┼ nothing
-       alg ┼ SOCRiskExpr()
+       alg ┼ SOCRiskExpression()
   mtx_sqrt ┴ EigenFallbackSquareRoot()
 
 julia> X = [0.02 -0.01; -0.01 0.03; 0.03 -0.02; -0.04 0.01; 0.01 0.02];
@@ -102,7 +102,7 @@ The sample cokurtosis about the mean of each asset gives the root of the fourth 
   - [`RiskMeasureSettings`](@ref)
   - [`HighOrderPrior`](@ref)
   - [`LowOrderPrior`](@ref)
-  - [`SOCRiskExpr`](@ref)
+  - [`SOCRiskExpression`](@ref)
   - [`QuadSecondMomentFormulations`](@ref)
   - [`NegativeSkewness`](@ref)
   - [`HighOrderMoment`](@ref): the fourth moment of the returns, with [`FourthMoment`](@ref).
@@ -157,11 +157,11 @@ The sample cokurtosis about the mean of each asset gives the root of the fourth 
 end
 function Kurtosis(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   kt::Option{<:KtSlot} = nothing, N::Option{<:Integer} = nothing,
-                  alg::SecondMomentFormulation = SOCRiskExpr(),
+                  alg::SecondMomentFormulation = SOCRiskExpression(),
                   mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::Kurtosis
     return Kurtosis(settings, kt, N, alg, mtx_sqrt)
 end
-function (r::Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpr})(w::VecNum)
+function (r::Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpression})(w::VecNum)
     return sqrt(portfolio_fourth_moment(r.kt, w))
 end
 function (r::Kurtosis{<:Any, <:Any, <:Any, <:QuadSecondMomentFormulations})(w::VecNum)

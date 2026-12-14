@@ -1,6 +1,6 @@
 #=
 The shrinkage of the robust covariance estimators of #2256: the minimum regularised covariance
-determinant (`MCDShrinkage`) and the shrunk Tyler shape (`TylerShrinkage`), with the rules of
+determinant (`MinimumCovarianceDeterminantShrinkage`) and the shrunk Tyler shape (`TylerShrinkage`), with the rules of
 the shrinkage intensity.
 
 The tests check the equations that define each estimator against the fit, each rule against the
@@ -87,13 +87,17 @@ end
     @testset "Fewer observations than assets" begin
         for seed in 1:2
             X, S, bad = shrinkage_test_sample(StableRNG(seed), 50, 70, 5)
-            @test_throws "MCDShrinkage" cov(MCDCovariance(), X)
+            @test_throws "MinimumCovarianceDeterminantShrinkage" cov(MinimumCovarianceDeterminant(),
+                                                                     X)
             @test_throws "TylerShrinkage" cov(TylerCovariance(), X)
             for intensity in (ConditionNumberIntensity(), SphericityIntensity(), 0.3),
                 tgt in (DiagonalTarget(), ConstantCorrelationTarget()),
-                rw in (nothing, MCDReweighting())
+                rw in (nothing, MinimumCovarianceDeterminantReweighting())
 
-                ce = MCDCovariance(; rw = rw, shr = MCDShrinkage(; intensity, tgt))
+                ce = MinimumCovarianceDeterminant(; rw = rw,
+                                                  shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                              intensity,
+                                                                                              tgt))
                 r = StatsAPI.fit(ce, X)
                 @test isposdef(r.sigma)
                 @test issymmetric(r.sigma)
@@ -105,11 +109,13 @@ end
                 @test 0 < r.intensity < 1
             end
             # The default reweights, and the reweighting makes the error smaller.
-            raw = MCDCovariance(; rw = nothing, shr = MCDShrinkage())
-            full = MCDCovariance(; shr = MCDShrinkage())
+            raw = MinimumCovarianceDeterminant(; rw = nothing,
+                                               shr = MinimumCovarianceDeterminantShrinkage())
+            full = MinimumCovarianceDeterminant(;
+                                                shr = MinimumCovarianceDeterminantShrinkage())
             @test relerr(cov(full, X), S) < relerr(cov(raw, X), S)
-            fm = MCDCovariance(; alg = FastMCD(; seed = 1, n_starts = 60),
-                               shr = MCDShrinkage())
+            fm = MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 1, n_starts = 60),
+                                              shr = MinimumCovarianceDeterminantShrinkage())
             @test bad ⊆ findall(StatsAPI.fit(fm, X).outlier)
             # One outlier row: Tyler's shape does not resist a cluster of them.
             Y, = shrinkage_test_sample(StableRNG(seed), 50, 70, 0)
@@ -137,8 +143,10 @@ end
         for (tgt, T) in ((DiagonalTarget(), Matrix(Diagonal(s .^ 2))),
                          (IdentityTarget(), Matrix(1.0I, 30, 30)),
                          (ScaledIdentityTarget(), Matrix(mean(s .^ 2) * I, 30, 30)))
-            ce = MCDCovariance(; alpha = 0.75, rw = nothing,
-                               shr = MCDShrinkage(; tgt, intensity = 0.2))
+            ce = MinimumCovarianceDeterminant(; alpha = 0.75, rw = nothing,
+                                              shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                          tgt,
+                                                                                          intensity = 0.2))
             r = StatsAPI.fit(ce, X)
             idx = findall(isone, r.w)
             @test length(idx) == 60
@@ -162,17 +170,21 @@ end
         K = sinpi.(corkendall(X) ./ 2)
         cbar = (sum(K) - 30) / (30 * 29)
         T = s .* (cbar .+ (1 - cbar) * I(30)) .* s'
-        smp = POR.mcd_sample(MCDShrinkage(; tgt = ConstantCorrelationTarget()), X, nothing)
+        smp = POR.mcd_sample(MinimumCovarianceDeterminantShrinkage(;
+                                                                   tgt = ConstantCorrelationTarget()),
+                             X, nothing)
         @test smp.tgt ≈ T
         # In the coordinates of the search, the target is the identity matrix.
         @test POR.shrinkage_target(T, T) === T
         L = smp.Z \ (first(POR.mcd_standardise(X, nothing)))
         @test L * L' ≈ Diagonal(inv.(s)) * T * Diagonal(inv.(s))
         # A fixed target gives the rule that builds it, and a view slices it.
-        fixed = MCDShrinkage(; tgt = T, intensity = 0.2)
-        rule = MCDShrinkage(; tgt = ConstantCorrelationTarget(), intensity = 0.2)
-        @test cov(MCDCovariance(; shr = fixed), X) ≈ cov(MCDCovariance(; shr = rule), X)
-        v = POR.port_opt_view(MCDCovariance(; shr = fixed), 1:4)
+        fixed = MinimumCovarianceDeterminantShrinkage(; tgt = T, intensity = 0.2)
+        rule = MinimumCovarianceDeterminantShrinkage(; tgt = ConstantCorrelationTarget(),
+                                                     intensity = 0.2)
+        @test cov(MinimumCovarianceDeterminant(; shr = fixed), X) ≈
+              cov(MinimumCovarianceDeterminant(; shr = rule), X)
+        v = POR.port_opt_view(MinimumCovarianceDeterminant(; shr = fixed), 1:4)
         @test v.shr.tgt == T[1:4, 1:4]
         @test POR.port_opt_view(rule, 1:4) === rule
         # A given centre fixes the location, and the divisor is the size of the subset.
@@ -180,8 +192,10 @@ end
         for alg in (DetMCD(), FastMCD(; seed = 2, n_starts = 5, n_best = 2)),
             intensity in (0.2, SphericityIntensity(), ConditionNumberIntensity())
 
-            ce = MCDCovariance(; alg, me = MedianExpectedReturns(), rw = nothing,
-                               shr = MCDShrinkage(; intensity))
+            ce = MinimumCovarianceDeterminant(; alg, me = MedianExpectedReturns(),
+                                              rw = nothing,
+                                              shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                          intensity))
             r = StatsAPI.fit(ce, X)
             @test r.mu == m0
             idx = findall(isone, r.w)
@@ -191,17 +205,22 @@ end
                   r.intensity * Diagonal(s .^ 2) + (1 - r.intensity) * c * D'D / length(idx)
         end
         # Every observation, and one variable: no search.
-        full = MCDCovariance(; alpha = 1, rw = nothing,
-                             shr = MCDShrinkage(; intensity = 0.2))
+        full = MinimumCovarianceDeterminant(; alpha = 1, rw = nothing,
+                                            shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                        intensity = 0.2))
         @test cov(full, X) ≈ 0.2 * Diagonal(s .^ 2) + 0.8 * cov(X)
-        one_asset = MCDCovariance(; rw = nothing, shr = MCDShrinkage(; intensity = 0.2))
+        one_asset = MinimumCovarianceDeterminant(; rw = nothing,
+                                                 shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                             intensity = 0.2))
         r1 = StatsAPI.fit(one_asset, X[:, 1:1])
         sx = sort(X[:, 1])
         best = minimum(var(sx[k:(k + 40)]) for k in 1:40)
         @test r1.sigma[1] ≈ 0.2 * s[1]^2 + 0.8 * best * POR.mcd_consistency(1, 41 / 80)
         # A full shrinkage gives the target.
-        @test cov(MCDCovariance(; shr = MCDShrinkage(; intensity = 1)), X) ≈
-              Diagonal(s .^ 2)
+        @test cov(MinimumCovarianceDeterminant(;
+                                               shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                           intensity = 1)),
+                  X) ≈ Diagonal(s .^ 2)
     end
     @testset "Parity with R" begin
         # R 4.5.3, `rrcov` 1.7-7, `CovMrcd(X, h = 21, rho = 0.2)` and
@@ -211,8 +230,10 @@ end
         A = randn(rng, 4, 4)
         X = Matrix((cholesky(A * A' + I).L * randn(rng, 4, 40))')
         X[1:5, :] .= 8 .+ 0.5 .* randn(rng, 5, 4)
-        r = StatsAPI.fit(MCDCovariance(; rw = nothing,
-                                       shr = MCDShrinkage(; intensity = 0.2)), X)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing,
+                                                      shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                  intensity = 0.2)),
+                         X)
         @test findall(isone, r.w) ==
               [8, 9, 10, 12, 14, 15, 16, 17, 21, 22, 23, 27, 29, 31, 32, 33, 34, 35, 37, 38,
                39]
@@ -224,8 +245,10 @@ end
                2.1994560623879384 -5.3366864937287000 8.3714382582355533 -1.4406273009269495
                -1.9355857577468432 3.1272921716744997 -1.4406273009269492 5.4982509016698886]
         rule = ConditionNumberIntensity(; max_cond = 3)
-        r = StatsAPI.fit(MCDCovariance(; alpha = 0.75, rw = nothing,
-                                       shr = MCDShrinkage(; intensity = rule)), X)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(; alpha = 0.75, rw = nothing,
+                                                      shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                  intensity = rule)),
+                         X)
         @test isapprox(r.intensity, 0.35337745260028769; atol = 1e-4)
         @test r.mu ≈ [-0.063857872746176936, -0.813832938088058233, 0.612016875529001636,
                       0.126419103613180095]
@@ -238,14 +261,17 @@ end
     end
     @testset "The search of the shrunk MCD" begin
         X, = shrinkage_test_sample(StableRNG(9), 50, 70, 5)
-        smp = POR.mcd_sample(MCDShrinkage(), X, nothing)
+        smp = POR.mcd_sample(MinimumCovarianceDeterminantShrinkage(), X, nothing)
         Z = smp.Z
         h, c = 26, POR.mcd_consistency(70, 26 / 50)
-        @test POR.mcd_subset_size(MCDShrinkage(), 0.5, 50, 70) == h
-        @test POR.mcd_subset_size(MCDShrinkage(), 0.75, 50, 70) == 38
-        @test POR.mcd_subset_size(MCDShrinkage(), 0.5, 51, 70) == 26
+        @test POR.mcd_subset_size(MinimumCovarianceDeterminantShrinkage(), 0.5, 50, 70) == h
+        @test POR.mcd_subset_size(MinimumCovarianceDeterminantShrinkage(), 0.75, 50, 70) ==
+              38
+        @test POR.mcd_subset_size(MinimumCovarianceDeterminantShrinkage(), 0.5, 51, 70) ==
+              26
         # The ceiling is exact: 0.55 * 100 is 55.00000000000001.
-        @test all(k -> POR.mcd_subset_size(MCDShrinkage(), k / 100, 100, 70) == k, 51:100)
+        @test all(k -> POR.mcd_subset_size(MinimumCovarianceDeterminantShrinkage(), k / 100,
+                                           100, 70) == k, 51:100)
         # A shrunk concentration step never raises the determinant. With fewer observations than
         # assets, the subset of a start is often its own fixed point.
         Q = first(POR.mcd_standardise(first(shrinkage_test_sample(StableRNG(2), 120, 10,
@@ -291,12 +317,16 @@ end
         # A well-conditioned subset gets no shrinkage, and the estimate is then the MCD.
         Y = randn(StableRNG(3), 400, 3)
         @test iszero(POR.mcd_intensity(ConditionNumberIntensity(), Y, 1:200, 1.0, false))
-        free = StatsAPI.fit(MCDCovariance(; rw = nothing, shr = MCDShrinkage()), Y)
+        free = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing,
+                                                         shr = MinimumCovarianceDeterminantShrinkage()),
+                            Y)
         @test iszero(free.intensity)
         idx = findall(isone, free.w)
         @test free.sigma ≈ POR.mcd_consistency(3, 201 / 400) * cov(Y[idx, :])
         # The reweighted fit meets the bound too.
-        r = StatsAPI.fit(MCDCovariance(; shr = MCDShrinkage()), X)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                      shr = MinimumCovarianceDeterminantShrinkage()),
+                         X)
         sd = map(x -> POR.robust_column_scale(x .- median(x)), eachcol(X))
         @test cond(Diagonal(inv.(sd)) * r.sigma * Diagonal(inv.(sd))) <= 50 * (1 + 1e-8)
         # The sphericity at the normal model.
@@ -482,15 +512,19 @@ end
         @test POR.shrink_scatter!(copy(S), 3.0) == 3 * S
         X, = shrinkage_test_sample(StableRNG(1), 40, 50, 0)
         X32 = Float32.(X)
-        for ce in (MCDCovariance(; shr = MCDShrinkage()),
-                   MCDCovariance(; shr = MCDShrinkage(; intensity = 0.2f0)),
-                   MCDCovariance(;
-                                 shr = MCDShrinkage(; tgt = ConstantCorrelationTarget(),
-                                                    intensity = SphericityIntensity())),
-                   TylerCovariance(; shr = TylerShrinkage()),
-                   TylerCovariance(;
-                                   shr = TylerShrinkage(; alg = PenalisedShrinkage(),
-                                                        intensity = 0.8f0)))
+        for ce in
+            (MinimumCovarianceDeterminant(; shr = MinimumCovarianceDeterminantShrinkage()),
+             MinimumCovarianceDeterminant(;
+                                          shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                      intensity = 0.2f0)),
+             MinimumCovarianceDeterminant(;
+                                          shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                      tgt = ConstantCorrelationTarget(),
+                                                                                      intensity = SphericityIntensity())),
+             TylerCovariance(; shr = TylerShrinkage()),
+             TylerCovariance(;
+                             shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                  intensity = 0.8f0)))
             @test eltype(cov(ce, X32)) == Float32
             @test cov(ce, Matrix(X'); dims = 2) ≈ cov(ce, X)
             pr = prior(EmpiricalPrior(; me = RobustExpectedReturns(; ce = ce), ce = ce), X)
@@ -501,7 +535,7 @@ end
             @test cov(on) ≈ cov(ce, X)
             @test POR.factory(ce, eweights(1:40, 0.05)).shr === ce.shr
         end
-        @test POR.port_opt_view(MCDCovariance(), 1:2).shr === nothing
+        @test POR.port_opt_view(MinimumCovarianceDeterminant(), 1:2).shr === nothing
         tyler_rule = TylerShrinkage()
         @test POR.port_opt_view(tyler_rule, 1:2) === tyler_rule
     end
@@ -514,12 +548,15 @@ end
                                            false))
         end
         for seed in 1:40
-            r = StatsAPI.fit(MCDCovariance(; shr = MCDShrinkage()),
+            r = StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                          shr = MinimumCovarianceDeterminantShrinkage()),
                              randn(StableRNG(seed), 100, 2))
             @test iszero(r.intensity)
             @test isposdef(r.sigma)
         end
-        wide = StatsAPI.fit(MCDCovariance(; shr = MCDShrinkage(; tgt = IdentityTarget())),
+        wide = StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                         shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                     tgt = IdentityTarget())),
                             10 * Y)
         @test iszero(wide.intensity)
         @test relerr(wide.sigma, cov(10 * Y)) < 0.2
@@ -1230,7 +1267,7 @@ end
         @test_throws "finds no intensity below one" POR.joint_fit_floor(tight, pn, W53,
                                                                         nothing, nothing,
                                                                         TYC)
-        # A fixed centre and MCDShrinkage do not read the rule.
+        # A fixed centre and MinimumCovarianceDeterminantShrinkage do not read the rule.
         Z = randn(StableRNG(5), 40, 6)
         ref = StatsAPI.fit(tyler(pn, ClimbJointFit(); me = MedianExpectedReturns()), X53)
         for joint_fit in (FixPilotCentre(), BisectJointFit(), nothing)
@@ -1808,7 +1845,10 @@ end
         # A window of one asset, such as a cluster of one. Every rule gives an estimate.
         x = 10 * randn(StableRNG(3), 400, 1)
         for intensity in (ConditionNumberIntensity(), SphericityIntensity(), 0.3)
-            r = StatsAPI.fit(MCDCovariance(; shr = MCDShrinkage(; intensity)), x)
+            r = StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                          shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                      intensity)),
+                             x)
             @test 0 <= r.intensity <= 1
             @test 70 < only(r.sigma) < 130
         end
@@ -1851,40 +1891,55 @@ end
         @test 0 < S[3, 3] < 1.5 * 0.01^2
         Y = randn(StableRNG(1), 400, 3)
         Y[2:400, 3] .= 0
-        @test_throws "no robust variance" cov(MCDCovariance(; shr = MCDShrinkage()), Y)
-        near = MCDCovariance(;
-                             shr = MCDShrinkage(; tgt = Matrix(1.0I, 3, 3),
-                                                intensity = 0.1))
+        @test_throws "no robust variance" cov(MinimumCovarianceDeterminant(;
+                                                                           shr = MinimumCovarianceDeterminantShrinkage()),
+                                              Y)
+        near = MinimumCovarianceDeterminant(;
+                                            shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                        tgt = Matrix(1.0I,
+                                                                                                     3,
+                                                                                                     3),
+                                                                                        intensity = 0.1))
         @test isposdef(cov(near, Y))
     end
     @testset "The starts of FastMCD about a fixed centre" begin
         X, = shrinkage_test_sample(StableRNG(2), 50, 70, 5)
-        smp = POR.mcd_sample(MCDShrinkage(), X, vec(median(X; dims = 1)))
+        smp = POR.mcd_sample(MinimumCovarianceDeterminantShrinkage(), X,
+                             vec(median(X; dims = 1)))
         fm = FastMCD(; seed = 1, n_starts = 20)
         @test length(unique(map(sort, POR.mcd_starts(fm, smp.Z, 26, true, 0.2)))) > 10
     end
     @testset "Refusals" begin
         rng = StableRNG(3)
         X = randn(rng, 20, 30)
-        @test_throws DomainError MCDShrinkage(; intensity = 1.2)
+        @test_throws DomainError MinimumCovarianceDeterminantShrinkage(; intensity = 1.2)
         @test_throws DomainError TylerShrinkage(; intensity = -0.1)
         @test_throws DomainError ConditionNumberIntensity(; max_cond = 1)
-        @test_throws TypeError MCDShrinkage(; intensity = OracleIntensity())
-        @test_throws DimensionMismatch MCDShrinkage(; tgt = ones(2, 3))
+        @test_throws TypeError MinimumCovarianceDeterminantShrinkage(;
+                                                                     intensity = OracleIntensity())
+        @test_throws DimensionMismatch MinimumCovarianceDeterminantShrinkage(;
+                                                                             tgt = ones(2,
+                                                                                        3))
         @test_throws DomainError TylerShrinkage(; tgt = [1.0 2.0; 2.0 1.0])
-        @test_throws DimensionMismatch cov(MCDCovariance(;
-                                                         shr = MCDShrinkage(;
-                                                                            tgt = [1.0 0.0;
-                                                                                   0.0 1.0])),
+        @test_throws DimensionMismatch cov(MinimumCovarianceDeterminant(;
+                                                                        shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                                    tgt = [1.0 0.0;
+                                                                                                                           0.0 1.0])),
                                            X)
-        @test_throws "ssc = nothing" MCDCovariance(; shr = MCDShrinkage(),
-                                                   ssc = MCDSmallSampleCorrection())
-        @test isnothing(MCDCovariance(; shr = MCDShrinkage()).ssc)
-        @test_throws DomainError cov(MCDCovariance(; shr = MCDShrinkage()), X[1:1, :])
+        @test_throws "ssc = nothing" MinimumCovarianceDeterminant(;
+                                                                  shr = MinimumCovarianceDeterminantShrinkage(),
+                                                                  ssc = MinimumCovarianceDeterminantSmallSampleCorrection())
+        @test isnothing(MinimumCovarianceDeterminant(;
+                                                     shr = MinimumCovarianceDeterminantShrinkage()).ssc)
+        @test_throws DomainError cov(MinimumCovarianceDeterminant(;
+                                                                  shr = MinimumCovarianceDeterminantShrinkage()),
+                                     X[1:1, :])
         # No shrinkage on a subset of no more observations than assets. The scatter of each
         # subset is singular whatever the values, so it is a limit on the rows, which a
         # prior reads before its fit (#2672).
-        zero_mcd = MCDCovariance(; shr = MCDShrinkage(; intensity = 0))
+        zero_mcd = MinimumCovarianceDeterminant(;
+                                                shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                            intensity = 0))
         h_cause = "the size h of the subset of an MCD with the shrinkage intensity zero"
         @test occursin(h_cause, PortfolioOptimisers.fit_rows_message(zero_mcd, X))
         err = try
@@ -1895,8 +1950,10 @@ end
         @test err isa DomainError
         @test occursin("$(h_cause) = 11 and p = 30", err.msg)
         # A fixed centre needs h >= p, so it refuses 11 observations of 30 assets too.
-        @test_throws DomainError cov(MCDCovariance(; me = MedianExpectedReturns(),
-                                                   shr = MCDShrinkage(; intensity = 0.0)),
+        @test_throws DomainError cov(MinimumCovarianceDeterminant(;
+                                                                  me = MedianExpectedReturns(),
+                                                                  shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                              intensity = 0.0)),
                                      X)
         # The limit reads the size of the subset: 11 observations of 11 assets are refused, of
         # 10 assets fitted. A rule of the intensity reads no such limit.
@@ -1906,8 +1963,9 @@ end
         @test isposdef(cov(zero_mcd, X[:, 1:10]))
         # About a fixed centre the scatter of h rows has rank h, so the limit is h >= p: 11
         # observations of 11 assets fit, of 12 assets are refused.
-        zero_fixed = MCDCovariance(; me = MedianExpectedReturns(),
-                                   shr = MCDShrinkage(; intensity = 0))
+        zero_fixed = MinimumCovarianceDeterminant(; me = MedianExpectedReturns(),
+                                                  shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                              intensity = 0))
         @test isnothing(PortfolioOptimisers.mcd_rows_message(zero_fixed.shr, 0.5, 20, 11,
                                                              true))
         @test isnothing(PortfolioOptimisers.fit_rows_message(zero_fixed, X[:, 1:11]))
@@ -1931,11 +1989,14 @@ end
             end
             @test PortfolioOptimisers.prices_no_asset(zp) == refused
         end
-        @test isnothing(PortfolioOptimisers.fit_rows_message(MCDCovariance(;
-                                                                           shr = MCDShrinkage(;
-                                                                                              intensity = SphericityIntensity())),
+        @test isnothing(PortfolioOptimisers.fit_rows_message(MinimumCovarianceDeterminant(;
+                                                                                          shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                                                      intensity = SphericityIntensity())),
                                                              X))
-        @test isposdef(cov(MCDCovariance(; shr = MCDShrinkage(; intensity = 1e-3)), X))
+        @test isposdef(cov(MinimumCovarianceDeterminant(;
+                                                        shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                    intensity = 1e-3)),
+                           X))
         # A prior gives the `NaN` estimate with the cause of the limit.
         zpr = @test_logs((:warn, Regex("prices no asset of the window.*$(h_cause)")),
                          match_mode = :any, prior(EmpiricalPrior(; ce = zero_mcd), X))

@@ -726,7 +726,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects the periods whose preceding window falls in the same cluster as the latest window (KMNLOG).
 
-This follows the cluster-based rule of [khedmatiazin2020](@citet). [khedmatiazin2020](@citet) cluster the windows by k-means (KMNLOG), k-medoids (KMDLOG), spectral clustering (SPCLOG) and hierarchical clustering (HRCLOG). The `clusterer` field takes one of the library's clustering estimators, which partitions the windows through a distance that it forms from them. [`KMeansAlgorithm`](@ref) and [`HClustAlgorithm`](@ref) are among its algorithms. The programme of [khedmatiazin2020](@cite) holds a transaction cost, and the `fees` slot of the rule's `opt` holds that cost. Fewer than two candidates cannot be partitioned, so they give the empty sample.
+This follows the cluster-based rule of [khedmatiazin2020](@citet). [khedmatiazin2020](@citet) cluster the windows by k-means (KMNLOG), k-medoids (KMDLOG), spectral clustering (SPCLOG) and hierarchical clustering (HRCLOG). The `clusterer` field takes one of the library's clustering estimators, which partitions the windows through a distance that it forms from them. [`KMeansAlgorithm`](@ref) and [`HierarchicalClusteringAlgorithm`](@ref) are among its algorithms. The programme of [khedmatiazin2020](@cite) holds a transaction cost, and the `fees` slot of the rule's `opt` holds that cost. Fewer than two candidates cannot be partitioned, so they give the empty sample.
 
 # Mathematical definition
 
@@ -784,7 +784,7 @@ julia> ClusterMatch(; clusterer = ClustersEstimator()).window
   - [`FollowTheLeader`](@ref)
   - [`ClustersEstimator`](@ref): the default clusterer.
   - [`KMeansAlgorithm`](@ref): the default algorithm of the clusterer, KMNLOG in [khedmatiazin2020](@cite).
-  - [`HClustAlgorithm`](@ref): HRCLOG in [khedmatiazin2020](@cite).
+  - [`HierarchicalClusteringAlgorithm`](@ref): HRCLOG in [khedmatiazin2020](@cite).
 
 # References
 

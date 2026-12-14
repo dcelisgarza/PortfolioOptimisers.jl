@@ -18,7 +18,7 @@ CentroidLinkage
 MedianLinkage
 WardLinkage
 linkage_symbol
-HClustAlgorithm
+HierarchicalClusteringAlgorithm
 ClustersEstimator
 AbstractBranchOrder
 OptimalLeafOrder

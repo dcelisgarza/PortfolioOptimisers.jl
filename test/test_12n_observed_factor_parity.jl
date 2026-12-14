@@ -21,7 +21,7 @@ The last testsets fit the fixture on the assets of one industry, which leaves th
 industry factors empty (#1372).
 
 The `CrossSectionalFactorPriorMacro*` files hold the fit of a prior with an estimated
-macro-sensitivity factor (#1365): an `EWMacroSensitivity` that reads the column "FX" of the
+macro-sensitivity factor (#1365): an `ExpWeightedMacroSensitivity` that reads the column "FX" of the
 Exogenous Series. The `Plain*` files hold the fit with `EmpiricalPrior` and no currency. The
 `CurrencyDefault*` files hold the default fit beside three Currency Factors, where the
 Descriptors read the returns net of the currencies. The oracle wrote them again, on the same
@@ -29,7 +29,7 @@ two exchanges of `mac_fixture`, when the regression of each asset came to share 
 observations (#2132).
 
 The `Parity_CrossSectionalFactorPrior_CurrencyForecast_*` files hold the default fit of the
-currency fixture with a Return Forecast over one `EWMomentum` (#1394): the forecast, the factor
+currency fixture with a Return Forecast over one `ExpWeightedMomentum` (#1394): the forecast, the factor
 mean and `mu`. The oracle forecasts the local returns, and so does the prior.
 =#
 using Statistics, Clarabel
@@ -111,10 +111,10 @@ end
     @testset "A Return Forecast beside Currency Factors forecasts the local returns (#1394)" begin
         rfe = FixedWeightedReturnForecast(;
                                           scores = DescriptorScores(;
-                                                                    descriptors = [EWMomentum(;
-                                                                                              half_life = 8.0,
-                                                                                              skip = 2,
-                                                                                              debias = nothing)],
+                                                                    descriptors = [ExpWeightedMomentum(;
+                                                                                                       half_life = 8.0,
+                                                                                                       skip = 2,
+                                                                                                       debias = nothing)],
                                                                     outlier = nothing,
                                                                     scoring = nothing),
                                           scale = 0.02)
@@ -334,8 +334,9 @@ function mac_factors(; ccy = false)
                  "style1" => ccy_pass("style1", "style"),
                  "style2" => ccy_pass("style2", "style"),
                  "macro" => CompositeExposure(;
-                                              descriptors = [EWMacroSensitivity(; series = "FX",
-                                                                                half_life = 10)],
+                                              descriptors = [ExpWeightedMacroSensitivity(;
+                                                                                         series = "FX",
+                                                                                         half_life = 10)],
                                               outlier = nothing, scoring = nothing,
                                               family = "macro")])
 end
@@ -402,7 +403,7 @@ end
         @test pl.sigma ≈ pr.sigma rtol = 1e-12
         # The macro loadings measured on the base returns differ, so the fit reads the net
         # returns and not `X`.
-        de = EWMacroSensitivity(; series = "FX", half_life = 10)
+        de = ExpWeightedMacroSensitivity(; series = "FX", half_life = 10)
         @test !(pr.rr.M[:, 6] ≈ descriptor(de, rd)[end, :])
     end
     @testset "An observed macro factor reads the returns net of the Currency Factors (#1395)" begin
@@ -410,7 +411,7 @@ end
         # the observed factor is the Descriptor of a direct call on the local returns, which
         # are the returns net of the Currency Factors in this fixture.
         rd = mac_fixture(; ccy = true)
-        de = EWMacroSensitivity(; series = "FX", half_life = 10)
+        de = ExpWeightedMacroSensitivity(; series = "FX", half_life = 10)
         xe = CompositeExposure(; descriptors = [de], outlier = nothing, scoring = nothing,
                                family = "fx")
         fx = "fx" => ObservedExposure(; xe = xe, series = "FX")

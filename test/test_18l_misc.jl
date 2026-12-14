@@ -17,7 +17,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
                     0.03009102863550913, 1.1386315235757199e-10, 1.1094461786914318e-9,
                     0.07216633866035838, 0.033513028233384], rtol = 1e-6)
 
-    opt = JuMPOptimiser(; pe = pr, slv = slv, sca = MaxScalariser())
+    opt = JuMPOptimiser(; pe = pr, slv = slv, sca = MaximumScalariser())
     mr = MeanRisk(; r = r, opt = opt)
     w2 = optimise(mr, rd).w
     @test isapprox(w2, w0_1, rtol = 5e-4)
@@ -391,13 +391,13 @@ end
 end
 
 @testset "Centrality" begin
-    ces = [CentralityConstraint(; A = CentralityEstimator(), B = MinValue(), comp = >=),
+    ces = [CentralityConstraint(; A = CentralityEstimator(), B = MinimumValue(), comp = >=),
            CentralityConstraint(; A = CentralityEstimator(; ct = EigenvectorCentrality()),
                                 B = MeanValue(), comp = <=),
            CentralityConstraint(; A = CentralityEstimator(; ct = ClosenessCentrality()),
                                 B = MedianValue(), comp = ==),
            CentralityConstraint(; A = CentralityEstimator(; ct = StressCentrality()),
-                                B = MaxValue(), comp = ==),
+                                B = MaximumValue(), comp = ==),
            CentralityConstraint(; A = CentralityEstimator(; ct = RadialityCentrality()),
                                 B = 0.63, comp = ==)]
 
@@ -573,14 +573,17 @@ end
            LowOrderMoment(; mu = 0, alg = SecondMoment(; alg1 = SemiMoment())),
            LowOrderMoment(; mu = 0, alg = SecondMoment()),
            LowOrderMoment(; mu = 0,
-                          alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpr())),
-           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = SOCRiskExpr())),
+                          alg = SecondMoment(; alg1 = SemiMoment(),
+                                             alg2 = SOCRiskExpression())),
+           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = SOCRiskExpression())),
            LowOrderMoment(; mu = 0,
-                          alg = SecondMoment(; alg1 = SemiMoment(), alg2 = RSOCRiskExpr())),
-           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = RSOCRiskExpr())),
+                          alg = SecondMoment(; alg1 = SemiMoment(),
+                                             alg2 = RSOCRiskExpression())),
+           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = RSOCRiskExpression())),
            LowOrderMoment(; mu = 0,
-                          alg = SecondMoment(; alg1 = SemiMoment(), alg2 = QuadRiskExpr())),
-           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = QuadRiskExpr())),
+                          alg = SecondMoment(; alg1 = SemiMoment(),
+                                             alg2 = QuadraticRiskExpression())),
+           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = QuadraticRiskExpression())),
            ConditionalValueatRisk(), EntropicValueatRisk(), ConditionalValueatRiskRange(),
            EntropicValueatRiskRange(),
            DistributionallyRobustConditionalValueatRisk(; l = 1e-1, r = 1e-3),
@@ -596,14 +599,20 @@ end
            LowOrderMoment(; mu = 0, w = wp, alg = SecondMoment(; alg1 = SemiMoment())),
            LowOrderMoment(; mu = 0, w = wp, alg = SecondMoment()),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpr())),
-           LowOrderMoment(; mu = 0, w = wp, alg = SecondMoment(; alg2 = SOCRiskExpr())),
+                          alg = SecondMoment(; alg1 = SemiMoment(),
+                                             alg2 = SOCRiskExpression())),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg1 = SemiMoment(), alg2 = RSOCRiskExpr())),
-           LowOrderMoment(; mu = 0, w = wp, alg = SecondMoment(; alg2 = RSOCRiskExpr())),
+                          alg = SecondMoment(; alg2 = SOCRiskExpression())),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg1 = SemiMoment(), alg2 = QuadRiskExpr())),
-           LowOrderMoment(; mu = 0, w = wp, alg = SecondMoment(; alg2 = QuadRiskExpr())),
+                          alg = SecondMoment(; alg1 = SemiMoment(),
+                                             alg2 = RSOCRiskExpression())),
+           LowOrderMoment(; mu = 0, w = wp,
+                          alg = SecondMoment(; alg2 = RSOCRiskExpression())),
+           LowOrderMoment(; mu = 0, w = wp,
+                          alg = SecondMoment(; alg1 = SemiMoment(),
+                                             alg2 = QuadraticRiskExpression())),
+           LowOrderMoment(; mu = 0, w = wp,
+                          alg = SecondMoment(; alg2 = QuadraticRiskExpression())),
            ConditionalValueatRisk(; w = wp), EntropicValueatRisk(; w = wp),
            ConditionalValueatRiskRange(; w = wp), EntropicValueatRiskRange(; w = wp),
            DistributionallyRobustConditionalValueatRisk(; l = 1e-1, r = 1e-3, w = wp),

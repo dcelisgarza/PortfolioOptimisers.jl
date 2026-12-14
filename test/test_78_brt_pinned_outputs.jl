@@ -261,8 +261,8 @@ Pipeline), which the decision tickets of the map can change.
             case!("SchurComplementHierarchicalRiskParity, $pn, x_src = :$xs, $b", :exact,
                   () -> w(SchurComplementHierarchicalRiskParity(; ser = excess_ser(xs),
                                                                 opt = ho(),
-                                                                params = SchurComplementParams(;
-                                                                                               gamma = 0.5)),
+                                                                params = SchurComplementParameters(;
+                                                                                                   gamma = 0.5)),
                           r))
             case!("HierarchicalEqualRiskContribution, $pn, x_src = :$xs, $b", :exact,
                   () -> w(HierarchicalEqualRiskContribution(; cle = excess_cle(xs),
@@ -275,8 +275,8 @@ Pipeline), which the decision tickets of the map can change.
               :exact,
               () -> w(SchurComplementHierarchicalRiskParity(; ser = excess_ser(),
                                                             opt = hd(),
-                                                            params = SchurComplementParams(;
-                                                                                           gamma = 0.5)),
+                                                            params = SchurComplementParameters(;
+                                                                                               gamma = 0.5)),
                       r))
         case!("the default x_src: HierarchicalEqualRiskContribution, FactorPrior, x_src = :data, $b",
               :exact,
@@ -376,8 +376,8 @@ Pipeline), which the decision tickets of the map can change.
                            ("SchurComplementHierarchicalRiskParity, EmpiricalPrior, x_src = :data",
                             SchurComplementHierarchicalRiskParity(; ser = excess_ser(),
                                                                   opt = excess_hierarchical(; x_src = :data),
-                                                                  params = SchurComplementParams(;
-                                                                                                 gamma = 0.5))),
+                                                                  params = SchurComplementParameters(;
+                                                                                                     gamma = 0.5))),
                            ("HierarchicalEqualRiskContribution, EmpiricalPrior, x_src = :data",
                             HierarchicalEqualRiskContribution(; cle = excess_cle(),
                                                               opt = excess_hierarchical(; x_src = :data))),

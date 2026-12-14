@@ -1,5 +1,5 @@
 ```@meta
-Description = "Entropy pooling tail view solve, private API of PortfolioOptimisers.jl: AbstractEntropyPoolingTailView, VecEPTV, EvarDualMinimum, RlvarShiftMinimum, …"
+Description = "Entropy pooling tail view solve, private API of PortfolioOptimisers.jl: AbstractEntropyPoolingTailView, VecEPTV, EntropicValueatRiskDualMinimum, …"
 ```
 
 # [Entropy pooling tail view solve: private API](@id private-api-entropy-pooling-tail-view-solve)
@@ -9,11 +9,11 @@ Description = "Entropy pooling tail view solve, private API of PortfolioOptimise
 ```@docs
 AbstractEntropyPoolingTailView
 VecEPTV
-EvarDualMinimum
-RlvarShiftMinimum
-RlvarPrimalMinimum
-EvarAnchor
-RlvarAnchor
+EntropicValueatRiskDualMinimum
+RelativisticValueatRiskShiftMinimum
+RelativisticValueatRiskPrimalMinimum
+EntropicValueatRiskAnchor
+RelativisticValueatRiskAnchor
 ```
 
 ## Functions

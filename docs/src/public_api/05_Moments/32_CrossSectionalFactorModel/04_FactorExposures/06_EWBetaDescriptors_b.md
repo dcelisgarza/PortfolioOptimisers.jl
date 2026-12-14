@@ -1,5 +1,5 @@
 ```@meta
-Description = "EW beta descriptors (b), public API of PortfolioOptimisers.jl: EWMacroSensitivity, EWDownsideBeta, descriptor, partial_fit!, merge_states."
+Description = "EW beta descriptors (b), public API of PortfolioOptimisers.jl: ExpWeightedMacroSensitivity, ExpWeightedDownsideBeta, descriptor, partial_fit!, merge_states."
 ```
 
 # EW beta descriptors (b)
@@ -7,18 +7,18 @@ Description = "EW beta descriptors (b), public API of PortfolioOptimisers.jl: EW
 ## Types
 
 ```@docs
-EWMacroSensitivity
-EWDownsideBeta
+ExpWeightedMacroSensitivity
+ExpWeightedDownsideBeta
 ```
 
 ## Functions
 
 ```@docs
-descriptor(de::EWMacroSensitivity, rd::ReturnsResult)
-descriptor(de::EWDownsideBeta, rd::ReturnsResult)
-PortfolioOptimisers.partial_fit!(de::Union{EWBeta, EWMacroSensitivity, EWDownsideBeta}, rd::ReturnsResult)
-merge_states(::PortfolioOptimisers.EWMacroSensitivityState, ::PortfolioOptimisers.EWMacroSensitivityState)
-merge_states(::PortfolioOptimisers.EWDownsideBetaState, ::PortfolioOptimisers.EWDownsideBetaState)
+descriptor(de::ExpWeightedMacroSensitivity, rd::ReturnsResult)
+descriptor(de::ExpWeightedDownsideBeta, rd::ReturnsResult)
+PortfolioOptimisers.partial_fit!(de::Union{ExpWeightedBeta, ExpWeightedMacroSensitivity, ExpWeightedDownsideBeta}, rd::ReturnsResult)
+merge_states(::PortfolioOptimisers.ExpWeightedMacroSensitivityState, ::PortfolioOptimisers.ExpWeightedMacroSensitivityState)
+merge_states(::PortfolioOptimisers.ExpWeightedDownsideBetaState, ::PortfolioOptimisers.ExpWeightedDownsideBetaState)
 ```
 
 ## References

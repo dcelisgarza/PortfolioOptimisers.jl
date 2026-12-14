@@ -134,7 +134,7 @@ end
         under = pe.EQUATION_LIMITS[].max_depth - 2
         @test parse_equation("-("^under * "w_A" * ")"^under * " <= 1") isa
               PortfolioOptimisers.ParsingResult
-        # The global default is runtime-settable via the ScopedConfig setter, and validated.
+        # The global default is runtime-settable via the ScopedConfiguration setter, and validated.
         @test_throws ArgumentError pe.set_equation_limits!(max_length = 0)
         @test_throws ArgumentError pe.set_equation_limits!(max_depth = -1)
         pe.set_equation_limits!(max_length = 8)
@@ -177,7 +177,7 @@ end
     @test !occursin("matched no", pe.empty_row_msg("APL >= 0.05", nx, "nx"))
     @test occursin("view `", pe.empty_row_msg("APL == 0.02", nx, "nx"; noun = "view"))
     @test !occursin("did you mean", pe.empty_row_msg("APL >= 0.05", nx, "nx"))
-    # Global default: threshold gates, metric is swappable (ScopedConfig setter).
+    # Global default: threshold gates, metric is swappable (ScopedConfiguration setter).
     pe.set_string_distance!(min_score = 1.1)
     @test pe.did_you_mean("APL", nx) == ""   # suggestions disabled
     pe.set_string_distance!(dist = pe.StringDistances.DamerauLevenshtein(), min_score = 0.7)
@@ -190,7 +190,7 @@ end
     end
     @test occursin("did you mean `AAPL`?", pe.did_you_mean("APL", nx))
 end
-@testset "ScopedConfig preferences fail closed" begin
+@testset "ScopedConfiguration preferences fail closed" begin
     using PortfolioOptimisers, Test
     pe = PortfolioOptimisers
     # Valid preference values route through the set_*! setters (same validation as runtime).
@@ -263,18 +263,20 @@ end
     # A zero or negative threshold would make did_you_mean echo a real asset name for any
     # probe, turning the fuzzy hint into a universe-name oracle. The inner constructor is
     # the single choke point, so every route in fails closed.
-    @test_throws ArgumentError pe.StringDistanceConfig(pe.StringDistances.Levenshtein(),
-                                                       -0.5)
+    @test_throws ArgumentError pe.StringDistanceConfiguration(pe.StringDistances.Levenshtein(),
+                                                              -0.5)
     @test_throws ArgumentError pe.set_string_distance!(min_score = -0.5)
     @test_throws ArgumentError pe.with_string_distance(() -> nothing; min_score = -1)
     @test_throws ArgumentError pe.apply_preferences!(Dict{String, Any}("suggestion_min_score" =>
                                                                            -0.5))
     # NaN is rejected too (NaN >= 0 is false).
-    @test_throws ArgumentError pe.StringDistanceConfig(pe.StringDistances.Levenshtein(),
-                                                       NaN)
+    @test_throws ArgumentError pe.StringDistanceConfiguration(pe.StringDistances.Levenshtein(),
+                                                              NaN)
     # 0 is out, but the documented ">1 disables suggestions" sentinel stays legal.
-    @test_throws ArgumentError pe.StringDistanceConfig(pe.StringDistances.Levenshtein(), 0)
-    @test pe.StringDistanceConfig(pe.StringDistances.Levenshtein(), 1.5).min_score == 1.5
+    @test_throws ArgumentError pe.StringDistanceConfiguration(pe.StringDistances.Levenshtein(),
+                                                              0)
+    @test pe.StringDistanceConfiguration(pe.StringDistances.Levenshtein(), 1.5).min_score ==
+          1.5
     nx = ["AAPL", "MSFT", "GOOG"]
     pe.with_string_distance(; min_score = 1.5) do
         @test pe.did_you_mean("APL", nx) == ""
@@ -343,20 +345,20 @@ end
     @test occursin("max_frontier", ferr.msg)
     @test Frontier(; N = 20).N == 20
     # bins drives a bins x bins joint histogram: a quadratic memory sink with its own cap,
-    # shared by MutualInfoCovariance and VariationInfoDistance. Auto-selecting bin
+    # shared by MutualInformationCovariance and VariationOfInformationDistance. Auto-selecting bin
     # algorithms are data-bounded and uncapped.
-    @test_throws DomainError MutualInfoCovariance(; bins = 10_000_000)
-    @test_throws DomainError pe.VariationInfoDistance(; bins = 10_000_000)
+    @test_throws DomainError MutualInformationCovariance(; bins = 10_000_000)
+    @test_throws DomainError pe.VariationOfInformationDistance(; bins = 10_000_000)
     berr = try
-        MutualInfoCovariance(; bins = 10_000_000)
+        MutualInformationCovariance(; bins = 10_000_000)
         nothing
     catch e
         e
     end
     @test berr isa DomainError
     @test occursin("max_bins", berr.msg)
-    @test MutualInfoCovariance(; bins = 20).bins == 20
-    @test MutualInfoCovariance().bins isa pe.AbstractBins  # HacineGharbiRavier(), uncapped
+    @test MutualInformationCovariance(; bins = 20).bins == 20
+    @test MutualInformationCovariance().bins isa pe.AbstractBins  # HacineGharbiRavier(), uncapped
     # HopCount.n indexes a sum of matrix powers `0:n`, so the compute cost is linear in n.
     # The constructor is also where resolve_separation sends a rule's answer, so the same
     # cap covers a stated hop count and a computed one.
@@ -425,7 +427,7 @@ end
         @test Frontier(; N = 10_000_000).N == 10_000_000
     end
     pe.with_resource_limits(; max_bins = 20_000_000) do
-        @test MutualInfoCovariance(; bins = 10_000_000).bins == 10_000_000
+        @test MutualInformationCovariance(; bins = 10_000_000).bins == 10_000_000
     end
     pe.with_resource_limits(; max_hop_count = 20_000_000) do
         @test HopCount(; n = 10_000_000).n.val == 10_000_000

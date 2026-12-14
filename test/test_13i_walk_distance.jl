@@ -139,7 +139,8 @@ end
 @testset "3. HERC at parity through a fixed cut, and the drop where the oracle raises" begin
     X = parity_load("Walk", "Herc", "X")
     cle = ClustersEstimator(; de = WalkDistance(),
-                            alg = HClustAlgorithm(; linkage = WardLinkage()))
+                            alg = HierarchicalClusteringAlgorithm(;
+                                                                  linkage = WardLinkage()))
     rd0 = walk_rd([parity_load("Walk", "G0", "A")]; X = X)
     clr = clusterise(cle, rd0)
     Wo = parity_load("Walk", "Herc0", "W")
@@ -275,7 +276,7 @@ end
     # mask of a fit and the refusal of a direct call agree (#2397). It dropped a8 under a
     # `sel` of g0, where a direct call reads a8.
     walk_sel(sel) = FeatureDistance(; ape = WalkProfilePanel(; ng = ["g0", "gz"]),
-                                    metric = OrthantChordDist(), sel = sel)
+                                    metric = OrthantChordDistance(), sel = sel)
     de0 = walk_sel(["walk_out_g0"])
     @test isnothing(PortfolioOptimisers.feature_readable_mask(de0, nothing, rdz))
     @test all(isfinite, distance(de0, nothing, rdz.X; rd = rdz))
@@ -366,7 +367,7 @@ end
     # The factory does not forward the prefix.
     @test_throws MethodError WalkDistance(; prefix = "x")
     de = WalkDistance(; ng = "g", dir = BothEdges())
-    @test de.metric == OrthantChordDist()
+    @test de.metric == OrthantChordDistance()
     @test de.sim == OrthantChordSimilarity()
     @test de.ape == WalkProfilePanel(; ng = "g", dir = BothEdges())
     @test PortfolioOptimisers.graph_requirements(de.ape) == (NonNegativeWeights(),)
@@ -390,7 +391,8 @@ end
                        ng = ["supply"],
                        G = [ExogenousGraphSeries(; ts = [1, 61], graphs = [g0, g1])])
     cle = ClustersEstimator(; de = WalkDistance(),
-                            alg = HClustAlgorithm(; linkage = WardLinkage()))
+                            alg = HierarchicalClusteringAlgorithm(;
+                                                                  linkage = WardLinkage()))
     cv = IndexWalkForward(50, 20)
     opts = (HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = cle)),
             SchurComplementHierarchicalRiskParity(;
@@ -407,8 +409,8 @@ end
     end
 end
 
-@testset "12. OrthantChordDist and OrthantChordSimilarity" begin
-    m = OrthantChordDist()
+@testset "12. OrthantChordDistance and OrthantChordSimilarity" begin
+    m = OrthantChordDistance()
     a, b = [1.0, 0.0, 2.0], [0.5, 1.0, 0.0]
     c = dot(a, b) / (norm(a) * norm(b))
     @test m(a, b) ≈ sqrt(1 - c)
@@ -453,7 +455,8 @@ end
     end
     gs = [snapshot(1, ["s1", "s2"]), snapshot(2, ["s3"]), snapshot(3, ["s1", "s4", "s5"])]
     cle = ClustersEstimator(; de = WalkDistance(),
-                            alg = HClustAlgorithm(; linkage = WardLinkage()))
+                            alg = HierarchicalClusteringAlgorithm(;
+                                                                  linkage = WardLinkage()))
     ser = HierarchicalSeriation(; cle = cle)
     function head(H, pe)
         opt = HierarchicalOptimiser(; pe = pe)

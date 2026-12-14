@@ -51,7 +51,7 @@
     by a square root, is not a repair, so the pattern reads a division of a bare `one`,
     `zero` or `oneunit` by another of them or by a literal only.
 
-    Issue #1808. `AngularDist` took its working type from
+    Issue #1808. `AngularDistance` took its working type from
     `promote_type(eltype(a), eltype(b), Float64)`, and its `Distances.result_type` from
     `promote_type(a, b, Float64)`. A concrete float type as an argument of `promote_type`
     sets a floor on the width: a `Float32` feature matrix gave a `Float64` distance matrix

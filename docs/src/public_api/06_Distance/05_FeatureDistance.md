@@ -1,13 +1,13 @@
 ```@meta
-Description = "Feature Distance, public API of PortfolioOptimisers.jl: AngularDist, ChordDist, OrthantChordDist, MeanCollapse, MedianCollapse, LastObservation, LastRow, …"
+Description = "Feature Distance, public API of PortfolioOptimisers.jl: AngularDistance, ChordDistance, OrthantChordDistance, MeanCollapse, MedianCollapse, LastObservation, …"
 ```
 
 # Feature Distance
 
 ```@docs
-AngularDist
-ChordDist
-OrthantChordDist
+AngularDistance
+ChordDistance
+OrthantChordDistance
 MeanCollapse
 MedianCollapse
 LastObservation

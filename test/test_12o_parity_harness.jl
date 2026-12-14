@@ -535,7 +535,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
     loadv(c, o) = vec(load(c, o))
     pc(a, b, name; rtol = 1e-12, scale = :cell) = parity_compare(a, b; rtol = rtol,
                                                                  scale = scale, name = name).ok
-    # The five numbers of an `IdioCalibrationSummaryResult`, in the order of the oracle.
+    # The five numbers of an `IdiosyncraticCalibrationSummaryResult`, in the order of the oracle.
     summary_values(s) = [s.mean_cs_std, s.median_cs_std, s.mean_kurtosis, s.mean_skewness,
                          s.mean_tail_rate]
     fxs = parity_small_panel()
@@ -1247,7 +1247,7 @@ small fixture holds a late listing, a delisting, a relisting, a holiday gap, an 
 the estimation mask and a tie, so each recursion meets each of them.
 
 THE CLEAN FIXTURE. The fixture carries a negative volume and a negative short interest. The
-oracle refuses both in `EWShareTurnover`, `EWAmihudIlliquidity` and `DaysToCover`, and since
+oracle refuses both in `ExpWeightedShareTurnover`, `ExpWeightedAmihudIlliquidity` and `DaysToCover`, and since
 #1380 the library refuses them too, through the `nonneg` guard that each of the three presets
 sets on every Panel Field it reads. So their parity cases read `parity_1380_clean`, which
 makes the two cells positive, and a testset below pins the refusal on the raw cells.
@@ -1258,15 +1258,15 @@ with them:
 
 | Family | `maxrel` |
 | --- | --- |
-| `EWMean`, `EWMomentum` | 4.2e-13 (large panel, default), under `debias = nothing` |
-| `EWVolumeRatio`, `EWShareTurnover`, `EWAmihudIlliquidity`, `DaysToCover` | 3.9e-16, with the division and the restart |
-| `EWVolatility`, `EWDownsideVolatility` | 3.3e-16 |
-| `EWResidualVolatility`, `EWResidualDownsideVolatility` | 4.6e-16 (#2132) |
-| `EWBeta`, `EWMarketBeta` | 1.5e-13 (#2132) |
-| `EWMacroSensitivity` | 1.3e-13 (#2132) |
-| `EWDownsideBeta` | 1.1e-15 (#2132) |
+| `ExpWeightedMean`, `ExpWeightedMomentum` | 4.2e-13 (large panel, default), under `debias = nothing` |
+| `ExpWeightedVolumeRatio`, `ExpWeightedShareTurnover`, `ExpWeightedAmihudIlliquidity`, `DaysToCover` | 3.9e-16, with the division and the restart |
+| `ExpWeightedVolatility`, `ExpWeightedDownsideVolatility` | 3.3e-16 |
+| `ExpWeightedResidualVolatility`, `ExpWeightedResidualDownsideVolatility` | 4.6e-16 (#2132) |
+| `ExpWeightedBeta`, `ExpWeightedMarketBeta` | 1.5e-13 (#2132) |
+| `ExpWeightedMacroSensitivity` | 1.3e-13 (#2132) |
+| `ExpWeightedDownsideBeta` | 1.1e-15 (#2132) |
 | `RollingLogReturn`, `RollingMomentum`, `Reversal` | 3.0e-12 cell by cell, 9.6e-17 against the largest entry |
-| `RollingMax`, `MaxReturn` | 0.0 |
+| `RollingMaximum`, `MaxReturn` | 0.0 |
 
 The beta rows were measured again when the regression of each asset came to share its own
 observations (#2132), and their stored cases were made again then. Since then, the mean
@@ -1319,81 +1319,89 @@ end
     # configuration. The output is the Descriptor, `observations × assets`.
     # The log-return means keep their state undivided, as the oracle does.
     cases = [("EWMomentum", "SmallH5S3", rds,
-              r -> descriptor(EWMomentum(; half_life = 5, skip = 3, debias = nothing), r)),
+              r -> descriptor(ExpWeightedMomentum(; half_life = 5, skip = 3,
+                                                  debias = nothing), r)),
              ("EWMomentum", "SmallH5Min8Exp", rds,
-              r -> descriptor(EWMomentum(; half_life = 5, skip = 0, min_obs = 8,
-                                         exponentiate = true, debias = nothing), r)),
+              r -> descriptor(ExpWeightedMomentum(; half_life = 5, skip = 0, min_obs = 8,
+                                                  exponentiate = true, debias = nothing), r)),
              ("EWMomentum", "LargeDefault", rdl,
-              r -> descriptor(EWMomentum(; debias = nothing), r)),
+              r -> descriptor(ExpWeightedMomentum(; debias = nothing), r)),
              # The general form at a decay no half-life of the presets names.
              ("EWMean", "SmallDecay085", rds,
-              r -> descriptor(EWMean(; decay = 0.85, min_obs = 6, skip = 2,
-                                     debias = nothing), r)),
+              r -> descriptor(ExpWeightedMean(; decay = 0.85, min_obs = 6, skip = 2,
+                                              debias = nothing), r)),
              ("EWShareTurnover", "SmallCleanDefault", rdsc,
-              r -> descriptor(EWShareTurnover(), r)),
+              r -> descriptor(ExpWeightedShareTurnover(), r)),
              ("EWShareTurnover", "SmallCleanH5", rdsc,
-              r -> descriptor(EWShareTurnover(; half_life = 5), r)),
+              r -> descriptor(ExpWeightedShareTurnover(; half_life = 5), r)),
              ("EWVolumeRatio", "SmallCleanDecay08", rdsc,
-              r -> descriptor(EWVolumeRatio(; num = "adj_volume",
-                                            den = "adj_shares_outstanding", decay = 0.8,
-                                            min_obs = 4), r)),
+              r -> descriptor(ExpWeightedVolumeRatio(; num = "adj_volume",
+                                                     den = "adj_shares_outstanding",
+                                                     decay = 0.8, min_obs = 4), r)),
              ("EWAmihudIlliquidity", "SmallCleanDefault", rdsc,
-              r -> descriptor(EWAmihudIlliquidity(), r)),
+              r -> descriptor(ExpWeightedAmihudIlliquidity(), r)),
              ("EWAmihudIlliquidity", "SmallCleanH5", rdsc,
-              r -> descriptor(EWAmihudIlliquidity(; half_life = 5), r)),
+              r -> descriptor(ExpWeightedAmihudIlliquidity(; half_life = 5), r)),
              ("DaysToCover", "SmallCleanDefault", rdsc, r -> descriptor(DaysToCover(), r)),
              ("DaysToCover", "SmallCleanH5Min2", rdsc,
               r -> descriptor(DaysToCover(; half_life = 5, min_obs = 2), r)),
-             ("EWVolatility", "SmallDefault", rds, r -> descriptor(EWVolatility(), r)),
+             ("EWVolatility", "SmallDefault", rds,
+              r -> descriptor(ExpWeightedVolatility(), r)),
              ("EWVolatility", "SmallH5", rds,
-              r -> descriptor(EWVolatility(; half_life = 5), r)),
+              r -> descriptor(ExpWeightedVolatility(; half_life = 5), r)),
              ("EWVolatility", "SmallH8Min3", rds,
-              r -> descriptor(EWVolatility(; ce = vol(8, 3)), r)),
+              r -> descriptor(ExpWeightedVolatility(; ce = vol(8, 3)), r)),
              ("EWDownsideVolatility", "SmallDefault", rds,
-              r -> descriptor(EWDownsideVolatility(), r)),
+              r -> descriptor(ExpWeightedDownsideVolatility(), r)),
              ("EWDownsideVolatility", "SmallH5Mar", rds,
-              r -> descriptor(EWDownsideVolatility(; half_life = 5, mar = 0.001), r)),
+              r -> descriptor(ExpWeightedDownsideVolatility(; half_life = 5, mar = 0.001),
+                              r)),
              ("EWResidualVolatility", "SmallDefault", rds,
-              r -> descriptor(EWResidualVolatility(), r)),
+              r -> descriptor(ExpWeightedResidualVolatility(), r)),
              ("EWResidualVolatility", "SmallH5B8", rds,
-              r -> descriptor(EWResidualVolatility(; half_life = 5, beta_half_life = 8), r)),
+              r -> descriptor(ExpWeightedResidualVolatility(; half_life = 5,
+                                                            beta_half_life = 8), r)),
              ("EWResidualDownsideVolatility", "SmallDefault", rds,
-              r -> descriptor(EWResidualDownsideVolatility(), r)),
+              r -> descriptor(ExpWeightedResidualDownsideVolatility(), r)),
              ("EWResidualDownsideVolatility", "SmallH5B8Mar", rds,
-              r -> descriptor(EWResidualDownsideVolatility(; half_life = 5,
-                                                           beta_half_life = 8,
-                                                           mar = -0.001), r)),
-             ("EWMarketBeta", "SmallDefault", rds, r -> descriptor(EWMarketBeta(), r)),
+              r -> descriptor(ExpWeightedResidualDownsideVolatility(; half_life = 5,
+                                                                    beta_half_life = 8,
+                                                                    mar = -0.001), r)),
+             ("EWMarketBeta", "SmallDefault", rds,
+              r -> descriptor(ExpWeightedMarketBeta(), r)),
              ("EWMarketBeta", "SmallH8", rds,
-              r -> descriptor(EWMarketBeta(; half_life = 8), r)),
+              r -> descriptor(ExpWeightedMarketBeta(; half_life = 8), r)),
              # Groups of three or four assets: a group prior at `min_group_size = 3`, and the
              # global prior for every group at the default of five.
              ("EWMarketBeta", "SmallH8Group3", rds,
-              r -> descriptor(EWMarketBeta(; half_life = 8, group = "industry",
-                                           min_group_size = 3), r)),
+              r -> descriptor(ExpWeightedMarketBeta(; half_life = 8, group = "industry",
+                                                    min_group_size = 3), r)),
              ("EWMarketBeta", "SmallH8Group5", rds,
-              r -> descriptor(EWMarketBeta(; half_life = 8, group = "industry"), r)),
+              r -> descriptor(ExpWeightedMarketBeta(; half_life = 8, group = "industry"), r)),
              ("EWMarketBeta", "SmallH4Agg3", rds,
-              r -> descriptor(EWMarketBeta(; half_life = 4, agg_obs = 3), r)),
+              r -> descriptor(ExpWeightedMarketBeta(; half_life = 4, agg_obs = 3), r)),
              ("EWMarketBeta", "SmallH4Agg3Group3", rds,
-              r -> descriptor(EWMarketBeta(; half_life = 4, agg_obs = 3, group = "industry",
-                                           min_group_size = 3, bounds = (0.2, 0.9)), r)),
+              r -> descriptor(ExpWeightedMarketBeta(; half_life = 4, agg_obs = 3,
+                                                    group = "industry", min_group_size = 3,
+                                                    bounds = (0.2, 0.9)), r)),
              ("EWBeta", "SmallDecay09", rds,
-              r -> descriptor(EWBeta(; decay = 0.9, min_obs = 6), r)),
+              r -> descriptor(ExpWeightedBeta(; decay = 0.9, min_obs = 6), r)),
              # The reference return through `ref` and through `series`.
              ("EWMacroSensitivity", "SmallDefault", rds,
-              r -> descriptor(EWMacroSensitivity(), r; ref = macro_s)),
+              r -> descriptor(ExpWeightedMacroSensitivity(), r; ref = macro_s)),
              ("EWMacroSensitivity", "SmallH8", rds,
-              r -> descriptor(EWMacroSensitivity(; series = "MACRO", half_life = 8), r)),
+              r -> descriptor(ExpWeightedMacroSensitivity(; series = "MACRO",
+                                                          half_life = 8), r)),
              ("EWMacroSensitivity", "SmallH8Gap", rds,
-              r -> descriptor(EWMacroSensitivity(; half_life = 8), r;
+              r -> descriptor(ExpWeightedMacroSensitivity(; half_life = 8), r;
                               ref = parity_1380_gap(macro_s))),
              ("EWMacroSensitivity", "SmallH4Agg3Gap", rds,
-              r -> descriptor(EWMacroSensitivity(; half_life = 4, agg_obs = 3), r;
+              r -> descriptor(ExpWeightedMacroSensitivity(; half_life = 4, agg_obs = 3), r;
                               ref = parity_1380_gap(macro_s))),
-             ("EWDownsideBeta", "SmallDefault", rds, r -> descriptor(EWDownsideBeta(), r)),
+             ("EWDownsideBeta", "SmallDefault", rds,
+              r -> descriptor(ExpWeightedDownsideBeta(), r)),
              ("EWDownsideBeta", "SmallH8Mar", rds,
-              r -> descriptor(EWDownsideBeta(; half_life = 8, mar = -0.002), r)),
+              r -> descriptor(ExpWeightedDownsideBeta(; half_life = 8, mar = -0.002), r)),
              ("RollingMomentum", "SmallW10S3", rds,
               r -> descriptor(RollingMomentum(; window = 10, skip = 3), r)),
              ("RollingMomentum", "SmallW10Exp", rds,
@@ -1408,7 +1416,8 @@ end
                                                exponentiate = true), r)),
              ("MaxReturn", "SmallDefault", rds, r -> descriptor(MaxReturn(), r)),
              ("MaxReturn", "SmallW5", rds, r -> descriptor(MaxReturn(; window = 5), r)),
-             ("RollingMax", "SmallW2", rds, r -> descriptor(RollingMax(; window = 2), r))]
+             ("RollingMax", "SmallW2", rds,
+              r -> descriptor(RollingMaximum(; window = 2), r))]
     rolling = ("RollingMomentum", "Reversal", "RollingLogReturn")
     for (unit, case, rd, f) in cases
         @testset "$unit $case" begin
@@ -1435,7 +1444,7 @@ end
     @testset "A rolling maximum over one observation is the return itself (#720)" begin
         # The oracle refuses `window = 1`, a window that is well defined: the maximum of one
         # return. The library gives it, so the unit is better than the oracle there.
-        D = descriptor(RollingMax(; window = 1), rds)
+        D = descriptor(RollingMaximum(; window = 1), rds)
         E = ifelse.(rds.pnl.amsk, rds.X, NaN)
         @test isequal(D, E)
         @test isequal(descriptor(MaxReturn(; window = 1), rds), E)
@@ -1446,8 +1455,8 @@ end
         # presets refuse a negative value of every Panel Field they read. Before #1380 the
         # share turnover read the negative volume as a negative turnover, and the days to
         # cover gave a negative Descriptor.
-        for de in (EWShareTurnover(; half_life = 5), EWAmihudIlliquidity(; half_life = 5),
-                   DaysToCover(; half_life = 5))
+        for de in (ExpWeightedShareTurnover(; half_life = 5),
+                   ExpWeightedAmihudIlliquidity(; half_life = 5), DaysToCover(; half_life = 5))
             @test_throws DomainError descriptor(de, rds)
         end
         @test_throws r"short_interest" descriptor(DaysToCover(;
@@ -1457,11 +1466,12 @@ end
         # With the guard off, a negative volume in a denominator holds the state, and a
         # negative volume in a numerator enters the mean.
         (t, i) = fxs.at.negative_volume
-        Dc = descriptor(EWAmihudIlliquidity(; half_life = 5), rdsc)
-        Da = descriptor(EWAmihudIlliquidity(; half_life = 5, nonneg = nothing), rds)
+        Dc = descriptor(ExpWeightedAmihudIlliquidity(; half_life = 5), rdsc)
+        Da = descriptor(ExpWeightedAmihudIlliquidity(; half_life = 5, nonneg = nothing),
+                        rds)
         @test Da[t, i] == Da[t - 1, i]
         @test Da[t, i] != Dc[t, i]
-        Dt = descriptor(EWShareTurnover(; half_life = 5, nonneg = nothing), rds)
+        Dt = descriptor(ExpWeightedShareTurnover(; half_life = 5, nonneg = nothing), rds)
         @test Dt[t, i] < Dt[t - 1, i]
         (ts, is) = fxs.at.negative_short_interest
         Dd = descriptor(DaysToCover(; half_life = 5, nonneg = nothing), rds)
@@ -1474,19 +1484,21 @@ end
         f = panel_field(rdo.pnl, "adj_volume")
         f.vals[t3 + 5, i3] = -1.0
         f.omsk[t3 + 5, i3] = true
-        for de in (EWShareTurnover(; half_life = 5), EWAmihudIlliquidity(; half_life = 5),
-                   DaysToCover(; half_life = 5))
+        for de in (ExpWeightedShareTurnover(; half_life = 5),
+                   ExpWeightedAmihudIlliquidity(; half_life = 5), DaysToCover(; half_life = 5))
             @test isequal(descriptor(de, rdo), descriptor(de, rdsc))
         end
         # The generic ratio does not guard by default: a difference of Panel Fields can be
         # negative by design.
-        @test isnothing(EWVolumeRatio(; num = ["adj_volume" => 1, "short_interest" => -1],
-                                      den = "adj_shares_outstanding", decay = 0.8,
-                                      min_obs = 2).nonneg)
+        @test isnothing(ExpWeightedVolumeRatio(;
+                                               num = ["adj_volume" => 1,
+                                                      "short_interest" => -1],
+                                               den = "adj_shares_outstanding", decay = 0.8,
+                                               min_obs = 2).nonneg)
         # A guard must name a Panel Field the ratio reads.
-        @test_throws ArgumentError EWShareTurnover(; nonneg = ["adj_close"])
-        @test_throws ArgumentError EWAmihudIlliquidity(;
-                                                       nonneg = ["adj_shares_outstanding"])
+        @test_throws ArgumentError ExpWeightedShareTurnover(; nonneg = ["adj_close"])
+        @test_throws ArgumentError ExpWeightedAmihudIlliquidity(;
+                                                                nonneg = ["adj_shares_outstanding"])
         @test_throws ArgumentError DaysToCover(; nonneg = ["market_cap"])
         @test_throws PortfolioOptimisers.IsEmptyError DaysToCover(; nonneg = String[])
         @test PortfolioOptimisers.panel_term_names(nothing) == String[]
@@ -1497,15 +1509,15 @@ end
     @testset "An infinite reference return is refused on both paths (#1365)" begin
         rf = copy(macro_s)
         rf[6] = Inf
-        @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(EWMacroSensitivity(;
-                                                                                        half_life = 8),
+        @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(ExpWeightedMacroSensitivity(;
+                                                                                                 half_life = 8),
                                                                      rds; ref = rf)
         E = copy(rds.E)
         E[6, findfirst(==("MACRO"), rds.ne)] = Inf
         rdi = ReturnsResult(; nx = rds.nx, X = rds.X, ne = rds.ne, E = E, pnl = rds.pnl)
-        @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(EWMacroSensitivity(;
-                                                                                        series = "MACRO",
-                                                                                        half_life = 8),
+        @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(ExpWeightedMacroSensitivity(;
+                                                                                                 series = "MACRO",
+                                                                                                 half_life = 8),
                                                                      rdi)
     end
 end

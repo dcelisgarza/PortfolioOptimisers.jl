@@ -1,6 +1,6 @@
 #=
 The robust covariance estimators of #2025: the minimum covariance determinant
-(`MCDCovariance`, with the searches `DetMCD` and `FastMCD`) and Tyler's M-estimator
+(`MinimumCovarianceDeterminant`, with the searches `DetMCD` and `FastMCD`) and Tyler's M-estimator
 (`TylerCovariance`), with the location adapter `RobustExpectedReturns`.
 
 The reference values come from R 4.5.3 with `robustbase` 0.99-7 (`covMcd` with
@@ -60,33 +60,33 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
 @testset "Robust covariance estimators (#2025)" begin
     @testset "Parity with R" begin
         X = r_parity_sample(11, 120, 3, 12)
-        raw = StatsAPI.fit(MCDCovariance(; rw = nothing), X)
+        raw = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing), X)
         @test raw.mu ≈ [0.352054507387890514, -0.075191857287023711, 0.329141313421352999]
         @test raw.sigma ≈ [5.4742125785071618 2.2349347443650411 4.7046195841581495
                            2.2349347443650411 3.6824108285441408 3.3253952751535536
                            4.7046195841581504 3.3253952751535540 6.8925701452664683]
-        @test cov(MCDCovariance(; rw = nothing, ssc = nothing), X) ≈
+        @test cov(MinimumCovarianceDeterminant(; rw = nothing, ssc = nothing), X) ≈
               [5.0484860790926884 2.0611250993260497 4.3387439083570065
                2.0611250993260497 3.3960317650789866 3.0667811147866533
                4.3387439083570074 3.0667811147866542 6.3565387584997506]
-        r = StatsAPI.fit(MCDCovariance(), X)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(), X)
         @test r.mu ≈ [0.1802475948173479781, -0.0044548433328605924, 0.1743586070336486660]
         @test r.sigma ≈ [5.1717619062118718 2.0737125297779788 5.0771151244300698
                          2.0737125297779788 3.0438061177501177 3.2061450946704912
                          5.0771151244300698 3.2061450946704912 7.6587564976802840]
-        @test cov(MCDCovariance(; ssc = nothing), X) ≈
+        @test cov(MinimumCovarianceDeterminant(; ssc = nothing), X) ≈
               [5.1596263219182488 2.0717872727430215 4.9784124396987455
                2.0717872727430215 3.0618886024095451 3.1836323356261209
                4.9784124396987455 3.1836323356261209 7.3582957839725003]
         # A subset fraction between the two that the small-sample factors were simulated at.
         Y = r_parity_sample(16, 60, 4, 6)
-        raw = StatsAPI.fit(MCDCovariance(; alpha = 0.75, rw = nothing), Y)
+        raw = StatsAPI.fit(MinimumCovarianceDeterminant(; alpha = 0.75, rw = nothing), Y)
         @test raw.sigma ≈
               [3.16671953242966975 -2.70165077070260606 -1.38588523212224768 -1.11958771161179449
                -2.70165077070260606 8.14000619909545087 4.66531443347527386 0.88349719114699732
                -1.38588523212224835 4.66531443347527564 12.25661501136657705 -0.91103865362331127
                -1.11958771161179449 0.88349719114699732 -0.91103865362331127 2.35829958805300066]
-        r = StatsAPI.fit(MCDCovariance(; alpha = 0.75), Y)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(; alpha = 0.75), Y)
         @test r.mu ≈ [-0.121367381516236980, -0.177936158979843495, 0.069576080185424369,
                       -0.016113701108301088]
         @test r.sigma ≈
@@ -177,13 +177,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test POR.centre_in_affine_hull(a)
             @test POR.centre_in_affine_hull(b)
             for me in (a, b)
-                ce = MCDCovariance(; me = me, ssc = nothing)
+                ce = MinimumCovarianceDeterminant(; me = me, ssc = nothing)
                 @test_throws DomainError cov(ce, Xp)
                 @test_throws cause cov(ce, Xp)
                 @test occursin(cause, POR.fit_rows_message(ce, Xp))
             end
             # One more observation fits, with the dynamic weights.
-            @test isposdef(cov(MCDCovariance(; me = a, ssc = nothing), X))
+            @test isposdef(cov(MinimumCovarianceDeterminant(; me = a, ssc = nothing), X))
         end
     end
     @testset "The row limit of an MCD subset reads whether the centre is fixed" begin
@@ -200,14 +200,14 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                        POR.mcd_rows_message(nothing, 0.5, 7, 8, true))
         X = randn(StableRNG(4), 9, 8)
         med = MedianExpectedReturns()
-        free = MCDCovariance(; ssc = nothing)
-        fixed = MCDCovariance(; me = med, ssc = nothing)
+        free = MinimumCovarianceDeterminant(; ssc = nothing)
+        fixed = MinimumCovarianceDeterminant(; me = med, ssc = nothing)
         @test_throws "the number of observations = 8 and p = 8" cov(free, X[1:8, :])
         @test isposdef(cov(free, X))
         # About a fixed centre the subset of h = n = p rows is the sample, and each row lies
         # at the squared distance p from its scatter.
-        res = StatsAPI.fit(MCDCovariance(; me = med, ssc = nothing, rw = nothing),
-                           X[1:8, :])
+        res = StatsAPI.fit(MinimumCovarianceDeterminant(; me = med, ssc = nothing,
+                                                        rw = nothing), X[1:8, :])
         @test all(isfinite, res.sigma)
         @test isposdef(res.sigma)
         @test res.d2 ≈ fill(8, 8)
@@ -242,13 +242,14 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # Dynamic weights give a weighted mean at the fit, as static weights do (ruling J-R3 j4).
         @test POR.centre_in_affine_hull(SimpleExpectedReturns(; w = HullUserWeights()))
         @test !POR.centre_in_affine_hull(SimpleExpectedReturns(; cvg = CoveragePolicy()))
-        @test POR.centre_in_affine_hull(RobustExpectedReturns(; ce = MCDCovariance()))
         @test POR.centre_in_affine_hull(RobustExpectedReturns(;
-                                                              ce = MCDCovariance(;
-                                                                                 me = ser)))
+                                                              ce = MinimumCovarianceDeterminant()))
+        @test POR.centre_in_affine_hull(RobustExpectedReturns(;
+                                                              ce = MinimumCovarianceDeterminant(;
+                                                                                                me = ser)))
         @test !POR.centre_in_affine_hull(RobustExpectedReturns(;
-                                                               ce = MCDCovariance(;
-                                                                                  me = med)))
+                                                               ce = MinimumCovarianceDeterminant(;
+                                                                                                 me = med)))
         @test POR.centre_in_affine_hull(RobustExpectedReturns(; ce = TylerCovariance()))
         for me in (med, ShrunkExpectedReturns(), HullUserMean(), zeros(8))
             @test !POR.centre_in_affine_hull(me)
@@ -261,9 +262,11 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test @inferred(POR.centre_off_hull(ser, nothing)) === false
         X = randn(StableRNG(4), 9, 8)
         cause = "the number of observations to be larger than p, got the number of observations = 8 and p = 8"
-        rob = RobustExpectedReturns(; ce = MCDCovariance(; shr = MCDShrinkage()))
+        rob = RobustExpectedReturns(;
+                                    ce = MinimumCovarianceDeterminant(;
+                                                                      shr = MinimumCovarianceDeterminantShrinkage()))
         for me in (ser, rob)
-            ce = MCDCovariance(; me = me, ssc = nothing)
+            ce = MinimumCovarianceDeterminant(; me = me, ssc = nothing)
             @test_throws DomainError cov(ce, X[1:8, :])
             @test_throws cause cov(ce, X[1:8, :])
             @test occursin(cause, POR.fit_rows_message(ce, X[1:8, :]))
@@ -276,35 +279,39 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # A centre whose place the types do not decide keeps the limit of a centre off the
         # hull: a mean of the user with no method, and a `mean` vector. The scatter about the
         # sample mean at n = p is then singular on the values.
-        user = MCDCovariance(; me = HullUserMean(), ssc = nothing)
+        user = MinimumCovarianceDeterminant(; me = HullUserMean(), ssc = nothing)
         @test isnothing(POR.fit_rows_message(user, X[1:8, :]))
         @test_throws SingularFitError cov(user, X[1:8, :])
-        @test_throws SingularFitError cov(MCDCovariance(; ssc = nothing), X[1:8, :];
-                                          mean = vec(mean(X[1:8, :]; dims = 1)))
+        @test_throws SingularFitError cov(MinimumCovarianceDeterminant(; ssc = nothing),
+                                          X[1:8, :]; mean = vec(mean(X[1:8, :]; dims = 1)))
         # At the intensity zero the subset of h rows reads the hull only when it is the sample:
         # 14 observations of 8 assets have h = p = 8 < n, which a fixed sample mean fits and a
         # free centre refuses.
-        zshr = MCDShrinkage(; intensity = 0)
+        zshr = MinimumCovarianceDeterminantShrinkage(; intensity = 0)
         Y = randn(StableRNG(5), 14, 8)
         @test POR.mcd_subset_size(zshr, 0.5, 14, 8) == 8
         @test isnothing(POR.mcd_rows_message(zshr, 0.5, 14, 8, false))
-        @test isnothing(POR.fit_rows_message(MCDCovariance(; me = ser, shr = zshr), Y))
-        @test isposdef(cov(MCDCovariance(; me = ser, shr = zshr), Y))
-        @test !isnothing(POR.fit_rows_message(MCDCovariance(; shr = zshr), Y))
+        @test isnothing(POR.fit_rows_message(MinimumCovarianceDeterminant(; me = ser,
+                                                                          shr = zshr), Y))
+        @test isposdef(cov(MinimumCovarianceDeterminant(; me = ser, shr = zshr), Y))
+        @test !isnothing(POR.fit_rows_message(MinimumCovarianceDeterminant(; shr = zshr),
+                                              Y))
         @test occursin("intensity zero = 8 and p = 8",
                        POR.mcd_rows_message(zshr, 1, 8, 8, false))
         @test isnothing(POR.mcd_rows_message(zshr, 1, 8, 8, true))
         @test occursin("intensity zero = 8 and p = 8",
-                       POR.fit_rows_message(MCDCovariance(; me = ser, alpha = 1,
-                                                          shr = zshr), X[1:8, :]))
+                       POR.fit_rows_message(MinimumCovarianceDeterminant(; me = ser,
+                                                                         alpha = 1,
+                                                                         shr = zshr),
+                                            X[1:8, :]))
         # A `Covariance` fits its inner estimator at the centre of its own `me`, so the inner
         # limit reads that centre, through a `GeneralCovariance` or a
         # `PortfolioOptimisersCovariance` too, in the direct fit and in a prior.
-        mcd = MCDCovariance(; ssc = nothing)
+        mcd = MinimumCovarianceDeterminant(; ssc = nothing)
         for ce in
             (Covariance(; ce = mcd), Covariance(; ce = GeneralCovariance(; ce = mcd)),
              Covariance(; ce = PortfolioOptimisersCovariance(; ce = mcd)),
-             Covariance(; ce = MCDCovariance(; me = med, ssc = nothing)))
+             Covariance(; ce = MinimumCovarianceDeterminant(; me = med, ssc = nothing)))
             @test_throws cause cov(ce, X[1:8, :])
             @test_throws cause cor(ce, X[1:8, :])
             @test occursin(cause, POR.fit_rows_message(ce, X[1:8, :]))
@@ -407,8 +414,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             rob = RobustExpectedReturns(; ce = TylerCovariance(; shr = shr))
             D = X[1:6, :] .- mean(rob, X[1:6, :])
             @test rank(transpose(D) * D; rtol = 1e-10) == 5
-            for ce in (MCDCovariance(; me = rob, ssc = nothing),
-                       Covariance(; me = rob, ce = MCDCovariance(; ssc = nothing)))
+            for ce in (MinimumCovarianceDeterminant(; me = rob, ssc = nothing),
+                       Covariance(; me = rob, ce = MinimumCovarianceDeterminant(; ssc = nothing)))
                 @test_throws DomainError cov(ce, X[1:6, :])
                 @test_throws cause cov(ce, X[1:6, :])
                 @test occursin(cause, POR.fit_rows_message(ce, X[1:6, :]))
@@ -444,7 +451,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # the window with the cause of the rows, as before.
         for rob in (RobustExpectedReturns(; ce = SCovariance()),
                     RobustExpectedReturns(; ce = MMCovariance()))
-            ce = MCDCovariance(; me = rob, ssc = nothing)
+            ce = MinimumCovarianceDeterminant(; me = rob, ssc = nothing)
             @test_throws DomainError cov(ce, X[1:6, :])
             pr = @test_logs((:warn, r"prices no asset of the window.*p = 6"),
                             match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[1:6, :]))
@@ -456,7 +463,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # returns at the centre zero, a number, as `StatsBase` reads it (#2692).
         Z = randn(StableRNG(4), 60, 4)
         D = min.(Z .- mean(Z; dims = 1), 0)
-        for ce in (MCDCovariance(), TylerCovariance(), SCovariance(), MMCovariance())
+        for ce in (MinimumCovarianceDeterminant(), TylerCovariance(), SCovariance(),
+                   MMCovariance())
             semi = cov(Covariance(; alg = SemiMoment(), ce = ce), Z)
             @test isposdef(semi)
             @test semi ≈ cov(ce, D; mean = zeros(4))
@@ -478,8 +486,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test occursin("the number of observations = 6 and p = 8",
                        POR.mcd_rows_message(nothing, 0.75, 6, 8, nothing))
         @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5, nothing))
-        @test_throws "the number of observations = 6 and p = 8" cov(MCDCovariance(;
-                                                                                  alpha = 0.75),
+        @test_throws "the number of observations = 6 and p = 8" cov(MinimumCovarianceDeterminant(;
+                                                                                                 alpha = 0.75),
                                                                     randn(StableRNG(1), 6,
                                                                           8))
         # The floor is exact in the fraction that the decimal states. With 101 observations
@@ -489,11 +497,15 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                    floor(Int, 1 + 100 * (k // 100))
         end
         for p in (1, 2, 5), kind in (:raw, :rew)
-            f = POR.mcd_correction(MCDSmallSampleCorrection(), p, 60, 0.5, kind)
+            f = POR.mcd_correction(MinimumCovarianceDeterminantSmallSampleCorrection(), p,
+                                   60, 0.5, kind)
             @test f > 1
-            @test POR.mcd_correction(MCDSmallSampleCorrection(), p, 60, 0.7, kind) > 1
-            @test POR.mcd_correction(MCDSmallSampleCorrection(), p, 60, 1.0, kind) ≈ 1
-            @test POR.mcd_correction(MCDSmallSampleCorrection(), p, 10^6, 0.5, kind) ≈ 1 atol = 1e-2
+            @test POR.mcd_correction(MinimumCovarianceDeterminantSmallSampleCorrection(), p,
+                                     60, 0.7, kind) > 1
+            @test POR.mcd_correction(MinimumCovarianceDeterminantSmallSampleCorrection(), p,
+                                     60, 1.0, kind) ≈ 1
+            @test POR.mcd_correction(MinimumCovarianceDeterminantSmallSampleCorrection(), p,
+                                     10^6, 0.5, kind) ≈ 1 atol = 1e-2
         end
         @test POR.mcd_correction(nothing, 3, 60, 0.5, :raw) == 1
     end
@@ -502,8 +514,9 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         X, clean, bad = robust_test_sample(rng, 400, 5; nbad = 20)
         S = cov(clean[setdiff(1:400, bad), :])
         @test relerr(cov(X), S) > 0.5
-        for ce in (MCDCovariance(), MCDCovariance(; alg = FastMCD(; seed = 3)),
-                   MCDCovariance(; rw = nothing), TylerCovariance())
+        for ce in (MinimumCovarianceDeterminant(),
+                   MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 3)),
+                   MinimumCovarianceDeterminant(; rw = nothing), TylerCovariance())
             r = StatsAPI.fit(ce, X)
             @test relerr(r.sigma, S) < min(0.3, relerr(cov(X), S) / 3)
             @test bad ⊆ findall(r.outlier)
@@ -511,10 +524,10 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test cor(ce, X) ≈ cov2cor(r.sigma)
             @test vec(var(ce, X)) ≈ diag(r.sigma)
         end
-        r = StatsAPI.fit(MCDCovariance(), X)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(), X)
         @test all(iszero, r.w[bad])
         @test sum(r.w) > 0.9 * 380
-        raw = StatsAPI.fit(MCDCovariance(; rw = nothing), X)
+        raw = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing), X)
         @test sum(raw.w) == POR.mcd_subset_size(nothing, 0.5, 400, 5)
         rt = StatsAPI.fit(TylerCovariance(), X)
         @test rt.w ≈ 5 ./ rt.d2
@@ -522,7 +535,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
     end
     @testset "Clean data" begin
         X, = robust_test_sample(StableRNG(5), 600, 4)
-        for ce in (MCDCovariance(), TylerCovariance(), MCDCovariance(; ssc = nothing))
+        for ce in (MinimumCovarianceDeterminant(), TylerCovariance(),
+                   MinimumCovarianceDeterminant(; ssc = nothing))
             @test relerr(cov(ce, X), cov(X)) < 0.1
             @test norm(mean(RobustExpectedReturns(; ce = ce), X) - mean(X; dims = 1)) < 0.15
         end
@@ -545,45 +559,53 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test o9 <= o1 <= o0
         @test (d0, d1, d9) == (false, false, true)
         # A seed makes FastMCD reproducible, and no seed draws from the generator.
-        fm = MCDCovariance(; alg = FastMCD(; n_starts = 50, seed = 11))
+        fm = MinimumCovarianceDeterminant(; alg = FastMCD(; n_starts = 50, seed = 11))
         @test cov(fm, X) == cov(fm, X)
-        free = MCDCovariance(; alg = FastMCD(; n_starts = 50, rng = StableRNG(3)))
+        free = MinimumCovarianceDeterminant(;
+                                            alg = FastMCD(; n_starts = 50,
+                                                          rng = StableRNG(3)))
         @test isapprox(cov(free, X), cov(fm, X); rtol = 0.2)
         # A start that is singular grows until it is not: 40 % of the rows are one point.
         Y = randn(StableRNG(9), 100, 2)
         Y[1:40, :] .= 0.3
-        @test all(isfinite, cov(MCDCovariance(; alg = FastMCD(; seed = 1)), Y))
+        @test all(isfinite,
+                  cov(MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 1)), Y))
         # The exact search of one variable, with a free and a fixed centre.
         x = X[:, 1:1]
-        r1 = StatsAPI.fit(MCDCovariance(; rw = nothing, ssc = nothing), x)
+        r1 = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing, ssc = nothing), x)
         hx = POR.mcd_subset_size(nothing, 0.5, 150, 1)
         sx = sort(vec(x))
         best = minimum(var(sx[k:(k + hx - 1)]) for k in 1:(150 - hx + 1))
         @test r1.sigma[1] ≈ best * POR.mcd_consistency(1, hx / 150)
-        rf = StatsAPI.fit(MCDCovariance(; me = MedianExpectedReturns(), rw = nothing), x)
+        rf = StatsAPI.fit(MinimumCovarianceDeterminant(; me = MedianExpectedReturns(),
+                                                       rw = nothing), x)
         @test rf.mu == vec(median(x; dims = 1))
         # alpha = 1 is the classical estimate.
-        ra = StatsAPI.fit(MCDCovariance(; alpha = 1, rw = nothing, ssc = nothing), X)
+        ra = StatsAPI.fit(MinimumCovarianceDeterminant(; alpha = 1, rw = nothing,
+                                                       ssc = nothing), X)
         @test ra.sigma ≈ cov(X)
         @test ra.mu ≈ vec(mean(X; dims = 1))
         # Data on a hyperplane have no robust scatter.
         H = randn(StableRNG(4), 60, 3)
         H[:, 3] .= H[:, 1] .+ H[:, 2]
-        @test_throws SingularFitError cov(MCDCovariance(), H)
+        @test_throws SingularFitError cov(MinimumCovarianceDeterminant(), H)
         # A random start can end at a subset whose covariance is singular in the arithmetic. Its
         # determinant is then zero, and the fit refuses it.
         for s in 1:40
             H = randn(StableRNG(s), 60, 4)
             H[:, 4] .= H[:, 1] .+ 0.3 .* H[:, 2] .- 1.7 .* H[:, 3]
-            @test_throws "hyperplane" cov(MCDCovariance(;
-                                                        alg = FastMCD(; seed = 1,
-                                                                      n_starts = 10)), H)
+            @test_throws "hyperplane" cov(MinimumCovarianceDeterminant(;
+                                                                       alg = FastMCD(;
+                                                                                     seed = 1,
+                                                                                     n_starts = 10)),
+                                          H)
         end
         @test isnothing(POR.scatter_cholesky([1.0 1.0; 1.0 1.0]))
         C = randn(StableRNG(4), 60, 3)
         C[:, 2] .= 0.7
-        for ce in (MCDCovariance(), MCDCovariance(; alg = FastMCD(; seed = 1)),
-                   MCDCovariance(; me = MedianExpectedReturns()))
+        for ce in (MinimumCovarianceDeterminant(),
+                   MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 1)),
+                   MinimumCovarianceDeterminant(; me = MedianExpectedReturns()))
             @test_throws "column 2 of the data is constant" cov(ce, C)
         end
         # The scale of a column with more than half of its values equal keeps the element type.
@@ -594,15 +616,19 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
     end
     @testset "The count of the concentration steps (#2756)" begin
         X, = robust_test_sample(StableRNG(7), 250, 8; nbad = 25, shift = 5)
-        @test MCDCovariance().iters == 200
+        @test MinimumCovarianceDeterminant().iters == 200
         # The cases that the count reaches: each search, and a shrinkage.
-        msg = r"concentration steps .* did not converge in 1 steps, the field `iters` of `MCDCovariance`"
+        msg = r"concentration steps .* did not converge in 1 steps, the field `iters` of `MinimumCovarianceDeterminant`"
         for kw in ((;), (; alg = FastMCD(; seed = 1, n_starts = 20, n_csteps = 1)),
-                   (; shr = MCDShrinkage()))
-            full = @test_logs StatsAPI.fit(MCDCovariance(; kw...), X)
-            few = @test_logs (:warn, msg) StatsAPI.fit(MCDCovariance(; iters = 1, kw...), X)
+                   (; shr = MinimumCovarianceDeterminantShrinkage()))
+            full = @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(; kw...), X)
+            few = @test_logs (:warn, msg) StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                    iters = 1,
+                                                                                    kw...),
+                                                       X)
             # A count above the steps that the search does changes nothing.
-            @test StatsAPI.fit(MCDCovariance(; iters = 50, kw...), X).sigma == full.sigma
+            @test StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 50, kw...), X).sigma ==
+                  full.sigma
             @test few.sigma != full.sigma || haskey(kw, :shr)
         end
         # The fit keeps the subset of the last step.
@@ -610,45 +636,50 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         h = POR.mcd_subset_size(nothing, 0.5, 250, 8)
         starts = POR.mcd_starts(DetMCD(), Z, h, false, nothing)
         runs = [POR.mcd_csteps(Z, s, h, false, nothing, 1, nothing) for s in starts]
-        raw = @test_logs (:warn, msg) StatsAPI.fit(MCDCovariance(; iters = 1, rw = nothing),
+        raw = @test_logs (:warn, msg) StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 1,
+                                                                                rw = nothing),
                                                    X)
         @test findall(isone, raw.w) == runs[argmin(map(r -> r[2], runs))][1]
         # A schedule that no fold resolves reads the default, so this fit does not warn.
-        td = @test_logs StatsAPI.fit(MCDCovariance(; iters = TimeDependent([1])), X)
-        @test td.sigma == StatsAPI.fit(MCDCovariance(), X).sigma
+        td = @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                  iters = TimeDependent([1])),
+                                     X)
+        @test td.sigma == StatsAPI.fit(MinimumCovarianceDeterminant(), X).sigma
         # One asset and a subset of every observation take no concentration step.
-        @test_logs StatsAPI.fit(MCDCovariance(; iters = 1), X[:, 1:1])
-        @test_logs StatsAPI.fit(MCDCovariance(; iters = 1, alpha = 1), X)
+        @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 1), X[:, 1:1])
+        @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 1, alpha = 1), X)
         # The M-step of the reweighting has its own count.
-        bq = MCDCovariance(; iters = 1, rw = BisquareReweighting())
+        bq = MinimumCovarianceDeterminant(; iters = 1, rw = BisquareReweighting())
         @test_logs (:warn, msg) StatsAPI.fit(bq, X)
-        bq = MCDCovariance(; rw = BisquareReweighting(; iters = 1))
+        bq = MinimumCovarianceDeterminant(; rw = BisquareReweighting(; iters = 1))
         @test_logs (:warn, r"in 1 steps, the field `iters` of `BisquareReweighting`") StatsAPI.fit(bq,
                                                                                                    X)
         # A rebuild keeps the count.
-        ce = MCDCovariance(; iters = 7, me = MedianExpectedReturns())
+        ce = MinimumCovarianceDeterminant(; iters = 7, me = MedianExpectedReturns())
         w = eweights(1:250, 0.05)
         @test POR.factory(ce, w).iters == 7
         @test POR.port_opt_view(ce, 1:2).iters == 7
         @test POR.update_online_estimator(Online(ce)).iters == 7
-        @test_throws DomainError MCDCovariance(; iters = 0)
-        @test_throws TypeError MCDCovariance(; iters = 1.5)
+        @test_throws DomainError MinimumCovarianceDeterminant(; iters = 0)
+        @test_throws TypeError MinimumCovarianceDeterminant(; iters = 1.5)
     end
     @testset "Exact fit" begin
-        drop = MCDCovariance(; exact_fit = DropExactFit())
+        drop = MinimumCovarianceDeterminant(; exact_fit = DropExactFit())
         # The rule is the default, and `nothing` raises at an exact fit.
-        @test MCDCovariance().exact_fit === DropExactFit()
-        raise = MCDCovariance(; exact_fit = nothing)
-        @test MCDCovariance(nothing, DetMCD(), DropExactFit(), 200, 0.5, nothing,
-                            MCDSmallSampleCorrection(), MCDReweighting(), 0.975,
-                            nothing).exact_fit === DropExactFit()
+        @test MinimumCovarianceDeterminant().exact_fit === DropExactFit()
+        raise = MinimumCovarianceDeterminant(; exact_fit = nothing)
+        @test MinimumCovarianceDeterminant(nothing, DetMCD(), DropExactFit(), 200, 0.5,
+                                           nothing,
+                                           MinimumCovarianceDeterminantSmallSampleCorrection(),
+                                           MinimumCovarianceDeterminantReweighting(), 0.975,
+                                           nothing).exact_fit === DropExactFit()
         # The rule changes nothing on data with no exact fit.
         Xc, = robust_test_sample(StableRNG(7), 150, 3; nbad = 20, shift = 5)
         @test cov(drop, Xc) == cov(raise, Xc)
         # The rule reads the factor that the fit computes anyway, so it costs no allocation.
-        for rw in (MCDReweighting(), BisquareReweighting())
-            ce = MCDCovariance(; rw = rw)
-            ref = MCDCovariance(; rw = rw, exact_fit = nothing)
+        for rw in (MinimumCovarianceDeterminantReweighting(), BisquareReweighting())
+            ce = MinimumCovarianceDeterminant(; rw = rw)
+            ref = MinimumCovarianceDeterminant(; rw = rw, exact_fit = nothing)
             StatsAPI.fit(ce, Xc)
             StatsAPI.fit(ref, Xc)
             @test (@allocated StatsAPI.fit(ce, Xc)) == (@allocated StatsAPI.fit(ref, Xc))
@@ -661,10 +692,11 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         Z = first(POR.mcd_standardise(X, nothing))
         h = POR.mcd_subset_size(nothing, 0.5, 100, 4)
         for alg in (DetMCD(), FastMCD(; seed = 1, n_starts = 50))
-            @test_throws "exact_fit = DropExactFit()" cov(MCDCovariance(; alg = alg,
-                                                                        exact_fit = nothing),
+            @test_throws "exact_fit = DropExactFit()" cov(MinimumCovarianceDeterminant(;
+                                                                                       alg = alg,
+                                                                                       exact_fit = nothing),
                                                           X)
-            @test isposdef(cov(MCDCovariance(; alg = alg), X))
+            @test isposdef(cov(MinimumCovarianceDeterminant(; alg = alg), X))
         end
         # The steps from a regular start stop at the last subset that is not an exact fit, whose
         # objective is its own log-determinant. The next step is the exact fit.
@@ -688,7 +720,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The kept observations of the reweighting step are an exact fit, so the fit keeps the
         # raw fit, whose subset holds days of a return that is not zero.
         r = StatsAPI.fit(drop, X)
-        raw = StatsAPI.fit(MCDCovariance(; exact_fit = DropExactFit(), rw = nothing), X)
+        raw = StatsAPI.fit(MinimumCovarianceDeterminant(; exact_fit = DropExactFit(),
+                                                        rw = nothing), X)
         @test r.sigma == raw.sigma
         @test r.w == raw.w
         @test any(!iszero, X[raw.w .> 0, 4])
@@ -699,14 +732,17 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test POR.mcd_fit(drop, smp, zidx, 1.0, nothing, DropExactFit(), raw) === raw
         # A shrinkage makes the scatter of such kept observations regular, so the step fits
         # them.
-        tiny = MCDShrinkage(; intensity = 1e-4)
-        raws = StatsAPI.fit(MCDCovariance(; shr = tiny, rw = nothing), X)
+        tiny = MinimumCovarianceDeterminantShrinkage(; intensity = 1e-4)
+        raws = StatsAPI.fit(MinimumCovarianceDeterminant(; shr = tiny, rw = nothing), X)
         @test all(iszero, X[.!POR.robust_outliers(raws.intensity, raws.d2, 4, 0.975), 4])
-        rs = StatsAPI.fit(MCDCovariance(; shr = tiny, exact_fit = DropExactFit()), X)
-        @test rs.sigma == cov(MCDCovariance(; shr = tiny, exact_fit = nothing), X)
+        rs = StatsAPI.fit(MinimumCovarianceDeterminant(; shr = tiny,
+                                                       exact_fit = DropExactFit()), X)
+        @test rs.sigma ==
+              cov(MinimumCovarianceDeterminant(; shr = tiny, exact_fit = nothing), X)
         @test rs.w != raws.w
         # The bisquare M-step stops at its last iterate before the weights of an exact fit.
-        bq = MCDCovariance(; exact_fit = DropExactFit(), rw = BisquareReweighting())
+        bq = MinimumCovarianceDeterminant(; exact_fit = DropExactFit(),
+                                          rw = BisquareReweighting())
         @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
                                                      raw.sigma, false, 0.975, nothing)
         # The stop is no failure to converge, so the fit does not warn.
@@ -732,27 +768,31 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         sx = sort(vec(x))
         best = minimum(var(sx[k:(k + hx - 1)])
                        for k in 1:(100 - hx + 1) if sx[k] != sx[k + hx - 1])
-        @test_throws "exact fit" cov(MCDCovariance(; rw = nothing, exact_fit = nothing), x)
-        r1 = StatsAPI.fit(MCDCovariance(; rw = nothing, ssc = nothing,
-                                        exact_fit = DropExactFit()), x)
+        @test_throws "exact fit" cov(MinimumCovarianceDeterminant(; rw = nothing,
+                                                                  exact_fit = nothing), x)
+        r1 = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing, ssc = nothing,
+                                                       exact_fit = DropExactFit()), x)
         @test r1.sigma[1] ≈ best * POR.mcd_consistency(1, hx / 100)
         med = MedianExpectedReturns()
-        @test_throws "exact fit" cov(MCDCovariance(; me = med, rw = nothing,
-                                                   exact_fit = nothing), x)
-        rf = StatsAPI.fit(MCDCovariance(; me = med, rw = nothing, ssc = nothing,
-                                        exact_fit = DropExactFit()), x)
+        @test_throws "exact fit" cov(MinimumCovarianceDeterminant(; me = med, rw = nothing,
+                                                                  exact_fit = nothing), x)
+        rf = StatsAPI.fit(MinimumCovarianceDeterminant(; me = med, rw = nothing,
+                                                       ssc = nothing,
+                                                       exact_fit = DropExactFit()), x)
         @test rf.mu == [0.0]
         @test rf.sigma[1] ≈
               minimum(abs2, filter(!iszero, vec(x))) / hx * POR.mcd_consistency(1, hx / 100)
         # A shrinkage makes the scatter of a run of zeros regular, so the run is no exact fit,
         # and the rule keeps it.
-        shr = MCDShrinkage(; intensity = 0.2)
+        shr = MinimumCovarianceDeterminantShrinkage(; intensity = 0.2)
         for me in (nothing, med)
-            r0 = StatsAPI.fit(MCDCovariance(; me = me, shr = shr, rw = nothing,
-                                            exact_fit = nothing), x)
+            r0 = StatsAPI.fit(MinimumCovarianceDeterminant(; me = me, shr = shr,
+                                                           rw = nothing,
+                                                           exact_fit = nothing), x)
             @test all(iszero, x[r0.w .> 0, 1])
-            @test r0.sigma == cov(MCDCovariance(; me = me, shr = shr, rw = nothing,
-                                                exact_fit = DropExactFit()), x)
+            @test r0.sigma ==
+                  cov(MinimumCovarianceDeterminant(; me = me, shr = shr, rw = nothing,
+                                                   exact_fit = DropExactFit()), x)
         end
     end
     @testset "Outliers of any size" begin
@@ -763,9 +803,9 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             Y = copy(X)
             Y[1:15, :] .= m .+ randn(StableRNG(1), 15, 4)
             Y[1, 1] = -3 * m
-            for ce in
-                (MCDCovariance(), MCDCovariance(; alg = FastMCD(; seed = 1, n_starts = 50)),
-                 TylerCovariance())
+            for ce in (MinimumCovarianceDeterminant(),
+                       MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 1, n_starts = 50)),
+                       TylerCovariance())
                 @test relerr(cov(ce, Y), S) < 0.2
             end
             # The subset of one variable does not depend on the size of an outlier.
@@ -773,7 +813,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             h = POR.mcd_subset_size(nothing, 0.5, 300, 1)
             sy = sort(vec(y))
             best = minimum(var(sy[k:(k + h - 1)]) for k in 1:(300 - h + 1))
-            @test cov(MCDCovariance(; rw = nothing, ssc = nothing), y)[1] ≈
+            @test cov(MinimumCovarianceDeterminant(; rw = nothing, ssc = nothing), y)[1] ≈
                   best * POR.mcd_consistency(1, h / 300)
         end
     end
@@ -819,7 +859,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test count_of(TylerCovariance(; w = ew), X) ≈ sum(ew)^2 / sum(abs2, ew)
         @test count_of(RobustExpectedReturns(; ce = TylerCovariance(; w = ew)), X) ≈
               sum(ew)^2 / sum(abs2, ew)
-        for ce in (MCDCovariance(; me = MedianExpectedReturns(; w = ew)),
+        for ce in (MinimumCovarianceDeterminant(; me = MedianExpectedReturns(; w = ew)),
                    TylerCovariance(; me = MedianExpectedReturns(; w = ew)))
             @test count_of(RobustExpectedReturns(; ce = ce), X) ≈ sum(ew)^2 / sum(abs2, ew)
             @test count_of(ce, X) == 300
@@ -918,29 +958,31 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
     @testset "Element type, orientation and composition" begin
         X, = robust_test_sample(StableRNG(8), 200, 3)
         X32 = Float32.(X)
-        for ce in (MCDCovariance(), TylerCovariance(),
-                   MCDCovariance(; me = SimpleExpectedReturns()))
+        for ce in (MinimumCovarianceDeterminant(), TylerCovariance(),
+                   MinimumCovarianceDeterminant(; me = SimpleExpectedReturns()))
             @test eltype(cov(ce, X32)) == Float32
             @test cov(ce, Matrix(X'); dims = 2) ≈ cov(ce, X)
         end
         @test eltype(StatsAPI.fit(TylerCovariance(), X32).w) == Float32
         @test size(mean(RobustExpectedReturns(), X; dims = 1)) == (1, 3)
         @test size(mean(RobustExpectedReturns(), Matrix(X'); dims = 2)) == (3, 1)
-        pr = prior(EmpiricalPrior(; me = RobustExpectedReturns(), ce = MCDCovariance()), X)
+        pr = prior(EmpiricalPrior(; me = RobustExpectedReturns(),
+                                  ce = MinimumCovarianceDeterminant()), X)
         @test pr.mu ≈ vec(mean(RobustExpectedReturns(), X))
-        @test pr.sigma ≈ cov(MCDCovariance(), X)
-        for ce in (MCDCovariance(), TylerCovariance())
+        @test pr.sigma ≈ cov(MinimumCovarianceDeterminant(), X)
+        for ce in (MinimumCovarianceDeterminant(), TylerCovariance())
             on = partial_fit!(POR.update_online_estimator(Online(ce)), X[1:120, :])
             on = partial_fit!(on, X[121:end, :])
             @test cov(on) ≈ cov(ce, X)
             @test !POR.supports_partial_fit(ce)
         end
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
-        @test POR.show_fields(MCDCovariance()) ==
+        @test POR.show_fields(MinimumCovarianceDeterminant()) ==
               (:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)
         @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :iters, :w, :q)
         w = eweights(1:200, 0.05)
-        @test POR.factory(MCDCovariance(; me = MedianExpectedReturns()), w).me.w === w
+        @test POR.factory(MinimumCovarianceDeterminant(; me = MedianExpectedReturns()),
+                          w).me.w === w
         @test POR.factory(TylerCovariance(), w).w === w
         @test POR.factory(RobustExpectedReturns(; ce = TylerCovariance()), w).ce.w === w
         v = POR.port_opt_view(TylerCovariance(; me = MedianExpectedReturns()), 1:2)
@@ -948,8 +990,9 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # A robust fit needs data in general position, and an estimator that holds one
         # answers for it through its fields (#2655). A plain or a gap-aware estimator does
         # not.
-        for ce in (MCDCovariance(), TylerCovariance(), SCovariance(), MMCovariance(),
-                   PortfolioOptimisersCovariance(; ce = MCDCovariance()),
+        for ce in (MinimumCovarianceDeterminant(), TylerCovariance(), SCovariance(),
+                   MMCovariance(),
+                   PortfolioOptimisersCovariance(; ce = MinimumCovarianceDeterminant()),
                    POR.CorrelationCovariance(; ce = SCovariance()),
                    Covariance(; me = RobustExpectedReturns()), RobustExpectedReturns())
             @test POR.needs_general_position(ce)
@@ -964,9 +1007,9 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The `mean` keyword wins over `me`, so the row message of a fit at a centre of the
         # caller skips `me`. The limit of `me` here is the small-sample correction of its MCD.
         X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:4, j in 1:3]
-        rmcd = RobustExpectedReturns(; ce = MCDCovariance())
+        rmcd = RobustExpectedReturns(; ce = MinimumCovarianceDeterminant())
         asy = BisquareRho(; rhs = AsymptoticRightSide())
-        inner = MCDCovariance(; me = rmcd, ssc = nothing)
+        inner = MinimumCovarianceDeterminant(; me = rmcd, ssc = nothing)
         for ce in
             (inner, TylerCovariance(; me = rmcd), SCovariance(; me = rmcd, rho = asy),
              MMCovariance(; s = SCovariance(; me = rmcd, rho = asy)))
@@ -991,7 +1034,9 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                                     for i in 1:n, j in 1:p]
         X = robust_grid_sample(3, 3)
         pen = TylerShrinkage(; alg = PenalisedShrinkage(), intensity = 0.3)
-        ce = TylerCovariance(; me = RobustExpectedReturns(; ce = MCDCovariance()),
+        ce = TylerCovariance(;
+                             me = RobustExpectedReturns(;
+                                                        ce = MinimumCovarianceDeterminant()),
                              shr = pen)
         msg = POR.fit_rows_message(ce, X)
         @test startswith(msg, "`PenalisedShrinkage` needs an intensity above")
@@ -1003,14 +1048,15 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         for p in (3, 6), n in (p - 1):(p + 2)
             Y = robust_grid_sample(n, p)
             for me in (nothing, SimpleExpectedReturns(), MedianExpectedReturns(),
-                       RobustExpectedReturns(; ce = MCDCovariance()),
+                       RobustExpectedReturns(; ce = MinimumCovarianceDeterminant()),
                        RobustExpectedReturns(; ce = SCovariance()),
                        RobustExpectedReturns(; ce = TylerCovariance()))
-                for ce in (MCDCovariance(; me = me), TylerCovariance(; me = me),
-                           TylerCovariance(; me = me, shr = pen),
-                           SCovariance(; me = me, rho = asy),
-                           SCovariance(; me = me, rho = asy,
-                                       alg = RobustStartS(; ce = MCDCovariance())))
+                for ce in
+                    (MinimumCovarianceDeterminant(; me = me), TylerCovariance(; me = me),
+                     TylerCovariance(; me = me, shr = pen),
+                     SCovariance(; me = me, rho = asy),
+                     SCovariance(; me = me, rho = asy,
+                                 alg = RobustStartS(; ce = MinimumCovarianceDeterminant())))
                     msg = POR.fit_rows_message(ce, Y)
                     err = try
                         cov(ce, Y)
@@ -1029,18 +1075,18 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
     end
     @testset "Refusals" begin
         rng = StableRNG(3)
-        @test_throws DomainError cov(MCDCovariance(), randn(rng, 6, 8))
+        @test_throws DomainError cov(MinimumCovarianceDeterminant(), randn(rng, 6, 8))
         @test_throws DomainError cov(TylerCovariance(), randn(rng, 8, 8))
         w = fweights(vcat(ones(8), zeros(20)))
         @test_throws DomainError cov(TylerCovariance(; w = w), randn(rng, 28, 8))
         @test_throws DimensionMismatch cov(TylerCovariance(; w = w), randn(rng, 30, 8))
         # The fitted small-sample factor has no positive value for a very small sample.
         Xs = randn(rng, 10, 5)
-        @test_throws "ssc = nothing" cov(MCDCovariance(), Xs)
-        @test isposdef(cov(MCDCovariance(; ssc = nothing), Xs))
-        @test_throws DomainError MCDCovariance(; alpha = 0.4)
-        @test_throws DomainError MCDCovariance(; q = 1.0)
-        @test_throws DomainError MCDReweighting(; q = 0.0)
+        @test_throws "ssc = nothing" cov(MinimumCovarianceDeterminant(), Xs)
+        @test isposdef(cov(MinimumCovarianceDeterminant(; ssc = nothing), Xs))
+        @test_throws DomainError MinimumCovarianceDeterminant(; alpha = 0.4)
+        @test_throws DomainError MinimumCovarianceDeterminant(; q = 1.0)
+        @test_throws DomainError MinimumCovarianceDeterminantReweighting(; q = 0.0)
         @test_throws DomainError TylerCovariance(; q = 1.5)
         @test_throws DomainError FastMCD(; n_starts = 0)
         @test_throws DomainError FastMCD(; n_starts = 5, n_best = 10)

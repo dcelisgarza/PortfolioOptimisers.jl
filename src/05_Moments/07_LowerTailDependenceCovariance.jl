@@ -133,9 +133,12 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
 show_fields(::LowerTailDependenceCovariance) = (:ve, :alpha, :ex)
 """
     lower_tail_dependence(X::MatNum, alpha::Number = 0.05,
-                          ex::FLoops.Transducers.Executor = FLoops.SequentialEx())
+                          ex::FLoops.Transducers.Executor = FLoops.SequentialEx(),
+                          w::Nothing = nothing)
+    lower_tail_dependence(X::MatNum, alpha::Number, ex::FLoops.Transducers.Executor,
+                          w::VecNum)
 
-Compute the lower tail dependence matrix of a matrix of asset returns.
+Compute the lower tail dependence matrix of a matrix of asset returns, with or without observation weights.
 
 The lower tail dependence of two assets is the probability that the returns of the two assets are in their lower tails at the same time, at the quantile level `alpha`. The function estimates it for each pair of columns of `X`.
 
@@ -157,6 +160,28 @@ Where:
   - ``k = \\lceil T \\alpha \\rceil``: The number of observations in the lower tail.
   - ``x_{ti}``: The return of asset ``i`` at time ``t``.
   - ``\\hat{q}_i``: The empirical ``\\alpha``-quantile of asset ``i``.
+
+With observation weights, the quantile is the weighted lower quantile, and the count is the weight in the tails:
+
+```math
+\\begin{align}
+\\hat{q}_i &= \\min\\left\\{x_{ti} : \\frac{1}{s} \\sum_{u = 1}^{T} w_{u} \\, \\mathbf{1}\\left[x_{ui} \\leq x_{ti}\\right] \\geq \\alpha\\right\\}\\,, \\\\
+m_i &= \\sum_{t=1}^{T} w_{t} \\, \\mathbf{1}\\left[x_{ti} \\leq \\hat{q}_i\\right]\\,, \\\\
+\\hat{\\lambda}_{ij} &= \\frac{1}{\\sqrt{m_i \\, m_j}} \\sum_{t=1}^{T} w_{t} \\, \\mathbf{1}\\left[x_{ti} \\leq \\hat{q}_i \\text{ and } x_{tj} \\leq \\hat{q}_j\\right]\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:w_t_obs])
+  - ``s``: The sum of the observation weights.
+  - ``m_i``: The weight of the observations in the lower tail of asset ``i``.
+
+The weighted quantile is the rank rule of the unweighted estimator, stated on the cumulative share of the weight. With unit weights, the share of the ``k``-th smallest return is ``k / T``, so the rule selects the ``k``-th order statistic. With frequency weights, it selects the quantile of the sample that repeats each observation by its weight.
+
+With no tied returns at the quantile, each tail holds the weight of ``k`` observations, so ``m_i = m_j`` and the divisor is the count ``k`` of the unweighted estimator. The two estimators then agree. The weighted tails can hold different weights, because the weight of one observation can step over the level ``\\alpha``. The divisor is then the geometric mean of the two tail weights. It keeps the diagonal at one, and the Cauchy-Schwarz inequality keeps each entry at most one.
+
+The unweighted estimator divides by ``k`` also when a tie makes a tail hold more than ``k`` observations, and it clamps the ratio to one. A sample that repeats an observation at the quantile gives the unweighted estimator such a tie. The repeated sample of frequency weights is one, and the two estimators then differ.
 
 The function clamps each entry of the symmetric result to ``[\\sqrt{\\varepsilon},\\, 1]``, where ``\\varepsilon`` is the machine epsilon of `eltype(X)`. The floor is not zero. A pair whose tails never coincide gets `1.4901161193847656e-8` for a `Float64` input, so a caller can divide by an entry or take its logarithm.
 
@@ -180,17 +205,26 @@ The function clamps each entry of the symmetric result to ``[\\sqrt{\\varepsilon
  4. Fill the boolean mask one column at a time. Entry `(t, j)` is true when ``x_{tj}`` is at or below the quantile of step 3. The method fills all of the mask before step 5. Iteration `j` of the threaded loop of step 5 reads each column `i <= j`, so a mask that the loop fills itself can be incomplete when an iteration reads it.
  5. For each pair ``(i, j)`` with ``i \\leq j``, count the observations at which the two mask entries are true. Divide the count by `k`, and clamp the ratio to ``[\\sqrt{\\varepsilon},\\, 1]``. Write the clamped value into `rho[i, j]` and into `rho[j, i]`. The executor `ex` runs this loop.
 
+With observation weights:
+
+ 1. Allocate the result as a matrix of zeros. If `alpha` is not positive, or `X` has no observation, return it.
+ 2. For each column, sort the returns with `sortperm`, and add the weights in that order. The quantile is the first return at which the added weight is at least `alpha * s`, where `s` is the sum of the weights. The sums take the type of that test, which promotes the types of `alpha`, of the returns and of the weights. The test allows the rounding of the sums, `T * eps(s)`. Equal weights then select the same order statistic as [`fraction_ceil`](@ref) does without weights, except for an `alpha` that lies within that rounding above a level ``k / T``. The quantile is a return of positive weight. When no added weight reaches the level, the quantile is the largest return.
+ 3. Fill the boolean mask one column at a time, as in step 4 above, and sum the weights of each column of the mask. That sum is the tail weight `m`.
+ 4. For each pair ``(i, j)`` with ``i \\leq j``, sum the weights of the observations at which the two mask entries are true. Divide the sum by `sqrt(m[i] * m[j])`, and clamp the ratio to ``[\\sqrt{\\varepsilon},\\, 1]``. Write the clamped value into `rho[i, j]` and into `rho[j, i]`. The executor `ex` runs this loop.
+
 # Arguments
 
   - `X`: The data matrix of asset returns, `observations × assets`.
   - `alpha`: The quantile level of the lower tail.
   - `ex`: The parallel execution strategy.
+  - $(arg_dict[:dep_w])
 
 # Validation
 
   - ``k > 0``. If the count is not positive, the function returns a zero matrix and not an estimate. This happens when `alpha <= 0` or when `X` has no observation. A small positive `alpha` does not get to this branch, because the ceiling of a positive real is at least `1`. So `alpha = nextfloat(0.0)` on a matrix of one or more observations selects one observation.
   - ``k \\leq T``. The function does not check it. An `alpha > 1` makes `k` larger than `T`, and `partialsort!` raises a `BoundsError`.
-  - [`LowerTailDependenceCovariance`](@ref) refuses an `alpha` outside ``(0, 1)`` at construction, because [`assert_unit_interval`](@ref) requires `0 < alpha < 1`. So only a direct call gets to the two cases above.
+  - With observation weights, an `alpha > 1` puts every observation in the tail, and each entry is one.
+  - [`LowerTailDependenceCovariance`](@ref) refuses an `alpha` outside ``(0, 1)`` at construction, because [`assert_unit_interval`](@ref) requires `0 < alpha < 1`. So only a direct call gets to the cases above.
 
 # Returns
 
@@ -206,7 +240,8 @@ The function clamps each entry of the symmetric result to ``[\\sqrt{\\varepsilon
   - $(ref_dict[:schmidt2006]) Section 2, the tail independence of the multivariate normal distribution. Section 4, the variance-bias problem of the choice of ``k``. Section 7.1, Table 1, the finite-sample bias.
 """
 function lower_tail_dependence(X::MatNum, alpha::Number = 0.05,
-                               ex::FLoops.Transducers.Executor = FLoops.SequentialEx())
+                               ex::FLoops.Transducers.Executor = FLoops.SequentialEx(),
+                               ::Nothing = nothing)
     T, N = size(X)
     k = fraction_ceil(alpha, T)
     # `zeros`, not `undef`: when `alpha <= 0` or `T == 0`, `k` is not positive and the loop
@@ -216,7 +251,6 @@ function lower_tail_dependence(X::MatNum, alpha::Number = 0.05,
         Xs = copy(X)
         mask = falses(T, N)
         for i in axes(Xs, 2)
-            #! Use the weighted ValueatRisk formulation to account for observation weights
             partialsort!(view(Xs, :, i), k)
         end
         mv = sqrt(eps(eltype(X)))
@@ -234,25 +268,63 @@ function lower_tail_dependence(X::MatNum, alpha::Number = 0.05,
     end
     return rho
 end
+function lower_tail_dependence(X::MatNum, alpha::Number, ex::FLoops.Transducers.Executor,
+                               w::VecNum)
+    T, N = size(X)
+    rho = zeros(eltype(X), N, N)
+    if !(alpha > zero(alpha)) || iszero(T)
+        return rho
+    end
+    # The sums and the level take the type of their comparison, so that `tol` is the rounding
+    # of the sums at the value `s` in the type in which they round. `Float32` weights under the
+    # default `Float64` level sum in `Float64`, and integer weights under a `Rational` level sum
+    # in the type of the returns.
+    ws = convert(AbstractVector{promote_type(typeof(alpha), eltype(X), eltype(w))}, w)
+    s = sum(ws)
+    mask = falses(T, N)
+    # A cumulative weight that falls short of `alpha * s` by no more than the rounding of the
+    # sums reaches it, so equal weights select the k-th order statistic of `fraction_ceil` up
+    # to the rounding of the sums. A weight that stays below the level selects the largest
+    # return. The quantile is a return of positive weight: when `alpha * s` falls within `tol`
+    # of zero, a zero cumulative weight would select a return that no weight holds.
+    tol = length(w) * eps(s)
+    for j in axes(X, 2)
+        x = view(X, :, j)
+        order = sortperm(x)
+        p = findfirst(c -> c >= alpha * s - tol && !iszero(c), cumsum(view(ws, order)))
+        mask[:, j] .= x .<= x[order[something(p, T)]]
+    end
+    m = [sum(view(w, view(mask, :, j))) for j in axes(X, 2)]
+    mv = sqrt(eps(eltype(X)))
+    zw = zero(eltype(w))
+    FLoops.@floop ex for j in axes(X, 2)
+        for i in 1:j
+            jw = sum(t -> mask[t, i] && mask[t, j] ? w[t] : zw, axes(mask, 1))
+            rho[j, i] = rho[i, j] = clamp(jw / sqrt(m[i] * m[j]), mv, one(eltype(X)))
+        end
+    end
+    return rho
+end
 """
     Statistics.cor(ce::LowerTailDependenceCovariance, X::MatNum; dims::Int = 1, kwargs...)
 
 Compute the lower tail dependence correlation matrix with a [`LowerTailDependenceCovariance`](@ref) estimator.
 
-The quantile level `ce.alpha` and the executor `ce.ex` configure the computation. Entry ``(i, j)`` is the probability that assets ``i`` and ``j`` have returns in their lower tails at the same time. The generic covariance fallback reads the `ve` field of the estimator, and this method does not read it.
+The quantile level `ce.alpha` and the executor `ce.ex` configure the computation. Entry ``(i, j)`` is the probability that assets ``i`` and ``j`` have returns in their lower tails at the same time. The generic covariance fallback reads the `ve` field of the estimator for the scale. This method reads only the observation weights of `ve`, so the statistic and the scale use the same weights.
 
 # Algorithm
 
  1. Orient `X` with [`dims_oriented`](@ref), which transposes it when `dims` is `2` and refuses any other value.
  2. Refuse a gapped sample with [`assert_finite_sample`](@ref).
- 3. Return [`lower_tail_dependence`](@ref) of the oriented matrix, with the `alpha` and the executor `ex` of the estimator.
+ 3. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
+ 4. Return [`lower_tail_dependence`](@ref) of the oriented matrix, with the `alpha` and the executor `ex` of the estimator and the weights `w`.
 
 # Arguments
 
   - `ce`: The lower tail dependence covariance estimator.
   - `X`: The data matrix of asset returns, `observations × assets`.
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments, which the method ignores.
+  - `kwargs...`: More keyword arguments for [`variance_observation_weights`](@ref).
 
 # Validation
 
@@ -284,7 +356,14 @@ function Statistics.cor(ce::LowerTailDependenceCovariance, X::MatNum; dims::Int 
                         kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
-    return lower_tail_dependence(X, ce.alpha, ce.ex)
+    w = variance_observation_weights(ce.ve, X; kwargs...)
+    return lower_tail_dependence(X, ce.alpha, ce.ex, w)
 end
 
+# The statistic reads the observation weights of `ve`, so its count reads them too.
+function effective_observation_count(ce::LowerTailDependenceCovariance, X::MatNum;
+                                     kwargs...)
+    return observation_weight_count(variance_observation_weights(ce.ve, X; kwargs...),
+                                    size(X, 1))
+end
 export LowerTailDependenceCovariance

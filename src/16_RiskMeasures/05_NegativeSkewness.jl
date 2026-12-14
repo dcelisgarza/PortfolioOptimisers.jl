@@ -1,15 +1,15 @@
 """
-    const NSkeFormulations = Union{NSkeQuadFormulations, SOCRiskExpr}
+    const NSkeFormulations = Union{NSkeQuadFormulations, SOCRiskExpression}
 
 Union of valid optimisation formulations for the [`NegativeSkewness`](@ref) risk measure.
 
 # Related
 
   - [`NSkeQuadFormulations`](@ref)
-  - [`SOCRiskExpr`](@ref)
+  - [`SOCRiskExpression`](@ref)
   - [`NegativeSkewness`](@ref)
 """
-const NSkeFormulations = Union{NSkeQuadFormulations, SOCRiskExpr}
+const NSkeFormulations = Union{NSkeQuadFormulations, SOCRiskExpression}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -24,8 +24,8 @@ The measure is the quadratic form of the weights in ``\\mathbf{V}``, or its squa
 \\mathbf{M}_3 &= \\begin{bmatrix} \\mathbf{S}_1 & \\mathbf{S}_2 & \\cdots & \\mathbf{S}_N \\end{bmatrix}\\,, \\\\
 \\mathbf{V} &= -\\sum_{i=1}^{N} \\mathbf{S}_i^{-}\\,, \\\\
 \\mathrm{NSke}(\\boldsymbol{w}) &= \\begin{cases}
-  \\sqrt{\\boldsymbol{w}^\\intercal \\mathbf{V} \\boldsymbol{w}} & \\text{under } \\texttt{SOCRiskExpr}\\,, \\\\
-  \\boldsymbol{w}^\\intercal \\mathbf{V} \\boldsymbol{w} & \\text{under } \\texttt{QuadRiskExpr}\\,,\\ \\texttt{SquaredSOCRiskExpr}\\,.
+  \\sqrt{\\boldsymbol{w}^\\intercal \\mathbf{V} \\boldsymbol{w}} & \\text{under } \\texttt{SOCRiskExpression}\\,, \\\\
+  \\boldsymbol{w}^\\intercal \\mathbf{V} \\boldsymbol{w} & \\text{under } \\texttt{QuadraticRiskExpression}\\,,\\ \\texttt{SquaredSOCRiskExpression}\\,.
 \\end{cases}
 \\end{align}
 ```
@@ -51,7 +51,7 @@ $(DocStringExtensions.FIELDS)
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
         sk::Option{<:SkSlot} = nothing,
         V::Option{<:MatNum} = nothing,
-        alg::NSkeFormulations = SOCRiskExpr(),
+        alg::NSkeFormulations = SOCRiskExpression(),
         window::Option{<:Int_VecInt} = nothing,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot()
     ) -> NegativeSkewness
@@ -92,7 +92,7 @@ NegativeSkewness
            │      ub ┼ nothing
            │     rke ┴ Bool: true
         mp ┼ MatrixProcessing
-           │     pdm ┼ Posdef
+           │     pdm ┼ PositiveDefinite
            │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
            │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
            │      dn ┼ nothing
@@ -101,7 +101,7 @@ NegativeSkewness
            │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
         sk ┼ nothing
          V ┼ nothing
-       alg ┼ SOCRiskExpr()
+       alg ┼ SOCRiskExpression()
     window ┼ nothing
   mtx_sqrt ┴ EigenFallbackSquareRoot()
 ```
@@ -113,7 +113,7 @@ NegativeSkewness
   - [`Kurtosis`](@ref)
   - [`HighOrderMoment`](@ref)
   - [`NSkeQuadFormulations`](@ref)
-  - [`SOCRiskExpr`](@ref)
+  - [`SOCRiskExpression`](@ref)
   - [`expected_risk`](@ref)
   - [`negative_spectral_coskewness`](@ref)
   - [`set_risk_constraints!`](@ref)
@@ -182,12 +182,12 @@ end
 function NegativeSkewness(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                           mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                           sk::Option{<:SkSlot} = nothing, V::Option{<:MatNum} = nothing,
-                          alg::NSkeFormulations = SOCRiskExpr(),
+                          alg::NSkeFormulations = SOCRiskExpression(),
                           window::Option{<:Int_VecInt} = nothing,
                           mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::NegativeSkewness
     return NegativeSkewness(settings, mp, sk, V, alg, window, mtx_sqrt)
 end
-function (r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any, <:SOCRiskExpr})(w::VecNum)
+function (r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any, <:SOCRiskExpression})(w::VecNum)
     return sqrt(checked_quadratic_form(w, r.V))
 end
 function (r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any, <:NSkeQuadFormulations})(w::VecNum)

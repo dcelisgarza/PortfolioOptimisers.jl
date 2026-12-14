@@ -1,5 +1,5 @@
 ```@meta
-Description = "Factor Prior, private API of PortfolioOptimisers.jl: LiftedFactorMoments, ResidualVarianceCounts, ResidualBlockConfig, factor_reconstruction, factor_lift, …"
+Description = "Factor Prior, private API of PortfolioOptimisers.jl: LiftedFactorMoments, ResidualVarianceCounts, ResidualBlockConfiguration, factor_reconstruction, …"
 ```
 
 # Factor Prior: private API
@@ -9,7 +9,7 @@ Description = "Factor Prior, private API of PortfolioOptimisers.jl: LiftedFactor
 ```@docs
 LiftedFactorMoments
 ResidualVarianceCounts
-ResidualBlockConfig
+ResidualBlockConfiguration
 ```
 
 ## Functions

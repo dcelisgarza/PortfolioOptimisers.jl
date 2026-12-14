@@ -283,3 +283,64 @@ joins the open merge queue (#2786). Before, only the queue session added rows, a
 
 The `land-work` skill, § *The merge queue*, gives the steps of another session, and the
 `merge-queue` skill gives the steps of the queue session.
+
+## Amendment (2026-12-14, the wait)
+
+The queue session of #2780 waited in many calls of five minutes for a coverage run and for a JET
+run, and it had no other work to start. A wait that long lets the prompt cache go cold, and each
+later call then costs more. The maintainer ruled: "if it's waiting for too long on something it
+should finish up what it can or do a handover". This adds § 7.5. § 7.2 and § 7.4 stay, and § 7.5
+adds a third point of a handover to the two of § 7.2.
+
+### 7.5 The wait
+
+A **wait** is the time while the next step of a row needs the end of a test run, a JET run or a
+subagent, or an answer of the maintainer.
+
+1. **Fill the wait.** While a run or a subagent runs, the session does the next step that does not
+   depend on it. The order is: a step of another row, the body of a review, a build that fits the
+   computer (§ 8.1), the text of a handover.
+2. **End a long wait with a handover.** When no such step is left and the wait is long, the session
+   finishes each merge, push and registration in flight. It writes the progress of each row to the
+   queue issue, and it hands over by § 7.2. The next session then starts with a warm cache. The old
+   session relays the reports of its subagents by § 7.3. A wait is long when one of these is true:
+   - A run has more than one file left under coverage.
+   - A subagent has sent no report.
+   - The next step needs an answer of the maintainer.
+3. **A short wait keeps the turn open, and a long wait does not.** In a short wait, the session
+   waits on its run by the rule of the `run-tests` skill, in calls of 270 seconds, so that the cache
+   stays warm. In a long wait, a call that only waits and reads the run again is not a step. Each
+   such call reads the whole context, and the handover of item 2 replaces it.
+
+### Verification
+
+The `merge-queue` skill, § *The work on one pull request*, gives the steps of § 7.5. The ADR has no
+census.
+
+## Amendment (2026-12-14, a red that a fix commit fixes)
+
+The `Test` run of #2790 at da1fd592 was red on three censuses alone (#2803). The fix commits of the
+branch fixed them, and the turn push came after them. The first waiver of § 6.2 covers a red that
+the merge fixes, and here a commit of the branch fixed it. The maintainer ruled in the queue session
+of #2780 (#2804). #2790 merges by the turn waiver when `main` is green and no check of its new head
+is red.
+
+**The turn waiver also covers a red that a fix commit fixes.** A parent of the branch can be red on
+tests that a commit of the branch then fixes. The waiver holds when those tests, and each test file
+that reaches the lines that the fix commits change, run green locally on the new head. The other
+conditions of the waiver stay: the parent on `main` is green, and no check of the new head is red.
+
+The `merge-queue` skill, § *The work on one pull request*, step 4, names the case.
+
+## Amendment (2026-12-14, a pending parent)
+
+The pull request #2793 was ready while the `Test` run of its parent on `main`, b8c1e88e, still ran.
+`main` was the green 89a11d9e, then #2790, which merged by the turn waiver, and #2796, a change of
+text alone. The maintainer ruled in the queue session of #2780 (#2805). #2793 merged before that
+run ended.
+
+**A pending parent with no red check counts as green.** For the turn waiver of § 6.2, a parent on
+`main` is green when no check of it is red. This holds also while a check still runs. If a check of
+`main` turns red later, the queue session adds a row for its fix at once (§ 1).
+
+The `merge-queue` skill, § *The work on one pull request*, step 4, names the case.

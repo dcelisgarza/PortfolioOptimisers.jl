@@ -895,10 +895,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    IdioCalibrationSummaryResult(mean_cs_std::Real, median_cs_std::Real,
+    IdiosyncraticCalibrationSummaryResult(mean_cs_std::Real, median_cs_std::Real,
                                  mean_kurtosis::Real, mean_skewness::Real,
                                  mean_tail_rate::Real)
-    IdioCalibrationSummaryResult(; mean_cs_std::Real, median_cs_std::Real,
+    IdiosyncraticCalibrationSummaryResult(; mean_cs_std::Real, median_cs_std::Real,
                                  mean_kurtosis::Real, mean_skewness::Real,
                                  mean_tail_rate::Real)
 
@@ -915,7 +915,7 @@ The positional constructor checks the values. The keyword constructor takes each
   - [`idio_calibration`](@ref)
   - [`idio_tail_rate`](@ref)
 """
-@concrete struct IdioCalibrationSummaryResult <: AbstractResult
+@concrete struct IdiosyncraticCalibrationSummaryResult <: AbstractResult
     """
     Mean of the calibration series of [`idio_calibration`](@ref). Its reference under the normal law is `1`.
     """
@@ -936,9 +936,9 @@ The positional constructor checks the values. The keyword constructor takes each
     Mean of the tail rate series of [`idio_tail_rate`](@ref). Its reference under the normal law is ``2 \\Phi(-c)`` at the threshold ``c``.
     """
     mean_tail_rate
-    function IdioCalibrationSummaryResult(mean_cs_std::Real, median_cs_std::Real,
-                                          mean_kurtosis::Real, mean_skewness::Real,
-                                          mean_tail_rate::Real)
+    function IdiosyncraticCalibrationSummaryResult(mean_cs_std::Real, median_cs_std::Real,
+                                                   mean_kurtosis::Real, mean_skewness::Real,
+                                                   mean_tail_rate::Real)
         assert_nan_or_nonneg(mean_cs_std, :mean_cs_std)
         assert_nan_or_nonneg(median_cs_std, :median_cs_std)
         assert_nan_or_closed_unit_interval(mean_tail_rate, :mean_tail_rate)
@@ -950,17 +950,17 @@ The positional constructor checks the values. The keyword constructor takes each
                                                                   mean_tail_rate)
     end
 end
-function IdioCalibrationSummaryResult(; mean_cs_std::Real, median_cs_std::Real,
-                                      mean_kurtosis::Real, mean_skewness::Real,
-                                      mean_tail_rate::Real)::IdioCalibrationSummaryResult
-    return IdioCalibrationSummaryResult(mean_cs_std, median_cs_std, mean_kurtosis,
-                                        mean_skewness, mean_tail_rate)
+function IdiosyncraticCalibrationSummaryResult(; mean_cs_std::Real, median_cs_std::Real,
+                                               mean_kurtosis::Real, mean_skewness::Real,
+                                               mean_tail_rate::Real)::IdiosyncraticCalibrationSummaryResult
+    return IdiosyncraticCalibrationSummaryResult(mean_cs_std, median_cs_std, mean_kurtosis,
+                                                 mean_skewness, mean_tail_rate)
 end
 """
     idio_calibration_summary(eps::MatNum, vs::MatNum; threshold::Real = 3,
-                             ahead::Bool = true) -> IdioCalibrationSummaryResult
+                             ahead::Bool = true) -> IdiosyncraticCalibrationSummaryResult
     idio_calibration_summary(csfm::CrossSectionalFactorModel; threshold::Real = 3,
-                             ahead::Bool = true) -> IdioCalibrationSummaryResult
+                             ahead::Bool = true) -> IdiosyncraticCalibrationSummaryResult
 
 Return the five time-aggregated numbers of the calibration of a cross-sectional fit.
 
@@ -991,7 +991,7 @@ Under the normal law the expected values are `1`, `1`, `0`, `0` and ``2 \\Phi(-c
 
 # Returns
 
-  - `s::IdioCalibrationSummaryResult`: The five numbers below. Earlier releases returned a `NamedTuple` of the same fields.
+  - `s::IdiosyncraticCalibrationSummaryResult`: The five numbers below. Earlier releases returned a `NamedTuple` of the same fields.
 
       + `mean_cs_std::Real`: Mean of the calibration series.
       + `median_cs_std::Real`: Median of the calibration series.
@@ -1001,7 +1001,7 @@ Under the normal law the expected values are `1`, `1`, `0`, `0` and ``2 \\Phi(-c
 
 # Related
 
-  - [`IdioCalibrationSummaryResult`](@ref)
+  - [`IdiosyncraticCalibrationSummaryResult`](@ref)
   - [`idio_calibration`](@ref)
   - [`idio_kurtosis`](@ref)
   - [`idio_skewness`](@ref)
@@ -1009,17 +1009,17 @@ Under the normal law the expected values are `1`, `1`, `0`, `0` and ``2 \\Phi(-c
   - [`CrossSectionalFactorModel`](@ref)
 """
 function idio_calibration_summary(eps::MatNum, vs::MatNum; threshold::Real = 3,
-                                  ahead::Bool = true)::IdioCalibrationSummaryResult
+                                  ahead::Bool = true)::IdiosyncraticCalibrationSummaryResult
     z = standardised_idio_returns(eps, vs; ahead = ahead)
     cs = idio_calibration(z)
-    return IdioCalibrationSummaryResult(idio_nan_mean(cs), idio_nan_median(cs),
-                                        idio_nan_mean(idio_kurtosis(z)),
-                                        idio_nan_mean(idio_skewness(z)),
-                                        idio_nan_mean(idio_tail_rate(z;
-                                                                     threshold = threshold)))
+    return IdiosyncraticCalibrationSummaryResult(idio_nan_mean(cs), idio_nan_median(cs),
+                                                 idio_nan_mean(idio_kurtosis(z)),
+                                                 idio_nan_mean(idio_skewness(z)),
+                                                 idio_nan_mean(idio_tail_rate(z;
+                                                                              threshold = threshold)))
 end
 function idio_calibration_summary(csfm::CrossSectionalFactorModel; threshold::Real = 3,
-                                  ahead::Bool = true)::IdioCalibrationSummaryResult
+                                  ahead::Bool = true)::IdiosyncraticCalibrationSummaryResult
     ep, vh = idio_diagnostic_data(csfm)
     return idio_calibration_summary(ep, vh; threshold = threshold, ahead = ahead)
 end
@@ -1074,4 +1074,4 @@ end
 
 export standardised_idio_returns, idio_calibration, idio_tail_rate, idio_kurtosis,
        idio_skewness, idio_vol_ic, idio_vol_residual_dependence, idio_calibration_summary,
-       IdioCalibrationSummaryResult
+       IdiosyncraticCalibrationSummaryResult

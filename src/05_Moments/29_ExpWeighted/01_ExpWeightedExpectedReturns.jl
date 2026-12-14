@@ -23,7 +23,7 @@ ZeroStartDebias()
   - [`AbstractZeroStartDebias`](@ref)
   - [`zero_start_mean`](@ref)
   - [`ExpWeightedExpectedReturns`](@ref)
-  - [`EWMean`](@ref)
+  - [`ExpWeightedMean`](@ref)
   - [`AbstractGradientTransform`](@ref)
   - [`ZeroStartCentring`](@ref)
 
@@ -230,7 +230,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Convert an exponential decay factor into its half-life, the count of observations over which a weight falls to one half.
 
-The function checks `decay` before it takes the logarithm. Every keyword default of an exponentially weighted estimator that reads `decay` reads it through this function. A `decay` outside the open unit interval therefore raises a `DomainError` that names it. No default reaches the logarithm or the conversion to an integer first. [`EWBeta`](@ref) reads its effective sample size, twice the half-life, through the same function. The function is the inverse of [`half_life_decay`](@ref).
+The function checks `decay` before it takes the logarithm. Every keyword default of an exponentially weighted estimator that reads `decay` reads it through this function. A `decay` outside the open unit interval therefore raises a `DomainError` that names it. No default reaches the logarithm or the conversion to an integer first. [`ExpWeightedBeta`](@ref) reads its effective sample size, twice the half-life, through the same function. The function is the inverse of [`half_life_decay`](@ref).
 
 # Mathematical definition
 
@@ -273,7 +273,7 @@ julia> PortfolioOptimisers.decay_half_life(PortfolioOptimisers.half_life_decay(6
   - [`half_life_decay`](@ref)
   - [`ExpWeightedExpectedReturns`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
-  - [`EWBeta`](@ref)
+  - [`ExpWeightedBeta`](@ref)
   - [`ew_beta_shrink`](@ref)
 """
 function decay_half_life(decay::Number, sym::Sym_Str = :decay)::Number
