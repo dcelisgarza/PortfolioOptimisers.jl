@@ -19,7 +19,9 @@ tangency_sums
 tangency_excess_estimate
 tangency_risk_scale
 may_take_risk_form
-set_maximum_ratio_scale_ceiling!
+maximum_ratio_scale_ceiling
+ratio_excess_bound
+scale_ceiling(::JuMP.Model, ::RiskJuMPOptimisationEstimator, ::Any, ::Nothing)
 add_penalty_to_objective!
 set_portfolio_objective_function!
 ```

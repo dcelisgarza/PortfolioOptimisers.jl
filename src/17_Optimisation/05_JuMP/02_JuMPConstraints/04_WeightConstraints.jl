@@ -475,6 +475,250 @@ function budget_upper_bound(args...)
     return Inf
 end
 """
+    budget_lower_bound(bgt) -> Option{<:Number}
+
+Return the lower bound that a budget puts on a sum of weights, or `nothing` when it puts none.
+
+A number pins the sum, so it is its own bound. A [`BudgetRange`](@ref) bounds the sum by its `lb`. A budget that also pays costs bounds the sum of the weights and the costs from above. The function does not read its floor, so it gives `nothing`, as `nothing` and a range without `lb` do.
+
+# Arguments
+
+  - `bgt`: The budget, as [`set_weight_constraints!`](@ref) receives it.
+
+# Returns
+
+  - `lb::Option{<:Number}`: The lower bound of the sum, in units of ``k``, or `nothing`.
+
+# Related
+
+  - [`budget_upper_bound`](@ref)
+  - [`box_return_bound`](@ref)
+"""
+function budget_lower_bound(bgt::Number)
+    return bgt
+end
+function budget_lower_bound(bgt::BudgetRange)
+    return bgt.lb
+end
+function budget_lower_bound(::Option{<:BudgetCostEstimator})
+    return nothing
+end
+"""
+    trade_bounds(bgt, i::Integer) -> Tuple
+
+Return the bounds that the trades of a budget that pays costs put on the weight of asset `i`.
+
+A [`BudgetCosts`](@ref) and a [`BudgetMarketImpact`](@ref) write the trade of each asset as its buy less its sale from the weights `w` that they hold. [`set_trade_bound_constraints!`](@ref) bounds the buy by `up` and the sale by `un`, so the weight of asset `i` stays between ``w_i - u_{n,i}`` and ``w_i + u_{p,i}``. An entry `Inf` gives its side no bound. Every other budget writes no trade, so it gives `(nothing, nothing)`.
+
+# Arguments
+
+  - `bgt`: The budget, as [`set_weight_constraints!`](@ref) receives it.
+  - `i::Integer`: The index of the asset.
+
+# Returns
+
+  - `(lo, hi)::Tuple`: The lower and the upper bound of the weight, each a number or `nothing`.
+
+# Related
+
+  - [`set_trade_bound_constraints!`](@ref)
+  - [`weight_box`](@ref)
+"""
+function trade_bounds(bgt::BudgetCostEstimator, i::Integer)
+    w = bgt.w[i]
+    return w - nothing_scalar_array_getindex(bgt.un, i),
+           w + nothing_scalar_array_getindex(bgt.up, i)
+end
+function trade_bounds(::Option{<:Num_BgtRg}, ::Integer)
+    return nothing, nothing
+end
+"""
+    tighter_bound(f, a, b) -> Option{<:Number}
+
+Return the tighter of the bounds `a` and `b`, where `nothing` is no bound.
+
+`f` picks the tighter of two numbers: `max` for two lower bounds, and `min` for two upper bounds.
+
+# Arguments
+
+  - `f`: `max` or `min`.
+  - `a`, `b`: The bounds, each a number or `nothing`.
+
+# Returns
+
+  - `x::Option{<:Number}`: `f(a, b)`, the other bound when one of them is `nothing`, and `nothing` when both are.
+
+# Related
+
+  - [`weight_box`](@ref)
+"""
+function tighter_bound(f, a, b)
+    return isnothing(a) ? b : isnothing(b) ? a : f(a, b)
+end
+"""
+    weight_box(wb::WeightBounds, bgt, tn::Option{<:Tn_VecTn}, i::Integer) -> Tuple
+
+Return the bounds that the weight bounds, the trades of the budget and the turnover constraints put on the weight of asset `i`.
+
+Each of them bounds the weight of the asset alone, so the bounds of the weight are the tightest of them. A [`Turnover`](@ref) holds the weight within its `val` of its `w`, and a vector of them holds it within each one. [`trade_bounds`](@ref) gives the bounds of the trades of a budget that pays costs.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\ell_{i} &= \\max\\left(\\ell_{w,i},\\, w_{c,i} - u_{n,i},\\, \\max_{j} \\left(w_{j,i} - v_{j,i}\\right)\\right)\\,, \\\\
+u_{i} &= \\min\\left(u_{w,i},\\, w_{c,i} + u_{p,i},\\, \\min_{j} \\left(w_{j,i} + v_{j,i}\\right)\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\ell_{i}``, ``u_{i}``: The bounds of the weight of asset ``i``. A bound that no term sets is `nothing`.
+  - ``\\ell_{w,i}``, ``u_{w,i}``: The bounds of `wb`.
+  - ``w_{c,i}``, ``u_{p,i}``, ``u_{n,i}``: The weight `w`, and the bounds `up` and `un` of the trades of a budget that pays costs.
+  - ``w_{j,i}``, ``v_{j,i}``: The weight `w` and the limit `val` of turnover constraint ``j``.
+
+# Arguments
+
+  - $(arg_dict[:wb_arg])
+  - `bgt`: The budget, as [`set_weight_constraints!`](@ref) receives it.
+  - `tn`: The resolved turnover constraint, a vector of them, or `nothing`.
+  - `i::Integer`: The index of the asset.
+
+# Returns
+
+  - `(lo, hi)::Tuple`: The lower and the upper bound of the weight, each a number or `nothing`.
+
+# Related
+
+  - [`box_return_bound`](@ref)
+  - [`trade_bounds`](@ref)
+  - [`tighter_bound`](@ref)
+  - [`Turnover`](@ref)
+"""
+function weight_box(wb::WeightBounds, bgt, tn::Option{<:Tn_VecTn}, i::Integer)
+    l, u = trade_bounds(bgt, i)
+    lo = tighter_bound(max, nothing_scalar_array_getindex(wb.lb, i), l)
+    hi = tighter_bound(min, nothing_scalar_array_getindex(wb.ub, i), u)
+    if isnothing(tn)
+        return lo, hi
+    end
+    for t in tn
+        v = nothing_scalar_array_getindex(t.val, i)
+        lo = tighter_bound(max, lo, t.w[i] - v)
+        hi = tighter_bound(min, hi, t.w[i] + v)
+    end
+    return lo, hi
+end
+"""
+    box_floor(mu::Num_VecNum, wb::WeightBounds, bgt, tn::Option{<:Tn_VecTn}, N::Integer) -> Option{<:Tuple}
+
+Return the sum and the return of the book at the lower bounds of [`weight_box`](@ref), or `nothing` when one is not finite.
+
+[`box_return_bound`](@ref) starts its fill from this book.
+
+# Arguments
+
+  - `mu`: The returns of the assets.
+  - $(arg_dict[:wb_arg])
+  - `bgt`: The budget, as [`set_weight_constraints!`](@ref) receives it.
+  - `tn`: The resolved turnover constraint, a vector of them, or `nothing`.
+  - `N::Integer`: The number of assets.
+
+# Returns
+
+  - `(s, r)::Option{<:Tuple}`: The sum of the lower bounds and their return, or `nothing`.
+
+# Related
+
+  - [`box_return_bound`](@ref)
+  - [`weight_box`](@ref)
+"""
+function box_floor(mu::Num_VecNum, wb::WeightBounds, bgt, tn::Option{<:Tn_VecTn},
+                   N::Integer)
+    s = r = zero(eltype(mu))
+    for i in 1:N
+        lo, _ = weight_box(wb, bgt, tn, i)
+        if isnothing(lo) || !isfinite(lo)
+            return nothing
+        end
+        s += lo
+        r += nothing_scalar_array_getindex(mu, i) * lo
+    end
+    return s, r
+end
+"""
+    box_return_bound(mu::Num_VecNum, wb::WeightBounds, bgt, tn::Option{<:Tn_VecTn}, N::Integer) -> Option{<:Number}
+
+Return the largest return ``\\boldsymbol{\\mu}^{\\intercal} \\boldsymbol{x}`` of a book in the bounds of [`weight_box`](@ref) and of the budget, or `nothing` when no bound holds it.
+
+The function solves no model, and it costs one sort of the returns. The bounds of each weight and of the sum make a continuous knapsack, and a greedy fill solves it. The fill starts each weight at its lower bound. Then it raises the weights in the order of their returns, each to its upper bound. The fill stops when the sum reaches the upper bound of the budget. It goes on past an asset of a return at or below zero only as far as the lower bound of the budget needs.
+
+The bounds of the rows that the function reads hold each book of the model, so no book earns more. The function does not read the short and the gross budgets, the linear constraints, the cardinality, the thresholds or the rows of another block. Each one only removes books, so the bound holds with them too.
+
+An asset with no lower bound, or a fill with no upper bound, leaves the return unbounded, and the function gives `nothing`. Bounds that admit no book give the return of the fill that comes nearest to them.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\bar{r} &= \\max_{\\boldsymbol{x}} \\left\\{ \\boldsymbol{\\mu}^{\\intercal} \\boldsymbol{x} \\;:\\; \\ell_{i} \\leq x_{i} \\leq u_{i},\\; b^{-} \\leq \\boldsymbol{1}^{\\intercal} \\boldsymbol{x} \\leq b^{+} \\right\\}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\bar{r}``: The bound.
+  - ``\\boldsymbol{\\mu}``: The returns `mu`. A number gives each asset the same return.
+  - ``\\boldsymbol{x}``: The weights of a book, of the size of the budget, so ``k = 1``.
+  - ``\\ell_{i}``, ``u_{i}``: The bounds of [`weight_box`](@ref).
+  - ``b^{-}``, ``b^{+}``: The bounds of the sum, from [`budget_lower_bound`](@ref) and [`budget_upper_bound`](@ref).
+
+# Arguments
+
+  - `mu`: The returns of the assets.
+  - $(arg_dict[:wb_arg])
+  - `bgt`: The budget, as [`set_weight_constraints!`](@ref) receives it.
+  - `tn`: The resolved turnover constraint, a vector of them, or `nothing`.
+  - `N::Integer`: The number of assets.
+
+# Returns
+
+  - `r::Option{<:Number}`: The bound, or `nothing`.
+
+# Related
+
+  - [`ratio_excess_bound`](@ref)
+  - [`box_floor`](@ref)
+  - [`weight_box`](@ref)
+  - [`budget_lower_bound`](@ref)
+  - [`budget_upper_bound`](@ref)
+"""
+function box_return_bound(mu::Num_VecNum, wb::WeightBounds, bgt, tn::Option{<:Tn_VecTn},
+                          N::Integer)
+    sr = box_floor(mu, wb, bgt, tn, N)
+    if isnothing(sr)
+        return nothing
+    end
+    s, r = sr
+    bl = budget_lower_bound(bgt)
+    need = isnothing(bl) ? zero(s) : max(bl - s, zero(s))
+    room = max(budget_upper_bound(bgt) - s, zero(s))
+    for i in (isa(mu, Number) ? (1:N) : sortperm(mu; rev = true))
+        m = nothing_scalar_array_getindex(mu, i)
+        lo, hi = weight_box(wb, bgt, tn, i)
+        want = m > zero(m) ? room : min(need, room)
+        a = isnothing(hi) ? want : min(max(hi - lo, zero(want)), want)
+        if !isfinite(a)
+            return nothing
+        end
+        r += m * a
+        room -= a
+        need = max(need - a, zero(need))
+    end
+    return r
+end
+"""
     assert_net_budget_admissible(bgt::Number, sbgt::Nothing)
     assert_net_budget_admissible(bgt::BudgetRange, sbgt::Nothing)
     assert_net_budget_admissible(bgt::TD_Option{<:Num_BgtCE}, sbgt::TD_Option{<:Num_BgtRg})

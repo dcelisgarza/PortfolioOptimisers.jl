@@ -1423,7 +1423,8 @@ end
                                 opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
                                                     ss = ss, wb = wb, xbgt = xbgt)))
         @test isa(res.retcode, OptimisationSuccess)
-        @test res.model[:ss] == something(expected, res.model[:k_ceil])
+        @test haskey(res.model, :k_ceil) == isnothing(ss)
+        @test res.model[:ss] == (isnothing(expected) ? res.model[:k_ceil] : expected)
         @test count(abs.(res.w) .> 1e-8) <= 3
     end
     # A constant far above the gated terms gives the same book, because each constant
@@ -1476,11 +1477,10 @@ end
     end
     # A rate that one asset of five exceeds makes the excess return small, and `k` large.
     function ceil_k(obj, pr = prm; ret = ArithmeticReturn(; mu = pr.mu), g = 1,
-                    risk_form = false, lcsr = nothing)
+                    risk_form = false, lcsr = nothing, eb = nothing)
         m = JuMP.Model()
         pe.set_sdp_lift_corner!(m, obj, pr)
-        pe.set_maximum_ratio_scale_ceiling!(m, obj, ret, pr, g, risk_form, lcsr)
-        return m[:k_ceil]
+        return pe.maximum_ratio_scale_ceiling(m, obj, ret, pr, g, risk_form, lcsr, eb)
     end
     ohf = clamp(mean(abs, prm.mu), 1e-3, 1e3)
     @test ceil_k(MaximumRatio(; rf = 0.9 * maximum(prm.mu))) ≈
@@ -1581,13 +1581,9 @@ end
         @test 1000 * maximum(res.wb.ub) < value(ref.model[:k])
         @test isapprox(shape(res.w), shape(ref.w); rtol = 1e-3)
     end
-    # Any other objective has a constant `k`, so it records no ceiling, and a small bound
-    # is its constant.
+    # Any other objective has a constant `k`, so it reads no ceiling, and a small bound is
+    # its constant.
     mn = JuMP.Model()
-    @test isnothing(pe.set_maximum_ratio_scale_ceiling!(mn, MinimumRisk(),
-                                                        ArithmeticReturn(), prm, 1, true,
-                                                        nothing))
-    @test !haskey(mn, :k_ceil)
     mn[:k] = 1
     @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.01]), mn) == 0.01
     @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.0]), mn) == 1.0
@@ -1777,6 +1773,159 @@ end
     mu32, sig32 = Float32[0.02, 1e-3, 2e-3], Float32.(sig([1, 1e-4, 0]))
     @test est(mu32, sig32, 1, 0.0f0, 0.01f0) isa Float32
     @test pe.tangency_risk_scale(mu32, sig32, 1, 0.0f0, 0.01f0, 0.01f0) isa Float32
+end
+
+@testset "The default big-M of a ratio reads the bounds of each weight (#2802)" begin
+    pe = PortfolioOptimisers
+    function panel_prior(mu, sd)
+        Z = randn(StableRNG(1), 200, length(mu))
+        Z = Matrix(qr(Z .- mean(Z; dims = 1)).Q)[:, eachindex(mu)] * sqrt(199)
+        return prior(EmpiricalPrior(),
+                     ReturnsResult(; nx = string.("a", eachindex(mu)), X = Z .* sd' .+ mu'))
+    end
+    slvm = Solver(; name = :highs,
+                  solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                     JuMP.MOI.Silent() => true),
+                  check_sol = (; allow_local = true, allow_almost = true))
+    r = ConditionalValueatRisk()
+    function book(pr, rf; kw...)
+        sol = optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = rf),
+                                opt = JuMPOptimiser(; pe = pr, slv = slvm, kw...)))
+        @test isa(sol.retcode, OptimisationSuccess)
+        return sol, (dot(sol.w, pr.mu) - rf) / expected_risk(r, sol.w, pr)
+    end
+    # Five bonds that earn the rate, and five equities that earn more. A turnover of half a
+    # percent, a cap on each equity, or the trades of a budget that pays costs hold each
+    # equity at 0.005, so the best book earns 1.225e-5 above the rate and needs `k = 81.6`.
+    # The ceiling read the free tangency book, 40.8, so the gate rows cut every book, and
+    # HiGHS reported the model infeasible.
+    mu = vcat(fill(1e-5, 5), fill(5e-4, 5))
+    pr = panel_prior(mu, vcat(fill(2e-3, 5), fill(1e-2, 5)))
+    w0 = vcat(fill(0.2, 5), zeros(5))
+    lt = Threshold(; val = 0.001)
+    cap = vcat(fill(Inf, 5), fill(0.005, 5))
+    for kw in ((; tn = Turnover(; w = w0, val = 0.005)),
+               (; tn = [Turnover(; w = w0, val = 0.01), Turnover(; w = w0, val = cap)]),
+               (; wb = WeightBounds(; lb = 0.0, ub = vcat(ones(5), fill(0.005, 5)))),
+               (; bgt = BudgetCosts(; bgt = 1.0, w = w0, vp = 0.0, vn = 0.0, up = 0.005, un = 0.005)))
+        res, ratio = book(pr, 1e-5; lt = lt, kw...)
+        ref, ratio_ref = book(pr, 1e-5; kw...)
+        @test isapprox(ratio, ratio_ref; rtol = 1e-6)
+        @test !haskey(ref.model, :k_ceil)
+        @test isapprox(value(res.model[:k]), 1e-3 / 1.225e-5; rtol = 1e-6)
+        @test res.model[:ss] ≈ 10 * 1e-3 / 1.225e-5
+        @test all(>(0.005 - 1e-8), res.w)
+    end
+    # Three assets, and a rate `5e-7` below the best return that the turnover allows.
+    mu3 = [0.002, 0.001, 0.0005]
+    pr3 = panel_prior(mu3, [0.01, 0.02, 0.03])
+    for (w0, v, w) in (([0.2, 0.3, 0.5], 0.1, [0.3, 0.3, 0.4]),
+                       ([0.2, 0.3, 0.5], 0.03, [0.23, 0.3, 0.47]),
+                       ([0.0, 0.0, 1.0], 0.5, [0.5, 0.0, 0.5]))
+        res, _ = book(pr3, dot(mu3, w) - 5e-7; tn = Turnover(; w = w0, val = v),
+                      lt = Threshold(; val = 0.05))
+        @test isapprox(res.w, w; atol = 1e-5)
+        @test value(res.model[:k]) < res.model[:ss]
+    end
+    # The head of the factor risk contribution reads the same ceiling.
+    F = hcat(pr.X[:, 1:5] * fill(0.2, 5), pr.X[:, 6:10] * fill(0.2, 5))
+    rdf = ReturnsResult(; nx = string.("a", 1:10), X = pr.X, nf = ["f1", "f2"], F = F)
+    tn = Turnover(; w = w0, val = 0.005)
+    frc = optimise(FactorRiskContribution(; r = r, obj = MaximumRatio(; rf = 1e-5),
+                                          opt = JuMPOptimiser(; slv = slvm, tn = tn,
+                                                              lt = lt)), rdf)
+    @test isa(frc.retcode, OptimisationSuccess)
+    @test frc.model[:ss] ≈ 10 * 1e-3 / 1.225e-5
+    # A model of no such bound keeps the ceiling of the estimate bit for bit.
+    function ceil_k(obj, pr; eb = nothing, risk_form = false)
+        m = JuMP.Model()
+        pe.set_sdp_lift_corner!(m, obj, pr)
+        return pe.maximum_ratio_scale_ceiling(m, obj, ArithmeticReturn(; mu = pr.mu), pr, 1,
+                                              risk_form, nothing, eb)
+    end
+    obj = MaximumRatio(; rf = 1e-5)
+    res, _ = book(pr, 1e-5; lt = lt)
+    @test res.model[:k_ceil] === ceil_k(obj, pr)
+    @test res.model[:k_ceil] ≈ 10 * 1e-3 / 2.45e-4
+    wb = WeightBounds(; lb = 0.0, ub = 1.0)
+    eb = pe.ratio_excess_bound(obj, ArithmeticReturn(; mu = pr.mu), pr, wb, 1.0, nothing)
+    @test eb ≈ 5e-4 - 1e-5
+    for b in (eb, 1.0, 0.0, -1.0, NaN), risk_form in (false, true)
+        @test ceil_k(obj, pr; eb = b, risk_form = risk_form) ===
+              ceil_k(obj, pr; risk_form = risk_form)
+    end
+    # A bound below the estimate takes its place. In the risk form it lifts the ceiling to
+    # 1000 times the ceiling of a broad book at most.
+    @test ceil_k(obj, pr; eb = 1.225e-5) ≈ 10 * 1e-3 / 1.225e-5
+    @test ceil_k(obj, pr; eb = 1e-12) ≈ 10 * 1e-3 / 1e-12
+    @test ceil_k(obj, pr; eb = 1.225e-5, risk_form = true) ≈ 10 * 1e-3 / 1.225e-5
+    @test ceil_k(obj, pr; eb = 1e-12, risk_form = true) ≈ 10 * 1000 * 1e-3 / 2.45e-4
+    # The bound reads the return terms, and the prior when no term carries one.
+    @test pe.ratio_excess_bound(obj, LogarithmicReturn(), pr, wb, 1.0, tn) ≈ 1.225e-5
+    @test pe.ratio_excess_bound(obj, ArithmeticReturn(; mu = 2 * pr.mu), pr, wb, 1.0, tn) ≈
+          2 * 1.225e-5 + 1e-5
+    # The ceiling costs a pass over the assets and a sort, so only a gate that reads the
+    # default computes it. A model with no gate, or with a stated constant, holds no ceiling.
+    res, _ = book(pr, 1e-5)
+    @test !haskey(res.model, :k_ceil)
+    res, _ = book(pr, 1e-5; lt = lt, ss = 1e4)
+    @test !haskey(res.model, :k_ceil)
+    @test res.model[:ss] == 1e4
+    for (ss, held) in ((50.0, false), (nothing, true))
+        rb = optimise(RiskBudgeting(; r = r,
+                                    opt = JuMPOptimiser(; pe = pr, slv = mip_slv, lt = lt,
+                                                        ss = ss)))
+        @test isa(rb.retcode, OptimisationSuccess)
+        @test haskey(rb.model, :k_ceil) == held
+    end
+    # The first read registers the ceiling, and each later read takes that number. These
+    # inputs hold nothing, so a second computation would raise.
+    m = JuMP.Model()
+    @test_throws ArgumentError pe.model_scale_ceiling!(m, nothing)
+    pe.shared_set!(m, :k_ceil, 3.0)
+    @test pe.model_scale_ceiling!(m, pe.ScaleCeiling(nothing, nothing, nothing)) == 3.0
+    @test pe.model_scale_ceiling!(m, nothing) == 3.0
+    # The bound of the return: each weight starts at its lower bound, and the fill raises
+    # the weights of the largest returns first, to the budget.
+    brb(mu, wb, bgt, tn = nothing) = pe.box_return_bound(mu, wb, bgt, tn, 3)
+    m = [0.03, 0.01, -0.02]
+    tn = Turnover(; w = [0.2, 0.3, 0.5], val = 0.1)
+    @test brb(m, wb, 1.0) == 0.03
+    @test brb(m, wb, 1.0, tn) ≈ 0.3 * 0.03 + 0.3 * 0.01 - 0.4 * 0.02
+    @test brb(m, wb, 1.0, [tn, Turnover(; w = [0.2, 0.3, 0.5], val = [0.05, Inf, Inf])]) ≈
+          0.25 * 0.03 + 0.35 * 0.01 - 0.4 * 0.02
+    # The lower bound of the budget makes the fill take an asset that loses. With no budget,
+    # the fill takes each asset that earns, to its bound.
+    wbs = WeightBounds(; lb = 0.0, ub = [0.2, 0.2, 1.0])
+    @test brb(m, wbs, BudgetRange(; lb = 0.9, ub = 1.0)) ≈
+          0.2 * 0.03 + 0.2 * 0.01 - 0.5 * 0.02
+    @test brb(m, wbs, BudgetRange(; lb = nothing, ub = 1.0)) ≈ 0.2 * 0.03 + 0.2 * 0.01
+    @test brb(m, wb, nothing) ≈ 0.04
+    # No upper bound with no budget, or no lower bound, leaves the return unbounded.
+    @test isnothing(brb(m, WeightBounds(; lb = 0.0, ub = nothing), nothing))
+    @test isnothing(brb(m, WeightBounds(; lb = nothing, ub = 1.0), 1.0))
+    @test isnothing(brb(m, WeightBounds(; lb = nothing, ub = nothing), 1.0,
+                        Turnover(; w = zeros(3), val = [0.1, 0.1, Inf])))
+    @test brb(m, WeightBounds(; lb = 0.0, ub = nothing), 1.0) == 0.03
+    # A number gives each asset the same return. The type of the data stays.
+    @test brb(0.01, WeightBounds(; lb = 0.0, ub = 0.5), BudgetRange(; lb = 0.2, ub = 0.8)) ≈
+          0.008
+    @test pe.box_return_bound([1 // 10, 1 // 20], WeightBounds(; lb = 0 // 1, ub = 1 // 1),
+                              1 // 1, Turnover(; w = [1 // 2, 1 // 2], val = 1 // 10),
+                              2) === 2 // 25
+    # The trades of a budget that pays costs bound each weight around its `w`.
+    bc = BudgetCosts(; bgt = 1.0, w = [0.2, 0.3, 0.5], up = 0.1, un = [0.05, Inf, 0.1])
+    @test pe.trade_bounds(bc, 2) == (-Inf, 0.4)
+    @test pe.trade_bounds(1.0, 1) == (nothing, nothing)
+    @test all(pe.weight_box(wb, bc, tn, 1) .≈ (0.15, 0.3))
+    @test pe.weight_box(WeightBounds(; lb = nothing, ub = nothing), 1.0, nothing, 1) ==
+          (nothing, nothing)
+    @test brb(m, wb, bc) ≈ 0.3 * 0.03 + 0.3 * 0.01 - 0.4 * 0.02
+    # The lower bound of a budget.
+    @test pe.budget_lower_bound(1.0) == 1.0
+    @test pe.budget_lower_bound(BudgetRange(; lb = 0.5, ub = nothing)) == 0.5
+    @test isnothing(pe.budget_lower_bound(bc))
+    @test isnothing(pe.budget_lower_bound(nothing))
 end
 
 @testset "The bounds give the side of a held bit (#2372)" begin

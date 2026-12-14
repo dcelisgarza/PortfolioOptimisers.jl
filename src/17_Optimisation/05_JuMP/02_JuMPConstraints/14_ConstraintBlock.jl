@@ -1299,7 +1299,8 @@ end
 """
     set_block_constraints!(model::JuMP.Model, cbr::ResolvedConstraintBlock, owner, bgt, fees;
                            tr = nothing, b1::Option{<:MatNum} = nothing,
-                           prefix::Symbol = Symbol(""), kwargs...) -> Nothing
+                           prefix::Symbol = Symbol(""),
+                           kc::Option{<:ScaleCeiling} = nothing, kwargs...) -> Nothing
     set_block_post_risk_constraints!(model::JuMP.Model, cbr::ResolvedConstraintBlock, owner,
                                      attrs; prefix::Symbol = Symbol("")) -> Nothing
 
@@ -1342,6 +1343,7 @@ Phase 2:
   - $(arg_dict[:b1_opt])
   - `attrs`: The bundle that the custom constraints read, or `nothing`.
   - $(arg_dict[:prefix_kw])
+  - `kc`: The inputs of the ceiling of a variable ``k``, a [`ScaleCeiling`](@ref), or `nothing`. When the block states no big-M constant `ss`, the MIP kinds get `kc` in its place, so the first gate computes the ceiling.
   - `kwargs...`: Passed to [`set_tracking_error_constraints!`](@ref). A JuMP head passes its rows as `rd`.
 
 # Returns
@@ -1361,8 +1363,11 @@ Phase 2:
 function set_block_constraints!(model::JuMP.Model, cbr::ResolvedConstraintBlock, owner,
                                 bgt::Option{<:Num_BgtCE}, fees::Option{<:Fees};
                                 tr = nothing, b1::Option{<:MatNum} = nothing,
-                                prefix::Symbol = Symbol(""), kwargs...)::Nothing
-    (; wb, lt, st, lcsr, ctr, gcardr, sgcardr, smtx, sgmtx, slt, sst, sglt, sgst, plr, ss) = cbr
+                                prefix::Symbol = Symbol(""),
+                                kc::Option{<:ScaleCeiling} = nothing, kwargs...)::Nothing
+    (; wb, lt, st, lcsr, ctr, gcardr, sgcardr, smtx, sgmtx, slt, sst, sglt, sgst, plr) = cbr
+    # A stated constant wins. The inputs of the ceiling cost nothing until a gate reads them.
+    ss = isnothing(cbr.ss) ? kc : cbr.ss
     set_block_weight_constraints!(model, cbr, bgt; prefix = prefix)
     # Before every variance of the model, the tracking errors of this phase too, so a variance
     # on the weights reads the semidefinite phylogeny of every block on them (#2126).

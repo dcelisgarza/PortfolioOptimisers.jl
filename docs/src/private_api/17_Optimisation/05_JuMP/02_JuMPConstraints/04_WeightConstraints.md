@@ -16,6 +16,12 @@ has_block_parts
 block_parts
 assert_long_only_weight_bounds
 budget_upper_bound
+budget_lower_bound
+trade_bounds
+tighter_bound
+weight_box
+box_floor
+box_return_bound
 assert_net_budget_admissible
 short_budget_hint
 gross_exposure_bound

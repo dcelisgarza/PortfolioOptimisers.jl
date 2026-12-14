@@ -16,6 +16,8 @@ JuMPConstr_VecJuMPConstr
 JuMPObj_VecJuMPObj
 VecJuMPOptSol
 JuMPOptSol_VecJuMPOptSol
+ScaleCeiling
+Num_SCeil
 BaseJuMPOptimisationResult
 RiskJuMPOptimisationResult
 NonRiskJuMPOptimisationResult

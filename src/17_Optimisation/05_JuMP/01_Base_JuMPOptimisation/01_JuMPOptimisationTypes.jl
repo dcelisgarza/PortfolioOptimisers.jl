@@ -600,6 +600,44 @@ It is the type of the `sol` argument of [`JuMPOptimisationResult`](@ref), which 
   - [`VecJuMPOptSol`](@ref)
 """
 const JuMPOptSol_VecJuMPOptSol = Union{JuMPOptimisationSolution, VecJuMPOptSol}
+"""
+$(DocStringExtensions.TYPEDEF)
+
+The inputs of the ceiling ``\\bar{k}`` of the variable ``k`` of a head.
+
+The default big-M constant of the mixed-integer rows reads the ceiling.
+
+A head whose ``k`` is a variable passes it to the mixed-integer builders. It takes the place of a big-M constant that the caller did not state. The ceiling costs a pass over the assets, and for a ratio a sort of the returns. Only [`get_mip_ss`](@ref) reads it, and only for a gate of a model with a variable ``k``. [`model_scale_ceiling!`](@ref) computes it there, once for each model, with [`scale_ceiling`](@ref). A model with no gate, or with a stated constant, does not compute it.
+
+# Fields
+
+  - `head`: The head whose ``k`` is a variable: a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref) under [`MaximumRatio`](@ref), or a [`RiskBudgeting`](@ref).
+  - `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the head.
+  - `rbr`: The resolved budget of a [`RiskBudgeting`](@ref), from [`set_risk_budgeting_constraints!`](@ref), or `nothing`.
+
+# Related
+
+  - [`scale_ceiling`](@ref)
+  - [`model_scale_ceiling!`](@ref)
+  - [`get_mip_ss`](@ref)
+  - [`Num_SCeil`](@ref)
+"""
+@concrete struct ScaleCeiling <: AbstractResult
+    head
+    attrs
+    rbr
+end
+"""
+    const Num_SCeil = Union{Number, ScaleCeiling}
+
+Alias for the big-M slot `ss` of a mixed-integer builder: a constant, or the inputs of the ceiling of a variable ``k``.
+
+# Related
+
+  - [`ScaleCeiling`](@ref)
+  - [`get_mip_ss`](@ref)
+"""
+const Num_SCeil = Union{Number, ScaleCeiling}
 
 export JuMPOptimisationSolution, JuMPOptimisationResult
 public CustomJuMPObjective, CustomJuMPConstraint, VecJuMPObj, VecJuMPConstr,
