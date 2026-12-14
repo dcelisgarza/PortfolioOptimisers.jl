@@ -121,9 +121,11 @@ Three kinds of short form stay:
 
 An acronym that `GLOSSARY.md` defines, such as `MCD`, `EW` or `IC`, names an exported type only
 through a `const` alias in `src/23_Aliases.jl`, and the type keeps the long name. An alias can be
-shorter than the name it replaced when it stays unambiguous, as `MCDCov` is. The aliases of
-`src/01_Base/08_TypeAliases.jl`, such as `VecNum`, name a `Union`, not a type, and keep their
-short form.
+shorter than the name it replaced when it stays unambiguous, as `MCDCov` is. A `const` that names
+a `Union` is not a type, and it keeps its short form: the aliases of
+`src/01_Base/08_TypeAliases.jl`, such as `VecNum`, and a dispatch union such as
+`QuadSecondMomentFormulations`. When it spells the name of a member, it takes the new name of that
+member, as `Num_VecNum_VectorScalar` does.
 
 `test/test_92_type_name_census.jl` gates the rule. It refuses a type name, or the name of an
 exported function that starts with a capital letter, that holds a word of its `SHORT_FORMS` list
@@ -411,7 +413,7 @@ When several abstract subtypes share an interface, define a `const` union alias 
 
 ```julia
 const AbstractLowOrderPriorEstimator_Asset_AssetFactor = Union{AbstractLowOrderPriorEstimator_Asset,
-                                                  AbstractLowOrderPriorEstimator_AssetFactor}
+                                                              AbstractLowOrderPriorEstimator_AssetFactor}
 ```
 
 The alias saves a copy of each method definition. Where the members are all the subtypes of one abstract type, dispatch on that abstract type instead, as [ADR 0222](../../docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md) § *An abstract type, not a `Union` of its members* states. A union alias is a **dispatch alias**, and its docstring states what the alias groups and why the group exists. [`julia-docstrings.instructions.md`](julia-docstrings.instructions.md) § *Section Structure for Aliases* states which sections that docstring carries, and it is the Authority for that rule.
