@@ -482,6 +482,13 @@ three are near to the work of this repository:
    pull request closes.
 6. **The branches.** `origin/dev` held no change that `main` did not have, so it is deleted.
    `origin/dev-sweep` was already gone. Each open issue with an old value takes the new one.
+7. **The guard in each checkout.** The new machine has a bare clone, and each checkout, the one of
+   the maintainer included, is a linked worktree beside `main/`. The guard of `gate_stamp.sh` acted
+   only under `.claude/worktrees/`, so it acted nowhere (#2774). It acts in each checkout now. The
+   checkout of the maintainer opts out when `gate-stamp.skipCheckout` in the git config names its
+   top directory. A flag in the worktree config was rejected, because `git worktree add` copies
+   that config into each worktree that the checkout makes. A run of GitHub Actions still records
+   nothing.
 
 `CLAUDE.md` § *Parallel sessions* holds the ladder and the prefixes, and the `land-work` skill holds
 the steps.

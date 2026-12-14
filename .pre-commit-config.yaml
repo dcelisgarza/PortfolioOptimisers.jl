@@ -14,7 +14,7 @@ repos:
         language: fail
         files: "\\.rej$"
       # Refuse a push to a feature branch, dev-*, when main moved under a gate after it measured
-      # the tree. It acts only in a worktree under .claude/worktrees/. See code_health/gate_stamp.sh.
+      # the tree. A checkout opts out by its path in the git config. See code_health/gate_stamp.sh.
       - id: gate-stamps
         name: gate stamps are current against the push target
         entry: bash code_health/gate_stamp.sh check

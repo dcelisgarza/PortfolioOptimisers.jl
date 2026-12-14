@@ -117,7 +117,7 @@ end
 
 """
 Run `gate_stamp.sh` in `dir` and return the exit code and the output. `force` stands in for a
-worktree under `.claude/worktrees/`. No gate is required unless `GATE_STAMP_REQUIRED` names one,
+checkout that acts on GitHub Actions, or in a checkout that opts out. No gate is required unless `GATE_STAMP_REQUIRED` names one,
 and no prose census unless `GATE_STAMP_CENSUS` is set.
 """
 function stamp(dir::AbstractString, args...; force::Bool = true, env...)
@@ -492,9 +492,28 @@ end
         dir, c0, c1, c2 = fixture_repo()
         stamps = joinpath(dir, ".git", "gate_stamps")
 
-        # Outside a worktree of `.claude/worktrees/` nothing is recorded or checked.
-        @test stamp(dir, "record", "jet"; force = false) == (0, "")
+        # The guard acts in each checkout, also beside `main/` of a bare clone (#2774). A checkout
+        # opts out when `gate-stamp.skipCheckout` names its top directory. GitHub Actions records
+        # nothing.
+        local_ = (; force = false, GITHUB_ACTIONS = "")
+        @test stamp(dir, "record", "jet"; local_...) == (0, "")
+        @test readchomp(stamps) == "jet\t$c0"
+        rm(stamps)
+        @test stamp(dir, "record", "jet"; force = false, GITHUB_ACTIONS = "true") == (0, "")
         @test !isfile(stamps)
+        top = readchomp(Cmd(`git rev-parse --show-toplevel`; dir))
+        git(dir, "config", "--add", "gate-stamp.skipCheckout", "/elsewhere")
+        git(dir, "config", "--add", "gate-stamp.skipCheckout", top)
+        @test stamp(dir, "record", "jet"; local_...) == (0, "")
+        @test !isfile(stamps)
+        # A worktree that the checkout makes shares the config, and the guard acts there: the
+        # config names a path, which `git worktree add` cannot copy, as it copies a worktree config.
+        linked = joinpath(mktempdir(), "linked")
+        git(dir, "worktree", "add", "-q", "--detach", linked, "work")
+        @test stamp(linked, "record", "jet"; local_...) == (0, "")
+        @test isfile(joinpath(dir, ".git", "worktrees", "linked", "gate_stamps"))
+        git(dir, "worktree", "remove", "--force", linked)
+        git(dir, "config", "--unset-all", "gate-stamp.skipCheckout")
 
         @test first(stamp(dir, "record", "jet")) == 0
         @test readchomp(stamps) == "jet\t$c0"

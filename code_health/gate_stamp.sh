@@ -68,8 +68,10 @@
 # `doctest-files` for a scoped run and `doctest` for the full run of `--all`.
 #
 # Stamps live in the git directory of the worktree, so each worktree has its own and none is
-# committed. The guard acts only in a worktree under `.claude/worktrees/`, where parallel sessions
-# work. The checkout of the maintainer records and checks nothing.
+# committed. The guard acts in each checkout. The checkout of the maintainer records and checks
+# nothing once the config names its top directory. Run this once in that checkout:
+#
+#     git config --add gate-stamp.skipCheckout "$(git rev-parse --show-toplevel)"
 #
 # Environment:
 #   GATE_STAMP_REF       the ref a gate is measured against. Default: the landing base, which
@@ -82,7 +84,8 @@
 #                        "jet size complexity perf doctest coverage". The tests set it empty.
 #   GATE_STAMP_CENSUS    empty turns off the demand for the prose censuses. Default: on. The
 #                        tests set it empty, except the test of that demand.
-#   GATE_STAMP_FORCE     any value acts outside .claude/worktrees/ too. The tests use it.
+#   GATE_STAMP_FORCE     any value acts also in a checkout that opts out, and on GitHub Actions.
+#                        The tests use it.
 #   PRE_COMMIT_TO_REF, PRE_COMMIT_REMOTE_BRANCH
 #                        set by pre-commit for a pre-push hook: the pushed tip and the branch
 #                        pushed to.
@@ -112,11 +115,15 @@ fi
 required=${GATE_STAMP_REQUIRED-jet size complexity perf doctest coverage}
 census=${GATE_STAMP_CENSUS-on}
 
+# The guard acts in each checkout, unless `gate-stamp.skipCheckout` names its top directory. A test
+# of the path `.claude/worktrees/` missed each session worktree beside `main/` of a bare clone
+# (#2774), where every checkout is a linked worktree. A flag in the worktree config does not hold:
+# `git worktree add` copies that config into the worktree it makes. A run of GitHub Actions records
+# nothing, as before.
 acts() {
-    case "$top" in
-    */.claude/worktrees/*) return 0 ;;
-    esac
-    [ -n "${GATE_STAMP_FORCE:-}" ]
+    [ -n "${GATE_STAMP_FORCE:-}" ] && return 0
+    [ "${GITHUB_ACTIONS:-}" = true ] && return 1
+    ! git config --get-all gate-stamp.skipCheckout 2>/dev/null | grep -Fxq -- "$top"
 }
 
 # Print the lines of the file "$1", one `<gate> TAB ...` line per gate, without the gates named in
