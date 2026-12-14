@@ -121,6 +121,7 @@ silence. A contradiction between two standards files is a defect.
 | A dependency | `Project.toml` | `.github/workflows/Aqua.yml` |
 | Running Julia or the test suite | [`CLAUDE.md`](CLAUDE.md) § Running Julia | none — unenforced |
 | Running doctests | the `run-doctests` skill | `.github/workflows/Docs.yml` (`doctest` job) |
+| The merge queue: the order of the releases, a turn push, the merge and the registration of a queued pull request, a judgement of the maintainer, the subagents and the handover of a queue session | [ADR 0254](docs/adr/0254-a-merge-queue-lands-one-release-at-a-time-by-the-rulings-of-the-maintainer.md), and the `merge-queue` skill for the order of the work | none — unenforced |
 | The ruleset of `main`, or a check that a merge into `main` waits for | [ADR 0220](docs/adr/0220-a-pull-request-from-a-pushed-branch-skips-the-jobs-its-push-runs.md), and [`.github/rulesets/protect-main.json`](.github/rulesets/protect-main.json) for the rules | `.github/workflows/Ruleset.yml`. The API shows the bypass actors to an admin alone, so the workflow does not compare them |
 | The line coverage of a file in `src/` or `ext/` | [ADR 0082](docs/adr/0082-the-coverage-terminal-condition-is-a-per-file-ratchet-and-a-named-exemption.md) | `.github/workflows/ReusableTest.yml` (`coverage` job) |
 | The size of a file in `src/` or `ext/` | [ADR 0101](docs/adr/0101-the-size-gate-counts-code-lines-and-binds-over-a-threshold.md). Code lines bind and a docstring line does not. The ceiling is the greater of 500 and the recorded number | `.github/workflows/Complexity.yml` (`Size ratchet` step), or `julia --project=code_health code_health/size.jl check`. `test/test_52_size_classification_census.jl` checks the classification itself |
@@ -146,7 +147,7 @@ silence. A contradiction between two standards files is a defect.
 | `.github/instructions/julia-return-types.instructions.md` | when to annotate a return type | `src/**/*.jl`, `ext/**/*.jl` |
 | `.github/instructions/julia-test-writing.instructions.md` | test file layout, the per-file module and its `init_code` preamble, the witness that a case named for a route asserts, validation tests | `test/` |
 | `.github/prompts/*.prompt.md` | the order of the work to add a type or to ship a change. Every step links to the Authority that owns its rule, and a prompt states no rule of its own | task-scoped |
-| the skills under `.claude/skills/` | the order of a procedure: conform an addition to the sweep, file its sweep issues, run the doctests. A skill links to the Authority of each rule that it applies, and states no rule of its own | task-scoped |
+| the skills under `.claude/skills/` | the order of a procedure: conform an addition to the sweep, file its sweep issues, run the doctests, keep the merge queue. A skill links to the Authority of each rule that it applies, and states no rule of its own | task-scoped |
 | `docs/src/contribute/` | contributor and developer guides, release checklist | the repository |
 
 `GLOSSARY.md` is a glossary and nothing else. Reasoning and forensics belong in `docs/adr/`.

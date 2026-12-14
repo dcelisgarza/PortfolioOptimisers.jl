@@ -52,7 +52,9 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
 - **Load the `land-work` skill before the first edit of work that lands**, and before you open,
   stack or review a pull request. It holds the branch, the base and the push of each route.
 - **Never merge a pull request into `main`, and never turn on auto-merge.** Open it, and stop. The
-  maintainer merges it after a review.
+  maintainer merges it after a review. The one exception is the session of a merge queue to which
+  the maintainer gives the authority to merge, in words, in that session. Load the `merge-queue`
+  skill when the maintainer hands you a queue.
 - **Name a branch for its feature, with a prefix that says what the branch does**, for example
   `feat-concentration-limit`:
 

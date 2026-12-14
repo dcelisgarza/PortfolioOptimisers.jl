@@ -275,7 +275,7 @@ The same workflow keeps the documentation of the five newest minor series online
 
 A release can come from any commit of `main` whose push checks are green. Never register a commit whose checks are red.
 
-Each pull request into `main` that changes a file under `src/` or `ext/` is one release, and the merge queue of issue #2340 holds its place and its version. A release that breaks an interface takes the next minor version, for example `0.35.0` after `0.34.24`. Each other release takes the next patch, for example `0.34.25`. A bug fix is not a break, and § *A design is chosen by the standing test* of `.github/instructions/julia-source-code.instructions.md` states its version and when it takes a page of the migration guide.
+Each pull request into `main` that changes a file under `src/` or `ext/` is one release. When a merge queue is open, its issue holds the place and the version of the pull request, and ADR 0254 states its rules. A release that breaks an interface takes the next minor version, for example `0.35.0` after `0.34.24`. Each other release takes the next patch, for example `0.34.25`. A bug fix is not a break, and § *A design is chosen by the standing test* of `.github/instructions/julia-source-code.instructions.md` states its version and when it takes a page of the migration guide.
 
 A pull request that changes no file under `src/` or `ext/`, such as a change to CI, to a skill or to a page of the docs alone, takes no version and is no release. It has no fold, no release notes and no turn push.
 
