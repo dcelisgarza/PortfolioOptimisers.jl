@@ -281,12 +281,12 @@ subagent, or an answer of the maintainer.
    depend on it. The order is: a step of another row, the body of a review, a build that fits the
    computer (§ 8.1), the text of a handover.
 2. **End a long wait with a handover.** When no such step is left and the wait is long, the session
-   finishes what can finish. It writes the progress of each row to the queue issue, and it hands over
-   by § 7.2. The next session then starts with a warm cache. A wait is long when one of these is
-   true:
-   - a run that has more than one file left under coverage;
-   - a subagent that has sent no report;
-   - an answer of the maintainer.
+   finishes each merge, push and registration in flight. It writes the progress of each row to the
+   queue issue, and it hands over by § 7.2. The next session then starts with a warm cache. The old
+   session relays the reports of its subagents by § 7.3. A wait is long when one of these is true:
+   - A run has more than one file left under coverage.
+   - A subagent has sent no report.
+   - The next step needs an answer of the maintainer.
 3. **A short wait keeps the turn open, and a long wait does not.** In a short wait, the session
    waits on its run by the rule of the `run-tests` skill, in calls of 270 seconds, so that the cache
    stays warm. In a long wait, a call that only waits and reads the run again is not a step. Each

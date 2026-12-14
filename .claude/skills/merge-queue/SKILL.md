@@ -104,9 +104,9 @@ When a run or a subagent holds the next step, wait by § 7.5:
 1. Do the next step that does not depend on it, in this order: a step of another row, the body of a
    review, a build that fits the computer (§ 8.1), the text of a handover.
 2. With no step left, and a long wait, hand over. A wait is long when a run has more than one file
-   left under coverage, a subagent sent no report, or the maintainer must answer. Finish what can
-   finish, write the progress of each row to the queue issue, and do § *Hand over*. The next session
-   then starts with a warm cache.
+   left under coverage, a subagent has sent no report, or the maintainer must answer. Finish each
+   merge, push and registration in flight, write the progress of each row to the queue issue, and do
+   § *Hand over*. The next session then starts with a warm cache.
 3. In a short wait, keep the turn open by the wait of the `run-tests` skill. In a long wait, do not
    wait and read the run again in a loop of calls. Hand over by item 2.
 
