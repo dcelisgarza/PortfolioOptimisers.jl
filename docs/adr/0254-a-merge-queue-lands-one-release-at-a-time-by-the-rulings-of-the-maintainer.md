@@ -340,7 +340,7 @@ text alone. The maintainer ruled in the queue session of #2780 (#2805). #2793 me
 run ended.
 
 **A pending parent with no red check counts as green.** For the turn waiver of § 6.2, a parent on
-`main` is green when no check of it is red, also while a check still runs. When a check of `main`
-turns red later, the queue session adds the fix of that red to the queue as a row at once (§ 4.1).
+`main` is green when no check of it is red. This holds also while a check still runs. If a check of
+`main` turns red later, the queue session adds a row for its fix at once (§ 1).
 
 The `merge-queue` skill, § *The work on one pull request*, step 4, names the case.
