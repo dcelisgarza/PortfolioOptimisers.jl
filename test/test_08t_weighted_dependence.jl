@@ -298,6 +298,28 @@ end
         @test r32 ≈ PO.lower_tail_dependence(X, 0.1, ex, fweights(wi))
     end
 
+    @testset "the weighted lower tail quantile allows the rounding of the weight sum" begin
+        # Equal weights select the order statistic of `fraction_ceil` up to the rounding of the
+        # sums, at the scale of the sum and in the type in which the sums round (#2803). Each
+        # level below is `k / T`, where `k` copies of the weight fall short of `alpha * s` by more
+        # than `T * eps(one(s))`.
+        Xn = randn(StableRNG(3), 60, 3)
+        ex = PO.FLoops.SequentialEx()
+        same(Xa, a, w) = isapprox(PO.lower_tail_dependence(Xa, a, ex, w),
+                                  PO.lower_tail_dependence(Xa, a); atol = 1e-5)
+        for (v, k) in ((300.0, 23), (300.0, 31), (0.7, 45), (0.7, 39))
+            @test same(Xn, k / 60, aweights(fill(v, 60)))
+        end
+        # `Float32` weights under the default `Float64` level sum in `Float64`.
+        X32 = Float32.(Xn)
+        @test all(k -> same(X32, k / 60, aweights(fill(0.7f0, 60))), 1:59)
+        # A `Rational` level with integer frequency weights has an exact level.
+        e = LowerTailDependenceCovariance(; alpha = 1 // 10)
+        w2 = fill(2, 60)
+        @test cor(factory(e, fweights(w2)), Xn) ==
+              cor(factory(LowerTailDependenceCovariance(; alpha = 0.1), fweights(w2)), Xn)
+    end
+
     @testset "the weighted bin rules" begin
         rng = StableRNG(5)
         x = randn(rng, 50)
