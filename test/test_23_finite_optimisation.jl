@@ -714,6 +714,9 @@ using JuMP
         @test_throws PO.IsEmptyError DiscreteAllocation(; slv = Solver[])
         @test_throws DomainError DiscreteAllocation(; slv = mip_slv, sc = 0)
         @test_throws DomainError DiscreteAllocation(; slv = mip_slv, so = -1)
+        # An infinite scale put an infinite coefficient in each row or in the objective.
+        @test_throws DomainError DiscreteAllocation(; slv = mip_slv, sc = Inf)
+        @test_throws DomainError DiscreteAllocation(; slv = mip_slv, so = Inf)
     end
 
     @testset "each formulation solves the programme its docstring states" begin
