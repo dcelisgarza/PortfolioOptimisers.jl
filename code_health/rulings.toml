@@ -1228,6 +1228,17 @@ message = "invalid builtin function call: getfield"
 count = 2
 rationale = "a-form-its-package-recommends"
 
+# The cone form of the robust CVaR and CDaR registers its two infinity-norm families as JuMP
+# containers `[i = 1:T]`. They moved into `set_dr_conditional_cone_constraints!` with #2778, and
+# there JET reads them. Measured on 2026-12-14 with Julia 1.13.5: the four reports are the only
+# `getfield` reports of the file, two on each container line.
+[[dismissal]]
+file = "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl"
+kind = "BuiltinErrorReport"
+message = "invalid builtin function call: getfield"
+count = 4
+rationale = "a-form-its-package-recommends"
+
 [[dismissal]]
 file = "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl"
 kind = "BuiltinErrorReport"

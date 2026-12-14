@@ -140,6 +140,10 @@ end
                                                             "scalarise_risk_expression!") =>
                                                                (1,
                                                                 "`risk_ms` holds one row for each risk measure of the vector, a handful in a model of thousands of rows, so its vector form is below the stop rule"),
+                                                           ("src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl",
+                                                            "set_dr_conditional_compact_constraints!") =>
+                                                               (2,
+                                                                "the mean row of `ambiguity`, plain and weighted: the ambiguity matrix holds numbers, the gross returns or the drawdowns plus one, which the sign check of the builder reads"),
                                                            ("src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl",
                                                             "solve_projection_programme!") =>
                                                                (1,
