@@ -361,7 +361,7 @@ function expected_max_sharpe_ratio(N::Number, sigma::Number, mu::Number = 0)
     # not widen a `Float32` dispersion.
     n = N * one(sigma)
     # The upper quantiles come from the tail probabilities. `1 - 1/n` rounds to one for a
-    # large `n`, at `n >= 2^24` in `Float32`, and its quantile is then `Inf`.
+    # large `n`, at `n >= 2^25` in `Float32`, and its quantile is then `Inf`.
     p1 = inv(n)
     p2 = inv(n * MathConstants.e)
     d = Distributions.Normal(zero(p1), one(p1))

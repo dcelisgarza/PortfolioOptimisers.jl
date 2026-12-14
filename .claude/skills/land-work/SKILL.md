@@ -61,18 +61,20 @@ the check `Version`. § *Review* below gives its fold and its release notes.
 
 ## The merge queue
 
-A merge queue is open when an open issue has a title that starts with `Merge queue:`. Find it with
+ADR 0254, § *Amendment (2026-12-14, the rows of another session)*, owns these steps. A merge queue
+is open when an open issue has a title that starts with `Merge queue:`. Find it with
 `gh issue list --state open --search 'in:title "Merge queue:"' --json number,title --jq '.[] | select(.title | startswith("Merge queue:")) | .number'`.
 The search alone also finds a title that holds the words in another place. While one is
 open, each session adds its own work to *The queue* of that issue:
 
-- each issue that it opens, at the time that it opens the issue;
-- each pull request that it opens, in the row of the issue that the pull request closes.
+- each issue that it opens, at the time that it opens the issue, except a sweep ticket;
+- each pull request that it opens, in the row of the issue that the pull request closes, or in a
+  new row when that issue has none.
 
-Read the body again right before the edit, and change only your own row. Write `another session` in
-*Held by*. *Kind* follows `docs/src/contribute/2-developer.md` § *Making a new release*. Leave
-*Version* empty, because the turn push of the queue sets it. The `merge-queue` skill gives the form
-of the row. The queue session orders the rows and takes each one at its review.
+Read the body again right before the edit, and change only your own rows. Write `another session`
+in *Held by*. *Kind* follows `docs/src/contribute/2-developer.md` § *Making a new release*. Leave
+*Version* empty (`—`), because the turn push of the queue sets it. The `merge-queue` skill gives the
+form of the row. The queue session orders the rows and takes each one at its review.
 
 ## A stack
 
