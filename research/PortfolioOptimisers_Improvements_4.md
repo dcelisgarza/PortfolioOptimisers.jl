@@ -1130,15 +1130,15 @@ That is the direction most likely to turn the existing breadth of PortfolioOptim
 
 ## PortfolioOptimisers.jl
 
-- `dev` branch: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev>
-- `src` tree: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev/src>
-- Moments: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev/src/05_Moments>
-- Priors: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev/src/10_Prior>
-- Uncertainty sets: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev/src/11_UncertaintySets>
-- Constraint generation: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev/src/09_ConstraintGeneration>
-- Pre-selection: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/dev/src/20_AssetSelection.jl>
-- Risk measures: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev/src/16_RiskMeasures>
-- Pipeline: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev/src/21_Pipeline>
+- `main` branch: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main>
+- `src` tree: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/src>
+- Moments: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/src/05_Moments>
+- Priors: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/src/10_Prior>
+- Uncertainty sets: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/src/11_UncertaintySets>
+- Constraint generation: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/src/09_ConstraintGeneration>
+- Pre-selection: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/main/src/20_AssetSelection.jl>
+- Risk measures: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/src/16_RiskMeasures>
+- Pipeline: <https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/src/21_Pipeline>
 
 ## The oracle
 
