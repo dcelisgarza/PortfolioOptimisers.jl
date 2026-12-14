@@ -1,0 +1,162 @@
+---
+name: merge-queue
+description: Keep the merge queue of PortfolioOptimisers.jl - the queue issue that orders the open releases, the turn push of each pull request, its merge and its registration when the maintainer gives that authority, the judgement queue, the subagents and the handover. Use when the maintainer hands a session a merge queue, at the takeover of a queue from a handover comment, or before you open a new queue issue.
+---
+
+# Keeping the merge queue
+
+ADR 0254 (`docs/adr/0254-a-merge-queue-lands-one-release-at-a-time-by-the-rulings-of-the-maintainer.md`)
+owns each rule that this skill applies, and § *N* below names its sections. The `land-work` skill
+owns the route, the review, the fold and the release notes of one pull request.
+`docs/src/contribute/2-developer.md` § *Making a new release* owns the steps of a release.
+
+## Start or take over
+
+1. Read the last handover comment on the queue issue. It replaces every earlier one. With no queue
+   issue, open one with the body of § *The body of the queue issue* below, and the route `no code`.
+2. Read the authority that the maintainer gave in words in this session: to merge, to register, to
+   rule. With no words about the merge, the maintainer merges, and you stop at the turn push
+   (ADR 0254 § 6.1).
+3. Read the progress files and `git status` of the worktrees that the handover names. A subagent of
+   the old session that still runs belongs to the old session (§ 7.3).
+4. Do the census of the open issues (§ 4.5):
+   `gh issue list --state open --limit 500 --json number,title,labels`. Compare each issue that is
+   not a sweep ticket with the rows. Give each missing issue a row, or a line in *Not in the queue*
+   when the maintainer ruled it out.
+5. Write a comment on the queue issue that says that you hold the queue, and change the state line
+   of the body.
+
+## The body of the queue issue
+
+Read the body again right before each edit (§ 1.3). Change only the rows that you hold.
+
+```markdown
+**Lands on:** no code
+
+**State (<date> <time> UTC):** `main` = <sha> = v<version>. <one line: what runs, what is next>.
+
+**Handover (<date> <time> UTC):** <link to the handover comment>. It replaces every earlier one.
+
+The method is in the `merge-queue` skill and ADR 0254.
+
+## The queue
+
+| # | PR | Issue | Kind | Version | Head | Test | Review | Next step | Held by |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+
+## Judgement queue
+
+| Judgement | Pull request | Issue | Option built | State |
+| --- | --- | --- | --- | --- |
+
+## Rulings
+
+- **<subject> (maintainer, <date>):** <the ruling, one short clause>.
+
+## Not in the queue
+
+- #<issue>: <why, with the ruling of the maintainer>.
+```
+
+*Kind* is `patch`, `break` or `no version`. *Version* is a target until the turn push sets it
+(§ 2.2). Order the rows by § 2.3: a pull request with no open build and no open judgement first.
+
+## The work on one pull request
+
+Do the first step that is not done. Write a comment on the queue issue at each push (§ 1.4).
+
+1. **Build.** Fix each issue that the build finds on the branch, with a test that fails without the
+   fix (§ 4.1, § 4.2). File an issue that has no relation to the queued work, and leave it (§ 4.3).
+   Table each judgement and build the favoured option (§ 5.1). Add the row of the judgement to
+   *Judgement queue*, and write it into the description and the issue (§ 5.2).
+2. **Review.** Do `land-work` § *Review*. The review folds the pages and writes the release notes.
+   A subagent prepares the body of the stamp, and the session posts it (§ 6.7).
+3. **Turn**, when the pull request before it merged (§ 3):
+   1. Change the base of a stacked pull request to `main`.
+   2. Merge `origin/main` into the branch. Keep the version of the pull request on a conflict of the
+      `version` line, then set the next version after `main` (§ 2.1).
+   3. Do step 3 of the developer guide § *Making a new release*: the heading of the folded section,
+      the first paragraph of the notes, the prose refresh, the scan of the docstrings, `test_90`.
+   4. Read the release notes against the public interface of the last release (§ 3.4).
+   5. Run the gates that § 3.2 and § 3.3 name. Load the `run-tests` skill first.
+   6. Push once, when § 3.1 lets you. Run `bash code_health/review_stamp.sh carry <pr>`. When it
+      says that the patch changed, review what changed, and record the verdict again.
+4. **Merge**, only with the authority of § 6.1 and the criteria of § 6.2. Else stop here, and say
+   in the comment that the pull request is ready.
+   1. Write the squash body to a file: the release notes block, from `Release notes:` to
+      `Closed issues: …`. For a pull request with no version, the commit messages (§ 6.3).
+   2. `grep -n -i 'co-authored-by\|generated with' <file>` prints nothing.
+   3. `gh pr merge <pr> --squash --admin --match-head-commit <sha> --subject "<title> (#<pr>)" --body-file <file>`.
+      For the base of a stack, use the endpoint `merge-async` (§ 6.4):
+      `gh api -X PUT repos/{owner}/{repo}/pulls/<pr>/merge-async -f merge_method=squash -f merge_action=direct_merge -F bypass_rules=true -f sha=<head> -f commit_title=<subject> -F commit_message=@<file>`,
+      then read `…/merge-async/<uuid>` until it says `merged`.
+5. **Register**, right after the merge, when the tag of the version before it exists (§ 6.5).
+   Post the comment on #50 in the form of the earlier registration comments there: the register
+   line, an empty line, then the text of the squash body. Write the handle of the bot in that
+   comment alone (§ 6.6).
+6. **Record** the merge and the registration in the row and in a comment. Then start the turn of
+   the next row.
+
+Do not watch a CI run (§ 7.4). Start other work, and read the run when it ends.
+
+## Judgements
+
+Keep each row in *Judgement queue* until the maintainer asks for the rows (§ 5.5). Do not ask with
+AskUserQuestion during the run. When the maintainer asks:
+
+1. Mark as decided each row that a precedent, a ruling or a measurement settles (§ 5.4). On an ask
+   for every choice, ask those too (§ 5.6).
+2. Ask each open row with the code before and after, and the cases that each option makes work or
+   breaks. Put the built option first.
+3. Move each ruled row to *Rulings*, with its date. Add the work that a ruling starts to *The queue*
+   as a row (§ 5.7).
+
+## Subagents
+
+Use at most the count of § 8.1: two since 2026-12-10, one of them heavy. Give the next ready merge
+the first slot. Choose the model of each subagent by `CLAUDE.md` § *Parallel sessions*.
+
+Do not call `EnterWorktree` while a subagent runs. It blocks every subagent, also one in its own
+worktree. Make the worktree of a subagent with `git worktree add` before you start it.
+
+Each brief states (§ 8.2):
+
+- the worktree, the branch and the base, and that the subagent leaves the worktree in place;
+- rules § 4.1 to § 4.3 and § 5.1 to § 5.3, in words;
+- no merge, no `review_stamp.sh post`, no CI watch, no handle of the registration bot, no
+  `Co-Authored-By` line in a block of release notes, and no line of a commit message that starts
+  with `#`;
+- the progress file, `$CLAUDE_JOB_DIR/tmp/progress-<worktree>.md`, with one line after each step;
+- the checkpoint (§ 8.3): after each step, run `python3 -I ~/.claude/hooks/usage-near-limit.py`
+  when that script exists. On `CHECKPOINT`, write the measurements, the findings and the next step
+  to the progress file, and make a local `WIP:` commit that it never pushes;
+- the report: the commits, the push, what ran with its counts, what did not run and why, the
+  issues filed or closed, the judgements for the maintainer or "none", and the next step.
+
+When a subagent stops, start a new one on its worktree. Point it to the progress file, `git status`
+and `git log`. Record the result of each subagent on the queue issue when it arrives (§ 8.3).
+
+## Hand over
+
+Hand over after one summary of the context, or after six hours on the queue (§ 7.2). Wait for a
+point with no merge, push or registration in flight.
+
+1. Post a handover comment on the queue issue:
+   - the head of `main` and its version, and the state of the last registration;
+   - a table of each open pull request: version, head, review, what it waits for;
+   - the steps of each, in order, with each command and each file of notes;
+   - each open issue of § 4.4, with its route and its state;
+   - each judgement that the maintainer did not rule;
+   - the rules of the session: the authority that the maintainer gave, the count of the subagents.
+2. Point the handover line of the body to the comment.
+3. End the turn with a `needs input:` line that asks the user for a new session.
+4. After that, relay the reports of your running subagents alone. Tell them to stop at a safe point,
+   commit locally and report. Take no judgement (§ 7.3).
+
+## Close the queue
+
+When the active pull requests merged (§ 1.5):
+
+1. Check that the `Docs` run of `main` is green after the last merge.
+2. Remove the worktrees of the merged pull requests. Read each before you remove it.
+3. Close the queue issue with a comment that lists each issue that stays open on its own route.

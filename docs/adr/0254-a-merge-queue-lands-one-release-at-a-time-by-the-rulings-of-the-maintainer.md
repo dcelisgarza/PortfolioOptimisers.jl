@@ -1,0 +1,255 @@
+---
+status: accepted
+---
+
+# A merge queue lands one release at a time by the rulings of the maintainer
+
+## Context
+
+Each pull request that changes the code of the package is one release (ADR 0240, § *Amendment
+(2026-11-30)*). Each squash merge moves `version` on `main`, so the next pull request conflicts on
+that line. It needs one merge of `main` and one `Test` run of about three hours after the pull
+request before it merges. The releases are serial.
+
+The issue #2340 held the order of the open releases from 2026-11-26 to 2026-12-11, from v0.34.15 to
+v0.56.2. Many sessions worked it one after the other, and each handed the queue over to the next.
+The maintainer gave the rules of the queue as rulings on that issue. The sessions recorded more
+rulings outside the repository: the merge and the registration, the review stamp of a turn, the
+count of the subagents, the handover. The body of the issue grew to 188 kB, and a ruling that one
+session recorded did not always reach the next session.
+
+On 2026-12-08 the maintainer asked to turn this way of work into a skill (#2717). A skill states no
+rule of its own (`CODING_STANDARDS.md`, the row of the skills), so each rule needs an owner. This ADR
+owns the rules of the queue. The `merge-queue` skill under `.claude/skills/` gives the order of the
+work and links each step to a section here.
+
+## Decision
+
+### 1. The queue issue holds rows
+
+1. **One issue.** The maintainer opens a queue issue when the open releases must merge in an order.
+   Its route is `no code`. Its body holds the rows alone: a state line, the line of the last
+   handover, the tables *The queue* and *Judgement queue*, the list *Rulings* and the list *Not in
+   the queue*. This ADR and the skill hold the method, so the body repeats no rule.
+2. **A row is held.** A session holds a row before it works on that pull request, and it names
+   itself in the column *Held by*. It edits only the rows that it holds. Another session does not
+   edit a branch that a live session holds.
+3. **A body changes under you.** Read the body again right before each edit
+   (`gh issue view <queue> --json body`). Another session can change it while you work.
+4. **A push gets a comment.** At each push, write a comment on the queue issue: the pull request,
+   the new head, what you did, and the next step.
+5. **The end.** The queue issue closes when its active pull requests land (maintainer, 2026-12-10).
+   An issue with no pull request stays open on its own route. A draft pull request does not hold
+   the queue.
+
+### 2. The order of the releases
+
+1. **The version.** Each pull request holds its own version in `Project.toml`: the next patch after
+   the version of `main`, or the next minor for a break. A bug fix is not a break
+   (`.github/instructions/julia-source-code.instructions.md` § *A design is chosen by the standing
+   test*). A child takes a version above the version of its base. On a conflict of the `version`
+   line, keep the version of the pull request.
+2. **The version comes in the turn push** (maintainer, 2026-11-26). The version of `main` moves at
+   each merge, so a version that a pull request sets before its turn is wrong again at the next
+   merge. A push of the version before the turn costs a CI run and gives nothing.
+3. **A ready pull request merges first** (maintainer, 2026-12-05). A pull request with no open build
+   and no open judgement merges before one that still waits, and the versions follow that order. A
+   pull request that is not ready does not hold the queue (maintainer, 2026-12-03).
+4. **Docs and examples land in a tagged version** (maintainer, 2026-12-08). The tagged docs must
+   hold the new examples and the new guide entries. A pull request of examples or of guide entries
+   takes the next patch and its registration, or it merges into the branch of a queued pull request
+   whose release notes name its issues.
+5. **A stacked pull request.** Do not press Merge on a pull request whose base is another branch.
+   The merge goes into that branch.
+
+### 3. The turn of a pull request
+
+The turn starts when the pull request before it merged. The developer guide,
+`docs/src/contribute/2-developer.md` § *Making a new release*, owns the steps of the release:
+the fold, the release notes, the merge of `main`, the scan of the docstrings, and the registration.
+This section owns what the queue adds.
+
+1. **No hold before a push when the parents were green** (maintainer, 2026-11-30, the review of
+   #2385 and the turn of #2429). The parents of a turn are the old head of the pull request and
+   `main`. Of the runs of `main`, the last one that finished counts. When a run of the code of the
+   head finished green, push the turn at once, also while a later run is pending. When no run of
+   that code finished green yet, do not push: the push cancels the run, and a reviewed pull request
+   then has no green run at all.
+2. **The gates of a turn push** (maintainer, 2026-11-27: "why are you running so many tests?").
+   When the merge of `main` changes no code of the branch, run the four fast gates (size,
+   complexity, perf and expansion, as the `sweep-conform` skill runs them), `test_26` and the
+   censuses that `code_health/gate_stamp.sh reach` names. Waive the JET, doctest and coverage
+   stamps, and cite the green CI runs of the old head in the reason. A merge of `main` that brings
+   no file under `src/`, `ext/`, `test/` and no prose runs no gate (maintainer, 2026-12-01).
+3. **A merge of `main` that brings code.** When `main` gained code since the old merge base
+   (`git diff --stat <old base> origin/main -- src ext test`), it is not prose alone. Run locally
+   the files that failed before and the tests of the code that the merge brings, and state whether
+   a `Test` run of the pull request itself finished green.
+4. **The notes against the public interface.** At the turn, read the release notes against the
+   public interface of the last release. A turn found a new interface method with no fallback on a
+   type that the release before made public (#2367): a break that its notes did not name. Fix such a
+   defect on the branch.
+5. **A red `main`** (maintainer, 2026-12-05: "ci on main is red the fix can be part of another pr").
+   The fix of a red `main` gets no pull request of its own. Its reviewed commit rides the next turn
+   push, which runs a new `Test` in any case. Find the cause from the versions of the packages in
+   the logs of the last green run and of the first red run of `main`.
+6. **Known reds that are not a defect.** A red Docs preview with `! [rejected] HEAD -> gh-pages
+   (fetch first)` after a green build is a race of two preview pushes. The `CLEAN` state of GitHub
+   lags a merge into `main`, so test a conflict with `git merge-tree --write-tree origin/main <head>`.
+
+### 4. What a review or a build finds
+
+1. **It is fixed on the branch** (maintainer, 2026-12-03 and 2026-12-04). An issue that the review
+   of a queued pull request, or the build of a queued feature, finds is fixed on that branch, by the
+   session or subagent that found it. Its route is `same branch #<pr>` (ADR 0240, § *Amendment
+   (2026-12-02, an issue that a review finds)*), or `map #<map>` for a map. The fix is a commit of its
+   own, with a test that fails without the fix.
+2. **A coverage fix tests behaviour** (maintainer, 2026-12-04, #2358). A test that only covers the
+   lines does not count. The test checks the behaviour of the covered lines, so a wrong version of
+   those lines makes it fail. Show it: change the line, and see the test fail.
+3. **The scope** (maintainer, 2026-12-02: "i only want to fix the ones from the pr chain we are
+   landing"). The queue fixes the issues that the reviews and the builds of its pull requests open,
+   and each issue that the maintainer names. An issue with no relation to the queued work, such as
+   a sweep ticket, is filed only.
+4. **The list of open issues** (maintainer, 2026-12-03). The session keeps a current list of every
+   open issue of the queue: the issue of each queued pull request, each open ticket of a map in the
+   queue, and each issue that a review or a build found, with its route and its state. Sweep
+   tickets are not in the list.
+5. **A census at a takeover** (maintainer, 2026-12-08: "check the recent issues as some have fallen
+   through"). An issue that a ruling or a review names is not a row. At a takeover, compare each
+   open issue that is not a sweep ticket with the rows. Give each missing issue a row, or a line in
+   *Not in the queue* when the maintainer ruled it out of the queue.
+
+### 5. A judgement call
+
+1. **It never blocks** (maintainer, 2026-12-04: "anything that needs a judgement should be evaluated
+   based on our design axes and i can give judgement with your help later on"). The session or
+   subagent compares each viable option on the axes of the standing test: architecture,
+   maintenance, ergonomics, Julia idiom, and performance, measured when it can differ. Precedent
+   comes first. It builds the option that the axes favour, and it records the question, the table,
+   the option built and the cost of a change.
+2. **It never holds a merge** (maintainer, 2026-12-05: "collect what i have to judge in their pr and
+   the issue, i will judge the queue later"). A pull request merges with the favoured option built.
+   A later ruling that differs is a later change. The judgement goes into the description of the
+   pull request, into its issue, and into a row of *Judgement queue*.
+3. **Only a design of source code goes to the maintainer** (maintainer, 2026-12-04). The session
+   decides a choice about tests, docs, release notes or coverage on the same analysis, and reports
+   it. Only a hard one of these goes to the maintainer.
+4. **Filter first** (maintainer, 2026-12-07). A choice that a precedent, a ruling or a measurement
+   settles is decided. It is recorded, not asked.
+5. **Show the rows only when the maintainer asks** (maintainer, 2026-12-07: "keep future judgements
+   in the queue until i tell you i can judge them"). Words of approval at a takeover, such as "can
+   pass judgement", let the session make its own calls by item 1. They do not ask for the rows. A
+   bare "i can judge" asks for them.
+6. **The form of a question** (maintainer, 2026-12-07 and 2026-12-08). Each question gives a short
+   example of the real code before and after, and the cases that each option makes work or breaks,
+   not only the axes. When the maintainer asks for every choice, ask every choice that a build
+   tabled, the ones that a precedent settles too, with the built option first.
+7. **A ruling.** The row moves to *Rulings* with its date. The work that a ruling starts joins *The
+   queue* as a row (maintainer, 2026-12-05: "keep new rulings in the queue").
+
+### 6. The merge and the registration
+
+1. **The authority.** The maintainer merges each pull request into `main` (`CLAUDE.md` § *Parallel
+   sessions*). The maintainer can give the session of a queue the authority to merge and to
+   register, in words, in that session (maintainer, 2026-12-02). That authority stands for the
+   merges of that queue whose criteria below hold (maintainer, 2026-12-09: "i give you permission to
+   merge as long as the necessary conditions and waivers are met"). It is no authority for other
+   work.
+2. **The criteria.** The `Review` status is success on the head, and each check is green. Three
+   waivers alone let a merge go past a check that is not green:
+   - **A turn push** (maintainer, 2026-12-06: "we can bypass ci if the parents were green or we
+     know ci will be green deterministically"). Each parent is green, or red only on a known red that
+     the merge fixes. The files that the merge changed run green locally. No check of the new head is
+     red.
+   - **A known flaky red** (maintainer, 2026-12-04, #2540 and 2026-12-05, #2610). The red is a test
+     that `main` fails too and that the pull request does not reach. Ask the maintainer once, then
+     merge.
+   - **The coverage ratchet** (maintainer, 2026-12-07: "if the line is covered locally
+     deterministically, we can assume it will be covered in ci"). A local `--coverage` run of the
+     targeted files shows the line covered at the head.
+
+   Never merge past another red check. Do not watch a full rerun to learn what the first run
+   showed.
+3. **No trailer of an agent reaches `main`** (maintainer, 2026-12-02 and 2026-12-14). The squash
+   subject is `<title of the pull request> (#<pr>)`. The squash body of a release is the block of
+   release notes of the description alone. The squash body of a pull request with no version is its
+   commit messages, with each `Co-Authored-By:` line and each "Generated with Claude Code" line
+   removed. A commit on a branch keeps its trailer.
+4. **The base of a stack.** `gh pr merge` refuses a pull request that is part of a stack. The
+   endpoint `merge-async` merges it, with each open pull request below it.
+5. **The registration** (maintainer, 2026-12-02: "the julia registrator needs a version to be
+   registered before it's able to register the next"). Register right after the merge, by the
+   comment on #50 that the developer guide gives. The registry pull request of the version before
+   it must be merged first: its tag exists. Until then, do not merge the next release, because the
+   registration reads the head of `main` when it runs. A version that skips a version is refused.
+6. **The name of the bot** (maintainer, 2026-11-30 and 2026-12-04). The handle of the registration
+   bot goes only in the registration comment on #50. In each other text, write "the registration on
+   #50". A mention in a pull request gets a reply that does nothing. A mention in a comment of an
+   issue starts a registration: a handover of #2340 did so on 2026-12-04.
+7. **The review stamp of a turn** (2026-12-08). The permission classifier of a session can refuse a
+   stamp that a session posts on its own turn, as a review of its own work. A subagent prepares the
+   body of the stamp and does not post it. The session posts it when the criteria hold. When the
+   classifier refuses, the session asks the maintainer once, and does not post it by another route.
+
+### 7. The session of the queue
+
+1. **A takeover.** A new session starts from the last handover comment. It does the census of
+   § 4.5, and it reads the progress files of the subagents of the old session.
+2. **A handover** (maintainer, 2026-12-02: "make sure the handover knows when it's gone for too long
+   and asks for a fresh session"). A session hands the queue over after one summary of its context,
+   or after six hours of work on the queue. It hands over at a point with no merge, push or
+   registration in flight. The handover comment replaces each earlier one, and the line of the last
+   handover in the body points to it. It lists each open item with its next step, each open issue of
+   § 4.4, each judgement that the maintainer did not rule, and the rules of the session. After a
+   summary, each later step costs more context, and details of the earlier work get lost.
+3. **The old session.** After the handover, the old session only relays the reports of its running
+   subagents (maintainer, 2026-12-05). It takes no judgement. It sends an answer that it got to the
+   new session.
+4. **No CI watch** (maintainer, 2026-11-27 and 2026-12-01). The session and its subagents do not
+   watch a CI run. They read the result of a run when it ends.
+
+### 8. The subagents
+
+1. **The count** (maintainer, 2026-12-04, 2026-12-08 and 2026-12-10). The maintainer sets the count
+   of the subagents. Since 2026-12-10 it is two at most, and one of them does heavy work, such as
+   a JET run, a coverage run or a long test file. A host of 15 GB runs out of memory first, and a
+   run that loads the package waits for a slot and free memory. High usage does not cut the count
+   (maintainer, 2026-12-06: "prioritise the merges that are ready"): the work of the next ready
+   merge starts first.
+2. **The brief.** Each brief of a build or a review states: the worktree, the rules of § 4 and § 5,
+   no merge, no post of a review stamp, no CI watch, no handle of the bot, the checkpoint of item 3,
+   and the form of the report. The report holds the commits, the push, what ran with its counts,
+   what did not run, the issues filed or closed, and the judgements for the maintainer.
+3. **A checkpoint** (maintainer, 2026-12-06: "i wouldn't like to lose progress"). Only what is on
+   disk survives a stop at a usage limit. A subagent appends its state to a progress file after each
+   step. Near the limit, it also writes its measurements and its next step, and it makes a local
+   `WIP:` commit, which it never pushes. A stopped subagent is not resumed: a new subagent continues
+   from its worktree and its progress file. The session records the result of each subagent on the
+   queue issue when it arrives.
+
+## Considered options
+
+- **The method stays in the body of the queue issue.** Rejected. The body grew to 188 kB, every
+  session edited it, and a rule that a session recorded outside it did not reach the next session.
+  An issue has no review and no history of its rules beside the edits of its body.
+- **The rules go into the skill.** Rejected. A skill gives the order of a procedure and links the
+  owner of each rule (`CODING_STANDARDS.md`). A rule in a skill has no reason beside it.
+- **An amendment of ADR 0240.** Rejected. ADR 0240 decides the route of one change. The queue
+  decides the order of many releases and the work of the session that keeps it. ADR 0240 has eleven
+  amendments.
+- **The rules go into the developer guide.** Rejected. A contributor reads that guide to make a
+  release. The queue is the work of the maintainer and of the sessions that the maintainer starts,
+  and its rules come with dates and reasons. The guide keeps the steps of a release and points
+  here.
+
+## Consequences
+
+- The `merge-queue` skill gives the order of the work of a queue session, and links here.
+- A new queue issue holds rows alone. #2340 closed on 2026-12-11, and its body stays as history.
+- `docs/src/contribute/2-developer.md` § *Making a new release* names the queue issue in place of
+  #2340.
+- `CLAUDE.md` keeps "Never merge a pull request into `main`", and points to § 6.1 for the one
+  exception.
+- A new ruling of the maintainer about the queue is an amendment of this ADR, and the skill changes
+  in the same change.
