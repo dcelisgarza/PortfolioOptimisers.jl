@@ -47,7 +47,7 @@ The projection programme of [`project`](@ref) calls the three-argument form. It 
   - `set`: The Allocation Set, resolved once per fold. In the three-argument form, the set after `factory(set, w)`, viewed at the Investable Mask of the step.
   - `w`: The Price-Adjusted Allocation the step trades from. It is the reference of the turnover ceilings and of a tracking benchmark that is not fixed.
   - `X`: The rows the head holds through the period, a [`ReturnsResult`](@ref), or `nothing`.
-  - `pr`: The prior result that the slots which read the rows are built on, [`allocation_set_prior`](@ref) of the set on `X`, or `nothing` when the set reads no rows.
+  - `pr`: The prior result that the slots which read the rows are built on, [`allocation_set_prior`](@ref) of the set on `X`, or `nothing` when the set fits no prior ([`set_reads_prior`](@ref)).
   - `cbr`: The [`ResolvedConstraintBlock`](@ref) of the set at the step, or `nothing` for a bounded set.
 
 # Validation
@@ -111,7 +111,7 @@ The direct call of [`set_allocation_set_constraints!`](@ref) has a model of a fi
   - `set`: The programme set, resolved once per fold.
   - `w`: The Price-Adjusted Allocation the step trades from.
   - `X`: The rows the head holds through the period, a [`ReturnsResult`](@ref), or `nothing`.
-  - `pr`: The set's prior result on `X`, or `nothing` when the set reads no rows.
+  - `pr`: The set's prior result on `X`, or `nothing` when the set fits no prior.
 
 # Validation
 
@@ -1090,7 +1090,7 @@ The projection programme holds no block of its own, so it is a bare head of [`re
   - `w`: The Price-Adjusted Allocation the step trades from.
   - `X`: The rows the head holds through the period, a [`ReturnsResult`](@ref), or `nothing`.
   - `imsk`: The Investable Mask of the rule, or `nothing` when the step prices every asset.
-  - `pr`: The prior of the set on `X`, or `nothing` for a set that reads no rows.
+  - `pr`: The prior of the set on `X`, or `nothing` for a set that fits no prior.
   - `unpriced`: The Unpriced Asset Rule of the head, which each reader of the set applies, see [`unpriced_asset_mask`](@ref). A set with no rows runs no reader, so it does not read the rule.
 
 # Validation
@@ -1218,7 +1218,7 @@ Reduces the set, the rows that the head holds and the set's prior to the Investa
 
 The projection programme then runs on the assets the prior can price, as a batch head does with [`investable_reduction`](@ref). The shared entry reduces the block of a set to the mask of every block in this way, [`resolve_allocation_set_block`](@ref), and [`resolve_projection_entry`](@ref) views the set for the builders of the projection. The projection views the raw step at the same mask with [`investable_geometry_view`](@ref).
 
-Dispatch selects one of four methods. A `nothing` mask means that every asset is investable, which is true at every step on a static panel and at every step of a set that reads no rows. That method returns its arguments unchanged. The `BitVector` method takes the views at `findall(imsk)`. A set that reads no rows has no prior, and the method views the set and the rows alone. This pair occurs at the entry of a JuMP head, whose blocks give the mask. A programme set that reads no rows, on a head that holds none, gets a mask too, from a row with an inactive asset. The third method views it, and reads the names outside the mask off the `sets` of the set. The fourth method refuses any other mask with no rows. The set is viewed against the full returns matrix of the rows, because a view of a tracking estimator needs it. After the view, the method declares the names outside the mask on the Non-Investable Axis of the set's `sets`, with [`non_investable_universe`](@ref), as [`investable_reduction`](@ref) does for a head. So a row of `lcse` or `gcarde` that names such an asset drops at stage 2 of the block, and `strict` does not refuse the name. The Price-Adjusted Allocation is cut to the mask and is not renormalised, as the batch reduction cuts a turnover reference. So an asset the prior cannot price leaves the reference, and the programme allocates the budget of one over the investable assets. The function writes no warning for such an asset, because the Investable Mask of the Recursion Result already shows it at every step.
+Dispatch selects one of four methods. A `nothing` mask means that every asset is investable, which is true at every step on a static panel and at every step of a set that reads no rows. That method returns its arguments unchanged. The `BitVector` method takes the views at `findall(imsk)`. A set that fits no prior views the set and the rows alone. This pair occurs at the entry of a JuMP head, whose blocks give the mask. A programme set that reads no rows, on a head that holds none, gets a mask too, from a row with an inactive asset. The third method views it, and reads the names outside the mask off the `sets` of the set. The fourth method refuses any other mask with no rows. The set is viewed against the full returns matrix of the rows, because a view of a tracking estimator needs it. After the view, the method declares the names outside the mask on the Non-Investable Axis of the set's `sets`, with [`non_investable_universe`](@ref), as [`investable_reduction`](@ref) does for a head. So a row of `lcse` or `gcarde` that names such an asset drops at stage 2 of the block, and `strict` does not refuse the name. The Price-Adjusted Allocation is cut to the mask and is not renormalised, as the batch reduction cuts a turnover reference. So an asset the prior cannot price leaves the reference, and the programme allocates the budget of one over the investable assets. The function writes no warning for such an asset, because the Investable Mask of the Recursion Result already shows it at every step.
 
 # Validation
 
