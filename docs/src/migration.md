@@ -2209,7 +2209,7 @@ A `TylerCovariance` with no fixed centre (`me = nothing`) solves the location wi
 
 `OracleIntensity` with `PenalisedShrinkage` and a fixed centre (`me`) also raises in a new case: a `SingularFitError` when its intensity is at or below the bound of a line through the centre. A run of equal rows away from the centre gives such a line, such as days with no return about a centre at the median. Its bound is `1 - W'/(p w_L)`, where `w_L` is the weight of the run and `W'` the weight of the observations away from the centre. The previous release read its pilot from the Tyler shape. That shape does not exist once the run holds a share of `1/p` of the weight, and the rule returned an intensity near one. A prior catches the error and gives the `NaN` estimate. Use another rule, such as `ConditionNumberIntensity()`, or the joint location with `me = nothing`.
 
-## From v0.56.5 to v0.56.6
+## From v0.56.6 to v0.56.7
 
 ### [The robust CVaR and CDaR register other model entries](@id migration-next-drcvar-compact-form)
 
