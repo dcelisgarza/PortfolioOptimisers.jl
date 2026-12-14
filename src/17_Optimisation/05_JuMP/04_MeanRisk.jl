@@ -799,7 +799,7 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
 
  1. Make a new model. With `str_names`, give each variable and each row its string name.
  2. Register the scales with [`set_model_scales!`](@ref), the number of observations with [`set_model_observations!`](@ref), the homogenisation variables of a ratio with [`set_maximum_ratio_factor_variables!`](@ref), the corner of a lifted variance with [`set_sdp_lift_corner!`](@ref), and the weights with [`set_w!`](@ref).
- 3. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref). It gets the inputs of the ceiling on ``k``, an [`ScaleCeiling`](@ref). The first gate of a block with no stated big-M constant computes the ceiling from them.
+ 3. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref). It gets the inputs of the ceiling on ``k``, a [`ScaleCeiling`](@ref). The first gate of a block with no stated big-M constant computes the ceiling from them.
 
 # Arguments
 
