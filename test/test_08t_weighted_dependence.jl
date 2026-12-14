@@ -272,6 +272,14 @@ end
         @test all(iszero, PO.lower_tail_dependence(zeros(0, 3), 0.1, ex, fweights(Int[])))
         # A level above one puts every observation in the tail.
         @test all(isone, PO.lower_tail_dependence(X, 1.5, ex, fweights(wi)))
+        # A level within the rounding of zero selects the smallest return of positive weight,
+        # not a return that no weight holds (#2791).
+        wz = ones(T)
+        wz[argmin(view(X, :, 1))] = 0.0
+        keep = .!iszero.(wz)
+        rz = cor(factory(LowerTailDependenceCovariance(; alpha = 1e-15), aweights(wz)), X)
+        @test all(isfinite, rz)
+        @test rz == PO.lower_tail_dependence(X[keep, :], 1e-15, ex, aweights(wz[keep]))
     end
 
     @testset "the weighted bin rules" begin
