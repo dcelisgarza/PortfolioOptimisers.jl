@@ -88,9 +88,9 @@ Do the first step that is not done. Write a comment on the queue issue at each p
       says that the patch changed, review what changed, and record the verdict again.
 4. **Merge**, only with the authority of § 6.1 and the criteria of § 6.2. Else stop here, and say
    in the comment that the pull request is ready. The turn waiver also covers a parent that is red
-   only on tests that a fix commit of the branch fixes, when those tests and each test file that
-   reaches the fixed lines run green on the new head (ADR 0254, § *Amendment (2026-12-14, a red
-   that a fix commit fixes)*). Name the red run, the fix commits and the local runs in the comment.
+   only on tests that a fix commit of the branch fixes. Those tests, and each test file that
+   reaches the changed lines, must run green locally on the new head. See ADR 0254,
+   § *Amendment (2026-12-14, a red that a fix commit fixes)*.
    1. Write the squash body to a file: the release notes block, from `Release notes:` to
       `Closed issues: …`. For a pull request with no version, the commit messages (§ 6.3).
    2. `grep -n -i 'co-authored-by\|generated with' <file>` prints nothing.
