@@ -314,7 +314,7 @@ Where:
 
 The maximum of ``N \\geq 1`` draws is at least one draw, so its expectation is at least ``\\mu``. The floor at zero keeps that bound. The source states the approximation for ``N \\gg 1`` and has no floor. Without the floor, the approximation falls below ``\\mu`` for ``N < 1.2836``, and it is ``-\\infty`` at ``N = 1``. For one trial, or for trials with no dispersion, the expected maximum is ``\\mu``.
 
-The function computes ``\\Phi^{-1}(1 - p)`` from the tail probability ``p``, with the complementary quantile of the normal distribution. The value is the same, and it keeps its precision for any number of trials. The subtraction ``1 - p`` rounds to one for a large ``N``.
+The function computes ``\\Phi^{-1}(1 - p)`` as the complementary quantile of the normal distribution at the tail probability ``p``. The value keeps its precision for any number of trials.
 
 # Arguments
 
