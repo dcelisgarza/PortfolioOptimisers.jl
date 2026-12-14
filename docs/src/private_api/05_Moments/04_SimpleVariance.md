@@ -1,5 +1,5 @@
 ```@meta
-Description = "Simple variance, private API of PortfolioOptimisers.jl: show_fields, simple_variance_count, SimpleVarianceState, variance_state_seed, Base.copy, …"
+Description = "Simple variance, private API of PortfolioOptimisers.jl: show_fields, simple_variance_count, variance_observation_weights, SimpleVarianceState, …"
 ```
 
 # Simple variance: private API
@@ -9,6 +9,7 @@ The library uses the variance of each asset in several places, such as some esti
 ```@docs
 show_fields(::SimpleVariance)
 simple_variance_count
+variance_observation_weights
 ```
 
 ## Incremental fit

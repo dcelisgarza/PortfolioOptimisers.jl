@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "36ad29021fe"
+commit = "141cbda85"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -105,14 +105,14 @@ commit = "36ad29021fe"
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { cyc = 5, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/03_Covariance.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/04_SimpleVariance.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
-"src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { cyc = 1, cog = 1, arg = 6, macros = ["@propagatable"] }
+"src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { cyc = 2, cog = 2, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { cyc = 13, cog = 10, arg = 10, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/03_GerberIQCovariance_a.jl" = { cyc = 73, cog = 73, arg = 25, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/03_GerberIQCovariance_b.jl" = { cyc = 9, cog = 7, arg = 11, macros = [] }
 "src/05_Moments/06_DistanceCovariance.jl" = { cyc = 3, cog = 4, arg = 6, macros = ["@propagatable"] }
-"src/05_Moments/07_LowerTailDependenceCovariance.jl" = { cyc = 6, cog = 10, arg = 4, macros = ["@propagatable"] }
-"src/05_Moments/08_RankCovariance.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
-"src/05_Moments/09_Histogram.jl" = { cyc = 4, cog = 7, arg = 6, macros = [] }
+"src/05_Moments/07_LowerTailDependenceCovariance.jl" = { cyc = 8, cog = 12, arg = 4, macros = ["@propagatable"] }
+"src/05_Moments/08_RankCovariance.jl" = { cyc = 6, cog = 11, arg = 5, macros = ["@propagatable"] }
+"src/05_Moments/09_Histogram.jl" = { cyc = 6, cog = 9, arg = 7, macros = [] }
 "src/05_Moments/10_MutualInfoCovariance.jl" = { cyc = 2, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/11_DenoiseCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
 "src/05_Moments/12_DetoneCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
