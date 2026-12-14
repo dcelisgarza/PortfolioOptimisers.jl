@@ -74,6 +74,18 @@ end
     # The types follow the arguments.
     @test expected_max_sharpe_ratio(10, 0.5f0) isa Float32
     @test expected_max_sharpe_ratio(big(10), big(0.5)) isa BigFloat
+    #=
+    The upper quantiles keep the tail probability `1/N`. In `Float32`, `1 - 1/N` loses
+    about 6 % of `1/N` at `N = 1e6`, and it rounds to one from `N = 2^24`, where its
+    quantile is `Inf`. In `Float64` it rounds to one from `N = 2^53`. The reference value
+    is the `BigFloat` evaluation.
+    =#
+    for (n, sigma, rtol) in
+        ((1e6, 1.0f0, 1e-5), (1e8, 1.0f0, 1e-5), (1e12, 1.0, 1e-12), (1e17, 1.0, 1e-12))
+        sr = expected_max_sharpe_ratio(n, sigma)
+        @test isfinite(sr)
+        @test isapprox(sr, expected_max_sharpe_ratio(big(n), big(1.0)); rtol = rtol)
+    end
     @test_throws DomainError expected_max_sharpe_ratio(0, 0.5)
     @test_throws DomainError expected_max_sharpe_ratio(0.5, 0.5)
     @test_throws DomainError expected_max_sharpe_ratio(Inf, 0.5)

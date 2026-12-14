@@ -314,6 +314,8 @@ Where:
 
 The maximum of ``N \\geq 1`` draws is at least one draw, so its expectation is at least ``\\mu``. The floor at zero keeps that bound. The source states the approximation for ``N \\gg 1`` and has no floor. Without the floor, the approximation falls below ``\\mu`` for ``N < 1.2836``, and it is ``-\\infty`` at ``N = 1``. For one trial, or for trials with no dispersion, the expected maximum is ``\\mu``.
 
+The function computes ``\\Phi^{-1}(1 - p)`` from the tail probability ``p``, with the complementary quantile of the normal distribution. The value is the same, and it keeps its precision for any number of trials. The subtraction ``1 - p`` rounds to one for a large ``N``.
+
 # Arguments
 
   - `N`: Number of independent trials. A fractional value is an effective number of trials.
@@ -358,12 +360,14 @@ function expected_max_sharpe_ratio(N::Number, sigma::Number, mu::Number = 0)
     # The probabilities take the type of `N` and `sigma` together, so an integer count does
     # not widen a `Float32` dispersion.
     n = N * one(sigma)
-    p1 = one(n) - inv(n)
-    p2 = one(n) - inv(n * MathConstants.e)
+    # The upper quantiles come from the tail probabilities. `1 - 1/n` rounds to one for a
+    # large `n`, at `n >= 2^24` in `Float32`, and its quantile is then `Inf`.
+    p1 = inv(n)
+    p2 = inv(n * MathConstants.e)
     d = Distributions.Normal(zero(p1), one(p1))
     eg = MathConstants.eulergamma
-    q1 = Distributions.quantile(d, p1)
-    z = (one(q1) - eg) * q1 + eg * Distributions.quantile(d, p2)
+    q1 = Distributions.cquantile(d, p1)
+    z = (one(q1) - eg) * q1 + eg * Distributions.cquantile(d, p2)
     # The maximum of `N >= 1` draws is never below the mean of one draw, but the
     # approximation is, for `N < 1.2836`, and it is `-Inf` at `N = 1`.
     return mu + sigma * max(z, zero(z))
