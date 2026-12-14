@@ -271,8 +271,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `sc1 >= 0`.
-  - `sc2 >= 0`.
+  - `sc1` is finite and `> 0`. A negative `sc1` maximises the dual objective, and a zero one removes it.
+  - `sc2 >= 0`. A zero `sc2` fixes the dual variables of the fixed rows of the earlier stages at zero, which drops those rows.
 
 # Examples
 
@@ -331,7 +331,9 @@ OptimEntropyPooling
     function OptimEntropyPooling(args::Tuple, kwargs::NamedTuple, sc1::Number, sc2::Number,
                                  alg::AbstractEntropyPoolingOptAlgorithm,
                                  err::Option{<:NormError})
-        @argcheck(sc1 >= zero(sc1), DomainError(sc1, "sc1 must be >= 0"))
+        # A negative `sc1` maximises the dual objective, and a zero one removes it. A zero
+        # `sc2` is a choice: it drops the fixed rows of the earlier stages.
+        assert_nonempty_gt0_finite_val(sc1, :sc1)
         @argcheck(sc2 >= zero(sc2), DomainError(sc2, "sc2 must be >= 0"))
         return new{typeof(args), typeof(kwargs), typeof(sc1), typeof(sc2), typeof(alg),
                    typeof(err)}(args, kwargs, sc1, sc2, alg, err)
@@ -394,9 +396,8 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `slv` is a vector, `!isempty(slv)`.
-  - `sc1 >= 0`
-  - `sc2 >= 0`
-  - `so >= 0`
+  - `sc1` and `so` are finite and `> 0`. A negative `sc1` flips each row and a zero one removes it. A scale `so` that is not positive flips or removes the objective.
+  - `sc2` is finite and `>= 0`. A zero `sc2` puts no weight on the slack of the fixed rows of the earlier stages, which drops those rows.
 
 # Examples
 
@@ -456,9 +457,13 @@ JuMPEntropyPooling
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
-        @argcheck(sc1 >= zero(sc1), DomainError(sc1, "sc1 must be >= 0"))
-        @argcheck(sc2 >= zero(sc2), DomainError(sc2, "sc2 must be >= 0"))
-        @argcheck(so >= zero(so), DomainError(so, "so must be >= 0"))
+        # A negative `sc1` flips each row and a zero one removes it, and a scale `so` that is
+        # not positive flips or removes the objective. A zero `sc2` is a choice: it drops the
+        # fixed rows of the earlier stages. An infinite `sc2` puts an infinite coefficient
+        # in the objective.
+        assert_nonempty_gt0_finite_val(sc1, :sc1)
+        assert_nonempty_nonneg_finite_val(sc2, :sc2)
+        assert_nonempty_gt0_finite_val(so, :so)
         return new{typeof(slv), typeof(sc1), typeof(sc2), typeof(so), typeof(alg)}(slv, sc1,
                                                                                    sc2, so,
                                                                                    alg)

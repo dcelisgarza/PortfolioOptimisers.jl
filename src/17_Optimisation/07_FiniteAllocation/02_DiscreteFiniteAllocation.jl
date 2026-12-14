@@ -191,7 +191,7 @@ Keywords correspond to the struct's fields. The default fallback reads the same 
 ## Validation
 
   - If `slv` is a vector: `!isempty(slv)`.
-  - `sc > 0`, `so > 0`.
+  - `sc` and `so` are finite and `> 0`.
   - $(val_dict[:unit])
 
 ## View parameters
@@ -286,8 +286,10 @@ DiscreteAllocation
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
-        @argcheck(sc > zero(sc), DomainError(sc, "sc must be > 0"))
-        @argcheck(so > zero(so), DomainError(so, "so must be > 0"))
+        # A scale that is not positive and finite flips, removes or breaks the rows and
+        # the objective.
+        assert_nonempty_gt0_finite_val(sc, :sc)
+        assert_nonempty_gt0_finite_val(so, :so)
         if isa(unit, LotUnitEstimator)
             @argcheck(!isnothing(sets),
                       IsNothingError("sets cannot be nothing when unit is a LotUnitEstimator"))

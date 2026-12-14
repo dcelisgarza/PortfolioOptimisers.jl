@@ -64,7 +64,7 @@ Keywords correspond to the struct's fields and to the slots of [`ConstraintBlock
 The constructor of [`ConstraintBlock`](@ref) checks each slot on its own.
 
   - If `slv` is a `VecSlv`: `!isempty(slv)`.
-  - `sc > 0`, `so > 0`.
+  - `sc` and `so` are finite and `> 0`.
   - `cbe.wb` and `cbe.sets` are `nothing`. An `ArgumentError` is thrown otherwise: state them on the optimiser.
   - No slot of `cbe` holds a [`TimeDependent`](@ref). An `ArgumentError` is thrown otherwise. A schedule in `pe` is valid, and each of its entries meets the rule on `pe` below.
   - A [`GramProjection`](@ref) in `alg` holds its matrix `A`. An `ArgumentError` is thrown otherwise.
@@ -149,8 +149,10 @@ ErrorWeightFinaliser
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
-        @argcheck(sc > zero(sc), DomainError(sc, "sc must be positive"))
-        @argcheck(so > zero(so), DomainError(so, "so must be positive"))
+        # A scale that is not positive and finite flips, removes or breaks the rows and
+        # the objective.
+        assert_nonempty_gt0_finite_val(sc, :sc)
+        assert_nonempty_gt0_finite_val(so, :so)
         @argcheck(isnothing(cbe.wb),
                   ArgumentError("the block of a `JuMPWeightFinaliser` holds no weight bounds: the `wb` of the optimiser is the one source of the bounds. State `wb` on the optimiser that holds the finaliser, and leave it `nothing` in the block."))
         @argcheck(isnothing(cbe.sets),
