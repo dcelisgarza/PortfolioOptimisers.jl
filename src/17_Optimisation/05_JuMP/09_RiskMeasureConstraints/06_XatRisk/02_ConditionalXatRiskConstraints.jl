@@ -465,10 +465,10 @@ function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, w, s
                JuMP.@constraint(model, sc * ((gv + a2 * w) .+ lb) >= 0))
     state_set!(model, prefix, keys.cgv_ub, i,
                JuMP.@constraint(model, sc * ((gv + a2 * w) .- lb) <= 0))
-    gap = ambiguity * (gv - gu)
     state_set!(model, prefix, keys.ce, i,
                JuMP.@constraint(model,
-                                sc * ((b2 - b1) * tau .+ ((a2 - a1) * series + gap - e)) <=
+                                sc * ((b2 - b1) * tau .+
+                                      ((a2 - a1) * series + ambiguity * (gv - gu) - e)) <=
                                 0))
     abar, mseries, me = if isnothing(wi)
         vec(Statistics.mean(ambiguity; dims = 1)), Statistics.mean(series),
