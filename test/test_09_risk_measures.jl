@@ -688,25 +688,16 @@
         end
 
         for a in (0.05, 0.15, 0.2, 0.3, 0.5)
-            # `ConditionalValueatRisk` and its distributionally robust twin are one method.
             cv = ConditionalValueatRisk(; alpha = a)(xl)
             @test isapprox(cv, cvar_reference(xl, a))
             @test isapprox(cv, ConditionalValueatRisk(; alpha = a, w = wl)(xl))
             # A conditional value at risk averages the losses past the value at risk, so it
             # can never sit below it.
             @test cv >= ValueatRisk(; alpha = a)(xl)
-            @test isapprox(DistributionallyRobustConditionalValueatRisk(; alpha = a)(xl),
-                           DistributionallyRobustConditionalValueatRisk(; alpha = a,
-                                                                        w = wl)(xl))
 
             # Both ends of the range read a prefix, so the level sets `alpha` and `beta`.
             @test isapprox(ConditionalValueatRiskRange(; alpha = a, beta = a)(xl),
                            ConditionalValueatRiskRange(; alpha = a, beta = a, w = wl)(xl))
-            @test isapprox(DistributionallyRobustConditionalValueatRiskRange(; alpha = a,
-                                                                             beta = a)(xl),
-                           DistributionallyRobustConditionalValueatRiskRange(; alpha = a,
-                                                                             beta = a,
-                                                                             w = wl)(xl))
 
             # `conditional_drawdown_at_risk` is the fourth site, and it reads a drawdown
             # series rather than the returns series.
@@ -887,14 +878,10 @@ const _GEN_RANGE_DIST_GAIN = typeof(GenericValueatRiskRange(;
                                                                                alg = DistributionValueatRisk())))
 
 const _OLD_NETRETURNS = Any[WorstRealisation, _VAR_MIP, _VAR_RANGE_MIP,
-                            ConditionalValueatRisk,
-                            DistributionallyRobustConditionalValueatRisk,
-                            DistributionallyRobustConditionalValueatRiskRange,
-                            EntropicValueatRisk, EntropicValueatRiskRange,
-                            RelativisticValueatRisk, RelativisticValueatRiskRange,
-                            DrawdownatRisk, MaximumDrawdown, AverageDrawdown,
-                            ConditionalDrawdownatRisk,
-                            DistributionallyRobustConditionalDrawdownatRisk, UlcerIndex,
+                            ConditionalValueatRisk, EntropicValueatRisk,
+                            EntropicValueatRiskRange, RelativisticValueatRisk,
+                            RelativisticValueatRiskRange, DrawdownatRisk, MaximumDrawdown,
+                            AverageDrawdown, ConditionalDrawdownatRisk, UlcerIndex,
                             EntropicDrawdownatRisk, RelativisticDrawdownatRisk,
                             RelativeDrawdownatRisk, RelativeMaximumDrawdown,
                             RelativeAverageDrawdown, RelativeConditionalDrawdownatRisk,
@@ -909,7 +896,10 @@ const _OLD_WEIGHTSRETURNSFEES = Any[LowOrderMoment, HighOrderMoment, TrackingRis
                                     RiskTrackingRiskMeasure, ThirdCentralMoment,
                                     MedianAbsoluteDeviation, VarianceSkewKurtosis,
                                     _VAR_DIST, _VAR_RANGE_DIST, _GEN_RANGE_DIST_LOSS,
-                                    _GEN_RANGE_DIST_GAIN]
+                                    _GEN_RANGE_DIST_GAIN,
+                                    DistributionallyRobustConditionalValueatRisk,
+                                    DistributionallyRobustConditionalValueatRiskRange,
+                                    DistributionallyRobustConditionalDrawdownatRisk]
 const _OLD_WEIGHTS = Any[StandardDeviation, NegativeSkewness, TurnoverRiskMeasure, Variance,
                          UncertaintySetVariance, EqualRisk, Kurtosis, Skewness]
 
@@ -969,8 +959,13 @@ end
         if T in _EXPLICIT
             continue
         end
+        # A composite whose kind its parts decide, such as a `GenericValueatRiskRange`, infers
+        # a union of kinds on its `UnionAll`, and each member must still be a concrete kind
+        # (#2781). `Union{}` has no members, so an undeclared type still fails.
         ks = declared_kinds(T)
-        if isempty(ks) || !all(k -> isconcretetype(k) && k <: PO.RiskInputKind, ks)
+        if isempty(ks) ||
+           !all(k -> k !== Union{} && all(u -> isconcretetype(u) && u <: PO.RiskInputKind,
+                                          Base.uniontypes(k)), ks)
             push!(unclassified, T => ks)
         end
     end
@@ -2522,23 +2517,17 @@ end
             # Unit weights price the same quantity as no weights.
             @test isapprox(ConditionalValueatRisk(; alpha = alpha, w = pweights(ones(T)))(x),
                            cv(x); atol = 1e-14)
-            @test DistributionallyRobustConditionalValueatRisk(; alpha = alpha)(x) == cv(x)
             for beta in (alpha, 0.2)
                 rg = ConditionalValueatRiskRange(; alpha = alpha, beta = beta)
                 rgw = ConditionalValueatRiskRange(; alpha = alpha, beta = beta, w = pw)
                 @test isapprox(rg(x), ru_lp(x, alpha) + ru_lp(-x, beta); atol = 1e-12)
                 @test isapprox(rgw(x), ru_lp(x, alpha, p) + ru_lp(-x, beta, p);
                                atol = 1e-12)
-                @test DistributionallyRobustConditionalValueatRiskRange(; alpha = alpha,
-                                                                        beta = beta)(x) ==
-                      rg(x)
             end
             cd = ConditionalDrawdownatRisk(; alpha = alpha)
             @test isapprox(cd(x), ru_lp(abs_dd(x), alpha); atol = 1e-12)
             @test isapprox(ConditionalDrawdownatRisk(; alpha = alpha, w = pw)(x),
                            ru_lp(abs_dd(x), alpha, p); atol = 1e-12)
-            @test DistributionallyRobustConditionalDrawdownatRisk(; alpha = alpha)(x) ==
-                  cd(x)
             @test isapprox(RelativeConditionalDrawdownatRisk(; alpha = alpha)(x),
                            ru_lp(rel_dd(x), alpha); atol = 1e-12)
             @test isapprox(RelativeConditionalDrawdownatRisk(; alpha = alpha, w = pw)(x),
@@ -2599,9 +2588,11 @@ end
                (0.05, 1.0, 0.02) => (1.238196688788e-01, fill(0.25, 4)),
                (0.2, 0.5, 0.1) => (9.027779962236e-02, fill(0.25, 4)))
         for ((alpha, l, r), (val, w)) in ref
-            sol = min_risk(DistributionallyRobustConditionalValueatRisk(; alpha = alpha,
-                                                                        l = l, r = r))
+            rm = DistributionallyRobustConditionalValueatRisk(; alpha = alpha, l = l, r = r)
+            sol = min_risk(rm)
             @test isapprox(JuMP.value(sol.model[:risk]), val; rtol = 1e-8)
+            # The functor gives the same value at the weights, with no solver (#2781).
+            @test isapprox(expected_risk(rm, sol.w, pr), val; rtol = 1e-7)
             @test isapprox(sol.w, w; atol = 1e-6)
         end
     end
@@ -3190,6 +3181,14 @@ end
     xz[1] = -0.5
     wz = pweights([0.0; ones(39)])
     ddz = PortfolioOptimisers.absolute_drawdown_vec(xz)
+    # A distributionally robust measure reads the weights and the scenarios, so it is
+    # evaluated on the one asset whose returns are `x` (#2781).
+    ev(r, x) =
+        if PO.risk_input_kind(r) isa PO.WeightsReturnsFeesInput
+            r([1.0], reshape(x, :, 1))
+        else
+            r(x)
+        end
 
     @testset "Constructors refuse invalid weights" begin
         # Weights that sum to zero are a value of the window, which a view can make, so the
@@ -3252,7 +3251,7 @@ end
                      RelativePowerNormDrawdownatRisk)
         for wv in (long, short)
             for ctor in ctors
-                @test_throws DimensionMismatch ctor(; w = wv)(x)
+                @test_throws DimensionMismatch ev(ctor(; w = wv), x)
             end
             for ctor in slv_ctors
                 @test_throws DimensionMismatch ctor(; slv = slv, w = wv)(x)
@@ -3290,11 +3289,11 @@ end
         for (rh, rz) in measures
             rv = PO.obs_weights_view(rh, keep)
             @test rv.w == zeros(20)
-            @test_throws SingularFitError rv(xh)
+            @test_throws SingularFitError ev(rv, xh)
             # Weights that the user states sum to zero raise at the evaluation too.
-            @test_throws SingularFitError rz(x)
+            @test_throws SingularFitError ev(rz, x)
             # Weights with an entry above zero keep their value.
-            @test isfinite(rh(x))
+            @test isfinite(ev(rh, x))
         end
         # A dynamic weight that resolves to zeros raises the same error.
         @test_throws SingularFitError UlcerIndex(; w = ZeroObsWeights09p())(x)

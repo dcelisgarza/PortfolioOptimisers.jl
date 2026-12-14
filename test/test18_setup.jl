@@ -427,19 +427,19 @@ function mr_block1(idx)
             rtd = zero(eltype(rd.X))
             rk = expected_risk(factory(r, pr, slv), res.w, rd.X)
             rt = expected_return(ret, res.w, pr)
-            if i in (23, 24, 174, 209)
+            # #2781: the robust measures under an arithmetic return (197, 209, 239) need no
+            # slack, because their functor gives the value of their JuMP expression. Under a
+            # logarithmic return (198, 210, 240), Clarabel fails the exponential-cone solve
+            # with a bound at the optimum, and the weights come back `NaN`, so those keep the
+            # slack that they had before.
+            if i in (23, 24, 174)
                 rkd = 7.5e-1 * rk
-            elseif i == 197
-                rkd = 8e-1 * rk
             elseif i == 198
                 rkd = rk
                 rtd = rt
             elseif i == 210
                 rkd = 8e-1 * rk
                 rtd = 9e-1 * rt
-            elseif i == 239
-                rkd = 7.5e-1 * rk
-                # rtd = 1e-6 * rt
             elseif i == 240
                 i += 1
                 continue

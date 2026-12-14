@@ -328,6 +328,7 @@ commit = "391be5e"
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { lines = 106, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { lines = 167, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { lines = 117, misses = 0 }
+"src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { lines = 90, misses = 0 }
 "src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { lines = 239, misses = 0 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { lines = 90, misses = 0 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { lines = 18, misses = 0 }

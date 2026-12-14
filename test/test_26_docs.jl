@@ -1198,7 +1198,7 @@ in the sense of `CODING_STANDARDS.md`.
         and only when its own body raises.
       - A DISPATCH alias, a `const` bound to a type EXPRESSION, carries `# Related` and
         `# References`. A union, a container such as `AbstractVector{<:LinearConstraint}`
-        and a parametrised form such as `const RMCVaR{T} = Union{...}` are ONE kind,
+        and a parametrised form such as `const MomentRiskMeasures{T} = Union{...}` are ONE kind,
         because a caller meets all three as the type a signature dispatches on. Reading
         only the unions would have missed 66 of the 249.
 

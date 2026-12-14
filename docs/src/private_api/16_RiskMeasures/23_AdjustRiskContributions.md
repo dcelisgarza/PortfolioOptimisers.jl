@@ -18,6 +18,7 @@ has_fixed_fee
 fixed_fee_terms
 reads_fees
 cancels_constant_fee
+translation_rate
 sums_to_zero
 resolve_owa_weights
 owa_weights
