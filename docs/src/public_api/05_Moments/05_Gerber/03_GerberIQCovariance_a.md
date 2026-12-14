@@ -8,7 +8,7 @@ Description = "Gerber IQ covariance (a), public API of PortfolioOptimisers.jl: B
 BaseGerberIQCovariance
 GerberIQCovarianceAlgorithm
 clamp_gerber_iq_n
-GerberIQEpsEstimator
+GerberIQEpsilonEstimator
 gerber_iq_eps
 GerberIQGammaEstimator
 gerber_iq_gamma

@@ -22,7 +22,7 @@ The Sample Selector on `sel` names the sample, and the estimator on `opt` solves
 
 Every solved rule of the online selection literature is this rule under one selector and one objective. [`Prefix`](@ref) under the log-optimal objective is follow the leader, the successive constant rebalanced portfolio of [gaivoronski2000](@citet). At `gamma > 0` it is the weighted rule (WSCRP) of [gaivoronski2000](@cite). [`LastRows`](@ref) gives the successive variable rebalanced portfolio of [gaivoronski2000](@cite). The pattern-matching selectors give the histogram, kernel, nearest-neighbour, correlation and cluster rules of [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn,khedmatiazin2020](@cite). [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn,khedmatiazin2020](@citet) mix a grid of selectors by wealth, which is an [`ExpertMixture`](@ref) over rules of this kind.
 
-The objective is the held estimator's. [`BestConstantRebalancedPortfolio`](@ref), the default, is the log-optimal portfolio with no solver. [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref) solves the same programme on a solver. Under [`Prefix`](@ref) and on the simplex, that estimator with `l2 = L2Regularisation(; val = 1 / (2t), alg = QuadRiskExpr())` on its [`JuMPOptimiser`](@ref) and ``t`` rows is the Exp-Concave-FTL of [hazankale2012](@citet). [hazankale2012](@citet) subtract ``\\tfrac{1}{2} \\lVert \\boldsymbol{w} \\rVert^2`` from the sum of the log returns, and [`LogarithmicReturn`](@ref) states their mean, so the weight is ``1 / (2t)``. One fixed `val` is that leader at one sample size alone. [`MaximumUtility`](@ref) over a risk measure gives a mean-risk leader, and `fees` on the estimator gives a cost-aware leader.
+The objective is the held estimator's. [`BestConstantRebalancedPortfolio`](@ref), the default, is the log-optimal portfolio with no solver. [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref) solves the same programme on a solver. Under [`Prefix`](@ref) and on the simplex, that estimator with `l2 = L2Regularisation(; val = 1 / (2t), alg = QuadraticRiskExpression())` on its [`JuMPOptimiser`](@ref) and ``t`` rows is the Exp-Concave-FTL of [hazankale2012](@citet). [hazankale2012](@citet) subtract ``\\tfrac{1}{2} \\lVert \\boldsymbol{w} \\rVert^2`` from the sum of the log returns, and [`LogarithmicReturn`](@ref) states their mean, so the weight is ``1 / (2t)``. One fixed `val` is that leader at one sample size alone. [`MaximumUtility`](@ref) over a risk measure gives a mean-risk leader, and `fees` on the estimator gives a cost-aware leader.
 
 The solver-free default runs Cover's fixed point, which stops on a certificate, a bound on the shortfall of its log wealth from the leader's. At a leader that drops an asset, the weight of that asset decays slowly. So the default budget can stop before the certificate meets `tol`, and the rule then warns once and names the certificate. On the first 30 rows of the returns `0.02 .* randn(StableRNG(11), 40, 4)` the default stops 0.066 from the leader in weight and 6.2e-5 short of it in log wealth. At `iters = 10_000_000` the certificate meets `tol = 1e-12` after 1 437 030 steps, 1.6e-9 from the leader in weight. A JuMP head solves the leader to the solver's tolerance, and the two forms agree to that tolerance at a leader inside the simplex.
 
@@ -663,7 +663,7 @@ end
 
 Builds the short-term portfolio optimisation with loss control (SPOLC).
 
-It is the rule of [lai2020spolc](@citet). The rule is a [`FollowTheLeader`](@ref) over the last `window` periods. Its programme maximises the worst increasing factor of the window less `gamma` times the portfolio variance under the [`RankOneCovariance`](@ref). [`MeanRisk`](@ref) states it as the minimum of [`WorstRealisation`](@ref) plus [`Variance`](@ref) scaled by `gamma`. The variance reads the rank-one matrix as a quadratic form under [`QuadRiskExpr`](@ref), which needs no factor of the singular matrix. The head's Allocation Set enters the programme as in every follow-the-leader programme. [lai2020spolc](@citet) do not state the rule before the window fills. Here the rule re-solves on the periods that it has, and on one period it plays the uniform portfolio, because the programme reads a covariance.
+It is the rule of [lai2020spolc](@citet). The rule is a [`FollowTheLeader`](@ref) over the last `window` periods. Its programme maximises the worst increasing factor of the window less `gamma` times the portfolio variance under the [`RankOneCovariance`](@ref). [`MeanRisk`](@ref) states it as the minimum of [`WorstRealisation`](@ref) plus [`Variance`](@ref) scaled by `gamma`. The variance reads the rank-one matrix as a quadratic form under [`QuadraticRiskExpression`](@ref), which needs no factor of the singular matrix. The head's Allocation Set enters the programme as in every follow-the-leader programme. [lai2020spolc](@citet) do not state the rule before the window fills. Here the rule re-solves on the periods that it has, and on one period it plays the uniform portfolio, because the programme reads a covariance.
 
 # Mathematical definition
 
@@ -750,7 +750,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Builds the programme of the short-term portfolio optimisation with loss control.
 
-The programme is [`MeanRisk`](@ref) under [`MinimumRisk`](@ref) over [`WorstRealisation`](@ref) plus [`Variance`](@ref) scaled by `gamma` under [`QuadRiskExpr`](@ref). Its prior states its own source. The method is typed on the solver and the prior, so the optimiser that it builds is concrete for them.
+The programme is [`MeanRisk`](@ref) under [`MinimumRisk`](@ref) over [`WorstRealisation`](@ref) plus [`Variance`](@ref) scaled by `gamma` under [`QuadraticRiskExpression`](@ref). Its prior states its own source. The method is typed on the solver and the prior, so the optimiser that it builds is concrete for them.
 
 # Arguments
 
@@ -773,7 +773,7 @@ function loss_control_programme(gamma::Real, slv::T1, pe::T2, sc::Number,
                                                    T2 <: AbstractPriorEstimator}
     return MeanRisk(;
                     r = [WorstRealisation(),
-                         Variance(; alg = QuadRiskExpr(),
+                         Variance(; alg = QuadraticRiskExpression(),
                                   settings = RiskMeasureSettings(; scale = gamma))],
                     obj = MinimumRisk(),
                     opt = JuMPOptimiser(; pe = pe, slv = slv, sc = sc, so = so))
@@ -783,7 +783,7 @@ end
 
 Builds the online low-dimension ensemble method (OLDEM).
 
-It is the method of [xi2023oldem](@citet). The rule is a [`FollowTheLeader`](@ref) over the last `window` regression pairs. Its programme maximises the forecast return of the ensemble, less `gamma` times the portfolio variance under the predictive covariance of the ensemble, less a linear turnover fee at the rate `xi`. [`MeanRisk`](@ref) states it as [`MaximumUtility`](@ref) at the risk aversion `gamma` over [`Variance`](@ref) under [`QuadRiskExpr`](@ref). The ensemble prior on `pe` gives the forecast and the covariance from one fit. A [`Fees`](@ref) whose [`Turnover`](@ref) rate is `xi` gives the ``\\ell_1`` term, and the head passes the reference allocation through [`factory`](@ref), as it does for every fee. The head's Allocation Set enters the programme as in every follow-the-leader programme.
+It is the method of [xi2023oldem](@citet). The rule is a [`FollowTheLeader`](@ref) over the last `window` regression pairs. Its programme maximises the forecast return of the ensemble, less `gamma` times the portfolio variance under the predictive covariance of the ensemble, less a linear turnover fee at the rate `xi`. [`MeanRisk`](@ref) states it as [`MaximumUtility`](@ref) at the risk aversion `gamma` over [`Variance`](@ref) under [`QuadraticRiskExpression`](@ref). The ensemble prior on `pe` gives the forecast and the covariance from one fit. A [`Fees`](@ref) whose [`Turnover`](@ref) rate is `xi` gives the ``\\ell_1`` term, and the head passes the reference allocation through [`factory`](@ref), as it does for every fee. The head's Allocation Set enters the programme as in every follow-the-leader programme.
 
 [xi2023oldem](@citet) relax ``\\boldsymbol{w} \\geq \\boldsymbol{0}``, run a coordinate-wise descent on the change of the allocation, and project the result onto the simplex. The programme here keeps ``\\boldsymbol{w} \\geq \\boldsymbol{0}`` inside the solve. So it returns the minimiser of the programme of [xi2023oldem](@cite), which the relaxed and projected result is not in general. `window` regression pairs need `window + 1` rows, so the selector holds one row more than ``w`` in [xi2023oldem](@cite). Before the window fills the rule re-solves on the rows that it has. Below three rows the covariance of the regressors does not exist, and the rule plays the uniform portfolio.
 
@@ -894,7 +894,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Builds the programme of the online low-dimension ensemble method.
 
-The programme is [`MeanRisk`](@ref) under [`MaximumUtility`](@ref) at the risk aversion `gamma` over [`Variance`](@ref) under [`QuadRiskExpr`](@ref), and it charges `fees`. Its prior states its own source. The method is typed on the solver and the prior, so the optimiser that it builds is concrete for them.
+The programme is [`MeanRisk`](@ref) under [`MaximumUtility`](@ref) at the risk aversion `gamma` over [`Variance`](@ref) under [`QuadraticRiskExpression`](@ref), and it charges `fees`. Its prior states its own source. The method is typed on the solver and the prior, so the optimiser that it builds is concrete for them.
 
 # Arguments
 
@@ -916,7 +916,7 @@ The programme is [`MeanRisk`](@ref) under [`MaximumUtility`](@ref) at the risk a
 function ensemble_programme(gamma::Real, fees::Fees, slv::T1, pe::T2, sc::Number,
                             so::Number) where {T1 <: Slv_VecSlv,
                                                T2 <: AbstractPriorEstimator}
-    return MeanRisk(; r = Variance(; alg = QuadRiskExpr()),
+    return MeanRisk(; r = Variance(; alg = QuadraticRiskExpression()),
                     obj = MaximumUtility(; l = gamma),
                     opt = JuMPOptimiser(; pe = pe, slv = slv, fees = fees, sc = sc,
                                         so = so))

@@ -144,18 +144,19 @@ robust fit.
 
 | Estimator | Choose it when |
 |:--------- |:-------------- |
-| [`MCDCovariance`](@ref) | Bad rows come in clusters, and you want a flag for each row. |
+| [`MinimumCovarianceDeterminant`](@ref) | Bad rows come in clusters, and you want a flag for each row. |
 | [`MMCovariance`](@ref), [`SCovariance`](@ref) | You want soft weights, and less loss on clean data with `MMCovariance`. |
 | [`TylerCovariance`](@ref) | The tails are heavy and the bad rows are scattered. |
-| `shr` of [`TylerCovariance`](@ref) or [`MCDCovariance`](@ref) | The window has no more observations than assets. |
+| `shr` of [`TylerCovariance`](@ref) or [`MinimumCovarianceDeterminant`](@ref) | The window has no more observations than assets. |
 
 `fit(ce, rd.X)` gives a [`RobustCovarianceResult`](@ref), which holds the squared distance `d2`,
 the weight `w` and the flag `outlier` of each row. We fit a robust prior and count the rows that
 the MCD flags.
 =#
 
-robust = prior(EmpiricalPrior(; ce = MCDCovariance(), me = RobustExpectedReturns()), rd)
-mcd = fit(MCDCovariance(), rd.X)
+robust = prior(EmpiricalPrior(; ce = MinimumCovarianceDeterminant(),
+                              me = RobustExpectedReturns()), rd)
+mcd = fit(MinimumCovarianceDeterminant(), rd.X)
 
 pretty_table(DataFrame("Rows" => size(rd.X, 1), "Flagged by the MCD" => count(mcd.outlier));
              title = "Outlier flags of the one year sample")
@@ -167,8 +168,8 @@ pretty_table(DataFrame("Rows" => size(rd.X, 1), "Flagged by the MCD" => count(mc
 The defaults answer most cases. These settings change them.
 
   - The MCD takes its search from [`DetMCD`](@ref) or [`FastMCD`](@ref), its second step from
-    [`MCDReweighting`](@ref) or [`BisquareReweighting`](@ref), and its small-sample factor from
-    [`MCDSmallSampleCorrection`](@ref).
+    [`MinimumCovarianceDeterminantReweighting`](@ref) or [`BisquareReweighting`](@ref), and its small-sample factor from
+    [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref).
   - The S estimate takes `rho` from [`BisquareRho`](@ref), or [`RockeRho`](@ref) for many assets,
     and its search from [`DetS`](@ref), [`FastS`](@ref) or [`RobustStartS`](@ref). The MM estimate
     tunes its second step to [`ShapeEfficiency`](@ref) or [`LocationEfficiency`](@ref).

@@ -244,7 +244,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Histogram binning algorithm using the Hacine-Gharbi-Ravier rule.
 
-`HacineGharbiRavier` selects the bin count from the sample size and the Pearson correlation of the pair. The count minimises the mean square error of the estimate of the joint entropy. It is the default `bins` of [`mutual_info`](@ref), [`variation_info`](@ref) and [`MutualInfoCovariance`](@ref).
+`HacineGharbiRavier` selects the bin count from the sample size and the Pearson correlation of the pair. The count minimises the mean square error of the estimate of the joint entropy. It is the default `bins` of [`mutual_info`](@ref), [`variation_info`](@ref) and [`MutualInformationCovariance`](@ref).
 
 # Mathematical definition
 
@@ -1220,7 +1220,7 @@ With weights, each histogram counts the weight of its observations, and each bin
   - [`calc_num_bins`](@ref)
   - [`intrinsic_mutual_info`](@ref)
   - [`Int_Bin`](@ref)
-  - [`MutualInfoCovariance`](@ref)
+  - [`MutualInformationCovariance`](@ref)
 
 # References
 

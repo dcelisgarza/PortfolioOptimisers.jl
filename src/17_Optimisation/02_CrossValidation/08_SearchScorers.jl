@@ -442,7 +442,7 @@ A vector of scorers gives one value per candidate. Each member gives its values 
   - A [`Scalariser`](@ref) or `nothing` reduces through [`scalarise`](@ref), elementwise over the vectors of the members. `nothing` gives the sum of [`SumScalariser`](@ref).
   - A [`VectorToScalarMeasure`](@ref) or a function reduces the vector of the `L` values of each candidate through [`vec_to_real_measure`](@ref).
 
-Every value is bigger-is-better before the reduction, so [`MaxScalariser`](@ref) and [`MaxValue`](@ref) give the best scorer of each candidate, and [`MinScalariser`](@ref) and [`MinValue`](@ref) the worst. [`StdValue`](@ref) gives the highest value to the largest spread.
+Every value is bigger-is-better before the reduction, so [`MaximumScalariser`](@ref) and [`MaximumValue`](@ref) give the best scorer of each candidate, and [`MinimumScalariser`](@ref) and [`MinimumValue`](@ref) the worst. [`StandardDeviationValue`](@ref) gives the highest value to the largest spread.
 
 # Mathematical definition
 
@@ -533,7 +533,7 @@ end
 
 Refuse the values of a reduction in a search that hold `NaN`, which no order can place.
 
-[`candidate_values`](@ref) calls it after `s_sca` reduces a vector of search scorers, and after [`PerCandidate`](@ref) combines the values of the risk measures. Finite values can give `NaN` through a reduction: the sum of `Inf` and `-Inf`, or [`StdValue`](@ref) of one value.
+[`candidate_values`](@ref) calls it after `s_sca` reduces a vector of search scorers, and after [`PerCandidate`](@ref) combines the values of the risk measures. Finite values can give `NaN` through a reduction: the sum of `Inf` and `-Inf`, or [`StandardDeviationValue`](@ref) of one value.
 
 # Arguments
 

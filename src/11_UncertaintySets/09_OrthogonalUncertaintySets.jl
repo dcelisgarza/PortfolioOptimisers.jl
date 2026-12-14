@@ -216,7 +216,7 @@ Refuses the sampled radius on the Orthogonal Subspace, which simulates no estima
 
 # Validation
 
-  - The method always throws an `ArgumentError`. The message names the two algorithms that read no sample, [`ChiSqKUncertaintyAlgorithm`](@ref) and [`GeneralKUncertaintyAlgorithm`](@ref), and a number, which states the radius itself.
+  - The method always throws an `ArgumentError`. The message names the two algorithms that read no sample, [`ChiSquaredKUncertaintyAlgorithm`](@ref) and [`GeneralKUncertaintyAlgorithm`](@ref), and a number, which states the radius itself.
 
 # Returns
 
@@ -230,7 +230,7 @@ Refuses the sampled radius on the Orthogonal Subspace, which simulates no estima
 """
 function k_norm_ball(::NormalKUncertaintyAlgorithm, ::Number, ::Nothing, ::MatNum,
                      ::Integer)
-    return throw(ArgumentError("`NormalKUncertaintyAlgorithm` sizes the radius from a sample of estimation errors, and `OrthogonalUncertaintySet` simulates none: its geometry comes from the fitted loadings alone, so there is no sample of Mahalanobis distances to take a quantile of.\nUse `ChiSqKUncertaintyAlgorithm`, which reads the dimension of the subspace, `GeneralKUncertaintyAlgorithm`, which reads neither, or state the radius as a number."))
+    return throw(ArgumentError("`NormalKUncertaintyAlgorithm` sizes the radius from a sample of estimation errors, and `OrthogonalUncertaintySet` simulates none: its geometry comes from the fitted loadings alone, so there is no sample of Mahalanobis distances to take a quantile of.\nUse `ChiSquaredKUncertaintyAlgorithm`, which reads the dimension of the subspace, `GeneralKUncertaintyAlgorithm`, which reads neither, or state the radius as a number."))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -274,7 +274,7 @@ Where:
   - $(math_dict[:N])
   - $(math_dict[:Lambda_orth])
   - ``\\mathbf{L}``: Geometry map of the mean set, ``N \\times r``, the product of ``\\mathbf{G}`` and the square root of ``\\mathbf{\\Lambda}`` under `mtx_sqrt`.
-  - ``\\kappa_{\\boldsymbol{\\mu}}``: Radius of the mean set. The line above is the radius of [`ChiSqKUncertaintyAlgorithm`](@ref), the default. [`GeneralKUncertaintyAlgorithm`](@ref) gives ``\\sqrt{(1 - q)/q}``, and a number is the radius itself.
+  - ``\\kappa_{\\boldsymbol{\\mu}}``: Radius of the mean set. The line above is the radius of [`ChiSquaredKUncertaintyAlgorithm`](@ref), the default. [`GeneralKUncertaintyAlgorithm`](@ref) gives ``\\sqrt{(1 - q)/q}``, and a number is the radius itself.
   - ``F^{-1}_{\\chi^{2}_{r}}``: Quantile function of the chi-squared distribution with ``r`` degrees of freedom.
   - ``q``: Significance level of the mean set.
   - $(math_dict[:C_cpt])
@@ -296,7 +296,7 @@ $(DocStringExtensions.FIELDS)
 
     OrthogonalUncertaintySet(;
         q::Number = 0.05,
-        method::Num_UcSK = ChiSqKUncertaintyAlgorithm(),
+        method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
         scaling::Option{<:AbstractOrthogonalScaling} = nothing,
         kappa::Num_CptRad = 1.0,
         metric::Option{<:AbstractOrthogonalityMetric} = InverseIdiosyncraticVarianceMetric(),
@@ -316,7 +316,7 @@ Keywords correspond to the struct's fields.
 julia> OrthogonalUncertaintySet()
 OrthogonalUncertaintySet
          q ┼ Float64: 0.05
-    method ┼ ChiSqKUncertaintyAlgorithm()
+    method ┼ ChiSquaredKUncertaintyAlgorithm()
    scaling ┼ nothing
      kappa ┼ Float64: 1.0
     metric ┼ InverseIdiosyncraticVarianceMetric()
@@ -387,7 +387,7 @@ OrthogonalUncertaintySet
     end
 end
 function OrthogonalUncertaintySet(; q::Number = 0.05,
-                                  method::Num_UcSK = ChiSqKUncertaintyAlgorithm(),
+                                  method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
                                   scaling::Option{<:AbstractOrthogonalScaling} = nothing,
                                   kappa::Num_CptRad = 1.0,
                                   metric::Option{<:AbstractOrthogonalityMetric} = InverseIdiosyncraticVarianceMetric(),

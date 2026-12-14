@@ -1,11 +1,11 @@
 ```@meta
-Description = "Variance Skew Kurtosis, public API of PortfolioOptimisers.jl: MaxRiskMeasureSettings, Skewness, VarianceSkewKurtosis, factory, port_opt_view, …"
+Description = "Variance Skew Kurtosis, public API of PortfolioOptimisers.jl: MaximisationRiskMeasureSettings, Skewness, VarianceSkewKurtosis, factory, port_opt_view, …"
 ```
 
 # Variance Skew Kurtosis
 
 ```@docs
-MaxRiskMeasureSettings
+MaximisationRiskMeasureSettings
 Skewness
 VarianceSkewKurtosis
 factory(r::Skewness, pr::HighOrderPrior, args...; kwargs...)

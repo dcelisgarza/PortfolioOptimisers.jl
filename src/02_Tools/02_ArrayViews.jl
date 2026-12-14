@@ -7,10 +7,10 @@
         ::Any
     ) -> x
     nothing_scalar_array_view(x::AbstractVector, i) -> view(x, i)
-    nothing_scalar_array_view(x::VecScalar, i) -> VecScalar(; v = view(x.v, i), s = x.s)
+    nothing_scalar_array_view(x::VectorScalar, i) -> VectorScalar(; v = view(x.v, i), s = x.s)
     nothing_scalar_array_view(x::AbstractMatrix, i) -> view(x, i, i)
     nothing_scalar_array_view(
-        x::AbstractVector{<:Union{AbstractVector, AbstractMatrix, VecScalar}},
+        x::AbstractVector{<:Union{AbstractVector, AbstractMatrix, VectorScalar}},
         i
     ) -> [nothing_scalar_array_view(xi, i) for xi in x]
 
@@ -22,9 +22,9 @@ The method that Julia selects is the algorithm. Each step is one method, and no 
 
  1. `x` carries no asset axis, because it is `nothing`, a scalar, a pair, a dictionary, a value algorithm, a set of dynamic weights, an estimator, an algorithm or a `StatsBase.CovarianceEstimator`: return `x` itself.
  2. `x` is a vector: return `view(x, i)`, one entry per selected asset.
- 3. `x` is a [`VecScalar`](@ref): return a new [`VecScalar`](@ref) whose vector part is `view(x.v, i)` and whose scalar part is `x.s`. The scalar part has no asset axis.
+ 3. `x` is a [`VectorScalar`](@ref): return a new [`VectorScalar`](@ref) whose vector part is `view(x.v, i)` and whose scalar part is `x.s`. The scalar part has no asset axis.
  4. `x` is a matrix: return `view(x, i, i)`, which selects the **same** index on **both** axes. This is the rule for a square matrix over the assets, such as a covariance matrix or a similarity matrix. A matrix whose two axes are different needs [`nothing_scalar_array_view_odd_order`](@ref).
- 5. `x` is a vector of vectors, matrices or [`VecScalar`](@ref)s: apply step 2, 3 or 4 to each element, and collect the views into a new outer vector of the same length. The **element type** of the vector selects this step, and it must be a subtype of the `Union` that the signature names. A vector that holds both a vector and a matrix has the element type `Array{T}`. That type is a subtype of neither `AbstractVector` nor `AbstractMatrix`, so the vector resolves on step 2, and the index selects elements of the outer vector.
+ 5. `x` is a vector of vectors, matrices or [`VectorScalar`](@ref)s: apply step 2, 3 or 4 to each element, and collect the views into a new outer vector of the same length. The **element type** of the vector selects this step, and it must be a subtype of the `Union` that the signature names. A vector that holds both a vector and a matrix has the element type `Array{T}`. That type is a subtype of neither `AbstractVector` nor `AbstractMatrix`, so the vector resolves on step 2, and the index selects elements of the outer vector.
 
 # Arguments
 
@@ -37,9 +37,9 @@ The method that Julia selects is the algorithm. Each step is one method, and no 
 
       + `::Union{Nothing, Number, Pair, VecPair, Dict, AbstractEstimatorValueAlgorithm, DynamicAbstractWeights, AbstractEstimator, AbstractAlgorithm, StatsBase.CovarianceEstimator}`: Returns `x` unchanged.
       + `::AbstractVector`: Returns `view(x, i)`.
-      + `::VecScalar`: Returns `VecScalar(; v = view(x.v, i), s = x.s)`.
+      + `::VectorScalar`: Returns `VectorScalar(; v = view(x.v, i), s = x.s)`.
       + `::AbstractMatrix`: Returns `view(x, i, i)`.
-      + `::AbstractVector{<:Union{AbstractVector, AbstractMatrix, VecScalar}}`: Returns a vector of views for each element in `x`.
+      + `::AbstractVector{<:Union{AbstractVector, AbstractMatrix, VectorScalar}}`: Returns a vector of views for each element in `x`.
 
 # Examples
 
@@ -63,7 +63,7 @@ julia> PortfolioOptimisers.nothing_scalar_array_view([[1, 2], [3, 4]], 1)
 # Related
 
   - [`nothing_scalar_array_getindex`](@ref)
-  - [`VecScalar`](@ref)
+  - [`VectorScalar`](@ref)
 """
 function nothing_scalar_array_view(x::Union{Nothing, Number, Pair, VecPair, Dict,
                                             AbstractEstimatorValueAlgorithm,
@@ -75,15 +75,15 @@ end
 function nothing_scalar_array_view(x::AbstractVector, i)
     return view(x, selection_index(i))
 end
-function nothing_scalar_array_view(x::VecScalar, i)
-    return VecScalar(; v = view(x.v, selection_index(i)), s = x.s)
+function nothing_scalar_array_view(x::VectorScalar, i)
+    return VectorScalar(; v = view(x.v, selection_index(i)), s = x.s)
 end
 function nothing_scalar_array_view(x::AbstractMatrix, i)
     j = selection_index(i)
     return view(x, j, j)
 end
 function nothing_scalar_array_view(x::AbstractVector{<:Union{AbstractVector, AbstractMatrix,
-                                                             VecScalar}}, i)
+                                                             VectorScalar}}, i)
     return [nothing_scalar_array_view(xi, i) for xi in x]
 end
 """
@@ -561,10 +561,10 @@ end
     ) -> x
     nothing_scalar_array_getindex(x::AbstractVector, i) -> x[i]
     nothing_scalar_array_getindex(x::StatsBase.AbstractWeights, i) -> weights of the same kind
-    nothing_scalar_array_getindex(x::VecScalar, i) -> VecScalar(; v = x.v[i], s = x.s)
+    nothing_scalar_array_getindex(x::VectorScalar, i) -> VectorScalar(; v = x.v[i], s = x.s)
     nothing_scalar_array_getindex(x::AbstractMatrix, i) -> x[i, i]
     nothing_scalar_array_getindex(
-        x::AbstractVector{<:Union{AbstractVector, AbstractMatrix, VecScalar}},
+        x::AbstractVector{<:Union{AbstractVector, AbstractMatrix, VectorScalar}},
         i
     ) -> [nothing_scalar_array_getindex(xi, i) for xi in x]
 
@@ -577,9 +577,9 @@ The method that Julia selects is the algorithm. It is the copying twin of [`noth
  1. `x` carries no asset axis, because it is `nothing`, a scalar, a pair, a dictionary, a value algorithm or a set of dynamic weights: return `x` itself.
  2. `x` is a vector: return `x[i]`, a new vector with one entry per selected asset.
       + `x` is a set of `StatsBase.Weights`, `AnalyticWeights`, `FrequencyWeights` or `ProbabilityWeights`: build weights of the same kind from `x.values[i]`. The `getindex` of `StatsBase` builds the result with the type of the stored values, so it fails on weights that store a range.
- 3. `x` is a [`VecScalar`](@ref): return a new [`VecScalar`](@ref) whose vector part is `x.v[i]` and whose scalar part is `x.s`.
+ 3. `x` is a [`VectorScalar`](@ref): return a new [`VectorScalar`](@ref) whose vector part is `x.v[i]` and whose scalar part is `x.s`.
  4. `x` is a matrix: return `x[i, i]`, which selects the **same** index on **both** axes. This is the rule for a square matrix over the assets. A matrix whose two axes are different needs [`nothing_scalar_array_getindex_odd_order`](@ref).
- 5. `x` is a vector of vectors, matrices or [`VecScalar`](@ref)s: apply step 2, 3 or 4 to each element, and collect the results into a new vector. The **element type** of the vector selects this step, and it must be a subtype of the `Union` that the signature names. A vector that holds both a vector and a matrix has the element type `Array{T}`. That type is a subtype of neither `AbstractVector` nor `AbstractMatrix`, so the vector resolves on step 2, and the index selects elements of the outer vector.
+ 5. `x` is a vector of vectors, matrices or [`VectorScalar`](@ref)s: apply step 2, 3 or 4 to each element, and collect the results into a new vector. The **element type** of the vector selects this step, and it must be a subtype of the `Union` that the signature names. A vector that holds both a vector and a matrix has the element type `Array{T}`. That type is a subtype of neither `AbstractVector` nor `AbstractMatrix`, so the vector resolves on step 2, and the index selects elements of the outer vector.
 
 The type list of step 1 is **shorter** than the list of [`nothing_scalar_array_view`](@ref). An estimator, an algorithm and a `StatsBase.CovarianceEstimator` reach the view verb and not this one, because only the view verb is the leaf of [`port_opt_view`](@ref).
 
@@ -595,8 +595,8 @@ The type list of step 1 is **shorter** than the list of [`nothing_scalar_array_v
       + `::Union{Nothing, Number, Pair, VecPair, Dict, AbstractEstimatorValueAlgorithm, DynamicAbstractWeights}`: Returns `x` unchanged.
       + `::AbstractVector`: Returns `x[i]`.
       + `::StatsBase.AbstractWeights`, except `StatsBase.UnitWeights`: Returns weights of the same kind that hold `x.values[i]`.
-      + `::VecScalar`: Returns `VecScalar(; v = x.v[i], s = x.s)`.
-      + `::AbstractVector{<:Union{AbstractVector, AbstractMatrix, VecScalar}}`: Returns a vector of elements indexed by `i`.
+      + `::VectorScalar`: Returns `VectorScalar(; v = x.v[i], s = x.s)`.
+      + `::AbstractVector{<:Union{AbstractVector, AbstractMatrix, VectorScalar}}`: Returns a vector of elements indexed by `i`.
       + `::AbstractMatrix`: Returns `x[i, i]`.
 
 # Examples
@@ -621,7 +621,7 @@ julia> PortfolioOptimisers.nothing_scalar_array_getindex([[1, 2], [3, 4]], 1)
 # Related
 
   - [`nothing_scalar_array_view`](@ref)
-  - [`VecScalar`](@ref)
+  - [`VectorScalar`](@ref)
 """
 function nothing_scalar_array_getindex(x::Union{Nothing, Number, Pair, VecPair, Dict,
                                                 AbstractEstimatorValueAlgorithm,
@@ -637,15 +637,15 @@ function nothing_scalar_array_getindex(x::Union{StatsBase.Weights,
                                                 StatsBase.ProbabilityWeights}, i)
     return Base.typename(typeof(x)).wrapper(x.values[i])
 end
-function nothing_scalar_array_getindex(x::VecScalar, i)
-    return VecScalar(; v = x.v[i], s = x.s)
+function nothing_scalar_array_getindex(x::VectorScalar, i)
+    return VectorScalar(; v = x.v[i], s = x.s)
 end
 function nothing_scalar_array_getindex(x::AbstractMatrix, i)
     return x[i, i]
 end
 function nothing_scalar_array_getindex(x::AbstractVector{<:Union{AbstractVector,
-                                                                 AbstractMatrix, VecScalar}},
-                                       i)
+                                                                 AbstractMatrix,
+                                                                 VectorScalar}}, i)
     return [nothing_scalar_array_getindex(xi, i) for xi in x]
 end
 """

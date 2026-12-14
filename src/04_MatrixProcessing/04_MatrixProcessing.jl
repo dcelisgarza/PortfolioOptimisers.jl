@@ -11,7 +11,7 @@ To add a matrix processing estimator, subtype `AbstractMatrixProcessingEstimator
 
   - `matrix_processing!(mp::AbstractMatrixProcessingEstimator, sigma::MatNum, X::MatNum, args...; kwargs...) -> MatNum`: Processes `sigma` in place.
   - `matrix_processing(mp::AbstractMatrixProcessingEstimator, sigma::MatNum, X::MatNum, args...; kwargs...) -> MatNum`: Optional. Returns the processed `sigma` in a new matrix. A fallback method copies `sigma` and calls `matrix_processing!`, so add this method only when it avoids the copy.
-  - `matrix_processing_posdef(mp::AbstractMatrixProcessingEstimator) -> Option{<:AbstractPosdefEstimator}`: Returns the positive definite matrix estimator with which a factor prior repairs its covariance after the matrix processing. Add this method when the estimator goes into a factor prior that adds a residual block. The fallback refuses the type by name, and the factor prior calls it at construction. Return `nothing` to skip the repair.
+  - `matrix_processing_posdef(mp::AbstractMatrixProcessingEstimator) -> Option{<:AbstractPositiveDefiniteEstimator}`: Returns the positive definite matrix estimator with which a factor prior repairs its covariance after the matrix processing. Add this method when the estimator goes into a factor prior that adds a residual block. The fallback refuses the type by name, and the factor prior calls it at construction. Return `nothing` to skip the repair.
 
 ## Arguments
 
@@ -51,7 +51,7 @@ julia> function PortfolioOptimisers.matrix_processing(est::MyMatrixProcessingEst
 
 julia> function PortfolioOptimisers.matrix_processing_posdef(est::MyMatrixProcessingEstimator)
            # The estimator with which a factor prior repairs its covariance.
-           return Posdef()
+           return PositiveDefinite()
        end
 
 julia> matrix_processing!(MyMatrixProcessingEstimator(), [1.0 2.0; 2.0 1.0], rand(10, 2))
@@ -247,7 +247,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MatrixProcessing(;
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         dn::Option{<:AbstractDenoiseEstimator} = nothing,
         dt::Option{<:AbstractDetoneEstimator} = nothing,
         alg::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
@@ -266,7 +266,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> MatrixProcessing()
 MatrixProcessing
-    pdm ┼ Posdef
+    pdm ┼ PositiveDefinite
         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │   kwargs ┴ @NamedTuple{}: NamedTuple()
      dn ┼ nothing
@@ -276,11 +276,11 @@ MatrixProcessing
 
 julia> MatrixProcessing(; dn = Denoise(), dt = Detone(; n = 2))
 MatrixProcessing
-    pdm ┼ Posdef
+    pdm ┼ PositiveDefinite
         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │   kwargs ┴ @NamedTuple{}: NamedTuple()
      dn ┼ Denoise
-        │      pdm ┼ Posdef
+        │      pdm ┼ PositiveDefinite
         │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │      alg ┼ ShrunkDenoise
@@ -291,7 +291,7 @@ MatrixProcessing
         │        m ┼ Int64: 10
         │        n ┴ Int64: 1000
      dt ┼ Detone
-        │   pdm ┼ Posdef
+        │   pdm ┼ PositiveDefinite
         │       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │       │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │     n ┴ Int64: 2
@@ -305,7 +305,7 @@ MatrixProcessing
   - [`matrix_processing!`](@ref)
   - [`matrix_processing`](@ref)
   - [`Option`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`Denoise`](@ref)
   - [`Detone`](@ref)
   - [`AbstractMatrixProcessingAlgorithm`](@ref)
@@ -331,7 +331,7 @@ MatrixProcessing
     A tuple or vector of symbols that names the processing steps in the order that they run. The steps are `:pdm`, `:dn`, `:dt` and `:alg`. The constructor refuses any other symbol.
     """
     order
-    function MatrixProcessing(pdm::Option{<:AbstractPosdefEstimator},
+    function MatrixProcessing(pdm::Option{<:AbstractPositiveDefiniteEstimator},
                               dn::Option{<:AbstractDenoiseEstimator},
                               dt::Option{<:AbstractDetoneEstimator},
                               alg::Option{<:AbstractMatrixProcessingAlgorithm},
@@ -347,7 +347,8 @@ MatrixProcessing
                                                                                     order)
     end
 end
-function MatrixProcessing(; pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+function MatrixProcessing(;
+                          pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                           dn::Option{<:AbstractDenoiseEstimator} = nothing,
                           dt::Option{<:AbstractDetoneEstimator} = nothing,
                           alg::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
@@ -684,8 +685,8 @@ function matrix_processing_reads_count(::AbstractMatrixProcessingEstimator)
     return true
 end
 """
-    matrix_processing_posdef(mp::MatrixProcessing) -> Option{<:AbstractPosdefEstimator}
-    matrix_processing_posdef(mp::AbstractMatrixProcessingEstimator) -> Option{<:AbstractPosdefEstimator}
+    matrix_processing_posdef(mp::MatrixProcessing) -> Option{<:AbstractPositiveDefiniteEstimator}
+    matrix_processing_posdef(mp::AbstractMatrixProcessingEstimator) -> Option{<:AbstractPositiveDefiniteEstimator}
     matrix_processing_posdef(mp::Nothing) -> Nothing
 
 Gives the positive definite matrix estimator with which a factor prior repairs a covariance after the matrix processing.
@@ -694,7 +695,7 @@ A factor prior processes its systematic block with [`matrix_processing!`](@ref).
 
 # Interfaces
 
-A subtype of [`AbstractMatrixProcessingEstimator`](@ref) that goes into a factor prior with a residual block adds a method of this verb. The method returns an [`AbstractPosdefEstimator`](@ref), or `nothing` to skip the repair.
+A subtype of [`AbstractMatrixProcessingEstimator`](@ref) that goes into a factor prior with a residual block adds a method of this verb. The method returns an [`AbstractPositiveDefiniteEstimator`](@ref), or `nothing` to skip the repair.
 
 # Algorithm
 
@@ -714,7 +715,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `pdm::Option{<:AbstractPosdefEstimator}`: The estimator of the repair, or `nothing` to skip the repair.
+  - `pdm::Option{<:AbstractPositiveDefiniteEstimator}`: The estimator of the repair, or `nothing` to skip the repair.
 
 # Related
 
@@ -734,7 +735,7 @@ function matrix_processing_posdef(::Nothing)
     return nothing
 end
 function matrix_processing_posdef(mp::AbstractMatrixProcessingEstimator)
-    return throw(ArgumentError("`matrix_processing_posdef` is not defined for `$(nameof(typeof(mp)))`. A factor prior repairs its covariance after the matrix processing, under the positive definite matrix estimator of `mp`. Add a method `PortfolioOptimisers.matrix_processing_posdef(mp::$(nameof(typeof(mp))))` that returns an `AbstractPosdefEstimator`, or `nothing` to skip the repair."))
+    return throw(ArgumentError("`matrix_processing_posdef` is not defined for `$(nameof(typeof(mp)))`. A factor prior repairs its covariance after the matrix processing, under the positive definite matrix estimator of `mp`. Add a method `PortfolioOptimisers.matrix_processing_posdef(mp::$(nameof(typeof(mp))))` that returns an `AbstractPositiveDefiniteEstimator`, or `nothing` to skip the repair."))
 end
 """
     assert_matrix_processing_posdef(mp::Option{<:AbstractMatrixProcessingEstimator}) -> nothing
@@ -746,7 +747,7 @@ A factor prior calls this check when its fit repairs a covariance under [`matrix
 # Algorithm
 
  1. Get `pdm` from [`matrix_processing_posdef`](@ref). Its fallback refuses a type with no method of its own.
- 2. Check that `pdm` is `nothing` or an [`AbstractPosdefEstimator`](@ref).
+ 2. Check that `pdm` is `nothing` or an [`AbstractPositiveDefiniteEstimator`](@ref).
 
 # Arguments
 
@@ -755,7 +756,7 @@ A factor prior calls this check when its fit repairs a covariance under [`matrix
 # Validation
 
   - The type of `mp` has a method of [`matrix_processing_posdef`](@ref). Otherwise, the fallback raises an `ArgumentError`.
-  - The method returns `nothing` or an [`AbstractPosdefEstimator`](@ref). Otherwise, the function raises an `ArgumentError`.
+  - The method returns `nothing` or an [`AbstractPositiveDefiniteEstimator`](@ref). Otherwise, the function raises an `ArgumentError`.
 
 # Returns
 
@@ -772,8 +773,8 @@ A factor prior calls this check when its fit repairs a covariance under [`matrix
 """
 function assert_matrix_processing_posdef(mp::Option{<:AbstractMatrixProcessingEstimator})
     pdm = matrix_processing_posdef(mp)
-    @argcheck(isa(pdm, Option{<:AbstractPosdefEstimator}),
-              ArgumentError("`matrix_processing_posdef(::$(nameof(typeof(mp))))` must return `nothing` or an `AbstractPosdefEstimator`. Got\npdm => $(pdm)::$(typeof(pdm))."))
+    @argcheck(isa(pdm, Option{<:AbstractPositiveDefiniteEstimator}),
+              ArgumentError("`matrix_processing_posdef(::$(nameof(typeof(mp))))` must return `nothing` or an `AbstractPositiveDefiniteEstimator`. Got\npdm => $(pdm)::$(typeof(pdm))."))
     return nothing
 end
 """

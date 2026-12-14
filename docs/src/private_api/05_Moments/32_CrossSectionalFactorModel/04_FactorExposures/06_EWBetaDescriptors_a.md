@@ -1,5 +1,5 @@
 ```@meta
-Description = "EW beta descriptors (a), private API of PortfolioOptimisers.jl: EWBetaShrinkage, ew_masked_mean, ew_masked_weighted_mean, ew_beta_group_prior, …"
+Description = "EW beta descriptors (a), private API of PortfolioOptimisers.jl: ExpWeightedBetaShrinkage, ew_masked_mean, ew_masked_weighted_mean, ew_beta_group_prior, …"
 ```
 
 # EW beta descriptors (a): private API
@@ -7,7 +7,7 @@ Description = "EW beta descriptors (a), private API of PortfolioOptimisers.jl: E
 ## Types
 
 ```@docs
-EWBetaShrinkage
+ExpWeightedBetaShrinkage
 ```
 
 ## Functions

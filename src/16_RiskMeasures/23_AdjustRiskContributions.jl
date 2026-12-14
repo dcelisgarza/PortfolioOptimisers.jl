@@ -4,7 +4,7 @@
                                                      <:SecondMoment{<:Any, <:Any,
                                                                     <:QuadSecondMomentFormulations}},
                                       LowOrderMoment{<:Any, <:Any, <:Any, <:EvenMoment},
-                                      Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpr},
+                                      Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpression},
                                       NegativeSkewness{<:Any, <:Any, <:Any, <:Any,
                                                        <:NSkeQuadFormulations},
                                       TrackingRiskMeasure{<:Any, <:Any, <:SquaredL2Norm}}
@@ -30,7 +30,7 @@ const SquaredRiskMeasures = Union{Variance, BrownianDistanceVariance,
                                                  <:SecondMoment{<:Any, <:Any,
                                                                 <:QuadSecondMomentFormulations}},
                                   LowOrderMoment{<:Any, <:Any, <:Any, <:EvenMoment},
-                                  Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpr},
+                                  Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpression},
                                   NegativeSkewness{<:Any, <:Any, <:Any, <:Any,
                                                    <:NSkeQuadFormulations},
                                   TrackingRiskMeasure{<:Any, <:Any, <:SquaredL2Norm}}
@@ -95,7 +95,7 @@ const CubedRiskMeasures = Union{Skewness, ThirdCentralMoment{<:Any, <:Any, <:Any
 
 Union of the risk measures that are homogeneous of degree 4 in the portfolio weights. [`homogeneity_degree`](@ref) returns `4` for each member.
 
-A member reports a raw fourth moment. [`Kurtosis`](@ref) under [`SOCRiskExpr`](@ref) reports the square root of the moment, so it is a member of [`SquaredRiskMeasures`](@ref). A [`HighOrderMoment`](@ref) with a variance estimator in `ve` reports the standardised fourth moment, so it is a member of [`ScaleFreeRiskMeasures`](@ref).
+A member reports a raw fourth moment. [`Kurtosis`](@ref) under [`SOCRiskExpression`](@ref) reports the square root of the moment, so it is a member of [`SquaredRiskMeasures`](@ref). A [`HighOrderMoment`](@ref) with a variance estimator in `ve` reports the standardised fourth moment, so it is a member of [`ScaleFreeRiskMeasures`](@ref).
 
 # Related
 
@@ -356,7 +356,7 @@ Such a measure is not homogeneous in the weights, so [`homogeneity_degree`](@ref
 
 # Algorithm
 
- 1. For a [`LowOrderMoment`](@ref), a [`HighOrderMoment`](@ref), a [`ThirdCentralMoment`](@ref) and a [`MedianAbsoluteDeviation`](@ref), read the Moment Target `mu`. A number is fixed when it is not zero. A [`VecScalar`](@ref) is fixed when its offset `s` is not zero.
+ 1. For a [`LowOrderMoment`](@ref), a [`HighOrderMoment`](@ref), a [`ThirdCentralMoment`](@ref) and a [`MedianAbsoluteDeviation`](@ref), read the Moment Target `mu`. A number is fixed when it is not zero. A [`VectorScalar`](@ref) is fixed when its offset `s` is not zero.
  2. For a [`TrackingRiskMeasure`](@ref) and a [`RiskTrackingRiskMeasure`](@ref), read the benchmark `tr`. The weights of a [`WeightsTracking`](@ref) and the series of a [`ReturnsTracking`](@ref) are fixed when they are not zero. A vector `B` of a [`DataBenchmarkTracking`](@ref) is fixed when it is not zero, and so is an unbound `B`, whose target is not known. A matrix `B` gives the series ``\\mathbf{B} \\boldsymbol{w}``, which scales with the weights.
  3. For a [`TurnoverRiskMeasure`](@ref), the reference weights `w` are fixed when they are not zero.
  4. For a [`Turnover`](@ref) fee, the previous weights `w` are fixed when an asset whose rate is not zero has a previous weight that is not zero.
@@ -430,7 +430,7 @@ end
 function has_fixed_target(mu::Number)
     return !iszero(mu)
 end
-function has_fixed_target(mu::VecScalar)
+function has_fixed_target(mu::VectorScalar)
     return !iszero(mu.s)
 end
 function has_fixed_target(tr::Union{WeightsTracking, ReturnsTracking})
@@ -811,7 +811,7 @@ end
 
 Return the degree of homogeneity of one side of a ratio, which is one measure or a vector of measures that `sca` combines, under the fees `fees` on `T` observations.
 
-A single measure ignores `sca`. A vector has the common degree of its elements under [`SumScalariser`](@ref), [`MaxScalariser`](@ref) and [`MinScalariser`](@ref). It has no degree when two elements have different degrees, or under [`LogSumExpScalariser`](@ref), which is not homogeneous.
+A single measure ignores `sca`. A vector has the common degree of its elements under [`SumScalariser`](@ref), [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref). It has no degree when two elements have different degrees, or under [`LogSumExpScalariser`](@ref), which is not homogeneous.
 
 # Arguments
 

@@ -295,8 +295,9 @@ end
     # A variance of degree two gives the Sharpe ratio under the ratio objective.
     ws = solve_ro(MaximumRatio(), (;)).w
     @test isapprox(solve_ro(MaximumRatio(), (;); r = Variance()).w, ws; atol = 1e-4)
-    @test isapprox(solve_ro(MaximumRatio(), (;); r = Variance(; alg = QuadRiskExpr())).w,
-                   ws; atol = 1e-4)
+    @test isapprox(solve_ro(MaximumRatio(), (;);
+                            r = Variance(; alg = QuadraticRiskExpression())).w, ws;
+                   atol = 1e-4)
 end
 
 @testset "A stated scalar characteristic must be finite" begin

@@ -37,9 +37,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Finalise the negative-skewness risk expression and apply bounds according to the formulation.
 
-The `SOCRiskExpr` overload passes the SOC variable directly to
-[`set_risk_bounds_and_expression!`](@ref). The `SquaredSOCRiskExpr` overload squares it. The
-`QuadRiskExpr` overload encodes skewness as the quadratic form `w' * V * w`.
+The `SOCRiskExpression` overload passes the SOC variable directly to
+[`set_risk_bounds_and_expression!`](@ref). The `SquaredSOCRiskExpression` overload squares it. The
+`QuadraticRiskExpression` overload encodes skewness as the quadratic form `w' * V * w`.
 
 # Arguments
 
@@ -61,7 +61,7 @@ The `SOCRiskExpr` overload passes the SOC variable directly to
 """
 function set_negative_skewness_risk!(model::JuMP.Model,
                                      r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any,
-                                                         <:SOCRiskExpr},
+                                                         <:SOCRiskExpression},
                                      opt::RiskConstraintOwner,
                                      nskew_risk::JuMP.AbstractJuMPScalar, i, args...;
                                      prefix::Symbol = Symbol(""))
@@ -71,7 +71,7 @@ function set_negative_skewness_risk!(model::JuMP.Model,
 end
 function set_negative_skewness_risk!(model::JuMP.Model,
                                      r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any,
-                                                         <:SquaredSOCRiskExpr},
+                                                         <:SquaredSOCRiskExpression},
                                      opt::RiskConstraintOwner,
                                      nskew_risk::JuMP.AbstractJuMPScalar, i, args...;
                                      prefix::Symbol = Symbol(""))
@@ -84,7 +84,7 @@ function set_negative_skewness_risk!(model::JuMP.Model,
 end
 function set_negative_skewness_risk!(model::JuMP.Model,
                                      r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any,
-                                                         <:QuadRiskExpr},
+                                                         <:QuadraticRiskExpression},
                                      opt::RiskConstraintOwner,
                                      nskew_risk::JuMP.AbstractJuMPScalar, i, V::MatNum;
                                      prefix::Symbol = Symbol(""))

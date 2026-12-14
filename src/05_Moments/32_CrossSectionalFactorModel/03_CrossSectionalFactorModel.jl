@@ -1334,7 +1334,7 @@ A per-factor table is a Result whose fields are vectors with one entry per facto
 # Related
 
   - [`FactorSummaryResult`](@ref)
-  - [`ExposureICSummaryResult`](@ref)
+  - [`ExposureInformationCoefficientSummaryResult`](@ref)
   - [`factor_axis_positions`](@ref)
 """
 function factor_table_fields(r::AbstractResult, i)

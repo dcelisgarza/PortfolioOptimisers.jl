@@ -30,8 +30,9 @@ end
            "industry" => OneHotExposure(; field = "industry", family = "industry"),
            "size" => CompositeExposure(; descriptors = [LogMarketCap()], family = "style")]
     beta = "beta" => CompositeExposure(;
-                                       descriptors = [EWMarketBeta(; half_life = 10, agg_obs = 5,
-                                                                   group = "industry")],
+                                       descriptors = [ExpWeightedMarketBeta(; half_life = 10,
+                                                                            agg_obs = 5,
+                                                                            group = "industry")],
                                        family = "style")
     function energy_panel(from, x)
         d = parity_panel(; T = 300, N = 60, seed = 1601).rd
@@ -162,7 +163,9 @@ end
         moments. The PMFG of `LoGo` needs nine factors or more, so this part reads ten.
         =#
         vmp = MatrixProcessing(;
-                               alg = LoGo(; de = Distance(; alg = VariationInfoDistance())))
+                               alg = LoGo(;
+                                          de = Distance(;
+                                                        alg = VariationOfInformationDistance())))
         fz = randn(StableRNG(2467), 240, 10) .* 0.01
         lv = trues(10)
         fg = copy(fz)

@@ -954,7 +954,7 @@ function PortfolioOptimisers.plot_covariance_calibration(cfer::PortfolioOptimise
                                                          window::Integer = 50,
                                                          diagnostics = (:mahalanobis,
                                                                         :diagonal, :bias),
-                                                         step_weighting::PortfolioOptimisers.AbstractStepWeighting = PortfolioOptimisers.DofStepWeighting(),
+                                                         step_weighting::PortfolioOptimisers.AbstractStepWeighting = PortfolioOptimisers.DegreesOfFreedomStepWeighting(),
                                                          scored_steps::Bool = false,
                                                          whole_windows::Bool = false,
                                                          kwargs...)
@@ -970,7 +970,7 @@ function PortfolioOptimisers.plot_covariance_calibration(cfers::AbstractVector{<
                                                          window::Integer = 50,
                                                          diagnostics = (:mahalanobis,
                                                                         :diagonal, :bias),
-                                                         step_weighting::PortfolioOptimisers.AbstractStepWeighting = PortfolioOptimisers.DofStepWeighting(),
+                                                         step_weighting::PortfolioOptimisers.AbstractStepWeighting = PortfolioOptimisers.DegreesOfFreedomStepWeighting(),
                                                          scored_steps::Bool = false,
                                                          whole_windows::Bool = false,
                                                          kwargs...)

@@ -657,8 +657,8 @@ end
         # A scalariser over one element returns that element, so every scalariser agrees
         # with the un-scalarised call. It is swallowed by `kwargs...`, never consulted.
         base = expected_risk(rv, w, pr)
-        for sca in
-            (SumScalariser(), MaxScalariser(), MinScalariser(), LogSumExpScalariser())
+        for sca in (SumScalariser(), MaximumScalariser(), MinimumScalariser(),
+                    LogSumExpScalariser())
             @test expected_risk(rv, w, pr; sca = sca) == base
         end
     end
@@ -689,7 +689,7 @@ end
             # Applied on the vector entry.
             @test expected_risk([scaled], w, pr) ≈ sc * base
             # And under a non-summing scalariser too.
-            @test expected_risk([scaled], w, pr; sca = MaxScalariser()) ≈ sc * base
+            @test expected_risk([scaled], w, pr; sca = MaximumScalariser()) ≈ sc * base
         end
     end
 
@@ -698,11 +698,11 @@ end
         b = expected_risk(rc, w, pr)
         v = [rv, rc]
         @test expected_risk(v, w, pr; sca = SumScalariser()) ≈ a + b
-        @test expected_risk(v, w, pr; sca = MaxScalariser()) ≈ max(a, b)
-        # `MinScalariser` is admitted at the value level even though no `MeanRisk`
+        @test expected_risk(v, w, pr; sca = MaximumScalariser()) ≈ max(a, b)
+        # `MinimumScalariser` is admitted at the value level even though no `MeanRisk`
         # optimisation can express it: the value level evaluates numbers, and convexity
         # does not bind numbers.
-        @test expected_risk(v, w, pr; sca = MinScalariser()) ≈ min(a, b)
+        @test expected_risk(v, w, pr; sca = MinimumScalariser()) ≈ min(a, b)
     end
 end
 
@@ -810,14 +810,14 @@ end
     rks = [Variance(), ConditionalValueatRisk()]
 
     errr_sum = ExpectedReturnRiskRatio(; rk = rks, sca = SumScalariser())
-    errr_max = ExpectedReturnRiskRatio(; rk = rks, sca = MaxScalariser())
+    errr_max = ExpectedReturnRiskRatio(; rk = rks, sca = MaximumScalariser())
 
     v_sum = expected_risk(errr_sum, w, pr)
     v_max = expected_risk(errr_max, w, pr)
     @test v_sum != v_max
 
     # A caller's keyword cannot change either answer.
-    @test expected_risk(errr_sum, w, pr; sca = MaxScalariser()) == v_sum
+    @test expected_risk(errr_sum, w, pr; sca = MaximumScalariser()) == v_sum
     @test expected_risk(errr_max, w, pr; sca = SumScalariser()) == v_max
 
     @testset "`NonOptimisationRiskRatio` carries one scalariser per axis" begin
@@ -825,15 +825,15 @@ end
         # evaluates on the matrix, so it resolves the measures itself.
         rrks = factory(rks, pr)
         r = NonOptimisationRiskRatio(; r1 = rrks, sca1 = SumScalariser(), r2 = rrks,
-                                     sca2 = MaxScalariser())
+                                     sca2 = MaximumScalariser())
         num = expected_risk(rrks, w, pr.X; sca = SumScalariser())
-        den = expected_risk(rrks, w, pr.X; sca = MaxScalariser())
+        den = expected_risk(rrks, w, pr.X; sca = MaximumScalariser())
         @test expected_risk(r, w, pr.X) ≈ num / den
         # On a precomputed series the functor divides the two scalarised risks of the series,
         # so it agrees with the matrix route at constant weights.
         rs2 = [ConditionalValueatRisk(), MaximumDrawdown()]
         r2 = NonOptimisationRiskRatio(; r1 = rs2, sca1 = SumScalariser(), r2 = rs2,
-                                      sca2 = MaxScalariser())
+                                      sca2 = MaximumScalariser())
         @test r2(pr.X * w) ≈ expected_risk(r2, w, pr.X)
     end
 
@@ -945,7 +945,7 @@ end
         c = expected_risk(rc, w, pr)
         s = 1.3 * c / v
         mixed = [Variance(; settings = RiskMeasureSettings(; scale = s)), rc]
-        for sca in (MaxScalariser(), MinScalariser())
+        for sca in (MaximumScalariser(), MinimumScalariser())
             @test sum(risk_contribution(mixed, w, pr; sca = sca)) ≈
                   expected_risk(mixed, w, pr; sca = sca) rtol=1e-5
         end
@@ -1267,10 +1267,12 @@ end
         vals = [2 * expected_risk(rv, w, pr), -expected_risk(rm, w, pr),
                 expected_risk(rc, w, pr)]
         gs = [2 .* gv, -gm, gc]
-        @test risk_gradient([rv, rm, rc], w, pr; sca = MaxScalariser()) == gs[argmax(vals)]
-        @test risk_gradient([rv, rm, rc], w, pr; sca = MinScalariser()) == gs[argmin(vals)]
+        @test risk_gradient([rv, rm, rc], w, pr; sca = MaximumScalariser()) ==
+              gs[argmax(vals)]
+        @test risk_gradient([rv, rm, rc], w, pr; sca = MinimumScalariser()) ==
+              gs[argmin(vals)]
         # At a tie the earliest wins, which is the kink where the subgradient is a set.
-        @test risk_gradient([Variance(), Variance()], w, pr; sca = MaxScalariser()) ==
+        @test risk_gradient([Variance(), Variance()], w, pr; sca = MaximumScalariser()) ==
               risk_gradient(Variance(), w, pr)
         # Log-sum-exp: the softmax of the scaled values.
         gamma = 50.0
@@ -1280,7 +1282,7 @@ end
                                      sca = LogSumExpScalariser(; gamma = gamma)),
                        sum(p .* gs); atol = 1e-12)
         # Against the finite difference of the aggregate itself, for every scalariser.
-        for sca in (SumScalariser(), MaxScalariser(), MinScalariser(),
+        for sca in (SumScalariser(), MaximumScalariser(), MinimumScalariser(),
                     LogSumExpScalariser(; gamma = gamma))
             @test isapprox(risk_gradient([rv, rm, rc], w, pr; sca = sca),
                            fd([rv, rm, rc]; sca = sca); atol = 1e-8)
@@ -1342,7 +1344,7 @@ end
         mixed = [factory(EntropicValueatRisk(), pr, slv), Variance(),
                  factory(RelativisticValueatRisk(), pr, slv)]
         @test isapprox(ratio(mixed), 1; rtol = 1e-6)
-        @test isapprox(ratio(mixed; sca = MaxScalariser()), 1; rtol = 1e-6)
+        @test isapprox(ratio(mixed; sca = MaximumScalariser()), 1; rtol = 1e-6)
         # A proportional fee keeps the measure homogeneous.
         fees = Fees(; l = fill(0.0004, 5))
         r = factory(EntropicValueatRisk(), pr, slv)
@@ -1395,7 +1397,7 @@ end
         @test isapprox(risk_gradient(MeanReturnRiskRatio(; rk = rl), w, pr),
                        quot(MeanReturn(), rl); rtol = 1e-6)
         top = expected_risk(rl, w, pr) >= expected_risk(ev, w, pr) ? rl : ev
-        nr = NonOptimisationRiskRatio(; r1 = [rl, ev], sca1 = MaxScalariser(),
+        nr = NonOptimisationRiskRatio(; r1 = [rl, ev], sca1 = MaximumScalariser(),
                                       r2 = StandardDeviation())
         @test isapprox(risk_gradient(nr, w, pr), quot(top, sd); rtol = 1e-6)
         # A ratio of measures with no solve keeps the finite difference of its own figure.

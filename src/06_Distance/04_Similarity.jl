@@ -137,7 +137,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Maps a distance of any magnitude into ``(0,\\,1]`` by ``e^{-D}``.
 
-This member has no domain. It is non-negative at every finite distance, and it also takes an infinite distance, where `exp(-Inf)` is exactly `0`. Use it when the distance has no upper bound, as under [`LogDistance`](@ref), [`DistanceDistance`](@ref) or [`VariationInfoDistance`](@ref) with `normalise = false`. [`GeneralExponentialSimilarity`](@ref) is the other member with no domain.
+This member has no domain. It is non-negative at every finite distance, and it also takes an infinite distance, where `exp(-Inf)` is exactly `0`. Use it when the distance has no upper bound, as under [`LogDistance`](@ref), [`DistanceDistance`](@ref) or [`VariationOfInformationDistance`](@ref) with `normalise = false`. [`GeneralExponentialSimilarity`](@ref) is the other member with no domain.
 
 # Mathematical definition
 
@@ -291,7 +291,7 @@ It recovers the named similarity of each distance that is one minus a similarity
 
     The rule is `D <= 1`. It is not a rule against a metric without an upper bound. `Distances.CosineDist` and `Distances.CorrDist` have the upper bound `2`, not `1`, and the check refuses them at each entry above `1`. `Distances.CorrDist` goes above `1` at each negative correlation.
 
-    In the library, [`LogDistance`](@ref), [`DistanceDistance`](@ref) and [`VariationInfoDistance`](@ref) with `normalise = false` can go above `1`. Under its default `Distances.Euclidean`, [`DistanceDistance`](@ref) can go above `1` also when the base distance is in `[0, 1]`. For a member with no domain, use [`ExponentialSimilarity`](@ref) or [`GeneralExponentialSimilarity`](@ref).
+    In the library, [`LogDistance`](@ref), [`DistanceDistance`](@ref) and [`VariationOfInformationDistance`](@ref) with `normalise = false` can go above `1`. Under its default `Distances.Euclidean`, [`DistanceDistance`](@ref) can go above `1` also when the base distance is in `[0, 1]`. For a member with no domain, use [`ExponentialSimilarity`](@ref) or [`GeneralExponentialSimilarity`](@ref).
 
 !!! warning "The library does not check the pair"
 
@@ -324,7 +324,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Recovers a correlation from a normalised angular distance by ``\\cos(\\pi D)``.
 
-It returns the correlation itself, not a monotone function of it. It goes negative at a distance in `[0, 1]`, in this case above `D = 0.5`, as [`ChordSimilarity`](@ref) does above ``D = 1 / \\sqrt{2}``. Both facts have one cause. It is the exact algebraic inverse of [`AngularDist`](@ref), and a correlation can be negative.
+It returns the correlation itself, not a monotone function of it. It goes negative at a distance in `[0, 1]`, in this case above `D = 0.5`, as [`ChordSimilarity`](@ref) does above ``D = 1 / \\sqrt{2}``. Both facts have one cause. It is the exact algebraic inverse of [`AngularDistance`](@ref), and a correlation can be negative.
 
 # Mathematical definition
 
@@ -340,11 +340,11 @@ Where:
   - $(math_dict[:D_mat_dist])
   - $(math_dict[:D_ij_dist])
 
-For an angular distance ``D_{i,\\,j} = \\arccos(\\rho_{i,\\,j}) / \\pi`` this member recovers ``\\rho_{i,\\,j}`` exactly, without the data of the distance. No source states the inverse, because it is algebra. The references below are the sources of the angular distance, which [`AngularDist`](@ref) also names. Against [`AngularDist`](@ref), the recovered cosine and the cosine of the features agree to floating-point precision. The member maps ``[0,\\,1] \\to [1,\\,-1]``, so the similarity is bounded, and its diagonal is `1` when the diagonal of the distance matrix is zero.
+For an angular distance ``D_{i,\\,j} = \\arccos(\\rho_{i,\\,j}) / \\pi`` this member recovers ``\\rho_{i,\\,j}`` exactly, without the data of the distance. No source states the inverse, because it is algebra. The references below are the sources of the angular distance, which [`AngularDistance`](@ref) also names. Against [`AngularDistance`](@ref), the recovered cosine and the cosine of the features agree to floating-point precision. The member maps ``[0,\\,1] \\to [1,\\,-1]``, so the similarity is bounded, and its diagonal is `1` when the diagonal of the distance matrix is zero.
 
 # Where this member is correct, and where it is refused
 
-It is correct on the [`FeatureDistance`](@ref) path, which is the one path that pairs a metric with its inverse. On that path, [`default_similarity`](@ref) selects this member for [`AngularDist`](@ref), and the recovered ``\\rho`` is exact.
+It is correct on the [`FeatureDistance`](@ref) path, which is the one path that pairs a metric with its inverse. On that path, [`default_similarity`](@ref) selects this member for [`AngularDistance`](@ref), and the recovered ``\\rho`` is exact.
 
 It is not a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), so `alg` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) refuse it at construction. No domain precondition can admit it. With the correct metric, this member is negative at each ``\\rho_{i,\\,j} < 0``, which is ordinary data, and the consumers of [`PMFG_T2s`](@ref) cannot take a negative weight.
 
@@ -365,7 +365,7 @@ The sign comes from step 2 alone. ``\\cos(\\pi D)`` is positive below ``D = 0.5`
 
   - [`AbstractSimilarityMatrixAlgorithm`](@ref)
   - [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref)
-  - [`AngularDist`](@ref)
+  - [`AngularDistance`](@ref)
   - [`MaximumDistanceSimilarity`](@ref)
   - [`ExponentialSimilarity`](@ref)
   - [`GeneralExponentialSimilarity`](@ref)
@@ -384,7 +384,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Recovers a cosine from a chord distance by ``1 - 2D^{2}``.
 
-It returns the cosine itself, not a monotone function of it. It is the exact algebraic inverse of [`ChordDist`](@ref), the default metric of [`FeatureDistance`](@ref), and of [`SimpleDistance`](@ref), which has the same form on a correlation. It goes negative above ``D = 1 / \\sqrt{2}``, because a cosine can be negative.
+It returns the cosine itself, not a monotone function of it. It is the exact algebraic inverse of [`ChordDistance`](@ref), the default metric of [`FeatureDistance`](@ref), and of [`SimpleDistance`](@ref), which has the same form on a correlation. It goes negative above ``D = 1 / \\sqrt{2}``, because a cosine can be negative.
 
 # Mathematical definition
 
@@ -404,11 +404,11 @@ For a chord distance ``D_{i,\\,j} = \\sqrt{(1 - \\rho_{i,\\,j}) / 2}`` this memb
 
 # Where this member is correct, and where it is refused
 
-It is correct on the [`FeatureDistance`](@ref) path, where [`default_similarity`](@ref) selects it for [`ChordDist`](@ref). It is not a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), so `alg` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) refuse it at construction. With the correct metric, it is negative at each ``\\rho_{i,\\,j} < 0``, which is ordinary data.
+It is correct on the [`FeatureDistance`](@ref) path, where [`default_similarity`](@ref) selects it for [`ChordDistance`](@ref). It is not a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), so `alg` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) refuse it at construction. With the correct metric, it is negative at each ``\\rho_{i,\\,j} < 0``, which is ordinary data.
 
 !!! warning "The library does not check the pair"
 
-    With a distance that is not a chord, this member returns a number that is not a cosine. [`AngularDist`](@ref) puts two orthogonal vectors at `D = 0.5`, and this member reports `0.5` for them, not `0`. No check can find the error, because the range of [`AngularDist`](@ref) is the domain of this member.
+    With a distance that is not a chord, this member returns a number that is not a cosine. [`AngularDistance`](@ref) puts two orthogonal vectors at `D = 0.5`, and this member reports `0.5` for them, not `0`. No check can find the error, because the range of [`AngularDistance`](@ref) is the domain of this member.
 
 # Algorithm
 
@@ -421,7 +421,7 @@ The branch of [`distance_to_similarity`](@ref) that this tag selects runs these 
 
   - [`AbstractSimilarityMatrixAlgorithm`](@ref)
   - [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref)
-  - [`ChordDist`](@ref)
+  - [`ChordDistance`](@ref)
   - [`SimpleDistance`](@ref)
   - [`AngularSimilarity`](@ref)
   - [`ComplementSimilarity`](@ref)
@@ -438,7 +438,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Recovers a cosine from an orthant chord distance by ``1 - D^{2}``.
 
-It returns the cosine itself, not a monotone function of it. It is the exact algebraic inverse of [`OrthantChordDist`](@ref), the chord on the non-negative orthant, where a cosine is in ``[0,\\,1]``.
+It returns the cosine itself, not a monotone function of it. It is the exact algebraic inverse of [`OrthantChordDistance`](@ref), the chord on the non-negative orthant, where a cosine is in ``[0,\\,1]``.
 
 # Mathematical definition
 
@@ -458,11 +458,11 @@ For an orthant chord distance ``D_{i,\\,j} = \\sqrt{1 - \\rho_{i,\\,j}}`` this m
 
 # Where this member is correct
 
-It is correct on the [`FeatureDistance`](@ref) path, where [`default_similarity`](@ref) selects it for [`OrthantChordDist`](@ref). It is a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), because it is non-negative at each distance that is not more than `1`, and [`OrthantChordDist`](@ref) gives no distance above `1`. [`assert_similarity_domain`](@ref) checks that bound on the PMFG path.
+It is correct on the [`FeatureDistance`](@ref) path, where [`default_similarity`](@ref) selects it for [`OrthantChordDistance`](@ref). It is a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), because it is non-negative at each distance that is not more than `1`, and [`OrthantChordDistance`](@ref) gives no distance above `1`. [`assert_similarity_domain`](@ref) checks that bound on the PMFG path.
 
 !!! warning "The library does not check the pair"
 
-    With a distance that is not an orthant chord, this member returns a number that is not a cosine. [`ChordDist`](@ref) puts two orthogonal vectors at ``D = 1 / \\sqrt{2}``, and this member reports `0.5` for them, not `0`.
+    With a distance that is not an orthant chord, this member returns a number that is not a cosine. [`ChordDistance`](@ref) puts two orthogonal vectors at ``D = 1 / \\sqrt{2}``, and this member reports `0.5` for them, not `0`.
 
 # Algorithm
 
@@ -474,7 +474,7 @@ The branch of [`distance_to_similarity`](@ref) that this tag selects runs these 
 # Related
 
   - [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref)
-  - [`OrthantChordDist`](@ref)
+  - [`OrthantChordDistance`](@ref)
   - [`ChordSimilarity`](@ref)
   - [`ComplementSimilarity`](@ref)
   - [`distance_to_similarity`](@ref)
@@ -662,9 +662,9 @@ function assert_similarity_domain(sim::MaximumDistanceSimilarity,
 end
 """
     default_similarity(metric::Distances.SemiMetric)
-    default_similarity(metric::AngularDist)
-    default_similarity(metric::ChordDist)
-    default_similarity(metric::OrthantChordDist)
+    default_similarity(metric::AngularDistance)
+    default_similarity(metric::ChordDistance)
+    default_similarity(metric::OrthantChordDistance)
     default_similarity(alg::AbstractDistanceBlendAlgorithm)
     default_similarity(alg::QuadraticBlend)
 
@@ -679,9 +679,9 @@ A distance algorithm calls it to get the default of its similarity field from it
  2. Return the similarity that the method names. There are four methods for a metric.
 
       + `metric::Distances.SemiMetric` is the fallback, and returns [`ComplementSimilarity`](@ref). Each metric that is one minus a similarity reaches this method, and the complement recovers that named similarity.
-      + `metric::AngularDist` returns [`AngularSimilarity`](@ref), the exact algebraic inverse of the angular distance.
-      + `metric::ChordDist` returns [`ChordSimilarity`](@ref), the exact algebraic inverse of the chord distance.
-      + `metric::OrthantChordDist` returns [`OrthantChordSimilarity`](@ref), the exact algebraic inverse of the orthant chord distance.
+      + `metric::AngularDistance` returns [`AngularSimilarity`](@ref), the exact algebraic inverse of the angular distance.
+      + `metric::ChordDistance` returns [`ChordSimilarity`](@ref), the exact algebraic inverse of the chord distance.
+      + `metric::OrthantChordDistance` returns [`OrthantChordSimilarity`](@ref), the exact algebraic inverse of the orthant chord distance.
 
     `src/06_Distance/05_FeatureDistance.jl` declares the last three methods, next to their metrics, and this docstring documents them.
 
@@ -707,13 +707,13 @@ The pair that this function makes is correct, because it selects the inverse of 
 julia> PortfolioOptimisers.default_similarity(PortfolioOptimisers.Distances.CosineDist())
 ComplementSimilarity()
 
-julia> PortfolioOptimisers.default_similarity(PortfolioOptimisers.AngularDist())
+julia> PortfolioOptimisers.default_similarity(PortfolioOptimisers.AngularDistance())
 AngularSimilarity()
 
-julia> PortfolioOptimisers.default_similarity(ChordDist())
+julia> PortfolioOptimisers.default_similarity(ChordDistance())
 ChordSimilarity()
 
-julia> PortfolioOptimisers.default_similarity(OrthantChordDist())
+julia> PortfolioOptimisers.default_similarity(OrthantChordDistance())
 OrthantChordSimilarity()
 ```
 
@@ -724,9 +724,9 @@ OrthantChordSimilarity()
   - [`AngularSimilarity`](@ref)
   - [`ChordSimilarity`](@ref)
   - [`OrthantChordSimilarity`](@ref)
-  - [`AngularDist`](@ref)
-  - [`ChordDist`](@ref)
-  - [`OrthantChordDist`](@ref)
+  - [`AngularDistance`](@ref)
+  - [`ChordDistance`](@ref)
+  - [`OrthantChordDistance`](@ref)
   - [`FeatureDistance`](@ref)
   - [`BlendDistance`](@ref)
   - [`QuadraticBlend`](@ref)

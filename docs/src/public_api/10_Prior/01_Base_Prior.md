@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base Prior, public API of PortfolioOptimisers.jl: AbstractPriorEstimator, AbstractPriorResult, AbstractLowOrderPriorEstimator_A, …"
+Description = "Base Prior, public API of PortfolioOptimisers.jl: AbstractPriorEstimator, AbstractPriorResult, AbstractLowOrderPriorEstimator_Asset, …"
 ```
 
 # Base Prior
@@ -7,11 +7,11 @@ Description = "Base Prior, public API of PortfolioOptimisers.jl: AbstractPriorEs
 ```@docs
 AbstractPriorEstimator
 AbstractPriorResult
-AbstractLowOrderPriorEstimator_A
-AbstractLowOrderPriorEstimator_F
-AbstractLowOrderPriorEstimator_AF
+AbstractLowOrderPriorEstimator_Asset
+AbstractLowOrderPriorEstimator_Factor
+AbstractLowOrderPriorEstimator_AssetFactor
 AbstractHighOrderPriorEstimator
-AbstractHighOrderPriorEstimator_F
+AbstractHighOrderPriorEstimator_Factor
 LowOrderPrior
 HighOrderPrior
 prior(pe::AbstractPriorEstimator, rd::ReturnsResult; kwargs...)

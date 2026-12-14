@@ -120,7 +120,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     Detone(;
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         n::Integer = 1,
     ) -> Detone
 
@@ -135,7 +135,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> Detone(; n = 2)
 Detone
-  pdm ┼ Posdef
+  pdm ┼ PositiveDefinite
       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
       │   kwargs ┴ @NamedTuple{}: NamedTuple()
     n ┴ Int64: 2
@@ -161,12 +161,13 @@ Detone
     Largest number of leading principal components to remove. The detoner removes fewer when the last of them ties with the next eigenvalue, as [`Detone`](@ref) states.
     """
     n
-    function Detone(pdm::Option{<:AbstractPosdefEstimator}, n::Integer)
+    function Detone(pdm::Option{<:AbstractPositiveDefiniteEstimator}, n::Integer)
         assert_gt0(n, :n)
         return new{typeof(pdm), typeof(n)}(pdm, n)
     end
 end
-function Detone(; pdm::Option{<:AbstractPosdefEstimator} = Posdef(), n::Integer = 1)
+function Detone(; pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
+                n::Integer = 1)
     return Detone(pdm, n)
 end
 """
@@ -228,7 +229,7 @@ julia> detone!(Detone(), X)
   - [`zero_variance_block!`](@ref)
   - [`MatNum`](@ref)
   - [`Option`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
 
 # References
 
@@ -320,7 +321,7 @@ julia> size(Xd)
   - [`Detone`](@ref)
   - [`MatNum`](@ref)
   - [`Option`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
 
 # References
 

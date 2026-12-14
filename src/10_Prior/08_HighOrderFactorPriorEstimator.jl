@@ -429,7 +429,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     HighOrderFactorPriorEstimator(;
-        pe::AbstractLowOrderPriorEstimator_F_AF = FactorPrior(),
+        pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor = FactorPrior(),
         kte::Option{<:CokurtosisEstimator} = Cokurtosis(; alg = FullMoment()),
         ske::Option{<:CoskewnessEstimator} = Coskewness(; alg = FullMoment()),
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
@@ -480,7 +480,7 @@ HighOrderFactorPriorEstimator
         │            │              │      │   alg ┼ FullMoment()
         │            │              │      │     w ┴ nothing
         │            │              │   mp ┼ MatrixProcessing
-        │            │              │      │     pdm ┼ Posdef
+        │            │              │      │     pdm ┼ PositiveDefinite
         │            │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │            │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │            │              │      │      dn ┼ nothing
@@ -493,7 +493,7 @@ HighOrderFactorPriorEstimator
         │            │   fill_limit ┼ nothing
         │            │        x_src ┴ nothing
         │         mp ┼ MatrixProcessing
-        │            │     pdm ┼ Posdef
+        │            │     pdm ┼ PositiveDefinite
         │            │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │            │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │            │      dn ┼ nothing
@@ -521,7 +521,7 @@ HighOrderFactorPriorEstimator
         │      me ┼ SimpleExpectedReturns
         │         │   w ┴ nothing
         │      mp ┼ MatrixProcessing
-        │         │     pdm ┼ Posdef
+        │         │     pdm ┼ PositiveDefinite
         │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │      dn ┼ nothing
@@ -535,7 +535,7 @@ HighOrderFactorPriorEstimator
         │      me ┼ SimpleExpectedReturns
         │         │   w ┴ nothing
         │      mp ┼ MatrixProcessing
-        │         │     pdm ┼ Posdef
+        │         │     pdm ┼ PositiveDefinite
         │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │      dn ┼ nothing
@@ -558,7 +558,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
 
 # Related
 
-  - [`AbstractHighOrderPriorEstimator_F`](@ref)
+  - [`AbstractHighOrderPriorEstimator_Factor`](@ref)
   - [`FactorPrior`](@ref)
   - [`CokurtosisEstimator`](@ref)
   - [`CoskewnessEstimator`](@ref)
@@ -572,7 +572,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
   - $(ref_dict[:martelliniziemann2010])
 """
 @propagatable @concrete struct HighOrderFactorPriorEstimator <:
-                               AbstractHighOrderPriorEstimator_F
+                               AbstractHighOrderPriorEstimator_Factor
     """
     $(field_dict[:pe])
     """
@@ -601,7 +601,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     $(field_dict[:x_src_pe])
     """
     x_src
-    function HighOrderFactorPriorEstimator(pe::AbstractLowOrderPriorEstimator_F_AF,
+    function HighOrderFactorPriorEstimator(pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor,
                                            kte::Option{<:CokurtosisEstimator},
                                            ske::Option{<:CoskewnessEstimator},
                                            ex::FLoops.Transducers.Executor, rsd::Bool,
@@ -618,7 +618,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     end
 end
 function HighOrderFactorPriorEstimator(;
-                                       pe::AbstractLowOrderPriorEstimator_F_AF = FactorPrior(),
+                                       pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor = FactorPrior(),
                                        kte::Option{<:CokurtosisEstimator} = Cokurtosis(;
                                                                                        alg = FullMoment()),
                                        ske::Option{<:CoskewnessEstimator} = Coskewness(;
@@ -753,7 +753,7 @@ The order of steps 9 and 10 is necessary. [`cokurtosis_residuals`](@ref) reads t
   - [`investable_mask`](@ref): the mask of step 2. Its `nothing` value, for a universe in which every asset is investable, makes the method cut nothing.
   - [`port_opt_view`](@ref): the cut of step 2, which cuts every block that the lift reads.
   - [`expand_moment`](@ref): the expansion of step 12.
-  - [`factor_residual_config`](@ref): the declaration of the residual block that step 9 removes. The bound of `pe.pe` is [`AbstractLowOrderPriorEstimator_F_AF`](@ref). Only [`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) hold the fields that size the block. So a wrapper over either passes the declaration on, and each other estimator declares `nothing` in a method of its own.
+  - [`factor_residual_config`](@ref): the declaration of the residual block that step 9 removes. The bound of `pe.pe` is [`AbstractLowOrderPriorEstimator_Factor_AssetFactor`](@ref). Only [`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) hold the fields that size the block. So a wrapper over either passes the declaration on, and each other estimator declares `nothing` in a method of its own.
   - [`assert_factor_residual_config`](@ref): the check of the shape of that declaration.
   - [`coskewness_residuals`](@ref)
   - [`cokurtosis_residuals`](@ref)
@@ -894,7 +894,7 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
                 # `cokurtosis_residuals` is defined on the *systematic* covariance, so a residual
                 # block the wrapped estimator added has to come back off. Whether an estimator added
                 # one, and under which `pdm`, is a declaration rather than a field read: the `pe`
-                # slot is bounded `AbstractLowOrderPriorEstimator_F_AF`, and only `FactorPrior` and
+                # slot is bounded `AbstractLowOrderPriorEstimator_Factor_AssetFactor`, and only `FactorPrior` and
                 # `FactorBlackLittermanPrior` carry `rsd` and `mp` — a wrapper over either
                 # forwards the declaration, everything else declares `nothing` (see
                 # [`factor_residual_config`](@ref)). The shape is checked before the property

@@ -8,7 +8,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     r = [StandardDeviation(; settings = RiskMeasureSettings(; scale = 2.0)),
          ConditionalValueatRisk(; settings = RiskMeasureSettings(; scale = 0.5))]
     gamma = 50.0
-    for (sca, f) in ((SumScalariser(), sum), (MaxScalariser(), maximum),
+    for (sca, f) in ((SumScalariser(), sum), (MaximumScalariser(), maximum),
                      (LogSumExpScalariser(; gamma = gamma), x -> log(sum(exp.(gamma * x))) / gamma))
         opt = JuMPOptimiser(; pe = pr, slv = slv, sca = sca)
         res = optimise(MeanRisk(; r = r, opt = opt))
@@ -52,7 +52,7 @@ end
                            opt = JuMPOptimiser(; pe = pr, slv = slv)))
     ub = expected_risk(factory(StandardDeviation(), pr), rt.w, pr) / 2
     r = StandardDeviation(; settings = RiskMeasureSettings(; rke = false, ub = ub))
-    for sca in (SumScalariser(), MaxScalariser(), LogSumExpScalariser())
+    for sca in (SumScalariser(), MaximumScalariser(), LogSumExpScalariser())
         opt = JuMPOptimiser(; pe = pr, slv = slv, sca = sca)
         res = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt))
         @test isa(res.retcode, OptimisationSuccess)
@@ -252,10 +252,10 @@ end
 @testset "Every penalty reads back as its closed form" begin
     # Short positions and a utility objective make the 1-norm exceed one, so the L1 penalty
     # has something to price. All four builders act in one model, and their penalties add.
-    l2s = [L2Regularisation(; val = 1e-3, alg = SOCRiskExpr()),
-           L2Regularisation(; val = 2e-3, alg = SquaredSOCRiskExpr()),
-           L2Regularisation(; val = 3e-3, alg = QuadRiskExpr()),
-           L2Regularisation(; val = 4e-3, alg = RSOCRiskExpr())]
+    l2s = [L2Regularisation(; val = 1e-3, alg = SOCRiskExpression()),
+           L2Regularisation(; val = 2e-3, alg = SquaredSOCRiskExpression()),
+           L2Regularisation(; val = 3e-3, alg = QuadraticRiskExpression()),
+           L2Regularisation(; val = 4e-3, alg = RSOCRiskExpression())]
     lps = [LpRegularisation(; p = 1.5, val = 1e-3), LpRegularisation(; p = 3, val = 2e-3)]
     opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -1, ub = 1),
                         sbgt = 1, bgt = 1, l1 = 5e-4, linf = 2e-3, l2 = l2s, lp = lps)
@@ -282,7 +282,7 @@ end
         @test haskey(m, key)
     end
     @test length(m[:clp_1]) == length(w)
-    # QuadRiskExpr penalises the weights directly and creates no epigraph variable. With
+    # QuadraticRiskExpression penalises the weights directly and creates no epigraph variable. With
     # k = 1 no squared formulation divides by k through a cone.
     @test !haskey(m, :t_l2_3)
     @test !haskey(m, :t_lp_3)
@@ -352,7 +352,8 @@ end
                                                                kw...)); save = true)
         w0 = optimise(MeanRisk(; r = StandardDeviation(), obj = MaximumRatio(; ohf = ohf),
                                opt = JuMPOptimiser(; pe = pr, slv = slv, kw...))).w
-        ws = map((SquaredSOCRiskExpr(), QuadRiskExpr(), RSOCRiskExpr())) do alg
+        ws = map((SquaredSOCRiskExpression(), QuadraticRiskExpression(),
+                  RSOCRiskExpression())) do alg
             res = w_of(alg, ohf)
             @test isa(res.retcode, OptimisationSuccess)
             m = res.model
@@ -360,7 +361,7 @@ end
             k = value(m[:k])
             n2 = norm(res.w, 2)
             @test isapprox(value(m[:l2_1]), 1e-2 * k * n2^2; rtol = 1e-5)
-            if isa(alg, RSOCRiskExpr)
+            if isa(alg, RSOCRiskExpression)
                 @test isapprox(value(m[:t_l2_1]), k * n2^2; rtol = 1e-5)
             else
                 @test isapprox(value(m[:t_l2_sq_1]), k * n2^2; rtol = 1e-5)
@@ -708,7 +709,7 @@ end
 
 @testset "A variance: each formulation states the variance, and its bound is exact" begin
     ub = 1.3 * var_mv_vc
-    for alg in (SquaredSOCRiskExpr(), QuadRiskExpr())
+    for alg in (SquaredSOCRiskExpression(), QuadraticRiskExpression())
         res = solve_vc(Variance(; alg = alg), MinimumRisk())
         @test isapprox(value_vc(res, :variance_risk_), dot(res.w, S_vc, res.w); rtol = 1e-5)
         @test haskey(res.model, key_vc(:dev_)) && haskey(res.model, key_vc(:cdev_soc_))

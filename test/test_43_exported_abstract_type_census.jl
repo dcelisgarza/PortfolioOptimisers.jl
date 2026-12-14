@@ -140,7 +140,7 @@
     it, and the field `rhs` of a `BisquareRho` holds one of them.
     `AbstractExactFitRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2635,
     the ruling of judgement 4 of PR 2630): `DropExactFit` subtypes it, and the field
-    `exact_fit` of an `MCDCovariance` holds it or `nothing`.
+    `exact_fit` of a `MinimumCovarianceDeterminant` holds it or `nothing`.
     `AbstractRetryRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2605):
     `FailureRetry`, `BudgetRetry` and `LeastCashRetry` subtype it, and the field `retry` of a
     `ThresholdWeightFinaliser` holds one of them.
@@ -226,7 +226,7 @@
         :AbstractHacFloor,
         :AbstractHacVolatilityTiming,
         :AbstractHighOrderPriorEstimator,
-        :AbstractHighOrderPriorEstimator_F,
+        :AbstractHighOrderPriorEstimator_Factor,
         :AbstractIndefiniteBlockRule,
         :AbstractJointFitRule,
         :AbstractLearningRateSchedule,
@@ -235,10 +235,10 @@
         :AbstractLinkage,
         :AbstractLongRunForm,
         :AbstractLongRunKernel,
-        :AbstractLowOrderPriorEstimator_A,
-        :AbstractLowOrderPriorEstimator_AF,
-        :AbstractLowOrderPriorEstimator_F,
-        :AbstractMCDAlgorithm,
+        :AbstractLowOrderPriorEstimator_Asset,
+        :AbstractLowOrderPriorEstimator_AssetFactor,
+        :AbstractLowOrderPriorEstimator_Factor,
+        :AbstractMinimumCovarianceDeterminantAlgorithm,
         :AbstractMatrixProcessingAlgorithm,
         :AbstractMatrixProcessingEstimator,
         :AbstractMatrixSquareRootAlgorithm,
@@ -272,7 +272,7 @@
         :AbstractPhylogenyFeatureAlgorithm,
         :AbstractPipelineEstimator,
         :AbstractPipelineResult,
-        :AbstractPosdefEstimator,
+        :AbstractPositiveDefiniteEstimator,
         :AbstractPositionReading,
         :AbstractPreorderBy,
         :AbstractPreprocessingEstimator,
@@ -364,7 +364,7 @@
         :GerberCovarianceAlgorithm,
         :GerberIQCovarianceAlgorithm,
         :GerberIQDecayEstimator,
-        :GerberIQEpsEstimator,
+        :GerberIQEpsilonEstimator,
         :GerberIQGammaEstimator,
         :GerberIQScalerEstimator,
         :HeldSideFormulation,

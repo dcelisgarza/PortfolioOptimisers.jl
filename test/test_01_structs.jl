@@ -35,11 +35,11 @@ end
 @testset "Struct tests" begin
     using Test, PortfolioOptimisers, AverageShiftedHistograms, Dates, Clarabel, CSV,
           TimeSeries
-    @testset "VecScalar" begin
-        @test_throws IsEmptyError VecScalar(; v = Float64[], s = 1)
-        @test_throws DomainError VecScalar(; v = [Inf, Inf, NaN], s = 1)
-        @test_throws DomainError VecScalar(; v = [1.0, -2.0, 3.0], s = Inf)
-        vs = VecScalar(; v = [1.0, -2.0, 3.0], s = 2)
+    @testset "VectorScalar" begin
+        @test_throws IsEmptyError VectorScalar(; v = Float64[], s = 1)
+        @test_throws DomainError VectorScalar(; v = [Inf, Inf, NaN], s = 1)
+        @test_throws DomainError VectorScalar(; v = [1.0, -2.0, 3.0], s = Inf)
+        vs = VectorScalar(; v = [1.0, -2.0, 3.0], s = 2)
         @test vs.v == [1.0, -2.0, 3.0]
         @test vs.s == 2
     end

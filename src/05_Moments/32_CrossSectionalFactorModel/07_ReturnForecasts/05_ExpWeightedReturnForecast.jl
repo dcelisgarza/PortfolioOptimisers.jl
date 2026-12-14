@@ -206,7 +206,7 @@ $(DocStringExtensions.FIELDS)
   - [`return_forecast_step`](@ref)
   - [`ForecastStepHistory`](@ref)
 """
-@concrete struct EWNormalEquations
+@concrete struct ExpWeightedNormalEquations
     """
     `A`: The exponentially weighted normal matrix, `descriptors × descriptors`.
     """
@@ -225,8 +225,8 @@ $(DocStringExtensions.FIELDS)
     coef
 end
 """
-    ew_forecast_state(fs::Nothing, Td::Type, K::Integer) -> EWNormalEquations
-    ew_forecast_state(fs::EWNormalEquations, Td::Type, K::Integer) -> EWNormalEquations
+    ew_forecast_state(fs::Nothing, Td::Type, K::Integer) -> ExpWeightedNormalEquations
+    ew_forecast_state(fs::ExpWeightedNormalEquations, Td::Type, K::Integer) -> ExpWeightedNormalEquations
 
 Return the state of the recursion that a step of an [`ExpWeightedReturnForecast`](@ref) starts from.
 
@@ -235,31 +235,33 @@ Return the state of the recursion that a step of an [`ExpWeightedReturnForecast`
 The method that Julia selects is the algorithm.
 
  1. `Nothing`: the empty state. `A` and `c` are zero, the count is zero and the coefficients are `NaN`, in the number type `Td`.
- 2. `EWNormalEquations`: a copy of the carried state, so the state of an earlier step stays as it is. The number type is `Td` promoted with the number types of the carried state, so a carried state of a wider type widens the step too.
+ 2. `ExpWeightedNormalEquations`: a copy of the carried state, so the state of an earlier step stays as it is. The number type is `Td` promoted with the number types of the carried state, so a carried state of a wider type widens the step too.
 
 # Arguments
 
-  - `fs`: The carried fold state, an [`EWNormalEquations`](@ref), or `nothing`.
+  - `fs`: The carried fold state, an [`ExpWeightedNormalEquations`](@ref), or `nothing`.
   - `Td`: The number type of the data and of the hyperparameters of the step.
   - `K`: Number of Descriptors.
 
 # Returns
 
-  - `fs::EWNormalEquations`: The state that the step advances.
+  - `fs::ExpWeightedNormalEquations`: The state that the step advances.
 
 # Related
 
-  - [`EWNormalEquations`](@ref)
+  - [`ExpWeightedNormalEquations`](@ref)
   - [`ExpWeightedReturnForecast`](@ref)
   - [`return_forecast_step`](@ref)
   - [`ew_forecast_accumulate!`](@ref)
 """
-function ew_forecast_state(::Nothing, Td::Type, K::Integer)::EWNormalEquations
-    return EWNormalEquations(zeros(Td, K, K), zeros(Td, K), 0, fill(Td(NaN), K))
+function ew_forecast_state(::Nothing, Td::Type, K::Integer)::ExpWeightedNormalEquations
+    return ExpWeightedNormalEquations(zeros(Td, K, K), zeros(Td, K), 0, fill(Td(NaN), K))
 end
-function ew_forecast_state(fs::EWNormalEquations, Td::Type, ::Integer)::EWNormalEquations
+function ew_forecast_state(fs::ExpWeightedNormalEquations, Td::Type,
+                           ::Integer)::ExpWeightedNormalEquations
     Tf = promote_type(Td, eltype(fs.A), eltype(fs.c), eltype(fs.coef))
-    return EWNormalEquations(Matrix{Tf}(fs.A), Vector{Tf}(fs.c), fs.n, Vector{Tf}(fs.coef))
+    return ExpWeightedNormalEquations(Matrix{Tf}(fs.A), Vector{Tf}(fs.c), fs.n,
+                                      Vector{Tf}(fs.coef))
 end
 """
     ew_forecast_history(S::Arr3Num, coefs::MatNum, gap::Integer) -> Matrix{<:Real}
@@ -599,7 +601,7 @@ function return_forecast(rfe::ExpWeightedReturnForecast, rd::ReturnsResult,
 end
 """
     return_forecast_step(rfe::ExpWeightedReturnForecast, P::PanelScores,
-                         csfm::CrossSectionalFactorModel, fs::Option{<:EWNormalEquations},
+                         csfm::CrossSectionalFactorModel, fs::Option{<:ExpWeightedNormalEquations},
                          cre::Nothing = nothing) -> ForecastStepHistory
 
 Advance the recursion of an exponentially weighted Return Forecast over the rows of a block, and compute the Return Forecast history of those rows.
@@ -620,7 +622,7 @@ The fold state `fs` holds the normal equations `A` and `c`, the count `n` of the
   - `rfe`: Exponentially weighted Return Forecast Estimator.
   - `P`: The scores, the weights and the group labels of the rows of the block, as [`descriptor_panel_scores`](@ref) makes the [`PanelScores`](@ref). The function can change `P.S` in place.
   - `csfm`: The factor-model block of the rows of `P`. It must carry the cross-sectional fit and the idiosyncratic variance history, and the member reads its exposure history under a Neutralisation.
-  - `fs`: The fold state after the rows before the block, an [`EWNormalEquations`](@ref), or `nothing` for an empty state.
+  - `fs`: The fold state after the rows before the block, an [`ExpWeightedNormalEquations`](@ref), or `nothing` for an empty state.
   - `cre`: No regression, as for [`return_forecast`](@ref).
 
 # Validation
@@ -632,12 +634,12 @@ The fold state `fs` holds the normal equations `A` and `c`, the count `n` of the
   - `r::ForecastStepHistory`: The history and the fold state.
 
       + `hist::MatNum`: The Return Forecast history, `observations × assets`, on the rows of `P`.
-      + `fs::EWNormalEquations`: The fold state after the rows whose target is known.
+      + `fs::ExpWeightedNormalEquations`: The fold state after the rows whose target is known.
 
 # Related
 
   - [`ForecastStepHistory`](@ref)
-  - [`EWNormalEquations`](@ref)
+  - [`ExpWeightedNormalEquations`](@ref)
   - [`PanelScores`](@ref)
   - [`return_forecast`](@ref)
   - [`return_forecast_result`](@ref)
@@ -648,7 +650,7 @@ The fold state `fs` holds the normal equations `A` and `c`, the count `n` of the
 """
 function return_forecast_step(rfe::ExpWeightedReturnForecast, P::PanelScores,
                               csfm::CrossSectionalFactorModel,
-                              fs::Option{<:EWNormalEquations},
+                              fs::Option{<:ExpWeightedNormalEquations},
                               ::Nothing = nothing)::ForecastStepHistory
     Sb = descriptor_neutralised_scores(rfe.scores, P, csfm, axes(P.S, 3))
     emsk::MatNum = P.w
@@ -681,11 +683,11 @@ function return_forecast_step(rfe::ExpWeightedReturnForecast, P::PanelScores,
     # variance the block holds there.
     hist = forecast_return_units(rfe.unit, rfe.scale .* ew_forecast_history(Sb, coefs, gap),
                                  csfm.vs)
-    return ForecastStepHistory(hist, EWNormalEquations(A, c, n, coef))
+    return ForecastStepHistory(hist, ExpWeightedNormalEquations(A, c, n, coef))
 end
 """
     return_forecast_result(rfe::ExpWeightedReturnForecast, hist::MatNum,
-                           fs::EWNormalEquations) -> ExpWeightedReturnForecastResult
+                           fs::ExpWeightedNormalEquations) -> ExpWeightedReturnForecastResult
 
 Build the Result of an exponentially weighted Return Forecast from its history and the state of its recursion.
 
@@ -707,7 +709,7 @@ The forecast is the last row of the history, and the Result carries the state as
   - [`ExpWeightedReturnForecastResult`](@ref)
 """
 function return_forecast_result(::ExpWeightedReturnForecast, hist::MatNum,
-                                fs::EWNormalEquations)::ExpWeightedReturnForecastResult
+                                fs::ExpWeightedNormalEquations)::ExpWeightedReturnForecastResult
     return ExpWeightedReturnForecastResult(; mu = hist[end, :], hist = hist, coef = fs.coef,
                                            A = fs.A, c = fs.c, n = fs.n)
 end

@@ -133,7 +133,7 @@ naming the family it belongs to. Four kinds ship. The list below names three, an
 two of them, `OneHotExposure` and `CompositeExposure`.
 
   - [`ConstantExposure`](@ref) is a column of ones, the market intercept. We use a
-    [`CompositeExposure`](@ref) over [`EWMarketBeta`](@ref) instead, so the market exposure is the
+    [`CompositeExposure`](@ref) over [`ExpWeightedMarketBeta`](@ref) instead, so the market exposure is the
     asset's own estimated beta rather than one.
   - [`OneHotExposure`](@ref) turns a categorical field into a block of indicator columns, one per
     level.
@@ -164,13 +164,12 @@ what the orthogonal sets of section 4 act on.
 =#
 
 style(d) = CompositeExposure(; descriptors = [d], family = "style")
-factors = ["market" =>
-               CompositeExposure(; descriptors = [EWMarketBeta()], outlier = nothing,
-                                 scoring = nothing, family = "market"),
+factors = ["market" => CompositeExposure(; descriptors = [ExpWeightedMarketBeta()],
+                                         outlier = nothing, scoring = nothing, family = "market"),
            "industry" => OneHotExposure(; field = "industry", family = "industry"),
            "size" => style(LogMarketCap()), "value" => style(BookToPrice()),
            "earnings_yield" => style(EarningsToPrice()),
-           "liquidity" => style(EWShareTurnover())]
+           "liquidity" => style(ExpWeightedShareTurnover())]
 
 forecast = FixedWeightedReturnForecast(;
                                        scores = DescriptorScores(;
@@ -737,7 +736,7 @@ refuses the fill.
 ### An asset with few returns under a robust estimator
 
 `t` keeps each correlation between idiosyncratic returns whose size is above the threshold, and
-`ce` estimates those correlations. A robust `ce`, such as [`MCDCovariance`](@ref), needs rows with
+`ce` estimates those correlations. A robust `ce`, such as [`MinimumCovarianceDeterminant`](@ref), needs rows with
 no block of filled gaps. It therefore reads a core of the assets, and two settings handle the rest.
 
   - `mincore` is the share or number of observations at which an asset must have a return to join
@@ -762,7 +761,7 @@ settings = ["mincore = FractionOf(0.5)" => (;),
             "mincore = nothing" => (; mincore = nothing),
             "mincore = CountOf(60)" => (; mincore = CountOf(60)),
             "scomp = PairwiseCompletion()" => (; scomp = PairwiseCompletion())]
-robust = [prior(variant(; t = 0.05, ce = MCDCovariance(), kw...), rd_thin)
+robust = [prior(variant(; t = 0.05, ce = MinimumCovarianceDeterminant(), kw...), rd_thin)
           for (_, kw) in settings]
 
 function partners(p, i)

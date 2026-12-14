@@ -156,7 +156,7 @@ cos(i, j) = shared(i, j) / L
 ```
 
 the count of levels the two assets share, divided by the number of levels. The default metric,
-[`ChordDist`](@ref), is `sqrt((1 - cos) / 2)`. It therefore takes `L + 1` distinct values here,
+[`ChordDistance`](@ref), is `sqrt((1 - cos) / 2)`. It therefore takes `L + 1` distinct values here,
 and it is bounded by `1 / sqrt(2) ≈ 0.707` rather than `1.0`, because a non-negative row admits
 no negative cosine.
 
@@ -429,16 +429,16 @@ plot(1:size(sweep, 1), sweep[!, "ARI vs correlation"]; marker = :circle, legend 
 ## 5. Metrics, and the similarity field
 
 The `metric` field of [`FeatureDistance`](@ref) takes any `Distances.SemiMetric`, including one
-you write yourself. The default is [`ChordDist`](@ref), half the distance between the two unit
+you write yourself. The default is [`ChordDistance`](@ref), half the distance between the two unit
 feature vectors, `sqrt((1 - cos) / 2)`. It is Euclidean, so the Ward linkage that
-[`ClustersEstimator`](@ref) uses by default is correct on it. [`AngularDist`](@ref), the
+[`ClustersEstimator`](@ref) uses by default is correct on it. [`AngularDistance`](@ref), the
 arc-cosine of the cosine similarity scaled to `[0, 1]`, is a metric too, but it is not Euclidean.
 
 The choice changes the answer. Metrics differ in what they are defined on, and one of them returns
 a number on input outside its domain rather than raising, so the library checks the domain.
 =#
 
-metrics = ["ChordDist()" => ChordDist(), "AngularDist()" => AngularDist(),
+metrics = ["ChordDistance()" => ChordDistance(), "AngularDistance()" => AngularDistance(),
            "Distances.CosineDist()" => PortfolioOptimisers.Distances.CosineDist(),
            "Distances.Jaccard()" => PortfolioOptimisers.Distances.Jaccard()]
 
@@ -456,7 +456,7 @@ pretty_table(metric_rows; title = "Four metrics on the same classification panel
 #=
 On a matrix of indicator columns each of the four metrics falls as the number of levels two
 assets share rises, so all four put the pairs in the same order and give three distinct
-distances. The values differ. [`ChordDist`](@ref) stops at `0.707` and [`AngularDist`](@ref) at
+distances. The values differ. [`ChordDistance`](@ref) stops at `0.707` and [`AngularDistance`](@ref) at
 `0.5`, because a non-negative matrix admits no negative cosine. A signed matrix is a different case, and the next cell measures one.
 =#
 
@@ -474,14 +474,14 @@ println(signed_metric)
 input it returns values up to `2` and raises nothing, and a clustering routine then takes those
 values as distances. The domain check raises the error printed above instead, and it covers
 `Distances.BrayCurtis` and `Distances.ChiSqDist` as well. A signed field, and a block of factor
-loadings above all, needs [`ChordDist`](@ref), [`AngularDist`](@ref) or `Distances.CosineDist`.
+loadings above all, needs [`ChordDistance`](@ref), [`AngularDistance`](@ref) or `Distances.CosineDist`.
 
 ### The `sim` field
 
 A clustering estimator calls [`cor_and_dist`](@ref) rather than [`distance`](@ref), so a feature
 distance must also give a similarity matrix. The `sim` field says how to compute it, and
-[`default_similarity`](@ref) sets it from the metric. [`ChordDist`](@ref) takes
-[`ChordSimilarity`](@ref), which recovers the cosine as `1 - 2D²`. [`AngularDist`](@ref) takes
+[`default_similarity`](@ref) sets it from the metric. [`ChordDistance`](@ref) takes
+[`ChordSimilarity`](@ref), which recovers the cosine as `1 - 2D²`. [`AngularDistance`](@ref) takes
 [`AngularSimilarity`](@ref), which recovers it as `cos(πD)`. Every other metric takes
 [`ComplementSimilarity`](@ref), which is `1 - D`. Set `sim` yourself to override that.
 =#
@@ -837,7 +837,7 @@ pretty_table(DataFrame("Quantity" => ["Distinct differences on the shared suppor
              title = "Bare budget against dmax = 3.0, then a rescale and a shift of the field")
 
 #=
-[`ChordDist`](@ref) does not change when an asset's whole row is rescaled, which is why the
+[`ChordDistance`](@ref) does not change when an asset's whole row is rescaled, which is why the
 third row of the table is zero to machine precision. A shift changes the direction the row points,
 and the fourth row is not zero. The invariance of the metric therefore does not absorb a moving
 diameter, and the distance changes fold by fold.
@@ -945,7 +945,7 @@ plot_portfolio_cumulative_returns(bt_fea)
     square field keyed by asset is sliced on its label axis too, so measuring a subproblem and
     reading it out of the universe's distance matrix answer different questions.
   - A bare `PathLength()` ties the scale of a graph field to the sample, and the scale invariance
-    of [`ChordDist`](@ref) does not absorb a shift.
+    of [`ChordDistance`](@ref) does not absorb a shift.
   - No feature kind gave a lower risk or a higher Sharpe ratio out of sample than the returns-only
     distances on two data sets. The gain of a fixed taxonomy is a lower turnover.
 =#

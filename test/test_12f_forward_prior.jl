@@ -697,8 +697,8 @@ has no default: a silent `nothing` fallback cannot separate "this estimator adds
 residual block" from "the author forgot the method", and the second reading drops a
 residual block the covariance really carries.
 =#
-struct UndeclaredResidualPrior <: PO.AbstractLowOrderPriorEstimator_F end
-struct WrongShapeResidualPrior <: PO.AbstractLowOrderPriorEstimator_F end
+struct UndeclaredResidualPrior <: PO.AbstractLowOrderPriorEstimator_Factor end
+struct WrongShapeResidualPrior <: PO.AbstractLowOrderPriorEstimator_Factor end
 function PO.factor_residual_config(::WrongShapeResidualPrior)
     return (; ve = SimpleVariance())
 end

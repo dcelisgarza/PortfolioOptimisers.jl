@@ -49,7 +49,8 @@ end
     @testset "Kurtosis is the fourth moment of its cokurtosis, or its square root" begin
         m4 = mean(d .^ 4)
         @test factory(Kurtosis(), pr)(w) ≈ sqrt(m4)
-        for alg in (QuadRiskExpr(), SquaredSOCRiskExpr(), RSOCRiskExpr())
+        for alg in
+            (QuadraticRiskExpression(), SquaredSOCRiskExpression(), RSOCRiskExpression())
             @test factory(Kurtosis(; alg = alg), pr)(w) ≈ m4
         end
         # The divisor is `T`, and the moment is neither standardised nor an excess.
@@ -158,7 +159,7 @@ end
         @test isposdef(pr.V + 1e-12 * I)
         soc = factory(NegativeSkewness(), pr)(w)
         @test soc ≈ sqrt(dot(w, pr.V, w))
-        for alg in (QuadRiskExpr(), SquaredSOCRiskExpr())
+        for alg in (QuadraticRiskExpression(), SquaredSOCRiskExpression())
             @test factory(NegativeSkewness(; alg = alg), pr)(w) ≈ soc^2
         end
         # Smaller is better: the mirrored data have the opposite skew and a larger measure.
@@ -188,8 +189,8 @@ end
               mean(dw .^ 3, ow) / std(dw, ow; corrected = true, mean = 0)^3
         @test PO.bigger_is_better(ThirdCentralMoment(; ve = SimpleVariance()))
     end
-    @testset "The bound traits of Skewness rebuild a MaxRiskMeasureSettings" begin
-        s = Skewness(; settings = MaxRiskMeasureSettings(; scale = 0.5, lb = 1e-7))
+    @testset "The bound traits of Skewness rebuild a MaximisationRiskMeasureSettings" begin
+        s = Skewness(; settings = MaximisationRiskMeasureSettings(; scale = 0.5, lb = 1e-7))
         b = PO.bounds_risk_measure(s, 2e-7)
         @test (b.settings.lb, b.settings.scale, b.settings.rke) == (2e-7, 0.5, true)
         n = PO.no_bounds_risk_measure(s)
@@ -205,8 +206,8 @@ end
                                                settings = RiskMeasureSettings(;
                                                                               scale = 2.0)),
                                  sk = Skewness(;
-                                               settings = MaxRiskMeasureSettings(;
-                                                                                 scale = 0.5)),
+                                               settings = MaximisationRiskMeasureSettings(;
+                                                                                          scale = 0.5)),
                                  kt = Kurtosis(;
                                                settings = RiskMeasureSettings(;
                                                                               scale = 3.0)))
@@ -235,8 +236,8 @@ end
         lb = 1.2 * _m3_599(pr, ws)
         sl = _solve599(VarianceSkewKurtosis(;
                                             sk = Skewness(;
-                                                          settings = MaxRiskMeasureSettings(;
-                                                                                            lb = lb))))
+                                                          settings = MaximisationRiskMeasureSettings(;
+                                                                                                     lb = lb))))
         @test JuMP.value(sl.model[:sk_risk_1]) >= lb * (1 - 1e-6)
         @test _m3_599(pr, sl.w) < lb
         # Every single asset has a third moment above the floor, so the floor is feasible.
@@ -257,9 +258,9 @@ end
                                                 settings = RiskMeasureSettings(; ub = 1e-6,
                                                                                scale = 2.0)),
                                   sk = Skewness(;
-                                                settings = MaxRiskMeasureSettings(;
-                                                                                  lb = 1e-7,
-                                                                                  scale = 0.5)),
+                                                settings = MaximisationRiskMeasureSettings(;
+                                                                                           lb = 1e-7,
+                                                                                           scale = 0.5)),
                                   kt = Kurtosis(;
                                                 settings = RiskMeasureSettings(; ub = 1e-3)))
         nb = PO.no_bounds_risk_measure(rb)

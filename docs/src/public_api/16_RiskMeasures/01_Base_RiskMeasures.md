@@ -129,8 +129,8 @@ HierarchicalRiskMeasureSettings
 Scalariser
 scalarise
 SumScalariser
-MaxScalariser
-MinScalariser
+MaximumScalariser
+MinimumScalariser
 LogSumExpScalariser
 FrontierBoundEstimator
 LinearBound

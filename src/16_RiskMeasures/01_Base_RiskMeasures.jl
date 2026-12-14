@@ -391,7 +391,7 @@ The form exists exactly when the value of the measure is a function of the serie
     [`MedianAbsoluteDeviation`](@ref) and [`ThirdCentralMoment`](@ref), answers `true` when
     its target does not read the weights.
     That is the case when `mu` is `nothing`, a scalar or a centring function. A per-asset
-    `mu`, a `VecNum` or a `VecScalar`, reduces as `dot(w, mu)` and needs the weights that the
+    `mu`, a `VecNum` or a `VectorScalar`, reduces as `dot(w, mu)` and needs the weights that the
     series no longer carries, so the answer is `false`.
   - A [`WeightsInput`](@ref) measure, such as [`Variance`](@ref), [`Skewness`](@ref) and
     [`Kurtosis`](@ref), a tracking measure and a composite that carries a variance, such as
@@ -871,7 +871,7 @@ To implement a new concrete settings type, subtype `AbstractRiskMeasureSettings`
 
 ## Optional field
 
-  - A bound field. [`RiskMeasureSettings`](@ref) names it `ub` and bounds the expression from above; [`MaxRiskMeasureSettings`](@ref) names it `lb` and bounds it from below. [`HierarchicalRiskMeasureSettings`](@ref) has none, because a clustering optimiser builds no model to bound.
+  - A bound field. [`RiskMeasureSettings`](@ref) names it `ub` and bounds the expression from above; [`MaximisationRiskMeasureSettings`](@ref) names it `lb` and bounds it from below. [`HierarchicalRiskMeasureSettings`](@ref) has none, because a clustering optimiser builds no model to bound.
 
 # Related
 
@@ -885,13 +885,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for risk measure settings used in JuMP-based optimisation routines.
 
-Every concrete settings type that a `JuMP` optimisation reads subtypes `JuMPRiskMeasureSettings`. [`RiskMeasureSettings`](@ref) and [`MaxRiskMeasureSettings`](@ref) are the two that the library defines.
+Every concrete settings type that a `JuMP` optimisation reads subtypes `JuMPRiskMeasureSettings`. [`RiskMeasureSettings`](@ref) and [`MaximisationRiskMeasureSettings`](@ref) are the two that the library defines.
 
 # Related
 
   - [`AbstractRiskMeasureSettings`](@ref)
   - [`RiskMeasureSettings`](@ref)
-  - [`MaxRiskMeasureSettings`](@ref)
+  - [`MaximisationRiskMeasureSettings`](@ref)
 """
 abstract type JuMPRiskMeasureSettings <: AbstractRiskMeasureSettings end
 """
@@ -1240,7 +1240,7 @@ RiskMeasureSettings
   - [`RiskMeasure`](@ref)
   - [`Frontier`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
-  - [`MaxRiskMeasureSettings`](@ref)
+  - [`MaximisationRiskMeasureSettings`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 
 # References
@@ -1365,7 +1365,7 @@ Section 4.7.4 of [boydvandenberghe2004](@cite) states the weighted sum as a scal
 A scalariser is read at two levels, and they are not equally permissive.
 
   - **The model level.** A `JuMP` optimiser builds the aggregation into the model as an expression, so the strategy must have a convex form. [`NonHierarchicalScalariser`](@ref) and [`HierarchicalScalariser`](@ref) separate the strategies on this property. The two subtypes name the **consumers** that can build a strategy, not a property of the number it gives. `JuMPOptimiser.sca` is bounded to `NonHierarchicalScalariser`, so it refuses the hierarchical half. The clustering optimisers compute the risk of each cluster separately and accept either half.
-  - **The value level.** [`expected_risk`](@ref) and the readers around it evaluate the measures first and combine the **numbers** they give. Nothing convex is built, so no strategy is refused for its form. Every `sca` keyword and every `sca` result field at this level is bounded to [`Scalariser`](@ref), and **all four scalarisers are admitted**, [`MinScalariser`](@ref) included.
+  - **The value level.** [`expected_risk`](@ref) and the readers around it evaluate the measures first and combine the **numbers** they give. Nothing convex is built, so no strategy is refused for its form. Every `sca` keyword and every `sca` result field at this level is bounded to [`Scalariser`](@ref), and **all four scalarisers are admitted**, [`MinimumScalariser`](@ref) included.
 
 So a `HierarchicalScalariser` on a value-level call is correct. The word "hierarchical" in the name of the subtype says which estimators accept the strategy, not where its number has a meaning.
 
@@ -1377,7 +1377,7 @@ Every strategy below is a **weighted** aggregation, and it reads its weights fro
 
 [`SumScalariser`](@ref) builds an expression, so it adds no gap of its own. `model[:risk]` is the sum of the entries of `risk_vec` whatever the objective is. The other two build a **variable** that the aggregation bounds from below, and a minimising objective pulls the variable down onto the aggregation. Under [`MaximumReturn`](@ref) nothing pulls, so `model[:risk]` reports an upper bound of the aggregation. Read the exact figure back with [`expected_risk`](@ref).
 
-An entry of `risk_vec` is exact only when the model of its own measure is exact. Most measures enter through an epigraph variable, and [`Variance`](@ref) under its default [`SquaredSOCRiskExpr`](@ref) is one of them. Under [`MaximumReturn`](@ref) that variable also stands above the value of its measure. So [`SumScalariser`](@ref) reports an upper bound there too, unless every measure has an exact expression, as [`Variance`](@ref) under [`QuadRiskExpr`](@ref) has.
+An entry of `risk_vec` is exact only when the model of its own measure is exact. Most measures enter through an epigraph variable, and [`Variance`](@ref) under its default [`SquaredSOCRiskExpression`](@ref) is one of them. Under [`MaximumReturn`](@ref) that variable also stands above the value of its measure. So [`SumScalariser`](@ref) reports an upper bound there too, unless every measure has an exact expression, as [`Variance`](@ref) under [`QuadraticRiskExpression`](@ref) has.
 
 The bound that the model **enforces** does not change. An `ub` on the aggregate constrains the variable, and the variable stands above the aggregation, so the aggregation satisfies the bound too. Only the reported figure stands above the aggregation, and [`expected_risk`](@ref) gives the exact figure.
 
@@ -1429,7 +1429,7 @@ The split names a **consumer**, not a property of the number. It does not restri
 # Related
 
   - [`SumScalariser`](@ref)
-  - [`MaxScalariser`](@ref)
+  - [`MaximumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
   - [`Scalariser`](@ref)
   - [`HierarchicalScalariser`](@ref)
@@ -1446,7 +1446,7 @@ The split names a **consumer**, not a property of the number. The value level ev
 
 # Related
 
-  - [`MinScalariser`](@ref)
+  - [`MinimumScalariser`](@ref)
   - [`Scalariser`](@ref)
   - [`NonHierarchicalScalariser`](@ref)
 """
@@ -1476,8 +1476,8 @@ Where:
 # Related
 
   - [`Scalariser`](@ref)
-  - [`MaxScalariser`](@ref)
-  - [`MinScalariser`](@ref)
+  - [`MaximumScalariser`](@ref)
+  - [`MinimumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
@@ -1525,7 +1525,7 @@ $(val_dict[:relax])
 
   - [`Scalariser`](@ref)
   - [`SumScalariser`](@ref)
-  - [`MinScalariser`](@ref)
+  - [`MinimumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
@@ -1535,7 +1535,7 @@ $(val_dict[:relax])
 
   - $(ref_dict[:diamondboyd2016]) `cvxpy.transforms.scalarize.max`. $(ref_dict[:no_original_source])
 """
-struct MaxScalariser <: NonHierarchicalScalariser end
+struct MaximumScalariser <: NonHierarchicalScalariser end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1543,7 +1543,7 @@ Reports the smallest of the scaled risk measures, so the aggregate is the mildes
 
 This library adds it. The source family has a weighted sum, a maximum and a log-sum-exp, and no minimum. A clustering optimisation computes the risk of each cluster separately, so a different measure can be the smallest in each cluster.
 
-It is the one [`HierarchicalScalariser`](@ref), because the minimisation of a minimum is not convex and a `JuMP` optimiser cannot build it. That restriction applies to the **model** only. At the value level the measures are already numbers, so every `sca` keyword and every `sca` result field there admits `MinScalariser`, as it admits the other three.
+It is the one [`HierarchicalScalariser`](@ref), because the minimisation of a minimum is not convex and a `JuMP` optimiser cannot build it. That restriction applies to the **model** only. At the value level the measures are already numbers, so every `sca` keyword and every `sca` result field there admits `MinimumScalariser`, as it admits the other three.
 
 # Mathematical definition
 
@@ -1564,12 +1564,12 @@ Where:
 
   - [`Scalariser`](@ref)
   - [`SumScalariser`](@ref)
-  - [`MaxScalariser`](@ref)
+  - [`MaximumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
 """
-struct MinScalariser <: HierarchicalScalariser end
+struct MinimumScalariser <: HierarchicalScalariser end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1622,7 +1622,7 @@ $(val_dict[:relax])
   - The bounded quantity is `risk`, the free variable [`scalarise_risk_expression!`](@ref) creates for this strategy. The rows `u_risk_lse` and `risk_lse` state the exponential-cone form of the log-sum-exp, which holds `model[:risk]` at or **above** the smoothed maximum.
   - The bound is tight while the objective pulls `risk` down, which a minimum-risk objective does. Under [`MaximumReturn`](@ref) nothing pulls, and `model[:risk]` is then an upper bound.
   - A tight bound holds the smoothed maximum, not the maximum. The gap to the maximum is at most ``\\log N / \\gamma``, and it is equal to that value when all ``N`` scaled measures are equal. The gap closes as ``\\gamma`` grows, and as one measure exceeds the others by more than a few multiples of ``1 / \\gamma``.
-  - An `ub` on the aggregate is unaffected, on the terms [`MaxScalariser`](@ref) states. Read the exact figure back with [`expected_risk`](@ref).
+  - An `ub` on the aggregate is unaffected, on the terms [`MaximumScalariser`](@ref) states. Read the exact figure back with [`expected_risk`](@ref).
 
 # Fields
 
@@ -1652,8 +1652,8 @@ LogSumExpScalariser
 
   - [`Scalariser`](@ref)
   - [`SumScalariser`](@ref)
-  - [`MaxScalariser`](@ref)
-  - [`MinScalariser`](@ref)
+  - [`MaximumScalariser`](@ref)
+  - [`MinimumScalariser`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`scalarise_risk_expression!`](@ref)
@@ -1738,7 +1738,7 @@ The combining rules are:
 
   - [`SumScalariser`](@ref) and `nothing`: slot-wise sum of all values. `f` is expected to include the measure's `settings.scale` weight in its result. `nothing` is the default of every `sca` field and keyword, and it gives the sum.
 
-  - [`MaxScalariser`](@ref)/[`MinScalariser`](@ref):
+  - [`MaximumScalariser`](@ref)/[`MinimumScalariser`](@ref):
 
       + `by === nothing`: slot-wise (elementwise) maximum/minimum across values.
       + `by` given: returns the one `f` result whose `by(result)` is the largest or the smallest. A tie keeps the earliest result.
@@ -1749,7 +1749,7 @@ The combining rules are:
 
  1. Start the accumulator `acc` at `nothing`, and the winning key `k` at `nothing` beside it. [`LogSumExpScalariser`](@ref) starts neither, and takes steps 5 and 6 instead.
  2. Apply `f` to each element of `itr` in turn, giving `v`.
- 3. Fold `v` into `acc` through the branch that `sca` selects. [`SumScalariser`](@ref) takes `scalarise_combine(+, acc, v)`. [`MaxScalariser`](@ref) and [`MinScalariser`](@ref) take `scalarise_combine(max, acc, v)` and `scalarise_combine(min, acc, v)` while `by` is `nothing`.
+ 3. Fold `v` into `acc` through the branch that `sca` selects. [`SumScalariser`](@ref) takes `scalarise_combine(+, acc, v)`. [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref) take `scalarise_combine(max, acc, v)` and `scalarise_combine(min, acc, v)` while `by` is `nothing`.
  4. Given a `by`, read the key `ki = by(v)` in place of step 3, and take `v` and `ki` as the new `acc` and `k` when `ki` beats the `k` already held. A tie keeps the earlier element.
  5. Under [`LogSumExpScalariser`](@ref), apply `f` to every element of `itr`, scale each result by `sca.gamma` with [`scalarise_map`](@ref), and collect them into `vs`.
  6. Reduce `vs` slot-wise with [`scalarise_logsumexp`](@ref), and divide the reduction by `sca.gamma` with [`scalarise_map`](@ref).
@@ -1760,7 +1760,7 @@ The combining rules are:
   - `f`: Per-element evaluation closure, applied to each element of `itr`.
   - `sca`: Scalarisation strategy. `nothing` gives the rule of [`SumScalariser`](@ref).
   - `itr`: Iterable of risk measures (or `pairs` of them, when `f` needs the index).
-  - `by`: Optional selection key for `MaxScalariser`/`MinScalariser`; ignored by the other scalarisers.
+  - `by`: Optional selection key for `MaximumScalariser`/`MinimumScalariser`; ignored by the other scalarisers.
 
 # Returns
 
@@ -1781,7 +1781,7 @@ function scalarise(f, ::Option{<:SumScalariser}, itr; by = nothing)
     end
     return acc
 end
-function scalarise(f, ::MaxScalariser, itr; by = nothing)
+function scalarise(f, ::MaximumScalariser, itr; by = nothing)
     acc, k = nothing, nothing
     for el in itr
         v = f(el)
@@ -1796,7 +1796,7 @@ function scalarise(f, ::MaxScalariser, itr; by = nothing)
     end
     return acc
 end
-function scalarise(f, ::MinScalariser, itr; by = nothing)
+function scalarise(f, ::MinimumScalariser, itr; by = nothing)
     acc, k = nothing, nothing
     for el in itr
         v = f(el)
@@ -1832,8 +1832,8 @@ A score reduces numbers that are already computed, so it needs no convex form an
 const Sca_VecToScaM = Union{Scalariser, VectorToScalarMeasure, Function}
 """
     nothing_scalar_array_selector(risk_variable::Nothing, prior_variable::Nothing)
-    nothing_scalar_array_selector(risk_variable::Num_ArrNum_VecScalar_DynWeights, ::Any)
-    nothing_scalar_array_selector(risk_variable::Nothing, prior_variable::Num_ArrNum_VecScalar_DynWeights)
+    nothing_scalar_array_selector(risk_variable::Num_ArrNum_VectorScalar_DynWeights, ::Any)
+    nothing_scalar_array_selector(risk_variable::Nothing, prior_variable::Num_ArrNum_VectorScalar_DynWeights)
 
 Select the value that a risk measure states, or fall back to the value of a prior result when the measure states none.
 
@@ -1856,12 +1856,12 @@ Select the value that a risk measure states, or fall back to the value of a prio
 function nothing_scalar_array_selector(::Nothing, ::Nothing)
     return nothing
 end
-function nothing_scalar_array_selector(risk_variable::Num_ArrNum_VecScalar_DynWeights,
+function nothing_scalar_array_selector(risk_variable::Num_ArrNum_VectorScalar_DynWeights,
                                        ::Any)
     return risk_variable
 end
 function nothing_scalar_array_selector(::Nothing,
-                                       prior_variable::Num_ArrNum_VecScalar_DynWeights)
+                                       prior_variable::Num_ArrNum_VectorScalar_DynWeights)
     return prior_variable
 end
 """
@@ -1917,7 +1917,7 @@ const DeferredQuantity = Union{AbstractExpectedReturnsEstimator,
                                StatsBase.CovarianceEstimator, CoskewnessEstimator,
                                CokurtosisEstimator, AbstractPriorEstimator}
 """
-    const MuSlot = Union{Num_VecNum_VecScalar, AbstractExpectedReturnsEstimator, AbstractPriorEstimator}
+    const MuSlot = Union{Num_VecNum_VectorScalar, AbstractExpectedReturnsEstimator, AbstractPriorEstimator}
 
 Field bound for an expected-returns slot: the value itself, or the Estimator that computes it. See [`DeferredQuantity`](@ref).
 
@@ -1926,7 +1926,7 @@ Field bound for an expected-returns slot: the value itself, or the Estimator tha
   - [`DeferredQuantity`](@ref)
   - [`resolve_slot`](@ref)
 """
-const MuSlot = Union{Num_VecNum_VecScalar, AbstractExpectedReturnsEstimator,
+const MuSlot = Union{Num_VecNum_VectorScalar, AbstractExpectedReturnsEstimator,
                      AbstractPriorEstimator}
 """
     const SigmaSlot = Union{MatNum, StatsBase.CovarianceEstimator, AbstractPriorEstimator}
@@ -2868,7 +2868,7 @@ function no_risk_expr_risk_measure end
 
 Return a copy of risk measure `r` with its bound set to `ub`.
 
-Generic function extended by concrete risk measure types. The bound is the `ub` of a [`RiskMeasureSettings`](@ref), and the `lb` of a [`MaxRiskMeasureSettings`](@ref). A [`HierarchicalRiskMeasure`](@ref) and a [`NonOptimisationRiskMeasure`](@ref) return unchanged.
+Generic function extended by concrete risk measure types. The bound is the `ub` of a [`RiskMeasureSettings`](@ref), and the `lb` of a [`MaximisationRiskMeasureSettings`](@ref). A [`HierarchicalRiskMeasure`](@ref) and a [`NonOptimisationRiskMeasure`](@ref) return unchanged.
 
 # Related
 
@@ -2880,7 +2880,7 @@ Generic function extended by concrete risk measure types. The bound is the `ub` 
 function bounds_risk_measure end
 
 export Frontier, RiskMeasureSettings, HierarchicalRiskMeasureSettings, SumScalariser,
-       MaxScalariser, MinScalariser, LogSumExpScalariser, expected_risk,
+       MaximumScalariser, MinimumScalariser, LogSumExpScalariser, expected_risk,
        expected_risk_from_returns, RiskMeasure, HierarchicalRiskMeasure, SquareRootBound,
        LinearBound, SquaredBound
 # The verbs the `# Interfaces` sections of `RiskMeasure` and `HierarchicalRiskMeasure` name

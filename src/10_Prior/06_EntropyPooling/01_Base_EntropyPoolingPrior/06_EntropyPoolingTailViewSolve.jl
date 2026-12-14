@@ -687,7 +687,7 @@ $(DocStringExtensions.FIELDS)
   - [`ep_evar`](@ref)
   - [`ep_evar_anchor`](@ref)
 """
-@concrete struct EvarDualMinimum
+@concrete struct EntropicValueatRiskDualMinimum
     """
     `evar`: The sample entropic value at risk.
     """
@@ -713,7 +713,7 @@ $(DocStringExtensions.FIELDS)
   - [`ep_rlvar_shift`](@ref)
   - [`ep_rlvar`](@ref)
 """
-@concrete struct RlvarShiftMinimum
+@concrete struct RelativisticValueatRiskShiftMinimum
     """
     `risk`: The smallest value of the objective over the shift.
     """
@@ -739,7 +739,7 @@ $(DocStringExtensions.FIELDS)
   - [`ep_rlvar`](@ref)
   - [`ep_rlvar_anchor`](@ref)
 """
-@concrete struct RlvarPrimalMinimum
+@concrete struct RelativisticValueatRiskPrimalMinimum
     """
     `rlvar`: The sample relativistic value at risk.
     """
@@ -767,9 +767,9 @@ $(DocStringExtensions.FIELDS)
 # Related
 
   - [`ep_evar_anchor`](@ref)
-  - [`EvarDualMinimum`](@ref)
+  - [`EntropicValueatRiskDualMinimum`](@ref)
 """
-@concrete struct EvarAnchor
+@concrete struct EntropicValueatRiskAnchor
     """
     `z`: The dual variable of the posterior.
     """
@@ -793,9 +793,9 @@ $(DocStringExtensions.FIELDS)
 # Related
 
   - [`ep_rlvar_anchor`](@ref)
-  - [`RlvarPrimalMinimum`](@ref)
+  - [`RelativisticValueatRiskPrimalMinimum`](@ref)
 """
-@concrete struct RlvarAnchor
+@concrete struct RelativisticValueatRiskAnchor
     """
     `t`: The shift of the posterior.
     """

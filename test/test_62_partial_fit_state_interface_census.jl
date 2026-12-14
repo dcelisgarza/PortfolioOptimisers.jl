@@ -180,10 +180,11 @@ every asset in the universe and so has no exact slice.
 const NO_VIEW_HOSTS = (ExpWeightedExpectedReturns, ExpWeightedVariance,
                        ExpWeightedCovariance, RegimeAdjustedExpWeightedVariance,
                        RegimeAdjustedExpWeightedCovariance, PricesToReturns, PriceGapFill,
-                       MissingDataFilter, PriceJumpFilter, RollingLogReturn, EWMean,
-                       EWVolumeRatio, DaysToCover, GrowthRate, ChangeToScale,
-                       ChangeInIntensity, EWVolatility, EWResidualVolatility, EWBeta,
-                       EWMacroSensitivity, EWDownsideBeta)
+                       MissingDataFilter, PriceJumpFilter, RollingLogReturn,
+                       ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover, GrowthRate,
+                       ChangeToScale, ChangeInIntensity, ExpWeightedVolatility,
+                       ExpWeightedResidualVolatility, ExpWeightedBeta,
+                       ExpWeightedMacroSensitivity, ExpWeightedDownsideBeta)
 
 # Hosts whose `port_opt_view` refuses outright, so a cache never travels a view of them. A
 # `Pipeline`'s asset universe is fitted state, which ADR 0028 says a view cannot select. The
@@ -209,10 +210,12 @@ const UNVIEWED_STATES = (po.ExpWeightedExpectedReturnsState => ExpWeightedExpect
                          po.MissingDataFilterState => MissingDataFilter,
                          po.PriceJumpFilterState => PriceJumpFilter,
                          po.RollingLogReturnState => RollingLogReturn,
-                         po.EWMeanState => EWMean, po.LagDescriptorState => GrowthRate,
-                         po.EWVolatilityState => EWVolatility, po.EWBetaState => EWBeta,
-                         po.EWMacroSensitivityState => EWMacroSensitivity,
-                         po.EWDownsideBetaState => EWDownsideBeta)
+                         po.ExpWeightedMeanState => ExpWeightedMean,
+                         po.LagDescriptorState => GrowthRate,
+                         po.ExpWeightedVolatilityState => ExpWeightedVolatility,
+                         po.ExpWeightedBetaState => ExpWeightedBeta,
+                         po.ExpWeightedMacroSensitivityState => ExpWeightedMacroSensitivity,
+                         po.ExpWeightedDownsideBetaState => ExpWeightedDownsideBeta)
 
 # ------------------------------------------------------------------------------ the census
 

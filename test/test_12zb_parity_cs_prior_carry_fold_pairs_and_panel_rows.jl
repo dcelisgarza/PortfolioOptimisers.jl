@@ -420,7 +420,8 @@ end
                    "reversal" => CompositeExposure(; descriptors = [Reversal()]),
                    "value" => CompositeExposure(; descriptors = [BookToPrice()]),
                    "industry" => OneHotExposure(; field = "industry", family = "industry")]
-        ew = vcat(bounded, ["beta" => CompositeExposure(; descriptors = [EWMarketBeta()])])
+        ew = vcat(bounded,
+                  ["beta" => CompositeExposure(; descriptors = [ExpWeightedMarketBeta()])])
         # A step computes the exposures of its rows alone, each from the rows that its member
         # reads (#1563). A derived member reads the rows of its source that the step computes.
         derived = vcat(bounded,

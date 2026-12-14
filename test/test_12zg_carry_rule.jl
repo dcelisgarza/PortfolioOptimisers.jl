@@ -22,7 +22,7 @@ end
 
 # A user factor prior that folds: it wraps a prior, and states `carry_folds` beside the fold and
 # the read with no data (#1595).
-struct CarryRuleUserPrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct CarryRuleUserPrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     pe::P
 end
 function PortfolioOptimisers.prior(pe::CarryRuleUserPrior, X::PortfolioOptimisers.MatNum,
@@ -40,7 +40,7 @@ function PortfolioOptimisers.carry_folds(pe::CarryRuleUserPrior)
     return PortfolioOptimisers.carry_folds(pe.pe)
 end
 # The same prior with no `carry_folds`, so the carry refits it.
-struct NoCarryUserPrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct NoCarryUserPrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     pe::P
 end
 function PortfolioOptimisers.prior(pe::NoCarryUserPrior, X::PortfolioOptimisers.MatNum,
@@ -103,14 +103,14 @@ end
     end
 
     @testset "FoldOnly refuses each part that grows in the constructor, and names it" begin
-        # `EWMarketBeta` folds from a state since #1608, so it no longer makes the carry grow.
+        # `ExpWeightedMarketBeta` folds from a state since #1608, so it no longer makes the carry grow.
         beta = vcat(base.factors,
-                    ["beta" => CompositeExposure(; descriptors = [EWMarketBeta()])])
+                    ["beta" => CompositeExposure(; descriptors = [ExpWeightedMarketBeta()])])
         @test isa(CrossSectionalFactorPrior(; base..., factors = beta, carry = FoldOnly()),
                   CrossSectionalFactorPrior)
         cases = [(; factors = user) => "the factor \"user\" (CompositeExposure) has no finite look-back",
                  grid_config("FcTarget", rd) => "the Return Forecast `rfe` (TargetReturnForecast) has no fold of its rows",
-                 # A user Descriptor states no look-back and carries no state. `EWMomentum`
+                 # A user Descriptor states no look-back and carries no state. `ExpWeightedMomentum`
                  # folds from a state since #1586, so it no longer makes the carry grow.
                  (; ofit = UnadjustedForecast(), rfe = ExpWeightedReturnForecast(; scores = DescriptorScores(; descriptors = [CarryRuleUserDescriptor("style1")]), half_life = 10.0)) => "the Return Forecast `rfe` (ExpWeightedReturnForecast) has no finite look-back",
                  (; ve = wv) => "`ve` (WindowedVariance) does not fold",

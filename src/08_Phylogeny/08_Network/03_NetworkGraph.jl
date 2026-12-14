@@ -91,7 +91,7 @@ A consumer that follows a path must first dispatch on `nte.alg`. A shortest path
 
 The methods that take `alg` take the quantity that selects the edges. It is the distance on the tree branch and the similarity on the PMFG branch. The methods that take `nte` compute that quantity from `X`, and pass it on. The same dispatch selects the branch in both cases, so the polarity above belongs to the algorithm and not to the entry point.
 
-The methods that take `alg` are for a caller that already holds that matrix. [`clusterise`](@ref) is such a caller. It needs `D` and `S` for its sum of powers and for the [`Clusters`](@ref) that it returns. A second derivation here computes the same correlation two times. Under [`VariationInfoDistance`](@ref), the derivation is `98%` of the run time of `clusterise`, so a second one almost doubles it.
+The methods that take `alg` are for a caller that already holds that matrix. [`clusterise`](@ref) is such a caller. It needs `D` and `S` for its sum of powers and for the [`Clusters`](@ref) that it returns. A second derivation here computes the same correlation two times. Under [`VariationOfInformationDistance`](@ref), the derivation is `98%` of the run time of `clusterise`, so a second one almost doubles it.
 
 # The weights
 

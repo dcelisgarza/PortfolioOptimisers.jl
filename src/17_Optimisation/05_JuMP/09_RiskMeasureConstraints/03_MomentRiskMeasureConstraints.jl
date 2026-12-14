@@ -4,7 +4,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Compute the target return used as the reference level for lower/upper moment risk constraints.
 
 Dispatches on the type of `r.mu`: when `nothing`, uses the prior mean vector `mu`; when a
-`VecNum`, uses `r.mu`; when a `VecScalar`, combines the vector and scalar parts with `k`;
+`VecNum`, uses `r.mu`; when a `VectorScalar`, combines the vector and scalar parts with `k`;
 when a scalar `Number`, scales it by `k`.
 
 A per-asset target (the first three) is a gross expected return, and the series it centres is
@@ -46,8 +46,8 @@ function calc_risk_constraint_target(model::JuMP.Model,
     return tgt
 end
 function calc_risk_constraint_target(model::JuMP.Model,
-                                     r::LoHiOrderMoment{<:Any, <:Any, <:VecScalar, <:Any},
-                                     w::VecNum, ::Any, k)
+                                     r::LoHiOrderMoment{<:Any, <:Any, <:VectorScalar,
+                                                        <:Any}, w::VecNum, ::Any, k)
     tgt = LinearAlgebra.dot(w, r.mu.v) + r.mu.s * k
     add_fees_to_ret!(model, tgt, true)
     return tgt
@@ -213,9 +213,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Build the second-moment risk JuMP expression in one of four encodings.
 
-The `QuadRiskExpr` overload encodes variance as a quadratic dot product. The `RSOCRiskExpr`
-overload uses a rotated second-order cone to encode the squared norm. The `SquaredSOCRiskExpr`
-overload squares an existing SOC variable. The `SOCRiskExpr` overload returns the SOC
+The `QuadraticRiskExpression` overload encodes variance as a quadratic dot product. The `RSOCRiskExpression`
+overload uses a rotated second-order cone to encode the squared norm. The `SquaredSOCRiskExpression`
+overload squares an existing SOC variable. The `SOCRiskExpression` overload returns the SOC
 variable directly (standard deviation form). All methods return the risk expression and a
 scaling factor.
 
@@ -242,17 +242,18 @@ scaling factor.
   - [`set_risk_constraints!`](@ref)
   - [`second_moment_bound_val`](@ref)
 """
-function set_second_moment_risk!(model::JuMP.Model, ::QuadRiskExpr, i::Any, factor::Number,
-                                 second_moment, args...; prefix::Symbol = Symbol(""))
+function set_second_moment_risk!(model::JuMP.Model, ::QuadraticRiskExpression, i::Any,
+                                 factor::Number, second_moment, args...;
+                                 prefix::Symbol = Symbol(""))
     return state_set!(model, prefix, :second_moment_risk_, i,
                       JuMP.@expression(model,
                                        factor *
                                        LinearAlgebra.dot(second_moment, second_moment))),
            sqrt(factor)
 end
-function set_second_moment_risk!(model::JuMP.Model, ::RSOCRiskExpr, i::Any, factor::Number,
-                                 second_moment, namet::Symbol, namec::Symbol, args...;
-                                 prefix::Symbol = Symbol(""))
+function set_second_moment_risk!(model::JuMP.Model, ::RSOCRiskExpression, i::Any,
+                                 factor::Number, second_moment, namet::Symbol,
+                                 namec::Symbol, args...; prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
     tsecond_moment = state_set!(model, prefix, namet, i, JuMP.@variable(model))
     state_set!(model, prefix, namec, i,
@@ -263,16 +264,16 @@ function set_second_moment_risk!(model::JuMP.Model, ::RSOCRiskExpr, i::Any, fact
     return state_set!(model, prefix, :second_moment_risk_, i,
                       JuMP.@expression(model, factor * tsecond_moment)), sqrt(factor)
 end
-function set_second_moment_risk!(model::JuMP.Model, ::SquaredSOCRiskExpr, i::Any,
+function set_second_moment_risk!(model::JuMP.Model, ::SquaredSOCRiskExpression, i::Any,
                                  factor::Number, second_moment, namet::Symbol,
                                  namec::Symbol, tsecond_moment::JuMP.AbstractJuMPScalar;
                                  prefix::Symbol = Symbol(""))
     return state_set!(model, prefix, :second_moment_risk_, i,
                       JuMP.@expression(model, factor * tsecond_moment^2)), sqrt(factor)
 end
-function set_second_moment_risk!(model::JuMP.Model, ::SOCRiskExpr, i::Any, factor::Number,
-                                 second_moment, namet::Symbol, namec::Symbol,
-                                 tsecond_moment::JuMP.AbstractJuMPScalar;
+function set_second_moment_risk!(model::JuMP.Model, ::SOCRiskExpression, i::Any,
+                                 factor::Number, second_moment, namet::Symbol,
+                                 namec::Symbol, tsecond_moment::JuMP.AbstractJuMPScalar;
                                  prefix::Symbol = Symbol(""))
     factor = sqrt(factor)
     return state_set!(model, prefix, :second_moment_risk_, i,
@@ -283,14 +284,14 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Convert an upper-bound value to the appropriate scale for the second-moment bounding variable.
 
-Scales `ub` by `inv(factor)` and, when the formulation is not `SOCRiskExpr`, applies a
+Scales `ub` by `inv(factor)` and, when the formulation is not `SOCRiskExpression`, applies a
 square-root transformation to convert from variance to standard-deviation units. Returns
 `nothing` when `ub` is `nothing`. A `Frontier` and a [`TrackedRiskBound`](@ref) take the
 scale and the transformation as their `factor` and their `bound`.
 
 # Arguments
 
-  - `alg::SecondMomentFormulation`: Second-moment risk formulation (e.g. `SOCRiskExpr`).
+  - `alg::SecondMomentFormulation`: Second-moment risk formulation (e.g. `SOCRiskExpression`).
   - `ub`: Upper bound value (scalar, vector, `Frontier`, [`TrackedRiskBound`](@ref), or `nothing`).
   - `factor::Number`: Variance correction factor.
 
@@ -305,14 +306,14 @@ scale and the transformation as their `factor` and their `bound`.
 function second_moment_bound_val(::SecondMomentFormulation, ub::Frontier, factor::Number)
     return Frontier(ub.N, inv(factor), SquareRootBound())
 end
-function second_moment_bound_val(::SOCRiskExpr, ub::Frontier, factor::Number)
+function second_moment_bound_val(::SOCRiskExpression, ub::Frontier, factor::Number)
     return Frontier(ub.N, inv(factor), LinearBound())
 end
 function second_moment_bound_val(::SecondMomentFormulation, ub::TrackedRiskBound,
                                  factor::Number)
     return TrackedRiskBound(ub, inv(factor), SquareRootBound())
 end
-function second_moment_bound_val(::SOCRiskExpr, ub::TrackedRiskBound, factor::Number)
+function second_moment_bound_val(::SOCRiskExpression, ub::TrackedRiskBound, factor::Number)
     return TrackedRiskBound(ub, inv(factor), LinearBound())
 end
 function second_moment_bound_val(::SecondMomentFormulation, ub::VecNum, factor::Number)
@@ -321,10 +322,10 @@ end
 function second_moment_bound_val(::SecondMomentFormulation, ub::Number, factor::Number)
     return inv(factor) * sqrt(ub)
 end
-function second_moment_bound_val(::SOCRiskExpr, ub::VecNum, factor::Number)
+function second_moment_bound_val(::SOCRiskExpression, ub::VecNum, factor::Number)
     return inv(factor) * ub
 end
-function second_moment_bound_val(::SOCRiskExpr, ub::Number, factor::Number)
+function second_moment_bound_val(::SOCRiskExpression, ub::Number, factor::Number)
     return inv(factor) * ub
 end
 function second_moment_bound_val(::Any, ::Nothing, ::Any)

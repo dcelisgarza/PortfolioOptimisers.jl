@@ -32,8 +32,8 @@ julia> PortfolioOptimisers.half_life_decay(2.0)
 
   - [`half_life_min_obs`](@ref)
   - [`decay_half_life`](@ref)
-  - [`EWMean`](@ref)
-  - [`EWVolatility`](@ref)
+  - [`ExpWeightedMean`](@ref)
+  - [`ExpWeightedVolatility`](@ref)
 """
 function half_life_decay(half_life::Real, sym::Sym_Str = :half_life)::Real
     assert_nonempty_gt0_finite_val(half_life, sym)
@@ -72,8 +72,8 @@ julia> PortfolioOptimisers.half_life_min_obs(0.5)
 # Related
 
   - [`half_life_decay`](@ref)
-  - [`EWMean`](@ref)
-  - [`EWVolatility`](@ref)
+  - [`ExpWeightedMean`](@ref)
+  - [`ExpWeightedVolatility`](@ref)
 """
 function half_life_min_obs(half_life::Real, sym::Sym_Str = :half_life)::Int
     assert_nonempty_gt0_finite_val(half_life, sym)
@@ -101,8 +101,8 @@ A decay of one keeps the full weight of every past observation, and a decay at o
 # Related
 
   - [`half_life_decay`](@ref)
-  - [`EWMean`](@ref)
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedMean`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`DaysToCover`](@ref)
 """
 function assert_ew_decay(decay::Real)::Nothing
@@ -117,7 +117,7 @@ end
 
 Run the exponentially weighted mean recursion down each column of a matrix.
 
-This is the one recursion every exponentially weighted mean Descriptor shares, so the three archetypes of this file differ only in the matrix they build before they call it. Each asset carries its own state and its own count of valid observations. An active cell that is not finite advances neither. The state holds there, and the recursion neither restarts nor reads the cell as a zero. An inactive cell restarts the asset: its state and its count go back to zero, and the cell is not read. An asset that is delisted and listed again therefore starts a fresh recursion, as the variance of [`EWVolatility`](@ref) and the regression of [`EWBeta`](@ref) do.
+This is the one recursion every exponentially weighted mean Descriptor shares, so the three archetypes of this file differ only in the matrix they build before they call it. Each asset carries its own state and its own count of valid observations. An active cell that is not finite advances neither. The state holds there, and the recursion neither restarts nor reads the cell as a zero. An inactive cell restarts the asset: its state and its count go back to zero, and the cell is not read. An asset that is delisted and listed again therefore starts a fresh recursion, as the variance of [`ExpWeightedVolatility`](@ref) and the regression of [`ExpWeightedBeta`](@ref) do.
 
 # Mathematical definition
 
@@ -177,8 +177,8 @@ julia> PortfolioOptimisers.ew_mean_series([1.0; 3.0; 4.0; 5.0;;], [true; false; 
 
 # Related
 
-  - [`EWMean`](@ref)
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedMean`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`DaysToCover`](@ref)
   - [`ew_mean_series!`](@ref)
 """
@@ -193,7 +193,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Runs the recursion of [`ew_mean_series`](@ref) down each column of a matrix from a given state, and leaves the state after the last row in `s` and `n`.
 
-The batch call starts it from zeros, and a step of the carry fold from the state that [`EWMeanState`](@ref) carries. Both run the same arithmetic in the same order, so a folded row equals the batch call to the last bit.
+The batch call starts it from zeros, and a step of the carry fold from the state that [`ExpWeightedMeanState`](@ref) carries. Both run the same arithmetic in the same order, so a folded row equals the batch call to the last bit.
 
 # Arguments
 
@@ -216,7 +216,7 @@ The batch call starts it from zeros, and a step of the carry fold from the state
 # Related
 
   - [`ew_mean_series`](@ref)
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
 """
 function ew_mean_series!(s::AbstractVector{<:Real}, n::AbstractVector{<:Integer},
                          R::AbstractMatrix{<:Real}, amsk::AbstractMatrix{Bool}, decay::Real,
@@ -284,12 +284,12 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    EWMean(; decay::Real, min_obs::Integer, skip::Integer = 0,
+    ExpWeightedMean(; decay::Real, min_obs::Integer, skip::Integer = 0,
            exponentiate::Bool = false,
            debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
-           cache::Option{<:AbstractPartialFitState} = nothing) -> EWMean
+           cache::Option{<:AbstractPartialFitState} = nothing) -> ExpWeightedMean
 
-Keywords correspond to the struct's fields. `decay` and `min_obs` take no default, because they depend on the data frequency. [`EWMomentum`](@ref) states a half-life instead and converts it through [`half_life_decay`](@ref) and [`half_life_min_obs`](@ref).
+Keywords correspond to the struct's fields. `decay` and `min_obs` take no default, because they depend on the data frequency. [`ExpWeightedMomentum`](@ref) states a half-life instead and converts it through [`half_life_decay`](@ref) and [`half_life_min_obs`](@ref).
 
 ## Validation
 
@@ -300,8 +300,8 @@ Keywords correspond to the struct's fields. `decay` and `min_obs` take no defaul
 # Examples
 
 ```jldoctest
-julia> EWMean(; decay = 0.5, min_obs = 2)
-EWMean
+julia> ExpWeightedMean(; decay = 0.5, min_obs = 2)
+ExpWeightedMean
          decay ┼ Float64: 0.5
        min_obs ┼ Int64: 2
           skip ┼ Int64: 0
@@ -313,11 +313,11 @@ EWMean
 
   - [`AbstractDescriptorEstimator`](@ref)
   - [`descriptor`](@ref)
-  - [`EWMomentum`](@ref)
+  - [`ExpWeightedMomentum`](@ref)
   - [`ew_mean_series`](@ref)
-  - [`EWVolatility`](@ref)
+  - [`ExpWeightedVolatility`](@ref)
 """
-@concrete struct EWMean <: AbstractDescriptorEstimator
+@concrete struct ExpWeightedMean <: AbstractDescriptorEstimator
     """
     $(field_dict[:decay])
     """
@@ -342,9 +342,9 @@ EWMean
     $(field_dict[:ew_desc_cache])
     """
     cache
-    function EWMean(decay::Real, min_obs::Integer, skip::Integer, exponentiate::Bool,
-                    debias::Option{<:AbstractZeroStartDebias},
-                    cache::Option{<:AbstractPartialFitState})
+    function ExpWeightedMean(decay::Real, min_obs::Integer, skip::Integer,
+                             exponentiate::Bool, debias::Option{<:AbstractZeroStartDebias},
+                             cache::Option{<:AbstractPartialFitState})
         assert_ew_decay(decay)
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         @argcheck(skip >= zero(skip),
@@ -355,11 +355,11 @@ EWMean
                                                   debias, cache)
     end
 end
-function EWMean(; decay::Real, min_obs::Integer, skip::Integer = 0,
-                exponentiate::Bool = false,
-                debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
-                cache::Option{<:AbstractPartialFitState} = nothing)::EWMean
-    return EWMean(decay, min_obs, skip, exponentiate, debias, cache)
+function ExpWeightedMean(; decay::Real, min_obs::Integer, skip::Integer = 0,
+                         exponentiate::Bool = false,
+                         debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
+                         cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedMean
+    return ExpWeightedMean(decay, min_obs, skip, exponentiate, debias, cache)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -396,7 +396,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    EWVolumeRatio(;
+    ExpWeightedVolumeRatio(;
         num::Option{<:PanelTermType},
         den::Option{<:PanelTermType},
         nonneg::Option{<:VecStr} = nothing,
@@ -404,9 +404,9 @@ $(DocStringExtensions.FIELDS)
         decay::Real,
         min_obs::Integer,
         cache::Option{<:AbstractPartialFitState} = nothing
-    ) -> EWVolumeRatio
+    ) -> ExpWeightedVolumeRatio
 
-Keywords correspond to the struct's fields. `decay` and `min_obs` take no default, because they depend on the data frequency. [`EWShareTurnover`](@ref) and [`EWAmihudIlliquidity`](@ref) state a half-life instead. `nonneg` is `nothing` by default, because a side that combines Panel Fields, such as `["adj_volume" => 1, "short_interest" => -1]`, can be negative by design, and `gt0` is `nothing` for the same reason. The two presets name every Panel Field they read, and put a share count or a price in `gt0`.
+Keywords correspond to the struct's fields. `decay` and `min_obs` take no default, because they depend on the data frequency. [`ExpWeightedShareTurnover`](@ref) and [`ExpWeightedAmihudIlliquidity`](@ref) state a half-life instead. `nonneg` is `nothing` by default, because a side that combines Panel Fields, such as `["adj_volume" => 1, "short_interest" => -1]`, can be negative by design, and `gt0` is `nothing` for the same reason. The two presets name every Panel Field they read, and put a share count or a price in `gt0`.
 
 ## Validation
 
@@ -418,9 +418,9 @@ Keywords correspond to the struct's fields. `decay` and `min_obs` take no defaul
 # Examples
 
 ```jldoctest
-julia> EWVolumeRatio(; num = \"adj_volume\", den = \"adj_shares_outstanding\", decay = 0.5,
-                     min_obs = 2)
-EWVolumeRatio
+julia> ExpWeightedVolumeRatio(; num = \"adj_volume\", den = \"adj_shares_outstanding\", decay = 0.5,
+                              min_obs = 2)
+ExpWeightedVolumeRatio
       num ┼ String: "adj_volume"
       den ┼ String: "adj_shares_outstanding"
    nonneg ┼ nothing
@@ -433,12 +433,12 @@ EWVolumeRatio
 
   - [`AbstractDescriptorEstimator`](@ref)
   - [`descriptor`](@ref)
-  - [`EWShareTurnover`](@ref)
-  - [`EWAmihudIlliquidity`](@ref)
+  - [`ExpWeightedShareTurnover`](@ref)
+  - [`ExpWeightedAmihudIlliquidity`](@ref)
   - [`descriptor_field_values`](@ref)
   - [`DaysToCover`](@ref)
 """
-@concrete struct EWVolumeRatio <: AbstractDescriptorEstimator
+@concrete struct ExpWeightedVolumeRatio <: AbstractDescriptorEstimator
     """
     The numerator, in one of four forms: `nothing` for the absolute returns, the name of one Panel Field, a vector of `name => coefficient` pairs read as their sum, or a vector of names read as their product.
     """
@@ -467,9 +467,10 @@ EWVolumeRatio
     $(field_dict[:ew_desc_cache])
     """
     cache
-    function EWVolumeRatio(num::Option{<:PanelTermType}, den::Option{<:PanelTermType},
-                           nonneg::Option{<:VecStr}, gt0::Option{<:VecStr}, decay::Real,
-                           min_obs::Integer, cache::Option{<:AbstractPartialFitState})
+    function ExpWeightedVolumeRatio(num::Option{<:PanelTermType},
+                                    den::Option{<:PanelTermType}, nonneg::Option{<:VecStr},
+                                    gt0::Option{<:VecStr}, decay::Real, min_obs::Integer,
+                                    cache::Option{<:AbstractPartialFitState})
         assert_panel_terms(num, :num)
         assert_panel_terms(den, :den)
         known = vcat(panel_term_names(num), panel_term_names(den))
@@ -482,18 +483,20 @@ EWVolumeRatio
                                                    cache)
     end
 end
-function EWVolumeRatio(; num::Option{<:PanelTermType}, den::Option{<:PanelTermType},
-                       nonneg::Option{<:VecStr} = nothing, gt0::Option{<:VecStr} = nothing,
-                       decay::Real, min_obs::Integer,
-                       cache::Option{<:AbstractPartialFitState} = nothing)::EWVolumeRatio
-    return EWVolumeRatio(num, den, nonneg, gt0, decay, min_obs, cache)
+function ExpWeightedVolumeRatio(; num::Option{<:PanelTermType},
+                                den::Option{<:PanelTermType},
+                                nonneg::Option{<:VecStr} = nothing,
+                                gt0::Option{<:VecStr} = nothing, decay::Real,
+                                min_obs::Integer,
+                                cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedVolumeRatio
+    return ExpWeightedVolumeRatio(num, den, nonneg, gt0, decay, min_obs, cache)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Ratio of a Panel Field to the exponentially weighted mean of a second one, at every observation.
 
-The days to cover of a short position is the shares held short divided by a smoothed daily volume, so it measures how many days of ordinary trading it would take to buy the position back. [`EWVolumeRatio`](@ref) smooths the ratio. This archetype smooths the denominator alone and forms the ratio at the current observation, so the Descriptor shows the full change in the short interest at the observation where it happens. Only a strictly positive value of the denominator advances the recursion.
+The days to cover of a short position is the shares held short divided by a smoothed daily volume, so it measures how many days of ordinary trading it would take to buy the position back. [`ExpWeightedVolumeRatio`](@ref) smooths the ratio. This archetype smooths the denominator alone and forms the ratio at the current observation, so the Descriptor shows the full change in the short interest at the observation where it happens. Only a strictly positive value of the denominator advances the recursion.
 
 # Mathematical definition
 
@@ -558,7 +561,7 @@ DaysToCover
 
   - [`AbstractDescriptorEstimator`](@ref)
   - [`descriptor`](@ref)
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`ew_mean_series`](@ref)
 """
 @concrete struct DaysToCover <: AbstractDescriptorEstimator
@@ -607,8 +610,8 @@ function DaysToCover(; num::AbstractString = "short_interest",
     return DaysToCover(num, den, nonneg, decay, min_obs, cache)
 end
 """
-    descriptor(de::EWMean, rd::ReturnsResult) -> Matrix{<:Real}
-    descriptor(de::EWVolumeRatio, rd::ReturnsResult) -> Matrix{<:Real}
+    descriptor(de::ExpWeightedMean, rd::ReturnsResult) -> Matrix{<:Real}
+    descriptor(de::ExpWeightedVolumeRatio, rd::ReturnsResult) -> Matrix{<:Real}
     descriptor(de::DaysToCover, rd::ReturnsResult) -> Matrix{<:Real}
 
 Compute an exponentially weighted mean Descriptor from a [`ReturnsResult`](@ref).
@@ -619,8 +622,8 @@ Each of the three archetypes builds one `observations × assets` matrix and runs
 
 The method that Julia selects is the algorithm.
 
- 1. [`EWMean`](@ref): check the returns through [`assert_log_returns`](@ref), then run the recursion over `log1p(rd.X)` delayed by `skip` observations. The first `skip` rows have no input, and neither has a row whose delay window, from `t - skip` to `t`, holds an inactive observation of the asset. Take `expm1` of the series when `exponentiate` is set.
- 2. [`EWVolumeRatio`](@ref): check the `nonneg` and `gt0` guards through [`assert_panel_field_sign`](@ref), read both sides through [`descriptor_field_values`](@ref), divide them through [`positive_divide`](@ref), and run the recursion over the ratio.
+ 1. [`ExpWeightedMean`](@ref): check the returns through [`assert_log_returns`](@ref), then run the recursion over `log1p(rd.X)` delayed by `skip` observations. The first `skip` rows have no input, and neither has a row whose delay window, from `t - skip` to `t`, holds an inactive observation of the asset. Take `expm1` of the series when `exponentiate` is set.
+ 2. [`ExpWeightedVolumeRatio`](@ref): check the `nonneg` and `gt0` guards through [`assert_panel_field_sign`](@ref), read both sides through [`descriptor_field_values`](@ref), divide them through [`positive_divide`](@ref), and run the recursion over the ratio.
  3. [`DaysToCover`](@ref): check the `nonneg` guard through [`assert_panel_field_sign`](@ref), run the recursion over the denominator's Panel Field, with every value that is not strictly positive read as a `NaN`, then divide the numerator's Panel Field by the series through [`positive_divide`](@ref).
 
 Every method then writes `NaN` into the inactive cells.
@@ -634,8 +637,8 @@ Every method then writes `NaN` into the inactive cells.
 
   - `rd.pnl` is an [`AssetPanel`](@ref). Raises an [`IsNothingError`](@ref).
   - The rules of [`descriptor_field_values`](@ref) for every Panel Field the estimator names.
-  - The rule of [`assert_log_returns`](@ref) for an [`EWMean`](@ref).
-  - The rule of [`assert_panel_field_sign`](@ref) for the `nonneg` guard of an [`EWVolumeRatio`](@ref) or a [`DaysToCover`](@ref), and for the `gt0` guard of an [`EWVolumeRatio`](@ref).
+  - The rule of [`assert_log_returns`](@ref) for an [`ExpWeightedMean`](@ref).
+  - The rule of [`assert_panel_field_sign`](@ref) for the `nonneg` guard of an [`ExpWeightedVolumeRatio`](@ref) or a [`DaysToCover`](@ref), and for the `gt0` guard of an [`ExpWeightedVolumeRatio`](@ref).
 
 # Returns
 
@@ -653,14 +656,14 @@ julia> pnl = asset_panel([NumericPanelInput(; name = \"adj_volume\",
 
 julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
 
-julia> descriptor(EWMean(; decay = 0.5, min_obs = 1), rd)
+julia> descriptor(ExpWeightedMean(; decay = 0.5, min_obs = 1), rd)
 3×2 Matrix{Float64}:
   0.0953102  0.182322
  -0.0384703  0.0607739
   0.0113928  0.053926
 
-julia> descriptor(EWVolumeRatio(; num = \"adj_volume\", den = \"adj_shares_outstanding\", decay = 0.5,
-                                min_obs = 1), rd)
+julia> descriptor(ExpWeightedVolumeRatio(; num = \"adj_volume\", den = \"adj_shares_outstanding\",
+                                         decay = 0.5, min_obs = 1), rd)
 3×2 Matrix{Float64}:
  0.1       0.2
  0.233333  0.2
@@ -670,13 +673,13 @@ julia> descriptor(EWVolumeRatio(; num = \"adj_volume\", den = \"adj_shares_outst
 # Related
 
   - [`AbstractDescriptorEstimator`](@ref)
-  - [`EWMean`](@ref)
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedMean`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`DaysToCover`](@ref)
   - [`ew_mean_series`](@ref)
   - [`descriptor_active_fill!`](@ref)
 """
-function descriptor(de::EWMean, rd::ReturnsResult)::Matrix{<:Real}
+function descriptor(de::ExpWeightedMean, rd::ReturnsResult)::Matrix{<:Real}
     pnl = descriptor_asset_panel(rd)
     X = rd.X
     assert_log_returns(X)
@@ -702,7 +705,7 @@ function descriptor(de::EWMean, rd::ReturnsResult)::Matrix{<:Real}
     descriptor_active_fill!(D, pnl)
     return D
 end
-function descriptor(de::EWVolumeRatio, rd::ReturnsResult)::Matrix{<:Real}
+function descriptor(de::ExpWeightedVolumeRatio, rd::ReturnsResult)::Matrix{<:Real}
     return ew_mean_fold(de, rd, nothing).D
 end
 function descriptor(de::DaysToCover, rd::ReturnsResult)::Matrix{<:Real}
@@ -711,9 +714,9 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-The carried state of the exponentially weighted mean recursion of an [`EWMean`](@ref), an [`EWVolumeRatio`](@ref) or a [`DaysToCover`](@ref), after the observations that it folded.
+The carried state of the exponentially weighted mean recursion of an [`ExpWeightedMean`](@ref), an [`ExpWeightedVolumeRatio`](@ref) or a [`DaysToCover`](@ref), after the observations that it folded.
 
-The state holds the value and the count of [`ew_mean_series`](@ref) for each asset. The recursion of an [`EWMean`](@ref) reads the log return of the observation `skip` rows back, so its state also holds the log returns of the last `skip + 1` observations in a ring buffer.
+The state holds the value and the count of [`ew_mean_series`](@ref) for each asset. The recursion of an [`ExpWeightedMean`](@ref) reads the log return of the observation `skip` rows back, so its state also holds the log returns of the last `skip + 1` observations in a ring buffer.
 
 # Fields
 
@@ -721,8 +724,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    EWMeanState(; s::AbstractVector{<:Real}, n::AbstractVector{<:Integer},
-                buf::Option{<:DataStructures.CircularBuffer{<:AbstractVector{<:Real}}} = nothing) -> EWMeanState
+    ExpWeightedMeanState(; s::AbstractVector{<:Real}, n::AbstractVector{<:Integer},
+                buf::Option{<:DataStructures.CircularBuffer{<:AbstractVector{<:Real}}} = nothing) -> ExpWeightedMeanState
 
 Keywords correspond to the struct's fields.
 
@@ -736,7 +739,7 @@ Keywords correspond to the struct's fields.
   - [`ew_mean_fold`](@ref)
   - [`descriptor_step`](@ref)
 """
-@concrete struct EWMeanState <: AbstractPartialFitState
+@concrete struct ExpWeightedMeanState <: AbstractPartialFitState
     """
     The state of the recursion of each asset.
     """
@@ -746,24 +749,24 @@ Keywords correspond to the struct's fields.
     """
     n
     """
-    The log returns of the last `skip + 1` observations, one row vector per observation, oldest first, for an [`EWMean`](@ref), or `nothing`.
+    The log returns of the last `skip + 1` observations, one row vector per observation, oldest first, for an [`ExpWeightedMean`](@ref), or `nothing`.
     """
     buf
-    function EWMeanState(s::AbstractVector{<:Real}, n::AbstractVector{<:Integer},
-                         buf::Option{<:DataStructures.CircularBuffer{<:AbstractVector{<:Real}}})
+    function ExpWeightedMeanState(s::AbstractVector{<:Real}, n::AbstractVector{<:Integer},
+                                  buf::Option{<:DataStructures.CircularBuffer{<:AbstractVector{<:Real}}})
         @argcheck(length(s) == length(n),
-                  DimensionMismatch("the state and the count of an EWMeanState hold one entry per asset, got $(length(s)) and $(length(n))"))
+                  DimensionMismatch("the state and the count of an ExpWeightedMeanState hold one entry per asset, got $(length(s)) and $(length(n))"))
         return new{typeof(s), typeof(n), typeof(buf)}(s, n, buf)
     end
 end
-function EWMeanState(; s::AbstractVector{<:Real}, n::AbstractVector{<:Integer},
-                     buf::Option{<:DataStructures.CircularBuffer{<:AbstractVector{<:Real}}} = nothing)::EWMeanState
-    return EWMeanState(s, n, buf)
+function ExpWeightedMeanState(; s::AbstractVector{<:Real}, n::AbstractVector{<:Integer},
+                              buf::Option{<:DataStructures.CircularBuffer{<:AbstractVector{<:Real}}} = nothing)::ExpWeightedMeanState
+    return ExpWeightedMeanState(s, n, buf)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuses to merge two [`EWMeanState`](@ref): the recursion of the second block starts from the state after the first one, so two states fitted on disjoint blocks do not give the state of their union to the last bit.
+Refuses to merge two [`ExpWeightedMeanState`](@ref): the recursion of the second block starts from the state after the first one, so two states fitted on disjoint blocks do not give the state of their union to the last bit.
 
 # Validation
 
@@ -771,16 +774,16 @@ Refuses to merge two [`EWMeanState`](@ref): the recursion of the second block st
 
 # Related
 
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
   - [`partial_fit!`](@ref)
 """
-function merge_states(::EWMeanState, ::EWMeanState)
-    return throw(ArgumentError("an EWMeanState cannot merge two states fitted on disjoint blocks: the recursion of the second block starts from the state after the first one. Fold the second block into the state of the first with partial_fit!."))
+function merge_states(::ExpWeightedMeanState, ::ExpWeightedMeanState)
+    return throw(ArgumentError("an ExpWeightedMeanState cannot merge two states fitted on disjoint blocks: the recursion of the second block starts from the state after the first one. Fold the second block into the state of the first with partial_fit!."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Copies an [`EWMeanState`](@ref), so that the copy shares no vector and no row with the original.
+Copies an [`ExpWeightedMeanState`](@ref), so that the copy shares no vector and no row with the original.
 
 # Arguments
 
@@ -788,21 +791,21 @@ Copies an [`EWMeanState`](@ref), so that the copy shares no vector and no row wi
 
 # Returns
 
-  - `state::EWMeanState`: A new state, equal to `x`.
+  - `state::ExpWeightedMeanState`: A new state, equal to `x`.
 
 # Related
 
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
 """
-function Base.copy(x::EWMeanState)
-    return EWMeanState(copy(x.s), copy(x.n), ew_state_buffer(copy, x.buf))
+function Base.copy(x::ExpWeightedMeanState)
+    return ExpWeightedMeanState(copy(x.s), copy(x.n), ew_state_buffer(copy, x.buf))
 end
 """
     ew_state_buffer(::Any, ::Nothing)
     ew_state_buffer(f, cb::DataStructures.CircularBuffer)
     ew_state_buffer(::Type{T}, cap::Integer) where {T}
 
-Returns the ring buffer of an [`EWMeanState`](@ref): `nothing` for a state with no ring, a new ring of the rows of `cb` with `f` applied to each row, or an empty ring of `cap` row vectors of element type `T`.
+Returns the ring buffer of an [`ExpWeightedMeanState`](@ref): `nothing` for a state with no ring, a new ring of the rows of `cb` with `f` applied to each row, or an empty ring of `cap` row vectors of element type `T`.
 
 `copy` copies the rows, and a step of the carry fold takes them as they are with `identity`, because a step pushes new rows and changes no carried one.
 
@@ -818,7 +821,7 @@ Returns the ring buffer of an [`EWMeanState`](@ref): `nothing` for a state with 
 
 # Related
 
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
   - [`rolling_state_buffer`](@ref)
 """
 function ew_state_buffer(::Any, ::Nothing)::Nothing
@@ -832,7 +835,7 @@ function ew_state_buffer(::Type{T}, cap::Integer) where {T}
 end
 """
     ew_mean_state(::Nothing, X::AbstractMatrix{<:Real}, decay::Real, cap::Option{<:Integer})
-    ew_mean_state(st::EWMeanState, X::AbstractMatrix{<:Real}, ::Real, ::Option{<:Integer})
+    ew_mean_state(st::ExpWeightedMeanState, X::AbstractMatrix{<:Real}, ::Real, ::Option{<:Integer})
 
 Returns the state that a fold of the exponentially weighted mean recursion starts from: a new state at zero for no carried state, or a copy of the carried state.
 
@@ -851,32 +854,32 @@ The value of a new state takes the type of the input and the decay, as the batch
 
 # Returns
 
-  - `st::EWMeanState`: The state to fold into.
+  - `st::ExpWeightedMeanState`: The state to fold into.
 
 # Related
 
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
   - [`ew_mean_fold`](@ref)
 """
 function ew_mean_state(::Nothing, X::AbstractMatrix{<:Real}, decay::Real,
-                       cap::Option{<:Integer})::EWMeanState
+                       cap::Option{<:Integer})::ExpWeightedMeanState
     Tf = eltype(X)
     N = size(X, 2)
-    return EWMeanState(zeros(promote_type(Tf, typeof(decay)), N), zeros(Int, N),
-                       ew_state_buffer(Tf, cap))
+    return ExpWeightedMeanState(zeros(promote_type(Tf, typeof(decay)), N), zeros(Int, N),
+                                ew_state_buffer(Tf, cap))
 end
-function ew_mean_state(st::EWMeanState, X::AbstractMatrix{<:Real}, ::Real,
-                       ::Option{<:Integer})::EWMeanState
+function ew_mean_state(st::ExpWeightedMeanState, X::AbstractMatrix{<:Real}, ::Real,
+                       ::Option{<:Integer})::ExpWeightedMeanState
     @argcheck(length(st.s) == size(X, 2),
               DimensionMismatch("the state of this exponentially weighted Descriptor carries $(length(st.s)) assets, and the step brings $(size(X, 2))"))
-    return EWMeanState(copy(st.s), copy(st.n), ew_state_buffer(identity, st.buf))
+    return ExpWeightedMeanState(copy(st.s), copy(st.n), ew_state_buffer(identity, st.buf))
 end
 """
     ew_mean_delayed!(buf::DataStructures.CircularBuffer{<:AbstractVector{<:Real}},
                      X::AbstractMatrix{<:Real}, amsk::AbstractMatrix{Bool})
     ew_mean_delayed!(::Nothing, ::AbstractMatrix{<:Real}, ::AbstractMatrix{Bool})
 
-Pushes the log return of each observation of a matrix into the ring of an [`EWMeanState`](@ref), and returns the input of the recursion of an [`EWMean`](@ref) at each observation: the log return of the observation `skip` rows back, the oldest row of a full ring, or `NaN` while the ring is not full.
+Pushes the log return of each observation of a matrix into the ring of an [`ExpWeightedMeanState`](@ref), and returns the input of the recursion of an [`ExpWeightedMean`](@ref) at each observation: the log return of the observation `skip` rows back, the oldest row of a full ring, or `NaN` while the ring is not full.
 
 An observation where an asset is inactive writes `NaN` into the column of that asset in every row of the ring, so the recursion that restarts there reads no return of an observation at or before it. A row of the ring can be a row of the carried state, so the function replaces such a row with a cleared copy and changes no carried row. It copies only a row that holds a value of an inactive asset, so an asset that stays inactive costs no copy of the ring after its first inactive observation. The batch call [`descriptor`](@ref) reads the same `log1p` of the same return under the same rule, so the input equals the one of the batch call.
 
@@ -888,7 +891,7 @@ An observation where an asset is inactive writes `NaN` into the column of that a
 
 # Validation
 
-  - `buf` is a ring. A state with no ring is the state of an [`EWVolumeRatio`](@ref) or of a [`DaysToCover`](@ref), and an `ArgumentError` is thrown.
+  - `buf` is a ring. A state with no ring is the state of an [`ExpWeightedVolumeRatio`](@ref) or of a [`DaysToCover`](@ref), and an `ArgumentError` is thrown.
 
 # Returns
 
@@ -896,7 +899,7 @@ An observation where an asset is inactive writes `NaN` into the column of that a
 
 # Related
 
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
   - [`ew_mean_fold`](@ref)
 """
 function ew_mean_delayed!(buf::DataStructures.CircularBuffer{<:AbstractVector{<:Real}},
@@ -924,16 +927,16 @@ function ew_mean_delayed!(buf::DataStructures.CircularBuffer{<:AbstractVector{<:
     return R
 end
 function ew_mean_delayed!(::Nothing, ::AbstractMatrix{<:Real}, ::AbstractMatrix{Bool})
-    return throw(ArgumentError("the state of this EWMean holds no ring of log returns, so it is the state of an EWVolumeRatio or of a DaysToCover. An EWMean folds from its own state, or from no state."))
+    return throw(ArgumentError("the state of this ExpWeightedMean holds no ring of log returns, so it is the state of an ExpWeightedVolumeRatio or of a DaysToCover. An ExpWeightedMean folds from its own state, or from no state."))
 end
 """
-    ew_mean_fold(de::EWMean, rd::ReturnsResult, cache::Option{<:EWMeanState})
-    ew_mean_fold(de::EWVolumeRatio, rd::ReturnsResult, cache::Option{<:EWMeanState})
-    ew_mean_fold(de::DaysToCover, rd::ReturnsResult, cache::Option{<:EWMeanState})
+    ew_mean_fold(de::ExpWeightedMean, rd::ReturnsResult, cache::Option{<:ExpWeightedMeanState})
+    ew_mean_fold(de::ExpWeightedVolumeRatio, rd::ReturnsResult, cache::Option{<:ExpWeightedMeanState})
+    ew_mean_fold(de::DaysToCover, rd::ReturnsResult, cache::Option{<:ExpWeightedMeanState})
 
 Folds the observations of a [`ReturnsResult`](@ref) into the exponentially weighted mean recursion of a Descriptor from a state, and returns the state after them and the Descriptor of each observation.
 
-The batch call [`descriptor`](@ref) of an [`EWVolumeRatio`](@ref) and of a [`DaysToCover`](@ref) is this function from no state, so a step equals the batch call by construction. The batch call of an [`EWMean`](@ref) delays the log returns as a matrix, and this function delays them through the ring of the state with [`ew_mean_delayed!`](@ref). Both read the same values.
+The batch call [`descriptor`](@ref) of an [`ExpWeightedVolumeRatio`](@ref) and of a [`DaysToCover`](@ref) is this function from no state, so a step equals the batch call by construction. The batch call of an [`ExpWeightedMean`](@ref) delays the log returns as a matrix, and this function delays them through the ring of the state with [`ew_mean_delayed!`](@ref). Both read the same values.
 
 # Algorithm
 
@@ -958,9 +961,10 @@ The batch call [`descriptor`](@ref) of an [`EWVolumeRatio`](@ref) and of a [`Day
 # Related
 
   - [`descriptor_step`](@ref)
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
 """
-function ew_mean_fold(de::EWMean, rd::ReturnsResult, cache::Option{<:EWMeanState})
+function ew_mean_fold(de::ExpWeightedMean, rd::ReturnsResult,
+                      cache::Option{<:ExpWeightedMeanState})
     pnl = descriptor_asset_panel(rd)
     X = rd.X
     assert_log_returns(X)
@@ -972,7 +976,8 @@ function ew_mean_fold(de::EWMean, rd::ReturnsResult, cache::Option{<:EWMeanState
     descriptor_active_fill!(D, pnl)
     return DescriptorFold(st, D)
 end
-function ew_mean_fold(de::EWVolumeRatio, rd::ReturnsResult, cache::Option{<:EWMeanState})
+function ew_mean_fold(de::ExpWeightedVolumeRatio, rd::ReturnsResult,
+                      cache::Option{<:ExpWeightedMeanState})
     pnl = descriptor_asset_panel(rd)
     assert_panel_field_sign(rd, de.nonneg, false)
     assert_panel_field_sign(rd, de.gt0, true)
@@ -983,7 +988,8 @@ function ew_mean_fold(de::EWVolumeRatio, rd::ReturnsResult, cache::Option{<:EWMe
     descriptor_active_fill!(D, pnl)
     return DescriptorFold(st, D)
 end
-function ew_mean_fold(de::DaysToCover, rd::ReturnsResult, cache::Option{<:EWMeanState})
+function ew_mean_fold(de::DaysToCover, rd::ReturnsResult,
+                      cache::Option{<:ExpWeightedMeanState})
     pnl = descriptor_asset_panel(rd)
     assert_panel_field_sign(rd, de.nonneg, false)
     A = descriptor_field_values(rd, de.num)
@@ -998,7 +1004,7 @@ function ew_mean_fold(de::DaysToCover, rd::ReturnsResult, cache::Option{<:EWMean
     return DescriptorFold(st, D)
 end
 """
-    descriptor_step(de::Union{EWMean, EWVolumeRatio, DaysToCover}, rd::ReturnsResult)
+    descriptor_step(de::Union{ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover}, rd::ReturnsResult)
 
 Folds the observations of a [`ReturnsResult`](@ref) into the carried state of an exponentially weighted mean Descriptor, and returns the Descriptor of each one.
 
@@ -1019,16 +1025,17 @@ The Descriptor of an observation equals the one of the batch call [`descriptor`]
 
 # Related
 
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
   - [`partial_fit!`](@ref)
   - [`descriptor_carry`](@ref)
 """
-function descriptor_step(de::Union{EWMean, EWVolumeRatio, DaysToCover}, rd::ReturnsResult)
+function descriptor_step(de::Union{ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover},
+                         rd::ReturnsResult)
     (; st, D) = ew_mean_fold(de, rd, de.cache)
     return DescriptorStepResult(rebuild_struct(de, (; cache = st)), D)
 end
 """
-    partial_fit!(de::Union{EWMean, EWVolumeRatio, DaysToCover}, rd::ReturnsResult)
+    partial_fit!(de::Union{ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover}, rd::ReturnsResult)
 
 Folds the observations of a [`ReturnsResult`](@ref) into the carried state of an exponentially weighted mean Descriptor, and returns the estimator with the state after them in `cache`. [`descriptor_step`](@ref) states the fold, and also returns the Descriptor of each observation.
 
@@ -1043,22 +1050,23 @@ Folds the observations of a [`ReturnsResult`](@ref) into the carried state of an
 
 # Returns
 
-  - `de::Union{EWMean, EWVolumeRatio, DaysToCover}`: The estimator, with its `cache` field set to the state after the observations.
+  - `de::Union{ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover}`: The estimator, with its `cache` field set to the state after the observations.
 
 # Related
 
   - [`descriptor_step`](@ref)
-  - [`EWMeanState`](@ref)
+  - [`ExpWeightedMeanState`](@ref)
 """
-function partial_fit!(de::Union{EWMean, EWVolumeRatio, DaysToCover}, rd::ReturnsResult)
+function partial_fit!(de::Union{ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover},
+                      rd::ReturnsResult)
     return descriptor_step(de, rd).de
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Renders every field of an [`EWMean`](@ref), an [`EWVolumeRatio`](@ref) or a [`DaysToCover`](@ref) except `cache`.
+Renders every field of an [`ExpWeightedMean`](@ref), an [`ExpWeightedVolumeRatio`](@ref) or a [`DaysToCover`](@ref) except `cache`.
 
-The state a `cache` holds is the running detail of an incremental fit, not the configuration a reader looks the type up for, and it prints under the estimator at every site that renders one, such as a [`CompositeExposure`](@ref). Set `set_show_nothing_fields!(:EWMean, true)` to render it.
+The state a `cache` holds is the running detail of an incremental fit, not the configuration a reader looks the type up for, and it prints under the estimator at every site that renders one, such as a [`CompositeExposure`](@ref). Set `set_show_nothing_fields!(:ExpWeightedMean, true)` to render it.
 
 # Arguments
 
@@ -1070,23 +1078,23 @@ The state a `cache` holds is the running detail of an incremental fit, not the c
 
 # Related
 
-  - [`EWMean`](@ref)
+  - [`ExpWeightedMean`](@ref)
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-function show_fields(de::Union{EWMean, EWVolumeRatio, DaysToCover})
+function show_fields(de::Union{ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover})
     return filter(!=(:cache), fieldnames(typeof(de)))
 end
 """
-    EWMomentum(; half_life::Real = 87.0, skip::Integer = 21,
+    ExpWeightedMomentum(; half_life::Real = 87.0, skip::Integer = 21,
                exponentiate::Bool = false,
                decay::Real = half_life_decay(half_life),
                min_obs::Integer = half_life_min_obs(half_life),
-               debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias()) -> EWMean
+               debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias()) -> ExpWeightedMean
 
 Exponentially weighted mean of the log returns of the past year, less the past month.
 
-The value is the recursion of [`EWMean`](@ref) over `log1p(r)` delayed by `skip` observations. A stock that has risen over the medium term tends to keep rising, and the skip drops the most recent month, where the opposite holds. The default half-life of `87` weights about as far back as a window of `252` daily observations.
+The value is the recursion of [`ExpWeightedMean`](@ref) over `log1p(r)` delayed by `skip` observations. A stock that has risen over the medium term tends to keep rising, and the skip drops the most recent month, where the opposite holds. The default half-life of `87` weights about as far back as a window of `252` daily observations.
 
 # Arguments
 
@@ -1099,18 +1107,18 @@ The value is the recursion of [`EWMean`](@ref) over `log1p(r)` delayed by `skip`
 
 # Validation
 
-  - The rules of [`EWMean`](@ref).
+  - The rules of [`ExpWeightedMean`](@ref).
   - `0 < half_life < Inf`, where it fixes a default. Raises a `DomainError`.
 
 # Returns
 
-  - `de::EWMean`: The estimator, with the half-life and the skip fixed.
+  - `de::ExpWeightedMean`: The estimator, with the half-life and the skip fixed.
 
 # Examples
 
 ```jldoctest
-julia> EWMomentum(; half_life = 5)
-EWMean
+julia> ExpWeightedMomentum(; half_life = 5)
+ExpWeightedMean
          decay ┼ Float64: 0.8705505632961241
        min_obs ┼ Int64: 5
           skip ┼ Int64: 21
@@ -1120,29 +1128,30 @@ EWMean
 
 # Related
 
-  - [`EWMean`](@ref)
+  - [`ExpWeightedMean`](@ref)
   - [`descriptor`](@ref)
   - [`half_life_decay`](@ref)
-  - [`EWVolatility`](@ref)
+  - [`ExpWeightedVolatility`](@ref)
 """
-function EWMomentum(; half_life::Real = 87.0, skip::Integer = 21,
-                    exponentiate::Bool = false, decay::Real = half_life_decay(half_life),
-                    min_obs::Integer = half_life_min_obs(half_life),
-                    debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias())::EWMean
-    return EWMean(; decay = decay, min_obs = min_obs, skip = skip,
-                  exponentiate = exponentiate, debias = debias)
+function ExpWeightedMomentum(; half_life::Real = 87.0, skip::Integer = 21,
+                             exponentiate::Bool = false,
+                             decay::Real = half_life_decay(half_life),
+                             min_obs::Integer = half_life_min_obs(half_life),
+                             debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias())::ExpWeightedMean
+    return ExpWeightedMean(; decay = decay, min_obs = min_obs, skip = skip,
+                           exponentiate = exponentiate, debias = debias)
 end
 """
-    EWShareTurnover(; num::AbstractString = "adj_volume",
+    ExpWeightedShareTurnover(; num::AbstractString = "adj_volume",
                     den::AbstractString = "adj_shares_outstanding",
                     nonneg::Option{<:VecStr} = [num, den],
                     gt0::Option{<:VecStr} = [den], half_life::Real = 21.0,
                     decay::Real = half_life_decay(half_life),
-                    min_obs::Integer = half_life_min_obs(half_life)) -> EWVolumeRatio
+                    min_obs::Integer = half_life_min_obs(half_life)) -> ExpWeightedVolumeRatio
 
 Exponentially weighted share turnover, the fraction of the shares outstanding that changes hands.
 
-The value is the recursion of [`EWVolumeRatio`](@ref) over `adj_volume / adj_shares_outstanding`. A stock whose shares turn over slowly is harder to trade, and its expected return includes a premium for that illiquidity. The default half-life of `21` is about one month of daily observations.
+The value is the recursion of [`ExpWeightedVolumeRatio`](@ref) over `adj_volume / adj_shares_outstanding`. A stock whose shares turn over slowly is harder to trade, and its expected return includes a premium for that illiquidity. The default half-life of `21` is about one month of daily observations.
 
 # Arguments
 
@@ -1156,18 +1165,18 @@ The value is the recursion of [`EWVolumeRatio`](@ref) over `adj_volume / adj_sha
 
 # Validation
 
-  - The rules of [`EWVolumeRatio`](@ref).
+  - The rules of [`ExpWeightedVolumeRatio`](@ref).
   - `0 < half_life < Inf`, where it fixes a default. Raises a `DomainError`.
 
 # Returns
 
-  - `de::EWVolumeRatio`: The estimator, with the two Panel Fields and the half-life fixed.
+  - `de::ExpWeightedVolumeRatio`: The estimator, with the two Panel Fields and the half-life fixed.
 
 # Examples
 
 ```jldoctest
-julia> EWShareTurnover(; half_life = 2)
-EWVolumeRatio
+julia> ExpWeightedShareTurnover(; half_life = 2)
+ExpWeightedVolumeRatio
       num ┼ String: \"adj_volume\"
       den ┼ String: \"adj_shares_outstanding\"
    nonneg ┼ Vector{String}: [\"adj_volume\", \"adj_shares_outstanding\"]
@@ -1178,31 +1187,31 @@ EWVolumeRatio
 
 # Related
 
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`descriptor`](@ref)
-  - [`EWAmihudIlliquidity`](@ref)
+  - [`ExpWeightedAmihudIlliquidity`](@ref)
   - [`DaysToCover`](@ref)
 """
-function EWShareTurnover(; num::AbstractString = "adj_volume",
-                         den::AbstractString = "adj_shares_outstanding",
-                         nonneg::Option{<:VecStr} = [num, den],
-                         gt0::Option{<:VecStr} = [den], half_life::Real = 21.0,
-                         decay::Real = half_life_decay(half_life),
-                         min_obs::Integer = half_life_min_obs(half_life))::EWVolumeRatio
-    return EWVolumeRatio(; num = num, den = den, nonneg = nonneg, gt0 = gt0, decay = decay,
-                         min_obs = min_obs)
+function ExpWeightedShareTurnover(; num::AbstractString = "adj_volume",
+                                  den::AbstractString = "adj_shares_outstanding",
+                                  nonneg::Option{<:VecStr} = [num, den],
+                                  gt0::Option{<:VecStr} = [den], half_life::Real = 21.0,
+                                  decay::Real = half_life_decay(half_life),
+                                  min_obs::Integer = half_life_min_obs(half_life))::ExpWeightedVolumeRatio
+    return ExpWeightedVolumeRatio(; num = num, den = den, nonneg = nonneg, gt0 = gt0,
+                                  decay = decay, min_obs = min_obs)
 end
 """
-    EWAmihudIlliquidity(; den::AbstractVector{<:AbstractString} = ["adj_close",
+    ExpWeightedAmihudIlliquidity(; den::AbstractVector{<:AbstractString} = ["adj_close",
                                                                    "adj_volume"],
                         nonneg::Option{<:VecStr} = copy(den),
                         gt0::Option{<:VecStr} = den[1:1], half_life::Real = 63.0,
                         decay::Real = half_life_decay(half_life),
-                        min_obs::Integer = half_life_min_obs(half_life)) -> EWVolumeRatio
+                        min_obs::Integer = half_life_min_obs(half_life)) -> ExpWeightedVolumeRatio
 
 Exponentially weighted price impact, the absolute return earned per unit of traded amount.
 
-The value is the recursion of [`EWVolumeRatio`](@ref) over `abs(r) / (adj_close * adj_volume)`. A stock whose price moves far on a small amount traded is expensive to trade, and the illiquidity premium is the return that pays for that cost. The numerator is the absolute returns. Returns are not a Panel Field, so the numerator is `nothing`. A day with zero volume has no ratio, so it holds the state. The default half-life of `63` is about three months of daily observations.
+The value is the recursion of [`ExpWeightedVolumeRatio`](@ref) over `abs(r) / (adj_close * adj_volume)`. A stock whose price moves far on a small amount traded is expensive to trade, and the illiquidity premium is the return that pays for that cost. The numerator is the absolute returns. Returns are not a Panel Field, so the numerator is `nothing`. A day with zero volume has no ratio, so it holds the state. The default half-life of `63` is about three months of daily observations.
 
 # Arguments
 
@@ -1215,18 +1224,18 @@ The value is the recursion of [`EWVolumeRatio`](@ref) over `abs(r) / (adj_close 
 
 # Validation
 
-  - The rules of [`EWVolumeRatio`](@ref).
+  - The rules of [`ExpWeightedVolumeRatio`](@ref).
   - `0 < half_life < Inf`, where it fixes a default. Raises a `DomainError`.
 
 # Returns
 
-  - `de::EWVolumeRatio`: The estimator, with the denominator and the half-life fixed.
+  - `de::ExpWeightedVolumeRatio`: The estimator, with the denominator and the half-life fixed.
 
 # Examples
 
 ```jldoctest
-julia> EWAmihudIlliquidity(; half_life = 2)
-EWVolumeRatio
+julia> ExpWeightedAmihudIlliquidity(; half_life = 2)
+ExpWeightedVolumeRatio
       num ┼ nothing
       den ┼ Vector{String}: [\"adj_close\", \"adj_volume\"]
    nonneg ┼ Vector{String}: [\"adj_close\", \"adj_volume\"]
@@ -1237,20 +1246,22 @@ EWVolumeRatio
 
 # Related
 
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`descriptor`](@ref)
-  - [`EWShareTurnover`](@ref)
+  - [`ExpWeightedShareTurnover`](@ref)
   - [`descriptor_field_values`](@ref)
 """
-function EWAmihudIlliquidity(;
-                             den::AbstractVector{<:AbstractString} = ["adj_close",
-                                                                      "adj_volume"],
-                             nonneg::Option{<:VecStr} = copy(den),
-                             gt0::Option{<:VecStr} = den[1:1], half_life::Real = 63.0,
-                             decay::Real = half_life_decay(half_life),
-                             min_obs::Integer = half_life_min_obs(half_life))::EWVolumeRatio
-    return EWVolumeRatio(; num = nothing, den = den, nonneg = nonneg, gt0 = gt0,
-                         decay = decay, min_obs = min_obs)
+function ExpWeightedAmihudIlliquidity(;
+                                      den::AbstractVector{<:AbstractString} = ["adj_close",
+                                                                               "adj_volume"],
+                                      nonneg::Option{<:VecStr} = copy(den),
+                                      gt0::Option{<:VecStr} = den[1:1],
+                                      half_life::Real = 63.0,
+                                      decay::Real = half_life_decay(half_life),
+                                      min_obs::Integer = half_life_min_obs(half_life))::ExpWeightedVolumeRatio
+    return ExpWeightedVolumeRatio(; num = nothing, den = den, nonneg = nonneg, gt0 = gt0,
+                                  decay = decay, min_obs = min_obs)
 end
 
-export EWMean, EWVolumeRatio, DaysToCover, EWMomentum, EWShareTurnover, EWAmihudIlliquidity
+export ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover, ExpWeightedMomentum,
+       ExpWeightedShareTurnover, ExpWeightedAmihudIlliquidity

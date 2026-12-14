@@ -103,7 +103,7 @@ field, and that is a decision rather than a gap. The right transform follows fro
 column holds, and a level, a ratio, a rank and a logarithm each ask for a different one. The
 panel builder does not guess which you have.
 
-It matters here because the default [`ChordDist`](@ref) does not change when you rescale the
+It matters here because the default [`ChordDistance`](@ref) does not change when you rescale the
 whole row of an asset, and it does change when you rescale one column. Stack the five columns
 without standardising them, and `log_mcap` is the largest entry of every row, so every row
 points mostly along the `log_mcap` axis. A difference in `log_mcap` between two assets then
@@ -461,7 +461,7 @@ fields, so the shape of the input is not the only difference between the two row
   - A fill policy is compulsory. The default `alg = nothing` refuses a blank rather than let it
     become a zero in the matrix. A static input takes [`ConstantPanelFill`](@ref), and the two
     directional policies need an observation axis and are refused without one.
-  - You standardise the table, before the panel is built. The default [`ChordDist`](@ref)
+  - You standardise the table, before the panel is built. The default [`ChordDistance`](@ref)
     does not change when you rescale a row, and it does change when you rescale a column.
   - `sel` names fields, so you write a hierarchy in the words of your own table. An
     `:observed` entry turns "was this reported" into a feature.

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all Gerber IQ covariance estimators.
 
-Every concrete or abstract type that implements a Gerber IQ covariance estimator must subtype `BaseGerberIQCovariance`. Gerber IQ is the Gerber Information Quality statistic.
+Every concrete or abstract type that implements a Gerber IQ covariance estimator must subtype `BaseGerberIQCovariance`. Gerber IQ is the Gerber Informational Quality statistic.
 
 The family adds two things to [`BaseGerberCovariance`](@ref). It gives a co-movement the weight of the channel of the return plane that the co-movement falls in, not a count of one. It also discounts a co-movement by its age. [`GerberCovarianceAlgorithm`](@ref) states the Gerber statistic that these estimators reduce to, and this docstring does not repeat it.
 
@@ -130,13 +130,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all estimators of the delay of the Gerber IQ decay.
 
-Every concrete or abstract type that implements an estimator of the Gerber IQ delay must subtype `GerberIQEpsEstimator`.
+Every concrete or abstract type that implements an estimator of the Gerber IQ delay must subtype `GerberIQEpsilonEstimator`.
 
 A subtype computes the delay of the temporal vector of the source. The delay is the number of periods before the last observation in which a co-movement keeps its full weight. The source names it ``\\varepsilon``, and it leaves the value to expert judgement or to an outer optimisation. The library adds a default formula, which [`gerber_iq_eps`](@ref) states.
 
 # Interfaces
 
-To add a delay estimator, subtype `GerberIQEpsEstimator` and implement this method:
+To add a delay estimator, subtype `GerberIQEpsilonEstimator` and implement this method:
 
 ## `gerber_iq_eps`
 
@@ -162,18 +162,18 @@ To add a delay estimator, subtype `GerberIQEpsEstimator` and implement this meth
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.2.
 """
-abstract type GerberIQEpsEstimator <: AbstractEstimator end
+abstract type GerberIQEpsilonEstimator <: AbstractEstimator end
 """
-    const GerberIQEps = Union{Number, Function, GerberIQEpsEstimator}
+    const GerberIQEps = Union{Number, Function, GerberIQEpsilonEstimator}
 
-A type alias for the union of `Number`, `Function` and `GerberIQEpsEstimator`, the types that give the delay of the Gerber IQ decay.
+A type alias for the union of `Number`, `Function` and `GerberIQEpsilonEstimator`, the types that give the delay of the Gerber IQ decay.
 
-Each arm is one way to give the delay. A `Number` is the delay. A `Function` computes it from the returns matrix. A [`GerberIQEpsEstimator`](@ref) computes it through [`gerber_iq_eps`](@ref).
+Each arm is one way to give the delay. A `Number` is the delay. A `Function` computes it from the returns matrix. A [`GerberIQEpsilonEstimator`](@ref) computes it through [`gerber_iq_eps`](@ref).
 
 # Related
 
   - [`GerberIQCovariance`](@ref)
-  - [`GerberIQEpsEstimator`](@ref)
+  - [`GerberIQEpsilonEstimator`](@ref)
   - [`gerber_iq_eps`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
@@ -181,12 +181,12 @@ Each arm is one way to give the delay. A `Number` is the delay. A `Function` com
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.2.
 """
-const GerberIQEps = Union{Number, Function, GerberIQEpsEstimator}
+const GerberIQEps = Union{Number, Function, GerberIQEpsilonEstimator}
 """
     gerber_iq_eps(e::Number, ::MatNum) -> Number
     gerber_iq_eps(e::Function, X::MatNum) -> Number
     gerber_iq_eps(e::Nothing, X::MatNum) -> Number
-    gerber_iq_eps(e::GerberIQEpsEstimator, X::MatNum)
+    gerber_iq_eps(e::GerberIQEpsilonEstimator, X::MatNum)
 
 Returns the delay `e` of the Gerber IQ decay. A rule in `e` computes the delay from `X`.
 
@@ -213,7 +213,7 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
  1. Return the number unchanged when `e` is a `Number`.
  2. Call `e(X)` when `e` is a `Function`, and return its result.
  3. Read `T` and `N` from `size(X)` when `e` is `nothing`, and return `round(Int, T - T / N)`.
- 4. Throw an `ArgumentError` for a [`GerberIQEpsEstimator`](@ref) that implements no method of its own.
+ 4. Throw an `ArgumentError` for a [`GerberIQEpsilonEstimator`](@ref) that implements no method of its own.
 
 # Arguments
 
@@ -221,12 +221,12 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
       + `::Number`: The method returns the number unchanged.
       + `::Function`: A function that takes the data matrix `X` and returns a `Number`.
       + `::Nothing`: The default. It returns `round(Int, T - T / N)`, where `T` is the number of rows of `X` and `N` the number of columns.
-      + `::GerberIQEpsEstimator`: The fallback of the family, for a subtype that implements no method of its own. It always throws.
+      + `::GerberIQEpsilonEstimator`: The fallback of the family, for a subtype that implements no method of its own. It always throws.
   - $(arg_dict[:X])
 
 # Validation
 
-  - A [`GerberIQEpsEstimator`](@ref) subtype that implements no method raises an `ArgumentError` that names the subtype. Without the refusal, such a subtype gets the default delay in silence.
+  - A [`GerberIQEpsilonEstimator`](@ref) subtype that implements no method raises an `ArgumentError` that names the subtype. Without the refusal, such a subtype gets the default delay in silence.
 
 # Returns
 
@@ -235,7 +235,7 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
 # Related
 
   - [`GerberIQEps`](@ref)
-  - [`GerberIQEpsEstimator`](@ref)
+  - [`GerberIQEpsilonEstimator`](@ref)
   - [`gerber_iq_gamma`](@ref)
   - [`ExpGerberIQDecay`](@ref)
   - [`regenerate_decay`](@ref)
@@ -254,8 +254,8 @@ function gerber_iq_eps(::Nothing, X::MatNum)
     T, N = size(X)
     return round(Int, T - T / N)
 end
-function gerber_iq_eps(e::GerberIQEpsEstimator, ::MatNum)
-    return throw(ArgumentError("$(typeof(e)) subtypes GerberIQEpsEstimator but does not implement gerber_iq_eps. Extension authors: a delay estimator must implement gerber_iq_eps(e, X) -> Number, the delay in periods computed from the returns matrix X."))
+function gerber_iq_eps(e::GerberIQEpsilonEstimator, ::MatNum)
+    return throw(ArgumentError("$(typeof(e)) subtypes GerberIQEpsilonEstimator but does not implement gerber_iq_eps. Extension authors: a delay estimator must implement gerber_iq_eps(e, X) -> Number, the delay in periods computed from the returns matrix X."))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -2039,7 +2039,7 @@ $(DocStringExtensions.FIELDS)
 
     GerberIQCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
                          me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
-                         pdm::Option{<:AbstractPosdefEstimator} = Posdef(), c::Number = 0.5,
+                         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(), c::Number = 0.5,
                          decay::GerberIQDecayEstimator = ExpGerberIQDecay(),
                          oc::Option{<:AbstractObservationCountAlgorithm} = nothing,
                          sc::Option{<:GerberIQScaler} = nothing,
@@ -2089,7 +2089,7 @@ GerberIQCovariance
         │   corrected ┴ Bool: true
      me ┼ SimpleExpectedReturns
         │   w ┴ nothing
-    pdm ┼ Posdef
+    pdm ┼ PositiveDefinite
         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │   kwargs ┴ @NamedTuple{}: NamedTuple()
       c ┼ Float64: 0.5
@@ -2170,7 +2170,7 @@ GerberIQCovariance
     @fprop @vprop cache
     function GerberIQCovariance(ve::StatsBase.CovarianceEstimator,
                                 me::AbstractExpectedReturnsEstimator,
-                                pdm::Option{<:AbstractPosdefEstimator}, c::Number,
+                                pdm::Option{<:AbstractPositiveDefiniteEstimator}, c::Number,
                                 decay::GerberIQDecayEstimator,
                                 oc::Option{<:AbstractObservationCountAlgorithm},
                                 sc::Option{<:GerberIQScaler},
@@ -2187,7 +2187,7 @@ GerberIQCovariance
 end
 function GerberIQCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
                             me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
-                            pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+                            pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                             c::Number = 0.5,
                             decay::GerberIQDecayEstimator = ExpGerberIQDecay(),
                             oc::Option{<:AbstractObservationCountAlgorithm} = nothing,
@@ -2201,7 +2201,7 @@ end
 
 export AssetVolatilityGerberIQScaler, BasicGerberIQ, PartialGerberIQ, FullGerberIQ,
        ExpGerberIQDecay, GerberIQCovariance
-public BaseGerberIQCovariance, GerberIQCovarianceAlgorithm, GerberIQEpsEstimator,
+public BaseGerberIQCovariance, GerberIQCovarianceAlgorithm, GerberIQEpsilonEstimator,
        GerberIQGammaEstimator, GerberIQScalerEstimator, GerberIQDecayEstimator,
        regenerate_decay, clamp_gerber_iq_n, gerber_iq_eps, gerber_iq_gamma,
        gerber_iq_scaling, gerber_iq_assert_c_d, gerber_iq_weight

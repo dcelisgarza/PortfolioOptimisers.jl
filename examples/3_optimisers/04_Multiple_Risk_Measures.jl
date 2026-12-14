@@ -99,7 +99,7 @@ ces = [PortfolioOptimisersCovariance(;
                                                                         alg = SpectralDenoise()))),
        PortfolioOptimisersCovariance(; ce = GerberCovariance()),
        PortfolioOptimisersCovariance(; ce = SmythBrobyCovariance(; alg = SmythBroby1())),
-       PortfolioOptimisersCovariance(; ce = MutualInfoCovariance()),
+       PortfolioOptimisersCovariance(; ce = MutualInformationCovariance()),
        PortfolioOptimisersCovariance(; ce = DistanceCovariance())]
 #=
 We build one [`Variance`](@ref) from each covariance matrix, and a sixth from the sum of the five
@@ -159,16 +159,16 @@ pretty_table(DataFrame(:assets => rd.nx, :dn => results[1].w, :gerber1 => result
 [`FactorRiskContribution`](@ref), [`HierarchicalRiskParity`](@ref) and
 [`HierarchicalEqualRiskContribution`](@ref) each take a vector of risk measures. You can give
 each measure its own weight, and choose one of four scalarisers to combine them.
-[`SumScalariser`](@ref), [`MaxScalariser`](@ref) and [`LogSumExpScalariser`](@ref) work with all
-six, and [`MinScalariser`](@ref) works only with the two hierarchical optimisers.
+[`SumScalariser`](@ref), [`MaximumScalariser`](@ref) and [`LogSumExpScalariser`](@ref) work with all
+six, and [`MinimumScalariser`](@ref) works only with the two hierarchical optimisers.
 
-The restriction on `MinScalariser` comes from the optimisation *model*. Minimising a minimum has
-no convex form, so a `JuMP` optimiser does not accept `MinScalariser`. When you only combine risk
+The restriction on `MinimumScalariser` comes from the optimisation *model*. Minimising a minimum has
+no convex form, so a `JuMP` optimiser does not accept `MinimumScalariser`. When you only combine risk
 values you already computed, no model is built, and all four scalarisers work. Section 5 reports
 one portfolio's risk under each of them.
 
 In a hierarchical optimiser the scalariser applies to each sub-optimisation separately. Under
-`MaxScalariser`, for example, the larger measure in one cluster need not be the larger measure in
+`MaximumScalariser`, for example, the larger measure in one cluster need not be the larger measure in
 another cluster, or in the whole portfolio. This cannot be avoided. A hierarchical optimiser aims
 at a trade-off between risk and diversification, not at the lowest possible risk.
 
@@ -218,14 +218,14 @@ results = [optimise(HierarchicalEqualRiskContribution(; ri = r[1], ro = r[1],
                                                                                   pe = pr),
                                                       cle = clr)),
            optimise(HierarchicalEqualRiskContribution(; ri = r, ro = r,
-                                                      scai = MaxScalariser(),
-                                                      scao = MaxScalariser(),
+                                                      scai = MaximumScalariser(),
+                                                      scao = MaximumScalariser(),
                                                       opt = HierarchicalOptimiser(;
                                                                                   pe = pr),
                                                       cle = clr)),
            optimise(HierarchicalEqualRiskContribution(; ri = r, ro = r,
-                                                      scai = MinScalariser(),
-                                                      scao = MinScalariser(),
+                                                      scai = MinimumScalariser(),
+                                                      scao = MinimumScalariser(),
                                                       opt = HierarchicalOptimiser(;
                                                                                   pe = pr),
                                                       cle = clr)),
@@ -249,7 +249,7 @@ plot_stacked_bar_composition(results, rd)
 
 #=
 We run the same six optimisations with both measures at a scale of 1. If one measure is larger
-than the other in every cluster, `MaxScalariser` and `MinScalariser` each give the portfolio of a
+than the other in every cluster, `MaximumScalariser` and `MinimumScalariser` each give the portfolio of a
 single measure.
 =#
 
@@ -270,14 +270,14 @@ results = [optimise(HierarchicalEqualRiskContribution(; ri = r[1], ro = r[1],
                                                                                   pe = pr),
                                                       cle = clr)),
            optimise(HierarchicalEqualRiskContribution(; ri = r, ro = r,
-                                                      scai = MaxScalariser(),
-                                                      scao = MaxScalariser(),
+                                                      scai = MaximumScalariser(),
+                                                      scao = MaximumScalariser(),
                                                       opt = HierarchicalOptimiser(;
                                                                                   pe = pr),
                                                       cle = clr)),
            optimise(HierarchicalEqualRiskContribution(; ri = r, ro = r,
-                                                      scai = MinScalariser(),
-                                                      scao = MinScalariser(),
+                                                      scai = MinimumScalariser(),
+                                                      scao = MinimumScalariser(),
                                                       opt = HierarchicalOptimiser(;
                                                                                   pe = pr),
                                                       cle = clr)),
@@ -300,13 +300,13 @@ The stacked bars show the six portfolios with both measures at a scale of 1.
 plot_stacked_bar_composition(results, rd)
 
 #=
-The `MaxScalariser` portfolio has the same weights as the negative skewness portfolio, and the
-`MinScalariser` portfolio the same weights as the variance portfolio. In every cluster the
+The `MaximumScalariser` portfolio has the same weights as the negative skewness portfolio, and the
+`MinimumScalariser` portfolio the same weights as the variance portfolio. In every cluster the
 negative skewness is larger than the variance, so the maximum always picks the negative skewness
 and the minimum always picks the variance. [`HierarchicalRiskParity`](@ref) applies its
 scalariser at each split of the tree, so the same effect can happen there.
 [`NearOptimalCentering`](@ref) computes the risk bounds of its frontier with the scalariser, and
-`MaxScalariser` takes the maximum at each end of the frontier separately. A different measure can
+`MaximumScalariser` takes the maximum at each end of the frontier separately. A different measure can
 then set each bound.
 
 ## 5. Reporting a vector of risk measures
@@ -339,7 +339,7 @@ The scalariser is a keyword of `expected_risk`, so we report the same portfolio 
 four.
 =#
 
-scas = [SumScalariser(), MaxScalariser(), MinScalariser(), LogSumExpScalariser()]
+scas = [SumScalariser(), MaximumScalariser(), MinimumScalariser(), LogSumExpScalariser()]
 pretty_table(DataFrame(; :scalariser => ["Sum", "Max", "Min", "LogSumExp"],
                        :risk =>
                            [expected_risk(res.r, res.w, res.pr; sca = s) for s in scas]);

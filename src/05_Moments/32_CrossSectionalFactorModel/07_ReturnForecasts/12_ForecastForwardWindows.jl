@@ -362,7 +362,7 @@ The positional constructor checks the values. The keyword constructor takes each
   - [`forecast_holding_period`](@ref)
   - [`forecast_decay`](@ref)
   - [`DataFrames.DataFrame(t::ForecastWindowResult)`](@ref)
-  - [`ForecastICSummaryResult`](@ref)
+  - [`ForecastInformationCoefficientSummaryResult`](@ref)
   - [`ForecastPortfolioResult`](@ref)
 """
 @concrete struct ForecastWindowResult <: AbstractResult

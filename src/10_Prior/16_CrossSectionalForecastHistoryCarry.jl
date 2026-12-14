@@ -623,7 +623,7 @@ end
 
 Return the cause when the covariance estimator `ce` of a [`CrossSectionalFactorPrior`](@ref) cannot fit the standardised idiosyncratic returns `S`, and `nothing` when it can.
 
-`ce` reads the rows and the assets of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows and assets with [`fit_rows_message`](@ref). A robust scatter, such as [`MCDCovariance`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
+`ce` reads the rows and the assets of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows and assets with [`fit_rows_message`](@ref). A robust scatter, such as [`MinimumCovarianceDeterminant`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
 
 # Arguments
 
@@ -759,7 +759,7 @@ Where:
 """
 function cross_sectional_idiosyncratic_covariance(t::Real,
                                                   ce::StatsBase.CovarianceEstimator,
-                                                  pdm::Option{<:AbstractPosdefEstimator},
+                                                  pdm::Option{<:AbstractPositiveDefiniteEstimator},
                                                   scomp::AbstractScatterCompletion,
                                                   mincore::Option{<:AbstractCountOrFraction},
                                                   S::MatNum, ev::VecNum,
@@ -789,7 +789,7 @@ function cross_sectional_idiosyncratic_covariance(t::Real,
 end
 function cross_sectional_idiosyncratic_covariance(t::Real,
                                                   ce::StatsBase.CovarianceEstimator,
-                                                  pdm::Option{<:AbstractPosdefEstimator},
+                                                  pdm::Option{<:AbstractPositiveDefiniteEstimator},
                                                   ::AbstractScatterCompletion,
                                                   ::Option{<:AbstractCountOrFraction},
                                                   ::Nothing, ev::VecNum, ::Any)
@@ -830,7 +830,7 @@ Return the idiosyncratic covariance of the latest observation from the covarianc
   - [`posdef!`](@ref)
 """
 function cross_sectional_thresholded_covariance(t::Real,
-                                                pdm::Option{<:AbstractPosdefEstimator},
+                                                pdm::Option{<:AbstractPositiveDefiniteEstimator},
                                                 C::MatNum, ev::VecNum)
     s = sqrt.(LinearAlgebra.diag(C))
     R = StatsBase.cov2cor(Matrix(C), s)

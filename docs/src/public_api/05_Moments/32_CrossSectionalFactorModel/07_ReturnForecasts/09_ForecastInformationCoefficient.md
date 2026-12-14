@@ -1,5 +1,5 @@
 ```@meta
-Description = "Forecast Information Coefficient, public API of PortfolioOptimisers.jl: ICSummaryResult, ForecastICSummaryResult, forecast_ic, forecast_ic_summary, …"
+Description = "Forecast Information Coefficient, public API of PortfolioOptimisers.jl: InformationCoefficientSummaryResult, ForecastInformationCoefficientSummaryResult, …"
 ```
 
 # [Forecast Information Coefficient](@id api-forecast-information-coefficient)
@@ -7,8 +7,8 @@ Description = "Forecast Information Coefficient, public API of PortfolioOptimise
 ## Types
 
 ```@docs
-ICSummaryResult
-ForecastICSummaryResult
+InformationCoefficientSummaryResult
+ForecastInformationCoefficientSummaryResult
 ```
 
 ## Functions

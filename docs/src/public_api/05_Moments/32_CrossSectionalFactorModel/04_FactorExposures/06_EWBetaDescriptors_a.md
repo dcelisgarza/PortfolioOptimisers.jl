@@ -1,5 +1,5 @@
 ```@meta
-Description = "EW beta descriptors (a), public API of PortfolioOptimisers.jl: EWBeta, descriptor, EWMarketBeta."
+Description = "EW beta descriptors (a), public API of PortfolioOptimisers.jl: ExpWeightedBeta, descriptor, ExpWeightedMarketBeta."
 ```
 
 # [EW beta descriptors (a)](@id api-ew-beta-descriptors)
@@ -7,14 +7,14 @@ Description = "EW beta descriptors (a), public API of PortfolioOptimisers.jl: EW
 ## Types
 
 ```@docs
-EWBeta
+ExpWeightedBeta
 ```
 
 ## Functions
 
 ```@docs
-descriptor(de::EWBeta, rd::ReturnsResult)
-EWMarketBeta
+descriptor(de::ExpWeightedBeta, rd::ReturnsResult)
+ExpWeightedMarketBeta
 ```
 
 ## References

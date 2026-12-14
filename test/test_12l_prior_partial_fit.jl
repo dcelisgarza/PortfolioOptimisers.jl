@@ -63,7 +63,8 @@ end
 # A caller's own optional-argument prior that **reads** `F` when it is given and leaves
 # `needs_factor_returns` at the `_AF` default, `nothing`: the fold must take what it is
 # given, exactly as the batch verb does. It embeds nothing, so it defines no recursion.
-struct OptionalFactorProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_AF
+struct OptionalFactorProbe{T} <:
+       PortfolioOptimisers.AbstractLowOrderPriorEstimator_AssetFactor
     cache::T
 end
 function OptionalFactorProbe(; cache = nothing)
@@ -85,7 +86,7 @@ end
 # stands in for the Cross-Sectional Factor Prior, which gains its `cache` in #1468. Its mean
 # moves with the field and with the estimation mask, so a read-out that lost either differs
 # from the batch fit.
-struct PanelFieldProbe{T1, T2} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct PanelFieldProbe{T1, T2} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     fld::T1
     cache::T2
 end

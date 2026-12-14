@@ -48,7 +48,7 @@ function wdep_estimators()
         for nrm in (true, false)
             push!(ests,
                   "MI $(nameof(typeof(b))) $(nrm)" =>
-                      MutualInfoCovariance(; bins = b, normalise = nrm))
+                      MutualInformationCovariance(; bins = b, normalise = nrm))
         end
     end
     return ests

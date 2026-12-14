@@ -85,7 +85,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - $(val_dict[:ce_cov]) The tree route under [`VariationInfoDistance`](@ref) reads no correlation, and the constructor refuses a variance estimator on it too, because `ce` holds a covariance estimator on every route.
+  - $(val_dict[:ce_cov]) The tree route under [`VariationOfInformationDistance`](@ref) reads no correlation, and the constructor refuses a variance estimator on it too, because `ce` holds a covariance estimator on every route.
   - `x_src in ALL_RETURNS_SOURCES`, see [`assert_returns_source`](@ref). The constructor throws an `ArgumentError` otherwise.
 
 ## Propagated parameters
@@ -120,7 +120,7 @@ NetworkEstimator
         │      │   alg ┼ FullMoment()
         │      │     w ┴ nothing
         │   mp ┼ MatrixProcessing
-        │      │     pdm ┼ Posdef
+        │      │     pdm ┼ PositiveDefinite
         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │      │      dn ┼ nothing
@@ -210,7 +210,7 @@ $(DocStringExtensions.FIELDS)
 
     NetworkClustersEstimator(;
         nte::AbstractNetworkEstimator = NetworkEstimator(),
-        alg::AbstractClustersAlgorithm = HClustAlgorithm(),
+        alg::AbstractClustersAlgorithm = HierarchicalClusteringAlgorithm(),
         onc::AbstractOptimalNumberClustersEstimator = OptimalNumberClusters(),
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> NetworkClustersEstimator
@@ -247,7 +247,7 @@ NetworkClustersEstimator
         │         │      │   alg ┼ FullMoment()
         │         │      │     w ┴ nothing
         │         │   mp ┼ MatrixProcessing
-        │         │      │     pdm ┼ Posdef
+        │         │      │     pdm ┼ PositiveDefinite
         │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │      │      dn ┼ nothing
@@ -264,7 +264,7 @@ NetworkClustersEstimator
         │         │   n ┼ CountOf
         │         │     │   val ┴ Int64: 1
         │   x_src ┴ nothing
-    alg ┼ HClustAlgorithm
+    alg ┼ HierarchicalClusteringAlgorithm
         │       linkage ┼ WardLinkage
         │               │   presquared ┴ Bool: false
         │   branchorder ┴ OptimalLeafOrder()
@@ -274,7 +274,7 @@ NetworkClustersEstimator
         │         │      alg ┼ StandardisedValue
         │         │          │   mv ┼ MeanValue
         │         │          │      │   w ┴ nothing
-        │         │          │   sv ┼ StdValue
+        │         │          │   sv ┼ StandardDeviationValue
         │         │          │      │           w ┼ nothing
         │         │          │      │   corrected ┴ Bool: true
         │         │   centre ┴ Bool: false
@@ -318,7 +318,7 @@ NetworkClustersEstimator
     end
 end
 function NetworkClustersEstimator(; nte::AbstractNetworkEstimator = NetworkEstimator(),
-                                  alg::AbstractClustersAlgorithm = HClustAlgorithm(),
+                                  alg::AbstractClustersAlgorithm = HierarchicalClusteringAlgorithm(),
                                   onc::AbstractOptimalNumberClustersEstimator = OptimalNumberClusters(),
                                   x_src::Option{<:AbstractReturnsSource} = nothing)
     return NetworkClustersEstimator(nte, alg, onc, x_src)

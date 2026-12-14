@@ -1968,8 +1968,8 @@ THREE MORE CONVENTIONS SHAPE THESE PROBES.
     csr = CrossSectionalRegression(; f = zeros(Tb, 1), eps = eps, n = fill(N, Tb))
     csfm = CrossSectionalFactorModel(; M = ones(N, 1), b = zeros(N), csr = csr, vs = vs)
     ds = DescriptorScores(;
-                          descriptors = [EWMomentum(; half_life = 8.0, skip = 2,
-                                                    debias = nothing),
+                          descriptors = [ExpWeightedMomentum(; half_life = 8.0, skip = 2,
+                                                             debias = nothing),
                                          Passthrough(; field = "book_equity")],
                           outlier = CrossSectionalWinsoriser(),
                           scoring = CrossSectionalStandardiser(; min_group_size = 2),

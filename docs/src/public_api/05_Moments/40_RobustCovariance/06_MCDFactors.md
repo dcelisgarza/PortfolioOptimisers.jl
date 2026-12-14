@@ -1,11 +1,11 @@
 ```@meta
-Description = "MCD factors, public API of PortfolioOptimisers.jl: MCDSmallSampleCorrection."
+Description = "MCD factors, public API of PortfolioOptimisers.jl: MinimumCovarianceDeterminantSmallSampleCorrection."
 ```
 
 # MCD factors
 
 ```@docs
-MCDSmallSampleCorrection
+MinimumCovarianceDeterminantSmallSampleCorrection
 ```
 
 ## References

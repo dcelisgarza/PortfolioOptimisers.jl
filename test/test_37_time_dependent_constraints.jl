@@ -792,7 +792,7 @@ end
                                ArithmeticReturn(;
                                                 settings = JuMPReturnsSettings(;
                                                                                lb = 0.0005))])
-        tdsca = TimeDependent([SumScalariser(), MaxScalariser()])
+        tdsca = TimeDependent([SumScalariser(), MaximumScalariser()])
         setsA = UniverseSets(; dict = Dict("nx" => rd.nx, "g1" => ["A", "B"]))
         setsB = UniverseSets(; dict = Dict("nx" => rd.nx, "g1" => ["D", "E"]))
         tdsets = TimeDependent([setsA, setsB])
@@ -814,7 +814,7 @@ end
             r2 = PortfolioOptimisers.update_time_dependent_estimator(opt, ctx2)
             @test r2.pe == pe_semi
             @test r2.ret.settings.lb == 0.0005
-            @test isa(r2.sca, MaxScalariser)
+            @test isa(r2.sca, MaximumScalariser)
             @test r2.sets === setsB
             # These fields are typed `TD` rather than `TD_Option`: they always carry a
             # value, so `nothing` stays inadmissible.
@@ -843,7 +843,9 @@ end
             @test h2.wf.iter == 7
             @test h2.sets === setsB
             # The seriation of HRP and the clustering of HERC take a schedule too (#2174).
-            single = ClustersEstimator(; alg = HClustAlgorithm(; linkage = SingleLinkage()))
+            single = ClustersEstimator(;
+                                       alg = HierarchicalClusteringAlgorithm(;
+                                                                             linkage = SingleLinkage()))
             hrp = HierarchicalRiskParity(;
                                          ser = TimeDependent([HierarchicalSeriation(),
                                                               HierarchicalSeriation(;
@@ -899,7 +901,7 @@ end
                                      rd, cvw)
             pmax = cross_val_predict(MeanRisk(; r = r,
                                               opt = JuMPOptimiser(; slv = slv,
-                                                                  sca = MaxScalariser())),
+                                                                  sca = MaximumScalariser())),
                                      rd, cvw)
             @test isapprox(p.pred[1].res.w, psum.pred[1].res.w)
             @test isapprox(p.pred[2].res.w, pmax.pred[2].res.w)
@@ -923,7 +925,9 @@ end
             # Under the exact leaf order every linkage gives the same order on fold 1, so the
             # two estimators are told apart on fold 2, where single linkage and Ward differ by
             # 0.029.
-            single = ClustersEstimator(; alg = HClustAlgorithm(; linkage = SingleLinkage()))
+            single = ClustersEstimator(;
+                                       alg = HierarchicalClusteringAlgorithm(;
+                                                                             linkage = SingleLinkage()))
             tdser = TimeDependent([HierarchicalSeriation(),
                                    HierarchicalSeriation(; cle = single)])
             p = cross_val_predict(HierarchicalRiskParity(;
@@ -1096,14 +1100,14 @@ end
             tdr = TimeDependent([Variance(), ConditionalValueatRisk()])
             hrp = HierarchicalRiskParity(; opt = hopt, r = tdr,
                                          sca = TimeDependent([SumScalariser(),
-                                                              MaxScalariser()]))
+                                                              MaximumScalariser()]))
             @test PortfolioOptimisers.time_dependent_fields(hrp) == (:r, :sca)
             hrp0 = PortfolioOptimisers.reset_time_dependent_estimator(hrp)
             @test hrp0.r == Variance()
             @test isnothing(hrp0.sca)
             hrp2 = PortfolioOptimisers.update_time_dependent_estimator(hrp, ctx2)
             @test isa(hrp2.r, ConditionalValueatRisk)
-            @test isa(hrp2.sca, MaxScalariser)
+            @test isa(hrp2.sca, MaximumScalariser)
             # End to end: fold 2 allocates with the scheduled risk measure.
             p = cross_val_predict(HierarchicalRiskParity(; opt = hopt, r = tdr), rd, cvw)
             p0 = cross_val_predict(HierarchicalRiskParity(; opt = hopt), rd, cvw)
@@ -1117,7 +1121,7 @@ end
                                                      ro = TimeDependent([Variance(),
                                                                          StandardDeviation()]),
                                                      scai = TimeDependent([SumScalariser(),
-                                                                           MaxScalariser()]))
+                                                                           MaximumScalariser()]))
             # `scao` defaults to `scai`, so an explicit `scai` schedule aliases into
             # `scao` — the same flow-through the static default has always had.
             @test PortfolioOptimisers.time_dependent_fields(herc) ==
@@ -1131,27 +1135,27 @@ end
             herc2 = PortfolioOptimisers.update_time_dependent_estimator(herc, ctx2)
             @test isa(herc2.ri, ConditionalValueatRisk)
             @test isa(herc2.ro, StandardDeviation)
-            @test isa(herc2.scao, MaxScalariser)
+            @test isa(herc2.scao, MaximumScalariser)
             # An explicit static `scao` breaks the alias: no schedule reaches it, so it
             # stays put across folds while `scai` varies.
             herc_static = HierarchicalEqualRiskContribution(; opt = hopt,
                                                             scai = TimeDependent([SumScalariser(),
-                                                                                  MaxScalariser()]),
+                                                                                  MaximumScalariser()]),
                                                             scao = SumScalariser())
             @test PortfolioOptimisers.time_dependent_fields(herc_static) == (:scai,)
             hst0 = PortfolioOptimisers.reset_time_dependent_estimator(herc_static)
             @test hst0.scao == SumScalariser()
             hst2 = PortfolioOptimisers.update_time_dependent_estimator(herc_static, ctx2)
-            @test isa(hst2.scai, MaxScalariser)
+            @test isa(hst2.scai, MaximumScalariser)
             @test hst2.scao == SumScalariser()
             sch = SchurComplementHierarchicalRiskParity(; opt = hopt,
-                                                        params = TimeDependent([SchurComplementParams(;
-                                                                                                      gamma = 0.2),
-                                                                                SchurComplementParams(;
-                                                                                                      gamma = 0.8)]))
+                                                        params = TimeDependent([SchurComplementParameters(;
+                                                                                                          gamma = 0.2),
+                                                                                SchurComplementParameters(;
+                                                                                                          gamma = 0.8)]))
             @test PortfolioOptimisers.time_dependent_fields(sch) == (:params,)
             @test PortfolioOptimisers.reset_time_dependent_estimator(sch).params ==
-                  SchurComplementParams()
+                  SchurComplementParameters()
             @test PortfolioOptimisers.update_time_dependent_estimator(sch, ctx2).params.gamma ==
                   0.8
         end

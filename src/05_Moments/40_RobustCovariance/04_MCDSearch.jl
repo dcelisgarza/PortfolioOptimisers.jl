@@ -3,11 +3,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the search algorithms of the minimum covariance determinant.
 
-The minimum covariance determinant of [`MCDCovariance`](@ref) is the subset of `h` observations whose covariance matrix has the smallest determinant. An exact search tries every subset, so it is not practical. A subtype gives a search that starts from a set of subsets and improves each one by concentration steps, see [`mcd_csteps`](@ref). [`mcd_search`](@ref) returns the best subset that it finds.
+The minimum covariance determinant of [`MinimumCovarianceDeterminant`](@ref) is the subset of `h` observations whose covariance matrix has the smallest determinant. An exact search tries every subset, so it is not practical. A subtype gives a search that starts from a set of subsets and improves each one by concentration steps, see [`mcd_csteps`](@ref). [`mcd_search`](@ref) returns the best subset that it finds.
 
 # Interfaces
 
-To implement a new search, subtype `AbstractMCDAlgorithm`, keep each parameter in a field, and implement one method:
+To implement a new search, subtype `AbstractMinimumCovarianceDeterminantAlgorithm`, keep each parameter in a field, and implement one method:
 
   - `PortfolioOptimisers.mcd_starts(alg, Z::MatNum, h::Integer, fixed::Bool, intensity) -> Vector{Vector{Int}}`: Returns the start subsets of `h` observations of the standardised data `Z`. When `fixed` is `true`, the centre is fixed at zero. `intensity` is the shrinkage intensity or its rule, or `nothing` for a scatter with no shrinkage.
 
@@ -19,10 +19,10 @@ The fit does concentration steps from each start and keeps the best subset. A se
 
   - [`DetMCD`](@ref)
   - [`FastMCD`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`mcd_csteps`](@ref)
 """
-abstract type AbstractMCDAlgorithm <: AbstractAlgorithm end
+abstract type AbstractMinimumCovarianceDeterminantAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -41,16 +41,16 @@ DetMCD()
 
 # Related
 
-  - [`AbstractMCDAlgorithm`](@ref)
+  - [`AbstractMinimumCovarianceDeterminantAlgorithm`](@ref)
   - [`FastMCD`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`mcd_starts`](@ref)
 
 # References
 
   - $(ref_dict[:hubert2012]) Sections 3.1 and 3.2.
 """
-struct DetMCD <: AbstractMCDAlgorithm end
+struct DetMCD <: AbstractMinimumCovarianceDeterminantAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -58,7 +58,7 @@ Searches the minimum covariance determinant from random starts.
 
 The search of [rousseeuw1999](@cite) draws `n_starts` random subsets of ``p + 1`` observations. Each subset gives a start of `h` observations, the observations nearest to its mean in the metric of its covariance. The search does `n_csteps` concentration steps from each start. It keeps the `n_best` subsets with the smallest determinants, does concentration steps from each until the subset does not change, and returns the best.
 
-The search draws random numbers, so the type has the fields `rng` and `seed`. [`resolve_rng`](@ref) combines them when the search runs. With `seed = nothing`, two calls can give two estimates. [`DetMCD`](@ref) is the default of [`MCDCovariance`](@ref) for that reason.
+The search draws random numbers, so the type has the fields `rng` and `seed`. [`resolve_rng`](@ref) combines them when the search runs. With `seed = nothing`, two calls can give two estimates. [`DetMCD`](@ref) is the default of [`MinimumCovarianceDeterminant`](@ref) for that reason.
 
 The search does not split a large sample into the nested subsamples of Section 3.3 of [rousseeuw1999](@cite). A start reads every observation.
 
@@ -99,16 +99,16 @@ FastMCD
 
 # Related
 
-  - [`AbstractMCDAlgorithm`](@ref)
+  - [`AbstractMinimumCovarianceDeterminantAlgorithm`](@ref)
   - [`DetMCD`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`resolve_rng`](@ref)
 
 # References
 
   - $(ref_dict[:rousseeuw1999]) Sections 3.1, 3.2 and 4.
 """
-@concrete struct FastMCD <: AbstractMCDAlgorithm
+@concrete struct FastMCD <: AbstractMinimumCovarianceDeterminantAlgorithm
     """
     $(field_dict[:mcd_n_starts])
     """
@@ -158,17 +158,17 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the rules that state what the fit of an `MCDCovariance` does with an exact fit.
+Abstract supertype for the rules that state what the fit of a `MinimumCovarianceDeterminant` does with an exact fit.
 
 An exact fit is a subset of `h` observations that lie on a hyperplane. Its covariance matrix is singular, so its determinant is zero, the least that a subset can have. Ties or discrete returns can give one. For example, an asset whose return is zero on `h` days or more gives such a subset. The distances in the metric of a singular matrix do not exist, so the concentration steps of [`mcd_csteps`](@ref) cannot go on from it.
 
-The field `exact_fit` of [`MCDCovariance`](@ref) holds the rule, [`DropExactFit`](@ref) by default. `exact_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) at the first exact fit that it reaches.
+The field `exact_fit` of [`MinimumCovarianceDeterminant`](@ref) holds the rule, [`DropExactFit`](@ref) by default. `exact_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) at the first exact fit that it reaches.
 
 The rule acts at four places of the fit:
 
   - The concentration steps of a start reach an exact fit. The rule gives the start its objective, see [`exact_fit_objective`](@ref), from the last subset of the start that is not an exact fit.
   - The exact subset of one variable is an exact fit, see [`mcd_univariate_search`](@ref). The rule gives it its objective, as for a start that is an exact fit.
-  - The observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane. A rule keeps the raw fit.
+  - The observations that [`MinimumCovarianceDeterminantReweighting`](@ref) keeps lie on a hyperplane. A rule keeps the raw fit.
   - The observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane. A rule keeps the last iterate of the M-step.
 
 # Interfaces
@@ -204,7 +204,7 @@ This rule drops each start that reaches an exact fit.
 # Related
 
   - [`DropExactFit`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`exact_fit_objective`](@ref)
   - [`mcd_csteps`](@ref)
 """
@@ -212,13 +212,13 @@ abstract type AbstractExactFitRule <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Drops each exact fit of the search of an `MCDCovariance`, and keeps the best subset that is not an exact fit.
+Drops each exact fit of the search of a `MinimumCovarianceDeterminant`, and keeps the best subset that is not one.
 
-It is the default rule of [`MCDCovariance`](@ref). Where `exact_fit = nothing` returns a fit, this rule returns the same fit.
+It is the default rule of [`MinimumCovarianceDeterminant`](@ref). Where `exact_fit = nothing` returns a fit, this rule returns the same fit.
 
 A start whose concentration steps reach an exact fit keeps its last regular subset, which is not an exact fit. Its objective is the one of that subset, see [`exact_fit_objective`](@ref). A start whose first subset is an exact fit has the objective `Inf`, so the search keeps another start. The search then returns the subset of the least determinant over the subsets that are not exact fits. When every start is an exact fit, [`best_mcd_subset`](@ref) raises a [`SingularFitError`](@ref).
 
-With one variable, the search takes the run of the least variance over the runs that are not constant, see [`mcd_univariate_search`](@ref). When the observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane, the fit returns the raw fit. When the observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane, the M-step keeps its last iterate.
+With one variable, the search takes the run of the least variance over the runs that are not constant, see [`mcd_univariate_search`](@ref). When the observations that [`MinimumCovarianceDeterminantReweighting`](@ref) keeps lie on a hyperplane, the fit returns the raw fit. When the observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane, the M-step keeps its last iterate.
 
 The estimate is then not the minimum covariance determinant, whose subset is the exact fit. The determinant of an exact fit is zero. Its covariance gives a variance of zero to a combination of the assets. An example is an asset whose return is zero on each day of the subset.
 
@@ -232,7 +232,7 @@ DropExactFit()
 # Related
 
   - [`AbstractExactFitRule`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`mcd_csteps`](@ref)
 """
 struct DropExactFit <: AbstractExactFitRule end
@@ -240,7 +240,7 @@ struct DropExactFit <: AbstractExactFitRule end
     exact_fit_objective(rule::DropExactFit, prev::Number) -> Number
     exact_fit_objective(rule::Nothing, prev::Number)
 
-Returns the objective that the search of an [`MCDCovariance`](@ref) gives to a start whose concentration steps reach an exact fit.
+Returns the objective that the search of a [`MinimumCovarianceDeterminant`](@ref) gives to a start whose concentration steps reach an exact fit.
 
 [`DropExactFit`](@ref) gives `prev`, so the start keeps its last subset that is not an exact fit. `nothing` raises.
 
@@ -272,7 +272,7 @@ end
     exact_fit_stop(exact::Nothing, C::Option{<:LinearAlgebra.Cholesky}) -> Bool
     exact_fit_stop(exact::AbstractExactFitRule, C::Option{<:LinearAlgebra.Cholesky}) -> Bool
 
-Returns whether a reweighting step of an [`MCDCovariance`](@ref) keeps its last fit, because its next fit is an exact fit.
+Returns whether a reweighting step of a [`MinimumCovarianceDeterminant`](@ref) keeps its last fit, because its next fit is an exact fit.
 
 `C` is the factorisation of the scatter of the next fit, from [`scatter_cholesky`](@ref). It is `nothing` at an exact fit. The `nothing` rule returns `false`, so the step goes on and raises the [`SingularFitError`](@ref) of its scatter. The method of a rule returns `true` at an exact fit.
 
@@ -300,7 +300,7 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Holds the data that each step of the fit of an [`MCDCovariance`](@ref) reads.
+Holds the data that each step of the fit of a [`MinimumCovarianceDeterminant`](@ref) reads.
 
 [`mcd_sample`](@ref) builds it. A reweighting step reads it too, see [`mcd_reweight`](@ref).
 
@@ -310,21 +310,21 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    MCDSample(
+    MinimumCovarianceDeterminantSample(
         X::MatNum,
         Z::MatNum,
         tgt::Option{<:MatNum},
         intensity,
         centre::Option{<:VecNum}
-    ) -> MCDSample
+    ) -> MinimumCovarianceDeterminantSample
 
 # Related
 
   - [`mcd_sample`](@ref)
   - [`mcd_fit`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
 """
-@concrete struct MCDSample
+@concrete struct MinimumCovarianceDeterminantSample
     """
     $(field_dict[:mcd_X])
     """
@@ -420,7 +420,7 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Holds the blend of the scatter of a subset with the target of an [`MCDShrinkage`](@ref).
+Holds the blend of the scatter of a subset with the target of a [`MinimumCovarianceDeterminantShrinkage`](@ref).
 
 # Fields
 
@@ -437,7 +437,7 @@ $(DocStringExtensions.FIELDS)
 # Related
 
   - [`shrink_scatter!`](@ref)
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
 """
 @concrete struct SubsetShrinkage
     """
@@ -739,7 +739,7 @@ function univariate_fixed_subset(a::VecNum, h::Integer, regular::Bool)
     return idx
 end
 """
-    mcd_univariate_search(smp::MCDSample, h::Integer, c::Number,
+    mcd_univariate_search(smp::MinimumCovarianceDeterminantSample, h::Integer, c::Number,
                           exact::Option{<:AbstractExactFitRule}) -> Tuple{Vector{Int}, Option{<:Number}}
 
 Returns the positions of the exact MCD subset of data of one variable, and the shrinkage intensity.
@@ -767,8 +767,8 @@ The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, 
   - [`mcd_univariate_subset`](@ref)
   - [`AbstractExactFitRule`](@ref)
 """
-function mcd_univariate_search(smp::MCDSample, h::Integer, c::Number,
-                               exact::Option{<:AbstractExactFitRule})
+function mcd_univariate_search(smp::MinimumCovarianceDeterminantSample, h::Integer,
+                               c::Number, exact::Option{<:AbstractExactFitRule})
     Z = smp.Z
     fixed = !isnothing(smp.centre)
     idx = sort!(mcd_univariate_subset(view(Z, :, 1), h, fixed, false))
@@ -782,7 +782,7 @@ function mcd_univariate_search(smp::MCDSample, h::Integer, c::Number,
     return idx, mcd_intensity(smp.intensity, Z, idx, c, fixed)
 end
 """
-    mcd_search(alg::AbstractMCDAlgorithm, smp::MCDSample, h::Integer, c::Number,
+    mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm, smp::MinimumCovarianceDeterminantSample, h::Integer, c::Number,
                maxsteps::Integer, exact::Option{<:AbstractExactFitRule}) -> Tuple{Vector{Int}, Option{<:Number}}
 
 Returns the positions of the best subset of `h` observations that the search `alg` finds, and the shrinkage intensity.
@@ -804,7 +804,7 @@ A subset of every observation is the one subset, so the rule does not apply to i
   - `smp`: The data of the fit.
   - `h`: The size of the subset.
   - `c`: The consistency factor of the scatter of the subset.
-  - `maxsteps`: The largest number of concentration steps from one start, the field `iters` of [`MCDCovariance`](@ref).
+  - `maxsteps`: The largest number of concentration steps from one start, the field `iters` of [`MinimumCovarianceDeterminant`](@ref).
   - `exact`: The rule for an exact fit, or `nothing`.
 
 # Returns
@@ -813,8 +813,8 @@ A subset of every observation is the one subset, so the rule does not apply to i
 
 # Related
 
-  - [`AbstractMCDAlgorithm`](@ref)
-  - [`MCDSample`](@ref)
+  - [`AbstractMinimumCovarianceDeterminantAlgorithm`](@ref)
+  - [`MinimumCovarianceDeterminantSample`](@ref)
   - [`mcd_csteps`](@ref)
   - [`mcd_starts`](@ref)
 
@@ -822,7 +822,8 @@ A subset of every observation is the one subset, so the rule does not apply to i
 
   - $(ref_dict[:boudt2020]) Section 3, step 3 of the algorithm.
 """
-function mcd_search(alg::AbstractMCDAlgorithm, smp::MCDSample, h::Integer, c::Number,
+function mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
+                    smp::MinimumCovarianceDeterminantSample, h::Integer, c::Number,
                     maxsteps::Integer, exact::Option{<:AbstractExactFitRule})
     Z = smp.Z
     n, p = size(Z)
@@ -888,7 +889,7 @@ function best_mcd_subset(Z::MatNum, starts, h::Integer, fixed::Bool,
     @argcheck(!isempty(best),
               SingularFitError("each start of the search of the MCD is an exact fit: h observations that lie on a hyperplane, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. A robust covariance needs data in general position"))
     if !bdone
-        @warn("The concentration steps of the MCD did not converge in $(maxsteps) steps, the field `iters` of `MCDCovariance`. The last subset is returned.",
+        @warn("The concentration steps of the MCD did not converge in $(maxsteps) steps, the field `iters` of `MinimumCovarianceDeterminant`. The last subset is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return best
@@ -941,7 +942,7 @@ function mcd_starts(alg::FastMCD, Z::MatNum, h::Integer, fixed::Bool, intensity)
     return [fastmcd_random_start(rng, Z, h, fixed, intensity) for _ in 1:(alg.n_starts)]
 end
 """
-    mcd_refine(alg::AbstractMCDAlgorithm, Z::MatNum, starts, h::Integer, fixed::Bool,
+    mcd_refine(alg::AbstractMinimumCovarianceDeterminantAlgorithm, Z::MatNum, starts, h::Integer, fixed::Bool,
                reg::Option{<:SubsetShrinkage},
                exact::Option{<:AbstractExactFitRule}) -> Vector{Vector{Int}}
     mcd_refine(alg::FastMCD, Z::MatNum, starts, h::Integer, fixed::Bool,
@@ -975,8 +976,9 @@ The default method keeps every start. The [`FastMCD`](@ref) method does `alg.n_c
 
   - $(ref_dict[:rousseeuw1999]) Section 3.2.
 """
-function mcd_refine(::AbstractMCDAlgorithm, ::MatNum, starts, ::Integer, ::Bool,
-                    ::Option{<:SubsetShrinkage}, ::Option{<:AbstractExactFitRule})
+function mcd_refine(::AbstractMinimumCovarianceDeterminantAlgorithm, ::MatNum, starts,
+                    ::Integer, ::Bool, ::Option{<:SubsetShrinkage},
+                    ::Option{<:AbstractExactFitRule})
     return starts
 end
 function mcd_refine(alg::FastMCD, Z::MatNum, starts, h::Integer, fixed::Bool,
@@ -1048,5 +1050,5 @@ function fastmcd_random_start(rng::Random.AbstractRNG, Z::MatNum, h::Integer, fi
 end
 
 export DetMCD, FastMCD, DropExactFit
-public AbstractMCDAlgorithm, mcd_starts, mcd_refine, AbstractExactFitRule,
-       exact_fit_objective
+public AbstractMinimumCovarianceDeterminantAlgorithm, mcd_starts, mcd_refine,
+       AbstractExactFitRule, exact_fit_objective

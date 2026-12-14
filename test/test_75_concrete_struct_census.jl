@@ -43,7 +43,7 @@ end
     parameters of the old `ClusterNode{tid, tl, tr, td, tcnt}` did: each held the type of a
     child, so each new dendrogram was a new type.
     =#
-    hand_allowed = Dict(:ScopedConfig => "a `mutable` holder whose `@atomic` default and whose `ScopedValue{Union{Nothing, T}}` share one parameter",
+    hand_allowed = Dict(:ScopedConfiguration => "a `mutable` holder whose `@atomic` default and whose `ScopedValue{Union{Nothing, T}}` share one parameter",
                         :RepeatedObservations => "an `AbstractArray{T, N}`, whose supertype reads the element type and the rank",
                         :MarkedRelatives => "an `AbstractVector{T}`, whose supertype reads the element type, as `RepeatedObservations`",
                         :UniverseMatrix => "an `AbstractMatrix{T}`, whose supertype reads the element type",

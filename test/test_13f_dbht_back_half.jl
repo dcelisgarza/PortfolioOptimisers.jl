@@ -401,17 +401,18 @@ euclidean(X) = [norm(X[:, i] - X[:, j]) for i in axes(X, 2), j in axes(X, 2)]
         X = randn(rng, 200, 9)
         clr = clusterise(ClustersEstimator(), X)
         clh = clusterise(ClustersEstimator(;
-                                           alg = HClustAlgorithm(;
-                                                                 branchorder = BarJosephOrder())),
+                                           alg = HierarchicalClusteringAlgorithm(;
+                                                                                 branchorder = BarJosephOrder())),
                          X)
         D = clr.D
         best = brute_force_minimum(D, clh.res.merges[:, 1], clh.res.merges[:, 2])
         @test adjacent_sum(D, clr.res.order) ≈ best rtol = 1e-12
         @test clr.k == clh.k
         @test clusterise(ClustersEstimator(;
-                                           alg = HClustAlgorithm(; branchorder = ROrder())),
+                                           alg = HierarchicalClusteringAlgorithm(;
+                                                                                 branchorder = ROrder())),
                          X).res.order == hclust(D; linkage = :ward, branchorder = :r).order
-        @test_throws TypeError HClustAlgorithm(; branchorder = :unknown)
+        @test_throws TypeError HierarchicalClusteringAlgorithm(; branchorder = :unknown)
     end
 
     @testset "DBHT dispatches the same names" begin

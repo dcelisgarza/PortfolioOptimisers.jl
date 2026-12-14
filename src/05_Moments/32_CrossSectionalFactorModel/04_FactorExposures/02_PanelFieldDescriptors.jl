@@ -7,7 +7,7 @@
 
 Check that a term is well formed, in any of the five forms that [`descriptor_field_values`](@ref) reads.
 
-A term is what the numerator or the denominator of a [`PanelFieldRatio`](@ref) or an [`EWVolumeRatio`](@ref) holds, or what the `fields` of a [`PanelFieldScorer`](@ref) holds. The check runs once, in the constructor, so the read through [`descriptor_field_values`](@ref) can assume a well-formed term. `nothing` names the absolute returns and reads nothing out of the Asset Panel, so it needs no check. A Descriptor Estimator checked its own fields in its constructor, so it needs no check either.
+A term is what the numerator or the denominator of a [`PanelFieldRatio`](@ref) or an [`ExpWeightedVolumeRatio`](@ref) holds, or what the `fields` of a [`PanelFieldScorer`](@ref) holds. The check runs once, in the constructor, so the read through [`descriptor_field_values`](@ref) can assume a well-formed term. `nothing` names the absolute returns and reads nothing out of the Asset Panel, so it needs no check. A Descriptor Estimator checked its own fields in its constructor, so it needs no check either.
 
 # Arguments
 
@@ -27,7 +27,7 @@ A term is what the numerator or the denominator of a [`PanelFieldRatio`](@ref) o
 # Related
 
   - [`PanelFieldRatio`](@ref)
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`panel_term_names`](@ref)
   - [`descriptor_field_values`](@ref)
 """
@@ -68,7 +68,7 @@ end
 
 Return the Panel Field names a term reads, in order.
 
-`nothing` names the returns of an [`EWVolumeRatio`](@ref), which are not a Panel Field, so it reads none. A vector of names is the product side of an [`EWVolumeRatio`](@ref), and it reads each name.
+`nothing` names the returns of an [`ExpWeightedVolumeRatio`](@ref), which are not a Panel Field, so it reads none. A vector of names is the product side of an [`ExpWeightedVolumeRatio`](@ref), and it reads each name.
 
 # Arguments
 
@@ -114,7 +114,7 @@ end
 
 Check that every Panel Field a guard names is one the ratio reads.
 
-A guard on a Panel Field that the ratio never reads checks nothing, so a typo in a guard would pass in silence. The check runs in the constructors of [`PanelFieldRatio`](@ref), [`EWVolumeRatio`](@ref) and [`DaysToCover`](@ref).
+A guard on a Panel Field that the ratio never reads checks nothing, so a typo in a guard would pass in silence. The check runs in the constructors of [`PanelFieldRatio`](@ref), [`ExpWeightedVolumeRatio`](@ref) and [`DaysToCover`](@ref).
 
 # Arguments
 
@@ -431,7 +431,7 @@ The `nonneg` guard calls this check with `strict = false`, for a field that is n
   - [`GrowthRate`](@ref)
   - [`ChangeToScale`](@ref)
   - [`ChangeInIntensity`](@ref)
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`DaysToCover`](@ref)
   - [`descriptor_field_values`](@ref)
 """

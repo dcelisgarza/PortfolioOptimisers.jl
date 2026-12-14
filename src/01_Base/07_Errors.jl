@@ -15,7 +15,7 @@ All error types of `PortfolioOptimisers.jl` must subtype `PortfolioOptimisersErr
   - [`PropertyPathError`](@ref)
   - [`ObservationWeightsError`](@ref)
   - [`NonPositiveWealthError`](@ref)
-  - [`PosdefRepairError`](@ref)
+  - [`PositiveDefiniteRepairError`](@ref)
   - [`DistanceReaderRefusalError`](@ref)
   - [`NoInvestableAssetError`](@ref)
   - [`SingularFitError`](@ref)
@@ -339,15 +339,15 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    PosdefRepairError(msg) -> PosdefRepairError
+    PositiveDefiniteRepairError(msg) -> PositiveDefiniteRepairError
 
 Arguments correspond to the fields above.
 
 # Examples
 
 ```jldoctest
-julia> throw(PosdefRepairError(\"the repair of `Newton()` must give a matrix whose smallest eigenvalue is at least -8.881784197001252e-16, but it is -1.0\"))
-ERROR: PosdefRepairError: the repair of `Newton()` must give a matrix whose smallest eigenvalue is at least -8.881784197001252e-16, but it is -1.0
+julia> throw(PositiveDefiniteRepairError(\"the repair of `Newton()` must give a matrix whose smallest eigenvalue is at least -8.881784197001252e-16, but it is -1.0\"))
+ERROR: PositiveDefiniteRepairError: the repair of `Newton()` must give a matrix whose smallest eigenvalue is at least -8.881784197001252e-16, but it is -1.0
 Stacktrace:
  [1] top-level scope
    @ none:1
@@ -356,11 +356,11 @@ Stacktrace:
 # Related
 
   - [`PortfolioOptimisersError`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`posdef!`](@ref)
   - [`assert_posdef_repair`](@ref)
 """
-@concrete struct PosdefRepairError <: PortfolioOptimisersError
+@concrete struct PositiveDefiniteRepairError <: PortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -509,7 +509,7 @@ Stacktrace:
   - [`checked_quadratic_form`](@ref)
   - [`OptimisationFailure`](@ref)
   - [`TylerCovariance`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`SCovariance`](@ref)
   - [`MMCovariance`](@ref)
 """
@@ -552,5 +552,5 @@ end
 
 export IsEmptyError, IsNothingError, IsNonFiniteError, IsZeroError,
        ConflictingArgumentError, PropertyPathError, ObservationWeightsError,
-       NonPositiveWealthError, PosdefRepairError, DistanceReaderRefusalError,
+       NonPositiveWealthError, PositiveDefiniteRepairError, DistanceReaderRefusalError,
        NoInvestableAssetError, SingularFitError

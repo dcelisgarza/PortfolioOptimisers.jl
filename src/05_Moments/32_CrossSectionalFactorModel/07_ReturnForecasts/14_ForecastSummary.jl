@@ -474,7 +474,7 @@ $(DocStringExtensions.FIELDS)
 """
 @concrete struct SummaryRowParts
     """
-    `ic`: The [`ForecastICSummaryResult`](@ref) of the evaluation.
+    `ic`: The [`ForecastInformationCoefficientSummaryResult`](@ref) of the evaluation.
     """
     ic
     """
@@ -500,7 +500,7 @@ end
 
 Return the five parts of one evaluation in a summary.
 
-The row computes no statistic of its own. It holds the [`ForecastICSummaryResult`](@ref) of [`forecast_ic_summary`](@ref), the two [`ForecastPortfolioResult`](@ref)s of [`forecast_portfolio`](@ref), the [`ForecastCalibrationResult`](@ref) of [`forecast_calibration`](@ref), and the [`CoverageFigures`](@ref) of [`forecast_summary_coverage`](@ref). [`forecast_evaluation_summary`](@ref) reads the thirty-nine columns of the summary from these parts: sixteen information-coefficient figures, five figures of each of the two books, six calibration figures and seven figures of the sample.
+The row computes no statistic of its own. It holds the [`ForecastInformationCoefficientSummaryResult`](@ref) of [`forecast_ic_summary`](@ref), the two [`ForecastPortfolioResult`](@ref)s of [`forecast_portfolio`](@ref), the [`ForecastCalibrationResult`](@ref) of [`forecast_calibration`](@ref), and the [`CoverageFigures`](@ref) of [`forecast_summary_coverage`](@ref). [`forecast_evaluation_summary`](@ref) reads the thirty-nine columns of the summary from these parts: sixteen information-coefficient figures, five figures of each of the two books, six calibration figures and seven figures of the sample.
 
 Each book reports `ann_return`, `ann_volatility` and `sharpe` from the [`PerformanceSummaryResult`](@ref) it carries, with its hit rate and its mean turnover beside them. None of the three reads the order of the returns. The row leaves out the other figures of that summary, and a caller reads them from `forecast_portfolio(fe; kind = …).summary`. Two of them, `max_drawdown` and `calmar`, read the path, and [`forecast_portfolio`](@ref) summarises the compressed path, which joins the date before a gap to the date after it. When the gaps of two forecasts fall on different dates, their drawdowns are of two different paths.
 

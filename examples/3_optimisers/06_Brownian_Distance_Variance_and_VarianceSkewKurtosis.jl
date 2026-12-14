@@ -87,26 +87,28 @@ distance. The mean distance is an ordered weighted average of the returns, so by
 res_bdvar = optimise(MeanRisk(; r = BrownianDistanceVariance(), opt = opt))
 
 #=
-`IneqBrownianDistanceVariance` writes one distance variable for each pair of returns, and
+`InequalityBrownianDistanceVariance` writes one distance variable for each pair of returns, and
 bounds it from below with two linear inequalities. The model grows with the square of the
 number of observations, and on a short sample with few assets it can be the faster choice.
 =#
 
 res_bdvar_ineq = optimise(MeanRisk(;
                                    r = BrownianDistanceVariance(;
-                                                                alg2 = IneqBrownianDistanceVariance()),
+                                                                alg2 = InequalityBrownianDistanceVariance()),
                                    opt = opt))
 
 #=
 ### 2.2 `alg1`: the sum of squares
 
 A second choice, `alg1`, sets how the model writes the two squares. The default,
-`QuadRiskExpr`, writes them as a quadratic expression. `RSOCRiskExpr` writes each one with a
+`QuadraticRiskExpression`, writes them as a quadratic expression. `RSOCRiskExpression` writes each one with a
 rotated second-order cone. The docstring of [`BrownianDistanceVariance`](@ref) gives the
 measured advice for each choice. We print the weights of the three formulations side by side.
 =#
 
-res_bdvar_rsoc = optimise(MeanRisk(; r = BrownianDistanceVariance(; alg1 = RSOCRiskExpr()),
+res_bdvar_rsoc = optimise(MeanRisk(;
+                                   r = BrownianDistanceVariance(;
+                                                                alg1 = RSOCRiskExpression()),
                                    opt = opt))
 
 pretty_table(DataFrame(; :assets => rd.nx, :BDVar_default => res_bdvar.w,
@@ -135,7 +137,7 @@ The mean distance is an ordered weighted average of the returns, so `alg2` also 
 exact formulations of an [`OrderedWeightsArray`](@ref).
 [`SortingNetworkOrderedWeightsArray`](@ref) is the default, and
 [`ExactOrderedWeightsArray`](@ref) writes the assignment form, whose rows grow with `T²`. With
-[`NormOneConeBrownianDistanceVariance`](@ref) and [`IneqBrownianDistanceVariance`](@ref), the
+[`NormOneConeBrownianDistanceVariance`](@ref) and [`InequalityBrownianDistanceVariance`](@ref), the
 two pair formulations, there are four choices. All four state the same problem, so they reach the
 same risk. The risk changes little near its minimum, so the weights differ more than the risks.
 The table prints the largest difference between the weights of each formulation and those of the
@@ -151,7 +153,7 @@ end
 
 formulations = ["sorting network" => SortingNetworkOrderedWeightsArray(),
                 "exact OWA" => ExactOrderedWeightsArray(),
-                "pair inequalities" => IneqBrownianDistanceVariance(),
+                "pair inequalities" => InequalityBrownianDistanceVariance(),
                 "pair cones" => NormOneConeBrownianDistanceVariance()]
 res_alg2 = [optimise(MeanRisk(; r = BrownianDistanceVariance(; alg2 = a), opt = opt))
             for (_, a) in formulations]
@@ -213,14 +215,14 @@ println("VarianceSkewKurtosis retcode: $(res_vsk.retcode)")
 ### 3.3 Custom component scales
 
 To set how much each higher moment counts next to the variance, pass your own `Skewness` and
-`Kurtosis` with a scale in their settings. The skewness takes `MaxRiskMeasureSettings`, and the
+`Kurtosis` with a scale in their settings. The skewness takes `MaximisationRiskMeasureSettings`, and the
 kurtosis takes [`RiskMeasureSettings`](@ref). We give both a scale of 2.
 =#
 
 r_vsk_heavy = VarianceSkewKurtosis(;
                                    sk = Skewness(;
-                                                 settings = MaxRiskMeasureSettings(;
-                                                                                   scale = 2.0)),
+                                                 settings = MaximisationRiskMeasureSettings(;
+                                                                                            scale = 2.0)),
                                    kt = Kurtosis(;
                                                  settings = RiskMeasureSettings(;
                                                                                 scale = 2.0)))
@@ -259,7 +261,7 @@ plot_stacked_bar_composition([res_var_scs, res_vsk, res_vsk_heavy], rd)
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Page runs end-to-end (docs env) on the 50-obs slice. The `BrownianDistanceVariance`
-#src   formulations (sorting network default, exact OWA, the two pair forms, `RSOCRiskExpr`)
+#src   formulations (sorting network default, exact OWA, the two pair forms, `RSOCRiskExpression`)
 #src   reach the same risk, confirming the section-2 prose. Both
 #src   `VarianceSkewKurtosis` solves (default scales and heavy skew/kurtosis) return
 #src   `OptimisationSuccess` with SCS.
@@ -267,5 +269,5 @@ plot_stacked_bar_composition([res_var_scs, res_vsk, res_vsk_heavy], rd)
 #src   cones (Clarabel cannot solve them directly), and the solve time of BDVar grows fast with T. Both
 #src   are flagged in the opening `!!! warning` so a reader who swaps in Clarabel or a 252-obs
 #src   slice knows why it breaks. No solver warnings or plotting deprecations observed.
-#src - COSMETIC: the `RSOCRiskExpr` column prints `-0.0 %` for zero weights (signed-zero from the
+#src - COSMETIC: the `RSOCRiskExpression` column prints `-0.0 %` for zero weights (signed-zero from the
 #src   rotated-cone formulation). Harmless in the table; not worth a fix.

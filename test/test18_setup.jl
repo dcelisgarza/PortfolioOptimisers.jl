@@ -275,9 +275,11 @@ objs = [MinimumRisk(), MaximumUtility(), MaximumRatio(; rf = rf)]
 rets = [ArithmeticReturn(), LogarithmicReturn()]
 rs = [StandardDeviation(), Variance(), UncertaintySetVariance(; ucs = ucs1),
       UncertaintySetVariance(; ucs = ucs2), LowOrderMoment(),
-      LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpr())),
+      LowOrderMoment(;
+                     alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpression())),
       LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment())),
-      LowOrderMoment(; alg = SecondMoment(; alg1 = FullMoment(), alg2 = SOCRiskExpr())),
+      LowOrderMoment(;
+                     alg = SecondMoment(; alg1 = FullMoment(), alg2 = SOCRiskExpression())),
       LowOrderMoment(; alg = SecondMoment()),
       LowOrderMoment(; alg = MeanAbsoluteDeviation()), WorstRealisation(), Range(),
       ConditionalValueatRisk(), ConditionalValueatRiskRange(), EntropicValueatRisk(),
@@ -287,7 +289,7 @@ rs = [StandardDeviation(), Variance(), UncertaintySetVariance(; ucs = ucs1),
       OrderedWeightsArray(; alg = ExactOrderedWeightsArray()), OrderedWeightsArray(),
       OrderedWeightsArrayRange(; alg = ExactOrderedWeightsArray()),
       OrderedWeightsArrayRange(), NegativeSkewness(),
-      NegativeSkewness(; alg = SquaredSOCRiskExpr()),
+      NegativeSkewness(; alg = SquaredSOCRiskExpression()),
       DistributionallyRobustConditionalValueatRisk(),
       ValueatRisk(; alg = DistributionValueatRisk()),
       DistributionallyRobustConditionalValueatRiskRange(),
@@ -711,7 +713,8 @@ end
 function mr_block5(cases = 1:6)
     r = VarianceSkewKurtosis(;
                              sk = Skewness(;
-                                           settings = MaxRiskMeasureSettings(; scale = 2)),
+                                           settings = MaximisationRiskMeasureSettings(;
+                                                                                      scale = 2)),
                              kt = Kurtosis(; settings = RiskMeasureSettings(; scale = 3)))
     df = CSV.read(joinpath(@__DIR__, "./assets/MeanRiskVarianceSkewKurtosis.csv.gz"),
                   DataFrame)

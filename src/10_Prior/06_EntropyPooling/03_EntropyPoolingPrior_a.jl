@@ -1,6 +1,6 @@
 """
     ep_evar(x::VecNum, w::VecNum, alpha::Number; args::Tuple = (),
-            kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing) -> EvarDualMinimum
+            kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing) -> EntropicValueatRiskDualMinimum
 
 Compute the sample entropic value at risk of a loss series and the dual variable that attains it.
 
@@ -35,11 +35,11 @@ Compute the sample entropic value at risk of a loss series and the dual variable
 
 # Returns
 
-  - `res::EvarDualMinimum`: The value and the dual variable that attains it.
+  - `res::EntropicValueatRiskDualMinimum`: The value and the dual variable that attains it.
 
 # Related
 
-  - [`EvarDualMinimum`](@ref)
+  - [`EntropicValueatRiskDualMinimum`](@ref)
   - [`GridTailView`](@ref)
   - [`ConicEntropicValueatRiskView`](@ref)
   - [`EntropicValueatRisk`](@ref)
@@ -69,7 +69,7 @@ function ep_evar(x::VecNum, w::VecNum, alpha::Number; args::Tuple = (),
     res = Optim.optimize(f, lo, hi, args...; kwargs...)
     @argcheck(Optim.converged(res),
               ErrorException("The search for the sample EVaR did not converge. Relax the `args` and `kwargs` of the view group, or leave them empty to take the defaults."))
-    return EvarDualMinimum(Optim.minimum(res), Optim.minimizer(res))
+    return EntropicValueatRiskDualMinimum(Optim.minimum(res), Optim.minimizer(res))
 end
 """
     ep_evar_grid_row(x::VecNum, ebar::Number, z::Number)
@@ -165,7 +165,7 @@ end
     ep_rlvar_shift(x::VecNum, w::VecNum, kappa::Number, lnk::Number, z::Number;
                    args::Tuple = (), kwargs::NamedTuple = (;),
                    bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing) ->
-        RlvarShiftMinimum
+        RelativisticValueatRiskShiftMinimum
 
 Minimise the primal objective of the relativistic value at risk over its shift variable, at a fixed dual variable.
 
@@ -208,7 +208,7 @@ Where:
 
 # Returns
 
-  - `res::RlvarShiftMinimum`: The smallest value of the objective, and the shift that attains it.
+  - `res::RelativisticValueatRiskShiftMinimum`: The smallest value of the objective, and the shift that attains it.
 
 # Algorithm
 
@@ -217,7 +217,7 @@ Where:
 
 # Related
 
-  - [`RlvarShiftMinimum`](@ref)
+  - [`RelativisticValueatRiskShiftMinimum`](@ref)
   - [`ep_rlvar`](@ref)
   - [`ep_rlvar_tail`](@ref)
   - [`RelativisticValueatRiskView`](@ref)
@@ -246,13 +246,13 @@ function ep_rlvar_shift(x::VecNum, w::VecNum, kappa::Number, lnk::Number, z::Num
     res = Optim.optimize(f, xmin - tspan * span, xmax + tspan * span, args...; kwargs...)
     @argcheck(Optim.converged(res),
               ErrorException("The search for the shift of the sample RLVaR did not converge. Relax the `args` and `kwargs` of the view group, or leave them empty to take the defaults."))
-    return RlvarShiftMinimum(Optim.minimum(res), Optim.minimizer(res))
+    return RelativisticValueatRiskShiftMinimum(Optim.minimum(res), Optim.minimizer(res))
 end
 """
     ep_rlvar(x::VecNum, w::VecNum, alpha::Number, kappa::Number; args::Tuple = (),
              kwargs::NamedTuple = (;),
              bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing) ->
-        RlvarPrimalMinimum
+        RelativisticValueatRiskPrimalMinimum
 
 Compute the sample relativistic value at risk of a loss series and the primal point that attains it.
 
@@ -295,7 +295,7 @@ Where:
 
 # Returns
 
-  - `res::RlvarPrimalMinimum`: The value and the primal pair that attains it.
+  - `res::RelativisticValueatRiskPrimalMinimum`: The value and the primal pair that attains it.
 
 # Algorithm
 
@@ -305,7 +305,7 @@ Where:
 
 # Related
 
-  - [`RlvarPrimalMinimum`](@ref)
+  - [`RelativisticValueatRiskPrimalMinimum`](@ref)
   - [`ep_rlvar_tail`](@ref)
   - [`ep_rlvar_shift`](@ref)
   - [`ConicRelativisticValueatRiskView`](@ref)
@@ -339,7 +339,7 @@ function ep_rlvar(x::VecNum, w::VecNum, alpha::Number, kappa::Number; args::Tupl
     z = exp(Optim.minimizer(res))
     shift = ep_rlvar_shift(x, wi, kappa, lnk, z; args = args, kwargs = kwargs,
                            bracket = bracket)
-    return RlvarPrimalMinimum(shift.risk, shift.t, z)
+    return RelativisticValueatRiskPrimalMinimum(shift.risk, shift.t, z)
 end
 """
     ep_rlvar_grid_row(x::VecNum, vbar::Number, t::Number, z::Number, alpha::Number,
@@ -472,7 +472,7 @@ end
     ep_evar_anchor(x::VecNum, w::VecNum, alpha::Number, rhs::Number, z::Number;
                    iters::Integer = 50, tol::Number = 1e-10, tilt_iters::Integer = 200,
                    args::Tuple = (), kwargs::NamedTuple = (;),
-                   zlo_frac::Option{<:Number} = nothing) -> Option{<:EvarAnchor}
+                   zlo_frac::Option{<:Number} = nothing) -> Option{<:EntropicValueatRiskAnchor}
 
 Find the dual variable of the entropic value at risk that a posterior attains when it meets an upper-bound view.
 
@@ -494,7 +494,7 @@ A grid point states the view as one row. A posterior that makes the row tight re
 
 # Returns
 
-  - `res::Option{<:EvarAnchor}`: The dual variable and the posterior that attains it, or `nothing` when the iteration does not reach the target.
+  - `res::Option{<:EntropicValueatRiskAnchor}`: The dual variable and the posterior that attains it, or `nothing` when the iteration does not reach the target.
 
 # Algorithm
 
@@ -506,7 +506,7 @@ A grid point states the view as one row. A posterior that makes the row tight re
 
 # Related
 
-  - [`EvarAnchor`](@ref)
+  - [`EntropicValueatRiskAnchor`](@ref)
   - [`ep_row_tilt`](@ref)
   - [`ep_evar`](@ref)
   - [`ep_evar_grid`](@ref)
@@ -532,7 +532,7 @@ function ep_evar_anchor(x::VecNum, w::VecNum, alpha::Number, rhs::Number, z::Num
         end
         res = ep_evar(x, q, alpha; args = args, kwargs = kwargs, zlo_frac = zlo_frac)
         if abs(res.evar - rhs) <= tol * abs(rhs)
-            return EvarAnchor(res.z, q)
+            return EntropicValueatRiskAnchor(res.z, q)
         end
         z = res.z
     end
@@ -621,7 +621,7 @@ end
                     tilt_iters::Integer = 200, args::Tuple = (),
                     kwargs::NamedTuple = (;),
                     bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing) ->
-        Option{<:RlvarAnchor}
+        Option{<:RelativisticValueatRiskAnchor}
 
 Find the primal point of the relativistic value at risk that a posterior attains when it meets an upper-bound view.
 
@@ -645,7 +645,7 @@ A grid point states the view as one row. A posterior that makes the row tight re
 
 # Returns
 
-  - `res::Option{<:RlvarAnchor}`: The pair and the posterior that attains it, or `nothing` when the iteration does not reach the target.
+  - `res::Option{<:RelativisticValueatRiskAnchor}`: The pair and the posterior that attains it, or `nothing` when the iteration does not reach the target.
 
 # Algorithm
 
@@ -657,7 +657,7 @@ A grid point states the view as one row. A posterior that makes the row tight re
 
 # Related
 
-  - [`RlvarAnchor`](@ref)
+  - [`RelativisticValueatRiskAnchor`](@ref)
   - [`ep_row_tilt`](@ref)
   - [`ep_rlvar`](@ref)
   - [`ep_rlvar_grid`](@ref)
@@ -683,7 +683,7 @@ function ep_rlvar_anchor(x::VecNum, w::VecNum, alpha::Number, kappa::Number, rhs
         end
         res = ep_rlvar(x, q, alpha, kappa; args = args, kwargs = kwargs, bracket = bracket)
         if abs(res.rlvar - rhs) <= tol * abs(rhs)
-            return RlvarAnchor(res.t, res.z, q)
+            return RelativisticValueatRiskAnchor(res.t, res.z, q)
         end
         t, z = res.t, res.z
     end
