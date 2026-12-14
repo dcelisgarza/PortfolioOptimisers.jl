@@ -199,6 +199,45 @@ function observation_weight_count(w::AbstractVector, ::Integer)
     return weight_observation_count(KishObservationCount(), w)
 end
 """
+    observation_weight(::Nothing, k::Integer) -> Int
+    observation_weight(w::VecNum, k::Integer) -> Number
+
+Return the weight of observation `k` of a weighted sum, or the integer one when there are no weights.
+
+A loop that sums over the observations multiplies the term of observation `k` by this weight, and a loop that counts adds the weight. The pairwise loop of [`gerber_comovement!`](@ref) and the bin counts of [`bin_width`](@ref) for [`Knuth`](@ref) do this. With no weights, the weight is the integer one. The product of a number and one is that number, and an integer count stays an integer. The unweighted statistic thus keeps its value bit for bit. With frequency weights, the sums are the sums of the sample that repeats each observation by its weight.
+
+# Algorithm
+
+The method that Julia selects on the type of `w` is the algorithm.
+
+ 1. When `w` is `nothing`, return `1`.
+ 2. Otherwise, return `w[k]`.
+
+# Arguments
+
+  - $(arg_dict[:dep_w])
+  - `k::Integer`: The index of the observation.
+
+# Returns
+
+  - `wk::Number`: The weight of observation `k`.
+
+# Related
+
+  - [`gerber_comovement!`](@ref)
+  - [`comovement_step`](@ref)
+  - [`SmythBrobyKernel`](@ref)
+  - [`GerberIQKernel`](@ref)
+  - [`bin_width`](@ref)
+  - [`observation_weight_count`](@ref)
+"""
+@inline function observation_weight(::Nothing, ::Integer)
+    return 1
+end
+@inline function observation_weight(w::VecNum, k::Integer)
+    return w[k]
+end
+"""
     weighted_moment_correction(w::StatsBase.AbstractWeights, corrected::Bool) -> Number
     weighted_moment_correction(w::StatsBase.AbstractWeights, corrected::Bool, f::Real) -> Number
     weighted_moment_correction(w::StatsBase.AnalyticWeights, corrected::Bool,
