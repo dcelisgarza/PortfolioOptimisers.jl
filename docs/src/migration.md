@@ -2208,3 +2208,24 @@ A `TylerCovariance` with no fixed centre (`me = nothing`) solves the location wi
 - **`TylerCovariance` with no shrinkage (`shr = nothing`)** raises a `DomainError` before the fit when the weights give one observation too large a share: about the joint location when `W - w_max < p w_max`, and about a fixed centre when `W <= p w_max`. The previous release could warn that the fit did not converge and return the last iterate. A prior reads the cause before its fit.
 
 `OracleIntensity` with `PenalisedShrinkage` and a fixed centre (`me`) also raises in a new case: a `SingularFitError` when its intensity is at or below the bound of a line through the centre. A run of equal rows away from the centre gives such a line, such as days with no return about a centre at the median. Its bound is `1 - W'/(p w_L)`, where `w_L` is the weight of the run and `W'` the weight of the observations away from the centre. The previous release read its pilot from the Tyler shape. That shape does not exist once the run holds a share of `1/p` of the weight, and the rule returned an intensity near one. A prior catches the error and gives the `NaN` estimate. Use another rule, such as `ConditionNumberIntensity()`, or the joint location with `me = nothing`.
+
+## From v0.56.6 to v0.56.7
+
+### [The dependence estimators read the observation weights](@id migration-next-weighted-dependence)
+
+A dependence estimator holds a variance estimator in its `ve` field, and `factory(ce, w)` gives the observation weights `w` to it. In the previous release, the estimators below used those weights for the standard deviations alone. Their statistic counted each observation once, so a weighted prior got an unweighted correlation, scaled by weighted standard deviations. Each of them now computes the weighted statistic, with the weights of `ve`:
+
+- `GerberCovariance`: each count of concordant, discordant and neutral co-movements is the sum of the weights of its observations.
+- `SmythBrobyCovariance` and `GerberIQCovariance`: each observation multiplies its score by its weight, and adds its weight to each count.
+- `LowerTailDependenceCovariance`: the quantile is the weighted lower quantile, and the joint tail weight is divided by the geometric mean of the two tail weights.
+- `KendallCovariance`: each pair of observations counts with the product of their weights, in the tie-corrected tau-b.
+- `SpearmanCovariance`: the statistic is the weighted Pearson correlation of the weighted mid-ranks.
+- `MutualInfoCovariance`: each histogram counts the weight of its observations, and each bin rule reads the weighted sample.
+
+With frequency weights, each statistic is the statistic of the sample that repeats each observation by its weight, with two exceptions. The decay of `GerberIQCovariance` reads the position of an observation, and a repeated sample moves the positions. The lower tail dependence of a repeated sample has ties at the quantile. With equal weights, each statistic is the unweighted one. The lower tail dependence equals the unweighted one for equal weights on data with no tie at the quantile. An estimator with no observation weights gives the same matrix as before, bit for bit.
+
+The effective number of observations of each of these estimators, from `effective_observation_count`, now reads the same weights: the sum of frequency weights, and the Kish count of other weights. The `eoc` field of a prior result, and the uncertainty sets and denoisers that read it, change with it.
+
+A call that gives weights to one of these estimators, directly or through a prior, returns a different matrix. To keep the old matrix, give the weights to the standard deviations alone: compute the correlation with no weights, and scale it with the weighted standard deviations.
+
+A binning algorithm or a bin width rule of a user keeps its unweighted use with no change. A weighted estimate of the mutual information calls a method that takes the observation weights as its last argument, and raises a `MethodError` without it. A rule takes observation weights when it adds that method. The `# Interfaces` sections of `AbstractBins` and `BinWidthBins` state its signature.
