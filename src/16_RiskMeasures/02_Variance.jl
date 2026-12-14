@@ -1318,7 +1318,7 @@ Every `JuMP` head calls it once, after [`bind_data_benchmark`](@ref), on the red
 
 [`sigma_ucs`](@ref) of three arguments gives the estimator the argument that it reads. An estimator with a `pe` reads the returns of `rd` under the source that its own `pe` states. So a set whose prior states `x_src = ExcessSource()` fits on `X - B`, whatever the source of the prior of the optimiser is. An estimator that reads a prior result, one for which [`reads_prior_result`](@ref) is `true`, reads `pr`.
 
-  - A measure of another type, a set that is already fitted and `nothing` return unchanged. So does each ceiling of an Allocation Set that reads no rows, whose `rd` and `pr` are `nothing`. The one exception is a fitted [`EllipsoidalUncertaintySet`](@ref) with no factor. It takes its factor under the `mtx_sqrt` of the measure with [`resolve_ellipsoid_chol`](@ref), so the rows of the model and every value read one root, which the optimisation takes one time.
+  - A measure of another type, a set that is already fitted and `nothing` return unchanged. So does each ceiling of an Allocation Set that fits no prior ([`set_reads_prior`](@ref)), whose `rd` and `pr` are `nothing`. The one exception is a fitted [`EllipsoidalUncertaintySet`](@ref) with no factor. It takes its factor under the `mtx_sqrt` of the measure with [`resolve_ellipsoid_chol`](@ref), so the rows of the model and every value read one root, which the optimisation takes one time.
   - A [`RiskTrackingError`](@ref) and a [`RiskTrackingRiskMeasure`](@ref) fit the measure `r` that they track.
   - A vector fits each of its elements.
   - A [`JuMPOptimiser`](@ref) fits its tracking errors `tr`. A head fits its `opt`, and a [`RiskJuMPOptimisationEstimator`](@ref) also fits its `r`.
@@ -1334,8 +1334,8 @@ A container rebuilds through its keyword constructor only when a part of it chan
 # Arguments
 
   - `r`, `rs`, `opt`, `est`: The measure, the tracker, the vector, the optimiser or the head.
-  - `rd`: The returns data that the model is built on, or `nothing` for an Allocation Set that reads no rows.
-  - `pr`: The prior result that the model is built on, or `nothing` for an Allocation Set that reads no rows.
+  - `rd`: The returns data that the model is built on, or `nothing` for an Allocation Set that fits no prior.
+  - `pr`: The prior result that the model is built on, or `nothing` for an Allocation Set that fits no prior.
 
 # Returns
 

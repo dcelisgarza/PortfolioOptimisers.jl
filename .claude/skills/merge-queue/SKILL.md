@@ -14,6 +14,8 @@ owns the route, the review, the fold and the release notes of one pull request.
 
 1. Read the last handover comment on the queue issue. It replaces every earlier one. With no queue
    issue, open one with the body of § *The body of the queue issue* below, and the route `no code`.
+   Start its title with `Merge queue:`, because other sessions find the queue by that title
+   (ADR 0254, § *Amendment (2026-12-14, the rows of another session)*).
 2. Read the authority that the maintainer gave in words in this session: to merge, to register, to
    rule. With no words about the merge, the maintainer merges, and you stop at the turn push
    (ADR 0254 § 6.1).
@@ -60,6 +62,9 @@ The method is in the `merge-queue` skill and ADR 0254.
 
 *Kind* is `patch`, `break` or `no version`. *Version* is a target until the turn push sets it
 (§ 2.2). Order the rows by § 2.3: a pull request with no open build and no open judgement first.
+Another session adds a row for each issue and pull request that it opens (ADR 0254,
+§ *Amendment (2026-12-14, the rows of another session)*, and `land-work` § *The merge queue*), with
+`another session` in *Held by*. Keep that row, put it in order, and take it at the review.
 
 ## The work on one pull request
 
