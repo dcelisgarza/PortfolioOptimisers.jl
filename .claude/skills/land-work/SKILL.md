@@ -59,6 +59,21 @@ prose or of a `.md` file there alone takes no version.
 `docs/src/contribute/2-developer.md` § *Making a new release* states its version, its turn push and
 the check `Version`. § *Review* below gives its fold and its release notes.
 
+## The merge queue
+
+A merge queue is open when an open issue has a title that starts with `Merge queue:`. Find it with
+`gh issue list --state open --search 'in:title "Merge queue:"' --json number,title --jq '.[] | select(.title | startswith("Merge queue:")) | .number'`.
+The search alone also finds a title that holds the words in another place. While one is
+open, each session adds its own work to *The queue* of that issue:
+
+- each issue that it opens, at the time that it opens the issue;
+- each pull request that it opens, in the row of the issue that the pull request closes.
+
+Read the body again right before the edit, and change only your own row. Write `another session` in
+*Held by*. *Kind* follows `docs/src/contribute/2-developer.md` § *Making a new release*. Leave
+*Version* empty, because the turn push of the queue sets it. The `merge-queue` skill gives the form
+of the row. The queue session orders the rows and takes each one at its review.
+
 ## A stack
 
 A stack is a chain of pull requests. Each layer shows its own diff, and the rules of `main` hold for
