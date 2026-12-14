@@ -264,7 +264,27 @@ This section owns what the queue adds.
 - A new ruling of the maintainer about the queue is an amendment of this ADR, and the skill changes
   in the same change.
 
-## Amendment (2026-12-14)
+## Amendment (2026-12-14, the rows of another session)
+
+The maintainer asked on 2026-12-14, in the session of #2771, that each issue that a session opens
+joins the open merge queue (#2786). Before, only the queue session added rows, at the census of
+§ 4.5, so the work of another session reached the queue late, as "another session, no push yet".
+
+1. **The title.** The title of a queue issue starts with `Merge queue:`. A session finds an open
+   queue by that title.
+2. **The rows of another session.** While a queue is open, a session that is not the queue session
+   adds a row for each issue that it opens, at the time that it opens the issue. A sweep ticket
+   gets no row (§ 4.4). When the session opens a pull request, it writes the pull request in the
+   row of the issue that the pull request closes, or adds a row when that issue has none. It writes
+   `another session` in *Held by*, and it changes only its own rows (§ 1.2, § 1.3). *Kind* follows
+   `docs/src/contribute/2-developer.md` § *Making a new release*. *Version* stays empty (`—`),
+   because the turn push sets it (§ 2.2).
+3. **The queue session** keeps such a row, puts it in order by § 2.3, and takes it at its review.
+
+The `land-work` skill, § *The merge queue*, gives the steps of another session, and the
+`merge-queue` skill gives the steps of the queue session.
+
+## Amendment (2026-12-14, the wait)
 
 The queue session of #2780 waited in many calls of five minutes for a coverage run and for a JET
 run, and it had no other work to start. A wait that long lets the prompt cache go cold, and each
