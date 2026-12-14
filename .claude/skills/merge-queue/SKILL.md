@@ -159,8 +159,8 @@ and `git log`. Record the result of each subagent on the queue issue when it arr
 
 ## Hand over
 
-Hand over after one summary of the context, or after six hours on the queue (§ 7.2). Wait for a
-point with no merge, push or registration in flight.
+Hand over after one summary of the context, or after six hours on the queue (§ 7.2), or at a long
+wait (§ 7.5). Wait for a point with no merge, push or registration in flight.
 
 1. Post a handover comment on the queue issue:
    - the head of `main` and its version, and the state of the last registration;
