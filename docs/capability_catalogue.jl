@@ -1151,13 +1151,13 @@ const CATALOGUE = [Section("Core abstractions",
                                                    Cap(:DistributionValueatRisk)])]),
                                      Cap(:DrawdownatRisk), Cap(:ConditionalValueatRisk),
                                      Cap(:DistributionallyRobustConditionalValueatRisk;
-                                         label = "Distributionally Robust Conditional Value at Risk [`DistributionallyRobustConditionalValueatRisk`](@ref), which is the conditional value at risk outside traditional optimisation"),
+                                         label = "Distributionally Robust Conditional Value at Risk [`DistributionallyRobustConditionalValueatRisk`](@ref), the worst-case mean-CVaR loss over a Wasserstein ball, in and outside traditional optimisation"),
                                      Cap(:ConditionalValueatRiskRange),
                                      Cap(:DistributionallyRobustConditionalValueatRiskRange;
-                                         label = "Distributionally Robust Conditional Value at Risk Range [`DistributionallyRobustConditionalValueatRiskRange`](@ref), which is the conditional value at risk range outside traditional optimisation"),
+                                         label = "Distributionally Robust Conditional Value at Risk Range [`DistributionallyRobustConditionalValueatRiskRange`](@ref), the sum of the worst-case mean-CVaR losses of its two tails, in and outside traditional optimisation"),
                                      Cap(:ConditionalDrawdownatRisk),
                                      Cap(:DistributionallyRobustConditionalDrawdownatRisk;
-                                         label = "Distributionally Robust Conditional Drawdown at Risk [`DistributionallyRobustConditionalDrawdownatRisk`](@ref), which is the conditional drawdown at risk outside traditional optimisation"),
+                                         label = "Distributionally Robust Conditional Drawdown at Risk [`DistributionallyRobustConditionalDrawdownatRisk`](@ref), the worst-case mean-CDaR loss over a Wasserstein ball, in and outside traditional optimisation"),
                                      Cap(:EntropicValueatRisk),
                                      Cap(:EntropicValueatRiskRange),
                                      Cap(:EntropicDrawdownatRisk),

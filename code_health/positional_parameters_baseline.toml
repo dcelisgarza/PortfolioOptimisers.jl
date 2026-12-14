@@ -20,7 +20,6 @@ ClusterNode = { 1 = ["id", "left", "right"], 2 = ["left", "right", "height"] }
 Clusters = { 1 = ["res"] }
 ClustersEstimator = { 3 = ["alg"] }
 Cokurtosis = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
-ConditionalDrawdownatRisk = { 3 = ["w"] }
 ConditionalValueatRisk = { 3 = ["w"] }
 ConditionalValueatRiskRange = { 4 = ["w"] }
 ConstantRebalancedPortfolio = { 1 = ["w"] }
@@ -34,9 +33,6 @@ DeltaUncertaintySet = { 1 = ["pe"] }
 DimensionReductionRegression = { 4 = ["choice"], 5 = ["proj"] }
 Distance = { 1 = ["power"], 2 = ["alg"] }
 DistanceDistance = { 5 = ["alg"] }
-DistributionallyRobustConditionalDrawdownatRisk = { 5 = ["w"] }
-DistributionallyRobustConditionalValueatRisk = { 5 = ["w"] }
-DistributionallyRobustConditionalValueatRiskRange = { 8 = ["w"] }
 ExpWeightedResidualVolatility = { 2 = ["ce"] }
 ExpWeightedVolatility = { 1 = ["ce"] }
 EigenvectorCentrality = { 1 = ["ov"] }
