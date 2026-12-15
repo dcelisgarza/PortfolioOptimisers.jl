@@ -2299,6 +2299,20 @@ end
     qb = setprecision(() -> PO.RRM_worst_case(big.(xt), big(0.4), big(0.3)), BigFloat, 256)
     @test isapprox(qt, qb; atol = 1e-12)
     @test 0.05 < qt[1] < qt[2] < 0.95
+    # The entropic root reads the gaps below the largest loss. On losses centred on their
+    # mean, the two largest losses tie, and the search found no bracket.
+    qb = setprecision(() -> PO.ERM_worst_case(big.(xt), big(0.4)), BigFloat, 256)
+    @test isapprox(PO.ERM_worst_case(xt, 0.4), qb; atol = 1e-12)
+    @test PO.ERM(xt, 0.4) == nextfloat(1.0)
+    # Just above the probability of the single largest loss of 1000, the logarithm of the level
+    # rounds to that of the probability, and the entropic condition stays negative. The search
+    # stops where every other probability is below the epsilon, and returns the distribution
+    # of the largest loss.
+    xm = 0.01 .* randn(StableRNG(3), 1000)
+    am = nextfloat(1 / 1000)
+    @test log(am) == log(1 / 1000)
+    @test PO.ERM_worst_case(xm, am) == Float64.(-xm .== maximum(-xm))
+    @test PO.ERM(xm, am) == maximum(-xm)
     # Near the end of the deformation the distribution of the ball tends to the largest loss
     # only as a power of the multiplier. Just above the probability of the largest loss the
     # search stops at the square of the inverse of the machine epsilon, where every other

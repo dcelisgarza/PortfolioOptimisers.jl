@@ -132,10 +132,10 @@ Where:
 
 # Algorithm
 
- 1. Centre the losses on their mean `m` and divide them by their range `D`, so the variable of the search is ``\\tau = \\theta D``.
- 2. Bracket the root between ``\\tau = 0``, where the condition is negative, and the first power of two at which [`entropic_condition`](@ref) is positive.
+ 1. Divide the losses by their range `D`, so the variable of the search is ``\\tau = \\theta D``. Take two forms of the scaled losses: `y`, centred on their mean, and `g`, the gaps below the largest loss. A gap keeps the digits of two close losses, which losses centred on their mean round away.
+ 2. Bracket the root between ``\\tau = 0``, where the condition is negative, and the first power of two at which [`entropic_condition`](@ref) is positive. When ``\\tau`` passes a cap first, return the distribution of the largest loss. The cap is `-log(eps)` divided by the smallest gap, and at most the largest finite number. Every other probability is then below the epsilon of the largest one.
  3. Find the root with `Roots.A42`, a bracketing method that keeps the root in its bracket.
- 4. Return the distribution at the root, with the largest exponent at zero.
+ 4. Return the distribution at the root, with the exponent of the largest loss at zero.
 
 # Arguments
 
@@ -158,30 +158,38 @@ Where:
   - $(ref_dict[:evar])
 """
 function entropic_rows(L::VecNum, pr::VecNum, alpha::Number)
-    m = LinearAlgebra.dot(pr, L)
-    y = (L .- m) / (maximum(L) - minimum(L))
+    l = maximum(L)
+    D = l - minimum(L)
+    y = (L .- LinearAlgebra.dot(pr, L)) / D
     y .-= LinearAlgebra.dot(pr, y)
+    g = (L .- l) / D
     ila = -log(alpha)
     hi = one(eltype(y))
-    while entropic_condition(y, pr, ila, hi) <= zero(hi)
+    gmin = -maximum(v -> ifelse(iszero(v), -one(v), v), g)
+    cap = min(-log(eps(hi)) / gmin, floatmax(hi))
+    while hi <= cap && entropic_condition(y, g, pr, ila, hi) <= zero(hi)
         hi += hi
     end
-    tau = Roots.find_zero(v -> entropic_condition(y, pr, ila, v), (zero(hi), hi),
+    if hi > cap
+        q = [ifelse(iszero(g[i]), pr[i], zero(pr[i])) for i in eachindex(g, pr)]
+        return q / sum(q)
+    end
+    tau = Roots.find_zero(v -> entropic_condition(y, g, pr, ila, v), (zero(hi), hi),
                           Roots.A42())
-    ym = maximum(y)
-    q = pr .* exp.(tau * (y .- ym))
+    q = pr .* exp.(tau * g)
     return q / sum(q)
 end
 """
-    entropic_condition(y::VecNum, pr::VecNum, ila::Number, tau::Number) -> Number
+    entropic_condition(y::VecNum, g::VecNum, pr::VecNum, ila::Number, tau::Number) -> Number
 
 Evaluate the optimality condition of [`entropic_rows`](@ref) at the scaled variable `tau`, minus its target `ila`.
 
-The condition is ``\\tau E_{q}[y] - \\ln E[e^{\\tau y}] - (-\\ln \\alpha)``, for the centred and scaled losses ``y``. At `tau` up to one, the function sums `expm1` terms, so at `alpha` near one, where the root is small and the condition is the difference of two terms of the order of `tau`, it keeps its digits. Above one, it shifts the exponents by their largest value, so no term overflows.
+The condition is ``\\tau E_{q}[y] - \\ln E[e^{\\tau y}] - (-\\ln \\alpha)``, for the centred and scaled losses ``y``. A shift of the losses does not change it. At `tau` up to one, the function sums `expm1` terms of `y`, so at `alpha` near one, where the root is small and the condition is the difference of two terms of the order of `tau`, it keeps its digits. Above one, it reads the gaps `g`, whose largest value is zero, so no term overflows, and two close losses keep their digits.
 
 # Arguments
 
   - `y`: Losses centred on their mean under `pr`, and divided by their range.
+  - `g`: Gaps of the same losses below the largest loss, divided by the same range. Each gap is at most zero.
   - `pr`: Probabilities of the observations.
   - `ila`: The target `-log(alpha)`.
   - `tau`: The scaled variable, at least zero.
@@ -194,15 +202,14 @@ The condition is ``\\tau E_{q}[y] - \\ln E[e^{\\tau y}] - (-\\ln \\alpha)``, for
 
   - [`entropic_rows`](@ref)
 """
-function entropic_condition(y::VecNum, pr::VecNum, ila::Number, tau::Number)
+function entropic_condition(y::VecNum, g::VecNum, pr::VecNum, ila::Number, tau::Number)
     if tau <= one(tau)
         e1 = sum(pr[i] * expm1(tau * y[i]) for i in eachindex(y, pr))
         b = sum(pr[i] * y[i] * expm1(tau * y[i]) for i in eachindex(y, pr))
         return tau * b / (1 + e1) - log1p(e1) - ila
     end
-    ym = maximum(y)
-    a = sum(pr[i] * exp(tau * (y[i] - ym)) for i in eachindex(y, pr))
-    b = sum(pr[i] * (y[i] - ym) * exp(tau * (y[i] - ym)) for i in eachindex(y, pr))
+    a = sum(pr[i] * exp(tau * g[i]) for i in eachindex(g, pr))
+    b = sum(pr[i] * g[i] * exp(tau * g[i]) for i in eachindex(g, pr))
     return tau * b / a - log(a) - ila
 end
 """
