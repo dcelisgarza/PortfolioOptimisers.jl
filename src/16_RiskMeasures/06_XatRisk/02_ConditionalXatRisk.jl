@@ -312,6 +312,10 @@ This is Equation 27 of [drcvar](@cite). Corollary 5.1 of [drcvar](@cite) gives i
 
 The radius ``r`` is in the units of the returns. A distribution ``\\mathbb{Q}`` is in the ball when it moves the scenarios of ``\\hat{\\mathbb{P}}`` by a mean 1-norm distance of at most ``r``. The 1-norm adds the moves of the ``N`` assets. For example, the default ``r = 0.02`` lets the worst case move one asset by 0.02 in every scenario, or each of the ``N`` assets by ``0.02 / N``. The scale of a radius rule is in the same units.
 
+A scenario with a return below -100 % lies outside the support. A move from it to a point of the support passes its projection ``\\max(\\boldsymbol{\\xi}_{t}, -\\boldsymbol{1})``. Let ``\\bar{d}`` be the mean 1-norm distance of the scenarios to the support. The ball over the support is then the ball of radius ``r - \\bar{d}`` about the projected sample. The measure takes that form, which is exact.
+
+When ``r < \\bar{d}``, no distribution on the support lies in the ball, and the measure has no value. The JuMP build and the functor then raise a `DomainError` that names the farthest observation and asset. [`robust_tail_support_distance`](@ref) derives the projection.
+
 Where:
 
   - ``\\mathrm{DR\\text{-}CVaR}_{\\alpha, l, r}(\\boldsymbol{w})``: Distributionally Robust CVaR.
@@ -378,7 +382,7 @@ Keywords correspond to the struct's fields.
 
 Computes the robust value of the definition at the weights `w`, the minimum of the dual program, with [`robust_tail_risk`](@ref). The rows read the net returns of `w`, and the transport term reads `X .+ 1`. The value equals the risk expression of a JuMP optimisation at the same weights, and no solver is needed.
 
-The robust value reads the weights and the scenario matrix, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series. When the mean 1-norm distance of the scenarios to the support is larger than ``r``, the ball holds no distribution, and the value is ``-\\infty``.
+The robust value reads the weights and the scenario matrix, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series. When the mean 1-norm distance of the scenarios to the support is larger than ``r``, the ball holds no distribution on the support. The functor then raises a `DomainError`, as the JuMP build does.
 
 ## Arguments
 
@@ -1224,7 +1228,7 @@ Three consequences follow.
 
   - The radius multiplies a decision variable, so it cannot be factored out, and ``l`` does not scale the mean drawdown term. As ``r \\to 0`` the measure goes to ``\\mathbb{E}[d] + l \\, \\mathrm{CDaR}_{\\alpha}(d)``, not to ``\\mathrm{CDaR}_{\\alpha}`` alone.
   - The rows read ``d_{t}(\\boldsymbol{w})``, and the robust premium reads the linear function ``-\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``. For long-only weights ``d_{t}(\\boldsymbol{w}) \\leq -\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``, with equality when every asset with a positive weight has its peak in the same period as the portfolio.
-  - The sample lies inside the support when no asset's cumulative return falls more than one below its running peak.
+  - The sample lies inside the support when no asset's cumulative return falls more than one below its running peak. Otherwise the measure projects the asset drawdowns onto the support, with the radius ``r - \\bar{d}``, and refuses ``r < \\bar{d}``, as [`DistributionallyRobustConditionalValueatRisk`](@ref) does.
 
 # Fields
 

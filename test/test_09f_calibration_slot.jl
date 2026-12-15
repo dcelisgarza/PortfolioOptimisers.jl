@@ -3331,14 +3331,17 @@ end
     @test occursin("probe_tail_weight", err.msg)
     @test occursin("factory", err.msg)
 
-    # Given the prior result the measure is resolved first, so the same call succeeds. The
-    # value is the robust one (#2781). `X60_H` holds unit-variance returns, many below -1,
-    # and the calibrated radius is below their mean distance to the support, so the ball
-    # holds no distribution and the value is `-Inf`, the value of the model too.
-    @test expected_risk(m, w, PR60_H) == -Inf
+    # Given the prior result the measure is resolved first, so the same call reaches the
+    # functor. The value is the robust one (#2781). `X60_H` holds unit-variance returns,
+    # many below -1, and the calibrated radius is below their mean distance to the support,
+    # so the ball holds no distribution, and the functor refuses the value, as the build
+    # does (#2782).
+    @test_throws DomainError expected_risk(m, w, PR60_H)
 
-    # A stated number still reaches the functor untouched, so nothing existing changed.
-    @test expected_risk(plain, w, X60_H) ≈ expected_risk(plain, w, PR60_H)
+    # A stated number still reaches the functor untouched, so nothing existing changed. The
+    # radius of `wide` is above the mean distance of `X60_H` to the support.
+    wide = DistributionallyRobustConditionalValueatRisk(; r = 2.0)
+    @test expected_risk(wide, w, X60_H) ≈ expected_risk(wide, w, PR60_H)
 end
 
 @testset "Ambiguity calibration: the two regularisation coefficients" begin

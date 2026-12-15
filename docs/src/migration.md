@@ -2364,7 +2364,7 @@ The changes that a call can meet:
 - `expected_risk` of these measures returns the robust value, a number other than before.
 - The measures read the weights, so they have no functor on a return series. A call `r(x)` raises an `ArgumentError` that names `expected_risk`. Call `r(w, X)` or `expected_risk(r, w, X)`. They no longer score a single asset in an asset selection, and they refuse a weight path, as the other measures that read the weights do.
 - A `GenericValueatRiskRange` with a distributionally robust tail reads the weights too, and its functor on a return series raises an `ArgumentError`.
-- When the scenarios lie farther outside the support than the radius, the ball holds no distribution, and the value is `-Inf`.
+- When the scenarios lie farther outside the support than the radius, the ball holds no distribution, and the value is `-Inf`. From v0.60.1 the functor raises a `DomainError` there, as the build does, see [The robust tail measures project a sample outside the support of their ball](@ref migration-next-robust-tail-support-projection).
 - A constant fee moves the robust value at the rate `1 + l`, so it no longer cancels from a `DistributionallyRobustConditionalValueatRiskRange` whose two tails have different `l_a` and `l_b`. The risk contributions of such a range under a fixed fee change with it.
 
 ## From v0.58.0 to v0.59.0
