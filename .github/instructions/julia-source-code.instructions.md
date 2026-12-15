@@ -49,9 +49,11 @@ reaches.
   size, the robustness of a statistic, or the cost against the precision, the library offers each
   one behind a type of its own, and the user picks it. The most correct or exact form is the
   default. The precedents are `QuadraticRiskExpression` and `SOCRiskExpression` of `Variance`, the
-  moment estimators, the families of algorithms of the risk measures, the exact-fit family (#2643),
-  and the climb and the pilot of #2750. A form that is worse on every case, or that restores a wrong
-  old rule, is removed and is not kept behind a type. The maintainer ruled this on 2026-12-14
+  moment estimators, the families of algorithms of the risk measures, and the Exact Fit Rules of
+  `AbstractExactFitRule`. The rulings of #2643, #2750 and #2799 apply the rule to forms that they
+  add: a diagnostic Exact Fit Rule, the climb and the pilot of `OracleIntensity`, and the two forms
+  of the exceedance row of the robust CVaR. A form that is worse on every case, or that restores a
+  wrong old rule, is removed and is not kept behind a type. The maintainer ruled this on 2026-12-14
   (#2799, #2809).
 - **An ADR binds by the reason that it states.** When that reason is a definition and not
   mathematics, correct the ADR in the fix, as `docs/adr/README.md` states. #1908 is the case:
