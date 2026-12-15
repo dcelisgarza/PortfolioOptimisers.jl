@@ -27,7 +27,7 @@ To make a new basis, subtype `AbstractConstraintSpace` and put the source of its
 
 ## Basis resolution
 
-  - `PortfolioOptimisers.constraint_space_basis(space::AbstractConstraintSpace, sets::UniverseSets, rr, rd) -> (basis, key)`: The change of basis through which the rows project, and the key against which their names resolve.
+  - `PortfolioOptimisers.constraint_space_basis(space::AbstractConstraintSpace, sets::UniverseSets, rr, rd) -> (basis, key)`: The change of basis through which the rows project, and the default key against which their names resolve.
 
 There is no fallback. This method makes every check that the basis needs, so the assembly loop after it can assume a consistent basis. A space that checks nothing still implements the method, and its docstring states that it checks nothing.
 
@@ -793,7 +793,7 @@ The method checks the basis of the space once with [`constraint_space_basis`](@r
 # Arguments
 
   - `lcs`: The [`ExposureConstraintEstimator`](@ref) whose rows the method re-bases.
-  - `sets`: The declared universe. For a [`FactorSpace`](@ref) it holds the factor axis that `rr` names, under `sets.tfkey` or `sets.cfkey`.
+  - `sets`: The declared universe. For a [`FactorSpace`](@ref), it holds the entry that each wrapped [`LinearConstraintEstimator`](@ref) names. That entry is the `key` of the estimator, or else the factor axis that `rr` names, under `sets.tfkey` or `sets.cfkey`.
   - `datatype`: Data type of the assembled row.
   - `strict`: If `true`, a name that the universe does not resolve throws, and a row whose coefficients are all zero raises an [`IsZeroError`](@ref). If `false`, each case warns. The function drops the row in both cases.
   - `bl_flag`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
