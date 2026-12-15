@@ -2310,9 +2310,11 @@ end
     @test PO.PRM(xt, 0.6, 2.0) == nextfloat(1.0)
     # Here the gap of the two largest losses, divided by the range, is below the square of the
     # epsilon, so the relativistic root lies past the square of the inverse of the epsilon. The
-    # search reaches it, and the distribution splits as the BigFloat root does.
+    # search reaches it, and the distribution splits as the BigFloat root does. A loss far
+    # below the others enters the ball through a power of its probability near zero at kappa
+    # near one, so its probability keeps its digits.
     xg = [-1.0, -prevfloat(1.0), 2e15]
-    for k in (0.5,)
+    for k in (0.5, 0.9)
         qb = setprecision(() -> PO.RRM_worst_case(big.(xg), big(0.5), big(k)), BigFloat,
                           256)
         @test isapprox(PO.RRM_worst_case(xg, 0.5, k), qb; atol = 1e-12)
@@ -2326,8 +2328,9 @@ end
     @test log(am) == log(1 / 1000)
     @test PO.ERM_worst_case(xm, am) == Float64.(-xm .== maximum(-xm))
     @test PO.ERM(xm, am) == maximum(-xm)
-    # At alpha near one the power norm condition is the small difference of terms near its
-    # value at the sample distribution. It keeps its digits.
+    # At alpha near one the power norm condition and the relativistic ball are the small
+    # difference of terms near their value at the sample distribution, and at kappa near zero
+    # the two sides of the ball differ by a term of the order of kappa. Each keeps its digits.
     setprecision(BigFloat, 256) do
         xb = big.(x)
         for a in (1 - 1e-12, prevfloat(1.0)), (w, wb) in zip(ws, wbs)
@@ -2335,7 +2338,13 @@ end
                 @test isapprox(PO.PRM(x, a, p, w), PO.PRM(xb, big(a), big(p), wb);
                                atol = 1e-16)
             end
+            for k in (1e-8, 1 - 1e-6)
+                @test isapprox(PO.RRM(x, a, k, w), PO.RRM(xb, big(a), big(k), wb);
+                               atol = 1e-16)
+            end
         end
+        @test isapprox(PO.RRM(x, 0.05, 1e-8), PO.RRM(xb, big(0.05), big(1e-8));
+                       atol = 1e-16)
     end
     # Near the end of the deformation the distribution of the ball tends to the largest loss
     # only as a power of the multiplier. Just above the probability of the largest loss the

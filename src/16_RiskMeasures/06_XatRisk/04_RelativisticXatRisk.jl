@@ -209,6 +209,8 @@ Return ``\\epsilon = \\ln(s / s_0)``, where ``s`` is the root of the stationarit
 
 No two terms of the difference ``s - s_0`` cancel. The form of the root that keeps its digits is the one whose sign matches the sign of ``v_0 + v``. The ratio then keeps its digits for a small move ``d`` too, where the logarithm of the quotient loses them.
 
+When ``s`` is below half of ``s_0``, the function returns the logarithm of the quotient. At a negative level ``v`` it takes ``s = (1 - \\kappa) / (S - \\kappa v)``. The ratio ``(s - s_0) / s_0`` is then near ``-1``, and `log1p` of it loses the digits of a small ``s``. The ball reads a small ``s`` through a power near zero when ``\\kappa`` is near one, so those digits move the root.
+
 # Arguments
 
   - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref), where ``S_0 = \\sqrt{\\kappa^2 v_0^2 + 1 - \\kappa^2}``.
@@ -232,8 +234,12 @@ function relativistic_log_ratio(k::Tuple, d::Number)
     else
         kappa * d * (1 + r) / (1 + kappa)
     end
-    # The ratio is at least -1, and rounding can push a root near zero below it.
-    return log1p(max(ds / s0, -one(ds)))
+    rho = ds / s0
+    if rho < -one(rho) / 2
+        s = v < zero(v) ? (1 - kappa) / (S - kappa * v) : (kappa * v + S) / (1 + kappa)
+        return log(s / s0)
+    end
+    return log1p(rho)
 end
 """
     relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number) -> Number
@@ -275,7 +281,17 @@ end
 
 Return the left side of the ball of [`relativistic_rows`](@ref) at the multiplier `beta`, less its value ``\\ln_{\\kappa}(1/T)`` at `beta = 0`.
 
-The left side is ``\\frac{1}{2 \\kappa} \\sum_i c_i \\left(s_i^{1/\\kappa + 1} - s_i^{1/\\kappa - 1}\\right)``. The function sums the moves of each term from ``s_0`` through `expm1`. At `alpha` near one the moves are small and the two sides of the ball are close, and the sum keeps its digits. It increases with `beta`.
+The left side is ``\\frac{1}{2 \\kappa} \\sum_i c_i \\left(s_i^{1/\\kappa + 1} - s_i^{1/\\kappa - 1}\\right)``. Write ``s_i = s_0 e^{\\epsilon_i}``, ``\\sigma = \\ln s_0``, ``b_i = \\epsilon_i (1/\\kappa - 1)`` and ``T = \\sum_i c_i``. The move of term ``i`` from its value at `beta = 0` is
+
+```math
+\\begin{align}
+\\frac{c_i}{2 \\kappa T} \\left( e^{\\sigma + b_i} \\left(e^{2 \\epsilon_i} - 1\\right) + 2 \\sinh(\\sigma) \\left(e^{b_i} - 1\\right) \\right)\\,.
+\\end{align}
+```
+
+The function sums these moves through `expm1`. Neither part of a move is the difference of two close terms. At `alpha` near one every move is small. At `kappa` near zero ``\\sigma`` and ``\\epsilon_i`` are of the order of `kappa`. At `kappa` near one ``b_i`` is near zero.
+
+A probability that falls to zero has ``\\epsilon_i = -\\infty``, and its move stays finite. The sum increases with `beta`.
 
 # Arguments
 
@@ -295,15 +311,15 @@ The left side is ``\\frac{1}{2 \\kappa} \\sum_i c_i \\left(s_i^{1/\\kappa + 1} -
 """
 function relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number)
     kappa, s0 = k[1], k[4]
-    a = inv(kappa) + 1
-    b = inv(kappa) - 1
+    sigma = log(s0)
     t = relativistic_shift(g, c, k, beta)
     acc = zero(beta * s0)
     for i in eachindex(g, c)
         e = relativistic_log_ratio(k, t - beta * g[i])
-        acc += c[i] * (s0^a * expm1(a * e) - s0^b * expm1(b * e))
+        b = e * (inv(kappa) - 1)
+        acc += c[i] * (exp(sigma + b) * expm1(2 * e) + 2 * sinh(sigma) * expm1(b))
     end
-    return acc / (2 * kappa)
+    return acc / (2 * kappa * sum(c))
 end
 """
 $(DocStringExtensions.TYPEDEF)
