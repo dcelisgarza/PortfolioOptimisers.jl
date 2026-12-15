@@ -27,7 +27,7 @@ To make a new basis, subtype `AbstractConstraintSpace` and put the source of its
 
 ## Basis resolution
 
-  - `PortfolioOptimisers.constraint_space_basis(space::AbstractConstraintSpace, sets::UniverseSets, rr, rd) -> (basis, key)`: The change of basis through which the rows project, and the key against which their names resolve.
+  - `PortfolioOptimisers.constraint_space_basis(space::AbstractConstraintSpace, sets::UniverseSets, rr, rd) -> (basis, key)`: The change of basis through which the rows project, and the default key against which their names resolve.
 
 There is no fallback. This method makes every check that the basis needs, so the assembly loop after it can assume a consistent basis. A space that checks nothing still implements the method, and its docstring states that it checks nothing.
 
@@ -41,7 +41,7 @@ There is no fallback. This method makes every check that the basis needs, so the
 ### Returns
 
   - `basis`: The change of basis, a [`RowBasis`](@ref). A regression result has names under a key of `sets.dict`, and a [`ConstraintBasis`](@ref) holds its own names.
-  - `key::Option{<:AbstractString}`: The key of `sets.dict` against which the names of the row resolve, or `nothing` for a [`ConstraintBasis`](@ref).
+  - `key::Option{<:AbstractString}`: The key of `sets.dict` against which the names of the row resolve, or `nothing` for a [`ConstraintBasis`](@ref). It is the default key of the space. The re-basis reads the `key` of each wrapped [`LinearConstraintEstimator`](@ref) by the type of the basis, so a new space needs no code for it. With a regression result, that key replaces the default key. With a [`ConstraintBasis`](@ref), the key declares the names of the columns.
 
 ## Asset view
 
@@ -127,7 +127,7 @@ The third line is the complete re-basis, and it states two facts. The first fact
 
 A factor exposure is ``\\mathbf{M}^\\intercal\\boldsymbol{w}`` and nothing more. Its definition does not use the intercept that a [`Regression`](@ref) also holds, and no line above contains that intercept. The ``\\boldsymbol{b}`` above is the right-hand side of the constraints, a different quantity from the intercept.
 
-The names resolve against the factor axis that the loadings name. [`factor_axis_key`](@ref) reads `sets.tfkey` for a [`Regression`](@ref) and `sets.cfkey` for a [`CrossSectionalFactorModel`](@ref). Thus a mandate written for one family never resolves against the names of the other.
+The names resolve against the factor axis that the loadings name. [`factor_axis_key`](@ref) reads `sets.tfkey` for a [`Regression`](@ref) and `sets.cfkey` for a [`CrossSectionalFactorModel`](@ref). Thus a mandate written for one family never resolves against the names of the other. A wrapped [`LinearConstraintEstimator`](@ref) that states a `key` resolves its names against that entry of `sets.dict` in place of the factor axis. A factor prior and a constraint over other loadings, for example the scores of a mandate, can then use two different entries.
 
 The loadings are `rr.M`, not `rr.L`. The columns of `M` are the named original factors, and a user must write a constraint in names that can go in an equation. Under [`DimensionReductionRegression`](@ref), the columns of `L` are principal components. Risk decomposition reads `L`, and that is correct. `M` and `L` are the two sides of one projection, not two conventions that differ.
 
@@ -311,7 +311,7 @@ Keywords correspond to the struct's fields. `space` has no default, and the call
   - If `lce` is an `AbstractVector`, `!isempty(lce)`.
   - The space can re-base `lce`, see [`assert_space_constraint`](@ref).
 
-The constructor checks only those conditions. Constraint generation makes every check that the basis needs. The names and the basis come from different objects, for example the factor axis and the prior, and one object cannot see both. [`constraint_space_basis`](@ref) makes those checks and states them.
+The constructor checks only those conditions. Constraint generation makes every check that the basis needs. The names and the basis come from different objects, for example the factor axis and the prior, and one object cannot see both. [`constraint_space_basis`](@ref) checks the basis. [`rebase_linear_constraints`](@ref) checks the entry of `sets.dict` that each wrapped estimator names: `lce.key`, or the default key of the space.
 
 # Examples
 
@@ -535,9 +535,11 @@ end
     constraint_space_basis(space::FactorSpace, sets::UniverseSets, rr, rd) -> (basis, key)
     constraint_space_basis(space::DependencySpace, sets::UniverseSets, rr, rd) -> (basis, key)
 
-Resolve the basis through which a re-based constraint projects, and the key against which its names resolve. Throw if either is not usable.
+Resolve the basis through which a re-based constraint projects, and the default key against which its names resolve. Throw if the basis is not usable.
 
-This function makes every check that a space needs before the assembly of the first row, so the assembly loop can assume a consistent basis. A [`FactorSpace`](@ref) needs two checks. The loadings must come from one of the three sources that [`factor_space_regression`](@ref) ranks. The factor axis must be declared, and it must agree with the loadings on the number of factors. [`factor_universe`](@ref) makes the second check, and every other reader of the declared axis also uses it.
+This function makes every check that the basis needs before the first row, so the assembly loop can assume a consistent basis. For a [`FactorSpace`](@ref), the loadings must come from one of the three sources that [`factor_space_regression`](@ref) ranks.
+
+The function does not check the names. Each wrapped [`LinearConstraintEstimator`](@ref) can state its own `key`, so [`rebase_linear_constraints`](@ref) checks the entry of `sets.dict` that each estimator reads. A precomputed [`LinearConstraint`](@ref) has no names, so it needs no entry.
 
 A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row of `rd`, and the names of its rows are the nodes of the graph. It reads neither `rr` nor a factor axis.
 
@@ -549,28 +551,25 @@ The method that Julia selects is the algorithm. These are the steps of a [`Facto
 
  1. Resolve `rr`, the loadings, with [`factor_space_regression`](@ref) over the three sources `space.re`, `rr` and `rd`, under the source of `space.re`.
  2. Raise when `rr` is `nothing`. No source holds a basis, and no row can be assembled.
- 3. Check the declared factor axis with [`factor_universe`](@ref), against `size(rr.M, 2)`. The call can raise, and the assembly reads no value that it returns.
- 4. Return `rr` and the key of the factor axis that [`factor_axis_key`](@ref) reads for `rr`. The names of the row resolve against that key.
+ 3. Return `rr` and the key of the factor axis that [`factor_axis_key`](@ref) reads for `rr`. The names of a wrapped estimator that states no `key` resolve against that key.
 
 # Arguments
 
   - `space`: The space whose basis the function resolves.
-  - `sets`: The declared universe. For a [`FactorSpace`](@ref) it must hold the factor axis that `rr` names, under `sets.tfkey` or `sets.cfkey`. For a [`DependencySpace`](@ref) its `sets.xkey` entry names the assets.
+  - `sets`: The declared universe. For a [`FactorSpace`](@ref), the function reads the key of the factor axis that `rr` names, `sets.tfkey` or `sets.cfkey`. It does not read the entry. For a [`DependencySpace`](@ref), its `sets.xkey` entry names the assets.
   - `rr`: The loadings of the prior, or `nothing`.
   - `rd`: Returns from which the space can refit or read its basis, or `nothing` on the standalone route.
 
 # Validation
 
-[`DependencySpace`](@ref) states its own checks. For a [`FactorSpace`](@ref), the names come from the factor axis, but the basis comes from the prior. The two can disagree in ways that no single object can check. Thus this function makes the three checks below, and the constructor makes none of them.
+[`DependencySpace`](@ref) states its own checks. For a [`FactorSpace`](@ref), the basis comes from the prior or from the space, and the constructor cannot see it. Thus this function makes the check below, and the constructor does not.
 
   - A missing basis throws, whatever the value of `strict`. `strict` controls unknown names, and an unknown name affects one row. The generator drops that row, and the rest is still the problem that the caller described. A missing regression is different, because no row can be built. A silent drop of all rows gives a feasible portfolio that looks plausible and has none of the requested exposure. "Missing" means that no source holds loadings. The space can give its own through the `re` field of [`FactorSpace`](@ref), so a factor mandate works on a prior with no factor block. Raises an [`IsNothingError`](@ref).
-  - A missing factor axis throws. [`factor_universe`](@ref) raises a `KeyError` that names the key that [`factor_axis_key`](@ref) chose. The axis is optional on [`UniverseSets`](@ref), but a constraint written against the axis needs it.
-  - `size(rr.M, 2) == length(sets.dict[key])`. Otherwise [`factor_universe`](@ref) raises a `DimensionMismatch`. The check of the names against `rd.nf` needs the returns, so the optimiser makes it.
 
 # Returns
 
   - `basis::RowBasis`: The basis through which the rows project: the loadings for a [`FactorSpace`](@ref), and a [`ConstraintBasis`](@ref) for a [`DependencySpace`](@ref).
-  - `key::Option{<:AbstractString}`: The key against which the names of the row resolve. For a [`FactorSpace`](@ref) it is the [`factor_axis_key`](@ref) of `rr`. For a [`DependencySpace`](@ref) it is `nothing`, because the basis holds the names.
+  - `key::Option{<:AbstractString}`: The default key against which the names of the row resolve. For a [`FactorSpace`](@ref) it is the [`factor_axis_key`](@ref) of `rr`. For a [`DependencySpace`](@ref) it is `nothing`, because the basis holds the names.
 
 # Related
 
@@ -578,7 +577,7 @@ The method that Julia selects is the algorithm. These are the steps of a [`Facto
   - [`FactorSpace`](@ref)
   - [`DependencySpace`](@ref)
   - [`factor_space_regression`](@ref)
-  - [`factor_universe`](@ref)
+  - [`rebase_linear_constraints`](@ref)
 """
 function constraint_space_basis(space::FactorSpace, sets::UniverseSets,
                                 rr::Option{<:AbstractLoadingsRegressionResult},
@@ -586,9 +585,7 @@ function constraint_space_basis(space::FactorSpace, sets::UniverseSets,
     rr = factor_space_regression(space.re, rr, rd)
     @argcheck(!isnothing(rr),
               IsNothingError("a factor exposure constraint is written in factor names and re-based through the regression loadings, so it needs a source for them, and none of the three sources holds any: the space states none (`space.re === nothing`) and the prior carries none (`rr === nothing`). Unlike an unknown name, this is not recoverable per row and is not governed by `strict`: every row of the constraint would be dropped, leaving a feasible portfolio with none of the requested exposure.\nState the basis on the space instead, `FactorSpace(; re = Regression(; M = ...))` to pin it or `FactorSpace(; re = StepwiseRegression())` to refit it from the returns. $prior_regression_remedy"))
-    key = factor_axis_key(sets, rr)
-    factor_universe(sets, key, size(rr.M, 2), "a $(FactorSpace) constraint", "rr.M")
-    return rr, key
+    return rr, factor_axis_key(sets, rr)
 end
 """
     project_linear_constraint(lc::LinearConstraint, M::MatNum; strict::Bool = false)
@@ -719,7 +716,7 @@ Re-base one wrapped shape. The method depends on the shape that the [`ExposureCo
 
 The two single-shape methods reach the same row by two routes. The estimator route builds the row term by term, and the precomputed route projects a finished row.
 
- 1. For a [`LinearConstraintEstimator`](@ref), pick the key: `lce.key` when the wrapped estimator states one, and `key` otherwise.
+ 1. For a [`LinearConstraintEstimator`](@ref), pick the key: `lce.key` when the wrapped estimator states one, and `key` otherwise. With a regression as the basis, check the entry of that key with [`factor_universe`](@ref), against `size(basis.M, 2)`.
  2. Call [`linear_constraints`](@ref) on `lce.val` against that key, with `basis` passed as `rr`. [`constraint_row_term`](@ref) then sums the selected columns of `basis.M` for each named term, which is the projection done one term at a time.
  3. With a [`ConstraintBasis`](@ref), put the basis on the declared names with [`declared_basis`](@ref) in step 1, and drop the Non-Investable Axis of `sets` before step 2. An asset that left the problem can still be a name of the basis, so a group keeps it.
  4. For a precomputed [`LinearConstraint`](@ref), call [`project_linear_constraint`](@ref) on it with `basis.M` and `strict`, which projects the assembled coefficient matrix in one product. `basis.M` is the only field of the basis either route reads, so the regression's intercept never enters.
@@ -734,6 +731,12 @@ The two single-shape methods reach the same row by two routes. The estimator rou
   - `datatype`: Data type of the assembled row.
   - `strict`: If `true`, a name that the universe does not resolve throws, and a row whose coefficients are all zero raises an [`IsZeroError`](@ref). If `false`, each case warns. The function drops the row in both cases.
   - `bl_flag`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
+
+# Validation
+
+  - With a regression as the basis, `sets.dict` holds the key that step 1 picks. Otherwise [`factor_universe`](@ref) raises a `KeyError`. The entry is optional on [`UniverseSets`](@ref), but an estimator that names the factors needs it.
+  - With a regression as the basis, `length(sets.dict[key]) == size(basis.M, 2)` for that key. Otherwise [`factor_universe`](@ref) raises a `DimensionMismatch`. The check of the names against `rd.nf` needs the returns, so the optimiser makes it.
+  - A precomputed [`LinearConstraint`](@ref) has one column for each column of `basis.M`. Otherwise [`project_linear_constraint`](@ref) raises a `DimensionMismatch`. It has no names, so it reads no entry of `sets.dict`.
 
 # Returns
 
@@ -751,9 +754,10 @@ function rebase_linear_constraints(lce::LinearConstraintEstimator, sets::Univers
                                    key::AbstractString; datatype::DataType = Float64,
                                    strict::Bool = false,
                                    bl_flag::Bool = false)::Option{<:LinearConstraint}
-    return linear_constraints(lce.val, sets, ifelse(isnothing(lce.key), key, lce.key);
-                              datatype = datatype, strict = strict, bl_flag = bl_flag,
-                              rr = basis)
+    key = isnothing(lce.key) ? key : lce.key
+    factor_universe(sets, key, size(basis.M, 2), "a $(FactorSpace) constraint", "rr.M")
+    return linear_constraints(lce.val, sets, key; datatype = datatype, strict = strict,
+                              bl_flag = bl_flag, rr = basis)
 end
 function rebase_linear_constraints(lce::LinearConstraintEstimator, sets::UniverseSets,
                                    basis::ConstraintBasis, ::Nothing;
@@ -789,7 +793,7 @@ The method checks the basis of the space once with [`constraint_space_basis`](@r
 # Arguments
 
   - `lcs`: The [`ExposureConstraintEstimator`](@ref) whose rows the method re-bases.
-  - `sets`: The declared universe. For a [`FactorSpace`](@ref) it holds the factor axis that `rr` names, under `sets.tfkey` or `sets.cfkey`.
+  - `sets`: The declared universe. For a [`FactorSpace`](@ref), it holds the entry that each wrapped [`LinearConstraintEstimator`](@ref) names. That entry is the `key` of the estimator, or else the factor axis that `rr` names, under `sets.tfkey` or `sets.cfkey`.
   - `datatype`: Data type of the assembled row.
   - `strict`: If `true`, a name that the universe does not resolve throws, and a row whose coefficients are all zero raises an [`IsZeroError`](@ref). If `false`, each case warns. The function drops the row in both cases.
   - `bl_flag`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.

@@ -272,22 +272,68 @@ end
         # can never resolve against the other's names.
         @test key_c == sets.cfkey == "ncf"
         @test key_r == sets.tfkey == "nf"
-        # The check reads `rr.M`, the raw axis, so it is the named factors it counts and not
-        # the two the re-basis left.
+        # The re-basis of each wrapped estimator checks the axis. It reads `rr.M`, the raw
+        # axis, so it counts the named factors and not the two that the re-basis left.
+        function fx(val; key = nothing)
+            return ExposureConstraintEstimator(;
+                                               lce = LinearConstraintEstimator(; val = val,
+                                                                               key = key),
+                                               space = FactorSpace())
+        end
         short_sets = UniverseSets(;
                                   dict = Dict("nx" => ["A", "B", "C", "D"],
                                               "nf" => ["r1", "r2"], "ncf" => ["r1", "r2"]))
-        @test_throws DimensionMismatch PO.constraint_space_basis(FactorSpace(), short_sets,
-                                                                 csfm_reb)
-        @test_throws DimensionMismatch PO.constraint_space_basis(FactorSpace(), short_sets,
-                                                                 reg_reb)
+        @test_throws DimensionMismatch linear_constraints(fx("r1 <= 0.3"), short_sets;
+                                                          rr = csfm_reb)
+        @test_throws DimensionMismatch linear_constraints(fx("r1 <= 0.3"), short_sets;
+                                                          rr = reg_reb)
         # A sets that declares only the time-series axis is complete for a regression and
         # incomplete for the cross-sectional model, and the `KeyError` names `ncf`.
         ts_only = UniverseSets(;
                                dict = Dict("nx" => ["A", "B", "C", "D"],
                                            "nf" => ["mkt", "size", "value"]))
-        @test PO.constraint_space_basis(FactorSpace(), ts_only, reg_reb)[2] == "nf"
-        @test_throws KeyError PO.constraint_space_basis(FactorSpace(), ts_only, csfm_reb)
+        @test vec(linear_constraints(fx("mkt <= 0.3"), ts_only; rr = reg_reb).ineq.A) ==
+              M[:, 1]
+        @test_throws KeyError linear_constraints(fx("mkt <= 0.3"), ts_only; rr = csfm_reb)
+        # The basis reads no entry of `sets`, so it resolves with no factor axis.
+        @test PO.constraint_space_basis(FactorSpace(), ts_only, csfm_reb) ==
+              (csfm_reb, "ncf")
+        # #2771: an estimator that states a `key` resolves and checks its names against that
+        # entry. The factor axis can then be absent or name another number of factors.
+        keyed = UniverseSets(;
+                             dict = Dict("nx" => ["A", "B", "C", "D"], "nf" => ["r1", "r2"],
+                                         "scores" => ["s1", "s2", "s3"], "short" => ["s1"]))
+        no_axis = UniverseSets(;
+                               dict = Dict("nx" => ["A", "B", "C", "D"],
+                                           "scores" => ["s1", "s2", "s3"]))
+        for rr in (reg_reb, csfm_reb), sets_k in (keyed, no_axis)
+            lc_k = linear_constraints(fx("s2 <= 0.3"; key = "scores"), sets_k; rr = rr)
+            @test vec(lc_k.ineq.A) == M[:, 2]
+        end
+        @test_throws DimensionMismatch linear_constraints(fx("s1 <= 0.3"; key = "short"),
+                                                          keyed; rr = reg_reb)
+        @test_throws KeyError linear_constraints(fx("s1 <= 0.3"; key = "nope"), keyed;
+                                                 rr = reg_reb)
+        # Each estimator of a vector reads its own key, and a precomputed constraint has no
+        # names, so it reads no entry.
+        lc = LinearConstraint(;
+                              ineq = PartialLinearConstraint(; A = [0.0 0.0 1.0],
+                                                             B = [0.2]))
+        both = UniverseSets(;
+                            dict = Dict("nx" => ["A", "B", "C", "D"],
+                                        "nf" => ["mkt", "size", "value"],
+                                        "scores" => ["s1", "s2", "s3"]))
+        ece_v = ExposureConstraintEstimator(;
+                                            lce = PO.LcE_Lc[LinearConstraintEstimator(;
+                                                                                      val = "s3 <= 0.3",
+                                                                                      key = "scores"),
+                                                            LinearConstraintEstimator(;
+                                                                                      val = "mkt <= 0.2"),
+                                                            lc], space = FactorSpace())
+        @test [vec(x.ineq.A) for x in linear_constraints(ece_v, both; rr = reg_reb)] ==
+              [M[:, 3], M[:, 1], M[:, 3]]
+        ece_p = ExposureConstraintEstimator(; lce = lc, space = FactorSpace())
+        @test vec(linear_constraints(ece_p, no_axis; rr = reg_reb).ineq.A) == M[:, 3]
         # A name the cross-sectional axis does not carry is reported against the factor
         # universe it was searched in, under `ncf`, and not against the asset universe.
         # A row stated at `ncf` without loadings that resolves and cancels names the same
@@ -800,7 +846,7 @@ function cscr_c(AP, eps, rw)
     ch = den > 0 ? num / den : NaN
     meat = 0.0
     for t in 1:(Tb - 1), i in 1:N
-        a, r, q = AP[t, i], eps[t + 1, i], rw[t, i]
+        a, r, q = AP[t, i], eps[t+1, i], rw[t, i]
         if !(isfinite(a) && isfinite(r))
             continue
         end
