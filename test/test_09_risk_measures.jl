@@ -2380,6 +2380,62 @@ end
     @test PO.PRM(xe, 0.9, 1.01) < PO.PRM(xe, 0.9, 50.0) <= 0.02
 end
 
+@testset "A return that is NaN or infinite in the tail measures of #2816" begin
+    # A walk-forward fold that fails to solve has `NaN` returns. The search for the largest
+    # loss found none equal to `NaN`, and the sum of their probabilities raised.
+    PO = PortfolioOptimisers
+    x = [-0.02, 0.01, 0.0, 0.03, -0.01]
+    wz = pweights([1.0, 2.0, 0.0, 1.0, 1.0])
+    xn = [-0.02, 0.01, NaN, 0.03, -0.01]
+    xl = [-0.02, 0.01, -Inf, 0.03, -0.01]
+    xg = [-0.02, 0.01, Inf, 0.03, -0.01]
+    vals(x, a, w = nothing) = (PO.ERM(x, a, w), PO.RRM(x, a, 0.3, w), PO.PRM(x, a, 2.0, w))
+    dists(x, a, w = nothing) = (PO.ERM_worst_case(x, a, w), PO.RRM_worst_case(x, a, 0.3, w),
+                                PO.PRM_worst_case(x, a, 2.0, w))
+    for a in (0.05, 0.5, 0.9)
+        # A NaN return gives a NaN measure and no distribution, as an unsolved model did.
+        @test all(isnan, vals(xn, a))
+        @test all(isnothing, dists(xn, a))
+        # An observation of weight zero has no probability, so its NaN does not enter.
+        @test vals(xn, a, wz) == vals(x, a, wz)
+        @test dists(xn, a, wz) == dists(x, a, wz)
+        # A loss of +Inf with a positive probability makes every tail measure +Inf.
+        @test all(==(Inf), vals(xl, a))
+        @test all(==([0.0, 0.0, 1.0, 0.0, 0.0]), dists(xl, a))
+    end
+    @test isnan(EntropicDrawdownatRisk()(xn)) && isnan(RelativisticDrawdownatRisk()(xn))
+    @test isnan(PowerNormDrawdownatRisk()(xn))
+    # A loss of -Inf has no probability in the Worst-Case Distribution, and the measure is the
+    # limit of a loss that falls without bound. The finite losses have the probability 0.8.
+    # The relativistic distribution falls as a power of the gap, so the stand-in is far.
+    xb = [-0.02, 0.01, 1e8, 0.03, -0.01]
+    F = [1, 2, 4, 5]
+    for a in (0.05, 0.5, 0.75), w in (nothing, pweights([1.0, 2.0, 1.0, 1.0, 1.0]))
+        @test all(isapprox.(vals(xg, a, w), vals(xb, a, w); rtol = 1e-12))
+        for (q, qb, v) in zip(dists(xg, a, w), dists(xb, a, w), vals(xg, a, w))
+            @test q[3] == 0 && isapprox(q, qb; atol = 1e-12)
+            @test isapprox(dot(q[F], -xg[F]), v; rtol = 1e-12)
+        end
+    end
+    # A solver reached the same relativistic and power norm values.
+    @test isapprox(PO.RRM(xg, 0.5, 0.3), 0.0145439; rtol = 1e-5)
+    @test isapprox(PO.PRM(xg, 0.5, 2.0), 0.018873; rtol = 1e-5)
+    # Above the probability of the finite losses (its root of order p for the power norm) no
+    # distribution avoids the loss of -Inf, and the measure is -Inf. At that probability the
+    # measure is the expected finite loss.
+    @test all(==(-Inf), (PO.ERM(xg, 0.85), PO.RRM(xg, 0.85, 0.3), PO.PRM(xg, 0.9, 2.0)))
+    @test all(isnothing,
+              (PO.ERM_worst_case(xg, 0.85), PO.RRM_worst_case(xg, 0.85, 0.3),
+               PO.PRM_worst_case(xg, 0.9, 2.0)))
+    @test all(isapprox.((PO.ERM(xg, 0.8), PO.RRM(xg, 0.8, 0.3), PO.PRM(xg, sqrt(0.8), 2.0)),
+                        -0.0025; rtol = 1e-12))
+    @test PO.RRM_worst_case(xg, 0.8, 0.3) == [0.25, 0.25, 0.0, 0.25, 0.25]
+    @test PO.PRM_worst_case(xg, 1.0 * sqrt(0.8), 2.0) ≈ [0.25, 0.25, 0.0, 0.25, 0.25]
+    # Every loss -Inf: the measure is the largest loss, at every level.
+    @test all(==(-Inf), vals(fill(Inf, 3), 0.5))
+    @test all(==(fill(1 / 3, 3)), dists(fill(Inf, 3), 0.5))
+end
+
 # The conditional tail measures of `src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl`,
 # checked against the forms their docstrings state: every functor against a Rockafellar-Uryasev
 # linear program and the sorted closed form, the weight validation of all seven constructors,

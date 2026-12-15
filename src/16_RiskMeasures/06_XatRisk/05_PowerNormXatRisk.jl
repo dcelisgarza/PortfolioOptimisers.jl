@@ -10,8 +10,9 @@ Compute the Power Norm Value-at-Risk of the returns `x`, from the root of its op
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
- 3. When `alpha` is at most `pl` to the power `1/p`, return `l`.
- 4. Otherwise, find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref), and return the objective at it, with [`power_norm_objective`](@ref).
+ 3. When `l` is not finite, return it: `NaN` when a loss is `NaN`, ``+\\infty`` when a loss is ``+\\infty``, and ``-\\infty`` when every loss is. When `alpha` is at most `pl` to the power `1/p`, return `l`.
+ 4. When a loss is ``-\\infty``, find the Worst-Case Distribution on the finite losses with [`power_norm_finite_rows`](@ref), and return its value with [`finite_loss_value`](@ref).
+ 5. Otherwise, find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref), and return the objective at it, with [`power_norm_objective`](@ref).
 
 # Arguments
 
@@ -28,7 +29,7 @@ The function does not check `alpha` or `p`. The constructors of the measures che
 
 # Returns
 
-  - The Power Norm Value-at-Risk of `x`.
+  - The Power Norm Value-at-Risk of `x`. A return of `NaN` at an observation of positive weight gives `NaN`, as an unsolved model of the measure did.
 
 # Related
 
@@ -50,16 +51,22 @@ function PRM(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
     w = checked_observation_weights(w, x)
     L, pr = positive_weight_losses(x, w)
     l = maximum(L)
+    if !isfinite(l)
+        return l
+    end
     pl = worst_loss_probability(L, pr, l)
     if alpha <= pl^inv(p)
         return l
+    end
+    if isinf(minimum(L))
+        return finite_loss_value(power_norm_finite_rows(L, pr, l, alpha, p), L, l)
     end
     u = power_norm_threshold(L, pr, l, pl, alpha, p)
     return power_norm_objective(L, pr, l, alpha, p, u)
 end
 """
     PRM_worst_case(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
-                   w::Option{<:ObsWeights} = nothing) -> VecNum
+                   w::Option{<:ObsWeights} = nothing) -> Option{<:VecNum}
 
 Compute the Worst-Case Distribution of the Power Norm Value-at-Risk of the returns `x`, from the root of its optimality condition.
 
@@ -83,8 +90,9 @@ Where:
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
- 3. When `alpha` is at most `pl` to the power `1/p`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref).
- 4. Otherwise, find the distance ``\\ell - \\eta`` of the threshold below the largest loss with [`power_norm_threshold`](@ref). Form the distribution above from the gaps ``\\ell - L_i``, and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
+ 3. When `l` is `NaN`, return `nothing`. When `l` is infinite, or `alpha` is at most `pl` to the power `1/p`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref).
+ 4. When a loss is ``-\\infty``, find the distribution on the finite losses with [`power_norm_finite_rows`](@ref), and expand it with [`finite_loss_distribution`](@ref).
+ 5. Otherwise, form the distribution above with [`power_norm_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
 
 # Arguments
 
@@ -99,7 +107,7 @@ Where:
 
 # Returns
 
-  - `q::VecNum`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero.
+  - `q::Option{<:VecNum}`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero. `nothing` when a return is `NaN` at an observation of positive weight, or when the measure is ``-\\infty``. [`worst_case_distribution`](@ref) then gives the value of the measure.
 
 # Related
 
@@ -113,14 +121,107 @@ function PRM_worst_case(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
     w = checked_observation_weights(w, x)
     L, pr = positive_weight_losses(x, w)
     l = maximum(L)
+    if isnan(l)
+        return nothing
+    end
+    if isinf(l)
+        return worst_loss_distribution(x, w)
+    end
     pl = worst_loss_probability(L, pr, l)
     if alpha <= pl^inv(p)
         return worst_loss_distribution(x, w)
     end
+    T = length(x)
+    rows = positive_weight_rows(w, T)
+    if isinf(minimum(L))
+        return finite_loss_distribution(power_norm_finite_rows(L, pr, l, alpha, p),
+                                        length(L), rows, T)
+    end
+    return expand_positive_weight_rows(power_norm_rows(L, pr, l, pl, alpha, p), rows, T)
+end
+"""
+    power_norm_rows(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
+                    p::Number) -> VecNum
+
+Return the Worst-Case Distribution of the Power Norm Value-at-Risk at the root of its optimality condition.
+
+[`PRM_worst_case`](@ref) and [`power_norm_finite_rows`](@ref) read it. [`PRM_worst_case`](@ref) states the distribution. The callers answer the case in which the measure is the largest loss, so the condition has one root.
+
+# Algorithm
+
+ 1. Find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref).
+ 2. Form the distribution from the gaps `l - L[i]`, and divide it by its sum.
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
+  - `pr`: Probabilities of the same observations.
+  - `l`: The largest entry of `L`.
+  - `pl`: The probability of the observations at `l`, from [`worst_loss_probability`](@ref).
+  - `alpha`: Significance level, larger than `pl` to the power `1/p` and smaller than one.
+  - `p`: Order of the power norm, ``p > 1``.
+
+# Returns
+
+  - `q::VecNum`: The Worst-Case Distribution, one entry for each entry of `L`.
+
+# Related
+
+  - [`PRM_worst_case`](@ref)
+  - [`power_norm_threshold`](@ref)
+"""
+function power_norm_rows(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
+                         p::Number)
     u = power_norm_threshold(L, pr, l, pl, alpha, p)
     q = pr .* max.(1 .- (l .- L) / u, zero(u)) .^ (p - 1)
-    T = length(x)
-    return expand_positive_weight_rows(q / sum(q), positive_weight_rows(w, T), T)
+    return q / sum(q)
+end
+"""
+    power_norm_finite_rows(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number)
+        -> Option{<:Tuple{VecNum, Vector{Int}}}
+
+Return the Worst-Case Distribution of the Power Norm Value-at-Risk on the finite losses, when a loss is ``-\\infty``.
+
+[`PRM`](@ref) and [`PRM_worst_case`](@ref) read it when a return is ``+\\infty``. That loss lies below every finite threshold ``\\eta``, so it adds nothing to the norm ``\\left(\\sum_i p_i \\max(L_i - \\eta, 0)^p\\right)^{1/p}``. On the finite losses, of total probability ``P``, the norm is ``P^{1/p}`` times the norm under the probabilities `pr / P`. The measure at the level `alpha` is then the measure at the level `alpha / P^(1/p)` on the finite losses.
+
+# Algorithm
+
+ 1. Take the indices `F` of the finite losses and their probability `P`, and the level `a = alpha / P^(1/p)`.
+ 2. When `a` is larger than one, the objective falls without bound as ``\\eta`` falls, and the measure is ``-\\infty``. Return `nothing`.
+ 3. When `a` is one, the objective falls to the expected loss under `pr[F] / P` as ``\\eta`` falls. Return that distribution.
+ 4. Otherwise, find the distribution on the finite losses with [`power_norm_rows`](@ref), at the level `a` and the probabilities `pr[F] / P`.
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight. At least one is ``-\\infty``, and the largest is finite.
+  - `pr`: Probabilities of the same observations.
+  - `l`: The largest entry of `L`.
+  - `alpha`: Significance level, larger than the probability of `l` to the power `1/p` and smaller than one.
+  - `p`: Order of the power norm, ``p > 1``.
+
+# Returns
+
+  - `nothing` when the measure is ``-\\infty``. Otherwise, the tuple `(q, F)` that [`finite_loss_value`](@ref) and [`finite_loss_distribution`](@ref) read.
+
+# Related
+
+  - [`PRM`](@ref)
+  - [`power_norm_rows`](@ref)
+  - [`finite_loss_value`](@ref)
+"""
+function power_norm_finite_rows(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number)
+    F = findall(isfinite, L)
+    P = sum(view(pr, F))
+    a = alpha / P^inv(p)
+    if a > one(a)
+        return nothing
+    end
+    if a == one(a)
+        return view(pr, F) / P, F
+    end
+    LF = view(L, F)
+    pf = view(pr, F) / P
+    return power_norm_rows(LF, pf, l, worst_loss_probability(LF, pf, l), a, p), F
 end
 """
     power_norm_threshold(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,

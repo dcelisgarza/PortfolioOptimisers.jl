@@ -147,6 +147,70 @@ Return the probability of the observations at the largest loss `l`.
 function worst_loss_probability(L::VecNum, pr::VecNum, l::Number)
     return sum(pr[t] for t in eachindex(L, pr) if L[t] == l)
 end
+"""
+    finite_loss_value(::Nothing, L::VecNum, l::Number) -> Number
+    finite_loss_value(sol::Tuple, L::VecNum, l::Number) -> Number
+
+Return the value of a tail measure whose losses hold a loss of ``-\\infty``, from the Worst-Case Distribution on the finite losses.
+
+A return of ``+\\infty`` is a loss of ``-\\infty``. [`ERM`](@ref), [`RRM`](@ref) and [`PRM`](@ref) give it no probability in their Worst-Case Distribution, so the distribution lives on the finite losses. When no distribution of their ball avoids that loss, the measure is ``-\\infty``. [`entropic_finite_rows`](@ref), [`relativistic_finite_rows`](@ref) and [`power_norm_finite_rows`](@ref) return `nothing` then.
+
+# Arguments
+
+  - `sol`: `nothing`, or the tuple `(q, F)` of the Worst-Case Distribution `q` on the finite losses and their indices `F` in `L`.
+  - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
+  - `l`: The largest entry of `L`, finite.
+
+# Returns
+
+  - `-Inf` of the type of `l` for `nothing`. Otherwise, the expected loss `dot(q, L[F])`.
+
+# Related
+
+  - [`finite_loss_distribution`](@ref)
+  - [`positive_weight_losses`](@ref)
+"""
+function finite_loss_value(::Nothing, ::VecNum, l::Number)
+    return -oftype(l, Inf)
+end
+function finite_loss_value(sol::Tuple, L::VecNum, ::Number)
+    return LinearAlgebra.dot(sol[1], view(L, sol[2]))
+end
+"""
+    finite_loss_distribution(::Nothing, n::Integer, rows::AbstractVector{<:Integer},
+                             T::Integer) -> Nothing
+    finite_loss_distribution(sol::Tuple, n::Integer, rows::AbstractVector{<:Integer},
+                             T::Integer) -> VecNum
+
+Return the Worst-Case Distribution of a tail measure whose losses hold a loss of ``-\\infty``, one entry for each observation.
+
+[`finite_loss_value`](@ref) states the case. A loss of ``-\\infty`` and an observation of weight zero have the entry zero.
+
+# Arguments
+
+  - `sol`: `nothing`, or the tuple `(q, F)` of the Worst-Case Distribution `q` on the finite losses and their indices `F` among the observations of positive weight.
+  - `n`: Number of observations of positive weight.
+  - `rows`: Indices from [`positive_weight_rows`](@ref).
+  - `T`: Number of observations.
+
+# Returns
+
+  - `nothing` for `nothing`, as for a measure with no Worst-Case Distribution. Otherwise, `q` expanded to the observations of positive weight and then to `T` entries, with [`expand_positive_weight_rows`](@ref).
+
+# Related
+
+  - [`finite_loss_value`](@ref)
+  - [`worst_case_distribution`](@ref)
+"""
+function finite_loss_distribution(::Nothing, ::Integer, ::AbstractVector{<:Integer},
+                                  ::Integer)
+    return nothing
+end
+function finite_loss_distribution(sol::Tuple, n::Integer, rows::AbstractVector{<:Integer},
+                                  T::Integer)
+    return expand_positive_weight_rows(expand_positive_weight_rows(sol[1], sol[2], n), rows,
+                                       T)
+end
 
 """
     element_worst_case_distributions(ps::Nothing, r::AbstractBaseRiskMeasure, w::VecNum,

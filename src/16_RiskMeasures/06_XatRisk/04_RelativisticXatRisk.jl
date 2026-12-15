@@ -10,8 +10,9 @@ Compute the Relativistic Value-at-Risk of the returns `x`, from the root of its 
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
- 3. When `alpha` is at most `pl`, the ball holds the distribution of the largest loss, so return `l`.
- 4. Otherwise, find the Worst-Case Distribution `q` with [`relativistic_rows`](@ref), and return the expected loss `dot(q, L)`.
+ 3. When `l` is not finite, return it: `NaN` when a loss is `NaN`, ``+\\infty`` when a loss is ``+\\infty``, and ``-\\infty`` when every loss is. When `alpha` is at most `pl`, the ball holds the distribution of the largest loss, so return `l`.
+ 4. When a loss is ``-\\infty``, find the Worst-Case Distribution on the finite losses with [`relativistic_finite_rows`](@ref), and return its value with [`finite_loss_value`](@ref).
+ 5. Otherwise, find the Worst-Case Distribution `q` with [`relativistic_rows`](@ref), and return the expected loss `dot(q, L)`.
 
 # Arguments
 
@@ -28,7 +29,7 @@ The function does not check `alpha` or `kappa`. The constructors of the measures
 
 # Returns
 
-  - The Relativistic Value-at-Risk of `x`.
+  - The Relativistic Value-at-Risk of `x`. A return of `NaN` at an observation of positive weight gives `NaN`, as an unsolved model of the measure did.
 
 # Related
 
@@ -44,14 +45,18 @@ function RRM(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
     w = checked_observation_weights(w, x)
     L, pr = positive_weight_losses(x, w)
     l = maximum(L)
-    if alpha <= worst_loss_probability(L, pr, l)
+    if !isfinite(l) || alpha <= worst_loss_probability(L, pr, l)
         return l
     end
-    return LinearAlgebra.dot(relativistic_rows(L, pr, alpha, kappa, length(x)), L)
+    T = length(x)
+    if isinf(minimum(L))
+        return finite_loss_value(relativistic_finite_rows(L, pr, alpha, kappa, T), L, l)
+    end
+    return LinearAlgebra.dot(relativistic_rows(L, pr, alpha, kappa, T, zero(eltype(pr))), L)
 end
 """
     RRM_worst_case(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
-                   w::Option{<:ObsWeights} = nothing) -> VecNum
+                   w::Option{<:ObsWeights} = nothing) -> Option{<:VecNum}
 
 Compute the Worst-Case Distribution of the Relativistic Value-at-Risk of the returns `x`, from the root of its optimality conditions.
 
@@ -61,8 +66,9 @@ The Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the Kania
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
- 3. When `alpha` is at most `pl`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref).
- 4. Otherwise, find the distribution on the observations of positive weight with [`relativistic_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
+ 3. When `l` is `NaN`, return `nothing`. When `l` is infinite, or `alpha` is at most `pl`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref).
+ 4. When a loss is ``-\\infty``, find the distribution on the finite losses with [`relativistic_finite_rows`](@ref), and expand it with [`finite_loss_distribution`](@ref).
+ 5. Otherwise, find the distribution on the observations of positive weight with [`relativistic_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
 
 # Arguments
 
@@ -77,7 +83,7 @@ The Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the Kania
 
 # Returns
 
-  - `q::VecNum`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero.
+  - `q::Option{<:VecNum}`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero. `nothing` when a return is `NaN` at an observation of positive weight, or when the measure is ``-\\infty``. [`worst_case_distribution`](@ref) then gives the value of the measure.
 
 # Related
 
@@ -90,16 +96,25 @@ function RRM_worst_case(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
                         w::Option{<:ObsWeights} = nothing)
     w = checked_observation_weights(w, x)
     L, pr = positive_weight_losses(x, w)
-    if alpha <= worst_loss_probability(L, pr, maximum(L))
+    l = maximum(L)
+    if isnan(l)
+        return nothing
+    end
+    if isinf(l) || alpha <= worst_loss_probability(L, pr, l)
         return worst_loss_distribution(x, w)
     end
     T = length(x)
-    return expand_positive_weight_rows(relativistic_rows(L, pr, alpha, kappa, T),
-                                       positive_weight_rows(w, T), T)
+    rows = positive_weight_rows(w, T)
+    if isinf(minimum(L))
+        return finite_loss_distribution(relativistic_finite_rows(L, pr, alpha, kappa, T),
+                                        length(L), rows, T)
+    end
+    return expand_positive_weight_rows(relativistic_rows(L, pr, alpha, kappa, T,
+                                                         zero(eltype(pr))), rows, T)
 end
 """
-    relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Integer)
-        -> VecNum
+    relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Integer,
+                      cinf::Number) -> VecNum
 
 Find the root of the optimality conditions of the Relativistic Value-at-Risk, and return the Worst-Case Distribution at the root.
 
@@ -142,6 +157,7 @@ Where:
   - `alpha`: Significance level, larger than the probability of the largest loss and smaller than one.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `T`: Number of observations of the series, those of weight zero included.
+  - `cinf`: The product ``T p_\\infty``, for the probability ``p_\\infty`` of the losses of ``-\\infty`` that `L` leaves out. Zero when every loss is finite. Those losses have no probability in the distribution, so each has ``\\epsilon_i = -\\infty``. [`relativistic_shift`](@ref) and [`relativistic_condition`](@ref) add their terms in closed form. When the distribution `pr / sum(pr)` is on the ball or outside it, the function returns it.
 
 # Returns
 
@@ -160,7 +176,8 @@ Where:
 
   - $(ref_dict[:rlvar]) Section 4.1, Equations 12 to 15.
 """
-function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Integer)
+function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Integer,
+                           cinf::Number)
     l = maximum(L)
     g = (l .- L) / (l - minimum(L))
     c = pr * T
@@ -170,24 +187,71 @@ function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, 
     ln0 = -log(alpha)
     dr = (s0 * expm1(kappa * ln0) - expm1(-kappa * ln0) / s0) / (2 * kappa)
     hi = one(eltype(g))
+    # With a loss of -Inf the distribution of the finite losses at `beta = 0` is the sample
+    # one divided by its sum. At `alpha` equal to that sum it is on the ball, and the rounding
+    # of the condition near that level may put it outside.
+    if !iszero(cinf) && relativistic_condition(g, c, k, zero(hi), cinf) >= dr
+        return pr / sum(pr)
+    end
     # Past the square of the inverse of the machine epsilon, divided by the smallest positive
     # gap, every other probability is below the epsilon, so the ball holds the distribution of
     # the largest loss to the rounding.
     gmin = minimum(v -> ifelse(iszero(v), one(v), v), g)
     cap = min(inv(eps(hi))^2 / gmin, sqrt(floatmax(hi)))
-    while hi <= cap && relativistic_condition(g, c, k, hi) <= dr
+    while hi <= cap && relativistic_condition(g, c, k, hi, cinf) <= dr
         hi += hi
     end
     if hi > cap
         q = [ifelse(iszero(g[i]), pr[i], zero(pr[i])) for i in eachindex(g, pr)]
         return q / sum(q)
     end
-    beta = Roots.find_zero(b -> relativistic_condition(g, c, k, b) - dr, (zero(hi), hi),
-                           Roots.A42())
-    t = relativistic_shift(g, c, k, beta)
+    beta = Roots.find_zero(b -> relativistic_condition(g, c, k, b, cinf) - dr,
+                           (zero(hi), hi), Roots.A42())
+    t = relativistic_shift(g, c, k, beta, cinf)
     q = [pr[i] * exp(relativistic_log_ratio(k, t - beta * g[i]) / kappa)
          for i in eachindex(g, pr)]
     return q / sum(q)
+end
+"""
+    relativistic_finite_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number,
+                             T::Integer) -> Option{<:Tuple{VecNum, Vector{Int}}}
+
+Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the finite losses, when a loss is ``-\\infty``.
+
+[`RRM`](@ref) and [`RRM_worst_case`](@ref) read it when a return is ``+\\infty``. A distribution with probability at that loss has the expected loss ``-\\infty``, so the Worst-Case Distribution lives on the finite losses, of total probability ``P``. Each term ``\\phi_i(q_i) = q_i \\ln_{\\kappa}(q_i / c_i)`` of the ball of [`relativistic_rows`](@ref) is zero at ``q_i = 0``. The distribution in the ball nearest the sample one is then `pr / P` on the finite losses, and its ball term is ``\\ln_{\\kappa}(1 / (P T))``. That term is at most the radius ``\\ln_{\\kappa}(1 / (\\alpha T))`` when ``\\alpha \\leq P``.
+
+# Algorithm
+
+ 1. Take the indices `F` of the finite losses and their probability `P`.
+ 2. When `alpha` is larger than `P`, no distribution of the ball avoids the loss of ``-\\infty``, and the measure is ``-\\infty``. Return `nothing`.
+ 3. Otherwise, find the distribution on the finite losses with [`relativistic_rows`](@ref), with the product `T` times the probability of the losses of ``-\\infty``.
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight. At least one is ``-\\infty``, and the largest is finite.
+  - `pr`: Probabilities of the same observations.
+  - `alpha`: Significance level, larger than the probability of the largest loss and smaller than one.
+  - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
+  - `T`: Number of observations of the series, those of weight zero included.
+
+# Returns
+
+  - `nothing` when the measure is ``-\\infty``. Otherwise, the tuple `(q, F)` that [`finite_loss_value`](@ref) and [`finite_loss_distribution`](@ref) read.
+
+# Related
+
+  - [`RRM`](@ref)
+  - [`relativistic_rows`](@ref)
+  - [`finite_loss_value`](@ref)
+"""
+function relativistic_finite_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number,
+                                  T::Integer)
+    F = findall(isfinite, L)
+    if alpha > sum(view(pr, F))
+        return nothing
+    end
+    pinf = sum(pr[i] for i in eachindex(L, pr) if isinf(L[i]))
+    return relativistic_rows(view(L, F), view(pr, F), alpha, kappa, T, T * pinf), F
 end
 """
     relativistic_level(s::Number, kappa::Number) -> Number
@@ -242,7 +306,8 @@ function relativistic_log_ratio(k::Tuple, d::Number)
     return log1p(rho)
 end
 """
-    relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number) -> Number
+    relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number, cinf::Number)
+        -> Number
 
 Find the move ``t = \\beta y_m - \\mu`` of the level of the largest loss ``y_m`` from ``v_0``. At that move the distribution of the ball of [`relativistic_rows`](@ref) sums to one, for the multiplier `beta`.
 
@@ -254,6 +319,7 @@ The level of observation ``i`` moves by ``t - \\beta g_i``, where ``g_i = y_m - 
   - `c`: The products ``T p_i``.
   - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref).
   - `beta`: The multiplier, at least zero.
+  - `cinf`: The product `cinf` of [`relativistic_rows`](@ref). Each loss of ``-\\infty`` adds the term ``c_i \\operatorname{expm1}(-\\infty) = -c_i``, so the function subtracts `cinf` from the sum, and adds it to ``T``.
 
 # Returns
 
@@ -264,20 +330,21 @@ The level of observation ``i`` moves by ``t - \\beta g_i``, where ``g_i = y_m - 
   - [`relativistic_rows`](@ref)
   - [`relativistic_log_ratio`](@ref)
 """
-function relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number)
+function relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number, cinf::Number)
     kappa, v0 = k[1], k[2]
     i = argmin(g)
-    T = sum(c)
+    T = sum(c) + cinf
     lo = relativistic_level((2 * T)^(-kappa), kappa) - v0
     hi = relativistic_level((c[i] / 2)^(-kappa), kappa) - v0
     f = function (t)
         return sum(c[j] * expm1(relativistic_log_ratio(k, t - beta * g[j]) / kappa)
-                   for j in eachindex(g, c))
+                   for j in eachindex(g, c)) - cinf
     end
     return Roots.find_zero(f, (lo, hi), Roots.A42())
 end
 """
-    relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number) -> Number
+    relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number, cinf::Number)
+        -> Number
 
 Return the left side of the ball of [`relativistic_rows`](@ref) at the multiplier `beta`, less its value ``\\ln_{\\kappa}(1/T)`` at `beta = 0`.
 
@@ -299,6 +366,7 @@ A probability that falls to zero has ``\\epsilon_i = -\\infty``, and its move st
   - `c`: The products ``T p_i``.
   - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref).
   - `beta`: The multiplier, at least zero.
+  - `cinf`: The product `cinf` of [`relativistic_rows`](@ref). A loss of ``-\\infty`` has ``\\epsilon_i = b_i = -\\infty``, so its move is ``-2 c_i \\sinh(\\sigma) / (2 \\kappa T)``. The function adds these moves in closed form, and ``T`` is ``\\sum_i c_i`` plus `cinf`.
 
 # Returns
 
@@ -309,17 +377,17 @@ A probability that falls to zero has ``\\epsilon_i = -\\infty``, and its move st
   - [`relativistic_rows`](@ref)
   - [`relativistic_shift`](@ref)
 """
-function relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number)
+function relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number, cinf::Number)
     kappa, s0 = k[1], k[4]
     sigma = log(s0)
-    t = relativistic_shift(g, c, k, beta)
+    t = relativistic_shift(g, c, k, beta, cinf)
     acc = zero(beta * s0)
     for i in eachindex(g, c)
         e = relativistic_log_ratio(k, t - beta * g[i])
         b = e * (inv(kappa) - 1)
         acc += c[i] * (exp(sigma + b) * expm1(2 * e) + 2 * sinh(sigma) * expm1(b))
     end
-    return acc / (2 * kappa * sum(c))
+    return (acc - 2 * cinf * sinh(sigma)) / (2 * kappa * (sum(c) + cinf))
 end
 """
 $(DocStringExtensions.TYPEDEF)

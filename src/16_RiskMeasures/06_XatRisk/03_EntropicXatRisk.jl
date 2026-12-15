@@ -9,8 +9,9 @@ Compute the Entropic Value-at-Risk of the returns `x`, from the root of its opti
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
- 3. When `alpha` is at most `pl`, return `l`. This holds at `alpha = 0`.
- 4. Otherwise, find the Worst-Case Distribution `q` with [`entropic_rows`](@ref), and return the expected loss `dot(q, L)`.
+ 3. When `l` is not finite, return it: `NaN` when a loss is `NaN`, ``+\\infty`` when a loss is ``+\\infty``, and ``-\\infty`` when every loss is. When `alpha` is at most `pl`, return `l`. This holds at `alpha = 0`.
+ 4. When a loss is ``-\\infty``, find the Worst-Case Distribution on the finite losses with [`entropic_finite_rows`](@ref), and return its value with [`finite_loss_value`](@ref).
+ 5. Otherwise, find the Worst-Case Distribution `q` with [`entropic_rows`](@ref), and return the expected loss `dot(q, L)`.
 
 # Arguments
 
@@ -26,7 +27,7 @@ The function does not check `alpha`. The constructors of the measures check it.
 
 # Returns
 
-  - The Entropic Value-at-Risk of `x`.
+  - The Entropic Value-at-Risk of `x`. A return of `NaN` at an observation of positive weight gives `NaN`, as an unsolved model of the measure did.
 
 # Related
 
@@ -47,14 +48,17 @@ function ERM(x::VecNum, alpha::Number = 0.05, w::Option{<:ObsWeights} = nothing)
     w = checked_observation_weights(w, x)
     L, pr = positive_weight_losses(x, w)
     l = maximum(L)
-    if alpha <= worst_loss_probability(L, pr, l)
+    if !isfinite(l) || alpha <= worst_loss_probability(L, pr, l)
         return l
+    end
+    if isinf(minimum(L))
+        return finite_loss_value(entropic_finite_rows(L, pr, alpha), L, l)
     end
     return LinearAlgebra.dot(entropic_rows(L, pr, alpha), L)
 end
 """
     ERM_worst_case(x::VecNum, alpha::Number = 0.05, w::Option{<:ObsWeights} = nothing)
-        -> VecNum
+        -> Option{<:VecNum}
 
 Compute the Worst-Case Distribution of the Entropic Value-at-Risk of the returns `x`, from the root of its optimality condition.
 
@@ -64,8 +68,9 @@ The Entropic Value-at-Risk is the largest expected loss over a Kullback-Leibler 
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
- 3. When `alpha` is at most `pl`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref). This holds at `alpha = 0`.
- 4. Otherwise, find the distribution on the observations of positive weight with [`entropic_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
+ 3. When `l` is `NaN`, return `nothing`. When `l` is infinite, or `alpha` is at most `pl`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref). This holds at `alpha = 0`.
+ 4. When a loss is ``-\\infty``, find the distribution on the finite losses with [`entropic_finite_rows`](@ref), and expand it with [`finite_loss_distribution`](@ref).
+ 5. Otherwise, find the distribution on the observations of positive weight with [`entropic_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
 
 # Arguments
 
@@ -79,7 +84,7 @@ The Entropic Value-at-Risk is the largest expected loss over a Kullback-Leibler 
 
 # Returns
 
-  - `q::VecNum`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero.
+  - `q::Option{<:VecNum}`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero. `nothing` when a return is `NaN` at an observation of positive weight, or when the measure is ``-\\infty``. [`worst_case_distribution`](@ref) then gives the value of the measure.
 
 # Related
 
@@ -91,12 +96,20 @@ The Entropic Value-at-Risk is the largest expected loss over a Kullback-Leibler 
 function ERM_worst_case(x::VecNum, alpha::Number = 0.05, w::Option{<:ObsWeights} = nothing)
     w = checked_observation_weights(w, x)
     L, pr = positive_weight_losses(x, w)
-    if alpha <= worst_loss_probability(L, pr, maximum(L))
+    l = maximum(L)
+    if isnan(l)
+        return nothing
+    end
+    if isinf(l) || alpha <= worst_loss_probability(L, pr, l)
         return worst_loss_distribution(x, w)
     end
     T = length(x)
-    return expand_positive_weight_rows(entropic_rows(L, pr, alpha),
-                                       positive_weight_rows(w, T), T)
+    rows = positive_weight_rows(w, T)
+    if isinf(minimum(L))
+        return finite_loss_distribution(entropic_finite_rows(L, pr, alpha), length(L), rows,
+                                        T)
+    end
+    return expand_positive_weight_rows(entropic_rows(L, pr, alpha), rows, T)
 end
 """
     entropic_rows(L::VecNum, pr::VecNum, alpha::Number) -> VecNum
@@ -178,6 +191,45 @@ function entropic_rows(L::VecNum, pr::VecNum, alpha::Number)
                           Roots.A42())
     q = pr .* exp.(tau * g)
     return q / sum(q)
+end
+"""
+    entropic_finite_rows(L::VecNum, pr::VecNum, alpha::Number)
+        -> Option{<:Tuple{VecNum, Vector{Int}}}
+
+Return the Worst-Case Distribution of the Entropic Value-at-Risk on the finite losses, when a loss is ``-\\infty``.
+
+[`ERM`](@ref) and [`ERM_worst_case`](@ref) read it when a return is ``+\\infty``. That loss adds ``e^{-\\infty} = 0`` to the moment generating function, so the distribution gives it no probability. A distribution ``q`` on the finite losses, of total probability ``P``, has the divergence ``\\mathrm{KL}(q \\,\\|\\, p) = \\mathrm{KL}(q \\,\\|\\, p / P) - \\ln P``. The ball of level `alpha` on the whole sample is then the ball of level `alpha / P` on the finite losses, with the probabilities `pr / P`.
+
+# Algorithm
+
+ 1. Take the indices `F` of the finite losses and their probability `P`.
+ 2. When `alpha / P` is larger than one, no distribution of the ball avoids the loss of ``-\\infty``, and the measure is ``-\\infty``. Return `nothing`.
+ 3. Otherwise, find the distribution on the finite losses with [`entropic_rows`](@ref), at the level `alpha / P` and the probabilities `pr[F] / P`. At the level one, the root is zero and the distribution is `pr[F] / P`.
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight. At least one is ``-\\infty``, and the largest is finite.
+  - `pr`: Probabilities of the same observations.
+  - `alpha`: Significance level, larger than the probability of the largest loss and smaller than one.
+
+# Returns
+
+  - `nothing` when the measure is ``-\\infty``. Otherwise, the tuple `(q, F)` that [`finite_loss_value`](@ref) and [`finite_loss_distribution`](@ref) read.
+
+# Related
+
+  - [`ERM`](@ref)
+  - [`entropic_rows`](@ref)
+  - [`finite_loss_value`](@ref)
+"""
+function entropic_finite_rows(L::VecNum, pr::VecNum, alpha::Number)
+    F = findall(isfinite, L)
+    P = sum(view(pr, F))
+    a = alpha / P
+    if a > one(a)
+        return nothing
+    end
+    return entropic_rows(view(L, F), view(pr, F) / P, a), F
 end
 """
     entropic_condition(y::VecNum, g::VecNum, pr::VecNum, ila::Number, tau::Number) -> Number
