@@ -796,6 +796,8 @@ Flags the observations of a robust fit whose squared distance is above the cut-o
 
 The method of a fit with no shrinkage compares each squared distance with the quantile `q` of the ``\\chi^2_p`` distribution. The distances of a shrunk scatter do not have that distribution, because the shrinkage changes the metric. Section 6 of [boudt2020](@cite) states that the approximation fails when ``p`` is large in relation to ``n``. A squared distance in another metric is a weighted sum of ``\\chi^2_1`` variables, and its cube root is almost normal. So the method of a shrunk fit compares each cube root with the quantile `q` of the normal distribution that has the median and the robust scale of the cube roots. This cut-off is a rule of this library.
 
+An observation off the hyperplanes of an exact fit of [`KeepExactFit`](@ref) has the squared distance `Inf`, see [`exact_fit_hyperplane`](@ref). Both methods flag it. The method of a shrunk fit then takes the median and the robust scale of the finite cube roots.
+
 # Arguments
 
   - `intensity`: The shrinkage intensity of the fit, or `nothing`.
@@ -821,10 +823,11 @@ function robust_outliers(::Nothing, d2::VecNum, p::Integer, q::Number)
 end
 function robust_outliers(::Number, d2::VecNum, ::Integer, q::Number)
     y = cbrt.(d2)
-    y .-= Statistics.median(y)
+    finite = all(isfinite, y)
+    y .-= Statistics.median(finite ? y : filter(isfinite, y))
     # The normal distribution is symmetric, so this is its quantile `q`.
     z = -Distributions.cquantile(Distributions.Normal(), q)
-    return y .> z * robust_column_scale(y)
+    return y .> z * robust_column_scale(finite ? y : filter(isfinite, y))
 end
 
 export ConditionNumberIntensity, SphericityIntensity, OracleIntensity, AsymptoticIntensity,

@@ -872,6 +872,24 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test rb.hyperplane.normal == r.hyperplane.normal
             @test rb.d2 == r.d2
         end
+        # A shrinkage of the intensity zero leaves the exact fit singular. Each day off the
+        # hyperplane is at the distance `Inf`, an outlier, and the cut-off of the shrunk fit
+        # reads the finite distances.
+        d2i = [1.0, 2.0, Inf, 1.5, 0.5, 9.0]
+        fin = isfinite.(d2i)
+        oi = POR.robust_outliers(0.0, d2i, 2, 0.9)
+        @test oi[3]
+        @test oi[fin] == POR.robust_outliers(0.0, d2i[fin], 2, 0.9)
+        zshr = MinimumCovarianceDeterminantShrinkage(; intensity = 0)
+        for rw in (nothing, MinimumCovarianceDeterminantReweighting())
+            ce = keep(; shr = zshr, rw = rw)
+            rz = @test_logs (:warn, r"exact fit") match_mode = :any StatsAPI.fit(ce, X)
+            @test size(rz.hyperplane.normal) == (p, 1)
+            @test isfinite.(rz.d2) == zero4
+            @test all(rz.outlier[.!zero4])
+            @test rz.outlier[zero4] ==
+                  POR.robust_outliers(rz.intensity, rz.d2[zero4], p - 1, ce.q)
+        end
         # Two assets of a zero return on the same days give two hyperplanes.
         X2 = copy(X)
         X2[zero4, 3] .= 0

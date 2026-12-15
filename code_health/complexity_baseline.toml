@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "d91fb5ae3"
+commit = "f479b8e5e"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -206,7 +206,7 @@ commit = "d91fb5ae3"
 "src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 3, cog = 4, arg = 9, macros = [] }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { cyc = 5, cog = 7, arg = 5, macros = [] }
-"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { cyc = 2, cog = 1, arg = 4, macros = [] }
+"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { cyc = 3, cog = 4, arg = 4, macros = [] }
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { cyc = 5, cog = 6, arg = 7, macros = [] }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { cyc = 6, cog = 6, arg = 5, macros = [] }
