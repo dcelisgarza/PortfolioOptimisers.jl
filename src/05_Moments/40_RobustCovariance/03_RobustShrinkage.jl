@@ -139,7 +139,7 @@ The rules act on [`OracleIntensity`](@ref). With [`PenalisedShrinkage`](@ref) an
 
 The field `fixed_fit` of [`OracleIntensity`](@ref) holds the rule for this case. `fixed_fit = nothing`, the default, skips the rule: the fit raises a [`SingularFitError`](@ref) that names the bound. [`TakePilotIntensity`](@ref) takes the intensity of the pilot of the rule. [`ClimbFixedFit`](@ref) searches upward from the bound for an intensity at which the fit converges.
 
-A rule acts only at or below the bound, and then gives an intensity that is not the oracle. The fit does not warn, as no rule of [`AbstractJointFitRule`](@ref) or [`AbstractExactFitRule`](@ref) does: the user states the rule. The field `intensity` of the [`RobustCovarianceResult`](@ref) holds the intensity that the rule gives. The joint location, [`TraceNormalisedShrinkage`](@ref) and [`MinimumCovarianceDeterminantShrinkage`](@ref) do not read the rule.
+A rule acts only at or below the bound, and then gives an intensity that is not the oracle. The fit does not warn. The field `intensity` of the [`RobustCovarianceResult`](@ref) holds the intensity that the rule gives. The joint location, [`TraceNormalisedShrinkage`](@ref) and [`MinimumCovarianceDeterminantShrinkage`](@ref) do not read the rule.
 
 # Interfaces
 
@@ -181,7 +181,7 @@ Searches upward from the bound of the shape at the fixed centre for an intensity
 
 The search bisects the interval above the bound `lo` of [`line_intensity_bound`](@ref) with [`bisect_unit_interval`](@ref). It keeps the intensities at which the fit at the fixed centre converges, and keeps the fit at its intensity. The shape exists at each intensity above `lo`, but near `lo` the fixed point converges slowly. The intensity is thus the smallest one at which the fit converges in `iters` iterations, and a larger `iters` gives a smaller intensity. The fit with the joint location climbs in the same way, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the intensity is one.
 
-On a window of 250 observations of 10 assets with 61 equal rows, `lo` is 0.590. With the default counts, the intensity is 0.596.
+On a window of 250 observations of 10 assets with 61 equal rows, `lo` is 0.590. With the default counts, the intensity is 0.596, and the condition number of the shape of the fit is 106. With `iters = 20000`, the intensity is 0.5906, and the condition number is 1608. As `iters` grows, the intensity tends to `lo`, where the shape does not exist, and the condition number grows without bound.
 
 # Examples
 

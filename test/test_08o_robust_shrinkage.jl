@@ -1715,6 +1715,15 @@ end
         @test isnothing(conv(r - (1 - lo60) / 2^TYC.n_steps))
         @test StatsAPI.fit(pen(OracleIntensity(; fixed_fit = climb); me = med,
                                iters = 2000), X60).intensity < r
+        # The infimum of the intensities with a fit is the bound itself, where the shape does
+        # not exist. A larger count takes the climb towards it, and the condition number of
+        # the shape grows: 106 with the default counts, 1608 with 20000 iterations.
+        r20, fit20 = POR.fixed_rule_fit(climb, PenalisedShrinkage(), W60, nothing, rho60,
+                                        lo60, POR.TylerCounts(20000, TYC.n_steps))
+        @test r20 ≈ 0.59056 atol = 1e-5
+        @test lo60 < r20 < r
+        @test cond(fit[2]) ≈ 106.5 rtol = 1e-2
+        @test cond(fit20[2]) ≈ 1608 rtol = 1e-2
         # With no step that converges, the climb takes the intensity one and no fit.
         @test POR.fixed_rule_fit(climb, PenalisedShrinkage(), W60, nothing, rho60, lo60,
                                  POR.TylerCounts(1, 10)) === (1.0, nothing)
