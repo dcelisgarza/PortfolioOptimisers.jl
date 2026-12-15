@@ -2328,6 +2328,14 @@ end
     @test log(am) == log(1 / 1000)
     @test PO.ERM_worst_case(xm, am) == Float64.(-xm .== maximum(-xm))
     @test PO.ERM(xm, am) == maximum(-xm)
+    # One unit in the last place above the power of the probability of the largest loss, the
+    # power norm condition rounds above zero at the smallest positive distance, so the search
+    # for the lower end of its bracket halves the distance to zero, where the condition is
+    # its limit.
+    x7 = randn(StableRNG(7001), 7)
+    a7 = nextfloat((1 / 7)^inv(3.0))
+    @test PO.PRM(x7, a7, 3.0) == maximum(-x7)
+    @test PO.PRM_worst_case(x7, a7, 3.0) == Float64.(-x7 .== maximum(-x7))
     # At alpha near one the power norm condition and the relativistic ball are the small
     # difference of terms near their value at the sample distribution, and at kappa near zero
     # the two sides of the ball differ by a term of the order of kappa. Each keeps its digits.
