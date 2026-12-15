@@ -152,7 +152,9 @@ replacement.
 
   - For the variance, use [`LowOrderMoment`](@ref) with `alg = SecondMoment()`. For the
     standard deviation, use it with `alg = SecondMoment(; alg2 = SOCRiskExpression())`.
-  - For [`NegativeSkewness`](@ref), use [`HighOrderMoment`](@ref) or [`Skewness`](@ref).
+  - For [`NegativeSkewness`](@ref), use [`HighOrderMoment`](@ref) or
+    [`ThirdCentralMoment`](@ref). [`Skewness`](@ref) and [`Kurtosis`](@ref) read the weights
+    too, so they cannot score a prediction either.
   - For [`ExpectedReturn`](@ref) and [`ExpectedReturnRiskRatio`](@ref), use
     [`MeanReturn`](@ref) and [`MeanReturnRiskRatio`](@ref).
 
