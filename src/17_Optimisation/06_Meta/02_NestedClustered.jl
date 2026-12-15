@@ -1067,7 +1067,7 @@ Run the nested clustered optimisation.
 # Arguments
 
   - `nco`: The nested clustered optimiser.
-  - $(arg_dict[:rd]) Or `nothing`, as `optimise(nco)` on a prior result passes. The outer problem reads the rows of the returns data, so such a solve raises.
+  - $(arg_dict[:rd]) Or `nothing`, as `optimise(nco)` on a prior result passes. The outer problem reads the rows of the returns data, so such a solve raises an `IsNothingError`, see [`predict_outer_returns`](@ref).
   - `str_names`: Whether the JuMP models name their variables with strings. The method passes it to the inner and outer optimisers.
   - `save`: Whether the results save their JuMP models. The method passes it to the inner and outer optimisers.
   - `rmsk`: The mask of a fit again after a refusal, or `nothing` on the first fit.

@@ -740,7 +740,7 @@ Run the stacking optimisation.
 # Arguments
 
   - `st`: The stacking optimiser.
-  - $(arg_dict[:rd]) Or `nothing`, as `optimise(st)` on a prior result passes. The outer problem reads the rows of the returns data, so such a solve raises.
+  - $(arg_dict[:rd]) Or `nothing`, as `optimise(st)` on a prior result passes. The outer problem reads the rows of the returns data, so such a solve raises an `IsNothingError`, see [`predict_outer_returns`](@ref).
   - `str_names`: Passed to each inner optimiser and to the outer optimiser. When `true`, the optimisation uses string names for the assets.
   - `save`: Passed to each inner optimiser and to the outer optimiser. When `true`, a JuMP result keeps its model.
   - `kwargs`: Passed to each inner optimiser and to the outer optimiser.
