@@ -135,7 +135,7 @@ res_hrp = optimise(HierarchicalRiskParity(), rd)
 (res_hrp.w[late], res_hrp.w[dead], res_hrp.w[halt], sum(res_hrp.w))
 
 #=
-## 5. The two refusals a gap can cause
+## 5. What a gap refuses, and what it fails
 
 A plain moment estimator has no correct answer for a gapped sample. It reads a matrix and nothing
 else. It has no mask, no panel, and no way to tell a holiday from a delisting, so it throws
@@ -153,7 +153,7 @@ The message names the count of non-finite entries, the first of them, and the tw
 You fit through a prior, which reduces and expands, or you use a mask-aware estimator, which reads
 the active mask of an `AssetPanel`.
 
-The second error is the empty universe. A window that leaves no asset investable has nothing to
+The other case is the empty universe, which is a failed solve and not an error. A window that leaves no asset investable has nothing to
 weight, so [`optimise`](@ref) does not throw. It returns a result whose `retcode` is an
 [`OptimisationFailure`](@ref), with `NaN` weights at every asset, and its message states the reason.
 A fallback in `fb` then answers such a window, and a walk-forward fold with no fallback that
