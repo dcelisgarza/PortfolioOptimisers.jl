@@ -187,7 +187,7 @@ To implement a new concrete type that works seamlessly with the library, subtype
 
 ### Returns
 
-  - `obj::Number`: The objective. The search keeps the start of the least objective. The objective `-Inf` is the logarithm of the determinant of the exact fit, so the start keeps the exact fit. Each other objective keeps the last subset of the start that is not an exact fit. For `prev = Inf`, return `Inf` or `-Inf`, because such a start has no other subset to keep.
+  - `obj::Number`: The objective. The search keeps the start of the least objective, with its last subset that is not an exact fit. Return `Inf` for `prev = Inf`, because such a start has no such subset. The objective `-Inf` of [`KeepExactFit`](@ref) is the logarithm of the determinant of the exact fit, so the start keeps the exact fit. The fit returns an exact fit for [`KeepExactFit`](@ref) alone, and raises a [`SingularFitError`](@ref) for another rule that gives `-Inf`.
 
 ### Examples
 
