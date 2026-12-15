@@ -159,7 +159,7 @@
     `AuxiliaryDifferenceRobustTail` subtype it, and the field `alg` of the three
     distributionally robust tail measures holds one of them.
     `AbstractFixedFitRule` joined with its `# Interfaces` section on 2026-12-15 (issue #2750,
-    the maintainer's ruling of 2026-12-14): `TakePilotIntensity` and `ClimbFixedFit` subtype
+    the maintainer's ruling of 2026-12-14): `TakePilotIntensity` subtypes
     it, and the field `fixed_fit` of an `OracleIntensity` holds one of them or `nothing`.
     They are held to their own list for the same reason — public is API too.
     =#

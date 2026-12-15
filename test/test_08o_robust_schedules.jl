@@ -123,7 +123,7 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
                                         shr = TylerShrinkage(;
                                                              intensity = OracleIntensity(;
                                                                                          fixed_fit = v))),
-                   nothing, ClimbFixedFit()),
+                   nothing, TakePilotIntensity()),
                   ("TylerShrinkage n_steps",
                    v -> TylerCovariance(; shr = TylerShrinkage(; n_steps = v)), 10, 6),
                   ("S me", v -> SCovariance(; me = v), nothing, MedianExpectedReturns()),

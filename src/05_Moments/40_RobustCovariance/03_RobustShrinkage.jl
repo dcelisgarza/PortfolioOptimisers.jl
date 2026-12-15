@@ -137,7 +137,7 @@ Abstract supertype for the rules of the oracle intensity at a fixed centre where
 
 The rules act on [`OracleIntensity`](@ref). With [`PenalisedShrinkage`](@ref) and a fixed centre, the shape of the fit exists only above the bound of [`line_intensity_bound`](@ref). A line through the centre that holds a large share of the weight, such as a run of equal rows, raises that bound. The intensity of [`OracleIntensity`](@ref) can then be at or below it.
 
-The field `fixed_fit` of [`OracleIntensity`](@ref) holds the rule for this case. `fixed_fit = nothing`, the default, skips the rule: the fit raises a [`SingularFitError`](@ref) that names the bound. [`TakePilotIntensity`](@ref) takes the intensity of the pilot of the rule. [`ClimbFixedFit`](@ref) searches upward from the bound for an intensity at which the fit converges.
+The field `fixed_fit` of [`OracleIntensity`](@ref) holds the rule for this case. `fixed_fit = nothing`, the default, skips the rule: the fit raises a [`SingularFitError`](@ref) that names the bound. [`TakePilotIntensity`](@ref), the one rule, takes the intensity of the pilot of the rule.
 
 A rule acts only at or below the bound, and then gives an intensity that is not the oracle. The fit does not warn. The field `intensity` of the [`RobustCovarianceResult`](@ref) holds the intensity that the rule gives. The joint location, [`TraceNormalisedShrinkage`](@ref) and [`MinimumCovarianceDeterminantShrinkage`](@ref) do not read the rule.
 
@@ -150,7 +150,6 @@ To implement a new rule, subtype `AbstractFixedFitRule`, and implement one metho
 # Related
 
   - [`TakePilotIntensity`](@ref)
-  - [`ClimbFixedFit`](@ref)
   - [`OracleIntensity`](@ref)
 """
 abstract type AbstractFixedFitRule <: AbstractAlgorithm end
@@ -174,28 +173,6 @@ TakePilotIntensity()
   - [`OracleIntensity`](@ref)
 """
 struct TakePilotIntensity <: AbstractFixedFitRule end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Searches upward from the bound of the shape at the fixed centre for an intensity at which the fit converges.
-
-The search bisects the interval above the bound `lo` of [`line_intensity_bound`](@ref) with [`bisect_unit_interval`](@ref). It keeps the intensities at which the fit at the fixed centre converges, and keeps the fit at its intensity. The shape exists at each intensity above `lo`, but near `lo` the fixed point converges slowly. The intensity is thus the smallest one at which the fit converges in `iters` iterations, and a larger `iters` gives a smaller intensity. The fit with the joint location climbs in the same way, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the intensity is one.
-
-On a window of 250 observations of 10 assets with 61 equal rows, `lo` is 0.590. With the default counts, the intensity is 0.596, and the condition number of the shape of the fit is 106. With `iters = 20000`, the intensity is 0.5906, and the condition number is 1608. As `iters` grows, the intensity tends to `lo`, where the shape does not exist, and the condition number grows without bound.
-
-# Examples
-
-```jldoctest
-julia> ClimbFixedFit()
-ClimbFixedFit()
-```
-
-# Related
-
-  - [`AbstractFixedFitRule`](@ref)
-  - [`OracleIntensity`](@ref)
-"""
-struct ClimbFixedFit <: AbstractFixedFitRule end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -383,9 +360,9 @@ julia> OracleIntensity()
 OracleIntensity
   fixed_fit ┴ nothing
 
-julia> OracleIntensity(; fixed_fit = ClimbFixedFit())
+julia> OracleIntensity(; fixed_fit = TakePilotIntensity())
 OracleIntensity
-  fixed_fit ┴ ClimbFixedFit()
+  fixed_fit ┴ TakePilotIntensity()
 ```
 
 # Related
@@ -933,7 +910,6 @@ end
 
 export ConditionNumberIntensity, SphericityIntensity, OracleIntensity, AsymptoticIntensity,
        TraceNormalisedShrinkage, PenalisedShrinkage, MinimumCovarianceDeterminantShrinkage,
-       TylerShrinkage, ClimbJointFit, FixPilotCentre, BisectJointFit, TakePilotIntensity,
-       ClimbFixedFit
+       TylerShrinkage, ClimbJointFit, FixPilotCentre, BisectJointFit, TakePilotIntensity
 public AbstractRobustShrinkageIntensity, AbstractSubsetShrinkageIntensity,
        AbstractTylerShrinkageAlgorithm, AbstractJointFitRule, AbstractFixedFitRule

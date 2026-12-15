@@ -1146,9 +1146,6 @@ end
     fixed_rule_fit(rule::TakePilotIntensity, alg::AbstractTylerShrinkageAlgorithm,
                    W::MatNum, w::Option{<:StatsBase.AbstractWeights}, rho::Number,
                    lo::Number, counts::TylerCounts)
-    fixed_rule_fit(rule::ClimbFixedFit, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                   w::Option{<:StatsBase.AbstractWeights}, rho::Number, lo::Number,
-                   counts::TylerCounts)
 
 Returns the intensity and the fit at a fixed centre where the shape does not exist at the intensity of [`OracleIntensity`](@ref).
 
@@ -1156,7 +1153,6 @@ Returns the intensity and the fit at a fixed centre where the shape does not exi
 
   - `nothing`: raises a [`SingularFitError`](@ref) that names the bound.
   - [`TakePilotIntensity`](@ref): returns `(1 + lo)/2`, the intensity of the pilot, and no fit.
-  - [`ClimbFixedFit`](@ref): bisects the interval above `lo` with [`bisect_unit_interval`](@ref), over the fits at the centre zero of [`tyler_steps`](@ref). A step passes when its fit converges, see [`converged_fit`](@ref). The method returns the intensity of the search and the fit that it keeps there. When no step passes, it returns one and no fit.
 
 # Arguments
 
@@ -1185,19 +1181,12 @@ Returns the intensity and the fit at a fixed centre where the shape does not exi
 function fixed_rule_fit(::Nothing, ::AbstractTylerShrinkageAlgorithm, ::MatNum,
                         ::Option{<:StatsBase.AbstractWeights}, rho::Number, lo::Number,
                         ::TylerCounts)
-    return throw(SingularFitError("`OracleIntensity` gives the intensity $rho on this sample, at or below the bound $lo above which the shape of `PenalisedShrinkage` exists at the fixed centre. A line through the centre, such as a run of equal rows, holds too large a share of the weight. Use `OracleIntensity(; fixed_fit = TakePilotIntensity())` or `ClimbFixedFit()`, another rule, such as `ConditionNumberIntensity()`, `TraceNormalisedShrinkage`, or the joint location with `me = nothing`"))
+    return throw(SingularFitError("`OracleIntensity` gives the intensity $rho on this sample, at or below the bound $lo above which the shape of `PenalisedShrinkage` exists at the fixed centre. A line through the centre, such as a run of equal rows, holds too large a share of the weight. Use `OracleIntensity(; fixed_fit = TakePilotIntensity())`, another rule, such as `ConditionNumberIntensity()`, `TraceNormalisedShrinkage`, or the joint location with `me = nothing`"))
 end
 function fixed_rule_fit(::TakePilotIntensity, ::AbstractTylerShrinkageAlgorithm, ::MatNum,
                         ::Option{<:StatsBase.AbstractWeights}, ::Number, lo::Number,
                         ::TylerCounts)
     return (1 + lo) / 2, nothing
-end
-function fixed_rule_fit(::ClimbFixedFit, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                        w::Option{<:StatsBase.AbstractWeights}, ::Number, lo::Number,
-                        counts::TylerCounts)
-    z = zeros(eltype(W), size(W, 2))
-    step(r) = converged_fit(tyler_steps(W, w, z, ShapeShrinkage(alg, r), counts.iters))
-    return bisect_unit_interval(step, lo, counts.n_steps)
 end
 """
     penalised_oracle(W::MatNum, w::Option{<:StatsBase.AbstractWeights}, iters::Integer)
