@@ -2381,3 +2381,31 @@ The changes that a call can meet:
 
 - A custom form of `AbstractConcentrationAlgorithm` gets, in its slot `ss`, a big-M constant, `nothing`, or the inputs of the ceiling of a variable `k`. A method of `PortfolioOptimisers.set_concentration_rows!` whose `ss` has the type `Option{<:Number}` has no method for the third value. Leave `ss` untyped, and pass it to `declare_mip_gate!` as it is.
 - A model registers `:k_ceil` only when a gate reads the ceiling. A model with no mixed-integer rows, with a stated `ss` or with a constant `k` does not hold it, so a read of `model[:k_ceil]` raises a `KeyError`.
+
+## From v0.59.1 to v0.60.0
+
+### [The robust tail measures take a formulation of their exceedance rows](@id migration-next-robust-tail-formulation)
+
+`DistributionallyRobustConditionalValueatRisk`, `DistributionallyRobustConditionalDrawdownatRisk` and `DistributionallyRobustConditionalValueatRiskRange` gain the field `alg`, a `RobustTailFormulation`. Its default, `InlineDifferenceRobustTail()`, builds the same model as before, so a call that does not name the field returns the same result. The positional constructor of each measure breaks, as the table states.
+
+| Before | Now |
+| --- | --- |
+| Each exceedance row of the compact programme reads the difference of the two dual vectors | The field `alg` holds the form of that difference. `InlineDifferenceRobustTail()`, the default, writes it inside each row, as before. `AuxiliaryDifferenceRobustTail()` adds a free vector of `N` entries that equals the difference, registered as `gd_drcvar_` and `cgd_drcvar_` (`gd_drcdar_` and `cgd_drcdar_` for the drawdown, with the prefix `gain_` on the gain tail of a range), so each row holds fewer terms. Both forms give the same optimal value. The second form solves faster on an interior-point solver such as Clarabel, and slower on a simplex solver such as HiGHS, so pick the form for the solver. The cone form, for an ambiguity matrix with an entry below zero, ignores the field |
+| The positional constructor of the robust CVaR and CDaR takes `settings`, `alpha`, `l`, `r` and `w`, and the one of the range takes `settings`, `alpha`, `l_a`, `r_a`, `beta`, `l_b`, `r_b` and `w` | Each takes `alg` after `w`, and each type takes one more type parameter, after the one of `w`. The keyword constructors take `alg` with its default |
+
+A formulation of your own subtypes `RobustTailFormulation` and implements `set_robust_tail_difference!`, which registers its entries in the model and returns the vector that the exceedance rows multiply by the ambiguity matrix.
+
+Before:
+
+```julia
+r = DistributionallyRobustConditionalValueatRisk(RiskMeasureSettings(), 0.05, 1.0, 0.02,
+                                                 nothing)
+```
+
+Now:
+
+```julia
+r = DistributionallyRobustConditionalValueatRisk(RiskMeasureSettings(), 0.05, 1.0, 0.02,
+                                                 nothing, InlineDifferenceRobustTail())
+r = DistributionallyRobustConditionalValueatRisk(; alg = AuxiliaryDifferenceRobustTail())
+```
