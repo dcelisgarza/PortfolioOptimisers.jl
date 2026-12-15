@@ -778,10 +778,9 @@ The solve with no returns data is `optimise(opt)`, with no second argument, and 
   - [`batch_optimise`](@ref)
 """
 function assert_returns_data_entry(rd, ::Any...)::Nothing
-    empty = isnothing(rd) ||
-            isa(rd, ReturnsResult) &&
-            all(i -> isnothing(getfield(rd, i)), 1:fieldcount(typeof(rd)))
-    if empty
+    # A `ReturnsResult` whose every field is `nothing` is egal to the empty one, and its type
+    # decides the comparison for any other value.
+    if isnothing(rd) || rd === ReturnsResult()
         what = if isnothing(rd)
             "`nothing`"
         else
