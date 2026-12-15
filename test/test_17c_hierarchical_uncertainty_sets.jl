@@ -86,13 +86,18 @@ end
         end
     end
     # An estimator that reads the prior result needs no returns data. An estimator with its
-    # own prior does. No returns data is `nothing` (#2823), and an empty `ReturnsResult` still
-    # solves.
-    for rd0 in (nothing, ReturnsResult()),
-        f in (r -> hu_hrp(r, rd0; pe = HU_PR), r -> hu_hec(r, r, rd0; pe = HU_PR))
-
+    # own prior does. The solve with no returns data is `optimise(opt)` alone (#2823).
+    hop = HierarchicalOptimiser(; pe = HU_PR)
+    for f in (r -> optimise(HierarchicalRiskParity(; r = r, opt = hop)),
+              r -> optimise(HierarchicalEqualRiskContribution(; ri = r, ro = r, opt = hop)))
         @test isapprox(f(hu_usv(HU_UES[2])).w, f(Variance(; sigma = HU_UB)).w; rtol = 1e-12)
         @test_throws IsNothingError f(hu_usv(HU_UES[1]))
+    end
+    # The method that takes data refuses `nothing` and an empty `ReturnsResult`.
+    for rd0 in (nothing, ReturnsResult())
+        @test_throws IsNothingError hu_hrp(hu_usv(HU_UES[2]), rd0; pe = HU_PR)
+        @test_throws IsNothingError hu_hec(hu_usv(HU_UES[2]), hu_usv(HU_UES[2]), rd0;
+                                           pe = HU_PR)
     end
     # A set that fits its own prior reads the returns data, and a call with none is refused.
     for f in (ucs, mu_ucs, sigma_ucs)

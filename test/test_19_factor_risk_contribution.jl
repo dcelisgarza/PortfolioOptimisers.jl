@@ -184,17 +184,20 @@ end
                                  opt = JuMPOptimiser(; pe = pr, slv = slv),
                                  sets = UniverseSets(; dict = Dict("nx" => rd.nf)))
     res_rd = optimise(frc, rd)
-    res_no = optimise(frc, ReturnsResult())
+    # The solve with no returns data is `optimise(opt)` alone (#2823), and it solves to the
+    # same weights. The method that takes data refuses an empty `ReturnsResult`.
+    res_no = optimise(frc)
     @test isa(res_no.retcode, OptimisationSuccess)
     @test res_rd.w ≈ res_no.w
-    # No returns data is `nothing` (#2823): the call with none solves to the same weights.
-    @test optimise(frc).w ≈ res_rd.w
+    @test_throws IsNothingError optimise(frc, ReturnsResult())
 
     # A prior that carries no factor block still needs the data.
     frc_e = FactorRiskContribution(; r = Variance(), obj = MinimumRisk(),
                                    opt = JuMPOptimiser(; pe = prE, slv = slv),
                                    sets = UniverseSets(; dict = Dict("nx" => rd.nf)))
-    @test_throws IsNothingError optimise(frc_e, ReturnsResult())
+    # Returns data that hold the asset returns alone pass the entry, and the solve refuses
+    # them for the factor returns it reads.
+    @test_throws r"factor" optimise(frc_e, ReturnsResult(; nx = rd.nx, X = rd.X))
     @test_throws IsNothingError optimise(frc_e)
 end
 

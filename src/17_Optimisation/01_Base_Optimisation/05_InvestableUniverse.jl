@@ -670,17 +670,63 @@ This is a fold-less entry point, so a time-dependent schedule has no fold to sel
 
 It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) anywhere in the tree of the estimator before any solve. The wrapper resolves only at the warm-up of the online arm of the fold loop, and a plain `optimise` runs no warm-up. The call `optimise(opt)` with no data on a stepped estimator never meets this refusal, because the warm-up that seeded its buffer replaced the wrapper.
 
+A solve with no returns data is `optimise(opt)`, with no second argument. It needs a prior result in the prior of `opt`, or a state that [`partial_fit!`](@ref) folded. This method takes returns data, so it refuses `nothing` and a [`ReturnsResult`](@ref) whose every field is `nothing`, see [`assert_returns_data_entry`](@ref). A `ReturnsResult` that holds only some of its fields, such as the factor returns alone, passes.
+
 # Algorithm
 
- 1. Refuse an [`Online`](@ref) in the tree of `opt` with [`assert_batch_entry`](@ref).
- 2. Reset every time-dependent schedule of `opt` to its fold-less value with [`reset_time_dependent_estimator`](@ref), giving `current_opt`.
- 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`covered_solve`](@ref), which solves with [`shared_series_solve`](@ref). That drops the observations of a Shared Series gap that an estimator reads before [`_optimise`](@ref) runs. A window with no asset in the Coverage Universe of the solve gives an [`OptimisationFailure`](@ref). A precomputed result gives itself.
- 4. Return the answer of the chain. [`any_solved`](@ref) reads its return code, so one code must be an [`OptimisationSuccess`](@ref), and a frontier sweep must hold one success among the codes of its points.
+ 1. Refuse returns data that hold no field with [`assert_returns_data_entry`](@ref).
+ 2. Solve with [`batch_optimise`](@ref). It refuses an [`Online`](@ref) in the tree of `opt`, resets every time-dependent schedule of `opt` to its fold-less value, and walks the fallback chain.
+ 3. Return the answer of the chain. [`any_solved`](@ref) reads its return code, so one code must be an [`OptimisationSuccess`](@ref), and a frontier sweep must hold one success among the codes of its points.
 
 # Arguments
 
   - `opt::OptimisationEstimator`: The optimisation estimator to use.
   - $(arg_dict[:optargs])
+  - $(arg_dict[:optkwargs])
+
+# Validation
+
+  - The first positional argument is not `nothing`, and not a `ReturnsResult` whose every field is `nothing`. An [`IsNothingError`](@ref) that names `optimise(opt)` is thrown otherwise.
+  - No field in the tree of `opt` holds an [`Online`](@ref). An `ArgumentError` naming the field is thrown otherwise.
+
+# Returns
+
+  - `res::OptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
+
+# Related
+
+  - [`_optimise`](@ref)
+  - [`batch_optimise`](@ref)
+  - [`assert_returns_data_entry`](@ref)
+  - [`walk_fallbacks`](@ref)
+  - [`any_solved`](@ref)
+  - [`FbChain`](@ref)
+  - [`reset_time_dependent_estimator`](@ref)
+  - [`assert_batch_entry`](@ref)
+"""
+function optimise(opt::OptimisationEstimator, args...; kwargs...)
+    assert_returns_data_entry(args...)
+    return batch_optimise(opt, args...; kwargs...)
+end
+"""
+    batch_optimise(opt::OptimisationEstimator, args...; kwargs...) -> OptimisationResult
+    batch_optimise(res::OptimisationResult, args...; kwargs...) -> OptimisationResult
+
+Solve an optimisation estimator over its data, or over no returns data, and walk its fallback chain when a solve fails.
+
+It is the body of [`optimise`](@ref) after the refusal of [`assert_returns_data_entry`](@ref). A caller that can hold no returns data calls it directly with `nothing`. These callers are `optimise(opt)` with no data, and the inner optimisers of [`NestedClustered`](@ref), [`Stacking`](@ref) and [`SubsetResampling`](@ref) on a prior result. The corner solves of [`NearOptimalCentering`](@ref) and the reference optimiser of a [`VarianceFraction`](@ref) call it too. A precomputed result answers itself, as `optimise` answers it.
+
+# Algorithm
+
+ 1. Refuse an [`Online`](@ref) in the tree of `opt` with [`assert_batch_entry`](@ref), and check the Exogenous Graphs of the data with [`assert_graph_entry`](@ref).
+ 2. Reset every time-dependent schedule of `opt` to its fold-less value with [`reset_time_dependent_estimator`](@ref), giving `current_opt`.
+ 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`covered_solve`](@ref), which solves with [`shared_series_solve`](@ref). That drops the observations of a Shared Series gap that an estimator reads before [`_optimise`](@ref) runs. A window with no asset in the Coverage Universe of the solve gives an [`OptimisationFailure`](@ref). A precomputed result gives itself.
+
+# Arguments
+
+  - `opt::OptimisationEstimator`: The optimisation estimator to use.
+  - `res::OptimisationResult`: A precomputed result, which the method returns.
+  - `args`: The data of the solve, a [`ReturnsResult`](@ref) or `nothing` for a continuous optimiser.
   - $(arg_dict[:optkwargs])
 
 # Validation
@@ -693,18 +739,57 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
 
 # Related
 
-  - [`_optimise`](@ref)
+  - [`optimise`](@ref)
+  - [`assert_returns_data_entry`](@ref)
   - [`walk_fallbacks`](@ref)
-  - [`any_solved`](@ref)
-  - [`FbChain`](@ref)
-  - [`reset_time_dependent_estimator`](@ref)
-  - [`assert_batch_entry`](@ref)
 """
-function optimise(opt::OptimisationEstimator, args...; kwargs...)
+function batch_optimise(opt::OptimisationEstimator, args...; kwargs...)
     assert_batch_entry(opt, "`optimise`")
     assert_graph_entry(opt, args...)
     return walk_fallbacks(x -> covered_solve(x, args...; kwargs...),
                           reset_time_dependent_estimator(opt))
+end
+function batch_optimise(res::OptimisationResult, args...; kwargs...)
+    return res
+end
+"""
+    assert_returns_data_entry(rd, args...) -> nothing
+
+Refuse returns data that hold no field at the entry of `optimise(opt, rd)`.
+
+The solve with no returns data is `optimise(opt)`, with no second argument, and it needs a prior result or a folded state. The method of [`optimise`](@ref) that takes data refuses `nothing`, and a [`ReturnsResult`](@ref) whose every field is `nothing`. A `ReturnsResult` that holds some of its fields passes, because a factor prior reads its factor returns. Any other data, such as a [`FiniteAllocationInput`](@ref), passes.
+
+# Arguments
+
+  - `rd`: The first positional argument of `optimise`.
+  - `args`: The other positional arguments, which the function does not read.
+
+# Validation
+
+  - `rd` is not `nothing`, and not a `ReturnsResult` whose every field is `nothing`. An [`IsNothingError`](@ref) that names `optimise(opt)` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`optimise`](@ref)
+  - [`batch_optimise`](@ref)
+"""
+function assert_returns_data_entry(rd, ::Any...)::Nothing
+    empty = isnothing(rd) ||
+            isa(rd, ReturnsResult) &&
+            all(i -> isnothing(getfield(rd, i)), 1:fieldcount(typeof(rd)))
+    if empty
+        what = if isnothing(rd)
+            "`nothing`"
+        else
+            "a `ReturnsResult` whose every field is `nothing`"
+        end
+        throw(IsNothingError("`optimise(opt, rd)` solves over the returns data `rd`, and this `rd` is $what. A solve with no returns data is `optimise(opt)`, with no second argument. It needs a prior result in the prior of `opt`, for example `pe = prior(EmpiricalPrior(), rd)`, or a state that `partial_fit!(opt, rd)` folded."))
+    end
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

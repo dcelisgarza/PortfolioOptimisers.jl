@@ -1146,7 +1146,7 @@ function _optimise(nco::NestedClustered, rd::Option{<:ReturnsResult};
     FLoops.@floop nco.ex for (i, cl) in pairs(cls)
         optic = port_opt_view(opti, cl, X)
         rdc = port_opt_view(rdr, cl)
-        res = optimise(optic, rdc; str_names = str_names, save = save, kwargs...)
+        res = batch_optimise(optic, rdc; str_names = str_names, save = save, kwargs...)
         #! Support efficient frontier?
         @argcheck(!isa(res.retcode, AbstractVector),
                   ArgumentError("res.retcode cannot be an AbstractVector; efficient frontier results are not supported in NCO"))

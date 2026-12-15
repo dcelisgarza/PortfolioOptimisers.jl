@@ -806,7 +806,7 @@ function _optimise(st::Stacking, rd::Option{<:ReturnsResult}; str_names::Bool = 
     wi = zeros(Tf, size(X, 2), Ni)
     resi = Vector{NonFiniteAllocationOptimisationResult}(undef, Ni)
     FLoops.@floop st.ex for (i, opt) in pairs(opti)
-        res = optimise(opt, rdr; str_names = str_names, save = save, kwargs...)
+        res = batch_optimise(opt, rdr; str_names = str_names, save = save, kwargs...)
         #! Support efficient frontier?
         @argcheck(!isa(res.retcode, AbstractVector),
                   ArgumentError("res.retcode cannot be an AbstractVector; efficient frontier results are not supported here"))

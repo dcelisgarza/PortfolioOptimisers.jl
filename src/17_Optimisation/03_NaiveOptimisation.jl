@@ -538,7 +538,7 @@ Run the inverse volatility portfolio optimisation.
 # Arguments
 
   - `iv`: The inverse volatility optimiser to use.
-  - $(arg_dict[:rd]) When `iv.pe` is a prior result, the fit reads no returns from `rd`, and `rd` can be `nothing`, the default.
+  - $(arg_dict[:rd]) When `iv.pe` is a prior result, the fit reads no returns from `rd`, and `rd` can be `nothing`, the default. The user calls `optimise(iv)` with no data for it.
   - `kwargs`: Ignored.
 
 # Related

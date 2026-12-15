@@ -346,7 +346,7 @@ end
 
 Reads out a folded optimiser. It rebuilds the [`ReturnsResult`](@ref) from the state and solves once over it.
 
-This method reads the state of the online step, and it is also the entry of every optimiser that takes no returns. The optimiser answers from what it holds. That is a prior that is already a result, which this entry has always served, or the state that its [`partial_fit!`](@ref) steps wrote. The ordinary `optimise(opt, rd)` then runs over the rebuilt `ReturnsResult`, and it fits the constraint estimators, the clustering, the uncertainty sets and the inner optimisers as a batch run does. A failed solve changes no state, so the fallback chain runs as in batch.
+This method reads the state of the online step, and it is also the one entry of every optimiser that takes no returns. The method of `optimise` that takes data refuses `nothing` and an empty `ReturnsResult`, see [`assert_returns_data_entry`](@ref). The optimiser answers from what it holds. That is a prior that is already a result, which this entry has always served, or the state that its [`partial_fit!`](@ref) steps wrote. The batch path of `optimise(opt, rd)`, [`batch_optimise`](@ref), then runs over the rebuilt `ReturnsResult`, and it fits the constraint estimators, the clustering, the uncertainty sets and the inner optimisers as a batch run does. A failed solve changes no state, so the fallback chain runs as in batch.
 
 ```julia
 mr = MeanRisk(; opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = slv))
@@ -359,7 +359,7 @@ res = optimise(mr)                                     # reads out; solves once
 # Algorithm
 
  1. Turn `opt` into a batch estimator and its `rd` with [`batch_from_state`](@ref).
- 2. Run `optimise(opt, rd; kwargs...)` on them.
+ 2. Run [`batch_optimise`](@ref) on them. It takes `rd = nothing` for an optimiser whose prior is a result, which `optimise(opt, rd)` refuses.
 
 # Arguments
 
@@ -378,12 +378,13 @@ res = optimise(mr)                                     # reads out; solves once
 
   - [`partial_fit!`](@ref)
   - [`batch_from_state`](@ref)
+  - [`batch_optimise`](@ref)
   - [`returns_result`](@ref)
   - [`update_online_estimator`](@ref): resolves an [`Online`](@ref) prior before the first step.
 """
 function optimise(opt::OptimisationEstimator; kwargs...)
     opt, rd = batch_from_state(opt)
-    return optimise(opt, rd; kwargs...)
+    return batch_optimise(opt, rd; kwargs...)
 end
 """
     optimise(pw::PreviousWeights; kwargs...)

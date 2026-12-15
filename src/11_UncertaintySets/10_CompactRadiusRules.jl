@@ -284,7 +284,7 @@ function compact_reference_weights(w0::NonFiniteAllocationOptimisationEstimator,
                                    rd, ::Type)
     @argcheck(isa(rd, ReturnsResult),
               IsNothingError("`VarianceFraction` was given `$(nameof(typeof(w0)))` as its reference portfolio, and an optimiser needs returns data to run on. The uncertainty set was fitted from a prior result alone, so none reached the rule.\nFit the set through an optimiser, which passes the returns data beside the prior, or state `w0` as a weight vector.\nGot\nw0 => $(nameof(typeof(w0)))\nrd => nothing"))
-    w = optimise(w0, rd).w
+    w = batch_optimise(w0, rd).w
     @argcheck(length(w) == N,
               DimensionMismatch("the reference optimiser returned weights over a different universe than the span:\nlength(w) => $(length(w))\nN => $(N)"))
     return w

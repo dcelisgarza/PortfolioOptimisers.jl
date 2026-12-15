@@ -885,7 +885,7 @@ function _optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult};
         idx = view(asset_idx, :, i)
         opti = port_opt_view(opt, idx, X)
         rdi = port_opt_view(rdr, idx)
-        ress[i] = optimise(opti, rdi; str_names = str_names, save = save, kwargs...)
+        ress[i] = batch_optimise(opti, rdi; str_names = str_names, save = save, kwargs...)
     end
     wb = weight_bounds_constraints(sr.wb, sr.sets; rd = rdr, N = N, strict = sr.strict,
                                    datatype = Tf)

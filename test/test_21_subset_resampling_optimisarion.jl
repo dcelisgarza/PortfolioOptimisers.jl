@@ -473,7 +473,8 @@ end
         ref = optimise(sr, rd6)
         @test isa(res.retcode, OptimisationSuccess)
         @test res.idx == ref.idx && isapprox(res.w, ref.w; rtol = 1e-14)
-        @test isapprox(optimise(sr, nothing).w, ref.w; rtol = 1e-14)
+        # The method that takes data refuses no returns data, and names `optimise(opt)`.
+        @test_throws r"optimise\(opt\)" optimise(sr, nothing)
         # A subset optimiser that fits its own prior needs the returns data, and says so.
         @test_throws PO.IsNothingError optimise(SubsetResampling(; pe = pr6,
                                                                  opt = InverseVolatility(),

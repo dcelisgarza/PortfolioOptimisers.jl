@@ -93,11 +93,16 @@
         @test optimise(InverseVolatility(; sq = true), rdx).w ≈ inv.(rkv) / sum(inv.(rkv))
         @test optimise(InverseVolatility(), rdx).w ≈ inv.(rks) / sum(inv.(rks))
         # A precomputed prior needs no returns, and it is refused at the external door.
-        @test optimise(InverseVolatility(; pe = prx), ReturnsResult()).w ≈
-              s2 .^ -0.5 / sum(s2 .^ -0.5)
         @test optimise(InverseVolatility(; pe = prx)).w ≈ s2 .^ -0.5 / sum(s2 .^ -0.5)
-        @test optimise(InverseVolatility(; pe = prx), nothing).w ≈
-              s2 .^ -0.5 / sum(s2 .^ -0.5)
+        # The solve with no returns data is `optimise(opt)` alone (#2823). The method that
+        # takes data refuses `nothing` and an empty `ReturnsResult`, and names the form.
+        for rd0 in (nothing, ReturnsResult())
+            @test_throws IsNothingError optimise(InverseVolatility(; pe = prx), rd0)
+            @test_throws r"optimise\(opt\)" optimise(InverseVolatility(; pe = prx), rd0)
+        end
+        # A `ReturnsResult` that holds some of its fields passes the entry.
+        rdf = ReturnsResult(; nf = ["f1"], F = rdx.X[:, 1:1])
+        @test optimise(InverseVolatility(; pe = prx), rdf).w ≈ s2 .^ -0.5 / sum(s2 .^ -0.5)
         @test_throws ArgumentError po.assert_external_optimiser(InverseVolatility(;
                                                                                   pe = prx))
         # A prior that states `x_src = ExcessSource()` fits on the returns in excess of the
@@ -208,8 +213,13 @@
         @test_throws DomainError PreviousWeights(; w = [NaN, 1.0])
         rn = optimise(PreviousWeights(), rdx)
         @test rn.retcode isa OptimisationFailure && all(isnan, rn.w)
-        @test isnothing(optimise(PreviousWeights(), ReturnsResult()).w)
-        @test isnothing(optimise(PreviousWeights(), nothing).w)
+        # With no returns data the head reads out with `optimise(pw)` alone (#2823), and the
+        # method that takes data refuses the explicit no-data forms.
+        rn0 = optimise(PreviousWeights())
+        @test rn0.retcode isa OptimisationFailure && isnothing(rn0.w)
+        @test optimise(PreviousWeights(; w = wv)).w === wv
+        @test_throws IsNothingError optimise(PreviousWeights(), ReturnsResult())
+        @test_throws IsNothingError optimise(PreviousWeights(; w = wv), nothing)
         @test po.needs_previous_weights(PreviousWeights())
         @test po.factory(PreviousWeights(; fb = PreviousWeights()), wv).fb.w == wv
 

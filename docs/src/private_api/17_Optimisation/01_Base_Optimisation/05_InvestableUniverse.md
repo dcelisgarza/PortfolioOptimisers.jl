@@ -16,4 +16,6 @@ PortfolioOptimisers.shared_series_solve
 PortfolioOptimisers.covered_solve
 PortfolioOptimisers.uncovered_window_failure
 PortfolioOptimisers.walk_fallbacks
+PortfolioOptimisers.batch_optimise
+PortfolioOptimisers.assert_returns_data_entry
 ```

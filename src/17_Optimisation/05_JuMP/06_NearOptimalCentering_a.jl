@@ -755,20 +755,23 @@ function near_optimal_centering_setup(noc::NearOptimalCentering,
         nb_opt = no_bounds_optimiser(opt)
     end
     if w_min_flag
-        res_min = optimise(MeanRisk(; r = nb_r, obj = MinimumRisk(), opt = nb_opt,
-                                    wi = noc.w_min_ini), rd; save = false, blocks = sblocks)
+        res_min = batch_optimise(MeanRisk(; r = nb_r, obj = MinimumRisk(), opt = nb_opt,
+                                          wi = noc.w_min_ini), rd; save = false,
+                                 blocks = sblocks)
         w_min_retcode = res_min.retcode
         w_min = res_min.w
     end
     if w_opt_flag
-        res_opt = optimise(MeanRisk(; r = r, obj = noc.obj, opt = opt, wi = noc.w_opt_ini),
-                           rd; save = false, blocks = sblocks)
+        res_opt = batch_optimise(MeanRisk(; r = r, obj = noc.obj, opt = opt,
+                                          wi = noc.w_opt_ini), rd; save = false,
+                                 blocks = sblocks)
         w_opt_retcode = res_opt.retcode
         w_opt = res_opt.w
     end
     if w_max_flag
-        res_max = optimise(MeanRisk(; r = nb_r, obj = MaximumReturn(), opt = nb_opt,
-                                    wi = noc.w_max_ini), rd; save = false, blocks = sblocks)
+        res_max = batch_optimise(MeanRisk(; r = nb_r, obj = MaximumReturn(), opt = nb_opt,
+                                          wi = noc.w_max_ini), rd; save = false,
+                                 blocks = sblocks)
         w_max_retcode = res_max.retcode
         w_max = res_max.w
     end
@@ -875,8 +878,9 @@ function return_term_ends(swept::VecInt, ret::JRE_VecJRE, nb_r, nb_opt::JuMPOpti
     ends = Pair{Int, Tuple{Number, Number}}[]
     for i in swept
         rt = return_term(ret, i)
-        res = optimise(MeanRisk(; r = nb_r, obj = MaximumElementReturn(i), opt = nb_opt,
-                                wi = w_ini), rd; save = false, blocks = blocks)
+        res = batch_optimise(MeanRisk(; r = nb_r, obj = MaximumElementReturn(i),
+                                      opt = nb_opt, wi = w_ini), rd; save = false,
+                             blocks = blocks)
         @argcheck(isa(res.retcode, OptimisationSuccess),
                   ArgumentError("maximum-return solve for return term $i failed with retcode $(res.retcode)"))
         push!(ends,

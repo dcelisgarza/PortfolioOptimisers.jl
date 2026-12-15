@@ -441,12 +441,13 @@ end
         @test_throws PO.IsNothingError optimise(NestedClustered(; pe = pr, opti = ivo,
                                                                 opto = ivo, ex = sex))
         # Inner optimisers that hold the prior result solve, and the outer problem then
-        # reads the rows of the returns data, which the solve does not hold.
+        # reads the rows of the returns data, which the solve does not hold. The inner
+        # solves take `nothing` past the refusal of `optimise(opt, rd)`.
         ivp = InverseVolatility(; pe = pr)
-        @test_throws PO.IsNothingError optimise(Stacking(; pe = pr, opti = [ivp, ivp],
-                                                         opto = ivo, ex = sex))
-        @test_throws PO.IsNothingError optimise(NestedClustered(; pe = pr, opti = ivp,
-                                                                opto = ivo, ex = sex))
+        @test_throws r"outer problem" optimise(Stacking(; pe = pr, opti = [ivp, ivp],
+                                                        opto = ivo, ex = sex))
+        @test_throws r"outer problem" optimise(NestedClustered(; pe = pr, opti = ivp,
+                                                               opto = ivo, ex = sex))
     end
 
     @testset "the constructor validates its arguments" begin
