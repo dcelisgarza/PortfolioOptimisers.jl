@@ -164,7 +164,7 @@ Selects how the compact form of a Wasserstein-robust tail programme writes its e
 
 [`DistributionallyRobustConditionalValueatRisk`](@ref), [`DistributionallyRobustConditionalDrawdownatRisk`](@ref) and [`DistributionallyRobustConditionalValueatRiskRange`](@ref) hold one in the field `alg`. The compact form keeps one dual vector ``\\boldsymbol{\\gamma}_{k}`` of ``N`` entries for each piece ``k`` of the loss. Its exceedance row ``t`` reads row ``t`` of the ambiguity matrix times the difference ``\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}``. A formulation states that difference.
 
-All formulations give the same optimal value, and they differ in the size of the model. The time of the solve moves in opposite directions on an interior-point solver and on a simplex solver. The model takes the cone form when an entry of the ambiguity matrix is below zero. That form has no shared dual vector, and it ignores the formulation.
+All formulations give the same optimal value, and they differ in the size of the model. The time of the solve moves in opposite directions on an interior-point solver and on a simplex solver. An entry of the ambiguity matrix below zero puts its observation outside the support of the ball. The model then projects the sample onto the support first, see [`robust_tail_support_distance`](@ref), so the compact form and its formulation apply to every sample.
 
 A concrete type that states the difference of the dual vectors must subtype `RobustTailFormulation`.
 
