@@ -3,7 +3,7 @@
 
 Evaluate the Kaniadakis logarithm of [kaniadakis2001](@cite), the inverse of the κ-deformed exponential.
 
-[rlvar](@cite) defines the relativistic value at risk with this logarithm. [`RRM`](@ref), [`set_relativistic_risk_constraints!`](@ref) and the relativistic value at risk views of entropy pooling multiply a dual variable by `kappa_log(inv(alpha * T), kappa)`, where `alpha` is the significance level and `T` is the sample size. [`EntropyBudget`](@ref) finds the `kappa` that gives a target value of this coefficient.
+[rlvar](@cite) defines the relativistic value at risk with this logarithm. [`set_relativistic_risk_constraints!`](@ref) and the relativistic value at risk views of entropy pooling multiply a dual variable by `kappa_log(inv(alpha * T), kappa)`, where `alpha` is the significance level and `T` is the sample size. [`RRM`](@ref) takes the same value as the radius of the Kaniadakis ball. [`EntropyBudget`](@ref) finds the `kappa` that gives a target value of this coefficient.
 
 The function checks neither argument. Each relativistic risk measure and each relativistic value at risk view runs [`assert_unit_interval`](@ref) on `kappa` in its constructor. When a calibration rule gives `kappa`, `rebuild_with_slots` runs the same constructor on the new value. [`EntropyBudget`](@ref) passes the midpoints of a bracket inside ``(0, 1)``. Every caller passes ``u = 1 / (\\alpha T)``, which is positive.
 
