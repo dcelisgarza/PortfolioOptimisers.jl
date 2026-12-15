@@ -736,8 +736,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test all(iszero, X[.!POR.robust_outliers(nothing, raw.d2, 4, 0.975), 4])
         smp = POR.mcd_sample(nothing, X, nothing)
         zidx = findall(iszero, X[:, 4])
-        @test_throws "hyperplane" POR.mcd_fit(drop, smp, zidx, 1.0, nothing)
-        @test POR.mcd_fit(drop, smp, zidx, 1.0, nothing, DropExactFit(), raw) === raw
+        @test_throws "hyperplane" POR.mcd_fit(drop, smp, zidx, 1.0, 1.0, nothing)
+        @test POR.mcd_fit(drop, smp, zidx, 1.0, 1.0, nothing, DropExactFit(), raw) === raw
         # A shrinkage makes the scatter of such kept observations regular, so the step fits
         # them.
         tiny = MinimumCovarianceDeterminantShrinkage(; intensity = 1e-4)
@@ -869,6 +869,16 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test r.outlier[.!zero4] == trues(count(!, zero4))
             @test r.outlier[zero4] ==
                   (r.d2[zero4] .> quantile(POR.Distributions.Chisq(p - 1), 0.975))
+            # The consistency factor reads the rank `p - 1` of the fit, in the raw fit and in
+            # the reweighting step (#2643).
+            r0 = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
+                                                                    rw = nothing,
+                                                                    ssc = nothing), X)
+            @test r0.sigma ≈ POR.mcd_consistency(p - 1, h / n) * cov(X[r0.w .> 0, :]) rtol = 1e-12
+            @test r.sigma ≈ r0.sigma * POR.mcd_correction(keep().ssc, p, n, 0.5, :raw) rtol = 1e-12
+            w0 = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
+                                                                    ssc = nothing), X)
+            @test w0.sigma ≈ POR.mcd_consistency(p - 1, 0.975) * cov(X[w0.w .> 0, :]) rtol = 1e-12
             # The reweighting step keeps the days on the hyperplane, whose fit is an exact fit
             # too.
             rw = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg), X)
@@ -921,7 +931,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test count((rs.w .> 0) .& .!zero4) == 1
         @test size(rs.hyperplane.normal) == (p, 1)
         r2 = POR.mcd_fit(keep(; rw = nothing), POR.mcd_sample(nothing, X2, nothing),
-                         findall(zero4), 1.0, nothing, KeepExactFit())
+                         findall(zero4), 1.0, 1.0, nothing, KeepExactFit())
         @test size(r2.hyperplane.normal) == (p, 2)
         @test r2.hyperplane.normal' * r2.hyperplane.normal ≈ I atol = 1e-12
         @test norm(r2.hyperplane.normal[1:2, :]) <= 1e-12
@@ -1021,7 +1031,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         idx, = POR.mcd_search(ce5.alg, smp, h, c, ce5.iters, DropExactFit(),
                               PivotShareTest())
         @test !isnothing(POR.scatter_cholesky(POR.mcd_subset_fit(smp.Z, idx, false)[2], h))
-        @test POR.mcd_fit(ce5, smp, idx, c, nothing).w == float.(in(idx).(1:120))
+        @test POR.mcd_fit(ce5, smp, idx, c, h / 120, nothing).w == float.(in(idx).(1:120))
         @test all(isfinite, StatsAPI.fit(ce5, X5).sigma)
         # A value past the bound of the search enters the fit with its own value.
         Xo = randn(StableRNG(9), 80, 3)
@@ -1033,7 +1043,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             so = POR.mcd_sample(shr, Xo, nothing)
             @test so.Y !== so.Z
             @test so.Y[setdiff(1:80, 5), :] ≈ so.Z[setdiff(1:80, 5), :]
-            ro = POR.mcd_fit(MinimumCovarianceDeterminant(), so, sub, 1.0, rho)
+            ro = POR.mcd_fit(MinimumCovarianceDeterminant(), so, sub, 1.0, 1.0, rho)
             @test ro.mu ≈ vec(mean(Xo[sub, :]; dims = 1)) rtol = 1e-12
             ref = isnothing(rho) ? cov(Xo[sub, :]) : 0.7 * cov(Xo[sub, :]) + 0.3 * so.tgt
             @test ro.sigma ≈ ref rtol = 1e-10
