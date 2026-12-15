@@ -462,4 +462,22 @@ end
         @test v.pe.X == pr6.X[:, [2, 4, 5]]
         @test isa(v.fb, EqualWeighted) && v.subset_size === sr.subset_size
     end
+    @testset "a precomputed prior solves with no returns data (#2823)" begin
+        # `optimise(sr)` passes `nothing` as the returns data. Each subset optimiser that
+        # holds a prior result reads its view, so the solve needs no returns, as the solve
+        # over the returns data gives.
+        pr6 = prior(EmpiricalPrior(), rd6)
+        sr = SubsetResampling(; pe = pr6, opt = InverseVolatility(; pe = pr6),
+                              subset_size = 3, n_subsets = 4, ex = seq, seed = 5)
+        res = optimise(sr)
+        ref = optimise(sr, rd6)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test res.idx == ref.idx && isapprox(res.w, ref.w; rtol = 1e-14)
+        @test isapprox(optimise(sr, nothing).w, ref.w; rtol = 1e-14)
+        # A subset optimiser that fits its own prior needs the returns data, and says so.
+        @test_throws PO.IsNothingError optimise(SubsetResampling(; pe = pr6,
+                                                                 opt = InverseVolatility(),
+                                                                 subset_size = 3,
+                                                                 n_subsets = 4, ex = seq))
+    end
 end

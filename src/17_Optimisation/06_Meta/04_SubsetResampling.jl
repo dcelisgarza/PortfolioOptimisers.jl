@@ -814,7 +814,7 @@ Run the subset resampling optimisation, and return the averaged portfolio.
 # Arguments
 
   - `sr`: The subset resampling optimiser to use.
-  - $(arg_dict[:rd])
+  - $(arg_dict[:rd]) Or `nothing` when the solve holds no returns data, as `optimise(sr)` on a prior result passes. Each subset optimiser then needs a prior result of its own, which the view of `sr.opt` puts on the subset.
   - `str_names`: Whether each subset optimisation uses string names for the assets.
   - `save`: Whether each subset optimisation saves its JuMP model in its result.
   - `kwargs`: Other keyword arguments, passed to each subset optimisation.
@@ -834,8 +834,9 @@ Run the subset resampling optimisation, and return the averaged portfolio.
   - [`subset_resampling_finaliser`](@ref)
   - [`optimise`](@ref)
 """
-function _optimise(sr::SubsetResampling, rd::ReturnsResult; str_names::Bool = false,
-                   save::Bool = true, rmsk::Option{BitVector} = nothing, kwargs...)
+function _optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult};
+                   str_names::Bool = false, save::Bool = true,
+                   rmsk::Option{BitVector} = nothing, kwargs...)
     sr = reset_time_dependent_estimator(sr)
     pr = prior(sr.pe, rd)
     # A weight and a fee take the element type of the returns.

@@ -1114,7 +1114,7 @@ function path_row_masks(rd::ReturnsResult)
 end
 
 """
-    _optimise(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...) -> BudgetedHindsightPathResult
+    _optimise(est::BudgetedHindsightPath, rd::Option{<:ReturnsResult}; kwargs...) -> BudgetedHindsightPathResult
 
 Solves the budgeted path programme of [`BudgetedHindsightPath`](@ref) over the rows of `rd`.
 
@@ -1158,12 +1158,12 @@ Where:
 # Arguments
 
   - `est`: The estimator.
-  - $(arg_dict[:rd]) Its returns matrix is the panel the path is solved over.
+  - $(arg_dict[:rd]) Its returns matrix is the panel the path is solved over. `optimise(est)` with no data passes `nothing`, see [`batch_from_state`](@ref).
   - `kwargs`: Ignored.
 
 # Validation
 
-  - `!isnothing(rd.X)`. An `IsNothingError` is thrown otherwise.
+  - `rd` is not `nothing`, and `!isnothing(rd.X)`. An `IsNothingError` is thrown otherwise.
   - The rules of [`assert_universe_axis_order`](@ref).
   - Every row has at least one asset in its Coverage Universe, through [`path_row_masks`](@ref).
 
@@ -1180,8 +1180,8 @@ Where:
   - [`path_budget_constraint!`](@ref)
   - [`optimise_JuMP_model!`](@ref)
 """
-function _optimise(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...)
-    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+function _optimise(est::BudgetedHindsightPath, rd::Option{<:ReturnsResult}; kwargs...)
+    @argcheck(!isnothing(rd) && !isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     assert_universe_axis_order(est, rd)
     X = one(eltype(rd.X)) .+ rd.X
     T, N = size(X)

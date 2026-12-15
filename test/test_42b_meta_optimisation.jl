@@ -431,6 +431,17 @@ end
               res.w
     end
 
+    @testset "a precomputed prior with no returns data refuses by name (#2823)" begin
+        # `optimise(opt)` on a prior result passes `nothing` as the returns data. An inner
+        # optimiser that fits its own prior needs the returns data, and the refusal names
+        # the missing data, as with an empty `ReturnsResult`.
+        pr = prior(EmpiricalPrior(), rd)
+        @test_throws PO.IsNothingError optimise(Stacking(; pe = pr, opti = opti, opto = ivo,
+                                                         ex = sex))
+        @test_throws PO.IsNothingError optimise(NestedClustered(; pe = pr, opti = ivo,
+                                                                opto = ivo, ex = sex))
+    end
+
     @testset "the constructor validates its arguments" begin
         @test_throws PO.IsEmptyError Stacking(; opti = [], opto = ivo)
         @test_throws ArgumentError Stacking(; opti = [ivo, 1.0], opto = ivo)

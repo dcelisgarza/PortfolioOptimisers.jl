@@ -740,7 +740,7 @@ Run the stacking optimisation.
 # Arguments
 
   - `st`: The stacking optimiser.
-  - $(arg_dict[:rd])
+  - $(arg_dict[:rd]) Or `nothing`, as `optimise(st)` on a prior result passes. The outer problem reads the rows of the returns data, so such a solve raises.
   - `str_names`: Passed to each inner optimiser and to the outer optimiser. When `true`, the optimisation uses string names for the assets.
   - `save`: Passed to each inner optimiser and to the outer optimiser. When `true`, a JuMP result keeps its model.
   - `kwargs`: Passed to each inner optimiser and to the outer optimiser.
@@ -759,7 +759,7 @@ Run the stacking optimisation.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(st::Stacking, rd::ReturnsResult; str_names::Bool = false,
+function _optimise(st::Stacking, rd::Option{<:ReturnsResult}; str_names::Bool = false,
                    save::Bool = true, rmsk::Option{BitVector} = nothing, kwargs...)
     st = reset_time_dependent_estimator(st)
     pr = prior(st.pe, rd)
