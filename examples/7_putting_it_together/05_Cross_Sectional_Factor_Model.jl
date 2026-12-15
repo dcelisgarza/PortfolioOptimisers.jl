@@ -5,7 +5,7 @@ Description = "A cross-sectional factor model in PortfolioOptimisers.jl, end to 
 
 # [Cross-sectional factor model, end to end](@id example-cross-sectional-factor-model-end-to-end)
 
-Apart from the two pages after this one, every factor example on this site fits a factor model
+Apart from the three pages after this one, every factor example on this site fits a factor model
 through time. It regresses each asset's return series on a set of observed factor series, one
 regression per asset. This page
 fits one across the cross-section instead. At each observation it regresses that day's returns of
@@ -129,8 +129,9 @@ pretty_table(DataFrame("Assets" => N, "Observations" => T,
 ## 2. The prior
 
 You specify a [`CrossSectionalFactorPrior`](@ref) by its factor exposures, one per factor, each
-naming the family it belongs to. Four kinds ship. The list below names three, and the fit uses
-two of them, `OneHotExposure` and `CompositeExposure`.
+naming the family it belongs to. Six kinds ship: the three below, a [`DerivedExposure`](@ref), and
+the observed [`ObservedExposure`](@ref) and [`CurrencyExposure`](@ref). The fit uses two of the
+three below, `OneHotExposure` and `CompositeExposure`.
 
   - [`ConstantExposure`](@ref) is a column of ones, the market intercept. We use a
     [`CompositeExposure`](@ref) over [`ExpWeightedMarketBeta`](@ref) instead, so the market exposure is the

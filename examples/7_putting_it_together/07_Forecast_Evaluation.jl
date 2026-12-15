@@ -507,7 +507,7 @@ not make a forecast useful.
 ## 7. Comparing forecasts in one summary
 
 [`forecast_evaluation_summary`](@ref) collects the statistics above in one call. It gives a columnar
-[`ForecastSummaryResult`](@ref) whose axis is the forecast, thirty columns with one entry per
+[`ForecastSummaryResult`](@ref) whose axis is the forecast, thirty-nine columns with one entry per
 forecast. A vector of two evaluations gives the comparison, with one entry per forecast. A single
 evaluation, passed alone and not in a vector, gives the same columns with a scalar in each, as
 [`performance_summary`](@ref) does for one series.
@@ -545,8 +545,9 @@ pretty_table(DataFrame("Statistic" =>
 
 #=
 The quantile spreads are the only fields of the result with a second axis, and the result fills them
-only on request. If you pass no `quantiles`, the four spread fields are `nothing`. They are
-`forecasts × quantiles`, so you compare two forecasts at one tail or one forecast at two.
+only on request. If you pass no `quantiles`, the `quantiles` field and the four spread fields are
+`nothing`. The spread fields are `forecasts × quantiles`, so you compare two forecasts at one
+tail or one forecast at two.
 =#
 
 pretty_table(DataFrame("Tail" => ["10%", "20%"],
@@ -555,7 +556,7 @@ pretty_table(DataFrame("Tail" => ["10%", "20%"],
              formatters = [numfmt], title = "Quantile-spread Sharpe ratio at each tail")
 
 #=
-The figure draws ten headline columns of the thirty, and the spread Sharpe ratio at each of the
+The figure draws ten headline columns of the thirty-nine, and the spread Sharpe ratio at each of the
 two tails, because this summary carries the quantile block. The columns have different units, so
 compare the two forecasts inside each group of bars.
 =#
