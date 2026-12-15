@@ -9,6 +9,8 @@ expand_positive_weight_rows
 worst_loss_distribution
 positive_weight_losses
 worst_loss_probability
+finite_loss_value
+finite_loss_distribution
 element_worst_case_distributions
 worst_case_distribution
 worst_case_pair
