@@ -299,6 +299,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :mcd_tgt => "`tgt`: Target of the shrinkage, a positive definite matrix.",#
                  :mcd_X => "`X`: Data matrix in its own units, `observations × assets`.",#
                  :mcd_Z => "`Z`: Standardised data of the search, in the coordinates that turn the target into the identity matrix when the fit shrinks.",#
+                 :mcd_Y => "`Y`: Data of the fit in the coordinates of the search, without the bound on the values of `Z`. It is `Z` itself when no value reaches the bound.",#
+                 :mcd_loc => "`loc`: Origin of the coordinates of the search in the units of the data: the fixed centre, or the median of each column.",#
+                 :mcd_scl => "`scl`: Matrix that takes the coordinates of the search to the units of the data. An observation `y` of `Y` is `loc + scl' * y` in the units of the data.",#
                  :mcd_smp_tgt => "`tgt`: Target of the shrinkage in the units of the data, or `nothing`.",#
                  :mcd_smp_intensity => "`intensity`: Shrinkage intensity or its rule, or `nothing`.",#
                  :mcd_centre => "`centre`: Fixed centre of the fit, or `nothing` for a joint location.",#

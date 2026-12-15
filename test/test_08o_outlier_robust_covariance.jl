@@ -929,8 +929,9 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test abs.(nrm) ≈ [1, 2, 1] ./ sqrt(6) rtol = 1e-10
         @test on_planes(X3, r3, 1:50) <= 1e-12
         @test all(isfinite, r3.d2)
-        # A raw subset of `h < n` observations that is an exact fit in the units of the data
-        # raises under `DropExactFit`, with no claim that it holds every observation.
+        # A raw subset of `h < n` observations that is an exact fit, such as one that holds a
+        # value past the bound of the search, raises under `DropExactFit`, with no claim that it
+        # holds every observation.
         smp = POR.mcd_sample(nothing, X, nothing)
         @test_throws "the observations of the raw fit of the MCD lie on a hyperplane" POR.exact_fit_result(DropExactFit(),
                                                                                                            MinimumCovarianceDeterminant(),
@@ -950,6 +951,81 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                                                               hyperplane = hp)
         @test isnothing(RobustCovarianceResult([0.0], ones(1, 1), [1.0], [1.0], falses(1),
                                                nothing).hyperplane)
+    end
+    @testset "The fit reads an exact fit as its search does (#2827)" begin
+        # The last asset is 0.1 on 60 % of the days. The mean of `k` copies of 0.1 can differ
+        # from 0.1 in the last bit, which gave its scatter the variance 2e-34, a regular fit.
+        rng = StableRNG(1)
+        X = randn(rng, 100, 4)
+        on = rand(rng, 100) .< 0.6
+        X[on, 4] .= 0.1
+        @test iszero(last(POR.mcd_subset_fit(X, findall(on), false))[4, 4])
+        @test iszero(last(POR.weighted_scatter(X, float.(on), zeros(4), false))[4, 4])
+        @test first(POR.weighted_scatter(X, float.(on), zeros(4), false))[4] == 0.1
+        # The days that the reweighting step keeps are an exact fit, so `DropExactFit` keeps the
+        # raw fit, and `KeepExactFit` returns the exact fit with its hyperplane.
+        raw = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing), X)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(), X)
+        @test r.sigma == raw.sigma
+        @test r.sigma[4, 4] > 1e-5
+        rk = @test_logs (:warn, r"exact fit") match_mode = :any StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                                          exact_fit = KeepExactFit()),
+                                                                             X)
+        @test abs.(vec(rk.hyperplane.normal)) ≈ [0, 0, 0, 1]
+        @test abs.(rk.hyperplane.offset) ≈ [0.1]
+        # One variable, and the bisquare M-step, whose weights end on the days of 0.1.
+        @test cov(MinimumCovarianceDeterminant(), X[:, 4:4])[1] > 1e-5
+        rb = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = BisquareReweighting()), X)
+        @test rb.sigma[4, 4] > 1e-7
+        # Of the 120 days, 65 % lie on a hyperplane. FastMCD returns a subset of `h` days on it
+        # that is regular in the coordinates of the search by a hair. The fit of the units of the
+        # data read it as singular, and raised.
+        rng = StableRNG(5)
+        X5 = randn(rng, 120, 4)
+        on5 = rand(rng, 120) .< 0.65
+        X5[on5, 4] .= 0.3 .* X5[on5, 1] .- 1.7 .* X5[on5, 2] .+ 0.05
+        ce5 = MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 2, n_starts = 100))
+        smp = POR.mcd_sample(nothing, X5, nothing)
+        h = POR.mcd_subset_size(nothing, 0.5, 120, 4)
+        c = POR.mcd_consistency(4, h / 120)
+        idx, = POR.mcd_search(ce5.alg, smp, h, c, ce5.iters, DropExactFit())
+        @test !isnothing(POR.scatter_cholesky(last(POR.mcd_subset_fit(smp.Z, idx, false))))
+        @test POR.mcd_fit(ce5, smp, idx, c, nothing).w == float.(in(idx).(1:120))
+        @test all(isfinite, StatsAPI.fit(ce5, X5).sigma)
+        # A value past the bound of the search enters the fit with its own value.
+        Xo = randn(StableRNG(9), 80, 3)
+        Xo[5, 1] = 1e6
+        sub = collect(1:50)
+        for (shr, rho) in ((nothing, nothing),
+                           (MinimumCovarianceDeterminantShrinkage(; tgt = ConstantCorrelationTarget(),
+                                                                  intensity = 0.3), 0.3))
+            so = POR.mcd_sample(shr, Xo, nothing)
+            @test so.Y !== so.Z
+            @test so.Y[setdiff(1:80, 5), :] ≈ so.Z[setdiff(1:80, 5), :]
+            ro = POR.mcd_fit(MinimumCovarianceDeterminant(), so, sub, 1.0, rho)
+            @test ro.mu ≈ vec(mean(Xo[sub, :]; dims = 1)) rtol = 1e-12
+            ref = isnothing(rho) ? cov(Xo[sub, :]) : 0.7 * cov(Xo[sub, :]) + 0.3 * so.tgt
+            @test ro.sigma ≈ ref rtol = 1e-10
+            @test issymmetric(ro.sigma)
+        end
+        # With no value past the bound, the search and the fit share one matrix.
+        @test smp.Y === smp.Z
+        # A target of `Float64` moves the coordinates of the search to `Float64`, and the fit
+        # in the units of the data keeps the type of the data, with a full and a diagonal root.
+        X32 = Float32.(randn(StableRNG(3), 60, 4))
+        for tgt in (nothing, ConstantCorrelationTarget(), Diagonal(collect(1.0:4.0)))
+            shr = if isnothing(tgt)
+                nothing
+            else
+                MinimumCovarianceDeterminantShrinkage(; tgt = tgt, intensity = 0.2f0)
+            end
+            r32 = StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr), X32)
+            @test eltype(r32.mu) == Float32
+            @test eltype(r32.sigma) == Float32
+            @test issymmetric(r32.sigma)
+            @test r32.sigma ≈
+                  StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr), Float64.(X32)).sigma rtol = 1e-4
+        end
     end
     @testset "Outliers of any size" begin
         # A bad tick can be many orders of magnitude larger than a return.

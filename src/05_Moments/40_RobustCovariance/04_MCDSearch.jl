@@ -340,6 +340,8 @@ Holds the data that each step of the fit of a [`MinimumCovarianceDeterminant`](@
 
 [`mcd_sample`](@ref) builds it. A reweighting step reads it too, see [`mcd_reweight`](@ref).
 
+The search reads `Z`. The fit of a subset reads `Y`, in the same coordinates, so the fit and the search read one answer on whether a subset is an exact fit, see [`mcd_fit`](@ref). `loc` and `scl` take the location and the scatter of the fit to the units of the data.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -349,9 +351,12 @@ $(DocStringExtensions.FIELDS)
     MinimumCovarianceDeterminantSample(
         X::MatNum,
         Z::MatNum,
+        Y::MatNum,
         tgt::Option{<:MatNum},
         intensity,
-        centre::Option{<:VecNum}
+        centre::Option{<:VecNum},
+        loc::VecNum,
+        scl::MatNum
     ) -> MinimumCovarianceDeterminantSample
 
 # Related
@@ -370,6 +375,10 @@ $(DocStringExtensions.FIELDS)
     """
     Z
     """
+    $(field_dict[:mcd_Y])
+    """
+    Y
+    """
     $(field_dict[:mcd_smp_tgt])
     """
     tgt
@@ -381,22 +390,30 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:mcd_centre])
     """
     centre
+    """
+    $(field_dict[:mcd_loc])
+    """
+    loc
+    """
+    $(field_dict[:mcd_scl])
+    """
+    scl
 end
 """
-    mcd_standardise(X::MatNum, centre::Option{<:VecNum}) -> Tuple{MatNum, VecNum}
+    mcd_standardise(X::MatNum, centre::Option{<:VecNum}) -> Tuple{MatNum, VecNum, VecNum, MatNum}
 
 Centres each column of the data and divides it by its robust scale.
 
 The search of the MCD subset is affine equivariant, so the standardisation does not change the subset that a concentration step selects. It keeps the numbers near one, and the six starts of [`DetMCD`](@ref) read the standardised data.
 
-A value that is further than `eps^(-1/4)` scales from the median of its column, 8192 scales in double precision, moves to that bound. Such a value is an outlier at either place. But the covariance matrix of a subset that holds an outlier larger than about `eps^(-1/2)` scales is singular in the arithmetic, and the search then stops although the rest of the data are regular. The search alone reads the standardised data, so the bound does not enter the estimate.
+A value that is further than `eps^(-1/4)` scales from the median of its column, 8192 scales in double precision, moves to that bound. Such a value is an outlier at either place. But the covariance matrix of a subset that holds an outlier larger than about `eps^(-1/2)` scales is singular in the arithmetic, and the search then stops although the rest of the data are regular. The search alone reads the bound. The fit reads the standardised data without it, `U`, so the bound does not enter the estimate. When no value reaches the bound, `Z` is `U`, the same matrix.
 
 # Algorithm
 
  1. Refuse a constant column.
  2. Take the centre `c` of each column: the median `m` when `centre` is `nothing`, and `centre` otherwise.
  3. Take the scale `s` of each centred column with [`robust_column_scale`](@ref).
- 4. Clamp each column to `m ± s * eps^(-1/4)`. Subtract `c`, and divide by `s`.
+ 4. Subtract `c` from each column, and divide it by `s`, to give `U`. When a value is out of `m ± s * eps^(-1/4)`, clamp each column to that range first, to give `Z`.
 
 # Arguments
 
@@ -409,12 +426,13 @@ A value that is further than `eps^(-1/4)` scales from the median of its column, 
 
 # Returns
 
-  - `(Z, s)`: The standardised data, and the scale of each column.
+  - `(Z, s, c, U)`: The standardised data of the search, the scale and the centre of each column, and the standardised data without the bound.
 
 # Related
 
   - [`robust_column_scale`](@ref)
   - [`mcd_search`](@ref)
+  - [`mcd_sample`](@ref)
 """
 function mcd_standardise(X::MatNum, centre::Option{<:VecNum})
     flat = findfirst(allequal, eachcol(X))
@@ -424,7 +442,10 @@ function mcd_standardise(X::MatNum, centre::Option{<:VecNum})
     c = isnothing(centre) ? m : transpose(centre)
     s = mapslices(robust_column_scale, X .- c; dims = 1)
     b = s ./ sqrt(sqrt(eps(real(eltype(s)))))
-    return (clamp.(X, m .- b, m .+ b) .- c) ./ s, vec(s)
+    U = (X .- c) ./ s
+    inside = all(i -> m[i[2]] - b[i[2]] <= X[i] <= m[i[2]] + b[i[2]], CartesianIndices(X))
+    Z = inside ? U : (clamp.(X, m .- b, m .+ b) .- c) ./ s
+    return Z, vec(s), vec(c), U
 end
 """
     mcd_subset_fit(Z::MatNum, idx::AbstractVector{<:Integer}, fixed::Bool) -> Tuple{VecNum, MatNum}
@@ -432,6 +453,8 @@ end
 Returns the mean and the covariance matrix of the observations `idx` of `Z`.
 
 When `fixed` is `false`, the centre is the mean of the subset and the divisor is ``h - 1``, as the code of the R package `robustbase`, version 0.99-7, has it. When `fixed` is `true`, the centre is zero and the divisor is ``h``, because the subset estimates no centre.
+
+With no fixed centre, the function subtracts the first observation of the subset from each one before it takes the mean. A column that is constant on the subset is then zero, so its variance is zero in any units. The mean of `k` equal values can differ from the value in the last bit, and the variance of such a column would be the square of that rounding.
 
 # Arguments
 
@@ -449,9 +472,16 @@ When `fixed` is `false`, the centre is the mean of the subset and the divisor is
 """
 function mcd_subset_fit(Z::MatNum, idx::AbstractVector{<:Integer}, fixed::Bool)
     Zs = view(Z, idx, :)
-    m = fixed ? zeros(eltype(Z), size(Z, 2)) : vec(Statistics.mean(Zs; dims = 1))
-    D = Zs .- transpose(m)
-    return m, (transpose(D) * D) / (length(idx) - !fixed)
+    if fixed
+        D = copy(Zs)
+        return zeros(eltype(Z), size(Z, 2)), (transpose(D) * D) / length(idx)
+    end
+    i = first(idx)
+    D = Zs .- view(Z, i:i, :)
+    a = Statistics.mean(D; dims = 1)
+    D .-= a
+    a .+= view(Z, i:i, :)
+    return vec(a), (transpose(D) * D) / (length(idx) - 1)
 end
 """
 $(DocStringExtensions.TYPEDEF)

@@ -1214,6 +1214,8 @@ Returns the weighted mean of the observations and their weighted scatter about i
 
 With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
 
+With no fixed centre, the function subtracts the observation of the largest weight from each one before it takes the weighted mean. A column that is constant on the observations of positive weight is then zero on them, so its scatter is zero, an exact fit that [`scatter_cholesky`](@ref) reads. The weighted mean of equal values can differ from the value in the last bit, and the scatter of such a column would be the square of that rounding.
+
 # Arguments
 
   - `X`: The data matrix, `observations × assets`.
@@ -1229,12 +1231,19 @@ With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
 
   - [`weighted_shape`](@ref)
   - [`bisquare_mstep`](@ref)
+  - [`mcd_subset_fit`](@ref)
 """
 function weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
-    mun = fixed ? mu : vec(transpose(X) * w) / sum(w)
-    D = X .- transpose(mun)
-    A = sqrt.(w) .* D
-    return mun, transpose(A) * A
+    if fixed
+        A = sqrt.(w) .* (X .- transpose(mu))
+        return mu, transpose(A) * A
+    end
+    r = argmax(w)
+    D = X .- view(X, r:r, :)
+    a = transpose(D) * w / sum(w)
+    D .-= transpose(a)
+    D .*= sqrt.(w)
+    return view(X, r, :) .+ a, transpose(D) * D
 end
 """
     unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S)) -> MatNum
