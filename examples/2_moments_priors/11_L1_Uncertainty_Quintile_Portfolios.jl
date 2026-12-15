@@ -251,6 +251,23 @@ as `±1/(2m)`, the net exposure as zero and the gross exposure as one.
 (net = sum(w_ls), gross = sum(abs, w_ls))
 
 #=
+The library also has a set that states a radius for each side, [`SignedL1UncertaintySet`](@ref),
+and [`SignedL1UncertaintySetAlgorithm`](@ref) calibrates the two radii for an estimator. It is not
+the set of this section. `L1UncertaintySet` has one budget for both signs, and its penalty is
+`ε · max(t₊, t₋)`. The signed set has one budget for each sign, and its penalty is
+`ε₊ t₊ + ε₋ t₋`. Given the same radius on both sides, the cell below counts the positions of the
+long-short portfolio that it solves. It holds five long and six short positions, not the four and
+four of the table above. This page keeps `f(m)` and the single-budget set, because the table above is
+the long-short quintile of [quintile](@cite). Reach for the signed set when the two legs should have
+different radii.
+=#
+
+w_signed = quintile(SignedL1UncertaintySet(; ep = (f(4) + f(5)) / 2,
+                                           en = (f(4) + f(5)) / 2); bgt = 0.0, sbgt = 0.5,
+                    wb = WeightBounds(; lb = -1.0, ub = 1.0)).w
+(long = count(>(1e-6), w_signed), short = count(<(-1e-6), w_signed))
+
+#=
 ## 7. The short and gross budgets are upper bounds
 
 This section applies to every model built on a `JuMPOptimiser`. A number for `bgt` fixes the net

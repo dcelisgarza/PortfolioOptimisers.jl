@@ -135,7 +135,7 @@ res_hrp = optimise(HierarchicalRiskParity(), rd)
 (res_hrp.w[late], res_hrp.w[dead], res_hrp.w[halt], sum(res_hrp.w))
 
 #=
-## 5. The two errors a gap can cause
+## 5. What a gap refuses, and what it fails
 
 A plain moment estimator has no correct answer for a gapped sample. It reads a matrix and nothing
 else. It has no mask, no panel, and no way to tell a holiday from a delisting, so it throws
@@ -153,19 +153,21 @@ The message names the count of non-finite entries, the first of them, and the tw
 You fit through a prior, which reduces and expands, or you use a mask-aware estimator, which reads
 the active mask of an `AssetPanel`.
 
-The second error is the empty universe. A window that leaves no asset investable has nothing to
-weight, so the library throws instead of returning an empty portfolio. The cell below sets the
-first return of every asset to `NaN`, so no asset has a return at every observation.
+The other case is the empty universe, which is a failed solve and not an error. A window that leaves no asset investable has nothing to
+weight, so [`optimise`](@ref) does not throw. It returns a result whose `retcode` is an
+[`OptimisationFailure`](@ref), with `NaN` weights at every asset, and its message states the reason.
+A fallback in `fb` then answers such a window, and a walk-forward fold with no fallback that
+succeeds holds its book. A direct call of a prior or of a moment verb over such a window still
+throws. The cell below sets the first return of every asset to `NaN`, so no asset has a return at
+every observation.
 =#
 
 Xdead = copy(rd.X)
 Xdead[1, :] .= NaN
 
-try
-    optimise(EqualWeighted(), ReturnsResult(; nx = nx, X = Xdead))
-catch err
-    showerror(stdout, err)
-end
+res_dead = optimise(EqualWeighted(), ReturnsResult(; nx = nx, X = Xdead))
+
+(res_dead.retcode isa OptimisationFailure, all(isnan, res_dead.w))
 
 #=
 ## 6. A listing calendar you pass in

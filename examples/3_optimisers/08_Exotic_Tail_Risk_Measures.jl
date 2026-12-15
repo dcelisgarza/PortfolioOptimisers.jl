@@ -18,10 +18,11 @@ than CVaR does.
     which has a deformation parameter ``\kappa \in (0, 1)``. It moves from EVaR as
     ``\kappa \to 0`` to the worst realisation as ``\kappa \to 1``, so ``\kappa`` sets how much
     the largest losses count. The solver works over the power cone.
-  - [`PowerNormValueatRisk`](@ref), PNVaR, generalises EVaR by replacing the
-    moment-generating function with a power norm of power ``p \ge 1``. The solver also works
-    over the power cone, and the measure also moves toward the worst realisation as ``p``
-    grows. On a finite sample it reaches the worst realisation at a finite ``p``.
+  - [`PowerNormValueatRisk`](@ref), PNVaR, generalises CVaR by replacing the mean of the
+    losses above the threshold with their power norm of power ``p > 1``. It tends to CVaR as
+    ``p`` falls to one, and no order holds between it and EVaR. The solver works over the
+    power cone, and the measure moves toward the worst realisation as ``p`` grows. On a
+    finite sample it reaches the worst realisation at a finite ``p``.
   - [`GenericValueatRiskRange`](@ref) combines *any* two of these measures into a range, one
     measure on the losses and another on the gains.
 
@@ -155,7 +156,7 @@ hline!([wr_ref]; label = "Worst realisation", linestyle = :dot)
 #=
 ## 5. The power `p` of the power-norm VaR
 
-[`PowerNormValueatRisk`](@ref) has a power ``p \ge 1`` with a similar effect. A larger `p`
+[`PowerNormValueatRisk`](@ref) has a power ``p > 1`` with a similar effect. A larger `p`
 moves the measure toward the worst realisation. We evaluate it on the same portfolio, beside the
 worst realisation `wr_ref` of section 4.
 =#
@@ -173,8 +174,9 @@ observations at ``\alpha = 0.05`` this is ``p \ge 1.85``, so the sweep stops at 
 the default `p = 2` the measure is the worst realisation. Raise `alpha` or use more
 observations to keep a larger `p` below that point.
 
-We start above `p = 1` on purpose. The constructor accepts `p = 1`, but the power cone
-degenerates at that value, and the solver stops without a solution.
+We start above `p = 1` on purpose. The constructor refuses `p = 1`, because the power cone
+degenerates at that value and no solver solves it. [`ConditionalValueatRisk`](@ref) measures
+that case.
 
 ## 6. Both tails with `GenericValueatRiskRange`
 
@@ -341,7 +343,7 @@ does.
   - [`RelativisticValueatRisk`](@ref) generalises EVaR, and ``\kappa`` moves it from EVaR
     (``\kappa \to 0``) to the worst realisation (``\kappa \to 1``), over the power cone.
   - [`PowerNormValueatRisk`](@ref) moves toward the worst realisation as its power
-    ``p \ge 1`` grows, and it equals the worst realisation once ``\alpha T^{1/p} \le 1``.
+    ``p > 1`` grows, and it equals the worst realisation once ``\alpha T^{1/p} \le 1``.
   - [`GenericValueatRiskRange`](@ref) combines any two of them into one measure of both
     tails, with a different measure on each side. A bound or a [`Frontier`](@ref) on one tail
     applies to that tail alone.
