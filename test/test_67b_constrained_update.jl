@@ -472,6 +472,18 @@ end
         # `--check-bounds=yes --code-coverage=user`, the Tsallis arm at α = 1/2 stops at
         # 1.04e-5 on a local host, and the other arms stop at 1.3e-7 or less, so that arm
         # takes 5e-5 (#1757).
+        # At the tolerances 1e-12, Clarabel steps to within 1e-16 of the boundary of a power
+        # cone, and its primal barrier there raises a `DomainError`. The Tsallis arm at
+        # α = 0.3 then held its step, with a spread of 0.79 on a Tiger Lake host. Over 180
+        # random Tsallis projections, the default `max_step_fraction` of 0.99 raised in 23,
+        # and 0.6 raised in none. At 0.6 every case below stops at a spread of 5.1e-8 or less,
+        # in the same time. No equivalent power cone, permuted or rescaled, raised less
+        # (#2785).
+        pslv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                      settings = Dict("verbose" => false, "tol_gap_abs" => 1e-12,
+                                      "tol_gap_rel" => 1e-12, "tol_feas" => 1e-12,
+                                      "max_step_fraction" => 0.6),
+                      check_sol = (; allow_local = true, allow_almost = true))
         qp = [0.35, 0.25, 0.4]
         A = [2.0 0.3 0.1; 0.3 1.0 0.2; 0.1 0.2 1.5]
         cases = ((EuclideanProjection(), w -> w, 0.2, 1e-5),
@@ -479,13 +491,13 @@ end
                  (TsallisProjection(; alpha = 0.5), w -> w .^ -0.5 ./ -0.5, 0.2, 5e-5),
                  (TsallisProjection(; alpha = 0.3), w -> w .^ -0.7 ./ -0.7, 0.1, 1e-5),
                  (LogBarrierProjection(), w -> -1 ./ w, 0.2, 1e-5),
-                 (GramProjection(; slv = slv, A = A), w -> A * w, 0.2, 1e-5),
+                 (GramProjection(; slv = pslv, A = A), w -> A * w, 0.2, 1e-5),
                  # The diagonal arm set its own objective and dropped the penalty: it
                  # returned q, and the spread was 0.051 (#1198).
                  (po.DiagonalProjection([1.5, 0.7, 2.0]), w -> [1.5, 0.7, 2.0] .* w, 0.2,
                   1e-5))
         for (proj, grad, lam, tol) in cases
-            set = resolve(ProgrammeAllocationSet(; slv = slv,
+            set = resolve(ProgrammeAllocationSet(; slv = pslv,
                                                  l2 = L2Regularisation(; val = lam)), 3)
             wp = po.project(proj, set, qp, wh)
             r = grad(wp) .- grad(qp) .+ lam .* wp ./ norm(wp)
