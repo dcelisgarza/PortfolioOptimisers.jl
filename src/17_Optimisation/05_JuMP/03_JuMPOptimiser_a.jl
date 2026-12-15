@@ -357,6 +357,7 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own. This c
   - If `slv` is a vector: `!isempty(slv)`.
   - If `bgt` is a number: `isfinite(bgt)`.
   - If `bgt` is a [`BudgetCostEstimator`](@ref): `isnothing(sbgt)`. Otherwise the constructor raises a `ConflictingArgumentError`.
+  - `sc` and `so` are finite and `> 0`. Each row of the model is `sc * (e) <= 0`, and the objective is multiplied by `so`. A negative scale flips the rows or the sense of the objective, and a zero scale removes them.
   - If `sbgt` or `gbgt` is a number: it is finite and `>= 0`.
   - If `bgt` is a number below zero, or a [`BudgetRange`](@ref) whose `ub` is below zero: `!isnothing(sbgt)`, see [`assert_net_budget_admissible`](@ref). With no short budget the long parts sum to the net budget, and they cannot sum below zero. A [`BudgetCostEstimator`](@ref) writes no row on the long parts, so it passes. Otherwise the constructor raises an `IsNothingError`.
   - If `gbgt` is not `nothing`: `bgt` and `sbgt` are not both numbers, see [`assert_gross_budget_admissible`](@ref). Two numbers fix the gross budget of the model at `bgt + 2 * sbgt`, which is the row that `gbgt` writes. The realised gross exposure `norm(w, 1)` equals this budget when `xbgt` is `true`, and it can be smaller when `xbgt` is `false`.
@@ -439,6 +440,10 @@ A value outside its bound raises an `IsEmptyError`, an `IsNonFiniteError`, a `Do
             @argcheck(isnothing(cbe.sbgt),
                       ConflictingArgumentError("sbgt must be nothing when bgt is a BudgetCostEstimator, got sbgt = $(cbe.sbgt)"))
         end
+        # Each row is `sc * (e) <= 0` and the objective is multiplied by `so`, so a scale
+        # that is not positive flips or removes the rows and the objective.
+        assert_nonempty_gt0_finite_val(sc, :sc)
+        assert_nonempty_gt0_finite_val(so, :so)
         # The checks below read a field of the optimiser and a slot of its block. The
         # constructor of the block checks each slot on its own.
         assert_gross_budget_admissible(bgt, cbe.sbgt, cbe.gbgt, cbe.wb)

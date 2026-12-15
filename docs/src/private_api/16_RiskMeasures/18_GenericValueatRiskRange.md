@@ -1,5 +1,5 @@
 ```@meta
-Description = "Generic Value at Risk Range, private API of PortfolioOptimisers.jl: ValueatRiskRMs, range_tail_risk, gain_tail_measure, SymmetricLowOrderMoment, GainTail."
+Description = "Generic Value at Risk Range, private API of PortfolioOptimisers.jl: ValueatRiskRMs, range_tail_risk, gain_tail_measure, SymmetricLowOrderMoment, GainTail, …"
 ```
 
 # Generic Value at Risk Range: private API
@@ -10,4 +10,5 @@ range_tail_risk
 gain_tail_measure
 SymmetricLowOrderMoment
 GainTail
+range_input_kind
 ```

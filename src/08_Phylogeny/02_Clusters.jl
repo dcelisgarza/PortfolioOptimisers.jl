@@ -58,12 +58,12 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all hierarchical clustering algorithm types.
 
-A subtype builds a dendrogram, a `Clustering.Hclust`. [`optimal_number_clusters`](@ref) then cuts the dendrogram at the selected number of clusters. [`HClustAlgorithm`](@ref) and [`DBHT`](@ref) are the subtypes.
+A subtype builds a dendrogram, a `Clustering.Hclust`. [`optimal_number_clusters`](@ref) then cuts the dendrogram at the selected number of clusters. [`HierarchicalClusteringAlgorithm`](@ref) and [`DBHT`](@ref) are the subtypes.
 
 # Related
 
   - [`AbstractClustersAlgorithm`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
   - [`DBHT`](@ref)
 """
 abstract type AbstractHierarchicalClusteringAlgorithm <: AbstractClustersAlgorithm end
@@ -341,7 +341,7 @@ SecondOrderDifference
      alg ┼ StandardisedValue
          │   mv ┼ MeanValue
          │      │   w ┴ nothing
-         │   sv ┼ StdValue
+         │   sv ┼ StandardDeviationValue
          │      │           w ┼ nothing
          │      │   corrected ┴ Bool: true
   centre ┴ Bool: false
@@ -459,7 +459,7 @@ SilhouetteScore
   alg ┼ StandardisedValue
       │   mv ┼ MeanValue
       │      │   w ┴ nothing
-      │   sv ┼ StdValue
+      │   sv ┼ StandardDeviationValue
       │      │           w ┼ nothing
       │      │   corrected ┴ Bool: true
 ```
@@ -545,7 +545,7 @@ OptimalNumberClusters
         │      alg ┼ StandardisedValue
         │          │   mv ┼ MeanValue
         │          │      │   w ┴ nothing
-        │          │   sv ┼ StdValue
+        │          │   sv ┼ StandardDeviationValue
         │          │      │           w ┼ nothing
         │          │      │   corrected ┴ Bool: true
         │   centre ┴ Bool: false
@@ -639,7 +639,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all rules that flip the merges of a dendrogram to order its leaves.
 
-A flip of the two children of a merge keeps the tree and reverses the leaves below that merge. So one tree permits ``2^{N-1}`` leaf orders, and a member of this family picks one of them. The `branchorder` field of [`HClustAlgorithm`](@ref) and of [`DBHT`](@ref) holds a member. `nothing` in that field skips the flip step and gives the tree order, see [`order_branches!`](@ref).
+A flip of the two children of a merge keeps the tree and reverses the leaves below that merge. So one tree permits ``2^{N-1}`` leaf orders, and a member of this family picks one of them. The `branchorder` field of [`HierarchicalClusteringAlgorithm`](@ref) and of [`DBHT`](@ref) holds a member. `nothing` in that field skips the flip step and gives the tree order, see [`order_branches!`](@ref).
 
 The leaf order is an input of recursive bisection, so it changes the weights of [`HierarchicalRiskParity`](@ref) and [`SchurComplementHierarchicalRiskParity`](@ref). The weights of [`HierarchicalEqualRiskContribution`](@ref) and of [`NestedClustered`](@ref) do not read it, so for them the branch order is a dial of cost alone.
 
@@ -649,7 +649,7 @@ To add a rule, subtype `AbstractBranchOrder` and implement this method:
 
 ## `order_branches!`
 
-  - `order_branches!(hmer::Clustering.HclustMerges, D::MatNum, bo::MyBranchOrder) -> Clustering.HclustMerges`: Flip the merges of `hmer` in place. The method can also reorder the merges, if it renumbers the children that point to them. The clustering of [`HClustAlgorithm`](@ref) and of [`DBHT`](@ref) then reads the leaf order from the merges.
+  - `order_branches!(hmer::Clustering.HclustMerges, D::MatNum, bo::MyBranchOrder) -> Clustering.HclustMerges`: Flip the merges of `hmer` in place. The method can also reorder the merges, if it renumbers the children that point to them. The clustering of [`HierarchicalClusteringAlgorithm`](@ref) and of [`DBHT`](@ref) then reads the leaf order from the merges.
 
 ### Arguments
 
@@ -667,7 +667,7 @@ To add a rule, subtype `AbstractBranchOrder` and implement this method:
   - [`BarJosephOrder`](@ref)
   - [`ROrder`](@ref)
   - [`order_branches!`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
   - [`DBHT`](@ref)
 """
 abstract type AbstractBranchOrder <: AbstractAlgorithm end
@@ -676,7 +676,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Orders the leaves of a dendrogram so that the sum of the distances between adjacent leaves is the least that the tree permits.
 
-[`order_branches!`](@ref) solves the problem exactly with [`optimal_leaf_order!`](@ref), in ``O(N^3)`` time. This is the default branch order of [`HClustAlgorithm`](@ref) and [`DBHT`](@ref).
+[`order_branches!`](@ref) solves the problem exactly with [`optimal_leaf_order!`](@ref), in ``O(N^3)`` time. This is the default branch order of [`HierarchicalClusteringAlgorithm`](@ref) and [`DBHT`](@ref).
 
 # Related
 
@@ -713,7 +713,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Orders the merges of a dendrogram by their cophenetic height, and flips each merge to the order of the R function `hclust`.
 
-The flip rule puts a leaf before a merge. Of two leaves, the lower index comes first, and of two merges, the lower one comes first. This is the rule of the tree order, `nothing`, of [`HClustAlgorithm`](@ref), so for that algorithm the two give the same leaf order. [`tree_order!`](@ref) flips the merges of `Clustering.hclust` by this rule. The kernel of [`AbstractLinkage`](@ref) makes its merges in the order of their cophenetic heights, so its older child is the lower child.
+The flip rule puts a leaf before a merge. Of two leaves, the lower index comes first, and of two merges, the lower one comes first. This is the rule of the tree order, `nothing`, of [`HierarchicalClusteringAlgorithm`](@ref), so for that algorithm the two give the same leaf order. [`tree_order!`](@ref) flips the merges of `Clustering.hclust` by this rule. The kernel of [`AbstractLinkage`](@ref) makes its merges in the order of their cophenetic heights, so its older child is the lower child.
 
 For [`DBHT`](@ref), the two can give different leaf orders. The tree order keeps the order and the orientation of the merges that [`HierarchyConstruct4s`](@ref) built. That function can build a merge before a lower merge. When the two are the children of one merge, this type puts the lower one first, and the tree order can put it second.
 
@@ -731,7 +731,7 @@ struct ROrder <: AbstractBranchOrder end
 
 Refuse the keyword `branchorder` in a method that clusters asset returns.
 
-The branch order is the field `branchorder` of [`HClustAlgorithm`](@ref) and of [`DBHT`](@ref), and the earlier release took it as a keyword. The matrix methods of [`clusterise`](@ref) and of [`phylogeny_matrix`](@ref) forward their keywords to the moment estimators, which ignore a keyword that they do not know. So a call with the keyword would run with the default order of its algorithm, and give no error. A graph verb over a [`Pr_RR`](@ref) refuses the keyword first, through [`graph_verb_keywords`](@ref).
+The branch order is the field `branchorder` of [`HierarchicalClusteringAlgorithm`](@ref) and of [`DBHT`](@ref), and the earlier release took it as a keyword. The matrix methods of [`clusterise`](@ref) and of [`phylogeny_matrix`](@ref) forward their keywords to the moment estimators, which ignore a keyword that they do not know. So a call with the keyword would run with the default order of its algorithm, and give no error. A graph verb over a [`Pr_RR`](@ref) refuses the keyword first, through [`graph_verb_keywords`](@ref).
 
 # Arguments
 
@@ -752,7 +752,7 @@ The branch order is the field `branchorder` of [`HClustAlgorithm`](@ref) and of 
 """
 function assert_no_branchorder_keyword(kwargs)
     @argcheck(!haskey(kwargs, :branchorder),
-              ConflictingArgumentError("`kwargs` of a clustering must not contain `branchorder`: the branch order is the field `branchorder` of the algorithm, such as `HClustAlgorithm(; branchorder = ROrder())` or `DBHT(; branchorder = BarJosephOrder())`. A moment estimator ignores the keyword, so the call would run with the default order. Got\nkwargs.branchorder => $(get(kwargs, :branchorder, nothing))"))
+              ConflictingArgumentError("`kwargs` of a clustering must not contain `branchorder`: the branch order is the field `branchorder` of the algorithm, such as `HierarchicalClusteringAlgorithm(; branchorder = ROrder())` or `DBHT(; branchorder = BarJosephOrder())`. A moment estimator ignores the keyword, so the call would run with the default order. Got\nkwargs.branchorder => $(get(kwargs, :branchorder, nothing))"))
     return nothing
 end
 """
@@ -760,7 +760,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype of the linkage criteria of a dendrogram.
 
-A linkage sets the distance between two clusters from the distances between their members. A member of the family goes in the `linkage` field of a [`HClustAlgorithm`](@ref). [`branch_ordered_hclust`](@ref) dispatches on it.
+A linkage sets the distance between two clusters from the distances between their members. A member of the family goes in the `linkage` field of a [`HierarchicalClusteringAlgorithm`](@ref). [`branch_ordered_hclust`](@ref) dispatches on it.
 
 The library has seven members. Four of them run in `Clustering.hclust`, and the member converts to the `Symbol` of that function at the call. Three of them run in the Lance-Williams kernel of the library, because `Clustering.hclust` does not have them.
 
@@ -782,7 +782,7 @@ A merge has an inversion when its height is less than the height of a merge belo
 
 # Interfaces
 
-To implement a new linkage, subtype `AbstractLinkage` and implement the methods below. A [`HClustAlgorithm`](@ref) then clusters with the new member in [`clusterise`](@ref), and every branch order works.
+To implement a new linkage, subtype `AbstractLinkage` and implement the methods below. A [`HierarchicalClusteringAlgorithm`](@ref) then clusters with the new member in [`clusterise`](@ref), and every branch order works.
 
 ## linkage_symbol
 
@@ -829,7 +829,7 @@ julia> PortfolioOptimisers.branch_ordered_hclust(D, MinimumLinkage(), nothing).h
 
 # Related
 
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
   - [`SingleLinkage`](@ref)
   - [`CompleteLinkage`](@ref)
   - [`AverageLinkage`](@ref)
@@ -855,7 +855,7 @@ It runs in `Clustering.hclust` under `:single`. Its tree has no inversion.
 # Related
 
   - [`AbstractLinkage`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
 """
 struct SingleLinkage <: AbstractLinkage end
 """
@@ -868,7 +868,7 @@ It runs in `Clustering.hclust` under `:complete`. Its tree has no inversion.
 # Related
 
   - [`AbstractLinkage`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
 """
 struct CompleteLinkage <: AbstractLinkage end
 """
@@ -882,7 +882,7 @@ It runs in `Clustering.hclust` under `:average`. Its tree has no inversion.
 
   - [`AbstractLinkage`](@ref)
   - [`WeightedLinkage`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
 """
 struct AverageLinkage <: AbstractLinkage end
 """
@@ -913,7 +913,7 @@ The linkage is reducible, so [`nn_chain_merges`](@ref) builds the tree in ``O(N^
 
   - [`AbstractLinkage`](@ref)
   - [`AverageLinkage`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
   - [`nn_chain_merges`](@ref)
 
 # References
@@ -953,7 +953,7 @@ The linkage is not reducible, so [`generic_linkage_merges`](@ref) builds the tre
 
   - [`AbstractLinkage`](@ref)
   - [`MedianLinkage`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
   - [`generic_linkage_merges`](@ref)
   - [`cophenetic_heights`](@ref)
 
@@ -993,7 +993,7 @@ The linkage is not reducible, so [`generic_linkage_merges`](@ref) builds the tre
 
   - [`AbstractLinkage`](@ref)
   - [`CentroidLinkage`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
   - [`generic_linkage_merges`](@ref)
   - [`cophenetic_heights`](@ref)
 
@@ -1033,7 +1033,7 @@ WardLinkage
 # Related
 
   - [`AbstractLinkage`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
 
 # References
 
@@ -1116,18 +1116,18 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    HClustAlgorithm(;
+    HierarchicalClusteringAlgorithm(;
         linkage::AbstractLinkage = WardLinkage(),
         branchorder::Option{<:AbstractBranchOrder} = OptimalLeafOrder()
-    ) -> HClustAlgorithm
+    ) -> HierarchicalClusteringAlgorithm
 
 Keywords correspond to the struct's fields.
 
 # Examples
 
 ```jldoctest
-julia> HClustAlgorithm(; linkage = AverageLinkage())
-HClustAlgorithm
+julia> HierarchicalClusteringAlgorithm(; linkage = AverageLinkage())
+HierarchicalClusteringAlgorithm
       linkage ┼ AverageLinkage()
   branchorder ┴ OptimalLeafOrder()
 ```
@@ -1145,7 +1145,7 @@ HClustAlgorithm
 
   - $(ref_dict[:mullner2011]) Figure 2. $(ref_dict[:no_original_source])
 """
-@concrete struct HClustAlgorithm <: AbstractHierarchicalClusteringAlgorithm
+@concrete struct HierarchicalClusteringAlgorithm <: AbstractHierarchicalClusteringAlgorithm
     """
     Linkage criterion, a member of [`AbstractLinkage`](@ref). Its type selects the method of [`branch_ordered_hclust`](@ref), so the keyword constructor refuses a value of another type.
     """
@@ -1154,14 +1154,14 @@ HClustAlgorithm
     $(field_dict[:branchorder])
     """
     branchorder
-    function HClustAlgorithm(linkage::AbstractLinkage,
-                             branchorder::Option{<:AbstractBranchOrder})
+    function HierarchicalClusteringAlgorithm(linkage::AbstractLinkage,
+                                             branchorder::Option{<:AbstractBranchOrder})
         return new{typeof(linkage), typeof(branchorder)}(linkage, branchorder)
     end
 end
-function HClustAlgorithm(; linkage::AbstractLinkage = WardLinkage(),
-                         branchorder::Option{<:AbstractBranchOrder} = OptimalLeafOrder())::HClustAlgorithm
-    return HClustAlgorithm(linkage, branchorder)
+function HierarchicalClusteringAlgorithm(; linkage::AbstractLinkage = WardLinkage(),
+                                         branchorder::Option{<:AbstractBranchOrder} = OptimalLeafOrder())::HierarchicalClusteringAlgorithm
+    return HierarchicalClusteringAlgorithm(linkage, branchorder)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1179,7 +1179,7 @@ Four of the fields are steps, in the order that they run.
 
 # The fields that take observation weights
 
-`ce` and `de` read the observations of the return matrix. A [`VariationInfoDistance`](@ref) in `de` reads the return matrix itself, not the correlation matrix. So `ce` and `de` carry the `@fprop` tag, and the weights of an [`ObsWeights`](@ref) reach them. `alg` and `onc` read only the `assets × assets` distance matrix. They have no observation to weight, so they carry no `@fprop` tag.
+`ce` and `de` read the observations of the return matrix. A [`VariationOfInformationDistance`](@ref) in `de` reads the return matrix itself, not the correlation matrix. So `ce` and `de` carry the `@fprop` tag, and the weights of an [`ObsWeights`](@ref) reach them. `alg` and `onc` read only the `assets × assets` distance matrix. They have no observation to weight, so they carry no `@fprop` tag.
 
 # Fields
 
@@ -1190,7 +1190,7 @@ $(DocStringExtensions.FIELDS)
     ClustersEstimator(;
         ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
         de::AbstractDistanceEstimator = Distance(; alg = CanonicalDistance()),
-        alg::AbstractClustersAlgorithm = HClustAlgorithm(),
+        alg::AbstractClustersAlgorithm = HierarchicalClusteringAlgorithm(),
         onc::AbstractOptimalNumberClustersEstimator = OptimalNumberClusters(),
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> ClustersEstimator
@@ -1230,7 +1230,7 @@ ClustersEstimator
         │      │   alg ┼ FullMoment()
         │      │     w ┴ nothing
         │   mp ┼ MatrixProcessing
-        │      │     pdm ┼ Posdef
+        │      │     pdm ┼ PositiveDefinite
         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │      │      dn ┼ nothing
@@ -1240,7 +1240,7 @@ ClustersEstimator
      de ┼ Distance
         │   power ┼ nothing
         │     alg ┴ CanonicalDistance()
-    alg ┼ HClustAlgorithm
+    alg ┼ HierarchicalClusteringAlgorithm
         │       linkage ┼ WardLinkage
         │               │   presquared ┴ Bool: false
         │   branchorder ┴ OptimalLeafOrder()
@@ -1250,7 +1250,7 @@ ClustersEstimator
         │         │      alg ┼ StandardisedValue
         │         │          │   mv ┼ MeanValue
         │         │          │      │   w ┴ nothing
-        │         │          │   sv ┼ StdValue
+        │         │          │   sv ┼ StandardDeviationValue
         │         │          │      │           w ┼ nothing
         │         │          │      │   corrected ┴ Bool: true
         │         │   centre ┴ Bool: false
@@ -1305,7 +1305,7 @@ function ClustersEstimator(;
                            ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
                            de::AbstractDistanceEstimator = Distance(;
                                                                     alg = CanonicalDistance()),
-                           alg::AbstractClustersAlgorithm = HClustAlgorithm(),
+                           alg::AbstractClustersAlgorithm = HierarchicalClusteringAlgorithm(),
                            onc::AbstractOptimalNumberClustersEstimator = OptimalNumberClusters(),
                            x_src::Option{<:AbstractReturnsSource} = nothing)::ClustersEstimator
     return ClustersEstimator(ce, de, alg, onc, x_src)
@@ -1331,9 +1331,9 @@ Matches an [`AbstractClustersEstimator`](@ref) or an [`AbstractClusteringResult`
 const ClE_Cl = Union{AbstractClustersEstimator, AbstractClusteringResult}
 
 export Clusters, clusterise, SecondOrderDifference, SilhouetteScore, OptimalNumberClusters,
-       HClustAlgorithm, ClustersEstimator, OptimalLeafOrder, BarJosephOrder, ROrder,
-       SingleLinkage, CompleteLinkage, AverageLinkage, WeightedLinkage, CentroidLinkage,
-       MedianLinkage, WardLinkage
+       HierarchicalClusteringAlgorithm, ClustersEstimator, OptimalLeafOrder, BarJosephOrder,
+       ROrder, SingleLinkage, CompleteLinkage, AverageLinkage, WeightedLinkage,
+       CentroidLinkage, MedianLinkage, WardLinkage
 # The abstract type of an Open Family. The verb of its interface is `order_branches!`.
 public AbstractBranchOrder
 # The abstract type and the verbs that its `# Interfaces` section names (ADR 0154).

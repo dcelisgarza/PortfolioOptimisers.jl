@@ -888,15 +888,17 @@ end
         @test PO.lookback(Reversal()) === 21
         @test PO.lookback(MaxReturn()) === 21
         @test PO.lookback(RollingLogReturn(; window = 10, skip = 5)) === 15
-        @test PO.lookback(RollingMax(; window = 7)) === 7
+        @test PO.lookback(RollingMaximum(; window = 7)) === 7
     end
     @testset "A recursion from the first row is unbounded" begin
-        for de in (EWMean(; decay = 0.9, min_obs = 5), EWMomentum(),
-                   EWVolumeRatio(; num = "short_interest", den = "adj_volume", decay = 0.9,
-                                 min_obs = 5), EWShareTurnover(), EWAmihudIlliquidity(),
-                   DaysToCover(), EWVolatility(), EWDownsideVolatility(), EWResidualVolatility(),
-                   EWResidualDownsideVolatility(), EWBeta(; decay = 0.9, min_obs = 5),
-                   EWMarketBeta(), EWMacroSensitivity(), EWDownsideBeta())
+        for de in (ExpWeightedMean(; decay = 0.9, min_obs = 5), ExpWeightedMomentum(),
+                   ExpWeightedVolumeRatio(; num = "short_interest", den = "adj_volume",
+                                          decay = 0.9, min_obs = 5), ExpWeightedShareTurnover(),
+                   ExpWeightedAmihudIlliquidity(), DaysToCover(), ExpWeightedVolatility(),
+                   ExpWeightedDownsideVolatility(), ExpWeightedResidualVolatility(),
+                   ExpWeightedResidualDownsideVolatility(),
+                   ExpWeightedBeta(; decay = 0.9, min_obs = 5), ExpWeightedMarketBeta(),
+                   ExpWeightedMacroSensitivity(), ExpWeightedDownsideBeta())
             @test isnothing(PO.lookback(de))
         end
     end
@@ -906,7 +908,7 @@ end
     @testset "A list takes the largest look-back, and nothing wins" begin
         @test PO.lookback(PO.AbstractDescriptorEstimator[]) === 1
         @test PO.lookback([Reversal(), RollingMomentum(), BookToPrice()]) === 273
-        @test isnothing(PO.lookback([Reversal(), EWMomentum()]))
+        @test isnothing(PO.lookback([Reversal(), ExpWeightedMomentum()]))
     end
 end
 
@@ -918,7 +920,7 @@ end
         @test PO.lookback(comp) === 31
         @test isnothing(PO.lookback(CompositeExposure(;
                                                       descriptors = [Reversal(),
-                                                                     EWMomentum()])))
+                                                                     ExpWeightedMomentum()])))
         @test PO.lookback(ConstantExposure()) === 1
         @test PO.lookback(OneHotExposure(; field = "industry", family = "industry")) === 1
         @test PO.lookback(CurrencyExposure()) === 1
@@ -932,7 +934,7 @@ end
         @test PO.lookback(FixedWeightedReturnForecast(; scores = ds, scale = 1.0)) === 273
         @test isnothing(PO.lookback(FixedWeightedReturnForecast(;
                                                                 scores = DescriptorScores(;
-                                                                                          descriptors = [EWMomentum()]),
+                                                                                          descriptors = [ExpWeightedMomentum()]),
                                                                 scale = 1.0)))
         # An exponentially weighted forecast reads the look-back of its Descriptors too (#1574).
         @test PO.lookback(ExpWeightedReturnForecast(; scores = ds)) === 273
@@ -957,7 +959,8 @@ end
               2
     end
     @testset "An unbounded factor makes the prior unbounded" begin
-        ew = vcat(factors, ["beta" => CompositeExposure(; descriptors = [EWMarketBeta()])])
+        ew = vcat(factors,
+                  ["beta" => CompositeExposure(; descriptors = [ExpWeightedMarketBeta()])])
         @test isnothing(PO.lookback(CrossSectionalFactorPrior(; lambda = 1, factors = ew)))
     end
     @testset "The Return Forecast counts when it reads further back" begin
@@ -1062,11 +1065,11 @@ FIVE CONVENTIONS SHAPE THE PROBES.
    the active mask fails.
 
 3. A MISSING RETURN IS NOT A LOSS. Inside an active window, `RollingLogReturn` counts a
-   missing return as a zero contribution, and `RollingMax` ignores it. A window whose
-   returns are all missing is `NaN` for `RollingMax` and zero for `RollingLogReturn`.
+   missing return as a zero contribution, and `RollingMaximum` ignores it. A window whose
+   returns are all missing is `NaN` for `RollingMaximum` and zero for `RollingLogReturn`.
 
 4. A RETURN AT OR BELOW `-1` IS A REFUSAL, NOT A `NaN`. The logarithm is undefined there, so
-   `RollingLogReturn` raises on the whole matrix. `RollingMax` takes no logarithm and needs
+   `RollingLogReturn` raises on the whole matrix. `RollingMaximum` takes no logarithm and needs
    no such rule.
 
 5. AN INFINITE RETURN IS A REFUSAL, FOR BOTH ESTIMATORS. The window sum is one difference of
@@ -1127,7 +1130,7 @@ end
 # Compare a log-return Descriptor with the sum written out by hand. The NaN pattern must
 # agree exactly. The values agree only to the last bit, because the estimator differences one
 # cumulative sum where the re-derivation adds the window up directly, and the two orders of
-# summation round differently. `RollingMax` takes no sum, so its probes compare exactly.
+# summation round differently. `RollingMaximum` takes no sum, so its probes compare exactly.
 # The comparison is cell by cell (`parity_compare`). A difference of two cumulative sums
 # carries the round-off of the sums, not of the window, so a cell near zero needs `atol`.
 # Over every probe of this file, the worst cell measures maxabs 6.1e-16, and maxrel reaches
@@ -1142,7 +1145,7 @@ end
     @testset "The three named Descriptors fix the census defaults" begin
         @test isa(RollingMomentum(), RollingLogReturn)
         @test isa(Reversal(), RollingLogReturn)
-        @test isa(MaxReturn(), RollingMax)
+        @test isa(MaxReturn(), RollingMaximum)
         for de in (RollingMomentum(), Reversal(), MaxReturn())
             @test isa(de, PortfolioOptimisers.AbstractDescriptorEstimator)
         end
@@ -1176,8 +1179,8 @@ end
         @test_throws DomainError RollingLogReturn(; window = 2, sign = 2)
         @test_throws DomainError RollingLogReturn(; window = 2, sign = 0)
         @test_throws DomainError RollingLogReturn(; window = 2, sign = -0.5)
-        @test_throws DomainError RollingMax(; window = 0)
-        @test_throws DomainError RollingMax(; window = -1)
+        @test_throws DomainError RollingMaximum(; window = 0)
+        @test_throws DomainError RollingMaximum(; window = -1)
         # The two the sign accepts, in both the integer and the floating point spelling.
         @test PortfolioOptimisers.assert_rolling_sign(1) === nothing
         @test PortfolioOptimisers.assert_rolling_sign(-1.0) === nothing
@@ -1277,8 +1280,8 @@ end
         amsk[1, 1] = false
         @test_throws DomainError descriptor(Reversal(; window = 1),
                                             rolling_hand_panel(Y; amsk = amsk))
-        # RollingMax takes no logarithm, so it answers where RollingLogReturn refuses.
-        @test descriptor(RollingMax(; window = 1),
+        # RollingMaximum takes no logarithm, so it answers where RollingLogReturn refuses.
+        @test descriptor(RollingMaximum(; window = 1),
                          rolling_hand_panel([0.1 0.1; 0.2 -1.0; 0.3 0.3]))[2, 2] == -1
     end
     @testset "With a skip, an inactive current observation is NaN" begin
@@ -1300,7 +1303,7 @@ end
     for bad in (Inf, -Inf)
         Y = [0.1 0.1; bad 0.2; 0.3 0.3; 0.1 0.1; 0.2 0.2]
         for de in (RollingLogReturn(; window = 2), Reversal(; window = 2),
-                   RollingMax(; window = 2), MaxReturn(; window = 2))
+                   RollingMaximum(; window = 2), MaxReturn(; window = 2))
             @test_throws DomainError descriptor(de, rolling_hand_panel(Y))
         end
     end
@@ -1308,7 +1311,7 @@ end
     Y = [Inf 0.1; 0.2 0.2; 0.3 0.3]
     amsk = trues(3, 2)
     amsk[1, 1] = false
-    @test_throws DomainError descriptor(RollingMax(; window = 1),
+    @test_throws DomainError descriptor(RollingMaximum(; window = 1),
                                         rolling_hand_panel(Y; amsk = amsk))
     msg = try
         descriptor(MaxReturn(; window = 1), rolling_hand_panel([0.1 0.1; 0.2 Inf]))
@@ -1323,7 +1326,7 @@ end
     # Issue #1972 removed the integer case: integer data convert at the carrier.
     # A Float32 panel keeps a Float32 Descriptor.
     X32 = Float32[0.1 0.2; 0.05 -0.1; 0.3 0.0]
-    for de in (RollingLogReturn(; window = 2), RollingMax(; window = 2))
+    for de in (RollingLogReturn(; window = 2), RollingMaximum(; window = 2))
         @test eltype(descriptor(de, rolling_hand_panel(X32))) == Float32
     end
 end
@@ -1406,41 +1409,42 @@ end
     @test isnan(ref_mom_w2_s2[4, 2])
 end
 
-@testset "RollingMax on a hand panel" begin
+@testset "RollingMaximum on a hand panel" begin
     X = [0.10 -0.05; 0.20 0.10; -0.10 0.05; 0.05 NaN; 0.02 0.03]
     T, N = size(X)
     @testset "The maximum equals the one written out by hand" begin
         for window in (1, 2, 3, 5)
             rd = rolling_hand_panel(X)
-            @test isequal(descriptor(RollingMax(; window = window), rd),
+            @test isequal(descriptor(RollingMaximum(; window = window), rd),
                           rolling_expected_max(X, trues(T, N), window))
         end
     end
     @testset "A missing return is ignored, and an all-missing window is NaN" begin
         rd = rolling_hand_panel(X)
-        D = descriptor(RollingMax(; window = 2), rd)
+        D = descriptor(RollingMaximum(; window = 2), rd)
         @test D[4, 2] == X[3, 2]
         Y = [0.1 NaN; 0.2 NaN; 0.3 NaN]
-        @test isnan(descriptor(RollingMax(; window = 2), rolling_hand_panel(Y))[3, 2])
+        @test isnan(descriptor(RollingMaximum(; window = 2), rolling_hand_panel(Y))[3, 2])
     end
     @testset "A window that is not wholly active is NaN, and so is the warm-up" begin
         amsk = trues(T, N)
         amsk[3, 2] = false
         rd = rolling_hand_panel(X; amsk = amsk)
-        D = descriptor(RollingMax(; window = 2), rd)
+        D = descriptor(RollingMaximum(; window = 2), rd)
         @test isequal(D, rolling_expected_max(X, amsk, 2))
         @test isnan(D[3, 2])
         @test isnan(D[4, 2])
         @test all(isnan, D[1, :])
         # A window of one has no warm-up at all.
-        @test !any(isnan, descriptor(RollingMax(; window = 1), rolling_hand_panel(X))[1, :])
+        @test !any(isnan,
+                   descriptor(RollingMaximum(; window = 1), rolling_hand_panel(X))[1, :])
     end
     @testset "A window of one is the return itself, which the oracle refuses" begin
         # The oracle raises for `window <= 1`. The port answers, which
         # adds a mode rather than removes one. Restore the refusal by raising the bound of
-        # `assert_gt0(window, :window)` in the inner constructor of `RollingMax`.
+        # `assert_gt0(window, :window)` in the inner constructor of `RollingMaximum`.
         rd = rolling_hand_panel(X)
-        D = descriptor(RollingMax(; window = 1), rd)
+        D = descriptor(RollingMaximum(; window = 1), rd)
         @test isequal(D, X)
         @test D[1, 1] == X[1, 1]
         @test isnan(D[4, 2])
@@ -1456,7 +1460,7 @@ end
     X = Matrix{Float64}(rd.X)
     @testset "Shape, the inactive fill, and finite-or-NaN everywhere" begin
         for de in (RollingMomentum(; window = 63, skip = 21), Reversal(), MaxReturn(),
-                   RollingMax(; window = 5))
+                   RollingMaximum(; window = 5))
             D = descriptor(de, rd)
             @test size(D) == (T, N)
             @test all(isnan, D[.!amsk])
@@ -1473,7 +1477,7 @@ end
         @test rolling_agrees(descriptor(Reversal(), rd),
                              -rolling_expected_sum(X, amsk, 21, 0))
         for window in (5, 21)
-            @test isequal(descriptor(RollingMax(; window = window), rd),
+            @test isequal(descriptor(RollingMaximum(; window = window), rd),
                           rolling_expected_max(X, amsk, window))
         end
     end
@@ -1497,7 +1501,7 @@ end
     observations 296 to 300 is stored below. Asset 8 delists at observation 295, so its
     column pins the inactive rule as well as the arithmetic.
 
-    Every NaN pattern agrees on all seven cases that were run. `RollingMax` agrees to the
+    Every NaN pattern agrees on all seven cases that were run. `RollingMaximum` agrees to the
     last bit. `RollingLogReturn` agrees to 5.6e-17 in absolute value, which is the residue
     of a one-bit difference in `log1p` itself on 9 of the 3474 returns of the panel; the
     two cumulative sums are taken in the same order.
@@ -1551,11 +1555,11 @@ FOUR CONVENTIONS SHAPE THE PROBES, and the first three are `test_08s_descriptors
 
 4. A GAP HOLDS THE RECURSION. An asset that is listed but carries no value at an observation
    neither advances its state nor resets it, and the observation does not count toward the
-   warm-up. Only [`EWVolatility`](@ref) resets, and only where the asset turns inactive. Every
+   warm-up. Only [`ExpWeightedVolatility`](@ref) resets, and only where the asset turns inactive. Every
    hand recursion below writes that rule out separately from the code under test.
 
-The two recursions the census pins are written out as literals: `EWMomentum(half_life = 5,
-skip = 0)` and `EWVolatility(half_life = 5)`. The last testset diffs two cases against numbers
+The two recursions the census pins are written out as literals: `ExpWeightedMomentum(half_life = 5,
+skip = 0)` and `ExpWeightedVolatility(half_life = 5)`. The last testset diffs two cases against numbers
 the oracle printed on the synthetic panel of `test06c_setup.jl`.
 =#
 
@@ -1646,22 +1650,22 @@ end
 
 @testset "Exponentially weighted Descriptor constructors" begin
     @testset "Every named constructor fixes its census fields and half-life" begin
-        mom = EWMomentum()
-        @test isa(mom, EWMean)
+        mom = ExpWeightedMomentum()
+        @test isa(mom, ExpWeightedMean)
         @test mom.decay ≈ exp2(-inv(87.0))
         @test mom.min_obs == 87
         @test mom.skip == 21
         @test mom.exponentiate == false
 
-        trn = EWShareTurnover()
-        @test isa(trn, EWVolumeRatio)
+        trn = ExpWeightedShareTurnover()
+        @test isa(trn, ExpWeightedVolumeRatio)
         @test trn.num == "adj_volume"
         @test trn.den == "adj_shares_outstanding"
         @test trn.decay ≈ exp2(-inv(21.0))
         @test trn.min_obs == 21
 
-        ami = EWAmihudIlliquidity()
-        @test isa(ami, EWVolumeRatio)
+        ami = ExpWeightedAmihudIlliquidity()
+        @test isa(ami, ExpWeightedVolumeRatio)
         @test isnothing(ami.num)
         @test ami.den == ["adj_close", "adj_volume"]
         @test ami.decay ≈ exp2(-inv(63.0))
@@ -1674,8 +1678,8 @@ end
         @test dtc.decay ≈ exp2(-inv(21.0))
         @test dtc.min_obs == 21
 
-        vol = EWVolatility()
-        @test isa(vol, EWVolatility)
+        vol = ExpWeightedVolatility()
+        @test isa(vol, ExpWeightedVolatility)
         @test vol.ce.decay ≈ exp2(-inv(40.0))
         @test vol.ce.min_obs == 40
         @test isa(vol.ce.centring, PreCentred)
@@ -1683,24 +1687,24 @@ end
         @test isa(vol.alg, FullMoment)
         @test iszero(vol.mar)
 
-        dvol = EWDownsideVolatility()
-        @test isa(dvol, EWVolatility)
+        dvol = ExpWeightedDownsideVolatility()
+        @test isa(dvol, ExpWeightedVolatility)
         @test dvol.ce.decay ≈ exp2(-inv(40.0))
         @test isa(dvol.alg, SemiMoment)
         @test iszero(dvol.mar)
     end
     @testset "A keyword override renames a field, and half_life fixes the two it converts" begin
-        @test EWShareTurnover(; num = "vol", den = "shr").num == "vol"
-        @test EWShareTurnover(; num = "vol", den = "shr").den == "shr"
+        @test ExpWeightedShareTurnover(; num = "vol", den = "shr").num == "vol"
+        @test ExpWeightedShareTurnover(; num = "vol", den = "shr").den == "shr"
         @test DaysToCover(; num = "si", den = "vol").num == "si"
-        @test EWAmihudIlliquidity(; den = ["px", "vol"]).den == ["px", "vol"]
-        @test EWMomentum(; half_life = 4).decay ≈ exp2(-inv(4.0))
-        @test EWMomentum(; half_life = 4).min_obs == 4
+        @test ExpWeightedAmihudIlliquidity(; den = ["px", "vol"]).den == ["px", "vol"]
+        @test ExpWeightedMomentum(; half_life = 4).decay ≈ exp2(-inv(4.0))
+        @test ExpWeightedMomentum(; half_life = 4).min_obs == 4
         # A value passed for a converted field is used as it stands.
-        @test EWMomentum(; half_life = 4, min_obs = 9).min_obs == 9
+        @test ExpWeightedMomentum(; half_life = 4, min_obs = 9).min_obs == 9
         @test DaysToCover(; half_life = 4, decay = 0.25).decay == 0.25
-        @test EWVolatility(; half_life = 7).ce.min_obs == 7
-        @test EWDownsideVolatility(; half_life = 7, mar = 0.01).mar == 0.01
+        @test ExpWeightedVolatility(; half_life = 7).ce.min_obs == 7
+        @test ExpWeightedDownsideVolatility(; half_life = 7, mar = 0.01).mar == 0.01
     end
     @testset "The half-life conversions" begin
         @test PortfolioOptimisers.half_life_decay(1.0) == 0.5
@@ -1712,29 +1716,30 @@ end
         @test_throws Exception PortfolioOptimisers.half_life_min_obs(-1.0)
     end
     @testset "The constructors refuse what the docstrings say they refuse" begin
-        @test_throws DomainError EWMean(; decay = 0.0, min_obs = 1)
-        @test_throws DomainError EWMean(; decay = 1.0, min_obs = 1)
-        @test_throws DomainError EWMean(; decay = 0.5, min_obs = 1, skip = -1)
-        @test_throws Exception EWMean(; decay = 0.5, min_obs = 0)
-        @test_throws DomainError EWVolumeRatio(; num = "a", den = "b", decay = 1.5,
-                                               min_obs = 1)
-        @test_throws Exception EWVolumeRatio(; num = "", den = "b", decay = 0.5,
-                                             min_obs = 1)
-        @test_throws Exception EWVolumeRatio(; num = "a", den = String[], decay = 0.5,
-                                             min_obs = 1)
-        @test_throws Exception EWVolumeRatio(; num = "a", den = ["b", ""], decay = 0.5,
-                                             min_obs = 1)
-        @test_throws Exception EWVolumeRatio(; num = Pair{String, Float64}[], den = "b",
-                                             decay = 0.5, min_obs = 1)
+        @test_throws DomainError ExpWeightedMean(; decay = 0.0, min_obs = 1)
+        @test_throws DomainError ExpWeightedMean(; decay = 1.0, min_obs = 1)
+        @test_throws DomainError ExpWeightedMean(; decay = 0.5, min_obs = 1, skip = -1)
+        @test_throws Exception ExpWeightedMean(; decay = 0.5, min_obs = 0)
+        @test_throws DomainError ExpWeightedVolumeRatio(; num = "a", den = "b", decay = 1.5,
+                                                        min_obs = 1)
+        @test_throws Exception ExpWeightedVolumeRatio(; num = "", den = "b", decay = 0.5,
+                                                      min_obs = 1)
+        @test_throws Exception ExpWeightedVolumeRatio(; num = "a", den = String[],
+                                                      decay = 0.5, min_obs = 1)
+        @test_throws Exception ExpWeightedVolumeRatio(; num = "a", den = ["b", ""],
+                                                      decay = 0.5, min_obs = 1)
+        @test_throws Exception ExpWeightedVolumeRatio(; num = Pair{String, Float64}[],
+                                                      den = "b", decay = 0.5, min_obs = 1)
         @test_throws Exception DaysToCover(; num = "", den = "b")
-        @test_throws Exception EWVolatility(; mar = NaN)
+        @test_throws Exception ExpWeightedVolatility(; mar = NaN)
     end
     @testset "A Descriptor over the returns reads a carrier with no Asset Panel as all active" begin
         X = [0.01 0.02; 0.03 0.04]
         rd = ReturnsResult(; nx = ["A", "B"], X = X)
         rdp = ReturnsResult(; nx = ["A", "B"], X = X,
                             pnl = AssetPanel(; amsk = trues(2, 2), emsk = trues(2, 2)))
-        for d in (EWMomentum(; half_life = 2, skip = 0), EWVolatility(; half_life = 2))
+        for d in (ExpWeightedMomentum(; half_life = 2, skip = 0),
+                  ExpWeightedVolatility(; half_life = 2))
             @test isequal(descriptor(d, rd), descriptor(d, rdp))
         end
     end
@@ -1749,8 +1754,8 @@ end
     rd = ew_hand_panel(["adj_volume" => copy(vol), "adj_shares_outstanding" => copy(shr),
                         "adj_close" => copy(px), "short_interest" => copy(si)], X)
     lam, mo = 0.5, 2
-    @testset "EWMean equals the hand recursion over log1p, and a NaN holds the state" begin
-        D = descriptor(EWMean(; decay = lam, min_obs = mo), rd)
+    @testset "ExpWeightedMean equals the hand recursion over log1p, and a NaN holds the state" begin
+        D = descriptor(ExpWeightedMean(; decay = lam, min_obs = mo), rd)
         @test ew_same(D, ew_hand_mean(log1p.(X), lam, mo))
         # The second asset misses observation two, so its warm-up ends one row later.
         @test isnan(D[2, 2])
@@ -1762,37 +1767,42 @@ end
             for i in axes(X, 2), t in (skip + 1):size(X, 1)
                 R[t, i] = log1p(X[t - skip, i])
             end
-            D = descriptor(EWMean(; decay = lam, min_obs = 1, skip = skip), rd)
+            D = descriptor(ExpWeightedMean(; decay = lam, min_obs = 1, skip = skip), rd)
             @test ew_same(D, ew_hand_mean(R, lam, 1))
             @test all(isnan, view(D, 1:skip, :))
         end
     end
     @testset "exponentiate returns the same signal in return units" begin
-        de = EWMean(; decay = lam, min_obs = 1)
+        de = ExpWeightedMean(; decay = lam, min_obs = 1)
         D = descriptor(de, rd)
-        E = descriptor(EWMean(; decay = lam, min_obs = 1, exponentiate = true), rd)
+        E = descriptor(ExpWeightedMean(; decay = lam, min_obs = 1, exponentiate = true), rd)
         @test ew_same(E, expm1.(D))
     end
     @testset "A return at or below -1 raises, and NaN does not" begin
         bad = ew_hand_panel(["adj_volume" => [1.0 2.0; 3.0 4.0]], [0.1 0.2; -1.0 0.3])
-        @test_throws DomainError descriptor(EWMean(; decay = lam, min_obs = 1), bad)
+        @test_throws DomainError descriptor(ExpWeightedMean(; decay = lam, min_obs = 1),
+                                            bad)
         ok = ew_hand_panel(["adj_volume" => [1.0 2.0; 3.0 4.0]], [0.1 0.2; NaN 0.3])
-        @test size(descriptor(EWMean(; decay = lam, min_obs = 1), ok)) == (2, 2)
+        @test size(descriptor(ExpWeightedMean(; decay = lam, min_obs = 1), ok)) == (2, 2)
     end
-    @testset "EWVolumeRatio equals the recursion over the ratio of its two sides" begin
-        D = descriptor(EWVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
-                                     decay = lam, min_obs = mo), rd)
+    @testset "ExpWeightedVolumeRatio equals the recursion over the ratio of its two sides" begin
+        D = descriptor(ExpWeightedVolumeRatio(; num = "adj_volume",
+                                              den = "adj_shares_outstanding", decay = lam,
+                                              min_obs = mo), rd)
         @test ew_same(D, ew_hand_mean(vol ./ shr, lam, mo))
     end
     @testset "A nothing numerator reads the absolute returns, and a product denominator multiplies" begin
-        D = descriptor(EWVolumeRatio(; num = nothing, den = ["adj_close", "adj_volume"],
-                                     decay = lam, min_obs = 1), rd)
+        D = descriptor(ExpWeightedVolumeRatio(; num = nothing,
+                                              den = ["adj_close", "adj_volume"],
+                                              decay = lam, min_obs = 1), rd)
         @test ew_same(D, ew_hand_mean(abs.(X) ./ (px .* vol), lam, 1))
     end
     @testset "A combination side sums its terms with their coefficients" begin
-        D = descriptor(EWVolumeRatio(; num = ["adj_volume" => 1, "short_interest" => -1],
-                                     den = "adj_shares_outstanding", decay = lam,
-                                     min_obs = 1), rd)
+        D = descriptor(ExpWeightedVolumeRatio(;
+                                              num = ["adj_volume" => 1,
+                                                     "short_interest" => -1],
+                                              den = "adj_shares_outstanding", decay = lam,
+                                              min_obs = 1), rd)
         @test ew_same(D, ew_hand_mean((vol .- si) ./ shr, lam, 1))
     end
     @testset "A denominator that is not strictly positive is NaN, and holds the state" begin
@@ -1801,8 +1811,9 @@ end
         nvol = copy(shr)
         nvol[3, 2] = -1.0
         rd2 = ew_hand_panel(["adj_volume" => zvol, "adj_shares_outstanding" => nvol], X)
-        D = descriptor(EWVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
-                                     decay = lam, min_obs = 1), rd2)
+        D = descriptor(ExpWeightedVolumeRatio(; num = "adj_volume",
+                                              den = "adj_shares_outstanding", decay = lam,
+                                              min_obs = 1), rd2)
         R = [nvol[k] > 0 ? zvol[k] / nvol[k] : NaN for k in CartesianIndices(zvol)]
         @test ew_same(D, ew_hand_mean(R, lam, 1))
         @test D[3, 2] == D[2, 2]
@@ -1811,11 +1822,12 @@ end
         # A share count and a price are positive by construction, so the `gt0` guard of the
         # presets refuses a value at or below zero (#1379, ADR 0108). A volume is zero on a
         # day with no trade, so it is not guarded, and its ratio is NaN.
-        @test EWShareTurnover().gt0 == ["adj_shares_outstanding"]
-        @test EWAmihudIlliquidity().gt0 == ["adj_close"]
-        @test EWAmihudIlliquidity(; den = ["p", "v"]).gt0 == ["p"]
-        @test isnothing(EWVolumeRatio(; num = "a", den = "b", decay = lam, min_obs = 1).gt0)
-        @test_throws ArgumentError EWShareTurnover(; gt0 = ["adj_close"])
+        @test ExpWeightedShareTurnover().gt0 == ["adj_shares_outstanding"]
+        @test ExpWeightedAmihudIlliquidity().gt0 == ["adj_close"]
+        @test ExpWeightedAmihudIlliquidity(; den = ["p", "v"]).gt0 == ["p"]
+        @test isnothing(ExpWeightedVolumeRatio(; num = "a", den = "b", decay = lam,
+                                               min_obs = 1).gt0)
+        @test_throws ArgumentError ExpWeightedShareTurnover(; gt0 = ["adj_close"])
         fields(; v = vol, s = shr, p = px) = ["adj_volume" => copy(v),
                                               "adj_shares_outstanding" => copy(s),
                                               "adj_close" => copy(p),
@@ -1823,19 +1835,22 @@ end
         zshr = copy(shr)
         zshr[3, 2] = 0.0
         rdz = ew_hand_panel(fields(; s = zshr), X)
-        @test_throws DomainError descriptor(EWShareTurnover(; half_life = 2), rdz)
+        @test_throws DomainError descriptor(ExpWeightedShareTurnover(; half_life = 2), rdz)
         # With the guard off, the zero share count gives no ratio and holds the state.
-        D = descriptor(EWShareTurnover(; half_life = 2, min_obs = 1, gt0 = nothing), rdz)
+        D = descriptor(ExpWeightedShareTurnover(; half_life = 2, min_obs = 1,
+                                                gt0 = nothing), rdz)
         @test D[3, 2] == D[2, 2]
         npx = copy(px)
         npx[2, 1] = -1.0
         rdn = ew_hand_panel(fields(; p = npx), X)
-        @test_throws DomainError descriptor(EWAmihudIlliquidity(; half_life = 2), rdn)
+        @test_throws DomainError descriptor(ExpWeightedAmihudIlliquidity(; half_life = 2),
+                                            rdn)
         zvol = copy(vol)
         zvol[2, 1] = 0.0
         rdv = ew_hand_panel(fields(; v = zvol), X)
-        @test size(descriptor(EWShareTurnover(; half_life = 2), rdv)) == size(X)
-        @test size(descriptor(EWAmihudIlliquidity(; half_life = 2), rdv)) == size(X)
+        @test size(descriptor(ExpWeightedShareTurnover(; half_life = 2), rdv)) == size(X)
+        @test size(descriptor(ExpWeightedAmihudIlliquidity(; half_life = 2), rdv)) ==
+              size(X)
     end
     @testset "DaysToCover smooths the denominator alone, and only a positive value advances" begin
         zvol = copy(vol)
@@ -1854,9 +1869,9 @@ end
                              "adj_shares_outstanding" => copy(shr),
                              "short_interest" => copy(si)], ifelse.(amsk, X, NaN);
                             amsk = amsk)
-        for de in (EWMean(; decay = lam, min_obs = 1),
-                   EWVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
-                                 decay = lam, min_obs = 1),
+        for de in (ExpWeightedMean(; decay = lam, min_obs = 1),
+                   ExpWeightedVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
+                                          decay = lam, min_obs = 1),
                    DaysToCover(; decay = lam, min_obs = 1))
             @test isnan(descriptor(de, rd2)[4, 1])
         end
@@ -1871,16 +1886,17 @@ end
                              "adj_shares_outstanding" => copy(shr),
                              "short_interest" => copy(si)], X; amsk = amsk)
         after = 4:5
-        D = descriptor(EWMean(; decay = lam, min_obs = 1), rd2)
+        D = descriptor(ExpWeightedMean(; decay = lam, min_obs = 1), rd2)
         @test isnan(D[3, 2])
         @test ew_same(D[after, 2:2], ew_hand_mean(log1p.(X[after, 2:2]), lam, 1))
         # With a skip of one, observation 4 reads the inactive observation 3, and
         # observation 5 reads observation 4, the first return after the restart.
-        D = descriptor(EWMean(; decay = lam, min_obs = 1, skip = 1), rd2)
+        D = descriptor(ExpWeightedMean(; decay = lam, min_obs = 1, skip = 1), rd2)
         @test isnan(D[3, 2]) && isnan(D[4, 2])
         @test D[5, 2] == log1p(X[4, 2])
-        D = descriptor(EWVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
-                                     decay = lam, min_obs = 1), rd2)
+        D = descriptor(ExpWeightedVolumeRatio(; num = "adj_volume",
+                                              den = "adj_shares_outstanding", decay = lam,
+                                              min_obs = 1), rd2)
         @test ew_same(D[after, 2:2],
                       ew_hand_mean(vol[after, 2:2] ./ shr[after, 2:2], lam, 1))
         D = descriptor(DaysToCover(; decay = lam, min_obs = 1), rd2)
@@ -1890,7 +1906,7 @@ end
         @test ew_same(D[:, 1:1], si[:, 1:1] ./ ew_hand_mean(vol[:, 1:1], lam, 1))
     end
     @testset "A step across an inactive observation equals the batch call" begin
-        # The ring of an EWMean is cleared where an asset turns inactive. A ring row can be a
+        # The ring of an ExpWeightedMean is cleared where an asset turns inactive. A ring row can be a
         # row of the carried state, so a second step from the same state gives the same rows.
         amsk = trues(size(X))
         amsk[3, 2] = false
@@ -1898,9 +1914,9 @@ end
                              "adj_shares_outstanding" => copy(shr),
                              "short_interest" => copy(si)], X; amsk = amsk)
         rows(r, i) = PortfolioOptimisers.port_opt_view(r, i, :)
-        for de in (EWMean(; decay = lam, min_obs = 1, skip = 2),
-                   EWVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
-                                 decay = lam, min_obs = 1),
+        for de in (ExpWeightedMean(; decay = lam, min_obs = 1, skip = 2),
+                   ExpWeightedVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
+                                          decay = lam, min_obs = 1),
                    DaysToCover(; decay = lam, min_obs = 1))
             full = descriptor(de, rd2)
             st = partial_fit!(de, rows(rd2, 1:2))
@@ -1926,7 +1942,7 @@ end
                              "adj_shares_outstanding" => copy(shr),
                              "short_interest" => copy(si)], X; amsk = amsk)
         rows(r, i) = PortfolioOptimisers.port_opt_view(r, i, :)
-        de = EWMean(; decay = lam, min_obs = 1, skip = 2)
+        de = ExpWeightedMean(; decay = lam, min_obs = 1, skip = 2)
         full = descriptor(de, rd2)
         st2 = partial_fit!(de, rows(rd2, 1:2))
         old = collect(st2.cache.buf)
@@ -1941,8 +1957,8 @@ end
         @test all(k -> collect(r4.de.cache.buf)[k] === new[k + 1], 1:2)
     end
     @testset "The estimator holds no data: two carriers, one estimator" begin
-        de = EWVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
-                           decay = lam, min_obs = 1)
+        de = ExpWeightedVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
+                                    decay = lam, min_obs = 1)
         D1 = descriptor(de, rd)
         rd2 = ew_hand_panel(["adj_volume" => 2 .* vol,
                              "adj_shares_outstanding" => copy(shr)], X)
@@ -1956,17 +1972,17 @@ end
     X = [0.10 0.20; -0.05 NaN; 0.04 0.03; -0.02 -0.06; 0.01 0.05]
     mcap = ones(size(X))
     rd = ew_hand_panel(["market_cap" => copy(mcap)], X)
-    @testset "EWVolatility equals sqrt(S / (1 - lambda^n)) over the raw returns" begin
+    @testset "ExpWeightedVolatility equals sqrt(S / (1 - lambda^n)) over the raw returns" begin
         for hl in (1.0, 2.0, 5.0)
-            de = EWVolatility(; half_life = hl)
+            de = ExpWeightedVolatility(; half_life = hl)
             lam, mo = exp2(-inv(hl)), max(1, ceil(Int, hl))
             @test ew_same(descriptor(de, rd),
                           ew_hand_volatility(X, trues(size(X)), lam, mo); rtol = 1e-10)
         end
     end
-    @testset "EWDownsideVolatility clips every return above the target to zero" begin
+    @testset "ExpWeightedDownsideVolatility clips every return above the target to zero" begin
         for mar in (0.0, 0.02)
-            de = EWDownsideVolatility(; half_life = 2, mar = mar)
+            de = ExpWeightedDownsideVolatility(; half_life = 2, mar = mar)
             @test ew_same(descriptor(de, rd),
                           ew_hand_volatility(X, trues(size(X)), exp2(-inv(2.0)), 2;
                                              mar = mar); rtol = 1e-10)
@@ -1984,7 +2000,7 @@ end
         amsk[3, 2] = false
         rd2 = ew_hand_panel(["market_cap" => copy(mcap)], ifelse.(amsk, X, NaN);
                             amsk = amsk)
-        de = EWVolatility(; half_life = 1)
+        de = ExpWeightedVolatility(; half_life = 1)
         D = descriptor(de, rd2)
         @test ew_same(D, ew_hand_volatility(ifelse.(amsk, X, NaN), amsk, 0.5, 1);
                       rtol = 1e-10)
@@ -1994,7 +2010,7 @@ end
         @test D[4, 2] ≈ abs(X[4, 2])
     end
     @testset "A caller may pass any variance estimator in the ce slot" begin
-        de = EWVolatility(; ce = SimpleVariance(; corrected = false))
+        de = ExpWeightedVolatility(; ce = SimpleVariance(; corrected = false))
         D = descriptor(de, rd)
         @test size(D) == size(X)
         # The expanding-window fallback refits, so row `t` is the sample deviation of the
@@ -2009,7 +2025,7 @@ end
          0.001 0.005; -0.002 0.003]
     rd = ew_hand_panel(["market_cap" => ones(size(X))], X)
     lam = exp2(-inv(5.0))
-    @testset "EWMomentum(half_life = 5, skip = 0) is the recursion over log1p / (1 - lambda^n)" begin
+    @testset "ExpWeightedMomentum(half_life = 5, skip = 0) is the recursion over log1p / (1 - lambda^n)" begin
         S = zeros(2)
         expected = fill(NaN, size(X))
         for t in axes(X, 1), i in axes(X, 2)
@@ -2018,10 +2034,10 @@ end
                 expected[t, i] = S[i] / (1 - lam^t)
             end
         end
-        @test ew_same(descriptor(EWMomentum(; half_life = 5, skip = 0), rd), expected;
-                      rtol = 1e-12)
+        @test ew_same(descriptor(ExpWeightedMomentum(; half_life = 5, skip = 0), rd),
+                      expected; rtol = 1e-12)
     end
-    @testset "EWVolatility(half_life = 5) is sqrt(var / (1 - lambda^n))" begin
+    @testset "ExpWeightedVolatility(half_life = 5) is sqrt(var / (1 - lambda^n))" begin
         V = zeros(2)
         expected = fill(NaN, size(X))
         for t in axes(X, 1), i in axes(X, 2)
@@ -2030,7 +2046,8 @@ end
                 expected[t, i] = sqrt(V[i] / (1 - lam^t))
             end
         end
-        @test ew_same(descriptor(EWVolatility(; half_life = 5), rd), expected; rtol = 1e-10)
+        @test ew_same(descriptor(ExpWeightedVolatility(; half_life = 5), rd), expected;
+                      rtol = 1e-10)
     end
 end
 
@@ -2039,12 +2056,13 @@ end
                                 rng = StableRNGs.StableRNG(718))
     rd = res.rd
     amsk = rd.pnl.amsk
-    des = ("EWMomentum" => EWMomentum(; half_life = 5, skip = 3),
-           "EWShareTurnover" => EWShareTurnover(; half_life = 5),
-           "EWAmihudIlliquidity" => EWAmihudIlliquidity(; half_life = 5),
+    des = ("ExpWeightedMomentum" => ExpWeightedMomentum(; half_life = 5, skip = 3),
+           "ExpWeightedShareTurnover" => ExpWeightedShareTurnover(; half_life = 5),
+           "ExpWeightedAmihudIlliquidity" => ExpWeightedAmihudIlliquidity(; half_life = 5),
            "DaysToCover" => DaysToCover(; half_life = 5),
-           "EWVolatility" => EWVolatility(; half_life = 5),
-           "EWDownsideVolatility" => EWDownsideVolatility(; half_life = 5))
+           "ExpWeightedVolatility" => ExpWeightedVolatility(; half_life = 5),
+           "ExpWeightedDownsideVolatility" =>
+               ExpWeightedDownsideVolatility(; half_life = 5))
     @testset "Shape, the inactive fill, and finite-or-NaN everywhere" begin
         for (name, de) in des
             D = descriptor(de, rd)
@@ -2068,25 +2086,25 @@ end
         end
         mom = ew_hand_mean(R, lam, mo)
         mom[.!amsk] .= NaN
-        @test ew_same(descriptor(EWMomentum(; half_life = 5, skip = 3), rd), mom)
+        @test ew_same(descriptor(ExpWeightedMomentum(; half_life = 5, skip = 3), rd), mom)
 
         trn = ew_hand_mean([b > 0 ? a / b : NaN for (a, b) in zip(vol, shr)], lam, mo)
         trn[.!amsk] .= NaN
-        @test ew_same(descriptor(EWShareTurnover(; half_life = 5), rd), trn)
+        @test ew_same(descriptor(ExpWeightedShareTurnover(; half_life = 5), rd), trn)
 
         amt = px .* vol
         ami = ew_hand_mean([b > 0 ? a / b : NaN for (a, b) in zip(abs.(X), amt)], lam, mo)
         ami[.!amsk] .= NaN
-        @test ew_same(descriptor(EWAmihudIlliquidity(; half_life = 5), rd), ami)
+        @test ew_same(descriptor(ExpWeightedAmihudIlliquidity(; half_life = 5), rd), ami)
 
         V = ew_hand_mean([v > 0 ? v : NaN for v in vol], lam, mo)
         dtc = [b > 0 ? a / b : NaN for (a, b) in zip(si, V)]
         dtc[.!amsk] .= NaN
         @test ew_same(descriptor(DaysToCover(; half_life = 5), rd), dtc)
 
-        @test ew_same(descriptor(EWVolatility(; half_life = 5), rd),
+        @test ew_same(descriptor(ExpWeightedVolatility(; half_life = 5), rd),
                       ew_hand_volatility(X, amsk, lam, mo); rtol = 1e-10)
-        @test ew_same(descriptor(EWDownsideVolatility(; half_life = 5), rd),
+        @test ew_same(descriptor(ExpWeightedDownsideVolatility(; half_life = 5), rd),
                       ew_hand_volatility(X, amsk, lam, mo; mar = 0.0); rtol = 1e-10)
     end
     @testset "An asset view of the carrier gives the same Descriptor as a slice of the whole" begin
@@ -2116,7 +2134,8 @@ end
                    -0.00034676038877819767, 0.0021258058284273546, 0.0066697029825081421,
                    0.0001141682515419082, 0.0038148303524405849, -0.0035315191667812159,
                    0.0050263759405964302, -0.0050916758636027565, 0.00049559608707931669]
-        D = descriptor(EWMomentum(; half_life = 5, skip = 3, exponentiate = true), rd)
+        D = descriptor(ExpWeightedMomentum(; half_life = 5, skip = 3, exponentiate = true),
+                       rd)
         @test ew_same(reshape(view(D, 250, :), 1, :), reshape(mom_250, 1, :); rtol = 1e-12)
         @test ew_same(reshape(view(D, 300, :), 1, :), reshape(mom_300, 1, :); rtol = 1e-12)
 
@@ -2128,7 +2147,7 @@ end
                     0.0098730045114479772, 0.015458198225516948, 0.0070970854066652106,
                     0.014025551244518937, 0.0089478645922382478, 0.013239202598403822,
                     0.0069770549263295598, 0.008116416489161369]
-        V = descriptor(EWDownsideVolatility(; half_life = 40, mar = 0.001), rd)
+        V = descriptor(ExpWeightedDownsideVolatility(; half_life = 40, mar = 0.001), rd)
         @test ew_same(reshape(view(V, 250, :), 1, :), reshape(dvol_250, 1, :); rtol = 1e-12)
         @test ew_same(reshape(view(V, 300, :), 1, :), reshape(dvol_300, 1, :); rtol = 1e-12)
     end
@@ -2138,7 +2157,7 @@ end
     # Issue #1972 removed the integer case: integer data convert at the carrier.
     Xf = [1.0 2.0; -1.0 0.0; 1.0 1.0; 0.0 -2.0; 2.0 1.0]
     rd32 = ew_hand_panel(["market_cap" => ones(size(Xf))], Float32.(Xf) ./ 100)
-    @test eltype(descriptor(EWVolatility(; half_life = 2), rd32)) == Float32
+    @test eltype(descriptor(ExpWeightedVolatility(; half_life = 2), rd32)) == Float32
 end
 
 @testset "The default estimator states its recursion" begin
@@ -2153,8 +2172,8 @@ end
     # Each refusal names the argument the caller passed.
     @test_throws r"half_life" PortfolioOptimisers.ew_variance_estimator(0.0)
     @test_throws r"warm_up" PortfolioOptimisers.ew_variance_estimator(2.0, NaN)
-    @test_throws DomainError EWVolatility(; half_life = -1)
-    @test_throws DomainError EWDownsideVolatility(; half_life = Inf)
+    @test_throws DomainError ExpWeightedVolatility(; half_life = -1)
+    @test_throws DomainError ExpWeightedDownsideVolatility(; half_life = Inf)
 end
 
 @testset "The mean Descriptors derive their number type from the returns" begin
@@ -2162,7 +2181,7 @@ end
     Xf = [0.0 1.0; 1.0 0.0; 2.0 1.0; 0.0 0.0; 1.0 2.0]
     vol = [10.0 20.0; 30.0 40.0; 50.0 60.0; 70.0 80.0; 90.0 100.0]
     rd32 = ew_hand_panel(["adj_volume" => copy(vol)], Float32.(Xf) ./ 100)
-    @test eltype(descriptor(EWMean(; decay = 0.5, min_obs = 1), rd32)) == Float32
+    @test eltype(descriptor(ExpWeightedMean(; decay = 0.5, min_obs = 1), rd32)) == Float32
 end
 
 #=
@@ -2220,12 +2239,13 @@ and the ratios to 2.4e-16 relative, `NaN` pattern included.
            0.22572210160809567 0.18148026867742006 NaN;
            0.23131913333712348 0.18542139734412819 0.17068400926343072;
            0.2366115044956458 0.19030794817646582 0.18164273654459195]
-    @test ew_same(descriptor(EWMomentum(; half_life = 3, skip = 2, debias = nothing), rd),
-                  mom)
-    @test ew_same(descriptor(EWMomentum(; half_life = 3, skip = 0, exponentiate = true,
-                                        debias = nothing), rd), mom_exp)
-    @test ew_same(descriptor(EWShareTurnover(; half_life = 3), rd), trn)
-    @test ew_same(descriptor(EWAmihudIlliquidity(; half_life = 3), rd), ami)
+    @test ew_same(descriptor(ExpWeightedMomentum(; half_life = 3, skip = 2,
+                                                 debias = nothing), rd), mom)
+    @test ew_same(descriptor(ExpWeightedMomentum(; half_life = 3, skip = 0,
+                                                 exponentiate = true, debias = nothing),
+                             rd), mom_exp)
+    @test ew_same(descriptor(ExpWeightedShareTurnover(; half_life = 3), rd), trn)
+    @test ew_same(descriptor(ExpWeightedAmihudIlliquidity(; half_life = 3), rd), ami)
     @test ew_same(descriptor(DaysToCover(; half_life = 3), rd), dtc)
 end
 
@@ -2245,9 +2265,9 @@ end
                         "short_interest" => field(fill(5e6, T, 2))],
                        field(fill(0.01, T, 2)); amsk = amsk)
     first_out = listing + hl
-    for (de, val) in ((EWMomentum(; half_life = hl, skip = 0), log1p(0.01)),
-                      (EWShareTurnover(; half_life = hl), 1e6 / 1e8),
-                      (EWAmihudIlliquidity(; half_life = hl), 0.01 / (50.0 * 1e6)),
+    for (de, val) in ((ExpWeightedMomentum(; half_life = hl, skip = 0), log1p(0.01)),
+                      (ExpWeightedShareTurnover(; half_life = hl), 1e6 / 1e8),
+                      (ExpWeightedAmihudIlliquidity(; half_life = hl), 0.01 / (50.0 * 1e6)),
                       (DaysToCover(; half_life = hl), 5e6 / 1e6))
         D = descriptor(de, rd)
         @test all(isnan, view(D, 1:(first_out - 1), 1))
@@ -2267,30 +2287,30 @@ end
                        amsk = amsk)
     lam = PortfolioOptimisers.half_life_decay(hl)
     val = log1p(0.01)
-    D = descriptor(EWMomentum(; half_life = hl, skip = 0, debias = nothing), rd)
+    D = descriptor(ExpWeightedMomentum(; half_life = hl, skip = 0, debias = nothing), rd)
     n = [amsk[t, i] ? (i == 2 ? t : t - listing) : 0 for t in 1:T, i in 1:2]
     E = [n[t, i] >= hl ? val * (1 - lam^n[t, i]) : NaN for t in 1:T, i in 1:2]
     @test ew_same(D, E)
-    Dd = descriptor(EWMomentum(; half_life = hl, skip = 0), rd)
+    Dd = descriptor(ExpWeightedMomentum(; half_life = hl, skip = 0), rd)
     f = isfinite.(D)
     @test isequal(f, isfinite.(Dd))
     @test all(D[f] .< Dd[f])
     # A step of the carry fold reads the same rule as the batch call, to the last bit.
     rows(r, i) = PortfolioOptimisers.port_opt_view(r, i, :)
-    de = EWMean(; decay = lam, min_obs = 1, skip = 2, debias = nothing)
+    de = ExpWeightedMean(; decay = lam, min_obs = 1, skip = 2, debias = nothing)
     full = descriptor(de, rd)
     st = partial_fit!(de, rows(rd, 1:20))
     @test isequal(PortfolioOptimisers.descriptor_step(st, rows(rd, 21:T)).D, full[21:T, :])
     # The preset passes the rule to the archetype, and the division is the default.
-    @test isnothing(EWMomentum(; debias = nothing).debias)
-    @test EWMomentum().debias === ZeroStartDebias()
-    @test EWMean(; decay = lam, min_obs = 1).debias === ZeroStartDebias()
+    @test isnothing(ExpWeightedMomentum(; debias = nothing).debias)
+    @test ExpWeightedMomentum().debias === ZeroStartDebias()
+    @test ExpWeightedMean(; decay = lam, min_obs = 1).debias === ZeroStartDebias()
 end
 
 @testset "A named mean Descriptor refuses a half-life that is not positive and finite" begin
-    @test_throws r"half_life" EWMomentum(; half_life = 0)
-    @test_throws r"half_life" EWShareTurnover(; half_life = Inf)
-    @test_throws r"half_life" EWAmihudIlliquidity(; half_life = -1)
+    @test_throws r"half_life" ExpWeightedMomentum(; half_life = 0)
+    @test_throws r"half_life" ExpWeightedShareTurnover(; half_life = Inf)
+    @test_throws r"half_life" ExpWeightedAmihudIlliquidity(; half_life = -1)
     @test_throws r"half_life" DaysToCover(; half_life = NaN)
 end
 #=
@@ -2320,9 +2340,9 @@ FIVE CONVENTIONS SHAPE THE PROBES, and the first three are `test_08s_descriptors
    and an inactive observation clears the open window of the asset.
 
 THE STORED CASES ARE THE ORACLE'S OWN OUTPUT. `assets/EWMarketBeta.csv.gz`
-is `EWMarketBeta(half_life = 5, group = "industry", min_group_size = 2,
+is `ExpWeightedMarketBeta(half_life = 5, group = "industry", min_group_size = 2,
 bounds = (0.1, 0.9))`, and `assets/EWMacroSensitivity.csv.gz` is
-`EWMacroSensitivity(half_life = 5, agg_obs = 3)`. Both were produced on the panel the last
+`ExpWeightedMacroSensitivity(half_life = 5, agg_obs = 3)`. Both were produced on the panel the last
 testset rebuilds. They were chosen for the two paths the hand checks below exercise
 least: the James-Stein shrinkage under a clamped weight, and the bivariate partial beta on
 an aggregated clock.
@@ -2593,7 +2613,7 @@ end
         rdz = ewb_hand_panel(X, W; amsk = trues(4, 3), emsk = emz)
         @test_throws ArgumentError PortfolioOptimisers.market_return_series(rdz,
                                                                             "market_cap")
-        @test_throws ArgumentError descriptor(EWMarketBeta(; half_life = 1), rdz)
+        @test_throws ArgumentError descriptor(ExpWeightedMarketBeta(; half_life = 1), rdz)
     end
     @testset "A carrier with no Asset Panel raises" begin
         rdp = ReturnsResult(; nx = ["A1", "A2", "A3"], X = X)
@@ -2602,7 +2622,7 @@ end
     end
 end
 
-@testset "EW beta descriptors: EWBeta against its hand regression" begin
+@testset "EW beta descriptors: ExpWeightedBeta against its hand regression" begin
     X = [0.10 0.20 -0.05
          -0.10 0.00 0.03
          0.05 NaN 0.01
@@ -2624,13 +2644,13 @@ end
     Xm = ifelse.(amsk, X, NaN)
     decay, min_obs = exp2(-inv(2.0)), 2
     @testset "The beta is the hand regression, masked by the active mask" begin
-        D = descriptor(EWMarketBeta(; half_life = 2), rd)
+        D = descriptor(ExpWeightedMarketBeta(; half_life = 2), rd)
         B = ewb_hand_beta(Xm, rm, amsk, decay, min_obs)
         @test ewb_same(D, ifelse.(amsk, B, NaN))
         @test all(k -> !amsk[k] ? isnan(D[k]) : true, CartesianIndices(D))
     end
     @testset "A gap holds the beta, and an inactive observation resets the asset" begin
-        D = descriptor(EWMarketBeta(; half_life = 2), rd)
+        D = descriptor(ExpWeightedMarketBeta(; half_life = 2), rd)
         # Asset 2 has no return at observation 3, so it carries observation 2's beta there.
         @test D[3, 2] == D[2, 2]
         # Asset 1 leaves the universe at observation 5 and comes back at observation 6, so
@@ -2641,31 +2661,33 @@ end
     @testset "A late listing regresses its own observations alone" begin
         # Asset 3 is listed at observation 2. The market of observation 1 does not enter its
         # beta, so the beta equals the one of the panel without observation 1.
-        D = descriptor(EWMarketBeta(; half_life = 2), rd)
+        D = descriptor(ExpWeightedMarketBeta(; half_life = 2), rd)
         rdv = PortfolioOptimisers.port_opt_view(rd, 2:6, 1:3)
-        @test ewb_same(D[2:6, 3:3], descriptor(EWMarketBeta(; half_life = 2), rdv)[:, 3:3])
+        @test ewb_same(D[2:6, 3:3],
+                       descriptor(ExpWeightedMarketBeta(; half_life = 2), rdv)[:, 3:3])
     end
     @testset "The warm-up answers NaN before an asset has min_obs of its own" begin
-        D = descriptor(EWMarketBeta(; half_life = 4), rd)
+        D = descriptor(ExpWeightedMarketBeta(; half_life = 4), rd)
         @test all(isnan, D[1:3, :])
         @test isfinite(D[4, 1])
     end
     @testset "A market that does not vary over the history gives NaN" begin
         Xc = [0.01 0.01; 0.01 0.01; 0.01 0.01]
-        D = descriptor(EWMarketBeta(; half_life = 2), ewb_hand_panel(Xc, ones(3, 2)))
+        D = descriptor(ExpWeightedMarketBeta(; half_life = 2),
+                       ewb_hand_panel(Xc, ones(3, 2)))
         @test all(isnan, D)
     end
     @testset "The recursion reads the decay and the warm-up, not the half-life" begin
-        a = descriptor(EWBeta(; decay = decay, min_obs = min_obs), rd)
-        b = descriptor(EWMarketBeta(; half_life = 2), rd)
+        a = descriptor(ExpWeightedBeta(; decay = decay, min_obs = min_obs), rd)
+        b = descriptor(ExpWeightedMarketBeta(; half_life = 2), rd)
         @test isequal(a, b)
-        c = descriptor(EWBeta(; decay = decay, min_obs = 4), rd)
+        c = descriptor(ExpWeightedBeta(; decay = decay, min_obs = 4), rd)
         @test all(isnan, c[1:3, :])
     end
     @testset "Returns that overflow the moments are refused" begin
         Xo = [1e200 -1e200; -1e200 1e200; 1e200 1e200]
-        @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(EWMarketBeta(;
-                                                                                  half_life = 2),
+        @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(ExpWeightedMarketBeta(;
+                                                                                           half_life = 2),
                                                                      ewb_hand_panel(Xo,
                                                                                     ones(3,
                                                                                          2)))
@@ -2684,16 +2706,17 @@ end
     Xn = copy(X)
     Xn[:, 2] .= -1e155
     rdn = ewb_hand_panel(Xn, ones(T, 2); emsk = emsk)
-    for (de, r) in
-        ((EWVolatility(; half_life = 2), rd), (EWDownsideVolatility(; half_life = 2), rdn),
-         (EWResidualVolatility(; half_life = 2, beta_half_life = 2, beta_min_obs = 3), rd),
-         (EWResidualDownsideVolatility(; half_life = 2, beta_half_life = 2,
-                                       beta_min_obs = 3), rdn))
+    for (de, r) in ((ExpWeightedVolatility(; half_life = 2), rd),
+                    (ExpWeightedDownsideVolatility(; half_life = 2), rdn),
+                    (ExpWeightedResidualVolatility(; half_life = 2, beta_half_life = 2, beta_min_obs = 3), rd),
+                    (ExpWeightedResidualDownsideVolatility(; half_life = 2, beta_half_life = 2,
+                                                           beta_min_obs = 3), rdn))
         @test_throws r"variance of asset 2 at observation" descriptor(de, r)
         @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(de, r)
     end
     # A finite panel passes, and its warm-up stays NaN.
-    D = descriptor(EWVolatility(; half_life = 2), ewb_hand_panel(X[:, 1:1], ones(T, 1)))
+    D = descriptor(ExpWeightedVolatility(; half_life = 2),
+                   ewb_hand_panel(X[:, 1:1], ones(T, 1)))
     @test isnan(D[1, 1]) && all(isfinite, D[3:end, 1])
 end
 
@@ -2714,7 +2737,7 @@ end
     rd = ewb_hand_panel(X, W; amsk = amsk)
     rm = ewb_hand_market(X, W, amsk)
     RM = repeat(rm, 1, 2)
-    D = descriptor(EWMarketBeta(; half_life = 2, agg_obs = 3), rd)
+    D = descriptor(ExpWeightedMarketBeta(; half_life = 2, agg_obs = 3), rd)
     Xa, Ma = ewb_hand_windows([ifelse.(amsk, X, NaN), RM], amsk, 3)
     @testset "Each window averages the market over the observations of the asset" begin
         # Asset 2 misses observation 2, so its first window averages observations 1 and 3,
@@ -2847,9 +2870,9 @@ end
         end
     end
     @testset "The Descriptor shrinks each window with the hand variances" begin
-        raw = descriptor(EWMarketBeta(; half_life = 2), rd)
-        shr = descriptor(EWMarketBeta(; half_life = 2, group = "industry",
-                                      min_group_size = 2), rd)
+        raw = descriptor(ExpWeightedMarketBeta(; half_life = 2), rd)
+        shr = descriptor(ExpWeightedMarketBeta(; half_life = 2, group = "industry",
+                                               min_group_size = 2), rd)
         L = PortfolioOptimisers.cross_sectional_groups(rd.pnl, "industry")
         for t in 1:6
             s = ewb_hand_shrink(raw[t, :], ewb_hand_bev(X, rm, trues(6, 4), decay, t),
@@ -2869,7 +2892,7 @@ end
     end
 end
 
-@testset "EW beta descriptors: EWMacroSensitivity" begin
+@testset "EW beta descriptors: ExpWeightedMacroSensitivity" begin
     X = [0.10 0.20 -0.05
          -0.10 0.00 0.03
          0.05 0.02 0.01
@@ -2893,7 +2916,7 @@ end
     ref = [0.02, -0.01, 0.03, 0.00, NaN, 0.01, -0.02, 0.015]
     Xm = ifelse.(amsk, X, NaN)
     @testset "It is the partial coefficient of the hand regression" begin
-        D = descriptor(EWMacroSensitivity(; half_life = 2), rd; ref = ref)
+        D = descriptor(ExpWeightedMacroSensitivity(; half_life = 2), rd; ref = ref)
         B = ewb_hand_macro(Xm, rm, ref, amsk, exp2(-inv(2.0)), 2)
         @test ewb_same(D, ifelse.(amsk, B, NaN); rtol = 1e-9)
         # Three observations fit the intercept and the two slopes exactly, so the first
@@ -2902,12 +2925,12 @@ end
         @test isnan(D[3, 3])
     end
     @testset "A reference return that is missing leaves every asset as it was" begin
-        D = descriptor(EWMacroSensitivity(; half_life = 2), rd; ref = ref)
+        D = descriptor(ExpWeightedMacroSensitivity(; half_life = 2), rd; ref = ref)
         @test isequal(D[5, :], D[4, :])
         # A run whose fifth reference return is present differs at every later observation.
         rf = copy(ref)
         rf[5] = 0.005
-        Dn = descriptor(EWMacroSensitivity(; half_life = 2), rd; ref = rf)
+        Dn = descriptor(ExpWeightedMacroSensitivity(; half_life = 2), rd; ref = rf)
         @test !isequal(Dn[6, :], D[6, :])
     end
     @testset "A constant market is absorbed by the intercept" begin
@@ -2923,21 +2946,23 @@ end
         em[:, 3] .= false
         rdc = ewb_hand_panel(Xc, ones(5, 3); emsk = em)
         f = [0.01, -0.02, 0.015, 0.005, -0.01]
-        D = descriptor(EWMacroSensitivity(; half_life = 2), rdc; ref = f)
+        D = descriptor(ExpWeightedMacroSensitivity(; half_life = 2), rdc; ref = f)
         H, w = ewb_hand_history([f], trues(5, 3), exp2(-inv(2.0)), 5, 3)
         @test D[5, 3] ≈ ewb_wcross(f, Xc[:, 3], H, w) / ewb_wcross(f, f, H, w)
         # Two observations are enough for the slope on the reference series alone.
         @test isfinite(D[2, 3])
     end
     @testset "The reference series is required, and it is one entry per observation" begin
-        @test_throws PortfolioOptimisers.IsNothingError descriptor(EWMacroSensitivity(;
-                                                                                      half_life = 2),
+        @test_throws PortfolioOptimisers.IsNothingError descriptor(ExpWeightedMacroSensitivity(;
+                                                                                               half_life = 2),
                                                                    rd)
-        @test_throws DimensionMismatch descriptor(EWMacroSensitivity(; half_life = 2), rd;
-                                                  ref = ref[1:3])
+        @test_throws DimensionMismatch descriptor(ExpWeightedMacroSensitivity(;
+                                                                              half_life = 2),
+                                                  rd; ref = ref[1:3])
     end
     @testset "The aggregated clock averages the three series over the same observations" begin
-        D = descriptor(EWMacroSensitivity(; half_life = 2, agg_obs = 2), rd; ref = ref)
+        D = descriptor(ExpWeightedMacroSensitivity(; half_life = 2, agg_obs = 2), rd;
+                       ref = ref)
         Xa, Ma, Fa = ewb_hand_windows([Xm, repeat(rm, 1, 3), repeat(ref, 1, 3)], amsk, 2)
         # The third window holds observation 6 alone, because the reference return of
         # observation 5 is missing.
@@ -2969,58 +2994,64 @@ function ewb_macro_fixture(; T::Integer = 120, N::Integer = 10, fx = nothing)
                          E = hcat(m, f), pnl = pnl)
 end
 
-@testset "EW beta descriptors: EWMacroSensitivity reads the Exogenous Series (#1365)" begin
+@testset "EW beta descriptors: ExpWeightedMacroSensitivity reads the Exogenous Series (#1365)" begin
     PO = PortfolioOptimisers
     rd = ewb_macro_fixture()
     ref = rd.E[:, 2]
     @testset "The named column gives the partial beta of the keyword" begin
         for agg_obs in (1, 3)
-            de = EWMacroSensitivity(; series = "FX", half_life = 5, agg_obs = agg_obs)
-            dr = EWMacroSensitivity(; half_life = 5, agg_obs = agg_obs)
+            de = ExpWeightedMacroSensitivity(; series = "FX", half_life = 5,
+                                             agg_obs = agg_obs)
+            dr = ExpWeightedMacroSensitivity(; half_life = 5, agg_obs = agg_obs)
             @test isequal(descriptor(de, rd), descriptor(dr, rd; ref = ref))
         end
         # The column is found by its name, not by its place.
         rds = ReturnsResult(; nx = rd.nx, X = rd.X, ne = ["FX", "SPX"], E = rd.E[:, [2, 1]],
                             pnl = rd.pnl)
-        @test isequal(descriptor(EWMacroSensitivity(; series = "FX", half_life = 5), rds),
-                      descriptor(EWMacroSensitivity(; series = "FX", half_life = 5), rd))
+        @test isequal(descriptor(ExpWeightedMacroSensitivity(; series = "FX",
+                                                             half_life = 5), rds),
+                      descriptor(ExpWeightedMacroSensitivity(; series = "FX",
+                                                             half_life = 5), rd))
     end
     @testset "A gap in the warm-up is accepted, and the recursion skips it" begin
         # The warm-up of a half-life of 5 is more than four observations, and three of its
         # values are missing.
-        de = EWMacroSensitivity(; series = "FX", half_life = 5)
+        de = ExpWeightedMacroSensitivity(; series = "FX", half_life = 5)
         f = copy(ref)
         f[[1, 2, 4]] .= NaN
         rdg = ewb_macro_fixture(; fx = f)
         @test isequal(descriptor(de, rdg),
-                      descriptor(EWMacroSensitivity(; half_life = 5), rdg; ref = f))
-        # With agg_obs = 3, a window of the warm-up averages its finite values.
-        da = EWMacroSensitivity(; series = "FX", half_life = 5, agg_obs = 3)
-        @test isequal(descriptor(da, rdg),
-                      descriptor(EWMacroSensitivity(; half_life = 5, agg_obs = 3), rdg;
+                      descriptor(ExpWeightedMacroSensitivity(; half_life = 5), rdg;
                                  ref = f))
+        # With agg_obs = 3, a window of the warm-up averages its finite values.
+        da = ExpWeightedMacroSensitivity(; series = "FX", half_life = 5, agg_obs = 3)
+        @test isequal(descriptor(da, rdg),
+                      descriptor(ExpWeightedMacroSensitivity(; half_life = 5, agg_obs = 3),
+                                 rdg; ref = f))
         # With agg_obs = 7, the 17 complete windows end at observation 119, so the recursion
         # does not read observation 120, and a gap there is accepted.
         f = copy(ref)
         f[120] = NaN
         rdt = ewb_macro_fixture(; fx = f)
-        dt = EWMacroSensitivity(; series = "FX", half_life = 5, agg_obs = 7)
+        dt = ExpWeightedMacroSensitivity(; series = "FX", half_life = 5, agg_obs = 7)
         @test isequal(descriptor(dt, rdt),
-                      descriptor(EWMacroSensitivity(; half_life = 5, agg_obs = 7), rdt;
-                                 ref = f))
+                      descriptor(ExpWeightedMacroSensitivity(; half_life = 5, agg_obs = 7),
+                                 rdt; ref = f))
     end
     @testset "The refusals" begin
-        de = EWMacroSensitivity(; series = "FX", half_life = 5)
+        de = ExpWeightedMacroSensitivity(; series = "FX", half_life = 5)
         # Both sources of the series.
         @test_throws ArgumentError descriptor(de, rd; ref = ref)
         # Neither source.
-        @test_throws PO.IsNothingError descriptor(EWMacroSensitivity(; half_life = 5), rd)
+        @test_throws PO.IsNothingError descriptor(ExpWeightedMacroSensitivity(;
+                                                                              half_life = 5),
+                                                  rd)
         # No Exogenous Series.
         rd0 = ReturnsResult(; nx = rd.nx, X = rd.X, pnl = rd.pnl)
         @test_throws PO.IsNothingError descriptor(de, rd0)
         # A name the Exogenous Series does not hold is named in the message.
         err = try
-            descriptor(EWMacroSensitivity(; series = "JPY", half_life = 5), rd)
+            descriptor(ExpWeightedMacroSensitivity(; series = "JPY", half_life = 5), rd)
         catch e
             e
         end
@@ -3040,10 +3071,10 @@ end
         @test occursin("observation 50", err.msg)
         # With agg_obs = 3, the window of observations 49 to 51 still holds two finite
         # values, and the recursion reads their mean, so the gap is accepted.
-        da = EWMacroSensitivity(; series = "FX", half_life = 5, agg_obs = 3)
+        da = ExpWeightedMacroSensitivity(; series = "FX", half_life = 5, agg_obs = 3)
         @test isequal(descriptor(da, rdn),
-                      descriptor(EWMacroSensitivity(; half_life = 5, agg_obs = 3), rdn;
-                                 ref = f))
+                      descriptor(ExpWeightedMacroSensitivity(; half_life = 5, agg_obs = 3),
+                                 rdn; ref = f))
         # A window with no finite value is refused, and the message names the window.
         f3 = copy(ref)
         f3[49:51] .= NaN
@@ -3055,7 +3086,7 @@ end
         @test err isa PO.IsNonFiniteError
         @test occursin("observations 49 to 51", err.msg)
         # The keyword keeps the rule of the recursion: the state holds its value there.
-        D = descriptor(EWMacroSensitivity(; half_life = 5), rdn; ref = f)
+        D = descriptor(ExpWeightedMacroSensitivity(; half_life = 5), rdn; ref = f)
         @test isequal(D[50, :], D[49, :])
         # An infinite value is refused on both paths, in the warm-up too, because it is
         # not a gap.
@@ -3063,11 +3094,12 @@ end
         fi[2] = -Inf
         rdi = ewb_macro_fixture(; fx = fi)
         @test_throws PO.IsNonFiniteError descriptor(de, rdi)
-        @test_throws PO.IsNonFiniteError descriptor(EWMacroSensitivity(; half_life = 5),
+        @test_throws PO.IsNonFiniteError descriptor(ExpWeightedMacroSensitivity(;
+                                                                                half_life = 5),
                                                     rdi; ref = fi)
         # An empty name is refused by the constructor.
         err = try
-            EWMacroSensitivity(; series = "")
+            ExpWeightedMacroSensitivity(; series = "")
         catch e
             e
         end
@@ -3075,14 +3107,15 @@ end
         @test occursin("Exogenous Series", err.msg)
     end
     @testset "An observation view reads the rows of E that it keeps" begin
-        de = EWMacroSensitivity(; series = "FX", half_life = 5)
+        de = ExpWeightedMacroSensitivity(; series = "FX", half_life = 5)
         rows, cols = 21:100, [1, 3, 4, 8]
         rdv = PO.port_opt_view(rd, rows, cols)
         @test isequal(descriptor(de, rdv),
-                      descriptor(EWMacroSensitivity(; half_life = 5), rdv; ref = ref[rows]))
+                      descriptor(ExpWeightedMacroSensitivity(; half_life = 5), rdv;
+                                 ref = ref[rows]))
     end
     @testset "Inside CrossSectionalFactorPrior" begin
-        de = EWMacroSensitivity(; series = "FX", half_life = 5)
+        de = ExpWeightedMacroSensitivity(; series = "FX", half_life = 5)
         xe = CompositeExposure(; descriptors = [de], outlier = nothing, scoring = nothing,
                                family = "macro")
         # The exposure is the Descriptor of a direct call with the same series. A direct call
@@ -3096,7 +3129,9 @@ end
                                                                      vals = ones(size(rd.X)))],
                                              amsk = pnl.amsk, emsk = pnl.emsk))
         L = factor_exposure(xe, rdb)
-        @test isequal(L, descriptor(EWMacroSensitivity(; half_life = 5), rd; ref = ref))
+        @test isequal(L,
+                      descriptor(ExpWeightedMacroSensitivity(; half_life = 5), rd;
+                                 ref = ref))
         for f in (xe, ObservedExposure(; xe = xe, series = "FX"))
             pe = CrossSectionalFactorPrior(; lambda = 1,
                                            factors = ["market" => ConstantExposure(),
@@ -3112,7 +3147,7 @@ end
     end
 end
 
-@testset "EW beta descriptors: EWDownsideBeta" begin
+@testset "EW beta descriptors: ExpWeightedDownsideBeta" begin
     X = [0.10 0.20 -0.05
          -0.10 -0.02 0.03
          0.05 NaN 0.01
@@ -3130,13 +3165,13 @@ end
     Xm = ifelse.(amsk, X, NaN)
     @testset "It is the lower partial co-moment of the hand sums" begin
         for mar in (0.0, 0.001, -0.01)
-            D = descriptor(EWDownsideBeta(; half_life = 2, mar = mar), rd)
+            D = descriptor(ExpWeightedDownsideBeta(; half_life = 2, mar = mar), rd)
             B = ewb_hand_downside(Xm, rm, amsk, exp2(-inv(2.0)), 2, mar)
             @test ewb_same(D, ifelse.(amsk, B, NaN))
         end
     end
     @testset "A gap holds the beta, because both moments share the observations" begin
-        D = descriptor(EWDownsideBeta(; half_life = 2), rd)
+        D = descriptor(ExpWeightedDownsideBeta(; half_life = 2), rd)
         # Asset 2 has no return at observation 3, so neither of its moments advances there.
         @test isfinite(D[3, 2])
         @test D[3, 2] == D[2, 2]
@@ -3144,13 +3179,14 @@ end
     @testset "A market that never falls short gives NaN, because the beta has no denominator" begin
         Xp = fill(0.01, 4, 2)
         rdp = ewb_hand_panel(Xp, ones(4, 2))
-        @test all(isnan, descriptor(EWDownsideBeta(; half_life = 2, mar = 0.0), rdp))
+        @test all(isnan,
+                  descriptor(ExpWeightedDownsideBeta(; half_life = 2, mar = 0.0), rdp))
     end
     @testset "An inactive observation resets the asset" begin
         amr = trues(5, 3)
         amr[3, 1] = false
         rdr = ewb_hand_panel(X, W; amsk = amr, emsk = amr)
-        D = descriptor(EWDownsideBeta(; half_life = 2), rdr)
+        D = descriptor(ExpWeightedDownsideBeta(; half_life = 2), rdr)
         @test isnan(D[4, 1])
         B = ewb_hand_downside(ifelse.(amr, X, NaN), ewb_hand_market(X, W, amr), amr,
                               exp2(-inv(2.0)), 2, 0.0)
@@ -3158,8 +3194,8 @@ end
     end
     @testset "Returns that overflow the moments are refused" begin
         Xo = [-1e200 -1e200; -1e200 -1e200]
-        @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(EWDownsideBeta(;
-                                                                                    half_life = 2),
+        @test_throws PortfolioOptimisers.IsNonFiniteError descriptor(ExpWeightedDownsideBeta(;
+                                                                                             half_life = 2),
                                                                      ewb_hand_panel(Xo,
                                                                                     ones(2,
                                                                                          2)))
@@ -3180,7 +3216,7 @@ function PO.reads_active_mask(::DeclaredMaskAwareVariance)
     return true
 end
 
-@testset "EW beta descriptors: EWResidualVolatility" begin
+@testset "EW beta descriptors: ExpWeightedResidualVolatility" begin
     X = [0.10 0.20 -0.05
          -0.10 0.00 0.03
          0.05 NaN 0.01
@@ -3201,30 +3237,34 @@ end
     vdecay = exp2(-inv(2.0))
     B = ewb_hand_beta(Xm, rm, amsk, bdecay, 2)
     @testset "It is the volatility of the hand residuals" begin
-        D = descriptor(EWResidualVolatility(; half_life = 2, beta_half_life = 3,
-                                            beta_min_obs = 2), rd)
+        D = descriptor(ExpWeightedResidualVolatility(; half_life = 2, beta_half_life = 3,
+                                                     beta_min_obs = 2), rd)
         E = ewb_hand_residual(Xm, rm, B, amsk, vdecay, 3)
         @test ewb_same(D, ifelse.(amsk, E, NaN); rtol = 1e-10)
     end
     @testset "The downside form clips every excess above the target" begin
         for mar in (0.0, 0.001)
-            D = descriptor(EWResidualDownsideVolatility(; half_life = 2, beta_half_life = 3,
-                                                        mar = mar, beta_min_obs = 2), rd)
+            D = descriptor(ExpWeightedResidualDownsideVolatility(; half_life = 2,
+                                                                 beta_half_life = 3,
+                                                                 mar = mar,
+                                                                 beta_min_obs = 2), rd)
             E = ewb_hand_residual(Xm, rm, B, amsk, vdecay, 3; mar = mar)
             @test ewb_same(D, ifelse.(amsk, E, NaN); rtol = 1e-10)
         end
     end
     @testset "An asset that turns inactive restarts both recursions" begin
-        D = descriptor(EWResidualVolatility(; half_life = 2, beta_half_life = 3,
-                                            beta_min_obs = 2), rd)
+        D = descriptor(ExpWeightedResidualVolatility(; half_life = 2, beta_half_life = 3,
+                                                     beta_min_obs = 2), rd)
         # Asset 1 restarts at observation 5. Its beta returns at observation 6, and the
         # variance then needs three residuals, so the Descriptor returns at observation 8.
         @test all(isnan, D[4:7, 1])
         @test isfinite(D[8, 1])
     end
     @testset "A residual starts at the beta_min_obs-th valid observation" begin
-        de = EWResidualVolatility(; half_life = 2, beta_half_life = 3, beta_min_obs = 3,
-                                  ce = PortfolioOptimisers.ew_variance_estimator(2.0, 1.0))
+        de = ExpWeightedResidualVolatility(; half_life = 2, beta_half_life = 3,
+                                           beta_min_obs = 3,
+                                           ce = PortfolioOptimisers.ew_variance_estimator(2.0,
+                                                                                          1.0))
         D = descriptor(de, rd)
         @test all(isnan, D[1:2, 1])
         @test isfinite(D[3, 1])
@@ -3234,12 +3274,12 @@ end
     end
     @testset "With the defaults the first value is at observation 69" begin
         Xl = 0.01 .* randn(StableRNGs.StableRNG(2131), 80, 3)
-        D = descriptor(EWResidualVolatility(), ewb_hand_panel(Xl, ones(80, 3)))
+        D = descriptor(ExpWeightedResidualVolatility(), ewb_hand_panel(Xl, ones(80, 3)))
         @test findfirst(isfinite, D[:, 1]) == 69
     end
     @testset "The warm-up is the longer of the two half-lives" begin
-        a = EWResidualVolatility(; half_life = 2, beta_half_life = 9)
-        b = EWResidualVolatility(; half_life = 9, beta_half_life = 2)
+        a = ExpWeightedResidualVolatility(; half_life = 2, beta_half_life = 9)
+        b = ExpWeightedResidualVolatility(; half_life = 9, beta_half_life = 2)
         @test a.ce.min_obs == 9
         @test b.ce.min_obs == 9
         @test a.ce.decay ≈ exp2(-inv(2.0))
@@ -3257,9 +3297,10 @@ end
         @test E[2, 2] ≈ 0.1
     end
     @testset "A refusal names the half-life the caller passed" begin
-        @test_throws r"beta_half_life" EWResidualVolatility(; beta_half_life = Inf)
-        @test_throws r"beta_half_life" EWResidualDownsideVolatility(; beta_half_life = 0)
-        @test_throws r"half_life" EWResidualVolatility(; half_life = -1)
+        @test_throws r"beta_half_life" ExpWeightedResidualVolatility(; beta_half_life = Inf)
+        @test_throws r"beta_half_life" ExpWeightedResidualDownsideVolatility(;
+                                                                             beta_half_life = 0)
+        @test_throws r"half_life" ExpWeightedResidualVolatility(; half_life = -1)
     end
     @testset "A ce whose every window holds the warm-up is refused, and every other one answers" begin
         # The residual of every asset is `NaN` until its beta exists. A plain estimator
@@ -3275,22 +3316,26 @@ end
                    StatsBase.SimpleCovariance(),
                    WindowedCovariance(; ce = StatsBase.SimpleCovariance()),
                    PortfolioOptimisersCovariance(; ce = StatsBase.SimpleCovariance()))
-            @test_throws ArgumentError EWResidualVolatility(; ce = ce)
-            @test_throws r"not mask-aware" EWResidualDownsideVolatility(; ce = ce)
+            @test_throws ArgumentError ExpWeightedResidualVolatility(; ce = ce)
+            @test_throws r"not mask-aware" ExpWeightedResidualDownsideVolatility(; ce = ce)
         end
         # An index window is admitted from the first observation past the warm-up.
-        @test_throws r"not mask-aware" EWResidualVolatility(;
-                                                            ce = WindowedVariance(;
-                                                                                  window = collect(2:40)),
-                                                            beta_min_obs = 3)
-        @test EWResidualVolatility(; ce = WindowedVariance(; window = collect(3:40)),
-                                   beta_min_obs = 3) isa EWResidualVolatility
-        @test EWResidualVolatility(; ce = WindowedVariance(; window = collect(2:40)),
-                                   beta_min_obs = 1) isa EWResidualVolatility
-        @test_throws r"not mask-aware" EWResidualVolatility(;
-                                                            ce = WindowedVariance(;
-                                                                                  window = collect(1:40)),
-                                                            beta_min_obs = 1)
+        @test_throws r"not mask-aware" ExpWeightedResidualVolatility(;
+                                                                     ce = WindowedVariance(;
+                                                                                           window = collect(2:40)),
+                                                                     beta_min_obs = 3)
+        @test ExpWeightedResidualVolatility(;
+                                            ce = WindowedVariance(; window = collect(3:40)),
+                                            beta_min_obs = 3) isa
+              ExpWeightedResidualVolatility
+        @test ExpWeightedResidualVolatility(;
+                                            ce = WindowedVariance(; window = collect(2:40)),
+                                            beta_min_obs = 1) isa
+              ExpWeightedResidualVolatility
+        @test_throws r"not mask-aware" ExpWeightedResidualVolatility(;
+                                                                     ce = WindowedVariance(;
+                                                                                           window = collect(1:40)),
+                                                                     beta_min_obs = 1)
         pol = CoveragePolicy()
         Xl = 0.01 .* randn(StableRNGs.StableRNG(2223), 40, 3)
         rdl = ewb_hand_panel(Xl, ones(40, 3))
@@ -3306,91 +3351,99 @@ end
                    PortfolioOptimisersCovariance(; ce = ExpWeightedCovariance(; min_obs = 3),
                                                  mp = pnone),
                    PortfolioOptimisersCovariance(; ce = WindowedCovariance(; window = 4), mp = pnone))
-            D = descriptor(EWResidualVolatility(; half_life = 2, beta_half_life = 3,
-                                                beta_min_obs = 2, ce = ce), rdl)
+            D = descriptor(ExpWeightedResidualVolatility(; half_life = 2,
+                                                         beta_half_life = 3,
+                                                         beta_min_obs = 2, ce = ce), rdl)
             @test all(isnan, D[1:2, :])
             @test all(isfinite, D[5:end, :])
         end
         # A type of the user is admitted by a method of `reads_active_mask`, and
         # its own panel method then gives the series.
-        @test_throws r"adds a method of `PortfolioOptimisers.reads_active_mask`" EWResidualVolatility(;
-                                                                                                      ce = UndeclaredMaskAwareVariance())
+        @test_throws r"adds a method of `PortfolioOptimisers.reads_active_mask`" ExpWeightedResidualVolatility(;
+                                                                                                               ce = UndeclaredMaskAwareVariance())
         kw = (; half_life = 2, beta_half_life = 3, beta_min_obs = 2)
-        D = descriptor(EWResidualVolatility(; kw..., ce = DeclaredMaskAwareVariance()), rdl)
-        Dref = descriptor(EWResidualVolatility(; kw...,
-                                               ce = ExpWeightedVariance(; min_obs = 3)),
+        D = descriptor(ExpWeightedResidualVolatility(; kw...,
+                                                     ce = DeclaredMaskAwareVariance()), rdl)
+        Dref = descriptor(ExpWeightedResidualVolatility(; kw...,
+                                                        ce = ExpWeightedVariance(;
+                                                                                 min_obs = 3)),
                           rdl)
         @test count(isfinite, D) > 0
         @test isequal(D, Dref)
         # The window of four rows holds the residual of row 1, which is `NaN`, until row 5.
-        D = descriptor(EWResidualVolatility(; half_life = 2, beta_half_life = 3,
-                                            beta_min_obs = 2,
-                                            ce = WindowedVariance(; window = 4)), rdl)
+        D = descriptor(ExpWeightedResidualVolatility(; half_life = 2, beta_half_life = 3,
+                                                     beta_min_obs = 2,
+                                                     ce = WindowedVariance(; window = 4)),
+                       rdl)
         @test all(isnan, D[1:4, :])
     end
 end
 
 @testset "EW beta descriptors: constructors and their refusals" begin
     @testset "Every archetype refuses a decay outside the open unit interval" begin
-        for f in
-            (d -> EWBeta(; decay = d, min_obs = 2), d -> EWMacroSensitivity(; decay = d),
-             d -> EWDownsideBeta(; decay = d), d -> EWResidualVolatility(; beta_decay = d))
+        for f in (d -> ExpWeightedBeta(; decay = d, min_obs = 2),
+                  d -> ExpWeightedMacroSensitivity(; decay = d),
+                  d -> ExpWeightedDownsideBeta(; decay = d),
+                  d -> ExpWeightedResidualVolatility(; beta_decay = d))
             @test_throws DomainError f(0.0)
             @test_throws DomainError f(1.0)
             @test_throws DomainError f(-0.5)
         end
     end
     @testset "Every archetype refuses a warm-up or a group size below one" begin
-        @test_throws DomainError EWBeta(; decay = 0.5, min_obs = 0)
-        @test_throws DomainError EWBeta(; decay = 0.5, min_obs = 2, min_group_size = 0)
-        @test_throws DomainError EWMacroSensitivity(; min_obs = 0)
-        @test_throws DomainError EWDownsideBeta(; min_obs = 0)
-        @test_throws DomainError EWResidualVolatility(; beta_min_obs = 0)
-        @test EWResidualVolatility().beta_min_obs == 10
-        @test EWResidualDownsideVolatility(; beta_min_obs = 4).beta_min_obs == 4
+        @test_throws DomainError ExpWeightedBeta(; decay = 0.5, min_obs = 0)
+        @test_throws DomainError ExpWeightedBeta(; decay = 0.5, min_obs = 2,
+                                                 min_group_size = 0)
+        @test_throws DomainError ExpWeightedMacroSensitivity(; min_obs = 0)
+        @test_throws DomainError ExpWeightedDownsideBeta(; min_obs = 0)
+        @test_throws DomainError ExpWeightedResidualVolatility(; beta_min_obs = 0)
+        @test ExpWeightedResidualVolatility().beta_min_obs == 10
+        @test ExpWeightedResidualDownsideVolatility(; beta_min_obs = 4).beta_min_obs == 4
     end
     @testset "The aggregation period is at least one observation" begin
-        @test_throws DomainError EWBeta(; decay = 0.5, min_obs = 2, agg_obs = 0)
-        @test_throws DomainError EWMacroSensitivity(; agg_obs = -1)
-        @test EWBeta(; decay = 0.5, min_obs = 2, agg_obs = 1).agg_obs == 1
+        @test_throws DomainError ExpWeightedBeta(; decay = 0.5, min_obs = 2, agg_obs = 0)
+        @test_throws DomainError ExpWeightedMacroSensitivity(; agg_obs = -1)
+        @test ExpWeightedBeta(; decay = 0.5, min_obs = 2, agg_obs = 1).agg_obs == 1
     end
     @testset "The shrinkage bounds are ordered and lie in the unit interval" begin
         for b in ((-0.1, 1.0), (0.0, 1.1), (0.7, 0.3))
-            @test_throws DomainError EWBeta(; decay = 0.5, min_obs = 2, bounds = b)
+            @test_throws DomainError ExpWeightedBeta(; decay = 0.5, min_obs = 2, bounds = b)
         end
-        @test EWBeta(; decay = 0.5, min_obs = 2, bounds = (0.1, 0.9)).bounds == (0.1, 0.9)
+        @test ExpWeightedBeta(; decay = 0.5, min_obs = 2, bounds = (0.1, 0.9)).bounds ==
+              (0.1, 0.9)
     end
     @testset "A minimum acceptable return must be finite" begin
-        @test_throws DomainError EWDownsideBeta(; mar = NaN)
-        @test_throws DomainError EWResidualVolatility(; mar = Inf)
+        @test_throws DomainError ExpWeightedDownsideBeta(; mar = NaN)
+        @test_throws DomainError ExpWeightedResidualVolatility(; mar = Inf)
     end
     @testset "The capitalisation Panel Field is named, and its name is not empty" begin
-        @test_throws PortfolioOptimisers.IsEmptyError EWBeta(; decay = 0.5, min_obs = 2,
-                                                             mcap = "")
-        @test EWMarketBeta(; mcap = "cap").mcap == "cap"
-        @test EWDownsideBeta(; mcap = "cap").mcap == "cap"
-        @test EWMacroSensitivity(; mcap = "cap").mcap == "cap"
-        @test EWResidualVolatility(; mcap = "cap").mcap == "cap"
+        @test_throws PortfolioOptimisers.IsEmptyError ExpWeightedBeta(; decay = 0.5,
+                                                                      min_obs = 2,
+                                                                      mcap = "")
+        @test ExpWeightedMarketBeta(; mcap = "cap").mcap == "cap"
+        @test ExpWeightedDownsideBeta(; mcap = "cap").mcap == "cap"
+        @test ExpWeightedMacroSensitivity(; mcap = "cap").mcap == "cap"
+        @test ExpWeightedResidualVolatility(; mcap = "cap").mcap == "cap"
     end
     @testset "A named constructor fixes the defaults its half-life converts to" begin
-        @test EWMarketBeta().decay ≈ exp2(-inv(60.0))
-        @test EWMarketBeta().min_obs == 60
-        @test EWMacroSensitivity().decay ≈ exp2(-inv(60.0))
-        @test EWDownsideBeta().decay ≈ exp2(-inv(60.0))
-        @test EWDownsideBeta().mar == 0.0
-        @test EWResidualVolatility().ce.decay ≈ exp2(-inv(40.0))
-        @test EWResidualVolatility().ce.min_obs == 60
-        @test EWResidualVolatility().beta_decay ≈ exp2(-inv(60.0))
-        @test isa(EWResidualVolatility().alg, FullMoment)
-        @test isa(EWResidualDownsideVolatility().alg, SemiMoment)
+        @test ExpWeightedMarketBeta().decay ≈ exp2(-inv(60.0))
+        @test ExpWeightedMarketBeta().min_obs == 60
+        @test ExpWeightedMacroSensitivity().decay ≈ exp2(-inv(60.0))
+        @test ExpWeightedDownsideBeta().decay ≈ exp2(-inv(60.0))
+        @test ExpWeightedDownsideBeta().mar == 0.0
+        @test ExpWeightedResidualVolatility().ce.decay ≈ exp2(-inv(40.0))
+        @test ExpWeightedResidualVolatility().ce.min_obs == 60
+        @test ExpWeightedResidualVolatility().beta_decay ≈ exp2(-inv(60.0))
+        @test isa(ExpWeightedResidualVolatility().alg, FullMoment)
+        @test isa(ExpWeightedResidualDownsideVolatility().alg, SemiMoment)
         # A value passed for a converted field is used as it stands.
-        @test EWMarketBeta(; half_life = 2, decay = 0.9).decay == 0.9
-        @test EWMarketBeta(; half_life = 2, min_obs = 7).min_obs == 7
+        @test ExpWeightedMarketBeta(; half_life = 2, decay = 0.9).decay == 0.9
+        @test ExpWeightedMarketBeta(; half_life = 2, min_obs = 7).min_obs == 7
     end
     @testset "Every member is a Descriptor Estimator" begin
-        for de in
-            (EWMarketBeta(), EWMacroSensitivity(), EWDownsideBeta(), EWResidualVolatility(),
-             EWResidualDownsideVolatility())
+        for de in (ExpWeightedMarketBeta(), ExpWeightedMacroSensitivity(),
+                   ExpWeightedDownsideBeta(), ExpWeightedResidualVolatility(),
+                   ExpWeightedResidualDownsideVolatility())
             @test isa(de, PortfolioOptimisers.AbstractDescriptorEstimator)
         end
     end
@@ -3423,42 +3476,44 @@ end
     ref[8] = NaN
     ref[123] = NaN
     @testset "Shape, the inactive fill, and finite-or-NaN everywhere" begin
-        des = ("EWMarketBeta" => EWMarketBeta(; half_life = 5),
-               "EWDownsideBeta" => EWDownsideBeta(; half_life = 5),
-               "EWResidualVolatility" =>
-                   EWResidualVolatility(; half_life = 5, beta_half_life = 8),
-               "EWResidualDownsideVolatility" =>
-                   EWResidualDownsideVolatility(; half_life = 5, beta_half_life = 8))
+        des = ("ExpWeightedMarketBeta" => ExpWeightedMarketBeta(; half_life = 5),
+               "ExpWeightedDownsideBeta" => ExpWeightedDownsideBeta(; half_life = 5),
+               "ExpWeightedResidualVolatility" =>
+                   ExpWeightedResidualVolatility(; half_life = 5, beta_half_life = 8),
+               "ExpWeightedResidualDownsideVolatility" =>
+                   ExpWeightedResidualDownsideVolatility(; half_life = 5,
+                                                         beta_half_life = 8))
         for (name, de) in des
             D = descriptor(de, rd)
             @test size(D) == (T, N)
             @test all(k -> amsk[k] || isnan(D[k]), CartesianIndices(D))
             @test all(d -> isfinite(d) || isnan(d), D)
         end
-        Dm = descriptor(EWMacroSensitivity(; half_life = 5), rd; ref = ref)
+        Dm = descriptor(ExpWeightedMacroSensitivity(; half_life = 5), rd; ref = ref)
         @test size(Dm) == (T, N)
         @test all(k -> amsk[k] || isnan(Dm[k]), CartesianIndices(Dm))
     end
     @testset "The shrunk beta matches the stored case cell by cell" begin
-        D = descriptor(EWMarketBeta(; half_life = 5, group = "industry", min_group_size = 2,
-                                    bounds = (0.1, 0.9)), rd)
+        D = descriptor(ExpWeightedMarketBeta(; half_life = 5, group = "industry",
+                                             min_group_size = 2, bounds = (0.1, 0.9)), rd)
         E = Matrix(CSV.read(joinpath(@__DIR__, "assets/EWMarketBeta.csv.gz"), DataFrame))
         # rtol = 1e-12 cell by cell; measured maxrel 1.6e-13 (#2132).
-        @test parity_compare(D, E; name = "EWMarketBeta").ok
+        @test parity_compare(D, E; name = "ExpWeightedMarketBeta").ok
     end
     @testset "The aggregated macro sensitivity matches the stored case cell by cell" begin
-        D = descriptor(EWMacroSensitivity(; half_life = 5, agg_obs = 3), rd; ref = ref)
+        D = descriptor(ExpWeightedMacroSensitivity(; half_life = 5, agg_obs = 3), rd;
+                       ref = ref)
         E = Matrix(CSV.read(joinpath(@__DIR__, "assets/EWMacroSensitivity.csv.gz"),
                             DataFrame))
         # rtol = 1e-12 cell by cell; measured maxrel 6.1e-14 (#2132).
-        @test parity_compare(D, E; name = "EWMacroSensitivity").ok
+        @test parity_compare(D, E; name = "ExpWeightedMacroSensitivity").ok
         # The same series named in the Exogenous Series gives the same case (#1365). Its
         # gap at observation 123 falls in a window that holds two finite values.
         rde = ReturnsResult(; nx = rd.nx, X = rd.X, ne = ["FX"], E = reshape(ref, :, 1),
                             pnl = rd.pnl)
-        Ds = descriptor(EWMacroSensitivity(; series = "FX", half_life = 5, agg_obs = 3),
-                        rde)
-        @test parity_compare(Ds, E; name = "EWMacroSensitivity series").ok
+        Ds = descriptor(ExpWeightedMacroSensitivity(; series = "FX", half_life = 5,
+                                                    agg_obs = 3), rde)
+        @test parity_compare(Ds, E; name = "ExpWeightedMacroSensitivity series").ok
     end
 end
 
@@ -3501,8 +3556,9 @@ end
              2.0 1.0 1.0 3.0]
         ind = repeat(["a" "a" "b" "b"], 10, 1)
         rd = ewb_hand_panel(X, W; industry = ind)
-        D = descriptor(EWMarketBeta(; half_life = 2, agg_obs = 2, group = "industry",
-                                    min_group_size = 2, bounds = (0.1, 0.9)), rd)
+        D = descriptor(ExpWeightedMarketBeta(; half_life = 2, agg_obs = 2,
+                                             group = "industry", min_group_size = 2,
+                                             bounds = (0.1, 0.9)), rd)
         decay = exp2(-inv(2.0))
         rm = ewb_hand_market(X, W, trues(10, 4))
         # Each window is the mean of the observations of its asset, and so is its market.

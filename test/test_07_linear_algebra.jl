@@ -7,7 +7,7 @@ struct ShapeOnlyProbe <: PortfolioOptimisers.AbstractMatrixProcessingEstimator e
 function PortfolioOptimisers.assert_shape_only_matrix_processing(::ShapeOnlyProbe)
     return nothing
 end
-struct Card7Posdef <: PortfolioOptimisers.AbstractPosdefEstimator end
+struct Card7Posdef <: PortfolioOptimisers.AbstractPositiveDefiniteEstimator end
 function PortfolioOptimisers.posdef!(::Card7Posdef, X::AbstractMatrix)
     X .= (X .+ transpose(X)) ./ 2
     return X
@@ -87,9 +87,9 @@ end
         sigma1 = cov(X)
         sigma2 = copy(sigma1)
         sigma3 = copy(sigma1)
-        sigma4 = posdef(Posdef(), sigma1)
+        sigma4 = posdef(PositiveDefinite(), sigma1)
 
-        posdef!(Posdef(), sigma1)
+        posdef!(PositiveDefinite(), sigma1)
         @test LinearAlgebra.isposdef(sigma1)
         @test sigma4 == sigma1
 
@@ -389,7 +389,7 @@ end
                 Xw .-= v[k] * V[:, k] * transpose(V[:, k])
             end
             Xw .= StatsBase.cov2cor(Xw)
-            PortfolioOptimisers.posdef!(Posdef(), Xw)
+            PortfolioOptimisers.posdef!(PositiveDefinite(), Xw)
             iscov && StatsBase.cor2cov!(Xw, s)
             return Xw
         end
@@ -474,8 +474,8 @@ end
     @testset "Ticket 1506: a repair refuses a result that is not PSD, and returns one that is" begin
         # The stub leaves the indefinite matrix as it is, so the repair cannot return it.
         X = [1.0 2.0; 2.0 1.0]
-        est = Posdef(; alg = Ticket447Stub(), kwargs = (; ensure_pd = false))
-        @test_throws PosdefRepairError posdef!(est, copy(X))
+        est = PositiveDefinite(; alg = Ticket447Stub(), kwargs = (; ensure_pd = false))
+        @test_throws PositiveDefiniteRepairError posdef!(est, copy(X))
         err = try
             posdef!(est, copy(X))
         catch e
@@ -484,9 +484,9 @@ end
         # The message names the algorithm, the tolerance and the smallest eigenvalue, -1.
         @test occursin("Ticket447Stub", err.msg)
         @test occursin("but it is -1.0", err.msg)
-        @test_throws PosdefRepairError PortfolioOptimisers.assert_posdef_repair(Ticket447Stub(),
-                                                                                [1.0 NaN;
-                                                                                 NaN 1.0])
+        @test_throws PositiveDefiniteRepairError PortfolioOptimisers.assert_posdef_repair(Ticket447Stub(),
+                                                                                          [1.0 NaN;
+                                                                                           NaN 1.0])
         # A singular PSD result is a valid covariance, though `isposdef` is false on it. The
         # stub returns its input, so the generic arm meets the singular result itself, as a
         # correlation and as a covariance, and returns it with no message.
@@ -509,26 +509,26 @@ end
              -0.8 0.0 0.9 0.0 2.0]
         @test !LinearAlgebra.isposdef(X[p, p])
         # The zero rows are the correct answer, so no warning comes for them.
-        r = @test_logs min_level = Logging.Warn posdef!(Posdef(), copy(X))
+        r = @test_logs min_level = Logging.Warn posdef!(PositiveDefinite(), copy(X))
         @test all(iszero, r[z, :])
         @test all(iszero, r[:, z])
-        @test r[p, p] == posdef!(Posdef(), X[p, p])
+        @test r[p, p] == posdef!(PositiveDefinite(), X[p, p])
         @test LinearAlgebra.isposdef(r[p, p])
         @test LinearAlgebra.diag(r)[z] == [0.0, 0.0]
         # A covariance with a zero variance and a non-zero entry in its row is not PSD, and
         # the only PSD matrix with that diagonal sets the entry to zero.
         Y = copy(X)
         Y[2, 3] = Y[3, 2] = 0.1
-        @test posdef!(Posdef(), Y) == r
+        @test posdef!(PositiveDefinite(), Y) == r
         # A matrix of zeros is PSD already in the only way it can be.
-        @test posdef!(Posdef(), zeros(3, 3)) == zeros(3, 3)
+        @test posdef!(PositiveDefinite(), zeros(3, 3)) == zeros(3, 3)
         # The test is `iszero`: a tiny variance is positive and stays in the block.
         @test PortfolioOptimisers.zero_variance_rows!([1e-34 0.0; 0.0 1.0], trues(2)) ==
               [true, true]
         # The refusal still comes when the positive block stays indefinite.
-        est = Posdef(; alg = Ticket447Stub(), kwargs = (; ensure_pd = false))
+        est = PositiveDefinite(; alg = Ticket447Stub(), kwargs = (; ensure_pd = false))
         W = [1.0 0.0 2.0; 0.0 0.0 0.0; 2.0 0.0 1.0]
-        @test_throws PosdefRepairError posdef!(est, copy(W))
+        @test_throws PositiveDefiniteRepairError posdef!(est, copy(W))
     end
     @testset "Ticket 1429: the block repair leaves a zero variance out of every step" begin
         # Denoise and Detone each convert to a correlation, so a zero variance broke them as it
@@ -538,7 +538,8 @@ end
         Xd[:, 3] .= 0.0
         S = cov(Xd)
         @test S[3, 3] == 0
-        mp = MatrixProcessing(; pdm = Posdef(), dn = Denoise(), dt = Detone(; n = 1))
+        mp = MatrixProcessing(; pdm = PositiveDefinite(), dn = Denoise(),
+                              dt = Detone(; n = 1))
         p = [1, 2, 4, 5, 6]
         byhand = matrix_processing(mp, S[p, p], Xd[:, p])
         r = PortfolioOptimisers.matrix_processing_block!(mp, copy(S), Xd)
@@ -662,8 +663,9 @@ end
         rng = StableRNG(90210)
         Xd = randn(rng, 120, 6)
         S0 = cov(Xd)
-        mp = MatrixProcessing(; pdm = Posdef(), dn = Denoise(; alg = FixedDenoise()),
-                              dt = Detone(; n = 1), alg = nothing)
+        mp = MatrixProcessing(; pdm = PositiveDefinite(),
+                              dn = Denoise(; alg = FixedDenoise()), dt = Detone(; n = 1),
+                              alg = nothing)
         T, N = size(Xd)
         byhand = copy(S0)
         posdef!(mp.pdm, byhand)
@@ -897,7 +899,7 @@ const REFX10 = Dict(:scaled =>
     @testset "construction" begin
         ce = GeodesicShrinkageCovariance()
         @test ce.ce isa Covariance
-        @test ce.pdm isa Posdef
+        @test ce.pdm isa PositiveDefinite
         @test ce.tgt isa ScaledIdentityTarget
         @test ce.alpha == 0.1
         @test GeodesicShrinkageCovariance(; alpha = 1, tgt = T3).tgt === T3
@@ -1196,7 +1198,7 @@ end
 
 #=
 Parity of map #1375 for the clipped nearest-correlation repair (#1412), the algorithm
-`ClippedNearestCorrelation` that `Posdef` takes. Every `Parity_ClippedNearestCorrelation_*` file
+`ClippedNearestCorrelation` that `PositiveDefinite` takes. Every `Parity_ClippedNearestCorrelation_*` file
 this test reads is stored with the harness of #1376: `Input` is the matrix, `Sigma` the oracle's
 repair of it. The conventions of the harness are in the comment that #1376 links; this file does
 not repeat them.
@@ -1232,7 +1234,7 @@ Julia versions of its compat bound share.
 | a constant asset | Better, #1429 |
 | a non-finite entry, a negative variance, an asymmetric input | the same refusals |
 | the symmetry test | Deliberate difference: it reads the correlation matrix, so it does not move with the units |
-| the last result that fails every acceptance | Better: it is positive semidefinite to round-off, so it returns with no message where the oracle refuses it. A result that is not raises a `PosdefRepairError` (#1506) |
+| the last result that fails every acceptance | Better: it is positive semidefinite to round-off, so it returns with no message where the oracle refuses it. A result that is not raises a `PositiveDefiniteRepairError` (#1506) |
 
 Better: the alternating projections. The oracle stops after 100 iterations and refuses the input
 when the last iterate is not positive semidefinite to round-off. The iterate has a unit diagonal
@@ -1250,7 +1252,7 @@ constant asset a zero row and column and repairs the block of positive variances
 p1412_in(case) = parity_load("ClippedNearestCorrelation", case, "Input")
 p1412_out(case) = parity_load("ClippedNearestCorrelation", case, "Sigma")
 function p1412_pdm(higham::Bool = false)
-    return Posdef(; alg = ClippedNearestCorrelation(; higham = higham))
+    return PositiveDefinite(; alg = ClippedNearestCorrelation(; higham = higham))
 end
 p1412_cor(X) = X ./ (sqrt.(diag(X)) .* transpose(sqrt.(diag(X))))
 
@@ -1280,7 +1282,7 @@ const P1412_CASES = [("Indefinite", false), ("IndefiniteHigham", true),
     @testset "the borderline input passes isposdef, and only the clip repairs it" begin
         X = p1412_in("Borderline")
         @test isposdef(X)
-        @test posdef(Posdef(), X) == X
+        @test posdef(PositiveDefinite(), X) == X
         @test eigmin(Symmetric(p1412_cor(X))) < 5e-14
         @test eigmin(Symmetric(p1412_cor(posdef(p1412_pdm(), X)))) >= 5e-14
     end
@@ -1341,20 +1343,20 @@ end
     # The symmetry test reads the correlation matrix, so a change of units does not move it.
     @test posdef(pdm, 1e-6 .* X) ≈ 1e-6 .* posdef(pdm, X) rtol = 1e-12
     @test_throws DimensionMismatch posdef(pdm, rand(2, 3))
-    @test_throws ArgumentError Posdef(; alg = ClippedNearestCorrelation(),
-                                      kwargs = (; tau = 1))
+    @test_throws ArgumentError PositiveDefinite(; alg = ClippedNearestCorrelation(),
+                                                kwargs = (; tau = 1))
     @test_throws DomainError ClippedNearestCorrelation(; tau = 0)
     @test_throws DomainError ClippedNearestCorrelation(; tau = 1)
     @test_throws DomainError ClippedNearestCorrelation(; iter = 0)
     # Newton accepts every matrix that passes isposdef, as it always did.
-    @test PortfolioOptimisers.posdef_accepts(Posdef().alg, X) == isposdef(X)
-    @test PortfolioOptimisers.posdef_accepts(Posdef().alg, p1412_in("Borderline"))
+    @test PortfolioOptimisers.posdef_accepts(PositiveDefinite().alg, X) == isposdef(X)
+    @test PortfolioOptimisers.posdef_accepts(PositiveDefinite().alg, p1412_in("Borderline"))
     @test !PortfolioOptimisers.posdef_accepts(pdm.alg, p1412_in("Borderline"))
     # ADR 0186: Newton stays the default repair, also in `f_mp` and `mp` of the cross-sectional
     # prior. Only the prior's idiosyncratic block takes the clip by default, in `pdm` (#1603).
     newton = PortfolioOptimisers.NearestCorrelationMatrix.Newton
     csp = CrossSectionalFactorPrior(; factors = ["market" => ConstantExposure()])
-    @test Posdef().alg === newton
+    @test PositiveDefinite().alg === newton
     @test csp.f_mp.pdm.alg === newton && csp.mp.pdm.alg === newton
     @test csp.pdm.alg isa ClippedNearestCorrelation
     # A zero variance is left to the zero-row rule of `posdef!`.
@@ -1363,7 +1365,7 @@ end
     # the last result fails every acceptance. The clip makes it positive semidefinite to
     # round-off: measured smallest eigenvalue -1.7e-15 against the tolerance -3.9e-13, though
     # it has no Cholesky factor. So it returns with no message, where the oracle refuses it.
-    tiny = Posdef(; alg = ClippedNearestCorrelation(; tau = 1e-300))
+    tiny = PositiveDefinite(; alg = ClippedNearestCorrelation(; tau = 1e-300))
     Xl = p1412_in("Large")
     Yl = @test_logs min_level = Logging.Warn posdef(tiny, Xl)
     @test !issuccess(cholesky(Symmetric(Yl, :L); check = false))
@@ -1378,7 +1380,7 @@ end
     # Delta = 0.05 in its example, and scales the diagonal back to one. Equation 3.3 prints the
     # result for the matrix of its Equation 2.5 to three decimals.
     R = [1.0 -0.9 -0.9; -0.9 1.0 0.3; -0.9 0.3 1.0]
-    Y = posdef(Posdef(; alg = ClippedNearestCorrelation(; tau = 0.05)), R)
+    Y = posdef(PositiveDefinite(; alg = ClippedNearestCorrelation(; tau = 0.05)), R)
     @test round.(Y; digits = 3) == [1.0 -0.781 -0.781; -0.781 1.0 0.327; -0.781 0.327 1.0]
 end
 

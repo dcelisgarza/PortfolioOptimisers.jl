@@ -613,7 +613,7 @@ Adds a programme set's risk ceilings to the model, one row block for each measur
 
 Each ceiling goes through the measure's own JuMP builder, [`set_risk_constraints!`](@ref), with the set as the [`RiskConstraintOwner`](@ref). The builder bounds each measure at its `settings.ub` through [`set_risk_upper_bound!`](@ref), and its own `# JuMP formulation` names the rows. So the set writes the rows that a JuMP optimiser writes for the same bound. A [`Variance`](@ref) takes the semidefinite formulation under the conditions that select it in a head, [`sdp_variance_flag!`](@ref): risk-contribution rows, an earlier variance with such rows on the same weights, or a semidefinite phylogeny of any block on the same weights, which phase 1 of the block marks. Otherwise it takes the second-order cone. The variance marks `variance_flag`, so a semidefinite phylogeny on the same weights adds no `p · tr(W)` penalty, as in a head.
 
-The source of the covariance matrix does not change the formulation. With a prior result, each measure is resolved against it first. Without one, every ceiling is a [`Variance`](@ref) or a [`StandardDeviation`](@ref) that holds its matrix, on a set that reads no rows, and the builder reads that matrix with `pr = nothing`.
+The source of the covariance matrix does not change the formulation. With a prior result, each measure is resolved against it first. Without one, every ceiling is a [`Variance`](@ref) or a [`StandardDeviation`](@ref) that holds its matrix, on a set that fits no prior ([`set_reads_prior`](@ref)), and the builder reads that matrix with `pr = nothing`.
 
 Under a `prefix`, the builders put their entries in that namespace. The block builder [`set_block_constraints!`](@ref) registers the head's `w` under the prefix before any builder runs. This keeps the ceiling's entries apart from the entries of the head's own measures. The lifted matrix ``\\mathbf{W}`` and the marks belong to the weights, [`weights_prefix`](@ref), so in a leader's model the ceiling, the set's phylogeny and the leader's measures read one ``\\mathbf{W}``.
 
@@ -639,10 +639,10 @@ For a vector and no prior result:
   - $(arg_dict[:model])
   - `r`: The set's risk measure, `nothing`, or a vector of measures.
   - `set`: The resolved programme Allocation Set.
-  - `pr`: The set's prior result, or `nothing` when the set reads no rows.
+  - `pr`: The set's prior result, or `nothing` when the set fits no prior.
   - `pl`: The set's resolved phylogeny constraints, or `nothing`.
   - `prefix`: The Model State namespace of the entries, `Symbol("")` on the bare projection model.
-  - `rd`: The rows of the set, or `nothing` when the set reads no rows. The builder of a range reads them to fit the uncertainty set of a tail.
+  - `rd`: The rows of the set, or `nothing` when the set fits no prior. The builder of a range reads them to fit the uncertainty set of a tail.
 
 # Returns
 
@@ -758,13 +758,13 @@ Resolves the risk-contribution rows of a [`Variance`](@ref) ceiling on a program
 
 The set resolves `r.rc` over its own `sets`, under its own `strict` flag, the same way an optimiser resolves its own rows. When there are rows, the shared builder takes the semidefinite formulation.
 
-Without a prior result the set reads no rows. [`risk_reads_rows`](@ref) sends a variance with rows to the prior, so `r.rc` is `nothing` here, and the method returns it.
+Without a prior result the set fits no prior, so no ceiling reads the rows. [`risk_reads_rows`](@ref) sends a variance with rows to the prior, so `r.rc` is `nothing` here, and the method returns it.
 
 # Arguments
 
   - `r`: The variance ceiling.
   - `set`: The programme Allocation Set.
-  - `pr`: The set's prior result, or `nothing` when the set reads no rows.
+  - `pr`: The set's prior result, or `nothing` when the set fits no prior.
 
 # Returns
 

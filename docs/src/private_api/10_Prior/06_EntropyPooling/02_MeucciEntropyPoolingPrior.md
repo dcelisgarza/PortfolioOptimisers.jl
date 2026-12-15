@@ -1,5 +1,5 @@
 ```@meta
-Description = "Meucci entropy pooling Prior, private API of PortfolioOptimisers.jl: VecMeucciEP, CvarViewSearch, ep_cvar_views_setup, ep_cvar_views_solve!, ep_prior, …"
+Description = "Meucci entropy pooling Prior, private API of PortfolioOptimisers.jl: VecMeucciEP, ConditionalValueatRiskViewSearch, ep_cvar_views_setup, …"
 ```
 
 # Meucci entropy pooling Prior: private API
@@ -8,7 +8,7 @@ Description = "Meucci entropy pooling Prior, private API of PortfolioOptimisers.
 
 ```@docs
 VecMeucciEP
-CvarViewSearch
+ConditionalValueatRiskViewSearch
 ```
 
 ## Functions

@@ -152,3 +152,52 @@ cardinality of five. With a cap of `1000`, HiGHS at its default tolerance held a
 them, at up to `1.2 %` of the book. With `100`, it held five. A presolve of the bounds and of the
 linear constraints was refused, because it costs more than that case is worth, and a stated `ss`
 solves it.
+
+## Amendment (2026-12-14)
+
+The ceiling of the ratio reads the bounds that the rows of the model state on each weight (#2802).
+A turnover constraint holds each weight within its limit of the previous weight, and the trades of
+a budget that pays costs and the weight bounds hold it in a box too. The best excess return of a
+book in that box can be far below the estimate of the ceiling. In the return form every book then
+needs a `k` above the constant, the gate rows cut each of them, and HiGHS reports the model
+infeasible, although a stated `ss` solves it. Five bonds at the rate and five equities that a
+turnover of half a percent holds at `0.005` gave a ceiling of `40.8`, where every book needs
+`k = 81.6`.
+
+- `ratio_excess_bound` gives the largest excess return of a book whose weights stay in the bounds
+  of the weight bounds, of each `Turnover` and of the trades of the budget, with a sum that meets
+  the net budget. `box_return_bound` solves that continuous knapsack with a sort and a greedy
+  fill. No book of the model earns more, because each row that the bound does not read only
+  removes books.
+- When the bound is above zero and below the estimate, the ceiling of the return form takes it in
+  place of the estimate, with the factor `10`. So the ceiling is at most ten times the smallest `k`
+  of a book in the box. In the risk form the risk of the book sets `k`, and the bound lifts the
+  ceiling to `1000` times the ceiling of a broad book at most, the cap that the estimate of the
+  risk form already holds. A bound at or above the estimate, at or below zero, or a box with no
+  bound changes no bit of the ceiling.
+
+This is not the presolve of the bounds and of the linear constraints that the amendment of
+2026-12-11 refused, as the maintainer ruled on 2026-12-14 (#2802). It solves no model: it reads the boxes that the rows state on each weight and
+the budget, and it costs one sort of the returns. It reads no linear constraint, so the case of a
+linear constraint that holds the book in the asset of the smallest return keeps the clause of that
+amendment. It changes the ceiling only when the box proves that every book needs a larger `k`,
+where the solve fails for certain or cuts the book. With a fee and a variance, the same box held
+`k` at the default ceiling of `70.7`, where the book needs `129`. The bound lifts that ceiling to
+`816`, and the ratio matches the one at `ss = 1e4` within one part in a million, so the estimate of the risk
+form needs no change.
+
+The ceiling is computed only on the path that reads it, as the maintainer ruled on 2026-12-14
+(#2802): "the cost should only be paid when the default is needed". Before, the head of a ratio,
+and the head of a `RiskBudgeting`, registered `k_ceil` for each model, also for a model with no
+gate or with a stated `ss`. Now the head builds the inputs of the ceiling, a `ScaleCeiling` that
+holds the head, its resolved bundle and, for a `RiskBudgeting`, its resolved budget.
+`assemble_jump_model!` passes them, as the keyword `kc`, to `set_block_constraints!`. A block
+whose `ss` is `nothing` gives them to its mixed-integer builders in the slot `ss`, and the factor
+phylogeny of a `FactorRiskContribution` gets them the same way. `get_mip_ss` is the one reader of
+the ceiling. For a model with a variable `k` it calls `model_scale_ceiling!`, which computes the
+ceiling with `scale_ceiling`, which dispatches on the head, on the first read, registers it under `:k_ceil`, and gives the same
+number to each later gate. A model with no gate, a stated `ss`, or a constant `k` never computes
+it. The inputs are arguments of the builders, not a hidden context, and the model holds a number,
+not a closure. A ratio model of 200 assets with no gate or with a stated `ss` skips the 12 µs and
+the 3.6 kB of the ceiling, and allocates 1.8 kB less than before. The ceiling of a model with no
+turnover is the same number, bit for bit.

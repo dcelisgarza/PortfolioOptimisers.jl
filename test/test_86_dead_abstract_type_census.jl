@@ -93,7 +93,7 @@ end
         :AbstractRegressionEstimator => "ADR 0103, the umbrella of the regression estimators",
         :AbstractRegressionResult => "ADR 0103, the umbrella of the regression results",
         :BaseJuMPOptimisationResult => "ADR 0011, a second JuMP optimisation result beside `JuMPOptimisationResult`",
-        :HierarchicalScalariser => "ADR 0052, the max and sum scalarisers beside `MinScalariser`",
+        :HierarchicalScalariser => "ADR 0052, the max and sum scalarisers beside `MinimumScalariser`",
         :NonOptimisationCrossValidationEstimator => "ADR 0143, the family of the cross-validation estimators that are not optimisers",
         :MomentMeasureAlgorithm => "ADR 0222, the umbrella of the low- and high-order moment algorithms, kept by default after #2089 removed its one dispatch, a `factory` leaf",
         # Private types that a verdict of the map #1852 kept (ADR 0222).

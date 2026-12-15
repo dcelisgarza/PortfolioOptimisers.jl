@@ -275,9 +275,11 @@ objs = [MinimumRisk(), MaximumUtility(), MaximumRatio(; rf = rf)]
 rets = [ArithmeticReturn(), LogarithmicReturn()]
 rs = [StandardDeviation(), Variance(), UncertaintySetVariance(; ucs = ucs1),
       UncertaintySetVariance(; ucs = ucs2), LowOrderMoment(),
-      LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpr())),
+      LowOrderMoment(;
+                     alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpression())),
       LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment())),
-      LowOrderMoment(; alg = SecondMoment(; alg1 = FullMoment(), alg2 = SOCRiskExpr())),
+      LowOrderMoment(;
+                     alg = SecondMoment(; alg1 = FullMoment(), alg2 = SOCRiskExpression())),
       LowOrderMoment(; alg = SecondMoment()),
       LowOrderMoment(; alg = MeanAbsoluteDeviation()), WorstRealisation(), Range(),
       ConditionalValueatRisk(), ConditionalValueatRiskRange(), EntropicValueatRisk(),
@@ -287,7 +289,7 @@ rs = [StandardDeviation(), Variance(), UncertaintySetVariance(; ucs = ucs1),
       OrderedWeightsArray(; alg = ExactOrderedWeightsArray()), OrderedWeightsArray(),
       OrderedWeightsArrayRange(; alg = ExactOrderedWeightsArray()),
       OrderedWeightsArrayRange(), NegativeSkewness(),
-      NegativeSkewness(; alg = SquaredSOCRiskExpr()),
+      NegativeSkewness(; alg = SquaredSOCRiskExpression()),
       DistributionallyRobustConditionalValueatRisk(),
       ValueatRisk(; alg = DistributionValueatRisk()),
       DistributionallyRobustConditionalValueatRiskRange(),
@@ -400,8 +402,6 @@ function mr_block1(idx)
             5e-2
         elseif i in (6, 132, 196, 208, 234, 269, 281)
             1e-4
-        elseif i == 210
-            1e-1
         elseif i == 240
             0.25
         else
@@ -410,7 +410,9 @@ function mr_block1(idx)
         # #1280: Clarabel stops these two `LogarithmicReturn` ratios at ALMOST_OPTIMAL, and
         # any change of 1e-8 or more to the floor on `k` moves where it stops. The weights move
         # by up to 7.7e-2 and the ratio by up to 9.5e-3, so compare the ratio it maximises.
-        if i in (246, 282)
+        # 210 is the same case for the robust CVaR range: its compact form (#2778) moves the
+        # weights by 1.2e-1 and the ratio by 3.1e-3.
+        if i in (210, 246, 282)
             rkf = factory(r, pr, slv)
             @test isapprox(expected_ratio(rkf, ret, res.w, pr; rf = rf),
                            expected_ratio(rkf, ret, df[!, i], pr; rf = rf); rtol = 2e-2)
@@ -427,19 +429,22 @@ function mr_block1(idx)
             rtd = zero(eltype(rd.X))
             rk = expected_risk(factory(r, pr, slv), res.w, rd.X)
             rt = expected_return(ret, res.w, pr)
-            if i in (23, 24, 174, 209)
+            # #2781: the robust measures under an arithmetic return (197, 209, 239) need no
+            # slack, because their functor gives the value of their JuMP expression. Under a
+            # logarithmic return (198, 210, 240), Clarabel fails the exponential-cone solve
+            # with a bound at the optimum, and the weights come back `NaN`, so those keep the
+            # slack that they had before.
+            if i in (23, 24, 174)
                 rkd = 7.5e-1 * rk
-            elseif i == 197
-                rkd = 8e-1 * rk
             elseif i == 198
                 rkd = rk
                 rtd = rt
             elseif i == 210
-                rkd = 8e-1 * rk
+                # `rk` is the plain CVaR range of the robust measure (#2781). The robust
+                # minimum risk is 1.78 to 1.81 `rk` on this sample, so the bound takes
+                # 2 `rk`.
+                rkd = rk
                 rtd = 9e-1 * rt
-            elseif i == 239
-                rkd = 7.5e-1 * rk
-                # rtd = 1e-6 * rt
             elseif i == 240
                 i += 1
                 continue
@@ -566,6 +571,27 @@ function mr_block2(idx)
                 println("ratio: $ratio")
                 println("ref:   $ref")
                 find_tol(ratio, ref)
+            end
+            @test success
+        elseif i in (33, 35, 40)
+            # 33, 35 and 40 are the robust CVaR, the robust CVaR range and the robust CDaR. The
+            # benchmark risk `rb` is the robust value at `w0` (#2781), and each portfolio that
+            # the solver reaches lies below it, so the one-sided tracking relaxation
+            # `k max(0, R(w) - rb)` of the model is zero on a set of portfolios. The optimum is
+            # not unique, and the form of the model picks the point: the compact form of #2778
+            # moves the weights by up to 6.3e-2 from those of the cone form, and the ratio of
+            # the functor by up to a factor of two (40). So compare what the optimum is: a
+            # model risk of zero (1.3e-10 to 2.4e-9 measured, in both forms), at weights whose
+            # robust risk lies below `rb`. A failure prints both numbers.
+            rr = PortfolioOptimisers.factory(r, mr_prior(), slv)
+            rb = PortfolioOptimisers.expected_risk(rr, collect(w0), mr_prior().X)
+            rk = PortfolioOptimisers.expected_risk(rr, res.w, mr_prior().X)
+            mrisk = JuMP.value(res.model[:risk])
+            success = mrisk <= 1e-8 && rk < rb
+            if !success
+                println("Counter: $i")
+                println("model risk: $mrisk")
+                println("R(w) - rb: $(rk - rb)")
             end
             @test success
         elseif i != 42
@@ -708,7 +734,8 @@ end
 function mr_block5(cases = 1:6)
     r = VarianceSkewKurtosis(;
                              sk = Skewness(;
-                                           settings = MaxRiskMeasureSettings(; scale = 2)),
+                                           settings = MaximisationRiskMeasureSettings(;
+                                                                                      scale = 2)),
                              kt = Kurtosis(; settings = RiskMeasureSettings(; scale = 3)))
     df = CSV.read(joinpath(@__DIR__, "./assets/MeanRiskVarianceSkewKurtosis.csv.gz"),
                   DataFrame)

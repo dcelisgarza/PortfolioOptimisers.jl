@@ -80,7 +80,7 @@ const PO = PortfolioOptimisers
 
     @testset "Every clustering and network consumer is reachable" begin
         # `cor_and_dist`: hierarchical, non-hierarchical, DBHT.
-        for alg in (HClustAlgorithm(), KMeansAlgorithm(), DBHT())
+        for alg in (HierarchicalClusteringAlgorithm(), KMeansAlgorithm(), DBHT())
             cle = ClustersEstimator(; de = fde, alg = alg)
             clr = clusterise(cle, rd)
             @test clr.D == distance(fde, Zd)

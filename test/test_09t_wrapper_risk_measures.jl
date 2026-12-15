@@ -122,8 +122,9 @@ end
         # minimum of the pair is zero and HRP divides zero by zero.
         @test iszero(PO.unitary_expected_risks(NoRisk(), _X607))
         @test iszero(expected_risk([NoRisk(), Variance()], _w607, _pr607;
-                                   sca = MinScalariser()))
-        @test expected_risk([NoRisk(), Variance()], _w607, _pr607; sca = MaxScalariser()) ==
+                                   sca = MinimumScalariser()))
+        @test expected_risk([NoRisk(), Variance()], _w607, _pr607;
+                            sca = MaximumScalariser()) ==
               expected_risk(Variance(), _w607, _pr607)
     end
 
@@ -131,7 +132,7 @@ end
         sd, cv = StandardDeviation(), ConditionalValueatRisk()
         @test expected_risk(RiskRatio(; r1 = sd, r2 = cv), _w607, _pr607) ==
               expected_risk(sd, _w607, _pr607) / expected_risk(cv, _w607, _pr607)
-        r = NonOptimisationRiskRatio(; r1 = [sd, cv], sca1 = MaxScalariser(),
+        r = NonOptimisationRiskRatio(; r1 = [sd, cv], sca1 = MaximumScalariser(),
                                      r2 = [Variance(), WorstRealisation()],
                                      sca2 = SumScalariser())
         @test expected_risk(r, _w607, _pr607) ≈
@@ -167,8 +168,9 @@ end
                                                       settings = RiskMeasureSettings(;
                                                                                      scale = 7.0)))
         @test expected_risk(sides, _w607, _pr607) == rk
-        for (sca, agg) in ((nothing, vk + 2.5 * rk), (MaxScalariser(), max(vk, 2.5 * rk)),
-                           (MinScalariser(), min(vk, 2.5 * rk)))
+        for (sca, agg) in
+            ((nothing, vk + 2.5 * rk), (MaximumScalariser(), max(vk, 2.5 * rk)),
+             (MinimumScalariser(), min(vk, 2.5 * rk)))
             @test expected_risk([v, rr], _w607, _pr607; sca = sca) ≈ agg
             # The vector form of the gradient is the one of the scalarised value.
             g = risk_gradient([v, rr], _w607, _pr607; sca = sca)
@@ -195,7 +197,7 @@ end
                             r1 = v, r2 = cv)
             @test isapprox(f([v, big]), f(rr); rtol = 1e-8)
             @test f([v, zro]) ≈ f(v)
-            @test f([v, big], MaxScalariser()) ≈ f(rr)
+            @test f([v, big], MaximumScalariser()) ≈ f(rr)
             @test !isapprox(f([v, rr]), f([v, big]); rtol = 1e-6)
         end
         # The other readers of `settings.scale`: the returns path, and the score of a member.
@@ -243,7 +245,7 @@ end
                      RiskRatio(; r1 = Variance(), r2 = t),
                      RiskRatio(; r1 = RiskRatio(; r1 = t, r2 = sd), r2 = Variance()),
                      NonOptimisationRiskRatio(; r1 = [ConditionalValueatRisk(), t],
-                                              sca1 = MaxScalariser(), r2 = t),
+                                              sca1 = MaximumScalariser(), r2 = t),
                      MeanReturnRiskRatio(; rk = t),
                      MeanReturnRiskRatio(; rk = [ConditionalValueatRisk(), t]),
                      ExpectedReturnRiskRatio(; rk = t),
@@ -507,13 +509,13 @@ end
         @test hd(StandardDeviation()) == 1
         @test hd(NoRisk()) == 1
         @test hd(Variance()) == 2
-        @test hd(Kurtosis(; alg = SOCRiskExpr())) == 2
+        @test hd(Kurtosis(; alg = SOCRiskExpression())) == 2
         @test hd(LowOrderMoment(; alg = EvenMoment(; p = 3))) == 2
         @test hd(ThirdCentralMoment()) == 3
         @test hd(Skewness()) == 3
         @test hd(HighOrderMoment(; alg = ThirdLowerMoment())) == 3
         @test hd(HighOrderMoment(; alg = FourthMoment())) == 4
-        @test hd(Kurtosis(; alg = QuadRiskExpr())) == 4
+        @test hd(Kurtosis(; alg = QuadraticRiskExpression())) == 4
         @test hd(EqualRisk()) == 0
         @test hd(ThirdCentralMoment(; ve = SimpleVariance())) == 0
         # A variance estimator in `ve` moves the measure out of the cubed and the fourth power
@@ -524,7 +526,7 @@ end
         @test hd(HighOrderMoment(; alg = ThirdLowerMoment(), ve = sv)) == 0
         @test hd(RiskRatio()) == 1
         @test hd(RiskRatio(; r1 = StandardDeviation())) == 0
-        @test hd(RiskRatio(; r1 = Kurtosis(; alg = QuadRiskExpr()))) == 3
+        @test hd(RiskRatio(; r1 = Kurtosis(; alg = QuadraticRiskExpression()))) == 3
         @test hd(NonOptimisationRiskRatio(; r1 = ConditionalValueatRisk(), r2 = Variance())) ==
               -1
         @test hd(NonOptimisationRiskRatio(; r1 = [Variance(), Variance()])) == 1
@@ -552,10 +554,11 @@ end
         prh = prior(HighOrderPriorEstimator(), _X607)
         for r in (Variance(), StandardDeviation(), ConditionalValueatRisk(),
                   ThirdCentralMoment(), Skewness(), HighOrderMoment(; alg = FourthMoment()),
-                  Kurtosis(; alg = SOCRiskExpr()), Kurtosis(; alg = QuadRiskExpr()),
+                  Kurtosis(; alg = SOCRiskExpression()),
+                  Kurtosis(; alg = QuadraticRiskExpression()),
                   LowOrderMoment(; alg = EvenMoment(; p = 3)),
-                  NegativeSkewness(; alg = QuadRiskExpr()),
-                  RiskRatio(; r1 = Kurtosis(; alg = QuadRiskExpr())),
+                  NegativeSkewness(; alg = QuadraticRiskExpression()),
+                  RiskRatio(; r1 = Kurtosis(; alg = QuadraticRiskExpression())),
                   NonOptimisationRiskRatio(; r1 = ConditionalValueatRisk(), r2 = Variance()),
                   VarianceSkewKurtosis(), [Variance(), VarianceSkewKurtosis()])
             rr = factory(r, prh)
@@ -593,8 +596,8 @@ end
         sv = SimpleVariance(; me = nothing)
         cases = [LowOrderMoment(; mu = 0.01) => nothing, LowOrderMoment(; mu = 0.0) => 1,
                  LowOrderMoment(; mu = mu) => 1,
-                 LowOrderMoment(; mu = VecScalar(; v = mu, s = 0.01)) => nothing,
-                 LowOrderMoment(; mu = VecScalar(; v = mu, s = 0.0)) => 1,
+                 LowOrderMoment(; mu = VectorScalar(; v = mu, s = 0.01)) => nothing,
+                 LowOrderMoment(; mu = VectorScalar(; v = mu, s = 0.0)) => 1,
                  LowOrderMoment(; mu = 0.01, alg = SecondMoment()) => nothing,
                  LowOrderMoment(; mu = 0.01, alg = EvenMoment(; p = 3)) => nothing,
                  HighOrderMoment(; mu = 0.01) => nothing,
@@ -636,7 +639,8 @@ end
                  ExpectedReturnRiskRatio(; rk = StandardDeviation()) => 0,
                  ExpectedReturnRiskRatio(; rf = 0.01) => nothing,
                  ExpectedReturnRiskRatio(; rt = LogarithmicReturn()) => nothing,
-                 NonOptimisationRiskRatio(; r1 = Kurtosis(; alg = QuadRiskExpr()),
+                 NonOptimisationRiskRatio(;
+                                          r1 = Kurtosis(; alg = QuadraticRiskExpression()),
                                           r2 = TurnoverRiskMeasure(; w = w0)) => nothing]
         for (r, d) in cases
             rr = factory(r, prh)
@@ -666,7 +670,9 @@ end
         @test !PO.has_fixed_target(MeanCentering())
         # A ratio with no degree gives the plain marginal contributions. The old degree
         # `4 - 1 = 3` divided them by 3.
-        r = factory(NonOptimisationRiskRatio(; r1 = Kurtosis(; alg = QuadRiskExpr()),
+        r = factory(NonOptimisationRiskRatio(;
+                                             r1 = Kurtosis(;
+                                                           alg = QuadraticRiskExpression()),
                                              r2 = TurnoverRiskMeasure(; w = w0)), prh)
         rc = risk_contribution(r, _w607, prh)
         @test rc ≈ _w607 .* risk_gradient(r, _w607, prh) rtol = 1e-6
@@ -925,10 +931,10 @@ end
         ev = EntropicValueatRisk(; slv = slv)
         tr = WeightsTracking(; w = fill(0.2, 5))
         rs = (MeanReturnRiskRatio(; rk = cv),
-              MeanReturnRiskRatio(; rk = [cv, ev], sca = MaxScalariser(), rf = 1e-4),
+              MeanReturnRiskRatio(; rk = [cv, ev], sca = MaximumScalariser(), rf = 1e-4),
               NonOptimisationRiskRatio(; r1 = MeanReturn(), r2 = cv),
               NonOptimisationRiskRatio(; r1 = [MeanReturn(), ExpectedReturn()],
-                                       sca1 = MaxScalariser(), r2 = [ev, cv]),
+                                       sca1 = MaximumScalariser(), r2 = [ev, cv]),
               ExpectedReturnRiskRatio(; rk = cv),
               ExpectedReturnRiskRatio(; rk = ev, rf = 1e-4))
         for fe in (nothing, Fees(; l = 0.001)), ri in rs

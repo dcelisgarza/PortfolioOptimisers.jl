@@ -1,5 +1,5 @@
 ```@meta
-Description = "Rolling Descriptors, public API of PortfolioOptimisers.jl: RollingLogReturn, RollingMax, descriptor, partial_fit!, merge_states, descriptor_step, …"
+Description = "Rolling Descriptors, public API of PortfolioOptimisers.jl: RollingLogReturn, RollingMaximum, descriptor, partial_fit!, merge_states, descriptor_step, …"
 ```
 
 # [Rolling Descriptors](@id api-rolling-descriptors)
@@ -8,7 +8,7 @@ Description = "Rolling Descriptors, public API of PortfolioOptimisers.jl: Rollin
 
 ```@docs
 RollingLogReturn
-RollingMax
+RollingMaximum
 ```
 
 ## Functions

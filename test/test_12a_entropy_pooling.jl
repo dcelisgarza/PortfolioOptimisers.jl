@@ -559,6 +559,19 @@ end
     @test_throws DomainError OptimEntropyPooling(; sc2 = -1)
     @test_throws DomainError OptimEntropyPooling(; sc1 = -1)
     @test OptimEntropyPooling(; sc2 = 0).sc2 == 0
+    # `sc1` multiplies the dual objective and the rows, and `so` the JuMP objective. A zero
+    # or negative value removed or flipped them, so each is finite and positive.
+    @test_throws DomainError OptimEntropyPooling(; sc1 = 0)
+    @test_throws DomainError OptimEntropyPooling(; sc1 = Inf)
+    jslv = Solver(; name = :fake_solver, solver = :MySolver)
+    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc1 = 0)
+    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc1 = -1)
+    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, so = 0)
+    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, so = -1)
+    @test JuMPEntropyPooling(; slv = jslv, sc2 = 0).sc2 == 0
+    # The penalty of the slack is `so * sc2 * tc`, so an infinite `sc2` put an infinite
+    # coefficient in the objective.
+    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc2 = Inf)
 end
 
 # #538: a view naming an asset the universe does not hold. `replace_prior_views` and both
@@ -1556,7 +1569,7 @@ end
     pe_fac = MeucciEntropyPoolingPrior(; pe = FactorPrior(), sets = sets, cvar_views = cvv)
     @test isnothing(PortfolioOptimisers.factor_residual_config(pe_emp))
     cfg = PortfolioOptimisers.factor_residual_config(pe_fac)
-    @test isa(cfg, PortfolioOptimisers.ResidualBlockConfig)
+    @test isa(cfg, PortfolioOptimisers.ResidualBlockConfiguration)
     @test fieldnames(typeof(cfg)) == (:ve, :pdm, :rsd)
     @test cfg == PortfolioOptimisers.factor_residual_config(FactorPrior())
 
@@ -2806,7 +2819,7 @@ end
     end
 end
 # A prior that counts its fits. `K` states whether it promises to keep the observations.
-struct FitCountPrior{K, T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct FitCountPrior{K, T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     pe::T
     n::Base.RefValue{Int}
 end

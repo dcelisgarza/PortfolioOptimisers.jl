@@ -1200,7 +1200,7 @@ The score reads the Asset Panel `rd.pnl`, not the returns. `fields` gives the va
  1. A name reads that one Panel Field. With a market capitalisation, a [`ThresholdRule`](@ref) with a bound `lo` is a floor of size.
  2. A vector of `name => coefficient` pairs reads their sum. `[\"a\" => 1, \"b\" => -1]` reads `a - b`.
  3. A vector of names reads their product. With a price and a traded volume, the value is the traded amount, and a [`ThresholdRule`](@ref) on its median is a liquidity floor.
- 4. A Descriptor Estimator, such as an [`EWVolumeRatio`](@ref), reads its Descriptor through [`descriptor`](@ref). A smoothed turnover or an illiquidity then becomes a score.
+ 4. A Descriptor Estimator, such as an [`ExpWeightedVolumeRatio`](@ref), reads its Descriptor through [`descriptor`](@ref). A smoothed turnover or an illiquidity then becomes a score.
 
 The first three forms are a [`PanelTermType`](@ref). `stat` then reduces the values of the asset over the observations to its score.
 
@@ -1230,7 +1230,7 @@ A value is `NaN` where the asset is outside the universe, and where a fill polic
 
 `stat` reads the finite values of one asset in the order of the observations, through [`finite_vec_to_real_measure`](@ref). A measure that holds observation weights, such as `MedianValue(; w)`, holds one weight for each observation of `rd`, and the function cuts them to the finite values, so each value keeps its own weight.
 
-With `bib = nothing`, the orientation of the score is the orientation of its statistic, [`bigger_is_better`](@ref) of `stat`. A statistic of location, such as [`MedianValue`](@ref), answers `true`, so a bigger traded amount is a better score. A statistic of dispersion, [`StdValue`](@ref) or [`VarValue`](@ref), answers `false`, as a risk does. A plain function answers `true`. The orientation of a Panel Field or of a Descriptor can differ from that of the statistic: a bigger median leverage is worse, and so is a bigger median illiquidity. A `Bool` in `bib` then overrides the statistic.
+With `bib = nothing`, the orientation of the score is the orientation of its statistic, [`bigger_is_better`](@ref) of `stat`. A statistic of location, such as [`MedianValue`](@ref), answers `true`, so a bigger traded amount is a better score. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, as a risk does. A plain function answers `true`. The orientation of a Panel Field or of a Descriptor can differ from that of the statistic: a bigger median leverage is worse, and so is a bigger median illiquidity. A `Bool` in `bib` then overrides the statistic.
 
 # Algorithm
 
@@ -1298,7 +1298,7 @@ The close of `B` at the third observation is a fill, so the median traded amount
   - [`AssetPanel`](@ref)
   - [`PanelTermType`](@ref)
   - [`AbstractDescriptorEstimator`](@ref)
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`FoldRiskScorer`](@ref)
 """
 @concrete struct PanelFieldScorer <: AbstractAssetScorer
@@ -1346,12 +1346,12 @@ function bigger_is_better(s::PanelFieldScorer)::Bool
 end
 """
     bigger_is_better(stat::VectorToScalarMeasure) -> Bool
-    bigger_is_better(stat::Union{StdValue, VarValue}) -> Bool
+    bigger_is_better(stat::Union{StandardDeviationValue, VarianceValue}) -> Bool
     bigger_is_better(stat::Function) -> Bool
 
 Return whether a bigger value of the statistic `stat` is a better score.
 
-A [`PanelFieldScorer`](@ref) with `bib = nothing` takes the orientation of its score from its statistic. A statistic of location or of size, such as the minimum, the mean, the median, the maximum, the sum or the product, answers `true`: a bigger traded amount or a bigger capitalisation is better. A statistic of dispersion, [`StdValue`](@ref) or [`VarValue`](@ref), answers `false`, because a dispersion is a risk, as a variance is for a risk measure. A plain function has no type that can state a trait, and it answers `true`.
+A [`PanelFieldScorer`](@ref) with `bib = nothing` takes the orientation of its score from its statistic. A statistic of location or of size, such as the minimum, the mean, the median, the maximum, the sum or the product, answers `true`: a bigger traded amount or a bigger capitalisation is better. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, because a dispersion is a risk, as a variance is for a risk measure. A plain function has no type that can state a trait, and it answers `true`.
 
 A subtype of [`VectorToScalarMeasure`](@ref) whose smaller values are better adds a method that answers `false`.
 
@@ -1371,7 +1371,7 @@ A subtype of [`VectorToScalarMeasure`](@ref) whose smaller values are better add
 function bigger_is_better(::VectorToScalarMeasure)::Bool
     return true
 end
-function bigger_is_better(::Union{StdValue, VarValue})::Bool
+function bigger_is_better(::Union{StandardDeviationValue, VarianceValue})::Bool
     return false
 end
 function bigger_is_better(::Function)::Bool

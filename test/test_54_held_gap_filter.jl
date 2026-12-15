@@ -217,7 +217,7 @@ end
     U = repeat(wh', T)
     figs = ((v, d; kw...) -> expected_risk(cvar, v, d; kw...),
             (v, d; kw...) -> expected_risk(LowOrderMoment(), v, d, fees; kw...),
-            (v, d; kw...) -> expected_risk(MaxScalariser(), rs, v, d; kw...),
+            (v, d; kw...) -> expected_risk(MaximumScalariser(), rs, v, d; kw...),
             (v, d; kw...) -> risk_contribution(cvar, v, d; kw...),
             (v, d; kw...) -> risk_contribution(rs, v, d, fees; marginal = true, kw...),
             (v, d; kw...) -> risk_gradient(cvar, v, d; kw...))
@@ -267,8 +267,8 @@ end
     both = (:warn, r"Assets \[\"b\", \"d\"\] carry")
     want = @test_logs both match_mode=:any expected_risk(cvar, predict(res, rdg))
     @test @test_logs(both, expected_risk(cvar, res, rdg)) ≈ want
-    @test @test_logs(both, expected_risk(rs, res, rdg; sca = MaxScalariser())) ≈
-          expected_risk(MaxScalariser(), rs, res.w, Xz)
+    @test @test_logs(both, expected_risk(rs, res, rdg; sca = MaximumScalariser())) ≈
+          expected_risk(MaximumScalariser(), rs, res.w, Xz)
     @test @test_logs((:warn, r"Assets \[2, 4\] carry"), expected_risk(cvar, res, Xg)) ≈ want
     @test_throws ArgumentError expected_risk(cvar, res, rdg; strict = true)
     @test_throws ArgumentError expected_risk(cvar, res, Xg; strict = true)
@@ -1215,9 +1215,9 @@ end
              s -> HierarchicalEqualRiskContribution(; opt = hopt(s), cle = cle),
              s -> SchurComplementHierarchicalRiskParity(; opt = hopt(s), ser = hser),
              s -> SchurComplementHierarchicalRiskParity(;
-                                                        params = [SchurComplementParams(),
-                                                                  SchurComplementParams(;
-                                                                                        gamma = 0.2)],
+                                                        params = [SchurComplementParameters(),
+                                                                  SchurComplementParameters(;
+                                                                                            gamma = 0.2)],
                                                         opt = hopt(s), ser = hser),
              s -> NestedClustered(; pe = pe, cle = cle, strict = s,
                                   opti = MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
@@ -1229,7 +1229,8 @@ end
                                       cte = CentralityConstraint(;
                                                                  A = CentralityEstimator(;
                                                                                          pl = nte),
-                                                                 B = MinValue(), comp = <=)))]
+                                                                 B = MinimumValue(),
+                                                                 comp = <=)))]
     refused = (:warn,
                r"distance reader of this optimiser cannot estimate the correlation of 1 asset\(s\) that the prior kept: \[\"d\"\].*`x_src = PriorSource\(\)`")
     for h in heads
@@ -1321,7 +1322,7 @@ end
     S, D = cor_and_dist(Distance(), Covariance(), Xz)
     @test isnan(S[3, 3]) && isnan(D[3, 3])
     @test all(isnan, D[3, [1, 2, 4]])
-    for alg in (HClustAlgorithm(), KMeansAlgorithm())
+    for alg in (HierarchicalClusteringAlgorithm(), KMeansAlgorithm())
         err = try
             clusterise(ClustersEstimator(; ce = Covariance(), alg = alg), Xz)
         catch e
@@ -1357,9 +1358,9 @@ end
              s -> HierarchicalEqualRiskContribution(; opt = hopt(s)),
              s -> SchurComplementHierarchicalRiskParity(; opt = hopt(s)),
              s -> SchurComplementHierarchicalRiskParity(;
-                                                        params = [SchurComplementParams(),
-                                                                  SchurComplementParams(;
-                                                                                        gamma = 0.2)],
+                                                        params = [SchurComplementParameters(),
+                                                                  SchurComplementParameters(;
+                                                                                            gamma = 0.2)],
                                                         opt = hopt(s)),
              s -> NestedClustered(; pe = pec, strict = s,
                                   opti = MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
@@ -1373,7 +1374,8 @@ end
                                       cte = CentralityConstraint(;
                                                                  A = CentralityEstimator(;
                                                                                          pl = NetworkEstimator()),
-                                                                 B = MinValue(), comp = <=)))]
+                                                                 B = MinimumValue(),
+                                                                 comp = <=)))]
     refused = (:warn,
                r"distance reader of this optimiser cannot estimate the correlation of 1 asset\(s\) that the prior kept: \[\"d\"\]")
     for h in heads
@@ -1399,8 +1401,8 @@ end
     # diagonal included, and keeps a unit diagonal for every other asset.
     for ce in (Covariance(), Covariance(; cvg = CoveragePolicy()), GeneralCovariance(),
                SpearmanCovariance(), KendallCovariance(), ExpWeightedCovariance(),
-               MutualInfoCovariance(), DistanceCovariance(), PortfolioOptimisersCovariance(),
-               GeodesicShrinkageCovariance())
+               MutualInformationCovariance(), DistanceCovariance(),
+               PortfolioOptimisersCovariance(), GeodesicShrinkageCovariance())
         S = cor(ce, Xc)
         if ce isa GeodesicShrinkageCovariance
             # The shrinkage gives the constant asset a defined correlation, so nothing is NaN.
@@ -1445,8 +1447,9 @@ end
         # information gave Inf in place of 0 / 0.
         for S in (cor(Covariance(), Xc), cor(GeneralCovariance(), Xc),
                   cor(PortfolioOptimisersCovariance(), Xc), cor(Covariance(; w = wc), Xc),
-                  cor(Covariance(), permutedims(Xc); dims = 2), cor(MutualInfoCovariance(), Xc),
-                  cor(MutualInfoCovariance(; bins = 10), Xc),
+                  cor(Covariance(), permutedims(Xc); dims = 2),
+                  cor(MutualInformationCovariance(), Xc),
+                  cor(MutualInformationCovariance(; bins = 10), Xc),
                   PO.mutual_variation_info(Xc, Knuth(), true)[1])
             @test all(isnan, S[4, :]) && all(isnan, S[:, 4])
             @test all(isfinite, S[keepc, keepc])
@@ -1543,7 +1546,7 @@ end
                                        cte = CentralityConstraint(;
                                                                   A = CentralityEstimator(;
                                                                                           pl = nte8),
-                                                                  B = MinValue(),
+                                                                  B = MinimumValue(),
                                                                   comp = <=))
     ops(set; strict = false) = OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
                                                         set = set, strict = strict)
@@ -1706,7 +1709,7 @@ end
                                                          cvg = CoveragePolicy(;
                                                                               min_coverage = 0.6)))
     cte9 = CentralityConstraint(; A = CentralityEstimator(; pl = NetworkEstimator()),
-                                B = MinValue(), comp = <=)
+                                B = MinimumValue(), comp = <=)
     head(s) = MeanRisk(; opt = JuMPOptimiser(; slv = slv, strict = s, cte = cte9))
     # The flag `s` is the one of the online head, which the resolution ORs into the set.
     stage1(set, s = false) = PO.resolve_allocation_set(set, N9, s, Float64)

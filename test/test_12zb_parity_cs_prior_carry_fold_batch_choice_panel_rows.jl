@@ -251,8 +251,9 @@ end
             return findall(r -> all(isfinite, r), collect(eachrow(f)))
         end
         beta = "beta" => CompositeExposure(;
-                                           descriptors = [EWMarketBeta(; half_life = 10, agg_obs = 5,
-                                                                       group = "industry")],
+                                           descriptors = [ExpWeightedMarketBeta(; half_life = 10,
+                                                                                agg_obs = 5,
+                                                                                group = "industry")],
                                            family = "style")
         dl, de = energy_panel(150, 4.0), (0, 150, 190, 225, 226, 300)
         # The factor prior reads each unfitted factor return of this panel as a gap (#2439),

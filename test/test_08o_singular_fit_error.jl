@@ -83,15 +83,17 @@ end
               () -> cov(joint_nothing, randn(StableRNG(2), 5, 3) ./ 100),
               "does not exist or does not converge"),
              ("a singular MCD scatter",
-              () -> cov(MCDCovariance(; alg = FastMCD(; seed = 1, n_starts = 10)), H),
+              () -> cov(MinimumCovarianceDeterminant(;
+                                                     alg = FastMCD(; seed = 1,
+                                                                   n_starts = 10)), H),
               "the scatter matrix is singular"),
              ("every MCD start an exact fit",
-              () -> cov(MCDCovariance(; exact_fit = DropExactFit()), X8),
+              () -> cov(MinimumCovarianceDeterminant(; exact_fit = DropExactFit()), X8),
               "each start of the search of the MCD is an exact fit"),
              ("an exact fit under `exact_fit = nothing`",
-              () -> cov(MCDCovariance(; rw = nothing, exact_fit = nothing), X8[:, 4:4]),
-              "the search of the MCD reaches h observations"),
-             ("a constant column", () -> cov(MCDCovariance(), C),
+              () -> cov(MinimumCovarianceDeterminant(; rw = nothing, exact_fit = nothing),
+                        X8[:, 4:4]), "the search of the MCD reaches h observations"),
+             ("a constant column", () -> cov(MinimumCovarianceDeterminant(), C),
               "column 2 of the data is constant"),
              ("a degenerate S start under `degenerate = nothing`",
               () -> cov(SCovariance(; rho = RockeRho(), degenerate = nothing),
@@ -103,7 +105,9 @@ end
              ("a singular weighted scatter of an MM fit", () -> cov(MMCovariance(), H),
               "the weighted scatter matrix is singular"),
              ("a shrinkage target that is not positive definite",
-              () -> cov(MCDCovariance(; shr = MCDShrinkage()), Y), "no robust variance"))
+              () -> cov(MinimumCovarianceDeterminant(;
+                                                     shr = MinimumCovarianceDeterminantShrinkage()),
+                        Y), "no robust variance"))
     @testset "$(name)" for (name, f, phrase) in sites
         err = singular_fit_raise(() -> with_logger(f, NullLogger()))
         @test err isa SingularFitError
@@ -117,7 +121,7 @@ end
     # A limit on the rows, which a prior reads before its fit, keeps its `DomainError`. So
     # does a fixed intensity at which the shape of the window does not exist.
     @test_throws DomainError cov(TylerCovariance(), randn(StableRNG(1), 3, 3))
-    @test_throws DomainError cov(MCDCovariance(), randn(StableRNG(1), 3, 3))
+    @test_throws DomainError cov(MinimumCovarianceDeterminant(), randn(StableRNG(1), 3, 3))
     @test_throws DomainError cov(TylerCovariance(;
                                                  shr = TylerShrinkage(; alg = pn,
                                                                       intensity = 0.2)),
@@ -305,9 +309,9 @@ end
             me = SimpleExpectedReturns(; w = w)
             # A `Covariance` gives its weights to an inner Tyler fit too, whose row limit then
             # counts no observation of positive weight, so it is not a case here.
-            for ce in (MCDCovariance(; me = me, ssc = nothing), TylerCovariance(; me = me),
-                       SCovariance(; me = me),
-                       Covariance(; w = w, ce = MCDCovariance(; ssc = nothing)))
+            for ce in (MinimumCovarianceDeterminant(; me = me, ssc = nothing),
+                       TylerCovariance(; me = me), SCovariance(; me = me),
+                       Covariance(; w = w, ce = MinimumCovarianceDeterminant(; ssc = nothing)))
                 @test_throws wcause cov(ce, X)
                 # No row limit states the cause, so a prior reads it from the fit.
                 @test isnothing(PO.fit_rows_message(ce, X))
@@ -326,9 +330,10 @@ end
             end
         end
         # A `mean` keyword that is not finite gives the same cause, and a finite one fits.
-        @test_throws cause cov(MCDCovariance(; ssc = nothing), X; mean = fill(NaN, 6))
+        @test_throws cause cov(MinimumCovarianceDeterminant(; ssc = nothing), X;
+                               mean = fill(NaN, 6))
         @test_throws SingularFitError cov(TylerCovariance(), X; mean = -Inf)
-        @test isposdef(cov(MCDCovariance(; ssc = nothing), X;
+        @test isposdef(cov(MinimumCovarianceDeterminant(; ssc = nothing), X;
                            mean = vec(mean(X; dims = 1))))
     end
 end
@@ -461,7 +466,7 @@ end
     @test_throws "stub" covariance_forecast_evaluation(SingularFitStub(DomainError(1,
                                                                                    "stub")),
                                                        rd, cv)
-    @test_throws DomainError covariance_forecast_evaluation(PO.Online(MCDCovariance();
+    @test_throws DomainError covariance_forecast_evaluation(PO.Online(MinimumCovarianceDeterminant();
                                                                       max_history = 4), rd,
                                                             ocv)
     # A selector that cannot fit the window keeps every asset of the Coverage Universe, as
@@ -923,9 +928,9 @@ end
     pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
     rd6 = ReturnsResult(; nx = string.(1:6), X = X6)
     sch = SchurComplementHierarchicalRiskParity(;
-                                                params = SchurComplementParams(;
-                                                                               r = Variance(),
-                                                                               alg = MonotonicSchurComplement()),
+                                                params = SchurComplementParameters(;
+                                                                                   r = Variance(),
+                                                                                   alg = MonotonicSchurComplement()),
                                                 opt = HierarchicalOptimiser(; pe = pr6),
                                                 fb = EqualWeighted())
     res = optimise(sch, rd6)

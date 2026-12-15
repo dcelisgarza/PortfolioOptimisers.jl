@@ -182,9 +182,9 @@
                 HierarchicalEqualRiskContribution(; opt = ho),
                 SchurComplementHierarchicalRiskParity(; opt = ho),
                 SchurComplementHierarchicalRiskParity(; opt = ho,
-                                                      params = [SchurComplementParams(),
-                                                                SchurComplementParams(;
-                                                                                      gamma = 0.2)]),
+                                                      params = [SchurComplementParameters(),
+                                                                SchurComplementParameters(;
+                                                                                          gamma = 0.2)]),
                 NestedClustered(; wb = swb, sets = sets, opti = EqualWeighted(),
                                 opto = EqualWeighted()),
                 Stacking(; wb = swb, sets = sets,

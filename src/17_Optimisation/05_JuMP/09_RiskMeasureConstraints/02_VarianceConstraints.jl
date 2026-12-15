@@ -397,7 +397,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Build the variance expression of the formulation that `flag` or `r.alg` selects.
 
-The methods on [`LinearBound`](@ref) build the semidefinite formulation, and the next docstring states them. The methods on [`SquareRootBound`](@ref) dispatch on `r.alg`, and they ignore the keyword `term`. Both second-order cone methods build the deviation ``\\sigma`` with its cone, because the bound acts on ``\\sigma`` in the units of a standard deviation. [`SquaredSOCRiskExpr`](@ref) states the variance as ``\\sigma^2``, and [`QuadRiskExpr`](@ref) states it as the quadratic form.
+The methods on [`LinearBound`](@ref) build the semidefinite formulation, and the next docstring states them. The methods on [`SquareRootBound`](@ref) dispatch on `r.alg`, and they ignore the keyword `term`. Both second-order cone methods build the deviation ``\\sigma`` with its cone, because the bound acts on ``\\sigma`` in the units of a standard deviation. [`SquaredSOCRiskExpression`](@ref) states the variance as ``\\sigma^2``, and [`QuadraticRiskExpression`](@ref) states it as the quadratic form.
 
 # JuMP formulation
 
@@ -408,7 +408,7 @@ The methods on [`LinearBound`](@ref) build the semidefinite formulation, and the
 
 ## Expressions
 
-  - `variance_risk_`: ``\\sigma^2`` under [`SquaredSOCRiskExpr`](@ref), and ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}`` under [`QuadRiskExpr`](@ref).
+  - `variance_risk_`: ``\\sigma^2`` under [`SquaredSOCRiskExpression`](@ref), and ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}`` under [`QuadraticRiskExpression`](@ref).
 
 ## Constraints
 
@@ -429,8 +429,8 @@ Where:
 
 $(val_dict[:relax])
 
-  - `dev_` lies at or above ``\\lVert \\mathbf{G} \\boldsymbol{w} \\rVert_2``, so under [`SquaredSOCRiskExpr`](@ref) `variance_risk_` lies at or above the variance. Both are tight when the objective minimises the risk.
-  - Under [`QuadRiskExpr`](@ref) `variance_risk_` is exact, and `dev_` serves the bound alone.
+  - `dev_` lies at or above ``\\lVert \\mathbf{G} \\boldsymbol{w} \\rVert_2``, so under [`SquaredSOCRiskExpression`](@ref) `variance_risk_` lies at or above the variance. Both are tight when the objective minimises the risk.
+  - Under [`QuadraticRiskExpression`](@ref) `variance_risk_` is exact, and `dev_` serves the bound alone.
   - A bound on `dev_` is exact under both, because the weights satisfy it when their variance is at most the square of the bound.
 
 # Arguments
@@ -457,14 +457,16 @@ $(val_dict[:relax])
   - [`set_risk!`](@ref)
 """
 function set_variance_risk!(model::JuMP.Model, i::Any,
-                            r::Variance{<:Any, <:Any, <:Any, <:Any, <:SquaredSOCRiskExpr},
+                            r::Variance{<:Any, <:Any, <:Any, <:Any,
+                                        <:SquaredSOCRiskExpression},
                             pr::Option{<:AbstractPriorResult}, ::SquareRootBound;
                             prefix::Symbol = Symbol(""), kwargs...)
     dev = set_variance_deviation!(model, i, r, pr; prefix = prefix)
     return state_set!(model, prefix, :variance_risk_, i, JuMP.@expression(model, dev^2))
 end
 function set_variance_risk!(model::JuMP.Model, i::Any,
-                            r::Variance{<:Any, <:Any, <:Any, <:Any, <:QuadRiskExpr},
+                            r::Variance{<:Any, <:Any, <:Any, <:Any,
+                                        <:QuadraticRiskExpression},
                             pr::Option{<:AbstractPriorResult}, ::SquareRootBound;
                             prefix::Symbol = Symbol(""), kwargs...)
     w = get_w(model, prefix)
@@ -779,7 +781,7 @@ Add a variance to `model`, bound it by `settings.ub`, and add it to the risk tha
 
 The bound `settings.ub` is in the units of a variance. [`variance_risk_bounds_expr`](@ref) names the expression of degree one that it acts on, and [`variance_risk_bounds_val`](@ref) converts it to the units of that expression. Under a unit budget the trace of the semidefinite formulation has degree two in the weights, so the bound acts on the deviation of [`set_variance_deviation!`](@ref). That bound is exact on the weights, and it needs no second lift.
 
-When the variance is a positive term of the objective's risk, the builder marks `variance_flag` on the namespace that owns the weights, [`mark_objective_variance!`](@ref). A semidefinite phylogeny on the same weights then adds no `p · tr(W)` penalty when the objective minimises the risk. A variance that is only a bound does not mark the flag, and the penalty stays. [`sdp_variance_flag!`](@ref) selects the formulation, and the source of the covariance matrix, the measure or the prior, does not change it. A measure that holds its matrix reads no prior, so a programme Allocation Set that reads no rows passes `pr = nothing`.
+When the variance is a positive term of the objective's risk, the builder marks `variance_flag` on the namespace that owns the weights, [`mark_objective_variance!`](@ref). A semidefinite phylogeny on the same weights then adds no `p · tr(W)` penalty when the objective minimises the risk. A variance that is only a bound does not mark the flag, and the penalty stays. [`sdp_variance_flag!`](@ref) selects the formulation, and the source of the covariance matrix, the measure or the prior, does not change it. A measure that holds its matrix reads no prior, so a programme Allocation Set that fits no prior passes `pr = nothing`.
 
 # Arguments
 

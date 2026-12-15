@@ -1102,7 +1102,7 @@ RiskLoss
          │       sigma ┼ nothing
          │        chol ┼ nothing
          │          rc ┼ nothing
-         │         alg ┼ SquaredSOCRiskExpr()
+         │         alg ┼ SquaredSOCRiskExpression()
          │    mtx_sqrt ┼ EigenFallbackSquareRoot()
          │   ratio_alg ┼ SquareRootRatio()
          │      corner ┴ nothing
@@ -1119,7 +1119,7 @@ RiskLoss
          │              │      │   alg ┼ FullMoment()
          │              │      │     w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ Posdef
+         │              │      │     pdm ┼ PositiveDefinite
          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
          │              │      │      dn ┼ nothing

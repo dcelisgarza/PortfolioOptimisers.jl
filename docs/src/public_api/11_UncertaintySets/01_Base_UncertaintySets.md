@@ -19,7 +19,7 @@ MuUncertaintySetClass
 SigmaUncertaintySetClass
 NormalKUncertaintyAlgorithm
 GeneralKUncertaintyAlgorithm
-ChiSqKUncertaintyAlgorithm
+ChiSquaredKUncertaintyAlgorithm
 EllipsoidalUncertaintySet
 EllipsoidalUncertaintySetAlgorithm
 NormBallUncertaintySetAlgorithm

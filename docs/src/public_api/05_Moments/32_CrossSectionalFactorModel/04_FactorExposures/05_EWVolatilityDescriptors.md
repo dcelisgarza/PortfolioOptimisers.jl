@@ -1,5 +1,5 @@
 ```@meta
-Description = "EW volatility descriptors, public API of PortfolioOptimisers.jl: EWVolatility, EWResidualVolatility, descriptor, partial_fit!, merge_states, …"
+Description = "EW volatility descriptors, public API of PortfolioOptimisers.jl: ExpWeightedVolatility, ExpWeightedResidualVolatility, descriptor, partial_fit!, …"
 ```
 
 # [EW volatility descriptors](@id api-ew-volatility-descriptors)
@@ -7,17 +7,17 @@ Description = "EW volatility descriptors, public API of PortfolioOptimisers.jl: 
 ## Types
 
 ```@docs
-EWVolatility
-EWResidualVolatility
+ExpWeightedVolatility
+ExpWeightedResidualVolatility
 ```
 
 ## Functions
 
 ```@docs
-descriptor(de::EWVolatility, rd::ReturnsResult)
-descriptor(de::EWResidualVolatility, rd::ReturnsResult)
-PortfolioOptimisers.partial_fit!(de::Union{EWVolatility{<:RegimeAdjustedExpWeightedVariance}, EWResidualVolatility{<:Any, <:RegimeAdjustedExpWeightedVariance}}, rd::ReturnsResult)
-merge_states(::PortfolioOptimisers.EWVolatilityState, ::PortfolioOptimisers.EWVolatilityState)
-EWDownsideVolatility
-EWResidualDownsideVolatility
+descriptor(de::ExpWeightedVolatility, rd::ReturnsResult)
+descriptor(de::ExpWeightedResidualVolatility, rd::ReturnsResult)
+PortfolioOptimisers.partial_fit!(de::Union{ExpWeightedVolatility{<:RegimeAdjustedExpWeightedVariance}, ExpWeightedResidualVolatility{<:Any, <:RegimeAdjustedExpWeightedVariance}}, rd::ReturnsResult)
+merge_states(::PortfolioOptimisers.ExpWeightedVolatilityState, ::PortfolioOptimisers.ExpWeightedVolatilityState)
+ExpWeightedDownsideVolatility
+ExpWeightedResidualDownsideVolatility
 ```

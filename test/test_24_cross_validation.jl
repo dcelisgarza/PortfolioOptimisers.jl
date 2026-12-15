@@ -1177,15 +1177,15 @@
               argmin([expected_risk(r, p) for p in tie.pred])
         @test NearestQuantilePrediction(; r = r, q = 1.0)(tie).id == 1
         # a vector of measures is reduced through the field sca on oriented scores, and sums
-        # by default: MinScalariser reads the worst measure, MaxScalariser the best one
+        # by default: MinimumScalariser reads the worst measure, MaximumScalariser the best one
         rv = [ConditionalValueatRisk(), MaximumDrawdown()]
         c1 = [expected_risk(rv[1], p) for p in ppred.pred]
         c2 = [expected_risk(rv[2], p) for p in ppred.pred]
         nearest(v, q = 0.5) = ppred.pred[argmin(abs.(v .- quantile(v, q)))]
         nqp_sca(sca) = NearestQuantilePrediction(; r = rv, sca = sca)(ppred)
         @test NearestQuantilePrediction(; r = rv)(ppred) === nearest(c1 .+ c2)
-        @test nqp_sca(MinScalariser()) === nearest(max.(c1, c2))
-        @test nqp_sca(MaxScalariser()) === nearest(min.(c1, c2))
+        @test nqp_sca(MinimumScalariser()) === nearest(max.(c1, c2))
+        @test nqp_sca(MaximumScalariser()) === nearest(min.(c1, c2))
         middle = PortfolioOptimisers.Statistics.middle
         @test nqp_sca(MedianValue()) === nearest(middle.(c1, c2))
         @test nqp_sca(minimum) === nearest(max.(c1, c2))
@@ -1214,14 +1214,14 @@
         `SumScalariser` for a vector. For one measure it is inert.
         =#
         @test_throws ConflictingArgumentError NearestQuantilePrediction(; r = rv,
-                                                                        r_kwargs = (sca = MaxScalariser(),))
+                                                                        r_kwargs = (sca = MaximumScalariser(),))
         @test_throws ConflictingArgumentError PortfolioOptimisers.quantile_by_measure(SumScalariser(),
                                                                                       ppred,
                                                                                       rv,
                                                                                       0.5;
-                                                                                      r_kwargs = (sca = MaxScalariser(),))
+                                                                                      r_kwargs = (sca = MaximumScalariser(),))
         @test_throws ConflictingArgumentError sort_by_measure(SumScalariser(), ppred, rv;
-                                                              sca = MaxScalariser())
+                                                              sca = MaximumScalariser())
         @test NearestQuantilePrediction(; r = rv).sca === nothing
         for q in (0.0, 0.5, 1.0)
             @test NearestQuantilePrediction(; r = rv, q = q)(ppred) ===
@@ -1238,12 +1238,12 @@
         p1 = ppred.pred[1]
         os = PortfolioOptimisers.oriented_score
         @test os(nothing, mr, p1) == expected_risk(mr, p1)
-        @test os(MaxScalariser(), rv[1], p1) == -c1[1]
+        @test os(MaximumScalariser(), rv[1], p1) == -c1[1]
         @test os(nothing, rw, p1) == -2 * c1[1] + c2[1]
         @test os(nothing, rw, p1) == os(SumScalariser(), rw, p1)
-        @test os(MaxValue(), rw, p1) == max(-2 * c1[1], c2[1])
+        @test os(MaximumValue(), rw, p1) == max(-2 * c1[1], c2[1])
         @test os(SumScalariser(), mixed, p1) == mrs[1] - mdd[1]
-        @test os(MinValue(), mixed, p1) == min(mrs[1], -mdd[1])
+        @test os(MinimumValue(), mixed, p1) == min(mrs[1], -mdd[1])
         # a failed fold takes its path out, and no solved path leaves nothing to rank
         bad = member(Xs[1]; res = resbad)
         @test !PortfolioOptimisers.member_solved(bad)

@@ -850,8 +850,10 @@ end
     # A view keeps the measure's settings, so a `VarianceSkewKurtosis` child that was
     # silenced stays silent across a subset.
     s = PO.port_opt_view(Skewness(;
-                                  settings = MaxRiskMeasureSettings(; scale = 3.0, lb = 0.1,
-                                                                    rke = false)), i, X)
+                                  settings = MaximisationRiskMeasureSettings(; scale = 3.0,
+                                                                             lb = 0.1,
+                                                                             rke = false)),
+                         i, X)
     @test s.settings.scale == 3.0
     @test s.settings.lb == 0.1
     @test s.settings.rke === false
@@ -983,10 +985,10 @@ Quantity outrank the carried centre would reintroduce the defect ADR 0050 fixed.
     @test isa(EmpiricalPrior(), PO.ArithRetMu)
     @test !isa(PortfolioOptimisersCovariance(), PO.ArithRetMu)
 
-    # Narrower than `MuSlot` by a `VecScalar`. The return expression is `dot_scalar(mu, w)`,
-    # which takes a number or a vector, and a `VecScalar` is an `AbstractResult`, which an
+    # Narrower than `MuSlot` by a `VectorScalar`. The return expression is `dot_scalar(mu, w)`,
+    # which takes a number or a vector, and a `VectorScalar` is an `AbstractResult`, which an
     # Estimator must not hold.
-    vs = PO.VecScalar(; v = [0.1, 0.2], s = 0.3)
+    vs = PO.VectorScalar(; v = [0.1, 0.2], s = 0.3)
     @test isa(vs, PO.MuSlot)
     @test !isa(vs, PO.ArithRetMu)
     @test_throws TypeError ArithmeticReturn(; mu = vs)
@@ -1678,8 +1680,8 @@ end
     tyler_prior = EmpiricalPrior(; ce = TylerCovariance())
     cases = (("Variance, TylerCovariance", Variance(; sigma = TylerCovariance()),
               MinimumRisk(), ArithmeticReturn(), rows),
-             ("StandardDeviation, MCDCovariance",
-              StandardDeviation(; sigma = MCDCovariance()), MinimumRisk(),
+             ("StandardDeviation, MinimumCovarianceDeterminant",
+              StandardDeviation(; sigma = MinimumCovarianceDeterminant()), MinimumRisk(),
               ArithmeticReturn(), rows),
              ("UncertaintySetVariance, SCovariance",
               UncertaintySetVariance(; sigma = SCovariance()), MinimumRisk(),

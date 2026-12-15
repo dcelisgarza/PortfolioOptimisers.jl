@@ -17,7 +17,7 @@ end
     using Test, TOML
 
     #=
-    `src/23_Aliases.jl` is 132 units and 43 executable lines, and it is the only file under
+    `src/23_Aliases.jl` is 153 units, and it is the only file under
     `src/` that holds an ACRONYM alias or a FACTORY alias. ADR 0086 (issue #436) scopes both
     kinds to this file, and `test_26_docs.jl` gates the sections each kind may carry.
 
@@ -27,9 +27,9 @@ end
     the code agrees with the documentation, checked by running it.
 
       - An ACRONYM alias claims an IDENTITY. `HRP === HierarchicalRiskParity` must hold, and
-        the docstring must name the same binding the `const` points at. 111 of these, and
-        one loop asserts both halves at once. 111 separate tests would state the same thing
-        111 times and would go stale one alias at a time.
+        the docstring must name the same binding the `const` points at. 131 of these, and
+        one loop asserts both halves at once. 131 separate tests would state the same thing
+        131 times and would go stale one alias at a time.
       - A FACTORY alias claims an EQUALITY. `FLM(; kwargs...)` must equal
         `LowOrderMoment(; kwargs..., alg = FirstLowerMoment())` for every keyword it
         forwards. 21 of these, and the equalities are written out below because the long form
@@ -50,7 +50,7 @@ end
     ALIAS_FILE = joinpath(ROOT, "src", "23_Aliases.jl")
 
     # The two kinds this file holds. A new alias must land in one of them.
-    ACRONYM_TOTAL = 111
+    ACRONYM_TOTAL = 131
     FACTORY_TOTAL = 22
 
     # ------------------------------------------------------------------ the parse
@@ -133,7 +133,7 @@ end
         @test setdiff(declared, parsed) == Set{Symbol}()
     end
 
-    # ------------------------------------------------ 111 acronyms: one identity each
+    # ------------------------------------------------ 131 acronyms: one identity each
 
     # Every way one acronym alias can break its claim. It is a function and not a loop body
     # so that the loop below can be shown to be able to FAIL: a census whose per-item check
@@ -257,7 +257,7 @@ end
         ow = pweights([0.25, 0.25, 0.5])
         mu = [0.01, 0.02, 0.03]
         ve = SimpleVariance(; me = nothing, corrected = false)
-        sm = SOCRiskExpr()
+        sm = SOCRiskExpression()
         ex = ExactOrderedWeightsArray()
 
         # Moment risk measures: `LowOrderMoment` and `HighOrderMoment` with an `alg`.

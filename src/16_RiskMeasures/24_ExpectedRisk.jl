@@ -1045,7 +1045,7 @@ end
 
 Compute the contribution of each asset to the risk of a portfolio with a finite difference.
 
-The contributions sum to the risk that [`expected_risk`](@ref) reports, because the function divides the gradient of each measure by its degree of homogeneity. [`homogeneity_degree`](@ref) gives that degree. The sum holds only for a measure that is homogeneous of a degree other than zero. The contributions of a measure of degree 0, such as [`EqualRisk`](@ref) or [`Skewness`](@ref), sum to zero. The contributions of a measure that is not homogeneous in the weights, such as a tracking error or a turnover against a target that is not zero, or a relative drawdown, do not sum to its risk. Such a measure has no degree, so its contributions are the plain marginal contributions. A fee that does not scale with the weights, such as a turnover fee against previous weights that are not zero or a fixed fee, also takes the degree from a measure that reads the net returns, unless the fee cancels from its risk. [`has_fixed_fee`](@ref) states the rule. A vector of measures decomposes its aggregate. The function corrects each element before the scalariser combines them, through [`adjusted_risk`](@ref), so the contributions sum to the aggregate when the elements have different degrees. Under [`MaxScalariser`](@ref) and [`MinScalariser`](@ref), the contributions are those of the element that the scalariser picks at `w`, and at a tie they are those of the earliest such element. Under [`LogSumExpScalariser`](@ref), the contributions sum to the softmax-weighted mean of the scaled risks, which is below the aggregate.
+The contributions sum to the risk that [`expected_risk`](@ref) reports, because the function divides the gradient of each measure by its degree of homogeneity. [`homogeneity_degree`](@ref) gives that degree. The sum holds only for a measure that is homogeneous of a degree other than zero. The contributions of a measure of degree 0, such as [`EqualRisk`](@ref) or [`Skewness`](@ref), sum to zero. The contributions of a measure that is not homogeneous in the weights, such as a tracking error or a turnover against a target that is not zero, or a relative drawdown, do not sum to its risk. Such a measure has no degree, so its contributions are the plain marginal contributions. A fee that does not scale with the weights, such as a turnover fee against previous weights that are not zero or a fixed fee, also takes the degree from a measure that reads the net returns, unless the fee cancels from its risk. [`has_fixed_fee`](@ref) states the rule. A vector of measures decomposes its aggregate. The function corrects each element before the scalariser combines them, through [`adjusted_risk`](@ref), so the contributions sum to the aggregate when the elements have different degrees. Under [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref), the contributions are those of the element that the scalariser picks at `w`, and at a tie they are those of the earliest such element. Under [`LogSumExpScalariser`](@ref), the contributions sum to the softmax-weighted mean of the scaled risks, which is below the aggregate.
 
 A prior result reduces to the Investable Mask before the finite difference, so no perturbed weight meets a `NaN` moment, and a non-investable asset reports exactly `0`. The prior also resolves the measure once, so a Deferred Quantity is fitted once and not once for each finite difference. The gaps of a [`ReturnsResult`](@ref) become zero once before the finite difference, as in [`expected_risk`](@ref), and a bare matrix keeps them.
 
@@ -1212,7 +1212,7 @@ The gradient is the derivative of the figure that [`expected_risk`](@ref) report
 
 Three measures have a closed form, and the function uses it. Every other measure, and a [`MeanReturn`](@ref) that is charged fees, takes the two-sided finite difference at the step `delta`, which costs `2N` evaluations of the measure. A measure whose value is a solve, of the entropic, the relativistic or the power norm family, solves its programme once, and the finite difference evaluates the expected loss under the Worst-Case Distribution of that solve, as in [`risk_contribution`](@ref). The fee is not linear in the weights, so a `MeanReturn` with fees has no closed form here. Where the gradient is not defined at the point, such as at a tie inside a maximum, at a scenario on a Value-at-Risk atom, or at a zero variance under the square root, the finite difference returns the chord across the kink. The closed form of the standard deviation falls back to the finite difference at a zero variance.
 
-A vector of measures differentiates the scalarised aggregate by the chain rule, with each element at its own `settings.scale`. Under [`SumScalariser`](@ref) it sums the gradients of the elements. Under [`MaxScalariser`](@ref) and [`MinScalariser`](@ref) it takes the gradient of the element that the scalariser picks, and at a tie the earliest such element, where the subgradient is a set. Under [`LogSumExpScalariser`](@ref) it takes the softmax-weighted sum, which is smooth everywhere. An element with a closed form keeps it inside a vector whose other elements use the finite difference.
+A vector of measures differentiates the scalarised aggregate by the chain rule, with each element at its own `settings.scale`. Under [`SumScalariser`](@ref) it sums the gradients of the elements. Under [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref) it takes the gradient of the element that the scalariser picks, and at a tie the earliest such element, where the subgradient is a set. Under [`LogSumExpScalariser`](@ref) it takes the softmax-weighted sum, which is smooth everywhere. An element with a closed form keeps it inside a vector whose other elements use the finite difference.
 
 # Mathematical definition
 
@@ -1379,13 +1379,13 @@ function measure_gradient(r::MeanReturn, w::VecNum, X::MatNum, ::Nothing; kwargs
 end
 """
     scalariser_gradient_weights(sca::Option{<:SumScalariser}, vals::VecNum)
-    scalariser_gradient_weights(sca::MaxScalariser, vals::VecNum)
-    scalariser_gradient_weights(sca::MinScalariser, vals::VecNum)
+    scalariser_gradient_weights(sca::MaximumScalariser, vals::VecNum)
+    scalariser_gradient_weights(sca::MinimumScalariser, vals::VecNum)
     scalariser_gradient_weights(sca::LogSumExpScalariser, vals::VecNum)
 
 Compute the chain-rule weight of each element in the gradient of a scalarised aggregate, from the scaled risks of the elements.
 
-The weight of an element is the partial derivative of the scalariser with respect to that element. [`SumScalariser`](@ref) and `nothing` give a weight of one to every element. [`MaxScalariser`](@ref) and [`MinScalariser`](@ref) give a weight of one to the earliest maximum or minimum, and zero to every other element. [`LogSumExpScalariser`](@ref) gives the softmax of ``\\gamma v_k``, which the method computes after it subtracts the maximum of `vals`, so that the exponentials do not overflow.
+The weight of an element is the partial derivative of the scalariser with respect to that element. [`SumScalariser`](@ref) and `nothing` give a weight of one to every element. [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref) give a weight of one to the earliest maximum or minimum, and zero to every other element. [`LogSumExpScalariser`](@ref) gives the softmax of ``\\gamma v_k``, which the method computes after it subtracts the maximum of `vals`, so that the exponentials do not overflow.
 
 # Mathematical definition
 
@@ -1422,12 +1422,12 @@ Where:
 function scalariser_gradient_weights(::Option{<:SumScalariser}, vals::VecNum)
     return ones(eltype(vals), length(vals))
 end
-function scalariser_gradient_weights(::MaxScalariser, vals::VecNum)
+function scalariser_gradient_weights(::MaximumScalariser, vals::VecNum)
     p = zeros(eltype(vals), length(vals))
     p[argmax(vals)] = one(eltype(vals))
     return p
 end
-function scalariser_gradient_weights(::MinScalariser, vals::VecNum)
+function scalariser_gradient_weights(::MinimumScalariser, vals::VecNum)
     p = zeros(eltype(vals), length(vals))
     p[argmin(vals)] = one(eltype(vals))
     return p

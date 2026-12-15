@@ -1,12 +1,12 @@
 """
     did_you_mean(name::AbstractString, candidates;
-                 sd::StringDistanceConfig = STRING_DISTANCE[]) -> String
+                 sd::StringDistanceConfiguration = STRING_DISTANCE[]) -> String
 
 Return a "did you mean" suffix that names the closest match to `name` in `candidates`. Return an empty string when `candidates` is empty, or when no candidate reaches the `min_score` threshold of `sd`. The suffix is `" (did you mean X?)"`, with the match in the place of X.
 
 Do not put the suffix in a code span that also holds escaped backticks. `JuliaFormatter` pairs the backticks wrongly and deletes the spaces around the code spans next to it, and the docstring then renders wrongly.
 
-[`unknown_variable_msg`](@ref) adds this suffix to a "variable not in asset universe" message, to suggest the correct name for a typo. By default, the function reads the distance and the threshold from the active [`STRING_DISTANCE`](@ref) configuration. A caller with settings of its own passes them in `sd`, as [`suggest_declared_key`](@ref) does. The constructor of [`StringDistanceConfig`](@ref) checks `min_score`, so `sd` cannot hold a threshold that echoes every name. [`set_string_distance!`](@ref) sets the global default, and [`with_string_distance`](@ref) sets a task-scoped override. A cluster or a subset of a meta-optimiser can correctly omit a name, and that name has no close neighbour, so the threshold gives it no suggestion.
+[`unknown_variable_msg`](@ref) adds this suffix to a "variable not in asset universe" message, to suggest the correct name for a typo. By default, the function reads the distance and the threshold from the active [`STRING_DISTANCE`](@ref) configuration. A caller with settings of its own passes them in `sd`, as [`suggest_declared_key`](@ref) does. The constructor of [`StringDistanceConfiguration`](@ref) checks `min_score`, so `sd` cannot hold a threshold that echoes every name. [`set_string_distance!`](@ref) sets the global default, and [`with_string_distance`](@ref) sets a task-scoped override. A cluster or a subset of a meta-optimiser can correctly omit a name, and that name has no close neighbour, so the threshold gives it no suggestion.
 
 # Algorithm
 
@@ -18,7 +18,7 @@ Do not put the suffix in a code span that also holds escaped backticks. `JuliaFo
 
   - `name::AbstractString`: The unknown name that the caller wrote.
   - `candidates`: The collection of valid names to search.
-  - `sd::StringDistanceConfig`: The distance and the threshold. The default is the active [`STRING_DISTANCE`](@ref) configuration.
+  - `sd::StringDistanceConfiguration`: The distance and the threshold. The default is the active [`STRING_DISTANCE`](@ref) configuration.
 
 # Returns
 
@@ -31,7 +31,7 @@ Do not put the suffix in a code span that also holds escaped backticks. `JuliaFo
   - [`unknown_variable_msg`](@ref)
 """
 function did_you_mean(name::AbstractString, candidates;
-                      sd::StringDistanceConfig = STRING_DISTANCE[])
+                      sd::StringDistanceConfiguration = STRING_DISTANCE[])
     if isempty(candidates)
         return ""
     end
@@ -58,14 +58,14 @@ The function passes [`did_you_mean`](@ref) a configuration that admits more matc
 # Related
 
   - [`did_you_mean`](@ref)
-  - [`StringDistanceConfig`](@ref)
+  - [`StringDistanceConfiguration`](@ref)
   - [`@windowed_estimator`](@ref)
   - [`check_propagatable_contracts`](@ref)
 """
 function suggest_declared_key(key, candidates)
     return did_you_mean(string(key), string.(collect(candidates));
-                        sd = StringDistanceConfig(StringDistances.DamerauLevenshtein(),
-                                                  0.5))
+                        sd = StringDistanceConfiguration(StringDistances.DamerauLevenshtein(),
+                                                         0.5))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

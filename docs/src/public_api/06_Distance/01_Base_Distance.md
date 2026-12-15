@@ -11,7 +11,7 @@ SimpleDistance
 SimpleAbsoluteDistance
 LogDistance
 CorrelationDistance
-VariationInfoDistance
+VariationOfInformationDistance
 CanonicalDistance
 ```
 

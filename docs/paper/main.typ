@@ -240,7 +240,7 @@ Pkg.activate(joinpath(@__DIR__, ".."))
     # Mean risk optimisation, which minimises risk by default.
     mr = MR(;
       # Variance, written directly as a quadratic expression.
-      r = Variance(; alg = QuadRiskExpr()),
+      r = Variance(; alg = QuadraticRiskExpression()),
       opt = JuMPOpt(;
         # Solvers are tried in order until one of them succeeds.
         slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
@@ -252,7 +252,7 @@ Pkg.activate(joinpath(@__DIR__, ".."))
         # Constraint estimators and some priors are built against this.
         sets = UniverseSets(; dict = Dict("nx" => rd.nx)),
         # Squared L2 penalty on the weights, lambda = 1e-4.
-        l2 = L2Reg(; val = 0.0001, alg = QuadRiskExpr()),
+        l2 = L2Reg(; val = 0.0001, alg = QuadraticRiskExpression()),
         # Sweep 100 return levels: one solve each, one efficient frontier.
         ret = ArithmeticReturn(;
                 settings = JuMPReturnsSettings(; lb = Frontier(; N = 100)))
@@ -263,7 +263,7 @@ Pkg.activate(joinpath(@__DIR__, ".."))
     pred_train = predict(res, rd_train)
     pred_test = predict(res, rd_test)
     # Scenario based standard deviation, as a second order cone expression.
-    r = SCM(; alg = SOCRiskExpr())
+    r = SCM(; alg = SOCRiskExpression())
     plt = plot_measures(pred_train; x = r, label = "Training", zcolor = nothing)
     plt = plot_measures(pred_test; x = r, plt = plt, label = "Test", zcolor = nothing,
                         markercolor = :red, ylabel = "Mean Return",

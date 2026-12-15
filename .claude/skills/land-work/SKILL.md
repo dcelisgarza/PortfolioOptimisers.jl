@@ -59,6 +59,23 @@ prose or of a `.md` file there alone takes no version.
 `docs/src/contribute/2-developer.md` § *Making a new release* states its version, its turn push and
 the check `Version`. § *Review* below gives its fold and its release notes.
 
+## The merge queue
+
+ADR 0254, § *Amendment (2026-12-14, the rows of another session)*, owns these steps. A merge queue
+is open when an open issue has a title that starts with `Merge queue:`. Find it with
+`gh issue list --state open --search 'in:title "Merge queue:"' --json number,title --jq '.[] | select(.title | startswith("Merge queue:")) | .number'`.
+The search alone also finds a title that holds the words in another place. While one is
+open, each session adds its own work to *The queue* of that issue:
+
+- each issue that it opens, at the time that it opens the issue, except a sweep ticket;
+- each pull request that it opens, in the row of the issue that the pull request closes, or in a
+  new row when that issue has none.
+
+Read the body again right before the edit, and change only your own rows. Write `another session`
+in *Held by*. *Kind* follows `docs/src/contribute/2-developer.md` § *Making a new release*. Leave
+*Version* empty (`—`), because the turn push of the queue sets it. The `merge-queue` skill gives the
+form of the row. The queue session orders the rows and takes each one at its review.
+
 ## A stack
 
 A stack is a chain of pull requests. Each layer shows its own diff, and the rules of `main` hold for
@@ -100,10 +117,11 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
    test*: write a page of `docs/src/next_release/` for each bug fix that it gives a page, and
    delete the page of each other bug fix. Move each text of the pull request that is still in
    `docs/src/migration.md` to a page of `docs/src/next_release/`. Then run
-   `julia docs/fold_next_release.jl <version before it in #2340> <its version in #2340>` and
+   `julia docs/fold_next_release.jl <version before it> <its version>` and
    `julia --project=code_health code_health/prose.jl refresh`. The step is done when
    `docs/src/next_release/` holds no page of the pull request, and its text sits under
-   *From v<version before it> to v<its version>*. A pull request with no migration text or no
+   *From v<version before it> to v<its version>*. When a merge queue is open, its issue gives
+   both versions (the `merge-queue` skill). A pull request with no migration text or no
    version has nothing to fold.
 5. Write the release notes in the description, in the form of the registration comment on #50.
    The registration comments of v0.34.20, v0.34.21 and v0.34.29 there are the model. Put the notes
@@ -153,7 +171,9 @@ of the issue is `own branch`.
 ## Merge
 
 The maintainer merges each pull request into `main`. Never run `gh pr merge`, with or without `--auto`,
-and never push to `main`. Open the pull request, and stop.
+and never push to `main`. Open the pull request, and stop. The one exception is the session of a
+merge queue to which the maintainer gives the authority to merge, in words: the `merge-queue` skill
+gives its steps, and ADR 0254 § 6 its criteria.
 
 - **A standalone pull request.** A rebase is necessary only when GitHub shows a conflict.
 - **A stack.** The maintainer merges it from the bottom up.

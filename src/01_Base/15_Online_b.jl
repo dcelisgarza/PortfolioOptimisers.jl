@@ -1380,7 +1380,7 @@ The constructor of an optimiser calls this function, so a type error or an error
  1. Collect the names `tdfs` of the arguments that hold a [`TimeDependent`](@ref). Return when there is none.
  2. Find a static value for each of them with [`time_dependent_stand_in`](@ref). Return with no check when one of them has none. That is a function schedule in a required field, whose value exists only at a fold.
  3. Replace each schedule in `args` with its static value, giving `base`.
- 4. When two or more of the schedules hold vectors of one length, they run in lockstep: fold `i` reads entry `i` of each. Call `T` once for each `i`, with entry `i` of each of them in `base`. Then two coupled fields, such as `shr` and `ssc` of [`MCDCovariance`](@ref), can change together. No check pairs an entry with an entry of another fold.
+ 4. When two or more of the schedules hold vectors of one length, they run in lockstep: fold `i` reads entry `i` of each. Call `T` once for each `i`, with entry `i` of each of them in `base`. Then two coupled fields, such as `shr` and `ssc` of [`MinimumCovarianceDeterminant`](@ref), can change together. No check pairs an entry with an entry of another fold.
  5. For each name in `tdfs`, call `T` with `base` as keywords. Call it once for each entry of the schedule that step 4 did not check, and once for its explicit `default`, see [`substitute_time_dependent_entries`](@ref).
 
 # Related

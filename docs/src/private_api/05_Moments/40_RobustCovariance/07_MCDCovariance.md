@@ -7,7 +7,7 @@ Description = "MCD covariance, private API of PortfolioOptimisers.jl: assert_ope
 ```@docs
 PortfolioOptimisers.assert_open_probability
 PortfolioOptimisers.mcd_default_ssc
-PortfolioOptimisers.show_fields(::MCDCovariance)
+PortfolioOptimisers.show_fields(::MinimumCovarianceDeterminant)
 PortfolioOptimisers.mcd_fit_message
 PortfolioOptimisers.mcd_sample
 PortfolioOptimisers.mcd_pilot

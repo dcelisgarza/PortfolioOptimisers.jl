@@ -18,9 +18,9 @@ AsymptoticIntensity
 AbstractTylerShrinkageAlgorithm
 TraceNormalisedShrinkage
 PenalisedShrinkage
-MCDShrinkage
+MinimumCovarianceDeterminantShrinkage
 TylerShrinkage
-port_opt_view(shr::Union{MCDShrinkage{<:Union{MatNum, TimeDependent}}, TylerShrinkage{<:Any, <:Union{MatNum, TimeDependent}}}, i, args...)
+port_opt_view(shr::Union{MinimumCovarianceDeterminantShrinkage{<:Union{MatNum, TimeDependent}}, TylerShrinkage{<:Any, <:Union{MatNum, TimeDependent}}}, i, args...)
 ```
 
 ## References

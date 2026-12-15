@@ -176,7 +176,7 @@ The degree belongs to the expression that the model builds, and a variance can b
 either degree:
 
   - A measure of degree one, such as [`StandardDeviation`](@ref) or [`ConditionalValueatRisk`](@ref), gives the first quotient.
-  - [`Variance`](@ref) in the [`SquaredSOCRiskExpr`](@ref) or [`QuadRiskExpr`](@ref) formulation builds ``\\boldsymbol{y}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = k^{2} \\sigma^{2}(\\boldsymbol{w})``, of degree two. The model maximises ``(\\mathrm{ret} - r_f) / \\sigma(\\boldsymbol{w})``, the Sharpe ratio.
+  - [`Variance`](@ref) in the [`SquaredSOCRiskExpression`](@ref) or [`QuadraticRiskExpression`](@ref) formulation builds ``\\boldsymbol{y}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = k^{2} \\sigma^{2}(\\boldsymbol{w})``, of degree two. The model maximises ``(\\mathrm{ret} - r_f) / \\sigma(\\boldsymbol{w})``, the Sharpe ratio.
   - A variance on a lifted weight matrix reads the corner of the lift, and its `ratio_alg` field selects the corner of its objective term. The semidefinite [`Variance`](@ref) is one: it holds risk-contribution rows `rc`, the constraints hold a [`SemiDefinitePhylogeny`](@ref), or the optimiser is [`FactorRiskContribution`](@ref). The box, the ellipsoid and the norm ball of [`UncertaintySetVariance`](@ref) are the others.
       + [`SquareRootRatio`](@ref), the default, builds ``\\mathrm{tr}(\\mathbf{\\Sigma} \\mathbf{W}_c)`` with ``c\\,\\mathbf{W}_c \\succeq \\boldsymbol{y}\\boldsymbol{y}^\\intercal`` and a constant ``c``. The term is at least ``k^{2} \\sigma^{2}(\\boldsymbol{w}) / c``, with equality at rank one, so it has degree two, and the model maximises the Sharpe ratio.
       + [`LinearRatio`](@ref) builds ``\\mathrm{tr}(\\mathbf{\\Sigma} \\mathbf{W})`` with ``k\\,\\mathbf{W} \\succeq \\boldsymbol{y}\\boldsymbol{y}^\\intercal``. The trace is at least ``k \\sigma^{2}(\\boldsymbol{w})``, with equality at rank one, so it has degree one, and the model maximises ``(\\mathrm{ret} - r_f) / \\sigma^{2}(\\boldsymbol{w})``, the excess return per unit of variance.
@@ -597,7 +597,7 @@ Where:
 # Related
 
   - [`set_maximum_ratio_normalisation!`](@ref)
-  - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`maximum_ratio_scale_ceiling`](@ref)
 """
 function maximum_ratio_normalisation(ohf::Number, args...)
     return ohf
@@ -808,8 +808,8 @@ Where:
 
 # Related
 
-  - [`set_maximum_ratio_scale_ceiling!`](@ref)
-  - [`risk_budgeting_scale_ceiling`](@ref)
+  - [`maximum_ratio_scale_ceiling`](@ref)
+  - [`scale_ceiling`](@ref)
   - [`budget_upper_bound`](@ref)
   - [`gross_exposure_bound`](@ref)
 """
@@ -826,7 +826,7 @@ end
 
 Return the aggregate characteristic of the return terms `ret` before the model holds them, or `nothing` when no term carries one.
 
-The model resolves the characteristic with the rows of the return, which come after the mixed-integer rows. So [`set_maximum_ratio_scale_ceiling!`](@ref) reads this value. An [`ArithmeticReturn`](@ref) gives its `mu`, which the resolution of the head filled from the prior. A vector of terms gives the sum of [`aggregate_return_characteristic`](@ref). A single term has no weight in a sum, so its scale is not read. The centre of an uncertainty set is not read either.
+The model resolves the characteristic with the rows of the return, which come after the mixed-integer rows. So [`maximum_ratio_scale_ceiling`](@ref) reads this value. An [`ArithmeticReturn`](@ref) gives its `mu`, which the resolution of the head filled from the prior. A vector of terms gives the sum of [`aggregate_return_characteristic`](@ref). A single term has no weight in a sum, so its scale is not read. The centre of an uncertainty set is not read either.
 
 # Arguments
 
@@ -839,7 +839,7 @@ The model resolves the characteristic with the rows of the return, which come af
 # Related
 
   - [`aggregate_return_characteristic`](@ref)
-  - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`maximum_ratio_scale_ceiling`](@ref)
 """
 function return_characteristic(::JuMPReturnsEstimator)
     return nothing
@@ -855,7 +855,7 @@ end
 
 Return the sums over the assets that give the excess return and the volatility of the tangency book without correlations.
 
-The weights of that book are in proportion to the excess return over the variance. An asset with no variance has no such weight, and a ratio leans to it more than to each other asset. The function returns its excess return apart. An asset that earns less than ``10^{-4}`` of the mean `ex` adds nothing, because the ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) cuts the book of that asset alone. A cash asset that earns `rf` then does not set the estimate through a rounding error.
+The weights of that book are in proportion to the excess return over the variance. An asset with no variance has no such weight, and a ratio leans to it more than to each other asset. The function returns its excess return apart. An asset that earns less than ``10^{-4}`` of the mean `ex` adds nothing, because the ceiling of [`maximum_ratio_scale_ceiling`](@ref) cuts the book of that asset alone. A cash asset that earns `rf` then does not set the estimate through a rounding error.
 
 # Mathematical definition
 
@@ -918,7 +918,7 @@ Return an estimate of the excess return of the book that a ratio problem leans t
 
 A ratio prefers an asset of low volatility, also when the asset earns much less than the others. The estimate is the excess return of the tangency book of the assets of `mu` that earn more than `rf`, without their correlations. An asset with no variance takes the whole of that book. The estimate stays between ``10^{-3}`` of the mean `ex` and `ex`. Assets with a common volatility and different returns give a tangency book above the mean, so the estimate is then `ex`.
 
-When every asset earns more than `rf`, a long-only book that invests all of the budget earns at least the smallest excess return. The estimate is then at most five times that return, and the ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) is twice the largest ``k`` of such a book. With that ceiling, a constraint can hold the book in the asset of the smallest return.
+When every asset earns more than `rf`, a long-only book that invests all of the budget earns at least the smallest excess return. The estimate is then at most five times that return, and the ceiling of [`maximum_ratio_scale_ceiling`](@ref) is twice the largest ``k`` of such a book. With that ceiling, a constraint can hold the book in the asset of the smallest return.
 
 Without such a constraint, the best book is far from that asset. This clause then does not take the estimate below `ex` over `reach`. The number `reach` is ``1000`` when the model holds a linear constraint, and ``100`` when it holds none. The clause does not apply to a smallest excess return below `ex` over ten times `reach`, because the ceiling does not reach it.
 
@@ -962,7 +962,7 @@ Where:
 
 # Related
 
-  - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`maximum_ratio_scale_ceiling`](@ref)
   - [`tangency_sums`](@ref)
   - [`get_mip_ss`](@ref)
 """
@@ -1014,7 +1014,7 @@ Where:
 
 # Related
 
-  - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`maximum_ratio_scale_ceiling`](@ref)
   - [`tangency_excess_estimate`](@ref)
   - [`may_take_risk_form`](@ref)
 """
@@ -1031,7 +1031,7 @@ end
 
 Return `true` when the return terms `ret` can give a [`MaximumRatio`](@ref) its risk form.
 
-[`set_max_ratio_return_constraints!`](@ref) picks the form with the rows of the return, which come after the mixed-integer rows. [`set_maximum_ratio_scale_ceiling!`](@ref) reads this answer in its place. It is `true` for each term that takes the risk form. It can be `true` for a term that takes the return form, such as a term with `settings.fee = false` beside fees.
+[`set_max_ratio_return_constraints!`](@ref) picks the form with the rows of the return, which come after the mixed-integer rows. [`maximum_ratio_scale_ceiling`](@ref) reads this answer in its place. It is `true` for each term that takes the risk form. It can be `true` for a term that takes the return form, such as a term with `settings.fee = false` beside fees.
 
 An [`ArithmeticReturn`](@ref) gives `true` with an uncertainty set, with fees, or with a [`BudgetMarketImpact`](@ref). Each one lowers the return of the book below its characteristic. Every other term carries no characteristic, so it gives `true`. A vector gives `true` when one of its terms does.
 
@@ -1047,7 +1047,7 @@ An [`ArithmeticReturn`](@ref) gives `true` with an uncertainty set, with fees, o
 
 # Related
 
-  - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`maximum_ratio_scale_ceiling`](@ref)
   - [`set_max_ratio_return_constraints!`](@ref)
   - [`tangency_risk_scale`](@ref)
 """
@@ -1061,15 +1061,19 @@ function may_take_risk_form(ret::VecJRE, fees, bgt)::Bool
     return any(x -> may_take_risk_form(x, fees, bgt), ret)
 end
 """
-    set_maximum_ratio_scale_ceiling!(model::JuMP.Model, obj::ObjectiveFunction, ret, pr::AbstractPriorResult, g::Number, risk_form::Bool, lcsr)
+    maximum_ratio_scale_ceiling(model::JuMP.Model, obj::MaximumRatio, ret, pr::AbstractPriorResult, g::Number, risk_form::Bool, lcsr, eb::Option{<:Number}) -> Number
 
-Register `k_ceil`, the ceiling on ``k`` that sizes the big-M constant of the mixed-integer rows under [`MaximumRatio`](@ref).
+Return `k_ceil`, the ceiling on ``k`` that sizes the big-M constant of the mixed-integer rows under [`MaximumRatio`](@ref).
 
-The head calls it after [`set_sdp_lift_corner!`](@ref) and before the mixed-integer rows, which [`get_mip_ss`](@ref) sizes from the entry. Every other objective registers nothing, because ``k`` is then the constant ``1``.
+[`scale_ceiling`](@ref) calls it for the [`ScaleCeiling`](@ref) of a ratio. The first gate of a model with no stated big-M constant reads the ceiling through [`model_scale_ceiling!`](@ref). The head has registered the corner of [`set_sdp_lift_corner!`](@ref) by then. Every other objective has the constant ``k = 1``, so no gate reads a ceiling.
 
 The ceiling is an estimate with a margin, not a bound that the model holds. The solution sets ``k``: the return form fixes ``k = \\mathrm{ohf} / (\\mathrm{ret} - r_f)``. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
 
 The function starts from the mean of the positive excess returns of the assets, the size that a broad book earns. A book of a gross exposure below one earns less in proportion, so the function scales the returns by it. A book that leans on assets of low volatility earns much less than that mean, and [`tangency_excess_estimate`](@ref) gives its excess return. The risk form fixes ``k`` with the risk of the book, and [`tangency_risk_scale`](@ref) gives that ``k``. The factor ``10`` leaves room for a portfolio that earns less.
+
+A turnover constraint, the trades of a budget that pays costs, or small weight bounds can hold every book far below that estimate. No book then earns more than the bound `eb` of [`ratio_excess_bound`](@ref). In the return form each book then needs a ``k`` at or above ``\\mathrm{ohf}`` over `eb`.
+
+When `eb` is below the estimate and above zero, the function takes `eb` in its place, with the same factor ``10``. That lifts the ceiling to ten times the smallest ``k`` of a book of these bounds at most. In the risk form the risk of the book sets ``k``. There the bound lifts the ceiling at most to ``1000`` times the ceiling of a broad book, the cap of the estimate of the risk form.
 
 When no asset of that book earns more than ``r_f``, the risk form sets ``k``, so the function reads the corner ``c`` of [`set_sdp_lift_corner!`](@ref), the size of ``k`` that the library takes for a lifted variance.
 
@@ -1078,9 +1082,13 @@ When no asset of that book earns more than ``r_f``, the risk form sets ``k``, so
 ```math
 \\begin{align}
 \\bar{k} &= \\begin{cases}
-\\dfrac{10\\, \\mathrm{ohf}}{\\hat{e}} & \\text{if } e > 0 \\text{ and the model takes the return form}\\,, \\\\
-10 \\max\\left(\\dfrac{\\mathrm{ohf}}{\\hat{e}},\\, \\min\\left(\\hat{k},\\, \\dfrac{10^{3}\\, \\mathrm{ohf}}{e}\\right)\\right) & \\text{if } e > 0 \\text{ and the model can take the risk form}\\,, \\\\
-10\\, c & \\text{otherwise}\\,.
+\\dfrac{10\\, \\mathrm{ohf}}{\\tilde{e}} & \\text{if } e > 0 \\text{ and the model takes the return form}\\,, \\\\
+10 \\max\\left(\\dfrac{\\mathrm{ohf}}{\\hat{e}},\\, \\min\\left(\\max\\left(\\dfrac{\\mathrm{ohf}}{\\tilde{e}},\\, \\hat{k}\\right),\\, \\dfrac{10^{3}\\, \\mathrm{ohf}}{e}\\right)\\right) & \\text{if } e > 0 \\text{ and the model can take the risk form}\\,, \\\\
+10\\, c & \\text{otherwise}\\,,
+\\end{cases} \\\\
+\\tilde{e} &= \\begin{cases}
+\\min\\left(\\hat{e},\\, \\bar{e}\\right) & \\text{if } \\bar{e} > 0\\,, \\\\
+\\hat{e} & \\text{otherwise}\\,.
 \\end{cases}
 \\end{align}
 ```
@@ -1091,6 +1099,8 @@ Where:
   - $(math_dict[:ohf_ratio]) Here it is the [`maximum_ratio_normalisation`](@ref) of ``\\boldsymbol{\\mu}``.
   - ``e``: The mean of the positive excess returns, ``\\frac{1}{N} \\sum_{i=1}^{N} \\max\\left(\\min\\left(\\hat{g},\\, 1\\right) \\mu_i - r_f,\\, 0\\right)``.
   - ``\\hat{e}``: The [`tangency_excess_estimate`](@ref), ``10^{-3} e \\leq \\hat{e} \\leq e``.
+  - ``\\tilde{e}``: The estimate that the bounds of the weights cap.
+  - ``\\bar{e}``: The bound `eb`. A bound of `nothing` is not above zero.
   - ``\\hat{k}``: The [`tangency_risk_scale`](@ref).
   - ``\\hat{g}``: The size of the book, `g`.
   - ``c``: The corner, the `sdp_corner` of the model.
@@ -1100,54 +1110,133 @@ Where:
 # Arguments
 
   - $(arg_dict[:model])
-  - `obj`: The objective. Only a [`MaximumRatio`](@ref) registers the ceiling.
+  - `obj`: The objective.
   - `ret`: The return terms, resolved against the prior.
   - $(arg_dict[:pr])
   - `g::Number`: The size of the book, from [`book_size_estimate`](@ref).
   - `risk_form::Bool`: Whether the model can take the risk form, from [`may_take_risk_form`](@ref).
   - `lcsr`: The resolved linear constraints, or `nothing`. The function reads whether there are any.
+  - `eb`: The largest excess return of a book of the bounds of each weight, from [`ratio_excess_bound`](@ref), or `nothing`.
 
 # Returns
 
-  - `nothing`.
+  - `k::Number`: The ceiling ``\\bar{k}``.
 
 # Related
 
   - [`MaximumRatio`](@ref)
   - [`get_mip_ss`](@ref)
+  - [`ScaleCeiling`](@ref)
   - [`book_size_estimate`](@ref)
+  - [`ratio_excess_bound`](@ref)
   - [`return_characteristic`](@ref)
   - [`tangency_excess_estimate`](@ref)
   - [`tangency_risk_scale`](@ref)
   - [`may_take_risk_form`](@ref)
   - [`set_maximum_ratio_scale_floor!`](@ref)
-  - [`risk_budgeting_scale_ceiling`](@ref)
+  - [`scale_ceiling`](@ref)
   - [`set_sdp_lift_corner!`](@ref)
 """
-function set_maximum_ratio_scale_ceiling!(::JuMP.Model, ::ObjectiveFunction, ret,
-                                          ::AbstractPriorResult, ::Number, ::Bool, lcsr)
-    return nothing
-end
-function set_maximum_ratio_scale_ceiling!(model::JuMP.Model, obj::MaximumRatio, ret,
-                                          pr::AbstractPriorResult, g::Number,
-                                          risk_form::Bool, lcsr)
+function maximum_ratio_scale_ceiling(model::JuMP.Model, obj::MaximumRatio, ret,
+                                     pr::AbstractPriorResult, g::Number, risk_form::Bool,
+                                     lcsr, eb::Option{<:Number})
     mu = return_characteristic(ret)
     mu = isnothing(mu) ? pr.mu : mu
     ohf = maximum_ratio_normalisation(obj.ohf, mu)
     s = min(g, one(g))
     ex = Statistics.mean(m -> max(s * m - obj.rf, zero(s * m - obj.rf)), mu)
-    k = if ex > zero(ex)
-        reach = isnothing(lcsr) ? 100 : 1000
-        ohf / tangency_excess_estimate(mu, pr.sigma, s, obj.rf, ex, reach)
-    else
-        shared_get(model, :sdp_corner)
+    if !(ex > zero(ex))
+        return 10 * shared_get(model, :sdp_corner)
     end
-    if risk_form && ex > zero(ex)
+    reach = isnothing(lcsr) ? 100 : 1000
+    k = ohf / tangency_excess_estimate(mu, pr.sigma, s, obj.rf, ex, reach)
+    kb = isnothing(eb) || !(eb > zero(eb)) ? k : max(k, ohf / eb)
+    if risk_form
         kr = tangency_risk_scale(mu, pr.sigma, s, obj.rf, ex, ohf)
-        k = max(k, min(kr, 1000 * ohf / ex))
+        kb = max(k, min(max(kb, kr), 1000 * ohf / ex))
     end
-    shared_set!(model, :k_ceil, 10 * k)
-    return nothing
+    return 10 * kb
+end
+"""
+    ratio_excess_bound(obj::MaximumRatio, ret, pr::AbstractPriorResult, wb::WeightBounds, bgt, tn) -> Option{<:Number}
+
+Return the largest excess return over the rate of [`MaximumRatio`](@ref) that a book of the bounds of each weight earns, or `nothing`.
+
+[`maximum_ratio_scale_ceiling`](@ref) reads it. The return form fixes ``k = \\mathrm{ohf} / (\\mathrm{ret} - r_f)``, so a book that earns at most this bound needs a ``k`` at or above ``\\mathrm{ohf}`` over it. A turnover constraint, the trades of a budget that pays costs, or small weight bounds can hold each book far below the estimate. The gate rows then cut each book.
+
+The bound is the [`box_return_bound`](@ref) of the characteristic of the return terms, less the rate. The expected returns of the prior take the place of the characteristic when no term carries one. It reads only the bounds that these rows state on each weight, and the budget, so it solves nothing.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\bar{e} &= \\bar{r} - r_f\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\bar{e}``: The bound. It is `nothing` when ``\\bar{r}`` is.
+  - ``\\bar{r}``: The [`box_return_bound`](@ref) of the characteristic.
+  - $(math_dict[:r_f_ratio])
+
+# Arguments
+
+  - `obj`: The objective.
+  - `ret`: The return terms, resolved against the prior.
+  - $(arg_dict[:pr])
+  - `wb`: The resolved weight bounds.
+  - `bgt`: The budget of the optimiser.
+  - `tn`: The resolved turnover constraint, a vector of them, or `nothing`.
+
+# Returns
+
+  - `e::Option{<:Number}`: The bound, or `nothing`.
+
+# Related
+
+  - [`maximum_ratio_scale_ceiling`](@ref)
+  - [`box_return_bound`](@ref)
+  - [`return_characteristic`](@ref)
+"""
+function ratio_excess_bound(obj::MaximumRatio, ret, pr::AbstractPriorResult,
+                            wb::WeightBounds, bgt, tn)
+    mu = return_characteristic(ret)
+    r = box_return_bound(isnothing(mu) ? pr.mu : mu, wb, bgt, tn, size(pr.X, 2))
+    return isnothing(r) ? nothing : r - obj.rf
+end
+"""
+    scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, attrs, ::Nothing) -> Number
+
+Return the ceiling ``\\bar{k}`` of the variable ``k`` of a head under [`MaximumRatio`](@ref), a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref).
+
+[`model_scale_ceiling!`](@ref) calls it with the fields of the [`ScaleCeiling`](@ref) of the head, on the first gate that reads the ceiling. The function reads the objective `head.obj` and the budgets of the optimiser `head.opt`. [`book_size_estimate`](@ref) gives the size of the book, and [`may_take_risk_form`](@ref) the form of the return terms. [`ratio_excess_bound`](@ref) gives the bound of the box of each weight. [`maximum_ratio_scale_ceiling`](@ref) then gives the ceiling.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `head`: The head. Only a head under [`MaximumRatio`](@ref) has a variable ``k``, so only such a head reaches this method.
+  - `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the head. The function reads its prior, its return terms, its fees, and the weight bounds, the linear constraints and the turnover constraints of its block.
+  - `::Nothing`: The head has no resolved risk budget.
+
+# Returns
+
+  - `k::Number`: The ceiling.
+
+# Related
+
+  - [`ScaleCeiling`](@ref)
+  - [`maximum_ratio_scale_ceiling`](@ref)
+  - [`model_scale_ceiling!`](@ref)
+"""
+function scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, attrs,
+                       ::Nothing)
+    (; obj, opt) = head
+    g = book_size_estimate(attrs.wb, opt.bgt, opt.sbgt, opt.gbgt, size(attrs.pr.X, 2))
+    risk_form = may_take_risk_form(attrs.ret, attrs.fees, opt.bgt)
+    eb = ratio_excess_bound(obj, attrs.ret, attrs.pr, attrs.wb, opt.bgt, attrs.tn)
+    return maximum_ratio_scale_ceiling(model, obj, attrs.ret, attrs.pr, g, risk_form,
+                                       attrs.lcsr, eb)
 end
 """
     add_to_objective_penalty!(model::JuMP.Model, expr)

@@ -13,7 +13,7 @@ Any prior result is accepted. Both tensors must resolve, on their child or on th
  2. Read `w`, the weights, and `sc`, the constraint scale.
  3. Select `sigma`, `sk` and `kt`, the matrix of each child, else the matrix of the prior.
  4. Read `D2`, `L2` and `S2` for the `N` assets with [`dup_elim_sum_selector`](@ref).
- 5. Compute the bound of each term with [`variance_risk_bounds_val`](@ref). The bound of `kt` is the square of `kt.settings.ub` under [`SOCRiskExpr`](@ref), because that `ub` is in the units of ``\\sqrt{m_4}``.
+ 5. Compute the bound of each term with [`variance_risk_bounds_val`](@ref). The bound of `kt` is the square of `kt.settings.ub` under [`SOCRiskExpression`](@ref), because that `ub` is in the units of ``\\sqrt{m_4}``.
  6. Build the block with [`set_risk_epigraphs!`](@ref): build `W1`, `W2`, `W3`, `L2W1` and the block `M` once for the namespace, register the cone row below, and register the three traces and `vr_sk_kt_risk`, their weighted sum.
  7. Bound each term with [`set_variance_risk_bounds_and_expression!`](@ref). The skewness bound is a floor, so its row has the opposite sign. The children hold `rke = false`, so no term enters `risk_vec` alone. Record `r.vr`, `r.sk` and `r.kt` as the owners of the frontier entries of their terms with [`set_risk_frontier_owner!`](@ref), so that a sweep on a term takes its span from that term. [`expected_risk`](@ref) values `r.sk` as the third moment of the coskewness matrix, the units of `sk.settings.lb`, because that is the value of the functor of [`Skewness`](@ref).
  8. Bound `vr_sk_kt_risk` and add it to `risk_vec` with [`set_variance_risk_bounds_and_expression!`](@ref), and return it.
@@ -74,7 +74,7 @@ Where:
   - ``s_{\\sigma^2}``, ``s_{\\mathrm{sk}}``, ``s_{\\kappa}``: The `settings.scale` of `vr`, `sk` and `kt`.
   - ``u_{\\sigma^2}``: `vr.settings.ub`.
   - ``l_{\\mathrm{sk}}``: `sk.settings.lb`.
-  - ``u_{\\kappa}``: `kt.settings.ub`, squared under [`SOCRiskExpr`](@ref).
+  - ``u_{\\kappa}``: `kt.settings.ub`, squared under [`SOCRiskExpression`](@ref).
 
 ## Relaxation
 

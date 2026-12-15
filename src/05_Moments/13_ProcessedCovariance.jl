@@ -2,13 +2,13 @@
     ProcessedCovariance(;
         ce::StatsBase.CovarianceEstimator = Covariance(),
         alg::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
     ) -> PortfolioOptimisersCovariance
 
     ProcessedCovariance(
         ce::StatsBase.CovarianceEstimator,
         alg::Option{<:AbstractMatrixProcessingAlgorithm},
-        pdm::Option{<:AbstractPosdefEstimator},
+        pdm::Option{<:AbstractPositiveDefiniteEstimator},
     ) -> PortfolioOptimisersCovariance
 
 Returns a [`PortfolioOptimisersCovariance`](@ref) that projects the covariance matrix to the
@@ -52,7 +52,7 @@ PortfolioOptimisersCovariance
      │   alg ┼ FullMoment()
      │     w ┴ nothing
   mp ┼ MatrixProcessing
-     │     pdm ┼ Posdef
+     │     pdm ┼ PositiveDefinite
      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
      │      dn ┼ nothing
@@ -66,18 +66,18 @@ PortfolioOptimisersCovariance
   - [`PortfolioOptimisersCovariance`](@ref)
   - [`MatrixProcessing`](@ref)
   - [`AbstractMatrixProcessingAlgorithm`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
 """
 function ProcessedCovariance(ce::StatsBase.CovarianceEstimator,
                              alg::Option{<:AbstractMatrixProcessingAlgorithm},
-                             pdm::Option{<:AbstractPosdefEstimator})::PortfolioOptimisersCovariance
+                             pdm::Option{<:AbstractPositiveDefiniteEstimator})::PortfolioOptimisersCovariance
     return PortfolioOptimisersCovariance(; ce = ce,
                                          mp = MatrixProcessing(; pdm = pdm, alg = alg,
                                                                order = (:pdm, :alg)))
 end
 function ProcessedCovariance(; ce::StatsBase.CovarianceEstimator = Covariance(),
                              alg::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
-                             pdm::Option{<:AbstractPosdefEstimator} = Posdef())::PortfolioOptimisersCovariance
+                             pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite())::PortfolioOptimisersCovariance
     return ProcessedCovariance(ce, alg, pdm)
 end
 

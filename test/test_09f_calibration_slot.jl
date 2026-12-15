@@ -3331,8 +3331,11 @@ end
     @test occursin("probe_tail_weight", err.msg)
     @test occursin("factory", err.msg)
 
-    # Given the prior result the measure is resolved first, so the same call succeeds.
-    @test isfinite(expected_risk(m, w, PR60_H))
+    # Given the prior result the measure is resolved first, so the same call succeeds. The
+    # value is the robust one (#2781). `X60_H` holds unit-variance returns, many below -1,
+    # and the calibrated radius is below their mean distance to the support, so the ball
+    # holds no distribution and the value is `-Inf`, the value of the model too.
+    @test expected_risk(m, w, PR60_H) == -Inf
 
     # A stated number still reaches the functor untouched, so nothing existing changed.
     @test expected_risk(plain, w, X60_H) ≈ expected_risk(plain, w, PR60_H)
@@ -3346,7 +3349,7 @@ end
     l2 = L2Regularisation(; val = rrole)
     @test PO.calibration_slots(l2) == (; val = rrole)
     @test PO.factory(l2, PR60_H).val ≈ r_num
-    @test isa(PO.factory(l2, PR60_H).alg, SOCRiskExpr)
+    @test isa(PO.factory(l2, PR60_H).alg, SOCRiskExpression)
 
     # A term holding a number is returned unchanged, and a vector of terms is resolved
     # element by element by the generic vector method.
@@ -3356,21 +3359,24 @@ end
 
     # The guard: a radius is the coefficient of the un-squared norm, so a rule beside a
     # formulation that penalises the square has no reading and is refused at construction.
-    for alg in (SquaredSOCRiskExpr(), QuadRiskExpr(), RSOCRiskExpr())
+    for alg in
+        (SquaredSOCRiskExpression(), QuadraticRiskExpression(), RSOCRiskExpression())
         @test_throws ArgumentError L2Regularisation(; val = rrole, alg = alg)
     end
 
     # A plain number stays legal with every formulation, so nothing existing breaks.
-    for alg in (SOCRiskExpr(), SquaredSOCRiskExpr(), QuadRiskExpr(), RSOCRiskExpr())
+    for alg in (SOCRiskExpression(), SquaredSOCRiskExpression(), QuadraticRiskExpression(),
+                RSOCRiskExpression())
         @test L2Regularisation(; val = 0.3, alg = alg).val == 0.3
     end
 
     # The guard is a set of methods, so a formulation refuses a radius by adding one. The
     # permissive fallback is what every other pair reaches.
-    @test isnothing(PO.assert_ambiguity_radius_formulation(0.3, SquaredSOCRiskExpr()))
-    @test isnothing(PO.assert_ambiguity_radius_formulation(rrole, SOCRiskExpr()))
-    @test occursin("norm(w, 2)^2", PO.squared_norm_radius_msg(QuadRiskExpr()))
-    @test occursin("QuadRiskExpr", PO.squared_norm_radius_msg(QuadRiskExpr()))
+    @test isnothing(PO.assert_ambiguity_radius_formulation(0.3, SquaredSOCRiskExpression()))
+    @test isnothing(PO.assert_ambiguity_radius_formulation(rrole, SOCRiskExpression()))
+    @test occursin("norm(w, 2)^2", PO.squared_norm_radius_msg(QuadraticRiskExpression()))
+    @test occursin("QuadraticRiskExpression",
+                   PO.squared_norm_radius_msg(QuadraticRiskExpression()))
 
     # The resolver checks the calibrated number, and the rebuild states the rule again.
     neg = L2Regularisation(; val = (args...) -> -1.0)

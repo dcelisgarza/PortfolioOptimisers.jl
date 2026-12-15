@@ -294,12 +294,12 @@ end
             ec = FollowTheLeader(;
                                  opt = logopt(;
                                               l2 = L2Regularisation(; val = 0.5 / t,
-                                                                    alg = QuadRiskExpr())))
+                                                                    alg = QuadraticRiskExpression())))
             @test isapprox(optimise(OPS(; alg = ec), rows(rd, 1:t)).w, hk; atol = 1e-6)
             fixed = FollowTheLeader(;
                                     opt = logopt(;
                                                  l2 = L2Regularisation(; val = 0.5,
-                                                                       alg = QuadRiskExpr())))
+                                                                       alg = QuadraticRiskExpression())))
             @test !isapprox(optimise(OPS(; alg = fixed), rows(rd, 1:t)).w, hk; atol = 1e-2)
         end
         # A leader on a corner: the solved form is exact, and the solver-free default's fixed

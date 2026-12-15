@@ -83,7 +83,7 @@ a risk measure can share one vector. The field `r_sca` sets the stage where the 
 
 | `r_sca`                                                                | Where the measures combine                                                     | `test_scores`           |
 |:---------------------------------------------------------------------- |:------------------------------------------------------------------------------ |:----------------------- |
-| a reduction, such as [`MaxScalariser`](@ref), or `nothing` for the sum | In each fold, before the search scorer reduces the folds.                      | One matrix.             |
+| a reduction, such as [`MaximumScalariser`](@ref), or `nothing` for the sum | In each fold, before the search scorer reduces the folds.                      | One matrix.             |
 | [`PerCandidate`](@ref)`(sca)`                                          | Once per candidate, after the search scorer reduces the folds of each measure. | One matrix per measure. |
 | [`EachValue`](@ref)`()`                                                | Nowhere. Each measure ranks the candidates alone.                              | One matrix per measure. |
 

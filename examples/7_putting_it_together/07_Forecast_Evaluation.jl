@@ -110,13 +110,12 @@ takes the factor-model block that the fit leaves on the prior.
 =#
 
 style(d) = CompositeExposure(; descriptors = [d], family = "style")
-factors = ["market" =>
-               CompositeExposure(; descriptors = [EWMarketBeta()], outlier = nothing,
-                                 scoring = nothing, family = "market"),
+factors = ["market" => CompositeExposure(; descriptors = [ExpWeightedMarketBeta()],
+                                         outlier = nothing, scoring = nothing, family = "market"),
            "industry" => OneHotExposure(; field = "industry", family = "industry"),
            "size" => style(LogMarketCap()), "value" => style(BookToPrice()),
            "earnings_yield" => style(EarningsToPrice()),
-           "liquidity" => style(EWShareTurnover())]
+           "liquidity" => style(ExpWeightedShareTurnover())]
 
 signal_scores = DescriptorScores(; descriptors = [Passthrough(; field = "signal")],
                                  outlier = nothing, scoring = nothing)
@@ -152,7 +151,7 @@ trait_forecast = TargetReturnForecast(;
                                                                 descriptors = [LogMarketCap(),
                                                                                BookToPrice(),
                                                                                EarningsToPrice(),
-                                                                               EWShareTurnover()]),
+                                                                               ExpWeightedShareTurnover()]),
                                       tgt = LinearModel(), horizon = 5, lag = 1)
 
 #=

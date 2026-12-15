@@ -9,7 +9,7 @@ A few bad rows can decide the sample covariance. A robust estimator reads the bu
 observations and gives little or no weight to the rows far from it. The library has four
 families.
 
-  - [`MCDCovariance`](@ref), the minimum covariance determinant, reads the subset of the rows whose
+  - [`MinimumCovarianceDeterminant`](@ref), the minimum covariance determinant, reads the subset of the rows whose
     covariance has the smallest determinant.
   - [`SCovariance`](@ref), the S estimate, minimises a robust scale of the distances of the rows.
   - [`MMCovariance`](@ref) starts from an S estimate and takes a second step that wastes less of
@@ -77,7 +77,7 @@ relerr(S) = norm(S - S_clean) / norm(S_clean);
 its squared distance `d2` from the fit, its weight `w` and the flag `outlier`.
 =#
 
-mcd = fit(MCDCovariance(), Xb)
+mcd = fit(MinimumCovarianceDeterminant(), Xb)
 
 pretty_table(DataFrame("Covariance" => ["Sample", "MCD"],
                        "Relative error" => [relerr(cov(Xb)), relerr(mcd.sigma)]);
@@ -104,17 +104,17 @@ The estimate has three parts that you can set.
 
   - The search `alg` finds the subset. [`DetMCD`](@ref), the default, runs from fixed starts, so two
     calls give the same answer. [`FastMCD`](@ref) draws random starts, and `seed` fixes the draw.
-  - The correction `ssc`, a [`MCDSmallSampleCorrection`](@ref), scales the covariance of the subset
+  - The correction `ssc`, a [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref), scales the covariance of the subset
     up for the bias of a finite sample.
-  - The step `rw` fits the location and the covariance again. [`MCDReweighting`](@ref), the default,
+  - The step `rw` fits the location and the covariance again. [`MinimumCovarianceDeterminantReweighting`](@ref), the default,
     gives each row a weight of one or zero. [`BisquareReweighting`](@ref) gives weights that fall
     smoothly with the distance, and `rw = nothing` keeps the raw fit of the subset.
 =#
 
-raw = fit(MCDCovariance(; rw = nothing), Xb)
-raw_nossc = fit(MCDCovariance(; rw = nothing, ssc = nothing), Xb)
-soft = fit(MCDCovariance(; rw = BisquareReweighting()), Xb)
-fast = fit(MCDCovariance(; alg = FastMCD(; seed = 42)), Xb)
+raw = fit(MinimumCovarianceDeterminant(; rw = nothing), Xb)
+raw_nossc = fit(MinimumCovarianceDeterminant(; rw = nothing, ssc = nothing), Xb)
+soft = fit(MinimumCovarianceDeterminant(; rw = BisquareReweighting()), Xb)
+fast = fit(MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 42)), Xb)
 
 pretty_table(DataFrame("Fit" => ["DetMCD, reweighted", "FastMCD, reweighted", "Raw subset",
                                  "Raw subset, ssc = nothing", "Bisquare weights"],
@@ -127,8 +127,9 @@ pretty_table(DataFrame("Fit" => ["DetMCD, reweighted", "FastMCD, reweighted", "R
 ssc_ratio = raw.sigma ./ raw_nossc.sigma
 println("Factor of the small-sample correction: ", round.(extrema(ssc_ratio); digits = 4))
 
-@assert fit(MCDCovariance(), Xb).sigma == mcd.sigma
-@assert fit(MCDCovariance(; alg = FastMCD(; seed = 42)), Xb).sigma == fast.sigma
+@assert fit(MinimumCovarianceDeterminant(), Xb).sigma == mcd.sigma
+@assert fit(MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 42)), Xb).sigma ==
+        fast.sigma
 @assert minimum(ssc_ratio) > 1 && maximum(ssc_ratio) - minimum(ssc_ratio) < 1e-10
 @assert all(all(r.outlier[bad]) for r in (fast, raw, raw_nossc, soft))
 @assert all(in((0, 1)), mcd.w)
@@ -196,8 +197,8 @@ the case for the MCD.
 
 With no shrinkage and a joint location, each estimator on this page needs more observations than
 assets. The field `shr` shrinks the estimate to a target, and then a shorter window has a fit.
-[`TylerCovariance`](@ref) takes a [`TylerShrinkage`](@ref), and [`MCDCovariance`](@ref) takes an
-[`MCDShrinkage`](@ref).
+[`TylerCovariance`](@ref) takes a [`TylerShrinkage`](@ref), and [`MinimumCovarianceDeterminant`](@ref) takes an
+[`MinimumCovarianceDeterminantShrinkage`](@ref).
 =#
 
 raises(f) =
@@ -211,7 +212,9 @@ raises(f) =
 short = rd.X[(end - 14):end, :]
 tyler = fit(TylerCovariance(), Xb)
 tyler_short = fit(TylerCovariance(; shr = TylerShrinkage()), short)
-mrcd_short = fit(MCDCovariance(; shr = MCDShrinkage()), short)
+mrcd_short = fit(MinimumCovarianceDeterminant(;
+                                              shr = MinimumCovarianceDeterminantShrinkage()),
+                 short)
 unshrunk_error = raises(() -> cov(TylerCovariance(), short))
 
 pretty_table(DataFrame("Covariance" => ["Sample", "Shrunk Tyler", "Shrunk MCD"],
@@ -270,7 +273,7 @@ slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
              check_sol = (; allow_local = true, allow_almost = true))
 
 rdc = ReturnsResult(; nx = rd.nx, X = rd.X[clean, :], ts = rd.ts[clean])
-ces = ["Sample" => PortfolioOptimisersCovariance(), "MCD" => MCDCovariance(),
+ces = ["Sample" => PortfolioOptimisersCovariance(), "MCD" => MinimumCovarianceDeterminant(),
        "MM" => MMCovariance(), "Tyler" => TylerCovariance()]
 
 function minimum_variance(ce, data)
@@ -328,7 +331,7 @@ of the field.
 =#
 
 alphas = [0.5, 0.75, 0.9]
-scheduled = MCDCovariance(; alpha = TimeDependent(alphas))
+scheduled = MinimumCovarianceDeterminant(; alpha = TimeDependent(alphas))
 walk = IndexWalkForward(126, 42)
 folds = cross_val_predict(MeanRisk(; r = Variance(), obj = MinimumRisk(),
                                    opt = JuMPOptimiser(;
@@ -338,7 +341,8 @@ folds = cross_val_predict(MeanRisk(; r = Variance(), obj = MinimumRisk(),
 train = split(walk, rdb).train_idx
 
 function static_gap(i, alpha)
-    static = prior(EmpiricalPrior(; ce = MCDCovariance(; alpha = alpha)), Xb[train[i], :])
+    static = prior(EmpiricalPrior(; ce = MinimumCovarianceDeterminant(; alpha = alpha)),
+                   Xb[train[i], :])
     return maximum(abs, folds.pred[i].res.pr.sigma - static.sigma)
 end
 gaps = [static_gap(i, alphas[i]) for i in eachindex(alphas)]
@@ -350,7 +354,7 @@ pretty_table(DataFrame("Fold" => eachindex(alphas), "alpha" => alphas,
 
 @assert all(iszero, gaps)
 @assert all(>(0), default_gaps[2:end])
-@assert cov(scheduled, Xb) == cov(MCDCovariance(), Xb)
+@assert cov(scheduled, Xb) == cov(MinimumCovarianceDeterminant(), Xb)
 
 #=
 ## 8. When the data defeat a fit
@@ -369,8 +373,8 @@ subset that is not an exact fit.
 
 Xs = copy(rd.X)
 Xs[1:220, 5] .= 0
-exact_error = raises(() -> cov(MCDCovariance(; exact_fit = nothing), Xs))
-dropped = fit(MCDCovariance(; exact_fit = DropExactFit()), Xs)
+exact_error = raises(() -> cov(MinimumCovarianceDeterminant(; exact_fit = nothing), Xs))
+dropped = fit(MinimumCovarianceDeterminant(; exact_fit = DropExactFit()), Xs)
 
 println("exact_fit = nothing raises a ", nameof(typeof(exact_error)))
 println("Condition number under DropExactFit: ", round(cond(dropped.sigma); sigdigits = 3))
@@ -512,7 +516,7 @@ on.
   - On this sample every robust fit of sections 2 to 4 with all 252 days flagged all 12 bad days.
     The portfolios of section 6 with a robust estimator were less volatile on the clean covariance
     than the ones with the sample covariance.
-  - [`MCDCovariance`](@ref) gives hard flags and resists a cluster of bad rows.
+  - [`MinimumCovarianceDeterminant`](@ref) gives hard flags and resists a cluster of bad rows.
     [`MMCovariance`](@ref) and [`SCovariance`](@ref) give soft weights.
     [`TylerCovariance`](@ref) is for heavy tails, and with `shr` for a window shorter than the
     number of assets.

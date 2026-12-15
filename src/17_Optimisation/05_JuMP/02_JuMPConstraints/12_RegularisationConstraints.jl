@@ -306,22 +306,22 @@ Every refusing method reads this one message, so every formulation that refuses 
   - [`L2Regularisation`](@ref)
 """
 function squared_norm_radius_msg(alg)
-    return "`L2Regularisation.val` holds an ambiguity radius, an `$(nameof(AbstractAmbiguityRadiusCalibrationAlgorithm))`, beside a `$(nameof(typeof(alg)))` formulation. That formulation penalises `norm(w, 2)^2`, and an ambiguity radius is the coefficient of `norm(w, 2)`: the Blanchet-Chen-Zhou identity that makes a radius and an L2 coefficient the same number holds for the un-squared penalty alone. A radius beside a squared penalty therefore has no reading. Use `SOCRiskExpr()`, which is the default, or state a plain number."
+    return "`L2Regularisation.val` holds an ambiguity radius, an `$(nameof(AbstractAmbiguityRadiusCalibrationAlgorithm))`, beside a `$(nameof(typeof(alg)))` formulation. That formulation penalises `norm(w, 2)^2`, and an ambiguity radius is the coefficient of `norm(w, 2)`: the Blanchet-Chen-Zhou identity that makes a radius and an L2 coefficient the same number holds for the un-squared penalty alone. A radius beside a squared penalty therefore has no reading. Use `SOCRiskExpression()`, which is the default, or state a plain number."
 end
 """
     assert_ambiguity_radius_formulation(val, alg) -> Nothing
 
 Refuse an ambiguity radius that was placed beside a formulation which penalises the squared norm.
 
-[`L2Regularisation`](@ref) emits `val * norm(w, 2)` under [`SOCRiskExpr`](@ref), and `val * norm(w, 2)^2` under the three others. Only the first is the Wasserstein form, so only the first reads `val` as a radius. A plain number stays legal with every formulation, because a number is whatever coefficient the caller meant it to be. A rule of the radius family states that the number *is* a radius, and that statement is false beside a squared penalty.
+[`L2Regularisation`](@ref) emits `val * norm(w, 2)` under [`SOCRiskExpression`](@ref), and `val * norm(w, 2)^2` under the three others. Only the first is the Wasserstein form, so only the first reads `val` as a radius. A plain number stays legal with every formulation, because a number is whatever coefficient the caller meant it to be. A rule of the radius family states that the number *is* a radius, and that statement is false beside a squared penalty.
 
 The check is a set of methods rather than a list of types in one body, so a formulation that a later change adds refuses a radius by adding one method here. The permissive fallback is the first method, and each refusing method names one formulation of the family.
 
 # Algorithm
 
  1. The pair is anything but a radius rule beside a squared formulation: return `nothing`.
- 2. A radius rule stands beside a [`VarianceFormulation`](@ref), which covers [`QuadRiskExpr`](@ref) and [`SquaredSOCRiskExpr`](@ref): refuse.
- 3. A radius rule stands beside an [`RSOCRiskExpr`](@ref): refuse.
+ 2. A radius rule stands beside a [`VarianceFormulation`](@ref), which covers [`QuadraticRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref): refuse.
+ 3. A radius rule stands beside an [`RSOCRiskExpression`](@ref): refuse.
 
 # Arguments
 
@@ -347,7 +347,7 @@ function assert_ambiguity_radius_formulation(::AbstractAmbiguityRadiusCalibratio
     return throw(ArgumentError(squared_norm_radius_msg(alg)))
 end
 function assert_ambiguity_radius_formulation(::AbstractAmbiguityRadiusCalibrationAlgorithm,
-                                             alg::RSOCRiskExpr)
+                                             alg::RSOCRiskExpression)
     return throw(ArgumentError(squared_norm_radius_msg(alg)))
 end
 """
@@ -379,7 +379,7 @@ $(DocStringExtensions.FIELDS)
 
     L2Regularisation(;
         val::Num_AmbRadCal = 1e-4,
-        alg::SecondMomentFormulation = SOCRiskExpr()
+        alg::SecondMomentFormulation = SOCRiskExpression()
     ) -> L2Regularisation
 
 Keywords correspond to the struct's fields.
@@ -387,7 +387,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `val` is a number: `val > 0` and finite.
-  - If `val` holds an ambiguity-radius rule: `alg` must be [`SOCRiskExpr`](@ref).
+  - If `val` holds an ambiguity-radius rule: `alg` must be [`SOCRiskExpression`](@ref).
 
 # Related
 
@@ -421,7 +421,7 @@ Keywords correspond to the struct's fields.
     end
 end
 function L2Regularisation(; val::Num_AmbRadCal = 1e-4,
-                          alg::SecondMomentFormulation = SOCRiskExpr())
+                          alg::SecondMomentFormulation = SOCRiskExpression())
     return L2Regularisation(val, alg)
 end
 """
@@ -574,17 +574,17 @@ function squared_norm_over_k!(model::JuMP.Model, i::Integer, x, k, sc::Number;
 end
 """
     _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
-                            l2::L2Regularisation{<:Any, <:SOCRiskExpr}, sc::Number; prefix::Symbol = Symbol(""))
+                            l2::L2Regularisation{<:Any, <:SOCRiskExpression}, sc::Number; prefix::Symbol = Symbol(""))
     _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
-                            l2::L2Regularisation{<:Any, <:SquaredSOCRiskExpr}, sc::Number; prefix::Symbol = Symbol(""))
+                            l2::L2Regularisation{<:Any, <:SquaredSOCRiskExpression}, sc::Number; prefix::Symbol = Symbol(""))
     _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
-                            l2::L2Regularisation{<:Any, <:QuadRiskExpr}, sc::Number; prefix::Symbol = Symbol(""))
+                            l2::L2Regularisation{<:Any, <:QuadraticRiskExpression}, sc::Number; prefix::Symbol = Symbol(""))
     _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
-                            l2::L2Regularisation{<:Any, <:RSOCRiskExpr}, sc::Number; prefix::Symbol = Symbol(""))
+                            l2::L2Regularisation{<:Any, <:RSOCRiskExpression}, sc::Number; prefix::Symbol = Symbol(""))
 
 Add the penalty of the L2 term at position `i` to the objective penalty, in the formulation that `l2.alg` selects.
 
-[`SOCRiskExpr`](@ref) penalises ``\\lVert \\boldsymbol{w} \\rVert_2``, and [`SquaredSOCRiskExpr`](@ref), [`QuadRiskExpr`](@ref) and [`RSOCRiskExpr`](@ref) penalise ``\\lVert \\boldsymbol{w} \\rVert_2^2``, so one `val` gives a different penalty under each. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``. The three squared formulations divide the square by ``k``, so every penalty has degree one in ``k``. Under every other objective ``k = 1``: [`QuadRiskExpr`](@ref) and [`SquaredSOCRiskExpr`](@ref) then give a quadratic penalty, and [`add_to_objective_penalty!`](@ref) promotes an affine objective penalty to a `JuMP.QuadExpr` to hold it. Under [`MaximumRatio`](@ref) the quotient is not quadratic, so [`squared_norm_over_k!`](@ref) states it as a rotated second-order cone.
+[`SOCRiskExpression`](@ref) penalises ``\\lVert \\boldsymbol{w} \\rVert_2``, and [`SquaredSOCRiskExpression`](@ref), [`QuadraticRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref) penalise ``\\lVert \\boldsymbol{w} \\rVert_2^2``, so one `val` gives a different penalty under each. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``. The three squared formulations divide the square by ``k``, so every penalty has degree one in ``k``. Under every other objective ``k = 1``: [`QuadraticRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref) then give a quadratic penalty, and [`add_to_objective_penalty!`](@ref) promotes an affine objective penalty to a `JuMP.QuadExpr` to hold it. Under [`MaximumRatio`](@ref) the quotient is not quadratic, so [`squared_norm_over_k!`](@ref) states it as a rotated second-order cone.
 
 # Mathematical definition
 
@@ -607,24 +607,24 @@ Each name ends in `i`, so the entries of two terms do not collide.
 ## Variables
 
   - `w`: read from the model, passed in as the argument `w`.
-  - `t_l2_i`: created by every formulation except [`QuadRiskExpr`](@ref), the epigraph variable of the norm or of its square.
-  - `t_l2_sq_i`: created by [`squared_norm_over_k!`](@ref) under [`SquaredSOCRiskExpr`](@ref) and [`QuadRiskExpr`](@ref) when ``k`` is a variable.
+  - `t_l2_i`: created by every formulation except [`QuadraticRiskExpression`](@ref), the epigraph variable of the norm or of its square.
+  - `t_l2_sq_i`: created by [`squared_norm_over_k!`](@ref) under [`SquaredSOCRiskExpression`](@ref) and [`QuadraticRiskExpression`](@ref) when ``k`` is a variable.
 
 ## Expressions
 
   - `l2_i`: the penalty. [`add_to_objective_penalty!`](@ref) adds it to the objective penalty `op`.
-      + [`SOCRiskExpr`](@ref): ``\\lambda_2 t_2``.
-      + [`SquaredSOCRiskExpr`](@ref): ``\\lambda_2 t_2^2 / k``.
-      + [`QuadRiskExpr`](@ref): ``\\lambda_2 \\boldsymbol{w}^\\intercal \\boldsymbol{w} / k``.
-      + [`RSOCRiskExpr`](@ref): ``\\lambda_2 t_2``.
+      + [`SOCRiskExpression`](@ref): ``\\lambda_2 t_2``.
+      + [`SquaredSOCRiskExpression`](@ref): ``\\lambda_2 t_2^2 / k``.
+      + [`QuadraticRiskExpression`](@ref): ``\\lambda_2 \\boldsymbol{w}^\\intercal \\boldsymbol{w} / k``.
+      + [`RSOCRiskExpression`](@ref): ``\\lambda_2 t_2``.
 
 ## Constraints
 
-  - `cl2_soc_i`, under [`SOCRiskExpr`](@ref) and [`SquaredSOCRiskExpr`](@ref): ``\\left(s_c t_2,\\, s_c \\boldsymbol{w}\\right)`` lies in the second-order cone, which is ``t_2 \\geq \\lVert \\boldsymbol{w} \\rVert_2``.
-  - `cl2_rsoc_i`, under [`RSOCRiskExpr`](@ref): ``\\left(s_c t_2,\\, s_c k / 2,\\, s_c \\boldsymbol{w}\\right)`` lies in the rotated second-order cone, which is ``t_2 \\geq \\lVert \\boldsymbol{w} \\rVert_2^2 / k``.
-  - `cl2_sq_rsoc_i`, under [`SquaredSOCRiskExpr`](@ref) and [`QuadRiskExpr`](@ref) when ``k`` is a variable: the row of [`squared_norm_over_k!`](@ref).
+  - `cl2_soc_i`, under [`SOCRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref): ``\\left(s_c t_2,\\, s_c \\boldsymbol{w}\\right)`` lies in the second-order cone, which is ``t_2 \\geq \\lVert \\boldsymbol{w} \\rVert_2``.
+  - `cl2_rsoc_i`, under [`RSOCRiskExpression`](@ref): ``\\left(s_c t_2,\\, s_c k / 2,\\, s_c \\boldsymbol{w}\\right)`` lies in the rotated second-order cone, which is ``t_2 \\geq \\lVert \\boldsymbol{w} \\rVert_2^2 / k``.
+  - `cl2_sq_rsoc_i`, under [`SquaredSOCRiskExpression`](@ref) and [`QuadraticRiskExpression`](@ref) when ``k`` is a variable: the row of [`squared_norm_over_k!`](@ref).
 
-[`QuadRiskExpr`](@ref) registers no row when ``k`` is a number. The objective penalty always makes the objective worse, ``\\lambda_2 > 0``, and ``t_2^2`` rises with ``t_2 \\geq 0``, so at the optimum ``t_2`` equals its bound.
+[`QuadraticRiskExpression`](@ref) registers no row when ``k`` is a number. The objective penalty always makes the objective worse, ``\\lambda_2 > 0``, and ``t_2^2`` rises with ``t_2 \\geq 0``, so at the optimum ``t_2`` equals its bound.
 
 Where:
 
@@ -640,7 +640,7 @@ Where:
   - `i::Integer`: Position of the term, which ends the name of each entry it registers.
   - `w::VecNum`: The weights variable of the model.
   - `l2::L2Regularisation`: The L2 term.
-  - `sc::Number`: Constraint scale. The [`QuadRiskExpr`](@ref) method uses it only when ``k`` is a variable.
+  - `sc::Number`: Constraint scale. The [`QuadraticRiskExpression`](@ref) method uses it only when ``k`` is a variable.
   - $(arg_dict[:prefix_kw])
 
 # Returns
@@ -655,8 +655,8 @@ Where:
   - [`add_to_objective_penalty!`](@ref)
 """
 function _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
-                                 l2::L2Regularisation{<:Any, <:SOCRiskExpr}, sc::Number;
-                                 prefix::Symbol = Symbol(""))
+                                 l2::L2Regularisation{<:Any, <:SOCRiskExpression},
+                                 sc::Number; prefix::Symbol = Symbol(""))
     val = l2.val
     t_l2 = state_set!(model, prefix, :t_l2_, i, JuMP.@variable(model))
     state_set!(model, prefix, :cl2_soc_, i,
@@ -666,7 +666,7 @@ function _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
     return nothing
 end
 function _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
-                                 l2::L2Regularisation{<:Any, <:SquaredSOCRiskExpr},
+                                 l2::L2Regularisation{<:Any, <:SquaredSOCRiskExpression},
                                  sc::Number; prefix::Symbol = Symbol(""))
     val = l2.val
     t_l2 = state_set!(model, prefix, :t_l2_, i, JuMP.@variable(model))
@@ -678,8 +678,8 @@ function _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
     return nothing
 end
 function _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
-                                 l2::L2Regularisation{<:Any, <:QuadRiskExpr}, sc::Number;
-                                 prefix::Symbol = Symbol(""))
+                                 l2::L2Regularisation{<:Any, <:QuadraticRiskExpression},
+                                 sc::Number; prefix::Symbol = Symbol(""))
     val = l2.val
     w_sq = squared_norm_over_k!(model, i, w, effective_k(model), sc; prefix = prefix)
     l2 = state_set!(model, prefix, :l2_, i, JuMP.@expression(model, val * w_sq))
@@ -687,8 +687,8 @@ function _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
     return nothing
 end
 function _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
-                                 l2::L2Regularisation{<:Any, <:RSOCRiskExpr}, sc::Number;
-                                 prefix::Symbol = Symbol(""))
+                                 l2::L2Regularisation{<:Any, <:RSOCRiskExpression},
+                                 sc::Number; prefix::Symbol = Symbol(""))
     val = l2.val
     k = effective_k(model)
     t_l2 = state_set!(model, prefix, :t_l2_, i, JuMP.@variable(model))

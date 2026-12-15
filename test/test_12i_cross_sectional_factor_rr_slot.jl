@@ -25,7 +25,7 @@ the one rule the result states: `L` and `fcb` are present together or absent tog
 `FixedPrior` holds a THUNK, not a Result. An estimator never holds a Result in a field, and a
 stub in a test file is not an exception worth making.
 =#
-struct FixedPrior{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_F
+struct FixedPrior{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Factor
     f::T
 end
 function PortfolioOptimisers.prior(pe::FixedPrior, ::PortfolioOptimisers.MatNum,
@@ -39,7 +39,7 @@ function PortfolioOptimisers.factor_residual_config(::FixedPrior)
 end
 # A factor prior whose scenario weights put almost all their mass on the last observation, so
 # the effective sample size is near one.
-struct LastRowWeightedPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+struct LastRowWeightedPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset end
 function PortfolioOptimisers.prior(::LastRowWeightedPrior, X::PortfolioOptimisers.MatNum,
                                    ::PortfolioOptimisers.Option{<:PortfolioOptimisers.MatNum} = nothing,
                                    ::PortfolioOptimisers.Option{<:PortfolioOptimisers.AssetPanel} = nothing;

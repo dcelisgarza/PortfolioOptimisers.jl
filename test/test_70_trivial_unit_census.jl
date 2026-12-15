@@ -157,10 +157,10 @@ end
                                 :IssuanceGrowthRate => "public descriptor factory",
                                 :EarningsChangeToPrice => "public descriptor factory",
                                 :CapexToAssetsChangeInIntensity => "public descriptor factory",
-                                :EWMomentum => "public descriptor factory",
-                                :EWShareTurnover => "public descriptor factory",
-                                :EWAmihudIlliquidity => "public descriptor factory",
-                                :EWMarketBeta => "public descriptor factory",
+                                :ExpWeightedMomentum => "public descriptor factory",
+                                :ExpWeightedShareTurnover => "public descriptor factory",
+                                :ExpWeightedAmihudIlliquidity => "public descriptor factory",
+                                :ExpWeightedMarketBeta => "public descriptor factory",
                                 :RollingMomentum => "public descriptor factory",
                                 :Reversal => "public descriptor factory",
                                 :MaxReturn => "public descriptor factory",
@@ -250,7 +250,7 @@ end
                                                         (:panel_field_placeholder, :rebuild_struct) => "(b) the `Nothing` arm holds a policy: `nothing` means that the fill wrote no placeholder, so the arm keeps the Panel Field as it was built, and `rebuild_struct(f, (; pmsk = nothing))` would rebuild it and drop a mask that a method of the public hook `panel_input_field` set. The two hooks stay apart, so an input type with no placeholder implements no mask (#2090, #2111, the review of #2072)",
                                                         (:obs_weights_view, :obs_weights_fields) => "(interface) a walk by fields: `obs_weights_fields` calls `obs_weights_view` on every field, and nine methods of the verb share it. Each method stays beside its type in its own file (rule 3, #2116, the review of #2072)",
                                                         # src/05_Moments/32_CrossSectionalFactorModel (#2093).
-                                                        (:ew_volatility_state, :EWVolatilityState) => "(b) a constructor owns no default, so the `Nothing` arm stays in front of `EWVolatilityState` (#2109, #2111)",
+                                                        (:ew_volatility_state, :ExpWeightedVolatilityState) => "(b) a constructor owns no default, so the `Nothing` arm stays in front of `ExpWeightedVolatilityState` (#2109, #2111)",
                                                         (:cross_sectional_local_returns, :descriptor_field_values) => "(b) the `Nothing` arm derives the net returns from `cc`, `X`, `lag`, `kept` and `g0`, which `descriptor_field_values` does not take, and its own `Nothing` method gives `abs.(rd.X)`, another answer (#2111, #2093)",
                                                         (:cross_sectional_observed_rebacked, :rebuild_struct) => "(b) the `Nothing` arm answers that no observed exposure replaces `Z`, so `cc` stands, and `rebuild_struct` is the generic rebuild of rule 6, where `nothing` names no replacement (#2111, #2093)",
                                                         (:cross_sectional_shared_qr, :cross_sectional_qr) => "(b) the `Nothing` arm answers that no reader needs a factorisation, from the two masks and the solve algorithm, which `cross_sectional_qr` does not take (#2111, #2093)",
@@ -386,6 +386,7 @@ end
                                                :coverage_inner_corrected => "3 functions share its callee `partial_fit_corrected` (rule 3, #2092)",
                                                :supports_partial_fit => "its callee `folds` is a shared public verb, and a driver of the hook must call it (rule 3, #2089, #2092)",
                                                :mcd_reweight_message => "3 functions share its callee `mcd_correction_message` (rule 3, #2612)",
+                                               :variance_observation_weights => "one method for each variance estimator that states the observation weights of every row: a `SimpleVariance` and a `GeneralCovariance` resolve `ve.w`, and a `Covariance` with no weights reads its inner estimator. 15 functions share its callee `fit_observation_weights` (rule 3, #2803)",
                                                # src/09_ConstraintGeneration (#2297).
                                                :position_constraints => "one method for each form of a resolved constraint: the `LinearConstraint` form calls the constructor of `PositionConstraint`, and the `nothing` and vector forms give another answer (rule 3, #2297)",
                                                # src/11_UncertaintySets (#2098).
@@ -522,7 +523,7 @@ end
                                       :BaseJuMPOptimisationResult => "a second JuMP optimisation result beside `JuMPOptimisationResult`",
                                       :BaseSmythBrobyCovariance => "carries an `# Interfaces` section: an Open Family",
                                       :BootstrapUncertaintySetEstimator => "carries an `# Interfaces` section: an Open Family",
-                                      :HierarchicalScalariser => "the max and sum scalarisers beside `MinScalariser`",
+                                      :HierarchicalScalariser => "the max and sum scalarisers beside `MinimumScalariser`",
                                       :InverseMatrixSparsificationAlgorithm => "a second sparsification beside `LoGo`, a graphical lasso",
                                       :OptimisationModelResult => "carries an `# Interfaces` section: an Open Family")
 

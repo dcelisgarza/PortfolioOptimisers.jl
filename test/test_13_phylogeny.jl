@@ -113,11 +113,12 @@
                                                                      Distance(),
                                                                      [0.0 Inf; Inf 0.0]))
         #=
-        `default_similarity` speaks for both of its methods. The `AngularDist` method is
+        `default_similarity` speaks for both of its methods. The `AngularDistance` method is
         declared in `src/06_Distance/05_FeatureDistance.jl`, beside the metric; the
         docstring lives in `04_Similarity.jl` and states the branch.
         =#
-        @test PortfolioOptimisers.default_similarity(AngularDist()) === AngularSimilarity()
+        @test PortfolioOptimisers.default_similarity(AngularDistance()) ===
+              AngularSimilarity()
         #=
         The pairing trap both warnings name, to the numbers they quote. `SimpleDistance`
         shares the `[0, 1]` range of an angular distance, so nothing can detect the
@@ -128,7 +129,7 @@
         @test isapprox(1 - dtrap, 0.29; atol = 5e-3)
         @test isapprox(cos(pi * dtrap), -0.603; atol = 5e-4)
         #=
-        `AngularSimilarity` against `AngularDist` is the one pairing that is exact: it is
+        `AngularSimilarity` against `AngularDistance` is the one pairing that is exact: it is
         the algebraic inverse, so the recovered cosine matches the one computed from the
         features themselves.
         =#
@@ -136,7 +137,7 @@
         Xf = randn(rngs, 200, 8)
         cosf = [dot(Xf[:, i], Xf[:, j]) / (norm(Xf[:, i]) * norm(Xf[:, j]))
                 for i in 1:8, j in 1:8]
-        Daf = PortfolioOptimisers.Distances.pairwise(AngularDist(), Xf; dims = 2)
+        Daf = PortfolioOptimisers.Distances.pairwise(AngularDistance(), Xf; dims = 2)
         @test isapprox(PortfolioOptimisers.distance_to_similarity(AngularSimilarity();
                                                                   D = Daf), cosf;
                        atol = 1e-14)
@@ -203,13 +204,13 @@
         `MethodError`. Every other field on these three structs is still bare.
         =#
         @test_throws MethodError DBHT(AngularSimilarity(), UniqueRoot())
-        @test_throws MethodError LoGo(Distance(), AngularSimilarity(), Posdef())
+        @test_throws MethodError LoGo(Distance(), AngularSimilarity(), PositiveDefinite())
         @test_throws MethodError NetworkEstimator(PortfolioOptimisersCovariance(),
                                                   Distance(), AngularSimilarity(),
                                                   HopCount(), nothing)
         # The admitted members build by either route.
         @test DBHT(MaximumDistanceSimilarity(), UniqueRoot(), OptimalLeafOrder()) isa DBHT
-        @test LoGo(Distance(), ComplementSimilarity(), Posdef()) isa LoGo
+        @test LoGo(Distance(), ComplementSimilarity(), PositiveDefinite()) isa LoGo
         @test NetworkEstimator(PortfolioOptimisersCovariance(), Distance(), KruskalTree(),
                                HopCount(), nothing) isa NetworkEstimator
         # Every surviving member still constructs on all three.
@@ -407,7 +408,7 @@
     @testset "Feature distance tests" begin
         DS = PortfolioOptimisers.Distances
         rng = StableRNG(987654321)
-        # The elementwise method is `AngularDist`'s contract; `_pairwise!` is an internal
+        # The elementwise method is `AngularDistance`'s contract; `_pairwise!` is an internal
         # hook overloaded to delegate to Distances' gemm `CosineDist` kernel. Nothing in
         # Distances pins the two together, so this does.
         function elementwise_pairwise(metric, Z; dims = 1)
@@ -419,31 +420,31 @@
             end
             return D
         end
-        @testset "AngularDist gemm path matches the elementwise method" begin
+        @testset "AngularDistance gemm path matches the elementwise method" begin
             for N in (2, 5, 50, 200), K in (1, 3, 30)
                 Z = randn(rng, N, K)
-                @test isapprox(DS.pairwise(AngularDist(), Z; dims = 1),
-                               elementwise_pairwise(AngularDist(), Z); atol = 1e-8)
+                @test isapprox(DS.pairwise(AngularDistance(), Z; dims = 1),
+                               elementwise_pairwise(AngularDistance(), Z); atol = 1e-8)
             end
             # Zero rows are where the gemm kernel and the elementwise method could most
             # easily disagree: the gemm divides by the norm and produces NaN.
             Zz = randn(rng, 8, 4)
             Zz[2, :] .= 0
             Zz[5, :] .= 0
-            @test isapprox(DS.pairwise(AngularDist(), Zz; dims = 1),
-                           elementwise_pairwise(AngularDist(), Zz); atol = 1e-8)
-            @test isapprox(DS.pairwise(AngularDist(), permutedims(Zz); dims = 2),
-                           elementwise_pairwise(AngularDist(), permutedims(Zz); dims = 2);
-                           atol = 1e-8)
+            @test isapprox(DS.pairwise(AngularDistance(), Zz; dims = 1),
+                           elementwise_pairwise(AngularDistance(), Zz); atol = 1e-8)
+            @test isapprox(DS.pairwise(AngularDistance(), permutedims(Zz); dims = 2),
+                           elementwise_pairwise(AngularDistance(), permutedims(Zz);
+                                                dims = 2); atol = 1e-8)
             # The convention itself: 0 between two zero rows, 1 against a non-zero one.
-            Da = DS.pairwise(AngularDist(), Zz; dims = 1)
+            Da = DS.pairwise(AngularDistance(), Zz; dims = 1)
             @test all(iszero, Da[[2, 5], [2, 5]])
             @test all(isone, Da[[2, 5], [1, 3, 4, 6, 7, 8]])
             # A true metric, unlike `CosineDist`.
-            @test AngularDist() isa DS.Metric
-            @test DS.result_type(AngularDist(), Int, Int) === Float64
+            @test AngularDistance() isa DS.Metric
+            @test DS.result_type(AngularDistance(), Int, Int) === Float64
         end
-        @testset "AngularDist keeps the float type of its input (#1808)" begin
+        @testset "AngularDistance keeps the float type of its input (#1808)" begin
             #=
             The metric took its type from `promote_type(..., Float64)`, so a `Float32`
             feature matrix gave a `Float64` distance matrix under every collapse of the
@@ -452,22 +453,22 @@
             =#
             for (Ti, To) in ((Int, Float64), (Rational{Int}, Float64), (Float32, Float32),
                              (BigFloat, BigFloat))
-                @test DS.result_type(AngularDist(), Ti, Ti) === To
+                @test DS.result_type(AngularDistance(), Ti, Ti) === To
                 a = Ti[1, 2, 0]
                 b = Ti[2, 1, 1]
-                @test typeof(AngularDist()(a, b)) === To
-                @test typeof(AngularDist()(zeros(Ti, 3), b)) === To
-                @test typeof(AngularDist()(zeros(Ti, 3), zeros(Ti, 3))) === To
-                @test eltype(DS.pairwise(AngularDist(), Ti[1 2; 2 1; 3 3; 0 0]; dims = 1)) ===
-                      To
+                @test typeof(AngularDistance()(a, b)) === To
+                @test typeof(AngularDistance()(zeros(Ti, 3), b)) === To
+                @test typeof(AngularDistance()(zeros(Ti, 3), zeros(Ti, 3))) === To
+                @test eltype(DS.pairwise(AngularDistance(), Ti[1 2; 2 1; 3 3; 0 0];
+                                         dims = 1)) === To
             end
             # A mixed pair promotes first, and the wider float type wins.
-            @test DS.result_type(AngularDist(), Float32, Float64) === Float64
-            @test typeof(AngularDist()(Float32[1, 2], Int[2, 1])) === Float32
+            @test DS.result_type(AngularDistance(), Float32, Float64) === Float64
+            @test typeof(AngularDistance()(Float32[1, 2], Int[2, 1])) === Float32
             # The value does not change with the type, up to the precision of the type.
             Z = randn(rng, 6, 4)
-            @test isapprox(DS.pairwise(AngularDist(), Float32.(Z); dims = 1),
-                           DS.pairwise(AngularDist(), Z; dims = 1); atol = 1e-5)
+            @test isapprox(DS.pairwise(AngularDistance(), Float32.(Z); dims = 1),
+                           DS.pairwise(AngularDistance(), Z; dims = 1); atol = 1e-5)
             Z3 = permutedims(rand(rng, Float32, 5, 4, 3), (2, 3, 1))
             @test eltype(distance(FeatureDistance(), Z3[:, :, end])) === Float32
             for alg in
@@ -476,8 +477,8 @@
                 @test eltype(distance(FeatureDistance(; alg = alg), Z3)) === Float32
             end
         end
-        @testset "ChordDist, the default metric, and ChordSimilarity (#2193)" begin
-            cdm = ChordDist()
+        @testset "ChordDistance, the default metric, and ChordSimilarity (#2193)" begin
+            cdm = ChordDistance()
             @test cdm isa DS.Metric
             @test FeatureDistance().metric === cdm
             @test PortfolioOptimisers.default_similarity(cdm) === ChordSimilarity()
@@ -492,7 +493,7 @@
                 @test isapprox(cdm(a, b), sqrt((1 - c) / 2); atol = 1e-8)
                 @test isapprox(cdm(a, b), norm(a / norm(a) - b / norm(b)) / 2; atol = 1e-8)
             end
-            # The zero-vector rule of `AngularDist`: 0 between two zero vectors, 1 against
+            # The zero-vector rule of `AngularDistance`: 0 between two zero vectors, 1 against
             # a non-zero one, on both paths.
             @test iszero(cdm(zeros(3), zeros(3)))
             @test isone(cdm(zeros(3), [1.0, 2.0, 0.0]))
@@ -548,11 +549,11 @@
             n = size(Dc, 1)
             Jc = I - fill(1 / n, n, n)
             @test minimum(eigvals(Symmetric(-Jc * (Dc .^ 2) * Jc / 2))) > -1e-12
-            # The angle is not, on the four points of the `AngularDist` docstring: the sides
+            # The angle is not, on the four points of the `AngularDistance` docstring: the sides
             # squared less the diagonals squared is ‖a - b + c - d‖² >= 0 in a Euclidean space.
             Zq = [1.0 0.0; 0.0 1.0; -1.0 0.0; 0.0 -1.0]
             quad(D) = D[1, 2]^2 + D[2, 3]^2 + D[3, 4]^2 + D[4, 1]^2 - D[1, 3]^2 - D[2, 4]^2
-            @test isapprox(quad(DS.pairwise(AngularDist(), Zq; dims = 1)), -1.0)
+            @test isapprox(quad(DS.pairwise(AngularDistance(), Zq; dims = 1)), -1.0)
             @test isapprox(quad(DS.pairwise(cdm, Zq; dims = 1)), 0.0; atol = 1e-12)
             # The wrong pair of the warning: an angular 0.5 reads as a cosine of 0.5, not 0.
             @test PortfolioOptimisers.distance_to_similarity(ChordSimilarity();
@@ -567,12 +568,12 @@
         @testset "2-D feature matrices" begin
             Z = [1.0 0.0; 0.0 1.0; 1.0 1.0]
             de = FeatureDistance()
-            @test de.metric === ChordDist()
+            @test de.metric === ChordDistance()
             @test de.alg === LastRow()
             # `sim` is defaulted from the metric, and each of the two direction metrics gets
             # its exact inverse.
             @test de.sim === ChordSimilarity()
-            @test FeatureDistance(; metric = AngularDist()).sim === AngularSimilarity()
+            @test FeatureDistance(; metric = AngularDistance()).sim === AngularSimilarity()
             @test FeatureDistance(; metric = DS.CosineDist()).sim === ComplementSimilarity()
             D = distance(de, Z)
             @test issymmetric(D)
@@ -583,8 +584,8 @@
             S, D2 = cor_and_dist(de, Z)
             @test D2 == D
             @test isapprox(S, 1 .- 2 .* D .^ 2)
-            # Under `AngularDist`, the same matrix takes the angles, and `cos(πD)` inverts it.
-            dea = FeatureDistance(; metric = AngularDist())
+            # Under `AngularDistance`, the same matrix takes the angles, and `cos(πD)` inverts it.
+            dea = FeatureDistance(; metric = AngularDistance())
             Da = distance(dea, Z)
             @test isapprox(Da, [0.0 0.5 0.25; 0.5 0.0 0.25; 0.25 0.25 0.0])
             Sa, _ = cor_and_dist(dea, Z)
@@ -622,8 +623,9 @@
             # Zero rows: valid input the metric cannot measure. The patch rewrites only the
             # entries the metric left as NaN.
             Zz = [1.0 0.0; 0.0 0.0; 0.0 0.0; 1.0 1.0]
-            for metric in (ChordDist(), AngularDist(), DS.CosineDist(), DS.Jaccard(),
-                           DS.BrayCurtis())
+            for metric in
+                (ChordDistance(), AngularDistance(), DS.CosineDist(), DS.Jaccard(),
+                 DS.BrayCurtis())
                 D = distance(FeatureDistance(; metric = metric), Zz)
                 @test !any(isnan, D)
                 @test iszero(D[2, 3])
@@ -700,7 +702,7 @@
             # closes the chain, so `factory` installs threaded weights.
             fd = factory(FeatureDistance(; alg = AggregateFeatures()), w)
             @test fd.alg.w === w
-            @test fd.metric === ChordDist()
+            @test fd.metric === ChordDistance()
             @test fd.sim === ChordSimilarity()
             # The rules with no observation axis to weight ignore threaded weights.
             @test factory(FeatureDistance(), w).alg === LastRow()
@@ -732,7 +734,7 @@
             # The 3-D entry point validates the same way.
             @test_throws DomainError distance(de, abs.(randn(rng, 2, 3, 2)); dims = 3)
         end
-        @testset "AngularDist against acos(rho)/pi, computed by hand" begin
+        @testset "AngularDistance against acos(rho)/pi, computed by hand" begin
             # The elementwise method's own contract, checked against the closed form rather
             # than against the other path.
             Zh = [1.0 0.0; 0.0 1.0; 1.0 1.0; -1.0 1.0]
@@ -740,24 +742,24 @@
                 a = Zh[i, :]
                 b = Zh[j, :]
                 rho = dot(a, b) / (norm(a) * norm(b))
-                @test isapprox(AngularDist()(a, b), acos(clamp(rho, -1, 1)) / pi;
+                @test isapprox(AngularDistance()(a, b), acos(clamp(rho, -1, 1)) / pi;
                                atol = 1e-14)
             end
             #=
             The two paths part on the diagonal, and the gemm path is the correct one there.
             `acos` has an infinite derivative at 1, so the cosine of a vector with itself
             rounding to 0.9999999999999999 becomes a 1e-8 error in the distance. The gemm
-            path writes an exact zero instead. This is the measurement the `AngularDist`
+            path writes an exact zero instead. This is the measurement the `AngularDistance`
             docstring's `# Algorithm` section states.
             =#
             Zd = randn(rng, 8, 5)
-            Dg = DS.pairwise(AngularDist(), Zd; dims = 1)
+            Dg = DS.pairwise(AngularDistance(), Zd; dims = 1)
             @test all(iszero, diag(Dg))
-            self = [AngularDist()(Zd[i, :], Zd[i, :]) for i in 1:8]
+            self = [AngularDistance()(Zd[i, :], Zd[i, :]) for i in 1:8]
             @test maximum(self) <= 6.707879276254074e-9
             @test any(!iszero, self)
             offg = [Dg[i, j] for i in 1:8, j in 1:8 if i != j]
-            offe = [AngularDist()(Zd[i, :], Zd[j, :]) for i in 1:8, j in 1:8 if i != j]
+            offe = [AngularDistance()(Zd[i, :], Zd[j, :]) for i in 1:8, j in 1:8 if i != j]
             @test maximum(abs.(offg .- offe)) <= 1e-14
         end
         @testset "The four collapse algorithms against a hand-built answer" begin
@@ -875,7 +877,7 @@
                     fde = FeatureDistance(; alg = alg)
                     S, D = cor_and_dist(fde, Zin)
                     @test D == distance(fde, Zin)
-                    # `ChordSimilarity` is the exact inverse of `ChordDist`.
+                    # `ChordSimilarity` is the exact inverse of `ChordDistance`.
                     @test isapprox(S, 1 .- 2 .* D .^ 2)
                 end
             end
@@ -905,22 +907,22 @@
                   PortfolioOptimisers.AbstractFeatureCollapseAlgorithm
             @test LastRow() isa PortfolioOptimisers.LastObservation
             @test MeanCollapse() isa PortfolioOptimisers.AbstractCollapseAlgorithm
-            @test AngularDist() isa DS.SemiMetric
+            @test AngularDistance() isa DS.SemiMetric
         end
     end
     @testset "Clustering tests" begin
         clr = clusterise(ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
                                            de = Distance(; alg = CanonicalDistance()),
-                                           alg = HClustAlgorithm(),
+                                           alg = HierarchicalClusteringAlgorithm(),
                                            onc = OptimalNumberClusters(;
                                                                        alg = SecondOrderDifference())),
                          pr.X)
         @test factory(clr) === clr
         clr2 = clusterise(clr)
         @test clr === clr2
-        alg = HClustAlgorithm()
+        alg = HierarchicalClusteringAlgorithm()
         @test factory(alg) === alg
-        # `HClustAlgorithm` above reaches `AbstractClustersAlgorithm`'s own identity method,
+        # `HierarchicalClusteringAlgorithm` above reaches `AbstractClustersAlgorithm`'s own identity method,
         # not the one on `AbstractPhylogenyAlgorithm`. A tree type and a centrality algorithm
         # are the phylogeny algorithms that carry no nearer method, so they are what reaches
         # it. Nothing else in the suite did, which left both of its lines uncovered.
@@ -1139,7 +1141,7 @@
         clr = clusterise(ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
                                            de = DistanceDistance(;
                                                                  alg = CanonicalDistance()),
-                                           alg = HClustAlgorithm(),
+                                           alg = HierarchicalClusteringAlgorithm(),
                                            onc = OptimalNumberClusters(;
                                                                        alg = SilhouetteScore())),
                          pr.X)
@@ -1810,8 +1812,8 @@
                Distance(; alg = CorrelationDistance()),
                DistanceDistance(; alg = CorrelationDistance()),
                Distance(; alg = LogDistance()), DistanceDistance(; alg = LogDistance()),
-               Distance(; alg = VariationInfoDistance()),
-               DistanceDistance(; alg = VariationInfoDistance())]
+               Distance(; alg = VariationOfInformationDistance()),
+               DistanceDistance(; alg = VariationOfInformationDistance())]
         # The same twelve with the power written out. `power = nothing` takes the first
         # power, so the two lists must give the same answer.
         desg = [Distance(; power = 1, alg = CanonicalDistance()),
@@ -1824,8 +1826,8 @@
                 DistanceDistance(; power = 1, alg = CorrelationDistance()),
                 Distance(; power = 1, alg = LogDistance()),
                 DistanceDistance(; power = 1, alg = LogDistance()),
-                Distance(; power = 1, alg = VariationInfoDistance()),
-                DistanceDistance(; power = 1, alg = VariationInfoDistance())]
+                Distance(; power = 1, alg = VariationOfInformationDistance()),
+                DistanceDistance(; power = 1, alg = VariationOfInformationDistance())]
         offdiag = .!Matrix(LinearAlgebra.I(N))
         for (sim, file) in
             ((MaximumDistanceSimilarity(), "LoGo-MaximumDistanceSimilarity.csv.gz"),
@@ -2299,7 +2301,7 @@ end
     selecting quantity already -- it needs `D` and `S` for its own power sum and for the
     `Clusters` it returns -- so entering the shared routine at its `(nte, X)` form would
     derive the same correlation a second time. That is not a rounding error: under
-    `VariationInfoDistance` the derivation is `98%` of `clusterise`'s runtime, so the
+    `VariationOfInformationDistance` the derivation is `98%` of `clusterise`'s runtime, so the
     second one would almost double it. This test is the guard on that, and it fails for
     the naive substitution rather than merely running slower.
     =#
@@ -3103,7 +3105,7 @@ end
     `pdm = nothing` is load-bearing, and this is the second thing the fixture cannot leave
     to the host. `rho` is singular to working precision -- `eigmin(rho)` is about -8.3e-16
     -- so whether `isposdef` succeeds is a coin toss across machines. Where it fails,
-    `Posdef`'s default `NearestCorrelationMatrix.Newton` step repairs the matrix and moves
+    `PositiveDefinite`'s default `NearestCorrelationMatrix.Newton` step repairs the matrix and moves
     EVERY entry: measured here, `count(iszero, rho)` goes from 78 to 0. The similarity is
     then strictly positive, the graph is a full PMFG, and these three sites throw nothing.
     That is what CI job 96256586958 recorded -- `clusterise`, `calc_weighted_adjacency_graph`
@@ -3303,7 +3305,8 @@ end
         # above the ceiling. Both branches now return the ceiling, as `SilhouetteScore` and a
         # stated `k` do.
         X = randn(StableRNG(987654321), 200, 2)
-        for alg in (HClustAlgorithm(), KMeansAlgorithm(; rng = StableRNG(1), seed = 1)),
+        for alg in (HierarchicalClusteringAlgorithm(),
+                    KMeansAlgorithm(; rng = StableRNG(1), seed = 1)),
             onc_alg in (SecondOrderDifference(), SilhouetteScore(), 2)
 
             clr = clusterise(ClustersEstimator(; alg = alg,
@@ -3315,12 +3318,15 @@ end
     end
     @testset "`linkage` is a member of `AbstractLinkage`, checked by type at construction" begin
         # A `Symbol` built before #2175, and `clusterise` raised. It now fails at once.
-        @test_throws TypeError HClustAlgorithm(; linkage = :nonsense)
+        @test_throws TypeError HierarchicalClusteringAlgorithm(; linkage = :nonsense)
         X = randn(StableRNG(987654321), 200, 10)
         for l in (SingleLinkage(), CompleteLinkage(), AverageLinkage(), WeightedLinkage(),
                   CentroidLinkage(), MedianLinkage(), WardLinkage(),
                   WardLinkage(; presquared = true))
-            clr = clusterise(ClustersEstimator(; alg = HClustAlgorithm(; linkage = l)), X)
+            clr = clusterise(ClustersEstimator(;
+                                               alg = HierarchicalClusteringAlgorithm(;
+                                                                                     linkage = l)),
+                             X)
             @test clr isa Clusters
             # A dynamic call, because a direct call folds the constant and runs no line of it.
             @test clr.res.linkage ===
@@ -3351,7 +3357,7 @@ end
     end
     @testset "`factory` is the identity on a clustering algorithm" begin
         w = pweights(fill(1 / 400, 400))
-        alg = HClustAlgorithm(; linkage = AverageLinkage())
+        alg = HierarchicalClusteringAlgorithm(; linkage = AverageLinkage())
         # An algorithm carries no prior-dependent field, so the same object comes back.
         @test factory(alg, w) === alg
         dbht = DBHT()
@@ -3587,7 +3593,7 @@ end
         Xg = randn(rng, 200, 20)
         Xg[:, 2] = Xg[:, 1] + 0.02 * randn(rng, 200)
         Xg[:, 4] = Xg[:, 3] + 0.02 * randn(rng, 200)
-        cle = ClustersEstimator(; alg = HClustAlgorithm())
+        cle = ClustersEstimator(; alg = HierarchicalClusteringAlgorithm())
         Sg, Dg = cor_and_dist(cle.de, cle.ce, Xg)
         rg = hclust(Dg; linkage = PortfolioOptimisers.linkage_symbol(cle.alg.linkage),
                     branchorder = :optimal)
@@ -3627,7 +3633,7 @@ end
         alg_w = KMeansAlgorithm(; kwargs = (; weights = ones(5)))
         @test_throws DimensionMismatch PortfolioOptimisers.get_k_clusters_from_alg(alg_w,
                                                                                    Dg, 3)
-        @test_throws TypeError HClustAlgorithm(; branchorder = :x)
+        @test_throws TypeError HierarchicalClusteringAlgorithm(; branchorder = :x)
         @test_throws TypeError DBHT(; branchorder = :optimal)
         # The matrix methods forward their keywords to the moment estimators, which ignore an
         # unknown keyword, so each refuses the removed keyword by name (#2399).
@@ -4026,8 +4032,8 @@ end
             @test isapprox(sg, PO470.logo(je, sigma, X470); rtol = 1e-12)
         end
         # Every other distance estimator can read `X`, and refuses a call with no sample.
-        for d in (Distance(; alg = VariationInfoDistance()),
-                  DistanceDistance(; alg = VariationInfoDistance()), FeatureDistance())
+        for d in (Distance(; alg = VariationOfInformationDistance()),
+                  DistanceDistance(; alg = VariationOfInformationDistance()), FeatureDistance())
             @test PO470.reads_sample_values(d)
             @test_throws IsNothingError PO470.LoGo_dist_assert(d, sigma, nothing)
             @test_throws IsNothingError PO470.logo(LoGo(; de = d), sigma)
@@ -4038,14 +4044,14 @@ end
         #=
         The narrow method is bounded by `DVarInfo_DDVarInfo`, and its docstring states that
         a `Distance` **and** a `DistanceDistance` whose algorithm is a
-        `VariationInfoDistance` both reach it. Until #470 the union named the algorithm in
+        `VariationOfInformationDistance` both reach it. Until #470 the union named the algorithm in
         the second type parameter of `DistanceDistance`, which is `args`, so the
         `DistanceDistance` arm matched nothing and a mismatched `X` died in
         `PMFG_T2s` with a `BoundsError` instead.
         =#
         sigma = PO470.cov(ce470, X470)
-        dv = Distance(; alg = VariationInfoDistance())
-        ddv = DistanceDistance(; alg = VariationInfoDistance())
+        dv = Distance(; alg = VariationOfInformationDistance())
+        ddv = DistanceDistance(; alg = VariationOfInformationDistance())
         @test dv isa PO470.DVarInfo_DDVarInfo
         @test ddv isa PO470.DVarInfo_DDVarInfo
         @test isnothing(PO470.LoGo_dist_assert(dv, sigma, X470))
@@ -4638,7 +4644,7 @@ end
     Two assets give a one-edge tree, and no vertex lies on a shortest path between two
     others, so `BetweennessCentrality` and `StressCentrality` both give the zero vector.
     The row such a constraint would build, `0' w <= B`, does not depend on `w`, so
-    `centrality_constraints` drops it. Under `MinValue()` or `MaxValue()` the threshold is 0
+    `centrality_constraints` drops it. Under `MinimumValue()` or `MaximumValue()` the threshold is 0
     and the row holds for every `w`. A negative number makes the row hold for NO `w`, so the
     drop then removes an infeasible row, and the warning is the only sign of it (#516, the
     /unslop pass). #1797 kept the drop: every linear constraint builder drops an all-zero
@@ -4662,8 +4668,8 @@ end
     @test isnothing(lcm.eq)
     @test_throws IsZeroError centrality_constraints(zc, X2; strict = true)
     @test_throws IsZeroError centrality_constraints([zc, dc], X2; strict = true)
-    @test iszero(PortfolioOptimisers.vec_to_real_measure(MinValue(), zeros(2)))
-    @test iszero(PortfolioOptimisers.vec_to_real_measure(MaxValue(), zeros(2)))
+    @test iszero(PortfolioOptimisers.vec_to_real_measure(MinimumValue(), zeros(2)))
+    @test iszero(PortfolioOptimisers.vec_to_real_measure(MaximumValue(), zeros(2)))
     zcn = CentralityConstraint(; A = CentralityEstimator(; ct = BetweennessCentrality()),
                                B = -0.2)
     @test isnothing(@test_logs (:warn, r"BetweennessCentrality") centrality_constraints(zcn,
@@ -4685,7 +4691,7 @@ end
     #=
     `B = d * vec_to_real_measure(cc.B, A)` runs BEFORE `A .*= d`, so the measure never
     sees the sign-flipped row. Deriving it from the flipped row would negate it twice and
-    turn a `MinValue()` into a `MaxValue()` with the wrong sign. On this eight-asset
+    turn a `MinimumValue()` into a `MaximumValue()` with the wrong sign. On this eight-asset
     degree vector the smallest entry is 1/7 and the largest 3/7, so `>=` must give exactly
     the negation of what `<=` gives.
     =#
@@ -4693,7 +4699,8 @@ end
     cv = centrality_vector(CentralityEstimator(), Xc).X
     @test isapprox(minimum(cv), 1 / 7)
     @test isapprox(maximum(cv), 3 / 7)
-    for (Bm, want) in ((MinValue(), minimum(cv)), (MaxValue(), maximum(cv)), (0.2, 0.2))
+    for (Bm, want) in
+        ((MinimumValue(), minimum(cv)), (MaximumValue(), maximum(cv)), (0.2, 0.2))
         le = centrality_constraints(CentralityConstraint(; B = Bm, comp = <=), Xc)
         ge = centrality_constraints(CentralityConstraint(; B = Bm, comp = >=), Xc)
         eq = centrality_constraints(CentralityConstraint(; B = Bm, comp = ==), Xc)
@@ -4707,7 +4714,7 @@ end
     end
     # A mixed vector puts each row in its own half, in the order it was given.
     mixed = centrality_constraints([CentralityConstraint(; comp = <=),
-                                    CentralityConstraint(; comp = ==, B = MaxValue()),
+                                    CentralityConstraint(; comp = ==, B = MaximumValue()),
                                     CentralityConstraint(; comp = >=, B = 0.3)], Xc)
     @test size(mixed.ineq.A) == (2, 8)
     @test size(mixed.eq.A) == (1, 8)
@@ -4969,8 +4976,8 @@ end
     # `LoGo_dist_assert` reads the asset axis of `X` from `dims`. The transposed data of a
     # variation of information estimator gives the same matrix, and a short asset axis
     # raises on either orientation.
-    for de in (Distance(; alg = VariationInfoDistance()),
-               DistanceDistance(; alg = VariationInfoDistance()))
+    for de in (Distance(; alg = VariationOfInformationDistance()),
+               DistanceDistance(; alg = VariationOfInformationDistance()))
         je = LoGo(; de = de)
         @test isapprox(PortfolioOptimisers.logo(je, sigma469, X469),
                        PortfolioOptimisers.logo(je, sigma469, permutedims(X469); dims = 2))
@@ -5075,7 +5082,7 @@ end
     cle0 = ClustersEstimator()
     X = randn(StableRNG(2174), 150, 11) * randn(StableRNG(2175), 11, 11)
     _, D = cor_and_dist(cle0.de, cle0.ce, X)
-    @test HClustAlgorithm().branchorder === OptimalLeafOrder()
+    @test HierarchicalClusteringAlgorithm().branchorder === OptimalLeafOrder()
     @test DBHT().branchorder === OptimalLeafOrder()
     for linkage in (SingleLinkage(), CompleteLinkage(), AverageLinkage(), WardLinkage())
         # The tree order is the order of R: a leaf before a merge, the lower leaf first, and
@@ -5097,8 +5104,9 @@ end
         # `clusterise` reads the field of the algorithm.
         for (bo, r) in ((nothing, rt), (OptimalLeafOrder(), ro), (BarJosephOrder(), rb))
             cle = ClustersEstimator(;
-                                    alg = HClustAlgorithm(; linkage = linkage,
-                                                          branchorder = bo))
+                                    alg = HierarchicalClusteringAlgorithm(;
+                                                                          linkage = linkage,
+                                                                          branchorder = bo))
             @test clusterise(cle, X).res.order == r.order
         end
     end
@@ -5109,7 +5117,7 @@ end
     @test clusterise(ClustersEstimator(; alg = DBHT(; branchorder = nothing)), X).res.order ==
           h0.order
 end
-@testset "ROrder and the tree order agree for HClustAlgorithm, not always for DBHT (#2245)" begin
+@testset "ROrder and the tree order agree for HierarchicalClusteringAlgorithm, not always for DBHT (#2245)" begin
     using PortfolioOptimisers, Test, Clustering, StableRNGs
     PO = PortfolioOptimisers
     cle0 = ClustersEstimator()

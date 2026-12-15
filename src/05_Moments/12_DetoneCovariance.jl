@@ -2,13 +2,13 @@
     DetoneCovariance(;
         ce::StatsBase.CovarianceEstimator = Covariance(),
         dt::AbstractDetoneEstimator = Detone(),
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
     ) -> PortfolioOptimisersCovariance
 
     DetoneCovariance(
         ce::StatsBase.CovarianceEstimator,
         dt::AbstractDetoneEstimator,
-        pdm::Option{<:AbstractPosdefEstimator},
+        pdm::Option{<:AbstractPositiveDefiniteEstimator},
     ) -> PortfolioOptimisersCovariance
 
 Returns a [`PortfolioOptimisersCovariance`](@ref) that projects the covariance matrix to the
@@ -52,12 +52,12 @@ PortfolioOptimisersCovariance
      │   alg ┼ FullMoment()
      │     w ┴ nothing
   mp ┼ MatrixProcessing
-     │     pdm ┼ Posdef
+     │     pdm ┼ PositiveDefinite
      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
      │      dn ┼ nothing
      │      dt ┼ Detone
-     │         │   pdm ┼ Posdef
+     │         │   pdm ┼ PositiveDefinite
      │         │       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
      │         │       │   kwargs ┴ @NamedTuple{}: NamedTuple()
      │         │     n ┴ Int64: 1
@@ -70,17 +70,17 @@ PortfolioOptimisersCovariance
   - [`PortfolioOptimisersCovariance`](@ref)
   - [`MatrixProcessing`](@ref)
   - [`Detone`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
 """
 function DetoneCovariance(ce::StatsBase.CovarianceEstimator, dt::AbstractDetoneEstimator,
-                          pdm::Option{<:AbstractPosdefEstimator})::PortfolioOptimisersCovariance
+                          pdm::Option{<:AbstractPositiveDefiniteEstimator})::PortfolioOptimisersCovariance
     return PortfolioOptimisersCovariance(; ce = ce,
                                          mp = MatrixProcessing(; pdm = pdm, dt = dt,
                                                                order = (:pdm, :dt)))
 end
 function DetoneCovariance(; ce::StatsBase.CovarianceEstimator = Covariance(),
                           dt::AbstractDetoneEstimator = Detone(),
-                          pdm::Option{<:AbstractPosdefEstimator} = Posdef())::PortfolioOptimisersCovariance
+                          pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite())::PortfolioOptimisersCovariance
     return DetoneCovariance(ce, dt, pdm)
 end
 

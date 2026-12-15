@@ -1,10 +1,10 @@
 ```@meta
-Description = "Scoped config, private API of PortfolioOptimisers.jl: RESOURCE_LIMITS, COMPACT_SHOW, SHOW_NOTHING_FIELDS, STRING_DISTANCE, EQUATION_LIMITS, ScopedConfig, …"
+Description = "Scoped config, private API of PortfolioOptimisers.jl: RESOURCE_LIMITS, COMPACT_SHOW, SHOW_NOTHING_FIELDS, STRING_DISTANCE, EQUATION_LIMITS, …"
 ```
 
 # Scoped config: private API
 
-Six settings apply to the whole package. Each is in a [`ScopedConfig`](@ref), which many threads can read at once.
+Six settings apply to the whole package. Each is in a [`ScopedConfiguration`](@ref), which many threads can read at once.
 
 - [`COMPACT_SHOW`](@ref) sets how far the printout collapses a large nested type.
 - [`SHOW_NOTHING_FIELDS`](@ref) sets whether the printout shows a field that holds `nothing`.
@@ -21,10 +21,10 @@ COMPACT_SHOW
 SHOW_NOTHING_FIELDS
 STRING_DISTANCE
 EQUATION_LIMITS
-ScopedConfig
+ScopedConfiguration
 ResourceLimits
 ShowNothingFields
-StringDistanceConfig
+StringDistanceConfiguration
 EquationLimits
 set_default!
 with_config

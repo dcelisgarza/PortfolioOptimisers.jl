@@ -9,7 +9,7 @@ StagedEP
 NonCVaREP
 AbstractEntropyPoolingOptimiser
 AbstractEntropyPoolingAlgorithm
-AbstractEntropyPoolingOptAlgorithm
+AbstractEntropyPoolingOptimisationAlgorithm
 ```
 
 ## References

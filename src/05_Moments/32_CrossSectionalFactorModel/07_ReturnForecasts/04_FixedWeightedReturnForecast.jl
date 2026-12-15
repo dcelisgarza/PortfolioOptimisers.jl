@@ -395,7 +395,7 @@ $(DocStringExtensions.FIELDS)
     """
     hist
     """
-    `fs`: The fold state after the step, an [`EWNormalEquations`](@ref) or a [`TargetRecursion`](@ref), or `nothing` for a member that carries none.
+    `fs`: The fold state after the step, an [`ExpWeightedNormalEquations`](@ref) or a [`TargetRecursion`](@ref), or `nothing` for a member that carries none.
     """
     fs
 end

@@ -99,7 +99,7 @@ The two questions share a unit. A hop count has its budget in hops, and a weight
 
 The function that measures takes the structure, not the estimator that builds it. `separation_matrix(sep, g)` is the interface, and `separation_matrix(sep, nte, X)` is a wrapper that calls [`separation_graph`](@ref) first. [`calc_weighted_adjacency_graph`](@ref) has the same two entry points for the same reason. The structure is expensive, and a caller often has one already.
 
-Under [`VariationInfoDistance`](@ref), the structure takes `98%` of the runtime of [`clusterise`](@ref). A consumer that resolves a budget rule and also measures the separations must build the structure once and pass the graph to both functions.
+Under [`VariationOfInformationDistance`](@ref), the structure takes `98%` of the runtime of [`clusterise`](@ref). A consumer that resolves a budget rule and also measures the separations must build the structure once and pass the graph to both functions.
 
 A test or an extension also calls `separation_matrix(sep, g)`. Every structure that a shipped estimator builds is connected, because it is a spanning tree or a PMFG. Only a graph that a caller gives can be disconnected and carry the unreachable sentinel.
 

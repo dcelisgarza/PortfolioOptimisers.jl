@@ -1904,16 +1904,16 @@
         mpred_sw = cross_val_predict(MeanRisk(; opt = JuMPOptimiser(; slv = slv)), rd_sw,
                                      IndexWalkForward(40, 20))
         rs_sw = [ConditionalValueatRisk(), MaximumDrawdown()]
-        max_sw = [expected_risk(rs_sw, p; sca = MaxScalariser()) for p in mpred_sw.pred]
+        max_sw = [expected_risk(rs_sw, p; sca = MaximumScalariser()) for p in mpred_sw.pred]
         sum_sw = [expected_risk(rs_sw, p) for p in mpred_sw.pred]
         # `sca` reached the bar attributes and never the scores.
-        @test bars_sw(plot_cv_scores(rs_sw, mpred_sw; sca = MaxScalariser())) ≈ max_sw
+        @test bars_sw(plot_cv_scores(rs_sw, mpred_sw; sca = MaximumScalariser())) ≈ max_sw
         @test bars_sw(plot_cv_scores(rs_sw, mpred_sw)) ≈ sum_sw
         @test !(max_sw ≈ sum_sw)
         # A population draws one bar for each path, scored under the same `sca`.
         ppred_sw = PopulationPredictionResult(; pred = [mpred_sw, mpred_sw])
-        pmax_sw = expected_risk(rs_sw, mpred_sw; sca = MaxScalariser())
-        @test bars_sw(plot_cv_scores(rs_sw, ppred_sw; sca = MaxScalariser())) ≈
+        pmax_sw = expected_risk(rs_sw, mpred_sw; sca = MaximumScalariser())
+        @test bars_sw(plot_cv_scores(rs_sw, ppred_sw; sca = MaximumScalariser())) ≈
               [pmax_sw, pmax_sw]
         # A path scores to one number, which the scatter raised on. `plt` is drawn into.
         base_sw = plot(; title = "base")

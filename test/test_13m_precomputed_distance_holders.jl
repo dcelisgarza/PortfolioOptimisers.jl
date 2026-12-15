@@ -122,7 +122,7 @@ end
     cte(de) = CentralityConstraint(;
                                    A = CentralityEstimator(;
                                                            pl = NetworkEstimator(; de = de)),
-                                   B = MinValue(), comp = >=)
+                                   B = MinimumValue(), comp = >=)
     w = optimise(nco(pdh_mr(; cte = cte(pdh_named(PDH_D, PDH_NX)))), PDH_RD).w
     @test isapprox(w, optimise(nco(pdh_mr(; cte = cte(PDH_CD))), PDH_RD).w; rtol = 1e-6)
 end

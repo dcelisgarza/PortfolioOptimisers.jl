@@ -7,8 +7,8 @@ Description = "Rank covariance, public API of PortfolioOptimisers.jl: KendallCov
 ```@docs
 KendallCovariance
 SpearmanCovariance
-cor(::KendallCovariance, X::MatNum; dims::Int = 1, kwargs...)
-cor(::SpearmanCovariance, X::MatNum; dims::Int = 1, kwargs...)
+cor(ce::KendallCovariance, X::MatNum; dims::Int = 1, kwargs...)
+cor(ce::SpearmanCovariance, X::MatNum; dims::Int = 1, kwargs...)
 ```
 
 ## References

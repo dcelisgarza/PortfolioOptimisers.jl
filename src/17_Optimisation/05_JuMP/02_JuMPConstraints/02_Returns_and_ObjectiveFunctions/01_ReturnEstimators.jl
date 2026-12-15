@@ -147,7 +147,7 @@ const JRE_VecJRE = Union{JuMPReturnsEstimator, VecJRE}
 
 Field bound for [`ArithmeticReturn`](@ref)'s `mu` slot, which holds the expected returns or the Estimator that computes them, a [`DeferredQuantity`](@ref).
 
-The bound is [`MuSlot`](@ref) less a [`VecScalar`](@ref), for two reasons. A `VecScalar` is the centre target of a moment risk measure. The return expression is `dot_scalar(mu, w)`, which takes a number or a vector. A `VecScalar` is also an [`AbstractResult`](@ref), and an Estimator must not hold one.
+The bound is [`MuSlot`](@ref) less a [`VectorScalar`](@ref), for two reasons. A `VectorScalar` is the centre target of a moment risk measure. The return expression is `dot_scalar(mu, w)`, which takes a number or a vector. A `VectorScalar` is also an [`AbstractResult`](@ref), and an Estimator must not hold one.
 
 # Related
 

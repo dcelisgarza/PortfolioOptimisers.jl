@@ -236,7 +236,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     EntropyPoolingPrior(;
-        pe::AbstractLowOrderPriorEstimator_A_F_AF = EmpiricalPrior(),
+        pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
         mu_views::Option{<:LinearConstraintEstimator} = nothing,
         var_views::Option{<:VV_VecVV} = nothing,
         cvar_views::Option{<:CVV_VecCVV} = nothing,
@@ -313,7 +313,7 @@ EntropyPoolingPrior
               │              │      │   alg ┼ FullMoment()
               │              │      │     w ┴ nothing
               │              │   mp ┼ MatrixProcessing
-              │              │      │     pdm ┼ Posdef
+              │              │      │     pdm ┼ PositiveDefinite
               │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
               │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
               │              │      │      dn ┼ nothing
@@ -367,7 +367,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
   - [`MeucciEntropyPoolingPrior`](@ref)
   - [`LinearConditionalValueatRiskView`](@ref)
   - [`IntegerConditionalValueatRiskView`](@ref)
@@ -390,7 +390,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
   - $(ref_dict[:EPRLVaR]) Section 2, Equations 1 to 5, and Section 3.2, Equation 7.
   - $(ref_dict[:meucciardiakeel2011])
 """
-@propagatable @concrete struct EntropyPoolingPrior <: AbstractLowOrderPriorEstimator_AF
+@propagatable @concrete struct EntropyPoolingPrior <:
+                               AbstractLowOrderPriorEstimator_AssetFactor
     """
     $(field_dict[:pe])
     """
@@ -463,7 +464,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     $(field_dict[:x_src_pe])
     """
     x_src
-    function EntropyPoolingPrior(pe::AbstractLowOrderPriorEstimator_A_F_AF,
+    function EntropyPoolingPrior(pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
                                  mu_views::Option{<:LinearConstraintEstimator},
                                  var_views::Option{<:VV_VecVV},
                                  cvar_views::Option{<:CVV_VecCVV},
@@ -532,7 +533,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                                  sets, opt, diagnose, w, alg, cache, x_src)
     end
 end
-function EntropyPoolingPrior(; pe::AbstractLowOrderPriorEstimator_A_F_AF = EmpiricalPrior(),
+function EntropyPoolingPrior(;
+                             pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
                              mu_views::Option{<:LinearConstraintEstimator} = nothing,
                              var_views::Option{<:VV_VecVV} = nothing,
                              cvar_views::Option{<:CVV_VecCVV} = nothing,

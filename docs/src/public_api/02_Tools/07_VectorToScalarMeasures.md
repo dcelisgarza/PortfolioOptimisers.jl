@@ -1,5 +1,5 @@
 ```@meta
-Description = "Vector to scalar measures, public API of PortfolioOptimisers.jl: VectorToScalarMeasure, MinValue, MeanValue, MedianValue, MaxValue, StdValue, VarValue, …"
+Description = "Vector to scalar measures, public API of PortfolioOptimisers.jl: VectorToScalarMeasure, MinimumValue, MeanValue, MedianValue, MaximumValue, …"
 ```
 
 # Vector to scalar measures
@@ -8,14 +8,14 @@ Description = "Vector to scalar measures, public API of PortfolioOptimisers.jl: 
 
 ```@docs
 VectorToScalarMeasure
-MinValue
+MinimumValue
 MeanValue
 MedianValue
-MaxValue
-StdValue
-VarValue
+MaximumValue
+StandardDeviationValue
+VarianceValue
 SumValue
-ProdValue
+ProductValue
 ModeValue
 StandardisedValue
 vec_to_real_measure

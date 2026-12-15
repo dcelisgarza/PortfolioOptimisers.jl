@@ -99,6 +99,7 @@ The policy compares each return with the noise threshold of its asset, scaled by
   - `sc`: Threshold scaler.
   - `c`: Noise threshold, before the policy scales it.
   - `sd`: Vector of the standard deviations of the assets.
+  - $(arg_dict[:dep_w]) Each contribution of an observation is multiplied by its weight, through [`observation_weight`](@ref).
 
 # Related
 
@@ -113,12 +114,13 @@ The policy compares each return with the noise threshold of its asset, scaled by
     sc
     c
     sd
-    function GerberIQKernel(alg::T1, kind::T2, decay::T3, sc::T4, c::T5,
-                            sd::T6) where {T1 <: GerberCovarianceAlgorithm,
-                                           T2 <: GerberIQCovarianceAlgorithm,
-                                           T3 <: GerberIQDecayEstimator, T4, T5 <: Number,
-                                           T6 <: ArrNum}
-        return new{T1, T2, T3, T4, T5, T6}(alg, kind, decay, sc, c, sd)
+    w
+    function GerberIQKernel(alg::T1, kind::T2, decay::T3, sc::T4, c::T5, sd::T6,
+                            w::T7) where {T1 <: GerberCovarianceAlgorithm,
+                                          T2 <: GerberIQCovarianceAlgorithm,
+                                          T3 <: GerberIQDecayEstimator, T4, T5 <: Number,
+                                          T6 <: ArrNum, T7 <: Option{<:VecNum}}
+        return new{T1, T2, T3, T4, T5, T6, T7}(alg, kind, decay, sc, c, sd, w)
     end
 end
 """
@@ -195,6 +197,7 @@ A neutral observation is one on which exactly one of the two assets leaves the n
     return rebuild_struct(acc,
                           (;
                            nn = acc.nn +
+                                observation_weight(pol.w, k) *
                                 gerber_IQ_delta(xi, xj, axi, axj, pol.decay, T, k, st.sci,
                                                 st.scj, pol.kind)))
 end
@@ -242,12 +245,14 @@ The projection keeps the statistic inside `[-1, 1]`. When `sc` is not pair-separ
                                  k::Integer)
     di = if crossi
         acc.di +
+        observation_weight(pol.w, k) *
         gerber_IQ_delta(xi, xi, axi, axi, pol.decay, T, k, st.sci, st.sci, pol.kind)
     else
         acc.di
     end
     dj = if crossj
         acc.dj +
+        observation_weight(pol.w, k) *
         gerber_IQ_delta(xj, xj, axj, axj, pol.decay, T, k, st.scj, st.scj, pol.kind)
     else
         acc.dj
@@ -300,12 +305,14 @@ end
         rebuild_struct(acc,
                        (;
                         pos = acc.pos +
+                              observation_weight(pol.w, k) *
                               gerber_IQ_delta(xi, xj, axi, axj, pol.decay, T, k, st.sci,
                                               st.scj, pol.kind)))
     elseif crossi && crossj && xi * xj < zero(xi)
         rebuild_struct(acc,
                        (;
                         neg = acc.neg +
+                              observation_weight(pol.w, k) *
                               gerber_IQ_delta(xi, xj, axi, axj, pol.decay, T, k, st.sci,
                                               st.scj, pol.kind)))
     else
@@ -325,7 +332,8 @@ end
     gerber_IQ(
         ce::GerberIQCovariance,
         X::MatNum,
-        sd::ArrNum
+        sd::ArrNum,
+        w::Option{<:VecNum}
     ) -> MatNum
 
 Computes the Gerber IQ correlation matrix with the squeezing template in `ce.kind` and the denominator that `ce.alg` selects.
@@ -336,8 +344,8 @@ For each pair of assets ``(i,j)``, the statistic sums the weighted and discounte
 
 ```math
 \\begin{align}
-H_{ij}^{+} &= \\sum_{k=1}^{T} w_{ij,k} \\cdot d_k \\cdot \\mathbf{1}[\\text{concordant}]\\,, \\\\
-H_{ij}^{-} &= \\sum_{k=1}^{T} w_{ij,k} \\cdot d_k \\cdot \\mathbf{1}[\\text{discordant}]\\,.
+H_{ij}^{+} &= \\sum_{k=1}^{T} \\omega_k \\cdot w_{ij,k} \\cdot d_k \\cdot \\mathbf{1}[\\text{concordant}]\\,, \\\\
+H_{ij}^{-} &= \\sum_{k=1}^{T} \\omega_k \\cdot w_{ij,k} \\cdot d_k \\cdot \\mathbf{1}[\\text{discordant}]\\,.
 \\end{align}
 ```
 
@@ -345,8 +353,11 @@ Where:
 
   - ``H_{ij}^{+}``, ``H_{ij}^{-}``: Weighted concordant and discordant sums.
   - $(math_dict[:T])
+  - ``\\omega_k``: Observation weight of observation ``k``, from `w`. It is one when `w` is `nothing`.
   - ``w_{ij,k}``: Squeezing weight of the co-movement at observation ``k``, from the squeezing template.
   - ``d_k = \\exp[-y \\max(0, T-k-e)]``: Temporal decay at observation ``k``.
+
+The observation weight ``\\omega_k`` and the decay ``d_k`` multiply. With equal weights, the statistic is the unweighted one. With frequency weights and no decay, ``y = 0``, it is the statistic of the sample that repeats each observation by its weight. A decay reads the position ``k`` of an observation in a sample of ``T``, and a repeated sample moves the positions and changes ``T``. With a decay, the frequency weights and the repeated sample therefore give different statistics.
 
 The Gerber IQ correlation is:
 
@@ -381,7 +392,7 @@ The Internet Appendix of [gerber2025squeezing](@cite) proves that the condition 
 
  1. Allocate the `N × N` output matrix `rho`.
  2. Resolve the decay estimator against `X` with [`regenerate_decay`](@ref), so that its delay and its rate are numbers before the loop starts.
- 3. Make the [`GerberIQKernel`](@ref) policy from the resolved decay, from the `alg`, `kind`, `sc` and `c` of the estimator, and from the standard deviations `sd`.
+ 3. Make the [`GerberIQKernel`](@ref) policy from the resolved decay and the `alg`, `kind`, `sc` and `c` of the estimator. Give it the standard deviations `sd` and the observation weights `w`.
  4. Fill `rho` with [`gerber_comovement!`](@ref). It loops over every pair and every observation, and it reduces the sums of each pair. The Smyth-Broby family uses the same loop.
  5. Write one on each zero diagonal entry with [`comovement_unit_diagonal!`](@ref). An asset that never leaves its noise zone gets a zero diagonal entry, but the diagonal of a correlation matrix is one by definition.
  6. Repair the matrix with [`posdef!`](@ref), because the statistic is not always positive semidefinite. The source states the same, and it repairs the matrix with the nearest correlation matrix.
@@ -393,6 +404,7 @@ The three [`GerberCovarianceAlgorithm`](@ref) markers differ at step 4 alone. [`
   - $(arg_dict[:ce])
   - $(arg_dict[:X])
   - $(arg_dict[:stdarr])
+  - $(arg_dict[:dep_w])
 
 # Returns
 
@@ -416,11 +428,11 @@ The three [`GerberCovarianceAlgorithm`](@ref) markers differ at step 4 alone. [`
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.5, Equations 1 to 5, and the Internet Appendix, Equation A1.
 """
-function gerber_IQ(ce::GerberIQCovariance, X::MatNum, sd::ArrNum)
+function gerber_IQ(ce::GerberIQCovariance, X::MatNum, sd::ArrNum, w::Option{<:VecNum})
     N = size(X, 2)
     rho = Matrix{eltype(X)}(undef, N, N)
     decay = regenerate_decay(ce.decay, X)
-    pol = GerberIQKernel(ce.alg, ce.kind, decay, ce.sc, ce.c, sd)
+    pol = GerberIQKernel(ce.alg, ce.kind, decay, ce.sc, ce.c, sd, w)
     gerber_comovement!(rho, ce.ex, X, pol)
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
@@ -445,8 +457,9 @@ The standard deviations have two uses. They scale the thresholds through [`gerbe
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
  2. Compute the standard deviation of each asset with `ce.ve`.
  3. Raise each standard deviation to at least `eps(eltype(sd))`. A constant asset then has a positive scale, and every scaled threshold is positive when `c` is positive.
- 4. Centre the returns with `ce.me` through [`demean_returns`](@ref).
- 5. Return the matrix that [`gerber_IQ`](@ref) computes from the centred returns and the standard deviations.
+ 4. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref), on the returns before the centring.
+ 5. Centre the returns with `ce.me` through [`demean_returns`](@ref).
+ 6. Return the matrix that [`gerber_IQ`](@ref) computes from the centred returns, the standard deviations and the weights `w`.
 
 # Arguments
 
@@ -484,8 +497,9 @@ function Statistics.cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
+    w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
-    return gerber_IQ(ce, X, sd)
+    return gerber_IQ(ce, X, sd, w)
 end
 """
     Statistics.cov(
@@ -518,7 +532,7 @@ The covariance is the correlation of [`cor`](@ref), scaled by the standard devia
 
 # Algorithm
 
- 1. Do the five steps of [`cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref) to get the correlation matrix and the standard deviations.
+ 1. Do the six steps of [`cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref) to get the correlation matrix and the standard deviations.
  2. Scale that matrix in place with `StatsBase.cor2cov!` and the standard deviations, and return it.
 
 # Arguments
@@ -553,22 +567,32 @@ function Statistics.cov(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
+    w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
-    sigma = gerber_IQ(ce, X, sd)
+    sigma = gerber_IQ(ce, X, sd, w)
     return StatsBase.cor2cov!(sigma, sd)
 end
-# A rule in `ce.oc` counts the temporal weights `decay(T, k)` of the decay. The count centres
-# `X` with `ce.me` and the keywords through `demean_returns`, as the batch verbs do, so a `mean`
-# of the caller is the centre of the count and of the fit. It resolves the decay against the
-# centred returns with `regenerate_decay`, as `gerber_IQ` does, so a rule in the delay or the
-# rate reads the same matrix as in the fit. `ce.oc = nothing` takes the default of
-# `effective_observation_count` on a covariance estimator, `size(X, 1)`.
+# A rule in `ce.oc` counts the temporal weights `decay(T, k)` of the decay, times the
+# observation weights of `ve` when it has them. The count centres `X` with `ce.me` and the
+# keywords through `demean_returns`, as the batch verbs do, so a `mean` of the caller is the
+# centre of the count and of the fit. It resolves the decay against the centred returns with
+# `regenerate_decay`, as `gerber_IQ` does, so a rule in the delay or the rate reads the same
+# matrix as in the fit. `ce.oc = nothing` takes the second method, the count of the
+# observation weights, which is `size(X, 1)` with no weights.
 function effective_observation_count(ce::GerberIQCovariance{<:Any, <:Any, <:Any, <:Any,
                                                             <:Any,
                                                             <:AbstractObservationCountAlgorithm},
                                      X::MatNum; kwargs...)
+    w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
     T = size(X, 1)
     decay = regenerate_decay(ce.decay, X)
-    return weight_observation_count(ce.oc, decay.(T, 1:T))
+    d = decay.(T, 1:T)
+    # The statistic multiplies the decay of an observation by its weight, and so does the count.
+    return weight_observation_count(ce.oc, isnothing(w) ? d : d .* w)
+end
+# With no rule in `ce.oc`, the count is the count of the observation weights of `ve`.
+function effective_observation_count(ce::GerberIQCovariance, X::MatNum; kwargs...)
+    return observation_weight_count(variance_observation_weights(ce.ve, X; kwargs...),
+                                    size(X, 1))
 end

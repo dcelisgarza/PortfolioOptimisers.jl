@@ -14,7 +14,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     BlackLittermanPrior(;
-        pe::Onl{<:AbstractLowOrderPriorEstimator_A_F_AF} = EmpiricalPrior(;
+        pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = EmpiricalPrior(;
             me = EquilibriumExpectedReturns()
         ),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
@@ -83,7 +83,7 @@ BlackLittermanPrior
              │              │      │   alg ┼ FullMoment()
              │              │      │     w ┴ nothing
              │              │   mp ┼ MatrixProcessing
-             │              │      │     pdm ┼ Posdef
+             │              │      │     pdm ┼ PositiveDefinite
              │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │              │      │      dn ┼ nothing
@@ -101,7 +101,7 @@ BlackLittermanPrior
              │              │      │      │   alg ┼ FullMoment()
              │              │      │      │     w ┴ nothing
              │              │      │   mp ┼ MatrixProcessing
-             │              │      │      │     pdm ┼ Posdef
+             │              │      │      │     pdm ┼ PositiveDefinite
              │              │      │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │              │      │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │              │      │      │      dn ┼ nothing
@@ -114,7 +114,7 @@ BlackLittermanPrior
              │   fill_limit ┼ nothing
              │        x_src ┴ nothing
           mp ┼ MatrixProcessing
-             │     pdm ┼ Posdef
+             │     pdm ┼ PositiveDefinite
              │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │      dn ┼ nothing
@@ -141,7 +141,7 @@ BlackLittermanPrior
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`BlackLittermanViews`](@ref)
   - [`UniverseSets`](@ref)
@@ -158,7 +158,8 @@ BlackLittermanPrior
   - $(ref_dict[:idzorek2007]) Section 3.2.
   - $(ref_dict[:cajas2025]) Section 5.1.3, Equation 5.6, and Section 5.1.2, footnote 1.
 """
-@propagatable @concrete struct BlackLittermanPrior <: AbstractLowOrderPriorEstimator_AF
+@propagatable @concrete struct BlackLittermanPrior <:
+                               AbstractLowOrderPriorEstimator_AssetFactor
     """
     $(field_dict[:pe])
     """
@@ -191,7 +192,7 @@ BlackLittermanPrior
     $(field_dict[:x_src_pe])
     """
     x_src
-    function BlackLittermanPrior(pe::Onl{<:AbstractLowOrderPriorEstimator_A_F_AF},
+    function BlackLittermanPrior(pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
                                  mp::AbstractMatrixProcessingEstimator, views::Lc_BLV,
                                  sets::Option{<:UniverseSets},
                                  views_conf::Option{<:Num_VecNum}, rf::Number,
@@ -206,8 +207,8 @@ BlackLittermanPrior
     end
 end
 function BlackLittermanPrior(;
-                             pe::Onl{<:AbstractLowOrderPriorEstimator_A_F_AF} = EmpiricalPrior(;
-                                                                                               me = EquilibriumExpectedReturns()),
+                             pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = EmpiricalPrior(;
+                                                                                                                 me = EquilibriumExpectedReturns()),
                              mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                              views::Lc_BLV, sets::Option{<:UniverseSets} = nothing,
                              views_conf::Option{<:Num_VecNum} = nothing, rf::Number = 0.0,

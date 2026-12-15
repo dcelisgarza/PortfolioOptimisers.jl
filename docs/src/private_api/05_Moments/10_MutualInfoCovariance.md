@@ -5,5 +5,5 @@ Description = "Mutual info covariance, private API of PortfolioOptimisers.jl: sh
 # Mutual info covariance: private API
 
 ```@docs
-PortfolioOptimisers.show_fields(::MutualInfoCovariance)
+PortfolioOptimisers.show_fields(::MutualInformationCovariance)
 ```

@@ -43,6 +43,18 @@ reaches.
   disrupt the user, such as a number that moves in a way that a user acts on. A fix that only
   corrects a result takes no page, and the release notes of its version say that the release has
   no section in the migration guide. The maintainer ruled this on 2026-12-02 (#2490).
+- **Forms that trade one advantage for another go behind types.** The rule holds for every kind of
+  choice: a formulation of a risk measure, an estimator of a moment, an algorithm, a rule that
+  computes a quantity. When two or more forms are each better on some case, such as a solver, a
+  size, the robustness of a statistic, or the cost against the precision, the library offers each
+  one behind a type of its own, and the user picks it. The most correct or exact form is the
+  default. The precedents are `QuadraticRiskExpression` and `SOCRiskExpression` of `Variance`, the
+  moment estimators, the families of algorithms of the risk measures, and the Exact Fit Rules of
+  `AbstractExactFitRule`. The rulings of #2643, #2750 and #2799 apply the rule to forms that they
+  add: a diagnostic Exact Fit Rule, the climb and the pilot of `OracleIntensity`, and the two forms
+  of the exceedance row of the robust CVaR. A form that is worse on every case, or that restores a
+  wrong old rule, is removed and is not kept behind a type. The maintainer ruled this on 2026-12-14
+  (#2799, #2809).
 - **An ADR binds by the reason that it states.** When that reason is a definition and not
   mathematics, correct the ADR in the fix, as `docs/adr/README.md` states. #1908 is the case:
   `RateRadius` and `RateSignificance` read the count of their siblings, against an amendment of
@@ -95,6 +107,41 @@ These three abstract hierarchies are the base of the library. A correct design k
   - Document every field with an inline `"$(field_dict[:key])"` string. The `# Fields` section shows the fields through `$(DocStringExtensions.FIELDS)`.
   - Call `@define_pretty_show(TypeName)` directly after any new struct that the REPL must show in a readable form. Every estimator, algorithm and result is such a struct.
   - Declare each new name as § *A user-facing name is declared without approval* states.
+
+## A type name is spelled in full words
+
+A type name spells each of its words in full: `MinimumCovarianceDeterminant`, not
+`MCDCovariance`, and `ExpWeightedMean`, not `EWMean`.
+A function whose name starts with a capital letter and that builds a preset of a type, such as
+`ExpWeightedMomentum`, takes the words of that type. A name takes the long words that the library
+already uses for the same concept: `ValueatRisk`, `Maximum`, `Optimisation`, `Configuration`.
+The Online Selection Rule of `GLOSSARY.md` is the precedent: its struct takes the full name of the
+algorithm, and the acronym goes in the docstring (#2769).
+
+Three kinds of short form stay:
+
+- **The published name of a method.** `MMCovariance` (the MM-estimator of robust statistics),
+  `SCovariance`, `FastS`, `DetS`, `PCA`, `PPCA`, `DBHT`, `LoGo`, `KFold`, the `ARCH` family, the
+  norms `L1`, `L2`, `Lp` and `LInf`, the `JuMP` names, `PValue`, `KMeansAlgorithm`, the `MIP`
+  names and `NaNWarmup`.
+- **A name of the literature or of the mathematics that the maintainer ruled on.** `DetMCD`,
+  `FastMCD`, `GerberIQ` (Informational Quality), the HAC names such as `PerTermHacFloor`,
+  `OptimEntropyPooling`, `ExpEntropyPooling`, `H0_EntropyPooling` and its siblings, the `K`,
+  `Eps` and `Mu` symbols of the uncertainty algorithms, `ROrder`, `PreorderTreeByID` and `TopK`.
+- **The prefix `Exp` of `ExpWeightedMean` and its siblings**, the long form that the library
+  uses for "exponentially weighted".
+
+An acronym that `GLOSSARY.md` defines, such as `MCD`, `EW` or `IC`, names an exported type only
+through a `const` alias in `src/23_Aliases.jl`, and the type keeps the long name. An alias can be
+shorter than the name it replaced when it stays unambiguous, as `MCDCov` is. A `const` that names
+a `Union` is not a type, and it keeps its short form: the aliases of
+`src/01_Base/08_TypeAliases.jl`, such as `VecNum`, and a dispatch union such as
+`QuadSecondMomentFormulations`. When it spells the name of a member, it takes the new name of that
+member, as `Num_VecNum_VectorScalar` does.
+
+`test/test_92_type_name_census.jl` gates the rule. It refuses a type name, or the name of an
+exported function that starts with a capital letter, that holds a word of its `SHORT_FORMS` list
+outside its keep list.
 
 ## Capability Catalogue (required for every new public-facing addition)
 
@@ -333,7 +380,7 @@ correction, and each one names who makes it.
   `NormError` and `EvenMoment` take it.
 - **`corrected::Bool` where `Statistics` or `StatsBase` makes it.** The code passes the flag on, to
   `Statistics.std`, `Statistics.var`, `StatsBase.SimpleCovariance` or `StatsBase.varcorrection`.
-  `SimpleVariance`, `StdValue` and `VarValue` take it. Under observation weights the flag selects a
+  `SimpleVariance`, `StandardDeviationValue` and `VarianceValue` take it. Under observation weights the flag selects a
   divisor for each weight type, and no integer states that divisor.
 
 One definition never names both, and a definition that names `ddof` never calls an upstream
@@ -377,8 +424,8 @@ owns the rule.
 When several abstract subtypes share an interface, define a `const` union alias and dispatch on it:
 
 ```julia
-const AbstractLowOrderPriorEstimator_A_AF = Union{AbstractLowOrderPriorEstimator_A,
-                                                  AbstractLowOrderPriorEstimator_AF}
+const AbstractLowOrderPriorEstimator_Asset_AssetFactor = Union{AbstractLowOrderPriorEstimator_Asset,
+                                                              AbstractLowOrderPriorEstimator_AssetFactor}
 ```
 
 The alias saves a copy of each method definition. Where the members are all the subtypes of one abstract type, dispatch on that abstract type instead, as [ADR 0222](../../docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md) § *An abstract type, not a `Union` of its members* states. A union alias is a **dispatch alias**, and its docstring states what the alias groups and why the group exists. [`julia-docstrings.instructions.md`](julia-docstrings.instructions.md) § *Section Structure for Aliases* states which sections that docstring carries, and it is the Authority for that rule.
@@ -1025,6 +1072,11 @@ Issue #2062 measured each choice that a builder of a JuMP model makes. The probe
 process that loads JuMP, Clarabel and HiGHS only, on N = 100 assets and T = 1000 observations, as
 the minimum of many builds after a warm-up. Each pair of forms gave the same row to MOI, unless the
 rule says otherwise. These rules bind every builder under `src/` and `ext/`.
+
+These rules choose between forms that give the same programme to the solver. Two forms that give
+different programmes, whose cost moves in opposite directions on different solvers, fall under the
+bullet *Forms that trade one advantage for another go behind types* of § *A design is chosen by the
+standing test*: both stay, behind types.
 
 A change to an existing site passes a stop rule. It saves at least 1 % of the build time or of the
 bytes of the typical model that reaches the site, or it moves the solve time by at least 5 %. The

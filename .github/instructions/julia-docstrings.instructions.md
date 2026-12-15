@@ -611,7 +611,7 @@ Three kinds of alias exist, and the sections differ by kind.
 | **Factory alias** | `MAD(; kwargs...)::LowOrderMoment` | `src/23_Aliases.jl` only | the signature, ending `-> T` | `# Validation`, and only when its own body raises |
 | **Dispatch alias** | `const RhoDistanceAlgorithm = Union{...}` | any file under `src/` | the declaration, `const NAME = <type expression>` | `# Related`, and `# References` when the grouping itself is published |
 
-A **dispatch alias** is a `const` bound to a type expression rather than to a bare name. A `Union`, a container such as `AbstractVector{<:LinearConstraint}`, and a parametrised form such as `const RMCVaR{T} = Union{...}` are all one kind. A caller meets all three the same way, as the type that a method signature dispatches on.
+A **dispatch alias** is a `const` bound to a type expression rather than to a bare name. A `Union`, a container such as `AbstractVector{<:LinearConstraint}`, and a parametrised form such as `const MomentRiskMeasures{T} = Union{...}` are all one kind. A caller meets all three the same way, as the type that a method signature dispatches on.
 
 ### The summary paragraph
 

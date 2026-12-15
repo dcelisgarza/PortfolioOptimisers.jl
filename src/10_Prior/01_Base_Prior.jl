@@ -7,7 +7,7 @@ A prior estimator computes a prior result from asset returns, from factor return
 
 # Interfaces
 
-To implement a new prior estimator, subtype the family that names the returns it reads, and hold every parameter in a field of the struct. The families are [`AbstractLowOrderPriorEstimator_A`](@ref), [`AbstractLowOrderPriorEstimator_F`](@ref) and [`AbstractLowOrderPriorEstimator_AF`](@ref) for a low order estimator. They are [`AbstractHighOrderPriorEstimator_F`](@ref) and [`AbstractHighOrderPriorEstimator`](@ref) for a high order estimator. Then implement this method:
+To implement a new prior estimator, subtype the family that names the returns it reads, and hold every parameter in a field of the struct. The families are [`AbstractLowOrderPriorEstimator_Asset`](@ref), [`AbstractLowOrderPriorEstimator_Factor`](@ref) and [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref) for a low order estimator. They are [`AbstractHighOrderPriorEstimator_Factor`](@ref) and [`AbstractHighOrderPriorEstimator`](@ref) for a high order estimator. Then implement this method:
 
   - `prior(pe::AbstractPriorEstimator, X::MatNum, F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, kwargs...) -> AbstractPriorResult`: Estimate the prior from the returns matrices and the Asset Panel.
 
@@ -55,7 +55,7 @@ A prior that reweights observations, such as [`EntropyPoolingPrior`](@ref), read
 This example makes a minimal prior estimator:
 
 ```jldoctest
-julia> struct MyPriorEstimator <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+julia> struct MyPriorEstimator <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset end
 
 julia> function PortfolioOptimisers.prior(pe::MyPriorEstimator, X::PortfolioOptimisers.MatNum,
                                           args...; dims::Int = 1, kwargs...)
@@ -98,14 +98,14 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for low order prior estimators.
 
-A low order prior estimator computes the mean and the covariance from asset returns, from factor returns, or from both. A member of this family returns a [`LowOrderPrior`](@ref), not a tuple of moments, so every consumer reads one result type. A member does not subtype this type directly. It subtypes the one of [`AbstractLowOrderPriorEstimator_A`](@ref), [`AbstractLowOrderPriorEstimator_F`](@ref) and [`AbstractLowOrderPriorEstimator_AF`](@ref) that names the returns it reads.
+A low order prior estimator computes the mean and the covariance from asset returns, from factor returns, or from both. A member of this family returns a [`LowOrderPrior`](@ref), not a tuple of moments, so every consumer reads one result type. A member does not subtype this type directly. It subtypes the one of [`AbstractLowOrderPriorEstimator_Asset`](@ref), [`AbstractLowOrderPriorEstimator_Factor`](@ref) and [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref) that names the returns it reads.
 
 # Related
 
   - [`AbstractPriorEstimator`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A`](@ref)
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
   - [`LowOrderPrior`](@ref)
 """
 abstract type AbstractLowOrderPriorEstimator <: AbstractPriorEstimator end
@@ -120,16 +120,16 @@ This is the first of the three source shapes. A member admits asset returns only
 
 # Interfaces
 
-  - `prior(pe::AbstractLowOrderPriorEstimator_A, X::MatNum, args...; dims::Int = 1, kwargs...) -> LowOrderPrior`: Estimate the prior from asset returns alone. `args...` takes the factor returns, and the method ignores them.
+  - `prior(pe::AbstractLowOrderPriorEstimator_Asset, X::MatNum, args...; dims::Int = 1, kwargs...) -> LowOrderPrior`: Estimate the prior from asset returns alone. `args...` takes the factor returns, and the method ignores them.
 
 # Related
 
   - [`AbstractLowOrderPriorEstimator`](@ref)
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
   - [`prior`](@ref)
 """
-abstract type AbstractLowOrderPriorEstimator_A <: AbstractLowOrderPriorEstimator end
+abstract type AbstractLowOrderPriorEstimator_Asset <: AbstractLowOrderPriorEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -141,17 +141,17 @@ This is the second of the three source shapes. A member admits asset returns and
 
 # Interfaces
 
-  - `prior(pe::AbstractLowOrderPriorEstimator_F, X::MatNum, F::MatNum, args...; dims::Int = 1, kwargs...) -> LowOrderPrior`: Estimate the prior from asset and factor returns. A call with no `F` raises a `MethodError`.
+  - `prior(pe::AbstractLowOrderPriorEstimator_Factor, X::MatNum, F::MatNum, args...; dims::Int = 1, kwargs...) -> LowOrderPrior`: Estimate the prior from asset and factor returns. A call with no `F` raises a `MethodError`.
 
 # Related
 
   - [`AbstractLowOrderPriorEstimator`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A`](@ref)
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
-  - [`AbstractHiLoOrderPriorEstimator_F`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
+  - [`AbstractHighLowOrderPriorEstimator_Factor`](@ref)
   - [`prior`](@ref)
 """
-abstract type AbstractLowOrderPriorEstimator_F <: AbstractLowOrderPriorEstimator end
+abstract type AbstractLowOrderPriorEstimator_Factor <: AbstractLowOrderPriorEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -167,78 +167,78 @@ A new subtype that holds a prior must define the same recursion. A new subtype t
 
 # Interfaces
 
-  - `prior(pe::AbstractLowOrderPriorEstimator_AF, X::MatNum, F::Option{<:MatNum} = nothing, args...; dims::Int = 1, kwargs...) -> LowOrderPrior`: Estimate the prior from asset returns, and read `F` when the caller gives it.
+  - `prior(pe::AbstractLowOrderPriorEstimator_AssetFactor, X::MatNum, F::Option{<:MatNum} = nothing, args...; dims::Int = 1, kwargs...) -> LowOrderPrior`: Estimate the prior from asset returns, and read `F` when the caller gives it.
 
 # Related
 
   - [`AbstractLowOrderPriorEstimator`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A`](@ref)
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
   - [`assert_prior_regression`](@ref)
   - [`needs_factor_returns`](@ref)
   - [`prior`](@ref)
 """
-abstract type AbstractLowOrderPriorEstimator_AF <: AbstractLowOrderPriorEstimator end
+abstract type AbstractLowOrderPriorEstimator_AssetFactor <: AbstractLowOrderPriorEstimator end
 """
-    const AbstractLowOrderPriorEstimator_A_AF = Union{AbstractLowOrderPriorEstimator_A,
-                                                      AbstractLowOrderPriorEstimator_AF}
+    const AbstractLowOrderPriorEstimator_Asset_AssetFactor = Union{AbstractLowOrderPriorEstimator_Asset,
+                                                      AbstractLowOrderPriorEstimator_AssetFactor}
 
 Union type for asset-only and asset-and-factor low order prior estimators.
 
-A field typed `AbstractLowOrderPriorEstimator_A_AF` admits the asset-only shape and the optional-factor shape, and excludes the shape that requires factor returns. A wrapper uses this bound when it fits its nested estimator on one returns matrix that it gives itself. [`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) fit `pe` on the factor returns alone. [`AugmentedBlackLittermanPrior`](@ref) fits `a_pe` on the assets and `f_pe` on the factors. The wrapper has no second matrix to give, so the bound refuses a nested estimator that requires one. The refusal happens at construction, not at the call.
+A field typed `AbstractLowOrderPriorEstimator_Asset_AssetFactor` admits the asset-only shape and the optional-factor shape, and excludes the shape that requires factor returns. A wrapper uses this bound when it fits its nested estimator on one returns matrix that it gives itself. [`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) fit `pe` on the factor returns alone. [`AugmentedBlackLittermanPrior`](@ref) fits `a_pe` on the assets and `f_pe` on the factors. The wrapper has no second matrix to give, so the bound refuses a nested estimator that requires one. The refusal happens at construction, not at the call.
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_A`](@ref)
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
-  - [`AbstractLowOrderPriorEstimator_F_AF`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A_F_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor_AssetFactor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor`](@ref)
   - [`FactorPrior`](@ref)
   - [`FactorBlackLittermanPrior`](@ref)
   - [`AugmentedBlackLittermanPrior`](@ref)
 """
-const AbstractLowOrderPriorEstimator_A_AF = Union{AbstractLowOrderPriorEstimator_A,
-                                                  AbstractLowOrderPriorEstimator_AF}
+const AbstractLowOrderPriorEstimator_Asset_AssetFactor = Union{AbstractLowOrderPriorEstimator_Asset,
+                                                               AbstractLowOrderPriorEstimator_AssetFactor}
 """
-    const AbstractLowOrderPriorEstimator_F_AF = Union{AbstractLowOrderPriorEstimator_F,
-                                                      AbstractLowOrderPriorEstimator_AF}
+    const AbstractLowOrderPriorEstimator_Factor_AssetFactor = Union{AbstractLowOrderPriorEstimator_Factor,
+                                                      AbstractLowOrderPriorEstimator_AssetFactor}
 
 Union type for factor-only and asset-and-factor low order prior estimators.
 
-A field typed `AbstractLowOrderPriorEstimator_F_AF` admits the factor-requiring shape and the optional-factor shape, and excludes the asset-only shape. A wrapper uses this bound when it passes both returns matrices to its nested estimator, and needs a result that can carry a factor block. [`HighOrderFactorPriorEstimator`](@ref) is such a wrapper. The bound limits the returns that the nested estimator reads. It does not limit the result that it returns. A member of the optional-factor shape can return a result with `rr === nothing`, so a consumer that reads the loadings checks them first with [`assert_prior_regression`](@ref).
+A field typed `AbstractLowOrderPriorEstimator_Factor_AssetFactor` admits the factor-requiring shape and the optional-factor shape, and excludes the asset-only shape. A wrapper uses this bound when it passes both returns matrices to its nested estimator, and needs a result that can carry a factor block. [`HighOrderFactorPriorEstimator`](@ref) is such a wrapper. The bound limits the returns that the nested estimator reads. It does not limit the result that it returns. A member of the optional-factor shape can return a result with `rr === nothing`, so a consumer that reads the loadings checks them first with [`assert_prior_regression`](@ref).
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A_AF`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A_F_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset_AssetFactor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor`](@ref)
   - [`HighOrderFactorPriorEstimator`](@ref)
   - [`assert_prior_regression`](@ref)
 """
-const AbstractLowOrderPriorEstimator_F_AF = Union{AbstractLowOrderPriorEstimator_F,
-                                                  AbstractLowOrderPriorEstimator_AF}
+const AbstractLowOrderPriorEstimator_Factor_AssetFactor = Union{AbstractLowOrderPriorEstimator_Factor,
+                                                                AbstractLowOrderPriorEstimator_AssetFactor}
 """
-    const AbstractLowOrderPriorEstimator_A_F_AF = Union{AbstractLowOrderPriorEstimator_A,
-                                                        AbstractLowOrderPriorEstimator_F,
-                                                        AbstractLowOrderPriorEstimator_AF}
+    const AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = Union{AbstractLowOrderPriorEstimator_Asset,
+                                                        AbstractLowOrderPriorEstimator_Factor,
+                                                        AbstractLowOrderPriorEstimator_AssetFactor}
 
 Union type for asset-only, factor-only, and asset-and-factor low order prior estimators.
 
-A field typed `AbstractLowOrderPriorEstimator_A_F_AF` admits all three source shapes, and excludes no subtype of the low order root. A wrapper uses this bound when it passes the returns matrices of the caller to its nested estimator unchanged. The nested estimator then receives the arguments of the caller, and its shape decides what it reads. [`EntropyPoolingPrior`](@ref) bounds `pe` this way. The union names the three shapes in place of [`AbstractLowOrderPriorEstimator`](@ref) for two reasons. Each field that admits the shapes names them, and a fourth shape joins this bound only when someone edits the union.
+A field typed `AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor` admits all three source shapes, and excludes no subtype of the low order root. A wrapper uses this bound when it passes the returns matrices of the caller to its nested estimator unchanged. The nested estimator then receives the arguments of the caller, and its shape decides what it reads. [`EntropyPoolingPrior`](@ref) bounds `pe` this way. The union names the three shapes in place of [`AbstractLowOrderPriorEstimator`](@ref) for two reasons. Each field that admits the shapes names them, and a fourth shape joins this bound only when someone edits the union.
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_A`](@ref)
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A_AF`](@ref)
-  - [`AbstractLowOrderPriorEstimator_F_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset_AssetFactor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor_AssetFactor`](@ref)
   - [`EntropyPoolingPrior`](@ref)
 """
-const AbstractLowOrderPriorEstimator_A_F_AF = Union{AbstractLowOrderPriorEstimator_A,
-                                                    AbstractLowOrderPriorEstimator_F,
-                                                    AbstractLowOrderPriorEstimator_AF}
+const AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = Union{AbstractLowOrderPriorEstimator_Asset,
+                                                                      AbstractLowOrderPriorEstimator_Factor,
+                                                                      AbstractLowOrderPriorEstimator_AssetFactor}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -246,7 +246,7 @@ Abstract supertype for high order prior estimators.
 
 A high order prior estimator computes the coskewness and the cokurtosis from asset returns, from factor returns, or from both. A member of this family returns a [`HighOrderPrior`](@ref). That result wraps the [`LowOrderPrior`](@ref) of the nested low order estimator of the member. A high order estimator adds an order and does not replace one, and the wrapper answers every low order name.
 
-A member that requires factor returns subtypes [`AbstractHighOrderPriorEstimator_F`](@ref). A member that reads factor returns only when the caller gives them subtypes this type directly, as [`HighOrderPriorEstimator`](@ref) does.
+A member that requires factor returns subtypes [`AbstractHighOrderPriorEstimator_Factor`](@ref). A member that reads factor returns only when the caller gives them subtypes this type directly, as [`HighOrderPriorEstimator`](@ref) does.
 
 # Interfaces
 
@@ -256,7 +256,7 @@ A member that requires factor returns subtypes [`AbstractHighOrderPriorEstimator
 
   - [`AbstractPriorEstimator`](@ref)
   - [`AbstractLowOrderPriorEstimator`](@ref)
-  - [`AbstractHighOrderPriorEstimator_F`](@ref)
+  - [`AbstractHighOrderPriorEstimator_Factor`](@ref)
   - [`HighOrderPrior`](@ref)
   - [`prior`](@ref)
 """
@@ -268,38 +268,38 @@ High order prior estimator using factor returns.
 
 A member of this family computes the coskewness and the cokurtosis from asset returns and factor returns, and it requires both.
 
-A member admits asset returns and requires factor returns, as a member of [`AbstractLowOrderPriorEstimator_F`](@ref) does at the low order. Its `prior` method declares the factor argument as `F::MatNum` with no default. The two families are the members of [`AbstractHiLoOrderPriorEstimator_F`](@ref). That union lets [`prior`](@ref) find a factor prior of either order.
+A member admits asset returns and requires factor returns, as a member of [`AbstractLowOrderPriorEstimator_Factor`](@ref) does at the low order. Its `prior` method declares the factor argument as `F::MatNum` with no default. The two families are the members of [`AbstractHighLowOrderPriorEstimator_Factor`](@ref). That union lets [`prior`](@ref) find a factor prior of either order.
 
 # Interfaces
 
-  - `prior(pe::AbstractHighOrderPriorEstimator_F, X::MatNum, F::MatNum, args...; dims::Int = 1, kwargs...) -> HighOrderPrior`: Estimate the prior from asset and factor returns. A call with no `F` raises a `MethodError`.
+  - `prior(pe::AbstractHighOrderPriorEstimator_Factor, X::MatNum, F::MatNum, args...; dims::Int = 1, kwargs...) -> HighOrderPrior`: Estimate the prior from asset and factor returns. A call with no `F` raises a `MethodError`.
 
 # Related
 
   - [`AbstractHighOrderPriorEstimator`](@ref)
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
-  - [`AbstractHiLoOrderPriorEstimator_F`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
+  - [`AbstractHighLowOrderPriorEstimator_Factor`](@ref)
   - [`prior`](@ref)
 """
-abstract type AbstractHighOrderPriorEstimator_F <: AbstractHighOrderPriorEstimator end
+abstract type AbstractHighOrderPriorEstimator_Factor <: AbstractHighOrderPriorEstimator end
 """
-    const AbstractHiLoOrderPriorEstimator_F = Union{AbstractLowOrderPriorEstimator_F,
-                                                    AbstractHighOrderPriorEstimator_F}
+    const AbstractHighLowOrderPriorEstimator_Factor = Union{AbstractLowOrderPriorEstimator_Factor,
+                                                    AbstractHighOrderPriorEstimator_Factor}
 
 Groups the two families that require factor returns, one for each order.
 
-A member of `AbstractHiLoOrderPriorEstimator_F` cannot fit without factor returns, at either order, and it answers `true` to [`needs_factor_returns`](@ref). The checks at entry that look for a missing factor matrix call that predicate, not an `isa` test on this union. An estimator with an optional factor argument can hold a member of this union. The predicate reads the whole tree, and an `isa` test reads only the outer estimator.
+A member of `AbstractHighLowOrderPriorEstimator_Factor` cannot fit without factor returns, at either order, and it answers `true` to [`needs_factor_returns`](@ref). The checks at entry that look for a missing factor matrix call that predicate, not an `isa` test on this union. An estimator with an optional factor argument can hold a member of this union. The predicate reads the whole tree, and an `isa` test reads only the outer estimator.
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
-  - [`AbstractHighOrderPriorEstimator_F`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
+  - [`AbstractHighOrderPriorEstimator_Factor`](@ref)
   - [`needs_factor_returns`](@ref)
   - [`prior`](@ref)
   - [`ReturnsResult`](@ref)
 """
-const AbstractHiLoOrderPriorEstimator_F = Union{AbstractLowOrderPriorEstimator_F,
-                                                AbstractHighOrderPriorEstimator_F}
+const AbstractHighLowOrderPriorEstimator_Factor = Union{AbstractLowOrderPriorEstimator_Factor,
+                                                        AbstractHighOrderPriorEstimator_Factor}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -530,7 +530,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Check that a prior result carries a factor block, so that a consumer can read its loadings.
 
-An estimator whose `pe` field is typed [`AbstractLowOrderPriorEstimator_F_AF`](@ref) admits the [`AbstractLowOrderPriorEstimator_AF`](@ref) part of that union. A member of that part reads factor returns only when the caller gives them. The type limits the returns that the estimator reads, and does not tell whether its result carries a regression. An estimator that projects factor moments through the loadings needs the regression, and must check for it.
+An estimator whose `pe` field is typed [`AbstractLowOrderPriorEstimator_Factor_AssetFactor`](@ref) admits the [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref) part of that union. A member of that part reads factor returns only when the caller gives them. The type limits the returns that the estimator reads, and does not tell whether its result carries a regression. An estimator that projects factor moments through the loadings needs the regression, and must check for it.
 
 A prior has `pr.rr === nothing` for two causes. The first is the `NaN` estimate, see [`no_asset_prior`](@ref). A prior over a window that it cannot price fits no regression. The window then holds no asset to read, so the check raises the error of [`investable_mask`](@ref), and a solve falls back.
 
@@ -555,8 +555,8 @@ The plotting functions in the factor space also read the factor block, and they 
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_F_AF`](@ref)
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor_AssetFactor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
   - [`LowOrderPrior`](@ref)
   - [`Regression`](@ref)
   - [`prior_regression_remedy`](@ref)
@@ -1323,7 +1323,7 @@ A Prior Estimator fits on the coverage universe and returns a result on the full
 
 When every asset is investable, the function returns `nothing`, and not a mask of `true` values. With `nothing`, a universe with no asset to exclude takes the same path as before the mask existed. That path has no reduction, no expansion and no allocation.
 
-The function is a query, so it owns `nothing`, the answer "none". No prior result, such as the prior of an Allocation Set that reads no rows, gives no mask, and a `nothing` mask already means every asset.
+The function is a query, so it owns `nothing`, the answer "none". No prior result, such as the prior of an Allocation Set that fits no prior, gives no mask, and a `nothing` mask already means every asset.
 
 The function does not read the entries of `sigma` outside the diagonal. A non-investable asset can carry `NaN` in all of its row and its column. The diagonal alone decides, so the mask costs one pass over two vectors.
 
@@ -2293,6 +2293,6 @@ public forward_prior, AbstractPriorEstimator, AbstractPriorResult, reconstruct_p
 # `AbstractPriorEstimator`'s own section tells an author to subtype now carry the contract
 # themselves. Their verb, `prior`, is already exported. `AbstractHighOrderPriorEstimator`
 # joined under #531: `HighOrderPriorEstimator` subtypes it directly, with an optional `F`.
-public AbstractLowOrderPriorEstimator_A, AbstractLowOrderPriorEstimator_F,
-       AbstractLowOrderPriorEstimator_AF, AbstractHighOrderPriorEstimator_F,
+public AbstractLowOrderPriorEstimator_Asset, AbstractLowOrderPriorEstimator_Factor,
+       AbstractLowOrderPriorEstimator_AssetFactor, AbstractHighOrderPriorEstimator_Factor,
        AbstractHighOrderPriorEstimator

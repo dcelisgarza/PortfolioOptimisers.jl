@@ -146,8 +146,8 @@ $(DocStringExtensions.FIELDS)
 
     OpinionPoolingPrior(;
         pes::VecEP,
-        pe1::Option{<:AbstractLowOrderPriorEstimator_A_F_AF} = nothing,
-        pe2::AbstractLowOrderPriorEstimator_A_F_AF = EmpiricalPrior(),
+        pe1::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
+        pe2::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
         p::Option{<:Number} = nothing,
         w::Option{<:VecNum} = nothing,
         alg::OpinionPoolingAlgorithm = LinearOpinionPooling(),
@@ -215,7 +215,7 @@ OpinionPoolingPrior
         │              │      │   alg ┼ FullMoment()
         │              │      │     w ┴ nothing
         │              │   mp ┼ MatrixProcessing
-        │              │      │     pdm ┼ Posdef
+        │              │      │     pdm ┼ PositiveDefinite
         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │              │      │      dn ┼ nothing
@@ -258,7 +258,8 @@ This prior has no exact incremental recursion, so it takes the online step by **
   - $(ref_dict[:dietrichlist2016]) Section 6. $(ref_dict[:no_original_source])
   - $(ref_dict[:martinisprenger2017]) Section 3, Theorem 2.
 """
-@propagatable @concrete struct OpinionPoolingPrior <: AbstractLowOrderPriorEstimator_AF
+@propagatable @concrete struct OpinionPoolingPrior <:
+                               AbstractLowOrderPriorEstimator_AssetFactor
     """
     $(field_dict[:pes])
     """
@@ -296,8 +297,8 @@ This prior has no exact incremental recursion, so it takes the online step by **
     """
     x_src
     function OpinionPoolingPrior(pes::VecEP,
-                                 pe1::Option{<:AbstractLowOrderPriorEstimator_A_F_AF},
-                                 pe2::AbstractLowOrderPriorEstimator_A_F_AF,
+                                 pe1::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
+                                 pe2::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
                                  p::Option{<:Number}, w::Option{<:VecNum},
                                  alg::OpinionPoolingAlgorithm,
                                  ex::FLoops.Transducers.Executor,
@@ -331,8 +332,8 @@ This prior has no exact incremental recursion, so it takes the online step by **
     end
 end
 function OpinionPoolingPrior(; pes::VecEP,
-                             pe1::Option{<:AbstractLowOrderPriorEstimator_A_F_AF} = nothing,
-                             pe2::AbstractLowOrderPriorEstimator_A_F_AF = EmpiricalPrior(),
+                             pe1::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
+                             pe2::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
                              p::Option{<:Number} = nothing, w::Option{<:VecNum} = nothing,
                              alg::OpinionPoolingAlgorithm = LinearOpinionPooling(),
                              ex::FLoops.Transducers.Executor = FLoops.Transducers.ThreadedEx(),

@@ -226,9 +226,9 @@
                               "`docs/Project.toml`",
                           "_A" =>
                               "a suffix quoted alone in `GLOSSARY.md` § Prior; real " *
-                              "only inside `AbstractLowOrderPriorEstimator_A`",
-                          "_F" => "the same, for `AbstractLowOrderPriorEstimator_F`",
-                          "_AF" => "the same, for `AbstractLowOrderPriorEstimator_AF`",
+                              "only inside `AbstractLowOrderPriorEstimator_Asset`",
+                          "_F" => "the same, for `AbstractLowOrderPriorEstimator_Factor`",
+                          "_AF" => "the same, for `AbstractLowOrderPriorEstimator_AssetFactor`",
                           "refit_last" =>
                               "a keyword of the oracle's online runner, cited by " *
                               "`GLOSSARY.md` § Resume as the exit the library does not " *

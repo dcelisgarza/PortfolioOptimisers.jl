@@ -605,8 +605,8 @@ end
                               IterativeWeightFinaliser(; iter = 7)])
         tdcle = TimeDependent([ClustersEstimator(),
                                ClustersEstimator(;
-                                                 alg = HClustAlgorithm(;
-                                                                       linkage = SingleLinkage()))])
+                                                 alg = HierarchicalClusteringAlgorithm(;
+                                                                                       linkage = SingleLinkage()))])
         ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = 1:150,
                                     test_idx = 151:200)
         @testset "Widened fields, defaults and per-fold resolution" begin

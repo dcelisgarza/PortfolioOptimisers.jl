@@ -81,8 +81,8 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         mu = vec(mean(_X609; dims = 1))
         s = 0.0003
         k = inv(quantile(Normal(), 3 / 4))
-        @test isapprox(MedianAbsoluteDeviation(; mu = VecScalar(; v = mu, s = s))(_w609,
-                                                                                  _X609),
+        @test isapprox(MedianAbsoluteDeviation(; mu = VectorScalar(; v = mu, s = s))(_w609,
+                                                                                     _X609),
                        median(abs.(x .- (dot(_w609, mu) + s))) * k)
         @test isapprox(MedianAbsoluteDeviation(; mu = mu)(_w609, _X609),
                        median(abs.(x .- dot(_w609, mu))) * k)
@@ -99,9 +99,9 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         @test PO.supports_precomputed_returns(MedianAbsoluteDeviation(; mu = 0.0))
         @test !PO.supports_precomputed_returns(MedianAbsoluteDeviation(; mu = mu))
         @test !PO.supports_precomputed_returns(MedianAbsoluteDeviation(;
-                                                                       mu = VecScalar(;
-                                                                                      v = mu,
-                                                                                      s = s)))
+                                                                       mu = VectorScalar(;
+                                                                                         v = mu,
+                                                                                         s = s)))
     end
 
     @testset "MeanReturn by hand" begin
@@ -132,7 +132,8 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         xp = _X609 * _w609
         mu = vec(mean(_X609; dims = 1))
         s = 0.0003
-        @test isapprox(ThirdCentralMoment(; mu = VecScalar(; v = mu, s = s))(_w609, _X609),
+        @test isapprox(ThirdCentralMoment(; mu = VectorScalar(; v = mu, s = s))(_w609,
+                                                                                _X609),
                        mean((xp .- (dot(_w609, mu) + s)) .^ 3))
         @test isapprox(ThirdCentralMoment(; mu = mu)(_w609, _X609),
                        mean((xp .- dot(_w609, mu)) .^ 3))

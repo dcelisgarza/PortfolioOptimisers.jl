@@ -97,6 +97,8 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own: the va
 
   - If `slv` is a vector: `!isempty(slv)`. An `IsEmptyError` is thrown otherwise.
 
+  - `sc` and `so` are finite and `> 0`. A negative scale flips the rows or the sense of the objective, and a zero scale removes them.
+
   - No slot of `cbe` holds a [`TimeDependent`](@ref). No fold loop resolves a schedule inside an Allocation Set, so the constructor refuses it with an `ArgumentError`. Schedule the whole set instead, `OnlinePortfolioSelection(; set = TimeDependent([…]))`.
 
   - If `gbgt` is given: `sbgt` is not a number, because the budget of one and a number in `sbgt` already fix the gross exposure. If `wb` is a [`WeightBounds`](@ref), one of its bounds admits a short weight. If `gbgt` has an upper end, it is at least one, because the gross exposure is at least the budget of one ([`assert_gross_budget_admissible`](@ref)). An `ArgumentError` is thrown otherwise.
@@ -132,7 +134,7 @@ ProgrammeAllocationSet
          │              │      │   alg ┼ FullMoment()
          │              │      │     w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ Posdef
+         │              │      │     pdm ┼ PositiveDefinite
          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
          │              │      │      dn ┼ nothing
@@ -250,6 +252,9 @@ ProgrammeAllocationSet
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
+        # A scale that is not positive flips or removes the rows and the objective.
+        assert_nonempty_gt0_finite_val(sc, :sc)
+        assert_nonempty_gt0_finite_val(so, :so)
         # The constructor of the block checks each slot on its own. The checks below read a
         # field of the set, or a rule that the set adds to the slots of the block. A bound
         # that reads the returns resolves at stage 2, on the rows of each step (#2059).

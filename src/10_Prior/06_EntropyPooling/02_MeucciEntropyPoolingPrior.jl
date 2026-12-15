@@ -54,7 +54,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MeucciEntropyPoolingPrior(;
-        pe::AbstractLowOrderPriorEstimator_A_F_AF = EmpiricalPrior(),
+        pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
         mu_views::Option{<:LinearConstraintEstimator} = nothing,
         var_views::Option{<:VV_VecVV} = nothing,
         cvar_views::Option{<:CVV_VecCVV} = nothing,
@@ -130,7 +130,7 @@ MeucciEntropyPoolingPrior
               │              │      │   alg ┼ FullMoment()
               │              │      │     w ┴ nothing
               │              │   mp ┼ MatrixProcessing
-              │              │      │     pdm ┼ Posdef
+              │              │      │     pdm ┼ PositiveDefinite
               │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
               │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
               │              │      │      dn ┼ nothing
@@ -184,8 +184,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A_F_AF`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`LinearConstraintEstimator`](@ref)
   - [`UniverseSets`](@ref)
@@ -206,7 +206,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
   - $(ref_dict[:vorobets2021]) Section 3.
 """
 @propagatable @concrete struct MeucciEntropyPoolingPrior <:
-                               AbstractLowOrderPriorEstimator_AF
+                               AbstractLowOrderPriorEstimator_AssetFactor
     """
     $(field_dict[:pe])
     """
@@ -279,7 +279,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     $(field_dict[:x_src_pe])
     """
     x_src
-    function MeucciEntropyPoolingPrior(pe::AbstractLowOrderPriorEstimator_A_F_AF,
+    function MeucciEntropyPoolingPrior(pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
                                        mu_views::Option{<:LinearConstraintEstimator},
                                        var_views::Option{<:VV_VecVV},
                                        cvar_views::Option{<:CVV_VecCVV},
@@ -334,7 +334,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     end
 end
 function MeucciEntropyPoolingPrior(;
-                                   pe::AbstractLowOrderPriorEstimator_A_F_AF = EmpiricalPrior(),
+                                   pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
                                    mu_views::Option{<:LinearConstraintEstimator} = nothing,
                                    var_views::Option{<:VV_VecVV} = nothing,
                                    cvar_views::Option{<:CVV_VecCVV} = nothing,
@@ -416,7 +416,7 @@ $(DocStringExtensions.FIELDS)
   - [`ep_cvar_views_setup`](@ref)
   - [`ep_cvar_views_solve!`](@ref)
 """
-@concrete struct CvarViewSearch
+@concrete struct ConditionalValueatRiskViewSearch
     """
     `X`: The loss columns of the assets that the searched views name.
     """
@@ -468,7 +468,7 @@ end
                         ds_opt::Option{<:ConditionalValueatRiskEntropyPooling},
                         dm_opt::Option{<:OptimEntropyPooling}; strict::Bool = false,
                         ledger::Option{<:AbstractVector} = nothing) ->
-        Option{<:CvarViewSearch}
+        Option{<:ConditionalValueatRiskViewSearch}
 
 Resolve the conditional value at risk views once, into the data of one search.
 
@@ -535,11 +535,11 @@ Where:
 # Returns
 
   - `nothing`: No group states a view, because `strict` is `false` and every row of every group dropped.
-  - `cvv::CvarViewSearch`: The search data, which holds the loss columns `X`, the targets `B` and the levels `alphas` of the searched views, the search `d_opt`, and the block `edge` of the views at the worst loss.
+  - `cvv::ConditionalValueatRiskViewSearch`: The search data, which holds the loss columns `X`, the targets `B` and the levels `alphas` of the searched views, the search `d_opt`, and the block `edge` of the views at the worst loss.
 
 # Related
 
-  - [`CvarViewSearch`](@ref)
+  - [`ConditionalValueatRiskViewSearch`](@ref)
   - [`ep_cvar_views_solve!`](@ref): runs the search that this function prepares.
   - [`replace_prior_views`](@ref): resolves the `prior(...)` reference of a target.
   - [`get_pr_value`](@ref): reads the prior conditional value at risk that the reference resolves to.
@@ -651,7 +651,7 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
                                            Optim.Options(; outer_x_abstol = 1e-4,
                                                          x_abstol = 1e-4))))
     end
-    return CvarViewSearch(X, B, alphas, d_opt, erows)
+    return ConditionalValueatRiskViewSearch(X, B, alphas, d_opt, erows)
 end
 """
     ep_cvar_views_solve!(cvv::Nothing, epc::AbstractDict,
@@ -682,7 +682,7 @@ Solve the entropy pooling problem when the estimator has no CVaR view.
 
   - [`entropy_pooling`](@ref)
   - [`ep_cvar_views_setup`](@ref)
-  - [`CvarViewSearch`](@ref)
+  - [`ConditionalValueatRiskViewSearch`](@ref)
   - [`OptimEntropyPooling`](@ref)
   - [`JuMPEntropyPooling`](@ref)
   - [`ConditionalValueatRiskEntropyPooling`](@ref)
@@ -693,7 +693,7 @@ function ep_cvar_views_solve!(cvv::Nothing, epc::AbstractDict, w::ScenarioProbab
     return entropy_pooling(w, epc, opt)
 end
 """
-    ep_cvar_views_solve!(cvv::CvarViewSearch, epc::AbstractDict,
+    ep_cvar_views_solve!(cvv::ConditionalValueatRiskViewSearch, epc::AbstractDict,
                          w::ScenarioProbabilities,
                          opt::AbstractEntropyPoolingOptimiser)
 
@@ -770,7 +770,7 @@ Where:
 
   - $(ref_dict[:meucciardiakeel2011]) Section 3, Equations 3.1 to 3.6.
 """
-function ep_cvar_views_solve!(cvv::CvarViewSearch, epc::AbstractDict,
+function ep_cvar_views_solve!(cvv::ConditionalValueatRiskViewSearch, epc::AbstractDict,
                               w::ScenarioProbabilities,
                               opt::AbstractEntropyPoolingOptimiser)
     (; X, B, alphas, d_opt, edge) = cvv

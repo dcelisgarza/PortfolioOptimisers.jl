@@ -1,14 +1,14 @@
 ```@meta
-Description = "Base Prior, private API of PortfolioOptimisers.jl: AbstractLowOrderPriorEstimator, AbstractLowOrderPriorEstimator_A_AF, AbstractLowOrderPriorEstimator_F_AF, …"
+Description = "Base Prior, private API of PortfolioOptimisers.jl: AbstractLowOrderPriorEstimator, AbstractLowOrderPriorEstimator_Asset_AssetFactor, …"
 ```
 
 # Base Prior: private API
 
 ```@docs
 AbstractLowOrderPriorEstimator
-AbstractLowOrderPriorEstimator_A_AF
-AbstractLowOrderPriorEstimator_F_AF
-AbstractLowOrderPriorEstimator_A_F_AF
+AbstractLowOrderPriorEstimator_Asset_AssetFactor
+AbstractLowOrderPriorEstimator_Factor_AssetFactor
+AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor
 Pr_RR
 PrE_Pr
 assert_prior_regression

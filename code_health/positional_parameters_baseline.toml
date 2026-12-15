@@ -20,7 +20,6 @@ ClusterNode = { 1 = ["id", "left", "right"], 2 = ["left", "right", "height"] }
 Clusters = { 1 = ["res"] }
 ClustersEstimator = { 3 = ["alg"] }
 Cokurtosis = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
-ConditionalDrawdownatRisk = { 3 = ["w"] }
 ConditionalValueatRisk = { 3 = ["w"] }
 ConditionalValueatRiskRange = { 4 = ["w"] }
 ConstantRebalancedPortfolio = { 1 = ["w"] }
@@ -34,11 +33,8 @@ DeltaUncertaintySet = { 1 = ["pe"] }
 DimensionReductionRegression = { 4 = ["choice"], 5 = ["proj"] }
 Distance = { 1 = ["power"], 2 = ["alg"] }
 DistanceDistance = { 5 = ["alg"] }
-DistributionallyRobustConditionalDrawdownatRisk = { 5 = ["w"] }
-DistributionallyRobustConditionalValueatRisk = { 5 = ["w"] }
-DistributionallyRobustConditionalValueatRiskRange = { 8 = ["w"] }
-EWResidualVolatility = { 2 = ["ce"] }
-EWVolatility = { 1 = ["ce"] }
+ExpWeightedResidualVolatility = { 2 = ["ce"] }
+ExpWeightedVolatility = { 1 = ["ce"] }
 EigenvectorCentrality = { 1 = ["ov"] }
 EllipsoidalUncertaintySet = { 1 = ["sigma"], 3 = ["class"], 5 = ["chol"] }
 EllipsoidalUncertaintySetAlgorithm = { 1 = ["method"] }
@@ -79,8 +75,8 @@ LinearModel = { 1 = ["kwargs"] }
 LogRiskBudgeting = { 1 = ["z"] }
 LowOrderMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["alg"] }
 LowOrderPrior = { 1 = ["eoc"] }
-MCDCovariance = { 1 = ["me"] }
-MCDShrinkage = { 1 = ["tgt"] }
+MinimumCovarianceDeterminant = { 1 = ["me"] }
+MinimumCovarianceDeterminantShrinkage = { 1 = ["tgt"] }
 MMCovariance = { 1 = ["s"] }
 MahalanobisBiasNodes = { 1 = ["sigma"], 2 = ["bw"], 3 = ["ratio"], 4 = ["exact"], 5 = ["start"] }
 MaximumEntropy = { 1 = ["alg"] }
@@ -136,15 +132,15 @@ RobustExpectedReturns = { 1 = ["ce"] }
 RollingLogReturn = { 5 = ["cache"] }
 SchurComplementHierarchicalRiskParity = { 2 = ["ser"], 3 = ["params"] }
 SchurComplementHierarchicalRiskParityResult = { 3 = ["ser"] }
-SchurComplementParams = { 4 = ["alg"] }
-ScopedConfig = { 1 = ["default", "scoped"] }
+SchurComplementParameters = { 4 = ["alg"] }
+ScopedConfiguration = { 1 = ["default", "scoped"] }
 SecondMoment = { 2 = ["alg1"], 3 = ["alg2"] }
 ShrunkExpectedReturns = { 3 = ["alg"] }
 SimpleExpectedReturns = { 1 = ["w"], 2 = ["cvg"], 3 = ["cache"] }
 SimpleVariance = { 1 = ["me"], 2 = ["w"], 4 = ["cvg"], 5 = ["cache"] }
 Skewness = { 2 = ["sk"] }
 SpectralSeriation = { 5 = ["cache"] }
-StdValue = { 1 = ["w"] }
+StandardDeviationValue = { 1 = ["w"] }
 SteinShrinkage = { 1 = ["alg"] }
 StepwiseRegression = { 1 = ["crit"], 2 = ["alg"], 4 = ["choice"] }
 StressCentrality = { 3 = ["ov"] }
@@ -158,7 +154,7 @@ TylerShrinkage = { 2 = ["tgt"] }
 UncertaintySetVariance = { 2 = ["ucs"], 3 = ["sigma"] }
 ValueatRisk = { 4 = ["alg"] }
 ValueatRiskRange = { 5 = ["alg"] }
-VarValue = { 1 = ["w"] }
+VarianceValue = { 1 = ["w"] }
 Variance = { 5 = ["alg"] }
 WeightBounds = { 1 = ["lb"], 2 = ["ub"] }
 WindowedCokurtosis = { 4 = ["rule"] }

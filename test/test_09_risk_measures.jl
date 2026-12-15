@@ -208,8 +208,8 @@
     end
     @testset "Expected risk" begin
         r1 = factory(NegativeSkewness(), pr)
-        r2 = factory(NegativeSkewness(; alg = SquaredSOCRiskExpr()), pr)
-        r3 = factory(NegativeSkewness(; alg = QuadRiskExpr()), pr)
+        r2 = factory(NegativeSkewness(; alg = SquaredSOCRiskExpression()), pr)
+        r3 = factory(NegativeSkewness(; alg = QuadraticRiskExpression()), pr)
         @test isapprox(expected_risk(r1, w, rd.X), sqrt(expected_risk(r2, w, rd.X)))
         @test isapprox(expected_risk(r3, w, rd.X), expected_risk(r2, w, rd.X))
         # The values of the returns that the functor of `Kurtosis` gave before #1846 are on
@@ -231,29 +231,29 @@
         @test isapprox(expected_risk(LowOrderMoment(;
                                                     alg = SecondMoment(;
                                                                        alg1 = SemiMoment(),
-                                                                       alg2 = SOCRiskExpr())),
+                                                                       alg2 = SOCRiskExpression())),
                                      w, rd.X), 0.009123864007588172)
         @test isapprox(expected_risk(LowOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
                                                     alg = SecondMoment(;
                                                                        alg1 = SemiMoment(),
-                                                                       alg2 = SOCRiskExpr())),
+                                                                       alg2 = SOCRiskExpression())),
                                      w, rd.X),
                        sqrt(expected_risk(LowOrderMoment(;
                                                          alg = SecondMoment(;
                                                                             alg1 = SemiMoment(),
-                                                                            alg2 = QuadRiskExpr())),
+                                                                            alg2 = QuadraticRiskExpression())),
                                           w, rd.X)))
         @test isapprox(expected_risk(LowOrderMoment(;
                                                     alg = SecondMoment(;
-                                                                       alg2 = SOCRiskExpr())),
+                                                                       alg2 = SOCRiskExpression())),
                                      w, rd.X), 0.012828296955991162)
         @test isapprox(expected_risk(LowOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
                                                     alg = SecondMoment(;
-                                                                       alg2 = SOCRiskExpr())),
+                                                                       alg2 = SOCRiskExpression())),
                                      w, rd.X),
                        sqrt(expected_risk(LowOrderMoment(;
                                                          alg = SecondMoment(;
-                                                                            alg2 = QuadRiskExpr())),
+                                                                            alg2 = QuadraticRiskExpression())),
                                           w, rd.X)))
         @test isapprox(expected_risk(LowOrderMoment(; alg = MeanAbsoluteDeviation()), w,
                                      rd.X), 0.009807328313217291)
@@ -536,7 +536,7 @@
     end
     @testset "A risk measure agrees between the model and the functor (#351)" begin
         # `VarianceSkewKurtosis`'s functor used to delegate to its children, so it reported
-        # `Skewness`'s **standardised** third moment and, under the default `SOCRiskExpr`,
+        # `Skewness`'s **standardised** third moment and, under the default `SOCRiskExpression`,
         # `Kurtosis`'s **square root** of the fourth. Its own `JuMP` model reads the raw
         # moments off the relaxation blocks, so the two disagreed in magnitude and in sign:
         # the functor returned about -0.0721 where the model computed about +1.45e-5.
@@ -567,13 +567,14 @@
         # `factory` the skewness term of a `VarianceSkewKurtosis` had scale 1 and no floor.
         # The model used the stated scale, so the result stored a measure the model did not
         # use, and its functor reported the skewness term at the wrong scale.
-        st = MaxRiskMeasureSettings(; scale = 2.0, lb = 0.5)
+        st = MaximisationRiskMeasureSettings(; scale = 2.0, lb = 0.5)
         @test factory(Skewness(; settings = st), pr).settings === st
         @test factory(Skewness(; settings = st, sk = pr.sk), pr.pr).settings === st
 
         # `VarianceSkewKurtosis` turns off each child's `rke`, and keeps its `scale` and `lb`.
         r = factory(VarianceSkewKurtosis(; sk = Skewness(; settings = st)), pr)
-        @test r.sk.settings === MaxRiskMeasureSettings(; rke = false, scale = 2.0, lb = 0.5)
+        @test r.sk.settings ===
+              MaximisationRiskMeasureSettings(; rke = false, scale = 2.0, lb = 0.5)
         w2 = kron(w, w)
         @test isapprox(r(w, rd.X),
                        dot(w, pr.sigma, w) - 2 * dot(w, pr.sk, w2) + dot(w2, pr.kt, w2))
@@ -629,28 +630,28 @@
         z_h = PortfolioOptimisers.compute_value_at_risk_cz(rr.alg.dist, rr.beta)
         @test isapprox(expected_risk(rr, w, pr), (z - z_h) * sd)
     end
-    @testset "MaxRiskMeasureSettings validates its lower bound (#402)" begin
+    @testset "MaximisationRiskMeasureSettings validates its lower bound (#402)" begin
         # A vector bound is a sweep axis, one solve per entry, so an empty vector is a
-        # sweep of zero points. `MaxRiskMeasureSettings(; lb = Float64[])` constructed,
+        # sweep of zero points. `MaximisationRiskMeasureSettings(; lb = Float64[])` constructed,
         # and the optimisation that read it returned an empty result: no weights, no
         # return code, no warning. The sibling `RiskMeasureSettings` refuses the same
         # shape at construction.
-        @test_throws PortfolioOptimisers.IsEmptyError MaxRiskMeasureSettings(;
-                                                                             lb = Float64[])
-        @test_throws DomainError MaxRiskMeasureSettings(; lb = Inf)
-        @test_throws DomainError MaxRiskMeasureSettings(; lb = -Inf)
-        @test_throws DomainError MaxRiskMeasureSettings(; lb = NaN)
-        @test_throws DomainError MaxRiskMeasureSettings(; lb = [Inf, NaN])
+        @test_throws PortfolioOptimisers.IsEmptyError MaximisationRiskMeasureSettings(;
+                                                                                      lb = Float64[])
+        @test_throws DomainError MaximisationRiskMeasureSettings(; lb = Inf)
+        @test_throws DomainError MaximisationRiskMeasureSettings(; lb = -Inf)
+        @test_throws DomainError MaximisationRiskMeasureSettings(; lb = NaN)
+        @test_throws DomainError MaximisationRiskMeasureSettings(; lb = [Inf, NaN])
 
         # The guard is `assert_nonempty_finite_val`, not the sibling's
         # `assert_nonempty_nonneg_finite_val`, because a negative floor is meaningful for
         # a quantity the optimisation maximises.
-        @test MaxRiskMeasureSettings(; lb = -1e-8).lb == -1e-8
-        @test MaxRiskMeasureSettings(; lb = [-1e-8, 1e-8]).lb == [-1e-8, 1e-8]
+        @test MaximisationRiskMeasureSettings(; lb = -1e-8).lb == -1e-8
+        @test MaximisationRiskMeasureSettings(; lb = [-1e-8, 1e-8]).lb == [-1e-8, 1e-8]
 
         # `nothing` and a `Frontier` reach the `args...` fallback unchanged.
-        @test isnothing(MaxRiskMeasureSettings().lb)
-        @test isa(MaxRiskMeasureSettings(; lb = Frontier(; N = 3)).lb, Frontier)
+        @test isnothing(MaximisationRiskMeasureSettings().lb)
+        @test isa(MaximisationRiskMeasureSettings(; lb = Frontier(; N = 3)).lb, Frontier)
     end
     @testset "The unweighted tail statistics read the k smallest (#629)" begin
         # `partialsort!(v, k)` places the value at index `k` in the position it holds in a
@@ -688,25 +689,16 @@
         end
 
         for a in (0.05, 0.15, 0.2, 0.3, 0.5)
-            # `ConditionalValueatRisk` and its distributionally robust twin are one method.
             cv = ConditionalValueatRisk(; alpha = a)(xl)
             @test isapprox(cv, cvar_reference(xl, a))
             @test isapprox(cv, ConditionalValueatRisk(; alpha = a, w = wl)(xl))
             # A conditional value at risk averages the losses past the value at risk, so it
             # can never sit below it.
             @test cv >= ValueatRisk(; alpha = a)(xl)
-            @test isapprox(DistributionallyRobustConditionalValueatRisk(; alpha = a)(xl),
-                           DistributionallyRobustConditionalValueatRisk(; alpha = a,
-                                                                        w = wl)(xl))
 
             # Both ends of the range read a prefix, so the level sets `alpha` and `beta`.
             @test isapprox(ConditionalValueatRiskRange(; alpha = a, beta = a)(xl),
                            ConditionalValueatRiskRange(; alpha = a, beta = a, w = wl)(xl))
-            @test isapprox(DistributionallyRobustConditionalValueatRiskRange(; alpha = a,
-                                                                             beta = a)(xl),
-                           DistributionallyRobustConditionalValueatRiskRange(; alpha = a,
-                                                                             beta = a,
-                                                                             w = wl)(xl))
 
             # `conditional_drawdown_at_risk` is the fourth site, and it reads a drawdown
             # series rather than the returns series.
@@ -756,7 +748,7 @@
                        PortfolioOptimisers.rolling_window_measure(rws, w, rd.X, nothing,
                                                                   20))
         @test PortfolioOptimisers.rolling_window_measure(rws, ret, 20;
-                                                         sca = MaxScalariser()) !=
+                                                         sca = MaximumScalariser()) !=
               PortfolioOptimisers.rolling_window_measure(rws, ret, 20)
 
         # A measure that consumes weights is refused by name through the guard that
@@ -819,7 +811,8 @@
         rws = [ConditionalValueatRisk(), ValueatRisk()]
         @test PO.rolling_window_measure(rws, Uc, rd.X, nothing, 20) ==
               PO.rolling_window_measure(rws, w, rd.X, nothing, 20)
-        @test PO.rolling_window_measure(rws, U, rd.X, nothing, 20; sca = MaxScalariser()) !=
+        @test PO.rolling_window_measure(rws, U, rd.X, nothing, 20;
+                                        sca = MaximumScalariser()) !=
               PO.rolling_window_measure(rws, U, rd.X, nothing, 20)
     end
     @testset "The power-norm measure is the largest loss under its condition (#1282)" begin
@@ -887,14 +880,10 @@ const _GEN_RANGE_DIST_GAIN = typeof(GenericValueatRiskRange(;
                                                                                alg = DistributionValueatRisk())))
 
 const _OLD_NETRETURNS = Any[WorstRealisation, _VAR_MIP, _VAR_RANGE_MIP,
-                            ConditionalValueatRisk,
-                            DistributionallyRobustConditionalValueatRisk,
-                            DistributionallyRobustConditionalValueatRiskRange,
-                            EntropicValueatRisk, EntropicValueatRiskRange,
-                            RelativisticValueatRisk, RelativisticValueatRiskRange,
-                            DrawdownatRisk, MaximumDrawdown, AverageDrawdown,
-                            ConditionalDrawdownatRisk,
-                            DistributionallyRobustConditionalDrawdownatRisk, UlcerIndex,
+                            ConditionalValueatRisk, EntropicValueatRisk,
+                            EntropicValueatRiskRange, RelativisticValueatRisk,
+                            RelativisticValueatRiskRange, DrawdownatRisk, MaximumDrawdown,
+                            AverageDrawdown, ConditionalDrawdownatRisk, UlcerIndex,
                             EntropicDrawdownatRisk, RelativisticDrawdownatRisk,
                             RelativeDrawdownatRisk, RelativeMaximumDrawdown,
                             RelativeAverageDrawdown, RelativeConditionalDrawdownatRisk,
@@ -909,7 +898,10 @@ const _OLD_WEIGHTSRETURNSFEES = Any[LowOrderMoment, HighOrderMoment, TrackingRis
                                     RiskTrackingRiskMeasure, ThirdCentralMoment,
                                     MedianAbsoluteDeviation, VarianceSkewKurtosis,
                                     _VAR_DIST, _VAR_RANGE_DIST, _GEN_RANGE_DIST_LOSS,
-                                    _GEN_RANGE_DIST_GAIN]
+                                    _GEN_RANGE_DIST_GAIN,
+                                    DistributionallyRobustConditionalValueatRisk,
+                                    DistributionallyRobustConditionalValueatRiskRange,
+                                    DistributionallyRobustConditionalDrawdownatRisk]
 const _OLD_WEIGHTS = Any[StandardDeviation, NegativeSkewness, TurnoverRiskMeasure, Variance,
                          UncertaintySetVariance, EqualRisk, Kurtosis, Skewness]
 
@@ -969,8 +961,13 @@ end
         if T in _EXPLICIT
             continue
         end
+        # A composite whose kind its parts decide, such as a `GenericValueatRiskRange`, infers
+        # a union of kinds on its `UnionAll`, and each member must still be a concrete kind
+        # (#2781). `Union{}` has no members, so an undeclared type still fails.
         ks = declared_kinds(T)
-        if isempty(ks) || !all(k -> isconcretetype(k) && k <: PO.RiskInputKind, ks)
+        if isempty(ks) ||
+           !all(k -> k !== Union{} && all(u -> isconcretetype(u) && u <: PO.RiskInputKind,
+                                          Base.uniontypes(k)), ks)
             push!(unclassified, T => ks)
         end
     end
@@ -1182,7 +1179,7 @@ const _path_w = [0.6, 0.4]
           sum(expected_risk(r, U, _path_X, fees) * r.settings.scale for r in rns)
     rnsr, Xsr = PO.resolve_risk_inputs(rns, rd)
     @test expected_risk(rns, U, rd, fees) == expected_risk(rnsr, U, Xsr, fees)
-    @test expected_risk(rns, U, _path_X, fees; sca = MaxScalariser()) !=
+    @test expected_risk(rns, U, _path_X, fees; sca = MaximumScalariser()) !=
           expected_risk(rns, U, _path_X, fees)
 
     # The three ratio composites decompose onto the path as they do onto a vector.
@@ -1477,13 +1474,13 @@ const PO = PortfolioOptimisers
 @testset "scalarise scalars" begin
     xs = [1.0, 3.0, 2.0]
     @test PO.scalarise(identity, SumScalariser(), xs) == 6.0
-    @test PO.scalarise(identity, MaxScalariser(), xs) == 3.0
-    @test PO.scalarise(identity, MinScalariser(), xs) == 1.0
+    @test PO.scalarise(identity, MaximumScalariser(), xs) == 3.0
+    @test PO.scalarise(identity, MinimumScalariser(), xs) == 1.0
     gamma = 2.0
     lse = PO.scalarise(identity, LogSumExpScalariser(; gamma = gamma), xs)
     @test isapprox(lse, log(sum(exp.(gamma * xs))) / gamma)
     # Single element: every scalariser is the identity.
-    for sca in (SumScalariser(), MaxScalariser(), MinScalariser(),
+    for sca in (SumScalariser(), MaximumScalariser(), MinimumScalariser(),
                 LogSumExpScalariser(; gamma = gamma))
         @test isapprox(PO.scalarise(identity, sca, [4.2]), 4.2)
     end
@@ -1491,8 +1488,8 @@ end
 @testset "scalarise arrays" begin
     xs = [1.0, 2.0]
     @test PO.scalarise(x -> [x, 2 * x], SumScalariser(), xs) == [3.0, 6.0]
-    @test PO.scalarise(x -> [x, 3.0 - x], MaxScalariser(), xs) == [2.0, 2.0]
-    @test PO.scalarise(x -> [x, 3.0 - x], MinScalariser(), xs) == [1.0, 1.0]
+    @test PO.scalarise(x -> [x, 3.0 - x], MaximumScalariser(), xs) == [2.0, 2.0]
+    @test PO.scalarise(x -> [x, 3.0 - x], MinimumScalariser(), xs) == [1.0, 1.0]
     gamma = 1.5
     lse = PO.scalarise(x -> [x, 3.0 - x], LogSumExpScalariser(; gamma = gamma), xs)
     @test isapprox(lse,
@@ -1505,7 +1502,7 @@ end
     f = x -> (x, [x, 3.0 - x], -x)
     s = PO.scalarise(f, SumScalariser(), xs)
     @test s[1] == 3.0 && s[2] == [3.0, 3.0] && s[3] == -3.0
-    m = PO.scalarise(f, MaxScalariser(), xs)
+    m = PO.scalarise(f, MaximumScalariser(), xs)
     @test m[1] == 2.0 && m[2] == [2.0, 2.0] && m[3] == -1.0
     gamma = 2.0
     l = PO.scalarise(f, LogSumExpScalariser(; gamma = gamma), xs)
@@ -1520,12 +1517,14 @@ end
     # result with the extremal key is returned, as used by HRP (by = sum on the
     # (lrisk, rrisk) pair) and HERC's inner max/min (by = first on (key, value)).
     xs = [1.0, 3.0, 2.0]
-    @test PO.scalarise(x -> (x, 10.0 * x), MaxScalariser(), xs; by = first) == (3.0, 30.0)
-    @test PO.scalarise(x -> (x, 10.0 * x), MinScalariser(), xs; by = first) == (1.0, 10.0)
-    @test PO.scalarise(x -> (x, 2.0 * x), MaxScalariser(), xs; by = sum) == (3.0, 6.0)
+    @test PO.scalarise(x -> (x, 10.0 * x), MaximumScalariser(), xs; by = first) ==
+          (3.0, 30.0)
+    @test PO.scalarise(x -> (x, 10.0 * x), MinimumScalariser(), xs; by = first) ==
+          (1.0, 10.0)
+    @test PO.scalarise(x -> (x, 2.0 * x), MaximumScalariser(), xs; by = sum) == (3.0, 6.0)
     # All keys tie: the earliest element wins.
-    @test PO.scalarise(x -> (x, 10.0 - x), MaxScalariser(), xs; by = sum) == (1.0, 9.0)
-    @test PO.scalarise(x -> (x, 10.0 - x), MinScalariser(), xs; by = sum) == (1.0, 9.0)
+    @test PO.scalarise(x -> (x, 10.0 - x), MaximumScalariser(), xs; by = sum) == (1.0, 9.0)
+    @test PO.scalarise(x -> (x, 10.0 - x), MinimumScalariser(), xs; by = sum) == (1.0, 9.0)
     # `by` is accepted and ignored by the accumulating scalarisers.
     @test PO.scalarise(identity, SumScalariser(), xs; by = sum) == 6.0
     gamma = 2.0
@@ -1706,12 +1705,11 @@ end
         @test isapprox(track(MeanReturnRiskRatio(; rk = cvar, rf = rf))(w, X, fees),
                        (mean(x) - rf) / cvar(x); rtol = 1e-12)
         mdd = MaximumDrawdown(; settings = RiskMeasureSettings(; scale = 2.0))
-        @test isapprox(track(MeanReturnRiskRatio(; rk = [cvar, mdd], sca = MaxScalariser()))(w,
-                                                                                             X,
-                                                                                             fees),
+        @test isapprox(track(MeanReturnRiskRatio(; rk = [cvar, mdd],
+                                                 sca = MaximumScalariser()))(w, X, fees),
                        mean(x) / max(cvar(x), 2 * mdd(x)); rtol = 1e-12)
         @test isapprox(track(NonOptimisationRiskRatio(; r1 = [MeanReturn(), cvar10],
-                                                      sca1 = MaxScalariser(),
+                                                      sca1 = MaximumScalariser(),
                                                       r2 = [cvar, mdd]))(w, X, fees),
                        max(mean(x), cvar10(x)) / (cvar(x) + 2 * mdd(x)); rtol = 1e-12)
         errr = factory(ExpectedReturnRiskRatio(; rk = cvar, rf = rf), pr)
@@ -2504,6 +2502,34 @@ function mean_cvar_lp(X, alpha, l, p; dd = false)
     optimize!(m)
     return objective_value(m)
 end
+# The robust conditional programme of the returns `X * w`, written by one of the two forms of
+# the library on a bare model with box bounds `wlb <= w <= 1` and a budget of one. `A` is
+# the ambiguity matrix and `wi` the observation weights.
+function dr_form_optimum(form, X, A, alpha, l, radius, wi; wlb = 0.0)
+    T, N = size(X)
+    m = Model(HiGHS.Optimizer)
+    set_silent(m)
+    m[:sc] = 1.0
+    @variable(m, wlb <= w[1:N] <= 1)
+    @constraint(m, sum(w) == 1)
+    @variable(m, lb)
+    @variable(m, tau)
+    pieces = (-1.0, l, -1 - l / alpha, l * (1 - 1 / alpha))
+    keys = (; s = :s_, tu = :tu_, tv = :tv_, u = :u_, v = :v_, cu = :cu_, cv = :cv_,
+            cu_infnorm = :cu_infnorm_, cv_infnorm = :cv_infnorm_, cu_lb = :cu_lb_,
+            cv_lb = :cv_lb_, gu = :gu_, gv = :gv_, e = :e_, cgu_lb = :cgu_lb_,
+            cgu_ub = :cgu_ub_, cgv_lb = :cgv_lb_, cgv_ub = :cgv_ub_, ce = :ce_)
+    ms = if form === :compact
+        PortfolioOptimisers.set_dr_conditional_compact_constraints!(m, 1, w, X * w, A, wi,
+                                                                    lb, tau, pieces, keys)
+    else
+        PortfolioOptimisers.set_dr_conditional_cone_constraints!(m, 1, w, X * w, A, wi, lb,
+                                                                 tau, pieces, keys)
+    end
+    @objective(m, Min, radius * lb + ms)
+    optimize!(m)
+    return objective_value(m), value.(w)
+end
 
 @testset "Conditional tail measures" begin
     @testset "Each functor is the Rockafellar-Uryasev minimum" begin
@@ -2522,23 +2548,17 @@ end
             # Unit weights price the same quantity as no weights.
             @test isapprox(ConditionalValueatRisk(; alpha = alpha, w = pweights(ones(T)))(x),
                            cv(x); atol = 1e-14)
-            @test DistributionallyRobustConditionalValueatRisk(; alpha = alpha)(x) == cv(x)
             for beta in (alpha, 0.2)
                 rg = ConditionalValueatRiskRange(; alpha = alpha, beta = beta)
                 rgw = ConditionalValueatRiskRange(; alpha = alpha, beta = beta, w = pw)
                 @test isapprox(rg(x), ru_lp(x, alpha) + ru_lp(-x, beta); atol = 1e-12)
                 @test isapprox(rgw(x), ru_lp(x, alpha, p) + ru_lp(-x, beta, p);
                                atol = 1e-12)
-                @test DistributionallyRobustConditionalValueatRiskRange(; alpha = alpha,
-                                                                        beta = beta)(x) ==
-                      rg(x)
             end
             cd = ConditionalDrawdownatRisk(; alpha = alpha)
             @test isapprox(cd(x), ru_lp(abs_dd(x), alpha); atol = 1e-12)
             @test isapprox(ConditionalDrawdownatRisk(; alpha = alpha, w = pw)(x),
                            ru_lp(abs_dd(x), alpha, p); atol = 1e-12)
-            @test DistributionallyRobustConditionalDrawdownatRisk(; alpha = alpha)(x) ==
-                  cd(x)
             @test isapprox(RelativeConditionalDrawdownatRisk(; alpha = alpha)(x),
                            ru_lp(rel_dd(x), alpha); atol = 1e-12)
             @test isapprox(RelativeConditionalDrawdownatRisk(; alpha = alpha, w = pw)(x),
@@ -2591,7 +2611,9 @@ end
 
     @testset "The robust program is Equation 27" begin
         # Values of Equation 27 over this sample, from an independent implementation of it:
-        # (alpha, l, r) => (optimum, long-only weights).
+        # (alpha, l, r) => (optimum, long-only weights). The values carry the tolerance of
+        # the interior-point solve that made them: a simplex solve of the programme, in
+        # either form, lies 6.7e-10 below the second one (#2778), so the check is absolute.
         ref = ((0.05, 1.0, 1e-4) => (1.562371905272e-02,
                                      [4.934610126584e-01, 4.881094891810e-01, 0.0, 1.842949813185e-02]),
                (0.2, 3.0, 1e-4) => (2.864793597636e-02,
@@ -2599,9 +2621,11 @@ end
                (0.05, 1.0, 0.02) => (1.238196688788e-01, fill(0.25, 4)),
                (0.2, 0.5, 0.1) => (9.027779962236e-02, fill(0.25, 4)))
         for ((alpha, l, r), (val, w)) in ref
-            sol = min_risk(DistributionallyRobustConditionalValueatRisk(; alpha = alpha,
-                                                                        l = l, r = r))
-            @test isapprox(JuMP.value(sol.model[:risk]), val; rtol = 1e-8)
+            rm = DistributionallyRobustConditionalValueatRisk(; alpha = alpha, l = l, r = r)
+            sol = min_risk(rm)
+            @test isapprox(JuMP.value(sol.model[:risk]), val; atol = 1e-9)
+            # The functor gives the same value at the weights, with no solver (#2781).
+            @test isapprox(expected_risk(rm, sol.w, pr), val; atol = 1e-9)
             @test isapprox(sol.w, w; atol = 1e-6)
         end
     end
@@ -2701,6 +2725,71 @@ end
         @test all(vec(mean(abs, D; dims = 1)) .> vec(mean(abs, X; dims = 1)))
     end
 
+    @testset "The compact form has the optimum of the cone form on the support (#2778)" begin
+        # One dual vector for each piece replaces one for each piece and observation, and
+        # the exceedance of the second piece replaces the epigraph of the two. Both steps
+        # are exact when no entry of the ambiguity matrix is negative.
+        D = PortfolioOptimisers.absolute_drawdown_arr(X)
+        p = pweights(collect(range(0.2, 1.0; length = size(X, 1))))
+        for A in (X .+ 1, D .+ 1, 1 .- X), wi in (nothing, p), wlb in (0.0, -0.5),
+            (alpha, l, r) in ((0.05, 1.0, 1e-4), (0.2, 3.0, 1e-3), (0.05, 1.0, 0.02))
+
+            vc, wc = dr_form_optimum(:compact, X, A, alpha, l, r, wi; wlb = wlb)
+            vk, wk = dr_form_optimum(:cone, X, A, alpha, l, r, wi; wlb = wlb)
+            @test isapprox(vc, vk; atol = 1e-10)
+            @test isapprox(wc, wk; atol = 1e-6)
+        end
+        # A negative entry puts an observation outside the support, and there the compact
+        # form gives a larger value, so the builder keeps the cones for such a matrix.
+        Xn = copy(X)
+        Xn[5, 2] = -1.5
+        vc, _ = dr_form_optimum(:compact, Xn, Xn .+ 1, 0.05, 1.0, 0.05, nothing)
+        vk, _ = dr_form_optimum(:cone, Xn, Xn .+ 1, 0.05, 1.0, 0.05, nothing)
+        @test vc > vk + 1e-3
+    end
+
+    @testset "The builder picks the form by the sign of the ambiguity matrix (#2778)" begin
+        has(sol, k) = haskey(sol.model, k)
+        sol = min_risk(DistributionallyRobustConditionalValueatRisk(; alpha = 0.05,
+                                                                    r = 1e-3))
+        @test has(sol, :gu_drcvar_1) && has(sol, :ce_drcvar_1) && !has(sol, :u_drcvar_1)
+        sol = min_risk(DistributionallyRobustConditionalDrawdownatRisk(; alpha = 0.05,
+                                                                       r = 1e-3))
+        @test has(sol, :gu_drcdar_1) && !has(sol, :u_drcdar_1)
+        # A return below -100 % makes a gross return negative: the cones stay, and the
+        # model has the optimum of the cone form.
+        Xn = copy(X)
+        Xn[5, 2] = -1.5
+        r = DistributionallyRobustConditionalValueatRisk(; alpha = 0.05, l = 1.0, r = 0.05)
+        sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xn),
+                                                    slv = slv)))
+        @test has(sol, :u_drcvar_1) && !has(sol, :gu_drcvar_1)
+        vk, wk = dr_form_optimum(:cone, Xn, Xn .+ 1, 0.05, 1.0, 0.05, nothing)
+        @test isapprox(JuMP.value(sol.model[:risk]), vk; atol = 1e-7)
+        @test isapprox(sol.w, wk; atol = 1e-5)
+        # Two returns of -60 % in a row take an uncompounded drawdown past -100 %.
+        Xd = copy(X)
+        Xd[11:12, 4] .= -0.6
+        sol = optimise(MeanRisk(; r = DistributionallyRobustConditionalDrawdownatRisk(),
+                                obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xd),
+                                                    slv = slv)))
+        @test has(sol, :u_drcdar_1) && !has(sol, :gu_drcdar_1)
+        # A return above 100 % makes the gain tail 1 - X negative, so the gain tail of a
+        # range keeps the cones and its loss tail takes the compact form.
+        Xg = copy(X)
+        Xg[7, 2] = 1.5
+        sol = optimise(MeanRisk(; r = DistributionallyRobustConditionalValueatRiskRange(),
+                                obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xg),
+                                                    slv = slv)))
+        ks = string.(keys(JuMP.object_dictionary(sol.model)))
+        @test any(startswith("gain_u_drcvar_"), ks) &&
+              !any(startswith("gain_gu_drcvar_"), ks)
+        @test any(startswith("gu_drcvar_"), ks) && !any(startswith("u_drcvar_"), ks)
+    end
+
     @testset "The tail means by hand at a fractional alpha T (#601)" begin
         # T = 10. At alpha = 0.2 the two largest losses, 0.04 and 0.03, form the tail. At
         # alpha = 0.25, alpha T = 2.5, so the third largest loss, 0.02, enters at half weight.
@@ -2748,7 +2837,7 @@ using Clarabel, JuMP, Statistics
         @test mtf(mu, per) == F(per) == 0.002
         @test isapprox(mtf(mu, fixed), 0.002 + 4 * 0.01 / T; rtol = 1e-12)
         @test mtf(mu, amort) == mtf(mu, fixed)
-        @test mtf(VecScalar(mu, 0.001), per) == F(per)
+        @test mtf(VectorScalar(mu, 0.001), per) == F(per)
         @test iszero(mtf(mu, nothing))
         # A target stated on the net series takes no fee.
         @test iszero(mtf(nothing, per))
@@ -2788,7 +2877,7 @@ using Clarabel, JuMP, Statistics
                            (LowOrderMoment(; alg = SecondMoment()), pr),
                            (LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment())), pr),
                            (LowOrderMoment(; alg = MeanAbsoluteDeviation(), mu = mu), pr),
-                           (LowOrderMoment(; mu = VecScalar(mu, 0.0)), pr),
+                           (LowOrderMoment(; mu = VectorScalar(mu, 0.0)), pr),
                            (LowOrderMoment(; mu = 0.0), pr), (Kurtosis(), prh))
                 sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
                                         opt = JuMPOptimiser(; pe = p, slv = slv,
@@ -2859,7 +2948,7 @@ end
             let res = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt), rd)
                 (value(res.model[:risk]), expected_risk(factory(r, pr), res.w, X), res.w)
             end
-        for alg in (QuadRiskExpr(), SquaredSOCRiskExpr())
+        for alg in (QuadraticRiskExpression(), SquaredSOCRiskExpression())
             m, v, wo = model_and_value(Variance(; alg = alg))
             @test isapprox(m, v; rtol = 1e-6)
             @test v ≈ dot(wo, pr.sigma * wo)
@@ -2870,13 +2959,16 @@ end
         # The three quadratic encodings report the second moment, and the cone encoding its
         # square root, in the model and in the functor alike.
         vals = Dict{Any, Float64}()
-        for alg in (QuadRiskExpr(), SquaredSOCRiskExpr(), RSOCRiskExpr(), SOCRiskExpr())
+        for alg in
+            (QuadraticRiskExpression(), SquaredSOCRiskExpression(), RSOCRiskExpression(),
+             SOCRiskExpression())
             m, v, _ = model_and_value(LowOrderMoment(; alg = SecondMoment(; alg2 = alg)))
             @test isapprox(m, v; rtol = 1e-6)
             vals[typeof(alg)] = v
         end
-        @test isapprox(vals[SOCRiskExpr], sqrt(vals[QuadRiskExpr]); rtol = 1e-6)
-        @test isapprox(vals[RSOCRiskExpr], vals[QuadRiskExpr]; rtol = 1e-6)
+        @test isapprox(vals[SOCRiskExpression], sqrt(vals[QuadraticRiskExpression]);
+                       rtol = 1e-6)
+        @test isapprox(vals[RSOCRiskExpression], vals[QuadraticRiskExpression]; rtol = 1e-6)
     end
 
     @testset "ucs_variance is the worst case over the set" begin
@@ -3190,6 +3282,14 @@ end
     xz[1] = -0.5
     wz = pweights([0.0; ones(39)])
     ddz = PortfolioOptimisers.absolute_drawdown_vec(xz)
+    # A distributionally robust measure reads the weights and the scenarios, so it is
+    # evaluated on the one asset whose returns are `x` (#2781).
+    ev(r, x) =
+        if PO.risk_input_kind(r) isa PO.WeightsReturnsFeesInput
+            r([1.0], reshape(x, :, 1))
+        else
+            r(x)
+        end
 
     @testset "Constructors refuse invalid weights" begin
         # Weights that sum to zero are a value of the window, which a view can make, so the
@@ -3252,7 +3352,7 @@ end
                      RelativePowerNormDrawdownatRisk)
         for wv in (long, short)
             for ctor in ctors
-                @test_throws DimensionMismatch ctor(; w = wv)(x)
+                @test_throws DimensionMismatch ev(ctor(; w = wv), x)
             end
             for ctor in slv_ctors
                 @test_throws DimensionMismatch ctor(; slv = slv, w = wv)(x)
@@ -3290,11 +3390,11 @@ end
         for (rh, rz) in measures
             rv = PO.obs_weights_view(rh, keep)
             @test rv.w == zeros(20)
-            @test_throws SingularFitError rv(xh)
+            @test_throws SingularFitError ev(rv, xh)
             # Weights that the user states sum to zero raise at the evaluation too.
-            @test_throws SingularFitError rz(x)
+            @test_throws SingularFitError ev(rz, x)
             # Weights with an entry above zero keep their value.
-            @test isfinite(rh(x))
+            @test isfinite(ev(rh, x))
         end
         # A dynamic weight that resolves to zeros raises the same error.
         @test_throws SingularFitError UlcerIndex(; w = ZeroObsWeights09p())(x)
