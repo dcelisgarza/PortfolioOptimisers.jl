@@ -192,12 +192,16 @@ end
 """
     mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,
                  raw::RobustCovarianceResult) -> RobustCovarianceResult
+    mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,
+                 raw::RobustCovarianceResult, hp::Nothing) -> RobustCovarianceResult
+    mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,
+                 raw::RobustCovarianceResult, hp::ExactFitHyperplane) -> RobustCovarianceResult
 
 Applies the M-step of [`BisquareReweighting`](@ref) to the raw fit of a [`MinimumCovarianceDeterminant`](@ref), with [`bisquare_mstep`](@ref).
 
 The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`. The step reads the rule `ce.exact_fit`, see [`AbstractExactFitRule`](@ref).
 
-A raw fit that is an exact fit, whose `hyperplane` is not `nothing`, is the fit of [`KeepExactFit`](@ref). The step returns it, because the M-step scales the scatter to the determinant one, and the determinant of an exact fit is zero.
+The method of four arguments passes the field `hyperplane` of the raw fit. A raw fit that is an exact fit, whose `hyperplane` is an [`ExactFitHyperplane`](@ref), is the fit of [`KeepExactFit`](@ref). The step returns it, because the M-step scales the scatter to the determinant one, and the determinant of an exact fit is zero.
 
 # Arguments
 
@@ -205,6 +209,7 @@ A raw fit that is an exact fit, whose `hyperplane` is not `nothing`, is the fit 
   - `ce`: The estimator, for its `q` and its rule for an exact fit.
   - `smp`: The data of the fit.
   - `raw`: The raw fit.
+  - `hp`: The field `hyperplane` of `raw`.
 
 # Returns
 
@@ -217,11 +222,18 @@ A raw fit that is an exact fit, whose `hyperplane` is not `nothing`, is the fit 
 """
 function mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant,
                       smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult)
-    if !isnothing(raw.hyperplane)
-        return raw
-    end
+    return mcd_reweight(rw, ce, smp, raw, raw.hyperplane)
+end
+function mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant,
+                      smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
+                      ::Nothing)
     return bisquare_mstep(rw, smp.X, raw.mu, raw.sigma, !isnothing(smp.centre), ce.q,
                           ce.exact_fit)
+end
+function mcd_reweight(::BisquareReweighting, ::MinimumCovarianceDeterminant,
+                      ::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
+                      ::ExactFitHyperplane)
+    return raw
 end
 """
 $(DocStringExtensions.TYPEDEF)
