@@ -1150,14 +1150,23 @@ const CATALOGUE = [Section("Core abstractions",
                                                   [Cap(:MIPValueatRisk),
                                                    Cap(:DistributionValueatRisk)])]),
                                      Cap(:DrawdownatRisk), Cap(:ConditionalValueatRisk),
-                                     Cap(:DistributionallyRobustConditionalValueatRisk;
-                                         label = "Distributionally Robust Conditional Value at Risk [`DistributionallyRobustConditionalValueatRisk`](@ref), the worst-case mean-CVaR loss over a Wasserstein ball, in and outside traditional optimisation"),
+                                     Group(Cap(:DistributionallyRobustConditionalValueatRisk;
+                                               label = "Distributionally Robust Conditional Value at Risk [`DistributionallyRobustConditionalValueatRisk`](@ref), the worst-case mean-CVaR loss over a Wasserstein ball, in and outside traditional optimisation"),
+                                           [Group("Traditional optimisation formulations",
+                                                  [Cap(:InlineDifferenceRobustTail),
+                                                   Cap(:AuxiliaryDifferenceRobustTail)])]),
                                      Cap(:ConditionalValueatRiskRange),
-                                     Cap(:DistributionallyRobustConditionalValueatRiskRange;
-                                         label = "Distributionally Robust Conditional Value at Risk Range [`DistributionallyRobustConditionalValueatRiskRange`](@ref), the sum of the worst-case mean-CVaR losses of its two tails, in and outside traditional optimisation"),
+                                     Group(Cap(:DistributionallyRobustConditionalValueatRiskRange;
+                                               label = "Distributionally Robust Conditional Value at Risk Range [`DistributionallyRobustConditionalValueatRiskRange`](@ref), the sum of the worst-case mean-CVaR losses of its two tails, in and outside traditional optimisation"),
+                                           [Group("Traditional optimisation formulations",
+                                                  [Cap(:InlineDifferenceRobustTail),
+                                                   Cap(:AuxiliaryDifferenceRobustTail)])]),
                                      Cap(:ConditionalDrawdownatRisk),
-                                     Cap(:DistributionallyRobustConditionalDrawdownatRisk;
-                                         label = "Distributionally Robust Conditional Drawdown at Risk [`DistributionallyRobustConditionalDrawdownatRisk`](@ref), the worst-case mean-CDaR loss over a Wasserstein ball, in and outside traditional optimisation"),
+                                     Group(Cap(:DistributionallyRobustConditionalDrawdownatRisk;
+                                               label = "Distributionally Robust Conditional Drawdown at Risk [`DistributionallyRobustConditionalDrawdownatRisk`](@ref), the worst-case mean-CDaR loss over a Wasserstein ball, in and outside traditional optimisation"),
+                                           [Group("Traditional optimisation formulations",
+                                                  [Cap(:InlineDifferenceRobustTail),
+                                                   Cap(:AuxiliaryDifferenceRobustTail)])]),
                                      Cap(:EntropicValueatRisk),
                                      Cap(:EntropicValueatRiskRange),
                                      Cap(:EntropicDrawdownatRisk),

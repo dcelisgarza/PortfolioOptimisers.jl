@@ -154,6 +154,10 @@
     the rulings of judgements 2 and 3 of PR 2630): `ClimbJointFit`, `FixPilotCentre` and
     `BisectJointFit` subtype it, and the field `joint_fit` of a `ConditionNumberIntensity`
     holds one of them or `nothing`.
+    `RobustTailFormulation` joined with its `# Interfaces` section on 2026-12-15 (issue
+    #2799, the maintainer's ruling): `InlineDifferenceRobustTail` and
+    `AuxiliaryDifferenceRobustTail` subtype it, and the field `alg` of the three
+    distributionally robust tail measures holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -386,6 +390,7 @@
         :RangeRiskMeasure,
         :RatioFormulation,
         :RegimeAdjustedMethod,
+        :RobustTailFormulation,
         :Scalariser,
         :SchurComplementAlgorithm,
         :SubPortfolioUniverse,

@@ -259,7 +259,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                  cv_infnorm = :cv_drcvar_infnorm_,
                                                  cu_lb = :cu_drcvar_lb_,
                                                  cv_lb = :cv_drcvar_lb_, gu = :gu_drcvar_,
-                                                 gv = :gv_drcvar_, e = :e_drcvar_,
+                                                 gv = :gv_drcvar_, gd = :gd_drcvar_,
+                                                 cgd = :cgd_drcvar_, e = :e_drcvar_,
                                                  cgu_lb = :cgu_drcvar_lb_,
                                                  cgu_ub = :cgu_drcvar_ub_,
                                                  cgv_lb = :cgv_drcvar_lb_,
@@ -336,8 +337,8 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha`, `l`, `r`, `w`
-    and `settings`.
+  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha`, `l`, `r`, `w`,
+    `alg` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
   - `w`: The portfolio weight variables, read under the *outer* prefix.
@@ -364,10 +365,6 @@ function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::Risk
                                               opt::RiskConstraintOwner,
                                               pr::AbstractPriorResult, w, series, ambiguity,
                                               keys::NamedTuple; prefix::Symbol = Symbol(""))
-    alpha = r.alpha
-    b1 = r.l
-    pieces = (-one(alpha), b1, -one(alpha) - b1 * inv(alpha),
-              b1 * (one(alpha) - inv(alpha)))
     lb = state_set!(model, prefix, keys.lb, i, JuMP.@variable(model))
     tau = state_set!(model, prefix, keys.tau, i, JuMP.@variable(model))
     wi = nothing_scalar_array_selector(r.w, pr.w)
@@ -375,11 +372,11 @@ function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::Risk
     # The compact form is exact only when every observation lies in the support, that is
     # when no entry of the ambiguity matrix is negative. Any other matrix keeps the cones.
     mean_s = if all(x -> x >= zero(x), ambiguity)
-        set_dr_conditional_compact_constraints!(model, i, w, series, ambiguity, wi, lb, tau,
-                                                pieces, keys; prefix = prefix)
+        set_dr_conditional_compact_constraints!(model, i, r, w, series, ambiguity, wi, lb,
+                                                tau, keys; prefix = prefix)
     else
-        set_dr_conditional_cone_constraints!(model, i, w, series, ambiguity, wi, lb, tau,
-                                             pieces, keys; prefix = prefix)
+        set_dr_conditional_cone_constraints!(model, i, r, w, series, ambiguity, wi, lb, tau,
+                                             keys; prefix = prefix)
     end
     risk = JuMP.@expression(model, r.r * lb + mean_s)
     state_set!(model, prefix, keys.risk, i, risk)
@@ -390,9 +387,49 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Return the coefficients of the two affine pieces of the loss of the robust conditional measure `r`.
+
+The compact form and the cone form of the robust tail programme read them in their rows.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+a_{1} &= -1\\,,\\quad b_{1} = l\\,,\\quad a_{2} = -1 - \\frac{l}{\\alpha}\\,,\\quad b_{2} = l \\left(1 - \\frac{1}{\\alpha}\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:ab_rtf])
+  - $(math_dict[:l_ek])
+  - $(math_dict[:alpha_rm])
+
+# Arguments
+
+  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha` and `l`.
+
+# Returns
+
+  - `pieces::NTuple{4, Number}`: The coefficients ``(a_{1}, b_{1}, a_{2}, b_{2})``.
+
+# Related
+
+  - [`set_dr_conditional_risk_constraints!`](@ref)
+  - [`set_dr_conditional_compact_constraints!`](@ref)
+  - [`set_dr_conditional_cone_constraints!`](@ref)
+"""
+function robust_tail_pieces(r::RiskMeasure)
+    alpha = r.alpha
+    b1 = r.l
+    return (-one(alpha), b1, -one(alpha) - b1 * inv(alpha), b1 * (one(alpha) - inv(alpha)))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Write the compact linear form of the Wasserstein-robust conditional programme, and return its mean term.
 
-[`set_dr_conditional_risk_constraints!`](@ref) calls it when no entry of `ambiguity` is negative, where it is exact: the `# Mathematical definition` of that function derives it. Each piece takes one non-negative vector of `N` entries in place of a `T × N` matrix. Its infinity norm becomes two linear rows of `N` entries. The exceedance of the second piece over the first is the one row for each observation.
+[`set_dr_conditional_risk_constraints!`](@ref) calls it when no entry of `ambiguity` is negative, where it is exact: the `# Mathematical definition` of that function derives it. Each piece takes one non-negative vector of `N` entries in place of a `T × N` matrix. Its infinity norm becomes two linear rows of `N` entries. The exceedance of the second piece over the first is the one row for each observation. The row reads the difference of the two dual vectors through [`set_robust_tail_difference!`](@ref), in the form that `alg` states.
 
 # JuMP formulation
 
@@ -403,6 +440,7 @@ Write the compact linear form of the Wasserstein-robust conditional programme, a
   - `gu` (the name in `keys.gu`): created, ``\\boldsymbol{\\gamma}_{1} \\geq \\boldsymbol{0}``, ``N \\times 1``.
   - `gv` (the name in `keys.gv`): created, ``\\boldsymbol{\\gamma}_{2} \\geq \\boldsymbol{0}``, ``N \\times 1``.
   - `e` (the name in `keys.e`): created, ``\\boldsymbol{e} \\geq \\boldsymbol{0}``, ``T \\times 1``.
+  - The variables of `alg`, which [`set_robust_tail_difference!`](@ref) states.
 
 ## Constraints
 
@@ -410,14 +448,16 @@ Write the compact linear form of the Wasserstein-robust conditional programme, a
   - `cgu_ub` (the name in `keys.cgu_ub`): ``s_c \\left(\\boldsymbol{\\gamma}_{1} + a_{1} \\boldsymbol{w} - \\lambda\\right) \\leq 0``
   - `cgv_lb` (the name in `keys.cgv_lb`): ``s_c \\left(\\boldsymbol{\\gamma}_{2} + a_{2} \\boldsymbol{w} + \\lambda\\right) \\geq 0``
   - `cgv_ub` (the name in `keys.cgv_ub`): ``s_c \\left(\\boldsymbol{\\gamma}_{2} + a_{2} \\boldsymbol{w} - \\lambda\\right) \\leq 0``
-  - `ce` (the name in `keys.ce`): ``s_c \\left((b_{2} - b_{1}) \\tau + (a_{2} - a_{1}) \\hat{r}_{t} + \\boldsymbol{A}_{t}^{\\intercal} (\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}) - e_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
+  - `ce` (the name in `keys.ce`): ``s_c \\left((b_{2} - b_{1}) \\tau + (a_{2} - a_{1}) \\hat{r}_{t} + \\boldsymbol{A}_{t}^{\\intercal} \\boldsymbol{d} - e_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
+  - The rows of `alg`, which [`set_robust_tail_difference!`](@ref) states.
 
 Where:
 
   - $(math_dict[:sc_scale])
-  - ``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` in `pieces`, as the `# Mathematical definition` of [`set_dr_conditional_risk_constraints!`](@ref) states them.
+  - ``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` that [`robust_tail_pieces`](@ref) returns, as the `# Mathematical definition` of [`set_dr_conditional_risk_constraints!`](@ref) states them.
   - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
   - ``\\boldsymbol{A}_{t}``: Row ``t`` of `ambiguity`, ``N \\times 1``.
+  - ``\\boldsymbol{d}``: The vector that [`set_robust_tail_difference!`](@ref) returns, equal to ``\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}`` at each feasible point, ``N \\times 1``.
   - $(math_dict[:w_port])
   - $(math_dict[:T])
   - $(math_dict[:N])
@@ -426,13 +466,13 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
+  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha`, `l` and `alg`. The field `alg` is the [`RobustTailFormulation`](@ref) of the difference of the dual vectors.
   - `w`: The portfolio weight variables, read under the *outer* prefix.
   - `series`: The per-observation return series from [`risk_series`](@ref).
   - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against, with no negative entry.
   - `wi`: The checked observation weights, or `nothing` for none.
   - `lb`, `tau`: The variables ``\\lambda`` and ``\\tau``.
-  - `pieces::NTuple{4, Number}`: The coefficients ``(a_{1}, b_{1}, a_{2}, b_{2})``.
-  - `keys::NamedTuple`: Bare Model State entry names, read for `gu`, `gv`, `e`, `cgu_lb`, `cgu_ub`, `cgv_lb`, `cgv_ub` and `ce`.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `gu`, `gv`, `e`, `cgu_lb`, `cgu_ub`, `cgv_lb`, `cgv_ub`, `ce` and the names that `alg` reads.
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
@@ -443,14 +483,15 @@ Where:
 
   - [`set_dr_conditional_risk_constraints!`](@ref)
   - [`set_dr_conditional_cone_constraints!`](@ref): the form for a matrix with a negative entry.
+  - [`set_robust_tail_difference!`](@ref)
+  - [`RobustTailFormulation`](@ref)
 """
-function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, w, series,
-                                                 ambiguity, wi, lb, tau,
-                                                 pieces::NTuple{4, Number},
+function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+                                                 w, series, ambiguity, wi, lb, tau,
                                                  keys::NamedTuple;
                                                  prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
-    a1, b1, a2, b2 = pieces
+    a1, b1, a2, b2 = robust_tail_pieces(r)
     T, N = size(ambiguity)
     gu = state_set!(model, prefix, keys.gu, i,
                     JuMP.@variable(model, [1:N], lower_bound = 0))
@@ -465,11 +506,11 @@ function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, w, s
                JuMP.@constraint(model, sc * ((gv + a2 * w) .+ lb) >= 0))
     state_set!(model, prefix, keys.cgv_ub, i,
                JuMP.@constraint(model, sc * ((gv + a2 * w) .- lb) <= 0))
+    d = set_robust_tail_difference!(model, i, r.alg, gu, gv, keys; prefix = prefix)
     state_set!(model, prefix, keys.ce, i,
                JuMP.@constraint(model,
                                 sc * ((b2 - b1) * tau .+
-                                      ((a2 - a1) * series + ambiguity * (gv - gu) - e)) <=
-                                0))
+                                      ((a2 - a1) * series + ambiguity * d - e)) <= 0))
     abar, mseries, me = if isnothing(wi)
         vec(Statistics.mean(ambiguity; dims = 1)), Statistics.mean(series),
         Statistics.mean(e)
@@ -478,6 +519,71 @@ function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, w, s
         Statistics.mean(e, wi)
     end
     return b1 * tau + a1 * mseries + LinearAlgebra.dot(abar, gu) + me
+end
+"""
+    set_robust_tail_difference!(model::JuMP.Model, i::Any, alg::RobustTailFormulation,
+                                gu::AbstractVector, gv::AbstractVector, keys::NamedTuple;
+                                prefix::Symbol = Symbol(""))
+
+Register the entries of the formulation `alg` in `model`, and return the difference of the dual vectors.
+
+The exceedance rows of the compact robust tail form multiply the returned vector by the ambiguity matrix.
+
+[`set_dr_conditional_compact_constraints!`](@ref) calls it once for each measure, after it writes the rows of the two dual vectors. The vector equals ``\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}`` at each feasible point, so each formulation gives the same optimal value.
+
+# JuMP formulation
+
+## Variables
+
+  - `gu`, `gv`: read, ``\\boldsymbol{\\gamma}_{1}`` and ``\\boldsymbol{\\gamma}_{2}``.
+  - `gd` (the name in `keys.gd`): created by [`AuxiliaryDifferenceRobustTail`](@ref) only, the free vector ``\\boldsymbol{d}``, ``N \\times 1``.
+
+## Constraints
+
+  - `cgd` (the name in `keys.cgd`): written by [`AuxiliaryDifferenceRobustTail`](@ref) only, ``s_c \\left(\\boldsymbol{d} - \\boldsymbol{\\gamma}_{2} + \\boldsymbol{\\gamma}_{1}\\right) = 0``.
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - $(math_dict[:gamma_rtf])
+  - ``\\boldsymbol{d}``: The free vector of the difference, ``N \\times 1``.
+
+[`InlineDifferenceRobustTail`](@ref) creates no entry, and it returns the difference ``\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}`` itself.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `alg::RobustTailFormulation`: The formulation of the difference.
+  - `gu::AbstractVector`: The dual vector ``\\boldsymbol{\\gamma}_{1}``, ``N \\times 1``.
+  - `gv::AbstractVector`: The dual vector ``\\boldsymbol{\\gamma}_{2}``, ``N \\times 1``.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `gd` and `cgd`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `d::AbstractVector`: The ``N`` JuMP expressions or variables that the exceedance rows multiply by the ambiguity matrix.
+
+# Related
+
+  - [`RobustTailFormulation`](@ref)
+  - [`InlineDifferenceRobustTail`](@ref)
+  - [`AuxiliaryDifferenceRobustTail`](@ref)
+  - [`set_dr_conditional_compact_constraints!`](@ref)
+"""
+function set_robust_tail_difference!(::JuMP.Model, ::Any, ::InlineDifferenceRobustTail,
+                                     gu::AbstractVector, gv::AbstractVector, ::NamedTuple;
+                                     prefix::Symbol = Symbol(""))
+    return gv - gu
+end
+function set_robust_tail_difference!(model::JuMP.Model, i::Any,
+                                     ::AuxiliaryDifferenceRobustTail, gu::AbstractVector,
+                                     gv::AbstractVector, keys::NamedTuple;
+                                     prefix::Symbol = Symbol(""))
+    sc = get_constraint_scale(model)
+    d = state_set!(model, prefix, keys.gd, i, JuMP.@variable(model, [1:length(gu)]))
+    state_set!(model, prefix, keys.cgd, i, JuMP.@constraint(model, sc * (d - gv + gu) == 0))
+    return d
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -508,7 +614,7 @@ Write the Wasserstein-robust conditional programme with its infinity-norm cones,
 Where:
 
   - $(math_dict[:sc_scale])
-  - ``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` in `pieces`, as the `# Mathematical definition` of [`set_dr_conditional_risk_constraints!`](@ref) states them.
+  - ``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` that [`robust_tail_pieces`](@ref) returns, as the `# Mathematical definition` of [`set_dr_conditional_risk_constraints!`](@ref) states them.
   - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
   - ``\\boldsymbol{A}_{t}``: Row ``t`` of `ambiguity`, ``N \\times 1``.
   - ``\\mathcal{K}_{\\infty}^{N+1}``: The infinity-norm cone of dimension ``N + 1``.
@@ -520,12 +626,12 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
+  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha` and `l`.
   - `w`: The portfolio weight variables, read under the *outer* prefix.
   - `series`: The per-observation return series from [`risk_series`](@ref).
   - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against.
   - `wi`: The checked observation weights, or `nothing` for none.
   - `lb`, `tau`: The variables ``\\lambda`` and ``\\tau``.
-  - `pieces::NTuple{4, Number}`: The coefficients ``(a_{1}, b_{1}, a_{2}, b_{2})``.
   - `keys::NamedTuple`: Bare Model State entry names, read for `s`, `tu`, `tv`, `u`, `v`, `cu`, `cv`, `cu_infnorm`, `cv_infnorm`, `cu_lb` and `cv_lb`.
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
@@ -538,12 +644,11 @@ Where:
   - [`set_dr_conditional_risk_constraints!`](@ref)
   - [`set_dr_conditional_compact_constraints!`](@ref): the form for a non-negative matrix.
 """
-function set_dr_conditional_cone_constraints!(model::JuMP.Model, i::Any, w, series,
-                                              ambiguity, wi, lb, tau,
-                                              pieces::NTuple{4, Number}, keys::NamedTuple;
-                                              prefix::Symbol = Symbol(""))
+function set_dr_conditional_cone_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure, w,
+                                              series, ambiguity, wi, lb, tau,
+                                              keys::NamedTuple; prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
-    a1, b1, a2, b2 = pieces
+    a1, b1, a2, b2 = robust_tail_pieces(r)
     T, N = size(ambiguity)
     s = state_set!(model, prefix, keys.s, i, JuMP.@variable(model, [1:T]))
     tu = state_set!(model, prefix, keys.tu, i, JuMP.@variable(model, [1:T]))
@@ -672,10 +777,12 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                  cv_infnorm = :cv_drcdar_infnorm_,
                                                  cu_lb = :cu_drcdar_lb_,
                                                  cv_lb = :cv_drcdar_lb_, gu = :gu_drcdar_,
-                                                 gv = :gv_drcdar_, e = :e_drcdar_,
+                                                 gv = :gv_drcdar_, gd = :gd_drcdar_,
+                                                 cgd = :cgd_drcdar_, e = :e_drcdar_,
                                                  cgu_lb = :cgu_drcdar_lb_,
                                                  cgu_ub = :cgu_drcdar_ub_,
                                                  cgv_lb = :cgv_drcdar_lb_,
                                                  cgv_ub = :cgv_drcdar_ub_, ce = :ce_drcdar_,
                                                  risk = :drcdar_risk_); prefix = prefix)
 end
+public set_robust_tail_difference!
