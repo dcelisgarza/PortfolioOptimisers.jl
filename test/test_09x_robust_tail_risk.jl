@@ -36,11 +36,11 @@ function _fixed_w_programme(alpha, l, radius, y, w, A; ow = nothing)
 end
 
 # The programme is infeasible in its primal when the ball holds no distribution on the support,
-# and its dual is then unbounded: the functor raises a `DomainError` there (#2782). Elsewhere
+# and its dual is then unbounded: the functor raises a `SingularFitError` there (#2782). Elsewhere
 # the functor is the optimum of the programme.
 function _test_robust_value(f, ref)
     if isinf(ref)
-        @test_throws DomainError f()
+        @test_throws SingularFitError f()
     else
         @test isapprox(f(), ref; rtol = 1e-9, atol = 1e-12)
     end
@@ -113,8 +113,8 @@ const _clr2781 = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                 catch e
                     e
                 end
-                @test err isa DomainError
-                @test err.val == radius
+                @test err isa SingularFitError
+                @test occursin("r = $(radius)", err.msg)
                 @test occursin("observation 1", err.msg) && occursin("asset 1", err.msg)
                 @test occursin("0.25", err.msg)
             else
@@ -346,8 +346,7 @@ end
         # A radius below the mean distance to the support leaves the ball empty: the build
         # and the functor refuse it, and name the farthest observation and asset.
         for err in (refusal(() -> solve(rm, Xs)), refusal(() -> expected_risk(rm, w, Xs)))
-            @test err isa DomainError
-            @test err.val == 1e-3
+            @test err isa SingularFitError
             @test occursin("observation $t", err.msg) && occursin("asset $j", err.msg)
             @test occursin("r = 0.001", err.msg)
         end
@@ -452,6 +451,42 @@ end
     p0[5] = 0.0
     rm = DistributionallyRobustConditionalValueatRisk(; r = 1e-3, w = pweights(p0))
     err = refusal(() -> rm(fill(0.2, 5), Xn))
-    @test err isa DomainError
+    @test err isa SingularFitError
     @test occursin("observation 9", err.msg) && occursin("asset 4", err.msg)
+end
+
+@testset "A ball that holds no distribution fails the solve, so it falls back (#2782)" begin
+    # The distance of a sample to the support is a value of the window. The review of #2820
+    # found that its refusal, a `DomainError`, went past the fallback chain of a solve, where
+    # the unbounded model had failed the solve before. The refusal is now a
+    # `SingularFitError`, which the solve reads as the failure of the window (#2708).
+    X = 0.02 .* randn(StableRNG(27822), 60, 4) .+ 0.001
+    X[5, 2] = -1.5
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    for r in (DistributionallyRobustConditionalValueatRisk(; r = 1e-3),
+              DistributionallyRobustConditionalDrawdownatRisk(; r = 1e-3),
+              DistributionallyRobustConditionalValueatRiskRange(; r_a = 1e-3, r_b = 1e-3))
+        heads = (fb -> MeanRisk(; r = r, obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; slv = _clr2781), fb = fb),
+                 fb -> HierarchicalRiskParity(; r = r, fb = fb))
+        for mk in heads
+            res = optimise(mk(nothing), rd)
+            @test isa(res.retcode, OptimisationFailure)
+            @test all(isnan, res.w)
+            # The drawdown of asset 2 stays outside the support after observation 5, so its
+            # farthest entry can be a later observation.
+            @test occursin("the robust value does not exist", res.retcode.res)
+            @test occursin("and asset 2 lies farthest", res.retcode.res)
+            # The fallback chain runs, in a solve and in the step of a Pipeline.
+            resf = optimise(mk(EqualWeighted()), rd)
+            @test resf.w == fill(0.25, 4)
+            @test isa(resf.fb[1][2].retcode, OptimisationFailure)
+            @test fit(Pipeline(; steps = (mk(EqualWeighted()),)), rd).w == fill(0.25, 4)
+        end
+    end
+    # A radius above the distance keeps the solve.
+    r = DistributionallyRobustConditionalValueatRisk(; r = 0.02)
+    @test isa(optimise(MeanRisk(; r = r, obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; slv = _clr2781)), rd).retcode,
+              OptimisationSuccess)
 end

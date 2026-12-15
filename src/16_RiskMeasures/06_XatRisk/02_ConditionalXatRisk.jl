@@ -314,7 +314,7 @@ The radius ``r`` is in the units of the returns. A distribution ``\\mathbb{Q}`` 
 
 A scenario with a return below -100 % lies outside the support. A move from it to a point of the support passes its projection ``\\max(\\boldsymbol{\\xi}_{t}, -\\boldsymbol{1})``. Let ``\\bar{d}`` be the mean 1-norm distance of the scenarios to the support. The ball over the support is then the ball of radius ``r - \\bar{d}`` about the projected sample. The measure takes that form, which is exact.
 
-When ``r < \\bar{d}``, no distribution on the support lies in the ball, and the measure has no value. The JuMP build and the functor then raise a `DomainError` that names the farthest observation and asset. [`robust_tail_support_distance`](@ref) derives the projection.
+When ``r < \\bar{d}``, no distribution on the support lies in the ball, and the measure has no value. The JuMP build and the functor then raise a [`SingularFitError`](@ref) that names the farthest observation and asset. The distance is a value of the window, so a solve of [`optimise`](@ref) catches the error, and its fallback chain runs. [`robust_tail_support_distance`](@ref) derives the projection.
 
 Where:
 
@@ -382,7 +382,7 @@ Keywords correspond to the struct's fields.
 
 Computes the robust value of the definition at the weights `w`, the minimum of the dual program, with [`robust_tail_risk`](@ref). The rows read the net returns of `w`, and the transport term reads `X .+ 1`. The value equals the risk expression of a JuMP optimisation at the same weights, and no solver is needed.
 
-The robust value reads the weights and the scenario matrix, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series. When the mean 1-norm distance of the scenarios to the support is larger than ``r``, the ball holds no distribution on the support. The functor then raises a `DomainError`, as the JuMP build does.
+The robust value reads the weights and the scenario matrix, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series. When the mean 1-norm distance of the scenarios to the support is larger than ``r``, the ball holds no distribution on the support. The functor then raises a [`SingularFitError`](@ref), as the JuMP build does.
 
 ## Arguments
 

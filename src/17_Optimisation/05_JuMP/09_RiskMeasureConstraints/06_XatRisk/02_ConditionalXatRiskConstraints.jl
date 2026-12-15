@@ -424,7 +424,7 @@ Where:
 
 # Validation
 
-  - [`robust_tail_support_distance`](@ref) raises a `DomainError` when `r.r` is below ``\\bar{d}``, and names the observation and the asset that lie farthest outside the support.
+  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) when `r.r` is below ``\\bar{d}``, and names the observation and the asset that lie farthest outside the support.
 
 # Returns
 

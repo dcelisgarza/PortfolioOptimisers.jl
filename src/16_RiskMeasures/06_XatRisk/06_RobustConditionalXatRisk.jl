@@ -207,7 +207,7 @@ The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the mini
 
 # Validation
 
-  - [`robust_tail_support_distance`](@ref) raises a `DomainError` when the radius `r.r` is below the mean distance of the sample to the support. The ball then holds no distribution on the support. The error names the observation and the asset that lie farthest outside the support.
+  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) when the radius `r.r` is below the mean distance of the sample to the support. The ball then holds no distribution on the support. The error names the observation and the asset that lie farthest outside the support.
 
 # Returns
 
@@ -288,7 +288,7 @@ Where:
 
 # Validation
 
-  - `radius >= dbar`. Otherwise it raises a `DomainError` that names `radius` and ``\\bar{d}``. It also names the entry that lies farthest outside the support, by its observation and its asset, among the observations with a positive weight.
+  - `radius >= dbar`. Otherwise it raises a [`SingularFitError`](@ref) that names `radius` and ``\\bar{d}``. It also names the entry that lies farthest outside the support, by its observation and its asset, among the observations with a positive weight. The distance is a value of the window, so a solve of [`optimise`](@ref) catches the error, and its fallback chain runs, see [`covered_solve`](@ref).
 
 # Returns
 
@@ -312,8 +312,9 @@ function robust_tail_support_distance(radius::Number, A::AbstractMatrix, ow)
         rows = isnothing(ow) ? axes(A, 1) : findall(x -> x > zero(x), ow)
         k = argmin(view(A, rows, :))
         t, j = rows[k[1]], k[2]
-        throw(DomainError(radius,
-                          "the radius r = $(radius) of the Wasserstein ball is below $(dbar), the mean 1-norm distance of the scenarios to the support of the ball, so the ball holds no distribution on the support and the robust value does not exist. The entry of observation $(t) and asset $(j) lies farthest outside the support: its entry of the ambiguity matrix, one plus the scenario, is $(A[t, j]). Give a radius of at least $(dbar), or correct the observation."))
+        # The distance is a value of the window, so a solve reads the error as the failure of
+        # the window, and its fallback chain runs (#2708, #2741).
+        throw(SingularFitError("the radius r = $(radius) of the Wasserstein ball is below $(dbar), the mean 1-norm distance of the scenarios to the support of the ball, so the ball holds no distribution on the support and the robust value does not exist. The entry of observation $(t) and asset $(j) lies farthest outside the support: its entry of the ambiguity matrix, one plus the scenario, is $(A[t, j]). Give a radius of at least $(dbar), or correct the observation."))
     end
     return dbar
 end

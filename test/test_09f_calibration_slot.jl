@@ -3336,7 +3336,7 @@ end
     # many below -1, and the calibrated radius is below their mean distance to the support,
     # so the ball holds no distribution, and the functor refuses the value, as the build
     # does (#2782).
-    @test_throws DomainError expected_risk(m, w, PR60_H)
+    @test_throws SingularFitError expected_risk(m, w, PR60_H)
 
     # A stated number still reaches the functor untouched, so nothing existing changed. The
     # radius of `wide` is above the mean distance of `X60_H` to the support.
