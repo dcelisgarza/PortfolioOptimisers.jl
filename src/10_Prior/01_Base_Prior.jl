@@ -400,7 +400,7 @@ The clustering, phylogeny and centrality forwarders of `src/10_Prior/20_PriorRet
 """
 const Pr_RR = Union{AbstractPriorResult, ReturnsResult}
 """
-    prior(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = false,
+    prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult}; strict::Bool = false,
           dims::Int = 1, cache_reg::Bool = false)
 
 Compute a prior result from the returns data with a prior estimator.
@@ -431,7 +431,7 @@ The Asset Panel is the third positional argument for the same reason that `rd.F`
 
 # Validation
 
-  - `!isnothing(rd.X)`.
+  - `rd` is not `nothing`, and `!isnothing(rd.X)`. An `IsNothingError` is thrown otherwise. A prior result needs no returns data, see [`prior`](@ref)`(pr::AbstractPriorResult, args...)`.
   - The rules of [`benchmark_relative_returns`](@ref).
   - `!isnothing(rd.F)`, when `needs_factor_returns(pe) === true`.
   - The rules of [`assert_universe_axis_order`](@ref).
@@ -450,9 +450,9 @@ The Asset Panel is the third positional argument for the same reason that `rd.F`
   - [`LowOrderPrior`](@ref)
   - [`HighOrderPrior`](@ref)
 """
-function prior(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = false,
-               dims::Int = 1, cache_reg::Bool = false)
-    @argcheck(!isnothing(rd.X), IsNothingError)
+function prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult};
+               strict::Bool = false, dims::Int = 1, cache_reg::Bool = false)
+    @argcheck(!isnothing(rd) && !isnothing(rd.X), IsNothingError)
     assert_factor_returns(pe, rd.F)
     assert_universe_axis_order(pe, rd)
     x_src = returns_source(pe)

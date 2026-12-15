@@ -667,7 +667,7 @@ function _set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
 end
 """
     set_relaxed_risk_budgeting_constraints!(model, rrb, pr, wb, args...)
-    set_relaxed_risk_budgeting_constraints!(model, rrb, pr, wb, rd::ReturnsResult)
+    set_relaxed_risk_budgeting_constraints!(model, rrb, pr, wb, rd::Option{<:ReturnsResult})
 
 Add the weights and the cones of the model of a [`RelaxedRiskBudgeting`](@ref) to the model.
 
@@ -717,7 +717,7 @@ function set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
                                                                            <:FactorRiskBudgeting,
                                                                            <:Any, <:Any},
                                                  pr::AbstractPriorResult, wb::WeightBounds,
-                                                 rd::ReturnsResult)
+                                                 rd::Option{<:ReturnsResult})
     b1, b2, rr = set_factor_risk_contribution_constraints!(model, rrb.rba.re, rd, pr,
                                                            rrb.rba.flag, rrb.wi;
                                                            hedge = rrb.rba.hedge)
@@ -754,7 +754,7 @@ function set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
     return ResolvedAssetRiskBudgeting(; rkb = rkb)
 end
 """
-    _optimise(rrb::RelaxedRiskBudgeting, rd::ReturnsResult = ReturnsResult();
+    _optimise(rrb::RelaxedRiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
               str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
               kwargs...) -> RelaxedRiskBudgetingResult
 
@@ -794,7 +794,7 @@ Build the model of a [`RelaxedRiskBudgeting`](@ref), solve it, and return its re
   - [`set_relaxed_risk_budgeting_constraints!`](@ref)
   - [`RelaxedRiskBudgetingResult`](@ref)
 """
-function _optimise(rrb::RelaxedRiskBudgeting, rd::ReturnsResult = ReturnsResult();
+function _optimise(rrb::RelaxedRiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
                    str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
                    kwargs...)
     rrb = reset_time_dependent_estimator(rrb)

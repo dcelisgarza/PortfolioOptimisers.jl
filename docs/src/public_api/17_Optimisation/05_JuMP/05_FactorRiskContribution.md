@@ -9,7 +9,7 @@ FactorRiskContributionResult
 FactorRiskContribution
 factory(res::FactorRiskContributionResult, fb::Option{<:OptE_Opt_FbChain})
 port_opt_view(frc::FactorRiskContribution, i, X::MatNum, args...)
-_optimise(frc::FactorRiskContribution, rd::ReturnsResult = ReturnsResult())
+_optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = nothing)
 needs_previous_weights(opt::FactorRiskContribution)
 ```
 

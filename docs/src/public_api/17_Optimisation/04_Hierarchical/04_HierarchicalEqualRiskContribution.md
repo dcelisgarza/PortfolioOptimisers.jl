@@ -8,7 +8,7 @@ Description = "Hierarchical Equal Risk Contribution, public API of PortfolioOpti
 HierarchicalEqualRiskContribution
 factory(hec::HierarchicalEqualRiskContribution, w::AbstractVector)
 port_opt_view(hec::HierarchicalEqualRiskContribution, i, X::MatNum, args...)
-_optimise(hec::HierarchicalEqualRiskContribution, rd::ReturnsResult = ReturnsResult())
+_optimise(hec::HierarchicalEqualRiskContribution, rd::Option{<:ReturnsResult} = nothing)
 needs_previous_weights(opt::HierarchicalEqualRiskContribution)
 ```
 

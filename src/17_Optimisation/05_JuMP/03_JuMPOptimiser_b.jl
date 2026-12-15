@@ -1,7 +1,7 @@
 """
     resolve_jump_optimiser(
         opt::JuMPOptimiser,
-        rd::ReturnsResult;
+        rd::Option{<:ReturnsResult};
         blocks::Tuple = (),
         kwargs...
     ) -> ResolvedJuMPOptimiser
@@ -50,8 +50,8 @@ A distance reader of a block, its `cte` or its `ple`, can refuse an asset that i
   - [`assemble_jump_model!`](@ref)
   - [`processed_jump_optimiser`](@ref)
 """
-function resolve_jump_optimiser(opt::JuMPOptimiser, rd::ReturnsResult; blocks::Tuple = (),
-                                kwargs...)
+function resolve_jump_optimiser(opt::JuMPOptimiser, rd::Option{<:ReturnsResult};
+                                blocks::Tuple = (), kwargs...)
     # `rd` keeps its raw `X` and `B`. Each reader below that reads the returns states its
     # own source, and subtracts the benchmark itself, at the point of use.
     pr = prior(opt.pe, rd)
@@ -90,7 +90,7 @@ function resolve_jump_optimiser(opt::JuMPOptimiser, rd::ReturnsResult; blocks::T
 end
 """
     resolve_jump_head_block(imsk::Option{BitVector}, opt::JuMPOptimiser,
-                            pr::AbstractPriorResult, rd::ReturnsResult, fees, kwargs) -> Tuple
+                            pr::AbstractPriorResult, rd::Option{<:ReturnsResult}, fees, kwargs) -> Tuple
 
 Resolves the block of a JuMP head at the Investable Mask `imsk`. This is the resolver of the block of the head that [`resolve_jump_optimiser`](@ref) gives to the shared entry [`resolve_block_entry`](@ref).
 
@@ -122,7 +122,8 @@ The entry calls it once on the first fit, and once more on each fit again after 
   - [`resolve_constraint_block`](@ref)
 """
 function resolve_jump_head_block(imsk::Option{BitVector}, opt::JuMPOptimiser,
-                                 pr::AbstractPriorResult, rd::ReturnsResult, fees, kwargs)
+                                 pr::AbstractPriorResult, rd::Option{<:ReturnsResult}, fees,
+                                 kwargs)
     _, prr, optr, rdr = investable_reduction(pr, opt, rd, imsk)
     cbr = distance_reader_call(resolve_constraint_block, optr.cbe, prr, rdr; slv = optr.slv,
                                strict = optr.strict, kwargs...)
@@ -285,7 +286,7 @@ end
 """
     processed_jump_optimiser(
         opt::JuMPOptimiser,
-        rd::ReturnsResult;
+        rd::Option{<:ReturnsResult};
         kwargs...
     ) -> JuMPOptimiser
 
@@ -313,7 +314,8 @@ reused directly by [`assemble_jump_model!`](@ref).
   - [`resolve_jump_optimiser`](@ref)
   - [`jump_optimiser_from_attributes`](@ref)
 """
-function processed_jump_optimiser(opt::JuMPOptimiser, rd::ReturnsResult; kwargs...)
+function processed_jump_optimiser(opt::JuMPOptimiser, rd::Option{<:ReturnsResult};
+                                  kwargs...)
     attrs = resolve_jump_optimiser(opt, rd; kwargs...)
     return jump_optimiser_from_attributes(opt, attrs)
 end
@@ -402,7 +404,7 @@ end
         optimiser::JuMPOptimisationEstimator,
         opt::JuMPOptimiser,
         attrs::ResolvedJuMPOptimiser,
-        rd::ReturnsResult,
+        rd::Option{<:ReturnsResult},
         r::Option{<:RM_VecRM} = nothing,
         obj::ObjectiveFunction = MinimumRisk(),
         b1::Option{<:MatNum} = nothing;
@@ -499,7 +501,7 @@ when the optimiser solves its model once.
 """
 function assemble_jump_model!(model::JuMP.Model, optimiser::JuMPOptimisationEstimator,
                               opt::JuMPOptimiser, attrs::ResolvedJuMPOptimiser,
-                              rd::ReturnsResult, r::Option{<:RM_VecRM} = nothing,
+                              rd::Option{<:ReturnsResult}, r::Option{<:RM_VecRM} = nothing,
                               obj::ObjectiveFunction = MinimumRisk(),
                               b1::Option{<:MatNum} = nothing; blocks::Tuple = (),
                               kc::Option{<:ScaleCeiling} = nothing)

@@ -50,13 +50,14 @@ function UniverseAxes(ax::UniverseAxes, ::Val{:factor})
 end
 """
     assert_universe_axis_order(est::Union{AbstractEstimator, AbstractAlgorithm}, rd::ReturnsResult) -> Nothing
+    assert_universe_axis_order(est::Union{AbstractEstimator, AbstractAlgorithm}, rd::Nothing) -> Nothing
     assert_universe_axis_order(sets::UniverseSets, ax::UniverseAxes) -> Nothing
 
 Assert that every [`UniverseSets`](@ref) on the asset axis of `rd` names the columns of `rd`, name for name and in order.
 
 A name in `sets.dict[sets.xkey]` resolves to its position in that list, and the position indexes a column of the returns matrix. Nothing else ties the two lists. If they differ in order, a view, a bound or a group binds the wrong asset, and the fit still runs. If `sets` holds a name that `rd` does not have, the fit runs too. This function turns that silent wrong answer into an error.
 
-The estimator method walks the tree of `est` and checks each universe that it finds. The walk follows the fields that [`asset_axis_fields`](@ref) names, because a universe in such a field names the columns of `rd`. A prior that fits a child on the factor returns names that child in [`factor_axis_fields`](@ref), and the walk checks the universes of the child against `rd.nf`. The walk stops at these values:
+A call with no returns data, `rd = nothing`, has no columns to name, so it checks nothing. A solve on a precomputed prior is the case. The estimator method walks the tree of `est` and checks each universe that it finds. The walk follows the fields that [`asset_axis_fields`](@ref) names, because a universe in such a field names the columns of `rd`. A prior that fits a child on the factor returns names that child in [`factor_axis_fields`](@ref), and the walk checks the universes of the child against `rd.nf`. The walk stops at these values:
 
   - A nested optimisation head, an [`OptimisationEstimator`](@ref). A meta-optimiser gives each inner head returns data of its own, and the head checks its tree against that data at its own entry.
   - A [`TimeDependent`](@ref) schedule. Its entries resolve at each fold, against the universe of that fold.
@@ -111,6 +112,10 @@ ERROR: ArgumentError: the asset universe declared under key `nx` does not descri
 function assert_universe_axis_order(est::Union{AbstractEstimator, AbstractAlgorithm},
                                     rd::ReturnsResult)
     universe_axis_children!(IdSet{UniverseSets}(), est, UniverseAxes(rd))
+    return nothing
+end
+function assert_universe_axis_order(::Union{AbstractEstimator, AbstractAlgorithm},
+                                    ::Nothing)
     return nothing
 end
 function assert_universe_axis_order(sets::UniverseSets, ax::UniverseAxes)

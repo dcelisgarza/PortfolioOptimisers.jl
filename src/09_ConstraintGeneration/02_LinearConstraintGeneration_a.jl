@@ -892,16 +892,17 @@ end
 """
     non_investable_names(nx::Nothing, imsk::BitVector) -> VecStr
     non_investable_names(nx::VecStr, imsk::BitVector) -> VecStr
+    non_investable_names(rd::ReturnsResult, imsk::BitVector) -> VecStr
 
 Read the names the Investable Mask leaves out, in the order the complement of the mask visits them.
 
 The order matters. A liquidation charge is sliced by index to the complement of the mask, and the rate that prices it resolves against these names by position, so both must walk the complement in one order. This function indexes `nx` with `.!imsk`, which is ascending, and [`port_opt_view`](@ref)`(::Fees, i, X)` takes the complement of `i` over the width of `X`, which is also ascending.
 
-Returns data with no names gives an empty vector and does not throw. The axis is a list of names, so a problem with no names has no Non-Investable Axis and no name-keyed constraint to resolve against it.
+Returns data `rd` give the names `rd.nx`. No returns data (`nothing`) and returns data with no names give an empty vector and do not throw. The axis is a list of names, so a problem with no names has no Non-Investable Axis and no name-keyed constraint to resolve against it.
 
 # Arguments
 
-  - `nx`: The asset names of the *unreduced* returns data, or `nothing`.
+  - `nx`: The asset names of the *unreduced* returns data, the *unreduced* returns data `rd` that hold them, or `nothing`.
   - $(arg_dict[:imsk])
 
 # Returns
@@ -921,6 +922,9 @@ function non_investable_names(::Nothing, ::BitVector)::VecStr
 end
 function non_investable_names(nx::VecStr, imsk::BitVector)::VecStr
     return nx[.!imsk]
+end
+function non_investable_names(rd::ReturnsResult, imsk::BitVector)::VecStr
+    return non_investable_names(rd.nx, imsk)
 end
 """
     record_non_investable_drop!(ledger::Nothing, what::AbstractString) -> Nothing

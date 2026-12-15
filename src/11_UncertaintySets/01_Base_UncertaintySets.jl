@@ -533,6 +533,7 @@ function expand_investable_ucs(set::AbstractUncertaintySetResult, ::Nothing,
 end
 """
     ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; dims::Int = 1)
+    ucs(uc::AbstractUncertaintySetEstimator, rd::Nothing; dims::Int = 1)
 
 Fits the two uncertainty sets in one call from an estimator and a [`ReturnsResult`](@ref).
 
@@ -555,7 +556,7 @@ The method reads the fields of the container and calls the matrix method. The ma
 
 # Validation
 
-  - `!isnothing(rd.X)`, else an `IsNothingError`.
+  - `rd` is not `nothing`, and `!isnothing(rd.X)`, else an `IsNothingError`.
   - The rules of [`benchmark_relative_returns`](@ref).
   - If `needs_factor_returns(uc.pe) === true`, then `!isnothing(rd.F)`, else an `IsNothingError`.
 
@@ -578,8 +579,12 @@ function ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; dims::Int =
     return ucs(uc, benchmark_relative_returns(rd, x_src), rd.F; iv = rd.iv, ivpa = rd.ivpa,
                dims = 1)
 end
+function ucs(::AbstractUncertaintySetEstimator, ::Nothing; dims::Int = 1)
+    return throw(IsNothingError("the uncertainty set fits its prior on the returns data, and the call holds no returns data (`rd = nothing`). Pass the returns data, or give the set `pe = nothing` and call it with a prior result."))
+end
 """
     mu_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; dims::Int = 1)
+    mu_ucs(uc::AbstractUncertaintySetEstimator, rd::Nothing; dims::Int = 1)
 
 Fits the uncertainty set of the mean from an estimator and a [`ReturnsResult`](@ref).
 
@@ -602,7 +607,7 @@ The method reads the fields of the container and calls the matrix method. A call
 
 # Validation
 
-  - `!isnothing(rd.X)`, else an `IsNothingError`.
+  - `rd` is not `nothing`, and `!isnothing(rd.X)`, else an `IsNothingError`.
   - The rules of [`benchmark_relative_returns`](@ref).
   - If `needs_factor_returns(uc.pe) === true`, then `!isnothing(rd.F)`, else an `IsNothingError`.
 
@@ -625,8 +630,12 @@ function mu_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; dims::In
     return mu_ucs(uc, benchmark_relative_returns(rd, x_src), rd.F; iv = rd.iv,
                   ivpa = rd.ivpa, dims = 1)
 end
+function mu_ucs(::AbstractUncertaintySetEstimator, ::Nothing; dims::Int = 1)
+    return throw(IsNothingError("the uncertainty set fits its prior on the returns data, and the call holds no returns data (`rd = nothing`). Pass the returns data, or give the set `pe = nothing` and call it with a prior result."))
+end
 """
     sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; dims::Int = 1)
+    sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::Nothing; dims::Int = 1)
 
 Fits the uncertainty set of the covariance from an estimator and a [`ReturnsResult`](@ref).
 
@@ -649,7 +658,7 @@ The method reads the fields of the container and calls the matrix method. An est
 
 # Validation
 
-  - `!isnothing(rd.X)`, else an `IsNothingError`.
+  - `rd` is not `nothing`, and `!isnothing(rd.X)`, else an `IsNothingError`.
   - The rules of [`benchmark_relative_returns`](@ref).
   - If `needs_factor_returns(uc.pe) === true`, then `!isnothing(rd.F)`, else an `IsNothingError`.
 
@@ -671,6 +680,9 @@ function sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; dims:
     uc, rd = shared_series_fit(uc, rd, x_src, reads_factor_returns(uc.pe))
     return sigma_ucs(uc, benchmark_relative_returns(rd, x_src), rd.F; iv = rd.iv,
                      ivpa = rd.ivpa, dims = 1)
+end
+function sigma_ucs(::AbstractUncertaintySetEstimator, ::Nothing; dims::Int = 1)
+    return throw(IsNothingError("the uncertainty set fits its prior on the returns data, and the call holds no returns data (`rd = nothing`). Pass the returns data, or give the set `pe = nothing` and call it with a prior result."))
 end
 """
     obs_weights_view(uc::AbstractUncertaintySetEstimator, i)
@@ -848,7 +860,7 @@ function ucs_prior(::Nothing, ::MatNum, ::Option{<:MatNum} = nothing; kwargs...)
     return throw(ArgumentError("this uncertainty set holds no prior estimator of its own (`pe = nothing`), so it is calibrated on a prior result it is handed and cannot be fitted from returns data. Call `ucs(ue, pr)`, `mu_ucs(ue, pr)` or `sigma_ucs(ue, pr)` with the fitted prior, or set `pe` to fit one from the returns."))
 end
 """
-    ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult, pr::AbstractPriorResult)
+    ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult)
 
 Fits the two uncertainty sets from an estimator, the returns data **and** the Prior Result that the optimisation solves on.
 
@@ -865,7 +877,7 @@ On the first row, the method drops the prior and does not check it. An estimator
 # Arguments
 
   - `uc`: Uncertainty set estimator, built pair, or `nothing`.
-  - `rd`: [`ReturnsResult`](@ref). An estimator with its own `pe` reads it under the source that its `pe` states. An estimator that reads a Prior Result drops it, and reads `pr`, which is already in the frame of the fit of the prior.
+  - `rd`: [`ReturnsResult`](@ref), or `nothing` when the call holds no returns data. An estimator with its own `pe` reads it under the source that its `pe` states, and refuses `nothing`. An estimator that reads a Prior Result drops it, and reads `pr`, which is already in the frame of the fit of the prior.
   - `pr`: [`AbstractPriorResult`](@ref). An estimator that reads a Prior Result reads it, and an estimator with its own `pe` drops it.
 
 # Returns
@@ -879,7 +891,7 @@ On the first row, the method drops the prior and does not check it. An estimator
   - [`reads_prior_result`](@ref)
   - [`AbstractPriorUncertaintySetEstimator`](@ref)
 """
-function ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult,
+function ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult},
              pr::AbstractPriorResult)
     return if reads_prior_result(uc)
         ucs(uc, pr; rd = rd)
@@ -888,7 +900,7 @@ function ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult,
     end
 end
 """
-    mu_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult, pr::AbstractPriorResult)
+    mu_ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult)
 
 Fits the uncertainty set of the mean from an estimator, the returns data **and** the Prior Result that the optimisation solves on.
 
@@ -897,7 +909,7 @@ Fits the uncertainty set of the mean from an estimator, the returns data **and**
 # Arguments
 
   - `uc`: Uncertainty set estimator, built set, or `nothing`.
-  - `rd`: [`ReturnsResult`](@ref). An estimator with its own `pe` reads it under the source that its `pe` states. An estimator that reads a Prior Result drops it, and reads `pr`, which is already in the frame of the fit of the prior.
+  - `rd`: [`ReturnsResult`](@ref), or `nothing` when the call holds no returns data. An estimator with its own `pe` reads it under the source that its `pe` states, and refuses `nothing`. An estimator that reads a Prior Result drops it, and reads `pr`, which is already in the frame of the fit of the prior.
   - `pr`: [`AbstractPriorResult`](@ref). An estimator that reads a Prior Result reads it, and an estimator with its own `pe` drops it.
 
 # Returns
@@ -911,7 +923,7 @@ Fits the uncertainty set of the mean from an estimator, the returns data **and**
   - [`reads_prior_result`](@ref)
   - [`AbstractPriorUncertaintySetEstimator`](@ref)
 """
-function mu_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult,
+function mu_ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult},
                 pr::AbstractPriorResult)
     return if reads_prior_result(uc)
         mu_ucs(uc, pr; rd = rd)
@@ -920,7 +932,7 @@ function mu_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult,
     end
 end
 """
-    sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult, pr::AbstractPriorResult)
+    sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult)
 
 Fits the uncertainty set of the covariance from an estimator, the returns data **and** the Prior Result that the optimisation solves on.
 
@@ -929,7 +941,7 @@ Fits the uncertainty set of the covariance from an estimator, the returns data *
 # Arguments
 
   - `uc`: Uncertainty set estimator, built set, or `nothing`.
-  - `rd`: [`ReturnsResult`](@ref). An estimator with its own `pe` reads it under the source that its `pe` states. An estimator that reads a Prior Result drops it, and reads `pr`, which is already in the frame of the fit of the prior.
+  - `rd`: [`ReturnsResult`](@ref), or `nothing` when the call holds no returns data. An estimator with its own `pe` reads it under the source that its `pe` states, and refuses `nothing`. An estimator that reads a Prior Result drops it, and reads `pr`, which is already in the frame of the fit of the prior.
   - `pr`: [`AbstractPriorResult`](@ref). An estimator that reads a Prior Result reads it, and an estimator with its own `pe` drops it.
 
 # Returns
@@ -943,7 +955,7 @@ Fits the uncertainty set of the covariance from an estimator, the returns data *
   - [`reads_prior_result`](@ref)
   - [`AbstractPriorUncertaintySetEstimator`](@ref)
 """
-function sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult,
+function sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult},
                    pr::AbstractPriorResult)
     return if reads_prior_result(uc)
         sigma_ucs(uc, pr; rd = rd)

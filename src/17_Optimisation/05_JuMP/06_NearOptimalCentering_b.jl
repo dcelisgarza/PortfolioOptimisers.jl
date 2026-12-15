@@ -193,7 +193,8 @@ phylogeny argument is `nothing` because the variant applies no phylogeny constra
 function assemble_near_optimal_centering_model!(::UnconstrainedNearOptimalCentering,
                                                 model::JuMP.Model,
                                                 noc::NearOptimalCentering,
-                                                setup::NearOptimalSetup, rd::ReturnsResult;
+                                                setup::NearOptimalSetup,
+                                                rd::Option{<:ReturnsResult};
                                                 blocks::Tuple = ())
     (; r, opt, attrs) = setup
     # The centring solve keeps the bounds and the budgets of each block and no other row of
@@ -212,7 +213,8 @@ end
 function assemble_near_optimal_centering_model!(::ConstrainedNearOptimalCentering,
                                                 model::JuMP.Model,
                                                 noc::NearOptimalCentering,
-                                                setup::NearOptimalSetup, rd::ReturnsResult;
+                                                setup::NearOptimalSetup,
+                                                rd::Option{<:ReturnsResult};
                                                 blocks::Tuple = ())
     (; r, opt, attrs) = setup
     assemble_jump_model!(model, noc, opt, attrs, rd, r; blocks = blocks)
@@ -296,7 +298,7 @@ function solve_near_optimal_centering!(::ConstrainedNearOptimalCentering, model:
                       Val(shared_has(model, :risk_frontier)))
 end
 """
-    _optimise(noc::NearOptimalCentering, rd::ReturnsResult = ReturnsResult();
+    _optimise(noc::NearOptimalCentering, rd::Option{<:ReturnsResult} = nothing;
               str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
               kwargs...) -> NearOptimalCenteringResult
 
@@ -337,7 +339,7 @@ Build the model of a [`NearOptimalCentering`](@ref), solve it, and return its re
   - [`solve_near_optimal_centering!`](@ref)
   - [`NearOptimalCenteringResult`](@ref)
 """
-function _optimise(noc::NearOptimalCentering, rd::ReturnsResult = ReturnsResult();
+function _optimise(noc::NearOptimalCentering, rd::Option{<:ReturnsResult} = nothing;
                    str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
                    kwargs...)
     noc = reset_time_dependent_estimator(noc)

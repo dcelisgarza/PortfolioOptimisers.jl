@@ -187,12 +187,15 @@ end
     res_no = optimise(frc, ReturnsResult())
     @test isa(res_no.retcode, OptimisationSuccess)
     @test res_rd.w ≈ res_no.w
+    # No returns data is `nothing` (#2823): the call with none solves to the same weights.
+    @test optimise(frc).w ≈ res_rd.w
 
     # A prior that carries no factor block still needs the data.
     frc_e = FactorRiskContribution(; r = Variance(), obj = MinimumRisk(),
                                    opt = JuMPOptimiser(; pe = prE, slv = slv),
                                    sets = UniverseSets(; dict = Dict("nx" => rd.nf)))
     @test_throws IsNothingError optimise(frc_e, ReturnsResult())
+    @test_throws IsNothingError optimise(frc_e)
 end
 
 @testset "A semidefinite factor phylogeny reads the marks of the assembled model" begin

@@ -686,7 +686,7 @@ function NearOptimalSetup(; w_opt::VecNum_VecVecNum, rk_opt::Union{Number, VecNu
                             w_opt_retcode, w_max_retcode)
 end
 """
-    near_optimal_centering_setup(noc::NearOptimalCentering, rd::ReturnsResult;
+    near_optimal_centering_setup(noc::NearOptimalCentering, rd::Option{<:ReturnsResult};
                                  blocks::Tuple = (), kwargs...)
 
 Solve the anchors of [`NearOptimalCentering`](@ref), and compute the bounds of its near optimal region.
@@ -718,8 +718,9 @@ Solve the anchors of [`NearOptimalCentering`](@ref), and compute the bounds of i
   - [`NearOptimalSetup`](@ref)
   - [`near_optimal_centering_risks`](@ref)
 """
-function near_optimal_centering_setup(noc::NearOptimalCentering, rd::ReturnsResult;
-                                      blocks::Tuple = (), kwargs...)
+function near_optimal_centering_setup(noc::NearOptimalCentering,
+                                      rd::Option{<:ReturnsResult}; blocks::Tuple = (),
+                                      kwargs...)
     w_min = noc.w_min
     w_opt = noc.w_opt
     w_max = noc.w_max
@@ -869,8 +870,8 @@ of term ``i`` depends on the `scale` of the other terms, and it can be below the
   - [`compute_ret_lbs`](@ref)
 """
 function return_term_ends(swept::VecInt, ret::JRE_VecJRE, nb_r, nb_opt::JuMPOptimiser,
-                          rd::ReturnsResult, pr::AbstractPriorResult, fees::Option{<:Fees},
-                          w_min::VecNum, w_ini; blocks::Tuple = ())
+                          rd::Option{<:ReturnsResult}, pr::AbstractPriorResult,
+                          fees::Option{<:Fees}, w_min::VecNum, w_ini; blocks::Tuple = ())
     ends = Pair{Int, Tuple{Number, Number}}[]
     for i in swept
         rt = return_term(ret, i)

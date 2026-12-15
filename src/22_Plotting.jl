@@ -368,7 +368,7 @@ function plot_risk_contribution end
         X::MatNum_Pr,
         fees::Option{<:Fees} = nothing;
         re::RegE_Reg = StepwiseRegression(),
-        rd::ReturnsResult = ReturnsResult(),
+        rd::Option{<:ReturnsResult} = nothing,
         nf::Option{<:AbstractVector} = nothing,
         delta::Number = 1e-6,
         N::Option{<:Number} = nothing,
@@ -2802,7 +2802,7 @@ function plot_idio_vol_residual_dependence end
     plot_attribution_vol_contrib(
         fa::FactorAttributionResult;
         by_family::Bool = false,
-        rd::ReturnsResult = ReturnsResult(),
+        rd::Option{<:ReturnsResult} = nothing,
         nf::Option{<:AbstractVector} = nothing,
         N::Option{<:Number} = nothing,
         kwargs...
@@ -2842,7 +2842,7 @@ function plot_attribution_vol_contrib end
     plot_attribution_mu_contrib(
         fa::FactorAttributionResult;
         by_family::Bool = false,
-        rd::ReturnsResult = ReturnsResult(),
+        rd::Option{<:ReturnsResult} = nothing,
         nf::Option{<:AbstractVector} = nothing,
         N::Option{<:Number} = nothing,
         z::Number = 1.96,
@@ -2885,7 +2885,7 @@ function plot_attribution_mu_contrib end
     plot_attribution_exposure(
         fa::FactorAttributionResult;
         by_family::Bool = false,
-        rd::ReturnsResult = ReturnsResult(),
+        rd::Option{<:ReturnsResult} = nothing,
         nf::Option{<:AbstractVector} = nothing,
         N::Option{<:Number} = nothing,
         kwargs...
@@ -2925,7 +2925,7 @@ function plot_attribution_exposure end
     plot_attribution_mu_vs_vol(
         fa::FactorAttributionResult;
         by_family::Bool = false,
-        rd::ReturnsResult = ReturnsResult(),
+        rd::Option{<:ReturnsResult} = nothing,
         nf::Option{<:AbstractVector} = nothing,
         N::Option{<:Number} = nothing,
         kwargs...
@@ -2966,7 +2966,7 @@ function plot_attribution_mu_vs_vol end
 ## Internal helpers (no Plots.jl dependency)
 ## ────────────────────────────────────────────────────────────────────────────
 """
-    attribution_plot_axis(fa::FactorAttributionResult, by_family::Bool, rd::ReturnsResult,
+    attribution_plot_axis(fa::FactorAttributionResult, by_family::Bool, rd::Option{<:ReturnsResult},
                           nf::Option{<:AbstractVector})
 
 Return the axis of a [`FactorAttributionResult`](@ref) a plot draws, and the labels of its rows.
@@ -2977,7 +2977,7 @@ The four attribution plots share one choice: the factor axis or the family axis,
 
   - `fa`: Factor attribution result.
   - `by_family`: Whether to draw the family axis rather than the factor axis.
-  - `rd`: Returns result that gives the factor names through `rd.nf`. It has no effect on the family axis.
+  - `rd`: Returns result that gives the factor names through `rd.nf`, or `nothing`. It has no effect on the family axis.
   - `nf`: Factor names. They replace `rd.nf` when given, and they have no effect on the family axis. Nothing checks that they count the rows.
 
 # Validation
@@ -2997,14 +2997,14 @@ The four attribution plots share one choice: the factor axis or the family axis,
   - [`plot_attribution_mu_vs_vol`](@ref)
 """
 function attribution_plot_axis(fa::FactorAttributionResult, by_family::Bool,
-                               rd::ReturnsResult, nf::Option{<:AbstractVector})
+                               rd::Option{<:ReturnsResult}, nf::Option{<:AbstractVector})
     if by_family
         @argcheck(!isnothing(fa.fmbd),
                   ArgumentError("this attribution has no family axis: the factor model block it decomposes names no factor family, so `fa.fmbd` is nothing. Fit the prior with families, or plot the factor axis"))
         return fa.fmbd, fa.fmbd.labels
     end
     K = length(fa.fbd.vol_contrib)
-    labels = !isnothing(nf) ? nf : !isnothing(rd.nf) ? rd.nf : 1:K
+    labels = !isnothing(nf) ? nf : !isnothing(rd) && !isnothing(rd.nf) ? rd.nf : 1:K
     return fa.fbd, labels
 end
 """

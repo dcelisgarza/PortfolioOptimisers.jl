@@ -573,7 +573,7 @@ function herc_cluster_risk(sca::Option{<:Scalariser}, rs::VecOptRM, rkus::VecVec
 end
 """
     herc_risk(hec::HierarchicalEqualRiskContribution, pr::AbstractPriorResult,
-              cls::VecVecInt, fees::Option{<:Fees}, rd::ReturnsResult) -> Tuple
+              cls::VecVecInt, fees::Option{<:Fees}, rd::Option{<:ReturnsResult}) -> Tuple
 
 Compute the shares inside each cluster and the risk of each cluster that HERC allocates with.
 
@@ -604,7 +604,7 @@ Compute the shares inside each cluster and the risk of each cluster that HERC al
   - [`herc_unitary_risks`](@ref)
 """
 function herc_risk(hec::HierarchicalEqualRiskContribution, pr::AbstractPriorResult,
-                   cls::VecVecInt, fees::Option{<:Fees}, rd::ReturnsResult)
+                   cls::VecVecInt, fees::Option{<:Fees}, rd::Option{<:ReturnsResult})
     X = pr.X
     ri = resolve_ucs_measure(hec.ri, pr, hec.opt.slv, rd)
     riku = herc_unitary_risks(ri, X, fees)
@@ -657,7 +657,7 @@ Run the Hierarchical Equal Risk Contribution optimisation.
   - [`optimise`](@ref)
 """
 function _optimise(hec::HierarchicalEqualRiskContribution,
-                   rd::ReturnsResult = ReturnsResult(); rmsk::Option{BitVector} = nothing,
+                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
                    kwargs...)
     hec = reset_time_dependent_estimator(hec)
     pr = prior(hec.opt.pe, rd)
@@ -697,7 +697,8 @@ function _optimise(hec::HierarchicalEqualRiskContribution,
     N = size(X, 2)
     # A distance reader that refuses an asset the prior kept raises before it clusters. Fit
     # again from the same prior result, without that asset (`distance_reader_refusal_mask`).
-    clr = distance_reader_call(clusterise, hec.cle, pr; rd = rd, iv = rd.iv, ivpa = rd.ivpa)
+    clr = distance_reader_call(clusterise, hec.cle, pr; rd = rd,
+                               implied_volatility_kwargs(rd)...)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, hec.opt.strict)
     if clr isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = clr isa DistanceReaderRefusalError ? clr : rwf

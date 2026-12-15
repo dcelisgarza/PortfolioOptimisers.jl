@@ -142,27 +142,27 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
   - [`announce_non_investable`](@ref)
 """
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                              rd::ReturnsResult, ::Nothing)
+                              rd::Option{<:ReturnsResult}, ::Nothing)
     assert_universe_axis_order(opt, rd)
     return nothing, pr, opt, rd
 end
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                              rd::ReturnsResult, imsk::BitVector)
+                              rd::Option{<:ReturnsResult}, imsk::BitVector)
     assert_universe_axis_order(opt, rd)
     idx = InvestableIndex(imsk)
     # Read the departed names before the view, declare them after it: the view drops the
     # Non-Investable Axis, so this function is the one place a name-keyed constraint stated
     # for an asset that left can still be resolved.
-    ni = non_investable_names(rd.nx, imsk)
+    ni = non_investable_names(rd, imsk)
     return imsk, port_opt_view(pr, idx.idx),
            non_investable_universe(port_opt_view(opt, idx, pr.X), ni),
            port_opt_view(rd, idx.idx)
 end
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                              rd::ReturnsResult)
+                              rd::Option{<:ReturnsResult})
     imsk = investable_mask(pr)
     if !isnothing(imsk)
-        announce_non_investable(non_investable_names(rd.nx, imsk))
+        announce_non_investable(non_investable_names(rd, imsk))
     end
     return investable_reduction(pr, opt, rd, imsk)
 end
@@ -232,14 +232,14 @@ A graph reader can also need more observations than the window holds, as a robus
   - [`distance_reader_refusal_mask`](@ref)
   - [`investable_reduction`](@ref)
 """
-function distance_reader_entry_mask(x, pr::AbstractPriorResult, rd::ReturnsResult,
+function distance_reader_entry_mask(x, pr::AbstractPriorResult, rd::Option{<:ReturnsResult},
                                     strict::Bool; rmsk::Option{BitVector} = nothing)
     imsk = if isnothing(rmsk)
         pmsk = investable_mask(pr)
         # The entry names the assets that the prior left out, and each rule below names the
         # assets that it drops with its own cause. A fit again names nothing again (#2710).
         if !isnothing(pmsk)
-            announce_non_investable(non_investable_names(rd.nx, pmsk))
+            announce_non_investable(non_investable_names(rd, pmsk))
         end
         graph_reader_mask(x, feature_readable_mask(x, pmsk, rd), pr, rd, strict)
     else

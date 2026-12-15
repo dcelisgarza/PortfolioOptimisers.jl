@@ -1117,7 +1117,7 @@ Where:
   - `loss::Bool`: `true` builds the range on the net portfolio returns, and `false` on their negation, as a range that is itself the gain tail of a range does (default: `true`).
   - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
-  - `rd::ReturnsResult`: The returns data of the optimisation, which the fit of an uncertainty set in a tail reads (default: an empty `ReturnsResult`).
+  - `rd::Option{<:ReturnsResult}`: The returns data of the optimisation, or `nothing` when it holds none (default: `nothing`). The fit of an uncertainty set in a tail reads it.
 
 # Returns
 
@@ -1139,7 +1139,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::RangeRiskMeasure,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""),
-                               rd::ReturnsResult = ReturnsResult(), kwargs...)
+                               rd::Option{<:ReturnsResult} = nothing, kwargs...)
     # A head fits the set of each measure that it holds once, but a tail is no field of every
     # range. So the range fits its tails here, and the owner of a sweep on a tail reads the
     # set that the rows of the tail state.

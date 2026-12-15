@@ -379,8 +379,8 @@ function investable_reduction(pr::AbstractPriorResult, w::Union{VecNum, VecVecNu
            investable_fees_view(fees, imsk, pr.X)
 end
 """
-    investable_returns_view(imsk::Nothing, rd::AbstractReturnsResult)
-    investable_returns_view(imsk::BitVector, rd::AbstractReturnsResult)
+    investable_returns_view(imsk::Nothing, rd::Option{<:AbstractReturnsResult})
+    investable_returns_view(imsk::BitVector, rd::Option{<:AbstractReturnsResult})
 
 Take the view of a returns result at the Investable Mask.
 
@@ -389,21 +389,21 @@ The pairing of [`investable_reduction`](@ref) with the returns data a value-leve
 # Arguments
 
   - `imsk`: The Investable Mask, or `nothing`.
-  - $(arg_dict[:rd])
+  - $(arg_dict[:rd]) Or `nothing` when the call holds no returns data.
 
 # Returns
 
-  - `rd::AbstractReturnsResult`: The returns result reduced to the investable assets, or unchanged.
+  - `rd::Option{<:AbstractReturnsResult}`: The returns result reduced to the investable assets, or unchanged. `nothing` stays `nothing`.
 
 # Related
 
   - [`investable_reduction`](@ref)
   - [`port_opt_view`](@ref)
 """
-function investable_returns_view(::Nothing, rd::AbstractReturnsResult)
+function investable_returns_view(::Nothing, rd::Option{<:AbstractReturnsResult})
     return rd
 end
-function investable_returns_view(imsk::BitVector, rd::AbstractReturnsResult)
+function investable_returns_view(imsk::BitVector, rd::Option{<:AbstractReturnsResult})
     return port_opt_view(rd, findall(imsk))
 end
 """

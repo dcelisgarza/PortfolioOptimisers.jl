@@ -1,0 +1,15 @@
+```@meta
+Description = "A solve on a precomputed prior holds no returns data as nothing, not as an empty ReturnsResult."
+```
+
+# [No returns data is `nothing`](@id migration-next-empty-returns-nothing)
+
+A solve on a precomputed prior holds no returns data. It held a `ReturnsResult()` whose every field is `nothing`, and now it holds `nothing`.
+
+- **The Resolved Constraint Block of a solve on a precomputed prior** holds `rd = nothing`, for example in `res.jr.jor.cbr.rd` of `optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pr)))`. Code that read a field of it, as `cbr.rd.X`, read `nothing` there. Test `isnothing(cbr.rd)` instead.
+- **`optimise(opt)` of an optimiser whose prior is a result** solves with `nothing` as its returns data, and `optimise(opt, nothing)` solves in the same way. `optimise(opt, ReturnsResult())` still solves.
+- **The keyword `rd` of `factor_risk_contribution`, of `plot_factor_risk_contribution` and of the four plots of a factor attribution** defaults to `nothing`, where it defaulted to `ReturnsResult()`. A call that passes either runs.
+
+## [Calls that now raise](@id migration-next-empty-returns-nothing-raises)
+
+- **`prior(pe, nothing)`, and `ucs`, `mu_ucs` and `sigma_ucs` of an estimator with `nothing` as the returns data,** raise an `IsNothingError` that says the fit needs returns data. They raised a `MethodError` before.

@@ -2371,6 +2371,21 @@ end
         @test cbr.lcsr.ineq.A == [1.0 1.0 0.0 0.0 0.0]
         @test (cbr.l2c, cbr.l1, cbr.card, cbr.xbgt) == (0.9, 0.1, 3, false)
         @test cbr.lt === cbe.lt && cbr.tn === cbe.tn
+        # A block on a precomputed prior holds no returns data: `nothing`, not a `ReturnsResult`
+        # whose every field is `nothing` (#2823).
+        cbp = PO.resolve_constraint_block(cbe, pr, nothing; slv = slv)
+        @test cbp.pr === pr && isnothing(cbp.rd)
+        @test cbp.lcsr.ineq.A == cbr.lcsr.ineq.A && cbp.lt === cbe.lt
+        jop = PO.resolve_jump_optimiser(JuMPOptimiser(; pe = pr, slv, sets, lcse = o.lcse),
+                                        nothing)
+        @test jop.cbr.pr === pr && isnothing(jop.cbr.rd)
+        mrp = optimise(MeanRisk(;
+                                opt = JuMPOptimiser(; pe = pr, slv = csl, sets,
+                                                    lcse = o.lcse)))
+        @test mrp.retcode isa OptimisationSuccess && isnothing(mrp.jr.jor.cbr.rd)
+        @test mrp.w ≈
+              optimise(MeanRisk(; opt = JuMPOptimiser(; slv = csl, sets, lcse = o.lcse)),
+                       rd).w
         # A block that skipped stage 1 is refused by the type of the Result.
         @test_throws TypeError PO.resolve_constraint_block(o.cbe, pr, rd; slv = slv)
         # A rule that gives a number out of range is refused at stage 2, where it resolves.

@@ -1335,7 +1335,7 @@ Recursive bisection splits the leaf order of the dendrogram, so that order is th
   - [`_optimise`](@ref)
 """
 function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any, <:Any},
-                   rd::ReturnsResult = ReturnsResult(); rmsk::Option{BitVector} = nothing,
+                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
                    kwargs...)
     sh = reset_time_dependent_estimator(sh)
     pr = prior(sh.opt.pe, rd)
@@ -1369,7 +1369,8 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any, <:Any
     # Recursive bisection splits the order of the seriation.
     # A distance reader that refuses an asset the prior kept raises before it orders. Fit
     # again from the same prior result, without that asset (`distance_reader_refusal_mask`).
-    ser = distance_reader_call(seriate, sh.ser, pr; rd = rd, iv = rd.iv, ivpa = rd.ivpa)
+    ser = distance_reader_call(seriate, sh.ser, pr; rd = rd,
+                               implied_volatility_kwargs(rd)...)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, sh.opt.strict)
     if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = ser isa DistanceReaderRefusalError ? ser : rwf
@@ -1434,7 +1435,7 @@ The denominator is the sum of the blended weights, because each ``\\boldsymbol{w
 """
 function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any,
                                                              <:AbstractVector},
-                   rd::ReturnsResult = ReturnsResult(); rmsk::Option{BitVector} = nothing,
+                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
                    kwargs...)
     sh = reset_time_dependent_estimator(sh)
     pr = prior(sh.opt.pe, rd)
@@ -1468,7 +1469,8 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any,
     # Recursive bisection splits the order of the seriation.
     # A distance reader that refuses an asset the prior kept raises before it orders. Fit
     # again from the same prior result, without that asset (`distance_reader_refusal_mask`).
-    ser = distance_reader_call(seriate, sh.ser, pr; rd = rd, iv = rd.iv, ivpa = rd.ivpa)
+    ser = distance_reader_call(seriate, sh.ser, pr; rd = rd,
+                               implied_volatility_kwargs(rd)...)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, sh.opt.strict)
     if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = ser isa DistanceReaderRefusalError ? ser : rwf

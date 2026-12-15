@@ -6,13 +6,13 @@
     batch_from_state(opt::FiniteAllocationOptimisationEstimator)
     batch_from_state(opt::OptimisationEstimator)
 
-Turns a folded optimiser into the batch call that reads it out, an estimator and a [`ReturnsResult`](@ref).
+Turns a folded optimiser into the batch call that reads it out, an estimator and a [`ReturnsResult`](@ref) or `nothing`.
 
 `optimise(opt)` with no returns rebuilds the `ReturnsResult` and calls the ordinary batch path, so no member above the prior needs a method of its own. The prior becomes `prior(pe)`, a prior result, which the batch path does not refit, so the solve reads the folded prior.
 
 The rebuilt `ReturnsResult` holds every observation that the step folded, and the folded prior drops the observations of a Shared Series gap, see [`shared_series_buffer`](@ref). The folded prior records the observations that it dropped in its `ss_gaps`, see [`shared_series_record`](@ref), so the function returns the whole `ReturnsResult`. The head then drops the marked observations itself, see [`prior_shared_series_rows`](@ref), and the prior and every reader that pairs its observations with the last observations of the returns data read the same observations, as in the batch fit. Each fallback receives the whole `ReturnsResult` and drops by its own rule, as in the batch fit. This function drops the context, because the estimator it returns is a batch configuration over the rebuilt `ReturnsResult`. It never writes the state, so two calls on one estimator give the same answer.
 
-The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `nothing` has taken no step, and [`batch_without_state`](@ref) answers for it. This function returns any other optimiser with an empty `ReturnsResult`, and its batch function decides whether it answers without returns. `optimise(opt)` with no returns does not reach this function for a [`PreviousWeights`](@ref), because that head has its own method of `optimise(opt)` with no data.
+The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `nothing` has taken no step, and [`batch_without_state`](@ref) answers for it. This function returns any other optimiser with `nothing` as its returns data. Its batch function decides whether it answers without returns. `optimise(opt)` with no returns does not reach this function for a [`PreviousWeights`](@ref), because that head has its own method of `optimise(opt)` with no data.
 
 # Algorithm
 
@@ -33,7 +33,7 @@ The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `
 
 # Returns
 
-  - `(opt, rd)::Tuple`: The batch estimator and the `ReturnsResult` to run it over.
+  - `(opt, rd)::Tuple`: The batch estimator and the `ReturnsResult` to run it over, or `nothing`.
 
 # Related
 
@@ -131,7 +131,7 @@ end
 
 Answers for an optimiser that has taken no step.
 
-An optimiser whose prior is already a result needs no returns to solve. This function returns it with an empty [`ReturnsResult`](@ref), which is the batch entry that `optimise(opt)` has always had. Any other optimiser has no state and no prior result to answer from, and this function refuses it with an `ArgumentError`. The message names the step that fills the state and the batch function that takes the returns.
+An optimiser whose prior is already a result needs no returns to solve. This function returns it with no returns data, `nothing`, and the batch function solves on the prior result alone. Any other optimiser has no state and no prior result to answer from, and this function refuses it with an `ArgumentError`. The message names the step that fills the state and the batch function that takes the returns.
 
 # Validation
 
@@ -143,7 +143,7 @@ An optimiser whose prior is already a result needs no returns to solve. This fun
   - [`partial_fit!`](@ref)
 """
 function batch_without_state(opt, ::AbstractPriorResult)
-    return opt, ReturnsResult()
+    return opt, nothing
 end
 function batch_without_state(opt, ::Any)
     return throw(ArgumentError("`optimise(opt)` with no returns reads the state the online step wrote, and this `$(typeof(opt).name.name)` has taken no step: its `cache` is `nothing`. Fold observations with `partial_fit!(opt, rd)` first, or pass the returns to `optimise(opt, rd)`."))
@@ -339,7 +339,7 @@ function batch_from_state(opt::FiniteAllocationOptimisationEstimator)
     return throw(ArgumentError("a `$(typeof(opt))` has no online step, so `optimise(opt)` with no returns has no state to read: a finite allocation reads no returns window. Allocate the result `res` of an optimiser with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))
 end
 function batch_from_state(opt::OptimisationEstimator)
-    return opt, ReturnsResult()
+    return opt, nothing
 end
 """
     optimise(opt::OptimisationEstimator; kwargs...)

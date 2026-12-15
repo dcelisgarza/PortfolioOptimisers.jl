@@ -95,6 +95,9 @@
         # A precomputed prior needs no returns, and it is refused at the external door.
         @test optimise(InverseVolatility(; pe = prx), ReturnsResult()).w ≈
               s2 .^ -0.5 / sum(s2 .^ -0.5)
+        @test optimise(InverseVolatility(; pe = prx)).w ≈ s2 .^ -0.5 / sum(s2 .^ -0.5)
+        @test optimise(InverseVolatility(; pe = prx), nothing).w ≈
+              s2 .^ -0.5 / sum(s2 .^ -0.5)
         @test_throws ArgumentError po.assert_external_optimiser(InverseVolatility(;
                                                                                   pe = prx))
         # A prior that states `x_src = ExcessSource()` fits on the returns in excess of the
@@ -206,6 +209,7 @@
         rn = optimise(PreviousWeights(), rdx)
         @test rn.retcode isa OptimisationFailure && all(isnan, rn.w)
         @test isnothing(optimise(PreviousWeights(), ReturnsResult()).w)
+        @test isnothing(optimise(PreviousWeights(), nothing).w)
         @test po.needs_previous_weights(PreviousWeights())
         @test po.factory(PreviousWeights(; fb = PreviousWeights()), wv).fb.w == wv
 

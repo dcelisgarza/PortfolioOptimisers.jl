@@ -229,11 +229,27 @@ end
 ## Factor risk contribution
 ## ────────────────────────────────────────────────────────────────────────────
 
+# The name of each bar of a factor risk contribution, for `K` columns of the loadings: the names
+# in `nf`, or else in `rd.nf`, when they count the `K` columns, and else the column numbers. The
+# last bar is the part of the weights with no exposure to any factor. A call with no returns
+# data, `rd = nothing`, has no names of its own.
+function frc_bar_names(K::Integer, nf::Option{<:AbstractVector},
+                       rd::Option{<:ReturnsResult})
+    rnf = isnothing(rd) ? nothing : rd.nf
+    names = if !isnothing(nf) && length(nf) == K
+        nf
+    elseif !isnothing(rnf) && length(rnf) == K
+        rnf
+    else
+        string.(1:K)
+    end
+    return [names; "Off-factor"]
+end
 function PortfolioOptimisers.plot_factor_risk_contribution(r::PortfolioOptimisers.BaseRM_VecBaseRM,
                                                            w::VecNum, X::MatNum_Pr,
                                                            fees::Option{<:Fees} = nothing;
                                                            re::RegE_Reg = StepwiseRegression(),
-                                                           rd::ReturnsResult = ReturnsResult(),
+                                                           rd::Option{<:ReturnsResult} = nothing,
                                                            nf::Option{<:AbstractVector} = nothing,
                                                            delta::Number = 1e-6,
                                                            N::Option{<:Number} = nothing,
@@ -254,14 +270,7 @@ function PortfolioOptimisers.plot_factor_risk_contribution(r::PortfolioOptimiser
     # not a regression intercept, so its bar is named for that. The names apply only when they
     # count the columns of the loadings: a dimension-reduction regression fits fewer columns
     # than there are factors, and its bars are numbered.
-    factor_names = if !isnothing(nf) && length(rc) == length(nf) + 1
-        nf
-    elseif !isnothing(rd.nf) && length(rc) == length(rd.nf) + 1
-        rd.nf
-    else
-        string.(1:(length(rc) - 1))
-    end
-    factor_names = [factor_names; "Off-factor"]
+    factor_names = frc_bar_names(length(rc) - 1, nf, rd)
     if percentage
         rc = rc / sum(rc)
     end

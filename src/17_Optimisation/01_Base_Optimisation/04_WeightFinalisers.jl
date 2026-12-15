@@ -626,7 +626,7 @@ function investable_finaliser(wf::WeightFinaliser, ::Any, ::Bool, ::Any, ::MatNu
 end
 """
     fit_finaliser_readers(wf::WeightFinaliser, pr, rd, strict::Bool) -> WeightFinaliser
-    fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult}, rd::ReturnsResult, strict::Bool) -> JuMPWeightFinaliser
+    fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult}, rd::Option{<:ReturnsResult}, strict::Bool) -> JuMPWeightFinaliser
 
 Fits the distance readers of a weight finaliser on the reduced prior and rows of its head.
 

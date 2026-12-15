@@ -1345,7 +1345,7 @@ Under a unit budget the lift of the objective has the corner `1`, so its worst c
 
   - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
-  - `rd::ReturnsResult`: The optimisation's returns, read by an estimator of the set (default: an empty `ReturnsResult`).
+  - `rd::Option{<:ReturnsResult}`: The returns of the optimisation, read by an estimator of the set, or `nothing` when the optimisation holds none (default: `nothing`).
   - `kwargs...`: The keywords of the caller that this method does not read, such as the side `loss` of a tail of a range.
 
 # Returns
@@ -1365,7 +1365,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::UncertaintySetVaria
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""),
-                               rd::ReturnsResult = ReturnsResult(), kwargs...)
+                               rd::Option{<:ReturnsResult} = nothing, kwargs...)
     mark_objective_variance!(model, prefix, term)
     sigma = nothing_scalar_array_selector(r.sigma, pr.sigma)
     # The prior travels beside the returns, because an `AbstractPriorUncertaintySetEstimator`
