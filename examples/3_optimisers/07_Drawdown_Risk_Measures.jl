@@ -63,9 +63,9 @@ opt = JuMPOptimiser(; pe = pr, slv = slv)
 ## 2. Minimising each drawdown measure
 
 [`MeanRisk`](@ref) accepts these measures with their defaults. Each constructor takes an optional
-`settings::RiskMeasureSettings`. `AverageDrawdown` and `ConditionalDrawdownatRisk` also take
-observation weights `w`, and `ConditionalDrawdownatRisk` takes `alpha`, the tail probability, which
-is 0.05 by default. We minimise each measure and print the weights.
+`settings::RiskMeasureSettings`. `AverageDrawdown`, `UlcerIndex` and `ConditionalDrawdownatRisk`
+also take observation weights `w`, and `MaximumDrawdown` takes none. `ConditionalDrawdownatRisk`
+takes `alpha`, the tail probability, which is 0.05 by default. We minimise each measure and print the weights.
 =#
 
 r_mdd = MaximumDrawdown()

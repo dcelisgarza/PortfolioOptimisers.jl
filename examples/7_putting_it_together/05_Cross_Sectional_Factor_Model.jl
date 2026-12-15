@@ -5,7 +5,7 @@ Description = "A cross-sectional factor model in PortfolioOptimisers.jl, end to 
 
 # [Cross-sectional factor model, end to end](@id example-cross-sectional-factor-model-end-to-end)
 
-Apart from the two pages after this one, every factor example on this site fits a factor model
+Apart from the three pages after this one, every factor example on this site fits a factor model
 through time. It regresses each asset's return series on a set of observed factor series, one
 regression per asset. This page
 fits one across the cross-section instead. At each observation it regresses that day's returns of
@@ -129,8 +129,9 @@ pretty_table(DataFrame("Assets" => N, "Observations" => T,
 ## 2. The prior
 
 You specify a [`CrossSectionalFactorPrior`](@ref) by its factor exposures, one per factor, each
-naming the family it belongs to. Four kinds ship. The list below names three, and the fit uses
-two of them, `OneHotExposure` and `CompositeExposure`.
+naming the family it belongs to. Six kinds ship: the three below, a [`DerivedExposure`](@ref), and
+the observed [`ObservedExposure`](@ref) and [`CurrencyExposure`](@ref). The fit uses two of the
+three below, `OneHotExposure` and `CompositeExposure`.
 
   - [`ConstantExposure`](@ref) is a column of ones, the market intercept. We use a
     [`CompositeExposure`](@ref) over [`ExpWeightedMarketBeta`](@ref) instead, so the market exposure is the
@@ -485,7 +486,9 @@ that is not a finite allocation. The fit needs nothing more, because an optimise
 solver. `nothing` uses the equal-weight book.
 
 The two rules also apply to different factor models. `ResidualInflation` needs the idiosyncratic
-variances in `rr.esigma`, and it raises an error on a factor model fitted without them.
+variances in `rr.esigma`, and it raises an error on a factor model fitted without them. It also
+needs the degrees of freedom behind them. It reads them from `rr.edof`, and it raises an error on a
+block that records none unless its own `dof` states them.
 `VarianceFraction` does not use them, but the set's default metric,
 [`InverseIdiosyncraticVarianceMetric`](@ref), inverts them and raises the same error. On such a
 model, give the set `metric = nothing` as well, which weighs every asset equally. The `q` of
