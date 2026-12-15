@@ -1,5 +1,5 @@
 ```@meta
-Description = "Relativistic X at Risk, private API of PortfolioOptimisers.jl: resolve_deferred_quantities, RRM, RRM_worst_case, RRM_model."
+Description = "Relativistic X at Risk, private API of PortfolioOptimisers.jl: resolve_deferred_quantities, RRM, RRM_worst_case, relativistic_rows, relativistic_level, …"
 ```
 
 # Relativistic X at Risk: private API
@@ -11,5 +11,16 @@ resolve_deferred_quantities(x::RelativisticDrawdownatRisk, pr::AbstractPriorResu
 resolve_deferred_quantities(x::RelativeRelativisticDrawdownatRisk, pr::AbstractPriorResult)
 RRM
 RRM_worst_case
-RRM_model
+relativistic_rows
+relativistic_level
+relativistic_log_ratio
+relativistic_shift
+relativistic_condition
+```
+
+## References
+
+```@bibliography
+Pages = [@__FILE__]
+Canonical = false
 ```

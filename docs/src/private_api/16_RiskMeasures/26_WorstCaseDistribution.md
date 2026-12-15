@@ -1,5 +1,5 @@
 ```@meta
-Description = "Worst-Case Distribution, private API of PortfolioOptimisers.jl: expand_positive_weight_rows, worst_loss_distribution, element_worst_case_distributions, …"
+Description = "Worst-Case Distribution, private API of PortfolioOptimisers.jl: expand_positive_weight_rows, worst_loss_distribution, positive_weight_losses, …"
 ```
 
 # Worst-Case Distribution: private API
@@ -7,6 +7,8 @@ Description = "Worst-Case Distribution, private API of PortfolioOptimisers.jl: e
 ```@docs
 expand_positive_weight_rows
 worst_loss_distribution
+positive_weight_losses
+worst_loss_probability
 element_worst_case_distributions
 worst_case_distribution
 worst_case_pair

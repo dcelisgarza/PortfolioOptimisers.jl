@@ -913,8 +913,8 @@ end
         # `NonOptimisationRiskRatio` and `ExpectedReturnRiskRatio`, in `expected_risk`,
         # `risk_contribution` and `risk_gradient` (#1918). Each ratio now decomposes onto the
         # measures that it wraps, and a vector side scalarises them. `g` is an independent
-        # central difference of `expected_risk`. The EVaR side is a solve, so the tolerances of
-        # its solver are tight enough that the difference converges at the step `h`.
+        # central difference of `expected_risk`. The EVaR side is an exact root, so the difference
+        # converges at the step `h`.
         prh = prior(HighOrderPriorEstimator(), _X607)
         w = _w607
         T = size(_X607, 1)
@@ -922,13 +922,8 @@ end
         e(i) = (1:5) .== i
         cdiff(r, fe) = [(expected_risk(r, w .+ h .* e(i), prh, fe) -
                          expected_risk(r, w .- h .* e(i), prh, fe)) / (2 * h) for i in 1:5]
-        slv = Solver(; solver = Clarabel.Optimizer,
-                     check_sol = (; allow_local = true, allow_almost = true),
-                     settings = Dict("verbose" => false, "tol_gap_abs" => 1e-12,
-                                     "tol_gap_rel" => 1e-12, "tol_feas" => 1e-12,
-                                     "max_iter" => 500))
         cv = ConditionalValueatRisk()
-        ev = EntropicValueatRisk(; slv = slv)
+        ev = EntropicValueatRisk()
         tr = WeightsTracking(; w = fill(0.2, 5))
         rs = (MeanReturnRiskRatio(; rk = cv),
               MeanReturnRiskRatio(; rk = [cv, ev], sca = MaximumScalariser(), rf = 1e-4),

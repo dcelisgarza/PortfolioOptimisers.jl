@@ -1,5 +1,5 @@
 ```@meta
-Description = "Entropic X at Risk, private API of PortfolioOptimisers.jl: ERM, ERM_worst_case, ERM_model."
+Description = "Entropic X at Risk, private API of PortfolioOptimisers.jl: ERM, ERM_worst_case, entropic_rows, entropic_condition."
 ```
 
 # Entropic X at Risk: private API
@@ -7,5 +7,13 @@ Description = "Entropic X at Risk, private API of PortfolioOptimisers.jl: ERM, E
 ```@docs
 ERM
 ERM_worst_case
-ERM_model
+entropic_rows
+entropic_condition
+```
+
+## References
+
+```@bibliography
+Pages = [@__FILE__]
+Canonical = false
 ```

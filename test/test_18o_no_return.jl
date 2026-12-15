@@ -1354,7 +1354,7 @@ end
 
     @testset "the gradient is that of the measure" begin
         r = factory(EntropicValueatRisk(), pr, slv)
-        q = po.ERM_worst_case(x, slv, 0.05)
+        q = po.ERM_worst_case(x, 0.05)
         @test isapprox(risk_gradient(r, w, pr), -transpose(X) * q; rtol = 1e-8)
         # A compounded drawdown is not homogeneous, so its contributions do not sum to its
         # risk. Its gradient is the expected loss under the Worst-Case Distribution of one
@@ -1375,11 +1375,10 @@ end
             J[t, :] .= dcp ./ peak .- (cp / peak^2) .* dpeak
         end
         dd = po.relative_drawdown_vec(x)
-        for (r, q) in
-            ((RelativeEntropicDrawdownatRisk(), po.ERM_worst_case(dd, slv, 0.05)),
-             (RelativeRelativisticDrawdownatRisk(), po.RRM_worst_case(dd, slv, 0.05, 0.3)),
-             (RelativePowerNormDrawdownatRisk(; alpha = 0.2, p = 1.5),
-              po.PRM_worst_case(dd, slv, 0.2, 1.5)))
+        for (r, q) in ((RelativeEntropicDrawdownatRisk(), po.ERM_worst_case(dd, 0.05)),
+                       (RelativeRelativisticDrawdownatRisk(), po.RRM_worst_case(dd, 0.05, 0.3)),
+                       (RelativePowerNormDrawdownatRisk(; alpha = 0.2, p = 1.5),
+                        po.PRM_worst_case(dd, 0.2, 1.5)))
             @test isapprox(risk_gradient(factory(r, pr, slv), w, pr), -transpose(J) * q;
                            rtol = 1e-6)
         end
@@ -1430,44 +1429,32 @@ end
     end
 
     @testset "the distribution of each programme" begin
-        for (q, v) in ((po.ERM_worst_case(x, slv, 0.05), po.ERM(x, slv, 0.05)),
-                       (po.RRM_worst_case(x, slv, 0.05, 0.3), po.RRM(x, slv, 0.05, 0.3)),
-                       (po.PRM_worst_case(x, slv, 0.2, 1.5), po.PRM(x, slv, 0.2, 1.5)))
+        for (q, v) in ((po.ERM_worst_case(x, 0.05), po.ERM(x, 0.05)),
+                       (po.RRM_worst_case(x, 0.05, 0.3), po.RRM(x, 0.05, 0.3)),
+                       (po.PRM_worst_case(x, 0.2, 1.5), po.PRM(x, 0.2, 1.5)))
             @test isapprox(sum(q), 1; rtol = 1e-6)
             @test isapprox(-dot(q, x), v; rtol = 1e-6)
         end
         # An observation of weight zero has no probability.
-        for (q, v) in ((po.ERM_worst_case(x, slv, 0.05, ow), po.ERM(x, slv, 0.05, ow)),
-                       (po.RRM_worst_case(x, slv, 0.05, 0.3, ow), po.RRM(x, slv, 0.05, 0.3, ow)),
-                       (po.PRM_worst_case(x, slv, 0.2, 1.5, ow), po.PRM(x, slv, 0.2, 1.5, ow)))
+        for (q, v) in ((po.ERM_worst_case(x, 0.05, ow), po.ERM(x, 0.05, ow)),
+                       (po.RRM_worst_case(x, 0.05, 0.3, ow), po.RRM(x, 0.05, 0.3, ow)),
+                       (po.PRM_worst_case(x, 0.2, 1.5, ow), po.PRM(x, 0.2, 1.5, ow)))
             @test length(q) == 200 && all(iszero, q[2:2:end])
             @test isapprox(-dot(q, x), v; rtol = 1e-6)
         end
         # Without a programme, the mass sits on the largest loss of positive weight, and a
         # tie shares it by weight.
-        @test po.ERM_worst_case(x, slv, 0, ow) == po.worst_loss_distribution(x, ow)
-        @test po.PRM_worst_case(x, slv) == po.worst_loss_distribution(x, nothing)
+        @test po.ERM_worst_case(x, 0, ow) == po.worst_loss_distribution(x, ow)
+        @test po.PRM_worst_case(x) == po.worst_loss_distribution(x, nothing)
         @test po.worst_loss_distribution([-0.1, 0.2, -0.1, 0.0], nothing) ==
               [0.5, 0, 0.5, 0]
         @test po.worst_loss_distribution([-0.1, 0.2, -0.1, -0.1], [1, 1, 3, 0]) ==
               [0.25, 0, 0.75, 0]
-        # A failed solve gives no distribution, so the contribution falls back to the
-        # finite difference of the measure itself.
-        bad = Solver(; solver = Clarabel.Optimizer,
-                     settings = Dict("verbose" => false, "max_iter" => 1))
-        @test isnothing(po.ERM_worst_case(x, bad, 0.05))
-        @test isnothing(po.RRM_worst_case(x, bad, 0.05, 0.3))
-        @test isnothing(po.PRM_worst_case(x, bad, 0.2, 1.5))
-        @test isnothing(po.worst_case_distribution(EntropicValueatRiskRange(; slv = bad),
-                                                   x))
         @test isnothing(po.worst_case_distribution(Variance(), x))
         @test isnothing(po.worst_case_distribution(Variance(; sigma = cov(X)), w, X,
                                                    nothing))
         # The route on the weights checks the slots as `expected_risk` does.
         @test_throws IsNothingError po.worst_case_distribution(Variance(), w, X, nothing)
-        @test_throws IsEmptyError po.ERM_worst_case(x, Solver[])
-        @test_throws IsEmptyError po.RRM_worst_case(x, Solver[])
-        @test_throws IsEmptyError po.PRM_worst_case(x, Solver[])
     end
 end
 

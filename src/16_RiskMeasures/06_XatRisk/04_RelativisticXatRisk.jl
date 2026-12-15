@@ -1,24 +1,21 @@
 """
-    RRM(x::VecNum, slv::Option{<:Slv_VecSlv}, alpha::Number = 0.05, kappa::Number = 0.3,
+    RRM(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
         w::Option{<:ObsWeights} = nothing) -> Number
 
-Compute the Relativistic Value-at-Risk of the returns `x` with a power-cone programme.
+Compute the Relativistic Value-at-Risk of the returns `x`, from the root of its optimality conditions.
 
-[`RelativisticValueatRisk`](@ref) states the measure, its Kaniadakis ball and its primal programme. Every call builds a new `JuMP` model. The primal and the dual programmes have the same optimal value, but a solver can stall on one of them and solve the other, so the dual programme is the fallback of the primal one.
-
-Both models hold the variables and the rows of the observations of positive weight only. An observation of weight zero has ``q_i = 0`` in the ball, so it does not change the optimum, but its rows make the programme harder to solve. The sample size ``T`` still counts every observation.
+[`RelativisticValueatRisk`](@ref) states the measure as the largest expected loss over a Kaniadakis ball. [`relativistic_rows`](@ref) finds the Worst-Case Distribution of the ball from the two multipliers of its optimality conditions, and the value is the expected loss under it. The function builds no model and calls no solver.
 
 # Algorithm
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
- 2. Check that `slv` is a solver, and not empty when it is a vector, with [`checked_kernel_solver`](@ref).
- 3. Build and solve the primal programme, or the dual programme when no solver solves the primal one, with [`RRM_model`](@ref).
- 4. When a solver solves one of them, return its objective value. Otherwise, return `NaN`.
+ 2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
+ 3. When `alpha` is at most `pl`, the ball holds the distribution of the largest loss, so return `l`.
+ 4. Otherwise, find the Worst-Case Distribution `q` with [`relativistic_rows`](@ref), and return the expected loss `dot(q, L)`.
 
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - $(arg_dict[:slv])
   - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `w`: Observation weights, or `nothing` for equal weights.
@@ -26,54 +23,50 @@ Both models hold the variables and the rows of the observations of positive weig
 # Validation
 
   - `w` passes [`checked_observation_weights`](@ref) against `x`. Otherwise that function raises its error.
-  - `slv` is not `nothing`, else [`IsNothingError`](@ref), and if `slv` is a `VecSlv`: `!isempty(slv)`, else `IsEmptyError`. See [`checked_kernel_solver`](@ref).
+
+The function does not check `alpha` or `kappa`. The constructors of the measures check them.
 
 # Returns
 
-  - The Relativistic Value-at-Risk of `x`, or `NaN` when no solver of `slv` solves either programme.
+  - The Relativistic Value-at-Risk of `x`.
 
 # Related
 
   - [`RelativisticValueatRisk`](@ref)
-  - [`RRM_model`](@ref)
+  - [`relativistic_rows`](@ref)
   - [`RRM_worst_case`](@ref)
   - [`ERM`](@ref)
   - [`kappa_log`](@ref)
-  - [`optimise_JuMP_model!`](@ref)
-  - [`Slv_VecSlv`](@ref)
+  - [`positive_weight_losses`](@ref)
 """
-function RRM(x::VecNum, slv::Option{<:Slv_VecSlv}, alpha::Number = 0.05,
-             kappa::Number = 0.3, w::Option{<:ObsWeights} = nothing)
+function RRM(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
+             w::Option{<:ObsWeights} = nothing)
     w = checked_observation_weights(w, x)
-    slv = checked_kernel_solver(slv, :RRM)
-    sol = RRM_model(x, slv, alpha, kappa, w)
-    if isnothing(sol)
-        return NaN
+    L, pr = positive_weight_losses(x, w)
+    l = maximum(L)
+    if alpha <= worst_loss_probability(L, pr, l)
+        return l
     end
-    model, _ = sol
-    return JuMP.objective_value(model)
+    return LinearAlgebra.dot(relativistic_rows(L, pr, alpha, kappa, length(x)), L)
 end
 """
-    RRM_worst_case(x::VecNum, slv::Option{<:Slv_VecSlv}, alpha::Number = 0.05, kappa::Number = 0.3,
-                   w::Option{<:ObsWeights} = nothing) -> Option{<:VecNum}
+    RRM_worst_case(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
+                   w::Option{<:ObsWeights} = nothing) -> VecNum
 
-Compute the Worst-Case Distribution of the Relativistic Value-at-Risk of the returns `x`, from the programmes of [`RRM_model`](@ref).
+Compute the Worst-Case Distribution of the Relativistic Value-at-Risk of the returns `x`, from the root of its optimality conditions.
 
-The Relativistic Value-at-Risk is the largest expected loss over a Kaniadakis ball, and the Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the ball that reaches it. So the expected loss under ``\\boldsymbol{q}`` equals the value of [`RRM`](@ref), to the tolerance of the solver, and ``-\\boldsymbol{q}`` is the gradient of that value with respect to `x`. [`risk_contribution`](@ref) and [`risk_gradient`](@ref) read it through [`worst_case_distribution`](@ref). [`RRM`](@ref) does not compute it, so a call of [`expected_risk`](@ref) does not pay for it.
+The Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the Kaniadakis ball of [`RelativisticValueatRisk`](@ref) that reaches its largest expected loss. The expected loss under ``\\boldsymbol{q}`` is then the value of [`RRM`](@ref), and ``-\\boldsymbol{q}`` is the gradient of that value with respect to `x`. [`risk_contribution`](@ref) and [`risk_gradient`](@ref) read it through [`worst_case_distribution`](@ref).
 
 # Algorithm
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
- 2. Check that `slv` is a solver, and not empty when it is a vector, with [`checked_kernel_solver`](@ref).
- 3. Build and solve the programmes with [`RRM_model`](@ref). When no solver solves it, return `nothing`.
- 4. When the solved model is the primal one, negate the dual of each row of `rrm_loss`. When the solver gives no dual, return `nothing`.
- 5. When the solved model is the dual one, take the value of its variable `z`.
- 6. Expand the result to `T` entries with [`expand_positive_weight_rows`](@ref).
+ 2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
+ 3. When `alpha` is at most `pl`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref).
+ 4. Otherwise, find the distribution on the observations of positive weight with [`relativistic_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
 
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - $(arg_dict[:slv])
   - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `w`: Observation weights, or `nothing` for equal weights.
@@ -81,188 +74,234 @@ The Relativistic Value-at-Risk is the largest expected loss over a Kaniadakis ba
 # Validation
 
   - `w` passes [`checked_observation_weights`](@ref) against `x`. Otherwise that function raises its error.
-  - `slv` is not `nothing`, else [`IsNothingError`](@ref), and if `slv` is a `VecSlv`: `!isempty(slv)`, else `IsEmptyError`. See [`checked_kernel_solver`](@ref).
 
 # Returns
 
   - `q::VecNum`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero.
-  - `nothing`: When no solver of `slv` solves either programme, or the solver of the primal programme gives no dual.
 
 # Related
 
   - [`RRM`](@ref)
-  - [`RRM_model`](@ref)
+  - [`relativistic_rows`](@ref)
   - [`ERM_worst_case`](@ref)
   - [`worst_case_distribution`](@ref)
 """
-function RRM_worst_case(x::VecNum, slv::Option{<:Slv_VecSlv}, alpha::Number = 0.05,
-                        kappa::Number = 0.3, w::Option{<:ObsWeights} = nothing)
+function RRM_worst_case(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
+                        w::Option{<:ObsWeights} = nothing)
     w = checked_observation_weights(w, x)
-    slv = checked_kernel_solver(slv, :RRM_worst_case)
-    sol = RRM_model(x, slv, alpha, kappa, w)
-    if isnothing(sol) || last(sol) && !JuMP.has_duals(first(sol))
-        return nothing
+    L, pr = positive_weight_losses(x, w)
+    if alpha <= worst_loss_probability(L, pr, maximum(L))
+        return worst_loss_distribution(x, w)
     end
-    model, primal = sol
-    qr = primal ? .-JuMP.dual.(model[:rrm_loss]) : JuMP.value.(model[:z])
-    return expand_positive_weight_rows(qr, positive_weight_rows(w, length(x)), length(x))
+    T = length(x)
+    return expand_positive_weight_rows(relativistic_rows(L, pr, alpha, kappa, T),
+                                       positive_weight_rows(w, T), T)
 end
 """
-    RRM_model(x::VecNum, slv::Slv_VecSlv, alpha::Number, kappa::Number,
-              w::Option{<:VecNum}) -> Option{<:Tuple{JuMP.Model, Bool}}
+    relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Integer)
+        -> VecNum
 
-Build the primal programme below in a new model and solve it, and build and solve the dual programme when no solver solves the primal one.
+Find the root of the optimality conditions of the Relativistic Value-at-Risk, and return the Worst-Case Distribution at the root.
 
-[`RRM`](@ref) reads the objective value of the solved model, and [`RRM_worst_case`](@ref) reads the Worst-Case Distribution from it. The callers check `w` and `slv` first.
+[`RRM`](@ref) and [`RRM_worst_case`](@ref) read it. The callers answer the case in which the ball holds the distribution of the largest loss, so the conditions have one root.
 
-# Algorithm
+# Mathematical definition
 
- 1. Find `rows`, the indices of the observations of positive weight, and `N`, their number. Without `w`, `rows` holds every observation.
- 2. When `w` is stated, divide its entries in `rows` by the sum of `w`, giving `wi`.
- 3. Compute `ln_k`, the Kaniadakis logarithm of ``1/(\\alpha T)``.
- 4. Build the primal programme in a new model, and solve it with the solvers of `slv` in turn. When a solver solves it, return the model with `primal = true`.
- 5. Otherwise, build the dual programme in a new model, and solve it with the solvers of `slv` in turn. When a solver solves it, return the model with `primal = false`.
- 6. Otherwise, return `nothing`.
+The measure maximises ``\\sum_i q_i L_i`` over the distributions with ``\\sum_i \\phi_i(q_i) \\leq r``, where ``\\phi_i(q) = q \\ln_{\\kappa}(q / c_i)``, ``c_i = T p_i`` and ``r = \\ln_{\\kappa}(1 / (\\alpha T))``. Each ``\\phi_i`` is convex, and its slope tends to ``-\\infty`` at zero, so every entry of the maximiser is positive. With the multiplier ``1/\\beta`` of the ball and the multiplier of the sum, the stationarity condition of entry ``i`` reads
 
-# JuMP formulation
+```math
+\\begin{align}
+(1 + \\kappa)\\, s_i - \\frac{1 - \\kappa}{s_i} &= 2 \\kappa\\, (\\beta y_i - \\mu)\\,, \\qquad q_i = c_i\\, s_i^{1/\\kappa}\\,,
+\\end{align}
+```
 
-## Variables
-
-The primal model creates these variables:
-
-  - `t`: free scalar ``t``.
-  - `z`: scalar ``z``, bounded below by zero.
-  - `omega`, `psi`, `theta`, `epsilon`: free ``N \\times 1`` vectors ``\\boldsymbol{\\omega}``, ``\\boldsymbol{\\psi}``, ``\\boldsymbol{\\theta}`` and ``\\boldsymbol{\\epsilon}``, with one entry for each observation in ``\\mathcal{I}``.
-
-The dual model creates these variables:
-
-  - `z`, `nu`, `tau`: free ``N \\times 1`` vectors ``\\boldsymbol{q}``, ``\\boldsymbol{\\nu}`` and ``\\boldsymbol{\\tau}``, with one entry for each observation in ``\\mathcal{I}``.
-
-## Expressions
-
-  - `risk`, in the primal model: ``t + \\ln_{\\kappa}\\!\\left(\\tfrac{1}{\\alpha T}\\right) z + T \\sum_{i \\in \\mathcal{I}} p_i (\\psi_i + \\theta_i)``.
-  - `risk`, in the dual model: ``-\\sum_{i \\in \\mathcal{I}} q_i x_i``.
-
-## Constraints
-
-No row carries a string name. The primal model registers these rows:
-
-  - ``\\left(\\tfrac{z(1+\\kappa)}{2\\kappa},\\, \\tfrac{\\psi_i(1+\\kappa)}{\\kappa},\\, \\epsilon_i\\right) \\in \\mathcal{K}_{\\mathrm{pow}}\\!\\left(\\tfrac{1}{1+\\kappa}\\right)``, one row for each ``i \\in \\mathcal{I}``.
-  - ``\\left(\\tfrac{\\omega_i}{1-\\kappa},\\, \\tfrac{\\theta_i}{\\kappa},\\, -\\tfrac{z}{2\\kappa}\\right) \\in \\mathcal{K}_{\\mathrm{pow}}(1-\\kappa)``, one row for each ``i \\in \\mathcal{I}``.
-  - `rrm_loss`: ``\\epsilon_i + \\omega_i - x_i - t \\leq 0``, one row for each ``i \\in \\mathcal{I}``.
-
-The dual model registers these rows:
-
-  - ``\\sum_{i \\in \\mathcal{I}} q_i - 1 = 0``.
-  - ``\\tfrac{1}{2\\kappa} \\sum_{i \\in \\mathcal{I}} (\\nu_i - \\tau_i) - \\ln_{\\kappa}\\!\\left(\\tfrac{1}{\\alpha T}\\right) \\leq 0``.
-  - ``(\\nu_i,\\, T p_i,\\, q_i) \\in \\mathcal{K}_{\\mathrm{pow}}\\!\\left(\\tfrac{1}{1+\\kappa}\\right)``, one row for each ``i \\in \\mathcal{I}``.
-  - ``(q_i,\\, T p_i,\\, \\tau_i) \\in \\mathcal{K}_{\\mathrm{pow}}(1-\\kappa)``, one row for each ``i \\in \\mathcal{I}``.
-
-The two power-cone rows of the dual model give ``\\nu_i \\geq q_i^{1+\\kappa} (T p_i)^{-\\kappa}`` and ``\\tau_i \\leq q_i^{1-\\kappa} (T p_i)^{\\kappa}``. So the second row is the Kaniadakis ball of [`RelativisticValueatRisk`](@ref), ``\\sum_{i} q_i \\ln_{\\kappa}\\!\\left(\\tfrac{q_i}{p_i T}\\right) \\leq \\ln_{\\kappa}\\!\\left(\\tfrac{1}{\\alpha T}\\right)``.
-
-At the optimum, ``\\boldsymbol{q}`` is the Worst-Case Distribution of the ball. The dual of the row of observation ``i`` in `rrm_loss` of the primal model is ``-q_i``. [`RRM_worst_case`](@ref) reads it from the model that a solver solves.
-
-## Objective
-
-  - The primal model minimises `risk`, and the dual model maximises `risk`. The two optimal values are equal.
+so ``s_i = (q_i / c_i)^{\\kappa}`` is the positive root of a quadratic. For each ``\\beta``, the shift ``\\mu`` makes ``\\sum_i q_i = 1``, and the ball is tight at the ``\\beta`` that gives ``\\sum_i \\phi_i(q_i) = r``. At ``\\beta = 0`` every ``q_i`` is ``p_i``, so ``s_i = s_0 = T^{-\\kappa}``, and the left side of the ball is ``\\ln_{\\kappa}(1/T)``, below ``r`` when ``\\alpha < 1``. As ``\\beta`` grows, the distribution moves to the largest loss, and the left side tends to ``\\ln_{\\kappa}(1 / (T \\pi_\\ell))``, above ``r`` when ``\\alpha > \\pi_\\ell``.
 
 Where:
 
-  - $(math_dict[:xret])
+  - ``L_i``: Loss of observation ``i`` of positive weight, and ``y_i`` the same loss divided by the range of the losses.
+  - ``p_i``: Probability of observation ``i``.
   - $(math_dict[:T])
   - $(math_dict[:alpha_rm])
   - $(math_dict[:kappa_rm])
   - $(math_dict[:ln_kappa])
-  - $(math_dict[:p_i_obs])
-  - $(math_dict[:I_pos_obs])
-  - $(math_dict[:rlvar_t])
-  - $(math_dict[:rlvar_z_ge])
-  - $(math_dict[:rlvar_aux])
-  - ``\\boldsymbol{q}``: ``N \\times 1`` probability vector of the dual programme, whose entry for observation ``i`` is ``q_i``.
-  - ``\\nu_i``, ``\\tau_i``: Auxiliary variables of observation ``i`` in the dual programme.
-  - $(math_dict[:K_pow])
+  - ``\\pi_\\ell``: Probability of the largest loss.
+
+# Algorithm
+
+ 1. Take the gap ``g_i = y_m - y_i`` of each loss below the largest loss ``y_m``. The conditions read the losses through these gaps alone. A gap keeps the digits of two close losses, which losses centred on their mean round away.
+ 2. Write each ``s_i`` as ``s_0 e^{\\epsilon_i}``, with [`relativistic_log_ratio`](@ref). Both conditions then read the moves ``\\epsilon_i`` from the sample distribution, through `expm1`, so they keep their digits at `alpha` near one, where every move is small.
+ 3. For each `beta`, find the shift with [`relativistic_shift`](@ref).
+ 4. Bracket the root of [`relativistic_condition`](@ref) between `beta = 0` and the first power of two at which it is positive, and find it with `Roots.A42`. When `beta` passes the square of the inverse of the machine epsilon first, return the distribution of the largest loss. The ball holds it to the rounding.
+ 5. Return the distribution at the root, divided by its sum.
 
 # Arguments
 
-  - `x`: Vector of portfolio returns.
-  - $(arg_dict[:slv])
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
+  - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
+  - `pr`: Probabilities of the same observations.
+  - `alpha`: Significance level, larger than the probability of the largest loss and smaller than one.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
-  - `w`: Checked observation weights, or `nothing` for equal weights.
+  - `T`: Number of observations of the series, those of weight zero included.
 
 # Returns
 
-  - `(model, primal)`: The solved model, and whether it holds the primal programme, as a plain tuple that each caller takes apart at once.
-  - `nothing`: When no solver of `slv` solves either programme.
+  - `q::VecNum`: The Worst-Case Distribution, one entry for each entry of `L`.
 
 # Related
 
   - [`RRM`](@ref)
   - [`RRM_worst_case`](@ref)
-  - [`positive_weight_rows`](@ref)
-  - [`optimise_JuMP_model!`](@ref)
+  - [`relativistic_shift`](@ref)
+  - [`relativistic_condition`](@ref)
+  - [`relativistic_log_ratio`](@ref)
+  - [`kappa_log`](@ref)
+
+# References
+
+  - $(ref_dict[:rlvar]) Section 4.1, Equations 12 to 15.
 """
-function RRM_model(x::VecNum, slv::Slv_VecSlv, alpha::Number, kappa::Number,
-                   w::Option{<:VecNum})
-    opk = one(kappa) + kappa
-    omk = one(kappa) - kappa
-    ik = inv(kappa)
-    iopk = inv(opk)
-    iomk = inv(omk)
-    ik2 = inv(2 * kappa)
-    T = length(x)
-    rows = positive_weight_rows(w, T)
-    N = length(rows)
-    xr = view(x, rows)
-    model = JuMP.Model()
-    JuMP.set_string_names_on_creation(model, false)
-    JuMP.@variable(model, t)
-    JuMP.@variable(model, z >= 0)
-    JuMP.@variable(model, omega[1:N])
-    JuMP.@variable(model, psi[1:N])
-    JuMP.@variable(model, theta[1:N])
-    JuMP.@variable(model, epsilon[1:N])
-    ln_k = kappa_log(inv(alpha * T), kappa)
-    if isnothing(w)
-        JuMP.@expression(model, risk, t + ln_k * z + sum(psi + theta))
-    else
-        wi = view(w / sum(w), rows)
-        JuMP.@expression(model, risk, t + ln_k * z + T * LinearAlgebra.dot(wi, psi + theta))
+function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Integer)
+    l = maximum(L)
+    g = (l .- L) / (l - minimum(L))
+    c = pr * T
+    s0 = (T * one(eltype(g)))^(-kappa)
+    v0 = relativistic_level(s0, kappa)
+    k = (kappa, v0, hypot(kappa * v0, sqrt((1 - kappa) * (1 + kappa))), s0)
+    ln0 = -log(alpha)
+    dr = (s0 * expm1(kappa * ln0) - expm1(-kappa * ln0) / s0) / (2 * kappa)
+    hi = one(eltype(g))
+    # Past the square of the inverse of the machine epsilon every other probability is below
+    # the epsilon, so the ball holds the distribution of the largest loss to the rounding.
+    cap = inv(eps(hi))^2
+    while hi <= cap && relativistic_condition(g, c, k, hi) <= dr
+        hi += hi
     end
-    JuMP.@constraint(model, [k = 1:N],
-                     [z * opk * ik2, psi[k] * opk * ik, epsilon[k]] in
-                     JuMP.MOI.PowerCone(iopk))
-    JuMP.@constraint(model, [k = 1:N],
-                     [omega[k] * iomk, theta[k] * ik, -z * ik2] in JuMP.MOI.PowerCone(omk))
-    JuMP.@constraint(model, rrm_loss, (epsilon + omega - xr) .- t <= 0)
-    JuMP.@objective(model, Min, risk)
-    return if optimise_JuMP_model!(model, slv).success
-        (model, true)
-    else
-        model = JuMP.Model()
-        JuMP.set_string_names_on_creation(model, false)
-        JuMP.@variable(model, z[1:N])
-        JuMP.@variable(model, nu[1:N])
-        JuMP.@variable(model, tau[1:N])
-        JuMP.@constraint(model, sum(z) - 1 == 0)
-        JuMP.@constraint(model, sum(nu - tau) * ik2 - ln_k <= 0)
-        JuMP.@expression(model, risk, -LinearAlgebra.dot(z, xr))
-        if isnothing(w)
-            JuMP.@constraint(model, [k = 1:N], [nu[k], 1, z[k]] in JuMP.MOI.PowerCone(iopk))
-            JuMP.@constraint(model, [k = 1:N], [z[k], 1, tau[k]] in JuMP.MOI.PowerCone(omk))
-        else
-            JuMP.@constraint(model, [k = 1:N],
-                             [nu[k], wi[k] * T, z[k]] in JuMP.MOI.PowerCone(iopk))
-            JuMP.@constraint(model, [k = 1:N],
-                             [z[k], wi[k] * T, tau[k]] in JuMP.MOI.PowerCone(omk))
-        end
-        JuMP.@objective(model, Max, risk)
-        if optimise_JuMP_model!(model, slv).success
-            (model, false)
-        else
-            nothing
-        end
+    if hi > cap
+        q = [ifelse(iszero(g[i]), pr[i], zero(pr[i])) for i in eachindex(g, pr)]
+        return q / sum(q)
     end
+    beta = Roots.find_zero(b -> relativistic_condition(g, c, k, b) - dr, (zero(hi), hi),
+                           Roots.A42())
+    t = relativistic_shift(g, c, k, beta)
+    q = [pr[i] * exp(relativistic_log_ratio(k, t - beta * g[i]) / kappa)
+         for i in eachindex(g, pr)]
+    return q / sum(q)
+end
+"""
+    relativistic_level(s::Number, kappa::Number) -> Number
+
+Return the level ``v`` at which the stationarity condition of [`relativistic_rows`](@ref) has the root `s`: ``((1 + \\kappa) s - (1 - \\kappa) / s) / (2 \\kappa)``.
+
+# Related
+
+  - [`relativistic_rows`](@ref)
+  - [`relativistic_shift`](@ref)
+"""
+function relativistic_level(s::Number, kappa::Number)
+    return ((1 + kappa) * s - (1 - kappa) / s) / (2 * kappa)
+end
+"""
+    relativistic_log_ratio(k::Tuple, d::Number) -> Number
+
+Return ``\\epsilon = \\ln(s / s_0)``, where ``s`` is the root of the stationarity condition of [`relativistic_rows`](@ref) at the level ``v_0 + d``, and ``s_0`` its root at ``v_0``.
+
+No two terms of the difference ``s - s_0`` cancel. The form of the root that keeps its digits is the one whose sign matches the sign of ``v_0 + v``. The ratio then keeps its digits for a small move ``d`` too, where the logarithm of the quotient loses them.
+
+# Arguments
+
+  - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref), where ``S_0 = \\sqrt{\\kappa^2 v_0^2 + 1 - \\kappa^2}``.
+  - `d`: The move of the level from `v0`.
+
+# Returns
+
+  - `Number`: The logarithm of the ratio of the two roots.
+
+# Related
+
+  - [`relativistic_rows`](@ref)
+"""
+function relativistic_log_ratio(k::Tuple, d::Number)
+    kappa, v0, S0, s0 = k
+    v = v0 + d
+    S = hypot(kappa * v, sqrt((1 - kappa) * (1 + kappa)))
+    r = kappa * (v + v0) / (S + S0)
+    ds = if v + v0 < zero(v)
+        kappa * d * (1 - r) * (1 - kappa) / ((S - kappa * v) * (S0 - kappa * v0))
+    else
+        kappa * d * (1 + r) / (1 + kappa)
+    end
+    # The ratio is at least -1, and rounding can push a root near zero below it.
+    return log1p(max(ds / s0, -one(ds)))
+end
+"""
+    relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number) -> Number
+
+Find the move ``t = \\beta y_m - \\mu`` of the level of the largest loss ``y_m`` from ``v_0``. At that move the distribution of the ball of [`relativistic_rows`](@ref) sums to one, for the multiplier `beta`.
+
+The level of observation ``i`` moves by ``t - \\beta g_i``, where ``g_i = y_m - y_i``. The function reads the gap of the losses, not the difference of two large levels, so it keeps its digits at a large `beta`. The sum ``\\sum_i c_i s_i^{1/\\kappa}`` grows with ``t``. The sum less one is ``\\frac{1}{T} \\sum_i c_i \\operatorname{expm1}(\\epsilon_i / \\kappa)``, so the function finds the root of ``\\sum_i c_i \\operatorname{expm1}(\\epsilon_i / \\kappa)``. Its bracket puts the level of the largest loss where its own term is two, and the level of each observation where ``T`` terms of that size sum to one half.
+
+# Arguments
+
+  - `g`: Gaps of the losses below the largest loss, divided by the range of the losses.
+  - `c`: The products ``T p_i``.
+  - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref).
+  - `beta`: The multiplier, at least zero.
+
+# Returns
+
+  - `Number`: The move ``t`` of the level of the largest loss.
+
+# Related
+
+  - [`relativistic_rows`](@ref)
+  - [`relativistic_log_ratio`](@ref)
+"""
+function relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number)
+    kappa, v0 = k[1], k[2]
+    i = argmin(g)
+    T = sum(c)
+    lo = relativistic_level((2 * T)^(-kappa), kappa) - v0
+    hi = relativistic_level((c[i] / 2)^(-kappa), kappa) - v0
+    f = function (t)
+        return sum(c[j] * expm1(relativistic_log_ratio(k, t - beta * g[j]) / kappa)
+                   for j in eachindex(g, c))
+    end
+    return Roots.find_zero(f, (lo, hi), Roots.A42())
+end
+"""
+    relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number) -> Number
+
+Return the left side of the ball of [`relativistic_rows`](@ref) at the multiplier `beta`, less its value ``\\ln_{\\kappa}(1/T)`` at `beta = 0`.
+
+The left side is ``\\frac{1}{2 \\kappa} \\sum_i c_i \\left(s_i^{1/\\kappa + 1} - s_i^{1/\\kappa - 1}\\right)``. The function sums the moves of each term from ``s_0`` through `expm1`. At `alpha` near one the moves are small and the two sides of the ball are close, and the sum keeps its digits. It increases with `beta`.
+
+# Arguments
+
+  - `g`: Gaps of the losses below the largest loss, divided by the range of the losses.
+  - `c`: The products ``T p_i``.
+  - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref).
+  - `beta`: The multiplier, at least zero.
+
+# Returns
+
+  - `Number`: The move of the left side of the ball from its value at `beta = 0`.
+
+# Related
+
+  - [`relativistic_rows`](@ref)
+  - [`relativistic_shift`](@ref)
+"""
+function relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number)
+    kappa, s0 = k[1], k[4]
+    a = inv(kappa) + 1
+    b = inv(kappa) - 1
+    t = relativistic_shift(g, c, k, beta)
+    acc = zero(beta * s0)
+    for i in eachindex(g, c)
+        e = relativistic_log_ratio(k, t - beta * g[i])
+        acc += c[i] * (s0^a * expm1(a * e) - s0^b * expm1(b * e))
+    end
+    return acc / (2 * kappa)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -346,7 +385,6 @@ $(DocStringExtensions.FIELDS)
 
     RelativisticValueatRisk(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Num_SigCal = 0.05,
         kappa::Num_DefCal = 0.3,
         w::Option{<:ObsWeights} = nothing
@@ -358,7 +396,6 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha < 1`.
   - If `kappa` is a number: `0 < kappa < 1`.
-  - If `slv` is a `VecSlv`: `!isempty(slv)`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -377,7 +414,7 @@ Keywords correspond to the struct's fields.
 
     (r::RelativisticValueatRisk)(x::VecNum)
 
-Computes the RLVaR of a portfolio returns vector `x` with [`RRM`](@ref), and returns `NaN` when no solver of `slv` solves the programme. The functor needs a solver: with `slv = nothing` the call raises an [`IsNothingError`](@ref) that names `slv`, see [`checked_kernel_solver`](@ref). [`factory`](@ref) fills `slv` from the solver of the optimiser.
+Computes the RLVaR of a portfolio returns vector `x` with [`RRM`](@ref), from the root of the optimality condition of the measure. The functor needs no solver.
 
 ## Arguments
 
@@ -392,7 +429,6 @@ RelativisticValueatRisk
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
-       slv ┼ nothing
      alpha ┼ Float64: 0.05
      kappa ┼ Float64: 0.3
          w ┴ nothing
@@ -420,10 +456,6 @@ RelativisticValueatRisk
     """
     settings
     """
-    $(field_dict[:slv])
-    """
-    @cprop slv
-    """
     $(field_dict[:alpha])
     """
     alpha
@@ -435,27 +467,20 @@ RelativisticValueatRisk
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function RelativisticValueatRisk(settings::RiskMeasureSettings,
-                                     slv::Option{<:Slv_VecSlv}, alpha::Num_SigCal,
+    function RelativisticValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                      kappa::Num_DefCal, w::Option{<:ObsWeights})
-        if isa(slv, VecSlv)
-            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
-        end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(slv), typeof(alpha), typeof(kappa), typeof(w)}(settings,
-                                                                                           slv,
-                                                                                           alpha,
-                                                                                           kappa,
-                                                                                           w)
+        return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,
+                                                                              alpha, kappa,
+                                                                              w)
     end
 end
 function RelativisticValueatRisk(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                 slv::Option{<:Slv_VecSlv} = nothing,
                                  alpha::Num_SigCal = 0.05, kappa::Num_DefCal = 0.3,
                                  w::Option{<:ObsWeights} = nothing)::RelativisticValueatRisk
-    return RelativisticValueatRisk(settings, slv, alpha, kappa, w)
+    return RelativisticValueatRisk(settings, alpha, kappa, w)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -467,7 +492,7 @@ Resolve the significance level `alpha` and the deformation parameter `kappa` of 
 # Algorithm
 
  1. Select the observation weights `ws` with `sel(x.w, pr.w)`.
- 2. Select the solver `sv` with `sel(x.slv, slv)`. Both rules receive it, so a rule can call [`RRM`](@ref).
+ 2. Pass the solver `slv` of the caller to both rules.
  3. Read the series marker `s` with [`calibration_series`](@ref). The measure prices the returns, which is also the default of the context.
  4. Resolve the `alpha` slot, giving `alpha`.
  5. Resolve the `kappa` slot with a [`CalibrationContext`](@ref) that holds `alpha` and `s`, giving `kappa`.
@@ -484,10 +509,9 @@ Resolve the significance level `alpha` and the deformation parameter `kappa` of 
 function resolve_deferred_quantities(x::RelativisticValueatRisk, pr::AbstractPriorResult,
                                      slv = nothing)
     ws = sel(x.w, pr.w)
-    sv = sel(x.slv, slv)
     s = calibration_series(x)
-    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, sv)
-    kappa = resolve_calibration_slot(x.kappa, :kappa, pr, ws, sv,
+    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
+    kappa = resolve_calibration_slot(x.kappa, :kappa, pr, ws, slv,
                                      CalibrationContext(; alpha = alpha, series = s))
     return rebuild_with_slots(x, (; alpha = alpha, kappa = kappa))
 end
@@ -495,7 +519,7 @@ end
 # above is what orders them.
 calibration_slots(x::RelativisticValueatRisk) = (; alpha = x.alpha, kappa = x.kappa)
 function (r::RelativisticValueatRisk)(x::VecNum)
-    return RRM(x, r.slv, r.alpha, r.kappa, r.w)
+    return RRM(x, r.alpha, r.kappa, r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -533,7 +557,6 @@ $(DocStringExtensions.FIELDS)
 
     RelativisticValueatRiskRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Num_SigCal = 0.05,
         kappa_a::Num_DefCal = 0.3,
         beta::Num_SigCal = alpha,
@@ -547,7 +570,6 @@ Keywords correspond to the struct's fields.
 
   - Each of `alpha` and `kappa_a` that is a number: `0 < val < 1`.
   - Each of `beta` and `kappa_b` that is a number: `0 < val < 1`.
-  - If `slv` is a `VecSlv`: `!isempty(slv)`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -566,7 +588,7 @@ Keywords correspond to the struct's fields.
 
     (r::RelativisticValueatRiskRange)(x::VecNum)
 
-Computes the RLVaR Range of a portfolio returns vector `x` with two calls of [`RRM`](@ref). The functor needs a solver, as the functor of [`RelativisticValueatRisk`](@ref) does.
+Computes the RLVaR Range of a portfolio returns vector `x` with two calls of [`RRM`](@ref). The functor needs no solver.
 
 ## Arguments
 
@@ -581,7 +603,6 @@ RelativisticValueatRiskRange
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
-       slv ┼ nothing
      alpha ┼ Float64: 0.05
    kappa_a ┼ Float64: 0.3
       beta ┼ Float64: 0.05
@@ -611,10 +632,6 @@ RelativisticValueatRiskRange
     """
     settings
     """
-    $(field_dict[:slv])
-    """
-    @cprop slv
-    """
     $(field_dict[:alpha])
     """
     alpha
@@ -634,31 +651,25 @@ RelativisticValueatRiskRange
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function RelativisticValueatRiskRange(settings::RiskMeasureSettings,
-                                          slv::Option{<:Slv_VecSlv}, alpha::Num_SigCal,
+    function RelativisticValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                           kappa_a::Num_DefCal, beta::Num_SigCal,
                                           kappa_b::Num_DefCal, w::Option{<:ObsWeights})
-        if isa(slv, VecSlv)
-            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
-        end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa_a, :kappa_a)
         assert_unit_interval(beta, :beta)
         assert_unit_interval(kappa_b, :kappa_b)
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(slv), typeof(alpha), typeof(kappa_a),
-                   typeof(beta), typeof(kappa_b), typeof(w)}(settings, slv, alpha, kappa_a,
-                                                             beta, kappa_b, w)
+        return new{typeof(settings), typeof(alpha), typeof(kappa_a), typeof(beta),
+                   typeof(kappa_b), typeof(w)}(settings, alpha, kappa_a, beta, kappa_b, w)
     end
 end
 function RelativisticValueatRiskRange(;
                                       settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                      slv::Option{<:Slv_VecSlv} = nothing,
                                       alpha::Num_SigCal = 0.05, kappa_a::Num_DefCal = 0.3,
                                       beta::Num_SigCal = alpha,
                                       kappa_b::Num_DefCal = kappa_a,
                                       w::Option{<:ObsWeights} = nothing)::RelativisticValueatRiskRange
-    return RelativisticValueatRiskRange(settings, slv, alpha, kappa_a, beta, kappa_b, w)
+    return RelativisticValueatRiskRange(settings, alpha, kappa_a, beta, kappa_b, w)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -672,7 +683,7 @@ The four slots have four different bounds, so the constructor refuses a rule of 
 # Algorithm
 
  1. Select the observation weights `ws` with `sel(x.w, pr.w)`.
- 2. Select the solver `sv` with `sel(x.slv, slv)`. All four rules receive it.
+ 2. Pass the solver `slv` of the caller to all four rules.
  3. Read the series marker `s` with [`calibration_series`](@ref).
  4. Resolve the `alpha` slot, giving `alpha`.
  5. Resolve the `kappa_a` slot with a [`CalibrationContext`](@ref) that holds `alpha` and `s`, giving `kappa_a`.
@@ -691,13 +702,12 @@ The four slots have four different bounds, so the constructor refuses a rule of 
 function resolve_deferred_quantities(x::RelativisticValueatRiskRange,
                                      pr::AbstractPriorResult, slv = nothing)
     ws = sel(x.w, pr.w)
-    sv = sel(x.slv, slv)
     s = calibration_series(x)
-    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, sv)
-    kappa_a = resolve_calibration_slot(x.kappa_a, :kappa_a, pr, ws, sv,
+    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
+    kappa_a = resolve_calibration_slot(x.kappa_a, :kappa_a, pr, ws, slv,
                                        CalibrationContext(; alpha = alpha, series = s))
-    beta = resolve_calibration_slot(x.beta, :beta, pr, ws, sv)
-    kappa_b = resolve_calibration_slot(x.kappa_b, :kappa_b, pr, ws, sv,
+    beta = resolve_calibration_slot(x.beta, :beta, pr, ws, slv)
+    kappa_b = resolve_calibration_slot(x.kappa_b, :kappa_b, pr, ws, slv,
                                        CalibrationContext(; alpha = beta, series = s))
     return rebuild_with_slots(x,
                               (; alpha = alpha, kappa_a = kappa_a, beta = beta,
@@ -712,13 +722,13 @@ end
 # value-level twin, and it is what pins that pairing.
 function range_tails(r::RelativisticValueatRiskRange)
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(RelativisticValueatRisk(; settings = settings, slv = r.slv,
-                                              alpha = r.alpha, kappa = r.kappa_a, w = r.w),
-                      RelativisticValueatRisk(; settings = settings, slv = r.slv,
-                                              alpha = r.beta, kappa = r.kappa_b, w = r.w))
+    return RangeTails(RelativisticValueatRisk(; settings = settings, alpha = r.alpha,
+                                              kappa = r.kappa_a, w = r.w),
+                      RelativisticValueatRisk(; settings = settings, alpha = r.beta,
+                                              kappa = r.kappa_b, w = r.w))
 end
 function (r::RelativisticValueatRiskRange)(x::VecNum)
-    return RRM(x, r.slv, r.alpha, r.kappa_a, r.w) + RRM(-x, r.slv, r.beta, r.kappa_b, r.w)
+    return RRM(x, r.alpha, r.kappa_a, r.w) + RRM(-x, r.beta, r.kappa_b, r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -780,7 +790,6 @@ $(DocStringExtensions.FIELDS)
 
     RelativisticDrawdownatRisk(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Num_SigCal = 0.05,
         kappa::Num_DefCal = 0.3,
         w::Option{<:ObsWeights} = nothing
@@ -792,7 +801,6 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha < 1`.
   - If `kappa` is a number: `0 < kappa < 1`.
-  - If `slv` is a `VecSlv`: `!isempty(slv)`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -811,7 +819,7 @@ Keywords correspond to the struct's fields.
 
     (r::RelativisticDrawdownatRisk)(x::VecNum)
 
-Computes the Relativistic Drawdown-at-Risk of a portfolio returns vector `x` with [`RRM`](@ref) on its drawdown series. The functor needs a solver, as the functor of [`RelativisticValueatRisk`](@ref) does.
+Computes the Relativistic Drawdown-at-Risk of a portfolio returns vector `x` with [`RRM`](@ref) on its drawdown series. The functor needs no solver.
 
 ## Arguments
 
@@ -826,7 +834,6 @@ RelativisticDrawdownatRisk
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
-       slv ┼ nothing
      alpha ┼ Float64: 0.05
      kappa ┼ Float64: 0.3
          w ┴ nothing
@@ -854,10 +861,6 @@ RelativisticDrawdownatRisk
     """
     settings
     """
-    $(field_dict[:slv])
-    """
-    @cprop slv
-    """
     $(field_dict[:alpha])
     """
     alpha
@@ -869,27 +872,20 @@ RelativisticDrawdownatRisk
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function RelativisticDrawdownatRisk(settings::RiskMeasureSettings,
-                                        slv::Option{<:Slv_VecSlv}, alpha::Num_SigCal,
+    function RelativisticDrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                         kappa::Num_DefCal, w::Option{<:ObsWeights})
-        if isa(slv, VecSlv)
-            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
-        end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(slv), typeof(alpha), typeof(kappa), typeof(w)}(settings,
-                                                                                           slv,
-                                                                                           alpha,
-                                                                                           kappa,
-                                                                                           w)
+        return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,
+                                                                              alpha, kappa,
+                                                                              w)
     end
 end
 function RelativisticDrawdownatRisk(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                    slv::Option{<:Slv_VecSlv} = nothing,
                                     alpha::Num_SigCal = 0.05, kappa::Num_DefCal = 0.3,
                                     w::Option{<:ObsWeights} = nothing)::RelativisticDrawdownatRisk
-    return RelativisticDrawdownatRisk(settings, slv, alpha, kappa, w)
+    return RelativisticDrawdownatRisk(settings, alpha, kappa, w)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -903,7 +899,7 @@ The series differs from that of [`RelativisticValueatRisk`](@ref). This measure 
 # Algorithm
 
  1. Select the observation weights `ws` with `sel(x.w, pr.w)`.
- 2. Select the solver `sv` with `sel(x.slv, slv)`.
+ 2. Pass the solver `slv` of the caller to the rules.
  3. Read the series marker `s`, which is [`AbsoluteDrawdownSeries`](@ref).
  4. Resolve the `alpha` slot, giving `alpha`.
  5. Resolve the `kappa` slot with a [`CalibrationContext`](@ref) that holds `alpha` and `s`, giving `kappa`.
@@ -921,10 +917,9 @@ The series differs from that of [`RelativisticValueatRisk`](@ref). This measure 
 function resolve_deferred_quantities(x::RelativisticDrawdownatRisk, pr::AbstractPriorResult,
                                      slv = nothing)
     ws = sel(x.w, pr.w)
-    sv = sel(x.slv, slv)
     s = calibration_series(x)
-    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, sv)
-    kappa = resolve_calibration_slot(x.kappa, :kappa, pr, ws, sv,
+    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
+    kappa = resolve_calibration_slot(x.kappa, :kappa, pr, ws, slv,
                                      CalibrationContext(; alpha = alpha, series = s))
     return rebuild_with_slots(x, (; alpha = alpha, kappa = kappa))
 end
@@ -935,7 +930,7 @@ calibration_slots(x::RelativisticDrawdownatRisk) = (; alpha = x.alpha, kappa = x
 calibration_series(::RelativisticDrawdownatRisk) = AbsoluteDrawdownSeries()
 function (r::RelativisticDrawdownatRisk)(x::VecNum)
     dd = absolute_drawdown_vec(x)
-    return RRM(dd, r.slv, r.alpha, r.kappa, r.w)
+    return RRM(dd, r.alpha, r.kappa, r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -986,7 +981,6 @@ $(DocStringExtensions.FIELDS)
 
     RelativeRelativisticDrawdownatRisk(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Num_SigCal = 0.05,
         kappa::Num_DefCal = 0.3,
         w::Option{<:ObsWeights} = nothing
@@ -998,7 +992,6 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha < 1`.
   - If `kappa` is a number: `0 < kappa < 1`.
-  - If `slv` is a `VecSlv`: `!isempty(slv)`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -1017,7 +1010,7 @@ Keywords correspond to the struct's fields.
 
     (r::RelativeRelativisticDrawdownatRisk)(x::VecNum)
 
-Computes the Relative Relativistic Drawdown-at-Risk of a portfolio returns vector `x` with [`RRM`](@ref) on its relative drawdown series. The functor needs a solver, as the functor of [`RelativisticValueatRisk`](@ref) does.
+Computes the Relative Relativistic Drawdown-at-Risk of a portfolio returns vector `x` with [`RRM`](@ref) on its relative drawdown series. The functor needs no solver.
 
 ## Arguments
 
@@ -1030,7 +1023,6 @@ julia> RelativeRelativisticDrawdownatRisk()
 RelativeRelativisticDrawdownatRisk
   settings ┼ HierarchicalRiskMeasureSettings
            │   scale ┴ Float64: 1.0
-       slv ┼ nothing
      alpha ┼ Float64: 0.05
      kappa ┼ Float64: 0.3
          w ┴ nothing
@@ -1056,10 +1048,6 @@ RelativeRelativisticDrawdownatRisk
     """
     settings
     """
-    $(field_dict[:slv])
-    """
-    @cprop slv
-    """
     $(field_dict[:alpha])
     """
     alpha
@@ -1072,29 +1060,22 @@ RelativeRelativisticDrawdownatRisk
     """
     @pprop @wprop w
     function RelativeRelativisticDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
-                                                slv::Option{<:Slv_VecSlv},
                                                 alpha::Num_SigCal, kappa::Num_DefCal,
                                                 w::Option{<:ObsWeights})
-        if isa(slv, VecSlv)
-            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
-        end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(slv), typeof(alpha), typeof(kappa), typeof(w)}(settings,
-                                                                                           slv,
-                                                                                           alpha,
-                                                                                           kappa,
-                                                                                           w)
+        return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,
+                                                                              alpha, kappa,
+                                                                              w)
     end
 end
 function RelativeRelativisticDrawdownatRisk(;
                                             settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-                                            slv::Option{<:Slv_VecSlv} = nothing,
                                             alpha::Num_SigCal = 0.05,
                                             kappa::Num_DefCal = 0.3,
                                             w::Option{<:ObsWeights} = nothing)::RelativeRelativisticDrawdownatRisk
-    return RelativeRelativisticDrawdownatRisk(settings, slv, alpha, kappa, w)
+    return RelativeRelativisticDrawdownatRisk(settings, alpha, kappa, w)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1108,7 +1089,7 @@ This measure compounds the path, so [`calibration_series`](@ref) states [`Relati
 # Algorithm
 
  1. Select the observation weights `ws` with `sel(x.w, pr.w)`.
- 2. Select the solver `sv` with `sel(x.slv, slv)`.
+ 2. Pass the solver `slv` of the caller to the rules.
  3. Read the series marker `s`, which is [`RelativeDrawdownSeries`](@ref).
  4. Resolve the `alpha` slot, giving `alpha`.
  5. Resolve the `kappa` slot with a [`CalibrationContext`](@ref) that holds `alpha` and `s`, giving `kappa`.
@@ -1126,10 +1107,9 @@ This measure compounds the path, so [`calibration_series`](@ref) states [`Relati
 function resolve_deferred_quantities(x::RelativeRelativisticDrawdownatRisk,
                                      pr::AbstractPriorResult, slv = nothing)
     ws = sel(x.w, pr.w)
-    sv = sel(x.slv, slv)
     s = calibration_series(x)
-    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, sv)
-    kappa = resolve_calibration_slot(x.kappa, :kappa, pr, ws, sv,
+    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
+    kappa = resolve_calibration_slot(x.kappa, :kappa, pr, ws, slv,
                                      CalibrationContext(; alpha = alpha, series = s))
     return rebuild_with_slots(x, (; alpha = alpha, kappa = kappa))
 end
@@ -1142,7 +1122,7 @@ end
 calibration_series(::RelativeRelativisticDrawdownatRisk) = RelativeDrawdownSeries()
 function (r::RelativeRelativisticDrawdownatRisk)(x::VecNum)
     dd = relative_drawdown_vec(x)
-    return RRM(dd, r.slv, r.alpha, r.kappa, r.w)
+    return RRM(dd, r.alpha, r.kappa, r.w)
 end
 
 # Expected-risk input kind — see `risk_input_kind`.
@@ -1150,26 +1130,18 @@ risk_input_kind(::RelativisticValueatRisk) = NetReturnsInput()
 risk_input_kind(::RelativisticValueatRiskRange) = NetReturnsInput()
 risk_input_kind(::RelativisticDrawdownatRisk) = NetReturnsInput()
 risk_input_kind(::RelativeRelativisticDrawdownatRisk) = NetReturnsInput()
-# Worst-Case Distribution — see `worst_case_distribution` and `worst_case_risk`.
-# The functor solves a programme with `slv`, and `nothing` there has no value-level reading.
-# An optimiser fills it through `factory` — see `functor_slots`.
-function functor_slots(r::Union{RelativisticValueatRisk, RelativisticValueatRiskRange,
-                                RelativisticDrawdownatRisk,
-                                RelativeRelativisticDrawdownatRisk})
-    return (; slv = r.slv)
-end
 function worst_case_distribution(r::RelativisticValueatRisk, x::VecNum)
-    return RRM_worst_case(x, r.slv, r.alpha, r.kappa, r.w)
+    return RRM_worst_case(x, r.alpha, r.kappa, r.w)
 end
 function worst_case_distribution(r::RelativisticValueatRiskRange, x::VecNum)
-    return worst_case_pair(RRM_worst_case(x, r.slv, r.alpha, r.kappa_a, r.w),
-                           RRM_worst_case(-x, r.slv, r.beta, r.kappa_b, r.w))
+    return worst_case_pair(RRM_worst_case(x, r.alpha, r.kappa_a, r.w),
+                           RRM_worst_case(-x, r.beta, r.kappa_b, r.w))
 end
 function worst_case_distribution(r::RelativisticDrawdownatRisk, x::VecNum)
-    return RRM_worst_case(absolute_drawdown_vec(x), r.slv, r.alpha, r.kappa, r.w)
+    return RRM_worst_case(absolute_drawdown_vec(x), r.alpha, r.kappa, r.w)
 end
 function worst_case_distribution(r::RelativeRelativisticDrawdownatRisk, x::VecNum)
-    return RRM_worst_case(relative_drawdown_vec(x), r.slv, r.alpha, r.kappa, r.w)
+    return RRM_worst_case(relative_drawdown_vec(x), r.alpha, r.kappa, r.w)
 end
 function worst_case_risk(::RelativisticDrawdownatRisk, x::VecNum, q::VecNum)
     return -LinearAlgebra.dot(q, absolute_drawdown_vec(x))

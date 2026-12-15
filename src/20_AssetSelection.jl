@@ -512,7 +512,7 @@ The method on an [`AbstractAssetScorer`](@ref) checks nothing and returns `nothi
 # Validation
 
   - `supports_precomputed_returns(score)`. Otherwise the function throws an `ArgumentError` that names the measure. When the measure is a [`Variance`](@ref) or a [`StandardDeviation`](@ref), the message also names `SCM()`, which computes the same quantity from a return series. When it is a [`Skewness`](@ref), the message names [`ThirdCentralMoment`](@ref), and when it is a [`Kurtosis`](@ref), it names [`HighOrderMoment`](@ref) and [`LowOrderMoment`](@ref).
-  - Every slot that [`functor_slots`](@ref) declares for the measure, or for a child measure that it holds, holds a value. Otherwise [`assert_resolved_slots`](@ref) throws an [`IsNothingError`](@ref) that names the slot. An [`EntropicValueatRisk`](@ref) with no solver `slv` is such a measure, and so is a [`GenericValueatRiskRange`](@ref) or a [`RiskRatio`](@ref) that holds one: a selector has no optimiser to give it a solver, so it states the solver on the measure.
+  - Every slot that [`functor_slots`](@ref) declares for the measure, or for a child measure that it holds, holds a value. Otherwise [`assert_resolved_slots`](@ref) throws an [`IsNothingError`](@ref) that names the slot.
 
 # Returns
 

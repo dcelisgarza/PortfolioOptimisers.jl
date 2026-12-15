@@ -818,7 +818,7 @@ The size of an Ambiguity Set, in the units of the scenarios that the model price
 *Avoid*: Norm Ceiling (below), which bounds the same norm instead of multiplying it.
 
 **Worst-Case Distribution**
-The distribution in an Ambiguity Set at which a risk measure reaches its value: one probability for each observation, whose expected loss is the risk. The entropic, the relativistic and the power norm measures solve a conic programme for their value, and the dual of that programme gives the distribution. Held fixed, it gives the gradient of the measure, so `risk_contribution` and `risk_gradient` take one solve for the distribution and differentiate its expected loss, not the solve. `worst_case_distribution` reads it, and it returns `nothing` for a measure whose value is not a solve.
+The distribution in an Ambiguity Set at which a risk measure reaches its value: one probability for each observation, whose expected loss is the risk. The entropic, the relativistic and the power norm measures find it from the root of the optimality condition of their measure, with no solver, and their value is its expected loss (#2816). Held fixed, it gives the gradient of the measure, so `risk_contribution` and `risk_gradient` take one root for the distribution and differentiate its expected loss, not the root. `worst_case_distribution` reads it, and it returns `nothing` for a measure whose value is not such a root.
 *Avoid*: Uncertainty Set (above), which bounds a moment and not the probabilities.
 
 **Robust Tail Value**

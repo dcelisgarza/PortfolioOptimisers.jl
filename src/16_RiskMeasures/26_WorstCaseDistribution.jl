@@ -5,7 +5,7 @@
 
 Expand a vector with one entry for each observation of positive weight to one entry for each observation.
 
-A programme of [`ERM`](@ref), [`RRM`](@ref) or [`PRM`](@ref) has one row for each index of [`positive_weight_rows`](@ref). The Worst-Case Distribution that [`ERM_worst_case`](@ref), [`RRM_worst_case`](@ref) and [`PRM_worst_case`](@ref) read off those rows has the same length. An observation of weight zero has no probability, so its entry is zero.
+[`ERM`](@ref), [`RRM`](@ref) and [`PRM`](@ref) solve the optimality condition of their measure on the observations of [`positive_weight_rows`](@ref). The Worst-Case Distribution that [`ERM_worst_case`](@ref), [`RRM_worst_case`](@ref) and [`PRM_worst_case`](@ref) find there has one entry for each of those observations. An observation of weight zero has no probability, so its entry is zero.
 
 # Arguments
 
@@ -37,7 +37,7 @@ end
 
 Return the Worst-Case Distribution of a measure whose value is the largest loss among the observations of positive weight.
 
-The distribution puts all its mass on the observations at the loss of [`worst_positive_weight_loss`](@ref), in proportion to their weights. [`ERM_worst_case`](@ref) reads it at `alpha = 0`, and [`PRM_worst_case`](@ref) reads it under the condition of [`PowerNormValueatRisk`](@ref).
+The distribution puts all its mass on the observations at the loss of [`worst_positive_weight_loss`](@ref), in proportion to their weights. [`ERM_worst_case`](@ref) and [`RRM_worst_case`](@ref) read it when `alpha` is at most the probability of that loss. [`PRM_worst_case`](@ref) reads it under the condition of [`PowerNormValueatRisk`](@ref).
 
 # Mathematical definition
 
@@ -91,6 +91,63 @@ function worst_loss_distribution(x::VecNum, w::VecNum)
     end
     return p / sum(p)
 end
+
+"""
+    positive_weight_losses(x::VecNum, ::Nothing) -> Tuple{VecNum, VecNum}
+    positive_weight_losses(x::VecNum, w::VecNum) -> Tuple{VecNum, VecNum}
+
+Return the losses of the observations with positive weight, and their probabilities.
+
+[`ERM`](@ref), [`RRM`](@ref) and [`PRM`](@ref) solve the optimality condition of their measure on this sample. An observation with zero weight has no probability, so it adds no term to the condition, and it cannot be the worst outcome.
+
+# Arguments
+
+  - `x`: Return or drawdown series. A loss is a negative entry. Not modified.
+  - `w`: Resolved observation weights from [`checked_observation_weights`](@ref), or `nothing`. The weights have at least one positive entry.
+
+# Returns
+
+  - `(L, pr)::Tuple{VecNum, VecNum}`: The losses `-x[t]` and the probabilities of the rows of [`positive_weight_rows`](@ref), in that order. A probability is `1 / T` without `w`, and `w[t] / sum(w)` with it.
+
+# Related
+
+  - [`positive_weight_rows`](@ref)
+  - [`worst_loss_probability`](@ref)
+  - [`checked_observation_weights`](@ref)
+"""
+function positive_weight_losses(x::VecNum, ::Nothing)
+    return -x, fill(inv(length(x) * one(eltype(x))), length(x))
+end
+function positive_weight_losses(x::VecNum, w::VecNum)
+    rows = positive_weight_rows(w, length(x))
+    return -view(x, rows), view(w, rows) / sum(w)
+end
+"""
+    worst_loss_probability(L::VecNum, pr::VecNum, l::Number) -> Number
+
+Return the probability of the observations at the largest loss `l`.
+
+[`ERM`](@ref), [`RRM`](@ref) and [`PRM`](@ref) read it. When `alpha` is small against it, the measure is the largest loss and its optimality condition has no root. Its Worst-Case Distribution is then the one of [`worst_loss_distribution`](@ref).
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
+  - `pr`: Probabilities of the same observations.
+  - `l`: The largest entry of `L`.
+
+# Returns
+
+  - `Number`: The sum of `pr[t]` over the `t` with `L[t] == l`.
+
+# Related
+
+  - [`positive_weight_losses`](@ref)
+  - [`worst_loss_distribution`](@ref)
+"""
+function worst_loss_probability(L::VecNum, pr::VecNum, l::Number)
+    return sum(pr[t] for t in eachindex(L, pr) if L[t] == l)
+end
+
 """
     element_worst_case_distributions(ps::Nothing, r::AbstractBaseRiskMeasure, w::VecNum,
                                      X::MatNum, fees::Option{<:Fees})
@@ -134,13 +191,13 @@ end
     worst_case_distribution(r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,
                             fees::Option{<:Fees})
 
-Compute the Worst-Case Distribution of a measure whose value is a solve, or return `nothing` for every other measure.
+Compute the Worst-Case Distribution of a measure whose value is a root, or return `nothing` for every other measure.
 
-The measures of the entropic, the relativistic and the power norm families solve a conic programme for their value. [`linearised_risk`](@ref) evaluates the expected loss under the distribution that this function returns, and [`risk_contribution`](@ref) and [`risk_gradient`](@ref) take the finite difference of that expected loss. A finite difference of the measure itself differences two solves, and the noise of the solver is as large as the change that the step makes.
+The entropic, relativistic and power norm measures find their value from the root of an optimality condition. Their Worst-Case Distribution is the one at the root. [`linearised_risk`](@ref) evaluates the expected loss under the distribution that this function returns, and [`risk_contribution`](@ref) and [`risk_gradient`](@ref) take the finite difference of that expected loss. The expected loss is linear in the returns, so its finite difference is the gradient of the measure. A finite difference of the measure itself differences two roots.
 
 The method on a return series is the one that a measure implements. Each measure of the three families reads its distribution with [`ERM_worst_case`](@ref), [`RRM_worst_case`](@ref) or [`PRM_worst_case`](@ref), on the series that its functor reads. A range measure returns the pair of the distributions of its loss tail and its gain tail, through [`worst_case_pair`](@ref).
 
-A composite that wraps other measures returns a tuple of their distributions. These composites are a vector of measures, [`RiskRatio`](@ref), [`NonOptimisationRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref), [`RiskTrackingRiskMeasure`](@ref) and [`GenericValueatRiskRange`](@ref). The tuple of the dependent tracking measure also holds the risk of the benchmark, which does not move with the weights. A tail of a [`GenericValueatRiskRange`](@ref) whose value is not a solve has `nothing` in the tuple. [`linearised_risk`](@ref) applies the formula of the composite to the linearised values of the measures that it wraps.
+A composite that wraps other measures returns a tuple of their distributions. These composites are a vector of measures, [`RiskRatio`](@ref), [`NonOptimisationRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref), [`RiskTrackingRiskMeasure`](@ref) and [`GenericValueatRiskRange`](@ref). The tuple of the dependent tracking measure also holds the risk of the benchmark, which does not move with the weights. A tail of a [`GenericValueatRiskRange`](@ref) whose value is not a root has `nothing` in the tuple. [`linearised_risk`](@ref) applies the formula of the composite to the linearised values of the measures that it wraps.
 
 # Mathematical definition
 
@@ -192,11 +249,11 @@ A composite replaces these steps with its own method on the weights, which calls
 
 # Returns
 
-  - `q::VecNum`: The Worst-Case Distribution, one entry for each observation. When the maximiser is not unique, it is the maximiser that the solver finds.
+  - `q::VecNum`: The Worst-Case Distribution, one entry for each observation. When the maximiser is not unique, it is the maximiser at the root of the optimality condition.
   - `(q_loss, q_gain)`: The distributions of the two tails of a range measure.
   - `Tuple`: The distributions of the measures that a composite wraps.
   - `Vector`: The distribution of each element of a vector of measures.
-  - `nothing`: For a measure whose value is not a solve, and when no solver solves the programme or gives its dual.
+  - `nothing`: For a measure whose value is not a root.
 
 # Related
 
@@ -282,7 +339,7 @@ Where:
   - ``\\boldsymbol{q}_{L}``, ``\\boldsymbol{q}_{G}``: Worst-Case Distributions of the loss tail and of the gain tail of a range measure.
   - $(math_dict[:xret])
 
-At the series that gave ``\\boldsymbol{q}``, ``\\tilde{R}`` equals the value of the measure, to the tolerance of the solver. Its gradient with respect to ``\\boldsymbol{x}`` is the gradient of the measure, as [`worst_case_distribution`](@ref) states.
+At the series that gave ``\\boldsymbol{q}``, ``\\tilde{R}`` equals the value of the measure, to the rounding of the root. Its gradient with respect to ``\\boldsymbol{x}`` is the gradient of the measure, as [`worst_case_distribution`](@ref) states.
 
 # Arguments
 
@@ -359,7 +416,7 @@ Where:
   - ``r_f``: Risk-free rate, the `rf` field of [`MeanReturnRiskRatio`](@ref).
   - $(math_dict[:w_b_track])
 
-The first line is linear in ``\\boldsymbol{y}``, so its finite difference holds no solver noise. The second and the third lines hold to the tolerance of the solver when ``\\boldsymbol{q}`` is the unique maximiser, as [`worst_case_distribution`](@ref) states. By the chain rule, each composite formula then has the gradient of the composite at ``\\boldsymbol{w}_0``. The ratios cover [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref), and ``\\tilde{R}_{\\mathrm{dep}}`` is [`RiskTrackingRiskMeasure`](@ref) with [`DependentVariableTracking`](@ref). With [`IndependentVariableTracking`](@ref), the tracking measure is ``\\tilde{R}_1`` of the active weights.
+The first line is linear in ``\\boldsymbol{y}``, so its finite difference is exact. The second and the third lines hold to the rounding of the root when ``\\boldsymbol{q}`` is the unique maximiser, as [`worst_case_distribution`](@ref) states. By the chain rule, each composite formula then has the gradient of the composite at ``\\boldsymbol{w}_0``. The ratios cover [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref), and ``\\tilde{R}_{\\mathrm{dep}}`` is [`RiskTrackingRiskMeasure`](@ref) with [`DependentVariableTracking`](@ref). With [`IndependentVariableTracking`](@ref), the tracking measure is ``\\tilde{R}_1`` of the active weights.
 
 # Arguments
 
@@ -394,7 +451,7 @@ end
 # A composite carries the distributions of the measures that it wraps, in a tuple, and applies
 # its own formula to their linearised values, as its `expected_risk` method does to their
 # values. The tuple is never `nothing`, so these methods never meet the plain route, and an
-# inner measure that is not a solve takes `expected_risk` through its own `nothing`.
+# inner measure that is not a root takes `expected_risk` through its own `nothing`.
 function worst_case_distribution(rs::VecBaseRM, w::VecNum, X::MatNum, fees::Option{<:Fees})
     return map(r -> worst_case_distribution(r, w, X, fees), rs)
 end
@@ -456,7 +513,7 @@ function linearised_risk(q::Tuple,
     return abs(linearised_risk(q[1], r.r, w, X, fees) - q[2])
 end
 # Each tail of a generic range is a measure of its own, so the tuple carries the distribution of
-# each tail, and a tail whose value is not a solve keeps its own value through its `nothing`.
+# each tail, and a tail whose value is not a root keeps its own value through its `nothing`.
 function worst_case_distribution(r::GenericValueatRiskRange, x::VecNum)
     return (worst_case_distribution(r.loss, x), worst_case_distribution(r.gain, -x))
 end
@@ -469,7 +526,7 @@ end
 
 Evaluate one tail of a [`GenericValueatRiskRange`](@ref) on the series `x`, with or without the Worst-Case Distribution of the tail.
 
-Each tail of the range is a measure of its own, so a tail whose value is not a solve keeps its own value. [`worst_case_risk`](@ref) of the range adds the loss tail on the net returns and the gain tail on the negated net returns, as the functor of the range does.
+Each tail of the range is a measure of its own, so a tail whose value is not a root keeps its own value. [`worst_case_risk`](@ref) of the range adds the loss tail on the net returns and the gain tail on the negated net returns, as the functor of the range does.
 
 # Arguments
 

@@ -545,6 +545,12 @@
         @test all(s -> s[:linewidth] == 5 && s[:linestyle] === :dash, pk.series_list)
         @test [s[:label] for s in pk.series_list] == [s[:label] for s in pc.series_list]
         @test isempty(plot_weight_stability(PopulationPredictionResult(; pred = [bad])).series_list)
+        # The drawdowns and the histogram of a population read the mean of the return series of
+        # its members, so two copies of one path draw the figures of that path.
+        pop2 = PopulationPredictionResult(; pred = [mpred, mpred])
+        for f in (plot_drawdowns, plot_histogram)
+            @test isequal(f(pop2).series_list[1][:y], f(mpred).series_list[1][:y])
+        end
     end
 
     @testset "plot_efficient_frontier" begin
@@ -1431,6 +1437,7 @@
         pred_pv = predict(res_pv, rdd_pv, collect(130:T_pv))
         @test all(isfinite, sy_pv(plot_portfolio_cumulative_returns(pred_pv)))
         @test is_plot(plot_drawdowns(pred_pv))
+        @test is_plot(plot_histogram(pred_pv))
 
         # The optimisation-result arity of `plot_network` resolved its own prior through a
         # local that was not yet defined, so it raised an `UndefVarError` on every call.

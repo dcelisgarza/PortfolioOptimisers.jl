@@ -57,31 +57,26 @@
               (ConditionalValueatRiskRange(;), ConditionalValueatRiskRange(; w = wt)),
               (ConditionalValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6),
                ConditionalValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6, w = wt)),
-              (EntropicValueatRisk(; alpha = 1e-6, slv = slv),
-               EntropicValueatRisk(; alpha = 1e-6, w = wt, slv = slv)),
-              (EntropicValueatRisk(; slv = slv), EntropicValueatRisk(; w = wt, slv = slv)),
-              (EntropicValueatRisk(; alpha = 1 - 1e-6, slv = slv),
-               EntropicValueatRisk(; alpha = 1 - 1e-6, w = wt, slv = slv)),
-              (EntropicValueatRiskRange(; alpha = 1e-6, beta = 1e-6, slv = slv),
-               EntropicValueatRiskRange(; alpha = 1e-6, beta = 1e-6, w = wt, slv = slv)),
-              (EntropicValueatRiskRange(; slv = slv),
-               EntropicValueatRiskRange(; w = wt, slv = slv)),
-              (EntropicValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6, slv = slv),
-               EntropicValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6, w = wt,
-                                        slv = slv)),
-              (RelativisticValueatRisk(; alpha = 1e-6, slv = slv),
-               RelativisticValueatRisk(; alpha = 1e-6, w = wt, slv = slv)),
-              (RelativisticValueatRisk(; slv = slv),
-               RelativisticValueatRisk(; w = wt, slv = slv)),
-              (RelativisticValueatRisk(; alpha = 1 - 1e-6, slv = slv),
-               RelativisticValueatRisk(; alpha = 1 - 1e-6, w = wt, slv = slv)),
-              (RelativisticValueatRiskRange(; alpha = 1e-6, beta = 1e-6, slv = slv),
-               RelativisticValueatRiskRange(; alpha = 1e-6, beta = 1e-6, w = wt, slv = slv)),
-              (RelativisticValueatRiskRange(; slv = slv),
-               RelativisticValueatRiskRange(; w = wt, slv = slv)),
-              (RelativisticValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6, slv = slv),
-               RelativisticValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6, w = wt,
-                                            slv = slv)),
+              (EntropicValueatRisk(; alpha = 1e-6),
+               EntropicValueatRisk(; alpha = 1e-6, w = wt)),
+              (EntropicValueatRisk(), EntropicValueatRisk(; w = wt)),
+              (EntropicValueatRisk(; alpha = 1 - 1e-6),
+               EntropicValueatRisk(; alpha = 1 - 1e-6, w = wt)),
+              (EntropicValueatRiskRange(; alpha = 1e-6, beta = 1e-6),
+               EntropicValueatRiskRange(; alpha = 1e-6, beta = 1e-6, w = wt)),
+              (EntropicValueatRiskRange(), EntropicValueatRiskRange(; w = wt)),
+              (EntropicValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6),
+               EntropicValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6, w = wt)),
+              (RelativisticValueatRisk(; alpha = 1e-6),
+               RelativisticValueatRisk(; alpha = 1e-6, w = wt)),
+              (RelativisticValueatRisk(), RelativisticValueatRisk(; w = wt)),
+              (RelativisticValueatRisk(; alpha = 1 - 1e-6),
+               RelativisticValueatRisk(; alpha = 1 - 1e-6, w = wt)),
+              (RelativisticValueatRiskRange(; alpha = 1e-6, beta = 1e-6),
+               RelativisticValueatRiskRange(; alpha = 1e-6, beta = 1e-6, w = wt)),
+              (RelativisticValueatRiskRange(), RelativisticValueatRiskRange(; w = wt)),
+              (RelativisticValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6),
+               RelativisticValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6, w = wt)),
               (DrawdownatRisk(; alpha = 1e-6), DrawdownatRisk(; alpha = 1e-6, w = wt)),
               (DrawdownatRisk(;), DrawdownatRisk(; w = wt)),
               (DrawdownatRisk(; alpha = 1 - 1e-6),
@@ -91,18 +86,16 @@
               (ConditionalDrawdownatRisk(;), ConditionalDrawdownatRisk(; w = wt)),
               (ConditionalDrawdownatRisk(; alpha = 1 - 1e-6),
                ConditionalDrawdownatRisk(; alpha = 1 - 1e-6, w = wt)),
-              (EntropicDrawdownatRisk(; alpha = 1e-6, slv = slv),
-               EntropicDrawdownatRisk(; alpha = 1e-6, w = wt, slv = slv)),
-              (EntropicDrawdownatRisk(; slv = slv),
-               EntropicDrawdownatRisk(; w = wt, slv = slv)),
-              (EntropicDrawdownatRisk(; alpha = 1 - 1e-6, slv = slv),
-               EntropicDrawdownatRisk(; alpha = 1 - 1e-6, w = wt, slv = slv)),
-              (RelativisticDrawdownatRisk(; alpha = 1e-6, slv = slv),
-               RelativisticDrawdownatRisk(; alpha = 1e-6, w = wt, slv = slv)),
-              (RelativisticDrawdownatRisk(; slv = slv),
-               RelativisticDrawdownatRisk(; w = wt, slv = slv)),
-              (RelativisticDrawdownatRisk(; alpha = 1 - 1e-6, slv = slv),
-               RelativisticDrawdownatRisk(; alpha = 1 - 1e-6, w = wt, slv = slv)),
+              (EntropicDrawdownatRisk(; alpha = 1e-6),
+               EntropicDrawdownatRisk(; alpha = 1e-6, w = wt)),
+              (EntropicDrawdownatRisk(), EntropicDrawdownatRisk(; w = wt)),
+              (EntropicDrawdownatRisk(; alpha = 1 - 1e-6),
+               EntropicDrawdownatRisk(; alpha = 1 - 1e-6, w = wt)),
+              (RelativisticDrawdownatRisk(; alpha = 1e-6),
+               RelativisticDrawdownatRisk(; alpha = 1e-6, w = wt)),
+              (RelativisticDrawdownatRisk(), RelativisticDrawdownatRisk(; w = wt)),
+              (RelativisticDrawdownatRisk(; alpha = 1 - 1e-6),
+               RelativisticDrawdownatRisk(; alpha = 1 - 1e-6, w = wt)),
               (RelativeDrawdownatRisk(; alpha = 1e-6),
                RelativeDrawdownatRisk(; alpha = 1e-6, w = wt)),
               (RelativeDrawdownatRisk(;), RelativeDrawdownatRisk(; w = wt)),
@@ -114,76 +107,45 @@
                RelativeConditionalDrawdownatRisk(; w = wt)),
               (RelativeConditionalDrawdownatRisk(; alpha = 1 - 1e-6),
                RelativeConditionalDrawdownatRisk(; alpha = 1 - 1e-6, w = wt)),
-              (RelativeEntropicDrawdownatRisk(; alpha = 1e-6, slv = slv),
-               RelativeEntropicDrawdownatRisk(; alpha = 1e-6, w = wt, slv = slv)),
-              (RelativeEntropicDrawdownatRisk(; slv = slv),
-               RelativeEntropicDrawdownatRisk(; w = wt, slv = slv)),
-              (RelativeEntropicDrawdownatRisk(; alpha = 1 - 1e-6, slv = slv),
-               RelativeEntropicDrawdownatRisk(; alpha = 1 - 1e-6, w = wt, slv = slv)),
-              (RelativeRelativisticDrawdownatRisk(; alpha = 1e-6, slv = slv),
-               RelativeRelativisticDrawdownatRisk(; alpha = 1e-6, w = wt, slv = slv)),
-              (RelativeRelativisticDrawdownatRisk(; slv = slv),
-               RelativeRelativisticDrawdownatRisk(; w = wt, slv = slv)),
-              (RelativeRelativisticDrawdownatRisk(; alpha = 1 - 1e-6, slv = slv),
-               RelativeRelativisticDrawdownatRisk(; alpha = 1 - 1e-6, w = wt, slv = slv)),
-              (PowerNormValueatRisk(; slv = slv, alpha = 1e-6),
-               PowerNormValueatRisk(; slv = slv, alpha = 1e-6, w = wt)),
-              (PowerNormValueatRisk(; slv = slv),
-               PowerNormValueatRisk(; slv = slv, w = wt)),
-              (PowerNormValueatRisk(; slv = slv, alpha = 1 - 1e-6),
-               PowerNormValueatRisk(; slv = slv, alpha = 1 - 1e-6, w = wt)),
-              (PowerNormValueatRiskRange(; slv = slv, alpha = 1e-6, beta = 1e-6),
-               PowerNormValueatRiskRange(; slv = slv, alpha = 1e-6, beta = 1e-6, w = wt)),
-              (PowerNormValueatRiskRange(; slv = slv),
-               PowerNormValueatRiskRange(; slv = slv, w = wt)),
-              (PowerNormValueatRiskRange(; slv = slv, alpha = 1 - 1e-6, beta = 1 - 1e-6),
-               PowerNormValueatRiskRange(; slv = slv, alpha = 1 - 1e-6, beta = 1 - 1e-6,
-                                         w = wt)),
-              (PowerNormDrawdownatRisk(; slv = slv, alpha = 1e-6),
-               PowerNormDrawdownatRisk(; slv = slv, alpha = 1e-6, w = wt)),
-              (PowerNormDrawdownatRisk(; slv = slv),
-               PowerNormDrawdownatRisk(; slv = slv, w = wt)),
-              (PowerNormDrawdownatRisk(; slv = slv, alpha = 1 - 1e-6),
-               PowerNormDrawdownatRisk(; slv = slv, alpha = 1 - 1e-6, w = wt)),
-              (RelativePowerNormDrawdownatRisk(; slv = slv, alpha = 1e-6),
-               RelativePowerNormDrawdownatRisk(; slv = slv, alpha = 1e-6, w = wt)),
-              (RelativePowerNormDrawdownatRisk(; slv = slv),
-               RelativePowerNormDrawdownatRisk(; slv = slv, w = wt)),
-              (RelativePowerNormDrawdownatRisk(; slv = slv, alpha = 1 - 1e-6),
-               RelativePowerNormDrawdownatRisk(; slv = slv, alpha = 1 - 1e-6, w = wt))]
+              (RelativeEntropicDrawdownatRisk(; alpha = 1e-6),
+               RelativeEntropicDrawdownatRisk(; alpha = 1e-6, w = wt)),
+              (RelativeEntropicDrawdownatRisk(), RelativeEntropicDrawdownatRisk(; w = wt)),
+              (RelativeEntropicDrawdownatRisk(; alpha = 1 - 1e-6),
+               RelativeEntropicDrawdownatRisk(; alpha = 1 - 1e-6, w = wt)),
+              (RelativeRelativisticDrawdownatRisk(; alpha = 1e-6),
+               RelativeRelativisticDrawdownatRisk(; alpha = 1e-6, w = wt)),
+              (RelativeRelativisticDrawdownatRisk(),
+               RelativeRelativisticDrawdownatRisk(; w = wt)),
+              (RelativeRelativisticDrawdownatRisk(; alpha = 1 - 1e-6),
+               RelativeRelativisticDrawdownatRisk(; alpha = 1 - 1e-6, w = wt)),
+              (PowerNormValueatRisk(; alpha = 1e-6),
+               PowerNormValueatRisk(; alpha = 1e-6, w = wt)),
+              (PowerNormValueatRisk(), PowerNormValueatRisk(; w = wt)),
+              (PowerNormValueatRisk(; alpha = 1 - 1e-6),
+               PowerNormValueatRisk(; alpha = 1 - 1e-6, w = wt)),
+              (PowerNormValueatRiskRange(; alpha = 1e-6, beta = 1e-6),
+               PowerNormValueatRiskRange(; alpha = 1e-6, beta = 1e-6, w = wt)),
+              (PowerNormValueatRiskRange(), PowerNormValueatRiskRange(; w = wt)),
+              (PowerNormValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6),
+               PowerNormValueatRiskRange(; alpha = 1 - 1e-6, beta = 1 - 1e-6, w = wt)),
+              (PowerNormDrawdownatRisk(; alpha = 1e-6),
+               PowerNormDrawdownatRisk(; alpha = 1e-6, w = wt)),
+              (PowerNormDrawdownatRisk(), PowerNormDrawdownatRisk(; w = wt)),
+              (PowerNormDrawdownatRisk(; alpha = 1 - 1e-6),
+               PowerNormDrawdownatRisk(; alpha = 1 - 1e-6, w = wt)),
+              (RelativePowerNormDrawdownatRisk(; alpha = 1e-6),
+               RelativePowerNormDrawdownatRisk(; alpha = 1e-6, w = wt)),
+              (RelativePowerNormDrawdownatRisk(),
+               RelativePowerNormDrawdownatRisk(; w = wt)),
+              (RelativePowerNormDrawdownatRisk(; alpha = 1 - 1e-6),
+               RelativePowerNormDrawdownatRisk(; alpha = 1 - 1e-6, w = wt))]
         df = CSV.read(joinpath(@__DIR__, "./assets/XatRisk.csv.gz"), DataFrame)
         for (i, r) in enumerate(rs)
             r1 = expected_risk(r[1], w, rd.X)
             r2 = expected_risk(r[2], w, rd.X)
-            rtol = if i == 15
-                5e-2
-            elseif i in (18, 21)
-                1e-1
-            elseif i in (16, 35, 47, 51)
-                5e-2
-            elseif i in (20, 23, 24, 54)
-                0.25
-            elseif i == 33
-                # The two entropic solves of EDaR at alpha = 1 - 1e-6 differ by 5.5e-5 on some
-                # hosts.
-                1e-4
-            elseif i == 55
-                5e-5
-            elseif i == 60
-                5e-4
-            elseif i == 57
-                5e-4
-            elseif i == 36
-                5e-3
-            elseif i in (49, 52, 58)
-                # The power norm measures at alpha = 1e-6 are the largest loss, which `PRM`
-                # returns exactly. The pinned values come from a solver, 5e-6 away from it.
-                5e-6
-            elseif i in (45, 48)
-                1e-3
-            else
-                1e-6
-            end
+            # The entropic, relativistic and power norm rows are roots of their optimality
+            # conditions, exact to the rounding of the arithmetic (#2816).
+            rtol = i in (13:24..., 31:36..., 43:60...) ? 1e-10 : 1e-6
             success = isapprox(r1, r2; rtol = rtol)
             if !success
                 println("Iteration $i fails")
@@ -373,11 +335,10 @@
         @test r.rt.w === pr2.w
         @test r.rt.flag == true
         @test r.rk.w === pr2.w
-        @test r.rk.slv === slv
         @test r.rf == rf
         @test expected_risk(r, w, rd.X) ==
               (mean(log1p.(Xret), pr2.w) - rf) /
-              expected_risk(EntropicValueatRisk(; slv = slv, w = pr2.w), w, rd.X)
+              expected_risk(EntropicValueatRisk(; w = pr2.w), w, rd.X)
 
         r = factory(MeanReturn(), pr)
         @test r.w === pr.w
@@ -388,11 +349,9 @@
         @test r.rt.w === pr.w
         @test r.rt.flag == false
         @test r.rk.w === pr.w
-        @test r.rk.slv === slv
         @test r.rf == rf
         @test expected_risk(r, w, rd.X) ==
-              (mean(Xret) - rf) /
-              expected_risk(RelativisticValueatRisk(; slv = slv), w, rd.X)
+              (mean(Xret) - rf) / expected_risk(RelativisticValueatRisk(), w, rd.X)
 
         # The rolling window is checked at the exported entry point, not left to the risk
         # kernel: a non-positive window indexed `X` out of bounds and surfaced as a bare
@@ -414,18 +373,16 @@
         rs1=[GenericValueatRiskRange(; loss = ValueatRisk(), gain = ValueatRisk()),
              GenericValueatRiskRange(; loss = ConditionalValueatRisk(),
                                      gain = ConditionalValueatRisk()),
-             GenericValueatRiskRange(; loss = EntropicValueatRisk(; slv = slv),
-                                     gain = EntropicValueatRisk(; slv = slv)),
-             GenericValueatRiskRange(; loss = RelativisticValueatRisk(; slv = slv),
-                                     gain = RelativisticValueatRisk(; slv = slv)),
+             GenericValueatRiskRange(; loss = EntropicValueatRisk(),
+                                     gain = EntropicValueatRisk()),
+             GenericValueatRiskRange(; loss = RelativisticValueatRisk(),
+                                     gain = RelativisticValueatRisk()),
              GenericValueatRiskRange(; loss = WorstRealisation(),
                                      gain = WorstRealisation()),
-             GenericValueatRiskRange(; loss = PowerNormValueatRisk(; slv = slv),
-                                     gain = PowerNormValueatRisk(; slv = slv))]
-        rs2=[ValueatRiskRange(), ConditionalValueatRiskRange(),
-             EntropicValueatRiskRange(; slv = slv),
-             RelativisticValueatRiskRange(; slv = slv), Range(),
-             PowerNormValueatRiskRange(; slv = slv)]
+             GenericValueatRiskRange(; loss = PowerNormValueatRisk(),
+                                     gain = PowerNormValueatRisk())]
+        rs2=[ValueatRiskRange(), ConditionalValueatRiskRange(), EntropicValueatRiskRange(),
+             RelativisticValueatRiskRange(), Range(), PowerNormValueatRiskRange()]
         # The generic range with the two tails of a specific range has the value of that
         # range. The loop computed this and never asserted it.
         for (i, (r1, r2)) in enumerate(zip(rs1, rs2))
@@ -440,11 +397,10 @@
         # gain tail on the negated returns.
         x = rd.X * w
         g = GenericValueatRiskRange(; loss = ConditionalValueatRisk(; alpha = 0.03),
-                                    gain = PowerNormValueatRisk(; alpha = 0.2, p = 3.0,
-                                                                slv = slv))
+                                    gain = PowerNormValueatRisk(; alpha = 0.2, p = 3.0))
         @test isapprox(g(x),
                        ConditionalValueatRisk(; alpha = 0.03)(x) +
-                       PowerNormValueatRisk(; alpha = 0.2, p = 3.0, slv = slv)(-x))
+                       PowerNormValueatRisk(; alpha = 0.2, p = 3.0)(-x))
         # A tail that reads the weights is refused on a returns vector, at every length. With
         # as many observations as assets, the functor used to return a wrong value with no
         # error.
@@ -817,7 +773,7 @@
     end
     @testset "The power-norm measure is the largest loss under its condition (#1282)" begin
         rng = StableRNG(1282)
-        r = PowerNormValueatRisk(; slv = slv)
+        r = PowerNormValueatRisk()
         # alpha * T^(1/p) = 0.05 * sqrt(252) < 1: the value is the largest loss. The
         # docstring states the condition, and the measure does not warn.
         x = randn(rng, 252)
@@ -835,7 +791,7 @@
         x = randn(rng, 500)
         k = ones(Int, 500)
         k[argmin(x)] = 2
-        rw = PowerNormValueatRisk(; slv = slv, w = fweights(k))
+        rw = PowerNormValueatRisk(; w = fweights(k))
         @test isapprox(rw(x), maximum(-x); rtol = 1e-5)
         @test r(x) < maximum(-x)
         # An observation of zero weight carries no probability, so the second largest loss
@@ -843,7 +799,7 @@
         x = randn(rng, 252)
         q = ones(252)
         q[argmin(x)] = 0
-        rw = PowerNormValueatRisk(; slv = slv, w = pweights(q))
+        rw = PowerNormValueatRisk(; w = pweights(q))
         @test isapprox(rw(x), sort(-x; rev = true)[2]; rtol = 1e-5)
     end
 end
@@ -1974,74 +1930,40 @@ function rl_reference(x, alpha, k, w = nothing)
     q = rl_q(L, c, k, lam, rl_eta(L, c, k, lam))
     return dot(q, L)
 end
-# A solver whose first construction fails, so the primal programme of `RRM` fails and the
-# dual programme runs on the same solver.
-function rl_fails_once()
-    n = Ref(0)
-    f = () -> (n[] += 1;
-               n[] == 1 ? error("the first construction fails") : Clarabel.Optimizer())
-    return Solver(; name = :fails_once, solver = f, settings = Dict("verbose" => false),
-                  check_sol = (; allow_local = true, allow_almost = true))
-end
-
 @testset "Relativistic risk measures" begin
     rng = StableRNG(123)
     x = 0.01 .* randn(rng, 200) .+ 0.0005
     wt = rand(rng, 200) .+ 0.5
     W = pweights(wt)
-    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
-                 settings = Dict("verbose" => false),
-                 check_sol = (; allow_local = true, allow_almost = true))
 
     @testset "RRM solves the Kaniadakis ball" begin
         for (a, k) in ((0.05, 0.3), (0.05, 0.7), (0.1, 0.1), (0.2, 0.5))
-            @test isapprox(PortfolioOptimisers.RRM(x, slv, a, k), rl_reference(x, a, k);
+            @test isapprox(PortfolioOptimisers.RRM(x, a, k), rl_reference(x, a, k);
                            rtol = 1e-5)
-            @test isapprox(PortfolioOptimisers.RRM(x, slv, a, k, W),
-                           rl_reference(x, a, k, wt); rtol = 1e-5)
+            @test isapprox(PortfolioOptimisers.RRM(x, a, k, W), rl_reference(x, a, k, wt);
+                           rtol = 1e-5)
         end
         # Equal weights are the unweighted measure.
-        @test isapprox(PortfolioOptimisers.RRM(x, slv, 0.2, 0.5, pweights(fill(3.0, 200))),
-                       PortfolioOptimisers.RRM(x, slv, 0.2, 0.5); rtol = 1e-10)
+        @test isapprox(PortfolioOptimisers.RRM(x, 0.2, 0.5, pweights(fill(3.0, 200))),
+                       PortfolioOptimisers.RRM(x, 0.2, 0.5); rtol = 1e-10)
         # With equal weights and alpha T <= 1 the ball holds every distribution.
-        @test isapprox(PortfolioOptimisers.RRM(x, slv, 1e-3, 0.3), -minimum(x); rtol = 1e-6)
-        @test_throws IsEmptyError PortfolioOptimisers.RRM(x, Solver[], 0.05, 0.3)
-        for T in (RelativisticValueatRisk, RelativisticValueatRiskRange,
-                  RelativisticDrawdownatRisk, RelativeRelativisticDrawdownatRisk)
-            @test_throws IsEmptyError T(; slv = Solver[])
-        end
-    end
-
-    @testset "RRM falls back to the dual programme" begin
-        for (a, k) in ((0.1, 0.1), (0.2, 0.5))
-            @test isapprox(PortfolioOptimisers.RRM(x, rl_fails_once(), a, k),
-                           rl_reference(x, a, k); rtol = 1e-5)
-            @test isapprox(PortfolioOptimisers.RRM(x, rl_fails_once(), a, k, W),
-                           rl_reference(x, a, k, wt); rtol = 1e-5)
-        end
-        dead = Solver(; name = :dead, solver = () -> error("no solver"))
-        @test isnan(PortfolioOptimisers.RRM(x, dead, 0.05, 0.3))
-        @test isnan(PortfolioOptimisers.RRM(x, dead, 0.05, 0.3, W))
+        @test isapprox(PortfolioOptimisers.RRM(x, 1e-3, 0.3), -minimum(x); rtol = 1e-6)
     end
 
     @testset "RelativisticValueatRisk sits between EVaR and the largest loss" begin
         a = 0.05
         cvar = ConditionalValueatRisk(; alpha = a)(x)
-        evar = EntropicValueatRisk(; alpha = a, slv = slv)(x)
-        rl = [RelativisticValueatRisk(; alpha = a, kappa = k, slv = slv)(x)
+        evar = EntropicValueatRisk(; alpha = a)(x)
+        rl = [RelativisticValueatRisk(; alpha = a, kappa = k)(x)
               for k in (0.01, 0.3, 0.7, 0.99)]
         @test issorted([cvar; evar; rl; -minimum(x)])
         @test isapprox(rl[1], evar; rtol = 1e-3)
         @test isapprox(rl[end], -minimum(x); rtol = 1e-6)
-        # The functor needs a solver, and `factory` fills it.
-        @test_throws IsNothingError RelativisticValueatRisk()(x)
-        pr = prior(EmpiricalPrior(), hcat(x, 0.01 .* randn(StableRNG(7), 200)))
-        @test factory(RelativisticValueatRisk(), pr, slv).slv === slv
     end
 
     @testset "The range adds the loss tail and the gain tail" begin
-        r = RelativisticValueatRiskRange(; slv = slv, alpha = 0.2, kappa_a = 0.5,
-                                         beta = 0.1, kappa_b = 0.1)
+        r = RelativisticValueatRiskRange(; alpha = 0.2, kappa_a = 0.5, beta = 0.1,
+                                         kappa_b = 0.1)
         @test isapprox(r(x), rl_reference(x, 0.2, 0.5) + rl_reference(-x, 0.1, 0.1);
                        rtol = 1e-5)
     end
@@ -2052,132 +1974,47 @@ end
         C = cumprod(1 .+ x)
         rdd = C ./ accumulate(max, [1.0; C])[2:end] .- 1
         a, k = 0.2, 0.5
-        rldar = RelativisticDrawdownatRisk(; alpha = a, kappa = k, slv = slv)(x)
+        rldar = RelativisticDrawdownatRisk(; alpha = a, kappa = k)(x)
         @test isapprox(rldar, rl_reference(dd, a, k); rtol = 1e-5)
-        @test isapprox(RelativeRelativisticDrawdownatRisk(; alpha = a, kappa = k,
-                                                          slv = slv)(x),
+        @test isapprox(RelativeRelativisticDrawdownatRisk(; alpha = a, kappa = k)(x),
                        rl_reference(rdd, a, k); rtol = 1e-5)
         # DaR <= CDaR <= EDaR <= RLDaR <= MDD, Cajas's Equation 7.100.
         @test issorted([DrawdownatRisk(; alpha = a)(x),
                         ConditionalDrawdownatRisk(; alpha = a)(x),
-                        EntropicDrawdownatRisk(; alpha = a, slv = slv)(x), rldar,
+                        EntropicDrawdownatRisk(; alpha = a)(x), rldar,
                         MaximumDrawdown()(x)])
     end
 
     @testset "A zero-weight loss does not stall RRM" begin
-        # The worst loss sits on an observation of weight zero. Its rows have no effect on
-        # the optimum, but a solver stalled on them, 3e-4 away from it.
+        # The worst loss sits on an observation of weight zero, and it has no effect on the
+        # value.
         xz = copy(x)
         xz[1] = -0.5
         wz = [0.0; ones(199)]
         for (a, k) in ((0.2, 0.3), (0.05, 0.7))
-            @test isapprox(PortfolioOptimisers.RRM(xz, slv, a, k, pweights(wz)),
+            @test isapprox(PortfolioOptimisers.RRM(xz, a, k, pweights(wz)),
                            rl_reference(xz, a, k, wz); rtol = 1e-5)
         end
     end
 end
 
-# Issue #2191. A measure whose functor solves a conic programme reads its solver `slv` as it
-# stands, and only an optimiser fills it. A direct evaluation with `slv = nothing` raised a
-# `MethodError` of `ERM`, `RRM` or `PRM` several frames down, and a selector built with such a
-# measure and failed at the fit. Each route now refuses the slot by name.
-@testset "A measure that solves a programme refuses a missing solver by name (#2191)" begin
+# Issue #2191. The exact measures need no solver, so the routes of one answer and agree.
+@testset "The routes of an exact measure answer and agree (#2191)" begin
     PO = PortfolioOptimisers
     rng = StableRNG(2191)
     X = 0.01 .* randn(rng, 60, 3)
     w = fill(1 / 3, 3)
     x = X * w
-    pr = prior(EmpiricalPrior(), X)
-    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
-                 settings = Dict("verbose" => false),
-                 check_sol = (; allow_local = true, allow_almost = true))
-    for M in (EntropicValueatRisk, EntropicValueatRiskRange, EntropicDrawdownatRisk,
-              RelativeEntropicDrawdownatRisk, RelativisticValueatRisk,
-              RelativisticValueatRiskRange, RelativisticDrawdownatRisk,
-              RelativeRelativisticDrawdownatRisk, PowerNormValueatRisk,
-              PowerNormValueatRiskRange, PowerNormDrawdownatRisk,
-              RelativePowerNormDrawdownatRisk)
-        r = M()
-        slot = "`$(nameof(M)).slv`"
-        # The entry points name the measure and the slot, and show a `Solver`.
-        err = @test_throws IsNothingError expected_risk(r, w, X)
-        @test occursin(slot, err.value.msg) && occursin("Solver(", err.value.msg)
-        err = @test_throws IsNothingError expected_risk(r, w, pr)
-        @test occursin(slot, err.value.msg)
-        err = @test_throws IsNothingError PO.asset_scores(r, X)
-        @test occursin(slot, err.value.msg)
-        # The constructors of a selector and of the scorers refuse it before any fit.
-        err = @test_throws IsNothingError ScoreSelector(; score = r,
-                                                        rule = RankRule(; best = 2))
-        @test occursin(slot, err.value.msg)
-        @test_throws IsNothingError RedundancySelector(; score = r)
-        @test_throws IsNothingError FoldRiskScorer(; r = r)
-        @test_throws IsNothingError FoldRiskScorer(; r = [ConditionalValueatRisk(), r])
-        @test_throws IsNothingError ScoreWeightBounds(; score = r)
-        # The functor and the Worst-Case Distribution reach the kernel, which names `slv`.
-        err = @test_throws IsNothingError r(x)
-        @test occursin("`slv` is `nothing`", err.value.msg)
-        @test_throws IsNothingError PO.worst_case_distribution(r, x)
-        # A measure with a solver builds every selector.
-        @test ScoreSelector(; score = M(; slv = slv), rule = RankRule(; best = 2)) isa
-              ScoreSelector
-    end
-    # With a solver, the routes answer and agree.
-    r = EntropicValueatRisk(; slv = slv)
+    r = EntropicValueatRisk()
     @test isfinite(r(x))
     @test isapprox(expected_risk(r, w, X), r(x); rtol = 1e-10)
     @test isapprox(PO.asset_scores(r, X)[2], r(X[:, 2]); rtol = 1e-10)
-    # The kernel refuses a missing solver also when it needs no model. The value of `PRM`
-    # is the largest loss at this `alpha`, and the measure still does not answer, because
-    # that condition depends on the returns.
-    @test PO.power_norm_is_worst_loss(x, 1e-3, 2.0, nothing)
-    err = @test_throws IsNothingError PO.PRM(x, nothing, 1e-3, 2.0)
-    @test occursin("PRM", err.value.msg)
-    @test_throws IsNothingError PO.PRM_worst_case(x, nothing, 1e-3, 2.0)
-    @test_throws IsNothingError PO.ERM(x, nothing, 0.0)
-    @test_throws IsNothingError PO.ERM_worst_case(x, nothing, 0.05)
-    @test_throws IsNothingError PO.RRM_worst_case(x, nothing, 0.05, 0.3)
-    # An empty vector of solvers is still refused as empty.
-    @test_throws IsEmptyError PO.ERM(x, Solver[], 0.05)
-    @test_throws IsEmptyError PO.PRM(x, Solver[], 0.05, 2.0)
-    @test_throws IsEmptyError PO.ERM_worst_case(x, Solver[], 0.05)
-    @test_throws IsEmptyError PO.RRM_worst_case(x, Solver[], 0.05, 0.3)
-    @test_throws IsEmptyError PO.PRM_worst_case(x, Solver[], 0.05, 2.0)
-end
-# R72 of #1817. The fix of #2191 checked the slots of the measure that a selector scores
-# with, but not the slots of its children. A `GenericValueatRiskRange` or a `RiskRatio` that
-# holds a measure with no solver is scoreable, so the constructors built, and the fit raised.
-@testset "A selector refuses a child measure with no solver by name (R72 of #1817)" begin
-    PO = PortfolioOptimisers
-    X = 0.01 .* randn(StableRNG(72), 60, 3)
-    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
-                 settings = Dict("verbose" => false),
-                 check_sol = (; allow_local = true, allow_almost = true))
-    for mk in (s -> GenericValueatRiskRange(; loss = EntropicValueatRisk(; slv = s),
-                                            gain = ConditionalValueatRisk()),
-               s -> GenericValueatRiskRange(; loss = ConditionalValueatRisk(),
-                                            gain = PowerNormValueatRisk(; slv = s)),
-               s -> RiskRatio(; r1 = RelativisticValueatRisk(; slv = s),
-                              r2 = ConditionalValueatRisk()))
-        r = mk(nothing)
-        @test PO.supports_precomputed_returns(r)
-        for f in (() -> ScoreSelector(; score = r, rule = RankRule(; best = 2)),
-                  () -> RedundancySelector(; score = r), () -> FoldRiskScorer(; r = r),
-                  () -> FoldRiskScorer(; r = [ConditionalValueatRisk(), r]),
-                  () -> ScoreWeightBounds(; score = r), () -> PO.asset_scores(r, X))
-            err = @test_throws IsNothingError f()
-            @test occursin(".slv` is `nothing`", err.value.msg)
-        end
-        # With a solver on the child, the selector builds.
-        @test ScoreSelector(; score = mk(slv), rule = RankRule(; best = 2)) isa
-              ScoreSelector
-    end
 end
 
 # The entropic risk measures of `src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl`,
 # checked against the definition their docstrings state. The reference minimises
 # z ln(sum(p .* exp.(L ./ z)) / alpha) over z by a golden-section search on ln z, so it
-# shares no code with the exponential cone programme of `ERM`.
+# shares no code with the root that `ERM` finds.
 function ev_reference(x, alpha, w = nothing)
     p = isnothing(w) ? fill(1 / length(x), length(x)) : w ./ sum(w)
     keep = p .> 0
@@ -2204,39 +2041,31 @@ end
     x = 0.01 .* randn(rng, 200) .+ 0.0005
     wt = rand(rng, 200) .+ 0.5
     W = pweights(wt)
-    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
-                 settings = Dict("verbose" => false),
-                 check_sol = (; allow_local = true, allow_almost = true))
-    dead = Solver(; name = :dead, solver = () -> error("no solver"))
     erm(args...) = PortfolioOptimisers.ERM(args...)
 
     @testset "ERM solves the Chernoff bound" begin
         for a in (0.01, 0.05, 0.2, 0.5, 0.9)
-            @test isapprox(erm(x, slv, a), ev_reference(x, a); rtol = 1e-5)
-            @test isapprox(erm(x, slv, a, W), ev_reference(x, a, wt); rtol = 2e-5)
+            @test isapprox(erm(x, a), ev_reference(x, a); rtol = 1e-5)
+            @test isapprox(erm(x, a, W), ev_reference(x, a, wt); rtol = 2e-5)
         end
         # Equal weights are the unweighted measure.
-        @test isapprox(erm(x, slv, 0.2, pweights(fill(3.0, 200))), erm(x, slv, 0.2);
-                       rtol = 1e-5)
-        # A zero-weight loss sets no risk. Before its rows were dropped, the solver stopped
-        # 48 % above the optimum.
+        @test isapprox(erm(x, 0.2, pweights(fill(3.0, 200))), erm(x, 0.2); rtol = 1e-5)
+        # A zero-weight loss sets no risk.
         xz = copy(x)
         xz[1] = -0.5
         wz = [0.0; ones(199)]
-        @test isapprox(erm(xz, slv, 0.2, pweights(wz)), ev_reference(xz, 0.2, wz);
-                       rtol = 1e-5)
-        @test isapprox(erm(xz, slv, 0.2, pweights(wz)), erm(xz[2:end], slv, 0.2);
-                       rtol = 1e-5)
+        @test isapprox(erm(xz, 0.2, pweights(wz)), ev_reference(xz, 0.2, wz); rtol = 1e-5)
+        @test isapprox(erm(xz, 0.2, pweights(wz)), erm(xz[2:end], 0.2); rtol = 1e-5)
     end
 
     @testset "The ends of the significance level" begin
         # With equal weights and alpha T <= 1, the EVaR is the largest loss.
-        @test isapprox(erm(x, slv, 1 / 200), -minimum(x); rtol = 1e-5)
-        @test isapprox(erm(x, slv, 1e-3), -minimum(x); rtol = 1e-5)
-        # Level zero is the largest loss too, and builds no model.
-        @test erm(x, dead, 0) == -minimum(x)
+        @test isapprox(erm(x, 1 / 200), -minimum(x); rtol = 1e-5)
+        @test isapprox(erm(x, 1e-3), -minimum(x); rtol = 1e-5)
+        # Level zero is the largest loss too.
+        @test erm(x, 0) == -minimum(x)
         # As alpha rises to one the EVaR falls to the mean loss, which it never reaches.
-        evs = [erm(x, slv, a) for a in (0.01, 0.05, 0.2, 0.5, 0.9, 0.999, 0.9999)]
+        evs = [erm(x, a) for a in (0.01, 0.05, 0.2, 0.5, 0.9, 0.999, 0.9999)]
         @test issorted(evs; rev = true)
         @test evs[end] > -mean(x)
         @test isapprox(evs[end], -mean(x); atol = 2e-4)
@@ -2246,34 +2075,21 @@ end
     @testset "EVaR bounds the conditional value at risk" begin
         a = 0.05
         @test issorted([ValueatRisk(; alpha = a)(x), ConditionalValueatRisk(; alpha = a)(x),
-                        EntropicValueatRisk(; alpha = a, slv = slv)(x), -minimum(x)])
+                        EntropicValueatRisk(; alpha = a)(x), -minimum(x)])
     end
 
-    @testset "ERM tries each solver, and returns NaN when none solves" begin
-        @test isnan(erm(x, dead, 0.05))
-        @test isnan(erm(x, dead, 0.05, W))
-        @test isnan(erm(x, [dead, dead], 0.05))
-        @test isapprox(erm(x, [dead, slv], 0.05), ev_reference(x, 0.05); rtol = 1e-5)
-        @test_throws IsEmptyError erm(x, Solver[], 0.05)
-        @test_throws DimensionMismatch erm(x, slv, 0.05, pweights(ones(10)))
-        for T in (EntropicValueatRisk, EntropicValueatRiskRange, EntropicDrawdownatRisk,
-                  RelativeEntropicDrawdownatRisk)
-            @test_throws IsEmptyError T(; slv = Solver[])
-        end
-        # The functor needs a solver, and `factory` fills it.
-        @test_throws IsNothingError EntropicValueatRisk()(x)
-        pr = prior(EmpiricalPrior(), hcat(x, 0.01 .* randn(StableRNG(7), 200)))
-        @test factory(EntropicValueatRisk(), pr, slv).slv === slv
+    @testset "ERM refuses a weight vector of the wrong length" begin
+        @test_throws DimensionMismatch erm(x, 0.05, pweights(ones(10)))
     end
 
     @testset "The range and the drawdown measures read their series" begin
-        r = EntropicValueatRiskRange(; slv = slv, alpha = 0.2, beta = 0.1)
+        r = EntropicValueatRiskRange(; alpha = 0.2, beta = 0.1)
         @test isapprox(r(x), ev_reference(x, 0.2) + ev_reference(-x, 0.1); rtol = 1e-5)
         dd = cumsum(x) .- accumulate(max, cumsum(x); init = 0.0)
         rdd = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = 1.0) .- 1
-        @test isapprox(EntropicDrawdownatRisk(; slv = slv, alpha = 0.2)(x),
-                       ev_reference(dd, 0.2); rtol = 1e-5)
-        @test isapprox(RelativeEntropicDrawdownatRisk(; slv = slv, alpha = 0.2)(x),
+        @test isapprox(EntropicDrawdownatRisk(; alpha = 0.2)(x), ev_reference(dd, 0.2);
+                       rtol = 1e-5)
+        @test isapprox(RelativeEntropicDrawdownatRisk(; alpha = 0.2)(x),
                        ev_reference(rdd, 0.2); rtol = 1e-5)
     end
 end
@@ -2281,8 +2097,8 @@ end
 # The power norm risk measures of `src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl`,
 # checked against the definition their docstrings state. The reference minimises
 # eta + (sum(q .* max.(L .- eta, 0) .^ p))^(1 / p) / alpha over eta by a golden-section search,
-# because the objective is convex in eta, so it shares no code with the power cone programme
-# of `PRM`.
+# because the objective is convex in eta, so it shares no code with the root that `PRM`
+# finds.
 function pn_reference(x, alpha, p, w = nothing)
     q = isnothing(w) ? fill(1 / length(x), length(x)) : w ./ sum(w)
     keep = q .> 0
@@ -2304,56 +2120,52 @@ end
     x = 0.01 .* randn(rng, 1000) .+ 0.0005
     wt = rand(rng, 1000) .+ 0.5
     W = pweights(wt)
-    # Clarabel can stall on a power cone programme, so the measures take a list of solvers,
+    # Clarabel can stall on a power cone programme, so the optimiser takes a list of solvers,
     # each with a smaller step. None of them loosens the tolerances.
     slv = [Solver(; name = Symbol(:clarabel, k), solver = Clarabel.Optimizer,
                   settings = Dict("verbose" => false, "max_step_fraction" => f),
                   check_sol = (; allow_local = true, allow_almost = true))
            for (k, f) in enumerate((0.99, 0.9, 0.8, 0.7))]
-    dead = Solver(; name = :dead, solver = () -> error("no solver"))
     prm(args...) = PortfolioOptimisers.PRM(args...)
 
     @testset "PRM solves the power norm minimum" begin
         for (a, p) in ((0.2, 2.0), (0.5, 3.0), (0.9, 2.0), (0.2, 1.1))
-            @test isapprox(prm(x, slv, a, p), pn_reference(x, a, p); rtol = 1e-5)
-            @test isapprox(prm(x, slv, a, p, W), pn_reference(x, a, p, wt); rtol = 1e-5)
+            @test isapprox(prm(x, a, p), pn_reference(x, a, p); rtol = 1e-5)
+            @test isapprox(prm(x, a, p, W), pn_reference(x, a, p, wt); rtol = 1e-5)
         end
         # Equal weights are the unweighted measure.
-        @test isapprox(prm(x, slv, 0.2, 2.0, pweights(fill(3.0, 1000))),
-                       prm(x, slv, 0.2, 2.0); rtol = 1e-5)
-        # A zero-weight loss sets no risk, and the model holds no row for it.
+        @test isapprox(prm(x, 0.2, 2.0, pweights(fill(3.0, 1000))), prm(x, 0.2, 2.0);
+                       rtol = 1e-5)
+        # A zero-weight loss sets no risk.
         xz = copy(x)
         xz[1] = -0.5
         wz = [0.0; ones(999)]
-        @test isapprox(prm(xz, slv, 0.2, 2.0, pweights(wz)), pn_reference(xz, 0.2, 2.0, wz);
+        @test isapprox(prm(xz, 0.2, 2.0, pweights(wz)), pn_reference(xz, 0.2, 2.0, wz);
                        rtol = 1e-5)
-        @test isapprox(prm(xz, slv, 0.2, 2.0, pweights(wz)), prm(xz[2:end], slv, 0.2, 2.0);
+        @test isapprox(prm(xz, 0.2, 2.0, pweights(wz)), prm(xz[2:end], 0.2, 2.0);
                        rtol = 1e-5)
     end
 
-    @testset "The largest loss, without a model" begin
-        # alpha * pi^(-1/p) <= 1: the value is the largest loss, and no solver is called.
+    @testset "The largest loss, without a root" begin
+        # alpha * pi^(-1/p) <= 1: the value is the largest loss.
         # 0.05 * 1000^(1/3) = 0.5.
-        @test prm(x, dead, 0.05, 3.0) == -minimum(x)
-        # 0.05 * 1000^(1/2) = 1.58 > 1: the model is built, and the dead solver fails.
-        @test isnan(prm(x, dead, 0.05, 2.0))
+        @test prm(x, 0.05, 3.0) == -minimum(x)
         # p >= ln(pi) / ln(alpha) is the condition. At alpha = 0.2 the bound is 4.29.
-        @test PowerNormValueatRisk(; alpha = 0.2, p = 4.3, slv = dead)(x) ==
-              WorstRealisation()(x)
+        @test PowerNormValueatRisk(; alpha = 0.2, p = 4.3)(x) == WorstRealisation()(x)
         @test pn_reference(x, 0.2, 4.2) < -minimum(x)
         # A tie of 25 observations raises pi to 0.025, and 0.05 * 0.025^(-1/2) = 0.32.
         xt = copy(x)
         xt[1:25] .= minimum(x) - 0.01
-        @test prm(xt, dead, 0.05, 2.0) == -minimum(xt)
+        @test prm(xt, 0.05, 2.0) == -minimum(xt)
         # A weight carries the same share. Without it, the share is 1 / 1000.
         k = ones(Int, 1000)
         k[argmin(x)] = 25
-        @test prm(x, dead, 0.05, 2.0, fweights(k)) == -minimum(x)
+        @test prm(x, 0.05, 2.0, fweights(k)) == -minimum(x)
         # The largest loss on a zero-weight observation does not count.
         xz = copy(x)
         xz[1] = -0.5
         wz = [0.0; ones(999)]
-        @test prm(xz, dead, 0.05, 3.0, pweights(wz)) == -minimum(xz[2:end])
+        @test prm(xz, 0.05, 3.0, pweights(wz)) == -minimum(xz[2:end])
     end
 
     @testset "The order of the power norm" begin
@@ -2370,57 +2182,42 @@ end
         @test_throws DomainError PowerNormValueatRiskRange(; pb = 1.0)
         # As p falls to one, the measure falls to the Conditional Value-at-Risk.
         cv = ConditionalValueatRisk(; alpha = 0.2)(x)
-        vs = [prm(x, slv, 0.2, p) for p in (3.0, 2.0, 1.5, 1.1, 1.01, 1.001)]
+        vs = [prm(x, 0.2, p) for p in (3.0, 2.0, 1.5, 1.1, 1.01, 1.001)]
         @test issorted(vs; rev = true)
         @test all(>(cv), vs)
         @test isapprox(vs[end], cv; rtol = 2e-3)
         # The order of the docstring, with the largest loss on top.
-        @test issorted([cv, prm(x, slv, 0.2, 1.5), prm(x, slv, 0.2, 2.0),
-                        prm(x, slv, 0.2, 3.0), -minimum(x)])
+        @test issorted([cv, prm(x, 0.2, 1.5), prm(x, 0.2, 2.0), prm(x, 0.2, 3.0),
+                        -minimum(x)])
     end
 
     @testset "No order holds against the Entropic Value-at-Risk" begin
-        ev(y) = EntropicValueatRisk(; alpha = 0.05, slv = slv)(y)
+        ev(y) = EntropicValueatRisk(; alpha = 0.05)(y)
         # On a short sample the power norm measure is the largest loss, above the EVaR.
         xa = 0.01 .* randn(StableRNG(21), 200)
-        @test ev(xa) < PowerNormValueatRisk(; alpha = 0.05, slv = slv)(xa) == -minimum(xa)
+        @test ev(xa) < PowerNormValueatRisk(; alpha = 0.05)(xa) == -minimum(xa)
         # With a heavy tail and a small order, the EVaR is the larger.
         xb = 0.01 .* randn(StableRNG(22), 2000)
         xb[1:20] .= -0.2
-        pb = prm(xb, slv, 0.05, 1.2)
+        pb = prm(xb, 0.05, 1.2)
         @test isapprox(pb, pn_reference(xb, 0.05, 1.2); rtol = 1e-5)
         @test pb < ev(xb)
     end
 
-    @testset "PRM tries each solver, and returns NaN when none solves" begin
-        @test isnan(prm(x, dead, 0.2, 2.0))
-        @test isnan(prm(x, dead, 0.2, 2.0, W))
-        @test isnan(prm(x, [dead, dead], 0.2, 2.0))
-        @test isapprox(prm(x, [dead, slv[1]], 0.2, 2.0), pn_reference(x, 0.2, 2.0);
-                       rtol = 1e-5)
-        @test_throws IsEmptyError prm(x, Solver[], 0.2, 2.0)
-        @test_throws DimensionMismatch prm(x, slv, 0.2, 2.0, pweights(ones(10)))
-        for T in (PowerNormValueatRisk, PowerNormValueatRiskRange, PowerNormDrawdownatRisk,
-                  RelativePowerNormDrawdownatRisk)
-            @test_throws IsEmptyError T(; slv = Solver[])
-        end
-        # The functor needs a solver, and `factory` fills it.
-        @test_throws IsNothingError PowerNormValueatRisk()(x)
-        pr = prior(EmpiricalPrior(), hcat(x, 0.01 .* randn(StableRNG(7), 1000)))
-        @test factory(PowerNormValueatRisk(), pr, slv).slv === slv
+    @testset "PRM refuses a weight vector of the wrong length" begin
+        @test_throws DimensionMismatch prm(x, 0.2, 2.0, pweights(ones(10)))
     end
 
     @testset "The range and the drawdown measures read their series" begin
-        r = PowerNormValueatRiskRange(; slv = slv, alpha = 0.2, pa = 2.0, beta = 0.5,
-                                      pb = 3.0)
+        r = PowerNormValueatRiskRange(; alpha = 0.2, pa = 2.0, beta = 0.5, pb = 3.0)
         @test isapprox(r(x), pn_reference(x, 0.2, 2.0) + pn_reference(-x, 0.5, 3.0);
                        rtol = 2e-5)
         y = x[1:200]
         dd = cumsum(y) .- accumulate(max, cumsum(y); init = 0.0)
         rdd = cumprod(1 .+ y) ./ accumulate(max, cumprod(1 .+ y); init = 1.0) .- 1
-        pd = PowerNormDrawdownatRisk(; slv = slv, alpha = 0.2)(y)
+        pd = PowerNormDrawdownatRisk(; alpha = 0.2)(y)
         @test isapprox(pd, pn_reference(dd, 0.2, 2.0); rtol = 1e-5)
-        @test isapprox(RelativePowerNormDrawdownatRisk(; slv = slv, alpha = 0.2)(y),
+        @test isapprox(RelativePowerNormDrawdownatRisk(; alpha = 0.2)(y),
                        pn_reference(rdd, 0.2, 2.0); rtol = 1e-5)
         @test issorted([ConditionalDrawdownatRisk(; alpha = 0.2)(y), pd,
                         MaximumDrawdown()(y)])
@@ -2442,6 +2239,89 @@ end
             @test isapprox(wA, wB; atol = 1e-6)
         end
     end
+end
+
+# Issue #2816. `ERM`, `RRM` and `PRM` find the root of the optimality condition of their
+# measure, with no solver. The kernels are generic in the element type, so the same root in
+# BigFloat is the reference of the root in Float64.
+@testset "The tail measures are the root of their optimality condition (#2816)" begin
+    PO = PortfolioOptimisers
+    rng = StableRNG(2816)
+    x = 0.01 .* randn(rng, 100) .+ 0.0005
+    wv = rand(rng, 100)
+    wv[1:5] .= 0
+    ws = (nothing, pweights(wv))
+    wbs = (nothing, pweights(big.(wv)))
+    setprecision(BigFloat, 256) do
+        xb = big.(x)
+        for a in (1e-6, 0.05, 0.5, 1 - 1e-6), (w, wb) in zip(ws, wbs)
+            ab = big(a)
+            @test isapprox(PO.ERM(x, a, w), PO.ERM(xb, ab, wb); atol = 1e-15)
+            for k in (0.1, 0.3, 0.7)
+                @test isapprox(PO.RRM(x, a, k, w), PO.RRM(xb, ab, big(k), wb); atol = 1e-15)
+            end
+            for p in (1.5, 2.0, 3.0)
+                @test isapprox(PO.PRM(x, a, p, w), PO.PRM(xb, ab, big(p), wb); atol = 1e-14)
+            end
+        end
+    end
+    # The value is the expected loss under the Worst-Case Distribution at the root.
+    for a in (0.05, 0.5), w in ws
+        q = PO.ERM_worst_case(x, a, w)
+        @test isapprox(sum(q), 1) && all(>=(0), q)
+        @test isapprox(dot(q, -x), PO.ERM(x, a, w); atol = 1e-15)
+        q = PO.RRM_worst_case(x, a, 0.3, w)
+        @test isapprox(sum(q), 1) && all(>=(0), q)
+        @test isapprox(dot(q, -x), PO.RRM(x, a, 0.3, w); atol = 1e-15)
+        q = PO.PRM_worst_case(x, a, 2.0, w)
+        @test isapprox(sum(q), 1) && all(>=(0), q)
+        @test isapprox(dot(q, -x), PO.PRM(x, a, 2.0, w); atol = 1e-13)
+    end
+    # The largest loss has probability one half. At that level, and below it, the entropic
+    # and relativistic measures are the largest loss, and so is the power norm measure of
+    # order two up to the level sqrt(0.5). Just above the level the root is at the end of its
+    # bracket, and the value is the largest loss to the rounding.
+    xe = [-0.02, 0.01, -0.02, 0.03]
+    @test PO.ERM(xe, 0.5) == PO.RRM(xe, 0.5, 0.3) == PO.PRM(xe, 0.7, 2.0) == 0.02
+    for q in (PO.ERM_worst_case(xe, 0.5), PO.RRM_worst_case(xe, 0.5, 0.3),
+              PO.PRM_worst_case(xe, 0.7, 2.0))
+        @test q == [0.5, 0.0, 0.5, 0.0]
+    end
+    @test isapprox(PO.ERM(xe, nextfloat(0.5)), 0.02; rtol = 1e-12)
+    @test isapprox(PO.RRM(xe, nextfloat(0.5), 0.3), 0.02; rtol = 1e-12)
+    @test isapprox(PO.PRM(xe, nextfloat(sqrt(0.5)), 2.0), 0.02; rtol = 1e-12)
+    @test PO.RRM(xe, nextfloat(0.5), 0.99) == 0.02
+    # The two largest losses differ by one unit in the last place, far below the rounding of
+    # losses centred on their mean. The distribution splits between them as the BigFloat root
+    # does, and stays in the ball.
+    xt = [-1.0, prevfloat(-1.0), 1e10, 0.0]
+    qt = PO.RRM_worst_case(xt, 0.4, 0.3)
+    qb = setprecision(() -> PO.RRM_worst_case(big.(xt), big(0.4), big(0.3)), BigFloat, 256)
+    @test isapprox(qt, qb; atol = 1e-12)
+    @test 0.05 < qt[1] < qt[2] < 0.95
+    # Near the end of the deformation the distribution of the ball tends to the largest loss
+    # only as a power of the multiplier. Just above the probability of the largest loss the
+    # search stops at the square of the inverse of the machine epsilon, where every other
+    # probability is far below the epsilon, and returns the distribution of the largest loss.
+    # Tied largest losses share it by their probability.
+    xk = [-1.0, -0.99, 1e6, 0.0]
+    @test PO.RRM_worst_case(xk, nextfloat(0.25), 0.9) == [1.0, 0.0, 0.0, 0.0]
+    @test PO.RRM(xk, nextfloat(0.25), 0.9) == 1.0
+    xk = [-1.0, -1.0, 1e6, 0.0]
+    wk = pweights([1.0, 3.0, 2.0, 2.0])
+    @test PO.RRM_worst_case(xk, nextfloat(0.5), 0.9, wk) == [0.25, 0.75, 0.0, 0.0]
+    @test PO.RRM(xk, nextfloat(0.5), 0.9, wk) == 1.0
+    # As alpha rises to one each measure falls to the mean loss, zero here.
+    for v in (PO.ERM(xe, prevfloat(1.0)), PO.RRM(xe, prevfloat(1.0), 0.3),
+              PO.PRM(xe, prevfloat(1.0), 2.0), PO.PRM(xe, prevfloat(1.0), 10.0))
+        @test 0 < v < 1e-8
+    end
+    # A series of one value has that loss at every level.
+    xc = fill(0.01, 5)
+    @test PO.ERM(xc, 0.5) == PO.RRM(xc, 0.5, 0.3) == PO.PRM(xc, 0.5, 2.0) == -0.01
+    # The ends of the deformation and of the order.
+    @test PO.ERM(xe, 0.6) < PO.RRM(xe, 0.6, 0.01) < PO.RRM(xe, 0.6, 0.99) <= 0.02
+    @test PO.PRM(xe, 0.9, 1.01) < PO.PRM(xe, 0.9, 50.0) <= 0.02
 end
 
 # The conditional tail measures of `src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl`,
@@ -3424,7 +3304,7 @@ end
                 @test_throws DimensionMismatch ev(ctor(; w = wv), x)
             end
             for ctor in slv_ctors
-                @test_throws DimensionMismatch ctor(; slv = slv, w = wv)(x)
+                @test_throws DimensionMismatch ctor(; w = wv)(x)
             end
         end
     end
@@ -3454,8 +3334,7 @@ end
         xh = x[1:20]
         zw = pweights(zeros(40))
         measures = vcat([(c(; w = wh), c(; w = zw)) for c in ctors],
-                        [(c(; slv = slv, w = wh), c(; slv = slv, w = zw))
-                         for c in slv_ctors])
+                        [(c(; w = wh), c(; w = zw)) for c in slv_ctors])
         for (rh, rz) in measures
             rv = PO.obs_weights_view(rh, keep)
             @test rv.w == zeros(20)
@@ -3510,20 +3389,18 @@ end
         @test isnothing(PortfolioOptimisers.assert_half_open_unit_interval(nothing))
         # Unweighted, level zero reads every observation.
         @test ConditionalValueatRisk(; alpha = 0)(xz) ≈ 0.5
-        @test EntropicValueatRisk(; slv = slv, alpha = 0)(xz) ≈ 0.5
+        @test EntropicValueatRisk(; alpha = 0)(xz) ≈ 0.5
         @test ConditionalValueatRisk(; alpha = 0)(x) ≈ WorstRealisation()(x)
         @test ConditionalDrawdownatRisk(; alpha = 0)(x) ≈ MaximumDrawdown()(x)
-        @test EntropicDrawdownatRisk(; slv = slv, alpha = 0)(x) ≈ MaximumDrawdown()(x)
+        @test EntropicDrawdownatRisk(; alpha = 0)(x) ≈ MaximumDrawdown()(x)
         @test RelativeConditionalDrawdownatRisk(; alpha = 0)(x) ≈
               RelativeMaximumDrawdown()(x)
-        @test RelativeEntropicDrawdownatRisk(; slv = slv, alpha = 0)(x) ≈
-              RelativeMaximumDrawdown()(x)
+        @test RelativeEntropicDrawdownatRisk(; alpha = 0)(x) ≈ RelativeMaximumDrawdown()(x)
         # Weighted, the zero-weight loss cannot set the risk, but it stays in the path.
         @test ConditionalValueatRisk(; alpha = 0, w = wz)(xz) ≈ -minimum(xz[2:end])
-        @test EntropicValueatRisk(; slv = slv, alpha = 0, w = wz)(xz) ≈ -minimum(xz[2:end])
+        @test EntropicValueatRisk(; alpha = 0, w = wz)(xz) ≈ -minimum(xz[2:end])
         @test ConditionalDrawdownatRisk(; alpha = 0, w = wz)(xz) ≈ -minimum(ddz[2:end])
-        @test EntropicDrawdownatRisk(; slv = slv, alpha = 0, w = wz)(xz) ≈
-              -minimum(ddz[2:end])
+        @test EntropicDrawdownatRisk(; alpha = 0, w = wz)(xz) ≈ -minimum(ddz[2:end])
         @test -minimum(ddz[2:end]) > 0.4
         @test WorstRealisation()(xz) ≈ 0.5
         # Level zero bounds a small positive level from above.
@@ -3578,7 +3455,7 @@ end
         res = optimise(MeanRisk(; r = EntropicValueatRisk(; alpha = 0.2, w = wo0),
                                 obj = MinimumRisk(), opt = opt), rd)
         @test isapprox(JuMP.value(res.model[:risk]),
-                       PortfolioOptimisers.ERM(X[2:end, :] * res.w, slv, 0.2); rtol = 1e-5)
+                       PortfolioOptimisers.ERM(X[2:end, :] * res.w, 0.2); rtol = 1e-5)
         # Two Ulcer Index measures with different weights build two expressions.
         res = optimise(MeanRisk(;
                                 r = [UlcerIndex(; w = wo),
