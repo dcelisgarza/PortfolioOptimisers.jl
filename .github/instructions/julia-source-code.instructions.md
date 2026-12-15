@@ -43,6 +43,16 @@ reaches.
   disrupt the user, such as a number that moves in a way that a user acts on. A fix that only
   corrects a result takes no page, and the release notes of its version say that the release has
   no section in the migration guide. The maintainer ruled this on 2026-12-02 (#2490).
+- **Forms that trade one advantage for another go behind types.** The rule holds for every kind of
+  choice: a formulation of a risk measure, an estimator of a moment, an algorithm, a rule that
+  computes a quantity. When two or more forms are each better on some case, such as a solver, a
+  size, the robustness of a statistic, or the cost against the precision, the library offers each
+  one behind a type of its own, and the user picks it. The most correct or exact form is the
+  default. The precedents are `QuadraticRiskExpression` and `SOCRiskExpression` of `Variance`, the
+  moment estimators, the families of algorithms of the risk measures, the exact-fit family (#2643),
+  and the climb and the pilot of #2750. A form that is worse on every case, or that restores a wrong
+  old rule, is removed and is not kept behind a type. The maintainer ruled this on 2026-12-14
+  (#2799, #2809).
 - **An ADR binds by the reason that it states.** When that reason is a definition and not
   mathematics, correct the ADR in the fix, as `docs/adr/README.md` states. #1908 is the case:
   `RateRadius` and `RateSignificance` read the count of their siblings, against an amendment of
@@ -1060,6 +1070,11 @@ Issue #2062 measured each choice that a builder of a JuMP model makes. The probe
 process that loads JuMP, Clarabel and HiGHS only, on N = 100 assets and T = 1000 observations, as
 the minimum of many builds after a warm-up. Each pair of forms gave the same row to MOI, unless the
 rule says otherwise. These rules bind every builder under `src/` and `ext/`.
+
+These rules choose between forms that give the same programme to the solver. Two forms that give
+different programmes, whose cost moves in opposite directions on different solvers, fall under the
+bullet *Forms that trade one advantage for another go behind types* of § *A design is chosen by the
+standing test*: both stay, behind types.
 
 A change to an existing site passes a stop rule. It saves at least 1 % of the build time or of the
 bytes of the typical model that reaches the site, or it moves the solve time by at least 5 %. The
