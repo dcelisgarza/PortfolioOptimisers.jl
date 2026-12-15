@@ -155,50 +155,56 @@
         for (i, r) in enumerate(rs)
             r1 = expected_risk(r[1], w, rd.X)
             r2 = expected_risk(r[2], w, rd.X)
-            rtol = if i == 15
-                5e-2
+            tol = if i == 15
+                (; rtol = 5e-2)
             elseif i in (18, 21)
-                1e-1
-            elseif i in (16, 35, 47, 51)
-                5e-2
-            elseif i in (20, 23, 24, 54)
-                0.25
+                (; rtol = 1e-1)
+            elseif i in (16, 35, 47)
+                (; rtol = 5e-2)
+            elseif i in (20, 23, 24)
+                (; rtol = 0.25)
             elseif i == 33
                 # The two entropic solves of EDaR at alpha = 1 - 1e-6 differ by 5.5e-5 on some
                 # hosts.
-                1e-4
+                (; rtol = 1e-4)
             elseif i == 55
-                5e-5
-            elseif i == 60
-                5e-4
-            elseif i == 57
-                5e-4
+                (; rtol = 5e-5)
+            elseif i in (51, 54, 57, 60)
+                # The power norm measures at alpha = 1 - 1e-6 (#2787). The pinned rows
+                # hold the exact value: the root of the optimality condition of the
+                # programme of `PRM`, in BigFloat. Its optimal `eta` is about -9 on the
+                # returns and -27 on the drawdowns, and the value is the small difference
+                # of `eta` and the norm term, so the solve misses it by an absolute
+                # amount that moves with the host. The largest misses on two hosts are
+                # 9.8e-6, 3.7e-5 (two solves), 7.2e-6 and 2.0e-4 (an `ALMOST_OPTIMAL`
+                # stop of the first solver). Each tolerance is twice the miss.
+                (; atol = Dict(51 => 2e-5, 54 => 7.5e-5, 57 => 1.5e-5, 60 => 4e-4)[i])
             elseif i == 36
-                5e-3
+                (; rtol = 5e-3)
             elseif i in (49, 52, 58)
                 # The power norm measures at alpha = 1e-6 are the largest loss, which `PRM`
                 # returns exactly. The pinned values come from a solver, 5e-6 away from it.
-                5e-6
+                (; rtol = 5e-6)
             elseif i in (45, 48)
-                1e-3
+                (; rtol = 1e-3)
             else
-                1e-6
+                (; rtol = 1e-6)
             end
-            success = isapprox(r1, r2; rtol = rtol)
+            success = isapprox(r1, r2; tol...)
             if !success
                 println("Iteration $i fails")
                 find_tol(r1, r2)
             end
             @test success
 
-            success = isapprox(df[i, 1], r1; rtol = rtol)
+            success = isapprox(df[i, 1], r1; tol...)
             if !success
                 println("Iteration $i r1 fails")
                 find_tol(r1, df[i, 1])
             end
             @test success
 
-            success = isapprox(df[i, 2], r2; rtol = rtol)
+            success = isapprox(df[i, 2], r2; tol...)
             if !success
                 println("Iteration $i r2 fails")
                 find_tol(r2, df[i, 2])
