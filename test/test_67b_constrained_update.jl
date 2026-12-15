@@ -477,8 +477,8 @@ end
         # α = 0.3 then held its step, with a spread of 0.79 on a Tiger Lake host. Over 180
         # random Tsallis projections, the default `max_step_fraction` of 0.99 raised in 23,
         # and 0.6 raised in none. At 0.6 every case below stops at a spread of 5.1e-8 or less,
-        # in the same time. No equivalent power cone, permuted or rescaled, raised less
-        # (#2785).
+        # in the same time. No equivalent power cone, permuted or rescaled, removed the
+        # error: the best raised in 20 of the 180 (#2785).
         pslv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                       settings = Dict("verbose" => false, "tol_gap_abs" => 1e-12,
                                       "tol_gap_rel" => 1e-12, "tol_feas" => 1e-12,
