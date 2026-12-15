@@ -1055,7 +1055,8 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
 function s_isteps(rho::AbstractSRho, X::MatNum, mu::VecNum, S::MatNum, fixed::Bool,
                   k::Number, b::Number, maxsteps::Integer, scale_iters::Integer,
                   degenerate::Option{<:AbstractDegenerateStartRule})
-    V = unit_determinant!(copy(S), size(X, 1))
+    V = copy(S)
+    unit_determinant!(V, scatter_cholesky(V, size(X, 1)))
     t = squared_distances(X, mu, V)
     s, sdone = m_scale(rho, t, k, b, Statistics.median(t), scale_iters)
     tol = sqrt(eps(real(eltype(V))))
@@ -1139,7 +1140,8 @@ function s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Num
     a = one(s) / 2
     while true
         mua = mu + a * (mun - mu)
-        Va = unit_determinant!((1 - a) * V + a * Vn, size(X, 1))
+        Va = (1 - a) * V + a * Vn
+        unit_determinant!(Va, scatter_cholesky(Va, size(X, 1)))
         if shape_converged(mu, V, mua, Va, s, tol)
             return nothing
         end
@@ -1205,7 +1207,7 @@ With a fixed centre, the location stays at `mu`, and the scatter is about `mu`. 
 """
 function weighted_shape(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
     mun, S = weighted_scatter(X, w, mu, fixed)
-    return mun, unit_determinant!(S, size(X, 1))
+    return mun, unit_determinant!(S, scatter_cholesky(S, size(X, 1)))
 end
 """
     weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum, MatNum}
@@ -1247,17 +1249,15 @@ function weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
 end
 """
     unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky}) -> MatNum
-    unit_determinant!(S::MatNum, h::Integer) -> MatNum
 
 Scales a scatter matrix in place to the determinant one.
 
-The function reads the determinant from the Cholesky factorisation `C` of `S`. A caller that has the factorisation then does not compute it again. The method of an integer factorises `S` as the scatter of `h` observations with [`scatter_cholesky`](@ref).
+The function reads the determinant from the Cholesky factorisation `C` of `S`, which the caller computes with [`scatter_cholesky`](@ref) or has from its own test of an exact fit.
 
 # Arguments
 
   - `S`: The scatter matrix.
   - `C`: The Cholesky factorisation of `S`, or `nothing` when `S` is singular.
-  - `h`: The number of observations that `S` sums.
 
 # Validation
 
@@ -1271,9 +1271,6 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`. A
 
   - [`weighted_shape`](@ref)
 """
-function unit_determinant!(S::MatNum, h::Integer)
-    return unit_determinant!(S, scatter_cholesky(S, h))
-end
 function unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky})
     @argcheck(!isnothing(C),
               SingularFitError("the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))

@@ -165,7 +165,8 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
                         test::AbstractExactFitTest)
     n, p = size(X)
     c2 = mm_constant(rw, p)
-    V = unit_determinant!(copy(sigma), n)
+    V = copy(sigma)
+    unit_determinant!(V, scatter_cholesky(V, n))
     s = sigma[1, 1] / V[1, 1]
     tol = sqrt(eps(real(eltype(V))))
     rho = BisquareRho()

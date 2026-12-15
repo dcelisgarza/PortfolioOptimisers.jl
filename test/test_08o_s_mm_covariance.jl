@@ -643,7 +643,8 @@ end
                                DropDegenerateStart())
         w = POS.srho_weight.(Ref(rho), POS.squared_distances(Xt, m, V) ./ s, k)
         mun, Vn = POS.weighted_shape(Xt, w, m, false)
-        up = (2 * m - mun, POS.unit_determinant!(2 * V - Vn, size(Xt, 1)))
+        Vt = 2 * V - Vn
+        up = (2 * m - mun, POS.unit_determinant!(Vt, POS.scatter_cholesky(Vt, size(Xt, 1))))
         @test isnothing(POS.s_descent_step(rho, Xt, (m, V, s), up, k, b, 1000, false, tol))
         @test POS.s_descent_step(rho, Xt, (m, V, s), (mun, Vn), k, b, 1000, false, tol)[4] <
               s
@@ -825,7 +826,8 @@ end
         Z = randn(StableRNG(2), 40, 3)
         Z[:, 2] .= 1
         @test_throws SingularFitError StatsAPI.fit(SCovariance(), Z)
-        @test_throws SingularFitError POS.unit_determinant!(zeros(2, 2), 2)
+        S0 = zeros(2, 2)
+        @test_throws SingularFitError POS.unit_determinant!(S0, POS.scatter_cholesky(S0, 2))
         Y = copy(X)
         Y[1, 1] = NaN
         @test_throws POS.IsNonFiniteError StatsAPI.fit(SCovariance(), Y)
