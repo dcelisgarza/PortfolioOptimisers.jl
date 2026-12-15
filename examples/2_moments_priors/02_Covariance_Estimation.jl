@@ -107,7 +107,8 @@ pretty_table(DataFrame(; :estimator => [k for (k, _) in prs],
 ## 3. Visualising the eigenspectrum
 
 [`plot_eigenspectrum`](@ref) draws the eigenvalues of a covariance matrix as bars, with the
-Marchenko-Pastur upper bound ``\lambda_+`` of that covariance. A bar above the line is larger
+Marchenko-Pastur upper bound ``\lambda_+`` of that covariance, and the lower bound ``\lambda_-``
+when there are fewer assets than observations, as here. A bar above the upper line is larger
 than noise alone would give. The denoiser does not use this line. It fits its own threshold to
 the eigenvalues of the correlation matrix.
 =#

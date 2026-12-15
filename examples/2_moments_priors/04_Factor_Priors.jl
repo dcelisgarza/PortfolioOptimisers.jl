@@ -460,7 +460,7 @@ mrs = [MeanRisk(; r = Kurtosis(), obj = MinimumRisk(), opt = opt) for opt in opt
 ress = optimise.(mrs)
 
 #=
-This time every frontier plot measures the kurtosis on the returns of the empirical high-order prior, `prs[4]`. The optimisation reads the cokurtosis matrix of each prior, but a plot reads only the returns and the mean of the prior it is given. The returns of a factor prior are the ones its factor model rebuilds, so we pass `prs[4]` to measure the three frontiers on the same returns.
+This time every frontier plot measures the kurtosis on the returns of the empirical high-order prior, `prs[4]`. The optimisation reads the cokurtosis matrix of each prior. A plot binds its measure to the prior it is given, so the `Kurtosis` of a frontier takes the cokurtosis matrix of that prior, and its expected returns come from that prior as well. We pass `prs[4]` to every plot, so the three frontiers are measured with the same cokurtosis matrix and the same expected returns.
 =#
 # Empirical high-order prior composition.
 plot_stacked_area_composition(ress[1].w, rd.nx;
