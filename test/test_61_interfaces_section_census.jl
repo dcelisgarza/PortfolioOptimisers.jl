@@ -87,6 +87,10 @@ end
     heading_re = r"^## `([^`]+)`"
     bullet_re = r"^\s*-\s+`([^`]+)`"
     call_re = r"^[A-Za-z_][\w!]*(\.[A-Za-z_][\w!]*)*\("
+    # A call-shaped bullet whose code is an `@ref` link, `- [\`verb(x::MyT)\`](@ref)`. The
+    # docs build resolves the link as a signature, and a `My…` placeholder names no type, so
+    # the link cannot resolve. The review of #2812 found one.
+    linked_re = r"^\s*-\s+\[`([^`]+)`\]\(@ref\)"
 
     # ------------------------------------------------------------- resolution
 
@@ -161,6 +165,7 @@ end
     dead_types = Tuple{String, String, Any}[]
     unparsable = Tuple{String, String, String}[]
     strays = Tuple{String, Symbol, String}[]
+    linked_placeholders = Tuple{String, String}[]
     with_section = Set{Symbol}()
 
     for (rel, binding, text) in docs
@@ -180,6 +185,12 @@ end
             elseif startswith(l, "## ")
                 heading = nothing
                 continue
+            end
+            ml = match(linked_re, l)
+            if ml !== nothing &&
+               occursin(call_re, ml.captures[1]) &&
+               occursin(r"::My[A-Z]", ml.captures[1])
+                push!(linked_placeholders, (rel, ml.captures[1]))
             end
             m = match(bullet_re, l)
             m === nothing && continue
@@ -251,6 +262,8 @@ end
     @test dead_verbs == Tuple{String, String}[]
     @test strays == Tuple{String, Symbol, String}[]
     @test dead_types == Tuple{String, String, Any}[]
+    # A call-shaped bullet with a `My…` placeholder is plain code, not an `@ref` link.
+    @test linked_placeholders == Tuple{String, String}[]
 
     # ------------------------------------------------------------- check 3
 

@@ -186,7 +186,7 @@ To add a member of the family, subtype `RobustTailFormulation` and implement the
 
 ## `set_robust_tail_difference!`
 
-  - [`set_robust_tail_difference!(model::JuMP.Model, i::Any, alg::MyRobustTailFormulation, gu::AbstractVector, gv::AbstractVector, keys::NamedTuple; prefix::Symbol = Symbol(""))`](@ref): Registers the entries of the formulation in `model`, and returns the vector that the exceedance rows multiply by the ambiguity matrix.
+  - `set_robust_tail_difference!(model::JuMP.Model, i::Any, alg::MyRobustTailFormulation, gu::AbstractVector, gv::AbstractVector, keys::NamedTuple; prefix::Symbol = Symbol("")) -> AbstractVector`: Registers the entries of the formulation in `model`, and returns the vector that the exceedance rows multiply by the ambiguity matrix.
 
 ### Arguments
 
