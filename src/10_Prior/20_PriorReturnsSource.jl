@@ -514,15 +514,15 @@ The fit warns once, and the warning names the owner of the reader, the assets, t
 
 # Algorithm
 
- 1. Take the indices `cols` of the full universe that the columns `err.idx` of the reduced universe name. The reduced universe is `findall(imsk)`, or every asset when `imsk` is `nothing`.
+ 1. Take the indices `cols` of the full universe that the columns `err.idx` of the reduced universe name. The reduced universe is `findall(imsk)`, or the `err.N` columns that the reader read when `imsk` is `nothing`.
  2. Set `cols` to `false` in `imsk`.
  3. Apply `unpriced` with [`unpriced_asset_mask`](@ref) to the mask, and return its mask.
 
 # Arguments
 
-  - `err`: The refusal that the reader raised. Its `idx` indexes the reduced universe.
+  - `err`: The refusal that the reader raised. Its `idx` indexes the reduced universe, and its `N` counts the columns of that universe.
   - `imsk`: The Investable Mask that the fit reduced to, or `nothing` when every asset was investable.
-  - $(arg_dict[:rd]) It is the returns data on the full universe, read for the asset names.
+  - $(arg_dict[:rd]) It is the returns data on the full universe, read for the asset names. A fit with no returns data, `nothing`, names the assets by their columns.
   - `strict`: The `strict` field of the optimiser. `true` refuses the assets in place of the warning.
   - `owner`: The owner of the reader, as the message names it. The shared entry of a JuMP head, [`resolve_block_entry`](@ref), gives `"the Allocation Set"` for a reader of a block of a [`ProgrammeAllocationSet`](@ref), so the user can find the `ple` or the `cte` to change.
   - `unpriced`: The Unpriced Asset Rule, an [`AbstractUnpricedAssetAlgorithm`](@ref).
@@ -549,7 +549,7 @@ function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
                                       rd::Option{<:ReturnsResult}, strict::Bool,
                                       owner::AbstractString = "this optimiser",
                                       unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
-    keep = isnothing(imsk) ? trues(size(rd.X, 2)) : copy(imsk)
+    keep = isnothing(imsk) ? trues(err.N) : copy(imsk)
     cols = findall(keep)[err.idx]
     keep[cols] .= false
     assets = isnothing(rd) || isnothing(rd.nx) ? cols : rd.nx[cols]
