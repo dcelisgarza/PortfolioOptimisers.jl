@@ -1,5 +1,5 @@
 ```@meta
-Description = "Conditional XatRisk Constraints, public API of PortfolioOptimisers.jl: set_risk_constraints!."
+Description = "Conditional XatRisk Constraints, public API of PortfolioOptimisers.jl: set_risk_constraints!, set_robust_tail_difference!."
 ```
 
 # Conditional XatRisk Constraints
@@ -11,4 +11,5 @@ set_risk_constraints!(model::JuMP.Model, i::Any, r::ConditionalValueatRisk, opt:
 set_risk_constraints!(model::JuMP.Model, i::Any, r::DistributionallyRobustConditionalValueatRisk, opt::RiskConstraintOwner, pr::AbstractPriorResult, args...; kwargs...)
 set_risk_constraints!(model::JuMP.Model, i::Any, r::ConditionalDrawdownatRisk, opt::RiskConstraintOwner, pr::AbstractPriorResult, args...; kwargs...)
 set_risk_constraints!(model::JuMP.Model, i::Any, r::DistributionallyRobustConditionalDrawdownatRisk, opt::RiskConstraintOwner, pr::AbstractPriorResult, args...; kwargs...)
+set_robust_tail_difference!
 ```

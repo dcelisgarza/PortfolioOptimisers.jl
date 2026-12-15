@@ -74,6 +74,13 @@ unique_key_dict!(math_dict, :math_dict,
                  :l_ek => "``l``: Tail-term weight of the Esfahani-Kuhn loss, ``l > 0``. It does not scale the mean term.",#
                  :tau_ek => "``\\tau``: Esfahani-Kuhn level, the variable the worst-case expected loss is minimised over.",#
                  :pos_part => "``(\\cdot)_{+} = \\max(\\cdot, 0)``: Positive part.",#
+                 # The exceedance rows of the compact robust tail form, which a
+                 # `RobustTailFormulation` writes.
+                 :ab_rtf => "``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` of the loss, as in [`DistributionallyRobustConditionalValueatRisk`](@ref).",#
+                 :r_hat_rtf => "``\\hat{r}_{t}``: The value of the series at observation ``t``: the net portfolio return for the robust CVaR, the drawdown for the robust CDaR.",#
+                 :A_t_rtf => "``\\boldsymbol{A}_{t}``: Row ``t`` of the ambiguity matrix, ``N \\times 1``.",#
+                 :gamma_rtf => "``\\boldsymbol{\\gamma}_{1}``, ``\\boldsymbol{\\gamma}_{2}``: The dual vectors of the two pieces, ``N \\times 1`` each.",#
+                 :e_rtf => "``e_{t}``: The exceedance of the second piece over the first at observation ``t``.",#
                  :tau_wb_tol => "``\\tau``: The tolerance that [`weights_bound_tolerance`](@ref) gives for the element type of ``\\boldsymbol{w}``, which is ``\\sqrt{\\epsilon}`` for a floating-point type and zero for an exact type such as `Rational`.",#
                  # JuMP optimisation variables.
                  :k_budget => "``k``: Variable that scales the budget in the homogenised problem.",#

@@ -2505,7 +2505,8 @@ end
 # The robust conditional programme of the returns `X * w`, written by one of the two forms of
 # the library on a bare model with box bounds `wlb <= w <= 1` and a budget of one. `A` is
 # the ambiguity matrix and `wi` the observation weights.
-function dr_form_optimum(form, X, A, alpha, l, radius, wi; wlb = 0.0)
+function dr_form_optimum(form, X, A, alpha, l, radius, wi; wlb = 0.0,
+                         alg = PortfolioOptimisers.InlineDifferenceRobustTail())
     T, N = size(X)
     m = Model(HiGHS.Optimizer)
     set_silent(m)
@@ -2514,17 +2515,19 @@ function dr_form_optimum(form, X, A, alpha, l, radius, wi; wlb = 0.0)
     @constraint(m, sum(w) == 1)
     @variable(m, lb)
     @variable(m, tau)
-    pieces = (-1.0, l, -1 - l / alpha, l * (1 - 1 / alpha))
+    rm = DistributionallyRobustConditionalValueatRisk(; alpha = alpha, l = l, r = radius,
+                                                      alg = alg)
     keys = (; s = :s_, tu = :tu_, tv = :tv_, u = :u_, v = :v_, cu = :cu_, cv = :cv_,
             cu_infnorm = :cu_infnorm_, cv_infnorm = :cv_infnorm_, cu_lb = :cu_lb_,
-            cv_lb = :cv_lb_, gu = :gu_, gv = :gv_, e = :e_, cgu_lb = :cgu_lb_,
-            cgu_ub = :cgu_ub_, cgv_lb = :cgv_lb_, cgv_ub = :cgv_ub_, ce = :ce_)
+            cv_lb = :cv_lb_, gu = :gu_, gv = :gv_, gd = :gd_, cgd = :cgd_, e = :e_,
+            cgu_lb = :cgu_lb_, cgu_ub = :cgu_ub_, cgv_lb = :cgv_lb_, cgv_ub = :cgv_ub_,
+            ce = :ce_)
     ms = if form === :compact
-        PortfolioOptimisers.set_dr_conditional_compact_constraints!(m, 1, w, X * w, A, wi,
-                                                                    lb, tau, pieces, keys)
+        PortfolioOptimisers.set_dr_conditional_compact_constraints!(m, 1, rm, w, X * w, A,
+                                                                    wi, lb, tau, keys)
     else
-        PortfolioOptimisers.set_dr_conditional_cone_constraints!(m, 1, w, X * w, A, wi, lb,
-                                                                 tau, pieces, keys)
+        PortfolioOptimisers.set_dr_conditional_cone_constraints!(m, 1, rm, w, X * w, A, wi,
+                                                                 lb, tau, keys)
     end
     @objective(m, Min, radius * lb + ms)
     optimize!(m)
@@ -2738,6 +2741,11 @@ end
             vk, wk = dr_form_optimum(:cone, X, A, alpha, l, r, wi; wlb = wlb)
             @test isapprox(vc, vk; atol = 1e-10)
             @test isapprox(wc, wk; atol = 1e-6)
+            # The free difference vector of #2799 has the optimum of the inline difference.
+            vd, wd = dr_form_optimum(:compact, X, A, alpha, l, r, wi; wlb = wlb,
+                                     alg = AuxiliaryDifferenceRobustTail())
+            @test isapprox(vd, vc; atol = 1e-10)
+            @test isapprox(wd, wc; atol = 1e-6)
         end
         # A negative entry puts an observation outside the support, and there the compact
         # form gives a larger value, so the builder keeps the cones for such a matrix.
@@ -2788,6 +2796,67 @@ end
         @test any(startswith("gain_u_drcvar_"), ks) &&
               !any(startswith("gain_gu_drcvar_"), ks)
         @test any(startswith("gu_drcvar_"), ks) && !any(startswith("u_drcvar_"), ks)
+    end
+
+    @testset "The two formulations of the exceedance rows have one optimum (#2799)" begin
+        has(sol, k) = haskey(sol.model, k)
+        @test DistributionallyRobustConditionalValueatRisk().alg ===
+              InlineDifferenceRobustTail()
+        @test DistributionallyRobustConditionalDrawdownatRisk().alg ===
+              InlineDifferenceRobustTail()
+        @test DistributionallyRobustConditionalValueatRiskRange().alg ===
+              InlineDifferenceRobustTail()
+        p = pweights(collect(range(0.2, 1.0; length = size(X, 1))))
+        long = JuMPOptimiser(; pe = pr, slv = slv)
+        short = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -0.5, ub = 1),
+                              sbgt = 0.5, bgt = 1)
+        for (R, t) in ((DistributionallyRobustConditionalValueatRisk, "drcvar"),
+                       (DistributionallyRobustConditionalDrawdownatRisk, "drcdar")),
+            wi in (nothing, p), opt in (long, short)
+
+            sols = map((InlineDifferenceRobustTail(), AuxiliaryDifferenceRobustTail())) do alg
+                return optimise(MeanRisk(;
+                                         r = R(; alpha = 0.05, l = 1.0, r = 1e-3, w = wi,
+                                               alg = alg), obj = MinimumRisk(), opt = opt))
+            end
+            si, sd = sols
+            @test isapprox(JuMP.value(si.model[:risk]), JuMP.value(sd.model[:risk]);
+                           atol = 1e-8)
+            @test isapprox(si.w, sd.w; atol = 1e-5)
+            # The inline difference registers nothing of its own, and the free vector
+            # registers its variable and its rows, which equal the difference.
+            @test has(si, Symbol("gu_", t, "_1")) &&
+                  !has(si, Symbol("gd_", t, "_1")) &&
+                  !has(si, Symbol("cgd_", t, "_1"))
+            @test has(sd, Symbol("gd_", t, "_1")) && has(sd, Symbol("cgd_", t, "_1"))
+            gd = JuMP.value.(sd.model[Symbol("gd_", t, "_1")])
+            gu = JuMP.value.(sd.model[Symbol("gu_", t, "_1")])
+            gv = JuMP.value.(sd.model[Symbol("gv_", t, "_1")])
+            @test isapprox(gd, gv - gu; atol = 1e-8)
+            @test length(gd) == size(X, 2)
+        end
+        # Both tails of a range read the formulation of the range.
+        rg(alg) = DistributionallyRobustConditionalValueatRiskRange(; beta = 0.1, l_b = 2.0,
+                                                                    alg = alg)
+        si = min_risk(rg(InlineDifferenceRobustTail()))
+        sd = min_risk(rg(AuxiliaryDifferenceRobustTail()))
+        @test isapprox(JuMP.value(si.model[:risk]), JuMP.value(sd.model[:risk]);
+                       atol = 1e-8)
+        @test isapprox(si.w, sd.w; atol = 1e-5)
+        ks = string.(keys(JuMP.object_dictionary(sd.model)))
+        @test any(startswith("gd_drcvar_"), ks) && any(startswith("gain_gd_drcvar_"), ks)
+        ks = string.(keys(JuMP.object_dictionary(si.model)))
+        @test !any(contains("gd_drcvar_"), ks)
+        # The cone form has no shared dual vector, so it ignores the formulation.
+        Xn = copy(X)
+        Xn[5, 2] = -1.5
+        sol = optimise(MeanRisk(;
+                                r = DistributionallyRobustConditionalValueatRisk(;
+                                                                                 alg = AuxiliaryDifferenceRobustTail()),
+                                obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xn),
+                                                    slv = slv)))
+        @test has(sol, :u_drcvar_1) && !has(sol, :gd_drcvar_1)
     end
 
     @testset "The tail means by hand at a fractional alpha T (#601)" begin
