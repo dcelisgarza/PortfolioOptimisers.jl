@@ -11,6 +11,8 @@ routes every subject that this list does not name.
   interface is not a cost, and a name of the break goes in the commit and in
   `docs/src/next_release/<feature>.md`. [`julia-source-code.instructions.md`][sc] § *A design is
   chosen by the standing test*.
+- **Forms that each win on some case go behind types, and the exact form is the default.**
+  [`julia-source-code.instructions.md`][sc] § *A design is chosen by the standing test*.
 - **An estimator never holds a Result**, except a Partial Fit State.
   [`julia-source-code.instructions.md`][sc] § *Estimator, Algorithm, and Result Roles*, and
   [ADR 0106](../docs/adr/0106-a-partial-fit-state-is-the-one-result-an-estimator-holds.md).
