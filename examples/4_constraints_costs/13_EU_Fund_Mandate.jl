@@ -65,14 +65,14 @@ pretty_table(DataFrame(; :assets => rd.nx, :issuer => issuer, :ESG => Int.(esg),
 
 #=
 The names and groups that the rules use go in one [`UniverseSets`](@ref). The key `"nx_issuer"`
-holds the issuer of each asset, and `"excluded"` is the exclusion list. The two entries of `"nf"`
-name the two scores, and section 3 uses them.
+holds the issuer of each asset, and `"excluded"` is the exclusion list. The two entries of
+`"sustainability"` name the two scores, and section 3 uses them.
 =#
 
 sets = UniverseSets(;
                     dict = Dict("nx" => rd.nx, "nx_issuer" => issuer,
                                 "excluded" => ["CVX", "RRC", "XOM"],
-                                "nf" => ["ESG", "Carbon"]))
+                                "sustainability" => ["ESG", "Carbon"]))
 
 slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
              settings = Dict("verbose" => false),
@@ -118,13 +118,20 @@ needs no custom term in the model. The
 loadings are a matrix with one row per asset and one column per factor, and nothing asks for the
 loadings to come from a regression. We put the two scores in the columns of a [`Regression`](@ref),
 and write the rows in the names `ESG` and `Carbon`.
+
+A [`FactorSpace`](@ref) resolves the names against the factor axis of its loadings by default:
+`tfkey` for a [`Regression`](@ref), and `cfkey` for a [`CrossSectionalFactorModel`](@ref). The
+`key` of the [`LinearConstraintEstimator`](@ref) names another entry of the
+[`UniverseSets`](@ref), here `"sustainability"`. Thus the factor axis stays free for the factors
+of a prior, and the scores of the mandate need no factor axis.
 =#
 
 scores = Regression(; M = hcat(esg, carbon), b = zeros(N))
 sustainability = ExposureConstraintEstimator(;
                                              lce = LinearConstraintEstimator(;
                                                                              val = ["ESG >= 73",
-                                                                                    "Carbon <= 140"]),
+                                                                                    "Carbon <= 140"],
+                                                                             key = "sustainability"),
                                              space = FactorSpace(; re = scores))
 
 res_esg = optimise(MeanRisk(;

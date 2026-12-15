@@ -309,6 +309,14 @@ PO.constraint_space_basis(s::DSTableSpace, sets, rr, rd) = (s.basis, nothing)
     ece(l) = ExposureConstraintEstimator(; lce = l, space = sp)
     @test ds_row(ece(LinearConstraintEstimator(; val = "EUR + USD <= 0.2")), nothing) ==
           [1, 1, 1, 2]
+    # #2771: the `key` of the estimator reaches a space of a user with no code of its own.
+    # The declared names keep a zero column for a name that the basis does not hold.
+    ccy = UniverseSets(; dict = Dict("nx" => DS_NX, "ccy" => ["EUR", "JPY"]))
+    @test ds_row(ece(LinearConstraintEstimator(; val = "EUR + JPY <= 0.2", key = "ccy")),
+                 nothing; sets = ccy) == [0, 0, 1, 2]
+    @test_throws KeyError ds_row(ece(LinearConstraintEstimator(; val = "EUR <= 0.2",
+                                                               key = "nope")), nothing;
+                                 sets = ccy)
     # A fixed table has fixed columns, so a precomputed constraint re-bases through it.
     lc = LinearConstraint(; ineq = PartialLinearConstraint(; A = [0.0 1.0], B = [0.3]))
     @test ds_row(ece(lc), nothing) == [0, 0, 1, 2]
