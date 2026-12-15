@@ -366,7 +366,7 @@ To implement a new concrete type that works seamlessly with the library, subtype
 
 ## exact_fit_spectrum
 
-  - `exact_fit_spectrum(test::MyExactFitTest, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}`: The spectrum of the scatter of an exact fit, which [`exact_fit_hyperplane`](@ref) reads.
+  - `exact_fit_spectrum(test::MyExactFitTest, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}`: The spectrum of the scatter of an exact fit, which the fit reads for its hyperplanes.
 
 ### Arguments
 
@@ -376,7 +376,7 @@ To implement a new concrete type that works seamlessly with the library, subtype
 
 ### Returns
 
-  - `(lambda, V, tau)`: The eigenvalues of `S` in increasing order, its eigenvectors in the columns of `V`, and the tolerance at or below which an eigenvalue is zero.
+  - `(lambda, V, tau)`: The eigenvalues of `S` in increasing order and its eigenvectors in the columns of `V`. An eigenvalue at or below the tolerance `tau` is zero.
 
 ### Examples
 
@@ -410,7 +410,7 @@ julia> isnothing(PortfolioOptimisers.scatter_factor(PivotShareTest(), S, D, 2, n
 false
 ```
 
-This test reads a pivot share of at most ``\\sqrt{\\epsilon}`` as zero, so it reads two assets that differ by `1e-6` on one day as an exact fit. [`PivotShareTest`](@ref) reads them as regular.
+This test reads a pivot share of at most ``\\sqrt{\\epsilon}`` as zero. It reads two assets that differ by `1e-6` on one day as an exact fit. [`PivotShareTest`](@ref) reads them as regular.
 
 # Related
 
