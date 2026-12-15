@@ -979,6 +979,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                                                                                                            smp,
                                                                                                            findall(zero4)[1:h],
                                                                                                            1.0,
+                                                                                                           1.0,
                                                                                                            nothing,
                                                                                                            nothing)
         # The fields of the result.
