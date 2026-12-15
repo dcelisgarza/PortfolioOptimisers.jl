@@ -1659,6 +1659,87 @@ end
             @test res.intensity > lo60
         end
     end
+    @testset "A rule of OracleIntensity at or below the bound of a fixed centre (#2750)" begin
+        X = shrinkage_test_sample(StableRNG(1), 250, 10, 0)[1] ./ 100
+        X60 = copy(X)
+        X60[1:60, :] .= transpose(X[250, :])
+        W60 = target_coordinates(X60)
+        lo60 = POR.line_intensity_bound(W60, ones(250))
+        med = MedianExpectedReturns()
+        pen(r; kw...) = TylerCovariance(;
+                                        shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                             intensity = r), kw...)
+        pilot, climb = TakePilotIntensity(), ClimbFixedFit()
+        @test OracleIntensity() === OracleIntensity(nothing)
+        @test isnothing(OracleIntensity().fixed_fit)
+        @test OracleIntensity(; fixed_fit = climb).fixed_fit === climb
+        # The 61 equal rows give the bound 1 - 250/610 and the intensity 0.4994 of the rule,
+        # below it. The default raises the error that names the bound.
+        rho60, plo = POR.penalised_oracle(W60, nothing, TYC.iters)
+        @test plo == lo60
+        @test lo60 ≈ 1 - 250 / 610
+        @test rho60 ≈ 0.49944 atol = 1e-5
+        cause = r"`OracleIntensity` gives the intensity 0\.\d+ on this sample, at or below the bound"
+        @test_throws cause StatsAPI.fit(pen(OracleIntensity(); me = med), X60)
+        # The pilot takes the middle of the interval above the bound, 0.795. The fit then
+        # solves the shape there with no warning.
+        res = @test_nowarn StatsAPI.fit(pen(OracleIntensity(; fixed_fit = pilot); me = med),
+                                        X60)
+        @test res.intensity ≈ (1 + lo60) / 2 rtol = 1e-12
+        @test res.intensity ≈ 0.79508 atol = 1e-5
+        @test res.sigma ≈ StatsAPI.fit(pen(res.intensity; me = med), X60).sigma rtol = 1e-12
+        @test POR.tyler_intensity(OracleIntensity(; fixed_fit = pilot),
+                                  PenalisedShrinkage(), W60, nothing, zeros(10), TYC) ==
+              (1 + lo60) / 2
+        # The climb takes the smallest intensity above the bound at which the fit at the fixed
+        # centre converges, 0.5962 with the counts of the defaults. The fit returns the shape
+        # that the search keeps, which a fit at that fixed intensity gives too.
+        res = @test_nowarn StatsAPI.fit(pen(OracleIntensity(; fixed_fit = climb); me = med),
+                                        X60)
+        @test res.intensity ≈ 0.59617 atol = 1e-5
+        @test res.intensity > lo60
+        fixed = StatsAPI.fit(pen(res.intensity; me = med), X60)
+        @test res.sigma ≈ fixed.sigma rtol = 1e-6
+        @test res.mu == fixed.mu
+        z = zeros(10)
+        conv(r, iters = TYC.iters) = POR.converged_fit(POR.tyler_steps(W60, nothing, z,
+                                                                       POR.ShapeShrinkage(PenalisedShrinkage(),
+                                                                                          r),
+                                                                       iters))
+        r, fit = POR.fixed_rule_fit(climb, PenalisedShrinkage(), W60, nothing, rho60, lo60,
+                                    TYC)
+        @test r ≈ res.intensity rtol = 1e-12
+        @test !isnothing(fit) && iszero(fit[1])
+        # The step below it, at the lower end of the last interval of the bisection, does not
+        # converge, and a larger count of iterations converges below it.
+        @test isnothing(conv(r - (1 - lo60) / 2^TYC.n_steps))
+        @test StatsAPI.fit(pen(OracleIntensity(; fixed_fit = climb); me = med,
+                               iters = 2000), X60).intensity < r
+        # With no step that converges, the climb takes the intensity one and no fit.
+        @test POR.fixed_rule_fit(climb, PenalisedShrinkage(), W60, nothing, rho60, lo60,
+                                 POR.TylerCounts(1, 10)) === (1.0, nothing)
+        # Above the bound, a rule gives the fit of the default, bit for bit.
+        r0 = StatsAPI.fit(pen(OracleIntensity(); me = med), X)
+        for rule in (pilot, climb)
+            r1 = StatsAPI.fit(pen(OracleIntensity(; fixed_fit = rule); me = med), X)
+            @test r1.intensity === r0.intensity
+            @test r1.sigma == r0.sigma
+        end
+        # The joint location and `TraceNormalisedShrinkage` do not read the rule.
+        rj = StatsAPI.fit(pen(OracleIntensity()), X60)
+        rjc = StatsAPI.fit(pen(OracleIntensity(; fixed_fit = climb)), X60)
+        @test rjc.intensity === rj.intensity
+        @test rj.intensity ≈ 0.73212 atol = 1e-5
+        @test rjc.sigma == rj.sigma
+        trn(r) = TylerCovariance(; me = med, shr = TylerShrinkage(; intensity = r))
+        @test StatsAPI.fit(trn(OracleIntensity(; fixed_fit = climb)), X60).sigma ==
+              StatsAPI.fit(trn(OracleIntensity()), X60).sigma
+        # A prior with a rule prices each asset, with no warning.
+        rd = ReturnsResult(; nx = string.(1:10), X = X60)
+        ce = pen(OracleIntensity(; fixed_fit = pilot); me = med)
+        pr = @test_nowarn prior(EmpiricalPrior(; ce), rd)
+        @test !POR.prices_no_asset(pr)
+    end
     @testset "A rule of the user reads the centre of the fit (#2619)" begin
         X = randn(StableRNG(3), 30, 4)
         rule = CentreReadingIntensity(Union{Nothing, Vector{Float64}}[], POR.TylerCounts[])

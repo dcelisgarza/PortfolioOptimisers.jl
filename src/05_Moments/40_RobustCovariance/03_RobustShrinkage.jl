@@ -133,6 +133,72 @@ struct BisectJointFit <: AbstractJointFitRule end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules of the oracle intensity at a fixed centre where the shape does not exist.
+
+The rules act on [`OracleIntensity`](@ref). With [`PenalisedShrinkage`](@ref) and a fixed centre, the shape of the fit exists only above the bound of [`line_intensity_bound`](@ref). A line through the centre that holds a large share of the weight, such as a run of equal rows, raises that bound. The intensity of [`OracleIntensity`](@ref) can then be at or below it.
+
+The field `fixed_fit` of [`OracleIntensity`](@ref) holds the rule for this case. `fixed_fit = nothing`, the default, skips the rule: the fit raises a [`SingularFitError`](@ref) that names the bound. [`TakePilotIntensity`](@ref) takes the intensity of the pilot of the rule. [`ClimbFixedFit`](@ref) searches upward from the bound for an intensity at which the fit converges.
+
+A rule acts only at or below the bound, and then gives an intensity that is not the oracle. The fit does not warn, as no rule of [`AbstractJointFitRule`](@ref) or [`AbstractExactFitRule`](@ref) does: the user states the rule. The field `intensity` of the [`RobustCovarianceResult`](@ref) holds the intensity that the rule gives. The joint location, [`TraceNormalisedShrinkage`](@ref) and [`MinimumCovarianceDeterminantShrinkage`](@ref) do not read the rule.
+
+# Interfaces
+
+To implement a new rule, subtype `AbstractFixedFitRule`, and implement one method:
+
+  - `PortfolioOptimisers.fixed_rule_fit(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, rho::Number, lo::Number, counts::PortfolioOptimisers.TylerCounts) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns an intensity above `lo`, and the fit at the centre zero at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the shape at the intensity. `W` is the centred data in the coordinates of the target. `rho` is the intensity of [`OracleIntensity`](@ref). `lo` is the bound of the lines through the centre, from `PortfolioOptimisers.line_intensity_bound`, with `rho <= lo`. `counts` holds `iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search.
+
+# Related
+
+  - [`TakePilotIntensity`](@ref)
+  - [`ClimbFixedFit`](@ref)
+  - [`OracleIntensity`](@ref)
+"""
+abstract type AbstractFixedFitRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Takes the intensity of the pilot of the oracle when the shape at the fixed centre does not exist.
+
+The rule acts on [`OracleIntensity`](@ref). Its pilot is the penalised shape at `(1 + lo)/2`, see [`penalised_oracle`](@ref). That is the middle of the interval of the intensities above the bound `lo` of [`line_intensity_bound`](@ref). The shape of the fit exists there. On a window of 250 observations of 10 assets with 61 equal rows, `lo` is 0.590, and the intensity is 0.795.
+
+# Examples
+
+```jldoctest
+julia> TakePilotIntensity()
+TakePilotIntensity()
+```
+
+# Related
+
+  - [`AbstractFixedFitRule`](@ref)
+  - [`OracleIntensity`](@ref)
+"""
+struct TakePilotIntensity <: AbstractFixedFitRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Searches upward from the bound of the shape at the fixed centre for an intensity at which the fit converges.
+
+The search bisects the interval above the bound `lo` of [`line_intensity_bound`](@ref) with [`bisect_unit_interval`](@ref). It keeps the intensities at which the fit at the fixed centre converges, and keeps the fit at its intensity. The shape exists at each intensity above `lo`, but near `lo` the fixed point converges slowly. The intensity is thus the smallest one at which the fit converges in `iters` iterations, and a larger `iters` gives a smaller intensity. The fit with the joint location climbs in the same way, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the intensity is one.
+
+On a window of 250 observations of 10 assets with 61 equal rows, `lo` is 0.590. With the default counts, the intensity is 0.596.
+
+# Examples
+
+```jldoctest
+julia> ClimbFixedFit()
+ClimbFixedFit()
+```
+
+# Related
+
+  - [`AbstractFixedFitRule`](@ref)
+  - [`OracleIntensity`](@ref)
+"""
+struct ClimbFixedFit <: AbstractFixedFitRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Takes the smallest shrinkage intensity at which the condition number of the scatter is not above a bound.
 
 Section 2.4 of [boudt2020](@cite) gives the rule for the shrunk minimum covariance determinant. The condition number is the one of the scatter in the coordinates that turn the target into the identity matrix. A scatter that meets the bound gets no shrinkage. For a subset the rule has a closed form. This library extends the rule to [`TylerShrinkage`](@ref), where a bisection over the fits of the shape finds the intensity, at the pilot centre of the fit.
@@ -296,16 +362,36 @@ Where:
 
 The rule clamps the intensity into ``[0, 1]``.
 
+With [`PenalisedShrinkage`](@ref) and a fixed centre, the shape of the fit exists only above the bound of [`line_intensity_bound`](@ref). The field `fixed_fit` holds the rule for an intensity at or below that bound, see [`AbstractFixedFitRule`](@ref).
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    OracleIntensity(;
+        fixed_fit::TD_Option{<:AbstractFixedFitRule} = nothing
+    ) -> OracleIntensity
+
+Keywords correspond to the struct's fields. A field typed [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
+
 # Examples
 
 ```jldoctest
 julia> OracleIntensity()
-OracleIntensity()
+OracleIntensity
+  fixed_fit ┴ nothing
+
+julia> OracleIntensity(; fixed_fit = ClimbFixedFit())
+OracleIntensity
+  fixed_fit ┴ ClimbFixedFit()
 ```
 
 # Related
 
   - [`AbstractRobustShrinkageIntensity`](@ref)
+  - [`AbstractFixedFitRule`](@ref)
   - [`TylerShrinkage`](@ref)
 
 # References
@@ -313,7 +399,24 @@ OracleIntensity()
   - $(ref_dict[:chen2011]) Theorem 2, Equations 13 and 14.
   - $(ref_dict[:ollila2014]) Section V-A, Theorem 4.
 """
-struct OracleIntensity <: AbstractRobustShrinkageIntensity end
+@concrete struct OracleIntensity <: AbstractRobustShrinkageIntensity
+    """
+    $(field_dict[:oracle_fixed_fit])
+    """
+    fixed_fit
+    function OracleIntensity(fixed_fit::TD_Option{<:AbstractFixedFitRule})
+        assert_time_dependent_substitution(OracleIntensity, (; fixed_fit),
+                                           time_dependent_field_defaults(OracleIntensity))
+        return new{typeof(fixed_fit)}(fixed_fit)
+    end
+end
+function OracleIntensity(;
+                         fixed_fit::TD_Option{<:AbstractFixedFitRule} = nothing)::OracleIntensity
+    return OracleIntensity(fixed_fit)
+end
+function time_dependent_field_defaults(::Type{<:OracleIntensity})::NamedTuple
+    return (; fixed_fit = nothing)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -588,7 +691,8 @@ julia> TylerShrinkage()
 TylerShrinkage
         alg ┼ TraceNormalisedShrinkage()
         tgt ┼ DiagonalTarget()
-  intensity ┼ OracleIntensity()
+  intensity ┼ OracleIntensity
+            │   fixed_fit ┴ nothing
     n_steps ┴ Int64: 10
 ```
 
@@ -829,6 +933,7 @@ end
 
 export ConditionNumberIntensity, SphericityIntensity, OracleIntensity, AsymptoticIntensity,
        TraceNormalisedShrinkage, PenalisedShrinkage, MinimumCovarianceDeterminantShrinkage,
-       TylerShrinkage, ClimbJointFit, FixPilotCentre, BisectJointFit
+       TylerShrinkage, ClimbJointFit, FixPilotCentre, BisectJointFit, TakePilotIntensity,
+       ClimbFixedFit
 public AbstractRobustShrinkageIntensity, AbstractSubsetShrinkageIntensity,
-       AbstractTylerShrinkageAlgorithm, AbstractJointFitRule
+       AbstractTylerShrinkageAlgorithm, AbstractJointFitRule, AbstractFixedFitRule

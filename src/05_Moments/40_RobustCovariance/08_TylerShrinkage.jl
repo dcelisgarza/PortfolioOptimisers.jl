@@ -531,7 +531,7 @@ With no fixed centre, [`tyler_fit`](@ref) raises the intensity of every other ru
 
 # Validation
 
-  - [`OracleIntensity`](@ref) with [`PenalisedShrinkage`](@ref) and a fixed centre: the intensity is above the bound of [`line_intensity_bound`](@ref). Otherwise, the shape of the fit does not exist, and the method raises a [`SingularFitError`](@ref), see [`penalised_oracle`](@ref).
+  - [`OracleIntensity`](@ref) with [`PenalisedShrinkage`](@ref), a fixed centre and `fixed_fit = nothing`: the intensity is above the bound of [`line_intensity_bound`](@ref). Otherwise, the shape of the fit does not exist, and the method raises a [`SingularFitError`](@ref), see [`fixed_rule_fit`](@ref). A rule of the field `fixed_fit` gives an intensity above the bound.
 
 # Returns
 
@@ -1029,6 +1029,10 @@ end
                     W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::VecNum,
                     counts::TylerCounts)
         -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}
+    joint_fit_floor(rule::OracleIntensity, alg::PenalisedShrinkage, W::MatNum,
+                    w::Option{<:StatsBase.AbstractWeights}, centre::VecNum,
+                    counts::TylerCounts)
+        -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}
 
 Returns the intensity of a Tyler fit, and the fit at that intensity when the function solves it.
 
@@ -1037,6 +1041,8 @@ The function finds the intensity `rho` of the rule with [`tyler_intensity`](@ref
 With no fixed centre, [`ConditionNumberIntensity`](@ref) takes the intensity and the fit from [`joint_rule_fit`](@ref), under the rule of its field `joint_fit`. Another rule returns `rho` and no fit with a fixed centre, and so does an intensity that the user gives as a number.
 
 With a fixed centre, [`ConditionNumberIntensity`](@ref) takes the search of [`tyler_intensity`](@ref), [`search_unit_interval`](@ref) from [`search_start`](@ref), over the fits of [`bounded_fit`](@ref) at that centre. The search keeps the fit at the intensity that it returns, and the function returns that fit when it converged, see [`converged_fit`](@ref).
+
+With a fixed centre and [`PenalisedShrinkage`](@ref), [`OracleIntensity`](@ref) takes the intensity and the bound of [`penalised_oracle`](@ref). Above the bound, the function returns that intensity and no fit. At or below it, the function returns the result of [`fixed_rule_fit`](@ref), under the rule of the field `fixed_fit`.
 
 # Arguments
 
@@ -1085,6 +1091,15 @@ function joint_fit_floor(rule::ConditionNumberIntensity,
     rho, fit = search_unit_interval(step, search_start(alg, lo), counts.n_steps)
     return rho, converged_fit(fit)
 end
+function joint_fit_floor(rule::OracleIntensity, alg::PenalisedShrinkage, W::MatNum,
+                         w::Option{<:StatsBase.AbstractWeights}, ::VecNum,
+                         counts::TylerCounts)
+    rho, lo = penalised_oracle(W, w, counts.iters)
+    if rho > lo
+        return rho, nothing
+    end
+    return fixed_rule_fit(rule.fixed_fit, alg, W, w, rho, lo, counts)
+end
 function tyler_intensity(::SphericityIntensity, ::TraceNormalisedShrinkage, W::MatNum,
                          w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum},
                          ::TylerCounts)
@@ -1119,13 +1134,70 @@ function tyler_intensity(::OracleIntensity, ::PenalisedShrinkage, W::MatNum,
                          counts::TylerCounts)
     return first(penalised_oracle(W, w, counts.iters))
 end
-function tyler_intensity(::OracleIntensity, ::PenalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights}, ::VecNum,
+function tyler_intensity(rule::OracleIntensity, alg::PenalisedShrinkage, W::MatNum,
+                         w::Option{<:StatsBase.AbstractWeights}, centre::VecNum,
                          counts::TylerCounts)
-    rho, lo = penalised_oracle(W, w, counts.iters)
-    @argcheck(rho > lo,
-              SingularFitError("`OracleIntensity` gives the intensity $rho on this sample, at or below the bound $lo above which the shape of `PenalisedShrinkage` exists at the fixed centre. A line through the centre, such as a run of equal rows, holds too large a share of the weight. Use another rule, such as `ConditionNumberIntensity()`, `TraceNormalisedShrinkage`, or the joint location with `me = nothing`"))
-    return rho
+    return first(joint_fit_floor(rule, alg, W, w, centre, counts))
+end
+"""
+    fixed_rule_fit(rule::Nothing, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                   w::Option{<:StatsBase.AbstractWeights}, rho::Number, lo::Number,
+                   counts::TylerCounts)
+    fixed_rule_fit(rule::TakePilotIntensity, alg::AbstractTylerShrinkageAlgorithm,
+                   W::MatNum, w::Option{<:StatsBase.AbstractWeights}, rho::Number,
+                   lo::Number, counts::TylerCounts)
+    fixed_rule_fit(rule::ClimbFixedFit, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                   w::Option{<:StatsBase.AbstractWeights}, rho::Number, lo::Number,
+                   counts::TylerCounts)
+
+Returns the intensity and the fit at a fixed centre where the shape does not exist at the intensity of [`OracleIntensity`](@ref).
+
+`rule` is the rule of the field `fixed_fit` of [`OracleIntensity`](@ref). [`joint_fit_floor`](@ref) calls the function when the intensity `rho` of [`penalised_oracle`](@ref) is at or below the bound `lo` of [`line_intensity_bound`](@ref). When the fit is `nothing`, [`tyler_fit`](@ref) solves the shape at the intensity.
+
+  - `nothing`: raises a [`SingularFitError`](@ref) that names the bound.
+  - [`TakePilotIntensity`](@ref): returns `(1 + lo)/2`, the intensity of the pilot, and no fit.
+  - [`ClimbFixedFit`](@ref): bisects the interval above `lo` with [`bisect_unit_interval`](@ref), over the fits at the centre zero of [`tyler_steps`](@ref). A step passes when its fit converges, see [`converged_fit`](@ref). The method returns the intensity of the search and the fit that it keeps there. When no step passes, it returns one and no fit.
+
+# Arguments
+
+  - `rule`: The rule of the field `fixed_fit`, or `nothing`.
+  - `alg`: The form of the shrinkage.
+  - `W`: The centred data, in the coordinates that turn the target into the identity matrix.
+  - `w`: The observation weights, or `nothing`.
+  - `rho`: The intensity of [`OracleIntensity`](@ref).
+  - `lo`: The bound of [`line_intensity_bound`](@ref), with `rho <= lo`.
+  - `counts`: The counts of the fit, see [`TylerCounts`](@ref).
+
+# Validation
+
+  - `rule` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref).
+
+# Returns
+
+  - `(rho, fit)`: The intensity, and the location and the shape of the fit at `rho`, in the coordinates of `W`, or `nothing`.
+
+# Related
+
+  - [`AbstractFixedFitRule`](@ref)
+  - [`joint_fit_floor`](@ref)
+  - [`penalised_oracle`](@ref)
+"""
+function fixed_rule_fit(::Nothing, ::AbstractTylerShrinkageAlgorithm, ::MatNum,
+                        ::Option{<:StatsBase.AbstractWeights}, rho::Number, lo::Number,
+                        ::TylerCounts)
+    return throw(SingularFitError("`OracleIntensity` gives the intensity $rho on this sample, at or below the bound $lo above which the shape of `PenalisedShrinkage` exists at the fixed centre. A line through the centre, such as a run of equal rows, holds too large a share of the weight. Use `OracleIntensity(; fixed_fit = TakePilotIntensity())` or `ClimbFixedFit()`, another rule, such as `ConditionNumberIntensity()`, `TraceNormalisedShrinkage`, or the joint location with `me = nothing`"))
+end
+function fixed_rule_fit(::TakePilotIntensity, ::AbstractTylerShrinkageAlgorithm, ::MatNum,
+                        ::Option{<:StatsBase.AbstractWeights}, ::Number, lo::Number,
+                        ::TylerCounts)
+    return (1 + lo) / 2, nothing
+end
+function fixed_rule_fit(::ClimbFixedFit, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                        w::Option{<:StatsBase.AbstractWeights}, ::Number, lo::Number,
+                        counts::TylerCounts)
+    z = zeros(eltype(W), size(W, 2))
+    step(r) = converged_fit(tyler_steps(W, w, z, ShapeShrinkage(alg, r), counts.iters))
+    return bisect_unit_interval(step, lo, counts.n_steps)
 end
 """
     penalised_oracle(W::MatNum, w::Option{<:StatsBase.AbstractWeights}, iters::Integer)
@@ -1135,7 +1207,7 @@ Returns the intensity of [`OracleIntensity`](@ref) for [`PenalisedShrinkage`](@r
 
 The pilot is the Tyler shape at the centre zero when the bound `lo` of [`line_intensity_bound`](@ref) is negative. Otherwise, the Tyler shape does not exist. The pilot is then the penalised shape at `(1 + lo)/2`, the middle of the interval of the intensities at which it exists. The bound reads the lines through the centre. A run of equal rows away from the centre with a share ``1/p`` of the weight or more thus gives a shrunk pilot. The formula is the one of [`OracleIntensity`](@ref).
 
-With a fixed centre, [`tyler_intensity`](@ref) refuses an intensity at or below `lo`, at which the shape of the fit does not exist. With the joint location, [`joint_fit_floor`](@ref) climbs from the intensity to a fit that converges.
+With a fixed centre, the shape of the fit does not exist at an intensity at or below `lo`. The rule of the field `fixed_fit` of [`OracleIntensity`](@ref) then gives the intensity, or the fit raises, see [`fixed_rule_fit`](@ref). With the joint location, [`joint_fit_floor`](@ref) climbs from the intensity to a fit that converges.
 
 # Arguments
 
@@ -1344,4 +1416,4 @@ function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimat
     return mu, tyler_scale(ve, X, mu, A * transpose(A), w, v; kwargs...), rho
 end
 
-public TylerCounts, tyler_intensity, shrink_shape!, joint_rule_fit
+public TylerCounts, tyler_intensity, shrink_shape!, joint_rule_fit, fixed_rule_fit
