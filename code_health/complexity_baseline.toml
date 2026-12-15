@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "d91fb5ae3"
+commit = "eac7363c6"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -326,9 +326,9 @@ commit = "d91fb5ae3"
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 5, cog = 4, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 2, cog = 1, arg = 4, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 4, cog = 3, arg = 6, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 3, cog = 2, arg = 7, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 4, cog = 3, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 4, cog = 6, arg = 6, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 6, cog = 8, arg = 9, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 7, cog = 8, arg = 4, macros = [] }

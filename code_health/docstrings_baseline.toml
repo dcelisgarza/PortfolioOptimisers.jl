@@ -291,9 +291,9 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { long_sentence = 6, long_paragraph = 1, modal = 1, so_opener = 1, unknown_section = 1, words = 861 }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { long_sentence = 12, long_paragraph = 2, modal = 1, so_opener = 6, notjust = 1, summary_long = 1, unknown_section = 4, words = 4606 }
 "src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { long_sentence = 14, rationale = 1, summary_long = 3, unknown_section = 7, words = 3849 }
-"src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { long_sentence = 5, so_opener = 5, summary_long = 3, unknown_section = 4, words = 1915 }
-"src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { long_sentence = 12, so_opener = 4, private_word = 1, summary_long = 3, unknown_section = 4, words = 2696 }
-"src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 3, summary_long = 3, unknown_section = 4, words = 2211 }
+"src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { long_sentence = 5, so_opener = 5, summary_long = 3, unknown_section = 4, words = 1923 }
+"src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { long_sentence = 11, so_opener = 2, private_word = 1, summary_long = 3, unknown_section = 4, words = 2941 }
+"src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 2, summary_long = 3, unknown_section = 4, words = 2114 }
 "src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { long_sentence = 24, long_paragraph = 2, so_opener = 5, rationale = 1, private_word = 3, summary_link = 8, summary_long = 1, unknown_section = 1, words = 5418 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { long_sentence = 11, so_opener = 4, private_word = 1, summary_link = 2, summary_long = 1, unknown_section = 1, words = 2365 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { long_sentence = 1, unknown_section = 2, words = 666 }
@@ -306,7 +306,7 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/15_TurnoverRiskMeasure.jl" = { so_opener = 1, unknown_section = 1, words = 522 }
 "src/16_RiskMeasures/16_TrackingRiskMeasure.jl" = { long_sentence = 5, so_opener = 2, history = 2, unknown_section = 2, words = 2538 }
 "src/16_RiskMeasures/17_VarianceSkewKurtosis.jl" = { long_sentence = 11, modal = 4, so_opener = 1, summary_long = 1, unknown_section = 2, words = 2330 }
-"src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { long_sentence = 9, so_opener = 1, summary_long = 1, unknown_section = 2, words = 1924 }
+"src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { long_sentence = 9, so_opener = 1, summary_long = 1, unknown_section = 2, words = 1902 }
 "src/16_RiskMeasures/19_RatioRiskMeasure.jl" = { long_sentence = 6, long_paragraph = 2, modal = 1, so_opener = 1, words = 1053 }
 "src/16_RiskMeasures/20_EqualRiskMeasure.jl" = { long_sentence = 2, unknown_section = 1, words = 209 }
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { long_sentence = 4, so_opener = 2, unknown_section = 1, words = 1169 }
@@ -314,7 +314,7 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { long_sentence = 17, long_paragraph = 1, so_opener = 2, words = 3060 }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { long_sentence = 48, long_paragraph = 3, modal = 4, so_opener = 9, rationale = 1, private_word = 9, unknown_section = 9, words = 7846 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { long_sentence = 2, so_opener = 2, section_order = 1, words = 1290 }
-"src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { long_sentence = 5, long_paragraph = 1, so_opener = 1, words = 2073 }
+"src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 1, words = 2270 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { long_sentence = 11, so_opener = 5, words = 3054 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { so_opener = 5, rationale = 1, words = 1049 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { long_sentence = 13, long_paragraph = 1, so_opener = 18, section_order = 1, words = 5636 }
