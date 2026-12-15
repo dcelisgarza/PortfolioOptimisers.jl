@@ -28,7 +28,8 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # `:k` from the objective and the prior alone.
                                   :sdp_corner,
                                   # The ceiling that sizes the big-M constant when `:k` is
-                                  # a variable, a number that the producer of `:k` records.
+                                  # a variable, a number that the first gate of the model
+                                  # records from the inputs that the producer of `:k` gives.
                                   :k_ceil,
                                   # The fee spine, established once by the fee builder and
                                   # read by the return and the net-series builders. `:fees`
@@ -147,6 +148,42 @@ function shared_get(model::JuMP.Model, name::Symbol)
     @argcheck(haskey(model, name),
               ArgumentError("model[:$name] has not been registered; it is being read before the builder that produces it has run"))
     return model[name]
+end
+"""
+    model_scale_ceiling!(model::JuMP.Model, ss::Nothing)
+    model_scale_ceiling!(model::JuMP.Model, ss::ScaleCeiling)
+
+Return the ceiling `k_ceil` of the variable ``k`` of the model, and compute it on the first read.
+
+[`get_mip_ss`](@ref) calls it for a gate of a model with a variable ``k`` and no stated big-M constant. The first call computes the ceiling from the fields of `ss` with [`scale_ceiling`](@ref) and registers it under `:k_ceil`. Every later gate, of another space or of another block, then reads the same number. A model with no gate never calls it, so it never computes the ceiling. `nothing` gives no inputs, so it reads the entry that the model holds.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `ss`: The inputs of the ceiling, or `nothing`.
+
+# Validation
+
+  - With `ss = nothing`, the model holds `:k_ceil`. Otherwise [`shared_get`](@ref) raises an `ArgumentError`.
+
+# Returns
+
+  - `k::Number`: The ceiling.
+
+# Related
+
+  - [`ScaleCeiling`](@ref)
+  - [`scale_ceiling`](@ref)
+  - [`get_mip_ss`](@ref)
+"""
+function model_scale_ceiling!(model::JuMP.Model, ::Nothing)
+    return shared_get(model, :k_ceil)
+end
+function model_scale_ceiling!(model::JuMP.Model, ss::ScaleCeiling)
+    if shared_has(model, :k_ceil)
+        return shared_get(model, :k_ceil)
+    end
+    return shared_set!(model, :k_ceil, scale_ceiling(model, ss.head, ss.attrs, ss.rbr))
 end
 """
     state_key(prefix::Symbol, name::Symbol)

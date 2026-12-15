@@ -192,12 +192,12 @@ function mip_sides(sp::SubsetMIPSpace, wb::WeightBounds)::Tuple
 end
 """
     get_mip_ss(ss::Number, args...)
-    get_mip_ss(ss::Nothing, wb::WeightBounds, model::JuMP.Model,
+    get_mip_ss(ss::Option{<:ScaleCeiling}, wb::WeightBounds, model::JuMP.Model,
                sp::AbstractMIPSpace = AssetMIPSpace())
 
 Return the big-M constant of the MIP constraints in the space `sp`.
 
-A stated `ss` is returned as it is. A `nothing` takes the bound that the model holds on each term that the constant releases, with no factor of its own.
+A stated `ss` is returned as it is. A `nothing`, or the inputs of a ceiling, takes the bound that the model holds on each term that the constant releases. The bound takes no factor of its own. The ceiling ``\\bar{k}`` of a variable ``k`` comes from [`model_scale_ceiling!`](@ref), which computes it from the inputs on the first read. A model with a stated constant or with no gate does not compute it.
 
 A row on the weights of the space, such as a threshold or the pin of the decomposition, is slack when its bit is off only if the constant is at or above the size of the gated term. That term is the expression of [`mip_wx!`](@ref), ``k \\boldsymbol{x}``, where ``\\boldsymbol{x}`` is the weights of the asset space or the sums of the groups of a sub-group space. A row that makes a gate ``k z`` from a binary ``z`` needs a constant at or above ``k``. When every weight bound is finite, the bounds hold ``\\lvert x_i \\rvert \\leq B``, so ``B`` is the constant when ``k`` is a number, and the constant is exact. When ``k`` is a variable, ``k \\leq \\bar{k}`` gives ``\\lvert k x_i \\rvert \\leq \\bar{k} B``, and the constant is ``\\bar{k} \\max(1, B)``, which also holds the gate. A sub-group space gates the sum of a group, so its ``B`` is the bound of the largest group sum, which can be larger than the bound of one asset. The bound holds because a selection matrix has no negative entry.
 
@@ -244,14 +244,15 @@ Where:
 
   - [`mip_constraints`](@ref)
   - [`set_mip_ss_expr!`](@ref)
-  - [`set_maximum_ratio_scale_ceiling!`](@ref)
-  - [`risk_budgeting_scale_ceiling`](@ref)
+  - [`model_scale_ceiling!`](@ref)
+  - [`maximum_ratio_scale_ceiling`](@ref)
+  - [`scale_ceiling`](@ref)
   - [`WeightBounds`](@ref)
 """
 function get_mip_ss(ss::Number, args...)
     return ss
 end
-function get_mip_ss(::Nothing, wb::WeightBounds, model::JuMP.Model,
+function get_mip_ss(ss::Option{<:ScaleCeiling}, wb::WeightBounds, model::JuMP.Model,
                     sp::AbstractMIPSpace = AssetMIPSpace())
     finite = all(isfinite, wb.lb) && all(isfinite, wb.ub)
     # With every bound finite, the bound of each gated term of `sp`, exact for a number `k`.
@@ -263,12 +264,12 @@ function get_mip_ss(::Nothing, wb::WeightBounds, model::JuMP.Model,
     end
     B = maximum(m; init = zero(eltype(m)))
     B = ifelse(iszero(B), one(B), B)
-    M = isa(get_k(model), Number) ? B : shared_get(model, :k_ceil) * max(one(B), B)
+    M = isa(get_k(model), Number) ? B : model_scale_ceiling!(model, ss) * max(one(B), B)
     return finite ? M : max(1000 * B, M)
 end
 """
-    set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Number}, wb::WeightBounds)
-    set_mip_ss_expr!(model::JuMP.Model, sp::SubsetMIPSpace, ss::Option{<:Number}, wb::WeightBounds)
+    set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Num_SCeil}, wb::WeightBounds)
+    set_mip_ss_expr!(model::JuMP.Model, sp::SubsetMIPSpace, ss::Option{<:Num_SCeil}, wb::WeightBounds)
 
 Register the big-M constant of the space `sp` as a model expression and return it.
 
@@ -291,14 +292,14 @@ The first caller registers the constant with [`get_mip_ss`](@ref), and every lat
   - [`short_mip_threshold_constraints`](@ref)
   - [`mip_constraints`](@ref)
 """
-function set_mip_ss_expr!(model::JuMP.Model, ::AbstractMIPSpace, ss::Option{<:Number},
+function set_mip_ss_expr!(model::JuMP.Model, ::AbstractMIPSpace, ss::Option{<:Num_SCeil},
                           wb::WeightBounds)
     if shared_has(model, :ss)
         return shared_get(model, :ss)
     end
     return shared_set!(model, :ss, JuMP.@expression(model, get_mip_ss(ss, wb, model)))
 end
-function set_mip_ss_expr!(model::JuMP.Model, sp::SubsetMIPSpace, ss::Option{<:Number},
+function set_mip_ss_expr!(model::JuMP.Model, sp::SubsetMIPSpace, ss::Option{<:Num_SCeil},
                           wb::WeightBounds)
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
     pfx = Symbol("")
@@ -532,8 +533,8 @@ function serves_mip_kind(::LongShortIndicators, ::Type{<:AbstractMIPIndicators})
     return true
 end
 """
-    mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace, kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum, ss::Option{<:Number})
-    mip_indicators!(model::JuMP.Model, sp::AssetMIPSpace, kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum, ss::Option{<:Number})
+    mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace, kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum, ss::Option{<:Num_SCeil})
+    mip_indicators!(model::JuMP.Model, sp::AssetMIPSpace, kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum, ss::Option{<:Num_SCeil})
 
 Return the indicator bundle that a MIP builder of the kind `kind` gates on, and declare it when the model has none to give.
 
@@ -557,12 +558,12 @@ The method for [`AssetMIPSpace`](@ref):
 """
 function mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                          kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum,
-                         ss::Option{<:Number})
+                         ss::Option{<:Num_SCeil})
     return declare_mip_indicators!(model, sp, kind, wb, wx, ss)
 end
 function mip_indicators!(model::JuMP.Model, sp::AssetMIPSpace,
                          kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum,
-                         ss::Option{<:Number})
+                         ss::Option{<:Num_SCeil})
     ind = mip_indicators(model, sp.owner)
     if !isnothing(ind) && serves_mip_kind(ind, kind)
         return ind
@@ -837,7 +838,7 @@ function mip_wb(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds, wx::V
     return nothing
 end
 """
-    declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol, gate::Symbol, N::Integer, wb::WeightBounds, ss::Option{<:Number}) -> Tuple
+    declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol, gate::Symbol, N::Integer, wb::WeightBounds, ss::Option{<:Num_SCeil}) -> Tuple
 
 Declare `N` binaries and the gate of each one, and return both.
 
@@ -892,7 +893,7 @@ Where:
 """
 function declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol,
                            gate::Symbol, N::Integer, wb::WeightBounds,
-                           ss::Option{<:Number})::Tuple
+                           ss::Option{<:Num_SCeil})::Tuple
     k = get_k(model)
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
     pfx = Symbol("")
@@ -945,7 +946,7 @@ business of their own emitters, which take the returned bundle.
 """
 function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ::Type{HeldIndicators}, wb::WeightBounds, wx::VecNum,
-                                 ss::Option{<:Number})
+                                 ss::Option{<:Num_SCeil})
     ib, g = declare_mip_gate!(model, sp, :ib, :ibf, length(wx), wb, ss)
     i_mip = model[mip_key(sp, :i_mip)] = JuMP.@expression(model, g)
     lng, sht = mip_sides(sp, wb)
@@ -982,7 +983,7 @@ Emits no feature constraints; see the [`HeldIndicators`](@ref) method.
 """
 function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ::Type{LongShortIndicators}, wb::WeightBounds, wx::VecNum,
-                                 ss::Option{<:Number})
+                                 ss::Option{<:Num_SCeil})
     sc = get_constraint_scale(model)
     # The threshold rows read the big-M expression under every budget, and the gates only under
     # a free one.
@@ -1024,7 +1025,7 @@ only chosen when nothing in the model consumes a held indicator.
 """
 function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ::Type{SignIndicators}, wb::WeightBounds, wx::VecNum,
-                                 ss::Option{<:Number})
+                                 ss::Option{<:Num_SCeil})
     set_mip_ss_expr!(model, sp, ss, wb)
     N = length(wx)
     xb = model[mip_key(sp, :xbgt_ib)] = JuMP.@variable(model, [1:N], binary = true)
@@ -1104,7 +1105,7 @@ Where:
 function short_mip_threshold_constraints(model::JuMP.Model, sp::AbstractMIPSpace,
                                          wb::WeightBounds, lt::Option{<:Threshold},
                                          st::Option{<:Threshold}, ffl::Option{<:Num_VecNum},
-                                         ffs::Option{<:Num_VecNum}, ss::Option{<:Number},
+                                         ffs::Option{<:Num_VecNum}, ss::Option{<:Num_SCeil},
                                          lt_flag::Bool, st_flag::Bool, ffl_flag::Bool,
                                          ffs_flag::Bool, xbgt_flag::Bool = false)
     wx = mip_wx!(model, sp)
@@ -1196,8 +1197,8 @@ Where:
 function mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds,
                          lt::Option{<:Threshold}, st::Option{<:Threshold},
                          ffl::Option{<:Num_VecNum}, ffs::Option{<:Num_VecNum},
-                         ss::Option{<:Number}, lt_flag::Bool, st_flag::Bool, ffl_flag::Bool,
-                         ffs_flag::Bool, xbgt_flag::Bool)
+                         ss::Option{<:Num_SCeil}, lt_flag::Bool, st_flag::Bool,
+                         ffl_flag::Bool, ffs_flag::Bool, xbgt_flag::Bool)
     wx = mip_wx!(model, sp)
     lng, sht = mip_sides(sp, wb)
     # The bundle of the weights can be a long-short one that an earlier call declared. The
@@ -1245,7 +1246,7 @@ It declares the sign bit and hands it to [`set_exact_budget_constraints!`](@ref)
   - [`JuMPOptimiser`](@ref)
 """
 function sign_mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds,
-                              ss::Option{<:Number})
+                              ss::Option{<:Num_SCeil})
     wx = mip_wx!(model, sp)
     ind = mip_indicators!(model, sp, SignIndicators, wb, wx, ss)
     ss = set_mip_ss_expr!(model, sp, ss, wb)
@@ -1634,7 +1635,7 @@ branch — differing from the asset space only through `sp`.
 """
 function run_mip_builder!(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds,
                           lt::Option{<:Threshold}, st::Option{<:Threshold},
-                          ss::Option{<:Number}, lt_flag::Bool, st_flag::Bool;
+                          ss::Option{<:Num_SCeil}, lt_flag::Bool, st_flag::Bool;
                           ffl::Option{<:Num_VecNum} = nothing,
                           ffs::Option{<:Num_VecNum} = nothing, ffl_flag::Bool = false,
                           ffs_flag::Bool = false, xbgt_flag::Bool = false,
@@ -1713,7 +1714,7 @@ The bits belong to the weights, as `lw`, `sw` and the lifted matrix `W` do. A ca
 function set_mip_constraints!(model::JuMP.Model, wb::WeightBounds, card::Option{<:Integer},
                               gcard::Option{<:LinearConstraint}, pl::Option{<:PlC_VecPlC},
                               lt::Option{<:Threshold}, st::Option{<:Threshold},
-                              fees::Option{<:Fees}, ss::Option{<:Number},
+                              fees::Option{<:Fees}, ss::Option{<:Num_SCeil},
                               xbgt::Bool = false; prefix::Symbol = Symbol(""))
     card_flag = !isnothing(card)
     gcard_flag = !isnothing(gcard)

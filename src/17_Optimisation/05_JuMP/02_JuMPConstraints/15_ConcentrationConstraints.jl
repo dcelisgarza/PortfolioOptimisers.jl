@@ -46,7 +46,7 @@ end
 """
     set_concentration_constraints!(model::JuMP.Model, conc::Nothing, args...; kwargs...)
     set_concentration_constraints!(model::JuMP.Model, conc::Cnl_VecCnl,
-                                   wb::WeightBounds, ss::Option{<:Number};
+                                   wb::WeightBounds, ss::Option{<:Num_SCeil};
                                    prefix::Symbol = Symbol(""))
 
 Add the concentration rules of a block to the model.
@@ -87,7 +87,7 @@ function set_concentration_constraints!(::JuMP.Model, ::Nothing, args...;
     return nothing
 end
 function set_concentration_constraints!(model::JuMP.Model, conc::Cnl_VecCnl,
-                                        wb::WeightBounds, ss::Option{<:Number};
+                                        wb::WeightBounds, ss::Option{<:Num_SCeil};
                                         prefix::Symbol = Symbol(""))::Nothing
     # `vcat` gives a one-rule vector for one rule, so one loop reads both forms.
     for (i, cl) in enumerate(vcat(conc))
@@ -99,7 +99,7 @@ end
 """
     set_concentration_rows!(model::JuMP.Model, alg::ExactConcentration,
                             sp::ConcentrationMIPSpace, x::AbstractVector,
-                            wb::WeightBounds, ss::Option{<:Number})
+                            wb::WeightBounds, ss::Option{<:Num_SCeil})
     set_concentration_rows!(model::JuMP.Model, alg::SumLargestConcentration,
                             sp::ConcentrationMIPSpace, x::AbstractVector, wb, ss)
 
@@ -166,7 +166,7 @@ Where:
 """
 function set_concentration_rows!(model::JuMP.Model, ::ExactConcentration,
                                  sp::ConcentrationMIPSpace, x::AbstractVector,
-                                 wb::WeightBounds, ss::Option{<:Number})::Nothing
+                                 wb::WeightBounds, ss::Option{<:Num_SCeil})::Nothing
     sc = get_constraint_scale(model)
     k = get_k(model)
     M = length(x)

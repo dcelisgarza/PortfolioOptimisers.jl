@@ -474,6 +474,9 @@ when the optimiser solves its model once.
   - $(arg_dict[:b1_opt])
   - `blocks`: The blocks after the block of the head, the keyword `blocks` of
     [`resolve_jump_optimiser`](@ref) that gave `attrs`. The empty `Tuple` gives one block.
+  - `kc::Option{<:ScaleCeiling} = nothing`: The inputs of the ceiling of a variable
+    ``k``, from a head whose ``k`` is a variable. Each block whose `ss` is `nothing` passes
+    them to its mixed-integer builders, and the first gate computes the ceiling.
 
 # Returns
 
@@ -498,7 +501,8 @@ function assemble_jump_model!(model::JuMP.Model, optimiser::JuMPOptimisationEsti
                               opt::JuMPOptimiser, attrs::ResolvedJuMPOptimiser,
                               rd::ReturnsResult, r::Option{<:RM_VecRM} = nothing,
                               obj::ObjectiveFunction = MinimumRisk(),
-                              b1::Option{<:MatNum} = nothing; blocks::Tuple = ())
+                              b1::Option{<:MatNum} = nothing; blocks::Tuple = (),
+                              kc::Option{<:ScaleCeiling} = nothing)
     (; pr, fees, ret) = attrs
     cbr = owner_block(attrs.cbr)
     # Each block after the first comes with the set that owns it and its own namespace
@@ -512,11 +516,12 @@ function assemble_jump_model!(model::JuMP.Model, optimiser::JuMPOptimisationEsti
     # The head binds a data benchmark of its tracking errors to its rows, so `tr` is read
     # from the head and not from the block Result.
     set_block_constraints!(model, cbr, optimiser, opt.bgt, fees; tr = opt.tr, b1 = b1,
-                           rd = rd)
+                           rd = rd, kc = kc)
     # The head owns the net budget and the fees, so a block of a set takes neither.
     for (set, cbri, prefix) in later
         set_block_constraints!(model, cbri, set, nothing, nothing;
-                               tr = allocation_set_tracking(set.tr, cbri), prefix = prefix)
+                               tr = allocation_set_tracking(set.tr, cbri), prefix = prefix,
+                               kc = kc)
     end
     set_risk_and_scalarise!(model, r, optimiser, opt, pr, cbr.plr, fees, b1; rd = rd)
     set_return_constraints!(model, ret, obj, pr; rd = rd)

@@ -1186,9 +1186,9 @@ function set_budget_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, w::
     return nothing
 end
 """
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts, wb::WeightBounds, ss::Option{<:Number})
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::Option{<:Num_BgtRg}, wb::WeightBounds, ss::Option{<:Number})
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, wb::WeightBounds, ss::Option{<:Number})
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts, wb::WeightBounds, ss::Option{<:Num_SCeil})
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::Option{<:Num_BgtRg}, wb::WeightBounds, ss::Option{<:Num_SCeil})
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, wb::WeightBounds, ss::Option{<:Num_SCeil})
 
 Pin a [`BudgetCosts`](@ref) budget whose `xbgt` is `true`: keep one part of the trade of each asset at zero, and add the floor that holds the cost.
 
@@ -1237,15 +1237,16 @@ Under a head that holds each asset, [`set_held_cost_constraints!`](@ref) gives e
   - [`set_held_cost_constraints!`](@ref)
 """
 function set_cost_budget_mip_constraints!(::JuMP.Model, ::Option{<:Num_BgtRg},
-                                          ::WeightBounds, ::Option{<:Number})::Nothing
+                                          ::WeightBounds, ::Option{<:Num_SCeil})::Nothing
     return nothing
 end
 function set_cost_budget_mip_constraints!(::JuMP.Model, ::BudgetMarketImpact,
-                                          ::WeightBounds, ::Option{<:Number})::Nothing
+                                          ::WeightBounds, ::Option{<:Num_SCeil})::Nothing
     return nothing
 end
 function set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts,
-                                          wb::WeightBounds, ss::Option{<:Number})::Nothing
+                                          wb::WeightBounds,
+                                          ss::Option{<:Num_SCeil})::Nothing
     if !bgt.xbgt
         return nothing
     end
