@@ -87,11 +87,11 @@ function non_investable_universe(opt, ::VecStr)
 end
 """
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                         rd::ReturnsResult, imsk::Nothing)
+                         rd::Option{<:ReturnsResult}, imsk::Nothing)
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                         rd::ReturnsResult, imsk::BitVector)
+                         rd::Option{<:ReturnsResult}, imsk::BitVector)
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                         rd::ReturnsResult)
+                         rd::Option{<:ReturnsResult})
 
 Derive the Investable Mask of a fitted prior, and reduce the prior, the optimiser and the returns data to the assets it keeps.
 
@@ -120,7 +120,7 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
 
   - $(arg_dict[:pr])
   - `opt::AbstractOptimisationEstimator`: The optimisation estimator, holding every constraint estimator the caller stated over the full universe.
-  - $(arg_dict[:rd])
+  - $(arg_dict[:rd]) Or `nothing` when the solve holds no returns data, as a solve on a precomputed prior does. It stays `nothing`, and the departed assets then have no names.
   - `imsk`: The Investable Mask of the fit, or `nothing` when every asset is investable. The entry of a fit passes the mask that it composed with [`distance_reader_entry_mask`](@ref), and a call without it derives the mask of `pr`.
 
 # Validation
