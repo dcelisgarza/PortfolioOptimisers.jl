@@ -410,7 +410,7 @@ Fits the minimum covariance determinant of [`MinimumCovarianceDeterminant`](@ref
   - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The factor of `ce.ssc` is positive, see [`mcd_correction`](@ref).
-  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the [`SingularFitError`](@ref) of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the [`SingularFitError`](@ref) of [`exact_fit_result`](@ref) when the data of `h = n` lie on a hyperplane. With [`KeepExactFit`](@ref), it returns the exact fit with a warning.
+  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the [`SingularFitError`](@ref) of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the [`SingularFitError`](@ref) of [`exact_fit_result`](@ref) when the raw subset is an exact fit in the units of the data. With [`KeepExactFit`](@ref), it returns the exact fit with a warning.
 
 # Returns
 
@@ -711,7 +711,7 @@ end
 
 Fits the location and the scatter of the observations `idx`, in the units of the data.
 
-The observations can lie on a hyperplane, an exact fit. The raw subset of the search is one under [`KeepExactFit`](@ref), or when it holds every observation. The observations that a reweighting step keeps can be one too. An asset whose return is zero on most days gives this. The raw fit then flags each day of a return that is not zero. A rule `exact` then gives the fit of [`exact_fit_result`](@ref), see [`exact_fit_stop`](@ref).
+The observations can lie on a hyperplane, an exact fit. The raw subset is one under [`KeepExactFit`](@ref), or when its scatter is singular in the units of the data. The observations that a reweighting step keeps can be one too. An asset whose return is zero on most days gives this. The raw fit then flags each day of a return that is not zero. A rule `exact` then gives the fit of [`exact_fit_result`](@ref), see [`exact_fit_stop`](@ref).
 
 # Algorithm
 
@@ -773,7 +773,7 @@ end
 
 Returns the fit of [`mcd_fit`](@ref) when the observations `idx` are an exact fit under the rule `exact`.
 
-The method of a rule returns the raw fit `raw`. A fit of the raw subset, with `raw = nothing`, has no other fit to keep, so it raises. The search keeps a subset that is not an exact fit under such a rule, so this happens only when the subset holds every observation.
+The method of a rule returns the raw fit `raw`. A fit of the raw subset, with `raw = nothing`, has no other fit to keep, so it raises. Under such a rule, the search keeps a subset that is not an exact fit in the standardised data. The raw subset is then an exact fit when it holds every observation. The rounding in the units of the data can also make its scatter singular.
 
 The [`KeepExactFit`](@ref) method returns the exact fit. `StatsAPI.fit` of [`MinimumCovarianceDeterminant`](@ref) warns once of it. Its covariance is singular. Its `hyperplane` holds the hyperplanes on which the observations lie, and its squared distances are the ones in the pseudo-inverse of the covariance, see [`exact_fit_hyperplane`](@ref). Its outliers have the cut-off of the rank of the covariance, ``p - k`` for `k` normals. At the rank zero, every observation on the hyperplanes has the squared distance zero, so the cut-off of the rank one flags the same observations.
 
@@ -806,7 +806,7 @@ function exact_fit_result(::AbstractExactFitRule, ::MinimumCovarianceDeterminant
                           ::Union{Number, SubsetShrinkage}, ::Option{<:Number},
                           raw::Option{<:RobustCovarianceResult})
     @argcheck(!isnothing(raw),
-              SingularFitError("the subset of the MCD holds every observation, and they lie on a hyperplane, so the scatter matrix is singular. A robust covariance needs data in general position. Use `exact_fit = KeepExactFit()` to find the hyperplane"))
+              SingularFitError("the observations of the raw fit of the MCD lie on a hyperplane in the units of the data, so the scatter matrix is singular. A subset of every observation, `alpha = 1`, of data on a hyperplane gives this. A robust covariance needs data in general position. Use `exact_fit = KeepExactFit()` to find the hyperplane"))
     return raw
 end
 function exact_fit_result(::KeepExactFit, ce::MinimumCovarianceDeterminant,

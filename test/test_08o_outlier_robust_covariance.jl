@@ -929,6 +929,16 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test abs.(nrm) ≈ [1, 2, 1] ./ sqrt(6) rtol = 1e-10
         @test on_planes(X3, r3, 1:50) <= 1e-12
         @test all(isfinite, r3.d2)
+        # A raw subset of `h < n` observations that is an exact fit in the units of the data
+        # raises under `DropExactFit`, with no claim that it holds every observation.
+        smp = POR.mcd_sample(nothing, X, nothing)
+        @test_throws "the observations of the raw fit of the MCD lie on a hyperplane" POR.exact_fit_result(DropExactFit(),
+                                                                                                           MinimumCovarianceDeterminant(),
+                                                                                                           smp,
+                                                                                                           findall(zero4)[1:h],
+                                                                                                           1.0,
+                                                                                                           nothing,
+                                                                                                           nothing)
         # The fields of the result.
         @test_throws DimensionMismatch ExactFitHyperplane(; normal = ones(2, 2),
                                                           offset = [0.0])
