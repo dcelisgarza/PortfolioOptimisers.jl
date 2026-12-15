@@ -132,7 +132,7 @@ Where:
  1. Take the gap ``g_i = y_m - y_i`` of each loss below the largest loss ``y_m``. The conditions read the losses through these gaps alone. A gap keeps the digits of two close losses, which losses centred on their mean round away.
  2. Write each ``s_i`` as ``s_0 e^{\\epsilon_i}``, with [`relativistic_log_ratio`](@ref). Both conditions then read the moves ``\\epsilon_i`` from the sample distribution, through `expm1`, so they keep their digits at `alpha` near one, where every move is small.
  3. For each `beta`, find the shift with [`relativistic_shift`](@ref).
- 4. Bracket the root of [`relativistic_condition`](@ref) between `beta = 0` and the first power of two at which it is positive, and find it with `Roots.A42`. When `beta` passes the square of the inverse of the machine epsilon first, return the distribution of the largest loss. The ball holds it to the rounding.
+ 4. Bracket the root of [`relativistic_condition`](@ref) between `beta = 0` and the first power of two at which it is positive, and find it with `Roots.A42`. When `beta` passes a cap first, return the distribution of the largest loss. The cap is the square of the inverse of the machine epsilon, divided by the smallest positive gap. Every other probability is then below the epsilon, so the ball holds the distribution to the rounding.
  5. Return the distribution at the root, divided by its sum.
 
 # Arguments
@@ -170,9 +170,11 @@ function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, 
     ln0 = -log(alpha)
     dr = (s0 * expm1(kappa * ln0) - expm1(-kappa * ln0) / s0) / (2 * kappa)
     hi = one(eltype(g))
-    # Past the square of the inverse of the machine epsilon every other probability is below
-    # the epsilon, so the ball holds the distribution of the largest loss to the rounding.
-    cap = inv(eps(hi))^2
+    # Past the square of the inverse of the machine epsilon, divided by the smallest positive
+    # gap, every other probability is below the epsilon, so the ball holds the distribution of
+    # the largest loss to the rounding.
+    gmin = minimum(v -> ifelse(iszero(v), one(v), v), g)
+    cap = min(inv(eps(hi))^2 / gmin, sqrt(floatmax(hi)))
     while hi <= cap && relativistic_condition(g, c, k, hi) <= dr
         hi += hi
     end
