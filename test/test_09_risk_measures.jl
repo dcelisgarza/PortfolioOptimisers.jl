@@ -2299,11 +2299,15 @@ end
     qb = setprecision(() -> PO.RRM_worst_case(big.(xt), big(0.4), big(0.3)), BigFloat, 256)
     @test isapprox(qt, qb; atol = 1e-12)
     @test 0.05 < qt[1] < qt[2] < 0.95
-    # The entropic root reads the gaps below the largest loss. On losses centred on their
-    # mean, the two largest losses tie, and the search found no bracket.
+    # The entropic and the power norm roots read the same gaps. The entropic search found no
+    # bracket on losses centred on their mean, and the power norm threshold lies between the
+    # two largest losses, where no threshold in Float64 lies.
     qb = setprecision(() -> PO.ERM_worst_case(big.(xt), big(0.4)), BigFloat, 256)
     @test isapprox(PO.ERM_worst_case(xt, 0.4), qb; atol = 1e-12)
     @test PO.ERM(xt, 0.4) == nextfloat(1.0)
+    qb = setprecision(() -> PO.PRM_worst_case(big.(xt), big(0.6), big(2.0)), BigFloat, 256)
+    @test isapprox(PO.PRM_worst_case(xt, 0.6, 2.0), qb; atol = 1e-12)
+    @test PO.PRM(xt, 0.6, 2.0) == nextfloat(1.0)
     # Just above the probability of the single largest loss of 1000, the logarithm of the level
     # rounds to that of the probability, and the entropic condition stays negative. The search
     # stops where every other probability is below the epsilon, and returns the distribution
@@ -2313,6 +2317,17 @@ end
     @test log(am) == log(1 / 1000)
     @test PO.ERM_worst_case(xm, am) == Float64.(-xm .== maximum(-xm))
     @test PO.ERM(xm, am) == maximum(-xm)
+    # At alpha near one the power norm condition is the small difference of terms near its
+    # value at the sample distribution. It keeps its digits.
+    setprecision(BigFloat, 256) do
+        xb = big.(x)
+        for a in (1 - 1e-12, prevfloat(1.0)), (w, wb) in zip(ws, wbs)
+            for p in (1.5, 3.0)
+                @test isapprox(PO.PRM(x, a, p, w), PO.PRM(xb, big(a), big(p), wb);
+                               atol = 1e-16)
+            end
+        end
+    end
     # Near the end of the deformation the distribution of the ball tends to the largest loss
     # only as a power of the multiplier. Just above the probability of the largest loss the
     # search stops at the square of the inverse of the machine epsilon, where every other

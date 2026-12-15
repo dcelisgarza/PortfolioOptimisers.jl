@@ -11,7 +11,7 @@ Compute the Power Norm Value-at-Risk of the returns `x`, from the root of its op
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
  3. When `alpha` is at most `pl` to the power `1/p`, return `l`.
- 4. Otherwise, find the threshold with [`power_norm_threshold`](@ref), and return the objective at it, with [`power_norm_objective`](@ref).
+ 4. Otherwise, find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref), and return the objective at it, with [`power_norm_objective`](@ref).
 
 # Arguments
 
@@ -54,8 +54,8 @@ function PRM(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
     if alpha <= pl^inv(p)
         return l
     end
-    eta = power_norm_threshold(L, pr, l, pl, alpha, p)
-    return power_norm_objective(L, pr, l, alpha, p, eta)
+    u = power_norm_threshold(L, pr, l, pl, alpha, p)
+    return power_norm_objective(L, pr, l, alpha, p, u)
 end
 """
     PRM_worst_case(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
@@ -84,7 +84,7 @@ Where:
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
  3. When `alpha` is at most `pl` to the power `1/p`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref).
- 4. Otherwise, find the threshold with [`power_norm_threshold`](@ref), form the distribution above, and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
+ 4. Otherwise, find the distance ``\\ell - \\eta`` of the threshold below the largest loss with [`power_norm_threshold`](@ref). Form the distribution above from the gaps ``\\ell - L_i``, and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
 
 # Arguments
 
@@ -117,8 +117,8 @@ function PRM_worst_case(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
     if alpha <= pl^inv(p)
         return worst_loss_distribution(x, w)
     end
-    eta = power_norm_threshold(L, pr, l, pl, alpha, p)
-    q = pr .* (max.(L .- eta, zero(eta)) / (l - eta)) .^ (p - 1)
+    u = power_norm_threshold(L, pr, l, pl, alpha, p)
+    q = pr .* max.(1 .- (l .- L) / u, zero(u)) .^ (p - 1)
     T = length(x)
     return expand_positive_weight_rows(q / sum(q), positive_weight_rows(w, T), T)
 end
@@ -126,7 +126,7 @@ end
     power_norm_threshold(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
                          p::Number) -> Number
 
-Find the threshold ``\\eta`` at which the objective of [`PowerNormValueatRisk`](@ref) is minimal, as the root of its optimality condition.
+Find the distance ``u = \\ell - \\eta`` of the optimal threshold ``\\eta`` below the largest loss ``\\ell``, as the root of the optimality condition of [`PowerNormValueatRisk`](@ref).
 
 [`PRM`](@ref) and [`PRM_worst_case`](@ref) read it. The callers answer the case in which the measure is the largest loss, so the condition has one root, below the largest loss.
 
@@ -140,7 +140,7 @@ g(\\eta) = \\frac{\\sum_{i} p_i u_i^{p-1}}{\\left(\\sum_{i} p_i u_i^{p}\\right)^
 \\end{align}
 ```
 
-The objective is convex, so ``g`` falls as ``\\eta`` rises. It tends to one as ``\\eta`` falls, and to ``\\pi_\\ell^{1/p}`` as ``\\eta`` rises to the largest loss ``\\ell``, where ``\\pi_\\ell`` is the probability of that loss. It has one root when ``\\pi_\\ell^{1/p} < \\alpha < 1``.
+The objective is convex, so ``g`` falls as ``\\eta`` rises. It tends to one as ``\\eta`` falls, and to ``\\pi_\\ell^{1/p}`` as ``\\eta`` rises to the largest loss ``\\ell``, where ``\\pi_\\ell`` is the probability of that loss. It has one root when ``\\pi_\\ell^{1/p} < \\alpha < 1``. The search reads the threshold through ``u = \\ell - \\eta`` and the losses through their gaps ``\\ell - L_i``, so a root between two close losses keeps its digits.
 
 Where:
 
@@ -151,8 +151,9 @@ Where:
 
 # Algorithm
 
- 1. Bracket the root between the largest loss `l`, where [`power_norm_condition`](@ref) is negative, and the smallest loss less the range of the losses, doubled away from the losses until the condition is positive.
- 2. Find the root with `Roots.A42`, a bracketing method that keeps the root in its bracket.
+ 1. Start `up` at the range of the losses, and double it until [`power_norm_condition`](@ref) is positive at `up`. The condition is negative at `u = 0`.
+ 2. Halve `lo = up / 2` until the condition is not positive at `lo`, or `lo` is zero, and move `up` down with it. The bracket `(lo, up)` then spans a factor of two at most.
+ 3. Find the root with `Roots.A42`, a bracketing method that keeps the root in its bracket.
 
 # Arguments
 
@@ -165,7 +166,7 @@ Where:
 
 # Returns
 
-  - `eta::Number`: The threshold.
+  - `u::Number`: The distance of the threshold below the largest loss, positive.
 
 # Related
 
@@ -180,21 +181,27 @@ Where:
 """
 function power_norm_threshold(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
                               p::Number)
-    lmin = minimum(L)
-    lo = lmin - (l - lmin)
-    while power_norm_condition(L, pr, l, pl, alpha, p, lo) <= zero(lo)
-        lo = lmin - 2 * (lmin - lo)
+    up = l - minimum(L)
+    while power_norm_condition(L, pr, l, pl, alpha, p, up) <= zero(up)
+        up += up
     end
-    return Roots.find_zero(eta -> power_norm_condition(L, pr, l, pl, alpha, p, eta),
-                           (lo, l), Roots.A42())
+    lo = up / 2
+    while !iszero(lo) && power_norm_condition(L, pr, l, pl, alpha, p, lo) > zero(lo)
+        up = lo
+        lo /= 2
+    end
+    return Roots.find_zero(u -> power_norm_condition(L, pr, l, pl, alpha, p, u), (lo, up),
+                           Roots.A42())
 end
 """
     power_norm_condition(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
-                         p::Number, eta::Number) -> Number
+                         p::Number, u::Number) -> Number
 
-Evaluate ``g(\\eta) - \\alpha``, the optimality condition of [`power_norm_threshold`](@ref), at the threshold `eta`.
+Evaluate ``g(\\eta) - \\alpha``, the optimality condition of [`power_norm_threshold`](@ref), at the threshold ``\\eta = \\ell - u``.
 
-The function divides each excess ``L_i - \\eta`` by the largest one, so no power overflows. At `eta` at or above the largest loss `l` it returns the limit ``\\pi_\\ell^{1/p} - \\alpha``.
+The function divides each excess ``L_i - \\eta`` by the largest one, ``u``, so no power overflows. It forms ``s_i = \\max(1 - d_i, 0)``, with ``d_i = (\\ell - L_i) / u``. At `u` of zero or less it returns the limit ``\\pi_\\ell^{1/p} - \\alpha``.
+
+Below `alpha = 1/2` the function forms ``g`` from the sums of ``p_i s_i^{p-1}`` and ``p_i s_i^{p}``. At `alpha` of one half or more it forms ``g - 1`` from the shortfalls ``1 - s_i^{p-1}`` and ``1 - s_i^{p}`` of [`power_norm_shortfall`](@ref), through `expm1` and `log1p`, and adds ``1 - \\alpha``. At `alpha` near one the root is far below the losses, and every ``s_i`` and ``g`` are near one. The sums of the powers then lose the digits of ``g - \\alpha``, and the shortfalls keep them.
 
 # Arguments
 
@@ -204,36 +211,43 @@ The function divides each excess ``L_i - \\eta`` by the largest one, so no power
   - `pl`: The probability of the observations at `l`.
   - `alpha`: Significance level.
   - `p`: Order of the power norm.
-  - `eta`: The threshold.
+  - `u`: The distance of the threshold below `l`.
 
 # Returns
 
-  - `Number`: The condition. It falls as `eta` rises.
+  - `Number`: The condition. It rises with `u`.
 
 # Related
 
   - [`power_norm_threshold`](@ref)
 """
 function power_norm_condition(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
-                              p::Number, eta::Number)
-    if eta >= l
+                              p::Number, u::Number)
+    if u <= zero(u)
         return pl^inv(p) - alpha
     end
-    um = l - eta
-    a = zero(um)
-    b = zero(um)
-    for i in eachindex(L, pr)
-        s = max(L[i] - eta, zero(um)) / um
-        a += pr[i] * s^(p - 1)
-        b += pr[i] * s^p
+    a = zero(u)
+    b = zero(u)
+    if alpha < one(alpha) / 2
+        for i in eachindex(L, pr)
+            s = max(1 - (l - L[i]) / u, zero(u))
+            a += pr[i] * s^(p - 1)
+            b += pr[i] * s^p
+        end
+        return a / b^((p - 1) / p) - alpha
     end
-    return a / b^((p - 1) / p) - alpha
+    for i in eachindex(L, pr)
+        d = (l - L[i]) / u
+        a += pr[i] * power_norm_shortfall(d, p - 1)
+        b += pr[i] * power_norm_shortfall(d, p)
+    end
+    return expm1(log1p(-a) - (p - 1) / p * log1p(-b)) + (1 - alpha)
 end
 """
     power_norm_objective(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number,
-                         eta::Number) -> Number
+                         u::Number) -> Number
 
-Evaluate the objective of [`PowerNormValueatRisk`](@ref) at the threshold `eta`.
+Evaluate the objective of [`PowerNormValueatRisk`](@ref) at the threshold ``\\eta = \\ell - u``.
 
 With the excesses divided by the largest one, ``s_i = \\max(L_i - \\eta, 0) / (\\ell - \\eta)``, and ``n = \\left(\\sum_i p_i s_i^p\\right)^{1/p}``, the objective is ``\\eta + (\\ell - \\eta)\\, n / \\alpha = \\ell - (\\ell - \\eta)(\\alpha - n) / \\alpha``. At `alpha` near one the threshold is far below the losses, and ``\\eta + (\\ell - \\eta)\\, n / \\alpha`` is the difference of two large terms. At `alpha` of one half or more, the function forms ``\\alpha - n`` as ``(1 - n) - (1 - \\alpha)``, and ``1 - n`` from ``\\sum_i p_i (1 - s_i^p)`` through `expm1` and `log1p`, where each term keeps its digits. Below one half it forms ``n`` directly.
 
@@ -244,11 +258,11 @@ With the excesses divided by the largest one, ``s_i = \\max(L_i - \\eta, 0) / (\
   - `l`: The largest entry of `L`.
   - `alpha`: Significance level.
   - `p`: Order of the power norm.
-  - `eta`: The threshold, below `l`.
+  - `u`: The distance of the threshold below `l`, positive.
 
 # Returns
 
-  - `Number`: The objective at `eta`.
+  - `Number`: The objective at the threshold.
 
 # Related
 
@@ -256,27 +270,26 @@ With the excesses divided by the largest one, ``s_i = \\max(L_i - \\eta, 0) / (\
   - [`power_norm_threshold`](@ref)
 """
 function power_norm_objective(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number,
-                              eta::Number)
-    um = l - eta
+                              u::Number)
     amn = if alpha < one(alpha) / 2
         alpha -
-        sum(pr[i] * (max(L[i] - eta, zero(um)) / um)^p for i in eachindex(L, pr))^inv(p)
+        sum(pr[i] * max(1 - (l - L[i]) / u, zero(u))^p for i in eachindex(L, pr))^inv(p)
     else
-        acc = sum(pr[i] * power_norm_shortfall((l - L[i]) / um, p)
-                  for i in eachindex(L, pr))
+        acc = sum(pr[i] * power_norm_shortfall((l - L[i]) / u, p) for i in eachindex(L, pr))
         -expm1(log1p(-acc) / p) - (1 - alpha)
     end
-    return l - um * amn / alpha
+    return l - u * amn / alpha
 end
 """
     power_norm_shortfall(d::Number, p::Number) -> Number
 
 Return ``1 - (1 - d)^p`` for ``d`` in ``[0, 1)``, and one for ``d \\geq 1``, through `expm1` and `log1p`, so a small `d` keeps its digits.
 
-[`power_norm_objective`](@ref) reads it, with ``d`` the gap of a loss below the largest loss, divided by the largest excess.
+[`power_norm_condition`](@ref) reads it with the powers ``p - 1`` and ``p``, and [`power_norm_objective`](@ref) with the power ``p``. Each reads ``d`` as the gap of a loss below the largest loss, divided by the largest excess.
 
 # Related
 
+  - [`power_norm_condition`](@ref)
   - [`power_norm_objective`](@ref)
 """
 function power_norm_shortfall(d::Number, p::Number)
