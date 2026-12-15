@@ -156,7 +156,7 @@ end
 
 Compute the Worst-Case Distribution of one measure, or of each element of a vector of measures, at the unperturbed weights `w`.
 
-[`risk_contribution`](@ref) takes it once, before its finite difference, and [`adjusted_risk`](@ref) reads it at each perturbed weight vector. An element whose chain-rule weight is zero adds nothing to the risk, so the function does not solve its programme, and gives it `nothing`.
+[`risk_contribution`](@ref) takes it once, before its finite difference, and [`adjusted_risk`](@ref) reads it at each perturbed weight vector. An element whose chain-rule weight is zero adds nothing to the risk, so the function does not find its distribution, and gives it `nothing`.
 
 # Arguments
 
@@ -374,7 +374,7 @@ end
 
 Evaluate the risk of `r` at `w`, or its expected loss under the fixed Worst-Case Distribution `q`, for a finite difference.
 
-Without a distribution, the function returns [`expected_risk`](@ref). With one, it returns [`worst_case_risk`](@ref) of the net returns at `w`. Both have the same gradient at the weights that gave `q`, but the second differences no solve.
+Without a distribution, the function returns [`expected_risk`](@ref). With one, it returns [`worst_case_risk`](@ref) of the net returns at `w`. Both have the same gradient at the weights that gave `q`, but the second differences no root search.
 
 A composite, whose `q` is a tuple from [`worst_case_distribution`](@ref), applies its own formula to the linearised values of the measures that it wraps, as its [`expected_risk`](@ref) method does to their values. A side of a composite that can hold a vector takes the scalariser `sca` of the composite as its first argument. A vector of measures scalarises them with `sca`, and a single measure ignores it. The tracking measure with independent variables reads the series of [`difference_risk`](@ref) through [`difference_linearised_risk`](@ref).
 
@@ -406,7 +406,7 @@ Where:
   - $(math_dict[:y_wcd])
   - ``\\boldsymbol{x}(\\boldsymbol{w})``: Net return series of the portfolio at ``\\boldsymbol{w}``.
   - $(math_dict[:w_port])
-  - ``\\boldsymbol{w}_0``: Portfolio weights at which the solve gave ``\\boldsymbol{q}``.
+  - ``\\boldsymbol{w}_0``: Portfolio weights at which the root gave ``\\boldsymbol{q}``.
   - $(math_dict[:R_w])
   - ``\\tilde{R}_k``, ``R_k``: Linearised risk and risk of the ``k``-th measure that the composite wraps. Without a distribution, ``\\tilde{R}_k = R_k``.
   - $(math_dict[:S_sca_vec])
@@ -500,7 +500,7 @@ function linearised_risk(q::Tuple,
     return difference_linearised_risk(q[1], r.r, w - r.tr.w, w, X, fees)
 end
 # The risk of the benchmark does not move with `w`, so the tuple carries its value, and the
-# finite difference does not solve it again.
+# finite difference does not evaluate it again.
 function worst_case_distribution(r::RiskTrackingRiskMeasure{<:Any, <:Any, <:Any,
                                                             <:DependentVariableTracking},
                                  w::VecNum, X::MatNum, fees::Option{<:Fees})
