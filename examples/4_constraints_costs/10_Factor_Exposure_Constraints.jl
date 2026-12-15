@@ -370,6 +370,20 @@ res_pre = optimise(MeanRisk(; obj = MinimumRisk(),
 dot(pr_b.rr.M[:, 1], res_pre.w)
 
 #=
+The other space of the library, [`DependencySpace`](@ref), re-bases rows that name the nodes of an
+exogenous graph, and it does not project a precomputed constraint. It refuses one when you build the
+wrapper, with an `ArgumentError`, because the nodes of a graph change over time and a column with no
+name has no meaning in a later fit. Write such rows as a [`LinearConstraintEstimator`](@ref) in node
+names.
+=#
+
+try
+    ExposureConstraintEstimator(; lce = plc, space = DependencySpace())
+catch err
+    typeof(err)
+end
+
+#=
 ## 10. Failure modes
 
 The library makes three of the four checks below when it generates the constraint, and the fourth
