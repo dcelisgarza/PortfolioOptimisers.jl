@@ -416,8 +416,8 @@ inside that window. A selector takes it in its `score` field, in the place of a 
 [`FoldRiskScorer`](@ref) evaluates a risk measure on each test window of a scheme, and aggregates
 the values over the windows. The aggregation holds a statistic. [`Value`](@ref) keeps the raw
 value of the measure, so a volatile window weighs more in a mean. [`Rank`](@ref) replaces each
-value with the rank of the asset in its window, from 0 for the best to 1 for the worst, so every
-window weighs the same. Each window scores only the assets that it covers, so an asset with a gap
+value with the percentile rank of the asset in its window, which lies strictly between 0 and 1 and
+is lowest for the best asset and highest for the worst, so every window weighs the same. Each window scores only the assets that it covers, so an asset with a gap
 in one window keeps its score from the other windows.
 
 We score the CVaR of each asset over five folds with both statistics.
