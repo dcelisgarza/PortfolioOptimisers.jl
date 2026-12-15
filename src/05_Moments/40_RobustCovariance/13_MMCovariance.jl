@@ -116,7 +116,8 @@ function mm_constant(rw::BisquareReweighting, p::Integer)
 end
 """
     bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                   fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule}) -> RobustCovarianceResult
+                   fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule},
+                   test::AbstractExactFitTest) -> RobustCovarianceResult
 
 Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the covariance `sigma` of a raw fit.
 
@@ -125,7 +126,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
  1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape.
  2. Repeat at most `rw.iters` times:
      1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`.
-     2. Take the weighted mean and the weighted scatter with [`weighted_scatter`](@ref). With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`exact_fit_stop`](@ref), and keep the last iterate. Otherwise, scale the scatter to the determinant one with [`unit_determinant!`](@ref).
+     2. Take the weighted mean and the weighted scatter with [`weighted_scatter`](@ref). Factorise the scatter with [`scatter_factor`](@ref) at the test `test`. With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`exact_fit_stop`](@ref), and keep the last iterate. Otherwise, scale the scatter to the determinant one with [`unit_determinant!`](@ref).
      3. Stop when the relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`, see [`shape_converged`](@ref).
  3. Warn when the steps do not converge, and keep the last iterate.
  4. Build the fit of the covariance `s` times the shape with [`srho_fit`](@ref), with the weights at ``c^2``.
@@ -139,6 +140,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - `fixed`: Whether the centre is fixed at `mu`.
   - `q`: The probability of the cut-off of the outliers.
   - `exact`: The rule for an exact fit of a [`MinimumCovarianceDeterminant`](@ref), see [`AbstractExactFitRule`](@ref), or `nothing`. [`MMCovariance`](@ref) passes `nothing`.
+  - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref). [`MMCovariance`](@ref) passes [`PivotShareTest`](@ref).
 
 # Validation
 
@@ -159,18 +161,19 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - $(ref_dict[:tatsuoka2000]) Not read. The fixed point agrees with the R package `rrcov`, version 1.7-7.
 """
 function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                        fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule})
-    p = size(X, 2)
+                        fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule},
+                        test::AbstractExactFitTest)
+    n, p = size(X)
     c2 = mm_constant(rw, p)
-    V = unit_determinant!(copy(sigma))
+    V = unit_determinant!(copy(sigma), n)
     s = sigma[1, 1] / V[1, 1]
     tol = sqrt(eps(real(eltype(V))))
     rho = BisquareRho()
     done = false
     for _ in 1:(rw.iters)
         w = srho_weight.(Ref(rho), squared_distances(X, mu, V) ./ s, c2)
-        mun, S = weighted_scatter(X, w, mu, fixed)
-        C = scatter_cholesky(S)
+        mun, S, D = weighted_scatter(X, w, mu, fixed)
+        C = scatter_factor(test, S, D, 1, nothing)
         # The next step is an exact fit, so the last iterate stands.
         done = exact_fit_stop(exact, C)
         if done
@@ -199,14 +202,14 @@ end
 
 Applies the M-step of [`BisquareReweighting`](@ref) to the raw fit of a [`MinimumCovarianceDeterminant`](@ref), with [`bisquare_mstep`](@ref).
 
-The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`. The step reads the rule `ce.exact_fit`, see [`AbstractExactFitRule`](@ref).
+The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`. The step reads the rule `ce.exact_fit` and the test `ce.exact_fit_test`, see [`AbstractExactFitRule`](@ref).
 
 The method of four arguments passes the field `hyperplane` of the raw fit. A raw fit that is an exact fit, whose `hyperplane` is an [`ExactFitHyperplane`](@ref), is the fit of [`KeepExactFit`](@ref). The step returns it, because the M-step scales the scatter to the determinant one, and the determinant of an exact fit is zero.
 
 # Arguments
 
   - `rw`: The reweighting step.
-  - `ce`: The estimator, for its `q` and its rule for an exact fit.
+  - `ce`: The estimator, for its `q`, its rule for an exact fit and its test of one.
   - `smp`: The data of the fit.
   - `raw`: The raw fit.
   - `hp`: The field `hyperplane` of `raw`.
@@ -228,7 +231,7 @@ function mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant,
                       smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
                       ::Nothing)
     return bisquare_mstep(rw, smp.X, raw.mu, raw.sigma, !isnothing(smp.centre), ce.q,
-                          ce.exact_fit)
+                          ce.exact_fit, ce.exact_fit_test)
 end
 function mcd_reweight(::BisquareReweighting, ::MinimumCovarianceDeterminant,
                       ::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
@@ -456,7 +459,7 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
     raw = StatsAPI.fit(ce.s, X; dims = dims, mean = mean, kwargs...)
     fixed = !(isnothing(mean) && isnothing(ce.s.me))
     return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, fixed, ce.q,
-                          nothing)
+                          nothing, PivotShareTest())
 end
 # The limit of the fit reads the estimator that the fit reads, so a schedule takes its value
 # outside every fold loop first, and a fit inside a fold refuses it. `fit_rows_message`

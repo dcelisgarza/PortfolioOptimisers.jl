@@ -117,7 +117,7 @@ end
     end
     # The robust mean reads the robust scatter, so it raises the same error.
     @test_throws SingularFitError mean(RobustExpectedReturns(; ce = TylerCovariance()), X)
-    @test_throws SingularFitError PO.unit_determinant!(zeros(2, 2))
+    @test_throws SingularFitError PO.unit_determinant!(zeros(2, 2), 2)
     # A limit on the rows, which a prior reads before its fit, keeps its `DomainError`. So
     # does a fixed intensity at which the shape of the window does not exist.
     @test_throws DomainError cov(TylerCovariance(), randn(StableRNG(1), 3, 3))

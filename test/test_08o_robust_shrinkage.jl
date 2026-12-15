@@ -278,8 +278,8 @@ end
                                                                   12)), nothing))
         reg = POR.subset_shrinkage(0.2, POR.mcd_consistency(10, 61 / 120), 10)
         start = collect(1:61)
-        o0, o1, o9 = [POR.mcd_csteps(Q, start, 61, false, reg, j, nothing)[2]
-                      for j in (0, 1, 200)]
+        o0, o1, o9 = [POR.mcd_csteps(Q, start, 61, false, reg, j, nothing,
+                                     PivotShareTest())[2] for j in (0, 1, 200)]
         @test o9 <= o1 < o0
         # The starts do not depend on the basis that the linear algebra library takes for the null
         # space of a singular correlation estimate, and a regular estimate keeps every direction.

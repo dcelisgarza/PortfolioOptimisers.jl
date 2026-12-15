@@ -12,6 +12,8 @@ AbstractExactFitRule
 DropExactFit
 KeepExactFit
 PortfolioOptimisers.exact_fit_objective
+PivotShareTest
+DeviationRankTest
 PortfolioOptimisers.mcd_starts
 PortfolioOptimisers.mcd_refine
 MinimumCovarianceDeterminantSample

@@ -937,7 +937,7 @@ function fasts_random_start(rng::Random.AbstractRNG, X::MatNum, centre::Option{<
     n, p = size(X)
     idx = StatsBase.sample(rng, 1:n, min(p + 1, n); replace = false)
     mu, S = mcd_fit_rows(X, idx, centre)
-    while length(idx) < n && isnothing(scatter_cholesky(S))
+    while length(idx) < n && isnothing(scatter_cholesky(S, length(idx)))
         push!(idx, rand(rng, setdiff(1:n, idx)))
         mu, S = mcd_fit_rows(X, idx, centre)
     end
@@ -1055,7 +1055,7 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
 function s_isteps(rho::AbstractSRho, X::MatNum, mu::VecNum, S::MatNum, fixed::Bool,
                   k::Number, b::Number, maxsteps::Integer, scale_iters::Integer,
                   degenerate::Option{<:AbstractDegenerateStartRule})
-    V = unit_determinant!(copy(S))
+    V = unit_determinant!(copy(S), size(X, 1))
     t = squared_distances(X, mu, V)
     s, sdone = m_scale(rho, t, k, b, Statistics.median(t), scale_iters)
     tol = sqrt(eps(real(eltype(V))))
@@ -1139,7 +1139,7 @@ function s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Num
     a = one(s) / 2
     while true
         mua = mu + a * (mun - mu)
-        Va = unit_determinant!((1 - a) * V + a * Vn)
+        Va = unit_determinant!((1 - a) * V + a * Vn, size(X, 1))
         if shape_converged(mu, V, mua, Va, s, tol)
             return nothing
         end
@@ -1205,12 +1205,12 @@ With a fixed centre, the location stays at `mu`, and the scatter is about `mu`. 
 """
 function weighted_shape(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
     mun, S = weighted_scatter(X, w, mu, fixed)
-    return mun, unit_determinant!(S)
+    return mun, unit_determinant!(S, size(X, 1))
 end
 """
-    weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum}
+    weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum, MatNum}
 
-Returns the weighted mean of the observations and their weighted scatter about it, the sum of the weighted outer products of the deviations.
+Returns the weighted mean of the observations and their weighted scatter about it, the sum of the weighted outer products of the deviations, and the rows of the scatter.
 
 With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
 
@@ -1225,7 +1225,7 @@ With no fixed centre, the function subtracts the observation of the largest weig
 
 # Returns
 
-  - `(mu, S)`: The location and the scatter.
+  - `(mu, S, D)`: The location, the scatter, and its rows: the deviations times the root of their weights, so `S = D' * D`.
 
 # Related
 
@@ -1236,26 +1236,28 @@ With no fixed centre, the function subtracts the observation of the largest weig
 function weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
     if fixed
         A = sqrt.(w) .* (X .- transpose(mu))
-        return mu, transpose(A) * A
+        return mu, transpose(A) * A, A
     end
     r = argmax(w)
     D = X .- view(X, r:r, :)
     a = transpose(D) * w / sum(w)
     D .-= transpose(a)
     D .*= sqrt.(w)
-    return view(X, r, :) .+ a, transpose(D) * D
+    return view(X, r, :) .+ a, transpose(D) * D, D
 end
 """
-    unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S)) -> MatNum
+    unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky}) -> MatNum
+    unit_determinant!(S::MatNum, h::Integer) -> MatNum
 
 Scales a scatter matrix in place to the determinant one.
 
-The function reads the determinant from the Cholesky factorisation `C` of `S`, from [`scatter_cholesky`](@ref). A caller that has the factorisation then does not compute it again.
+The function reads the determinant from the Cholesky factorisation `C` of `S`. A caller that has the factorisation then does not compute it again. The method of an integer factorises `S` as the scatter of `h` observations with [`scatter_cholesky`](@ref).
 
 # Arguments
 
   - `S`: The scatter matrix.
   - `C`: The Cholesky factorisation of `S`, or `nothing` when `S` is singular.
+  - `h`: The number of observations that `S` sums.
 
 # Validation
 
@@ -1269,8 +1271,10 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`, f
 
   - [`weighted_shape`](@ref)
 """
-function unit_determinant!(S::MatNum,
-                           C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S))
+function unit_determinant!(S::MatNum, h::Integer)
+    return unit_determinant!(S, scatter_cholesky(S, h))
+end
+function unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky})
     @argcheck(!isnothing(C),
               SingularFitError("the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))
     S ./= exp(LinearAlgebra.logdet(C) / size(S, 1))

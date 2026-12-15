@@ -117,7 +117,7 @@ Estimates the location and the covariance of the returns from the subset of `h` 
 
 The minimum covariance determinant of [rousseeuw1999](@cite) reads only the `h` observations that are nearest to each other, so up to ``n - h`` bad observations cannot move it. At the default subset fraction of one half, ``h = \\lfloor (n + p + 1)/2 \\rfloor`` and the breakdown point is about one half. The estimate goes through these steps:
 
- 1. The search `alg` finds the subset, see [`DetMCD`](@ref) and [`FastMCD`](@ref). A subset of `h` observations that lie on a hyperplane is an exact fit. The rule `exact_fit` states what the fit does with it, see [`AbstractExactFitRule`](@ref). The default, [`DropExactFit`](@ref), keeps the best subset that is not an exact fit. [`KeepExactFit`](@ref) returns the exact fit, whose covariance is singular, with its hyperplane, a diagnostic.
+ 1. The search `alg` finds the subset, see [`DetMCD`](@ref) and [`FastMCD`](@ref). A subset of `h` observations that lie on a hyperplane is an exact fit. The rule `exact_fit` states what the fit does with it, see [`AbstractExactFitRule`](@ref). The default, [`DropExactFit`](@ref), keeps the best subset that is not an exact fit. [`KeepExactFit`](@ref) returns the exact fit, whose covariance is singular, with its hyperplane, a diagnostic. The test `exact_fit_test` reads whether a subset is an exact fit, see [`AbstractExactFitTest`](@ref).
  2. The raw location is the mean of the subset, and the raw scatter is its covariance. The scatter gets the consistency factor of [croux1999](@cite), see [`mcd_consistency`](@ref), and the small-sample factor `ssc` of [pison2002](@cite), see [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref).
  3. The reweighting step `rw` fits the location and the scatter again over the observations that the raw fit does not flag, see [`MinimumCovarianceDeterminantReweighting`](@ref). [`BisquareReweighting`](@ref) gives soft weights in place of the hard ones. `rw = nothing` gives the raw MCD.
 
@@ -150,6 +150,7 @@ $(DocStringExtensions.FIELDS)
         me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
         alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm} = DetMCD(),
         exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
+        exact_fit_test::TD{<:AbstractExactFitTest} = PivotShareTest(),
         iters::TD{<:Integer} = 200,
         alpha::TD{<:Number} = 0.5,
         shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage} = nothing,
@@ -195,14 +196,15 @@ julia> MinimumCovarianceDeterminant()
 MinimumCovarianceDeterminant
          me ┼ nothing
         alg ┼ DetMCD()
-  exact_fit ┼ DropExactFit()
-      iters ┼ Int64: 200
-      alpha ┼ Float64: 0.5
-        shr ┼ nothing
-        ssc ┼ MinimumCovarianceDeterminantSmallSampleCorrection()
-         rw ┼ MinimumCovarianceDeterminantReweighting
-            │   q ┴ Float64: 0.975
-          q ┴ Float64: 0.975
+       exact_fit ┼ DropExactFit()
+  exact_fit_test ┼ PivotShareTest()
+           iters ┼ Int64: 200
+           alpha ┼ Float64: 0.5
+             shr ┼ nothing
+             ssc ┼ MinimumCovarianceDeterminantSmallSampleCorrection()
+              rw ┼ MinimumCovarianceDeterminantReweighting
+                 │   q ┴ Float64: 0.975
+               q ┴ Float64: 0.975
 ```
 
 # Related
@@ -213,6 +215,8 @@ MinimumCovarianceDeterminant
   - [`FastMCD`](@ref)
   - [`DropExactFit`](@ref)
   - [`KeepExactFit`](@ref)
+  - [`PivotShareTest`](@ref)
+  - [`DeviationRankTest`](@ref)
   - [`MinimumCovarianceDeterminantReweighting`](@ref)
   - [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref)
   - [`MinimumCovarianceDeterminantShrinkage`](@ref)
@@ -241,6 +245,10 @@ MinimumCovarianceDeterminant
     $(field_dict[:mcd_exact_fit])
     """
     exact_fit
+    """
+    $(field_dict[:mcd_exact_fit_test])
+    """
+    exact_fit_test
     """
     $(field_dict[:mcd_iters])
     """
@@ -272,6 +280,7 @@ MinimumCovarianceDeterminant
     function MinimumCovarianceDeterminant(me::TD_Option{<:AbstractExpectedReturnsEstimator},
                                           alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm},
                                           exact_fit::TD_Option{<:AbstractExactFitRule},
+                                          exact_fit_test::TD{<:AbstractExactFitTest},
                                           iters::TD{<:Integer}, alpha::TD{<:Number},
                                           shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage},
                                           ssc::TD_Option{<:MinimumCovarianceDeterminantSmallSampleCorrection},
@@ -293,36 +302,34 @@ MinimumCovarianceDeterminant
                       ArgumentError("the bisquare M-step needs more observations than assets, and it does not shrink. Use `rw = MinimumCovarianceDeterminantReweighting()` or `rw = nothing` with a `shr`"))
         end
         assert_time_dependent_substitution(MinimumCovarianceDeterminant,
-                                           (; me, alg, exact_fit, iters, alpha, shr, ssc,
-                                            rw, q, cache),
+                                           (; me, alg, exact_fit, exact_fit_test, iters,
+                                            alpha, shr, ssc, rw, q, cache),
                                            merge(time_dependent_field_defaults(MinimumCovarianceDeterminant),
                                                  (; ssc = mcd_default_ssc(shr))))
-        return new{typeof(me), typeof(alg), typeof(exact_fit), typeof(iters), typeof(alpha),
-                   typeof(shr), typeof(ssc), typeof(rw), typeof(q), typeof(cache)}(me, alg,
-                                                                                   exact_fit,
-                                                                                   iters,
-                                                                                   alpha,
-                                                                                   shr, ssc,
-                                                                                   rw, q,
-                                                                                   cache)
+        return new{typeof(me), typeof(alg), typeof(exact_fit), typeof(exact_fit_test),
+                   typeof(iters), typeof(alpha), typeof(shr), typeof(ssc), typeof(rw),
+                   typeof(q), typeof(cache)}(me, alg, exact_fit, exact_fit_test, iters,
+                                             alpha, shr, ssc, rw, q, cache)
     end
 end
 function MinimumCovarianceDeterminant(;
                                       me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
                                       alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm} = DetMCD(),
                                       exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
+                                      exact_fit_test::TD{<:AbstractExactFitTest} = PivotShareTest(),
                                       iters::TD{<:Integer} = 200, alpha::TD{<:Number} = 0.5,
                                       shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage} = nothing,
                                       ssc::TD_Option{<:MinimumCovarianceDeterminantSmallSampleCorrection} = mcd_default_ssc(shr),
                                       rw::TD_Option{<:AbstractRobustReweighting} = MinimumCovarianceDeterminantReweighting(),
                                       q::TD{<:Number} = 0.975,
                                       cache::Option{<:AbstractPartialFitState} = nothing)::MinimumCovarianceDeterminant
-    return MinimumCovarianceDeterminant(me, alg, exact_fit, iters, alpha, shr, ssc, rw, q,
-                                        cache)
+    return MinimumCovarianceDeterminant(me, alg, exact_fit, exact_fit_test, iters, alpha,
+                                        shr, ssc, rw, q, cache)
 end
 function time_dependent_field_defaults(::Type{<:MinimumCovarianceDeterminant})::NamedTuple
-    return (; alg = DetMCD(), exact_fit = DropExactFit(), iters = 200, alpha = 0.5,
-            ssc = NoDefault(), rw = MinimumCovarianceDeterminantReweighting(), q = 0.975)
+    return (; alg = DetMCD(), exact_fit = DropExactFit(), exact_fit_test = PivotShareTest(),
+            iters = 200, alpha = 0.5, ssc = NoDefault(),
+            rw = MinimumCovarianceDeterminantReweighting(), q = 0.975)
 end
 function time_dependent_field_defaults(ce::MinimumCovarianceDeterminant)::NamedTuple
     return merge(time_dependent_field_defaults(MinimumCovarianceDeterminant),
@@ -368,7 +375,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The names of the fields to render, `(:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)`.
+  - `fields::Tuple`: The names of the fields to render, `(:me, :alg, :exact_fit, :exact_fit_test, :iters, :alpha, :shr, :ssc, :rw, :q)`.
 
 # Related
 
@@ -376,7 +383,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
   - [`show_fields`](@ref)
 """
 function show_fields(::MinimumCovarianceDeterminant)
-    return (:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)
+    return (:me, :alg, :exact_fit, :exact_fit_test, :iters, :alpha, :shr, :ssc, :rw, :q)
 end
 """
     StatsAPI.fit(ce::MinimumCovarianceDeterminant, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
@@ -436,7 +443,7 @@ function StatsAPI.fit(ce::MinimumCovarianceDeterminant, X::MatNum; dims::Int = 1
     h = mcd_subset_size(ce.shr, ce.alpha, n, p)
     smp = mcd_sample(ce.shr, X, robust_centre(ce.me, X; mean = mean, kwargs...))
     c = mcd_consistency(p, h / n)
-    idx, rho = mcd_search(ce.alg, smp, h, c, ce.iters, ce.exact_fit)
+    idx, rho = mcd_search(ce.alg, smp, h, c, ce.iters, ce.exact_fit, ce.exact_fit_test)
     raw = mcd_fit(ce, smp, idx, c * mcd_correction(ce.ssc, p, n, ce.alpha, :raw), rho,
                   ce.exact_fit)
     res = mcd_reweight(ce.rw, ce, smp, raw)
@@ -656,7 +663,7 @@ function mcd_intensity(rho::Number, ::MatNum, ::AbstractVector{<:Integer}, ::Num
 end
 function mcd_intensity(rule::ConditionNumberIntensity, W::MatNum,
                        idx::AbstractVector{<:Integer}, c::Number, fixed::Bool)
-    S = last(mcd_subset_fit(W, idx, fixed))
+    S = mcd_subset_fit(W, idx, fixed)[2]
     vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(shrink_scatter!(S, c)))
     a = last(vals) - rule.max_cond * max(first(vals), zero(eltype(vals)))
     # A scatter inside the bound has a negative `a`, which can also make the denominator negative.
@@ -726,14 +733,14 @@ The fit reads the observations in the coordinates of the search, `smp.Y`, and fa
 
  1. Compute the location and the scatter of `smp.Y` with [`mcd_subset_fit`](@ref).
  2. With a shrinkage, multiply the scatter by `c`, and blend it with the identity matrix, the target in these coordinates, at the intensity `rho`, with [`shrink_scatter!`](@ref).
- 3. Factorise the scatter with [`scatter_cholesky`](@ref). Return the fit of [`exact_fit_result`](@ref) when [`exact_fit_stop`](@ref) reads an exact fit.
+ 3. Factorise the scatter with [`scatter_factor`](@ref), at the test `ce.exact_fit_test`. Return the fit of [`exact_fit_result`](@ref) when [`exact_fit_stop`](@ref) reads an exact fit.
  4. Compute the squared distance of each observation with [`squared_distances`](@ref), divided by `c` with no shrinkage. With a shrinkage, replace the distance of each observation of `idx` with [`leave_one_out!`](@ref).
  5. Take the location and the scatter, times `c` with no shrinkage, to the units of the data with [`mcd_units`](@ref).
  6. Flag the outliers at `ce.q` with [`robust_outliers`](@ref).
 
 # Arguments
 
-  - `ce`: The estimator, for its `q`.
+  - `ce`: The estimator, for its `q` and its test of an exact fit.
   - `smp`: The data of the fit.
   - `idx`: The positions of the observations.
   - `c`: The factor of the scatter.
@@ -762,10 +769,11 @@ function mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDetermi
                  exact::Option{<:AbstractExactFitRule} = nothing,
                  raw::Option{<:RobustCovarianceResult} = nothing)
     fixed = !isnothing(smp.centre)
-    m, S = mcd_subset_fit(smp.Y, idx, fixed)
+    m, S, D = mcd_subset_fit(smp.Y, idx, fixed)
     reg = subset_shrinkage(rho, c, length(m))
     # The scatter that the search factorises, so the two read one answer on an exact fit (#2827).
-    C = scatter_cholesky(shrink_scatter!(S, reg))
+    C = scatter_factor(ce.exact_fit_test, shrink_scatter!(S, reg), D, length(idx) - !fixed,
+                       reg)
     if exact_fit_stop(exact, C)
         ureg = isnothing(rho) ? c : SubsetShrinkage(rho, c, smp.tgt)
         return exact_fit_result(exact, ce, smp, idx, ureg, rho, raw)
@@ -853,7 +861,7 @@ The [`KeepExactFit`](@ref) method returns the exact fit. `StatsAPI.fit` of [`Min
 # Arguments
 
   - `exact`: The rule for an exact fit.
-  - `ce`: The estimator, for its `q`.
+  - `ce`: The estimator, for its `q` and its test of an exact fit.
   - `smp`: The data of the fit.
   - `idx`: The positions of the observations.
   - `reg`: The factor of the scatter, or its [`SubsetShrinkage`](@ref).
@@ -889,7 +897,10 @@ function exact_fit_result(::KeepExactFit, ce::MinimumCovarianceDeterminant,
                           ::Option{<:RobustCovarianceResult})
     mu, S = mcd_fit_rows(smp.X, idx, smp.centre)
     sigma = shrink_scatter!(copy(S), reg)
-    hp, d2 = exact_fit_hyperplane(smp.X, mu, S, sigma)
+    # The rows of `S`: the deviations over the root of the divisor of `mcd_subset_fit`.
+    k = length(idx) - isnothing(smp.centre)
+    D = (view(smp.X, idx, :) .- transpose(mu)) ./ sqrt(oftype(real(one(eltype(S))), k))
+    hp, d2 = exact_fit_hyperplane(ce.exact_fit_test, smp.X, mu, S, D, sigma)
     leave_one_out!(d2, idx, reg, !isnothing(smp.centre))
     w = zeros(eltype(sigma), size(smp.X, 1))
     w[idx] .= one(eltype(w))
@@ -1003,10 +1014,11 @@ With no fixed centre, these are the mean and the covariance with the divisor ``k
   - [`mcd_fit`](@ref)
 """
 function mcd_fit_rows(X::MatNum, idx::AbstractVector{<:Integer}, ::Nothing)
-    return mcd_subset_fit(X, idx, false)
+    mu, S = mcd_subset_fit(X, idx, false)
+    return mu, S
 end
 function mcd_fit_rows(X::MatNum, idx::AbstractVector{<:Integer}, centre::VecNum)
-    return centre, last(mcd_subset_fit(X .- transpose(centre), idx, true))
+    return centre, mcd_subset_fit(X .- transpose(centre), idx, true)[2]
 end
 """
     mcd_reweight(rw::Nothing, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult) -> RobustCovarianceResult
