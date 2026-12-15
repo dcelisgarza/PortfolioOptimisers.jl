@@ -336,15 +336,20 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the tests that read whether the scatter of a subset of a `MinimumCovarianceDeterminant` is an exact fit.
+Abstract supertype for the tests that read whether the scatter of a subset is an exact fit.
 
-The scatter of `h` observations on a hyperplane is singular. The arithmetic does not give it a pivot of zero: the formation of the scatter and its factorisation leave a pivot of the size of the rounding. A test reads a pivot below a tolerance as zero. Its tolerance must cover that rounding, or an exact fit can pass as a regular subset by chance. A tolerance that is too large reads a regular subset of nearly dependent assets as an exact fit.
+The scatter of `h` observations on a hyperplane is singular. The arithmetic does not give it a pivot of zero. The formation of the scatter and its factorisation leave a pivot of the size of the rounding. A test reads a pivot below a tolerance as zero. Its tolerance must cover that rounding, or an exact fit can pass as a regular subset by chance. A tolerance that is too large reads a regular subset of nearly dependent assets as an exact fit.
 
-The field `exact_fit_test` of [`MinimumCovarianceDeterminant`](@ref) holds the test. The concentration steps, the fit of a subset, the M-step of [`BisquareReweighting`](@ref) and [`exact_fit_hyperplane`](@ref) read it. [`PivotShareTest`](@ref), the default, reads the Cholesky pivots of the scatter. [`DeviationRankTest`](@ref) reads the deviations of the observations, so it tells a regular subset from an exact fit down to the square of the tolerance of the default.
+The field `exact_fit_test` of [`MinimumCovarianceDeterminant`](@ref) holds the test. The concentration steps, the fit of a subset, the M-step of [`BisquareReweighting`](@ref) and [`exact_fit_hyperplane`](@ref) read it. [`PivotShareTest`](@ref), the default, reads the Cholesky pivots of the scatter. [`DeviationRankTest`](@ref) reads the deviations of the observations. It tells a regular subset from an exact fit down to the square of the tolerance of the default.
 
 The draw of a start of [`FastMCD`](@ref), and the S, MM and Tyler estimators, read the test of [`scatter_cholesky`](@ref), the rule of [`PivotShareTest`](@ref).
 
-The family is closed. Its methods, [`scatter_factor`](@ref) and [`exact_fit_spectrum`](@ref), read the rows of a scatter in the internal form of the search.
+# Interfaces
+
+The family is closed: the search reads the internal form of its scatter. A subtype implements two methods:
+
+  - `PortfolioOptimisers.scatter_factor(test, S::MatNum, D::MatNum, k::Integer, reg::Option{<:PortfolioOptimisers.SubsetShrinkage}) -> Option{LinearAlgebra.Cholesky}`: Returns the Cholesky factorisation of the scatter `S` of a subset, or `nothing` when the test reads an exact fit. `D` holds the deviations of the subset, and `k` is the divisor of the scatter. With a shrinkage, `reg` holds the factor, the intensity and the target that blend into `S`.
+  - `PortfolioOptimisers.exact_fit_spectrum(test, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}`: Returns the eigenvalues of `S` in increasing order, its eigenvectors, and the tolerance at or below which an eigenvalue is zero.
 
 # Related
 
@@ -357,9 +362,11 @@ abstract type AbstractExactFitTest <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Reads a scatter as an exact fit when a Cholesky pivot share of the scatter is at most ``(h + p) \\epsilon``, the default test.
+Reads a scatter as an exact fit when a Cholesky pivot share is at most ``(h + p) \\epsilon``, the default test.
 
-The pivot share of a variable is the square of its Cholesky pivot over its diagonal entry: the share of its variance that the variables before it do not explain. The scatter of `h` observations is a sum of `h` outer products, so the rounding of a scaled entry is at most about ``h \\epsilon``. The factorisation adds at most about ``(p + 1) \\epsilon``. The tolerance ``(h + p) \\epsilon`` covers both, so the share of an exact fit falls below it. A regular subset whose least share is below the tolerance, about `1e-14` for `h = 50`, reads as an exact fit. The test reads the scatter alone, so it costs one Cholesky factorisation, see [`scatter_cholesky`](@ref).
+The pivot share of a variable is the square of its Cholesky pivot over its diagonal entry. It is the share of its variance that the variables before it do not explain. The scatter of `h` observations is a sum of `h` outer products, so the rounding of a scaled entry is at most about ``h \\epsilon``. The factorisation adds at most about ``(p + 1) \\epsilon``. The tolerance ``(h + p) \\epsilon`` covers both, so the share of an exact fit falls below it.
+
+A regular subset whose least share is below the tolerance, about `1e-14` for `h = 50`, reads as an exact fit. The test reads the scatter alone, so it costs one Cholesky factorisation, see [`scatter_cholesky`](@ref).
 
 # Examples
 
@@ -380,7 +387,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Reads a scatter as an exact fit when the rank test of the deviations of its observations fails.
 
-The scatter is ``\\mathbf{D}^\\intercal \\mathbf{D}`` for the matrix ``\\mathbf{D}`` of the scaled deviations, and of the rows of the target with a shrinkage. The test takes the QR factorisation of ``\\mathbf{D}``, with no pivots, and reads a variable as dependent when ``|R_{jj}| / \\lVert \\mathbf{D}_{:, j} \\rVert`` is at most ``(h + p) \\epsilon``. That ratio is the root of the pivot share of [`PivotShareTest`](@ref), and the rounding of the QR factorisation is of the order ``\\epsilon``, not of its square. So a regular subset whose least share is above about ``((h + p) \\epsilon)^2``, about `1e-28` for `h = 50`, reads as regular. The triangular factor ``\\mathbf{R}`` is the Cholesky factor of the scatter. The scatter is not formed, so the distances keep the digits that the formation of the scatter loses.
+The scatter is ``\\mathbf{D}^\\intercal \\mathbf{D}`` for the matrix ``\\mathbf{D}`` of the scaled deviations, and of the rows of the target with a shrinkage. The test takes the QR factorisation of ``\\mathbf{D}``, with no pivots, and reads a variable as dependent when ``|R_{jj}| / \\lVert \\mathbf{D}_{:, j} \\rVert`` is at most ``(h + p) \\epsilon``. That ratio is the root of the pivot share of [`PivotShareTest`](@ref). The rounding of the QR factorisation is of the order ``\\epsilon``, not of its square. A regular subset whose least share is above about ``((h + p) \\epsilon)^2``, about `1e-28` for `h = 50`, then reads as regular.
+
+The triangular factor ``\\mathbf{R}`` is the Cholesky factor of the scatter. The scatter is not formed, so the distances keep the digits that the formation of the scatter loses.
 
 The test costs a QR factorisation of the `h × p` deviations at each step, about twice the formation of the scatter. [`exact_fit_hyperplane`](@ref) reads the singular values of the deviations with the same tolerance.
 
@@ -405,7 +414,7 @@ Holds the data that each step of the fit of a [`MinimumCovarianceDeterminant`](@
 
 [`mcd_sample`](@ref) builds it. A reweighting step reads it too, see [`mcd_reweight`](@ref).
 
-The search reads `Z`. The fit of a subset reads `Y`, in the same coordinates, so the fit and the search read one answer on whether a subset is an exact fit, see [`mcd_fit`](@ref). `loc` and `scl` take the location and the scatter of the fit to the units of the data.
+The search reads `Z`. The fit of a subset reads `Y`, in the same coordinates. The fit and the search then read one answer on whether a subset is an exact fit, see [`mcd_fit`](@ref). `loc` and `scl` take the location and the scatter of the fit to the units of the data.
 
 # Fields
 
@@ -519,7 +528,7 @@ Returns the mean and the covariance matrix of the observations `idx` of `Z`, and
 
 When `fixed` is `false`, the centre is the mean of the subset and the divisor is ``h - 1``, as the code of the R package `robustbase`, version 0.99-7, has it. When `fixed` is `true`, the centre is zero and the divisor is ``h``, because the subset estimates no centre.
 
-With no fixed centre, the function subtracts the first observation of the subset from each one before it takes the mean. A column that is constant on the subset is then zero, so its variance is zero in any units. The mean of `k` equal values can differ from the value in the last bit, and the variance of such a column would be the square of that rounding.
+With no fixed centre, the function subtracts the first observation of the subset from each one before it takes the mean. A column that is constant on the subset is then zero, so its variance is zero in any units. The mean of `k` equal values can differ from the value in the last bit. Without the subtraction, the variance of such a column is the square of that rounding.
 
 # Arguments
 
@@ -629,7 +638,7 @@ end
 
 Returns the Cholesky factorisation of a scatter matrix of `h` observations, or `nothing` when the matrix is singular.
 
-A matrix of rank `p - 1` can pass the factorisation in the arithmetic, with a pivot of the size of the rounding error. A pivot over its diagonal entry is the share of the variance of a variable that the variables before it do not explain. The formation of the scatter from `h` observations and its factorisation leave a share of up to about `(h + p) * eps` on an exact fit. So the function reads a share of at most `(h + p) * eps` as zero, the rule of [`PivotShareTest`](@ref). The rule does not depend on the units of the variables.
+A matrix of rank `p - 1` can pass the factorisation in the arithmetic, with a pivot of the size of the rounding error. A pivot over its diagonal entry is the share of the variance of a variable that the variables before it do not explain. The formation of the scatter from `h` observations and its factorisation leave a share of up to about `(h + p) * eps` on an exact fit. The function reads a share of at most `(h + p) * eps` as zero, the rule of [`PivotShareTest`](@ref). The rule does not depend on the units of the variables.
 
 # Arguments
 
@@ -707,7 +716,7 @@ end
 
 Returns the rows whose cross product is the scatter `D' * D / k`, shrunk by `reg`.
 
-The `nothing` method divides `D` by the root of `k`. The [`SubsetShrinkage`](@ref) method stacks the deviations times the root of ``(1 - \\rho) c / k`` on the Cholesky factor of the target times the root of ``\\rho``, so the cross product is the scatter of [`shrink_scatter!`](@ref).
+The `nothing` method divides `D` by the root of `k`. The [`SubsetShrinkage`](@ref) method stacks the deviations times the root of ``(1 - \\rho) c / k`` on the Cholesky factor of the target times the root of ``\\rho``. The cross product is then the scatter of [`shrink_scatter!`](@ref).
 
 # Arguments
 
@@ -840,7 +849,7 @@ Where:
 
 # Algorithm
 
- 1. Divide `S` and `sigma` by the outer product of the standard deviations of the columns of `X`, and each column of `D` by its standard deviation. Take the eigenvalues ``\\lambda_1 \\le \\dots \\le \\lambda_p``, the eigenvectors and the tolerance ``\\tau`` of the scaled `S` with [`exact_fit_spectrum`](@ref).
+ 1. Divide `S` and `sigma` by the outer product of the standard deviations of the columns of `X`. Divide each column of `D` by its standard deviation. Take the eigenvalues ``\\lambda_1 \\le \\dots \\le \\lambda_p``, the eigenvectors and the tolerance ``\\tau`` of the scaled `S` with [`exact_fit_spectrum`](@ref).
  2. Take the first `k` eigenvectors as the null space: each eigenvector whose eigenvalue is at most ``\\tau``, and one at least.
  3. The normals are an orthonormal basis of these eigenvectors in the units of the data, and the offsets are their products with `mu`.
  4. An observation is on the hyperplanes when its scaled residual along each eigenvector of the null space is at most ``\\sqrt{n \\tau}``. The squared residuals of the ``h`` observations of the fit sum to at most ``h \\tau``. Each of them is then on the hyperplanes.
@@ -922,7 +931,7 @@ A subset whose covariance matrix the test `test` reads as singular, see [`scatte
 # Algorithm
 
  1. Fit the subset with [`mcd_subset_fit`](@ref), shrink its scatter with [`shrink_scatter!`](@ref), and factorise it with [`scatter_factor`](@ref). If it is an exact fit, return it with the objective [`exact_fit_objective`](@ref) at `Inf`.
- 2. Repeat at most `maxsteps` times. Compute the distances with [`squared_distances`](@ref). Take the `h` nearest observations with a partial sort. Stop if this subset is the old subset. Otherwise, fit the new subset. If the new subset is an exact fit, take the objective [`exact_fit_objective`](@ref) at the logarithm of the determinant of the old subset. Return the new subset when the objective is `-Inf`, and the old subset otherwise.
+ 2. Repeat at most `maxsteps` times. Compute the distances with [`squared_distances`](@ref). Take the `h` nearest observations with a partial sort. Stop if this subset is the old subset, and otherwise fit it. If the new subset is an exact fit, take the objective [`exact_fit_objective`](@ref) at the logarithm of the determinant of the old subset. Return the new subset when the objective is `-Inf`, and the old subset otherwise.
  3. Return the subset, the logarithm of the determinant of its covariance matrix, and whether the last step kept it.
 
 # Arguments

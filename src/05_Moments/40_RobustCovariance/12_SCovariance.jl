@@ -1212,11 +1212,11 @@ end
 """
     weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum, MatNum}
 
-Returns the weighted mean of the observations and their weighted scatter about it, the sum of the weighted outer products of the deviations, and the rows of the scatter.
+Returns the weighted mean of the observations, their weighted scatter about it, and the rows of the scatter.
 
-With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
+The scatter is the sum of the weighted outer products of the deviations. With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
 
-With no fixed centre, the function subtracts the observation of the largest weight from each one before it takes the weighted mean. A column that is constant on the observations of positive weight is then zero on them, so its scatter is zero, an exact fit that [`scatter_cholesky`](@ref) reads. The weighted mean of equal values can differ from the value in the last bit, and the scatter of such a column would be the square of that rounding.
+With no fixed centre, the function subtracts the observation of the largest weight from each one before it takes the weighted mean. A column that is constant on the observations of positive weight is then zero on them. Its scatter is zero, an exact fit that [`scatter_cholesky`](@ref) reads. The weighted mean of equal values can differ from the value in the last bit. Without the subtraction, the scatter of such a column is the square of that rounding.
 
 # Arguments
 
@@ -1252,7 +1252,7 @@ end
 
 Scales a scatter matrix in place to the determinant one.
 
-The function reads the determinant from the Cholesky factorisation `C` of `S`, which the caller computes with [`scatter_cholesky`](@ref) or has from its own test of an exact fit.
+The function reads the determinant from the Cholesky factorisation `C` of `S`. The caller computes it with [`scatter_cholesky`](@ref), or has it from its own test of an exact fit.
 
 # Arguments
 
