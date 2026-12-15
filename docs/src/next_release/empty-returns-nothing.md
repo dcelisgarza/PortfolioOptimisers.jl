@@ -13,3 +13,7 @@ A solve on a precomputed prior holds no returns data. It held a `ReturnsResult()
 ## [Calls that now raise](@id migration-next-empty-returns-nothing-raises)
 
 - **`prior(pe, nothing)`, and `ucs`, `mu_ucs` and `sigma_ucs` of an estimator with `nothing` as the returns data,** raise an `IsNothingError` that says the fit needs returns data. They raised a `MethodError` before.
+
+## [The refusal of a distance reader counts its columns](@id migration-next-empty-returns-nothing-refusal)
+
+- **`DistanceReaderRefusalError` holds a third field, `N`**, the number of columns of the matrix that the distance reader read. A fit on a precomputed prior reads the width of the mask that drops the refused assets from it, because such a fit holds no returns data. Code that raises the error itself passes `N` as the third argument: `DistanceReaderRefusalError(msg, idx, size(D, 2))`.
