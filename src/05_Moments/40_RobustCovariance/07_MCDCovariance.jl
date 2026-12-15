@@ -23,7 +23,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits the location and the scatter again over the observations that the raw fit does not flag as outliers.
 
-Step 7 of the algorithm of [rousseeuw1999](@cite) gives the weight one to an observation whose raw squared distance is inside the quantile `q` of the ``\\chi^2_p`` distribution, and zero to the rest. With a shrinkage, the cut-off is the one of [`robust_outliers`](@ref). The new location is the mean of the kept observations, and the new scatter is their covariance with the divisor ``k - 1``, where ``k`` is their number. The scatter then gets the consistency factor of [`mcd_consistency`](@ref) at `q`, and the small-sample factor of the reweighted MCD when [`MinimumCovarianceDeterminant`](@ref) has one. When every observation is kept, the scatter gets no factor, as in the R package `robustbase`, version 0.99-7.
+Step 7 of the algorithm of [rousseeuw1999](@cite) gives the weight one to an observation whose raw squared distance is inside the quantile `q` of the ``\\chi^2_p`` distribution, and zero to the rest. After a raw exact fit of [`KeepExactFit`](@ref) on `k` hyperplanes, the distribution is ``\\chi^2_{p - k}``, the rank of the raw fit. With a shrinkage, the cut-off is the one of [`robust_outliers`](@ref). The new location is the mean of the kept observations, and the new scatter is their covariance with the divisor ``k - 1``, where ``k`` is their number. The scatter then gets the consistency factor of [`mcd_consistency`](@ref) at `q`, and the small-sample factor of the reweighted MCD when [`MinimumCovarianceDeterminant`](@ref) has one. When every observation is kept, the scatter gets no factor, as in the R package `robustbase`, version 0.99-7.
 
 # Fields
 
@@ -848,7 +848,7 @@ Returns the fit of [`mcd_fit`](@ref) when the observations `idx` are an exact fi
 
 The method of a rule returns the raw fit `raw`. A fit of the raw subset, with `raw = nothing`, has no other fit to keep, so it raises. Under such a rule, the search keeps a subset that is not an exact fit, and [`mcd_fit`](@ref) reads the subset as the search does. The raw subset is then an exact fit when the search did not read it: when it holds every observation, or when it holds a value past the bound of [`mcd_standardise`](@ref), which the search reads at the bound. With a shrinkage of the intensity zero, a small-sample factor scales the scatter of the fit apart from the one of the search, and the rounding can then also make it singular.
 
-The [`KeepExactFit`](@ref) method returns the exact fit. `StatsAPI.fit` of [`MinimumCovarianceDeterminant`](@ref) warns once of it. Its covariance is singular. Its `hyperplane` holds the hyperplanes on which the observations lie, and its squared distances are the ones in the pseudo-inverse of the covariance, see [`exact_fit_hyperplane`](@ref). Its outliers have the cut-off of the rank of the covariance, ``p - k`` for `k` normals. At the rank zero, every observation on the hyperplanes has the squared distance zero, so the cut-off of the rank one flags the same observations.
+The [`KeepExactFit`](@ref) method returns the exact fit. `StatsAPI.fit` of [`MinimumCovarianceDeterminant`](@ref) warns once of it. Its covariance is singular. Its `hyperplane` holds the hyperplanes on which the observations lie, and its squared distances are the ones in the pseudo-inverse of the covariance, see [`exact_fit_hyperplane`](@ref). Its outliers have the cut-off of the rank of the covariance, ``p - k`` for `k` normals, see [`exact_fit_rank`](@ref).
 
 # Arguments
 
@@ -893,8 +893,37 @@ function exact_fit_result(::KeepExactFit, ce::MinimumCovarianceDeterminant,
     leave_one_out!(d2, idx, reg, !isnothing(smp.centre))
     w = zeros(eltype(sigma), size(smp.X, 1))
     w[idx] .= one(eltype(w))
-    out = robust_outliers(rho, d2, max(length(mu) - size(hp.normal, 2), 1), ce.q)
+    out = robust_outliers(rho, d2, exact_fit_rank(hp, length(mu)), ce.q)
     return RobustCovarianceResult(mu, sigma, d2, w, out, rho, hp)
+end
+"""
+    exact_fit_rank(hp::Nothing, p::Integer) -> Integer
+    exact_fit_rank(hp::ExactFitHyperplane, p::Integer) -> Integer
+
+Returns the number of degrees of freedom of the squared distances of a fit of `p` assets, which the cut-off of its outliers reads.
+
+A regular fit has the rank `p`. The observations of an exact fit on `k` hyperplanes lie in `p - k` dimensions, so their squared distances in the pseudo-inverse of its covariance have the degrees of freedom `p - k`, see [`exact_fit_hyperplane`](@ref). At the rank zero, every observation on the hyperplanes has the squared distance zero, so the rank one flags the same observations.
+
+# Arguments
+
+  - `hp`: The hyperplanes of the fit, or `nothing` for a regular fit.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `r::Integer`: `p`, or `max(p - k, 1)`.
+
+# Related
+
+  - [`exact_fit_result`](@ref)
+  - [`mcd_reweight`](@ref)
+  - [`robust_outliers`](@ref)
+"""
+function exact_fit_rank(::Nothing, p::Integer)
+    return p
+end
+function exact_fit_rank(hp::ExactFitHyperplane, p::Integer)
+    return max(p - size(hp.normal, 2), 1)
 end
 """
     leave_one_out!(d2::VecNum, idx::AbstractVector{<:Integer}, c::Number, fixed::Bool) -> VecNum
@@ -985,7 +1014,7 @@ end
 
 Applies the reweighting step of a [`MinimumCovarianceDeterminant`](@ref) to the raw fit.
 
-The `nothing` method returns the raw fit. The [`MinimumCovarianceDeterminantReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_fit`](@ref). When the kept observations lie on a hyperplane, the rule `ce.exact_fit` gives the fit, see [`exact_fit_result`](@ref). [`DropExactFit`](@ref) keeps the raw fit, and [`KeepExactFit`](@ref) returns the exact fit of the kept observations. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
+The `nothing` method returns the raw fit. The [`MinimumCovarianceDeterminantReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_fit`](@ref). The cut-off reads the rank of the raw fit with [`exact_fit_rank`](@ref): `p`, or `p - k` after a raw exact fit of [`KeepExactFit`](@ref) on `k` hyperplanes. When the kept observations lie on a hyperplane, the rule `ce.exact_fit` gives the fit, see [`exact_fit_result`](@ref). [`DropExactFit`](@ref) keeps the raw fit, and [`KeepExactFit`](@ref) returns the exact fit of the kept observations. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
 
 # Arguments
 
@@ -1018,7 +1047,8 @@ function mcd_reweight(rw::MinimumCovarianceDeterminantReweighting,
     # The factor depends on the shape of the sample alone, so a sample that is too small for it
     # raises whether or not every observation is kept.
     c = mcd_consistency(p, rw.q) * mcd_correction(ce.ssc, p, n, ce.alpha, :rew)
-    out = robust_outliers(raw.intensity, raw.d2, p, rw.q)
+    # After an exact fit, the cut-off reads the rank of the fit, as the flags of the raw fit do.
+    out = robust_outliers(raw.intensity, raw.d2, exact_fit_rank(raw.hyperplane, p), rw.q)
     c = any(out) ? c : one(c)
     idx = findall(.!out)
     rho = mcd_intensity(smp.intensity, smp.Y, idx, c, !isnothing(smp.centre))

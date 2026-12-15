@@ -865,6 +865,17 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test all(zero4[rw.w .> 0])
             @test rank(rw.sigma) == p - 1
             @test on_planes(X, rw, rw.w .> 0) <= 1e-15
+            # Its cut-off reads the rank `p - 1` of the raw fit, as the flags of the raw fit
+            # do: it keeps the days inside the quantile of `p - 1` degrees of freedom. At the
+            # median, some days lie between that quantile and the one of `p`.
+            rh = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
+                                                                    rw = MinimumCovarianceDeterminantReweighting(;
+                                                                                                                 q = 0.5)),
+                                                               X)
+            qk = quantile(POR.Distributions.Chisq(p - 1), 0.5)
+            @test any(qk .< r.d2 .<= quantile(POR.Distributions.Chisq(p), 0.5))
+            @test (rh.w .> 0) == (r.d2 .<= qk)
+            @test (rw.w .> 0) == (r.d2 .<= quantile(POR.Distributions.Chisq(p - 1), 0.975))
             # The bisquare M-step cannot scale an exact fit to the determinant one, so it
             # returns the raw exact fit.
             rb = StatsAPI.fit(keep(; alg = alg, rw = BisquareReweighting()), X)
@@ -898,6 +909,9 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test r2.hyperplane.normal' * r2.hyperplane.normal ≈ I atol = 1e-12
         @test norm(r2.hyperplane.normal[1:2, :]) <= 1e-12
         @test rank(r2.sigma) == p - 2
+        @test POR.exact_fit_rank(r2.hyperplane, p) == p - 2
+        @test POR.exact_fit_rank(nothing, p) == p
+        @test POR.exact_fit_rank(r2.hyperplane, 2) == 1
         @test on_planes(X2, r2, zero4) <= 1e-15
         @test isfinite.(r2.d2) == zero4
         # A fixed centre: the hyperplane goes through it.
