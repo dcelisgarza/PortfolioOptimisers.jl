@@ -143,7 +143,8 @@ You can also compute risk measures on the predicted returns. A prediction holds 
 series of the portfolio. A measure that needs the weights or data per asset cannot score it,
 and `expected_risk` throws an error for such a measure. These measures cannot score a
 prediction: [`StandardDeviation`](@ref), [`Variance`](@ref), [`UncertaintySetVariance`](@ref),
-[`NegativeSkewness`](@ref), [`TurnoverRiskMeasure`](@ref), [`TrackingRiskMeasure`](@ref) with
+[`NegativeSkewness`](@ref), [`Skewness`](@ref), [`Kurtosis`](@ref),
+[`TurnoverRiskMeasure`](@ref), [`TrackingRiskMeasure`](@ref) with
 [`WeightsTracking`](@ref), [`EqualRisk`](@ref), [`ExpectedReturn`](@ref) and
 [`ExpectedReturnRiskRatio`](@ref). Neither can `RiskTrackingRiskMeasure`,
 `VarianceSkewKurtosis`, a `ValueatRisk` with `DistributionValueatRisk`, a moment measure whose
@@ -154,7 +155,7 @@ replacement.
     standard deviation, use it with `alg = SecondMoment(; alg2 = SOCRiskExpression())`.
   - For [`NegativeSkewness`](@ref), use [`HighOrderMoment`](@ref) or
     [`ThirdCentralMoment`](@ref). [`Skewness`](@ref) and [`Kurtosis`](@ref) read the weights
-    too, so they cannot score a prediction either.
+    too, so the list above names them.
   - For [`ExpectedReturn`](@ref) and [`ExpectedReturnRiskRatio`](@ref), use
     [`MeanReturn`](@ref) and [`MeanReturnRiskRatio`](@ref).
 

@@ -211,7 +211,7 @@ share runs from the later of the two first dates, in steps of `step`, up to the 
 last dates. The call
 rebuilds each result on that grid and leaves its forecast, target and universe alone, with no
 re-pairing, no refit and no blank. It refuses a pair that does not answer one question, which is a
-pair differing in target, horizon, lag, step, `min_count`, `ppy` or universe, for the same reason
+pair differing in target, horizon, lag, step, `min_count`, `ties`, `ppy` or universe, for the same reason
 the summary does.
 =#
 
@@ -515,7 +515,7 @@ evaluation, passed alone and not in a vector, gives the same columns with a scal
 It computes nothing of its own. Every column is one of the functions above, evaluated on the same
 dates under the same parameters. That is why the alignment of section 2 comes first. The summary
 refuses a set of evaluations that disagree on `target`, `horizon`, `lag`, `step`, `min_count`,
-`ppy`, their universe or their dates, rather than reporting statistics taken over different samples.
+`ties`, `ppy`, their universe or their dates, rather than reporting statistics taken over different samples.
 Pass `align = true` with the raw evaluations instead, and the summary runs the alignment of section
 2 before it computes anything.
 =#

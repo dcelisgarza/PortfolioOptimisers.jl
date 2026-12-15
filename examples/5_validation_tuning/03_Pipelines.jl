@@ -220,7 +220,10 @@ The pipeline connects the steps in two ways.
 
 A buy-in threshold can go to six different fields, so a [`ThresholdEstimator`](@ref) step
 must name one. Wrap it in a [`PipelineStep`](@ref) with a `target`, for example
-`target = :lt` for the long threshold or `target = :st` for the short threshold. If the
+`target = :lt` for the long threshold or `target = :st` for the short threshold. An
+[`AssetSetsMatrixEstimator`](@ref) step names one of two fields in the same way, `:smtx` for the
+scenario matrix or `:sgmtx` for the group matrix. A [`ConcentrationLimitEstimator`](@ref) step
+needs no `target`, because its result goes to the `:conc` field alone. If the
 optimiser has no field for a constraint step, the `Pipeline` constructor throws an error.
 Every step is optional. Without a prior step, the optimiser estimates its own prior, as it
 does outside a pipeline.
@@ -576,7 +579,8 @@ bl_rw = optimise(Blend(; members = [res_sh, res_sh2], mws = RealisedWeights()), 
   - A meta-optimiser such as [`NestedClustered`](@ref), [`Stacking`](@ref) or
     `SubsetResampling` does not take a pipeline as an inner estimator, and its constructor
     throws an error. The other way round works, and a meta-optimiser can be the optimisation
-    step of a pipeline.
+    step of a pipeline. [`Blend`](@ref) is the exception, because it accepts a pipeline as a
+    member, as section 7.1 does.
   - A pipeline with no optimisation step is valid, for example one that fits only a prior.
     `predict` throws an error for it, because it has no weights.
 

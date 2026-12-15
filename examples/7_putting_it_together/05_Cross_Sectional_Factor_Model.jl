@@ -486,7 +486,9 @@ that is not a finite allocation. The fit needs nothing more, because an optimise
 solver. `nothing` uses the equal-weight book.
 
 The two rules also apply to different factor models. `ResidualInflation` needs the idiosyncratic
-variances in `rr.esigma`, and it raises an error on a factor model fitted without them.
+variances in `rr.esigma`, and it raises an error on a factor model fitted without them. It also
+needs the degrees of freedom behind them. It reads them from `rr.edof`, and it raises an error on a
+block that records none unless its own `dof` states them.
 `VarianceFraction` does not use them, but the set's default metric,
 [`InverseIdiosyncraticVarianceMetric`](@ref), inverts them and raises the same error. On such a
 model, give the set `metric = nothing` as well, which weighs every asset equally. The `q` of
