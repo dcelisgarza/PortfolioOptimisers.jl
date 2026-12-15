@@ -33,7 +33,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Risk measure fields.
                  :rc => "`rc`: Risk contribution constraint.",#
                  :alg => "`alg`: Risk measure optimisation formulation algorithm.",#
-                 :alg_robust_tail => "`alg`: The [`RobustTailFormulation`](@ref) that states the difference of the two dual vectors in the exceedance rows of the compact form. The cone form ignores it.",#
+                 :alg_robust_tail => "`alg`: The [`RobustTailFormulation`](@ref) that states the difference of the two dual vectors in the exceedance rows of the compact form. The model writes that form on every sample.",#
                  :ratio_alg => "`ratio_alg`: The ratio that [`MaximumRatio`](@ref) maximises when the model states the measure on a lifted weight matrix. [`SquareRootRatio`](@ref) divides the excess return by the square root of the measure, which is the Sharpe ratio for a plain variance. [`LinearRatio`](@ref) divides it by the measure itself. A formulation that lifts nothing, a bound, and every other objective ignore it.",#
                  :corner_sdp => "`corner`: The constant corner ``c`` of the lift of the objective term, a finite number ``c > 0``. Only [`SquareRootRatio`](@ref) reads it. If `nothing`, the model derives it from the objective and the prior, [`set_sdp_lift_corner!`](@ref). The corner changes the scale of the lifted matrix, and so the conditioning of the solve, but not the weights.",#
                  :cal_c => "`c`: Rate coefficient. The significance level is this coefficient divided by the square root of the count of the scenarios that the measure prices, so the tail holds this coefficient times that square root.",#
