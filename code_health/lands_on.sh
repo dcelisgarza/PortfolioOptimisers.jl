@@ -10,7 +10,7 @@
 #
 #     own branch                  a branch from origin/main, and a pull request of its own
 #     own branch after <target>   the same, and the work starts when <target> is on main
-#     same branch #<pr>           the head branch of an open pull request
+#     same branch <target>        the head branch of an open pull request, or that branch
 #     stacked on <target>         a branch from the head of <target>, and a layer of its stack
 #     map #<map>                  the branch of a map that lands as a whole
 #     one branch map-<map>-<name> the line of such a map itself
@@ -69,8 +69,10 @@ parse() {
         printf 'own branch\t%s\n' "${BASH_REMATCH[1]}"
     elif [[ $value =~ ^stacked\ on\ $TARGET$ ]]; then
         printf 'stacked on\t%s\n' "${BASH_REMATCH[1]}"
-    elif [[ $value =~ ^(same\ branch|map)\ (#[0-9]+)$ ]]; then
-        printf '%s\t%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    elif [[ $value =~ ^same\ branch\ $TARGET$ ]]; then
+        printf 'same branch\t%s\n' "${BASH_REMATCH[1]}"
+    elif [[ $value =~ ^map\ (#[0-9]+)$ ]]; then
+        printf 'map\t%s\n' "${BASH_REMATCH[1]}"
     elif [[ $value =~ ^one\ branch\ ((map|dev)-[A-Za-z0-9][A-Za-z0-9._-]*)$ ]]; then
         printf 'one branch\t%s\n' "${BASH_REMATCH[1]}"
     elif [[ $value =~ ^(each\ ticket|no\ code)$ ]]; then
@@ -158,7 +160,8 @@ pr_agrees() {
         fi
         ;;
     "same branch")
-        [ "#$pr" = "$target" ] || bad "the route is \`same branch $target\`, and this is #$pr."
+        [ "#$pr" = "$target" ] || [ "$head" = "$target" ] ||
+            bad "the route is \`same branch $target\`, and this is #$pr, from \`$head\`."
         ;;
     *) return 0 ;;
     esac
