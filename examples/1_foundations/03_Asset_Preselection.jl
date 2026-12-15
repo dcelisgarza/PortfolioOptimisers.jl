@@ -404,7 +404,8 @@ tuned.opt.steps[1].rule.best
 A count larger than the number of assets keeps every asset, so `best = 50` on a universe of 20
 assets keeps 20 and throws no error, and the largest value of a grid never stops a search. Every
 other degenerate case throws an error: a measure that cannot score an asset, a rule that selects
-nothing, a score that is not finite, and a fitted asset that is missing from a test window.
+nothing, a non-finite score of an asset with no gap in its returns, and a fitted asset that is
+missing from a test window. An asset with a gap scores `NaN` instead, and every rule drops it.
 
 ## 8. Scores from cross-validation
 
