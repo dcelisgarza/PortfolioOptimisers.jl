@@ -123,8 +123,8 @@ plot_risk_contribution(rf, res_inc, rd)
 
 [`RelaxedRiskBudgeting`](@ref) (RRB) replaces the non-convex risk-parity constraint with a
 second-order cone relaxation. It uses no logarithm and no integer variable, so a solver
-handles it faster, which matters on a large universe. It builds the cone on the Cholesky
-factor of the covariance, so it works on variance alone and takes no `r`. Three algorithms trade
+handles it faster, which matters on a large universe. It builds the cone on a square
+root of the covariance, so it works on variance alone and takes no `r`. Three algorithms trade
 exactness for regularisation: [`BasicRelaxedRiskBudgeting`](@ref),
 [`RegularisedRelaxedRiskBudgeting`](@ref), and
 [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref).

@@ -49,8 +49,9 @@ The first pages of the guide follow the stages, and the later pages cover topics
     answers from start to finish.
   - [The point-in-time universe](@ref user-guide-the-point-in-time-universe) starts from a price table with
     gaps and ends with a walk-forward. It shows what the library does when an asset lists, delists
-    or is suspended inside your sample. Some steps handle the gap, and the others throw an error
-    that names the asset.
+    or is suspended inside your sample. Some steps handle the gap, a window that leaves no asset to
+    weight gives a failed optimisation, and a plain moment estimator throws an error that says
+    why it cannot answer.
   - [The online walk-forward](@ref user-guide-the-online-walk-forward) warms one estimator up on the first
     training window and then adds the rows of each later fold to it, where a batch walk-forward
     refits. It shows the constructor that selects this, the weights of the two runs side by side,

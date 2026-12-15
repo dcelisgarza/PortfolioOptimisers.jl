@@ -252,7 +252,8 @@ takes two kinds of value.
     section 2 does. You built the panel, so you named its fields and you know what is in it.
   - `ape = <producer>` builds a panel at the point of use, from the prior and the returns the
     subproblem was handed. A producer is an [`AbstractAssetPanelEstimator`](@ref), and the library
-    ships two.
+    ships three. This page uses two of them. The third, [`WalkProfilePanel`](@ref), belongs to the
+    [exogenous graphs](@ref example-exogenous-graphs) example.
 
 A producer ignores any panel that came with the returns, and `ape = nothing` builds no panel of
 its own. Each value of `ape` therefore gives exactly one panel.
@@ -592,7 +593,9 @@ pretty_table(DataFrame("Field" => [f.name for f in pnl_mixed.pf],
 ## 7. The selector names fields of the panel
 
 The `sel` field of [`FeatureDistance`](@ref) names what to stack, by the names of the panel's own
-fields, levels and labels. You never count integer columns. An entry takes one of four forms.
+fields, levels and labels. You never count integer columns. An entry takes one of five forms. The table lists the four that
+this page uses. The fifth, `"name" => LabelGroup("group")`, keeps the labels of one group of a
+tensor field, see [`LabelGroup`](@ref).
 
 | Entry                          | Columns it contributes                        |
 |:------------------------------ |:--------------------------------------------- |
@@ -931,12 +934,13 @@ plot_portfolio_cumulative_returns(bt_fea)
   - [`FeatureDistance`](@ref) turns that matrix into a distance, so every clustering estimator,
     network estimator and constraint that takes a distance estimator takes it unchanged.
   - `ape` picks the panel. `nothing` uses the panel that came with the returns, and a producer
-    builds one at the point of use. [`RegressionPanel`](@ref) and [`PhylogenyPanel`](@ref) are the
-    two the library ships, and both derive their panel from the returns. The panel that came with
+    builds one at the point of use. [`RegressionPanel`](@ref) and [`PhylogenyPanel`](@ref) are two of
+    the three the library ships, and both derive their panel from the returns. The panel that came with
     the returns is the route that brings in structure from outside, and [`panel_input`](@ref) fills
     it from a taxonomy.
   - `sel` names what to stack by the names of the panel's own fields. An entry is a name, a name
-    with the levels or labels it keeps, or a name with its observed mask. `strict` decides whether
+    with the levels or labels it keeps, a name with a label group, or a name with its observed
+    mask. `strict` decides whether
     an absent entry is dropped or raises.
   - [`PhylogenyPanel`](@ref) takes two settings on two different objects. `sep` chooses which pairs
     are related, and `decay` how strongly. Neither sets the other, and the default pairing hides

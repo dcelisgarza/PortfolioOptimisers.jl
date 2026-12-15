@@ -389,8 +389,9 @@ a one-off rule. The signature is `(key, pr, w, slv, ctx)`:
   - `w`: effective observation weights, or `nothing`;
   - `slv`: effective solver, or `nothing`;
   - `ctx`: a [`CalibrationContext`](@ref), which holds what the slot's owner knows and `key`
-    does not: the significance level of a sibling slot, the series the owner prices, and the norm
-    order of the constraint the quantity stands in. A rule that uses none of the three names the
+    does not: the significance level of a sibling slot, the series the owner prices, the norm
+    order of the constraint the quantity stands in, the count of scenarios the owner prices, and
+    the fit of a [`CrossSectionalFactorPrior`](@ref). A rule that uses none of them names the
     type and ignores it, as this one does.
 
 `key` matters on a Range measure, where one function serves both ends and looks up its own budget

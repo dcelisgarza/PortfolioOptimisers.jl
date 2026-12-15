@@ -275,15 +275,15 @@ println("largest executed trade, source on  = $(round(maximum(exe_on) * 100, dig
 #=
 ## 5. The one-off cost and its clock
 
-`l`, `s` and `tn` are rates per period. Each of them charges one time on every observation of a
-return series, at the frequency of the returns. `fl` and `fs` are charged one time on each position for
-the *whole* holding period. On a return series they are a fraction of capital, so something must
-decide where on the series that one charge lands.
+`l`, `s`, `tn` and `lq` are rates per period. Each of them charges one time on every observation
+of a return series, at the frequency of the returns. `fl`, `fs` and `flq` are charged one time on
+each position for the *whole* holding period. On a return series they are a fraction of capital,
+so something must decide where on the series that one charge lands.
 
 That decision is the `fa` field of [`Fees`](@ref) and [`FeesEstimator`](@ref), and it has two
-settings. `nothing` charges the two fixed amounts on the first observation, which is the day the
+settings. `nothing` charges the fixed amounts on the first observation, which is the day the
 position is opened. [`AmortisedFees`](@ref) spreads them evenly over the observations instead. It
-applies to `fl` and `fs` alone, and it holds no number of its own. `calc_net_returns` spreads the
+applies to `fl`, `fs` and `flq` alone, and it holds no number of its own. This page uses `fl`. `calc_net_returns` spreads the
 charge over the length of the series, `calc_total_fees` over the horizon you pass it, and the
 optimiser over the observations of the fit.
 
@@ -324,7 +324,7 @@ println("total charged under the two clocks = $(round(calc_total_fees(w_eq, size
 
 #=
 !!! note "The fit uses the same clock, and its expected return always spreads"
-    When the optimiser builds its net return series, it charges `fl` and `fs` on the clock `fa`
+    When the optimiser builds its net return series, it charges the fixed terms on the clock `fa`
     names, as `calc_net_returns` does. Its *expected return* is a per period number, so the one-off terms always
     enter it spread over the observation count of the fit, whatever the clock says for a realised
     series.
@@ -344,8 +344,8 @@ println("total charged under the two clocks = $(round(calc_total_fees(w_eq, size
   - A drifted fold has a [`HeldWeightsResult`](@ref), and a fold that did not drift has `nothing`
     there. The record holds the path only when `store_weight_path` asked for it.
   - The weights carried forward are one step beyond the last row of the path, not the last row.
-  - The fee's clock is a third switch, and it applies to the two fixed charges alone. `l`, `s` and
-    `tn` are rates per period and are charged on every observation whatever the clock says. The
+  - The fee's clock is a third switch, and it applies to the fixed charges alone. `l`, `s`, `tn`
+    and `lq` are rates per period and are charged on every observation whatever the clock says. The
     two clocks charge the same total on different observations, so the cumulative return differs.
 =#
 

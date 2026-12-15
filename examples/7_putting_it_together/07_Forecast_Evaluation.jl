@@ -211,7 +211,7 @@ share runs from the later of the two first dates, in steps of `step`, up to the 
 last dates. The call
 rebuilds each result on that grid and leaves its forecast, target and universe alone, with no
 re-pairing, no refit and no blank. It refuses a pair that does not answer one question, which is a
-pair differing in target, horizon, lag, step, `min_count`, `ppy` or universe, for the same reason
+pair differing in target, horizon, lag, step, `min_count`, `ties`, `ppy` or universe, for the same reason
 the summary does.
 =#
 
@@ -507,7 +507,7 @@ not make a forecast useful.
 ## 7. Comparing forecasts in one summary
 
 [`forecast_evaluation_summary`](@ref) collects the statistics above in one call. It gives a columnar
-[`ForecastSummaryResult`](@ref) whose axis is the forecast, thirty columns with one entry per
+[`ForecastSummaryResult`](@ref) whose axis is the forecast, thirty-nine columns with one entry per
 forecast. A vector of two evaluations gives the comparison, with one entry per forecast. A single
 evaluation, passed alone and not in a vector, gives the same columns with a scalar in each, as
 [`performance_summary`](@ref) does for one series.
@@ -515,7 +515,7 @@ evaluation, passed alone and not in a vector, gives the same columns with a scal
 It computes nothing of its own. Every column is one of the functions above, evaluated on the same
 dates under the same parameters. That is why the alignment of section 2 comes first. The summary
 refuses a set of evaluations that disagree on `target`, `horizon`, `lag`, `step`, `min_count`,
-`ppy`, their universe or their dates, rather than reporting statistics taken over different samples.
+`ties`, `ppy`, their universe or their dates, rather than reporting statistics taken over different samples.
 Pass `align = true` with the raw evaluations instead, and the summary runs the alignment of section
 2 before it computes anything.
 =#
@@ -545,8 +545,9 @@ pretty_table(DataFrame("Statistic" =>
 
 #=
 The quantile spreads are the only fields of the result with a second axis, and the result fills them
-only on request. If you pass no `quantiles`, the four spread fields are `nothing`. They are
-`forecasts × quantiles`, so you compare two forecasts at one tail or one forecast at two.
+only on request. If you pass no `quantiles`, the `quantiles` field and the four spread fields are
+`nothing`. The spread fields are `forecasts × quantiles`, so you compare two forecasts at one
+tail or one forecast at two.
 =#
 
 pretty_table(DataFrame("Tail" => ["10%", "20%"],
@@ -555,7 +556,7 @@ pretty_table(DataFrame("Tail" => ["10%", "20%"],
              formatters = [numfmt], title = "Quantile-spread Sharpe ratio at each tail")
 
 #=
-The figure draws ten headline columns of the thirty, and the spread Sharpe ratio at each of the
+The figure draws ten headline columns of the thirty-nine, and the spread Sharpe ratio at each of the
 two tails, because this summary carries the quantile block. The columns have different units, so
 compare the two forecasts inside each group of bars.
 =#
