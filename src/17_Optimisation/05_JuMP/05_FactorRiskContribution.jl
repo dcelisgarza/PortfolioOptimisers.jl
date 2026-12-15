@@ -511,10 +511,10 @@ Build the model of a [`FactorRiskContribution`](@ref), solve it, and return its 
  2. Resolve `frc.opt` against `rd` with [`resolve_jump_optimiser`](@ref), with the blocks of `blocks`, giving `attrs`.
  3. Take the view of `frc` and of `rd` at the investable assets with [`investable_view`](@ref). Both are unchanged when every asset is investable.
  4. Bind the benchmark of each [`DataBenchmarkTracking`](@ref) measure to `rd` with [`bind_data_benchmark`](@ref). Fit the uncertainty set of each [`UncertaintySetVariance`](@ref) on `rd` and the reduced prior with [`ucs_risk_measure`](@ref).
- 5. Build a new model. Register the scales with [`set_model_scales!`](@ref), the number of observations with [`set_model_observations!`](@ref), the homogenisation variables of a ratio with [`set_maximum_ratio_factor_variables!`](@ref) and the corner of a lifted variance with [`set_sdp_lift_corner!`](@ref). Take the inputs of the ceiling on ``k``, a [`ScaleCeiling`](@ref).
+ 5. Build a new model. Register the scales with [`set_model_scales!`](@ref), the number of observations with [`set_model_observations!`](@ref), the homogenisation variables of a ratio with [`set_maximum_ratio_factor_variables!`](@ref) and the corner of a lifted variance with [`set_sdp_lift_corner!`](@ref).
  6. Create the factor weights and register `w` with [`set_factor_risk_contribution_constraints!`](@ref), giving `b1`, `b2` and `rr`. `b` is `b1`, or `[b1 b2]` when `flag = true`, the basis of the whole decision vector.
- 7. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref), which reads `b`. It also reads the inputs of the ceiling, and the first gate of a block with no stated big-M constant computes the ceiling. The constructor refuses an asset phylogeny of the semidefinite kind, so the assembly adds the rows of an integer one alone.
- 8. Resolve `frc.frc_ple` on the factor returns with [`phylogeny_constraints`](@ref), giving `frc_plr`. Add its rows with [`set_sdp_frc_phylogeny_constraints!`](@ref) and [`set_frc_iplg_constraints!`](@ref), whose gates read the inputs of the ceiling when `ss` is `nothing`.
+ 7. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref), which reads `b`. Under a variable ``k``, the gate of a block with no stated big-M constant keeps its big-M rows, [`big_m_rows!`](@ref). The constructor refuses an asset phylogeny of the semidefinite kind, so the assembly adds the rows of an integer one alone.
+ 8. Resolve `frc.frc_ple` on the factor returns with [`phylogeny_constraints`](@ref), giving `frc_plr`. Add its rows with [`set_sdp_frc_phylogeny_constraints!`](@ref) and [`set_frc_iplg_constraints!`](@ref), whose gates also keep their big-M rows when `ss` is `nothing`. After this last row, compute the ceiling on ``k`` from the inputs of a [`ScaleCeiling`](@ref), and write the big-M rows that wait, with [`set_big_m_rows!`](@ref).
  9. Set the objective with [`set_portfolio_objective_function!`](@ref), and solve with [`optimise_JuMP_model!`](@ref), giving `retcode` and `sol`.
 10. Build the result. It holds `attrs`, `retcode`, `sol`, the model when `save` is `true`, the risk measures resolved against the prior, `rr` and `frc_plr`.
 
@@ -556,20 +556,19 @@ function _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = no
     set_model_observations!(model, size(attrs.pr.X, 1))
     set_maximum_ratio_factor_variables!(model, frc.obj)
     set_sdp_lift_corner!(model, frc.obj, attrs.pr)
-    kc = ScaleCeiling(frc, attrs, nothing)
     b1, b2, rr = set_factor_risk_contribution_constraints!(model, frc.re, rd, attrs.pr,
                                                            frc.flag, frc.wi)
     # The risk builders read the basis of the whole decision vector, so a variance under
     # `flag = true` prices the off-factor weights too (#1350).
     b = isnothing(b2) ? b1 : hcat(b1, b2)
-    assemble_jump_model!(model, frc, frc.opt, attrs, rd, frc.r, frc.obj, b; blocks = blocks,
-                         kc = kc)
+    assemble_jump_model!(model, frc, frc.opt, attrs, rd, frc.r, frc.obj, b; blocks = blocks)
     # After the model is assembled, so the factor phylogeny reads the marks that the
     # variance builders and `mark_risk_minimised!` write, as the asset phylogeny does.
     frc_plr = factor_phylogeny_constraints(frc.frc_ple, rd)
     set_sdp_frc_phylogeny_constraints!(model, frc_plr)
-    set_frc_iplg_constraints!(model, frc_plr, attrs.wb, transpose(rr.L),
-                              isnothing(frc.opt.ss) ? kc : frc.opt.ss)
+    set_frc_iplg_constraints!(model, frc_plr, attrs.wb, transpose(rr.L), frc.opt.ss)
+    # After the last row, so the ceiling of a variable `k` reads every row.
+    set_big_m_rows!(model, ScaleCeiling(frc, attrs, nothing))
     set_portfolio_objective_function!(model, frc.obj)
     retcode, sol = optimise_JuMP_model!(model, frc, eltype(attrs.pr.X))
     return FactorRiskContributionResult(;

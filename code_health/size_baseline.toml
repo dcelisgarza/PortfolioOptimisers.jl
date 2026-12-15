@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "141cbda8"
+commit = "2e229b6fc"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -404,6 +404,7 @@ commit = "141cbda8"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/13_WeightNormConstraints.jl" = { code = 89 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { code = 497 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { code = 76 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { code = 102 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { code = 201 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { code = 167 }
 "src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { code = 274 }

@@ -799,7 +799,8 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
 
  1. Make a new model. With `str_names`, give each variable and each row its string name.
  2. Register the scales with [`set_model_scales!`](@ref), the number of observations with [`set_model_observations!`](@ref), the homogenisation variables of a ratio with [`set_maximum_ratio_factor_variables!`](@ref), the corner of a lifted variance with [`set_sdp_lift_corner!`](@ref), and the weights with [`set_w!`](@ref).
- 3. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref). It gets the inputs of the ceiling on ``k``, a [`ScaleCeiling`](@ref). The first gate of a block with no stated big-M constant computes the ceiling from them.
+ 3. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref). Under a variable ``k``, the gate of a block with no stated big-M constant keeps its big-M rows, [`big_m_rows!`](@ref).
+ 4. After the last row, compute the ceiling on ``k`` from the inputs of a [`ScaleCeiling`](@ref), and write the big-M rows that wait, with [`set_big_m_rows!`](@ref).
 
 # Arguments
 
@@ -829,8 +830,9 @@ function build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
     set_maximum_ratio_factor_variables!(model, mr.obj)
     set_sdp_lift_corner!(model, mr.obj, attrs.pr)
     set_w!(model, attrs.pr.X, mr.wi)
-    assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj; blocks = blocks,
-                         kc = ScaleCeiling(mr, attrs, nothing))
+    assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj; blocks = blocks)
+    # After the last row, so the ceiling of a variable `k` reads every row.
+    set_big_m_rows!(model, ScaleCeiling(mr, attrs, nothing))
     return model
 end
 """

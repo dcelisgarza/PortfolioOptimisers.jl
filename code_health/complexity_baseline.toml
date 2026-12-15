@@ -395,7 +395,7 @@ commit = "735f73544"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/05_SDPConstraints.jl" = { cyc = 10, cog = 12, arg = 3, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/06_IntegerPhylogenyConstraints.jl" = { cyc = 7, cog = 7, arg = 5, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/07_CardinalityConstraints.jl" = { cyc = 15, cog = 19, arg = 12, macros = [] }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/08_ThresholdConstraints.jl" = { cyc = 5, cog = 4, arg = 9, macros = [] }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/08_ThresholdConstraints.jl" = { cyc = 5, cog = 4, arg = 10, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/09_TurnoverConstraints.jl" = { cyc = 2, cog = 1, arg = 4, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/10_FeesConstraints.jl" = { cyc = 5, cog = 4, arg = 7, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/11_TrackingErrorConstraints.jl" = { cyc = 2, cog = 2, arg = 10, macros = [] }
@@ -403,8 +403,9 @@ commit = "735f73544"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/13_WeightNormConstraints.jl" = { cyc = 4, cog = 3, arg = 5, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { cyc = 5, cog = 4, arg = 33, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
-"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { cyc = 6, cog = 5, arg = 11, macros = ["@forward_properties"] }
-"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { cyc = 5, cog = 4, arg = 10, macros = [] }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { cyc = 5, cog = 7, arg = 5, macros = [] }
+"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { cyc = 6, cog = 5, arg = 12, macros = ["@forward_properties"] }
+"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { cyc = 5, cog = 4, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@forward_properties", "@pipe_delegates", "@pipe_route_sigma_ucs", "@propagatable"] }
 "src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl" = { cyc = 4, cog = 4, arg = 9, macros = ["@forward_properties", "@pipe_delegates", "@pipe_route_sigma_ucs", "@propagatable"] }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl" = { cyc = 12, cog = 12, arg = 16, macros = ["@forward_properties", "@propagatable"] }

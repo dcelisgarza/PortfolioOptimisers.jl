@@ -49,9 +49,9 @@ Where:
   - `lt_flag::Bool`: Whether to add the long threshold.
   - `st::Option{<:Threshold}`: Short-side minimum-holding threshold.
   - `st_flag::Bool`: Whether to add the short threshold.
-  - `ss`: Big-M expression (long-short method only), as registered by [`set_mip_ss_expr!`](@ref). It defaults to the registered expression, `shared_get(model, :ss)`.
+  - `ss`: Big-M expression (long-short method with nine arguments), as registered by [`set_mip_ss_expr!`](@ref).
 
-The long-short method called with the eight arguments of the held method serves a held call that reads a long-short bundle of the weights, which an earlier call declared ([`mip_indicators!`](@ref)). It adds the thresholds with the registered big-M expression `ss`.
+The held method and the long-short method with ten arguments take the big-M constant `ss` of the caller and the weight bounds `wb` of the call. `ss` is a number or `nothing`. The held method adds its rows at once, because they read no big-M constant, and it ignores both. The long-short method adds its rows through [`big_m_rows!`](@ref), so they wait for the ceiling of a variable ``k``. A held call can read a long-short bundle of the weights, which an earlier call declared ([`mip_indicators!`](@ref)), so the bundle picks the method.
 
 # Returns
 
@@ -66,7 +66,8 @@ The long-short method called with the eight arguments of the held method serves 
 """
 function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                     ind::HeldIndicators, wx, lt::Option{<:Threshold},
-                                    lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool)
+                                    lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool,
+                                    ::Option{<:Number}, ::WeightBounds)
     sc = get_constraint_scale(model)
     g = held(ind)
     il = findall(!, ind.sht)
@@ -90,7 +91,7 @@ end
 function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                     ind::LongShortIndicators, wx, lt::Option{<:Threshold},
                                     lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool,
-                                    ss = shared_get(model, :ss))
+                                    ss)
     sc = get_constraint_scale(model)
     if lt_flag
         model[mip_key(sp, :w_mip_lt)] = JuMP.@constraint(model,
@@ -103,6 +104,15 @@ function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                                          sc *
                                                          (wx + short_gate(ind) ⊙ st.val -
                                                           ss * (1 .- short_bin(ind))) <= 0)
+    end
+    return nothing
+end
+function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
+                                    ind::LongShortIndicators, wx, lt::Option{<:Threshold},
+                                    lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool,
+                                    ss::Option{<:Number}, wb::WeightBounds)
+    big_m_rows!(model, sp, ss, wb) do ssx
+        return set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag, st, st_flag, ssx)
     end
     return nothing
 end

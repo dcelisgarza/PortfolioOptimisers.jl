@@ -101,7 +101,7 @@ To make a new form, subtype `AbstractConcentrationAlgorithm` and implement the m
 
 ## Rows of the rule
 
-  - `PortfolioOptimisers.set_concentration_rows!(model::JuMP.Model, alg::AbstractConcentrationAlgorithm, sp::ConcentrationMIPSpace, x::AbstractVector, wb::WeightBounds, ss) -> Nothing`: Add the rows of the rule `sp.cl` on the positions `x`. `ss` is the big-M constant of the block, `nothing`, or the inputs of the ceiling of a variable ``k``. Pass it to `declare_mip_gate!` as it is. Register each entry with `state_set!(model, Symbol(""), mip_key(sp, name), val)`, so that two rules do not collide. A form with a binary declares it and its gate with `declare_mip_gate!`, so that its rows hold under a ratio objective too.
+  - `PortfolioOptimisers.set_concentration_rows!(model::JuMP.Model, alg::AbstractConcentrationAlgorithm, sp::ConcentrationMIPSpace, x::AbstractVector, wb::WeightBounds, ss) -> Nothing`: Add the rows of the rule `sp.cl` on the positions `x`. `ss` is the big-M constant of the block, or `nothing`. Pass it to `declare_mip_gate!` as it is: under a variable ``k`` and `nothing`, the gate writes its big-M rows after the last row of the model. Register each entry with `state_set!(model, Symbol(""), mip_key(sp, name), val)`, so that two rules do not collide. A form with a binary declares it and its gate with `declare_mip_gate!`, so that its rows hold under a ratio objective too.
 
 There is no fallback. [`concentration_margins`](@ref) reads the rule itself whatever the form, so a new form needs no method there.
 
