@@ -795,6 +795,134 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                                                    exact_fit = DropExactFit()), x)
         end
     end
+    @testset "An exact fit kept as a diagnostic (#2643)" begin
+        keep(; kwargs...) = MinimumCovarianceDeterminant(; exact_fit = KeepExactFit(),
+                                                         kwargs...)
+        # The observations of `r` lie on the hyperplanes of the fit, to the rounding.
+        function on_planes(X, r, rows)
+            hp = r.hyperplane
+            return maximum(abs, X[rows, :] * hp.normal .- transpose(hp.offset))
+        end
+        # The interface of the family.
+        @test POR.exact_fit_objective(KeepExactFit(), -3.5) == -Inf
+        @test POR.exact_fit_objective(KeepExactFit(), Inf) == -Inf
+        @test POR.exact_fit_stop(KeepExactFit(), nothing)
+        @test !POR.exact_fit_stop(KeepExactFit(), cholesky([2.0 0.5; 0.5 1.0]))
+        # On data with no exact fit, the rule changes nothing and does not warn.
+        Xc, = robust_test_sample(StableRNG(7), 150, 3; nbad = 20, shift = 5)
+        rc = @test_logs StatsAPI.fit(keep(), Xc)
+        dc = StatsAPI.fit(MinimumCovarianceDeterminant(), Xc)
+        @test isnothing(rc.hyperplane)
+        @test rc.sigma == dc.sigma
+        @test rc.d2 == dc.d2
+        # The default is unchanged: it drops the exact fit, and its fit has no hyperplane.
+        X = exact_fit_sample(1, 0.6)
+        n, p = size(X)
+        h = POR.mcd_subset_size(nothing, 0.5, n, p)
+        zero4 = iszero.(X[:, 4])
+        d = StatsAPI.fit(MinimumCovarianceDeterminant(), X)
+        @test isnothing(d.hyperplane)
+        @test d.sigma ==
+              StatsAPI.fit(MinimumCovarianceDeterminant(; exact_fit = DropExactFit()), X).sigma
+        # The C-steps keep the exact fit that a step reaches, and a start that is one.
+        Z = first(POR.mcd_standardise(X, nothing))
+        start = collect(1:h)
+        idx, obj, done = POR.mcd_csteps(Z, start, h, false, nothing, 200, KeepExactFit())
+        @test (obj, done) == (-Inf, true)
+        @test isnothing(POR.scatter_cholesky(last(POR.mcd_subset_fit(Z, idx, false))))
+        prev, = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit())
+        @test idx != prev
+        zs = findall(zero4)[1:h]
+        @test POR.mcd_csteps(Z, reverse(zs), h, false, nothing, 200, KeepExactFit()) ==
+              (zs, -Inf, true)
+        # The raw exact fit: h days of a zero return of the last asset, on the hyperplane of
+        # the normal e4 and the offset zero.
+        for alg in (DetMCD(), FastMCD(; seed = 1, n_starts = 50))
+            r = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
+                                                                   rw = nothing), X)
+            hp = r.hyperplane
+            sub = r.w .> 0
+            @test count(sub) == h
+            @test all(zero4[sub])
+            @test size(hp.normal) == (p, 1)
+            @test abs.(vec(hp.normal)) ≈ [0, 0, 0, 1] atol = 1e-12
+            @test abs(only(hp.offset)) <= 1e-15
+            @test on_planes(X, r, sub) <= 1e-15
+            @test rank(r.sigma) == p - 1
+            @test r.mu[4] == 0
+            # Each day of a zero return is on the hyperplane, and has the distance in the
+            # pseudo-inverse of the covariance. Every other day is at the distance `Inf`.
+            @test isfinite.(r.d2) == zero4
+            D = X[zero4, :] .- transpose(r.mu)
+            @test r.d2[zero4] ≈ vec(sum((D * pinv(r.sigma)) .* D; dims = 2)) rtol = 1e-8
+            @test r.outlier[.!zero4] == trues(count(!, zero4))
+            @test r.outlier[zero4] ==
+                  (r.d2[zero4] .> quantile(POR.Distributions.Chisq(p - 1), 0.975))
+            # The reweighting step keeps the days on the hyperplane, whose fit is an exact fit
+            # too.
+            rw = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg), X)
+            @test count(rw.w .> 0) > h
+            @test all(zero4[rw.w .> 0])
+            @test rank(rw.sigma) == p - 1
+            @test on_planes(X, rw, rw.w .> 0) <= 1e-15
+            # The bisquare M-step cannot scale an exact fit to the determinant one, so it
+            # returns the raw exact fit.
+            rb = StatsAPI.fit(keep(; alg = alg, rw = BisquareReweighting()), X)
+            @test rb.sigma == r.sigma
+            @test rb.hyperplane.normal == r.hyperplane.normal
+            @test rb.d2 == r.d2
+        end
+        # Two assets of a zero return on the same days give two hyperplanes.
+        X2 = copy(X)
+        X2[zero4, 3] .= 0
+        r2 = StatsAPI.fit(keep(; rw = nothing), X2)
+        @test size(r2.hyperplane.normal) == (p, 2)
+        @test r2.hyperplane.normal' * r2.hyperplane.normal ≈ I atol = 1e-12
+        @test norm(r2.hyperplane.normal[1:2, :]) <= 1e-12
+        @test rank(r2.sigma) == p - 2
+        @test on_planes(X2, r2, zero4) <= 1e-15
+        @test isfinite.(r2.d2) == zero4
+        # A fixed centre: the hyperplane goes through it.
+        med = MedianExpectedReturns()
+        rf = StatsAPI.fit(keep(; me = med, rw = nothing), X)
+        @test rf.mu == mean(med, X; dims = 1)[:]
+        @test only(rf.hyperplane.offset) ≈ only(transpose(rf.hyperplane.normal) * rf.mu)
+        @test on_planes(X, rf, rf.w .> 0) <= 1e-15
+        # One variable: the run of `h` zeros has the variance zero, so the rank is zero, and
+        # each day of a zero return is at the distance zero.
+        x = X[:, 4:4]
+        hx = POR.mcd_subset_size(nothing, 0.5, n, 1)
+        r1 = StatsAPI.fit(keep(; rw = nothing, ssc = nothing), x)
+        @test r1.sigma == zeros(1, 1)
+        @test abs.(r1.hyperplane.normal) == ones(1, 1)
+        @test r1.d2 == ifelse.(zero4, 0.0, Inf)
+        @test r1.outlier == .!zero4
+        @test count(r1.w .> 0) == hx
+        # A hyperplane that is no axis, the subset of every observation: `alpha = 1`.
+        rng = StableRNG(3)
+        X3 = randn(rng, 50, 3)
+        X3[:, 3] .= X3[:, 1] .+ 2 .* X3[:, 2]
+        @test_throws "Use `exact_fit = KeepExactFit()`" cov(MinimumCovarianceDeterminant(;
+                                                                                         alpha = 1,
+                                                                                         ssc = nothing),
+                                                            X3)
+        r3 = StatsAPI.fit(keep(; alpha = 1, ssc = nothing, rw = nothing), X3)
+        nrm = vec(r3.hyperplane.normal)
+        @test abs.(nrm) ≈ [1, 2, 1] ./ sqrt(6) rtol = 1e-10
+        @test on_planes(X3, r3, 1:50) <= 1e-12
+        @test all(isfinite, r3.d2)
+        # The fields of the result.
+        @test_throws DimensionMismatch ExactFitHyperplane(; normal = ones(2, 2),
+                                                          offset = [0.0])
+        hp = ExactFitHyperplane(; normal = reshape([0.0, 1.0], 2, 1), offset = [0.0])
+        @test_throws DimensionMismatch RobustCovarianceResult(; mu = [0.0],
+                                                              sigma = ones(1, 1),
+                                                              d2 = [1.0], w = [1.0],
+                                                              outlier = falses(1),
+                                                              hyperplane = hp)
+        @test isnothing(RobustCovarianceResult([0.0], ones(1, 1), [1.0], [1.0], falses(1),
+                                               nothing).hyperplane)
+    end
     @testset "Outliers of any size" begin
         # A bad tick can be many orders of magnitude larger than a return.
         X = r_parity_sample(5, 300, 4, 0)

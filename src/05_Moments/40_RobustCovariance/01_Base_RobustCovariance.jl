@@ -25,9 +25,70 @@ abstract type AbstractRobustCovarianceEstimator <: AbstractCovarianceEstimator e
 """
 $(DocStringExtensions.TYPEDEF)
 
+Holds the hyperplanes of an exact fit: the observations of the fit lie on each of them.
+
+An exact fit is a subset of observations whose covariance matrix is singular, see [`AbstractExactFitRule`](@ref). Its observations lie in the affine subspace of the points `x` with `transpose(normal) * x == offset`. A column of `normal` spans one direction of the null space of the covariance. The covariance gives the variance zero to the combination of the assets in that column. An asset whose return is zero on each observation of the subset gives the column of that asset, with the offset zero.
+
+[`KeepExactFit`](@ref) returns it in the field `hyperplane` of a [`RobustCovarianceResult`](@ref), see [`exact_fit_hyperplane`](@ref).
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ExactFitHyperplane(;
+        normal::MatNum,
+        offset::VecNum
+    ) -> ExactFitHyperplane
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `normal` has one column for each entry of `offset`.
+
+# Examples
+
+```jldoctest
+julia> hp = ExactFitHyperplane(; normal = reshape([0.0, 1.0], 2, 1), offset = [0.0]);
+
+julia> transpose(hp.normal) * [0.3, 0.0] == hp.offset
+true
+```
+
+# Related
+
+  - [`RobustCovarianceResult`](@ref)
+  - [`KeepExactFit`](@ref)
+  - [`exact_fit_hyperplane`](@ref)
+"""
+@concrete struct ExactFitHyperplane <: AbstractResult
+    """
+    $(field_dict[:efh_normal])
+    """
+    normal
+    """
+    $(field_dict[:efh_offset])
+    """
+    offset
+    function ExactFitHyperplane(normal::MatNum, offset::VecNum)
+        @argcheck(size(normal, 2) == length(offset),
+                  DimensionMismatch("normal must have one column for each entry of offset. Got size(normal, 2) => $(size(normal, 2)) and length(offset) => $(length(offset))"))
+        return new{typeof(normal), typeof(offset)}(normal, offset)
+    end
+end
+function ExactFitHyperplane(; normal::MatNum, offset::VecNum)::ExactFitHyperplane
+    return ExactFitHyperplane(normal, offset)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Holds the fit of a robust covariance estimator: the location, the scatter, and the squared distance, the weight and the outlier flag of each observation.
 
 `StatsAPI.fit` of an [`AbstractRobustCovarianceEstimator`](@ref) returns it. The weight of an observation is the weight that it has in the estimate of `sigma`. The flag marks an observation whose squared distance is above a cut-off of the probability `q`, the field of the estimator. With no shrinkage, the cut-off is the quantile of the ``\\chi^2_p`` distribution, see [`robust_outliers`](@ref).
+
+The fit of [`KeepExactFit`](@ref) is an exact fit: its `sigma` is singular, and `hyperplane` holds the hyperplanes of its observations, see [`ExactFitHyperplane`](@ref). Every other fit has `hyperplane = nothing`.
 
 # Fields
 
@@ -41,15 +102,17 @@ $(DocStringExtensions.FIELDS)
         d2::VecNum,
         w::VecNum,
         outlier::AbstractVector{Bool},
-        intensity::Option{<:Number} = nothing
+        intensity::Option{<:Number} = nothing,
+        hyperplane::Option{<:ExactFitHyperplane} = nothing
     ) -> RobustCovarianceResult
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. The positional constructor takes `hyperplane` last, with the default `nothing`.
 
 ## Validation
 
   - `sigma` is square, and its size is the length of `mu`.
   - `d2`, `w` and `outlier` have one length, the number of observations.
+  - The `normal` of `hyperplane` has one row for each entry of `mu`.
 
 # Examples
 
@@ -68,6 +131,7 @@ julia> r.outlier
   - [`AbstractRobustCovarianceEstimator`](@ref)
   - [`MinimumCovarianceDeterminant`](@ref)
   - [`TylerCovariance`](@ref)
+  - [`ExactFitHyperplane`](@ref)
 """
 @concrete struct RobustCovarianceResult <: AbstractResult
     """
@@ -94,21 +158,30 @@ julia> r.outlier
     $(field_dict[:rob_rho])
     """
     intensity
+    """
+    $(field_dict[:rob_hyperplane])
+    """
+    hyperplane
     function RobustCovarianceResult(mu::VecNum, sigma::MatNum, d2::VecNum, w::VecNum,
                                     outlier::AbstractVector{Bool},
-                                    intensity::Option{<:Number})
+                                    intensity::Option{<:Number},
+                                    hyperplane::Option{<:ExactFitHyperplane} = nothing)
         @argcheck(size(sigma) == (length(mu), length(mu)),
                   DimensionMismatch("sigma must be square, with the size of mu. Got size(sigma) => $(size(sigma)) and length(mu) => $(length(mu))"))
         @argcheck(length(d2) == length(w) == length(outlier),
                   DimensionMismatch("d2, w and outlier must have one length. Got $(length(d2)), $(length(w)) and $(length(outlier))"))
+        @argcheck(isnothing(hyperplane) || size(hyperplane.normal, 1) == length(mu),
+                  DimensionMismatch("the normal of hyperplane must have one row for each entry of mu. Got size(hyperplane.normal, 1) => $(size(hyperplane.normal, 1)) and length(mu) => $(length(mu))"))
         return new{typeof(mu), typeof(sigma), typeof(d2), typeof(w), typeof(outlier),
-                   typeof(intensity)}(mu, sigma, d2, w, outlier, intensity)
+                   typeof(intensity), typeof(hyperplane)}(mu, sigma, d2, w, outlier,
+                                                          intensity, hyperplane)
     end
 end
 function RobustCovarianceResult(; mu::VecNum, sigma::MatNum, d2::VecNum, w::VecNum,
                                 outlier::AbstractVector{Bool},
-                                intensity::Option{<:Number} = nothing)::RobustCovarianceResult
-    return RobustCovarianceResult(mu, sigma, d2, w, outlier, intensity)
+                                intensity::Option{<:Number} = nothing,
+                                hyperplane::Option{<:ExactFitHyperplane} = nothing)::RobustCovarianceResult
+    return RobustCovarianceResult(mu, sigma, d2, w, outlier, intensity, hyperplane)
 end
 """
     Statistics.cov(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1,
@@ -559,5 +632,5 @@ function needs_general_position(::Any)
     return false
 end
 
-export RobustCovarianceResult
+export RobustCovarianceResult, ExactFitHyperplane
 public AbstractRobustCovarianceEstimator, needs_general_position, centre_in_affine_hull

@@ -197,6 +197,8 @@ Applies the M-step of [`BisquareReweighting`](@ref) to the raw fit of a [`Minimu
 
 The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`. The step reads the rule `ce.exact_fit`, see [`AbstractExactFitRule`](@ref).
 
+A raw fit that is an exact fit, whose `hyperplane` is not `nothing`, is the fit of [`KeepExactFit`](@ref). The step returns it, because the M-step scales the scatter to the determinant one, and the determinant of an exact fit is zero.
+
 # Arguments
 
   - `rw`: The reweighting step.
@@ -215,6 +217,9 @@ The scale of the step is the one of the raw covariance, which has the consistenc
 """
 function mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant,
                       smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult)
+    if !isnothing(raw.hyperplane)
+        return raw
+    end
     return bisquare_mstep(rw, smp.X, raw.mu, raw.sigma, !isnothing(smp.centre), ce.q,
                           ce.exact_fit)
 end

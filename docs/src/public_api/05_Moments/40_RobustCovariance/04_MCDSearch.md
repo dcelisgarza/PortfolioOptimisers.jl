@@ -10,6 +10,7 @@ DetMCD
 FastMCD
 AbstractExactFitRule
 DropExactFit
+KeepExactFit
 PortfolioOptimisers.exact_fit_objective
 PortfolioOptimisers.mcd_starts
 PortfolioOptimisers.mcd_refine

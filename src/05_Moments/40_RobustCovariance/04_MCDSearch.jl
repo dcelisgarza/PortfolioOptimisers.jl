@@ -162,13 +162,14 @@ Abstract supertype for the rules that state what the fit of a `MinimumCovariance
 
 An exact fit is a subset of `h` observations that lie on a hyperplane. Its covariance matrix is singular, so its determinant is zero, the least that a subset can have. Ties or discrete returns can give one. For example, an asset whose return is zero on `h` days or more gives such a subset. The distances in the metric of a singular matrix do not exist, so the concentration steps of [`mcd_csteps`](@ref) cannot go on from it.
 
-The field `exact_fit` of [`MinimumCovarianceDeterminant`](@ref) holds the rule, [`DropExactFit`](@ref) by default. `exact_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) at the first exact fit that it reaches.
+The field `exact_fit` of [`MinimumCovarianceDeterminant`](@ref) holds the rule, [`DropExactFit`](@ref) by default. [`KeepExactFit`](@ref) returns the exact fit with its hyperplane, a diagnostic. `exact_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) at the first exact fit that it reaches.
 
-The rule acts at four places of the fit:
+The rule acts at five places of the fit:
 
   - The concentration steps of a start reach an exact fit. The rule gives the start its objective, see [`exact_fit_objective`](@ref), from the last subset of the start that is not an exact fit.
   - The exact subset of one variable is an exact fit, see [`mcd_univariate_search`](@ref). The rule gives it its objective, as for a start that is an exact fit.
-  - The observations that [`MinimumCovarianceDeterminantReweighting`](@ref) keeps lie on a hyperplane. A rule keeps the raw fit.
+  - The subset of the raw fit is an exact fit. [`exact_fit_result`](@ref) gives the fit of the rule.
+  - The observations that [`MinimumCovarianceDeterminantReweighting`](@ref) keeps lie on a hyperplane. [`exact_fit_result`](@ref) gives the fit of the rule. A rule other than [`KeepExactFit`](@ref) keeps the raw fit.
   - The observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane. A rule keeps the last iterate of the M-step.
 
 # Interfaces
@@ -186,7 +187,7 @@ To implement a new concrete type that works seamlessly with the library, subtype
 
 ### Returns
 
-  - `obj::Number`: The objective. The search keeps the start of the least objective, with its last subset that is not an exact fit. Return `Inf` for `prev = Inf`, because such a start has no subset to keep.
+  - `obj::Number`: The objective. The search keeps the start of the least objective. The objective `-Inf` is the logarithm of the determinant of the exact fit, so the start keeps the exact fit. Each other objective keeps the last subset of the start that is not an exact fit. For `prev = Inf`, return `Inf` or `-Inf`, because such a start has no other subset to keep.
 
 ### Examples
 
@@ -204,6 +205,7 @@ This rule drops each start that reaches an exact fit.
 # Related
 
   - [`DropExactFit`](@ref)
+  - [`KeepExactFit`](@ref)
   - [`MinimumCovarianceDeterminant`](@ref)
   - [`exact_fit_objective`](@ref)
   - [`mcd_csteps`](@ref)
@@ -232,17 +234,47 @@ DropExactFit()
 # Related
 
   - [`AbstractExactFitRule`](@ref)
+  - [`KeepExactFit`](@ref)
   - [`MinimumCovarianceDeterminant`](@ref)
   - [`mcd_csteps`](@ref)
 """
 struct DropExactFit <: AbstractExactFitRule end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Keeps the exact fit of the search of a `MinimumCovarianceDeterminant`, a diagnostic.
+
+The exact fit is the minimum covariance determinant: its determinant is zero, the least that a subset can have. The rule gives a start that reaches one the objective `-Inf`, so the search returns the exact fit, see [`exact_fit_objective`](@ref). The fit then returns its covariance, which is singular, with a warning, see [`exact_fit_result`](@ref). The field `hyperplane` of the [`RobustCovarianceResult`](@ref) holds the hyperplanes on which its observations lie, see [`ExactFitHyperplane`](@ref). The squared distance of an observation on them is its distance in the pseudo-inverse of the covariance. The distance of every other observation is `Inf`, see [`exact_fit_hyperplane`](@ref).
+
+[`MinimumCovarianceDeterminantReweighting`](@ref) keeps the observations on the hyperplanes. Their covariance is singular too, so the step returns their exact fit. [`BisquareReweighting`](@ref) returns the raw exact fit, because its M-step scales a scatter to the determinant one, and the determinant of an exact fit is zero. From a regular fit, a step whose weighted observations lie on a hyperplane keeps the last iterate, as for [`DropExactFit`](@ref).
+
+!!! warning
+
+    The covariance of an exact fit gives the variance zero to a combination of the assets. An asset whose return is zero on each day of the subset is an example. An optimiser reads that combination as free of risk. Use this rule to find the hyperplane, and [`DropExactFit`](@ref) for an estimate.
+
+# Examples
+
+```jldoctest
+julia> KeepExactFit()
+KeepExactFit()
+```
+
+# Related
+
+  - [`AbstractExactFitRule`](@ref)
+  - [`DropExactFit`](@ref)
+  - [`ExactFitHyperplane`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
+"""
+struct KeepExactFit <: AbstractExactFitRule end
+"""
     exact_fit_objective(rule::DropExactFit, prev::Number) -> Number
+    exact_fit_objective(rule::KeepExactFit, prev::Number) -> Number
     exact_fit_objective(rule::Nothing, prev::Number)
 
 Returns the objective that the search of a [`MinimumCovarianceDeterminant`](@ref) gives to a start whose concentration steps reach an exact fit.
 
-[`DropExactFit`](@ref) gives `prev`, so the start keeps its last subset that is not an exact fit. `nothing` raises.
+[`DropExactFit`](@ref) gives `prev`, so the start keeps its last subset that is not an exact fit. [`KeepExactFit`](@ref) gives `-Inf`, the logarithm of the determinant of the exact fit, so the start keeps the exact fit. `nothing` raises.
 
 # Arguments
 
@@ -260,10 +292,14 @@ Returns the objective that the search of a [`MinimumCovarianceDeterminant`](@ref
 # Related
 
   - [`AbstractExactFitRule`](@ref)
+  - [`KeepExactFit`](@ref)
   - [`mcd_csteps`](@ref)
 """
 function exact_fit_objective(::DropExactFit, prev::Number)
     return prev
+end
+function exact_fit_objective(::KeepExactFit, prev::Number)
+    return typemin(prev)
 end
 function exact_fit_objective(::Nothing, prev::Number)
     return throw(SingularFitError("the search of the MCD reaches h observations that lie on a hyperplane, an exact fit, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. Use `exact_fit = DropExactFit()`, which keeps the best subset that is not an exact fit, or data in general position"))
@@ -567,6 +603,67 @@ function squared_distances(Z::MatNum, m::VecNum, C::LinearAlgebra.Cholesky)
     return vec(sum(abs2, R; dims = 2))
 end
 """
+    exact_fit_hyperplane(X::MatNum, mu::VecNum, S::MatNum, sigma::MatNum) -> Tuple{ExactFitHyperplane, VecNum}
+
+Returns the hyperplanes of an exact fit, and the squared distance of each observation of `X` in the pseudo-inverse of its covariance.
+
+`S` is the scatter of the observations of the exact fit about `mu`, with the divisor of [`mcd_subset_fit`](@ref). `sigma` is the covariance of the fit, `S` times a positive factor. The function reads both in the coordinates where each column of `X` has the standard deviation one. Its tolerances then do not depend on the units.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+d_t^2 &= \\sum_{j = k + 1}^{p} \\frac{(\\boldsymbol{v}_j^\\intercal \\boldsymbol{y}_t)^2}{\\mu_j}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{y}_t``: The deviation of the observation from `mu`, divided by the standard deviation of each column.
+  - ``\\mu_j``, ``\\boldsymbol{v}_j``: The eigenvalues of the scaled `sigma` in increasing order, and their eigenvectors.
+
+# Algorithm
+
+ 1. Divide `S` and `sigma` by the outer product of the standard deviations of the columns of `X`. Take the eigenvalues ``\\lambda_1 \\le \\dots \\le \\lambda_p`` and the eigenvectors of the scaled `S`.
+ 2. Take the first `k` eigenvectors as the null space: each eigenvector whose eigenvalue is at most ``\\tau = p \\epsilon \\lambda_p``, and one at least.
+ 3. The normals are an orthonormal basis of these eigenvectors in the units of the data, and the offsets are their products with `mu`.
+ 4. An observation is on the hyperplanes when its scaled residual along each eigenvector of the null space is at most ``\\sqrt{n \\tau}``. The squared residuals of the ``h`` observations of the fit sum to at most ``h \\tau``. Each of them is then on the hyperplanes.
+ 5. Take the squared distance of an observation on the hyperplanes in the Moore-Penrose pseudo-inverse of the scaled `sigma`, over its last ``p - k`` eigenvalues. It does not depend on the units. The distance of every other observation is `Inf`, the limit of its distance in a metric whose variance along a normal falls to zero.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `mu`: The location of the exact fit.
+  - `S`: The scatter of the observations of the exact fit about `mu`.
+  - `sigma`: The covariance of the exact fit.
+
+# Returns
+
+  - `(hp, d2)`: The [`ExactFitHyperplane`](@ref), and the squared distance of each observation.
+
+# Related
+
+  - [`exact_fit_result`](@ref)
+  - [`KeepExactFit`](@ref)
+  - [`squared_distances`](@ref)
+"""
+function exact_fit_hyperplane(X::MatNum, mu::VecNum, S::MatNum, sigma::MatNum)
+    n, p = size(X)
+    s = vec(Statistics.std(X; dims = 1))
+    ss = s .* transpose(s)
+    E = LinearAlgebra.eigen(LinearAlgebra.Symmetric(S ./ ss))
+    tau = p * eps(eltype(E.values)) * max(last(E.values), zero(eltype(E.values)))
+    k = max(count(<=(tau), E.values), 1)
+    Y = (X .- transpose(mu)) ./ transpose(s)
+    on = vec(maximum(abs, Y * view(E.vectors, :, 1:k); dims = 2)) .<= sqrt(n * tau)
+    F = LinearAlgebra.eigen(LinearAlgebra.Symmetric(sigma ./ ss))
+    d2 = fill(typemax(eltype(Y)), n)
+    R = view(Y, on, :) * view(F.vectors, :, (k + 1):p)
+    d2[on] = vec(sum(abs2.(R) ./ transpose(view(F.values, (k + 1):p)); dims = 2))
+    normal = Matrix(LinearAlgebra.qr(view(E.vectors, :, 1:k) ./ s).Q)
+    return ExactFitHyperplane(normal, vec(transpose(normal) * mu)), d2
+end
+"""
     nearest_positions(d::VecNum, h::Integer) -> Vector{Int}
 
 Returns the positions of the `h` smallest values of `d`, in increasing order of the values.
@@ -606,7 +703,7 @@ A subset whose covariance matrix is singular, see [`scatter_cholesky`](@ref), is
 # Algorithm
 
  1. Fit the subset with [`mcd_subset_fit`](@ref), and shrink its scatter with [`shrink_scatter!`](@ref). If it is an exact fit, return it with the objective [`exact_fit_objective`](@ref) at `Inf`.
- 2. Repeat at most `maxsteps` times. Compute the distances with [`squared_distances`](@ref). Take the `h` nearest observations with a partial sort. Stop if this subset is the old subset. Otherwise, fit the new subset. If the new subset is an exact fit, return the old subset with the objective [`exact_fit_objective`](@ref) at the logarithm of its determinant.
+ 2. Repeat at most `maxsteps` times. Compute the distances with [`squared_distances`](@ref). Take the `h` nearest observations with a partial sort. Stop if this subset is the old subset. Otherwise, fit the new subset. If the new subset is an exact fit, take the objective [`exact_fit_objective`](@ref) at the logarithm of the determinant of the old subset. Return the new subset when the objective is `-Inf`, and the old subset otherwise.
  3. Return the subset, the logarithm of the determinant of its covariance matrix, and whether the last step kept it.
 
 # Arguments
@@ -625,7 +722,7 @@ A subset whose covariance matrix is singular, see [`scatter_cholesky`](@ref), is
 
 # Returns
 
-  - `(idx, obj, done)`: The sorted positions of the last subset, the logarithm of the determinant of its covariance matrix, and whether the steps converged. After an exact fit, `idx` is the last subset that is not an exact fit, or the start when the start is an exact fit. `obj` is then the objective that `exact` gives it. `done` is `true`, because no step follows an exact fit.
+  - `(idx, obj, done)`: The sorted positions of the last subset, the logarithm of the determinant of its covariance matrix, and whether the steps converged. After an exact fit, `idx` is the last subset that is not an exact fit, or the start when the start is an exact fit. `obj` is then the objective that `exact` gives it. At the objective `-Inf`, `idx` is the exact fit. `done` is `true`, because no step follows an exact fit.
 
 # Related
 
@@ -658,7 +755,9 @@ function mcd_csteps(Z::MatNum, idx::AbstractVector{<:Integer}, h::Integer, fixed
         m, S = mcd_subset_fit(Z, nidx, fixed)
         Cn = scatter_cholesky(shrink_scatter!(S, reg))
         if isnothing(Cn)
-            return idx, exact_fit_objective(exact, LinearAlgebra.logdet(C)), true
+            obj = exact_fit_objective(exact, LinearAlgebra.logdet(C))
+            # The objective `-Inf` is the one of the exact fit, so the start keeps it.
+            return ifelse(obj == typemin(obj), nidx, idx), obj, true
         end
         idx, nidx, C = nidx, idx, Cn
     end
@@ -744,7 +843,7 @@ end
 
 Returns the positions of the exact MCD subset of data of one variable, and the shrinkage intensity.
 
-The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, shrunk at its intensity, is singular, see [`scatter_cholesky`](@ref). Its values are then all equal, or all zero with a fixed centre. No shrinkage or an intensity of zero leaves its scatter at zero. A positive intensity makes the scatter regular, so the subset is not an exact fit. At an exact fit, the rule `exact` gives the subset its objective, [`exact_fit_objective`](@ref) at `Inf`. An objective of `Inf` keeps the subset of the least scatter that is not an exact fit.
+The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, shrunk at its intensity, is singular, see [`scatter_cholesky`](@ref). Its values are then all equal, or all zero with a fixed centre. No shrinkage or an intensity of zero leaves its scatter at zero. A positive intensity makes the scatter regular, so the subset is not an exact fit. At an exact fit, the rule `exact` gives the subset its objective, [`exact_fit_objective`](@ref) at `Inf`. An objective of `Inf` keeps the subset of the least scatter that is not an exact fit, and a lesser objective keeps the exact fit.
 
 # Arguments
 
@@ -1049,6 +1148,6 @@ function fastmcd_random_start(rng::Random.AbstractRNG, Z::MatNum, h::Integer, fi
     return nearest_positions(vec(sum(abs2, Z .- m; dims = 2)), h)
 end
 
-export DetMCD, FastMCD, DropExactFit
+export DetMCD, FastMCD, DropExactFit, KeepExactFit
 public AbstractMinimumCovarianceDeterminantAlgorithm, mcd_starts, mcd_refine,
        AbstractExactFitRule, exact_fit_objective

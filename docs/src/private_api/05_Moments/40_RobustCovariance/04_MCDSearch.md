@@ -12,6 +12,7 @@ PortfolioOptimisers.SubsetShrinkage
 PortfolioOptimisers.shrink_scatter!
 PortfolioOptimisers.scatter_cholesky
 PortfolioOptimisers.squared_distances
+PortfolioOptimisers.exact_fit_hyperplane
 PortfolioOptimisers.nearest_positions
 PortfolioOptimisers.mcd_csteps
 PortfolioOptimisers.mcd_univariate_subset
