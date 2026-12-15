@@ -346,10 +346,71 @@ The draw of a start of [`FastMCD`](@ref), and the S, MM and Tyler estimators, re
 
 # Interfaces
 
-The family is closed: the search reads the internal form of its scatter. A subtype implements two methods:
+To implement a new concrete type that works seamlessly with the library, subtype `AbstractExactFitTest` and implement the following methods:
 
-  - `PortfolioOptimisers.scatter_factor(test, S::MatNum, D::MatNum, k::Integer, reg::Option{<:PortfolioOptimisers.SubsetShrinkage}) -> Option{LinearAlgebra.Cholesky}`: Returns the Cholesky factorisation of the scatter `S` of a subset, or `nothing` when the test reads an exact fit. `D` holds the deviations of the subset, and `k` is the divisor of the scatter. With a shrinkage, `reg` holds the factor, the intensity and the target that blend into `S`.
-  - `PortfolioOptimisers.exact_fit_spectrum(test, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}`: Returns the eigenvalues of `S` in increasing order, its eigenvectors, and the tolerance at or below which an eigenvalue is zero.
+## scatter_factor
+
+  - `scatter_factor(test::MyExactFitTest, S::MatNum, D::MatNum, k::Integer, reg) -> Option{LinearAlgebra.Cholesky}`: The Cholesky factorisation of the scatter of a subset, or `nothing` when the test reads an exact fit.
+
+### Arguments
+
+  - `test`: The concrete subtype instance.
+  - `S`: The scatter of the subset, `D' * D / k`, which the search shrinks with a shrinkage.
+  - `D`: The deviations of the observations of the subset.
+  - `k`: The divisor of the scatter.
+  - `reg`: The factor, the intensity and the target of a shrinkage, or `nothing`.
+
+### Returns
+
+  - `C::Option{LinearAlgebra.Cholesky}`: The factorisation of `S`, or `nothing`.
+
+## exact_fit_spectrum
+
+  - `exact_fit_spectrum(test::MyExactFitTest, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}`: The spectrum of the scatter of an exact fit, which [`exact_fit_hyperplane`](@ref) reads.
+
+### Arguments
+
+  - `test`: The concrete subtype instance.
+  - `S`: The scatter, in the coordinates where each column of the data has the standard deviation one.
+  - `D`: The rows of the scatter in the same coordinates, `S = D' * D`.
+
+### Returns
+
+  - `(lambda, V, tau)`: The eigenvalues of `S` in increasing order, its eigenvectors in the columns of `V`, and the tolerance at or below which an eigenvalue is zero.
+
+### Examples
+
+```jldoctest
+julia> using LinearAlgebra
+
+julia> struct MyExactFitTest <: PortfolioOptimisers.AbstractExactFitTest end
+
+julia> function PortfolioOptimisers.scatter_factor(::MyExactFitTest, S::AbstractMatrix,
+                                                   ::AbstractMatrix, ::Integer, ::Any)
+           C = cholesky(Symmetric(S); check = false)
+           tol = sqrt(eps(eltype(S)))
+           ok = issuccess(C) && all(j -> abs2(C.factors[j, j]) > tol * S[j, j], axes(S, 1))
+           return ok ? C : nothing
+       end;
+
+julia> function PortfolioOptimisers.exact_fit_spectrum(::MyExactFitTest, S::AbstractMatrix,
+                                                       ::AbstractMatrix)
+           E = eigen(Symmetric(S))
+           return E.values, E.vectors, sqrt(eps(eltype(S))) * max(last(E.values), 0)
+       end;
+
+julia> D = [1.0 1.0; -1.0 -1.0+1e-6; 0.5 0.5];
+
+julia> S = D' * D / 2;
+
+julia> isnothing(PortfolioOptimisers.scatter_factor(MyExactFitTest(), S, D, 2, nothing))
+true
+
+julia> isnothing(PortfolioOptimisers.scatter_factor(PivotShareTest(), S, D, 2, nothing))
+false
+```
+
+This test reads a pivot share of at most ``\\sqrt{\\epsilon}`` as zero, so it reads two assets that differ by `1e-6` on one day as an exact fit. [`PivotShareTest`](@ref) reads them as regular.
 
 # Related
 
@@ -357,6 +418,7 @@ The family is closed: the search reads the internal form of its scatter. A subty
   - [`DeviationRankTest`](@ref)
   - [`AbstractExactFitRule`](@ref)
   - [`scatter_factor`](@ref)
+  - [`exact_fit_spectrum`](@ref)
 """
 abstract type AbstractExactFitTest <: AbstractAlgorithm end
 """
@@ -1395,4 +1457,5 @@ end
 
 export DetMCD, FastMCD, DropExactFit, KeepExactFit, PivotShareTest, DeviationRankTest
 public AbstractMinimumCovarianceDeterminantAlgorithm, mcd_starts, mcd_refine,
-       AbstractExactFitRule, exact_fit_objective
+       AbstractExactFitRule, exact_fit_objective, AbstractExactFitTest, scatter_factor,
+       exact_fit_spectrum

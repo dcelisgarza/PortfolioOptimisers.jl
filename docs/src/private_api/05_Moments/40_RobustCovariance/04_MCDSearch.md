@@ -1,20 +1,17 @@
 ```@meta
-Description = "MCD search, private API of PortfolioOptimisers.jl: exact_fit_stop, AbstractExactFitTest, mcd_standardise, mcd_subset_fit, SubsetShrinkage, shrink_scatter!, …"
+Description = "MCD search, private API of PortfolioOptimisers.jl: exact_fit_stop, mcd_standardise, mcd_subset_fit, SubsetShrinkage, shrink_scatter!, scatter_cholesky, …"
 ```
 
 # MCD search: private API
 
 ```@docs
 PortfolioOptimisers.exact_fit_stop
-PortfolioOptimisers.AbstractExactFitTest
 PortfolioOptimisers.mcd_standardise
 PortfolioOptimisers.mcd_subset_fit
 PortfolioOptimisers.SubsetShrinkage
 PortfolioOptimisers.shrink_scatter!
 PortfolioOptimisers.scatter_cholesky
-PortfolioOptimisers.scatter_factor
 PortfolioOptimisers.scatter_rows
-PortfolioOptimisers.exact_fit_spectrum
 PortfolioOptimisers.squared_distances
 PortfolioOptimisers.exact_fit_hyperplane
 PortfolioOptimisers.nearest_positions

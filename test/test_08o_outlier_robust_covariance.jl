@@ -56,6 +56,19 @@ end
 # A rule of the caller that drops each start that reaches an exact fit.
 struct DropStartExactFit <: POR.AbstractExactFitRule end
 POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
+# A test of the caller that reads a pivot share of at most `sqrt(eps)` as zero.
+struct RootEpsExactFitTest <: POR.AbstractExactFitTest end
+function POR.scatter_factor(::RootEpsExactFitTest, S::AbstractMatrix, ::AbstractMatrix,
+                            ::Integer, ::Any)
+    C = cholesky(Symmetric(S); check = false)
+    tol = sqrt(eps(eltype(S)))
+    ok = issuccess(C) && all(j -> abs2(C.factors[j, j]) > tol * S[j, j], axes(S, 1))
+    return ok ? C : nothing
+end
+function POR.exact_fit_spectrum(::RootEpsExactFitTest, S::AbstractMatrix, ::AbstractMatrix)
+    E = eigen(Symmetric(S))
+    return E.values, E.vectors, sqrt(eps(eltype(S))) * max(last(E.values), 0)
+end
 
 @testset "Robust covariance estimators (#2025)" begin
     @testset "Parity with R" begin
@@ -1126,6 +1139,20 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test issorted(lambda)
         @test V * Diagonal(lambda) * V' ≈ D[1:2, :]' * D[1:2, :]
         @test 0 < tau < 1e-20
+        # A test of the caller: the fit reads its factor and its spectrum. It reads an asset
+        # within 1e-6 of another as an exact fit, on the hyperplane x3 = x1, where the default
+        # reads a regular fit.
+        Xm = copy(Xn)
+        Xm[:, 3] .= Xm[:, 1] .+ 1e-6 .* randn(StableRNG(9), 60)
+        rq = @test_logs (:warn, r"exact fit") StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                        exact_fit = KeepExactFit(),
+                                                                                        exact_fit_test = RootEpsExactFitTest(),
+                                                                                        rw = nothing),
+                                                           Xm)
+        @test abs.(vec(rq.hyperplane.normal)) ≈ [1, 0, 1] / sqrt(2) atol = 1e-6
+        @test isnothing(StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                  exact_fit = KeepExactFit(),
+                                                                  rw = nothing), Xm).hyperplane)
         # On regular data, the two tests give one fit: the search, one variable, a shrinkage and
         # the bisquare step.
         Xr = randn(StableRNG(11), 80, 3)

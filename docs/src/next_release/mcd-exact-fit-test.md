@@ -8,6 +8,7 @@ The search of `MinimumCovarianceDeterminant` read a scatter as an exact fit when
 
 - **`PivotShareTest()`**, the default, reads a share of at most `(h + p) * eps` as zero, which covers the rounding of the formation of the scatter and of its factorisation.
 - **`DeviationRankTest()`** reads the QR factorisation of the deviations of the observations. It reads a share as zero only below about the square of that tolerance, so it keeps a regular subset of nearly dependent assets, at about twice the cost of a concentration step.
+- **A test of your own** subtypes `PortfolioOptimisers.AbstractExactFitTest`, and adds a method of `PortfolioOptimisers.scatter_factor` and of `PortfolioOptimisers.exact_fit_spectrum`.
 
 The steps of the search, the fit of the subset, the M-step of `BisquareReweighting` and the hyperplanes of `KeepExactFit()` read the test. The S, MM and Tyler estimators read the tolerance of `PivotShareTest()`.
 
