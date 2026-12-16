@@ -843,7 +843,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             @test isapprox(sigma_ucs(uepr, pr928).kappa,
                            sigma_ucs(uepr, rd928, pr928).kappa; rtol = 1e-10)
             # The same set solves a `MeanRisk` over the prior result with no returns data, as
-            # `optimise(mr, ReturnsResult())` solved before v0.62.
+            # `optimise(mr, ReturnsResult())` solved before v0.63.
             slv928 = Solver(; name = :clarabel928, solver = Clarabel.Optimizer,
                             check_sol = (; allow_local = true, allow_almost = true),
                             settings = Dict("verbose" => false))
