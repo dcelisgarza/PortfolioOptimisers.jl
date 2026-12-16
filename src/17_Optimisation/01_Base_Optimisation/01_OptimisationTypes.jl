@@ -553,7 +553,7 @@ A head and the configuration that it holds walk every field of their type with [
 
 The raw readers of every field go into one vector, so the walk joins no frames for a field that adds nothing. The walk reads each field by its name, and it selects the method for the field when it runs. A new type of head thus compiles no walk of its own. A walk that unrolls the fields at compile time ran faster, but it compiled for up to 60 ms for each new head configuration.
 
-The method does not specialise on `x`, so it compiles once, and `x` comes as one heap object. A specialised method holds `x` inline. There, each read by a runtime name copies `x` to the heap.
+The walk does not specialise on `x`, so it compiles once, and `x` comes as one heap object. A specialised method holds `x` inline. There, each read by a runtime name copies `x` to the heap. The default of `names` comes from a method that specialises, so the compiler folds it.
 
 # Algorithm
 
@@ -578,8 +578,12 @@ The method does not specialise on `x`, so it compiles once, and `x` comes as one
   - [`slot_frames`](@ref)
   - [`warn_raw_readers`](@ref)
 """
-function field_frames(@nospecialize(x), path::AbstractString, refit::Bool,
-                      names::Tuple = fieldnames(typeof(x)))
+function field_frames(x, path::AbstractString, refit::Bool)
+    # This method specialises, so the compiler folds `fieldnames`, and it gives `x` to the
+    # walk as one heap object.
+    return field_frames(x, path, refit, fieldnames(typeof(x)))
+end
+function field_frames(@nospecialize(x), path::AbstractString, refit::Bool, names::Tuple)
     raw = String[]
     excess = false
     # `x` comes boxed, so a read by a runtime name copies no inline `x` for each field.

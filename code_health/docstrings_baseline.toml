@@ -315,7 +315,7 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { long_sentence = 47, long_paragraph = 3, modal = 4, so_opener = 9, rationale = 1, private_word = 9, unknown_section = 9, words = 7801 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { long_sentence = 2, so_opener = 2, section_order = 1, words = 1290 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 1, words = 2270 }
-"src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { long_sentence = 11, so_opener = 5, words = 3090 }
+"src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { long_sentence = 11, so_opener = 5, words = 3105 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { so_opener = 5, rationale = 1, words = 1049 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { long_sentence = 13, long_paragraph = 1, so_opener = 18, section_order = 1, words = 5636 }
 "src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { long_sentence = 4, so_opener = 3, private_word = 1, summary_long = 1, words = 2354 }
