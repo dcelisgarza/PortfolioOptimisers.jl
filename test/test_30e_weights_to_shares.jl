@@ -430,6 +430,13 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
         @test_throws "end a `Pipeline` with a `WeightsToShares` step" partial_fit!(GreedyAllocation(),
                                                                                    rd)
         @test_throws "FiniteAllocationInput(res; prices)" optimise(GreedyAllocation())
+        # The method that takes data refuses no data, and names the input of an allocator,
+        # not the solve with no returns data of a continuous optimiser (#2823).
+        for x in (nothing, ReturnsResult())
+            @test_throws IsNothingError optimise(GreedyAllocation(), x)
+            @test_throws "FiniteAllocationInput(res; prices)" optimise(GreedyAllocation(),
+                                                                       x)
+        end
     end
 
     @testset "a schedule on each field" begin

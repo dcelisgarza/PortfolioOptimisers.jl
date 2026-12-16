@@ -686,7 +686,7 @@ A solve with no returns data is `optimise(opt)`, with no second argument. It nee
 
 # Validation
 
-  - The first positional argument is not `nothing`, and not a `ReturnsResult` whose every field is `nothing`. An [`IsNothingError`](@ref) that names `optimise(opt)` is thrown otherwise.
+  - The first positional argument is not `nothing`, and not a `ReturnsResult` whose every field is `nothing`. An [`IsNothingError`](@ref) is thrown otherwise. Its text names `optimise(opt)`, and for a finite allocator the [`FiniteAllocationInput`](@ref) that it takes.
   - No field in the tree of `opt` holds an [`Online`](@ref). An `ArgumentError` naming the field is thrown otherwise.
 
 # Returns
@@ -705,7 +705,7 @@ A solve with no returns data is `optimise(opt)`, with no second argument. It nee
   - [`assert_batch_entry`](@ref)
 """
 function optimise(opt::OptimisationEstimator, args...; kwargs...)
-    assert_returns_data_entry(args...)
+    assert_returns_data_entry(opt, args...)
     return batch_optimise(opt, args...; kwargs...)
 end
 """
@@ -753,22 +753,23 @@ function batch_optimise(res::OptimisationResult, args...; kwargs...)
     return res
 end
 """
-    assert_returns_data_entry(::Any, ::Any...) -> nothing
-    assert_returns_data_entry(::Nothing, ::Any...)
-    assert_returns_data_entry(::typeof(ReturnsResult()), ::Any...)
+    assert_returns_data_entry(::OptimisationEstimator, ::Any...) -> nothing
+    assert_returns_data_entry(opt::OptimisationEstimator, ::Nothing, ::Any...)
+    assert_returns_data_entry(opt::OptimisationEstimator, ::typeof(ReturnsResult()), ::Any...)
 
 Refuse returns data that hold no field at the entry of `optimise(opt, rd)`.
 
-The solve with no returns data is `optimise(opt)`, with no second argument, and it needs a prior result or a folded state. The method of [`optimise`](@ref) that takes data refuses `nothing`, and a [`ReturnsResult`](@ref) whose every field is `nothing`. A `ReturnsResult` that holds some of its fields passes, because a factor prior reads its factor returns. Any other data, such as a [`FiniteAllocationInput`](@ref), passes.
+The solve with no returns data is `optimise(opt)`, with no second argument, and it needs a prior result or a folded state. The method of [`optimise`](@ref) that takes data refuses `nothing`, and a [`ReturnsResult`](@ref) whose every field is `nothing`. A `ReturnsResult` that holds some of its fields passes, because a factor prior reads its factor returns. Any other data, such as a [`FiniteAllocationInput`](@ref), passes. The text of the refusal depends on `opt`, see [`returns_data_entry_message`](@ref).
 
 # Arguments
 
-  - `rd`: The first positional argument of `optimise`.
+  - `opt`: The estimator of the call of `optimise`.
+  - `rd`: The first positional argument of `optimise` after `opt`.
   - `args`: The other positional arguments, which the function does not read.
 
 # Validation
 
-  - `rd` is not `nothing`, and not a `ReturnsResult` whose every field is `nothing`. An [`IsNothingError`](@ref) that names `optimise(opt)` is thrown otherwise.
+  - `rd` is not `nothing`, and not a `ReturnsResult` whose every field is `nothing`. An [`IsNothingError`](@ref) is thrown otherwise.
 
 # Returns
 
@@ -780,35 +781,42 @@ The solve with no returns data is `optimise(opt)`, with no second argument, and 
   - [`batch_optimise`](@ref)
   - [`returns_data_entry_message`](@ref)
 """
-function assert_returns_data_entry(::Any, ::Any...)::Nothing
+function assert_returns_data_entry(::OptimisationEstimator, ::Any...)::Nothing
     return nothing
 end
-function assert_returns_data_entry(::Nothing, ::Any...)
-    return throw(IsNothingError(returns_data_entry_message("`nothing`")))
+function assert_returns_data_entry(opt::OptimisationEstimator, ::Nothing, ::Any...)
+    return throw(IsNothingError(returns_data_entry_message(opt, "`nothing`")))
 end
 # A `ReturnsResult` whose every field is `nothing` has the type of the empty one, and no
 # other `ReturnsResult` has that type: each of its type parameters is `Nothing`.
-function assert_returns_data_entry(::typeof(ReturnsResult()), ::Any...)
-    return throw(IsNothingError(returns_data_entry_message("a `ReturnsResult` whose every field is `nothing`")))
+function assert_returns_data_entry(opt::OptimisationEstimator, ::typeof(ReturnsResult()),
+                                   ::Any...)
+    return throw(IsNothingError(returns_data_entry_message(opt,
+                                                           "a `ReturnsResult` whose every field is `nothing`")))
 end
 """
-    returns_data_entry_message(what::AbstractString) -> String
+    returns_data_entry_message(::OptimisationEstimator, what::AbstractString) -> String
+    returns_data_entry_message(::FiniteAllocationOptimisationEstimator, what::AbstractString) -> String
 
 Text of the refusal of [`assert_returns_data_entry`](@ref).
 
+A continuous optimiser solves over returns data, so its text names the solve with no returns data, `optimise(opt)`. A finite allocator reads no returns data, and `optimise(opt)` refuses it too. Its text names the input that it takes, a [`FiniteAllocationInput`](@ref).
+
 # Arguments
 
-  - `what`: Name of the returns data that the call holds, `nothing` or an empty [`ReturnsResult`](@ref).
+  - `opt`: The estimator of the call of `optimise`.
+  - `what`: Name of the data that the call holds, `nothing` or an empty [`ReturnsResult`](@ref).
 
 # Returns
 
-  - `msg::String`: The text, which names the solve with no returns data, `optimise(opt)`.
+  - `msg::String`: The text of the refusal.
 
 # Related
 
   - [`assert_returns_data_entry`](@ref)
+  - [`FiniteAllocationInput`](@ref)
 """
-function returns_data_entry_message(what::AbstractString)
+function returns_data_entry_message(::OptimisationEstimator, what::AbstractString)
     return "`optimise(opt, rd)` solves over the returns data `rd`, and this `rd` is $what. A solve with no returns data is `optimise(opt)`, with no second argument. It needs a prior result in the prior of `opt`, for example `pe = prior(EmpiricalPrior(), rd)`, or a state that `partial_fit!(opt, rd)` folded."
 end
 """
