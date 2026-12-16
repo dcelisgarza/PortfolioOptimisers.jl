@@ -1015,11 +1015,11 @@ function unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPr
                  1000 * N)
 end
 """
-    scale_ceiling(model::JuMP.Model, rb::RiskBudgeting, attrs, rbr, fac::Number) -> Number
+    scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskBudgeting}) -> Number
 
 Return the ceiling ``\\bar{k}`` on the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref), which sizes the big-M constant of the mixed-integer rows in [`get_mip_ss`](@ref).
 
-[`model_scale_ceiling!`](@ref) calls it with the fields of the [`ScaleCeiling`](@ref) of the head. The call comes after the last row of the model, when a gate waits for the ceiling ([`set_big_m_rows!`](@ref)).
+[`model_scale_ceiling!`](@ref) calls it with the [`ScaleCeiling`](@ref) of the head. The type of the head picks the method. The call comes after the last row of the model, when a gate waits for the ceiling ([`set_big_m_rows!`](@ref)).
 
 The unscaled weights are ``k`` times the weights, so ``k`` is their gross size over the gross exposure of the book. The ceiling is an estimate with a margin, not a bound that the model holds. The factor ``10`` leaves room for a book that the constraints hold far from the estimate. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
 
@@ -1036,15 +1036,18 @@ Where:
   - $(math_dict[:k_ceil])
   - ``\\hat{y}``: The gross size of the unscaled weights, from [`unscaled_book_estimate`](@ref).
   - ``\\hat{g}``: The size of the book, from [`book_size_estimate`](@ref).
-  - ``f``: The factor `fac` of the ceiling.
+  - ``f``: The factor `kc.fac` of the ceiling.
 
 # Arguments
 
   - $(arg_dict[:model]) The function reads nothing of it.
-  - `rb::RiskBudgeting`: The optimiser.
-  - `attrs::ResolvedJuMPOptimiser`: The resolved bundle of the optimiser. The function reads its prior and its weight bounds.
-  - `rbr`: The resolved budget of the model, an [`AbstractResolvedRiskBudgeting`](@ref) from [`set_risk_budgeting_constraints!`](@ref). The head picks the method, so neither `attrs` nor `rbr` carries a type in the signature.
-  - `fac::Number`: The factor of the ceiling, the field `fac` of the [`ScaleCeiling`](@ref). A `RiskBudgeting` registers no certificate of its ceiling, so no action raises it, and the head passes `1`.
+
+  - `kc::ScaleCeiling{<:RiskBudgeting}`: The inputs of the ceiling. The function reads each field of it:
+
+      + `head`: The optimiser.
+      + `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the optimiser. The function reads its prior and its weight bounds.
+      + `rbr`: The resolved budget of the model, an [`AbstractResolvedRiskBudgeting`](@ref) from [`set_risk_budgeting_constraints!`](@ref).
+      + `fac`: The factor of the ceiling. A `RiskBudgeting` registers no certificate of its ceiling, so no action raises it, and the head gives `1`.
 
 # Returns
 
@@ -1060,9 +1063,10 @@ Where:
   - [`maximum_ratio_scale_ceiling`](@ref)
   - [`book_size_estimate`](@ref)
 """
-function scale_ceiling(::JuMP.Model, rb::RiskBudgeting, attrs, rbr, fac::Number)
-    g = book_size_estimate(attrs.wb, rb.opt.bgt, rb.opt.sbgt, rb.opt.gbgt,
-                           size(attrs.pr.X, 2))
+function scale_ceiling(::JuMP.Model, kc::ScaleCeiling{<:RiskBudgeting})
+    (; head, attrs, rbr, fac) = kc
+    (; bgt, sbgt, gbgt) = head.opt
+    g = book_size_estimate(attrs.wb, bgt, sbgt, gbgt, size(attrs.pr.X, 2))
     return fac * 10 * unscaled_book_estimate(rbr, attrs.pr) / g
 end
 """

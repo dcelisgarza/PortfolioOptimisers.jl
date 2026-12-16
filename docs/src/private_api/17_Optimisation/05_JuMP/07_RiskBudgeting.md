@@ -15,7 +15,7 @@ risk_budget_universe_key
 risk_budgeting_scale_floor
 unscaled_weights
 unscaled_book_estimate
-scale_ceiling(::JuMP.Model, ::RiskBudgeting, ::Any, ::Any, ::Number)
+scale_ceiling(::JuMP.Model, ::ScaleCeiling{<:RiskBudgeting})
 _set_risk_budgeting_constraints!(model::JuMP.Model, rb::RiskBudgeting, w::VecJuMPScalar; strict::Bool = false)
 set_risk_budgeting_constraints!
 set_rb_mip_w!

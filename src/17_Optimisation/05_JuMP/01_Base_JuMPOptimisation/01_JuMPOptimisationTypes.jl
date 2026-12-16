@@ -643,7 +643,7 @@ The default big-M constant of the mixed-integer rows reads the ceiling.
 
 A head whose ``k`` is a variable passes it to [`set_big_m_rows!`](@ref) after its last row. The ceiling reads the rows of the model. A gate of a model with a variable ``k`` and no stated big-M constant keeps its big-M rows until then, [`big_m_rows!`](@ref).
 
-The ceiling costs a pass over the assets and a sort of the returns. A ratio in its return form also solves the linear rows twice. [`model_scale_ceiling!`](@ref) computes it once for each model, with [`scale_ceiling`](@ref). A model with no gate, or with a stated constant, does not compute it.
+The ceiling costs a pass over the assets and a sort of the returns. A ratio in its return form also solves the linear rows twice. [`model_scale_ceiling!`](@ref) computes it once for each model, with [`scale_ceiling`](@ref), whose method the type of `head` picks. A model with no gate, or with a stated constant, does not compute it.
 
 # Fields
 

@@ -193,8 +193,7 @@ function model_scale_ceiling!(model::JuMP.Model, ss::ScaleCeiling)
     if shared_has(model, :k_ceil)
         return shared_get(model, :k_ceil)
     end
-    return shared_set!(model, :k_ceil,
-                       scale_ceiling(model, ss.head, ss.attrs, ss.rbr, ss.fac))
+    return shared_set!(model, :k_ceil, scale_ceiling(model, ss))
 end
 """
     state_key(prefix::Symbol, name::Symbol)
