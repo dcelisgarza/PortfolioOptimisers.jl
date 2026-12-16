@@ -453,6 +453,8 @@ The scatter is ``\\mathbf{D}^\\intercal \\mathbf{D}`` for the matrix ``\\mathbf{
 
 The triangular factor ``\\mathbf{R}`` is the Cholesky factor of the scatter. The scatter is not formed, so the distances keep the digits that the formation of the scatter loses.
 
+The tolerance covers the rounding of the formation of the deviations and of their factorisation. It does not cover the rounding of the data. A value ``x`` of an asset of the standard deviation ``s`` carries a rounding of about ``\\epsilon \\lvert x \\rvert``. When ``\\lvert x \\rvert / s`` is above about ``h + p``, the share of that rounding is above the tolerance. An asset that is computed from others, such as `x1 + x2 + 1000`, is then not an exact fit in the arithmetic, and the test reads it as regular. [`PivotShareTest`](@ref) reads it as an exact fit.
+
 The test costs a QR factorisation of the `h × p` deviations at each step, about twice the formation of the scatter. [`exact_fit_hyperplane`](@ref) reads the singular values of the deviations with the same tolerance.
 
 # Examples
@@ -891,12 +893,12 @@ function squared_distances(Z::MatNum, m::VecNum, C::LinearAlgebra.Cholesky)
     return vec(sum(abs2, R; dims = 2))
 end
 """
-    exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, mu::VecNum, S::MatNum, D::MatNum,
-                         sigma::MatNum) -> Tuple{ExactFitHyperplane, VecNum}
+    exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, o::VecNum, m::VecNum, S::MatNum,
+                         D::MatNum, sigma::MatNum) -> Tuple{ExactFitHyperplane, VecNum}
 
 Returns the hyperplanes of an exact fit, and the squared distance of each observation of `X` in the pseudo-inverse of its covariance.
 
-`S` is the scatter of the observations of the exact fit about `mu`, with the divisor of [`mcd_subset_fit`](@ref), and `D` holds its rows, so `S = D' * D`. The test reads the null space of `S` with [`exact_fit_spectrum`](@ref). `sigma` is the covariance of the fit, `S` times a positive factor. The function reads both in the coordinates where each column of `X` has the standard deviation one. Its tolerances then do not depend on the units.
+The location of the exact fit is `o + m`. `D` holds the deviations of its observations from `o`, minus `m`, as [`mcd_subset_fit`](@ref) takes them: `o` is the first observation of the fit, or a fixed centre. `S` is their scatter, so `S = D' * D`. The residual of an observation is its deviation from `o`, minus `m`. Near observations then subtract exactly, and the residuals carry no rounding of the location, which is about ``\\epsilon`` times its size. The test reads the null space of `S` with [`exact_fit_spectrum`](@ref). `sigma` is the covariance of the fit, `S` times a positive factor. The function reads both in the coordinates where each column of `X` has the standard deviation one. Its tolerances then do not depend on the units.
 
 # Mathematical definition
 
@@ -908,14 +910,14 @@ d_t^2 &= \\sum_{j = k + 1}^{p} \\frac{(\\boldsymbol{v}_j^\\intercal \\boldsymbol
 
 Where:
 
-  - ``\\boldsymbol{y}_t``: The deviation of the observation from `mu`, divided by the standard deviation of each column.
+  - ``\\boldsymbol{y}_t``: The deviation of the observation from `o`, minus `m`, divided by the standard deviation of each column.
   - ``\\mu_j``, ``\\boldsymbol{v}_j``: The eigenvalues of the scaled `sigma` in increasing order, and their eigenvectors.
 
 # Algorithm
 
  1. Divide `S` and `sigma` by the outer product of the standard deviations of the columns of `X`. Divide each column of `D` by its standard deviation. Take the eigenvalues ``\\lambda_1 \\le \\dots \\le \\lambda_p``, the eigenvectors and the tolerance ``\\tau`` of the scaled `S` with [`exact_fit_spectrum`](@ref).
  2. Take the first `k` eigenvectors as the null space: each eigenvector whose eigenvalue is at most ``\\tau``, and one at least.
- 3. The normals are an orthonormal basis of these eigenvectors in the units of the data, and the offsets are their products with `mu`.
+ 3. The normals are an orthonormal basis of these eigenvectors in the units of the data, and the offsets are their products with the location `o + m`.
  4. An observation is on the hyperplanes when its scaled residual along each eigenvector of the null space is at most ``\\sqrt{n \\tau}``. The squared residuals of the ``h`` observations of the fit sum to at most ``h \\tau``. Each of them is then on the hyperplanes.
  5. Take the squared distance of an observation on the hyperplanes in the Moore-Penrose pseudo-inverse of the scaled `sigma`, over its last ``p - k`` eigenvalues. It does not depend on the units. The distance of every other observation is `Inf`, the limit of its distance in a metric whose variance along a normal falls to zero.
 
@@ -923,8 +925,9 @@ Where:
 
   - `test`: The test of an exact fit.
   - `X`: The data matrix, `observations × assets`.
-  - `mu`: The location of the exact fit.
-  - `S`: The scatter of the observations of the exact fit about `mu`.
+  - `o`: The origin of the deviations `D`.
+  - `m`: The location of the exact fit, less `o`.
+  - `S`: The scatter of the observations of the exact fit about `o + m`.
   - `D`: The rows of `S`.
   - `sigma`: The covariance of the exact fit.
 
@@ -938,21 +941,21 @@ Where:
   - [`KeepExactFit`](@ref)
   - [`squared_distances`](@ref)
 """
-function exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, mu::VecNum, S::MatNum,
-                              D::MatNum, sigma::MatNum)
+function exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, o::VecNum, m::VecNum,
+                              S::MatNum, D::MatNum, sigma::MatNum)
     n, p = size(X)
     s = vec(Statistics.std(X; dims = 1))
     ss = s .* transpose(s)
     lambda, V, tau = exact_fit_spectrum(test, S ./ ss, D ./ transpose(s))
     k = max(count(<=(tau), lambda), 1)
-    Y = (X .- transpose(mu)) ./ transpose(s)
+    Y = ((X .- transpose(o)) .- transpose(m)) ./ transpose(s)
     on = vec(maximum(abs, Y * view(V, :, 1:k); dims = 2)) .<= sqrt(n * tau)
     F = LinearAlgebra.eigen(LinearAlgebra.Symmetric(sigma ./ ss))
     d2 = fill(typemax(eltype(Y)), n)
     R = view(Y, on, :) * view(F.vectors, :, (k + 1):p)
     d2[on] = vec(sum(abs2.(R) ./ transpose(view(F.values, (k + 1):p)); dims = 2))
     normal = Matrix(LinearAlgebra.qr(view(V, :, 1:k) ./ s).Q)
-    return ExactFitHyperplane(normal, vec(transpose(normal) * mu)), d2
+    return ExactFitHyperplane(normal, vec(transpose(normal) * (o .+ m))), d2
 end
 """
     nearest_positions(d::VecNum, h::Integer) -> Vector{Int}

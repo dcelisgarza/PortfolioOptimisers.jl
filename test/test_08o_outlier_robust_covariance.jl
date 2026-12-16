@@ -1203,6 +1203,36 @@ end
                                                                                 rw = BisquareReweighting()),
                                                    Xb)
     end
+    @testset "The hyperplanes of an exact fit far from zero" begin
+        # Two hyperplanes, x3 = x1 + 1000 and x4 = x2 + 1000, of exact data near 1000 and
+        # 2000: each value is a multiple of 2^-40, so each sum is exact. The rounding of the
+        # location, about 1e-13, was a shift of the deviations. The rank test read it as a
+        # share above its tolerance, and found one hyperplane.
+        rng = StableRNG(1)
+        Xf = round.((1000 .+ randn(rng, 100, 4)) .* 2.0^40) ./ 2.0^40
+        onf = rand(rng, 100) .< 0.7
+        Xf[:, 3:4] .+= 1000
+        Xf[onf, 3] .= Xf[onf, 1] .+ 1000
+        Xf[onf, 4] .= Xf[onf, 2] .+ 1000
+        idx = findall(onf)
+        smp = POR.mcd_sample(nothing, Xf, nothing)
+        for test in (PivotShareTest(), DeviationRankTest())
+            ce = MinimumCovarianceDeterminant(; exact_fit = KeepExactFit(),
+                                              exact_fit_test = test, rw = nothing)
+            r = POR.exact_fit_result(KeepExactFit(), ce, smp, idx, 1.0, 0.5, nothing,
+                                     nothing)
+            @test size(r.hyperplane.normal, 2) == 2
+            @test r.mu ≈ vec(mean(Xf[idx, :]; dims = 1)) rtol = 1e-15
+            @test all(isfinite, r.d2[idx])
+            @test maximum(abs, Xf[idx, :] * r.hyperplane.normal .- r.hyperplane.offset') <
+                  1e-10
+        end
+        # With a fixed centre, the origin is the centre.
+        o, m, S, D = POR.mcd_fit_frame(Xf, idx, fill(1500.0, 4))
+        @test o == fill(1500.0, 4)
+        @test iszero(m)
+        @test S ≈ D' * D / length(idx)
+    end
     @testset "The intensity of a fit gives its factor and its shrinkage" begin
         # With no shrinkage, the scatter of the fit is `c` times the scatter of the search.
         @test POR.mcd_fit_scale(nothing, 1.5, nothing) === (1.5, 1.5)

@@ -930,12 +930,12 @@ function exact_fit_result(::KeepExactFit, ce::MinimumCovarianceDeterminant,
                           idx::AbstractVector{<:Integer},
                           reg::Union{Number, SubsetShrinkage}, a::Number,
                           rho::Option{<:Number}, ::Option{<:RobustCovarianceResult})
-    mu, S = mcd_fit_rows(smp.X, idx, smp.centre)
+    o, m, S, D = mcd_fit_frame(smp.X, idx, smp.centre)
+    mu = o .+ m
     sigma = shrink_scatter!(copy(S), reg)
     # The rows of `S`: the deviations over the root of the divisor of `mcd_subset_fit`.
-    k = length(idx) - isnothing(smp.centre)
-    D = (view(smp.X, idx, :) .- transpose(mu)) ./ sqrt(oftype(real(one(eltype(S))), k))
-    hp, d2 = exact_fit_hyperplane(ce.exact_fit_test, smp.X, mu, S, D, sigma)
+    D ./= sqrt(oftype(real(one(eltype(S))), length(idx) - isnothing(smp.centre)))
+    hp, d2 = exact_fit_hyperplane(ce.exact_fit_test, smp.X, o, m, S, D, sigma)
     leave_one_out!(d2, idx, reg, !isnothing(smp.centre))
     # The consistency factor of the rank `r` of the fit. An exact fit has no shrinkage or the
     # intensity zero, so `sigma` is the factor times `S`, and the distances scale by its inverse.
@@ -1061,6 +1061,40 @@ function mcd_fit_rows(X::MatNum, idx::AbstractVector{<:Integer}, ::Nothing)
 end
 function mcd_fit_rows(X::MatNum, idx::AbstractVector{<:Integer}, centre::VecNum)
     return centre, mcd_subset_fit(X .- transpose(centre), idx, true)[2]
+end
+"""
+    mcd_fit_frame(X::MatNum, idx::AbstractVector{<:Integer}, centre::Nothing)
+        -> Tuple{VecNum, VecNum, MatNum, MatNum}
+    mcd_fit_frame(X::MatNum, idx::AbstractVector{<:Integer}, centre::VecNum)
+        -> Tuple{VecNum, VecNum, MatNum, MatNum}
+
+Returns the origin of the deviations of the observations `idx` of `X`, their location less the origin, their scatter and their deviations, in the units of the data.
+
+The origin is the first observation of `idx`, or the fixed centre. The deviations from the origin of near observations subtract exactly. [`mcd_subset_fit`](@ref) takes the location and the scatter of these deviations, so the location is the origin plus the location in this frame, and the deviations carry no rounding of the location. The location and the scatter are the ones of [`mcd_fit_rows`](@ref).
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `idx`: The positions of the observations.
+  - `centre`: The fixed centre, or `nothing`.
+
+# Returns
+
+  - `(o, m, S, D)`: The origin, the location less the origin, the scatter, and the deviations of the observations, so `S` is `D' * D` over the divisor of [`mcd_subset_fit`](@ref).
+
+# Related
+
+  - [`exact_fit_result`](@ref)
+  - [`exact_fit_hyperplane`](@ref)
+"""
+function mcd_fit_frame(X::MatNum, idx::AbstractVector{<:Integer}, ::Nothing)
+    o = X[first(idx), :]
+    m, S, D = mcd_subset_fit(view(X, idx, :) .- transpose(o), axes(idx, 1), false)
+    return o, m, S, D
+end
+function mcd_fit_frame(X::MatNum, idx::AbstractVector{<:Integer}, centre::VecNum)
+    m, S, D = mcd_subset_fit(view(X, idx, :) .- transpose(centre), axes(idx, 1), true)
+    return centre, m, S, D
 end
 """
     mcd_reweight(rw::Nothing, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult) -> RobustCovarianceResult
