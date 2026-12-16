@@ -711,10 +711,13 @@ end
 """
     batch_optimise(opt::OptimisationEstimator, args...; kwargs...) -> OptimisationResult
     batch_optimise(res::OptimisationResult, args...; kwargs...) -> OptimisationResult
+    batch_optimise(td::TD_OptE_Opt, args...; kwargs...) -> OptimisationResult
 
 Solve an optimisation estimator over its data, or over no returns data, and walk its fallback chain when a solve fails.
 
 It is the body of [`optimise`](@ref) after the refusal of [`assert_returns_data_entry`](@ref). A caller that can hold no returns data calls it directly with `nothing`. These callers are `optimise(opt)` with no data, and the inner optimisers of [`NestedClustered`](@ref), [`Stacking`](@ref) and [`SubsetResampling`](@ref) on a prior result. The corner solves of [`NearOptimalCentering`](@ref) and the reference optimiser of a [`VarianceFraction`](@ref) call it too. A precomputed result answers itself, as `optimise` answers it.
+
+A [`TimeDependent`](@ref) schedule can stand in for the inner optimiser of a meta-optimiser. It resolves to its `default` with [`reset_time_dependent_estimator`](@ref), as in `optimise`, and that optimiser runs.
 
 # Algorithm
 
@@ -726,12 +729,14 @@ It is the body of [`optimise`](@ref) after the refusal of [`assert_returns_data_
 
   - `opt::OptimisationEstimator`: The optimisation estimator to use.
   - `res::OptimisationResult`: A precomputed result, which the method returns.
+  - `td::TD_OptE_Opt`: A schedule in the place of the optimiser, see [`TD_OptE_Opt`](@ref).
   - `args`: The data of the solve, a [`ReturnsResult`](@ref) or `nothing` for a continuous optimiser.
   - $(arg_dict[:optkwargs])
 
 # Validation
 
   - No field in the tree of `opt` holds an [`Online`](@ref). An `ArgumentError` naming the field is thrown otherwise.
+  - A schedule `td` carries a `default`. A [`TimeDependentDefaultError`](@ref) is thrown otherwise.
 
 # Returns
 
@@ -742,6 +747,7 @@ It is the body of [`optimise`](@ref) after the refusal of [`assert_returns_data_
   - [`optimise`](@ref)
   - [`assert_returns_data_entry`](@ref)
   - [`walk_fallbacks`](@ref)
+  - [`reset_time_dependent_estimator`](@ref)
 """
 function batch_optimise(opt::OptimisationEstimator, args...; kwargs...)
     assert_batch_entry(opt, "`optimise`")
@@ -751,6 +757,9 @@ function batch_optimise(opt::OptimisationEstimator, args...; kwargs...)
 end
 function batch_optimise(res::OptimisationResult, args...; kwargs...)
     return res
+end
+function batch_optimise(td::TD_OptE_Opt, args...; kwargs...)
+    return batch_optimise(reset_time_dependent_estimator(td), args...; kwargs...)
 end
 """
     assert_returns_data_entry(::OptimisationEstimator, ::Any...) -> nothing
