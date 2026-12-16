@@ -855,7 +855,10 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     else
         oftype(one(ann_ret) / one(max_dd), NaN)
     end
-    cvar_val = -ConditionalValueatRisk(; alpha = alpha)(ret)
+    # The CVaR is a loss, and its return is `zero(v) - v`, which is `+0.0` at a zero loss
+    # where `-v` gives `-0.0`.
+    cvar_loss = ConditionalValueatRisk(; alpha = alpha)(ret)
+    cvar_val = zero(cvar_loss) - cvar_loss
     # The per-period Sharpe ratio, corrected by the third and fourth standardised
     # moments. `T - 1` matches the corrected `std` used for `sharpe` itself.
     sr_p = s > zero(s) ? ex / s : oftype(one(ex) / one(s), NaN)
