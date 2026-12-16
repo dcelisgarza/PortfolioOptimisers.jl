@@ -1,5 +1,5 @@
 ```@meta
-Description = "Migration: the big-M rows of a variable scale wait for the last row, a ratio reads its ceiling from the linear rows, a failed ceiling takes an action, and a solved model can check its gates."
+Description = "Migration: the positional constructor of JuMPOptimiser takes leak and kceil before cache, the big-M rows of a variable scale wait for the last row, a ratio reads its ceiling from the linear rows, a failed ceiling takes an action, and a solved model can check its gates."
 ```
 
 # [The big-M rows of a variable scale wait for the last row](@id migration-next-big-m-rows-after-the-last-row)
@@ -12,10 +12,11 @@ The new field `kceil` of `JuMPOptimiser` names the action. `nothing`, the defaul
 
 The risk form reads its ceiling from the least risk of the rows, which holds for every book. A risk budget keeps the estimate that it read before. A stated `ss` does not change, and a model with no binary does not compute the ceiling.
 
-`JuMPOptimiser` gains the field `leak`, an action on a gate leak: a binary of a solved model that its gate does not follow. `nothing`, the default, keeps the solve as it is. `PolishGateLeak`, `RefuseGateLeak` and `ResolveGateLeak` fix the binaries and solve again, refuse the solve, or solve it again with solvers of a tighter integrality tolerance. `leak` and `kceil` are the last fields, so a positional call of the eleven fields before them keeps its meaning.
+`JuMPOptimiser` gains the field `leak`, an action on a gate leak: a binary of a solved model that its gate does not follow. `nothing`, the default, keeps the solve as it is. `PolishGateLeak`, `RefuseGateLeak` and `ResolveGateLeak` fix the binaries and solve again, refuse the solve, or solve it again with solvers of a tighter integrality tolerance.
 
 The changes that a call can meet:
 
+- **The positional constructor of `JuMPOptimiser` takes `leak` and `kceil` before `cache`.** The order is `JuMPOptimiser(pe, slv, cbe, bgt, fees, ret, sca, sc, so, strict, leak, kceil, cache)`, so a positional call takes thirteen arguments. Put `nothing, nothing` before `cache` in a positional call of eleven arguments. A keyword call does not change.
 - A ratio with a binary and no `ss` can give a better book, or a book where it failed before. `model[:k_ceil]` can hold another number.
 - A custom form of `AbstractConcentrationAlgorithm`, and a `CustomJuMPConstraint` that calls `declare_mip_gate!`, get `nothing` in `ss` where they got the inputs of the ceiling. `declare_mip_gate!` takes it as it is.
 - `AssetMIPSpace` and `effective_k` are public, for the rows of a custom constraint under a variable `k`.

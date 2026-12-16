@@ -2310,24 +2310,24 @@ end
         @test o.wb === o.cbe.wb === wb3
         @test (o.card, o.l1, o.xbgt) == (3, 0.1, false)
         @test fieldnames(JuMPOptimiser) ==
-              (:pe, :slv, :cbe, :bgt, :fees, :ret, :sca, :sc, :so, :strict, :cache, :leak,
-               :kceil)
+              (:pe, :slv, :cbe, :bgt, :fees, :ret, :sca, :sc, :so, :strict, :leak, :kceil,
+               :cache)
         @test all(in(propertynames(o)), fieldnames(ConstraintBlock))
         # The positional constructor takes the block as one argument.
         p = JuMPOptimiser(o.pe, o.slv, o.cbe, o.bgt, o.fees, o.ret, o.sca, o.sc, o.so,
-                          o.strict, o.cache)
+                          o.strict, o.leak, o.kceil, o.cache)
         @test p.cbe === o.cbe
-        # The last fields, `leak` and `kceil`, default to `nothing`, so a call of the eleven
-        # fields before them keeps its meaning (#2834, #2850).
+        # The keyword constructor gives `nothing` to `leak` and `kceil`.
         @test isnothing(p.leak)
         @test isnothing(p.kceil)
+        # `leak` and `kceil` stand before `cache` among the execution settings (#2834, #2850).
         pl = JuMPOptimiser(o.pe, o.slv, o.cbe, o.bgt, o.fees, o.ret, o.sca, o.sc, o.so,
-                           o.strict, o.cache, RefuseGateLeak())
+                           o.strict, RefuseGateLeak(), RefuseScaleCeiling(), o.cache)
         @test pl.leak === RefuseGateLeak()
-        @test isnothing(pl.kceil)
-        pk = JuMPOptimiser(o.pe, o.slv, o.cbe, o.bgt, o.fees, o.ret, o.sca, o.sc, o.so,
-                           o.strict, o.cache, nothing, RefuseScaleCeiling())
-        @test pk.kceil === RefuseScaleCeiling()
+        @test pl.kceil === RefuseScaleCeiling()
+        @test isnothing(pl.cache)
+        @test_throws MethodError JuMPOptimiser(o.pe, o.slv, o.cbe, o.bgt, o.fees, o.ret,
+                                               o.sca, o.sc, o.so, o.strict, o.cache)
         # A flat keyword replaces that slot of a given block, and the default of a flat
         # keyword leaves every other slot as it is.
         cbe = ConstraintBlock(; wb = WeightBounds(; lb = 0.0, ub = 0.4), card = 3)
