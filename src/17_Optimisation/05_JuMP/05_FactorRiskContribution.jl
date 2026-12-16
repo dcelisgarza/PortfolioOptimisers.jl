@@ -553,7 +553,7 @@ function _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = no
     frc = ucs_risk_measure(frc, rd, attrs.pr)
     # `let` binds the values that the closure reads, so lowering boxes none of them.
     model, retcode, sol, rr, frc_plr = let frc = frc, rd = rd
-        scale_ceiling_solve(frc.opt.kceil) do fac
+        scale_ceiling_solve(frc.opt.kceil, one(eltype(attrs.pr.X))) do fac
             # `local`, so each solve holds its own model and the closure boxes no variable.
             local model = JuMP.Model()
             JuMP.set_string_names_on_creation(model, str_names)

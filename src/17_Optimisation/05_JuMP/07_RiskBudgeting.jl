@@ -1047,7 +1047,7 @@ Where:
       + `head`: The optimiser.
       + `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the optimiser. The function reads its prior and its weight bounds.
       + `rbr`: The resolved budget of the model, an [`AbstractResolvedRiskBudgeting`](@ref) from [`set_risk_budgeting_constraints!`](@ref).
-      + `fac`: The factor of the ceiling. A `RiskBudgeting` registers no certificate of its ceiling, so no action raises it, and the head gives `1`.
+      + `fac`: The factor of the ceiling. A `RiskBudgeting` registers no certificate of its ceiling, so no action raises it, and the head gives `one` of the element type of its returns.
 
 # Returns
 
@@ -1364,7 +1364,7 @@ function _optimise(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
     rbr = set_risk_budgeting_constraints!(model, rb, attrs.pr, attrs.wb, rd)
     assemble_jump_model!(model, rb, rb.opt, attrs, rd, rb.r, MinimumRisk(); blocks = blocks)
     # After the last row, so the ceiling of a variable `k` reads every row.
-    set_big_m_rows!(model, ScaleCeiling(rb, attrs, rbr))
+    set_big_m_rows!(model, ScaleCeiling(rb, attrs, rbr, one(eltype(attrs.pr.X))))
     set_portfolio_objective_function!(model, MinimumRisk())
     retcode, sol = optimise_JuMP_model!(model, rb, eltype(attrs.pr.X))
     return RiskBudgetingResult(;

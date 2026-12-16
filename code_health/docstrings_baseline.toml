@@ -344,7 +344,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { long_sentence = 5, long_paragraph = 1, modal = 2, private_word = 1, summary_long = 1, words = 2062 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { long_sentence = 10, long_paragraph = 1, modal = 1, so_opener = 2, summary_long = 1, words = 3856 }
 "src/17_Optimisation/04_Hierarchical/04_HierarchicalEqualRiskContribution.jl" = { long_sentence = 11, long_paragraph = 1, modal = 4, summary_long = 1, words = 2180 }
-"src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/01_JuMPOptimisationTypes.jl" = { long_sentence = 13, modal = 1, so_opener = 1, words = 3316 }
+"src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/01_JuMPOptimisationTypes.jl" = { long_sentence = 13, modal = 1, so_opener = 1, words = 3329 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/02_JuMPModelAccessors.jl" = { long_sentence = 12, long_paragraph = 3, modal = 1, words = 2798 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/03_JuMPModelState.jl" = { long_sentence = 10, modal = 3, words = 1471 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/04_FrontierSweep.jl" = { long_sentence = 8, long_paragraph = 2, modal = 1, words = 1914 }
@@ -366,14 +366,14 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/13_WeightNormConstraints.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 1, private_word = 3, fancy_is = 1, words = 1272 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { long_sentence = 22, long_paragraph = 2, so_opener = 10, summary_link = 1, summary_long = 1, related_unlinked = 1, words = 4978 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { long_sentence = 3, so_opener = 1, words = 615 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { long_sentence = 11, long_paragraph = 1, words = 2148 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { long_sentence = 11, long_paragraph = 1, words = 2198 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { long_sentence = 15, so_opener = 8, private_word = 1, summary_long = 1, words = 2708 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { long_sentence = 19, long_paragraph = 1, modal = 1, so_opener = 2, rationale = 1, private_word = 2, emdash = 3, words = 2936 }
-"src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { long_sentence = 8, so_opener = 6, field_prose_repeat = 1, words = 3495 }
+"src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { long_sentence = 8, so_opener = 6, field_prose_repeat = 1, words = 3506 }
 "src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl" = { long_sentence = 9, long_paragraph = 1, modal = 1, so_opener = 3, summary_link = 1, field_prose_repeat = 1, words = 2287 }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl" = { long_sentence = 26, long_paragraph = 1, so_opener = 5, summary_link = 1, summary_long = 1, unknown_section = 3, field_prose_repeat = 1, words = 4003 }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_b.jl" = { long_sentence = 6, long_paragraph = 1, semicolon = 1, so_opener = 1, emdash = 2, words = 1209 }
-"src/17_Optimisation/05_JuMP/07_RiskBudgeting.jl" = { long_sentence = 16, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 1, summary_link = 4, summary_long = 1, field_prose_repeat = 1, words = 4736 }
+"src/17_Optimisation/05_JuMP/07_RiskBudgeting.jl" = { long_sentence = 16, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 1, summary_link = 4, summary_long = 1, field_prose_repeat = 1, words = 4743 }
 "src/17_Optimisation/05_JuMP/08_RelaxedRiskBudgeting.jl" = { long_sentence = 5, so_opener = 11, summary_link = 4, summary_long = 4, field_prose_repeat = 1, words = 2743 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/01_BaseRiskConstraints.jl" = { long_sentence = 15, long_paragraph = 3, so_opener = 3, private_word = 2, unknown_section = 8, section_order = 3, words = 5376 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/02_VarianceConstraints.jl" = { long_sentence = 29, long_paragraph = 1, semicolon = 1, so_opener = 2, unknown_section = 12, words = 4706 }

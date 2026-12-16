@@ -650,11 +650,7 @@ The ceiling costs a pass over the assets and a sort of the returns. A ratio in i
   - `head`: The head whose ``k`` is a variable: a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref) under [`MaximumRatio`](@ref), or a [`RiskBudgeting`](@ref).
   - `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the head.
   - `rbr`: The resolved budget of a [`RiskBudgeting`](@ref), from [`set_risk_budgeting_constraints!`](@ref), or `nothing`.
-  - `fac`: The factor of the ceiling. It is `1`, except in a solve again of [`RaiseScaleCeiling`](@ref), which raises the ceiling of an estimate whose certificate failed.
-
-# Constructors
-
-    ScaleCeiling(head, attrs, rbr, fac = 1) -> ScaleCeiling
+  - `fac`: The factor of the ceiling, of the element type of the returns of the prior. It is `one` of that type, except in a solve again of [`RaiseScaleCeiling`](@ref), which raises the ceiling of an estimate whose certificate failed.
 
 # Related
 
@@ -669,9 +665,6 @@ The ceiling costs a pass over the assets and a sort of the returns. A ratio in i
     attrs
     rbr
     fac
-end
-function ScaleCeiling(head, attrs, rbr)
-    return ScaleCeiling(head, attrs, rbr, 1)
 end
 
 export JuMPOptimisationSolution, JuMPOptimisationResult

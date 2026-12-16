@@ -473,20 +473,20 @@ function warn_scale_ceiling(entry::AbstractDict, tail::AbstractString)::Nothing
     return nothing
 end
 """
-    scale_ceiling_solve(f, act)
-    scale_ceiling_solve(f, act::RaiseScaleCeiling)
+    scale_ceiling_solve(f, act, fac::Number)
+    scale_ceiling_solve(f, act::RaiseScaleCeiling, fac::Number)
 
 Build and solve a model with `f`. Build and solve it again with a larger ceiling of ``k`` when the action `act` asks for it.
 
-`f` takes the factor of the ceiling, [`ScaleCeiling`](@ref), and builds and solves the model. It returns a tuple whose second entry is the return code, or the return codes of a frontier. Every action but [`RaiseScaleCeiling`](@ref) calls `f(1)` once.
+`f` takes the factor of the ceiling, [`ScaleCeiling`](@ref), and builds and solves the model. It returns a tuple whose second entry is the return code, or the return codes of a frontier. Every action but [`RaiseScaleCeiling`](@ref) calls `f(fac)` once. The factor keeps the type of `fac` on each path, so the build compiles for one type of factor.
 
 # Algorithm
 
 `RaiseScaleCeiling` runs these steps.
 
- 1. Call `f(1)`.
+ 1. Call `f(fac)`.
  2. While [`scale_ceiling_entry`](@ref) finds a failed certificate, and fewer than `maxiter` solves followed the first, do these steps:
-     1. Multiply the factor of the ceiling by the factor of the entry.
+     1. Multiply the factor of the ceiling by the factor of the entry, converted to the type of `fac`.
      2. Call `f` again.
  3. When the certificate still fails, warn.
 
@@ -494,6 +494,7 @@ Build and solve a model with `f`. Build and solve it again with a larger ceiling
 
   - `f`: Builds and solves the model at a factor of the ceiling.
   - `act`: The action, the field `kceil` of [`JuMPOptimiser`](@ref).
+  - `fac::Number`: The factor of the first solve, `one` of the element type of the returns of the prior, so its type comes from the data.
 
 # Returns
 
@@ -505,18 +506,17 @@ Build and solve a model with `f`. Build and solve it again with a larger ceiling
   - [`scale_ceiling_entry`](@ref)
   - [`scale_ceiling`](@ref)
 """
-function scale_ceiling_solve(f, ::Any)
-    return f(1)
+function scale_ceiling_solve(f, ::Any, fac::Number)
+    return f(fac)
 end
-function scale_ceiling_solve(f, act::RaiseScaleCeiling)
-    fac = 1.0
+function scale_ceiling_solve(f, act::RaiseScaleCeiling, fac::Number)
     out = f(fac)
     for _ in 1:(act.maxiter)
         entry = scale_ceiling_entry(out[2])
         if isnothing(entry)
             return out
         end
-        fac *= entry[:factor]
+        fac *= oftype(fac, entry[:factor])
         out = f(fac)
     end
     entry = scale_ceiling_entry(out[2])

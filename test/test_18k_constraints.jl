@@ -1889,7 +1889,7 @@ end
     m = JuMP.Model()
     @test_throws ArgumentError pe.model_scale_ceiling!(m, nothing)
     pe.shared_set!(m, :k_ceil, 3.0)
-    @test pe.model_scale_ceiling!(m, pe.ScaleCeiling(nothing, nothing, nothing)) == 3.0
+    @test pe.model_scale_ceiling!(m, pe.ScaleCeiling(nothing, nothing, nothing, 1.0)) == 3.0
     @test pe.model_scale_ceiling!(m, nothing) == 3.0
     # The bound of the return: each weight starts at its lower bound, and the fill raises
     # the weights of the largest returns first, to the budget.
@@ -2142,8 +2142,8 @@ end
     entry = Dict{Symbol, Any}(:risk => 2.0, :floor => 1.0, :factor => 2.0)
     out = @test_logs (:warn, r"solved 2 more times") pe.scale_ceiling_solve(
                                                                             RaiseScaleCeiling(;
-                                                                                              maxiter = 2)
-                                                                            ) do fac
+                                                                                              maxiter = 2),
+                                                                            1.0) do fac
         push!(calls, fac)
         return fac,
                OptimisationSuccess(;
@@ -2162,12 +2162,19 @@ end
     @test pe.scale_ceiling_entry([s3, s5, f0])[:factor] == 5.0
     @test isnothing(pe.scale_ceiling_entry([f0]))
     # Every other action solves once.
-    @test pe.scale_ceiling_solve(fac -> (fac, s3), RefuseScaleCeiling()) == (1, s3)
+    @test pe.scale_ceiling_solve(fac -> (fac, s3), RefuseScaleCeiling(), 1.0) == (1.0, s3)
+    # The factor keeps the type of the data on each path, so the build compiles for one type.
+    @test (@inferred pe.scale_ceiling_solve(fac -> (fac, s3), nothing, 1.0f0)) ===
+          (1.0f0, s3)
+    s2 = OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => copy(entry)))
+    out32 = @test_logs (:warn, r"solved 3 more times") @inferred pe.scale_ceiling_solve(fac -> (fac,
+                                                                                                s2),
+                                                                                        RaiseScaleCeiling(),
+                                                                                        1.0f0)
+    @test out32[1] === 8.0f0
     @test RaiseScaleCeiling().maxiter == 3
     @test_throws DomainError RaiseScaleCeiling(; maxiter = 0)
     @test isnothing(JuMPOptimiser(; slv = slvm).kceil)
-    # The inputs of a ceiling that no action raised hold the factor `1`.
-    @test pe.ScaleCeiling(nothing, nothing, nothing).fac == 1
 end
 
 @testset "A Gate Leak: the binaries of a solved model against their gates (#2834)" begin

@@ -792,7 +792,7 @@ end
 """
     build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
                           rd::Option{<:ReturnsResult}, str_names::Bool; blocks::Tuple = (),
-                          fac::Number = 1)
+                          fac::Number = one(eltype(attrs.pr.X)))
 
 Build the model of a [`MeanRisk`](@ref), with every constraint, return term and risk measure, and with no objective.
 
@@ -812,7 +812,7 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
   - $(arg_dict[:rd])
   - `str_names::Bool`: `true` gives each variable and each row of the model its string name.
   - `blocks`: The blocks after the block of the head, as [`assemble_jump_model!`](@ref) takes them.
-  - `fac::Number`: The factor of the ceiling on ``k``, which [`scale_ceiling_solve`](@ref) raises under [`RaiseScaleCeiling`](@ref).
+  - `fac::Number`: The factor of the ceiling on ``k``, which [`scale_ceiling_solve`](@ref) raises under [`RaiseScaleCeiling`](@ref). It takes the element type of the returns of the prior.
 
 # Returns
 
@@ -826,7 +826,7 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
 """
 function build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
                                rd::Option{<:ReturnsResult}, str_names::Bool;
-                               blocks::Tuple = (), fac::Number = 1)
+                               blocks::Tuple = (), fac::Number = one(eltype(attrs.pr.X)))
     model = JuMP.Model()
     JuMP.set_string_names_on_creation(model, str_names)
     set_model_scales!(model, mr.opt.sc, mr.opt.so)
@@ -1007,7 +1007,7 @@ function _optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
     mr = ucs_risk_measure(mr, rd, attrs.pr)
     # `let` binds the values that the closure reads, so lowering boxes none of them.
     model, retcode, sol = let mr = mr, rd = rd
-        scale_ceiling_solve(mr.opt.kceil) do fac
+        scale_ceiling_solve(mr.opt.kceil, one(eltype(attrs.pr.X))) do fac
             # `local`, so each solve holds its own model and the closure boxes no variable.
             local model = build_mean_risk_model(mr, attrs, rd, str_names; blocks = blocks,
                                                 fac = fac)
