@@ -1081,6 +1081,15 @@ end
             @test r32.sigma ≈
                   StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr), Float64.(X32)).sigma rtol = 1e-4
         end
+        # With a target of `Float32`, each test of an exact fit keeps the search in `Float32`.
+        shr32 = MinimumCovarianceDeterminantShrinkage(; tgt = Diagonal(ones(Float32, 4)),
+                                                      intensity = 0.2f0)
+        for test in (PivotShareTest(), DeviationRankTest())
+            r32 = StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr32,
+                                                            exact_fit_test = test), X32)
+            @test eltype(r32.d2) == Float32
+            @test eltype(r32.sigma) == Float32
+        end
     end
     @testset "The test of an exact fit covers the rounding of its scatter (#2832)" begin
         # Of the 120 days, 65 % lie on the hyperplane x4 = 0.3 x1 - 1.7 x2 + 0.05. The pivot

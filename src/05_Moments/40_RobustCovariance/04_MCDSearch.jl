@@ -778,7 +778,7 @@ end
 
 Returns the rows whose cross product is the scatter `D' * D / k`, shrunk by `reg`.
 
-The `nothing` method divides `D` by the root of `k`. The [`SubsetShrinkage`](@ref) method stacks the deviations times the root of ``(1 - \\rho) c / k`` on the Cholesky factor of the target times the root of ``\\rho``. The cross product is then the scatter of [`shrink_scatter!`](@ref).
+The `nothing` method divides `D` by the root of `k`. The [`SubsetShrinkage`](@ref) method stacks the deviations times the root of ``(1 - \\rho) c / k`` on the Cholesky factor of the target times the root of ``\\rho``. The cross product is then the scatter of [`shrink_scatter!`](@ref). Each factor takes the element type of `D`, so the rows of data of the type `Float32` and of a target of that type are of the type `Float32`.
 
 # Arguments
 
@@ -799,8 +799,10 @@ function scatter_rows(D::MatNum, k::Integer, ::Nothing)
     return D ./ sqrt(oftype(real(one(eltype(D))), k))
 end
 function scatter_rows(D::MatNum, k::Integer, reg::SubsetShrinkage)
-    return vcat(D .* sqrt((1 - reg.rho) * reg.c / k),
-                sqrt(reg.rho) .* LinearAlgebra.cholesky(reg.tgt).U)
+    # The factors take the type of the deviations, as `shrink_scatter!` writes into the scatter.
+    o = real(one(eltype(D)))
+    return vcat(D .* oftype(o, sqrt((1 - reg.rho) * reg.c / k)),
+                oftype(o, sqrt(reg.rho)) .* LinearAlgebra.cholesky(reg.tgt).U)
 end
 """
     exact_fit_spectrum(test::PivotShareTest, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}
