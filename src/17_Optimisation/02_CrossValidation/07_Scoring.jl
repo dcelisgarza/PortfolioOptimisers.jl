@@ -348,7 +348,7 @@ Orient the value `x` of the risk measure `r`, so that a higher value is better.
 
 # Returns
 
-  - `x`: `x` when [`bigger_is_better`](@ref) holds for `r`, and `-x` otherwise. The orientation is a trait of the type of `r`, so the compiler drops the branch.
+  - `x`: `x` when [`bigger_is_better`](@ref) holds for `r`, and [`zero_safe_neg`](@ref) of `x` otherwise. The orientation is a trait of the type of `r`, so the compiler drops the branch.
 
 # Related
 
@@ -356,7 +356,7 @@ Orient the value `x` of the risk measure `r`, so that a higher value is better.
   - [`oriented_member_score`](@ref)
 """
 function oriented_value(r::AbstractBaseRiskMeasure, x)
-    return bigger_is_better(r) ? x : -x
+    return bigger_is_better(r) ? x : zero_safe_neg(x)
 end
 """
     oriented_member_score(r::AbstractBaseRiskMeasure, X::VecNum; kwargs...)
