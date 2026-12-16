@@ -137,11 +137,28 @@ gives a blend whose distance from the sample mean is `abs(c) / (T * norm(mb))`, 
 bound as the target nears the sample mean. That estimate has no limit, so the `DomainError` stays,
 and its message names the rule.
 
-**A zero covariance gives the sample mean.** A constant series has a zero covariance, and the
-intensity of `JamesStein` and of `BayesStein` then has the limit zero under every target and every
-rule. Both methods return the sample mean there, before the `VolatilityWeighted` target and the
-Bayes-Stein intensity solve against the singular matrix. Before, the solve raised a
-`SingularException`.
+**An exactly zero covariance gives the sample mean.** At an exactly zero covariance, the intensity
+of `JamesStein` and of `BayesStein` has the limit zero under every target and every rule. Both
+methods return the sample mean there, before the `VolatilityWeighted` target and the Bayes-Stein
+intensity solve against the singular matrix. Before, the solve raised a `SingularException`. A
+constant series gives an exactly zero covariance only when the mean of each column is exact, as
+for a dyadic value. When a column mean rounds, as it can for `0.03`, the covariance holds entries of the
+order of the square of that rounding, so it is not zero, and the solve still raises.
+[#2869](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2869) holds that case.
+
+**The two targets that read the sample mean give it exactly when its entries are equal.** The test
+of a zero distance is exact, so the target must equal the sample mean exactly where it does so in
+exact arithmetic. `GrandMean` and `VolatilityWeighted` are means of the entries of the sample mean,
+and a rounded sum can miss a mean of equal entries by a unit in the last place. At one asset, the
+`VolatilityWeighted` quotient `(s * mu) / s` missed `mu` on about one sample in ten. `intensity =
+nothing` then returned a value of the order of `1e13` in place of its raise, and the gap guard of
+`BodnarOkhrinParolya` let a finite value through. Both targets now return the common entry when
+every entry of the sample mean is equal. That costs one pass over the means, which stops at the
+first unequal entry, and it moves no other result.
+
+**A zero numerator passes through the rule.** Where the numerator is zero, the raw intensity is
+zero at every distance, so the method passes zero to the rule, as it passes every other intensity.
+A user rule that maps zero to a value that is not finite therefore raises at a zero distance.
 
 **Cases 2 and 3 stay.** The `BodnarOkhrinParolya` coefficients have no clamp. When the target is a
 multiple of the sample mean, the coefficient of the sample mean tends to `-Inf`, and the estimate
@@ -150,4 +167,5 @@ condition of the estimator. The clipped weight of `SteinShrinkage` with `BodnarO
 returns one when the spanned part equals the factor mean, where every weight gives the same blend,
 as its `JamesStein` method does.
 
-Every non-degenerate result stays the same, bit for bit.
+Every non-degenerate result stays the same, bit for bit. A sample whose means are all equal can
+move by a unit in the last place, to the exact value.

@@ -2,6 +2,7 @@
     using Test, PortfolioOptimisers, DataFrames, TimeSeries, CSV, CovarianceEstimation,
           StableRNGs, StatsBase, Statistics, LinearAlgebra, SparseArrays, Distributions,
           FLoops
+    using Random: randperm
     rng = StableRNG(123456789)
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
                                            TimeArray(CSV.File(joinpath(@__DIR__,
@@ -2769,6 +2770,14 @@ end
 function Statistics.cov(ce::FixedMatrixCovariance, ::PortfolioOptimisers.MatNum; kwargs...)
     return ce.S
 end
+"""
+Maps a zero intensity to `NaN` and keeps every other intensity, so a test can see whether a
+shrinkage method passes a zero intensity through the rule in `intensity`.
+"""
+struct NaNAtZeroIntensity <: PortfolioOptimisers.AbstractShrunkExpectedReturnsIntensity end
+function PortfolioOptimisers.shrinkage_intensity(::NaNAtZeroIntensity, alpha::Number)
+    return iszero(alpha) ? oftype(alpha, NaN) : alpha
+end
 @testset "Windowed estimator family" begin
     using Test, PortfolioOptimisers, DataFrames, TimeSeries, CSV, StatsBase, Statistics
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
@@ -3681,7 +3690,6 @@ end
             # mean. The James-Stein intensity divides by `dot(mu - b, mu - b)`, so it is the
             # limit of the intensity under the rule that decides: a finite limit gives the
             # sample mean, and an infinite one has no limit, so the estimator raises.
-            using Random: randperm
             function js(X, rule = UnitIntervalIntensity(); tgt = GrandMean(), kwargs...)
                 return mean(ShrunkExpectedReturns(;
                                                   alg = JamesStein(; tgt = tgt,
@@ -3747,6 +3755,53 @@ end
                     @test bs(Xc, rule; tgt = tgt) == muc
                 end
             end
+            # A mean of equal entries is that entry, which the rounded sums of the two
+            # targets that read the sample mean can miss.
+            PO = PortfolioOptimisers
+            @test PO.target_mean(GrandMean(), fill(0.1, 1, 3), zeros(3, 3)) == fill(0.1, 3)
+            @test PO.target_mean(VolatilityWeighted(), fill(0.1, 1, 3),
+                                 Matrix(1.0I, 3, 3)) == fill(0.1, 3)
+            # At one asset, the weighted mean `(s * mu) / s` rounds on some samples. The
+            # target then missed the sample mean, so `intensity = nothing` returned a value
+            # of the order of 1e13 in place of the raise, and Bodnar-Okhrin-Parolya a finite
+            # value in place of the raise of its Cauchy-Schwarz gap. This is the twelfth draw.
+            X12 = let rng = StableRNG(1), X = zeros(30, 1)
+                for _ in 1:12
+                    X = randn(rng, 30, 1) ./ 100
+                end
+                X
+            end
+            mu12 = mean(X12; dims = 1)
+            @test PO.target_mean(VolatilityWeighted(), mu12, cov(me460.ce, X12)) ==
+                  vec(mu12)
+            err = try
+                js(X12, nothing; tgt = VolatilityWeighted())
+                nothing
+            catch e
+                e
+            end
+            @test err isa DomainError
+            @test occursin("no limit", err.msg)
+            @test js(X12; tgt = VolatilityWeighted()) == mu12
+            err = try
+                mean(ShrunkExpectedReturns(;
+                                           alg = BodnarOkhrinParolya(;
+                                                                     tgt = VolatilityWeighted())),
+                     X12)
+                nothing
+            catch e
+                e
+            end
+            @test err isa DomainError
+            @test occursin("Cauchy-Schwarz gap", err.msg)
+            # Where the numerator is zero, the zero intensity passes through the rule, as
+            # every other intensity does. A rule that maps it to `NaN` therefore raises.
+            Xg = Xe[:, 1:2]
+            ce2 = FixedMatrixCovariance(Matrix(1.0I, 2, 2))
+            @test_throws DomainError mean(ShrunkExpectedReturns(; ce = ce2,
+                                                                alg = JamesStein(;
+                                                                                 intensity = NaNAtZeroIntensity())),
+                                          Xg)
         end
     end
 end

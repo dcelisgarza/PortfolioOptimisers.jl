@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "c0769ddd3"
+commit = "74d890a61"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -118,7 +118,7 @@ commit = "c0769ddd3"
 "src/05_Moments/12_DetoneCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
 "src/05_Moments/13_ProcessedCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
 "src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { cyc = 9, cog = 14, arg = 6, macros = ["@propagatable"] }
-"src/05_Moments/15_ShrunkExpectedReturns.jl" = { cyc = 7, cog = 9, arg = 6, macros = ["@propagatable"] }
+"src/05_Moments/15_ShrunkExpectedReturns.jl" = { cyc = 7, cog = 8, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/18_Coskewness.jl" = { cyc = 6, cog = 5, arg = 6, macros = ["@propagatable"] }
