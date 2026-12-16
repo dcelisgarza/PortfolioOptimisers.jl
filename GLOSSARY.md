@@ -1128,7 +1128,7 @@ A binary of a solved mixed-integer model that its gate does not follow. A gate i
 *Avoid*: a numerical error of the solver. The solve is correct to the tolerance that the solver states.
 
 **Scale Ceiling Certificate**
-The check that the ceiling `k̄` of the scale `k` of a ratio in the return form cuts no better book. When the linear rows hold a book with no positive excess return, `k̄` is an estimate, and the big-M constant of each gate reads it. A book that the ceiling cuts has a risk of at least `k̄ R_min`, where `R_min` is the least risk of the relaxation of the rows, so a solve whose value is at or below that floor is the optimum with no ceiling. The field `kceil` of `JuMPOptimiser` names the action when the certificate fails: `RefuseScaleCeiling` fails the solve, and `RaiseScaleCeiling` solves again with the ceiling times the factor of the failure. `nothing`, the default, keeps the book and warns. Issue #2850.
+The check that the ceiling `k̄` of the scale `k` of a ratio in the return form cuts no better book. When the linear rows hold a book with no positive excess return, `k̄` is an estimate, and the big-M constant of each gate reads it. A book that the ceiling cuts has a risk of at least `k̄` times the least risk of the relaxation of the rows. A solve whose value is at or below that floor is then the optimum with no ceiling. The field `kceil` of `JuMPOptimiser` names the action when the certificate fails: `RefuseScaleCeiling` fails the solve, and `RaiseScaleCeiling` solves again with the ceiling times the factor of the failure. `nothing`, the default, keeps the book and warns. Issue #2850.
 *Avoid*: a bound on `k`. The certificate is sufficient and not necessary.
 
 ### 4.4 Constraints

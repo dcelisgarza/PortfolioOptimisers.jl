@@ -1,5 +1,5 @@
 ```@meta
-Description = "Migration: the positional constructor of JuMPOptimiser takes leak and kceil before cache, the big-M rows of a variable scale wait for the last row, a ratio reads its ceiling from the linear rows, a failed ceiling takes an action, and a solved model can check its gates."
+Description = "Migration: the big-M rows of a variable scale wait for the last row, the ceiling of k takes an action, and JuMPOptimiser takes leak and kceil before cache."
 ```
 
 # [The big-M rows of a variable scale wait for the last row](@id migration-next-big-m-rows-after-the-last-row)
