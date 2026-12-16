@@ -777,15 +777,13 @@ function mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDetermi
     # The scatter that the search factorises, so the two read one answer on an exact fit (#2827).
     C = scatter_factor(ce.exact_fit_test, shrink_scatter!(S, reg), D, length(idx) - !fixed,
                        reg)
+    f, ureg = mcd_fit_scale(rho, c, smp.tgt)
     if exact_fit_stop(exact, C)
-        ureg = isnothing(rho) ? c : SubsetShrinkage(rho, c, smp.tgt)
         return exact_fit_result(exact, ce, smp, idx, ureg, a, rho, raw)
     end
-    # With no shrinkage, the scatter of the fit is `c` times the scatter of the search.
-    f = isnothing(rho) ? c : one(c)
     d2 = squared_distances(smp.Y, m, S, C)
     d2 ./= f
-    leave_one_out!(d2, idx, something(reg, c), fixed)
+    leave_one_out!(d2, idx, ureg, fixed)
     # The type of the data and of the centre, which a target of another type does not change.
     T = promote_type(eltype(smp.X), eltype(smp.loc))
     mu, sigma = mcd_units(smp.scl, smp.loc, m, S, C, f, T)
@@ -793,6 +791,35 @@ function mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDetermi
     w[idx] .= one(eltype(w))
     return RobustCovarianceResult(mu, sigma, d2, w,
                                   robust_outliers(rho, d2, length(mu), ce.q), rho)
+end
+"""
+    mcd_fit_scale(rho::Nothing, c::Number, tgt::Option{<:MatNum}) -> Tuple{Number, Number}
+    mcd_fit_scale(rho::Number, c::Number, tgt::MatNum) -> Tuple{Number, SubsetShrinkage}
+
+Returns the factor of the scatter of [`mcd_fit`](@ref) over the scatter of the search, and the factor or the shrinkage of the scatter in the units of the data.
+
+With no shrinkage, the scatter of the fit is `c` times the scatter of the search, and the method of `nothing` returns `(c, c)`. With a shrinkage, the scatter of the search is the blend of [`shrink_scatter!`](@ref), which holds the factor `c`. The method of a number returns one and the [`SubsetShrinkage`](@ref) of the intensity `rho`, the factor `c` and the target `tgt`.
+
+# Arguments
+
+  - `rho`: The shrinkage intensity, or `nothing`.
+  - `c`: The factor of the scatter.
+  - `tgt`: The target of the shrinkage in the units of the data, or `nothing` with no shrinkage.
+
+# Returns
+
+  - `(f, reg)`: The factor of the scatter of the fit over the one of the search, and the factor `c` or the [`SubsetShrinkage`](@ref) that [`leave_one_out!`](@ref) and [`exact_fit_result`](@ref) read.
+
+# Related
+
+  - [`mcd_fit`](@ref)
+  - [`SubsetShrinkage`](@ref)
+"""
+function mcd_fit_scale(::Nothing, c::Number, ::Option{<:MatNum})
+    return c, c
+end
+function mcd_fit_scale(rho::Number, c::Number, tgt::MatNum)
+    return one(c), SubsetShrinkage(rho, c, tgt)
 end
 """
     mcd_units(scl::LinearAlgebra.Diagonal, loc::VecNum, m::VecNum, S::MatNum,

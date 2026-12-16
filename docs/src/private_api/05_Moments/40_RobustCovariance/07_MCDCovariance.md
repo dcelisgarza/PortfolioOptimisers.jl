@@ -13,6 +13,7 @@ PortfolioOptimisers.mcd_sample
 PortfolioOptimisers.mcd_pilot
 PortfolioOptimisers.subset_shrinkage
 PortfolioOptimisers.pooled_intensity
+PortfolioOptimisers.mcd_fit_scale
 PortfolioOptimisers.mcd_units
 PortfolioOptimisers.exact_fit_result
 PortfolioOptimisers.exact_fit_rank

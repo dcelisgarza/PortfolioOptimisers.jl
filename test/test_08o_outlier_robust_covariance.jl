@@ -1203,6 +1203,15 @@ end
                                                                                 rw = BisquareReweighting()),
                                                    Xb)
     end
+    @testset "The intensity of a fit gives its factor and its shrinkage" begin
+        # With no shrinkage, the scatter of the fit is `c` times the scatter of the search.
+        @test POR.mcd_fit_scale(nothing, 1.5, nothing) === (1.5, 1.5)
+        # With a shrinkage, the blend holds the factor, with the target in the units of the data.
+        T = Diagonal([2.0, 3.0])
+        f, reg = POR.mcd_fit_scale(0.25, 1.5, T)
+        @test f === 1.0
+        @test (reg.rho, reg.c, reg.tgt) === (0.25, 1.5, T)
+    end
     @testset "Outliers of any size" begin
         # A bad tick can be many orders of magnitude larger than a return.
         X = r_parity_sample(5, 300, 4, 0)
