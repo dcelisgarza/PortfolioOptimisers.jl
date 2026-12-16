@@ -457,7 +457,10 @@ function (alg::PrecisionBlend)(::Symbol, pr::AbstractPriorResult, w, ::Any, ctx)
         B += sum(abs2, transpose(W) * (view(G, :, j) - mu))
     end
     B /= size(G, 2)
-    m1 = K / effective_sample_size(pr, w)
+    # The counts take the type of the data, so a `Float32` fit keeps its type (#2397).
+    Te = effective_sample_size(pr, w)
+    Tf = promote_type(typeof(B), typeof(Te))
+    m1 = Tf(K) / Tf(Te)
     # The weight is read before the branch, so both arms have its type (#2866).
     lambda = one(B) - m1 / B
     return B > m1 ? lambda : zero(lambda)
@@ -590,8 +593,9 @@ function stein_spanned_shrinkage(::JamesStein, mu::VecNum, g::VecNum, ::MatNum, 
     d = mu - g
     dd = LinearAlgebra.dot(d, d)
     # The intensity is read before the exit, so the exit returns its type (#2866). A float
-    # division by a zero distance does not throw.
-    alpha = (sum(ev) - 2 * maximum(ev)) / (T * dd)
+    # division by a zero distance does not throw. At rank zero `ev` is empty, and the rule
+    # keeps the factor mean, as at every rank of two or less.
+    alpha = (sum(ev) - 2 * maximum(ev; init = zero(eltype(ev)))) / (T * dd)
     if iszero(dd)
         return one(alpha)
     end
@@ -612,7 +616,9 @@ function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W
     gap = u * v - sc^2
     # The weight is read before the exits, so each exit returns its type (#2866). A float
     # division by a zero gap does not throw.
-    alpha = ((u - K / (T - K)) * v - sc^2) / gap
+    # The counts take the type of the data, so a `Float32` fit keeps its type (#2397).
+    Tf = promote_type(typeof(u), typeof(T))
+    alpha = ((u - Tf(K) / Tf(T - K)) * v - sc^2) / gap
     # Where `g` is the mean, every weight gives the same blend, as under James-Stein (#2853).
     if mu == g
         return one(alpha)

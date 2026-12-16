@@ -1121,8 +1121,21 @@ end
     ev = ones(3)
     @test PO.stein_spanned_shrinkage(JamesStein(), [0.1, 0.2, 0.3], [0.1, 0.2, 0.3], W, ev,
                                      50) == 1
-    # Bodnar-Okhrin-Parolya needs more observations than the rank, and a target that is not a
-    # multiple of the mean.
+    # At rank zero no eigenvalue is kept, and James-Stein keeps the factor mean, as at every
+    # rank of two or less. A panel of zero returns gives a zero factor covariance, so a fit
+    # reaches that rank.
+    @test PO.stein_spanned_shrinkage(JamesStein(), zeros(2), zeros(2), zeros(2, 0),
+                                     Float64[], 50) == 1
+    @test PO.stein_spanned_shrinkage(JamesStein(), [0.1, 0.2], zeros(2), zeros(2, 0),
+                                     Float64[], 50) == 1
+    rdz = ReturnsResult(; nx = rd.nx, X = zeros(size(rd.X)), ts = rd.ts, pnl = rd.pnl)
+    pz = prior(CrossSectionalFactorPrior(; factors = factors, pe = EmpiricalPrior(),
+                                         rfe = rfe,
+                                         lambda = SteinShrinkage(; alg = JamesStein())),
+               rdz)
+    @test pz.rr.lambda == 1
+    # Bodnar-Okhrin-Parolya needs more observations than the rank, and a spanned part that is
+    # not zero in the metric of the factor covariance.
     @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
                                                         [0.1, 0.2, 0.3], [0.3, 0.1, 0.2], W,
                                                         ev, 3)
@@ -1153,16 +1166,18 @@ end
                                      ev, 50) == 0
     Wr = [1.0 0.3 0.0; 0.2 1.0 0.1; 0.0 0.4 1.0]
     murs = ((0.1, 0.7, -0.3), (0.03, -0.011, 0.0071), (1 / 3, 2 / 7, -5 / 11))
-    # The first case computes a gap below zero, so the loop pins the branch of a rounded gap:
-    # an exact test of a zero gap gives that case the weight one.
-    let mu3 = collect(murs[1]), zm = transpose(Wr) * mu3, zg = transpose(Wr) * (3.0 .* mu3)
-        @test dot(zm, zm) * dot(zg, zg) - dot(zm, zg)^2 < 0
-    end
-    for mr in murs, k in (3.0, 1 / 3, -0.7)
+    # Some of the cases compute a gap below zero, so the loop pins the branch of a rounded
+    # gap: an exact test of a zero gap gives those cases the weight one. The sign of each
+    # rounding comes from the BLAS kernel, so the test asks for one negative gap of the nine.
+    gaps = map(Iterators.product(murs, (3.0, 1 / 3, -0.7))) do (mr, k)
         mu3 = collect(mr)
         @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), mu3, k .* mu3, Wr, ev,
                                          50) == 0
+        zm = transpose(Wr) * mu3
+        zg = transpose(Wr) * (k .* mu3)
+        return dot(zm, zm) * dot(zg, zg) - dot(zm, zg)^2
     end
+    @test any(<(0), gaps)
     # Near a multiple, the weight is small: the limit is continuous.
     @test 0 <=
           PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
@@ -1198,8 +1213,9 @@ end
                                                         ev, 3)
     #=
     Each exit returns the type of the weight that the formula gives, for a `Float32` fit too
-    (review of #2296). `K / (T - K)` and `T * dd` widen a `Float32` fit at a `Float64` or an
-    `Int` sample size, so an exit in the type of the gap or of the distance gave a `Union`.
+    (review of #2296). `T * dd` widens a `Float32` fit at a `Float64` sample size, so an exit
+    in the type of the distance gave a `Union`. The counts of `K / (T - K)` take the type of
+    the data, so an `Int` sample size keeps a `Float32` weight (#2397).
     =#
     W32 = Float32.(W)
     ev32 = ones(Float32, 3)
@@ -1207,23 +1223,23 @@ end
     for (m, g) in ((m32, m32), (m32, 2 .* m32), (m32, Float32[0.3, 0.1, 0.2]),
                    (zeros(Float32, 3), m32))
         @test @inferred(PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), m, g, W32, ev32,
-                                                   50)) isa Float64
+                                                   50)) isa Float32
     end
     @test @inferred(PO.stein_spanned_shrinkage(JamesStein(), m32, m32, W32, ev32, 50.0)) ===
           1.0
-    # Both arms of the precision blend have one type: a far spanned part gives a weight, and a
-    # near one the zero.
+    # Both arms of the precision blend have the type of the fit: a far spanned part gives a
+    # weight, and a near one the zero.
     pr32 = PO.LowOrderPrior(; X = Float32.(randn(StableRNG(1), 40, 3)),
                             mu = Float32[0.01, 0.02, -0.01],
                             sigma = Matrix{Float32}(0.04I, 3, 3))
     lam32 = map((Float32[0.3, -0.2, 0.2], Float32[0.011, 0.02, -0.01])) do g
         cs32 = (; csfm = (; csr = (; f = zeros(Float32, 40, 3))), g = g)
-        return PrecisionBlend()(:lambda, pr32, nothing, nothing,
-                                CalibrationContext(; cs = cs32))
+        return @inferred(PrecisionBlend()(:lambda, pr32, nothing, nothing,
+                                          CalibrationContext(; cs = cs32)))
     end
     @test lam32[1] > 0
     @test iszero(lam32[2])
-    @test typeof(lam32[1]) === typeof(lam32[2])
+    @test lam32 isa NTuple{2, Float32}
 end
 
 @testset "Cross-sectional calibration rules: each Stein intensity equals the library's" begin

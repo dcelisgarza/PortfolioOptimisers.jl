@@ -112,11 +112,11 @@ three degenerate samples.
 
 ## Amendment (2026-12-16)
 
-[#2853](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2853) changes case 1. The
-guard raised because the blend was `Inf - Inf`. Since the intensity rules of
+[#2853](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2853) changes case 1. The guard
+raised because the blend was `Inf - Inf`. Since the intensity rules of
 [#1784](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1784) landed, the field
-`intensity` of `JamesStein` maps the raw intensity, and the default `UnitIntervalIntensity` clamps it
-into `[0, 1]`. When the target equals the sample mean, the blend `mu + alpha * (b - mu)` is the
+`intensity` of `JamesStein` maps the raw intensity, and the default `UnitIntervalIntensity` clamps
+it into `[0, 1]`. When the target equals the sample mean, the blend `mu + alpha * (b - mu)` is the
 sample mean for every finite `alpha`, so the case has an answer whenever the rule gives a finite
 intensity.
 
@@ -133,16 +133,16 @@ The method passes that limit through the rule:
 
 A finite limit gives the sample mean, and the estimate is continuous there, because the distance of
 the blend from the sample mean is `abs(alpha)` times the distance of the target. An infinite limit
-gives a blend whose distance from the sample mean is `abs(c) / (T * norm(mb))`, which grows without a
-bound as the target nears the sample mean. That estimate has no limit, so the `DomainError` stays,
+gives a blend whose distance from the sample mean is `abs(c) / (T * norm(mb))`, which grows without
+a bound as the target nears the sample mean. That estimate has no limit, so the `DomainError` stays,
 and its message names the rule.
 
 **An exactly zero covariance gives the sample mean.** At an exactly zero covariance, the intensity
 of `JamesStein` and of `BayesStein` has the limit zero under every target and every rule. Both
 methods return the sample mean there, before the `VolatilityWeighted` target and the Bayes-Stein
 intensity solve against the singular matrix. Before, the solve raised a `SingularException`. A
-constant series gives an exactly zero covariance only when the mean of each column is exact, as
-for a dyadic value. When a column mean rounds, as it can for `0.03`, the covariance holds entries of the
+constant series gives an exactly zero covariance only when the mean of each column is exact, as for
+a dyadic value. When a column mean rounds, as it can for `0.03`, the covariance holds entries of the
 order of the square of that rounding, so it is not zero, and the solve still raises.
 [#2869](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2869) holds that case.
 
@@ -155,9 +155,9 @@ nothing` then returned a value of the order of `1e13` in place of its raise, and
 `BodnarOkhrinParolya` let a finite value through. Equal means of several assets, as for identical
 columns, missed it under `GrandMean` too: `mean(fill(0.1, 3))` is `0.10000000000000002`. There
 `intensity = nothing` returned a large value, and `BodnarOkhrinParolya` with `GrandMean` a finite
-one, in place of the raise. Both targets now return the common entry when
-every entry of the sample mean is equal. That costs one pass over the means, which stops at the
-first unequal entry, and it moves no other result.
+one, in place of the raise. Both targets now return the common entry when every entry of the sample
+mean is equal. That costs one pass over the means, which stops at the first unequal entry, and it
+moves no other result.
 
 **A zero numerator passes through the rule.** Where the numerator is zero, the raw intensity is
 zero at every distance, so the method passes zero to the rule, as it passes every other intensity.
@@ -174,8 +174,8 @@ covariance of rank two or more, another multiple gives the weight zero: the gap 
 and the numerator tends to `-K v / (T - K)`, so the clipped weight tends to zero from every
 direction. A factor mean that is zero in the metric of the factor covariance, `W' mu == 0`, gives
 the gap zero, and a spanned part that is not zero in that metric gets the weight zero by the same
-limit. A gap that rounds below
-zero takes the same weight, because the gap is never negative in exact arithmetic. Before, such a gap gave the weight one. At rank one, every spanned part is a
+limit. A gap that rounds below zero takes the same weight, because the gap is never negative in
+exact arithmetic. Before, such a gap gave the weight one. At rank one, every spanned part is a
 multiple of the factor mean, so no fit near it has a weight, and the rule raises a cause of its own,
 which the prior reads to return the `NaN` estimate. A spanned part of zero keeps its raise
 ([#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865)).

@@ -3808,6 +3808,11 @@ end
                                                                 alg = BodnarOkhrinParolya()),
                                           X3)
             @test js(X3) == mu3
+            # The counts of `N / (T - N)` take the type of the data, so a `Float32` sample
+            # keeps its type (#2397).
+            X32 = Float32.(0.01 .* randn(StableRNG(11), 60, 4))
+            @test @inferred(mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya()), X32)) isa
+                  Matrix{Float32}
             # Where the numerator is zero, the zero intensity passes through the rule, as
             # every other intensity does. A rule that maps it to `NaN` therefore raises.
             Xg = Xe[:, 1:2]

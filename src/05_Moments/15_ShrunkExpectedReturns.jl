@@ -1119,7 +1119,9 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     @argcheck(!iszero(gap),
               DomainError(gap,
                           "the Bodnar-Okhrin-Parolya coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is exactly zero because the $(nameof(typeof(me.alg.tgt))) target is a multiple of the sample mean. Every vector is such a multiple at N == 1, got N = $N"))
-    alpha = (u - N / (T - N)) * v - w^2
+    # The counts take the type of the data, so a `Float32` sample keeps its type (#2397).
+    Tf = promote_type(typeof(u), typeof(T))
+    alpha = (u - Tf(N) / Tf(T - N)) * v - w^2
     alpha /= gap
     beta = (one(alpha) - alpha) * w / v
     return alpha * mu + beta * b
