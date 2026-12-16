@@ -797,7 +797,8 @@ The form has these limits.
 
   - ``N \\bar{\\lambda}`` is the trace of the covariance matrix. Thus ``N \\bar{\\lambda} \\leq 2 \\lambda_{\\max}`` when ``N \\leq 2``. For any ``N``, it also holds when the largest eigenvalue is at least half of the trace, as with one dominant factor. The intensity ``\\alpha`` is then not positive.
   - Under that condition, [`UnitIntervalIntensity`](@ref) and [`NonNegativeIntensity`](@ref) return the sample mean. Under `intensity = nothing`, the blend moves away from the target. Theorem 1 of [bock1975](@cite) gives the same condition, ``\\mathrm{tr}(\\mathbf{D}) \\leq 2 d_L``. Under it, the only minimax estimator of its class is the sample mean.
-  - The denominator is zero when the target is equal to the sample mean. [`GrandMean`](@ref) and [`VolatilityWeighted`](@ref) are both equal to the sample mean at ``N = 1``, so a one-asset sample raises a `DomainError` under either of them. [`MeanSquaredError`](@ref) does not read the sample mean, so it stays finite there.
+  - The denominator is zero when the target is equal to the sample mean. [`GrandMean`](@ref) and [`VolatilityWeighted`](@ref) are both equal to the sample mean at ``N = 1``. [`MeanSquaredError`](@ref) does not read the sample mean. The blend is then the sample mean for every finite ``\\alpha^{\\prime}``. The method takes the limit of ``\\alpha`` as the distance tends to zero. It is ``\\operatorname{sign}(N \\bar{\\lambda} - 2 \\lambda_{\\max}) \\infty``, or zero when the numerator is zero. It returns the sample mean when the member in `intensity` maps that limit to a finite value. [`UnitIntervalIntensity`](@ref) always does. [`NonNegativeIntensity`](@ref) does when the numerator is not positive, as at one asset. `intensity = nothing` does when the numerator is zero. Otherwise the blend has no limit, because its distance from the sample mean grows without a bound as the target nears it. The method then raises a `DomainError`.
+  - A zero covariance matrix, as of a constant series, gives the intensity the limit zero, so the method returns the sample mean.
 
 Equation 6 of [james1961](@cite) shrinks a normal mean with an identity covariance matrix toward the origin by the factor ``1 - (N - 2) / \\lVert \\boldsymbol{x} \\rVert_2^2``. It does not clamp the factor. Theorem 2 of [bock1975](@cite) extends the minimax property to a known covariance matrix ``\\mathbf{D}`` that is not the identity, for ``N > 2`` and ``\\mathrm{tr}(\\mathbf{D}) \\geq 2 d_L``. The factor is ``1 - c / (\\boldsymbol{x}^\\intercal \\mathbf{D}^{-1} \\boldsymbol{x})``, with ``0 \\leq c \\leq 2 (\\mathrm{tr}(\\mathbf{D}) / d_L - 2)``, where ``d_L`` is the largest eigenvalue of ``\\mathbf{D}``.
 
@@ -814,13 +815,14 @@ The theorem prints the upper bound ``2 \\mathrm{tr}(\\mathbf{\\Sigma}) / \\lambd
 # Algorithm
 
  1. Compute the sample expected returns `mu` with `me.me`.
- 2. Compute the covariance matrix `sigma` with `me.ce`. When it holds a non-finite entry, return `NaN` at every asset. The intensity reads every entry of `sigma`, and the covariance of one row is `NaN`.
+ 2. Compute the covariance matrix `sigma` with `me.ce`. When it holds a non-finite entry, return `NaN` at every asset. The intensity reads every entry of `sigma`, and the covariance of one row is `NaN`. When it is zero, return `mu`.
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
  4. Compute the shrinkage target `b` with [`target_mean`](@ref). Transpose it into a row when `dims` is `1`.
  5. Compute the eigenvalues `evals` of `sigma`.
  6. Subtract `b` from `mu` as `mb`. Compute the intensity `alpha` from `evals`, `mb`, `N` and `T`.
  7. Pass `alpha` through [`shrinkage_intensity`](@ref) with the member in `me.alg.intensity`.
- 8. Return the blend `(1 - alpha) * mu + alpha * b`.
+ 8. When `mb` is zero, set `alpha` to zero if the numerator is zero, and raise a `DomainError` if `alpha` is not finite.
+ 9. Return the blend `(1 - alpha) * mu + alpha * b`.
 
 # Arguments
 
@@ -838,7 +840,7 @@ The theorem prints the upper bound ``2 \\mathrm{tr}(\\mathbf{\\Sigma}) / \\lambd
 
 # Validation
 
-  - `!iszero(dot(mu - b, mu - b))`. The [`JamesStein`](@ref) intensity divides by this value. It is exactly zero when the target is equal to the sample mean. [`GrandMean`](@ref) and [`VolatilityWeighted`](@ref) are both equal to the sample mean at ``N = 1``. The other two overloads state their own checks.
+  - When `dot(mu - b, mu - b)` is zero, `intensity` maps the limit of the [`JamesStein`](@ref) intensity to a finite value. The limit is infinite unless the numerator is zero, so `intensity = nothing`, and [`NonNegativeIntensity`](@ref) with a positive numerator, raise a `DomainError` there. The default [`UnitIntervalIntensity`](@ref) never raises. The other two overloads state their own checks.
 
 # Returns
 
@@ -871,6 +873,11 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:JamesStein}, 
     if !all(isfinite, sigma)
         return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
     end
+    # A zero covariance, as of a constant series, gives every intensity the limit zero, before
+    # the `VolatilityWeighted` target solves against it (#2853).
+    if iszero(sigma)
+        return convert.(promote_type(eltype(mu), eltype(sigma)), mu)
+    end
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
     Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
@@ -884,11 +891,17 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:JamesStein}, 
     evals = LinearAlgebra.eigvals(sigma)
     mb = mu - b
     mb2 = LinearAlgebra.dot(mb, mb)
-    @argcheck(!iszero(mb2),
-              DomainError(mb2,
-                          "the James-Stein intensity divides by `dot(mu - b, mu - b)`, which is exactly zero because the $(nameof(typeof(me.alg.tgt))) target equals the sample mean. GrandMean and VolatilityWeighted both reduce to the sample mean at N == 1, got N = $N"))
-    alpha = (N * Statistics.mean(evals) - 2 * maximum(evals)) / mb2 / T
-    alpha = shrinkage_intensity(me.alg.intensity, alpha)
+    c = N * Statistics.mean(evals) - 2 * maximum(evals)
+    alpha = shrinkage_intensity(me.alg.intensity, c / mb2 / T)
+    # A target equal to the sample mean gives the sample mean under every finite intensity.
+    # `c / 0` is the limit of the intensity, `sign(c) * Inf`, and a zero `c` gives zero at every
+    # distance. An infinite limit after the rule leaves the blend with no limit (#2853).
+    if iszero(mb2)
+        alpha = iszero(c) ? zero(alpha) : alpha
+        @argcheck(isfinite(alpha),
+                  DomainError(alpha,
+                              "the James-Stein intensity divides by `dot(mu - b, mu - b)`, which is exactly zero because the $(nameof(typeof(me.alg.tgt))) target equals the sample mean. The rule in `intensity` keeps the limit of the intensity there, $alpha, so the estimate has no limit. GrandMean and VolatilityWeighted both reduce to the sample mean at N == 1, got N = $N. State `intensity = UnitIntervalIntensity()`, which gives the sample mean"))
+    end
     return (one(alpha) - alpha) * mu + alpha * b
 end
 """
@@ -920,6 +933,7 @@ Where:
 The form has these properties.
 
   - The quadratic form is non-negative when ``\\hat{\\mathbf{\\Sigma}}`` is positive definite, so ``\\alpha`` then lies in ``(0, 1]``. Of the three algorithms, only this one gives a convex weight without a clamp. It returns the target exactly when the quadratic form is zero.
+  - A constant series has a zero covariance matrix. The quadratic form then grows without a bound, unless the target is equal to the sample mean. Then ``\\alpha`` has the limit zero, and the method returns the sample mean without the solve.
   - When a covariance estimator returns an indefinite matrix, ``\\alpha`` can lie outside ``(0, 1]``. The member in `intensity` then sets the interval, as for [`JamesStein`](@ref). Under the default [`UnitIntervalIntensity`](@ref), the blend stays on the segment.
   - The quadratic form uses the inverse of the covariance matrix that `me.ce` returns. Equation 18 of [jorion1986](@cite) puts the bias-corrected matrix ``\\bar{\\mathbf{\\Sigma}} = \\frac{T-1}{T-N-2} \\mathbf{S}`` in the quadratic form. ``\\mathbf{S}`` is the sample covariance matrix that divides by ``T - 1``.
   - Equation 3.44 of [cajas2025](@cite) writes the factor ``\\frac{T-1}{T-N-1}`` instead. This method uses ``\\hat{\\mathbf{\\Sigma}}`` and applies neither factor. Both factors are more than one. Each of them makes ``\\alpha`` larger when it multiplies the matrix.
@@ -929,7 +943,7 @@ Equation 17 of [jorion1986](@cite) is this intensity. Equation 14 of that work g
 # Algorithm
 
  1. Compute the sample expected returns `mu` with `me.me`.
- 2. Compute the covariance matrix `sigma` with `me.ce`. When it holds a non-finite entry, return `NaN` at every asset, as the James-Stein form does.
+ 2. Compute the covariance matrix `sigma` with `me.ce`. When it holds a non-finite entry, return `NaN` at every asset, as the James-Stein form does. When it is zero, return `mu`, as the James-Stein form does.
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
  5. Compute the shrinkage target `b`. Transpose it into a row when `dims` is `1`.
@@ -956,6 +970,11 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BayesStein}, 
     # As in the James-Stein form, a non-finite covariance gives the `NaN` mean (#2607).
     if !all(isfinite, sigma)
         return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
+    end
+    # As in the James-Stein form, a zero covariance gives the sample mean before the solve.
+    # The quadratic form grows without a bound, so the intensity has the limit zero (#2853).
+    if iszero(sigma)
+        return convert.(promote_type(eltype(mu), eltype(sigma)), mu)
     end
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).

@@ -109,3 +109,45 @@ three degenerate samples.
   turns the three `NaN` and `Inf` assertions into `@test_throws DomainError`, pins that the
   one-asset `BodnarOkhrinParolya` raise is the gap guard rather than the shape guard, and adds the
   `T < N` case that returned a finite coefficient of the wrong sign.
+
+## Amendment (2026-12-16)
+
+[#2853](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2853) changes case 1. The
+guard raised because the blend was `Inf - Inf`. Since the intensity rules of
+[#1784](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1784) landed, the field
+`intensity` of `JamesStein` maps the raw intensity, and the default `UnitIntervalIntensity` clamps it
+into `[0, 1]`. When the target equals the sample mean, the blend `mu + alpha * (b - mu)` is the
+sample mean for every finite `alpha`, so the case has an answer whenever the rule gives a finite
+intensity.
+
+**The intensity at a zero distance is the limit of the rule.** Write `c` for the numerator
+`N * mean(evals) - 2 * maximum(evals)`. The raw intensity `c / (T * dot(mb, mb))` tends to
+`sign(c) * Inf` as the distance tends to zero, and it is zero at every distance when `c` is zero.
+The method passes that limit through the rule:
+
+| Rule | `c < 0` (one asset) | `c == 0` | `c > 0` |
+| --- | --- | --- | --- |
+| `UnitIntervalIntensity` | the sample mean | the sample mean | the sample mean |
+| `NonNegativeIntensity` | the sample mean | the sample mean | `DomainError` |
+| `nothing` | `DomainError` | the sample mean | `DomainError` |
+
+A finite limit gives the sample mean, and the estimate is continuous there, because the distance of
+the blend from the sample mean is `abs(alpha)` times the distance of the target. An infinite limit
+gives a blend whose distance from the sample mean is `abs(c) / (T * norm(mb))`, which grows without a
+bound as the target nears the sample mean. That estimate has no limit, so the `DomainError` stays,
+and its message names the rule.
+
+**A zero covariance gives the sample mean.** A constant series has a zero covariance, and the
+intensity of `JamesStein` and of `BayesStein` then has the limit zero under every target and every
+rule. Both methods return the sample mean there, before the `VolatilityWeighted` target and the
+Bayes-Stein intensity solve against the singular matrix. Before, the solve raised a
+`SingularException`.
+
+**Cases 2 and 3 stay.** The `BodnarOkhrinParolya` coefficients have no clamp. When the target is a
+multiple of the sample mean, the coefficient of the sample mean tends to `-Inf`, and the estimate
+grows without a bound as the gap closes, so the gap guard keeps its raise. `T > N` is the published
+condition of the estimator. The clipped weight of `SteinShrinkage` with `BodnarOkhrinParolya`
+returns one when the spanned part equals the factor mean, where every weight gives the same blend,
+as its `JamesStein` method does.
+
+Every non-degenerate result stays the same, bit for bit.

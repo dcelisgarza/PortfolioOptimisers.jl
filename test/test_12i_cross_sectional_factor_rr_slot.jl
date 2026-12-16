@@ -1111,6 +1111,17 @@ end
     @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
                                                         [0.1, 0.2, 0.3], zeros(3), W, ev,
                                                         50)
+    # Where `g` is the mean, the gap is zero, but every weight is the same blend, as under
+    # James-Stein (#2853). Another multiple of the mean still raises.
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
+                                     [0.1, 0.2, 0.3], W, ev, 50) == 1
+    @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
+                                                        [0.1, 0.2, 0.3], [0.2, 0.4, 0.6], W,
+                                                        ev, 50)
+    # The `T > K` guard reads the sample size alone, so it still fires where `g` is the mean.
+    @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
+                                                        [0.1, 0.2, 0.3], [0.1, 0.2, 0.3], W,
+                                                        ev, 3)
 end
 
 @testset "Cross-sectional calibration rules: each Stein intensity equals the library's" begin

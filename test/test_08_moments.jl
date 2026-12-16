@@ -3619,13 +3619,9 @@ end
             # `Inf` into a `DomainError`. Each case names the guard that raises it.
             #
             # One asset. `GrandMean` and `VolatilityWeighted` both reduce to the sample
-            # mean, so the James-Stein denominator is exactly zero.
+            # mean, so the James-Stein denominator is exactly zero. #2853 gives the sample
+            # mean under a rule that bounds the intensity; the testset below holds the cases.
             X1 = X460[:, 1:1]
-            @test_throws DomainError mean(ShrunkExpectedReturns(; alg = JamesStein()), X1)
-            @test_throws DomainError mean(ShrunkExpectedReturns(;
-                                                                alg = JamesStein(;
-                                                                                 tgt = VolatilityWeighted())),
-                                          X1)
             # `MeanSquaredError` never reads the sample mean, so it stays finite there.
             @test all(isfinite,
                       mean(ShrunkExpectedReturns(;
@@ -3677,6 +3673,79 @@ end
                                                                     alg = BodnarOkhrinParolya(;
                                                                                               tgt = tgt)),
                                               X2)
+            end
+        end
+
+        @testset "a target equal to the sample mean gives the sample mean (#2853)" begin
+            # When the target equals the sample mean, every finite intensity gives the sample
+            # mean. The James-Stein intensity divides by `dot(mu - b, mu - b)`, so it is the
+            # limit of the intensity under the rule that decides: a finite limit gives the
+            # sample mean, and an infinite one has no limit, so the estimator raises.
+            using Random: randperm
+            function js(X, rule = UnitIntervalIntensity(); tgt = GrandMean(), kwargs...)
+                return mean(ShrunkExpectedReturns(;
+                                                  alg = JamesStein(; tgt = tgt,
+                                                                   intensity = rule)), X;
+                            kwargs...)
+            end
+            function bs(X, rule = UnitIntervalIntensity(); tgt = GrandMean())
+                return mean(ShrunkExpectedReturns(;
+                                                  alg = BayesStein(; tgt = tgt,
+                                                                   intensity = rule)), X)
+            end
+            # One asset. The trace is less than twice the largest eigenvalue, so the raw
+            # intensity is `-Inf`, and both rules that clamp it from below give zero.
+            X1 = X460[:, 1:1]
+            mu1 = mean(X1; dims = 1)
+            for tgt in (GrandMean(), VolatilityWeighted())
+                for rule in (UnitIntervalIntensity(), NonNegativeIntensity())
+                    @test js(X1, rule; tgt = tgt) == mu1
+                end
+                @test js(permutedims(X1); tgt = tgt, dims = 2) == permutedims(mu1)
+                # `intensity = nothing` keeps `-Inf`, whose blend has no limit.
+                err = try
+                    js(X1, nothing; tgt = tgt)
+                    nothing
+                catch e
+                    e
+                end
+                @test err isa DomainError
+                @test occursin("no limit", err.msg)
+            end
+            # Five assets of equal means. Each column permutes the same dyadic values, so
+            # each mean is exactly 1/4. The trace is more than twice the largest eigenvalue,
+            # so the raw intensity is `+Inf`: the unit interval clamps it to one, and the two
+            # rules that keep it above one have no limit.
+            v = ((1:40) .- 41 / 2) ./ 512 .+ 1 / 4
+            rng = StableRNG(2853)
+            Xe = reduce(hcat, [v[randperm(rng, 40)] for _ in 1:5])
+            mue = mean(Xe; dims = 1)
+            @test all(==(1 / 4), mue)
+            ev = eigvals(Symmetric(cov(me460.ce, Xe; dims = 1)))
+            @test sum(ev) > 2 * maximum(ev)
+            @test js(Xe) == mue
+            for rule in (NonNegativeIntensity(), nothing)
+                @test_throws DomainError js(Xe, rule)
+            end
+            # A covariance whose trace is twice its largest eigenvalue gives a zero
+            # intensity at every other distance, so its limit is zero under every rule.
+            for rule in (UnitIntervalIntensity(), NonNegativeIntensity(), nothing)
+                @test mean(ShrunkExpectedReturns(;
+                                                 ce = FixedMatrixCovariance(Matrix(1.0I, 2,
+                                                                                   2)),
+                                                 alg = JamesStein(; intensity = rule)),
+                           Xe[:, 1:2]) == mue[:, 1:2]
+            end
+            # A constant series has a zero covariance. Every intensity of either algorithm
+            # then has the limit zero, so the estimate is the sample mean under every target.
+            for Xc in (fill(1 / 4, 40, 1), repeat([1 / 4 1 / 2 1 / 8], 40))
+                muc = mean(Xc; dims = 1)
+                for rule in (UnitIntervalIntensity(), NonNegativeIntensity(), nothing),
+                    tgt in tgts460
+
+                    @test js(Xc, rule; tgt = tgt) == muc
+                    @test bs(Xc, rule; tgt = tgt) == muc
+                end
             end
         end
     end

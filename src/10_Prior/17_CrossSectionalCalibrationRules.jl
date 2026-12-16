@@ -563,7 +563,8 @@ Return the weight of the factor mean that the shrinkage intensity of `alg` gives
 
   - [`JamesStein`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one.
   - [`BodnarOkhrinParolya`](@ref): `T > K`, with `K` the rank of the factor covariance. Raises a `DomainError`.
-  - [`BodnarOkhrinParolya`](@ref): `u v - s^2` is not zero, which fails when `g` is a multiple of `mu`, and so when `g` is zero. Raises a `DomainError`.
+  - [`BodnarOkhrinParolya`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one.
+  - [`BodnarOkhrinParolya`](@ref): `u v - s^2` is not zero, which fails when `g` is another multiple of `mu`, and so when `g` is zero. Raises a `DomainError`. Each weight then gives another blend, and the formula gives none of them.
 
 # Returns
 
@@ -603,6 +604,10 @@ function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W
     v = LinearAlgebra.dot(zg, zg)
     sc = LinearAlgebra.dot(zm, zg)
     gap = u * v - sc^2
+    # Where `g` is the mean, every weight gives the same blend, as under James-Stein (#2853).
+    if mu == g
+        return one(gap)
+    end
     @argcheck(!iszero(gap),
               DomainError(gap,
                           "the Bodnar-Okhrin-Parolya weight divides by the Cauchy-Schwarz gap `u * v - s^2`, which is exactly zero because the spanned part of the Return Forecast is a multiple of the factor mean. A prior with no Return Forecast Estimator has a spanned part of zero, which is such a multiple. State a Return Forecast Estimator, or take BayesStein or JamesStein in `alg`."))
