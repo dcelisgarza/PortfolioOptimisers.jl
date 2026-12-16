@@ -9,3 +9,7 @@ The consistency factor of a `MinimumCovarianceDeterminant` reads the number of a
 ## [Calls that now raise](@id migration-next-mcd-fit-consistency-fraction-raises)
 
 - **`PortfolioOptimisers.mcd_fit(ce, smp, idx, c, rho, ...)`** raises a `MethodError`. The fraction `a` of the factor `c` comes after `c`: `mcd_fit(ce, smp, idx, c, a, rho, exact, raw)`. Pass `h / n` with the factor of the raw fit, and `1` with a factor of one.
+
+## [A call that now gives another fit](@id migration-next-mcd-fit-consistency-fraction-moves)
+
+- **`PortfolioOptimisers.mcd_fit(ce, smp, idx, c, rho, nothing)`**, with a number `rho` and no rule, does not raise. It reads `rho` as the fraction `a`, and `nothing` as the intensity, so it fits with no shrinkage. Add the fraction: `mcd_fit(ce, smp, idx, c, a, rho, nothing)`.
