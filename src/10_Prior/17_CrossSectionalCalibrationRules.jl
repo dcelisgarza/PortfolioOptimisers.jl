@@ -563,8 +563,10 @@ Return the weight of the factor mean that the shrinkage intensity of `alg` gives
 
   - [`JamesStein`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one.
   - [`BodnarOkhrinParolya`](@ref): `T > K`, with `K` the rank of the factor covariance. Raises a `DomainError`.
-  - [`BodnarOkhrinParolya`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one.
-  - [`BodnarOkhrinParolya`](@ref): `u v - s^2` is not zero, which fails when `g` is another multiple of `mu`, and so when `g` is zero. Raises a `DomainError`. Each weight then gives another blend, and the formula gives none of them.
+  - [`BodnarOkhrinParolya`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one. This holds at every `K`.
+  - [`BodnarOkhrinParolya`](@ref): `K >= 2`. At `K = 1`, every `g` is a multiple of `mu`, so the Cauchy-Schwarz gap `u v - s^2` is zero for every forecast, and no fit near it has a weight. Raises a `DomainError`.
+  - [`BodnarOkhrinParolya`](@ref): `v`, the square of the whitened norm of `g`, is not zero, which fails when `g` is zero. Raises a `DomainError`.
+  - [`BodnarOkhrinParolya`](@ref): when `g` is another multiple of `mu`, the gap is zero, and the function returns zero. Near such a `g`, the gap is small and positive, and the numerator is near `-K v / (T - K)`, which is negative. So the clipped weight tends to zero from every direction. The gap is never negative in exact arithmetic, so the function reads a negative gap as the rounding of a zero gap, and returns zero too.
 
 # Returns
 
@@ -593,11 +595,11 @@ function stein_spanned_shrinkage(::JamesStein, mu::VecNum, g::VecNum, ::MatNum, 
 end
 function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W::MatNum,
                                  ::VecNum, T::Number)
-    K = size(W, 2)
-    msg = stein_rows_message(T, K)
+    msg = stein_rows_message(T, mu, g, W)
     if !isnothing(msg)
-        throw(DomainError((T, K), msg))
+        throw(DomainError((T, size(W, 2)), msg))
     end
+    K = size(W, 2)
     zm = transpose(W) * mu
     zg = transpose(W) * g
     u = LinearAlgebra.dot(zm, zm)
@@ -608,9 +610,16 @@ function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W
     if mu == g
         return one(gap)
     end
-    @argcheck(!iszero(gap),
+    @argcheck(!iszero(v),
               DomainError(gap,
                           "the Bodnar-Okhrin-Parolya weight divides by the Cauchy-Schwarz gap `u * v - s^2`, which is exactly zero because the spanned part of the Return Forecast is a multiple of the factor mean. A prior with no Return Forecast Estimator has a spanned part of zero, which is such a multiple. State a Return Forecast Estimator, or take BayesStein or JamesStein in `alg`."))
+    # Where `g` is another multiple of the mean, the gap closes to zero from above, and the
+    # numerator tends to `-K * v / (T - K)`, so the clipped weight tends to zero from every
+    # direction (ruled on #2866). The gap is never negative in exact arithmetic, so a negative
+    # gap is the rounding of such a multiple, and it takes the same limit.
+    if gap <= zero(gap)
+        return zero(gap)
+    end
     alpha = ((u - K / (T - K)) * v - sc^2) / gap
     return clamp(alpha, zero(alpha), one(alpha))
 end
@@ -656,16 +665,18 @@ function (alg::SteinShrinkage)(::Symbol, pr::AbstractPriorResult, w, ::Any, ctx)
                                    effective_sample_size(pr, w))
 end
 """
-    stein_rows_message(T::Number, K::Integer) -> Option{String}
+    stein_rows_message(T::Number, mu::VecNum, g::VecNum, W::MatNum) -> Option{String}
 
-Return the cause when the effective sample size `T` is too small for the [`BodnarOkhrinParolya`](@ref) weight of a [`SteinShrinkage`](@ref), and `nothing` otherwise.
+Return the cause when the effective sample size `T` or the rank of the factor covariance is too small for the [`BodnarOkhrinParolya`](@ref) weight of a [`SteinShrinkage`](@ref), and `nothing` otherwise.
 
-The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covariance of the estimated factors. The term is undefined at ``T = K`` and negative below it, so the weight needs ``T > K``. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
+The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covariance of the estimated factors. The term is undefined at ``T = K`` and negative below it, so the weight needs ``T > K``. The weight also needs ``K \\geq 2``. At ``K = 1``, every `g` is a multiple of `mu`, so the Cauchy-Schwarz gap of the weight is zero for every forecast. The function gives no rank cause when `mu == g`, where every weight gives the same blend, or when `W' g` is zero, where [`stein_spanned_shrinkage`](@ref) raises its own cause. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
 
 # Arguments
 
   - `T`: The effective sample size.
-  - `K`: The rank of the factor covariance.
+  - `mu`: The factor mean of the estimated factors.
+  - `g`: The spanned coefficients.
+  - `W`: The whitening matrix of [`spanned_shrinkage_moments`](@ref). Its number of columns is the rank `K` of the factor covariance.
 
 # Returns
 
@@ -676,12 +687,17 @@ The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covarianc
   - [`stein_spanned_shrinkage`](@ref)
   - [`calibration_rows_message`](@ref)
 """
-function stein_rows_message(T::Number, K::Integer)
-    return if T > K
-        nothing
-    else
-        "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K. Give more observations or flatter observation weights, or take BayesStein or JamesStein in `alg`"
+function stein_rows_message(T::Number, mu::VecNum, g::VecNum, W::MatNum)
+    K = size(W, 2)
+    if !(T > K)
+        return "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K. Give more observations or flatter observation weights, or take BayesStein or JamesStein in `alg`"
     end
+    # At one factor every `g` is a multiple of the mean, so the gap is zero for every forecast
+    # (ruled on #2866). The mean itself gives the weight one, and a zero `W' g` is #2865.
+    if isone(K) && mu != g && !iszero(LinearAlgebra.dot(view(W, :, 1), g))
+        return "`BodnarOkhrinParolya` needs a factor covariance of rank two or more. At rank one, every spanned part of the Return Forecast is a multiple of the factor mean, so the Cauchy-Schwarz gap of the weight is zero for every forecast, got K = 1. Take BayesStein or JamesStein in `alg`"
+    end
+    return nothing
 end
 """
     calibration_rows_message(lambda, pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
@@ -690,7 +706,7 @@ end
 
 Return the cause when the Spanned Shrinkage `lambda` of a [`CrossSectionalFactorPrior`](@ref) cannot be resolved over the observations of the fit, and `nothing` otherwise.
 
-The method of a number or of a rule with no such limit returns `nothing`, and reads nothing. The method of a [`SteinShrinkage`](@ref) of the [`BodnarOkhrinParolya`](@ref) form reads the inputs of [`cross_sectional_calibration_inputs`](@ref). It reads the rank of the factor covariance through [`spanned_shrinkage_moments`](@ref), as the rule does. It returns the cause of [`stein_rows_message`](@ref). [`cross_sectional_moment_prior`](@ref) reads it before the calibration, and returns the `NaN` estimate with the cause in place of the raise of the rule.
+The method of a number or of a rule with no such limit returns `nothing`, and reads nothing. The method of a [`SteinShrinkage`](@ref) of the [`BodnarOkhrinParolya`](@ref) form reads the inputs of [`cross_sectional_calibration_inputs`](@ref). It reads the factor mean, the spanned coefficients and the rank of the factor covariance through [`spanned_shrinkage_moments`](@ref), as the rule does. It returns the cause of [`stein_rows_message`](@ref). [`cross_sectional_moment_prior`](@ref) reads it before the calibration, and returns the `NaN` estimate with the cause in place of the raise of the rule.
 
 # Arguments
 
@@ -718,7 +734,7 @@ function calibration_rows_message(alg::SteinShrinkage{<:BodnarOkhrinParolya},
     cs = cross_sectional_context(ctx)
     m = spanned_shrinkage_moments(pr, cs,
                                   spanned_forecast_sample(CurrentForecastError(), cs))
-    return stein_rows_message(effective_sample_size(pr, pr.w), size(m.W, 2))
+    return stein_rows_message(effective_sample_size(pr, pr.w), m.mu, view(m.G, :, 1), m.W)
 end
 """
     cross_sectional_calibration_inputs(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,

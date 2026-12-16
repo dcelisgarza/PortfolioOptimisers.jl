@@ -165,7 +165,15 @@ multiple of the sample mean, the coefficient of the sample mean tends to `-Inf`,
 grows without a bound as the gap closes, so the gap guard keeps its raise. `T > N` is the published
 condition of the estimator. The clipped weight of `SteinShrinkage` with `BodnarOkhrinParolya`
 returns one when the spanned part equals the factor mean, where every weight gives the same blend,
-as its `JamesStein` method does.
+as its `JamesStein` method does. The maintainer ruled the other multiples on
+[#2866](https://github.com/dcelisgarza/PortfolioOptimisers.jl/pull/2866) (2026-12-16). At a factor
+covariance of rank two or more, another multiple gives the weight zero: the gap closes from above,
+and the numerator tends to `-K v / (T - K)`, so the clipped weight tends to zero from every
+direction. A gap that rounds below zero takes the same weight, because the gap is never negative
+in exact arithmetic. Before, such a gap gave the weight one. At rank one, every spanned part is a
+multiple of the factor mean, so no fit near it has a weight, and the rule raises a cause of its own,
+which the prior reads to return the `NaN` estimate. A spanned part of zero keeps its raise
+([#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865)).
 
 Every non-degenerate result stays the same, bit for bit. A sample whose means are all equal can
 move by a unit in the last place, to the exact value.

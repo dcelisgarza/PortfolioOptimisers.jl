@@ -1056,8 +1056,21 @@ end
     @test PO.prices_no_asset(pw)
     # The estimate holds the scenarios of the fit, the last rows of the window.
     @test pw.X == rd.X[(end - size(pw.X, 1) + 1):end, :]
-    @test isnothing(PO.stein_rows_message(6, 5))
-    @test PO.stein_rows_message(5, 5) isa String
+    # At one factor, every spanned part is a multiple of the factor mean, so the weight has no
+    # value, and the prior gives the `NaN` estimate with the rank cause (ruled on #2866).
+    p1 = @test_logs((:warn,
+                     r"returns the `NaN` estimate: `BodnarOkhrinParolya` needs a factor covariance of rank two or more"),
+                    match_mode = :any,
+                    prior(CrossSectionalFactorPrior(;
+                                                    factors = ["market" =>
+                                                                   ConstantExposure()],
+                                                    pe = EmpiricalPrior(), rfe = rfe,
+                                                    lambda = bop), rd))
+    @test PO.prices_no_asset(p1)
+    mu5 = [0.1, 0.2, 0.3, 0.4, 0.5]
+    W5 = Matrix(1.0I, 5, 5)
+    @test isnothing(PO.stein_rows_message(6, mu5, reverse(mu5), W5))
+    @test PO.stein_rows_message(5, mu5, reverse(mu5), W5) isa String
 end
 
 @testset "Cross-sectional calibration rules: the history under a family re-basis and its edges" begin
@@ -1112,12 +1125,49 @@ end
                                                         [0.1, 0.2, 0.3], zeros(3), W, ev,
                                                         50)
     # Where `g` is the mean, the gap is zero, but every weight is the same blend, as under
-    # James-Stein (#2853). Another multiple of the mean still raises.
+    # James-Stein (#2853).
     @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
                                      [0.1, 0.2, 0.3], W, ev, 50) == 1
-    @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
-                                                        [0.1, 0.2, 0.3], [0.2, 0.4, 0.6], W,
-                                                        ev, 50)
+    # Where `g` is another multiple of the mean, the gap is zero, and the clipped weight tends
+    # to zero from every direction near it, so it is zero (ruled on #2866). A gap that rounds
+    # below zero is such a multiple too: the raw weight then read a huge positive value, and
+    # the clip gave one.
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
+                                     [0.2, 0.4, 0.6], W, ev, 50) == 0
+    Wr = [1.0 0.3 0.0; 0.2 1.0 0.1; 0.0 0.4 1.0]
+    murs = ((0.1, 0.7, -0.3), (0.03, -0.011, 0.0071), (1 / 3, 2 / 7, -5 / 11))
+    for mr in murs, k in (3.0, 1 / 3, -0.7)
+        mu3 = collect(mr)
+        @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), mu3, k .* mu3, Wr, ev,
+                                         50) == 0
+    end
+    # Near a multiple, the weight is small: the limit is continuous.
+    @test 0 <=
+          PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
+                                     [0.2, 0.4, 0.6 + 1e-6], W, ev, 50) <
+          1e-3
+    # At rank one, every `g` is a multiple of the mean, so no fit near it has a weight, and the
+    # function raises the rank cause. The mean itself still gives the weight one, and a zero
+    # spanned part keeps the raise of its gap.
+    W1 = reshape([2.0], 1, 1)
+    err = try
+        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.3], W1, [0.25], 50)
+        nothing
+    catch e
+        e
+    end
+    @test err isa DomainError
+    @test occursin("rank two or more", err.msg)
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.1], W1, [0.25], 50) ==
+          1
+    err = try
+        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.0], W1, [0.25], 50)
+        nothing
+    catch e
+        e
+    end
+    @test err isa DomainError
+    @test occursin("Cauchy-Schwarz gap", err.msg)
     # The `T > K` guard reads the sample size alone, so it still fires where `g` is the mean.
     @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
                                                         [0.1, 0.2, 0.3], [0.1, 0.2, 0.3], W,

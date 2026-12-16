@@ -10,4 +10,6 @@ Now each of these calls returns the sample mean, or the weight one for `SteinShr
 
 `GrandMean` and `VolatilityWeighted` now return the common value when every sample mean is equal. A rounded sum can miss that value by a unit in the last place, so such a sample can move by that unit. At one asset, `intensity = nothing` returned a very large value on some samples in place of its `DomainError`. `BodnarOkhrinParolya` with `VolatilityWeighted` returned a finite value there in place of its `DomainError`. Both now raise.
 
+`SteinShrinkage` with `BodnarOkhrinParolya` raised a `DomainError` when the spanned part was another multiple of the factor mean. It now returns the weight zero there, the limit of the weight from every direction, when the factor covariance has rank two or more. A gap that rounded below zero gave the weight one, and now gives zero. At a factor covariance of rank one, every spanned part is such a multiple, so the rule raises a `DomainError` that asks for rank two or more, and `CrossSectionalFactorPrior` returns the `NaN` estimate with that cause. Before, it returned a value that the rounding of the gap decided. A spanned part of zero still raises.
+
 A call that caught the `DomainError` of a one-asset sample to drop the asset now gets the sample mean of that asset.
