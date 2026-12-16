@@ -176,9 +176,10 @@ direction. A factor mean that is zero in the metric of the factor covariance, `W
 the gap zero, and a spanned part that is not zero in that metric gets the weight zero by the same
 limit. A gap that rounds below zero takes the same weight, because the gap is never negative in
 exact arithmetic. Before, such a gap gave the weight one. At rank one, every spanned part is a
-multiple of the factor mean, so no fit near it has a weight, and the rule raises a cause of its own,
-which the prior reads to return the `NaN` estimate. A spanned part of zero keeps its raise
-([#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865)).
+multiple of the factor mean, and at rank zero, every spanned part is zero in the metric of the
+factor covariance. So no fit near either has a weight, and the rule raises a cause of its own,
+which the prior reads to return the `NaN` estimate. At rank one or more, a spanned part of zero
+keeps its raise ([#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865)).
 
 Every non-degenerate result stays the same, bit for bit. A sample whose means are all equal can
 move by a unit in the last place, to the exact value.

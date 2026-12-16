@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "73d300fd1"
+commit = "e99e5dcf2"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -300,7 +300,7 @@ commit = "73d300fd1"
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { cyc = 7, cog = 11, arg = 5, macros = [] }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { cyc = 8, cog = 10, arg = 5, macros = [] }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { cyc = 9, cog = 11, arg = 8, macros = [] }
-"src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
+"src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { cyc = 6, cog = 4, arg = 6, macros = [] }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
 "src/10_Prior/19_PriorScenarios_a.jl" = { cyc = 10, cog = 7, arg = 10, macros = [] }
 "src/10_Prior/19_PriorScenarios_b.jl" = { cyc = 10, cog = 13, arg = 7, macros = [] }

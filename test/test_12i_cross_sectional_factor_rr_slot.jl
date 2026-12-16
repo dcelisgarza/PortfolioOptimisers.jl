@@ -1134,6 +1134,17 @@ end
                                          lambda = SteinShrinkage(; alg = JamesStein())),
                rdz)
     @test pz.rr.lambda == 1
+    # At rank zero every spanned part is zero in the metric of the factor covariance, so
+    # Bodnar-Okhrin-Parolya gives the rank cause, and the prior gives the `NaN` estimate.
+    pzb = @test_logs((:warn,
+                      r"returns the `NaN` estimate: `BodnarOkhrinParolya` needs a factor covariance of rank two or more.*got K = 0"),
+                     match_mode = :any,
+                     prior(CrossSectionalFactorPrior(; factors = factors,
+                                                     pe = EmpiricalPrior(), rfe = rfe,
+                                                     lambda = SteinShrinkage(;
+                                                                             alg = BodnarOkhrinParolya())),
+                           rdz))
+    @test PO.prices_no_asset(pzb)
     # Bodnar-Okhrin-Parolya needs more observations than the rank, and a spanned part that is
     # not zero in the metric of the factor covariance.
     @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
@@ -1207,6 +1218,22 @@ end
     @test occursin("Cauchy-Schwarz gap", err.msg)
     @test occursin("is zero in the metric of the factor covariance", err.msg)
     @test err.val == 0
+    # At rank zero every `W' g` is zero, so the rank is the only cause. The mean itself still
+    # gives the weight one.
+    @test PO.stein_rows_message(50, [0.1, 0.2], [0.3, 0.1], zeros(2, 0)) isa String
+    @test isnothing(PO.stein_rows_message(50, [0.1, 0.2], [0.1, 0.2], zeros(2, 0)))
+    err = try
+        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2], [0.3, 0.1],
+                                   zeros(2, 0), Float64[], 50)
+        nothing
+    catch e
+        e
+    end
+    @test err isa DomainError
+    @test occursin("rank two or more", err.msg)
+    @test occursin("got K = 0", err.msg)
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), zeros(2), zeros(2), zeros(2, 0),
+                                     Float64[], 50) == 1
     # The `T > K` guard reads the sample size alone, so it still fires where `g` is the mean.
     @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
                                                         [0.1, 0.2, 0.3], [0.1, 0.2, 0.3], W,
