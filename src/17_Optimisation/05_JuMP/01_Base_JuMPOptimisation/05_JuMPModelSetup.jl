@@ -123,7 +123,7 @@ A solution is acceptable when JuMP reports it solved and feasible under the `che
  2. When a solver stopped the loop, the return code is an [`OptimisationSuccess`](@ref). Otherwise it is an [`OptimisationFailure`](@ref). A warning from [`failed_solve_msg`](@ref) gives one line for each failed stage of each solver, and states in words a status that makes the problem infeasible or unbounded. It points to `res` for the full data.
  3. Check a ratio whose ceiling of ``k`` is an estimate with [`scale_ceiling_certificate!`](@ref). It warns when the ceiling can cut a better book.
  4. Check the gates of a solved mixed-integer model with [`gate_leak_action!`](@ref), under the action of the field `leak` of [`JuMPOptimiser`](@ref). The default `nothing` checks nothing. An action can turn the success into a failure, or solve a polished copy of the model, whose weights the next step reads.
- 5. Read the weights with [`process_model`](@ref).
+ 5. Read the weights with [`process_model`](@ref), in [`gate_leak_action!`](@ref).
 
 # Validation
 
@@ -189,8 +189,7 @@ function optimise_JuMP_model!(model::JuMP.Model, opt::JuMPOptimisationEstimator,
         OptimisationFailure(; res = trials)
     end
     scale_ceiling_certificate!(model, retcode)
-    retcode, solved = gate_leak_action!(model, opt.opt.leak, opt.opt.slv, retcode)
-    return retcode, process_model(solved, retcode)
+    return gate_leak_action!(model, opt.opt.leak, opt.opt.slv, retcode)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -465,28 +464,31 @@ On a leak, [`PolishGateLeak`](@ref) solves a copy of the model with each binary 
 
 # Returns
 
-  - `(retcode, solved)::Tuple`: The return code, and the model whose weights the result reads, `model` or the polished copy.
+  - `(retcode, sol)::Tuple`: The return code, and the solution that [`process_model`](@ref) reads from `model` or from the polished copy.
 
 # Related
 
   - [`GateLeakAction`](@ref)
   - [`gate_leak`](@ref)
+  - [`process_model`](@ref)
   - [`optimise_JuMP_model!`](@ref)
 """
 function gate_leak_action!(model::JuMP.Model, ::Nothing, ::Any, retcode)::Tuple
-    return retcode, model
+    # The return code goes out with the solution, so the solve with no action boxes it once.
+    return retcode, process_model(model, retcode)
 end
 function gate_leak_action!(model::JuMP.Model, ::GateLeakAction, ::Any,
                            retcode::OptimisationFailure)::Tuple
-    return retcode, model
+    return retcode, process_model(model, retcode)
 end
 function gate_leak_action!(model::JuMP.Model, leak::GateLeakAction, slv,
                            retcode::OptimisationSuccess)::Tuple
     found = gate_leak(model, leak.tol)
     if isnothing(found)
-        return retcode, model
+        return retcode, process_model(model, retcode)
     end
-    return take_gate_leak_action!(model, leak, slv, retcode.res, found)
+    retcode, solved = take_gate_leak_action!(model, leak, slv, retcode.res, found)
+    return retcode, process_model(solved, retcode)
 end
 """
     take_gate_leak_action!(model::JuMP.Model, leak::GateLeakAction, slv, trials, found::Tuple) -> Tuple

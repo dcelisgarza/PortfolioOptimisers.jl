@@ -2133,8 +2133,11 @@ end
     # A model with no gate holds no list, and a failed solve is not checked.
     m = JuMP.Model()
     @test isnothing(pe.gate_leak(m, 1e-6))
+    JuMP.@variable(m, w[1:2])
     rc = OptimisationFailure(; res = Dict{Symbol, Any}())
-    @test pe.gate_leak_action!(m, RefuseGateLeak(), nothing, rc) === (rc, m)
+    rcf, solf = pe.gate_leak_action!(m, RefuseGateLeak(), nothing, rc)
+    @test rcf === rc
+    @test all(isnan, solf.w)
     # The polish of a binary that a solver left at 5e-5: the copy holds the rounded
     # binaries, and the result reads the weights of the copy. A mock solver states the
     # values, because HiGHS rounds such a binary itself.
@@ -2155,13 +2158,18 @@ end
                                                    [1.0, 0.5, 1.0, 1.0, 5e-5, 1.0])))
     JuMP.optimize!(m)
     @test pe.gate_leak(m, 1e-6)[1:3] == (:t_b, 2, 5e-5)
-    rc, polished = pe.gate_leak_action!(m, PolishGateLeak(), highs(1e-10),
-                                        OptimisationSuccess(; res = Dict{Symbol, Any}()))
+    rc, polished = pe.take_gate_leak_action!(m, PolishGateLeak(), highs(1e-10),
+                                             Dict{Symbol, Any}(), pe.gate_leak(m, 1e-6))
     @test isa(rc, OptimisationSuccess)
     @test rc.res[:gate_leak][:action] == :polish
     @test polished !== m
     @test isapprox(value.(polished[:w]), [1, 0, 1]; atol = 1e-8)
     @test value(m[:w][2]) == 0.5
+    # The verb of the solve reads the weights of the copy.
+    rc, sol = pe.gate_leak_action!(m, PolishGateLeak(), highs(1e-10),
+                                   OptimisationSuccess(; res = Dict{Symbol, Any}()))
+    @test isa(rc, OptimisationSuccess)
+    @test isapprox(sol.w, [1, 0, 1]; atol = 1e-8)
     # The tolerance is non-negative and finite, and the solvers of a second solve are not
     # empty.
     @test PolishGateLeak().tol == RefuseGateLeak().tol == 1e-6
