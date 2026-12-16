@@ -325,9 +325,9 @@ end
 
 Return the negation of `v`, as `zero(v) - v`, so that a zero gives `+0.0`.
 
-A Risk Series is signed as returns. A measure negates a value of its series to report a loss, and a report negates a loss to give a return. The unary minus turns an exact `+0.0` into `-0.0`. A series that never goes under water gives it at each peak of its drawdowns. A ratio of a positive return to a risk of `-0.0` is `-Inf`, and `isless` puts that risk below a zero risk.
+A Risk Series is signed as returns. A measure negates a value of its series to report a loss, and a report negates a loss to give a return. The unary minus turns an exact `+0.0` into `-0.0`. A series that never goes under water has an exact zero drawdown at each peak. A ratio of a positive return to a risk of `-0.0` is `-Inf`, and `isless` puts that risk below a zero risk.
 
-The subtraction from zero gives `+0.0` for both signed zeros. It gives the negation of `v` for every other value, the infinities and `NaN` included. Each negation of a risk value calls this function, in both directions.
+The subtraction from zero gives `+0.0` for both signed zeros. It gives the negation of `v` for every other value, the infinities included, and a `NaN` stays `NaN`. Each negation of a risk value calls this function, in both directions.
 
 # Arguments
 

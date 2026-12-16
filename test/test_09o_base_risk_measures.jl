@@ -319,6 +319,13 @@ end
             @test PO.zero_safe_neg(v) === -v
         end
         @test isnan(PO.zero_safe_neg(NaN))
+        # The score of a drawdown that never goes under water is a positive zero.
+        for v in (PO.oriented_value(MaximumDrawdown(), 0.0),
+                  PO.oriented_member_score(MaximumDrawdown(), [0.01, 0.02, 0.03]))
+            @test iszero(v) && !signbit(v)
+        end
+        @test PO.oriented_value(MaximumDrawdown(), 0.25) === -0.25
+        @test PO.oriented_value(WorstRealisation(), -0.25) === 0.25
         fw = fweights([1, 2, 1, 1])
         gain = [0.01, 0.02, 0.015, 0.03]
         tail = [0.0, 0.01, 0.02, 0.03]

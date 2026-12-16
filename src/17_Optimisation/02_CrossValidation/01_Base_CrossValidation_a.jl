@@ -1580,7 +1580,7 @@ function quantile_by_measure(sca::Option{<:Sca_VecToScaM},
                              q_kwargs::NamedTuple = (;))
     assert_path_reduction(r_kwargs, "r_kwargs")
     pred = successful_members(ppred)
-    rks = [-oriented_score(sca, r, p; r_kwargs...) for p in pred]
+    rks = [zero_safe_neg(oriented_score(sca, r, p; r_kwargs...)) for p in pred]
     fin = findall(isfinite, rks)
     rks = rks[fin]
     pred = pred[fin]
