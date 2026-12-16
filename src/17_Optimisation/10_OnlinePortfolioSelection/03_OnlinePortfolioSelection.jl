@@ -1289,10 +1289,9 @@ Runs the Causal Pass.
 
 # Algorithm
 
- 1. Refuse a missing `rd` or `rd.X` with an `IsNothingError`.
- 2. Reset every schedule of the head to its fold-less value through [`reset_time_dependent_estimator`](@ref).
- 3. Fold every row of `rd` from the Start Allocation, with no carried state, through [`fold_online_selection`](@ref), giving `state`.
- 4. Read the Next-Period Allocation out of `state` through [`online_selection_result`](@ref).
+ 1. Reset every schedule of the head to its fold-less value through [`reset_time_dependent_estimator`](@ref).
+ 2. Fold every row of `rd` from the Start Allocation, with no carried state, through [`fold_online_selection`](@ref), giving `state`.
+ 3. Read the Next-Period Allocation out of `state` through [`online_selection_result`](@ref).
 
 # Arguments
 
@@ -1302,7 +1301,7 @@ Runs the Causal Pass.
 
 # Validation
 
-  - `rd` is not `nothing`, and `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. A solve with no returns data passes `rd = nothing`, as `optimise(opt)` on a prior result does for an inner optimiser of a meta head or a fallback.
+  - The rules of [`fold_online_selection`](@ref), which refuses a missing `rd.X`. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A solve with no returns data reaches it through an inner optimiser of a meta head or a fallback.
 
 # Returns
 
@@ -1317,12 +1316,14 @@ Runs the Causal Pass.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(opt::OnlinePortfolioSelection, rd::Option{<:ReturnsResult}; kwargs...)
-    @argcheck(!isnothing(rd) && !isnothing(rd.X),
-              IsNothingError("`OnlinePortfolioSelection` folds every row of the returns matrix `rd.X`, and this call holds none. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`."))
+function _optimise(opt::OnlinePortfolioSelection, rd::ReturnsResult; kwargs...)
     opt = reset_time_dependent_estimator(opt)
     state = fold_online_selection(opt, nothing, rd)
     return online_selection_result(opt, state)
+end
+# The docstring of `no_returns_data_refusal` states this method.
+function _optimise(opt::OnlinePortfolioSelection, ::Nothing; kwargs...)
+    return throw(no_returns_data_refusal(opt))
 end
 """
     optimise(opt::OnlinePortfolioSelection; kwargs...) -> OptimisationResult

@@ -342,6 +342,35 @@ function batch_from_state(opt::OptimisationEstimator)
     return opt, nothing
 end
 """
+    no_returns_data_refusal(opt::OptimisationEstimator) -> IsNothingError
+
+Refusal of a head that reads the returns matrix of its window, when the call holds no returns data.
+
+A solve with no returns data is `optimise(opt)` on a prior result. It passes `rd = nothing` to a fallback, and to the inner optimisers of a meta head such as [`NestedClustered`](@ref). These heads read the returns matrix `rd.X`: [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref), [`OnlinePortfolioSelection`](@ref) and [`Blend`](@ref). The method of [`_optimise`](@ref) on `Nothing` of each throws this error.
+
+# Arguments
+
+  - `opt`: The head.
+
+# Returns
+
+  - `err::IsNothingError`: The error. Its text names the head and the solve over the returns data.
+
+# Related
+
+  - [`_optimise`](@ref)
+  - [`batch_optimise`](@ref)
+  - [`assert_returns_data_entry`](@ref)
+"""
+function no_returns_data_refusal(opt::OptimisationEstimator)
+    return IsNothingError("`$(nameof(typeof(opt)))` reads the returns matrix `rd.X` of its window, and this call holds no returns data. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`.")
+end
+# The docstring of `no_returns_data_refusal` states the methods on `Nothing`.
+function _optimise(opt::Union{EqualWeighted, RandomWeighted,
+                              BestConstantRebalancedPortfolio}, ::Nothing; kwargs...)
+    return throw(no_returns_data_refusal(opt))
+end
+"""
     optimise(opt::OptimisationEstimator; kwargs...)
 
 Reads out a folded optimiser. It rebuilds the [`ReturnsResult`](@ref) from the state and solves once over it.

@@ -1072,7 +1072,7 @@ Run the blend.
 
 # Algorithm
 
- 1. Refuse a missing `rd` or `rd.X` with an `IsNothingError`.
+ 1. Refuse a missing `rd.X` with an `IsNothingError`.
  2. Resolve every [`TimeDependent`](@ref) field of `bl` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Read the Combination Weight `a`, a vector of ones when `bl.scale` is `nothing`, and take the members with a positive entry, `act`.
  4. Give the Result of each member of `act` under `bl.ex`, with [`blend_member_result`](@ref). Then read its return code, weights and names with [`blend_member_output`](@ref) under `bl.mws`, in order.
@@ -1091,7 +1091,7 @@ Run the blend.
 
 # Validation
 
-  - `rd` is not `nothing`, and `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. A solve with no returns data passes `rd = nothing`, as `optimise(opt)` on a prior result does for an inner optimiser of a meta head or a fallback.
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A solve with no returns data reaches it through an inner optimiser of a meta head or a fallback.
   - No member gives an efficient frontier. The method throws an `ArgumentError` otherwise.
   - Each member passes the checks of [`blend_member_output`](@ref) and [`blend_member_weights`](@ref).
 
@@ -1105,9 +1105,8 @@ Run the blend.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(bl::Blend, rd::Option{<:ReturnsResult}; kwargs...)
-    @argcheck(!isnothing(rd) && !isnothing(rd.X),
-              IsNothingError("`Blend` puts the weights of its members on the assets of the returns matrix `rd.X`, and this call holds none. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`."))
+function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
+    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     bl = reset_time_dependent_estimator(bl)
     Tf = eltype(rd.X)
     members = bl.members
@@ -1155,6 +1154,10 @@ function _optimise(bl::Blend, rd::Option{<:ReturnsResult}; kwargs...)
     retcode = subset_resampling_retcode(rcs, retcode, any(dropped))
     return BlendResult(; pr = rd, wb = wb, fees = fees, res = res, wi = wi, scale = c,
                        retcode = retcode, w = w, fb = nothing)
+end
+# The docstring of `no_returns_data_refusal` states this method.
+function _optimise(bl::Blend, ::Nothing; kwargs...)
+    return throw(no_returns_data_refusal(bl))
 end
 
 export BlendResult, Blend
