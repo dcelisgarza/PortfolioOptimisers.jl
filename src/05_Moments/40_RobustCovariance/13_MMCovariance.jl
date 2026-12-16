@@ -168,7 +168,7 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
     c2 = mm_constant(rw, p)
     # The test of the raw fit read `sigma` as regular, so its factor takes no second test.
     F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(sigma); check = false)
-    V = unit_determinant!(copy(sigma), LinearAlgebra.issuccess(F) ? F : nothing)
+    V = unit_determinant!(copy(sigma), F)
     s = sigma[1, 1] / V[1, 1]
     # The factor of the shape `V`, so each scatter is factorised once, at the test `test`.
     U = LinearAlgebra.Cholesky(F.U / sqrt(s))

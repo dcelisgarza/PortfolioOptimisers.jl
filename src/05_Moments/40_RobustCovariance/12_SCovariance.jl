@@ -1268,11 +1268,11 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`. T
 # Arguments
 
   - `S`: The scatter matrix.
-  - `C`: The Cholesky factorisation of `S`, or `nothing` when `S` is singular.
+  - `C`: The Cholesky factorisation of `S`, or `nothing` when `S` is singular. A factorisation with `check = false` that failed reads as singular.
 
 # Validation
 
-  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref) that states that the weighted observations lie on a hyperplane.
+  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is a factorisation that succeeded. Otherwise, `C` is `nothing` or failed, and the function raises a [`SingularFitError`](@ref) that states that the weighted observations lie on a hyperplane.
 
 # Returns
 
@@ -1283,7 +1283,7 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`. T
   - [`weighted_shape`](@ref)
 """
 function unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky})
-    @argcheck(!isnothing(C),
+    @argcheck(!isnothing(C) && LinearAlgebra.issuccess(C),
               SingularFitError("the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))
     S ./= exp(LinearAlgebra.logdet(C) / size(S, 1))
     return S
