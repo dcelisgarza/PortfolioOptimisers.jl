@@ -1072,15 +1072,16 @@ Run the blend.
 
 # Algorithm
 
- 1. Resolve every [`TimeDependent`](@ref) field of `bl` to its static default, with [`reset_time_dependent_estimator`](@ref).
- 2. Read the Combination Weight `a`, a vector of ones when `bl.scale` is `nothing`, and take the members with a positive entry, `act`.
- 3. Give the Result of each member of `act` under `bl.ex`, with [`blend_member_result`](@ref). Then read its return code, weights and names with [`blend_member_output`](@ref) under `bl.mws`, in order.
- 4. Find the members to drop with [`dropped_sub_portfolios`](@ref) under `bl.min_solved`, and name them in one warning.
- 5. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
- 6. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
- 7. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`investable_finaliser`](@ref), with no mask.
- 8. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
- 9. Return a [`BlendResult`](@ref).
+ 1. Refuse a missing `rd.X` with an `IsNothingError`.
+ 2. Resolve every [`TimeDependent`](@ref) field of `bl` to its static default, with [`reset_time_dependent_estimator`](@ref).
+ 3. Read the Combination Weight `a`, a vector of ones when `bl.scale` is `nothing`, and take the members with a positive entry, `act`.
+ 4. Give the Result of each member of `act` under `bl.ex`, with [`blend_member_result`](@ref). Then read its return code, weights and names with [`blend_member_output`](@ref) under `bl.mws`, in order.
+ 5. Find the members to drop with [`dropped_sub_portfolios`](@ref) under `bl.min_solved`, and name them in one warning.
+ 6. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
+ 7. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
+ 8. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`investable_finaliser`](@ref), with no mask.
+ 9. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
+10. Return a [`BlendResult`](@ref).
 
 # Arguments
 
@@ -1090,6 +1091,7 @@ Run the blend.
 
 # Validation
 
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
   - No member gives an efficient frontier. The method throws an `ArgumentError` otherwise.
   - Each member passes the checks of [`blend_member_output`](@ref) and [`blend_member_weights`](@ref).
 
@@ -1104,6 +1106,7 @@ Run the blend.
   - [`_optimise`](@ref)
 """
 function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
+    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     bl = reset_time_dependent_estimator(bl)
     Tf = eltype(rd.X)
     members = bl.members
@@ -1151,6 +1154,10 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
     retcode = subset_resampling_retcode(rcs, retcode, any(dropped))
     return BlendResult(; pr = rd, wb = wb, fees = fees, res = res, wi = wi, scale = c,
                        retcode = retcode, w = w, fb = nothing)
+end
+# The docstring of `no_returns_data_refusal` states this method.
+function _optimise(bl::Blend, ::Nothing; kwargs...)
+    return throw(no_returns_data_refusal(bl))
 end
 
 export BlendResult, Blend

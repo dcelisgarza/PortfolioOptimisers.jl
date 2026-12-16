@@ -332,7 +332,7 @@ function investable_finaliser(wf::JuMPWeightFinaliser, sets, strict::Bool, imsk,
     return isnothing(imsk) ? wf : port_opt_view(wf, findall(imsk), X)
 end
 function fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult},
-                               rd::ReturnsResult, strict::Bool)
+                               rd::Option{<:ReturnsResult}, strict::Bool)
     if !any(fitted_on_rows, finaliser_readers(wf))
         return wf
     end
@@ -348,9 +348,9 @@ function fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPri
     wf = reset_time_dependent_estimator(wf)
     prb = finaliser_prior(wf, pr, rd)
     src = something(prb, rd)
-    cte = centrality_constraints(wf.cte, src; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
+    cte = centrality_constraints(wf.cte, src; implied_volatility_kwargs(rd)..., rd = rd,
                                  strict = strict)
-    ple = phylogeny_constraints(wf.ple, src; iv = rd.iv, ivpa = rd.ivpa, rd = rd)
+    ple = phylogeny_constraints(wf.ple, src; implied_volatility_kwargs(rd)..., rd = rd)
     cbe = rebuild_struct(wf.cbe, (; cte = cte, ple = ple))
     return rebuild_struct(wf, if isnothing(wf.pe)
                               (; cbe = cbe)

@@ -1336,7 +1336,7 @@ end
     catch e
         e
     end
-    @test err isa DistanceReaderRefusalError && err.idx == [1]
+    @test err isa DistanceReaderRefusalError && err.idx == [1] && err.N == 2
     @test occursin("Every other caller receives this error", err.msg)
     @test occursin("zero variance", err.msg)
 end
@@ -1465,6 +1465,21 @@ end
                                                                                                  keepc))),
                         PO.port_opt_view(rdc, keepc))
         @test res.w[keepc] == resk.w
+    end
+    # A fit on a precomputed prior holds no returns data. Its reader refuses the constant asset
+    # as the fit on the returns does, and the mask takes its width from the refusal.
+    Xp = 0.01 .* randn(StableRNG(7), 200, 5) .+ 0.0005
+    Xp[:, 4] .= 0.01
+    rdp = ReturnsResult(; nx = ["a", "b", "c", "d", "e"], X = Xp)
+    prp = prior(EmpiricalPrior(), rdp)
+    for h in (HierarchicalRiskParity, HierarchicalEqualRiskContribution,
+              SchurComplementHierarchicalRiskParity)
+        res = @test_logs (:warn,
+                          r"cannot estimate the correlation of 1 asset\(s\) that the prior kept: \[4\]") match_mode = :any optimise(h(;
+                                                                                                                                      opt = HierarchicalOptimiser(;
+                                                                                                                                                                  pe = prp)))
+        @test res.imsk == BitVector([1, 1, 1, 0, 1])
+        @test res.w ≈ optimise(h(), rdp).w
     end
     Xc = 0.01 .* randn(StableRNG(7), 200, 5) .+ 0.0005
     # A column that is constant on the observations of positive weight alone is constant for

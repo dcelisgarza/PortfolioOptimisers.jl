@@ -1290,6 +1290,18 @@ message = "invalid builtin function call: getfield"
 count = 2
 rationale = "a-form-its-package-recommends"
 
+# The outer weight finaliser of `NestedClustered` (`outer_optimisation_finaliser`) reaches the
+# programme of a `JuMPWeightFinaliser`, whose indexed rows JET reads through
+# `JuMP.Containers.container`. The row held the report as reviewed on `main`. The batch function
+# takes `rd::Option{<:ReturnsResult}` since #2823, and JET reports the same container once for
+# each type of `rd`.
+[[dismissal]]
+file = "src/17_Optimisation/06_Meta/02_NestedClustered.jl"
+kind = "BuiltinErrorReport"
+message = "invalid builtin function call: getfield"
+count = 2
+rationale = "a-form-its-package-recommends"
+
 # `partialsortperm(d, 1:l)` of `matched_rows` on a `Vector{Float64}`, the documented form of Base
 # that `code_health/perf.jl` recommends, reaches the sort machinery of Base, where JET reads the
 # `Dates` methods of `toms` and `days`. The row of `08_FollowTheLeader.jl` held the three reports as

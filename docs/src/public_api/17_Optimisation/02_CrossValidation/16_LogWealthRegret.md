@@ -18,7 +18,7 @@ log_wealth_regret
 BudgetedHindsightPath
 BudgetedHindsightPathResult
 factory(res::BudgetedHindsightPathResult, fb::Option{<:FbChain})
-_optimise(est::BudgetedHindsightPath, rd::ReturnsResult; dims::Int = 1, kwargs...)
+_optimise(est::BudgetedHindsightPath, rd::Option{<:ReturnsResult}; dims::Int = 1, kwargs...)
 predict(res::BudgetedHindsightPathResult, rd::ReturnsResult)
 fold_target
 fold_held

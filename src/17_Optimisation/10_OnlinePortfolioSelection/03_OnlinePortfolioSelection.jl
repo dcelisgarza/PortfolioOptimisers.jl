@@ -1299,6 +1299,10 @@ Runs the Causal Pass.
   - $(arg_dict[:rd]) Every row is one Online Update, in order.
   - `kwargs`: Additional keyword arguments, ignored.
 
+# Validation
+
+  - The rules of [`fold_online_selection`](@ref), which refuses a missing `rd.X`. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
+
 # Returns
 
   - `res::NaiveOptimisationResult`: The Next-Period Allocation, with `pr = nothing`.
@@ -1316,6 +1320,10 @@ function _optimise(opt::OnlinePortfolioSelection, rd::ReturnsResult; kwargs...)
     opt = reset_time_dependent_estimator(opt)
     state = fold_online_selection(opt, nothing, rd)
     return online_selection_result(opt, state)
+end
+# The docstring of `no_returns_data_refusal` states this method.
+function _optimise(opt::OnlinePortfolioSelection, ::Nothing; kwargs...)
+    return throw(no_returns_data_refusal(opt))
 end
 """
     optimise(opt::OnlinePortfolioSelection; kwargs...) -> OptimisationResult

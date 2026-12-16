@@ -479,7 +479,7 @@ function resolve_allocation_set_block(b::Tuple{ProgrammeAllocationSet, ReturnsRe
 end
 """
     resolve_block_entry(f, args::Tuple, imsk::Option{BitVector}, blocks::Tuple,
-                        rd::ReturnsResult, strict::Bool;
+                        rd::Option{<:ReturnsResult}, strict::Bool;
                         rmsk::Option{BitVector} = nothing,
                         unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) -> Tuple
 
@@ -523,7 +523,7 @@ A distance reader of a block, its `cte` or its `ple`, can refuse an asset that i
   - [`distance_reader_refusal_mask`](@ref)
 """
 function resolve_block_entry(f::F, args::Tuple, imsk::Option{BitVector}, blocks::Tuple,
-                             rd::ReturnsResult, strict::Bool;
+                             rd::Option{<:ReturnsResult}, strict::Bool;
                              rmsk::Option{BitVector} = nothing,
                              unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) where {F}
     imsk = if isnothing(rmsk)
@@ -607,7 +607,7 @@ end
     set_allocation_risk_ceiling!(model::JuMP.Model, r::Nothing, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
     set_allocation_risk_ceiling!(model::JuMP.Model, r::RiskMeasure, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
     set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::Nothing, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
-    set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::AbstractPriorResult, pl; prefix::Symbol = Symbol(""), rd::ReturnsResult = ReturnsResult())
+    set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::AbstractPriorResult, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
 
 Adds a programme set's risk ceilings to the model, one row block for each measure, at the measure's index.
 
@@ -681,7 +681,7 @@ end
 function set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM,
                                       set::ProgrammeAllocationSet, pr::AbstractPriorResult,
                                       pl; prefix::Symbol = Symbol(""),
-                                      rd::ReturnsResult = ReturnsResult())::Nothing
+                                      rd::Option{<:ReturnsResult} = nothing)::Nothing
     ceilings = [no_risk_expr_risk_measure(factory(r, pr, set.slv)) for r in rs]
     # A range fits the set of an `UncertaintySetVariance` tail in its builder, on the rows.
     set_risk_constraints!(model, ceilings, set, pr, pl, nothing; prefix = prefix, rd = rd)

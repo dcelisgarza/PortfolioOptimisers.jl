@@ -16,6 +16,7 @@ Prices_RR
 check_names_and_returns_matrix
 check_exogenous_series
 PortfolioOptimisers.observation_count(X::Option{<:MatNum}, F::Option{<:MatNum})
+PortfolioOptimisers.implied_volatility_kwargs
 PortfolioOptimisers.assert_asset_panel_supplied
 PortfolioOptimisers.consumer_returns
 PortfolioOptimisers.consumer_asset_names

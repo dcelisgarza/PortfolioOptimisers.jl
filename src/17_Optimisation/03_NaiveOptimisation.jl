@@ -538,7 +538,7 @@ Run the inverse volatility portfolio optimisation.
 # Arguments
 
   - `iv`: The inverse volatility optimiser to use.
-  - $(arg_dict[:rd]) When `iv.pe` is a prior result, the fit reads no returns from `rd`, and an empty `ReturnsResult()` is enough.
+  - $(arg_dict[:rd]) When `iv.pe` is a prior result, the fit reads no returns from `rd`, and `rd` can be `nothing`, the default. The user calls `optimise(iv)` with no data for it.
   - `kwargs`: Ignored.
 
 # Related
@@ -548,7 +548,7 @@ Run the inverse volatility portfolio optimisation.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(iv::InverseVolatility, rd::ReturnsResult = ReturnsResult();
+function _optimise(iv::InverseVolatility, rd::Option{<:ReturnsResult} = nothing;
                    rmsk::Option{BitVector} = nothing, kwargs...)
     iv = reset_time_dependent_estimator(iv)
     pr = prior(iv.pe, rd)
@@ -771,7 +771,7 @@ Run the equal-weighted portfolio optimisation.
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise.
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
 
 # Related
 
@@ -1028,7 +1028,7 @@ Run the random-weighted portfolio optimisation.
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise.
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
   - A vector `rw.alpha` has one entry per column of `rd.X`. The method throws a `DimensionMismatch` otherwise.
 
 # Related
@@ -1489,7 +1489,7 @@ A Hindsight Comparator is fit on the rows that it is scored on. So `predict(opti
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise.
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
 
 # Related
 
@@ -1683,7 +1683,7 @@ Return the held weights as a result, or a failure when there are none.
 
 [`optimise`](@ref) calls this method. It reads only the width of `rd`. The weights of the result are `w` unchanged, on the universe that the loop wrote them on, with `imsk = nothing` and no weight bounds.
 
-A head whose `w` is `nothing` gives an [`OptimisationFailure`](@ref) that names the missing weights, so a fallback chain that reaches it goes on to the next fallback. Its weights are then `NaN` at every column of `rd.X`, as the weights of every failed solve are, so a fold reads this failure as it reads any other. They are `nothing` when `rd.X` is `nothing`.
+A head whose `w` is `nothing` gives an [`OptimisationFailure`](@ref) that names the missing weights, so a fallback chain that reaches it goes on to the next fallback. Its weights are then `NaN` at every column of `rd.X`, as the weights of every failed solve are, so a fold reads this failure as it reads any other. They are `nothing` when there are no returns data, or when `rd.X` is `nothing`.
 
 # Algorithm
 
@@ -1703,12 +1703,12 @@ A head whose `w` is `nothing` gives an [`OptimisationFailure`](@ref) that names 
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(pw::PreviousWeights, rd::ReturnsResult = ReturnsResult(); kwargs...)
+function _optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; kwargs...)
     pw = reset_time_dependent_estimator(pw)
     (retcode, w) = if isnothing(pw.w)
         (OptimisationFailure(;
                              res = "`PreviousWeights` holds no weights: `w` is `nothing`. The fold loop threads the previous fold's weights into it from fold 2 on, so fold 1 of a walk-forward, and a fold-less `optimise`, must set `w` themselves."),
-         failed_hold_weights(rd.X))
+         failed_hold_weights(isnothing(rd) ? nothing : rd.X))
     else
         (OptimisationSuccess(), pw.w)
     end
@@ -1727,7 +1727,7 @@ The weights are `NaN` at every column of `X`, or `nothing` when `X` is `nothing`
 # Related
 
   - [`PreviousWeights`](@ref)
-  - [`_optimise(pw::PreviousWeights, rd::ReturnsResult = ReturnsResult(); kwargs...)`](@ref)
+  - [`_optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; kwargs...)`](@ref)
   - [`failed_outer_result`](@ref)
 """
 function failed_hold_weights(::Nothing)

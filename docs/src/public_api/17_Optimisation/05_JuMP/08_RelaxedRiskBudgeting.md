@@ -12,7 +12,7 @@ RegularisedPenalisedRelaxedRiskBudgeting
 RelaxedRiskBudgeting
 factory(rrb::RelaxedRiskBudgeting, w::AbstractVector)
 port_opt_view(rrb::RelaxedRiskBudgeting, i, X::MatNum, args...)
-_optimise(rrb::RelaxedRiskBudgeting, rd::ReturnsResult = ReturnsResult())
+_optimise(rrb::RelaxedRiskBudgeting, rd::Option{<:ReturnsResult} = nothing)
 needs_previous_weights(opt::RelaxedRiskBudgeting)
 ```
 
