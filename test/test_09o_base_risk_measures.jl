@@ -331,10 +331,13 @@ end
                      ConditionalDrawdownatRisk(; alpha = 0.0),
                      ConditionalDrawdownatRisk(; alpha = 0.0, w = fw),
                      RelativeConditionalDrawdownatRisk(),
-                     RelativeConditionalDrawdownatRisk(; w = fw), EntropicDrawdownatRisk(),
-                     EntropicDrawdownatRisk(; w = fw), RelativeEntropicDrawdownatRisk(),
-                     RelativisticDrawdownatRisk(), RelativeRelativisticDrawdownatRisk(),
-                     PowerNormDrawdownatRisk(), RelativePowerNormDrawdownatRisk()]
+                     RelativeConditionalDrawdownatRisk(; w = fw),
+                     ConditionalDrawdownatRisk(; alpha = 0.5, w = fw),
+                     RelativeConditionalDrawdownatRisk(; alpha = 0.5, w = fw),
+                     EntropicDrawdownatRisk(), EntropicDrawdownatRisk(; w = fw),
+                     RelativeEntropicDrawdownatRisk(), RelativisticDrawdownatRisk(),
+                     RelativeRelativisticDrawdownatRisk(), PowerNormDrawdownatRisk(),
+                     RelativePowerNormDrawdownatRisk()]
         tails = [WorstRealisation(), ValueatRisk(), ValueatRisk(; w = fw),
                  ConditionalValueatRisk(), ConditionalValueatRisk(; w = fw),
                  ConditionalValueatRisk(; alpha = 0.0),
@@ -347,9 +350,13 @@ end
                   PowerNormValueatRiskRange()]
         moments = [LowOrderMoment(), LowOrderMoment(; w = fw), HighOrderMoment(),
                    HighOrderMoment(; w = fw)]
+        # At `alpha = 0.05` the weights put the whole tail in the first observation, and at
+        # `alpha = 0.5` the tail spans two, which reaches the weighted quotient of the CVaR and
+        # the CDaR. On `tail` that CVaR is not zero, so it reads the flat series alone.
+        quotient = [ConditionalValueatRisk(; alpha = 0.5, w = fw)]
         cases = vcat([(r, x) for r in drawdowns for x in (gain, tail, flat)],
                      [(r, x) for r in tails for x in (tail, flat)],
-                     [(r, flat) for r in vcat(ranges, moments)])
+                     [(r, flat) for r in vcat(ranges, moments, quotient)])
         for (r, x) in cases
             v = r(x)
             @test iszero(v) && !signbit(v)
