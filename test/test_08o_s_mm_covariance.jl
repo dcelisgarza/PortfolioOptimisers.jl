@@ -426,6 +426,16 @@ end
             !isnothing(POS.scatter_cholesky(S, size(Xt, 1)))
         end
         @test all(sizes)
+        # Half of the rows lie within 1e-7 of the line x2 = x1. A draw of three of them has a
+        # pivot share of about 1e-14, above the tolerance at its three rows and below the one
+        # at the 100 rows of the I-steps, so the start grows until the I-steps read it.
+        Xl = randn(StableRNG(21), 100, 2)
+        Xl[1:50, 2] .= Xl[1:50, 1] .+ 1e-7 .* randn(StableRNG(22), 50)
+        rng = StableRNG(3)
+        @test all(1:200) do _
+            mu, S = POS.fasts_random_start(rng, Xl, nothing)
+            !isnothing(POS.scatter_cholesky(S, size(Xl, 1)))
+        end
         runs = POS.s_refine(FastS(; n_starts = 4, n_best = 2), BisquareRho(), X,
                             [(s.mu, s.sigma), (vec(mean(X; dims = 1)), cov(X)),
                              (s.mu, 2 .* s.sigma), (zeros(3), Matrix(1.0I, 3, 3))], false,

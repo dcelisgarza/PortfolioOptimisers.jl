@@ -923,7 +923,7 @@ end
 
 Draws one start of [`FastS`](@ref).
 
-The function draws ``p + 1`` observations with no repetition. While their covariance matrix is singular, it adds one more observation that it draws from the rest, as [`fastmcd_random_start`](@ref) does. The start is the location and the scatter of the drawn observations, from [`mcd_fit_rows`](@ref).
+The function draws ``p + 1`` observations with no repetition. While [`scatter_cholesky`](@ref) reads their covariance matrix as singular at the `n` observations of `X`, the tolerance of [`s_isteps`](@ref), it adds one more observation that it draws from the rest, as [`fastmcd_random_start`](@ref) does. The start is the location and the scatter of the drawn observations, from [`mcd_fit_rows`](@ref).
 
 # Arguments
 
@@ -944,7 +944,8 @@ function fasts_random_start(rng::Random.AbstractRNG, X::MatNum, centre::Option{<
     n, p = size(X)
     idx = StatsBase.sample(rng, 1:n, min(p + 1, n); replace = false)
     mu, S = mcd_fit_rows(X, idx, centre)
-    while length(idx) < n && isnothing(scatter_cholesky(S, length(idx)))
+    # The tolerance of the I-steps, which read the start as the scatter of the `n` observations.
+    while length(idx) < n && isnothing(scatter_cholesky(S, n))
         push!(idx, rand(rng, setdiff(1:n, idx)))
         mu, S = mcd_fit_rows(X, idx, centre)
     end
