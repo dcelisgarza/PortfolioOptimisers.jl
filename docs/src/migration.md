@@ -2445,7 +2445,7 @@ The changes that a call can meet:
 - `plot_drawdowns`, `plot_histogram` and `plot_portfolio_dashboard` take no keyword `slv`. They always draw the entropic and relativistic lines. Remove `slv = ...` from each call.
 - The values of these measures move to the exact values, by as much as the solver missed them. The move is about `1e-5` of the value at the usual levels, and larger at `alpha` near zero or one, where the solver stopped far from the value.
 
-## From v0.61.0 to v0.61.1
+## From v0.61.0 to v0.62.0
 
 ### [The test of an exact fit covers the rounding of the scatter](@id migration-next-mcd-exact-fit-test)
 
