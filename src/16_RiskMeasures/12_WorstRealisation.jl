@@ -91,7 +91,7 @@ function WorstRealisation(;
     return WorstRealisation(settings)
 end
 function (::WorstRealisation)(x::VecNum)
-    return -minimum(x)
+    return zero_safe_neg(minimum(x))
 end
 
 # Expected-risk input kind — see `risk_input_kind`.

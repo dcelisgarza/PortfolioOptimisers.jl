@@ -786,7 +786,8 @@ function (r::ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::Vec
                                                                           ::Any = nothing)
     alg = r.alg
     z = compute_value_at_risk_z(alg.dist, r.alpha)
-    return -LinearAlgebra.dot(alg.mu, w) + z * sqrt(checked_quadratic_form(w, alg.sigma))
+    return zero_safe_neg(LinearAlgebra.dot(alg.mu, w)) +
+           z * sqrt(checked_quadratic_form(w, alg.sigma))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1027,7 +1028,10 @@ function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatR
     alg = r.alg
     z_l = compute_value_at_risk_z(alg.dist, r.alpha)
     z_h = compute_value_at_risk_cz(alg.dist, r.beta)
-    return (z_l - z_h) * sqrt(checked_quadratic_form(w, alg.sigma))
+    v = (z_l - z_h) * sqrt(checked_quadratic_form(w, alg.sigma))
+    # A zero range is `+0.0`, as the empirical range gives it: `v + zero(v)` turns `-0.0` into
+    # `+0.0`, and leaves every other value as it is.
+    return v + zero(v)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1319,13 +1323,13 @@ With observation weights:
 function empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, ::Nothing)
     T = length(x)
     k = clamp(floor(Int, (alpha + s) * T) + 1, 1, T)
-    return -partialsort!(x, k)
+    return zero_safe_neg(partialsort!(x, k))
 end
 function empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, w::VecNum)
     order = sortperm(x)
     cum_w = cumsum(view(w, order))
     k = min(searchsortedlast(cum_w, (alpha + s) * cum_w[end]) + 1, length(x))
-    return -x[order[k]]
+    return zero_safe_neg(x[order[k]])
 end
 function (r::DrawdownatRisk)(x::VecNum)
     _, s = mip_var_bounds(r.b, r.s)

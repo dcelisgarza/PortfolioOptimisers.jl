@@ -58,6 +58,7 @@ assert_derived_slot_has_source
 risk_measure_nothing_scalar_array_view
 checked_observation_weights
 assert_half_open_unit_interval
+zero_safe_neg
 worst_positive_weight_loss
 positive_weight_rows
 weight_independent_target(::Nothing)

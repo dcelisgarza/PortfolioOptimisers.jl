@@ -95,15 +95,26 @@ re-derive them:
     verb is excused below with the reason it reads no feature matrix. An internal helper, such as
     the picker or the gap rule of a graph reader, takes `rd` in a position (#2654). A position
     that admits returns data alone is the carrier too, also with no name, as in the method that
-    answers `nothing` for a value that is no graph reader.
+    answers `nothing` for a value that is no graph reader. Since #2858 that position admits
+    `nothing` too, `Option{<:ReturnsResult}`. So the carrier is a position whose type admits
+    returns data or `nothing` and no other value, and admits more than `nothing` (#2891). A
+    parameter is closed over the type variables of its signature first, so a free variable
+    cannot decide the check.
     =#
     @testset "Every `Pr_RR` method declares `rd`, or is excused by name" begin
-        takes_rd(p) = isa(p, Type) && p !== Union{} && p <: PO.ReturnsResult
+        takes_rd(p) = isa(p, Type) &&
+                      !(p <: Nothing) &&
+                      p <: Union{Nothing, PO.ReturnsResult}
+        @test takes_rd(PO.ReturnsResult)
+        @test takes_rd(PO.Option{<:PO.ReturnsResult})
+        @test !takes_rd(Nothing)
+        @test !takes_rd(Union{})
+        @test !takes_rd(Any)
         function declares_rd(m)
             ps = Base.unwrap_unionall(m.sig).parameters
             return :rd in Base.kwarg_decl(m) ||
                    :rd in Base.method_argnames(m) ||
-                   any(takes_rd, ps)
+                   any(p -> takes_rd(Base.rewrap_unionall(p, m.sig)), ps)
         end
         excused = Dict(:expected_risk => "reads `pr.X` and the moments; no feature matrix",
                        :risk_gradient => "differentiates `expected_risk` on `pr.X` and the moments; no feature matrix",

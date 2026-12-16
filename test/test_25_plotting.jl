@@ -205,6 +205,18 @@
         @test is_plot(plot_drawdowns(w, X; compound = true))
     end
 
+    @testset "#2852: a risk line at a zero loss reads 0.0%, not -0.0%" begin
+        # A series of gains never goes under water, so each drawdown measure is a zero loss,
+        # and a series whose worst return is zero has a zero loss in each tail measure. Each
+        # line sits at the return of that loss, `+0.0`, and a unary minus made it `-0.0`.
+        Xg = [0.01 0.02; 0.02 0.01; 0.03 0.01]
+        wg = [0.5, 0.5]
+        no_negative_zero(p) = !any(s -> occursin("-0.0%", s[:label]), p.series_list)
+        @test no_negative_zero(plot_drawdowns(wg, Xg))
+        @test no_negative_zero(plot_drawdowns(wg, Xg; compound = true))
+        @test no_negative_zero(plot_histogram([0.0, 0.01, 0.02, 0.03]))
+    end
+
     @testset "plot_histogram" begin
         @test is_plot(plot_histogram(w, X))
         @test is_plot(plot_histogram(w, X; reference = false))
