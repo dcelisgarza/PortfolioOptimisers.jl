@@ -1233,7 +1233,7 @@ function relaxation_row(model::JuMP.Model, c::JuMP.ConstraintRef)::Bool
                                                                  Union{JuMP.MOI.LessThan, JuMP.MOI.GreaterThan, JuMP.MOI.EqualTo,
                                                                        JuMP.MOI.Interval, JuMP.MOI.Nonnegatives, JuMP.MOI.Nonpositives,
                                                                        JuMP.MOI.Zeros})
-    return keep && !(haskey(model, :sr_ret) && c == model[:sr_ret])
+    return keep && !(shared_has(model, :sr_ret) && c == shared_get(model, :sr_ret))
 end
 """
     relaxation_excess_range(model::JuMP.Model, slv::Slv_VecSlv, rf::Number) -> Tuple
@@ -1360,7 +1360,7 @@ function risk_floor_row(model::JuMP.Model, c::JuMP.ConstraintRef)::Bool
     if isa(set, Union{JuMP.MOI.ZeroOne, JuMP.MOI.Integer})
         return false
     end
-    return !any(k -> haskey(model, k) && c == model[k], (:sr_ret, :sr_risk))
+    return !any(k -> shared_has(model, k) && c == shared_get(model, k), (:sr_ret, :sr_risk))
 end
 """
     relaxation_risk_floor(model::JuMP.Model, slv::Slv_VecSlv) -> Option{<:Number}
@@ -1406,7 +1406,7 @@ Where:
   - [`scale_ceiling`](@ref)
 """
 function relaxation_risk_floor(model::JuMP.Model, slv::Slv_VecSlv)
-    if !haskey(model, :risk)
+    if !shared_has(model, :risk)
         return nothing
     end
     rlx, rmap = quiet_copy_model(model; filter_constraints = c -> risk_floor_row(model, c))
@@ -1460,7 +1460,7 @@ A book that the ceiling cuts has ``k > \\bar{k} \\geq 1``, and its objective in 
   - [`add_to_objective_penalty!`](@ref)
 """
 function relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv)
-    if !haskey(model, :risk)
+    if !shared_has(model, :risk)
         return nothing
     end
     rlx, rmap = quiet_copy_model(model; filter_constraints = c -> risk_floor_row(model, c))

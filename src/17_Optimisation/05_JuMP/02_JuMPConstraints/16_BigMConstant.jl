@@ -237,7 +237,7 @@ function reads_scale_ceiling(model::JuMP.Model, rows::AbstractVector{BigMRows}):
     keys = Set{Symbol}()
     for r in rows
         key = mip_ss_key(r.sp)
-        if isnothing(r.ss) && !haskey(model, key) && !in(key, keys)
+        if isnothing(r.ss) && !state_has(model, Symbol(""), key) && !in(key, keys)
             return true
         end
         push!(keys, key)

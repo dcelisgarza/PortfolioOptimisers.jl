@@ -61,9 +61,10 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # Returns and objective plumbing, outer level only. The
                                   # robust-cone scratch a return term raises (`bucs_w_i`,
                                   # `t_eucs_gw_i`) is index-suffixed and read by index, so
-                                  # it is not on this list; `sr_risk` stays because the
-                                  # ratio constraint is hoisted and registers exactly one.
-                                  :ohf, :op, :cost_bgt_expr, :sr_risk,
+                                  # it is not on this list; `sr_ret` and `sr_risk` stay
+                                  # because the ratio constraint is hoisted and registers
+                                  # exactly one of them.
+                                  :ohf, :op, :cost_bgt_expr, :sr_ret, :sr_risk,
                                   # Risk and return accumulation and frontier bookkeeping:
                                   # collected by the terminal scalarise steps (ADR 0024),
                                   # which run once at the outer level. A nested build

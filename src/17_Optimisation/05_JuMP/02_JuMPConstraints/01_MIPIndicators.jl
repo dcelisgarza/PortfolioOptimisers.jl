@@ -926,10 +926,9 @@ function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ss::Option{<:Number})
     big_m_rows!(Returns(nothing), model, sp, ss, wb)
     N = length(wx)
-    key = mip_key(sp, :xbgt_ib)
-    xb = model[key] = JuMP.@variable(model, [1:N], binary = true)
+    xb = model[mip_key(sp, :xbgt_ib)] = JuMP.@variable(model, [1:N], binary = true)
     # A sign bit is not scaled by `k`, so it is its own gate.
-    register_mip_gate!(model, key, xb, xb)
+    register_mip_gate!(model, mip_key(sp, :xbgt_ib), xb, xb)
     return SignIndicators(xb)
 end
 """
