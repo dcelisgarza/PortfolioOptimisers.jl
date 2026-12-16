@@ -75,36 +75,32 @@ function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
     cret = cumulative_returns(ret, compound)
     dd = drawdowns(cret, compound; cX = true) .* 100
 
-    base_risks = 100 * if !compound
-    [-AverageDrawdown(; w = rw)(ret), -UlcerIndex(; w = rw)(ret),
-     -DrawdownatRisk(; alpha = alpha)(ret),
-     -ConditionalDrawdownatRisk(; alpha = alpha)(ret), -MaximumDrawdown()(ret)]
-else
-    [-RelativeAverageDrawdown(; w = rw)(ret), -RelativeUlcerIndex(; w = rw)(ret),
-     -RelativeDrawdownatRisk(; alpha = alpha)(ret),
-     -RelativeConditionalDrawdownatRisk(; alpha = alpha)(ret),
-     -RelativeMaximumDrawdown()(ret)]
-end
+    losses = if !compound
+        [AverageDrawdown(; w = rw)(ret), UlcerIndex(; w = rw)(ret),
+         DrawdownatRisk(; alpha = alpha)(ret),
+         ConditionalDrawdownatRisk(; alpha = alpha)(ret), MaximumDrawdown()(ret),
+         EntropicDrawdownatRisk(; alpha = alpha)(ret),
+         RelativisticDrawdownatRisk(; alpha = alpha, kappa = kappa)(ret)]
+    else
+        [RelativeAverageDrawdown(; w = rw)(ret), RelativeUlcerIndex(; w = rw)(ret),
+         RelativeDrawdownatRisk(; alpha = alpha)(ret),
+         RelativeConditionalDrawdownatRisk(; alpha = alpha)(ret),
+         RelativeMaximumDrawdown()(ret),
+         RelativeEntropicDrawdownatRisk(; alpha = alpha)(ret),
+         RelativeRelativisticDrawdownatRisk(; alpha = alpha, kappa = kappa)(ret)]
+    end
+    # A measure gives a loss, and its line sits at the drawdown `zero(v) - v`, which is `+0.0`
+    # at a zero loss where `-v` gives `-0.0`, so the label never reads `-0.0%`.
+    risks = 100 * (zero.(losses) .- losses)
 
     conf = round((1 - alpha) * 100; digits = 2)
-    base_labels = ["Average Drawdown: $(round(base_risks[1]; digits=2))%",
-                   "Ulcer Index: $(round(base_risks[2]; digits=2))%",
-                   "$(conf)% DaR: $(round(base_risks[3]; digits=2))%",
-                   "$(conf)% CDaR: $(round(base_risks[4]; digits=2))%",
-                   "Maximum Drawdown: $(round(base_risks[5]; digits=2))%"]
-
-    risks = copy(base_risks)
-    labels = copy(base_labels)
-    if !compound
-        push!(risks, 100 * -EntropicDrawdownatRisk(; alpha = alpha)(ret),
-              100 * -RelativisticDrawdownatRisk(; alpha = alpha, kappa = kappa)(ret))
-    else
-        push!(risks, 100 * -RelativeEntropicDrawdownatRisk(; alpha = alpha)(ret),
-              100 *
-              -RelativeRelativisticDrawdownatRisk(; alpha = alpha, kappa = kappa)(ret))
-    end
-    push!(labels, "$(conf)% EDaR: $(round(risks[6]; digits=2))%",
-          "$(conf)% RLDaR ($(round(kappa; digits=2))): $(round(risks[7]; digits=2))%")
+    labels = ["Average Drawdown: $(round(risks[1]; digits=2))%",
+              "Ulcer Index: $(round(risks[2]; digits=2))%",
+              "$(conf)% DaR: $(round(risks[3]; digits=2))%",
+              "$(conf)% CDaR: $(round(risks[4]; digits=2))%",
+              "Maximum Drawdown: $(round(risks[5]; digits=2))%",
+              "$(conf)% EDaR: $(round(risks[6]; digits=2))%",
+              "$(conf)% RLDaR ($(round(kappa; digits=2))): $(round(risks[7]; digits=2))%"]
 
     theme_cols = palette(:Dark2_5, length(labels) + 1)
     dd_label = "$(compound ? "Compounded" : "Uncompounded") Drawdown"
@@ -164,10 +160,16 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
     mad = LowOrderMoment(; w = rw, alg = MeanAbsoluteDeviation())(ret)
     gmd = OrderedWeightsArray()(ret)
 
-    base_risks = [mu_r, mu_r - sigma_r, mu_r - mad, mu_r - gmd,
-                  -ValueatRisk(; w = rw, alpha = alpha)(ret),
-                  -ConditionalValueatRisk(; w = rw, alpha = alpha)(ret),
-                  -OrderedWeightsArray(; w = owa_tg(T))(ret)]
+    # A tail measure gives a loss, and its line sits at the return `zero(v) - v`, which is
+    # `+0.0` at a zero loss where `-v` gives `-0.0`, so the label never reads `-0.0%`.
+    losses = [ValueatRisk(; w = rw, alpha = alpha)(ret),
+              ConditionalValueatRisk(; w = rw, alpha = alpha)(ret),
+              OrderedWeightsArray(; w = owa_tg(T))(ret),
+              EntropicValueatRisk(; w = rw, alpha = alpha)(ret),
+              RelativisticValueatRisk(; w = rw, alpha = alpha, kappa = kappa)(ret)]
+    tail_rets = zero.(losses) .- losses
+    base_risks = [mu_r, mu_r - sigma_r, mu_r - mad, mu_r - gmd, tail_rets[1], tail_rets[2],
+                  tail_rets[3]]
 
     conf = round((1 - alpha) * 100; digits = 2)
     base_labels = ["Mean: $(round(100*base_risks[1]; digits=2))%",
@@ -180,8 +182,7 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
 
     risks = copy(base_risks)
     risk_labels = copy(base_labels)
-    push!(risks, -EntropicValueatRisk(; w = rw, alpha = alpha)(ret),
-          -RelativisticValueatRisk(; w = rw, alpha = alpha, kappa = kappa)(ret))
+    push!(risks, tail_rets[4], tail_rets[5])
     push!(risk_labels, "$(conf)% EVaR: $(round(100*risks[8]; digits=2))%",
           "$(conf)% RLVaR ($(round(kappa; digits=2))): $(round(100*risks[9]; digits=2))%")
     push!(risks, mir)
