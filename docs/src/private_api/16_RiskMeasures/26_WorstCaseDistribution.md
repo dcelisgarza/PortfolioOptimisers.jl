@@ -15,6 +15,7 @@ element_worst_case_distributions
 worst_case_distribution
 worst_case_pair
 worst_case_risk
+worst_case_dot
 tail_worst_case_risk
 linearised_risk
 difference_worst_case

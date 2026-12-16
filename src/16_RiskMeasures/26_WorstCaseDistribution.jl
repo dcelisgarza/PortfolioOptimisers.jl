@@ -421,10 +421,38 @@ At the series that gave ``\\boldsymbol{q}``, ``\\tilde{R}`` equals the value of 
   - [`linearised_risk`](@ref)
 """
 function worst_case_risk(::AbstractBaseRiskMeasure, x::VecNum, q::VecNum)
-    return -LinearAlgebra.dot(q, x)
+    return -worst_case_dot(q, x)
 end
 function worst_case_risk(::AbstractBaseRiskMeasure, x::VecNum, q::Tuple)
-    return LinearAlgebra.dot(q[2], x) - LinearAlgebra.dot(q[1], x)
+    return worst_case_dot(q[2], x) - worst_case_dot(q[1], x)
+end
+"""
+    worst_case_dot(q::VecNum, y::VecNum) -> Number
+
+Compute the inner product of the Worst-Case Distribution `q` and the series `y`, over the support of `q`.
+
+A Worst-Case Distribution gives the probability zero to a return of ``+\\infty`` and to a non-finite value at an observation of weight zero. The product of zero and a non-finite value is `NaN`, but that observation does not enter the measure. When the full inner product is `NaN`, the function sums the products over the entries where `q` is not zero. A `NaN` of positive probability stays in that sum. A finite series pays one check of the value.
+
+# Arguments
+
+  - `q::VecNum`: Worst-Case Distribution from [`worst_case_distribution`](@ref).
+  - `y::VecNum`: Series that the measure reads, of the length of `q`.
+
+# Returns
+
+  - `d::Number`: The inner product of `q` and `y` over the support of `q`.
+
+# Related
+
+  - [`worst_case_risk`](@ref)
+  - [`worst_case_distribution`](@ref)
+"""
+function worst_case_dot(q::VecNum, y::VecNum)
+    d = LinearAlgebra.dot(q, y)
+    if !isnan(d)
+        return d
+    end
+    return sum((q[i] * y[i] for i in eachindex(q, y) if !iszero(q[i])); init = zero(d))
 end
 """
     linearised_risk(q::Nothing, r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,

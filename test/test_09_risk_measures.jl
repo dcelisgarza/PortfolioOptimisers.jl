@@ -2434,6 +2434,37 @@ end
     # Every loss -Inf: the measure is the largest loss, at every level.
     @test all(==(-Inf), vals(fill(Inf, 3), 0.5))
     @test all(==(fill(1 / 3, 3)), dists(fill(Inf, 3), 0.5))
+    # The linearised value reads the support of the Worst-Case Distribution, so an entry of
+    # probability zero at a non-finite value does not make it NaN.
+    wcr(r, x) = PO.worst_case_risk(r, x, PO.worst_case_distribution(r, x))
+    Xg = [-0.02 0.01; 0.01 0.0; Inf 0.02; 0.03 -0.01; -0.01 0.01]
+    wa = [0.5, 0.5]
+    for R in (EntropicValueatRisk, RelativisticValueatRisk, PowerNormValueatRisk)
+        r = R(; alpha = 0.5)
+        @test isapprox(wcr(r, xg), r(xg); rtol = 1e-12)
+        rz = R(; alpha = 0.5, w = wz)
+        @test isapprox(wcr(rz, xn), rz(xn); rtol = 1e-12)
+        # Each measure is positively homogeneous of degree one, so the contributions add up.
+        rc = risk_contribution(r, wa, Xg)
+        @test all(isfinite, rc) && isapprox(sum(rc), expected_risk(r, wa, Xg); rtol = 1e-8)
+    end
+    # A gain tail of +Inf beside a loss tail with no probability at that return.
+    for R in
+        (EntropicValueatRiskRange, RelativisticValueatRiskRange, PowerNormValueatRiskRange)
+        @test wcr(R(; alpha = 0.5, beta = 0.5), xg) == Inf
+        rz = R(; alpha = 0.5, beta = 0.5, w = wz)
+        @test isapprox(wcr(rz, xn), rz(xn); rtol = 1e-12)
+    end
+    # The drawdown after a NaN return is NaN, and an observation of weight zero drops it.
+    xd = [-0.02, 0.01, 0.03, -0.01, NaN]
+    wd = pweights([1.0, 2.0, 1.0, 1.0, 0.0])
+    for R in
+        (EntropicDrawdownatRisk, RelativeEntropicDrawdownatRisk, RelativisticDrawdownatRisk,
+         RelativeRelativisticDrawdownatRisk, PowerNormDrawdownatRisk,
+         RelativePowerNormDrawdownatRisk)
+        r = R(; alpha = 0.5, w = wd)
+        @test isfinite(r(xd)) && isapprox(wcr(r, xd), r(xd); rtol = 1e-12)
+    end
 end
 
 # The conditional tail measures of `src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl`,

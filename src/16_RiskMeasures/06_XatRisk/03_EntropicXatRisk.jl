@@ -908,10 +908,10 @@ function worst_case_distribution(r::RelativeEntropicDrawdownatRisk, x::VecNum)
     return ERM_worst_case(relative_drawdown_vec(x), r.alpha, r.w)
 end
 function worst_case_risk(::EntropicDrawdownatRisk, x::VecNum, q::VecNum)
-    return -LinearAlgebra.dot(q, absolute_drawdown_vec(x))
+    return -worst_case_dot(q, absolute_drawdown_vec(x))
 end
 function worst_case_risk(::RelativeEntropicDrawdownatRisk, x::VecNum, q::VecNum)
-    return -LinearAlgebra.dot(q, relative_drawdown_vec(x))
+    return -worst_case_dot(q, relative_drawdown_vec(x))
 end
 
 export EntropicValueatRisk, EntropicValueatRiskRange, EntropicDrawdownatRisk,
