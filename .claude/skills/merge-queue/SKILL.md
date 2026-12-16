@@ -129,7 +129,13 @@ AskUserQuestion during the run. When the maintainer asks:
 1. Mark as decided each row that a precedent, a ruling or a measurement settles (§ 5.4). On an ask
    for every choice, ask those too (§ 5.6).
 2. Ask each open row with the code before and after, and the cases that each option makes work or
-   breaks. Put the built option first.
+   breaks. Order the options from your highest preference to your lowest. The first option is your
+   recommendation: end its label with `(Recommended)`, and give the reason in one line. Name the
+   option built, and say why when it is not the first (§ 5, *Amendment (2026-12-16)*). For each
+   option, give one line for each axis that it changes, each with a short example: correctness
+   first (an input and its result), then architecture, maintenance, testability, performance,
+   ergonomics and Julia idiom (a call, a field, or a measured time or size). Correctness is
+   paramount: an option that is wrong or less exact in a case ranks below every correct option.
 3. Move each ruled row to *Rulings*, with its date. Add the work that a ruling starts to *The queue*
    as a row (§ 5.7).
 
