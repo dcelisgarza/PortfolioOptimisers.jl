@@ -152,7 +152,10 @@ exact arithmetic. `GrandMean` and `VolatilityWeighted` are means of the entries 
 and a rounded sum can miss a mean of equal entries by a unit in the last place. At one asset, the
 `VolatilityWeighted` quotient `(s * mu) / s` missed `mu` on about one sample in ten. `intensity =
 nothing` then returned a value of the order of `1e13` in place of its raise, and the gap guard of
-`BodnarOkhrinParolya` let a finite value through. Both targets now return the common entry when
+`BodnarOkhrinParolya` let a finite value through. Equal means of several assets, as for identical
+columns, missed it under `GrandMean` too: `mean(fill(0.1, 3))` is `0.10000000000000002`. There
+`intensity = nothing` returned a large value, and `BodnarOkhrinParolya` with `GrandMean` a finite
+one, in place of the raise. Both targets now return the common entry when
 every entry of the sample mean is equal. That costs one pass over the means, which stops at the
 first unequal entry, and it moves no other result.
 
@@ -169,8 +172,10 @@ as its `JamesStein` method does. The maintainer ruled the other multiples on
 [#2866](https://github.com/dcelisgarza/PortfolioOptimisers.jl/pull/2866) (2026-12-16). At a factor
 covariance of rank two or more, another multiple gives the weight zero: the gap closes from above,
 and the numerator tends to `-K v / (T - K)`, so the clipped weight tends to zero from every
-direction. A gap that rounds below zero takes the same weight, because the gap is never negative
-in exact arithmetic. Before, such a gap gave the weight one. At rank one, every spanned part is a
+direction. A factor mean that is zero in the metric of the factor covariance, `W' mu == 0`, gives
+the gap zero, and a spanned part that is not zero in that metric gets the weight zero by the same
+limit. A gap that rounds below
+zero takes the same weight, because the gap is never negative in exact arithmetic. Before, such a gap gave the weight one. At rank one, every spanned part is a
 multiple of the factor mean, so no fit near it has a weight, and the rule raises a cause of its own,
 which the prior reads to return the `NaN` estimate. A spanned part of zero keeps its raise
 ([#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865)).

@@ -3744,8 +3744,9 @@ end
                                                  alg = JamesStein(; intensity = rule)),
                            Xe[:, 1:2]) == mue[:, 1:2]
             end
-            # A constant series has a zero covariance. Every intensity of either algorithm
-            # then has the limit zero, so the estimate is the sample mean under every target.
+            # A constant series with exact (here dyadic) column means has an exactly zero
+            # covariance. Every intensity of either algorithm then has the limit zero, so the
+            # estimate is the sample mean under every target.
             for Xc in (fill(1 / 4, 40, 1), repeat([1 / 4 1 / 2 1 / 8], 40))
                 muc = mean(Xc; dims = 1)
                 for rule in (UnitIntervalIntensity(), NonNegativeIntensity(), nothing),
@@ -3794,6 +3795,19 @@ end
             end
             @test err isa DomainError
             @test occursin("Cauchy-Schwarz gap", err.msg)
+            # Identical columns give equal means of several assets, whose grand mean rounds.
+            # The target then missed the sample mean, so `intensity = nothing` returned about
+            # -1e11, and Bodnar-Okhrin-Parolya with `GrandMean` a finite value, in place of
+            # the raise.
+            X3 = repeat(0.01 .* randn(StableRNG(7), 40) .+ 0.1, 1, 3)
+            mu3 = mean(X3; dims = 1)
+            @test mean(fill(mu3[1], 3)) != mu3[1]
+            @test PO.target_mean(GrandMean(), mu3, cov(me460.ce, X3)) == vec(mu3)
+            @test_throws DomainError js(X3, nothing)
+            @test_throws DomainError mean(ShrunkExpectedReturns(;
+                                                                alg = BodnarOkhrinParolya()),
+                                          X3)
+            @test js(X3) == mu3
             # Where the numerator is zero, the zero intensity passes through the rule, as
             # every other intensity does. A rule that maps it to `NaN` therefore raises.
             Xg = Xe[:, 1:2]

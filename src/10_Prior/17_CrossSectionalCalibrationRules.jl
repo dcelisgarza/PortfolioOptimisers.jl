@@ -458,7 +458,9 @@ function (alg::PrecisionBlend)(::Symbol, pr::AbstractPriorResult, w, ::Any, ctx)
     end
     B /= size(G, 2)
     m1 = K / effective_sample_size(pr, w)
-    return B > m1 ? one(B) - m1 / B : zero(B)
+    # The weight is read before the branch, so both arms have its type (#2866).
+    lambda = one(B) - m1 / B
+    return B > m1 ? lambda : zero(lambda)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -565,8 +567,8 @@ Return the weight of the factor mean that the shrinkage intensity of `alg` gives
   - [`BodnarOkhrinParolya`](@ref): `T > K`, with `K` the rank of the factor covariance. Raises a `DomainError`.
   - [`BodnarOkhrinParolya`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one. This holds at every `K`.
   - [`BodnarOkhrinParolya`](@ref): `K >= 2`. At `K = 1`, every `g` is a multiple of `mu`. The Cauchy-Schwarz gap `u v - s^2` is then zero for every forecast, and no fit near it has a weight. Raises a `DomainError`.
-  - [`BodnarOkhrinParolya`](@ref): `v`, the square of the whitened norm of `g`, is not zero, which fails when `g` is zero. Raises a `DomainError`.
-  - [`BodnarOkhrinParolya`](@ref): when `g` is another multiple of `mu`, the gap is zero, and the function returns zero. Near such a `g`, the gap is small and positive, and the numerator is near `-K v / (T - K)`, which is negative. The clipped weight thus tends to zero from every direction. The gap is never negative in exact arithmetic. The function reads a negative gap as the rounding of a zero gap, and returns zero too.
+  - [`BodnarOkhrinParolya`](@ref): `v`, the square of the whitened norm of `g`, is not zero, which fails when `g` is zero. The weight has no limit there. Raises a `DomainError`.
+  - [`BodnarOkhrinParolya`](@ref): when `g` is another multiple of `mu`, the gap is zero, and the function returns zero. The same holds when the factor mean is zero in the metric of the factor covariance, `W' mu == 0`, and `W' g` is not. Near either case, the gap is small and positive, and the numerator is near `-K v / (T - K)`, which is negative. The clipped weight thus tends to zero from every direction. The gap is never negative in exact arithmetic. The function reads a negative gap as the rounding of a zero gap, and returns zero too.
 
 # Returns
 
@@ -587,10 +589,12 @@ function stein_spanned_shrinkage(::JamesStein, mu::VecNum, g::VecNum, ::MatNum, 
                                  T::Number)
     d = mu - g
     dd = LinearAlgebra.dot(d, d)
-    if iszero(dd)
-        return one(dd)
-    end
+    # The intensity is read before the exit, so the exit returns its type (#2866). A float
+    # division by a zero distance does not throw.
     alpha = (sum(ev) - 2 * maximum(ev)) / (T * dd)
+    if iszero(dd)
+        return one(alpha)
+    end
     return one(alpha) - clamp(alpha, zero(alpha), one(alpha))
 end
 function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W::MatNum,
@@ -606,21 +610,24 @@ function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W
     v = LinearAlgebra.dot(zg, zg)
     sc = LinearAlgebra.dot(zm, zg)
     gap = u * v - sc^2
+    # The weight is read before the exits, so each exit returns its type (#2866). A float
+    # division by a zero gap does not throw.
+    alpha = ((u - K / (T - K)) * v - sc^2) / gap
     # Where `g` is the mean, every weight gives the same blend, as under James-Stein (#2853).
     if mu == g
-        return one(gap)
+        return one(alpha)
     end
     @argcheck(!iszero(v),
-              DomainError(gap,
-                          "the Bodnar-Okhrin-Parolya weight divides by the Cauchy-Schwarz gap `u * v - s^2`, which is exactly zero because the spanned part of the Return Forecast is a multiple of the factor mean. A prior with no Return Forecast Estimator has a spanned part of zero, which is such a multiple. State a Return Forecast Estimator, or take BayesStein or JamesStein in `alg`."))
-    # Where `g` is another multiple of the mean, the gap closes to zero from above, and the
-    # numerator tends to `-K * v / (T - K)`, so the clipped weight tends to zero from every
-    # direction (ruled on #2866). The gap is never negative in exact arithmetic, so a negative
-    # gap is the rounding of such a multiple, and it takes the same limit.
+              DomainError(v,
+                          "the Bodnar-Okhrin-Parolya weight divides by the Cauchy-Schwarz gap `u * v - s^2`, and the spanned part of the Return Forecast is zero in the metric of the factor covariance, `v == 0`, where the weight has no limit. A prior with no Return Forecast Estimator has a spanned part of zero. State a Return Forecast Estimator, or take BayesStein or JamesStein in `alg`."))
+    # Where `g` is another multiple of the mean, or the factor mean is zero in the metric of
+    # the factor covariance, the gap closes to zero from above. The numerator tends to
+    # `-K * v / (T - K)`, so the clipped weight tends to zero from every direction, as ruled
+    # on #2866. The gap is never negative in exact arithmetic, so a negative gap is the
+    # rounding of such a case, and it takes the same limit.
     if gap <= zero(gap)
-        return zero(gap)
+        return zero(alpha)
     end
-    alpha = ((u - K / (T - K)) * v - sc^2) / gap
     return clamp(alpha, zero(alpha), one(alpha))
 end
 """
@@ -706,7 +713,7 @@ end
                              csfm::CrossSectionalFactorModel, sp::SplitReturnForecast)
         -> Option{String}
 
-Return the cause when the Spanned Shrinkage `lambda` of a [`CrossSectionalFactorPrior`](@ref) cannot be resolved over the observations of the fit, and `nothing` otherwise.
+Return the cause when the Spanned Shrinkage `lambda` of a [`CrossSectionalFactorPrior`](@ref) cannot be resolved over the fit, and `nothing` otherwise. The fit can hold too few observations, or a factor covariance of rank below two.
 
 The method of a number or of a rule with no such limit returns `nothing`, and reads nothing. The method of a [`SteinShrinkage`](@ref) of the [`BodnarOkhrinParolya`](@ref) form reads the inputs of [`cross_sectional_calibration_inputs`](@ref). It reads the factor mean, the spanned coefficients and the rank of the factor covariance through [`spanned_shrinkage_moments`](@ref), as the rule does. It returns the cause of [`stein_rows_message`](@ref). [`cross_sectional_moment_prior`](@ref) reads it before the calibration, and returns the `NaN` estimate with the cause in place of the raise of the rule.
 
@@ -966,16 +973,19 @@ Each form clips the slope at zero first. A slope that is not finite gives the ta
 """
 function forecast_scale_warm_up(wu::ThresholdWarmUp, c::Number, ::Number, n::Integer,
                                 target::Number)
+    # Both arms take one type, so the default target `1` does not give an `Int` (#2866).
+    cc, t = promote(max(c, zero(c)), target)
     if n < wu.min_obs || !isfinite(c)
-        return target
+        return t
     end
-    return max(c, zero(c))
+    return cc
 end
 function forecast_scale_warm_up(::PlugInWarmUp, c::Number, se::Number, ::Integer,
                                 target::Number)
     d = forecast_scale_distance(c, se, target)
     if isnothing(d)
-        return target
+        # The target in the type of the formula, which divides the distance by the error.
+        return oftype(target + zero(c - target) / oneunit(se), target)
     end
     return target + d^2 / (d^2 + se^2) * d
 end
@@ -983,7 +993,8 @@ function forecast_scale_warm_up(::PositivePartWarmUp, c::Number, se::Number, ::I
                                 target::Number)
     d = forecast_scale_distance(c, se, target)
     if isnothing(d)
-        return target
+        # The target in the type of the formula, which divides the error by the distance.
+        return oftype(target + zero(c - target) / oneunit(se), target)
     end
     return target + max(zero(d), one(d) - se^2 / d^2) * d
 end
