@@ -123,10 +123,10 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 
 # Algorithm
 
- 1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape.
+ 1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape. The test of the raw fit read the covariance as regular, so its Cholesky factor takes no second test.
  2. Repeat at most `rw.iters` times:
      1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`.
-     2. Take the weighted mean and the weighted scatter with [`weighted_scatter`](@ref). Factorise the scatter with [`scatter_factor`](@ref) at the test `test`. With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`exact_fit_stop`](@ref), and keep the last iterate. Otherwise, scale the scatter to the determinant one with [`unit_determinant!`](@ref).
+     2. Take the weighted mean and the weighted scatter with [`weighted_scatter`](@ref). Factorise the scatter with [`scatter_factor`](@ref) at the test `test`. With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`exact_fit_stop`](@ref), and keep the last iterate. Otherwise, scale the scatter to the determinant one with [`unit_determinant!`](@ref). The factor of the scatter, scaled, is the factor of the metric of the next step, so the step reads each scatter at the test `test` alone.
      3. Stop when the relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`, see [`shape_converged`](@ref).
  3. Warn when the steps do not converge, and keep the last iterate.
  4. Build the fit of the covariance `s` times the shape with [`srho_fit`](@ref), with the weights at ``c^2``.
@@ -144,7 +144,8 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 
 # Validation
 
-  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that is singular stops the steps instead.
+  - `sigma` has a Cholesky factorisation, and the test `test` reads the weighted scatter of each step as regular. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that the test reads as an exact fit stops the steps instead.
+  - `sigma` is a matrix in the units of the data. A pivot share below the rounding of its entries, about ``p \\epsilon``, is lost, and its factorisation then fails. A raw fit of [`DeviationRankTest`](@ref) can keep such a share.
 
 # Returns
 
@@ -163,16 +164,19 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
                         fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule},
                         test::AbstractExactFitTest)
-    n, p = size(X)
+    p = size(X, 2)
     c2 = mm_constant(rw, p)
-    V = copy(sigma)
-    unit_determinant!(V, scatter_cholesky(V, n))
+    # The test of the raw fit read `sigma` as regular, so its factor takes no second test.
+    F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(sigma); check = false)
+    V = unit_determinant!(copy(sigma), LinearAlgebra.issuccess(F) ? F : nothing)
     s = sigma[1, 1] / V[1, 1]
+    # The factor of the shape `V`, so each scatter is factorised once, at the test `test`.
+    U = LinearAlgebra.Cholesky(F.U / sqrt(s))
     tol = sqrt(eps(real(eltype(V))))
     rho = BisquareRho()
     done = false
     for _ in 1:(rw.iters)
-        w = srho_weight.(Ref(rho), squared_distances(X, mu, V) ./ s, c2)
+        w = srho_weight.(Ref(rho), squared_distances(X, mu, U) ./ s, c2)
         mun, S, D = weighted_scatter(X, w, mu, fixed)
         C = scatter_factor(test, S, D, 1, nothing)
         # The next step is an exact fit, so the last iterate stands.
@@ -181,8 +185,10 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
             break
         end
         Vn = unit_determinant!(S, C)
-        done = shape_converged(mu, V, mun, Vn, s, tol)
-        mu, V = mun, Vn
+        done = shape_converged(mu, V, mun, Vn, s, tol, U)
+        # `unit_determinant!` divides the scatter by its determinant to the power `1 / p`.
+        mu, V, U = mun, Vn,
+                   LinearAlgebra.Cholesky(C.U / exp(LinearAlgebra.logdet(C) / (2 * p)))
         if done
             break
         end
@@ -191,7 +197,7 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
         @warn("The M-step of the bisquare reweighting did not converge in $(rw.iters) steps, the field `iters` of `BisquareReweighting`. The last iterate is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
-    return srho_fit(rho, X, mu, s * V, c2, q)
+    return srho_fit(rho, X, mu, s * V, c2, q, LinearAlgebra.Cholesky(U.U * sqrt(s)))
 end
 """
     mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,

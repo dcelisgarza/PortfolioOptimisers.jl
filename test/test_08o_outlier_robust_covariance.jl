@@ -1175,6 +1175,25 @@ end
         @test abs.(kr.hyperplane.normal) ≈ abs.(ka.hyperplane.normal)
         @test isfinite.(kr.d2) == isfinite.(ka.d2) == on5
     end
+    @testset "The M-step of the bisquare reweighting reads the test of an exact fit" begin
+        # An asset within 3e-8 of another: the least pivot share, about 1e-15, is above the
+        # tolerance of the rank test, and below the one of the share test at the 60 days. The
+        # M-step read the raw covariance and each iterate at the share test, and raised.
+        Xb = randn(StableRNG(7), 60, 3)
+        Xb[:, 3] .= Xb[:, 1] .+ 3e-8 .* randn(StableRNG(8), 60)
+        ce = MinimumCovarianceDeterminant(; exact_fit_test = DeviationRankTest(),
+                                          rw = BisquareReweighting())
+        rb = StatsAPI.fit(ce, Xb)
+        @test isnothing(rb.hyperplane)
+        @test all(isfinite, rb.d2)
+        @test count(>(0), rb.w) > 50
+        # The fit of the M-step is its own fixed point: its weights give its location.
+        @test rb.mu ≈ vec(sum(rb.w .* Xb; dims = 1)) / sum(rb.w) rtol = 1e-6
+        # The share test reads every day as on the hyperplane x3 = x1, and the search raises.
+        @test_throws SingularFitError StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                rw = BisquareReweighting()),
+                                                   Xb)
+    end
     @testset "Outliers of any size" begin
         # A bad tick can be many orders of magnitude larger than a return.
         X = r_parity_sample(5, 300, 4, 0)

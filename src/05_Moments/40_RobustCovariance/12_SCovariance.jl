@@ -745,12 +745,13 @@ function s_start_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetP
     end
 end
 """
-    srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number, q::Number)
+    srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number, q::Number,
+             C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(sigma, size(X, 1)))
         -> RobustCovarianceResult
 
 Builds the fit of an S or MM estimate from its location and its covariance.
 
-The weight of an observation is [`srho_weight`](@ref) at its squared distance in the metric of `sigma`, from [`squared_distances`](@ref). The covariance of the fit is `sigma` times the factor of [`s_consistency`](@ref), and the squared distances of the fit are in its metric. The flag of an observation is the one of [`robust_outliers`](@ref) at `q`.
+The weight of an observation is [`srho_weight`](@ref) at its squared distance in the metric of `sigma`, from [`squared_distances`](@ref). A caller that has the factorisation of `sigma` passes it. The covariance of the fit is `sigma` times the factor of [`s_consistency`](@ref), and the squared distances of the fit are in its metric. The flag of an observation is the one of [`robust_outliers`](@ref) at `q`.
 
 # Arguments
 
@@ -760,6 +761,11 @@ The weight of an observation is [`srho_weight`](@ref) at its squared distance in
   - `sigma`: The covariance, the scale times the shape, before the consistency factor.
   - `k`: The tuning constant of the rho function.
   - `q`: The probability of the cut-off of the outliers.
+  - `C`: The Cholesky factorisation of `sigma`, or `nothing` when `sigma` is singular.
+
+# Validation
+
+  - `sigma` is positive definite, and `C` is not `nothing`. Otherwise, the function raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref).
 
 # Returns
 
@@ -771,9 +777,10 @@ The weight of an observation is [`srho_weight`](@ref) at its squared distance in
   - [`MMCovariance`](@ref)
 """
 function srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number,
-                  q::Number)
+                  q::Number,
+                  C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(sigma, size(X, 1)))
     p = length(mu)
-    d2 = squared_distances(X, mu, sigma)
+    d2 = squared_distances(X, mu, sigma, C)
     w = srho_weight.(Ref(rho), d2, k)
     f = s_consistency(rho, d2, p)
     d2 ./= f
@@ -1154,11 +1161,12 @@ function s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Num
     end
 end
 """
-    shape_converged(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, s::Number, tol::Number) -> Bool
+    shape_converged(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, s::Number, tol::Number,
+                    C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(V, 1)) -> Bool
 
 Returns whether a step of a fixed point moved the location and the shape by less than `tol`.
 
-The relative change of the shape is in the Frobenius norm. The change of the location is its distance in the metric of the old scatter ``s \\mathbf{V}``, so the test does not change when the data are multiplied by a constant.
+The relative change of the shape is in the Frobenius norm. The change of the location is its distance in the metric of the old scatter ``s \\mathbf{V}``, so the test does not change when the data are multiplied by a constant. A caller that has the factorisation of `V` passes it.
 
 # Arguments
 
@@ -1166,6 +1174,7 @@ The relative change of the shape is in the Frobenius norm. The change of the loc
   - `mun`, `Vn`: The new location and shape.
   - `s`: The scale of the shape, so that ``s \\mathbf{V}`` is the scatter.
   - `tol`: The tolerance.
+  - `C`: The Cholesky factorisation of `V`, or `nothing` when `V` is singular.
 
 # Returns
 
@@ -1178,9 +1187,10 @@ The relative change of the shape is in the Frobenius norm. The change of the loc
   - [`tyler_steps`](@ref)
 """
 function shape_converged(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, s::Number,
-                         tol::Number)
+                         tol::Number,
+                         C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(V, 1))
     return LinearAlgebra.norm(Vn - V) <= tol * LinearAlgebra.norm(V) &&
-           only(squared_distances(transpose(mun), mu, V)) <= abs2(tol) * s
+           only(squared_distances(transpose(mun), mu, V, C)) <= abs2(tol) * s
 end
 """
     weighted_shape(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum}
