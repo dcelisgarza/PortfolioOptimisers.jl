@@ -1314,3 +1314,26 @@ end
 function prior_returns_source(::AbstractPriorResult)
     return nothing
 end
+"""
+    no_prior_returns_refusal(pe::AbstractPriorEstimator) -> IsNothingError
+
+Refusal of [`prior`](@ref) on a prior estimator, when the call holds no asset returns.
+
+A prior estimator fits on the asset returns `rd.X`. A prior result needs no returns data, so a solve with no returns data reads a prior result, see [`prior`](@ref)`(pr::AbstractPriorResult, args...)`.
+
+# Arguments
+
+  - $(arg_dict[:pe])
+
+# Returns
+
+  - `err::IsNothingError`: The error. Its text names the estimator and the prior result that needs no returns data.
+
+# Related
+
+  - [`prior`](@ref)
+  - [`AbstractPriorEstimator`](@ref)
+"""
+function no_prior_returns_refusal(pe::AbstractPriorEstimator)
+    return IsNothingError("the prior estimator `$(nameof(typeof(pe)))` fits on the asset returns `rd.X`, and the call holds none (`rd = nothing`, or `rd.X = nothing`). Pass the returns data, or give the prior as a prior result, `pe = prior(pe, rd)`, which needs no returns data.")
+end
