@@ -96,18 +96,19 @@ re-derive them:
     the picker or the gap rule of a graph reader, takes `rd` in a position (#2654). A position
     that admits returns data alone is the carrier too, also with no name, as in the method that
     answers `nothing` for a value that is no graph reader. Since #2858 that position admits
-    `nothing` too, `Option{<:ReturnsResult}`, so a position whose type admits returns data or
-    `nothing`, and not `nothing` alone, is the carrier (#2891). A parameter is closed over the
-    type variables of its signature first, so a free variable cannot decide the check.
+    `nothing` too, `Option{<:ReturnsResult}`. So the carrier is a position whose type admits
+    returns data or `nothing` and no other value, and admits more than `nothing` (#2891). A
+    parameter is closed over the type variables of its signature first, so a free variable
+    cannot decide the check.
     =#
     @testset "Every `Pr_RR` method declares `rd`, or is excused by name" begin
         takes_rd(p) = isa(p, Type) &&
-                      p !== Union{} &&
-                      p !== Nothing &&
+                      !(p <: Nothing) &&
                       p <: Union{Nothing, PO.ReturnsResult}
         @test takes_rd(PO.ReturnsResult)
         @test takes_rd(PO.Option{<:PO.ReturnsResult})
         @test !takes_rd(Nothing)
+        @test !takes_rd(Union{})
         @test !takes_rd(Any)
         function declares_rd(m)
             ps = Base.unwrap_unionall(m.sig).parameters
