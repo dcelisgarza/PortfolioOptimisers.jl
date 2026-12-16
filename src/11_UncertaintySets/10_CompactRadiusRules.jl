@@ -239,7 +239,7 @@ end
     compact_reference_weights(::Nothing, N::Integer, ::Any, ::Type{E}) where {E}
     compact_reference_weights(w0::VecNum, N::Integer, ::Any, ::Type)
     compact_reference_weights(w0::NonFiniteAllocationOptimisationEstimator, N::Integer,
-                              rd, ::Type)
+                              rd::Option{<:ReturnsResult}, ::Type)
 
 Reference portfolio at which a [`VarianceFraction`](@ref) sizes its penalty.
 
@@ -247,7 +247,7 @@ Reference portfolio at which a [`VarianceFraction`](@ref) sizes its penalty.
 
  1. On `nothing`, return the equal-weight portfolio over the `N` assets of the span, in the element type `E`.
  2. On a vector, check that it has one entry per asset and return it.
- 3. On an optimiser, run [`optimise`](@ref) on `rd`, check that the weights have one entry per asset, and return them. The optimiser carries its own solver, so the fit of the set passes it nothing.
+ 3. On an optimiser, run [`batch_optimise`](@ref) on `rd`, check that the weights have one entry per asset, and return them. The optimiser carries its own solver, so the fit of the set passes it nothing. With `rd = nothing` the optimiser runs on its own prior, so an optimiser whose prior is a result needs no returns data.
 
 # Arguments
 
@@ -259,7 +259,7 @@ Reference portfolio at which a [`VarianceFraction`](@ref) sizes its penalty.
 # Validation
 
   - A stated vector has `N` entries, else a `DimensionMismatch`.
-  - An optimiser meets a `ReturnsResult`, else an `IsNothingError`. A set fitted from a prior result alone has no returns data for the optimiser to run on.
+  - An optimiser whose prior is an estimator meets a `ReturnsResult`. With `rd = nothing`, its prior refuses with an `IsNothingError`, see [`prior`](@ref). A set fitted from a prior result alone has no returns data for that prior to fit on.
   - The optimiser's weights have `N` entries, else a `DimensionMismatch`.
 
 # Returns
@@ -281,9 +281,7 @@ function compact_reference_weights(w0::VecNum, N::Integer, ::Any, ::Type)
     return w0
 end
 function compact_reference_weights(w0::NonFiniteAllocationOptimisationEstimator, N::Integer,
-                                   rd, ::Type)
-    @argcheck(isa(rd, ReturnsResult),
-              IsNothingError("`VarianceFraction` was given `$(nameof(typeof(w0)))` as its reference portfolio, and an optimiser needs returns data to run on. The uncertainty set was fitted from a prior result alone, so none reached the rule.\nFit the set through an optimiser, which passes the returns data beside the prior, or state `w0` as a weight vector.\nGot\nw0 => $(nameof(typeof(w0)))\nrd => nothing"))
+                                   rd::Option{<:ReturnsResult}, ::Type)
     w = batch_optimise(w0, rd).w
     @argcheck(length(w) == N,
               DimensionMismatch("the reference optimiser returned weights over a different universe than the span:\nlength(w) => $(length(w))\nN => $(N)"))
@@ -322,7 +320,7 @@ Radius of a [`CompactCovarianceUncertaintySet`](@ref), from the prior result and
   - On a [`ResidualInflation`](@ref): [`idiosyncratic_variances`](@ref) refuses a block that carries no `esigma`.
   - On a [`ResidualInflation`](@ref): the rule states `dof`, or the block records `edof`, else an `IsNothingError`.
   - On a [`ResidualInflation`](@ref): every settled degree of freedom is finite and `> 0`, else a `DomainError` that names the asset.
-  - On a [`VarianceFraction`](@ref): [`compact_reference_weights`](@ref) refuses a reference portfolio of the wrong length, and an optimiser with no returns data.
+  - On a [`VarianceFraction`](@ref): [`compact_reference_weights`](@ref) refuses a reference portfolio of the wrong length. An optimiser whose prior is an estimator refuses `rd = nothing` through its prior.
   - On a [`VarianceFraction`](@ref): the variance of the reference portfolio under `pr.sigma` is not negative beyond rounding. [`checked_quadratic_form`](@ref) raises a [`SingularFitError`](@ref) otherwise, so a solve falls back.
 
 # Returns
