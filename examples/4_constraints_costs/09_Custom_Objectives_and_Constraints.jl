@@ -154,8 +154,8 @@ pretty_table(DataFrame("λ (momentum price)" => lambdas,
 #=
 The term is homogeneous of degree one in `w`. If you multiply the weights by a number, the term
 is multiplied by the same number, as the expected return is. The term stays correct
-when a ratio objective rescales the weights. A constraint needs more care with that rescaling,
-which section 5 shows.
+when a ratio objective rescales the weights. A constraint, and a term of another degree, need
+more care with that rescaling, which sections 5 and 6 show.
 
 ## 3. The same term in a maximisation
 
@@ -179,7 +179,7 @@ util_exposures = (base = score' * util_base.w, tilted = score' * util_tilt.w)
     risk measure, the result is a maximisation, or a minimisation of the risk. Each form adds
     the objective penalty with its own factor, so the tilt is a reward in both. This fixes the
     sign, not the scale. A term that is not homogeneous of degree one in `w` still needs the
-    variable `k` of section 5.
+    perspective rule of section 6.
 
 ## 4. A custom constraint: a floor on momentum
 
@@ -192,15 +192,18 @@ add_custom_constraint!(model, ccnt, optimiser, attrs)
 The arguments are those of `add_custom_objective_term!` without `obj`. `ccnt` is your estimator,
 and your method dispatches on its type.
 
-Follow two rules when you write a constraint.
+Follow two rules when you write a constraint. Under a ratio objective the model solves for the
+scaled weights `y = k w`, and `get_w` returns `y`. The reported weights are `w = y / k`.
 
  1. Multiply the constraint by [`get_constraint_scale`](@ref), which returns `model[:sc]`. The
     library scales every constraint it makes by this number, so yours then has the same scale.
- 2. Multiply each constant bound by [`get_k`](@ref), which returns `model[:k]`. For most
-    objectives `k` is the constant 1, and the product changes nothing. Under a ratio objective
-    `k` is a variable at or above zero, and the solver works with rescaled weights, `w_real = w
-    / k`. A constant with no `k` is then compared with the rescaled weights, which is the wrong
-    comparison. Section 5 shows the result.
+ 2. Write the row in conic form, then multiply the constant part of each cone argument by
+    [`get_k`](@ref), which returns `model[:k]`. For most objectives `k` is the constant 1, and
+    the product changes nothing. Under a ratio objective `k` is a variable at or above zero. The
+    row then has degree one in `(y, k)` and holds on the reported weights `w = y / k`. For an
+    affine row `a' * w <= b` this is `a' * y <= b * k`, which is the floor below. A constant with
+    no `k` is compared with the scaled weights, which is the wrong comparison. Section 5 shows
+    the result, and section 6 treats a row that is not affine.
 =#
 
 struct MomentumFloor{T1, T2} <: PortfolioOptimisers.CustomJuMPConstraint
@@ -282,7 +285,88 @@ pretty_table(DataFrame("Requested floor" => first.(k_compare),
              title = "MaximumRatio momentum exposure, floor with and without * k")
 
 #=
-## 6. Composing several custom pieces
+## 6. A row and a term of degree two under a ratio
+
+For a row that is not affine, "multiply the constant bound by `k`" is wrong. Take the cap
+`‖w‖² <= c` on the sum of squared weights. The recipe gives `‖y‖² <= c k`, which states
+`‖w‖² <= c / k`. Write the row in conic form instead, `‖y‖₂ <= √c k`, which multiplies the
+constant part of the cone argument by `k`. It is the second-order cone `[√c k; y]`, as the
+library writes its own norm ceilings. The reported weights then satisfy `‖w‖² <= c`.
+=#
+
+struct SquaredNormCap{T} <: PortfolioOptimisers.CustomJuMPConstraint
+    c::T
+end
+function PortfolioOptimisers.add_custom_constraint!(model::JuMP.Model, ccnt::SquaredNormCap,
+                                                    optimiser, attrs)
+    y = PortfolioOptimisers.get_w(model)
+    k = PortfolioOptimisers.get_k(model)
+    sc = PortfolioOptimisers.get_constraint_scale(model)
+    JuMP.@constraint(model, [sc * sqrt(ccnt.c) * k; sc * y] in JuMP.SecondOrderCone())
+    return nothing
+end
+
+#=
+We solve the maximum ratio, and cap the sum of squared weights at half of its free value. The
+cap binds, and the reported weights satisfy it.
+=#
+
+res_ratio = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
+                              opt = JuMPOptimiser(; pe = pr, slv = slv)))
+sq_cap = sum(abs2, res_ratio.w) / 2
+res_sq_cap = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
+                               opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                   ccnt = SquaredNormCap(sq_cap))))
+(free = sum(abs2, res_ratio.w), cap = sq_cap, capped = sum(abs2, res_sq_cap.w))
+
+#=
+A term follows the same idea. The objective term `f(w)` becomes its perspective `k f(y / k)`.
+A constant `c` becomes `c k`, an affine term needs nothing, and `‖w‖²` becomes `‖y‖² / k`. Read
+the scale with [`effective_k`](@ref) in a term, and with [`get_k`](@ref) in a constraint. The two
+are equal under [`MaximumRatio`](@ref). Under [`RiskBudgeting`](@ref) `effective_k` is the number 1,
+because a division by the variable `k` would add a term to the risk contributions. The term below
+is the squared-norm penalty `λ ‖y‖² / k`, as a rotated second-order cone. It is the penalty of
+the `l2` keyword. The cell after it prints the largest difference between the two weight vectors.
+=#
+
+struct SquaredNormPenalty{T} <: PortfolioOptimisers.CustomJuMPObjective
+    lambda::T
+end
+function PortfolioOptimisers.add_custom_objective_term!(model::JuMP.Model, obj,
+                                                        cobj::SquaredNormPenalty, optimiser,
+                                                        attrs)
+    y = PortfolioOptimisers.get_w(model)
+    ke = PortfolioOptimisers.effective_k(model)
+    sc = PortfolioOptimisers.get_constraint_scale(model)
+    t = JuMP.@variable(model)
+    JuMP.@constraint(model, [sc * t; sc * ke / 2; sc * y] in JuMP.RotatedSecondOrderCone())
+    PortfolioOptimisers.add_to_objective_penalty!(model, cobj.lambda * t)
+    return nothing
+end
+
+res_sq_pen = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
+                               opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                   cobj = SquaredNormPenalty(1e-3))))
+l2 = L2Regularisation(; val = 1e-3, alg = RSOCRiskExpression())
+res_l2 = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
+                           opt = JuMPOptimiser(; pe = pr, slv = slv, l2 = l2)))
+maximum(abs, res_sq_pen.w - res_l2.w)
+
+#=
+Two more cases need care, and the library does not refuse either.
+
+  - A binary that gates a scaled row needs the gate `g = b k`. Do not write
+    `b * get_k(model)`, which is bilinear, and which a conic mixed-integer solver refuses. Do not
+    write a bare `M * b` either, which is wrong whenever `k` is not 1. Call
+    [`declare_mip_gate!`](@ref) with an [`AssetMIPSpace`](@ref) of your own prefix and key
+    names. It returns `(z, g)`. Write the gated rows on `g`, for example `y[i] <= u * g[i]`, and
+    count the binaries with `z`.
+  - A bound of a JuMP variable that your hook creates, as in
+    `@variable(model, 0 <= t[1:N] <= 0.05)`, bounds the scaled `t`. Write it as the row
+    `t .<= 0.05 * get_k(model)`. An integer variable, such as a lot count, cannot be scaled by a
+    variable `k`, because the row would need `n k`.
+
+## 7. Composing several custom pieces
 
 Both keywords take a vector of estimators, and the library applies them in order, with one
 method call for each. You can combine custom terms without one struct for all of them.
@@ -340,7 +424,7 @@ res_both = optimise(MeanRisk(; obj = MinimumRisk(),
                                                  ccnt = MomentumFloor(score, 1.0))))
 
 #=
-## 7. Comparing the effect
+## 8. Comparing the effect
 
 We print and plot five portfolios. Only the custom terms differ between them. The tilt raises
 the momentum exposure as far as its price against risk allows. The floor and the band hold the

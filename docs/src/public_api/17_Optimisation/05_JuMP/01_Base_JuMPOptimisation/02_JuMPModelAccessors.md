@@ -1,5 +1,5 @@
 ```@meta
-Description = "JuMP model accessors, public API of PortfolioOptimisers.jl: get_constraint_scale, get_w, get_k, NonJuMPOptimisationResult, WeightBoundsHeldSide, …"
+Description = "JuMP model accessors, public API of PortfolioOptimisers.jl: get_constraint_scale, get_w, get_k, effective_k, NonJuMPOptimisationResult, …"
 ```
 
 # JuMP model accessors
@@ -8,6 +8,7 @@ Description = "JuMP model accessors, public API of PortfolioOptimisers.jl: get_c
 get_constraint_scale
 get_w
 get_k
+effective_k
 NonJuMPOptimisationResult
 WeightBoundsHeldSide
 LinearRelaxationHeldSide

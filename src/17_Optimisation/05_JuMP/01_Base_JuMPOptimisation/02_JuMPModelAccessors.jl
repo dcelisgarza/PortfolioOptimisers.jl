@@ -169,6 +169,10 @@ A ratio objective such as [`MaximumRatio`](@ref) solves for the scaled weights `
 
 Both builders bound `k` below by zero. A row ``\\boldsymbol{a}^\\intercal \\boldsymbol{y} \\leq c\\, k`` of the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}`` states ``\\boldsymbol{a}^\\intercal \\boldsymbol{w} \\leq c`` only when ``k > 0``.
 
+A custom constraint reads `k` so that it holds on the reported weights ``\\boldsymbol{w} = \\boldsymbol{y} / k``. Write the row in conic form, then multiply the constant part of each cone argument by `k`. The row then has degree one in ``(\\boldsymbol{y}, k)``. An affine row ``\\boldsymbol{a}^\\intercal \\boldsymbol{w} \\leq c`` becomes ``\\boldsymbol{a}^\\intercal \\boldsymbol{y} \\leq c\\, k``. A row ``\\lVert \\boldsymbol{w} \\rVert_2 \\leq \\sqrt{c}`` becomes the cone `[sqrt(c) * k; y] in SecondOrderCone()`.
+
+Do not write ``\\lVert \\boldsymbol{y} \\rVert_2^2 \\leq c\\, k``. It states ``\\lVert \\boldsymbol{w} \\rVert_2^2 \\leq c / k``. A custom objective term reads [`effective_k`](@ref) and not `get_k`. The term is the perspective ``k f(\\boldsymbol{y} / k)``, and [`RiskBudgeting`](@ref) needs `1` there.
+
 # Validation
 
   - `model[:k]` is registered. Otherwise an `ArgumentError` names the two builders and the heads that call each.
@@ -224,13 +228,21 @@ end
 """
     effective_k(model::JuMP.Model)
 
-Return the scale that the builder of a risk or of a penalty divides a power of the weights by: `1` under a unit budget, and `model[:k]` otherwise.
+Return the scale that the builder of a risk, of a penalty or of a custom objective term divides a power of the scaled weights by: `1` under a unit budget, and `model[:k]` otherwise.
 
-A risk such as ``\\lVert \\boldsymbol{y} \\rVert_2^2 / k`` has degree one in the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}``. A ratio objective needs that degree. [`RiskBudgeting`](@ref) needs a risk of ``\\boldsymbol{y}`` alone, because a division by the variable `k` adds a term to the risk contributions. A builder that multiplies a bound by the budget reads [`get_k`](@ref), under every head. A builder that gives one expression to the objective and to a bound builds it with each scale under a unit budget, [`set_risk_epigraphs!`](@ref).
+The model solves for the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}``. The objective term ``f(\\boldsymbol{w})`` of the reported weights becomes its perspective ``k f(\\boldsymbol{y} / k)``. It has degree one in ``(\\boldsymbol{y}, k)``. A constant ``c`` becomes ``c\\, k``. An affine term needs nothing. The term ``\\lVert \\boldsymbol{w} \\rVert_2^2`` becomes ``\\lVert \\boldsymbol{y} \\rVert_2^2 / k``.
+
+A [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref) under [`MaximumRatio`](@ref) returns the variable `model[:k]`. Under any other objective `k` is the number `1`, so the function returns `1`. [`RiskBudgeting`](@ref) returns the number `1` although its `k` is a variable. Its unit budget fixes the scale of the unscaled weights, and a division by the variable `k` adds a term to the risk contributions. A builder that gives one expression to the objective and to a bound builds it with each scale under a unit budget, [`set_risk_epigraphs!`](@ref).
+
+Read `effective_k` in an objective term, as the built-in penalties do. Read [`get_k`](@ref) in a constraint, under every head. A constraint is a row of the scaled weights. It multiplies the constant part of each cone argument by the variable `k`, also under [`RiskBudgeting`](@ref).
 
 # Validation
 
   - `model[:k]` is registered, also under a unit budget, because the function reads it on both branches. Otherwise [`get_k`](@ref) raises.
+
+# Returns
+
+  - `1` under a unit budget, and the value of [`get_k`](@ref) otherwise.
 
 # Related
 
@@ -238,6 +250,7 @@ A risk such as ``\\lVert \\boldsymbol{y} \\rVert_2^2 / k`` has degree one in the
   - [`is_unit_budget`](@ref)
   - [`get_k`](@ref)
   - [`set_risk_epigraphs!`](@ref)
+  - [`CustomJuMPObjective`](@ref)
 """
 function effective_k(model::JuMP.Model)
     return ifelse(is_unit_budget(model), 1, get_k(model))
@@ -595,4 +608,4 @@ function get_net_X(model::JuMP.Model, prefix::Symbol = Symbol(""))
 end
 
 export WeightBoundsHeldSide, LinearRelaxationHeldSide
-public get_w, get_k, get_constraint_scale, HeldSideFormulation
+public get_w, get_k, effective_k, get_constraint_scale, HeldSideFormulation

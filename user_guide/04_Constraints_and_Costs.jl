@@ -349,6 +349,34 @@ builds a momentum tilt and a momentum floor. It also shows the two values of the
 constraint written by hand needs. [`get_constraint_scale`](@ref) returns the scale of the
 constraints, and [`get_k`](@ref) returns the variable `k`, which rescales the weights under a ratio
 objective.
+
+### Writing a hook under a variable `k`
+
+[`MaximumRatio`](@ref) and [`RiskBudgeting`](@ref) solve for the scaled weights `y = k w`, and
+[`get_w`](@ref) returns `y`. The library divides by `k` after the solve, so a hook has to state
+its row or its term in a form that holds on the reported weights `w = y / k`. Under every other
+objective `k` is the number 1, and these rules change nothing.
+
+ 1. **A constraint is a perspective.** Write the row in conic form, then multiply the constant
+    part of each cone argument by [`get_k`](@ref). An affine row `a' * w <= b` is
+    `a' * y <= b * k`. A row `‖w‖² <= c` is `[sqrt(c) * k; y] in SecondOrderCone()`. The
+    recipe "multiply the constant bound by `k`" gives `‖y‖² <= c * k`, which is `‖w‖² <= c / k`
+    and is wrong.
+ 2. **An objective term is a perspective too.** A term `f(w)` becomes `k f(y / k)`. A constant
+    `c` becomes `c * k_e`, an affine term needs nothing, and `‖w‖²` becomes `‖y‖² / k_e`, which
+    you state as a rotated second-order cone. Here `k_e` is [`effective_k`](@ref), which is
+    `get_k` under [`MaximumRatio`](@ref) and the number 1 under [`RiskBudgeting`](@ref). Use
+    `effective_k` in a term and `get_k` in a constraint.
+ 3. **A binary that gates a scaled row needs the gate `g = b k`.** Do not write
+    `b * get_k(model)`, which is bilinear and which a conic mixed-integer solver refuses, and
+    do not write a bare `M * b`, which is wrong whenever `k` is not 1. Call
+    [`declare_mip_gate!`](@ref) with an [`AssetMIPSpace`](@ref) of your own prefix. It returns
+    `(z, g)`. Write the gated rows on `g` and count the binaries with `z`.
+ 4. **A variable that the hook creates cannot carry its own bound or integrality.** A bound in
+    `@variable(model, 0 <= t[1:N] <= 0.05)` bounds the scaled `t`. Write the bound as the row
+    `t .<= 0.05 * get_k(model)`. An integer variable, such as a lot count, cannot be scaled by
+    a variable `k`, because the row would need `n * k`. The library does not refuse such a
+    variable, so the choice is yours.
 =#
 
 #=
