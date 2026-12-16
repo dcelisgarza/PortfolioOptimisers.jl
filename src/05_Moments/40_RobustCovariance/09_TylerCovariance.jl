@@ -451,7 +451,7 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
         return nothing
     end
     Vk, done = fit[2], fit[3]
-    C = scatter_cholesky(Vk)
+    C = scatter_cholesky(Vk, size(X, 1))
     # A new tuple, and not `fit`, whose box would cost every fit 32 bytes.
     return (isnothing(C) || !vardi_zhang_holds(D, wk, eta, C)) ? nothing : (mu, Vk, done)
 end
@@ -592,7 +592,7 @@ A search over the shrinkage intensity reads the result, so the function does not
     sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
     s0 = sum(abs2, sw) / size(X, 2)
     for _ in 1:iters
-        C = scatter_cholesky(V)
+        C = scatter_cholesky(V, size(X, 1))
         if isnothing(C)
             return nothing
         end

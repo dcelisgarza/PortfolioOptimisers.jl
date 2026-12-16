@@ -13,7 +13,7 @@ To implement a new search, subtype `AbstractMinimumCovarianceDeterminantAlgorith
 
 The fit does concentration steps from each start and keeps the best subset. A search with many starts can keep a part of them first, with one more method:
 
-  - `PortfolioOptimisers.mcd_refine(alg, Z::MatNum, starts, h::Integer, fixed::Bool, reg, exact) -> Vector{Vector{Int}}`: Returns the subsets from which the fit does concentration steps until they do not change. The default returns `starts`. `reg` is the [`SubsetShrinkage`](@ref), or `nothing`. `exact` is the rule for an exact fit, see [`AbstractExactFitRule`](@ref). The concentration steps read it.
+  - `PortfolioOptimisers.mcd_refine(alg, Z::MatNum, starts, h::Integer, fixed::Bool, reg, exact, test) -> Vector{Vector{Int}}`: Returns the subsets from which the fit does concentration steps until they do not change. The default returns `starts`. `reg` is the [`SubsetShrinkage`](@ref), or `nothing`. `exact` is the rule for an exact fit, see [`AbstractExactFitRule`](@ref), and `test` is the test of an exact fit, see [`AbstractExactFitTest`](@ref). The concentration steps read both.
 
 # Related
 
@@ -162,13 +162,14 @@ Abstract supertype for the rules that state what the fit of a `MinimumCovariance
 
 An exact fit is a subset of `h` observations that lie on a hyperplane. Its covariance matrix is singular, so its determinant is zero, the least that a subset can have. Ties or discrete returns can give one. For example, an asset whose return is zero on `h` days or more gives such a subset. The distances in the metric of a singular matrix do not exist, so the concentration steps of [`mcd_csteps`](@ref) cannot go on from it.
 
-The field `exact_fit` of [`MinimumCovarianceDeterminant`](@ref) holds the rule, [`DropExactFit`](@ref) by default. `exact_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) at the first exact fit that it reaches.
+The field `exact_fit` of [`MinimumCovarianceDeterminant`](@ref) holds the rule, [`DropExactFit`](@ref) by default. [`KeepExactFit`](@ref) returns the exact fit with its hyperplane, a diagnostic. `exact_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) at the first exact fit that it reaches.
 
-The rule acts at four places of the fit:
+The rule acts at five places of the fit:
 
   - The concentration steps of a start reach an exact fit. The rule gives the start its objective, see [`exact_fit_objective`](@ref), from the last subset of the start that is not an exact fit.
   - The exact subset of one variable is an exact fit, see [`mcd_univariate_search`](@ref). The rule gives it its objective, as for a start that is an exact fit.
-  - The observations that [`MinimumCovarianceDeterminantReweighting`](@ref) keeps lie on a hyperplane. A rule keeps the raw fit.
+  - The subset of the raw fit is an exact fit. [`exact_fit_result`](@ref) gives the fit of the rule.
+  - The observations that [`MinimumCovarianceDeterminantReweighting`](@ref) keeps lie on a hyperplane. [`exact_fit_result`](@ref) gives the fit of the rule. A rule other than [`KeepExactFit`](@ref) keeps the raw fit.
   - The observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane. A rule keeps the last iterate of the M-step.
 
 # Interfaces
@@ -186,7 +187,7 @@ To implement a new concrete type that works seamlessly with the library, subtype
 
 ### Returns
 
-  - `obj::Number`: The objective. The search keeps the start of the least objective, with its last subset that is not an exact fit. Return `Inf` for `prev = Inf`, because such a start has no subset to keep.
+  - `obj::Number`: The objective. The search keeps the start of the least objective, with its last subset that is not an exact fit. Return `Inf` for `prev = Inf`, because such a start has no such subset. The objective `-Inf` of [`KeepExactFit`](@ref) is the logarithm of the determinant of the exact fit, so the start keeps the exact fit. The fit returns an exact fit for [`KeepExactFit`](@ref) alone, and raises a [`SingularFitError`](@ref) for another rule that gives `-Inf`.
 
 ### Examples
 
@@ -204,6 +205,7 @@ This rule drops each start that reaches an exact fit.
 # Related
 
   - [`DropExactFit`](@ref)
+  - [`KeepExactFit`](@ref)
   - [`MinimumCovarianceDeterminant`](@ref)
   - [`exact_fit_objective`](@ref)
   - [`mcd_csteps`](@ref)
@@ -232,17 +234,47 @@ DropExactFit()
 # Related
 
   - [`AbstractExactFitRule`](@ref)
+  - [`KeepExactFit`](@ref)
   - [`MinimumCovarianceDeterminant`](@ref)
   - [`mcd_csteps`](@ref)
 """
 struct DropExactFit <: AbstractExactFitRule end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Keeps the exact fit of the search of a `MinimumCovarianceDeterminant`, a diagnostic.
+
+The exact fit is the minimum covariance determinant: its determinant is zero, the least that a subset can have. The rule gives a start that reaches one the objective `-Inf`, so the search returns the exact fit, see [`exact_fit_objective`](@ref). The fit then returns its covariance, which is singular, with a warning, see [`exact_fit_result`](@ref). The field `hyperplane` of the [`RobustCovarianceResult`](@ref) holds the hyperplanes on which its observations lie, see [`ExactFitHyperplane`](@ref). The squared distance of an observation on them is its distance in the pseudo-inverse of the covariance. The distance of every other observation is `Inf`, see [`exact_fit_hyperplane`](@ref).
+
+[`MinimumCovarianceDeterminantReweighting`](@ref) keeps the observations on the hyperplanes. Their covariance is singular too, so the step returns their exact fit. [`BisquareReweighting`](@ref) returns the raw exact fit, because its M-step scales a scatter to the determinant one, and the determinant of an exact fit is zero. From a regular fit, a step whose weighted observations lie on a hyperplane keeps the last iterate, as for [`DropExactFit`](@ref).
+
+!!! warning
+
+    The covariance of an exact fit gives the variance zero to a combination of the assets. An asset whose return is zero on each day of the subset is an example. An optimiser reads that combination as free of risk. Use this rule to find the hyperplane, and [`DropExactFit`](@ref) for an estimate.
+
+# Examples
+
+```jldoctest
+julia> KeepExactFit()
+KeepExactFit()
+```
+
+# Related
+
+  - [`AbstractExactFitRule`](@ref)
+  - [`DropExactFit`](@ref)
+  - [`ExactFitHyperplane`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
+"""
+struct KeepExactFit <: AbstractExactFitRule end
+"""
     exact_fit_objective(rule::DropExactFit, prev::Number) -> Number
+    exact_fit_objective(rule::KeepExactFit, prev::Number) -> Number
     exact_fit_objective(rule::Nothing, prev::Number)
 
 Returns the objective that the search of a [`MinimumCovarianceDeterminant`](@ref) gives to a start whose concentration steps reach an exact fit.
 
-[`DropExactFit`](@ref) gives `prev`, so the start keeps its last subset that is not an exact fit. `nothing` raises.
+[`DropExactFit`](@ref) gives `prev`, so the start keeps its last subset that is not an exact fit. [`KeepExactFit`](@ref) gives `-Inf`, the logarithm of the determinant of the exact fit, so the start keeps the exact fit. `nothing` raises.
 
 # Arguments
 
@@ -260,10 +292,14 @@ Returns the objective that the search of a [`MinimumCovarianceDeterminant`](@ref
 # Related
 
   - [`AbstractExactFitRule`](@ref)
+  - [`KeepExactFit`](@ref)
   - [`mcd_csteps`](@ref)
 """
 function exact_fit_objective(::DropExactFit, prev::Number)
     return prev
+end
+function exact_fit_objective(::KeepExactFit, prev::Number)
+    return typemin(prev)
 end
 function exact_fit_objective(::Nothing, prev::Number)
     return throw(SingularFitError("the search of the MCD reaches h observations that lie on a hyperplane, an exact fit, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. Use `exact_fit = DropExactFit()`, which keeps the best subset that is not an exact fit, or data in general position"))
@@ -300,9 +336,149 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the tests that read whether the scatter of a subset is an exact fit.
+
+The scatter of `h` observations on a hyperplane is singular. The arithmetic does not give it a pivot of zero. The formation of the scatter and its factorisation leave a pivot of the size of the rounding. A test reads a pivot below a tolerance as zero. Its tolerance must cover that rounding, or an exact fit can pass as a regular subset by chance. A tolerance that is too large reads a regular subset of nearly dependent assets as an exact fit.
+
+The field `exact_fit_test` of [`MinimumCovarianceDeterminant`](@ref) holds the test. The concentration steps, the fit of a subset, the M-step of [`BisquareReweighting`](@ref) and [`exact_fit_hyperplane`](@ref) read it. [`PivotShareTest`](@ref), the default, reads the Cholesky pivots of the scatter. [`DeviationRankTest`](@ref) reads the deviations of the observations. It tells a regular subset from an exact fit down to the square of the tolerance of the default.
+
+The draw of a start of [`FastMCD`](@ref), and the S, MM and Tyler estimators, read the test of [`scatter_cholesky`](@ref), the rule of [`PivotShareTest`](@ref).
+
+# Interfaces
+
+To implement a new concrete type that works seamlessly with the library, subtype `AbstractExactFitTest` and implement the following methods:
+
+## scatter_factor
+
+  - `scatter_factor(test::MyExactFitTest, S::MatNum, D::MatNum, k::Integer, reg) -> Option{LinearAlgebra.Cholesky}`: The Cholesky factorisation of the scatter of a subset, or `nothing` when the test reads an exact fit.
+
+### Arguments
+
+  - `test`: The concrete subtype instance.
+  - `S`: The scatter of the subset, `D' * D / k`, which the search shrinks with a shrinkage.
+  - `D`: The deviations of the observations of the subset.
+  - `k`: The divisor of the scatter.
+  - `reg`: The factor, the intensity and the target of a shrinkage, or `nothing`.
+
+### Returns
+
+  - `C::Option{LinearAlgebra.Cholesky}`: The factorisation of `S`, or `nothing`.
+
+## exact_fit_spectrum
+
+  - `exact_fit_spectrum(test::MyExactFitTest, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}`: The spectrum of the scatter of an exact fit, which the fit reads for its hyperplanes.
+
+### Arguments
+
+  - `test`: The concrete subtype instance.
+  - `S`: The scatter, in the coordinates where each column of the data has the standard deviation one.
+  - `D`: The rows of the scatter in the same coordinates, `S = D' * D`.
+
+### Returns
+
+  - `(lambda, V, tau)`: The eigenvalues of `S` in increasing order and its eigenvectors in the columns of `V`. An eigenvalue at or below the tolerance `tau` is zero.
+
+### Examples
+
+```jldoctest
+julia> using LinearAlgebra
+
+julia> struct MyExactFitTest <: PortfolioOptimisers.AbstractExactFitTest end
+
+julia> function PortfolioOptimisers.scatter_factor(::MyExactFitTest, S::AbstractMatrix,
+                                                   ::AbstractMatrix, ::Integer, ::Any)
+           C = cholesky(Symmetric(S); check = false)
+           tol = sqrt(eps(eltype(S)))
+           ok = issuccess(C) && all(j -> abs2(C.factors[j, j]) > tol * S[j, j], axes(S, 1))
+           return ok ? C : nothing
+       end;
+
+julia> function PortfolioOptimisers.exact_fit_spectrum(::MyExactFitTest, S::AbstractMatrix,
+                                                       ::AbstractMatrix)
+           E = eigen(Symmetric(S))
+           return E.values, E.vectors, sqrt(eps(eltype(S))) * max(last(E.values), 0)
+       end;
+
+julia> D = [1.0 1.0; -1.0 -1.0+1e-6; 0.5 0.5];
+
+julia> S = D' * D / 2;
+
+julia> isnothing(PortfolioOptimisers.scatter_factor(MyExactFitTest(), S, D, 2, nothing))
+true
+
+julia> isnothing(PortfolioOptimisers.scatter_factor(PivotShareTest(), S, D, 2, nothing))
+false
+```
+
+This test reads a pivot share of at most ``\\sqrt{\\epsilon}`` as zero. It reads two assets that differ by `1e-6` on one day as an exact fit. [`PivotShareTest`](@ref) reads them as regular.
+
+# Related
+
+  - [`PivotShareTest`](@ref)
+  - [`DeviationRankTest`](@ref)
+  - [`AbstractExactFitRule`](@ref)
+  - [`scatter_factor`](@ref)
+  - [`exact_fit_spectrum`](@ref)
+"""
+abstract type AbstractExactFitTest <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Reads a scatter as an exact fit when a Cholesky pivot share is at most ``(h + p) \\epsilon``, the default test.
+
+The pivot share of a variable is the square of its Cholesky pivot over its diagonal entry. It is the share of its variance that the variables before it do not explain. The scatter of `h` observations is a sum of `h` outer products, so the rounding of a scaled entry is at most about ``h \\epsilon``. The factorisation adds at most about ``(p + 1) \\epsilon``. The tolerance ``(h + p) \\epsilon`` covers both, so the share of an exact fit falls below it.
+
+A regular subset whose least share is below the tolerance, about `1e-14` for `h = 50`, reads as an exact fit. The test reads the scatter alone, so it costs one Cholesky factorisation, see [`scatter_cholesky`](@ref).
+
+# Examples
+
+```jldoctest
+julia> PivotShareTest()
+PivotShareTest()
+```
+
+# Related
+
+  - [`AbstractExactFitTest`](@ref)
+  - [`DeviationRankTest`](@ref)
+  - [`scatter_cholesky`](@ref)
+"""
+struct PivotShareTest <: AbstractExactFitTest end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Reads a scatter as an exact fit when the rank test of the deviations of its observations fails.
+
+The scatter is ``\\mathbf{D}^\\intercal \\mathbf{D}`` for the matrix ``\\mathbf{D}`` of the scaled deviations, and of the rows of the target with a shrinkage. The test takes the QR factorisation of ``\\mathbf{D}``, with no pivots, and reads a variable as dependent when ``|R_{jj}| / \\lVert \\mathbf{D}_{:, j} \\rVert`` is at most ``(h + p) \\epsilon``. That ratio is the root of the pivot share of [`PivotShareTest`](@ref). The rounding of the QR factorisation is of the order ``\\epsilon``, not of its square. A regular subset whose least share is above about ``((h + p) \\epsilon)^2``, about `1e-28` for `h = 50`, then reads as regular.
+
+The triangular factor ``\\mathbf{R}`` is the Cholesky factor of the scatter. The scatter is not formed, so the distances keep the digits that the formation of the scatter loses.
+
+The tolerance covers the rounding of the formation of the deviations and of their factorisation, not the rounding of the data. A value ``x`` of an asset of the standard deviation ``s`` carries a rounding of about ``\\epsilon \\lvert x \\rvert``. When ``\\lvert x \\rvert / s`` is above about ``h + p``, the share of that rounding is above the tolerance. An asset that is computed from others, such as `x1 + x2 + 1000`, is then not an exact fit in the arithmetic. The test reads it as regular. [`PivotShareTest`](@ref) reads it as an exact fit.
+
+The test costs a QR factorisation of the `h × p` deviations at each step, about twice the formation of the scatter. [`exact_fit_hyperplane`](@ref) reads the singular values of the deviations with the same tolerance.
+
+# Examples
+
+```jldoctest
+julia> DeviationRankTest()
+DeviationRankTest()
+```
+
+# Related
+
+  - [`AbstractExactFitTest`](@ref)
+  - [`PivotShareTest`](@ref)
+  - [`scatter_factor`](@ref)
+"""
+struct DeviationRankTest <: AbstractExactFitTest end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Holds the data that each step of the fit of a [`MinimumCovarianceDeterminant`](@ref) reads.
 
 [`mcd_sample`](@ref) builds it. A reweighting step reads it too, see [`mcd_reweight`](@ref).
+
+The search reads `Z`. The fit of a subset reads `Y`, in the same coordinates. The fit and the search then read one answer on whether a subset is an exact fit, see [`mcd_fit`](@ref). `loc` and `scl` take the location and the scatter of the fit to the units of the data.
 
 # Fields
 
@@ -313,9 +489,12 @@ $(DocStringExtensions.FIELDS)
     MinimumCovarianceDeterminantSample(
         X::MatNum,
         Z::MatNum,
+        Y::MatNum,
         tgt::Option{<:MatNum},
         intensity,
-        centre::Option{<:VecNum}
+        centre::Option{<:VecNum},
+        loc::VecNum,
+        scl::MatNum
     ) -> MinimumCovarianceDeterminantSample
 
 # Related
@@ -334,6 +513,10 @@ $(DocStringExtensions.FIELDS)
     """
     Z
     """
+    $(field_dict[:mcd_Y])
+    """
+    Y
+    """
     $(field_dict[:mcd_smp_tgt])
     """
     tgt
@@ -345,22 +528,30 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:mcd_centre])
     """
     centre
+    """
+    $(field_dict[:mcd_loc])
+    """
+    loc
+    """
+    $(field_dict[:mcd_scl])
+    """
+    scl
 end
 """
-    mcd_standardise(X::MatNum, centre::Option{<:VecNum}) -> Tuple{MatNum, VecNum}
+    mcd_standardise(X::MatNum, centre::Option{<:VecNum}) -> Tuple{MatNum, VecNum, VecNum, MatNum}
 
 Centres each column of the data and divides it by its robust scale.
 
 The search of the MCD subset is affine equivariant, so the standardisation does not change the subset that a concentration step selects. It keeps the numbers near one, and the six starts of [`DetMCD`](@ref) read the standardised data.
 
-A value that is further than `eps^(-1/4)` scales from the median of its column, 8192 scales in double precision, moves to that bound. Such a value is an outlier at either place. But the covariance matrix of a subset that holds an outlier larger than about `eps^(-1/2)` scales is singular in the arithmetic, and the search then stops although the rest of the data are regular. The search alone reads the standardised data, so the bound does not enter the estimate.
+A value that is further than `eps^(-1/4)` scales from the median of its column, 8192 scales in double precision, moves to that bound. Such a value is an outlier at either place. But the covariance matrix of a subset that holds an outlier larger than about `eps^(-1/2)` scales is singular in the arithmetic, and the search then stops although the rest of the data are regular. The search alone reads the bound. The fit reads the standardised data without it, `U`, so the bound does not enter the estimate. When no value reaches the bound, `Z` is `U`, the same matrix.
 
 # Algorithm
 
  1. Refuse a constant column.
  2. Take the centre `c` of each column: the median `m` when `centre` is `nothing`, and `centre` otherwise.
  3. Take the scale `s` of each centred column with [`robust_column_scale`](@ref).
- 4. Clamp each column to `m ± s * eps^(-1/4)`. Subtract `c`, and divide by `s`.
+ 4. Subtract `c` from each column, and divide it by `s`, to give `U`. When a value is out of `m ± s * eps^(-1/4)`, clamp each column to that range first, to give `Z`.
 
 # Arguments
 
@@ -373,12 +564,13 @@ A value that is further than `eps^(-1/4)` scales from the median of its column, 
 
 # Returns
 
-  - `(Z, s)`: The standardised data, and the scale of each column.
+  - `(Z, s, c, U)`: The standardised data of the search, the scale and the centre of each column, and the standardised data without the bound.
 
 # Related
 
   - [`robust_column_scale`](@ref)
   - [`mcd_search`](@ref)
+  - [`mcd_sample`](@ref)
 """
 function mcd_standardise(X::MatNum, centre::Option{<:VecNum})
     flat = findfirst(allequal, eachcol(X))
@@ -388,14 +580,19 @@ function mcd_standardise(X::MatNum, centre::Option{<:VecNum})
     c = isnothing(centre) ? m : transpose(centre)
     s = mapslices(robust_column_scale, X .- c; dims = 1)
     b = s ./ sqrt(sqrt(eps(real(eltype(s)))))
-    return (clamp.(X, m .- b, m .+ b) .- c) ./ s, vec(s)
+    U = (X .- c) ./ s
+    inside = all(i -> m[i[2]] - b[i[2]] <= X[i] <= m[i[2]] + b[i[2]], CartesianIndices(X))
+    Z = inside ? U : (clamp.(X, m .- b, m .+ b) .- c) ./ s
+    return Z, vec(s), vec(c), U
 end
 """
-    mcd_subset_fit(Z::MatNum, idx::AbstractVector{<:Integer}, fixed::Bool) -> Tuple{VecNum, MatNum}
+    mcd_subset_fit(Z::MatNum, idx::AbstractVector{<:Integer}, fixed::Bool) -> Tuple{VecNum, MatNum, MatNum}
 
-Returns the mean and the covariance matrix of the observations `idx` of `Z`.
+Returns the mean and the covariance matrix of the observations `idx` of `Z`, and their deviations from the mean.
 
 When `fixed` is `false`, the centre is the mean of the subset and the divisor is ``h - 1``, as the code of the R package `robustbase`, version 0.99-7, has it. When `fixed` is `true`, the centre is zero and the divisor is ``h``, because the subset estimates no centre.
+
+With no fixed centre, the function subtracts the first observation of the subset from each one before it takes the mean. A column that is constant on the subset is then zero, so its variance is zero in any units. The mean of `k` equal values can differ from the value in the last bit. Without the subtraction, the variance of such a column is the square of that rounding.
 
 # Arguments
 
@@ -405,17 +602,25 @@ When `fixed` is `false`, the centre is the mean of the subset and the divisor is
 
 # Returns
 
-  - `(m, S)`: The centre and the covariance matrix of the subset.
+  - `(m, S, D)`: The centre and the covariance matrix of the subset, and the deviations of its observations from the centre. `S` is `D' * D` over the divisor, so a test of [`DeviationRankTest`](@ref) reads `D`.
 
 # Related
 
   - [`mcd_csteps`](@ref)
+  - [`scatter_factor`](@ref)
 """
 function mcd_subset_fit(Z::MatNum, idx::AbstractVector{<:Integer}, fixed::Bool)
     Zs = view(Z, idx, :)
-    m = fixed ? zeros(eltype(Z), size(Z, 2)) : vec(Statistics.mean(Zs; dims = 1))
-    D = Zs .- transpose(m)
-    return m, (transpose(D) * D) / (length(idx) - !fixed)
+    if fixed
+        D = copy(Zs)
+        return zeros(eltype(Z), size(Z, 2)), (transpose(D) * D) / length(idx), D
+    end
+    i = first(idx)
+    D = Zs .- view(Z, i:i, :)
+    a = Statistics.mean(D; dims = 1)
+    D .-= a
+    a .+= view(Z, i:i, :)
+    return vec(a), (transpose(D) * D) / (length(idx) - 1), D
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -493,15 +698,16 @@ function shrink_scatter!(S::MatNum, reg::SubsetShrinkage)
     return S
 end
 """
-    scatter_cholesky(S::MatNum) -> Option{<:LinearAlgebra.Cholesky}
+    scatter_cholesky(S::MatNum, h::Integer) -> Option{<:LinearAlgebra.Cholesky}
 
-Returns the Cholesky factorisation of a scatter matrix, or `nothing` when the matrix is singular.
+Returns the Cholesky factorisation of a scatter matrix of `h` observations, or `nothing` when the matrix is singular.
 
-A matrix of rank `p - 1` can pass the factorisation in the arithmetic, with a pivot of the size of the rounding error. A pivot over its diagonal entry is the share of the variance of a variable that the variables before it do not explain. So the function reads a share of at most `p * eps` as zero. The rule does not depend on the units of the variables.
+A matrix of rank `p - 1` can pass the factorisation in the arithmetic, with a pivot of the size of the rounding error. A pivot over its diagonal entry is the share of the variance of a variable that the variables before it do not explain. The formation of the scatter from `h` observations and its factorisation leave a share of up to about `(h + p) * eps` on an exact fit. The function reads a share of at most `(h + p) * eps` as zero, the rule of [`PivotShareTest`](@ref). The rule does not depend on the units of the variables.
 
 # Arguments
 
   - `S`: The scatter matrix.
+  - `h`: The number of observations that the scatter sums.
 
 # Returns
 
@@ -509,24 +715,142 @@ A matrix of rank `p - 1` can pass the factorisation in the arithmetic, with a pi
 
 # Related
 
+  - [`PivotShareTest`](@ref)
+  - [`scatter_factor`](@ref)
   - [`squared_distances`](@ref)
-  - [`mcd_csteps`](@ref)
 """
-function scatter_cholesky(S::MatNum)
+function scatter_cholesky(S::MatNum, h::Integer)
     C = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(S); check = false)
-    tol = size(S, 1) * eps(real(eltype(S)))
+    tol = (h + size(S, 1)) * eps(real(eltype(S)))
     regular = LinearAlgebra.issuccess(C) &&
               all(j -> abs2(C.factors[j, j]) > tol * S[j, j], axes(S, 1))
     return regular ? C : nothing
 end
 """
+    scatter_factor(test::PivotShareTest, S::MatNum, D::MatNum, k::Integer,
+                   reg::Option{<:SubsetShrinkage}) -> Option{<:LinearAlgebra.Cholesky}
+    scatter_factor(test::DeviationRankTest, S::MatNum, D::MatNum, k::Integer,
+                   reg::Option{<:SubsetShrinkage}) -> Option{<:LinearAlgebra.Cholesky}
+
+Returns the Cholesky factorisation of the scatter of a subset, or `nothing` when the test reads an exact fit.
+
+`S` is the scatter `D' * D / k` of the deviations `D`, shrunk by `reg` with [`shrink_scatter!`](@ref). The [`PivotShareTest`](@ref) method reads `S` with [`scatter_cholesky`](@ref) at the `h` rows of `D`. The [`DeviationRankTest`](@ref) method takes the QR factorisation of the rows of [`scatter_rows`](@ref), whose cross product is `S`, and does not read `S`. A variable whose pivot over the norm of its column is at most `(h + p) * eps` is dependent. The triangular factor, with each row of a negative pivot negated, is the Cholesky factor of `S`.
+
+# Arguments
+
+  - `test`: The test of an exact fit.
+  - `S`: The scatter of the subset.
+  - `D`: The deviations of the observations of the subset.
+  - `k`: The divisor of the scatter.
+  - `reg`: The [`SubsetShrinkage`](@ref) of the scatter, or `nothing`.
+
+# Returns
+
+  - `C`: The factorisation, or `nothing`.
+
+# Related
+
+  - [`AbstractExactFitTest`](@ref)
+  - [`scatter_cholesky`](@ref)
+  - [`mcd_csteps`](@ref)
+"""
+function scatter_factor(::PivotShareTest, S::MatNum, D::MatNum, ::Integer,
+                        ::Option{<:SubsetShrinkage})
+    return scatter_cholesky(S, size(D, 1))
+end
+function scatter_factor(::DeviationRankTest, ::MatNum, D::MatNum, k::Integer,
+                        reg::Option{<:SubsetShrinkage})
+    M = scatter_rows(D, k, reg)
+    p = size(M, 2)
+    if size(M, 1) < p
+        return nothing
+    end
+    R = LinearAlgebra.qr(M).R
+    tol = (size(D, 1) + p) * eps(real(eltype(R)))
+    if !all(j -> abs(R[j, j]) > tol * LinearAlgebra.norm(view(M, :, j)), 1:p)
+        return nothing
+    end
+    # A row of a negative pivot changes sign, so the factor has the positive pivots of Cholesky.
+    R .*= sign.(LinearAlgebra.diag(R))
+    return LinearAlgebra.Cholesky(R, 'U', 0)
+end
+"""
+    scatter_rows(D::MatNum, k::Integer, reg::Nothing) -> MatNum
+    scatter_rows(D::MatNum, k::Integer, reg::SubsetShrinkage) -> MatNum
+
+Returns the rows whose cross product is the scatter `D' * D / k`, shrunk by `reg`.
+
+The `nothing` method divides `D` by the root of `k`. The [`SubsetShrinkage`](@ref) method stacks the deviations times the root of ``(1 - \\rho) c / k`` on the Cholesky factor of the target times the root of ``\\rho``. The cross product is then the scatter of [`shrink_scatter!`](@ref). Each factor takes the element type of `D`. Data and a target of the type `Float32` then give rows of the type `Float32`.
+
+# Arguments
+
+  - `D`: The deviations of the observations.
+  - `k`: The divisor of the scatter.
+  - `reg`: The [`SubsetShrinkage`](@ref) of the scatter, or `nothing`.
+
+# Returns
+
+  - `M::MatNum`: The rows.
+
+# Related
+
+  - [`scatter_factor`](@ref)
+  - [`DeviationRankTest`](@ref)
+"""
+function scatter_rows(D::MatNum, k::Integer, ::Nothing)
+    return D ./ sqrt(oftype(real(one(eltype(D))), k))
+end
+function scatter_rows(D::MatNum, k::Integer, reg::SubsetShrinkage)
+    # The factors take the type of the deviations, as `shrink_scatter!` writes into the scatter.
+    o = real(one(eltype(D)))
+    return vcat(D .* oftype(o, sqrt((1 - reg.rho) * reg.c / k)),
+                oftype(o, sqrt(reg.rho)) .* LinearAlgebra.cholesky(reg.tgt).U)
+end
+"""
+    exact_fit_spectrum(test::PivotShareTest, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}
+    exact_fit_spectrum(test::DeviationRankTest, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}
+
+Returns the eigenvalues of the scatter `S = D' * D` in increasing order, its eigenvectors, and the tolerance at or below which an eigenvalue is zero.
+
+The [`PivotShareTest`](@ref) method takes the eigenvalues of `S`, and the tolerance ``\\tau = (h + p) \\epsilon \\lambda_p``, for the `h` rows of `D`. The [`DeviationRankTest`](@ref) method takes the squares of the singular values of `D`, and the tolerance ``\\tau = ((h + p) \\epsilon)^2 \\lambda_p``, the square of the tolerance of its rank test. An eigenvalue of `S` past the rows of `D` is zero.
+
+# Arguments
+
+  - `test`: The test of an exact fit.
+  - `S`: The scatter.
+  - `D`: The rows of the scatter.
+
+# Returns
+
+  - `(lambda, V, tau)`: The eigenvalues, the eigenvectors in the columns of `V`, and the tolerance.
+
+# Related
+
+  - [`exact_fit_hyperplane`](@ref)
+  - [`AbstractExactFitTest`](@ref)
+"""
+function exact_fit_spectrum(::PivotShareTest, S::MatNum, D::MatNum)
+    E = LinearAlgebra.eigen(LinearAlgebra.Symmetric(S))
+    T = eltype(E.values)
+    tau = (size(D, 1) + size(S, 1)) * eps(T) * max(last(E.values), zero(T))
+    return E.values, E.vectors, tau
+end
+function exact_fit_spectrum(::DeviationRankTest, S::MatNum, D::MatNum)
+    p = size(S, 1)
+    F = LinearAlgebra.svd(D; full = true)
+    lambda = zeros(eltype(F.S), p)
+    lambda[(p - length(F.S) + 1):p] .= reverse!(abs2.(F.S))
+    tau = abs2((size(D, 1) + p) * eps(eltype(lambda))) * last(lambda)
+    return lambda, F.V[:, p:-1:1], tau
+end
+"""
     squared_distances(Z::MatNum, m::VecNum, S::MatNum,
-                      C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S)) -> VecNum
+                      C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S, size(Z, 1))) -> VecNum
     squared_distances(Z::MatNum, m::VecNum, C::LinearAlgebra.Cholesky) -> VecNum
 
 Returns the squared Mahalanobis distance of each observation of `Z` from the centre `m` in the metric of `S`.
 
-The method of a factorisation reads `S` through its Cholesky factorisation `C`, from [`scatter_cholesky`](@ref). A caller that has the factorisation then does not compute it again. A caller that holds `S` and its factorisation, `nothing` for a singular `S`, passes both.
+The method of a factorisation reads `S` through its Cholesky factorisation `C`, from [`scatter_cholesky`](@ref). A caller that has the factorisation then does not compute it again. A caller that holds `S` and its factorisation, `nothing` for a singular `S`, passes both. With no factorisation, the function factorises `S` as the scatter of the rows of `Z`.
 
 # Mathematical definition
 
@@ -557,7 +881,9 @@ d_t^2 &= (\\boldsymbol{z}_t - \\boldsymbol{m})^\\intercal \\mathbf{S}^{-1} (\\bo
   - [`RobustCovarianceResult`](@ref)
 """
 function squared_distances(Z::MatNum, m::VecNum, S::MatNum,
-                           C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S))
+                           C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S,
+                                                                                  size(Z,
+                                                                                       1)))
     @argcheck(!isnothing(C),
               SingularFitError("the scatter matrix is singular, so the observations that it reads lie on a hyperplane. A robust covariance needs data in general position"))
     return squared_distances(Z, m, C)
@@ -565,6 +891,75 @@ end
 function squared_distances(Z::MatNum, m::VecNum, C::LinearAlgebra.Cholesky)
     R = (Z .- transpose(m)) / C.U
     return vec(sum(abs2, R; dims = 2))
+end
+"""
+    exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, o::VecNum, m::VecNum, S::MatNum,
+                         D::MatNum, sigma::MatNum) -> Tuple{ExactFitHyperplane, VecNum}
+
+Returns the hyperplanes of an exact fit, and the squared distance of each observation of `X` in the pseudo-inverse of its covariance.
+
+The location of the exact fit is `o + m`. `D` holds the deviations of its observations from `o`, minus `m`, as [`mcd_subset_fit`](@ref) takes them. `o` is the first observation of the fit, or a fixed centre. `S` is their scatter, so `S = D' * D`.
+
+The residual of an observation is its deviation from `o`, minus `m`. Near observations then subtract exactly, and the residuals carry no rounding of the location, which is about ``\\epsilon`` times its size.
+
+The test reads the null space of `S` with [`exact_fit_spectrum`](@ref). `sigma` is the covariance of the fit, `S` times a positive factor. The function reads both in the coordinates where each column of `X` has the standard deviation one. Its tolerances then do not depend on the units.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+d_t^2 &= \\sum_{j = k + 1}^{p} \\frac{(\\boldsymbol{v}_j^\\intercal \\boldsymbol{y}_t)^2}{\\mu_j}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{y}_t``: The deviation of the observation from `o`, minus `m`, divided by the standard deviation of each column.
+  - ``\\mu_j``, ``\\boldsymbol{v}_j``: The eigenvalues of the scaled `sigma` in increasing order, and their eigenvectors.
+
+# Algorithm
+
+ 1. Divide `S` and `sigma` by the outer product of the standard deviations of the columns of `X`. Divide each column of `D` by its standard deviation. Take the eigenvalues ``\\lambda_1 \\le \\dots \\le \\lambda_p``, the eigenvectors and the tolerance ``\\tau`` of the scaled `S` with [`exact_fit_spectrum`](@ref).
+ 2. Take the first `k` eigenvectors as the null space: each eigenvector whose eigenvalue is at most ``\\tau``, and one at least.
+ 3. The normals are an orthonormal basis of these eigenvectors in the units of the data, and the offsets are their products with the location `o + m`.
+ 4. An observation is on the hyperplanes when its scaled residual along each eigenvector of the null space is at most ``\\sqrt{n \\tau}``. The squared residuals of the ``h`` observations of the fit sum to at most ``h \\tau``. Each of them is then on the hyperplanes.
+ 5. Take the squared distance of an observation on the hyperplanes in the Moore-Penrose pseudo-inverse of the scaled `sigma`, over its last ``p - k`` eigenvalues. It does not depend on the units. The distance of every other observation is `Inf`, the limit of its distance in a metric whose variance along a normal falls to zero.
+
+# Arguments
+
+  - `test`: The test of an exact fit.
+  - `X`: The data matrix, `observations × assets`.
+  - `o`: The origin of the deviations `D`.
+  - `m`: The location of the exact fit, less `o`.
+  - `S`: The scatter of the observations of the exact fit about `o + m`.
+  - `D`: The rows of `S`.
+  - `sigma`: The covariance of the exact fit.
+
+# Returns
+
+  - `(hp, d2)`: The [`ExactFitHyperplane`](@ref), and the squared distance of each observation.
+
+# Related
+
+  - [`exact_fit_result`](@ref)
+  - [`KeepExactFit`](@ref)
+  - [`squared_distances`](@ref)
+"""
+function exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, o::VecNum, m::VecNum,
+                              S::MatNum, D::MatNum, sigma::MatNum)
+    n, p = size(X)
+    s = vec(Statistics.std(X; dims = 1))
+    ss = s .* transpose(s)
+    lambda, V, tau = exact_fit_spectrum(test, S ./ ss, D ./ transpose(s))
+    k = max(count(<=(tau), lambda), 1)
+    Y = ((X .- transpose(o)) .- transpose(m)) ./ transpose(s)
+    on = vec(maximum(abs, Y * view(V, :, 1:k); dims = 2)) .<= sqrt(n * tau)
+    F = LinearAlgebra.eigen(LinearAlgebra.Symmetric(sigma ./ ss))
+    d2 = fill(typemax(eltype(Y)), n)
+    R = view(Y, on, :) * view(F.vectors, :, (k + 1):p)
+    d2[on] = vec(sum(abs2.(R) ./ transpose(view(F.values, (k + 1):p)); dims = 2))
+    normal = Matrix(LinearAlgebra.qr(view(V, :, 1:k) ./ s).Q)
+    return ExactFitHyperplane(normal, vec(transpose(normal) * (o .+ m))), d2
 end
 """
     nearest_positions(d::VecNum, h::Integer) -> Vector{Int}
@@ -593,7 +988,8 @@ end
 """
     mcd_csteps(Z::MatNum, idx::AbstractVector{<:Integer}, h::Integer, fixed::Bool,
                reg::Option{<:SubsetShrinkage}, maxsteps::Integer,
-               exact::Option{<:AbstractExactFitRule}) -> Tuple{Vector{Int}, Number, Bool}
+               exact::Option{<:AbstractExactFitRule},
+               test::AbstractExactFitTest) -> Tuple{Vector{Int}, Number, Bool}
 
 Does concentration steps from the subset `idx`, and returns the last subset, its objective and whether the steps converged.
 
@@ -601,12 +997,12 @@ The objective of a subset is the logarithm of the determinant of its covariance 
 
 A concentration step fits the mean and the covariance matrix of the subset, computes the distance of every observation, and takes the `h` nearest observations as the new subset. Theorem 1 of [rousseeuw1999](@cite) states that the determinant of the new covariance matrix is not larger than the old one. Theorem 1 of [boudt2020](@cite) states the same for a shrunk scatter. The steps stop when the subset does not change, or after `maxsteps` steps. The number of subsets is finite, so the steps converge. A start of real data converges in a few steps.
 
-A subset whose covariance matrix is singular, see [`scatter_cholesky`](@ref), is an exact fit. The distances in its metric do not exist, so the steps stop there, and the rule `exact` gives the objective of the start, see [`AbstractExactFitRule`](@ref).
+A subset whose covariance matrix the test `test` reads as singular, see [`scatter_factor`](@ref), is an exact fit. The distances in its metric do not exist, so the steps stop there, and the rule `exact` gives the objective of the start, see [`AbstractExactFitRule`](@ref).
 
 # Algorithm
 
- 1. Fit the subset with [`mcd_subset_fit`](@ref), and shrink its scatter with [`shrink_scatter!`](@ref). If it is an exact fit, return it with the objective [`exact_fit_objective`](@ref) at `Inf`.
- 2. Repeat at most `maxsteps` times. Compute the distances with [`squared_distances`](@ref). Take the `h` nearest observations with a partial sort. Stop if this subset is the old subset. Otherwise, fit the new subset. If the new subset is an exact fit, return the old subset with the objective [`exact_fit_objective`](@ref) at the logarithm of its determinant.
+ 1. Fit the subset with [`mcd_subset_fit`](@ref), shrink its scatter with [`shrink_scatter!`](@ref), and factorise it with [`scatter_factor`](@ref). If it is an exact fit, return it with the objective [`exact_fit_objective`](@ref) at `Inf`.
+ 2. Repeat at most `maxsteps` times. Compute the distances with [`squared_distances`](@ref). Take the `h` nearest observations with a partial sort. Stop if this subset is the old subset, and otherwise fit it. If the new subset is an exact fit, take the objective [`exact_fit_objective`](@ref) at the logarithm of the determinant of the old subset. Return the new subset when the objective is `-Inf`, and the old subset otherwise.
  3. Return the subset, the logarithm of the determinant of its covariance matrix, and whether the last step kept it.
 
 # Arguments
@@ -618,6 +1014,7 @@ A subset whose covariance matrix is singular, see [`scatter_cholesky`](@ref), is
   - `reg`: The [`SubsetShrinkage`](@ref) of the subset scatter, or `nothing`.
   - `maxsteps`: The largest number of steps.
   - `exact`: The rule for an exact fit, or `nothing`.
+  - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref).
 
 # Validation
 
@@ -625,7 +1022,7 @@ A subset whose covariance matrix is singular, see [`scatter_cholesky`](@ref), is
 
 # Returns
 
-  - `(idx, obj, done)`: The sorted positions of the last subset, the logarithm of the determinant of its covariance matrix, and whether the steps converged. After an exact fit, `idx` is the last subset that is not an exact fit, or the start when the start is an exact fit. `obj` is then the objective that `exact` gives it. `done` is `true`, because no step follows an exact fit.
+  - `(idx, obj, done)`: The sorted positions of the last subset, the logarithm of the determinant of its covariance matrix, and whether the steps converged. After an exact fit, `idx` is the last subset that is not an exact fit, or the start when the start is an exact fit. `obj` is then the objective that `exact` gives it. At the objective `-Inf`, `idx` is the exact fit. `done` is `true`, because no step follows an exact fit.
 
 # Related
 
@@ -640,11 +1037,12 @@ A subset whose covariance matrix is singular, see [`scatter_cholesky`](@ref), is
 """
 function mcd_csteps(Z::MatNum, idx::AbstractVector{<:Integer}, h::Integer, fixed::Bool,
                     reg::Option{<:SubsetShrinkage}, maxsteps::Integer,
-                    exact::Option{<:AbstractExactFitRule})
+                    exact::Option{<:AbstractExactFitRule}, test::AbstractExactFitTest)
     idx = sort(idx)
     nidx = similar(idx)
-    m, S = mcd_subset_fit(Z, idx, fixed)
-    C = scatter_cholesky(shrink_scatter!(S, reg))
+    k = h - !fixed
+    m, S, D = mcd_subset_fit(Z, idx, fixed)
+    C = scatter_factor(test, shrink_scatter!(S, reg), D, k, reg)
     if isnothing(C)
         return idx, exact_fit_objective(exact, typemax(real(eltype(S)))), true
     end
@@ -655,10 +1053,12 @@ function mcd_csteps(Z::MatNum, idx::AbstractVector{<:Integer}, h::Integer, fixed
         if done
             break
         end
-        m, S = mcd_subset_fit(Z, nidx, fixed)
-        Cn = scatter_cholesky(shrink_scatter!(S, reg))
+        m, S, D = mcd_subset_fit(Z, nidx, fixed)
+        Cn = scatter_factor(test, shrink_scatter!(S, reg), D, k, reg)
         if isnothing(Cn)
-            return idx, exact_fit_objective(exact, LinearAlgebra.logdet(C)), true
+            obj = exact_fit_objective(exact, LinearAlgebra.logdet(C))
+            # The objective `-Inf` is the one of the exact fit, so the start keeps it.
+            return ifelse(obj == typemin(obj), nidx, idx), obj, true
         end
         idx, nidx, C = nidx, idx, Cn
     end
@@ -740,11 +1140,12 @@ function univariate_fixed_subset(a::VecNum, h::Integer, regular::Bool)
 end
 """
     mcd_univariate_search(smp::MinimumCovarianceDeterminantSample, h::Integer, c::Number,
-                          exact::Option{<:AbstractExactFitRule}) -> Tuple{Vector{Int}, Option{<:Number}}
+                          exact::Option{<:AbstractExactFitRule},
+                          test::AbstractExactFitTest) -> Tuple{Vector{Int}, Option{<:Number}}
 
 Returns the positions of the exact MCD subset of data of one variable, and the shrinkage intensity.
 
-The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, shrunk at its intensity, is singular, see [`scatter_cholesky`](@ref). Its values are then all equal, or all zero with a fixed centre. No shrinkage or an intensity of zero leaves its scatter at zero. A positive intensity makes the scatter regular, so the subset is not an exact fit. At an exact fit, the rule `exact` gives the subset its objective, [`exact_fit_objective`](@ref) at `Inf`. An objective of `Inf` keeps the subset of the least scatter that is not an exact fit.
+The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, shrunk at its intensity, is singular under the test `test`, see [`scatter_factor`](@ref). Its values are then all equal, or all zero with a fixed centre. No shrinkage or an intensity of zero leaves its scatter at zero. A positive intensity makes the scatter regular, so the subset is not an exact fit. At an exact fit, the rule `exact` gives the subset its objective, [`exact_fit_objective`](@ref) at `Inf`. An objective of `Inf` keeps the subset of the least scatter that is not an exact fit, and a lesser objective keeps the exact fit.
 
 # Arguments
 
@@ -752,6 +1153,7 @@ The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, 
   - `h`: The size of the subset.
   - `c`: The consistency factor of the scatter of the subset.
   - `exact`: The rule for an exact fit, or `nothing`.
+  - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref).
 
 # Validation
 
@@ -768,14 +1170,17 @@ The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, 
   - [`AbstractExactFitRule`](@ref)
 """
 function mcd_univariate_search(smp::MinimumCovarianceDeterminantSample, h::Integer,
-                               c::Number, exact::Option{<:AbstractExactFitRule})
+                               c::Number, exact::Option{<:AbstractExactFitRule},
+                               test::AbstractExactFitTest)
     Z = smp.Z
     fixed = !isnothing(smp.centre)
     idx = sort!(mcd_univariate_subset(view(Z, :, 1), h, fixed, false))
     rho = mcd_intensity(smp.intensity, Z, idx, c, fixed)
-    S = shrink_scatter!(last(mcd_subset_fit(Z, idx, fixed)), subset_shrinkage(rho, c, 1))
+    reg = subset_shrinkage(rho, c, 1)
+    _, S, D = mcd_subset_fit(Z, idx, fixed)
+    C = scatter_factor(test, shrink_scatter!(S, reg), D, h - !fixed, reg)
     inf = typemax(real(eltype(S)))
-    if !isnothing(scatter_cholesky(S)) || exact_fit_objective(exact, inf) < inf
+    if !isnothing(C) || exact_fit_objective(exact, inf) < inf
         return idx, rho
     end
     idx = sort!(mcd_univariate_subset(view(Z, :, 1), h, fixed, true))
@@ -783,7 +1188,7 @@ function mcd_univariate_search(smp::MinimumCovarianceDeterminantSample, h::Integ
 end
 """
     mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm, smp::MinimumCovarianceDeterminantSample, h::Integer, c::Number,
-               maxsteps::Integer, exact::Option{<:AbstractExactFitRule}) -> Tuple{Vector{Int}, Option{<:Number}}
+               maxsteps::Integer, exact::Option{<:AbstractExactFitRule}, test::AbstractExactFitTest) -> Tuple{Vector{Int}, Option{<:Number}}
 
 Returns the positions of the best subset of `h` observations that the search `alg` finds, and the shrinkage intensity.
 
@@ -806,6 +1211,7 @@ A subset of every observation is the one subset, so the rule does not apply to i
   - `c`: The consistency factor of the scatter of the subset.
   - `maxsteps`: The largest number of concentration steps from one start, the field `iters` of [`MinimumCovarianceDeterminant`](@ref).
   - `exact`: The rule for an exact fit, or `nothing`.
+  - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref).
 
 # Returns
 
@@ -824,7 +1230,8 @@ A subset of every observation is the one subset, so the rule does not apply to i
 """
 function mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
                     smp::MinimumCovarianceDeterminantSample, h::Integer, c::Number,
-                    maxsteps::Integer, exact::Option{<:AbstractExactFitRule})
+                    maxsteps::Integer, exact::Option{<:AbstractExactFitRule},
+                    test::AbstractExactFitTest)
     Z = smp.Z
     n, p = size(Z)
     fixed = !isnothing(smp.centre)
@@ -833,18 +1240,19 @@ function mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
         return idx, mcd_intensity(smp.intensity, Z, idx, c, fixed)
     end
     if p == 1
-        return mcd_univariate_search(smp, h, c, exact)
+        return mcd_univariate_search(smp, h, c, exact, test)
     end
     starts = mcd_starts(alg, Z, h, fixed, smp.intensity)
     rho, starts = pooled_intensity(smp.intensity, Z, starts, c, fixed)
     reg = subset_shrinkage(rho, c, p)
-    starts = mcd_refine(alg, Z, starts, h, fixed, reg, exact)
-    return best_mcd_subset(Z, starts, h, fixed, reg, maxsteps, exact), rho
+    starts = mcd_refine(alg, Z, starts, h, fixed, reg, exact, test)
+    return best_mcd_subset(Z, starts, h, fixed, reg, maxsteps, exact, test), rho
 end
 """
     best_mcd_subset(Z::MatNum, starts, h::Integer, fixed::Bool,
                     reg::Option{<:SubsetShrinkage}, maxsteps::Integer,
-                    exact::Option{<:AbstractExactFitRule}) -> Vector{Int}
+                    exact::Option{<:AbstractExactFitRule},
+                    test::AbstractExactFitTest) -> Vector{Int}
 
 Does concentration steps from each start until the subset does not change, and returns the subset with the smallest determinant.
 
@@ -861,6 +1269,7 @@ The objective of a start that reaches an exact fit comes from the rule `exact`, 
   - `reg`: The [`SubsetShrinkage`](@ref) of the subset scatter, or `nothing`.
   - `maxsteps`: The largest number of concentration steps from one start.
   - `exact`: The rule for an exact fit, or `nothing`.
+  - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref).
 
 # Validation
 
@@ -878,10 +1287,10 @@ The objective of a start that reaches an exact fit comes from the rule `exact`, 
 """
 function best_mcd_subset(Z::MatNum, starts, h::Integer, fixed::Bool,
                          reg::Option{<:SubsetShrinkage}, maxsteps::Integer,
-                         exact::Option{<:AbstractExactFitRule})
+                         exact::Option{<:AbstractExactFitRule}, test::AbstractExactFitTest)
     best, bobj, bdone = Int[], typemax(real(eltype(Z))), true
     for start in starts
-        idx, obj, done = mcd_csteps(Z, start, h, fixed, reg, maxsteps, exact)
+        idx, obj, done = mcd_csteps(Z, start, h, fixed, reg, maxsteps, exact, test)
         if obj < bobj
             best, bobj, bdone = idx, obj, done
         end
@@ -944,10 +1353,12 @@ end
 """
     mcd_refine(alg::AbstractMinimumCovarianceDeterminantAlgorithm, Z::MatNum, starts, h::Integer, fixed::Bool,
                reg::Option{<:SubsetShrinkage},
-               exact::Option{<:AbstractExactFitRule}) -> Vector{Vector{Int}}
+               exact::Option{<:AbstractExactFitRule},
+               test::AbstractExactFitTest) -> Vector{Vector{Int}}
     mcd_refine(alg::FastMCD, Z::MatNum, starts, h::Integer, fixed::Bool,
                reg::Option{<:SubsetShrinkage},
-               exact::Option{<:AbstractExactFitRule}) -> Vector{Vector{Int}}
+               exact::Option{<:AbstractExactFitRule},
+               test::AbstractExactFitTest) -> Vector{Vector{Int}}
 
 Keeps the best starts of a search.
 
@@ -962,6 +1373,7 @@ The default method keeps every start. The [`FastMCD`](@ref) method does `alg.n_c
   - `fixed`: Whether the centre is fixed at zero.
   - `reg`: The [`SubsetShrinkage`](@ref) of the subset scatter, or `nothing`.
   - `exact`: The rule for an exact fit, or `nothing`.
+  - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref).
 
 # Returns
 
@@ -978,14 +1390,15 @@ The default method keeps every start. The [`FastMCD`](@ref) method does `alg.n_c
 """
 function mcd_refine(::AbstractMinimumCovarianceDeterminantAlgorithm, ::MatNum, starts,
                     ::Integer, ::Bool, ::Option{<:SubsetShrinkage},
-                    ::Option{<:AbstractExactFitRule})
+                    ::Option{<:AbstractExactFitRule}, ::AbstractExactFitTest)
     return starts
 end
 function mcd_refine(alg::FastMCD, Z::MatNum, starts, h::Integer, fixed::Bool,
-                    reg::Option{<:SubsetShrinkage}, exact::Option{<:AbstractExactFitRule})
+                    reg::Option{<:SubsetShrinkage}, exact::Option{<:AbstractExactFitRule},
+                    test::AbstractExactFitTest)
     # The refinement does the number of steps of the field, whether or not they converge.
     runs = map(starts) do start
-        idx, obj = mcd_csteps(Z, start, h, fixed, reg, alg.n_csteps, exact)
+        idx, obj = mcd_csteps(Z, start, h, fixed, reg, alg.n_csteps, exact, test)
         return idx, obj
     end
     best = nearest_positions(map(last, runs), min(alg.n_best, length(runs)))
@@ -999,7 +1412,7 @@ end
 
 Draws one start subset of [`FastMCD`](@ref).
 
-The method with no shrinkage draws ``p + 1`` observations with no repetition. While their covariance matrix is singular, it adds one more observation that it draws from the rest. Section 3.1 of [rousseeuw1999](@cite) gives this rule. The start is then the `h` observations nearest to the mean of the drawn observations in the metric of their covariance matrix.
+The method with no shrinkage draws ``p + 1`` observations with no repetition. While their covariance matrix is singular, see [`scatter_cholesky`](@ref), it adds one more observation that it draws from the rest. Section 3.1 of [rousseeuw1999](@cite) gives this rule. The start is then the `h` observations nearest to the mean of the drawn observations in the metric of their covariance matrix.
 
 With a shrinkage, the scatter of the drawn observations is not necessary, because the target gives a metric. The method draws two observations, the fewest that have a spread, so a start with no outlier is likely. The start is the `h` observations nearest to their mean in the metric of the target. With a fixed centre, that metric gives the same start for every draw. So the metric is then the sum of the target and of the covariance matrix of the two observations about the centre.
 
@@ -1032,11 +1445,13 @@ function fastmcd_random_start(rng::Random.AbstractRNG, Z::MatNum, h::Integer, fi
     n, p = size(Z)
     idx = StatsBase.sample(rng, 1:n, min(p + 1, n); replace = false)
     m, S = mcd_subset_fit(Z, idx, fixed)
-    while length(idx) < n && isnothing(scatter_cholesky(S))
+    C = scatter_cholesky(S, length(idx))
+    while length(idx) < n && isnothing(C)
         push!(idx, rand(rng, setdiff(1:n, idx)))
         m, S = mcd_subset_fit(Z, idx, fixed)
+        C = scatter_cholesky(S, length(idx))
     end
-    return nearest_positions(squared_distances(Z, m, S), h)
+    return nearest_positions(squared_distances(Z, m, S, C), h)
 end
 function fastmcd_random_start(rng::Random.AbstractRNG, Z::MatNum, h::Integer, fixed::Bool,
                               ::Union{Number, AbstractSubsetShrinkageIntensity})
@@ -1049,6 +1464,7 @@ function fastmcd_random_start(rng::Random.AbstractRNG, Z::MatNum, h::Integer, fi
     return nearest_positions(vec(sum(abs2, Z .- m; dims = 2)), h)
 end
 
-export DetMCD, FastMCD, DropExactFit
+export DetMCD, FastMCD, DropExactFit, KeepExactFit, PivotShareTest, DeviationRankTest
 public AbstractMinimumCovarianceDeterminantAlgorithm, mcd_starts, mcd_refine,
-       AbstractExactFitRule, exact_fit_objective
+       AbstractExactFitRule, exact_fit_objective, AbstractExactFitTest, scatter_factor,
+       exact_fit_spectrum

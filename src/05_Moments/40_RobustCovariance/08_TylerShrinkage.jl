@@ -175,7 +175,7 @@ The method of the weights assumes general position. With ``n \\le p``, the metho
 
 In general position ``r`` is ``n`` or ``n - 1``, and the bound is that of the weights. The coordinatewise median of two observations is their midpoint. The two centred observations then span one dimension. An observation at the centre has no direction, so it adds no dimension.
 
-The shape reads the direction of each centred observation alone. The rank thus reads the rows scaled to the length one, with the relative tolerance `sqrt(eps)` of `LinearAlgebra.rank`. The test of a singular shape in [`scatter_cholesky`](@ref) reads a squared pivot to the relative tolerance `p * eps`. A singular value of the data thus counts to about the root of that tolerance.
+The shape reads the direction of each centred observation alone. The rank thus reads the rows scaled to the length one, with the relative tolerance `sqrt(eps)` of `LinearAlgebra.rank`. The test of a singular shape in [`scatter_cholesky`](@ref) reads a squared pivot to the relative tolerance `(n + p) * eps`, for `n` observations. A singular value of the data thus counts to about the root of that tolerance.
 
 The map to the coordinates of the target can leave the two directions of a median of two observations opposite only to a rounding error. The default tolerance of a rank reads them as two dimensions. With ``n > p`` the method reads no rank.
 
@@ -233,7 +233,8 @@ function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = t
         Y = @views Y[2:end, :] .- Y[1:1, :]
     end
     # The shape reads the direction of each row alone. Its test of a singular shape reads a
-    # squared pivot to `p * eps`, so a singular value of the directions counts to `sqrt(eps)`.
+    # squared pivot to `(n + p) * eps`, so a singular value of the directions counts to about
+    # `sqrt(eps)`.
     nrm = sqrt.(sum(abs2, Y; dims = 2))
     Y ./= ifelse.(iszero.(nrm), one(eltype(nrm)), nrm)
     r = LinearAlgebra.rank(Y; rtol = sqrt(eps(real(eltype(Y)))))
