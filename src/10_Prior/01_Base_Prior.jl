@@ -452,7 +452,8 @@ The Asset Panel is the third positional argument for the same reason that `rd.F`
 """
 function prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult};
                strict::Bool = false, dims::Int = 1, cache_reg::Bool = false)
-    @argcheck(!isnothing(rd) && !isnothing(rd.X), IsNothingError)
+    @argcheck(!isnothing(rd) && !isnothing(rd.X),
+              IsNothingError("the prior estimator `$(nameof(typeof(pe)))` fits on the asset returns `rd.X`, and the call holds none (`rd = nothing`, or `rd.X = nothing`). Pass the returns data, or give the prior as a prior result, `pe = prior(pe, rd)`, which needs no returns data."))
     assert_factor_returns(pe, rd.F)
     assert_universe_axis_order(pe, rd)
     x_src = returns_source(pe)

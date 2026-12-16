@@ -104,6 +104,10 @@ end
         @test_throws IsNothingError f(HU_UES[1], nothing)
     end
     @test_throws IsNothingError prior(EmpiricalPrior(), nothing)
+    # The refusal names the estimator and the prior result that needs no returns data.
+    @test_throws r"`EmpiricalPrior` fits on the asset returns" prior(EmpiricalPrior(),
+                                                                     nothing)
+    @test_throws r"pe = prior\(pe, rd\)" prior(EmpiricalPrior(), nothing)
 end
 
 @testset "A measure with no estimator of a set takes the plain factory" begin
