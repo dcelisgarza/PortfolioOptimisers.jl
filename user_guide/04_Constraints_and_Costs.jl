@@ -371,7 +371,9 @@ objective `k` is the number 1, and these rules change nothing.
     `b * get_k(model)`, which is bilinear and which a conic mixed-integer solver refuses, and
     do not write a bare `M * b`, which is wrong whenever `k` is not 1. Call
     [`declare_mip_gate!`](@ref) with an [`AssetMIPSpace`](@ref) of your own prefix. It returns
-    `(z, g)`. Write the gated rows on `g` and count the binaries with `z`.
+    `(z, g)`. Write the gated rows on `g` and count the binaries with `z`. Pass the largest
+    coefficient of your rows on the gate as its last argument `s`. The check of a leaked gate
+    reads it as the scale of the gate.
  4. **A variable that the hook creates cannot carry its own bound or integrality.** A bound in
     `@variable(model, 0 <= t[1:N] <= 0.05)` bounds the scaled `t`. Write the bound as the row
     `t .<= 0.05 * get_k(model)`. An integer variable, such as a lot count, cannot be scaled by

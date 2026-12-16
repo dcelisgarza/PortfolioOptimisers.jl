@@ -288,6 +288,8 @@ A binary that gates a scaled row under a variable `k` needs the gate ``g = b\\, 
 
 Call [`declare_mip_gate!`](@ref) with an [`AssetMIPSpace`](@ref) of your own prefix and your own key names. Then they do not collide with the keys of the library. Pass the big-M constant of the block, `attrs.cbr.ss`, so that a stated `ss` reaches the gate. Its default `nothing` takes the default constant, which under a variable `k` reads the ceiling of `k` after the last row of the model. It returns `(z, g)`, where `g` is `z` when `k` is the number `1`. Write the gated rows on `g`, for example `y[i] <= u * g[i]`, and count the binaries with `z`.
 
+Pass the largest coefficient of your rows on the gate, here `u`, as the last argument `s`. The check of a Gate Leak scales the gate by it, so its tolerance is the largest term that your row lets leak ([`GateLeakAction`](@ref)).
+
 A bound of a JuMP variable that the constraint creates bounds the scaled variable and cannot take `k`. An example is `@variable(model, 0 <= t[1:N] <= 0.05)`. Write the bound as a row, `t .<= 0.05 * get_k(model)`. An integer variable, such as a lot count, cannot be scaled by a variable `k`, because the row needs ``n\\, k``. The library does not refuse such a variable. The user decides whether the constraint on the scaled variable is what they mean under a ratio objective.
 
 # Related

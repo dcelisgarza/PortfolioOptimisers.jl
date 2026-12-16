@@ -617,6 +617,65 @@ function short_bin(ind::SignIndicators)
     return 1 .- ind.xb
 end
 """
+    raise_long_scale!(model::JuMP.Model, ind::AbstractMIPIndicators, sg::Num_VecNum, sz::Num_VecNum, j = Colon())
+
+Raise the scales of the long gates of the bundle `ind` to the coefficients of a row that reads them.
+
+It calls [`raise_mip_gate_scale!`](@ref) at the entries `j`. A [`HeldIndicators`](@ref) bundle gates both sides with its held bit. A [`LongShortIndicators`](@ref) bundle gates the long side with `ilb` and the short side with `isb`. A [`SignIndicators`](@ref) bundle gates both sides with its sign bit.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `ind`: The bundle that the row reads.
+  - `sg`: The coefficient of the row on the gate.
+  - `sz`: The coefficient of the row on the binary, in the units of the model.
+  - `j`: The entries that the row reads.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`raise_short_scale!`](@ref)
+  - [`raise_mip_gate_scale!`](@ref)
+  - [`MIPGate`](@ref)
+"""
+function raise_long_scale!(model::JuMP.Model, ind::HeldIndicators, sg::Num_VecNum,
+                           sz::Num_VecNum, j = Colon())
+    return raise_mip_gate_scale!(model, ind.ib, sg, sz, j)
+end
+function raise_long_scale!(model::JuMP.Model, ind::LongShortIndicators, sg::Num_VecNum,
+                           sz::Num_VecNum, j = Colon())
+    return raise_mip_gate_scale!(model, ind.ilb, sg, sz, j)
+end
+function raise_long_scale!(model::JuMP.Model, ind::SignIndicators, sg::Num_VecNum,
+                           sz::Num_VecNum, j = Colon())
+    return raise_mip_gate_scale!(model, ind.xb, sg, sz, j)
+end
+"""
+    raise_short_scale!(model::JuMP.Model, ind::AbstractMIPIndicators, sg::Num_VecNum, sz::Num_VecNum, j = Colon())
+
+Raise the scales of the short gates of the bundle `ind` to the coefficients of a row that reads them. It is the short counterpart of [`raise_long_scale!`](@ref), which states each bundle.
+
+# Related
+
+  - [`raise_long_scale!`](@ref)
+  - [`raise_mip_gate_scale!`](@ref)
+"""
+function raise_short_scale!(model::JuMP.Model, ind::HeldIndicators, sg::Num_VecNum,
+                            sz::Num_VecNum, j = Colon())
+    return raise_mip_gate_scale!(model, ind.ib, sg, sz, j)
+end
+function raise_short_scale!(model::JuMP.Model, ind::LongShortIndicators, sg::Num_VecNum,
+                            sz::Num_VecNum, j = Colon())
+    return raise_mip_gate_scale!(model, ind.isb, sg, sz, j)
+end
+function raise_short_scale!(model::JuMP.Model, ind::SignIndicators, sg::Num_VecNum,
+                            sz::Num_VecNum, j = Colon())
+    return raise_mip_gate_scale!(model, ind.xb, sg, sz, j)
+end
+"""
     mip_gate_terms(sp::AbstractMIPSpace, b::VecNum, wx::VecNum, g::VecNum, side::AbstractString, pin::Bool) -> Tuple
 
 Return the weights, the bounds and the gates of the gate row of one side of the bounds, in the space of `sp`.
@@ -718,21 +777,52 @@ function mip_wb(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds, wx::V
     wl, lb, gl = mip_gate_terms(sp, wb.lb, wx, lb_gate(ind), "lower", pin)
     if !isempty(lb)
         model[mip_key(sp, :w_mip_lb)] = JuMP.@constraint(model, sc * (wl - lb ⊙ gl) >= 0)
+        raise_short_scale!(model, ind, gate_bound_scale(sp, wb.lb), 0)
     end
     wu, ub, gu = mip_gate_terms(sp, wb.ub, wx, ub_gate(ind), "upper", pin)
     if !isempty(ub)
         model[mip_key(sp, :w_mip_ub)] = JuMP.@constraint(model, sc * (wu - ub ⊙ gu) <= 0)
+        raise_long_scale!(model, ind, gate_bound_scale(sp, wb.ub), 0)
     end
     return nothing
 end
 """
-    declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol, gate::Symbol, N::Integer, wb::WeightBounds, ss::Option{<:Number}) -> Tuple
+    gate_bound_scale(sp::AbstractMIPSpace, b::VecNum) -> AbstractVector
+
+Return the coefficient of the gate row of [`mip_wb`](@ref) on each gate of the space `sp`.
+
+The coefficient is the magnitude of the bound of the entry, and zero for an entry with no row.
+
+[`mip_gate_terms`](@ref) writes a row for each finite entry of the bounds in the space of `sp`, and none for an infinite one.
+
+# Arguments
+
+  - `sp::AbstractMIPSpace`: Weight space the rows act on.
+  - `b::VecNum`: One side of the weight bounds, in the asset space.
+
+# Returns
+
+  - `s::AbstractVector`: One coefficient for each entry of the space.
+
+# Related
+
+  - [`mip_wb`](@ref)
+  - [`raise_mip_gate_scale!`](@ref)
+"""
+function gate_bound_scale(sp::AbstractMIPSpace, b::VecNum)
+    b = mip_bounds(sp, b)
+    return ifelse.(isfinite.(b), abs.(b), zero(eltype(b)))
+end
+"""
+    declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol, gate::Symbol, N::Integer, wb::WeightBounds, ss::Option{<:Number}, s::Num_VecNum) -> Tuple
 
 Declare `N` binaries and the gate of each one, and return both.
 
 The gate is the product of the binary and the budget scale ``k``. When ``k`` is a number, it is 1, so the gate is the binary itself, and the function adds no gate variable and no row. When ``k`` is a variable, the product is a continuous variable, and big-M rows link it to the binary. Every builder that gates a row with a binary calls this function, so the link has one form in the library. The rows that the caller writes on the gate give the binary its meaning.
 
-A [`CustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`. A row on `b * get_k(model)` is bilinear, and a row on `M * b` alone does not hold when ``k`` is a variable. With `ss = nothing`, the big-M constant reads the default ceiling of ``k``, as the gates of the library do.
+A [`CustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`.
+
+It passes the largest coefficient of its rows on the gate as `s`, here ``u_i``. That coefficient scales the check of a Gate Leak ([`gate_leak`](@ref)). A row that counts the binaries gates no term, so it adds nothing to `s`. A row on `b * get_k(model)` is bilinear, and a row on `M * b` alone does not hold when ``k`` is a variable. With `ss = nothing`, the big-M constant reads the default ceiling of ``k``, as the gates of the library do.
 
 When ``k`` is a variable, the two rows that read the big-M constant wait until the head has written every row of the model ([`big_m_rows!`](@ref)). The default constant reads the ceiling of ``k``, and the ceiling reads those rows. A stated `ss` waits too. A gate of a custom constraint thus does not set the constant of the earlier gates of the library. The binaries, the gates and the row `gate_ub` exist at once, so the caller writes its rows on them.
 
@@ -767,6 +857,7 @@ Where:
   - `N`: Number of binaries.
   - $(arg_dict[:wb_arg])
   - $(arg_dict[:ss_arg])
+  - `s`: The largest coefficient of a row of the caller on each gate, a number or one entry for each gate. It is the scale of the gates in [`MIPGate`](@ref). A builder whose rows on the gate come later passes zero, and those rows raise it with [`raise_mip_gate_scale!`](@ref).
 
 # Validation
 
@@ -784,15 +875,15 @@ Where:
   - [`set_mip_ss_expr!`](@ref)
 """
 function declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol,
-                           gate::Symbol, N::Integer, wb::WeightBounds,
-                           ss::Option{<:Number})::Tuple
+                           gate::Symbol, N::Integer, wb::WeightBounds, ss::Option{<:Number},
+                           s::Num_VecNum)::Tuple
     k = get_k(model)
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
     pfx = Symbol("")
     z = state_set!(model, pfx, mip_key(sp, bin),
                    JuMP.@variable(model, [1:N], binary = true))
     if isa(k, Number)
-        register_mip_gate!(model, mip_key(sp, bin), z, z)
+        register_mip_gate!(model, mip_key(sp, bin), z, z, s, 0)
         return z, z
     end
     sc = get_constraint_scale(model)
@@ -807,7 +898,7 @@ function declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol,
                    JuMP.@constraint(model, sc * ((g + ssx * (1 .- z)) .- k) >= 0))
         return nothing
     end
-    register_mip_gate!(model, mip_key(sp, gate), z, g)
+    register_mip_gate!(model, mip_key(sp, gate), z, g, s, 0)
     return z, g
 end
 """
@@ -843,7 +934,8 @@ business of their own emitters, which take the returned bundle.
 function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ::Type{HeldIndicators}, wb::WeightBounds, wx::VecNum,
                                  ss::Option{<:Number})
-    ib, g = declare_mip_gate!(model, sp, :ib, :ibf, length(wx), wb, ss)
+    # The rows on the gate come later, and each one raises its scale.
+    ib, g = declare_mip_gate!(model, sp, :ib, :ibf, length(wx), wb, ss, 0)
     i_mip = model[mip_key(sp, :i_mip)] = JuMP.@expression(model, g)
     lng, sht = mip_sides(sp, wb)
     return HeldIndicators(ib, i_mip, sht .& .!lng)
@@ -885,8 +977,8 @@ function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
     # a free one.
     big_m_rows!(Returns(nothing), model, sp, ss, wb)
     N = length(wx)
-    ilb, ilg = declare_mip_gate!(model, sp, :ilb, :ilf, N, wb, ss)
-    isb, isg = declare_mip_gate!(model, sp, :isb, :isf, N, wb, ss)
+    ilb, ilg = declare_mip_gate!(model, sp, :ilb, :ilf, N, wb, ss, 0)
+    isb, isg = declare_mip_gate!(model, sp, :isb, :isf, N, wb, ss, 0)
     i_mip = model[mip_key(sp, :i_mip)] = JuMP.@expression(model, ilb + isb)
     il = model[mip_key(sp, :il)] = JuMP.@expression(model, ilg)
     is = model[mip_key(sp, :is)] = JuMP.@expression(model, isg)
@@ -902,7 +994,7 @@ Unlike the held and long-short declarations there is no [`mip_wb`](@ref) here an
 indicator: a sign bit needs no weight-bound gating to mean what it means, and this bundle is
 only chosen when nothing in the model consumes a held indicator.
 
-The sign bits join the check of a Gate Leak, [`register_mip_gate!`](@ref), each as its own gate, because ``k`` does not scale a sign bit.
+The sign bits join the check of a Gate Leak, [`register_mip_gate!`](@ref), each as its own gate, because ``k`` does not scale a sign bit. The rows of the pin read them with the big-M constant, and raise their scale to it ([`set_exact_budget_constraints!`](@ref)).
 
 # Arguments
 
@@ -927,8 +1019,8 @@ function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
     big_m_rows!(Returns(nothing), model, sp, ss, wb)
     N = length(wx)
     xb = model[mip_key(sp, :xbgt_ib)] = JuMP.@variable(model, [1:N], binary = true)
-    # A sign bit is not scaled by `k`, so it is its own gate.
-    register_mip_gate!(model, mip_key(sp, :xbgt_ib), xb, xb)
+    # A sign bit is not scaled by `k`, so it is its own gate. The pin raises its scale.
+    register_mip_gate!(model, mip_key(sp, :xbgt_ib), xb, xb, 0, 0)
     return SignIndicators(xb)
 end
 """

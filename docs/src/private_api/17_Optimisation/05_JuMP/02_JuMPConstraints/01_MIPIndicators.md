@@ -29,8 +29,11 @@ long_gate
 short_gate
 long_bin
 short_bin
+raise_long_scale!
+raise_short_scale!
 mip_gate_terms
 mip_wb
+gate_bound_scale
 short_mip_threshold_constraints
 mip_constraints
 sign_mip_constraints

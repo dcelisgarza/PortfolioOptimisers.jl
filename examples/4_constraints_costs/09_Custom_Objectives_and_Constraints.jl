@@ -360,7 +360,8 @@ Two more cases need care, and the library does not refuse either.
     write a bare `M * b` either, which is wrong whenever `k` is not 1. Call
     [`declare_mip_gate!`](@ref) with an [`AssetMIPSpace`](@ref) of your own prefix and key
     names. It returns `(z, g)`. Write the gated rows on `g`, for example `y[i] <= u * g[i]`, and
-    count the binaries with `z`.
+    count the binaries with `z`. Pass the largest coefficient of your rows on the gate, here
+    `u`, as its last argument `s`. The check of a leaked gate reads it as the scale of the gate.
   - A bound of a JuMP variable that your hook creates, as in
     `@variable(model, 0 <= t[1:N] <= 0.05)`, bounds the scaled `t`. Write it as the row
     `t .<= 0.05 * get_k(model)`. An integer variable, such as a lot count, cannot be scaled by a

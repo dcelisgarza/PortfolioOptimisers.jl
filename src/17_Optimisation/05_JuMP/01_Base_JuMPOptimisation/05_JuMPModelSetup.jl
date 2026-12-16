@@ -226,7 +226,9 @@ Abstract supertype for the actions on a Gate Leak, a binary of a solved model th
 
 A solver holds a binary to its integrality tolerance, not to zero or one. Take a gate ``g = b k`` of a variable ``k``, with the big-M rows ``g \\leq M b`` and ``g \\geq k - M (1 - b)``. At a binary ``b = 10^{-6}``, the rows let ``g`` reach ``10^{-6} M``. With a large ``M``, an asset whose binary rounds to zero then holds weight. A book under a cardinality can then hold more assets than the cardinality. The `leak` field of [`JuMPOptimiser`](@ref) takes an action.
 
-After a successful solve of a model with gates, [`gate_leak`](@ref) compares each gate over ``k`` with its rounded binary. The check reads every binary that the library declares. These are the gates of [`declare_mip_gate!`](@ref), the sign bits of [`SignIndicators`](@ref), and the binaries of a mixed-integer [`ValueatRisk`](@ref) or [`DrawdownatRisk`](@ref). A custom constraint joins the check when it declares its binaries with [`declare_mip_gate!`](@ref). The action deals with a difference above its tolerance.
+After a successful solve of a model with gates, [`gate_leak`](@ref) compares each gate over ``k`` with its rounded binary. It scales the difference by the largest coefficient of a row that reads the gate. The leak is then the term that the row lets through, in the units of the reported weights.
+
+The check reads every binary that the library declares. These are the gates of [`declare_mip_gate!`](@ref), the sign bits of [`SignIndicators`](@ref), and the binaries of a mixed-integer [`ValueatRisk`](@ref) or [`DrawdownatRisk`](@ref). A custom constraint joins the check when it declares its binaries with [`declare_mip_gate!`](@ref). The action deals with a difference above its tolerance.
 
 `nothing`, the default, checks nothing and keeps the solve as it is. Each action is a trade-off, so the user picks one:
 
@@ -236,7 +238,7 @@ After a successful solve of a model with gates, [`gate_leak`](@ref) compares eac
 
 # Interfaces
 
-To add an action, subtype `GateLeakAction` with a field `tol`, the largest difference that is not a leak, and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.take_gate_leak_action!`.
+To add an action, subtype `GateLeakAction` with a field `tol`, the largest leaked term that is not a leak. Then implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.take_gate_leak_action!`.
 
 ## `take_gate_leak_action!`
 
@@ -260,7 +262,7 @@ The action solves a copy of the model, with each binary that [`gate_leak`](@ref)
 
 # Fields
 
-  - `tol::Number`: The largest difference between a gate over ``k`` and its rounded binary that is not a leak.
+  - `tol::Number`: The largest leaked term that is not a leak, in the units of the reported weights ([`gate_leak`](@ref)).
 
 # Constructors
 
@@ -297,7 +299,7 @@ The return code is an [`OptimisationFailure`](@ref). The `res` of the return cod
 
 # Fields
 
-  - `tol::Number`: The largest difference between a gate over ``k`` and its rounded binary that is not a leak.
+  - `tol::Number`: The largest leaked term that is not a leak, in the units of the reported weights ([`gate_leak`](@ref)).
 
 # Constructors
 
@@ -334,7 +336,7 @@ The caller owns the settings of a solver, so the action holds the solvers of the
 
 # Fields
 
-  - `tol::Number`: The largest difference between a gate over ``k`` and its rounded binary that is not a leak.
+  - `tol::Number`: The largest leaked term that is not a leak, in the units of the reported weights ([`gate_leak`](@ref)).
   - `slv`: The solvers of the second solve, a [`Solver`](@ref) or a vector of them, tried in order.
 
 # Constructors
@@ -371,33 +373,42 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-The binaries and the gates of one call that declares gates, which the check of a Gate Leak reads after the solve.
+The binaries, the gates and the scales of one call that declares gates, for the check of a Gate Leak.
 
 [`declare_mip_gate!`](@ref) keeps one for each call under the Model State entry `:mip_gates`. A model with no gate keeps none. [`gate_leak`](@ref) reads them after the solve.
+
+A row that reads a gate lets its gated term leak in proportion to the coefficient of the gate. The row ``w_i \\leq u_i g_i`` lets the weight reach ``u_i`` times the distance of the gate from its rounded binary. Each gate holds the largest coefficient of a row that reads it, and each such row raises it with [`raise_mip_gate_scale!`](@ref).
+
+A threshold and the pin of the decomposition read the binary of a gate of ``k`` with a big-M constant. They raise the scale of the binary. A row between binaries, such as a cardinality, gates no term and raises nothing.
 
 # Fields
 
   - `key::Symbol`: The Model State key of the gates.
   - `z::Vector{JuMP.VariableRef}`: The binaries.
   - `g::Vector{JuMP.VariableRef}`: The gates. A binary that ``k`` does not scale is its own gate. Every binary is its own gate when ``k`` is a number. The sign bits of [`SignIndicators`](@ref) and the binaries of a mixed-integer [`ValueatRisk`](@ref) or [`DrawdownatRisk`](@ref) are their own gates too.
+  - `sg::Vector{Float64}`: The scale of each gate, the largest coefficient of a row on the gate. Both sides of such a row scale with ``k``, so the coefficient is in the units of the reported weights.
+  - `sz::Vector{Float64}`: The scale of each binary, the largest coefficient of a row on the binary itself, in the units of the model. [`gate_leak`](@ref) divides it by ``k``.
 
 # Related
 
   - [`gate_leak`](@ref)
   - [`register_mip_gate!`](@ref)
+  - [`raise_mip_gate_scale!`](@ref)
   - [`declare_mip_gate!`](@ref)
 """
 struct MIPGate
     key::Symbol
     z::Vector{JuMP.VariableRef}
     g::Vector{JuMP.VariableRef}
+    sg::Vector{Float64}
+    sz::Vector{Float64}
 end
 """
-    register_mip_gate!(model::JuMP.Model, key::Symbol, z::AbstractVector, g::AbstractVector) -> Nothing
+    register_mip_gate!(model::JuMP.Model, key::Symbol, z::AbstractVector, g::AbstractVector, sg::Num_VecNum, sz::Num_VecNum) -> Nothing
 
-Keep the binaries `z` and their gates `g` under the Model State entry `:mip_gates`, for the check of a Gate Leak.
+Keep the binaries `z`, their gates `g` and their scales under the Model State entry `:mip_gates`, for the check of a Gate Leak.
 
-Each builder that declares binaries calls it: [`declare_mip_gate!`](@ref), the sign bits of [`SignIndicators`](@ref), and the binaries of a mixed-integer [`ValueatRisk`](@ref) or [`DrawdownatRisk`](@ref). A binary that is not scaled by ``k`` passes itself as its gate.
+Each builder that declares binaries calls it: [`declare_mip_gate!`](@ref), the sign bits of [`SignIndicators`](@ref), and the binaries of a mixed-integer [`ValueatRisk`](@ref) or [`DrawdownatRisk`](@ref). A binary that is not scaled by ``k`` passes itself as its gate. A builder passes the coefficients of the rows that it writes, and a row that a later builder writes raises them with [`raise_mip_gate_scale!`](@ref).
 
 # Arguments
 
@@ -405,6 +416,8 @@ Each builder that declares binaries calls it: [`declare_mip_gate!`](@ref), the s
   - `key`: The Model State key of the gates.
   - `z`: The binaries.
   - `g`: The gates.
+  - `sg`: The scale of the gates, a number for each gate or one vector entry for each, as [`MIPGate`](@ref) states.
+  - `sz`: The scale of the binaries, as [`MIPGate`](@ref) states.
 
 # Returns
 
@@ -413,16 +426,65 @@ Each builder that declares binaries calls it: [`declare_mip_gate!`](@ref), the s
 # Related
 
   - [`MIPGate`](@ref)
+  - [`raise_mip_gate_scale!`](@ref)
   - [`gate_leak`](@ref)
 """
 function register_mip_gate!(model::JuMP.Model, key::Symbol, z::AbstractVector,
-                            g::AbstractVector)::Nothing
+                            g::AbstractVector, sg::Num_VecNum, sz::Num_VecNum)::Nothing
     gates = if shared_has(model, :mip_gates)
         shared_get(model, :mip_gates)
     else
         shared_set!(model, :mip_gates, MIPGate[])
     end
-    push!(gates, MIPGate(key, z, g))
+    # One vector for each scale, filled from a number or a vector with no temporary.
+    N = length(z)
+    sgv = Vector{Float64}(undef, N)
+    szv = Vector{Float64}(undef, N)
+    sgv .= abs.(sg)
+    szv .= abs.(sz)
+    push!(gates, MIPGate(key, z, g, sgv, szv))
+    return nothing
+end
+"""
+    raise_mip_gate_scale!(model::JuMP.Model, z::AbstractVector, sg::Num_VecNum, sz::Num_VecNum, j = Colon()) -> Nothing
+
+Raise the scales of the gates of the binaries `z` at the entries `j` to the coefficients of a row that reads them.
+
+Each builder that writes a row on a gate or on a binary calls it after the row. Each scale of [`MIPGate`](@ref) is then the largest coefficient of a row that reads it. The function finds the gates whose binaries are `z`, the vector that the declaration returned.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `z`: The binaries, as the declaration returned them.
+  - `sg`: The coefficient of the row on the gates, a number or one entry for each entry of `j`.
+  - `sz`: The coefficient of the row on the binaries, in the units of the model.
+  - `j`: The entries of `z` that the row reads.
+
+# Validation
+
+  - `z` is the vector of binaries of a registered [`MIPGate`](@ref). Otherwise `ArgumentError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`MIPGate`](@ref)
+  - [`register_mip_gate!`](@ref)
+  - [`gate_leak`](@ref)
+"""
+function raise_mip_gate_scale!(model::JuMP.Model, z::AbstractVector, sg::Num_VecNum,
+                               sz::Num_VecNum, j = Colon())::Nothing
+    gates = shared_get(model, :mip_gates)
+    i = findfirst(gate -> gate.z === z, gates)
+    @argcheck(!isnothing(i),
+              ArgumentError("the binaries are not the binaries of a registered gate; declare them with `declare_mip_gate!`"))
+    gate = gates[i]
+    vg = view(gate.sg, j)
+    vg .= max.(vg, abs.(sg))
+    vz = view(gate.sz, j)
+    vz .= max.(vz, abs.(sz))
     return nothing
 end
 """
@@ -430,33 +492,37 @@ end
 
 Return the largest Gate Leak of a solved model, or `nothing` when no gate leaks.
 
-A gate ``g_i = b_i k`` leaks when its value over ``k`` differs from its rounded binary by more than `tol`. A binary that is its own gate leaks when it is farther than `tol` from its rounding. Every binary is its own gate when ``k`` is a number, and so is a sign bit or a binary of a risk measure. The function reads each [`MIPGate`](@ref) of `:mip_gates`, so a model with no gate returns `nothing` at once.
+A solver holds a binary to its integrality tolerance. A row that reads a gate then lets its gated term leak. The term is the coefficient of the gate times the distance of the gate from its rounded binary. The leak of a gate is the largest such term, in the units of the reported weights. The gate leaks when its leak is above `tol`. The scales of [`MIPGate`](@ref) hold the coefficients.
+
+A gate ``g_i = b_i k`` is read as ``g_i / k``. A binary that is its own gate is read as itself. Every binary is its own gate when ``k`` is a number, and so are a sign bit and a binary of a risk measure. A row on a binary is in the units of the model, and its scale is divided by ``k``. The function reads each [`MIPGate`](@ref) of `:mip_gates`, so a model with no gate returns `nothing` at once.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
 \\delta_i &= \\begin{cases}
-\\left\\lvert b_i - \\operatorname{round}(b_i) \\right\\rvert & \\text{if the binary is its own gate}\\,, \\\\
-\\left\\lvert \\frac{g_i}{k} - \\operatorname{round}(b_i) \\right\\rvert & \\text{otherwise}\\,.
+\\dfrac{\\max\\left(s^{g}_i,\\, s^{z}_i\\right)}{k} \\left\\lvert b_i - \\operatorname{round}(b_i) \\right\\rvert & \\text{if the binary is its own gate}\\,, \\\\
+\\max\\left(s^{g}_i \\left\\lvert \\dfrac{g_i}{k} - \\operatorname{round}(b_i) \\right\\rvert,\\, \\dfrac{s^{z}_i}{k} \\left\\lvert b_i - \\operatorname{round}(b_i) \\right\\rvert\\right) & \\text{otherwise}\\,.
 \\end{cases}
 \\end{align}
 ```
 
 Where:
 
-  - ``\\delta_i``: The leak of gate ``i``. The largest one above `tol` is returned.
+  - ``\\delta_i``: The leak of gate ``i``, the largest term that a row lets leak. The largest one above `tol` is returned.
   - ``g_i``, ``b_i``: The solved values of gate ``i`` and of its binary.
+  - ``s^{g}_i``: The largest coefficient of a row on gate ``i``. A row ``w_j \\leq u_j g_i`` gives the weight bound ``u_j``. Both sides of the row scale with ``k``, and ``u_j`` holds for a number ``k`` and for a variable ``k``.
+  - ``s^{z}_i``: The largest coefficient of a row on binary ``i``, in the units of the model. It is the big-M constant of a threshold, of the pin of the decomposition or of a risk measure.
   - $(math_dict[:k_budget])
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `tol`: The largest difference that is not a leak.
+  - `tol`: The largest leaked term that is not a leak, in the units of the reported weights.
 
 # Returns
 
-  - `leak::Option{<:Tuple}`: `(key, i, b, gk)`, the key of the gates, the index, the binary and the gate over ``k``, or `nothing`.
+  - `leak::Option{<:Tuple}`: `(key, i, b, gk, d)`, or `nothing`. These are the key of the gates, the index, the binary, the gate over ``k`` and the leak ``\\delta_i``.
 
 # Related
 
@@ -471,20 +537,48 @@ function gate_leak(model::JuMP.Model, tol::Number)
     leak = nothing
     worst = tol
     for gate in shared_get(model, :mip_gates)
-        zv = JuMP.value.(gate.z)
-        # A binary that is its own gate is not scaled by `k`.
-        gv = gate.g === gate.z ? zv : JuMP.value.(gate.g) / k
-        for i in eachindex(zv)
-            b = zv[i]
-            gk = gv[i]
-            d = abs(gk - round(b))
+        for i in eachindex(gate.z)
+            b, gk, d = gate_term_leak(gate, i, k)
             if d > worst
                 worst = d
-                leak = (gate.key, i, b, gk)
+                leak = (gate.key, i, b, gk, d)
             end
         end
     end
     return leak
+end
+"""
+    gate_term_leak(gate::MIPGate, i::Integer, k::Number) -> Tuple
+
+Return the leak of entry `i` of a solved gate, the largest term that a row that reads it lets leak, as [`gate_leak`](@ref) defines it.
+
+# Arguments
+
+  - `gate`: The gates and their scales.
+  - `i`: The entry.
+  - `k`: The solved value of ``k``.
+
+# Returns
+
+  - `(b, gk, d)::Tuple`: The binary, the gate over ``k`` and the leak.
+
+# Related
+
+  - [`gate_leak`](@ref)
+  - [`MIPGate`](@ref)
+"""
+function gate_term_leak(gate::MIPGate, i::Integer, k::Number)::Tuple
+    b = JuMP.value(gate.z[i])
+    r = round(b)
+    dz = abs(b - r)
+    # A binary that is its own gate is not scaled by `k`. A row on a binary is in the units
+    # of the model, which scale with `k`, and a row on a gate of `k` scales with `k` on both
+    # sides.
+    if gate.g === gate.z
+        return b, b, max(gate.sg[i], gate.sz[i]) * dz / k
+    end
+    gk = JuMP.value(gate.g[i]) / k
+    return b, gk, max(gate.sg[i] * abs(gk - r), gate.sz[i] * dz / k)
 end
 """
     quiet_copy_model(model::JuMP.Model; kwargs...) -> Tuple
@@ -650,22 +744,22 @@ Return the entry `:gate_leak` of the `res` of a return code: the leak `found` of
 
 # Arguments
 
-  - `found`: `(key, i, b, gk)`.
+  - `found`: `(key, i, b, gk, d)`.
   - `action`: `:polish`, `:refuse` or `:resolve`.
 
 # Returns
 
-  - `entry::Dict{Symbol, Any}`: The keys `:gate`, `:index`, `:binary`, `:gate_over_k` and `:action`.
+  - `entry::Dict{Symbol, Any}`: The keys `:gate`, `:index`, `:binary`, `:gate_over_k`, `:leak` and `:action`.
 
 # Related
 
   - [`gate_leak_action!`](@ref)
 """
 function gate_leak_entry(found::Tuple, action::Symbol)::Dict
-    # `Any` is the last resort (#1979): the entry holds a key, an index, two values and an
+    # `Any` is the last resort (#1979): the entry holds a key, an index, three values and an
     # action.
     return Dict{Symbol, Any}(:gate => found[1], :index => found[2], :binary => found[3],
-                             :gate_over_k => found[4], :action => action)
+                             :gate_over_k => found[4], :leak => found[5], :action => action)
 end
 """
     refuse_gate_leak(trials, found::Tuple, action::Symbol) -> OptimisationFailure
@@ -689,7 +783,7 @@ Return the [`OptimisationFailure`](@ref) of a Gate Leak, and warn.
 """
 function refuse_gate_leak(trials, found::Tuple, action::Symbol)::OptimisationFailure
     trials[:gate_leak] = gate_leak_entry(found, action)
-    @warn("Gate leak: entry $(found[2]) of the gates `$(found[1])` is $(found[4]) of the scale `k`, but its binary $(found[3]) rounds to $(round(found[3])); the action $(action) did not remove it, so the solve is a failure.\nCheck `result.retcode.res[:gate_leak]` on the returned result.",
+    @warn("Gate leak: entry $(found[2]) of the gates `$(found[1])` is $(found[4]) of the scale `k`, but its binary $(found[3]) rounds to $(round(found[3])). A row that reads it lets a term of $(found[5]) leak. The action $(action) did not remove it, so the solve is a failure.\nCheck `result.retcode.res[:gate_leak]` on the returned result.",
           maxlog = log_limit(:warn), _id = @log_id(found[1], action))
     return OptimisationFailure(; res = trials)
 end

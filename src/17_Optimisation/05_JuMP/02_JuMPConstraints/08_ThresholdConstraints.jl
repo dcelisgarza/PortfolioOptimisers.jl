@@ -39,6 +39,8 @@ Where:
   - ``\\ell_i``, ``s_i``: Long and short minimum-holding thresholds.
   - ``M``: Big-M constant.
 
+For the check of a Gate Leak, each row raises the scales of its gates and binaries to ``\\ell_i``, ``s_i`` and ``M`` ([`raise_long_scale!`](@ref)).
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -78,6 +80,7 @@ function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                                          sc *
                                                          (view(wx, il) - view(g, il) ⊙ lv) >=
                                                          0)
+        raise_long_scale!(model, ind, lv, 0, il)
     end
     if st_flag && !isempty(is)
         sv = nothing_scalar_array_view(st.val, is)
@@ -85,6 +88,7 @@ function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                                          sc *
                                                          (view(wx, is) + view(g, is) ⊙ sv) <=
                                                          0)
+        raise_short_scale!(model, ind, sv, 0, is)
     end
     return nothing
 end
@@ -98,12 +102,14 @@ function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                                          sc *
                                                          (wx - long_gate(ind) ⊙ lt.val +
                                                           ss * (1 .- long_bin(ind))) >= 0)
+        raise_long_scale!(model, ind, lt.val, ss)
     end
     if st_flag
         model[mip_key(sp, :w_mip_st)] = JuMP.@constraint(model,
                                                          sc *
                                                          (wx + short_gate(ind) ⊙ st.val -
                                                           ss * (1 .- short_bin(ind))) <= 0)
+        raise_short_scale!(model, ind, st.val, ss)
     end
     return nothing
 end

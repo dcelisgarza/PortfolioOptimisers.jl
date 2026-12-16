@@ -85,7 +85,8 @@ Encode the big-M empirical quantile of `series` and register it under the names 
 This is the shared body of the MIP `ValueatRisk` and `DrawdownatRisk`. The two are one
 big-M programme over different series, so [`risk_series`](@ref) chooses the series and this
 function writes the indicator block once. The binaries join the check of a Gate Leak,
-[`register_mip_gate!`](@ref), each as its own gate.
+[`register_mip_gate!`](@ref), each as its own gate, with the scale `b` of the row that reads
+it.
 
 # Arguments
 
@@ -128,8 +129,9 @@ function set_mip_quantile_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMe
     sc = get_constraint_scale(model)
     risk = state_set!(model, prefix, keys.risk, i, JuMP.@variable(model))
     z = state_set!(model, prefix, keys.z, i, JuMP.@variable(model, [1:T], binary = true))
-    # The check of a Gate Leak reads the binaries, which are not scaled by `k`.
-    register_mip_gate!(model, state_key(prefix, keys.z, i), z, z)
+    # The check of a Gate Leak reads the binaries, which are not scaled by `k`. The row
+    # `exceedance` reads each one with the big-M constant `b`.
+    register_mip_gate!(model, state_key(prefix, keys.z, i), z, z, 0, b)
     alpha = r.alpha
     wi = nothing_scalar_array_selector(r.w, pr.w)
     wi = checked_observation_weights(wi, pr.X)

@@ -143,6 +143,8 @@ Where:
   - $(math_dict[:k_budget])
   - ``t``, ``c``, ``s``: The threshold, the cap and the limit of the sum of `cl`.
 
+The exact form declares its gates with the scale ``\\max(\\lvert c - t \\rvert, \\lvert c \\rvert)``. It is the largest coefficient of its rows on a gate ([`gate_leak`](@ref)).
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -173,7 +175,8 @@ function set_concentration_rows!(model::JuMP.Model, ::ExactConcentration,
     (; t, c, s) = sp.cl
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
     pfx = Symbol("")
-    _, g = declare_mip_gate!(model, sp, :z, :g, M, wb, ss)
+    # The rows read the gate with `c - t` and `c`, the scale of the check of a Gate Leak.
+    _, g = declare_mip_gate!(model, sp, :z, :g, M, wb, ss, max(abs(c - t), abs(c)))
     y = state_set!(model, pfx, mip_key(sp, :y),
                    JuMP.@variable(model, [1:M], lower_bound = 0))
     state_set!(model, pfx, mip_key(sp, :cap),

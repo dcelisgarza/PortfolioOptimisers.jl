@@ -1939,7 +1939,8 @@ end
 struct PickOneOf2833 <: PortfolioOptimisers.CustomJuMPConstraint end
 function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, ::PickOneOf2833, o, a)
     pe = PortfolioOptimisers
-    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:pick_), :b, :g, 2, a.cbr.wb, a.cbr.ss)
+    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:pick_), :b, :g, 2, a.cbr.wb, a.cbr.ss,
+                                1)
     y = pe.get_w(m)
     sc = pe.get_constraint_scale(m)
     JuMP.@constraint(m, sc * (y[1:2] .- g) .<= 0)
@@ -1953,7 +1954,7 @@ end
 function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, c::PickOneStated2874, o,
                                                     a)
     pe = PortfolioOptimisers
-    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:pick_), :b, :g, 2, a.cbr.wb, c.ss)
+    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:pick_), :b, :g, 2, a.cbr.wb, c.ss, 1)
     y = pe.get_w(m)
     sc = pe.get_constraint_scale(m)
     JuMP.@constraint(m, sc * (y[1:2] .- g) .<= 0)
@@ -2348,19 +2349,33 @@ end
     # The sign bits of the exact decomposition join the check, each as its own gate. A
     # bit of 2.5e-6 rounds to the short side, and the pin `lw <= ss * xb` lets the long
     # part of each asset hold 0.025.
-    function xbook(leak)
+    function xbook(leak; ss = 1e4)
         bc = BudgetCosts(; bgt = 1.0, w = fill(1 / 8, 8), up = 0.1, un = 0.1)
         return optimise(MeanRisk(; r = ConditionalValueatRisk(),
                                  opt = JuMPOptimiser(; pe = pr, slv = highs(1e-3),
                                                      wb = WeightBounds(; lb = -1.0,
                                                                        ub = 1.0), bgt = bc,
-                                                     xbgt = true, ss = 1e4, leak = leak)))
+                                                     xbgt = true, ss = ss, leak = leak)))
     end
     res = xbook(nothing)
     @test all(>(1e-3), value.(res.model[:lw]))
     found = pe.gate_leak(res.model, 1e-6)
     @test found[1] == :xbgt_ib
     @test 1e-6 < found[3] < 1e-3
+    # The check scales each sign bit by the big-M constant of the pin that reads it
+    # (#2881). At `ss = 1e6` the solver holds each bit near 2.5e-8, below the tolerance,
+    # and the pin still lets each long part hold 0.025. The leak is that term.
+    res = xbook(nothing; ss = 1e6)
+    found = pe.gate_leak(res.model, 1e-6)
+    @test found[1] == :xbgt_ib
+    @test found[3] < 1e-6
+    @test found[5] ≈ 1e6 * found[3] && found[5] > 1e-3
+    @test all(==(1e6), only(res.model[:mip_gates]).sz)
+    res = @test_logs (:warn, r"Gate leak") match_mode = :any xbook(RefuseGateLeak();
+                                                                   ss = 1e6)
+    @test isa(res.retcode, OptimisationFailure)
+    @test res.retcode.res[:gate_leak][:gate] == :xbgt_ib
+    @test res.retcode.res[:gate_leak][:leak] > 1e-3
     res = @test_logs (:warn, r"Gate leak") match_mode = :any xbook(RefuseGateLeak())
     @test isa(res.retcode, OptimisationFailure)
     @test res.retcode.res[:gate_leak][:gate] == :xbgt_ib
@@ -2374,8 +2389,14 @@ end
     v = optimise(MeanRisk(; r = ValueatRisk(; alg = MIPValueatRisk()),
                           opt = JuMPOptimiser(; pe = pr, slv = highs(1e-3))))
     @test [g.key for g in v.model[:mip_gates]] == [:z_var_1]
+    # Each binary takes the big-M constant of the row that reads it as its scale.
+    gv = only(v.model[:mip_gates])
+    f = JuMP.constraint_object(v.model[:cvar_1]).func
+    bv = JuMP.coefficient(f[1], gv.z[1]) / pe.get_constraint_scale(v.model)
+    @test bv > 0 && all(==(bv), gv.sz)
     rc, polished = pe.take_gate_leak_action!(v.model, PolishGateLeak(), highs(1e-10),
-                                             Dict{Symbol, Any}(), (:z_var_1, 1, 0.0, 0.0))
+                                             Dict{Symbol, Any}(),
+                                             (:z_var_1, 1, 0.0, 0.0, 0.0))
     @test isa(rc, OptimisationSuccess)
     @test polished !== v.model
     @test !any(JuMP.is_binary, JuMP.all_variables(polished))
@@ -2391,22 +2412,33 @@ end
     # binaries, and the result reads the weights of the copy. A mock solver states the
     # values, because HiGHS rounds such a binary itself.
     mo = JuMP.MOI.Utilities
-    m = JuMP.Model(() -> mo.MockOptimizer(mo.Model{Float64}()); add_bridges = false)
-    m[:k] = 1
-    JuMP.@variable(m, 0 <= w[1:3] <= 1)
-    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:t_), :b, :g, 3,
-                                WeightBounds(; lb = 0.0, ub = 1.0), 1e4)
-    @test g === z
-    JuMP.@constraint(m, w .<= 1e4 * z)
-    JuMP.@constraint(m, sum(z) <= 2)
-    JuMP.@objective(m, Max, w[1] + w[2] + 2 * w[3])
-    mo.attach_optimizer(m)
-    mo.set_mock_optimize!(JuMP.unsafe_backend(m),
-                          mk -> mo.mock_optimize!(mk, JuMP.MOI.OPTIMAL,
-                                                  (JuMP.MOI.FEASIBLE_POINT,
-                                                   [1.0, 0.5, 1.0, 1.0, 5e-5, 1.0])))
-    JuMP.optimize!(m)
+    # The row `w <= u z` reads the gate with `u`, its scale.
+    function mock_gate(u)
+        m = JuMP.Model(() -> mo.MockOptimizer(mo.Model{Float64}()); add_bridges = false)
+        m[:k] = 1
+        JuMP.@variable(m, 0 <= w[1:3] <= 1)
+        z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:t_), :b, :g, 3,
+                                    WeightBounds(; lb = 0.0, ub = 1.0), 1e4, u)
+        @test g === z
+        JuMP.@constraint(m, w .<= u * z)
+        JuMP.@constraint(m, sum(z) <= 2)
+        JuMP.@objective(m, Max, w[1] + w[2] + 2 * w[3])
+        mo.attach_optimizer(m)
+        mo.set_mock_optimize!(JuMP.unsafe_backend(m),
+                              mk -> mo.mock_optimize!(mk, JuMP.MOI.OPTIMAL,
+                                                      (JuMP.MOI.FEASIBLE_POINT,
+                                                       [1.0, 0.5, 1.0, 1.0, 5e-5, 1.0])))
+        JuMP.optimize!(m)
+        return m
+    end
+    # A small scale keeps a binary of 5e-5 below the tolerance: its row lets 5e-7 leak.
+    # The check read the binary alone before, and flagged it.
+    ms = mock_gate(0.01)
+    @test isnothing(pe.gate_leak(ms, 1e-6))
+    @test pe.gate_leak(ms, 1e-7)[5] ≈ 5e-7
+    m = mock_gate(1e4)
     @test pe.gate_leak(m, 1e-6)[1:3] == (:t_b, 2, 5e-5)
+    @test pe.gate_leak(m, 1e-6)[5] ≈ 0.5
     rc, polished = pe.take_gate_leak_action!(m, PolishGateLeak(), highs(1e-10),
                                              Dict{Symbol, Any}(), pe.gate_leak(m, 1e-6))
     @test isa(rc, OptimisationSuccess)
@@ -2435,6 +2467,36 @@ end
     @test solved !== m
     @test rc.res[:gate_leak][:action] == :polish
     @test rc.res[:scale_ceiling][:objective] ≈ 7
+    # The rows of the library raise the scales of the gates that they read (#2881): the
+    # cost budget reads its gate with `max(up, un)`, the concentration rule with
+    # `max(|c - t|, c)`, and a threshold reads a long-short bit with the big-M constant.
+    mr(; kw...) = optimise(MeanRisk(; r = ConditionalValueatRisk(),
+                                    opt = JuMPOptimiser(; pe = pr, slv = highs(1e-9),
+                                                        kw...)))
+    scales(res) = Dict(g.key => (g.sg, g.sz) for g in res.model[:mip_gates])
+    sc = scales(mr(;
+                   bgt = BudgetCosts(; bgt = 1.0, w = fill(1 / 8, 8), vp = 0.01, vn = 0.01,
+                                     up = 0.1, un = 0.3, xbgt = true)))
+    @test all(==(0.3), sc[:cost_bgt_z][1]) && all(iszero, sc[:cost_bgt_z][2])
+    sc = scales(mr(; conc = ConcentrationLimit(; t = 0.15, c = 0.2, s = 0.4)))
+    @test all(==(0.2), sc[:conc_z_1][1])
+    sc = scales(mr(; wb = WeightBounds(; lb = -1.0, ub = 1.0), card = 3, xbgt = true,
+                   ss = 10.0))
+    @test all(==(1.0), sc[:ilb][1]) && all(==(10.0), sc[:ilb][2])
+    @test all(==(1.0), sc[:isb][1]) && all(==(10.0), sc[:isb][2])
+    # A row on a binary is in the units of the model, so its scale is divided by `k`. A row
+    # on a gate of `k` scales with `k` on both sides. The mock solve holds `w = [1, 0.5, 1]`
+    # and `z = [1, 5e-5, 1]`, read here at `k = 2` with `w` as the gate of `z`.
+    zm, wm = m[:t_b], m[:w]
+    @test pe.gate_term_leak(pe.MIPGate(:o, zm, zm, fill(2.0, 3), fill(3.0, 3)), 2, 2.0)[3] ≈
+          3 * 5e-5 / 2
+    b, gk, d = pe.gate_term_leak(pe.MIPGate(:g, zm, wm, fill(2.0, 3), fill(30.0, 3)), 2,
+                                 2.0)
+    @test (b, gk) == (5e-5, 0.25) && d ≈ 0.5
+    @test pe.gate_term_leak(pe.MIPGate(:g, zm, wm, zeros(3), fill(30.0, 3)), 2, 2.0)[3] ≈
+          30 * 5e-5 / 2
+    # The scale of a gate is raised only through its own binaries.
+    @test_throws ArgumentError pe.raise_mip_gate_scale!(m, JuMP.VariableRef[], 1.0, 0.0)
     # The tolerance is non-negative and finite, and the solvers of a second solve are not
     # empty.
     @test PolishGateLeak().tol == RefuseGateLeak().tol == 1e-6

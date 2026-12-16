@@ -16,7 +16,9 @@ set_asset_returns_plus_one!
 set_portfolio_drawdowns_plus_one!
 MIPGate
 register_mip_gate!
+raise_mip_gate_scale!
 gate_leak
+gate_term_leak
 quiet_copy_model
 gate_leak_action!
 solve_with_any!
