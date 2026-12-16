@@ -551,32 +551,35 @@ function _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = no
     frc, rd = investable_view(frc, rd, attrs.pr, attrs.imsk)
     frc = bind_data_benchmark(frc, rd)
     frc = ucs_risk_measure(frc, rd, attrs.pr)
-    model, retcode, sol, rr, frc_plr = scale_ceiling_solve(frc.opt.kceil) do fac
-        # `local`, so each solve holds its own model and the closure boxes no variable.
-        local model = JuMP.Model()
-        JuMP.set_string_names_on_creation(model, str_names)
-        set_model_scales!(model, frc.opt.sc, frc.opt.so)
-        set_model_observations!(model, size(attrs.pr.X, 1))
-        set_maximum_ratio_factor_variables!(model, frc.obj)
-        set_sdp_lift_corner!(model, frc.obj, attrs.pr)
-        local b1, b2, rr = set_factor_risk_contribution_constraints!(model, frc.re, rd,
-                                                                     attrs.pr, frc.flag,
-                                                                     frc.wi)
-        # The risk builders read the basis of the whole decision vector, so a variance under
-        # `flag = true` prices the off-factor weights too (#1350).
-        b = isnothing(b2) ? b1 : hcat(b1, b2)
-        assemble_jump_model!(model, frc, frc.opt, attrs, rd, frc.r, frc.obj, b;
-                             blocks = blocks)
-        # After the model is assembled, so the factor phylogeny reads the marks that the
-        # variance builders and `mark_risk_minimised!` write, as the asset phylogeny does.
-        local frc_plr = factor_phylogeny_constraints(frc.frc_ple, rd)
-        set_sdp_frc_phylogeny_constraints!(model, frc_plr)
-        set_frc_iplg_constraints!(model, frc_plr, attrs.wb, transpose(rr.L), frc.opt.ss)
-        # After the last row, so the ceiling of a variable `k` reads every row.
-        set_big_m_rows!(model, ScaleCeiling(frc, attrs, nothing, fac))
-        set_portfolio_objective_function!(model, frc.obj)
-        local retcode, sol = optimise_JuMP_model!(model, frc, eltype(attrs.pr.X))
-        return model, retcode, sol, rr, frc_plr
+    # `let` binds the values that the closure reads, so lowering boxes none of them.
+    model, retcode, sol, rr, frc_plr = let frc = frc, rd = rd
+        scale_ceiling_solve(frc.opt.kceil) do fac
+            # `local`, so each solve holds its own model and the closure boxes no variable.
+            local model = JuMP.Model()
+            JuMP.set_string_names_on_creation(model, str_names)
+            set_model_scales!(model, frc.opt.sc, frc.opt.so)
+            set_model_observations!(model, size(attrs.pr.X, 1))
+            set_maximum_ratio_factor_variables!(model, frc.obj)
+            set_sdp_lift_corner!(model, frc.obj, attrs.pr)
+            local b1, b2, rr = set_factor_risk_contribution_constraints!(model, frc.re, rd,
+                                                                         attrs.pr, frc.flag,
+                                                                         frc.wi)
+            # The risk builders read the basis of the whole decision vector, so a variance under
+            # `flag = true` prices the off-factor weights too (#1350).
+            b = isnothing(b2) ? b1 : hcat(b1, b2)
+            assemble_jump_model!(model, frc, frc.opt, attrs, rd, frc.r, frc.obj, b;
+                                 blocks = blocks)
+            # After the model is assembled, so the factor phylogeny reads the marks that the
+            # variance builders and `mark_risk_minimised!` write, as the asset phylogeny does.
+            local frc_plr = factor_phylogeny_constraints(frc.frc_ple, rd)
+            set_sdp_frc_phylogeny_constraints!(model, frc_plr)
+            set_frc_iplg_constraints!(model, frc_plr, attrs.wb, transpose(rr.L), frc.opt.ss)
+            # After the last row, so the ceiling of a variable `k` reads every row.
+            set_big_m_rows!(model, ScaleCeiling(frc, attrs, nothing, fac))
+            set_portfolio_objective_function!(model, frc.obj)
+            local retcode, sol = optimise_JuMP_model!(model, frc, eltype(attrs.pr.X))
+            return model, retcode, sol, rr, frc_plr
+        end
     end
     return FactorRiskContributionResult(;
                                         jr = JuMPOptimisationResult(; jor = attrs,

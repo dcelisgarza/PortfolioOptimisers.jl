@@ -1005,16 +1005,19 @@ function _optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
     mr, rd = investable_view(mr, rd, attrs.pr, attrs.imsk)
     mr = bind_data_benchmark(mr, rd)
     mr = ucs_risk_measure(mr, rd, attrs.pr)
-    model, retcode, sol = scale_ceiling_solve(mr.opt.kceil) do fac
-        # `local`, so each solve holds its own model and the closure boxes no variable.
-        local model = build_mean_risk_model(mr, attrs, rd, str_names; blocks = blocks,
-                                            fac = fac)
-        resolve_ratio_frontier!(model, mr, attrs, rd; blocks = blocks)
-        local retcode, sol = solve_mean_risk!(model, mr, attrs.pr,
-                                              Val(shared_has(model, :ret_frontier)),
-                                              Val(shared_has(model, :risk_frontier)),
-                                              attrs.fees, attrs)
-        return model, retcode, sol
+    # `let` binds the values that the closure reads, so lowering boxes none of them.
+    model, retcode, sol = let mr = mr, rd = rd
+        scale_ceiling_solve(mr.opt.kceil) do fac
+            # `local`, so each solve holds its own model and the closure boxes no variable.
+            local model = build_mean_risk_model(mr, attrs, rd, str_names; blocks = blocks,
+                                                fac = fac)
+            resolve_ratio_frontier!(model, mr, attrs, rd; blocks = blocks)
+            local retcode, sol = solve_mean_risk!(model, mr, attrs.pr,
+                                                  Val(shared_has(model, :ret_frontier)),
+                                                  Val(shared_has(model, :risk_frontier)),
+                                                  attrs.fees, attrs)
+            return model, retcode, sol
+        end
     end
     return MeanRiskResult(;
                           jr = JuMPOptimisationResult(; jor = attrs, retcode = retcode,
