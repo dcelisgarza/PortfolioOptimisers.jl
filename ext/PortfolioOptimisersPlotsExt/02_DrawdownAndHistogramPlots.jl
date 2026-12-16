@@ -89,9 +89,7 @@ function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
          RelativeEntropicDrawdownatRisk(; alpha = alpha)(ret),
          RelativeRelativisticDrawdownatRisk(; alpha = alpha, kappa = kappa)(ret)]
     end
-    # A measure gives a loss, and its line sits at the drawdown `zero(v) - v`, which is `+0.0`
-    # at a zero loss where `-v` gives `-0.0`, so the label never reads `-0.0%`.
-    risks = 100 * (zero.(losses) .- losses)
+    risks = 100 * PortfolioOptimisers.zero_safe_neg.(losses)
 
     conf = round((1 - alpha) * 100; digits = 2)
     labels = ["Average Drawdown: $(round(risks[1]; digits=2))%",
@@ -160,14 +158,12 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
     mad = LowOrderMoment(; w = rw, alg = MeanAbsoluteDeviation())(ret)
     gmd = OrderedWeightsArray()(ret)
 
-    # A tail measure gives a loss, and its line sits at the return `zero(v) - v`, which is
-    # `+0.0` at a zero loss where `-v` gives `-0.0`, so the label never reads `-0.0%`.
     losses = [ValueatRisk(; w = rw, alpha = alpha)(ret),
               ConditionalValueatRisk(; w = rw, alpha = alpha)(ret),
               OrderedWeightsArray(; w = owa_tg(T))(ret),
               EntropicValueatRisk(; w = rw, alpha = alpha)(ret),
               RelativisticValueatRisk(; w = rw, alpha = alpha, kappa = kappa)(ret)]
-    tail_rets = zero.(losses) .- losses
+    tail_rets = PortfolioOptimisers.zero_safe_neg.(losses)
     base_risks = [mu_r, mu_r - sigma_r, mu_r - mad, mu_r - gmd, tail_rets[1], tail_rets[2],
                   tail_rets[3]]
 

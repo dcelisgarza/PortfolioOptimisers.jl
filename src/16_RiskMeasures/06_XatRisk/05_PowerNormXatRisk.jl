@@ -1083,10 +1083,10 @@ function worst_case_distribution(r::RelativePowerNormDrawdownatRisk, x::VecNum)
     return PRM_worst_case(relative_drawdown_vec(x), r.alpha, r.p, r.w)
 end
 function worst_case_risk(::PowerNormDrawdownatRisk, x::VecNum, q::VecNum)
-    return series_loss(worst_case_dot(q, absolute_drawdown_vec(x)))
+    return zero_safe_neg(worst_case_dot(q, absolute_drawdown_vec(x)))
 end
 function worst_case_risk(::RelativePowerNormDrawdownatRisk, x::VecNum, q::VecNum)
-    return series_loss(worst_case_dot(q, relative_drawdown_vec(x)))
+    return zero_safe_neg(worst_case_dot(q, relative_drawdown_vec(x)))
 end
 
 export PowerNormValueatRisk, PowerNormValueatRiskRange, PowerNormDrawdownatRisk,

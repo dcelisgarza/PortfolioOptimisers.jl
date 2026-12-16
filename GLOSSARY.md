@@ -1406,7 +1406,7 @@ The Kaniadakis `kappa` of a relativistic measure, in `(0, 1)`. It sets the shape
 *Avoid*: Significance Level (above).
 
 **Risk Series**
-The per-observation series a conic tail measure reduces. Two exist: the net portfolio returns, and the negated drawdown path. Both are signed as returns, so a loss is a negative entry. A measure takes the loss of a value of the series, or of a reduction of it, with `series_loss`, `zero(v) - v`. So a zero loss is `+0.0`, and never the `-0.0` of a unary minus, which a ratio divides into `-Inf` (#2852).
+The per-observation series a conic tail measure reduces. Two exist: the net portfolio returns, and the negated drawdown path. Both are signed as returns, so a loss is a negative entry. A measure takes the loss of a value of the series, or of a reduction of it, and a report takes a loss back to a return, with `zero_safe_neg`, `zero(v) - v`. So a zero is `+0.0`, and never the `-0.0` of a unary minus, which a ratio divides into `-Inf` (#2852).
 
 ### Settings & combination
 

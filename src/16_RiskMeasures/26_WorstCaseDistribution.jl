@@ -107,7 +107,7 @@ Return the losses of the observations with positive weight, and their probabilit
 
 # Returns
 
-  - `(L, pr)::Tuple{VecNum, VecNum}`: The losses `series_loss(x[t])`, from [`series_loss`](@ref), and the probabilities of the rows of [`positive_weight_rows`](@ref), in that order. A probability is `1 / T` without `w`, and `w[t] / sum(w)` with it.
+  - `(L, pr)::Tuple{VecNum, VecNum}`: The losses `zero_safe_neg(x[t])`, from [`zero_safe_neg`](@ref), and the probabilities of the rows of [`positive_weight_rows`](@ref), in that order. A probability is `1 / T` without `w`, and `w[t] / sum(w)` with it.
 
 # Related
 
@@ -116,11 +116,11 @@ Return the losses of the observations with positive weight, and their probabilit
   - [`checked_observation_weights`](@ref)
 """
 function positive_weight_losses(x::VecNum, ::Nothing)
-    return series_loss.(x), fill(inv(length(x) * one(eltype(x))), length(x))
+    return zero_safe_neg.(x), fill(inv(length(x) * one(eltype(x))), length(x))
 end
 function positive_weight_losses(x::VecNum, w::VecNum)
     rows = positive_weight_rows(w, length(x))
-    return series_loss.(view(x, rows)), view(w, rows) / sum(w)
+    return zero_safe_neg.(view(x, rows)), view(w, rows) / sum(w)
 end
 """
     worst_loss_probability(L::VecNum, pr::VecNum, l::Number) -> Number
@@ -421,7 +421,7 @@ At the series that gave ``\\boldsymbol{q}``, ``\\tilde{R}`` equals the value of 
   - [`linearised_risk`](@ref)
 """
 function worst_case_risk(::AbstractBaseRiskMeasure, x::VecNum, q::VecNum)
-    return series_loss(worst_case_dot(q, x))
+    return zero_safe_neg(worst_case_dot(q, x))
 end
 function worst_case_risk(::AbstractBaseRiskMeasure, x::VecNum, q::Tuple)
     return worst_case_dot(q[2], x) - worst_case_dot(q[1], x)

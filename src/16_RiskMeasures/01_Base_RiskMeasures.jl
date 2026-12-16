@@ -321,19 +321,19 @@ function assert_half_open_unit_interval(::Option{<:UnresolvedValue},
     return nothing
 end
 """
-    series_loss(v::Number) -> Number
+    zero_safe_neg(v::Number) -> Number
 
-Return the loss of `v`, a value of a Risk Series or a reduction of one, as `zero(v) - v`.
+Return the negation of `v`, as `zero(v) - v`, so that a zero gives `+0.0`.
 
-A Risk Series is signed as returns, so a loss is the negated value. The unary minus turns an exact `+0.0` into `-0.0`, which a series that never goes under water gives at each peak of its drawdowns. A ratio of a positive return to a risk of `-0.0` is then `-Inf`, and `isless` puts that risk below a zero risk. The subtraction from zero gives `+0.0` for both signed zeros, and the negation of `v` for every other value, the infinities and `NaN` included. Each risk measure that negates a value of its series to report a loss calls this function, and its zero risk is `+0.0`.
+A Risk Series is signed as returns, so a measure negates a value of its series to report a loss, and a report negates a loss to give a return. The unary minus turns an exact `+0.0` into `-0.0`, which a series that never goes under water gives at each peak of its drawdowns. A ratio of a positive return to a risk of `-0.0` is then `-Inf`, and `isless` puts that risk below a zero risk. The subtraction from zero gives `+0.0` for both signed zeros, and the negation of `v` for every other value, the infinities and `NaN` included. Each negation of a risk value calls this function, in both directions: from a value of a series to a loss, and from a loss back to a return.
 
 # Arguments
 
-  - `v::Number`: Value of a return or drawdown series, or a reduction of one, such as its minimum or its mean.
+  - `v::Number`: A value of a return or drawdown series, or a reduction of one, such as its minimum or its mean. Or a loss that a measure returned.
 
 # Returns
 
-  - `Number`: The loss, `zero(v) - v`, of the type of `v`.
+  - `Number`: `zero(v) - v`, of the type of `v`.
 
 # Related
 
@@ -342,7 +342,7 @@ A Risk Series is signed as returns, so a loss is the negated value. The unary mi
   - [`WorstRealisation`](@ref)
   - [`MaximumDrawdown`](@ref)
 """
-function series_loss(v::Number)
+function zero_safe_neg(v::Number)
     return zero(v) - v
 end
 """
@@ -368,10 +368,10 @@ This is the value of a tail measure at significance level zero. [`ConditionalVal
   - [`checked_observation_weights`](@ref)
 """
 function worst_positive_weight_loss(x::VecNum, ::Nothing)
-    return series_loss(minimum(x))
+    return zero_safe_neg(minimum(x))
 end
 function worst_positive_weight_loss(x::VecNum, w::VecNum)
-    return series_loss(minimum(x[t] for t in axes(x, 1) if zero(w[t]) < w[t]))
+    return zero_safe_neg(minimum(x[t] for t in axes(x, 1) if zero(w[t]) < w[t]))
 end
 """
     positive_weight_rows(::Nothing, T::Integer) -> Base.OneTo

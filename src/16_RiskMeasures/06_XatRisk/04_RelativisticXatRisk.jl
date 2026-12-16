@@ -1230,10 +1230,10 @@ function worst_case_distribution(r::RelativeRelativisticDrawdownatRisk, x::VecNu
     return RRM_worst_case(relative_drawdown_vec(x), r.alpha, r.kappa, r.w)
 end
 function worst_case_risk(::RelativisticDrawdownatRisk, x::VecNum, q::VecNum)
-    return series_loss(worst_case_dot(q, absolute_drawdown_vec(x)))
+    return zero_safe_neg(worst_case_dot(q, absolute_drawdown_vec(x)))
 end
 function worst_case_risk(::RelativeRelativisticDrawdownatRisk, x::VecNum, q::VecNum)
-    return series_loss(worst_case_dot(q, relative_drawdown_vec(x)))
+    return zero_safe_neg(worst_case_dot(q, relative_drawdown_vec(x)))
 end
 
 export RelativisticValueatRisk, RelativisticValueatRiskRange, RelativisticDrawdownatRisk,

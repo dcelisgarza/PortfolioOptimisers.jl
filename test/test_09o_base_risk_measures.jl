@@ -312,13 +312,13 @@ end
     # Issue #2852: a measure negated an exact `+0.0` into `-0.0`, so a ratio of a positive
     # return to that risk was `-Inf`, and `isless` put the measure below a zero risk.
     @testset "A zero loss is a positive zero" begin
-        @test PO.series_loss(0.0) === 0.0
-        @test PO.series_loss(-0.0) === 0.0
-        @test PO.series_loss(0.0f0) === 0.0f0
+        @test PO.zero_safe_neg(0.0) === 0.0
+        @test PO.zero_safe_neg(-0.0) === 0.0
+        @test PO.zero_safe_neg(0.0f0) === 0.0f0
         for v in (0.25, -0.25, Inf, -Inf, 3.0f0, 1 // 3)
-            @test PO.series_loss(v) === -v
+            @test PO.zero_safe_neg(v) === -v
         end
-        @test isnan(PO.series_loss(NaN))
+        @test isnan(PO.zero_safe_neg(NaN))
         fw = fweights([1, 2, 1, 1])
         gain = [0.01, 0.02, 0.015, 0.03]
         tail = [0.0, 0.01, 0.02, 0.03]
