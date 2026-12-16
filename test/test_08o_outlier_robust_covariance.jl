@@ -1185,17 +1185,22 @@ end
         @test isfinite.(kr.d2) == isfinite.(ka.d2) == on5
     end
     @testset "The M-step of the bisquare reweighting reads the test of an exact fit" begin
-        # An asset within 3e-8 of another: the least pivot share, about 1e-15, is above the
-        # tolerance of the rank test, and below the one of the share test at the 60 days. The
-        # M-step read the raw covariance and each iterate at the share test, and raised.
-        Xb = randn(StableRNG(7), 60, 3)
-        Xb[:, 3] .= Xb[:, 1] .+ 3e-8 .* randn(StableRNG(8), 60)
+        # An asset within 8e-8 of another on 400 days. The least pivot share of the raw
+        # covariance, 34 eps, is above the rounding of its formation from the h = 202 rows,
+        # about sqrt(h) eps, and below the tolerance of the share test, (h + p) eps = 205 eps.
+        # The M-step read the raw covariance and each iterate at the share test, and raised.
+        # Measured on 20 draws at this offset: the least computed share was 13 eps, at most
+        # 9 eps from the exact share of the subset, and the share test raised on each draw.
+        # On this draw the M-step runs down to the offset 4.5e-8, and the share test raises
+        # up to 1.4e-7.
+        Xb = randn(StableRNG(9), 400, 3)
+        Xb[:, 3] .= Xb[:, 1] .+ 8e-8 .* randn(StableRNG(1009), 400)
         ce = MinimumCovarianceDeterminant(; exact_fit_test = DeviationRankTest(),
                                           rw = BisquareReweighting())
         rb = StatsAPI.fit(ce, Xb)
         @test isnothing(rb.hyperplane)
         @test all(isfinite, rb.d2)
-        @test count(>(0), rb.w) > 50
+        @test count(>(0), rb.w) > 350
         # The fit of the M-step is its own fixed point: its weights give its location.
         @test rb.mu ≈ vec(sum(rb.w .* Xb; dims = 1)) / sum(rb.w) rtol = 1e-6
         # The share test reads every day as on the hyperplane x3 = x1, and the search raises.
