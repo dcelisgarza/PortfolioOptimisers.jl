@@ -346,7 +346,7 @@ end
 
 Refusal of a head that reads the returns matrix of its window, when the call holds no returns data.
 
-A solve with no returns data is `optimise(opt)` on a prior result. It passes `rd = nothing` to a fallback, and to the inner optimisers of a meta head such as [`NestedClustered`](@ref). These heads read the returns matrix `rd.X`: [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref), [`OnlinePortfolioSelection`](@ref) and [`Blend`](@ref). The method of [`_optimise`](@ref) on `Nothing` of each throws this error.
+A call on a prior result alone holds no returns data. A solve, `optimise(opt)`, passes `rd = nothing` to a fallback, and to the inner optimisers of a meta head such as [`NestedClustered`](@ref). The fit of an uncertainty set passes it to the reference optimiser of a [`VarianceFraction`](@ref). These heads read the returns matrix `rd.X`: [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref), [`OnlinePortfolioSelection`](@ref) and [`Blend`](@ref). The method of [`_optimise`](@ref) on `Nothing` of each throws this error.
 
 # Arguments
 
@@ -354,7 +354,7 @@ A solve with no returns data is `optimise(opt)` on a prior result. It passes `rd
 
 # Returns
 
-  - `err::IsNothingError`: The error. Its text names the head and the solve over the returns data.
+  - `err::IsNothingError`: The error. Its text names the head, the calls that reach it, and the remedy of each.
 
 # Related
 
@@ -363,7 +363,7 @@ A solve with no returns data is `optimise(opt)` on a prior result. It passes `rd
   - [`assert_returns_data_entry`](@ref)
 """
 function no_returns_data_refusal(opt::OptimisationEstimator)
-    return IsNothingError("`$(nameof(typeof(opt)))` reads the returns matrix `rd.X` of its window, and this call holds no returns data. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`.")
+    return IsNothingError("`$(nameof(typeof(opt)))` reads the returns matrix `rd.X` of its window, and this call holds no returns data. A call on a prior result alone passes none to this head: a solve, `optimise(opt)`, to the inner optimiser of a meta head or to a fallback, and the fit of an uncertainty set to the reference optimiser of a `VarianceFraction`. Pass the returns data to the call, as in `optimise(opt, rd)` or the fit of the set with `rd`, or state the reference portfolio `w0` of the `VarianceFraction` as a weight vector.")
 end
 # The docstring of `no_returns_data_refusal` states the methods on `Nothing`.
 function _optimise(opt::Union{EqualWeighted, RandomWeighted,

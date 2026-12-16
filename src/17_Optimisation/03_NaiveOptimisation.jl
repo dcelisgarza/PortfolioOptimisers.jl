@@ -771,7 +771,7 @@ Run the equal-weighted portfolio optimisation.
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A solve with no returns data reaches it through an inner optimiser of a meta head or a fallback.
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
 
 # Related
 
@@ -1028,7 +1028,7 @@ Run the random-weighted portfolio optimisation.
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A solve with no returns data reaches it through an inner optimiser of a meta head or a fallback.
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
   - A vector `rw.alpha` has one entry per column of `rd.X`. The method throws a `DimensionMismatch` otherwise.
 
 # Related
@@ -1489,7 +1489,7 @@ A Hindsight Comparator is fit on the rows that it is scored on. So `predict(opti
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A solve with no returns data reaches it through an inner optimiser of a meta head or a fallback.
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
 
 # Related
 

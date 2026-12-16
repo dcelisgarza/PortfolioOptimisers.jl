@@ -1301,7 +1301,7 @@ Runs the Causal Pass.
 
 # Validation
 
-  - The rules of [`fold_online_selection`](@ref), which refuses a missing `rd.X`. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A solve with no returns data reaches it through an inner optimiser of a meta head or a fallback.
+  - The rules of [`fold_online_selection`](@ref), which refuses a missing `rd.X`. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
 
 # Returns
 

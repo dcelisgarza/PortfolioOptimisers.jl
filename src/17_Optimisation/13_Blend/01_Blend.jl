@@ -1091,7 +1091,7 @@ Run the blend.
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A solve with no returns data reaches it through an inner optimiser of a meta head or a fallback.
+  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. The method on `Nothing` throws the error of [`no_returns_data_refusal`](@ref). A call with no returns data reaches it through an inner optimiser of a meta head, a fallback, or the reference optimiser of a [`VarianceFraction`](@ref).
   - No member gives an efficient frontier. The method throws an `ArgumentError` otherwise.
   - Each member passes the checks of [`blend_member_output`](@ref) and [`blend_member_weights`](@ref).
 

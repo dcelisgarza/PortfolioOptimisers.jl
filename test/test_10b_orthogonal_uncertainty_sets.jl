@@ -828,6 +828,12 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             # The two-argument form carries no returns data, so an optimiser whose prior is an
             # estimator has nothing to fit on, and its prior refuses.
             @test_throws PortfolioOptimisers.IsNothingError sigma_ucs(ue, pr928)
+            # A head that reads the returns matrix refuses with or without a prior, and the
+            # text names the reference optimiser of the rule and the weight vector remedy.
+            @test_throws r"VarianceFraction" sigma_ucs(OrthogonalUncertaintySet(;
+                                                                                kappa = VarianceFraction(;
+                                                                                                         w0 = RandomWeighted())),
+                                                       pr928)
             # An optimiser whose prior is a result runs on that prior, so the set fitted from
             # the prior result alone reads the reference portfolio of the fit over `rd928`.
             uepr = OrthogonalUncertaintySet(;

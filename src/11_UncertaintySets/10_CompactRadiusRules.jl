@@ -260,6 +260,7 @@ Reference portfolio at which a [`VarianceFraction`](@ref) sizes its penalty.
 
   - A stated vector has `N` entries, else a `DimensionMismatch`.
   - An optimiser whose prior is an estimator meets a `ReturnsResult`. With `rd = nothing`, its prior refuses with an `IsNothingError`, see [`prior`](@ref). A set fitted from a prior result alone has no returns data for that prior to fit on.
+  - An optimiser that reads the returns matrix `rd.X`, such as [`RandomWeighted`](@ref), refuses `rd = nothing` with the error of [`no_returns_data_refusal`](@ref), whatever its prior.
   - The optimiser's weights have `N` entries, else a `DimensionMismatch`.
 
 # Returns
