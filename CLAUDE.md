@@ -90,8 +90,9 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
 - **Do not spawn a fork subagent.** A fork copies the whole conversation and runs on the model of
   this session. Spawn the general-purpose or the Explore agent, give it the context it needs in the
   prompt, and choose its model for its task with the model parameter of the Agent tool: haiku for a
-  lookup or a search with a known target, sonnet for reading code across files, a census of sites
-  or a routine edit, and opus for a design question, a review that must judge, or a hard defect.
+  lookup or a search with a known target, sonnet for reading code across files, a census of sites,
+  a routine edit, or a run of tests and gates (the `gate-runner` agent of `.claude/agents/`), and
+  opus for a design question, a review that must judge, or a hard defect.
 
 ## Running Julia
 
