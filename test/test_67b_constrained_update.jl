@@ -647,8 +647,12 @@ end
         bsetr, rdnr, prnr = po.programme_investable_reduction(BitVector([0, 1, 1]), bset,
                                                               rdn, nothing)
         @test isnothing(prnr) && rdnr.nx == ["B", "C"] && bsetr isa BoundedAllocationSet
-        # A prior with no rows does not occur, and stage 2 of the block refuses it.
-        @test_throws po.IsNothingError po.resolve_constraint_block(tset.cbe, prn, nothing;
+        # A precomputed prior needs no rows, so stage 2 of the block resolves on the prior
+        # alone and holds `rd = nothing` (#2858). A number of assets in place of the rows
+        # is refused.
+        cbn = po.resolve_constraint_block(tset.cbe, prn, nothing; slv = tset.slv)
+        @test cbn isa po.ResolvedConstraintBlock && isnothing(cbn.rd) && cbn.pr === prn
+        @test_throws po.IsNothingError po.resolve_constraint_block(tset.cbe, prn, 3;
                                                                    slv = tset.slv)
     end
 
