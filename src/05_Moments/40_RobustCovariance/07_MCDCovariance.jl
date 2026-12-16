@@ -796,7 +796,7 @@ end
     mcd_fit_scale(rho::Nothing, c::Number, tgt::Option{<:MatNum}) -> Tuple{Number, Number}
     mcd_fit_scale(rho::Number, c::Number, tgt::MatNum) -> Tuple{Number, SubsetShrinkage}
 
-Returns the factor of the scatter of [`mcd_fit`](@ref) over the scatter of the search, and the factor or the shrinkage of the scatter in the units of the data.
+Returns the factor of the fit of [`mcd_fit`](@ref) over the scatter of the search, and its factor or shrinkage in the units of the data.
 
 With no shrinkage, the scatter of the fit is `c` times the scatter of the search, and the method of `nothing` returns `(c, c)`. With a shrinkage, the scatter of the search is the blend of [`shrink_scatter!`](@ref), which holds the factor `c`. The method of a number returns one and the [`SubsetShrinkage`](@ref) of the intensity `rho`, the factor `c` and the target `tgt`.
 
@@ -808,7 +808,7 @@ With no shrinkage, the scatter of the fit is `c` times the scatter of the search
 
 # Returns
 
-  - `(f, reg)`: The factor of the scatter of the fit over the one of the search, and the factor `c` or the [`SubsetShrinkage`](@ref) that [`leave_one_out!`](@ref) and [`exact_fit_result`](@ref) read.
+  - `(f, reg)`: The factor of the scatter of the fit over the one of the search, and the factor `c` or the [`SubsetShrinkage`](@ref). [`leave_one_out!`](@ref) and [`exact_fit_result`](@ref) read `reg`.
 
 # Related
 
@@ -1068,9 +1068,9 @@ end
     mcd_fit_frame(X::MatNum, idx::AbstractVector{<:Integer}, centre::VecNum)
         -> Tuple{VecNum, VecNum, MatNum, MatNum}
 
-Returns the origin of the deviations of the observations `idx` of `X`, their location less the origin, their scatter and their deviations, in the units of the data.
+Returns the origin of the deviations of the observations `idx` of `X`, their location less the origin, their scatter and their deviations.
 
-The origin is the first observation of `idx`, or the fixed centre. The deviations from the origin of near observations subtract exactly. [`mcd_subset_fit`](@ref) takes the location and the scatter of these deviations, so the location is the origin plus the location in this frame, and the deviations carry no rounding of the location. The location and the scatter are the ones of [`mcd_fit_rows`](@ref).
+The origin is the first observation of `idx`, or the fixed centre. The deviations from the origin of near observations subtract exactly. [`mcd_subset_fit`](@ref) takes the location and the scatter of these deviations. The location is then the origin plus the location in this frame, and the deviations carry no rounding of the location. Each value is in the units of the data. The location and the scatter are the ones of [`mcd_fit_rows`](@ref).
 
 # Arguments
 

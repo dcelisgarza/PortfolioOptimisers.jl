@@ -453,7 +453,7 @@ The scatter is ``\\mathbf{D}^\\intercal \\mathbf{D}`` for the matrix ``\\mathbf{
 
 The triangular factor ``\\mathbf{R}`` is the Cholesky factor of the scatter. The scatter is not formed, so the distances keep the digits that the formation of the scatter loses.
 
-The tolerance covers the rounding of the formation of the deviations and of their factorisation. It does not cover the rounding of the data. A value ``x`` of an asset of the standard deviation ``s`` carries a rounding of about ``\\epsilon \\lvert x \\rvert``. When ``\\lvert x \\rvert / s`` is above about ``h + p``, the share of that rounding is above the tolerance. An asset that is computed from others, such as `x1 + x2 + 1000`, is then not an exact fit in the arithmetic, and the test reads it as regular. [`PivotShareTest`](@ref) reads it as an exact fit.
+The tolerance covers the rounding of the formation of the deviations and of their factorisation, not the rounding of the data. A value ``x`` of an asset of the standard deviation ``s`` carries a rounding of about ``\\epsilon \\lvert x \\rvert``. When ``\\lvert x \\rvert / s`` is above about ``h + p``, the share of that rounding is above the tolerance. An asset that is computed from others, such as `x1 + x2 + 1000`, is then not an exact fit in the arithmetic. The test reads it as regular. [`PivotShareTest`](@ref) reads it as an exact fit.
 
 The test costs a QR factorisation of the `h × p` deviations at each step, about twice the formation of the scatter. [`exact_fit_hyperplane`](@ref) reads the singular values of the deviations with the same tolerance.
 
@@ -780,7 +780,7 @@ end
 
 Returns the rows whose cross product is the scatter `D' * D / k`, shrunk by `reg`.
 
-The `nothing` method divides `D` by the root of `k`. The [`SubsetShrinkage`](@ref) method stacks the deviations times the root of ``(1 - \\rho) c / k`` on the Cholesky factor of the target times the root of ``\\rho``. The cross product is then the scatter of [`shrink_scatter!`](@ref). Each factor takes the element type of `D`, so the rows of data of the type `Float32` and of a target of that type are of the type `Float32`.
+The `nothing` method divides `D` by the root of `k`. The [`SubsetShrinkage`](@ref) method stacks the deviations times the root of ``(1 - \\rho) c / k`` on the Cholesky factor of the target times the root of ``\\rho``. The cross product is then the scatter of [`shrink_scatter!`](@ref). Each factor takes the element type of `D`. Data and a target of the type `Float32` then give rows of the type `Float32`.
 
 # Arguments
 
@@ -898,7 +898,11 @@ end
 
 Returns the hyperplanes of an exact fit, and the squared distance of each observation of `X` in the pseudo-inverse of its covariance.
 
-The location of the exact fit is `o + m`. `D` holds the deviations of its observations from `o`, minus `m`, as [`mcd_subset_fit`](@ref) takes them: `o` is the first observation of the fit, or a fixed centre. `S` is their scatter, so `S = D' * D`. The residual of an observation is its deviation from `o`, minus `m`. Near observations then subtract exactly, and the residuals carry no rounding of the location, which is about ``\\epsilon`` times its size. The test reads the null space of `S` with [`exact_fit_spectrum`](@ref). `sigma` is the covariance of the fit, `S` times a positive factor. The function reads both in the coordinates where each column of `X` has the standard deviation one. Its tolerances then do not depend on the units.
+The location of the exact fit is `o + m`. `D` holds the deviations of its observations from `o`, minus `m`, as [`mcd_subset_fit`](@ref) takes them. `o` is the first observation of the fit, or a fixed centre. `S` is their scatter, so `S = D' * D`.
+
+The residual of an observation is its deviation from `o`, minus `m`. Near observations then subtract exactly, and the residuals carry no rounding of the location, which is about ``\\epsilon`` times its size.
+
+The test reads the null space of `S` with [`exact_fit_spectrum`](@ref). `sigma` is the covariance of the fit, `S` times a positive factor. The function reads both in the coordinates where each column of `X` has the standard deviation one. Its tolerances then do not depend on the units.
 
 # Mathematical definition
 

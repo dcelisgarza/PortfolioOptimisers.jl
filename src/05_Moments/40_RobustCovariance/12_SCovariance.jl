@@ -923,7 +923,7 @@ end
 
 Draws one start of [`FastS`](@ref).
 
-The function draws ``p + 1`` observations with no repetition. While [`scatter_cholesky`](@ref) reads their covariance matrix as singular at the `n` observations of `X`, the tolerance of [`s_isteps`](@ref), it adds one more observation that it draws from the rest, as [`fastmcd_random_start`](@ref) does. The start is the location and the scatter of the drawn observations, from [`mcd_fit_rows`](@ref).
+The function draws ``p + 1`` observations with no repetition. While [`scatter_cholesky`](@ref) reads their covariance matrix as singular, it adds one more observation that it draws from the rest, as [`fastmcd_random_start`](@ref) does. It reads the matrix at the `n` observations of `X`, the tolerance of [`s_isteps`](@ref). The start is the location and the scatter of the drawn observations, from [`mcd_fit_rows`](@ref).
 
 # Arguments
 
