@@ -277,9 +277,9 @@ function assert_graph_readable(x, X::MatNum)::Nothing
     return nothing
 end
 """
-    graph_reader_gaps(x, pr::Pr_RR, rd::ReturnsResult) -> Option{BitVector}
+    graph_reader_gaps(x, pr::Pr_RR, rd::Option{<:ReturnsResult}) -> Option{BitVector}
     graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::Pr_RR,
-                      rd::ReturnsResult) -> Option{BitVector}
+                      rd::Option{<:ReturnsResult}) -> Option{BitVector}
 
 Find the assets that hold a non-finite cell in the rows that the plain graph readers of a fit read.
 
@@ -312,13 +312,14 @@ The method that Julia selects is the algorithm.
   - [`plain_graph_reader`](@ref)
   - [`returns_matrix_picker`](@ref)
 """
-function graph_reader_gaps(x, pr::Pr_RR, rd::ReturnsResult)
+function graph_reader_gaps(x, pr::Pr_RR, rd::Option{<:ReturnsResult})
     if !plain_graph_reader(x)
         return nothing
     end
     return .!vec(all(isfinite, returns_matrix_picker(pr, rd, returns_source(x)); dims = 1))
 end
-function graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::Pr_RR, rd::ReturnsResult)
+function graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::Pr_RR,
+                           rd::Option{<:ReturnsResult})
     gap = nothing
     for x in xs
         g = graph_reader_gaps(x, pr, rd)
@@ -331,7 +332,7 @@ function graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::Pr_RR, rd::Retu
 end
 """
     graph_reader_mask(x, imsk::Option{<:BitVector}, pr::Pr_RR,
-                      rd::ReturnsResult, strict::Bool,
+                      rd::Option{<:ReturnsResult}, strict::Bool,
                       owner::AbstractString = "this optimiser",
                       unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) -> Option{BitVector}
 
@@ -378,8 +379,9 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
   - [`feature_readable_mask`](@ref)
   - [`investable_reduction`](@ref)
 """
-function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::Pr_RR, rd::ReturnsResult,
-                           strict::Bool, owner::AbstractString = "this optimiser",
+function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::Pr_RR,
+                           rd::Option{<:ReturnsResult}, strict::Bool,
+                           owner::AbstractString = "this optimiser",
                            unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     gap = graph_reader_gaps(x, pr, rd)
     if isnothing(gap)
@@ -391,7 +393,7 @@ function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::Pr_RR, rd::ReturnsR
     if !any(gap)
         return imsk
     end
-    assets = isnothing(rd.nx) ? findall(gap) : rd.nx[gap]
+    assets = isnothing(rd) || isnothing(rd.nx) ? findall(gap) : rd.nx[gap]
     msg = "a graph reader of $(owner) reads the returns data with a plain moment estimator, and the rows that it reads hold a gap for $(count(gap)) asset(s) that the prior kept: $(assets). A plain moment estimator has no correct answer for a gapped sample"
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
     return unpriced_asset_mask(unpriced, keep, strict, msg, graph_gap_remedy,
@@ -410,11 +412,11 @@ function fit_rows_message(x::Union{AbstractPhylogenyEstimator, AbstractSeriation
 end
 """
     graph_reader_rows_message(x, imsk::Option{<:BitVector}, pr::Pr_RR,
-                              rd::ReturnsResult) -> Option{String}
+                              rd::Option{<:ReturnsResult}) -> Option{String}
     graph_reader_rows_message(xs::Tuple, imsk::Option{<:BitVector}, pr::Pr_RR,
-                              rd::ReturnsResult) -> Option{String}
+                              rd::Option{<:ReturnsResult}) -> Option{String}
     graph_reader_rows_message(xs::AbstractVector, imsk::Option{<:BitVector},
-                              pr::Pr_RR, rd::ReturnsResult) -> Option{String}
+                              pr::Pr_RR, rd::Option{<:ReturnsResult}) -> Option{String}
 
 Return the first cause that stops a graph reader of a fit over the rows of its window, and `nothing` when no reader has one.
 
@@ -457,7 +459,8 @@ function graph_reader_rows_message(x::Union{AbstractPhylogenyEstimator,
                                             AbstractCentralityEstimator,
                                             AbstractPhylogenyConstraintEstimator,
                                             CentralityConstraint},
-                                   imsk::Option{<:BitVector}, pr::Pr_RR, rd::ReturnsResult)
+                                   imsk::Option{<:BitVector}, pr::Pr_RR,
+                                   rd::Option{<:ReturnsResult})
     # The benchmark of an `ExcessSource` moves values only: a solve drops its gaps first
     # (`shared_series_solve`). So the rows of the source need no subtraction here.
     X = if reads_prior_returns(returns_source(x))
@@ -474,18 +477,19 @@ function graph_reader_rows_message(x::Union{AbstractPhylogenyEstimator,
     end
     return fit_rows_message(x, view(X, :, imsk))
 end
-function graph_reader_rows_message(::Any, ::Option{<:BitVector}, ::Pr_RR, ::ReturnsResult)
+function graph_reader_rows_message(::Any, ::Option{<:BitVector}, ::Pr_RR,
+                                   ::Option{<:ReturnsResult})
     return nothing
 end
 # A `map` reads each entry of a `Tuple` at its own type, so the readers of a fit, which have
 # different types, cost no dynamic dispatch.
 function graph_reader_rows_message(xs::Tuple, imsk::Option{<:BitVector}, pr::Pr_RR,
-                                   rd::ReturnsResult)
+                                   rd::Option{<:ReturnsResult})
     msgs = map(x -> graph_reader_rows_message(x, imsk, pr, rd), xs)
     return foldl((a, b) -> isnothing(a) ? b : a, msgs; init = nothing)
 end
 function graph_reader_rows_message(xs::AbstractVector, imsk::Option{<:BitVector}, pr::Pr_RR,
-                                   rd::ReturnsResult)
+                                   rd::Option{<:ReturnsResult})
     for x in xs
         msg = graph_reader_rows_message(x, imsk, pr, rd)
         if !isnothing(msg)
@@ -496,7 +500,7 @@ function graph_reader_rows_message(xs::AbstractVector, imsk::Option{<:BitVector}
 end
 """
     distance_reader_refusal_mask(err::DistanceReaderRefusalError, imsk::Option{<:BitVector},
-                                 rd::ReturnsResult, strict::Bool,
+                                 rd::Option{<:ReturnsResult}, strict::Bool,
                                  owner::AbstractString = "this optimiser",
                                  unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) -> BitVector
 
@@ -510,15 +514,15 @@ The fit warns once, and the warning names the owner of the reader, the assets, t
 
 # Algorithm
 
- 1. Take the indices `cols` of the full universe that the columns `err.idx` of the reduced universe name. The reduced universe is `findall(imsk)`, or every asset when `imsk` is `nothing`.
+ 1. Take the indices `cols` of the full universe that the columns `err.idx` of the reduced universe name. The reduced universe is `findall(imsk)`, or the `err.N` columns that the reader read when `imsk` is `nothing`.
  2. Set `cols` to `false` in `imsk`.
  3. Apply `unpriced` with [`unpriced_asset_mask`](@ref) to the mask, and return its mask.
 
 # Arguments
 
-  - `err`: The refusal that the reader raised. Its `idx` indexes the reduced universe.
+  - `err`: The refusal that the reader raised. Its `idx` indexes the reduced universe, and its `N` counts the columns of that universe.
   - `imsk`: The Investable Mask that the fit reduced to, or `nothing` when every asset was investable.
-  - $(arg_dict[:rd]) It is the returns data on the full universe, read for the asset names.
+  - $(arg_dict[:rd]) It is the returns data on the full universe, read for the asset names. A fit with no returns data, `nothing`, names the assets by their columns.
   - `strict`: The `strict` field of the optimiser. `true` refuses the assets in place of the warning.
   - `owner`: The owner of the reader, as the message names it. The shared entry of a JuMP head, [`resolve_block_entry`](@ref), gives `"the Allocation Set"` for a reader of a block of a [`ProgrammeAllocationSet`](@ref), so the user can find the `ple` or the `cte` to change.
   - `unpriced`: The Unpriced Asset Rule, an [`AbstractUnpricedAssetAlgorithm`](@ref).
@@ -541,14 +545,14 @@ The fit warns once, and the warning names the owner of the reader, the assets, t
   - [`investable_reduction`](@ref)
 """
 function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
-                                      imsk::Option{<:BitVector}, rd::ReturnsResult,
-                                      strict::Bool,
+                                      imsk::Option{<:BitVector},
+                                      rd::Option{<:ReturnsResult}, strict::Bool,
                                       owner::AbstractString = "this optimiser",
                                       unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
-    keep = isnothing(imsk) ? trues(size(rd.X, 2)) : copy(imsk)
+    keep = isnothing(imsk) ? trues(err.N) : copy(imsk)
     cols = findall(keep)[err.idx]
     keep[cols] .= false
-    assets = isnothing(rd.nx) ? cols : rd.nx[cols]
+    assets = isnothing(rd) || isnothing(rd.nx) ? cols : rd.nx[cols]
     msg = "a distance reader of $(owner) cannot estimate the correlation of $(length(cols)) asset(s) that the prior kept: $(assets). An asset with zero variance gives such a row, so does an asset that the `CoveragePolicy` of the `ce` of the reader refuses, and so does an asset whose diagonal entry of a `PrecomputedDistance` is `NaN`"
     remedy = "To keep an asset that the `CoveragePolicy` refuses, give the reader the `CoveragePolicy` of the prior, or state the prior as its source, `x_src = PriorSource()`. To keep an asset with zero variance, give the reader an estimator that defines the dependence of a constant, such as `GerberCovariance`."
     return unpriced_asset_mask(unpriced, keep, strict, msg, remedy,
@@ -1309,4 +1313,27 @@ function prior_returns_source(pr::HighOrderPrior)
 end
 function prior_returns_source(::AbstractPriorResult)
     return nothing
+end
+"""
+    no_prior_returns_refusal(pe::AbstractPriorEstimator) -> IsNothingError
+
+Refusal of [`prior`](@ref) on a prior estimator, when the call holds no asset returns.
+
+A prior estimator fits on the asset returns `rd.X`. A prior result needs no returns data, so a solve with no returns data reads a prior result, see [`prior`](@ref)`(pr::AbstractPriorResult, args...)`.
+
+# Arguments
+
+  - $(arg_dict[:pe])
+
+# Returns
+
+  - `err::IsNothingError`: The error. Its text names the estimator and the prior result that needs no returns data.
+
+# Related
+
+  - [`prior`](@ref)
+  - [`AbstractPriorEstimator`](@ref)
+"""
+function no_prior_returns_refusal(pe::AbstractPriorEstimator)
+    return IsNothingError("the prior estimator `$(nameof(typeof(pe)))` fits on the asset returns `rd.X`, and the call holds none (`rd = nothing`, or `rd.X = nothing`). Pass the returns data, or give the prior as a prior result, `pe = prior(pe, rd)`, which needs no returns data.")
 end

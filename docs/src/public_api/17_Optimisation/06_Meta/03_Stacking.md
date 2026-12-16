@@ -10,7 +10,7 @@ Stacking
 factory(res::StackingResult, fb::Option{<:OptE_Opt_FbChain})
 factory(st::Stacking, w::AbstractVector)
 port_opt_view(st::Stacking, i, X::MatNum, args...)
-_optimise(st::Stacking, rd::ReturnsResult)
+_optimise(st::Stacking, rd::Option{<:ReturnsResult})
 needs_previous_weights(opt::Stacking)
 ```
 

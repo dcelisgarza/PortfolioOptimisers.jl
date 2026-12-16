@@ -87,11 +87,11 @@ function non_investable_universe(opt, ::VecStr)
 end
 """
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                         rd::ReturnsResult, imsk::Nothing)
+                         rd::Option{<:ReturnsResult}, imsk::Nothing)
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                         rd::ReturnsResult, imsk::BitVector)
+                         rd::Option{<:ReturnsResult}, imsk::BitVector)
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                         rd::ReturnsResult)
+                         rd::Option{<:ReturnsResult})
 
 Derive the Investable Mask of a fitted prior, and reduce the prior, the optimiser and the returns data to the assets it keeps.
 
@@ -120,7 +120,7 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
 
   - $(arg_dict[:pr])
   - `opt::AbstractOptimisationEstimator`: The optimisation estimator, holding every constraint estimator the caller stated over the full universe.
-  - $(arg_dict[:rd])
+  - $(arg_dict[:rd]) Or `nothing` when the solve holds no returns data, as a solve on a precomputed prior does. It stays `nothing`, and the departed assets then have no names.
   - `imsk`: The Investable Mask of the fit, or `nothing` when every asset is investable. The entry of a fit passes the mask that it composed with [`distance_reader_entry_mask`](@ref), and a call without it derives the mask of `pr`.
 
 # Validation
@@ -142,27 +142,27 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
   - [`announce_non_investable`](@ref)
 """
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                              rd::ReturnsResult, ::Nothing)
+                              rd::Option{<:ReturnsResult}, ::Nothing)
     assert_universe_axis_order(opt, rd)
     return nothing, pr, opt, rd
 end
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                              rd::ReturnsResult, imsk::BitVector)
+                              rd::Option{<:ReturnsResult}, imsk::BitVector)
     assert_universe_axis_order(opt, rd)
     idx = InvestableIndex(imsk)
     # Read the departed names before the view, declare them after it: the view drops the
     # Non-Investable Axis, so this function is the one place a name-keyed constraint stated
     # for an asset that left can still be resolved.
-    ni = non_investable_names(rd.nx, imsk)
+    ni = non_investable_names(rd, imsk)
     return imsk, port_opt_view(pr, idx.idx),
            non_investable_universe(port_opt_view(opt, idx, pr.X), ni),
            port_opt_view(rd, idx.idx)
 end
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                              rd::ReturnsResult)
+                              rd::Option{<:ReturnsResult})
     imsk = investable_mask(pr)
     if !isnothing(imsk)
-        announce_non_investable(non_investable_names(rd.nx, imsk))
+        announce_non_investable(non_investable_names(rd, imsk))
     end
     return investable_reduction(pr, opt, rd, imsk)
 end
@@ -232,14 +232,14 @@ A graph reader can also need more observations than the window holds, as a robus
   - [`distance_reader_refusal_mask`](@ref)
   - [`investable_reduction`](@ref)
 """
-function distance_reader_entry_mask(x, pr::AbstractPriorResult, rd::ReturnsResult,
+function distance_reader_entry_mask(x, pr::AbstractPriorResult, rd::Option{<:ReturnsResult},
                                     strict::Bool; rmsk::Option{BitVector} = nothing)
     imsk = if isnothing(rmsk)
         pmsk = investable_mask(pr)
         # The entry names the assets that the prior left out, and each rule below names the
         # assets that it drops with its own cause. A fit again names nothing again (#2710).
         if !isnothing(pmsk)
-            announce_non_investable(non_investable_names(rd.nx, pmsk))
+            announce_non_investable(non_investable_names(rd, pmsk))
         end
         graph_reader_mask(x, feature_readable_mask(x, pmsk, rd), pr, rd, strict)
     else
@@ -670,12 +670,13 @@ This is a fold-less entry point, so a time-dependent schedule has no fold to sel
 
 It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) anywhere in the tree of the estimator before any solve. The wrapper resolves only at the warm-up of the online arm of the fold loop, and a plain `optimise` runs no warm-up. The call `optimise(opt)` with no data on a stepped estimator never meets this refusal, because the warm-up that seeded its buffer replaced the wrapper.
 
+A solve with no returns data is `optimise(opt)`, with no second argument. It needs a prior result in the prior of `opt`, or a state that [`partial_fit!`](@ref) folded. This method takes returns data, so it refuses `nothing` and a [`ReturnsResult`](@ref) whose every field is `nothing`, see [`assert_returns_data_entry`](@ref). A `ReturnsResult` that holds only some of its fields, such as the factor returns alone, passes.
+
 # Algorithm
 
- 1. Refuse an [`Online`](@ref) in the tree of `opt` with [`assert_batch_entry`](@ref).
- 2. Reset every time-dependent schedule of `opt` to its fold-less value with [`reset_time_dependent_estimator`](@ref), giving `current_opt`.
- 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`covered_solve`](@ref), which solves with [`shared_series_solve`](@ref). That drops the observations of a Shared Series gap that an estimator reads before [`_optimise`](@ref) runs. A window with no asset in the Coverage Universe of the solve gives an [`OptimisationFailure`](@ref). A precomputed result gives itself.
- 4. Return the answer of the chain. [`any_solved`](@ref) reads its return code, so one code must be an [`OptimisationSuccess`](@ref), and a frontier sweep must hold one success among the codes of its points.
+ 1. Refuse returns data that hold no field with [`assert_returns_data_entry`](@ref).
+ 2. Solve with [`batch_optimise`](@ref). It refuses an [`Online`](@ref) in the tree of `opt`, resets every time-dependent schedule of `opt` to its fold-less value, and walks the fallback chain.
+ 3. Return the answer of the chain. [`any_solved`](@ref) reads its return code, so one code must be an [`OptimisationSuccess`](@ref), and a frontier sweep must hold one success among the codes of its points.
 
 # Arguments
 
@@ -685,6 +686,7 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
 
 # Validation
 
+  - The first positional argument is not `nothing`, and not a `ReturnsResult` whose every field is `nothing`. An [`IsNothingError`](@ref) is thrown otherwise. Its text names `optimise(opt)`, and for a finite allocator the [`FiniteAllocationInput`](@ref) that it takes.
   - No field in the tree of `opt` holds an [`Online`](@ref). An `ArgumentError` naming the field is thrown otherwise.
 
 # Returns
@@ -694,6 +696,8 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
 # Related
 
   - [`_optimise`](@ref)
+  - [`batch_optimise`](@ref)
+  - [`assert_returns_data_entry`](@ref)
   - [`walk_fallbacks`](@ref)
   - [`any_solved`](@ref)
   - [`FbChain`](@ref)
@@ -701,10 +705,128 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
   - [`assert_batch_entry`](@ref)
 """
 function optimise(opt::OptimisationEstimator, args...; kwargs...)
+    assert_returns_data_entry(opt, args...)
+    return batch_optimise(opt, args...; kwargs...)
+end
+"""
+    batch_optimise(opt::OptimisationEstimator, args...; kwargs...) -> OptimisationResult
+    batch_optimise(res::OptimisationResult, args...; kwargs...) -> OptimisationResult
+    batch_optimise(td::TD_OptE_Opt, args...; kwargs...) -> OptimisationResult
+
+Solve an optimisation estimator over its data, or over no returns data, and walk its fallback chain when a solve fails.
+
+It is the body of [`optimise`](@ref) after the refusal of [`assert_returns_data_entry`](@ref). A caller that can hold no returns data calls it directly with `nothing`. These callers are `optimise(opt)` with no data, and the inner optimisers of [`NestedClustered`](@ref), [`Stacking`](@ref) and [`SubsetResampling`](@ref) on a prior result. The corner solves of [`NearOptimalCentering`](@ref) and the reference optimiser of a [`VarianceFraction`](@ref) call it too. A precomputed result answers itself, as `optimise` answers it.
+
+A [`TimeDependent`](@ref) schedule can stand in for the inner optimiser of a meta-optimiser. It resolves to its `default` with [`reset_time_dependent_estimator`](@ref), as in `optimise`, and that optimiser runs.
+
+# Algorithm
+
+ 1. Refuse an [`Online`](@ref) in the tree of `opt` with [`assert_batch_entry`](@ref), and check the Exogenous Graphs of the data with [`assert_graph_entry`](@ref).
+ 2. Reset every time-dependent schedule of `opt` to its fold-less value with [`reset_time_dependent_estimator`](@ref), giving `current_opt`.
+ 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`covered_solve`](@ref), which solves with [`shared_series_solve`](@ref). That drops the observations of a Shared Series gap that an estimator reads before [`_optimise`](@ref) runs. A window with no asset in the Coverage Universe of the solve gives an [`OptimisationFailure`](@ref). A precomputed result gives itself.
+
+# Arguments
+
+  - `opt::OptimisationEstimator`: The optimisation estimator to use.
+  - `res::OptimisationResult`: A precomputed result, which the method returns.
+  - `td::TD_OptE_Opt`: A schedule in the place of the optimiser, see [`TD_OptE_Opt`](@ref).
+  - `args`: The data of the solve, a [`ReturnsResult`](@ref) or `nothing` for a continuous optimiser.
+  - $(arg_dict[:optkwargs])
+
+# Validation
+
+  - No field in the tree of `opt` holds an [`Online`](@ref). An `ArgumentError` naming the field is thrown otherwise.
+  - A schedule `td` carries a `default`. A [`TimeDependentDefaultError`](@ref) is thrown otherwise.
+
+# Returns
+
+  - `res::OptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
+
+# Related
+
+  - [`optimise`](@ref)
+  - [`assert_returns_data_entry`](@ref)
+  - [`walk_fallbacks`](@ref)
+  - [`reset_time_dependent_estimator`](@ref)
+"""
+function batch_optimise(opt::OptimisationEstimator, args...; kwargs...)
     assert_batch_entry(opt, "`optimise`")
     assert_graph_entry(opt, args...)
     return walk_fallbacks(x -> covered_solve(x, args...; kwargs...),
                           reset_time_dependent_estimator(opt))
+end
+function batch_optimise(res::OptimisationResult, args...; kwargs...)
+    return res
+end
+function batch_optimise(td::TD_OptE_Opt, args...; kwargs...)
+    return batch_optimise(reset_time_dependent_estimator(td), args...; kwargs...)
+end
+"""
+    assert_returns_data_entry(::OptimisationEstimator, ::Any...) -> nothing
+    assert_returns_data_entry(opt::OptimisationEstimator, ::Nothing, ::Any...)
+    assert_returns_data_entry(opt::OptimisationEstimator, ::typeof(ReturnsResult()), ::Any...)
+
+Refuse returns data that hold no field at the entry of `optimise(opt, rd)`.
+
+The solve with no returns data is `optimise(opt)`, with no second argument, and it needs a prior result or a folded state. The method of [`optimise`](@ref) that takes data refuses `nothing`, and a [`ReturnsResult`](@ref) whose every field is `nothing`. A `ReturnsResult` that holds some of its fields passes, because a factor prior reads its factor returns. Any other data, such as a [`FiniteAllocationInput`](@ref), passes. The text of the refusal depends on `opt`, see [`returns_data_entry_message`](@ref).
+
+# Arguments
+
+  - `opt`: The estimator of the call of `optimise`.
+  - `rd`: The first positional argument of `optimise` after `opt`.
+  - `args`: The other positional arguments, which the function does not read.
+
+# Validation
+
+  - `rd` is not `nothing`, and not a `ReturnsResult` whose every field is `nothing`. An [`IsNothingError`](@ref) is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`optimise`](@ref)
+  - [`batch_optimise`](@ref)
+  - [`returns_data_entry_message`](@ref)
+"""
+function assert_returns_data_entry(::OptimisationEstimator, ::Any...)::Nothing
+    return nothing
+end
+function assert_returns_data_entry(opt::OptimisationEstimator, ::Nothing, ::Any...)
+    return throw(IsNothingError(returns_data_entry_message(opt, "`nothing`")))
+end
+# A `ReturnsResult` whose every field is `nothing` has the type of the empty one, and no
+# other `ReturnsResult` has that type: each of its type parameters is `Nothing`.
+function assert_returns_data_entry(opt::OptimisationEstimator, ::typeof(ReturnsResult()),
+                                   ::Any...)
+    return throw(IsNothingError(returns_data_entry_message(opt,
+                                                           "a `ReturnsResult` whose every field is `nothing`")))
+end
+"""
+    returns_data_entry_message(::OptimisationEstimator, what::AbstractString) -> String
+    returns_data_entry_message(::FiniteAllocationOptimisationEstimator, what::AbstractString) -> String
+
+Text of the refusal of [`assert_returns_data_entry`](@ref).
+
+A continuous optimiser solves over returns data, so its text names the solve with no returns data, `optimise(opt)`. A finite allocator reads no returns data, and `optimise(opt)` refuses it too. Its text names the input that it takes, a [`FiniteAllocationInput`](@ref).
+
+# Arguments
+
+  - `opt`: The estimator of the call of `optimise`.
+  - `what`: Name of the data that the call holds, `nothing` or an empty [`ReturnsResult`](@ref).
+
+# Returns
+
+  - `msg::String`: The text of the refusal.
+
+# Related
+
+  - [`assert_returns_data_entry`](@ref)
+  - [`FiniteAllocationInput`](@ref)
+"""
+function returns_data_entry_message(::OptimisationEstimator, what::AbstractString)
+    return "`optimise(opt, rd)` solves over the returns data `rd`, and this `rd` is $what. A solve with no returns data is `optimise(opt)`, with no second argument. It needs a prior result in the prior of `opt`, for example `pe = prior(EmpiricalPrior(), rd)`, or a state that `partial_fit!(opt, rd)` folded."
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

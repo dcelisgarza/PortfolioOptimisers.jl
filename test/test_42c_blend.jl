@@ -354,6 +354,15 @@
                                                                                                                N = 3)))))
         @test_throws ArgumentError Blend(; members = [optimise(mrf, rd)])
         @test_throws ArgumentError optimise(Blend(; members = [mrf]), rd)
+        # Returns data that hold the factors alone pass the entry check, and members whose
+        # prior is a result need no returns matrix, but the Blend reads `rd.X` itself.
+        prr = prior(EmpiricalPrior(), rd)
+        bpr = Blend(;
+                    members = [InverseVolatility(; pe = prr),
+                               InverseVolatility(; pe = prr)], ex = seq)
+        @test_throws IsNothingError optimise(bpr,
+                                             ReturnsResult(; nf = ["F1", "F2"],
+                                                           F = X[:, 1:2]))
     end
 
     @testset "the weights that the Blend reads from a member" begin

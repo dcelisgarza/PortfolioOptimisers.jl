@@ -10,7 +10,7 @@ MeanRisk
 factory(res::MeanRiskResult, fb::Option{<:OptE_Opt_FbChain})
 factory(mr::MeanRisk, w::AbstractVector)
 port_opt_view(mr::MeanRisk, i, X::MatNum, args...)
-_optimise(mr::MeanRisk, rd::ReturnsResult = ReturnsResult())
+_optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing)
 needs_previous_weights(opt::MeanRisk)
 ```
 

@@ -825,9 +825,33 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                                      rd928, pr928).kappa,
                            sigma_ucs(OrthogonalUncertaintySet(; kappa = VarianceFraction()),
                                      pr928).kappa; rtol = 1e-10)
-            # The two-argument form carries no returns data, so an optimiser has nothing to
-            # run on and the refusal names the field rather than failing inside `optimise`.
+            # The two-argument form carries no returns data, so an optimiser whose prior is an
+            # estimator has nothing to fit on, and its prior refuses.
             @test_throws PortfolioOptimisers.IsNothingError sigma_ucs(ue, pr928)
+            # A head that reads the returns matrix refuses with or without a prior, and the
+            # text names the reference optimiser of the rule and the weight vector remedy.
+            @test_throws r"VarianceFraction" sigma_ucs(OrthogonalUncertaintySet(;
+                                                                                kappa = VarianceFraction(;
+                                                                                                         w0 = RandomWeighted())),
+                                                       pr928)
+            # An optimiser whose prior is a result runs on that prior, so the set fitted from
+            # the prior result alone reads the reference portfolio of the fit over `rd928`.
+            uepr = OrthogonalUncertaintySet(;
+                                            kappa = VarianceFraction(; f = 0.1,
+                                                                     w0 = InverseVolatility(;
+                                                                                            pe = pr928)))
+            @test isapprox(sigma_ucs(uepr, pr928).kappa,
+                           sigma_ucs(uepr, rd928, pr928).kappa; rtol = 1e-10)
+            # The same set solves a `MeanRisk` over the prior result with no returns data, as
+            # `optimise(mr, ReturnsResult())` solved before v0.63.
+            slv928 = Solver(; name = :clarabel928, solver = Clarabel.Optimizer,
+                            check_sol = (; allow_local = true, allow_almost = true),
+                            settings = Dict("verbose" => false))
+            mr928 = MeanRisk(; r = UncertaintySetVariance(; ucs = uepr),
+                             opt = JuMPOptimiser(; pe = pr928, slv = slv928))
+            res928 = optimise(mr928)
+            @test isa(res928.retcode, PortfolioOptimisers.OptimisationSuccess)
+            @test isapprox(res928.w, optimise(mr928, rd928).w; rtol = 1e-8)
         end
 
         @testset "A span that covers the cross-section leaves an inert set, not a refusal" begin

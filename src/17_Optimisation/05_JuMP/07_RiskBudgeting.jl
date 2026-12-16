@@ -1149,7 +1149,7 @@ function non_investable_universe(rb::RiskBudgeting, ni::VecStr)::RiskBudgeting
 end
 """
     set_risk_budgeting_constraints!(model, rb, pr, wb, args...)
-    set_risk_budgeting_constraints!(model, rb, pr, wb, rd::ReturnsResult)
+    set_risk_budgeting_constraints!(model, rb, pr, wb, rd::Option{<:ReturnsResult})
 
 Add the weights and the row of the logarithm of a [`RiskBudgeting`](@ref) to the model.
 
@@ -1235,7 +1235,7 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
                                          rb::RiskBudgeting{<:Any, <:Any,
                                                            <:FactorRiskBudgeting, <:Any},
                                          pr::AbstractPriorResult, wb::WeightBounds,
-                                         rd::ReturnsResult)
+                                         rd::Option{<:ReturnsResult})
     b1, _, rr = set_factor_risk_contribution_constraints!(model, rb.rba.re, rd, pr,
                                                           rb.rba.flag, rb.wi;
                                                           hedge = rb.rba.hedge)
@@ -1301,7 +1301,7 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
     return ResolvedAssetRiskBudgeting(; rkb = rkb)
 end
 """
-    _optimise(rb::RiskBudgeting, rd::ReturnsResult = ReturnsResult(); str_names::Bool = false,
+    _optimise(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing; str_names::Bool = false,
               save::Bool = true, blocks::Tuple = (), kwargs...) -> RiskBudgetingResult
 
 Build the model of a [`RiskBudgeting`](@ref), solve it, and return its result.
@@ -1340,7 +1340,7 @@ Build the model of a [`RiskBudgeting`](@ref), solve it, and return its result.
   - [`set_risk_budgeting_constraints!`](@ref)
   - [`RiskBudgetingResult`](@ref)
 """
-function _optimise(rb::RiskBudgeting, rd::ReturnsResult = ReturnsResult();
+function _optimise(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
                    str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
                    kwargs...)
     rb = reset_time_dependent_estimator(rb)

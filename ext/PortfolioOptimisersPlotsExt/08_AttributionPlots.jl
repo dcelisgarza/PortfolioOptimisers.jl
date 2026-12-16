@@ -4,7 +4,7 @@
 
 function PortfolioOptimisers.plot_attribution_vol_contrib(fa::FactorAttributionResult;
                                                           by_family::Bool = false,
-                                                          rd::ReturnsResult = ReturnsResult(),
+                                                          rd::Option{<:ReturnsResult} = nothing,
                                                           nf::Option{<:AbstractVector} = nothing,
                                                           N::Option{<:Number} = nothing,
                                                           kwargs...)
@@ -18,7 +18,7 @@ function PortfolioOptimisers.plot_attribution_vol_contrib(fa::FactorAttributionR
 end
 function PortfolioOptimisers.plot_attribution_mu_contrib(fa::FactorAttributionResult;
                                                          by_family::Bool = false,
-                                                         rd::ReturnsResult = ReturnsResult(),
+                                                         rd::Option{<:ReturnsResult} = nothing,
                                                          nf::Option{<:AbstractVector} = nothing,
                                                          N::Option{<:Number} = nothing,
                                                          z::Number = 1.96, kwargs...)
@@ -37,7 +37,7 @@ function PortfolioOptimisers.plot_attribution_mu_contrib(fa::FactorAttributionRe
 end
 function PortfolioOptimisers.plot_attribution_exposure(fa::FactorAttributionResult;
                                                        by_family::Bool = false,
-                                                       rd::ReturnsResult = ReturnsResult(),
+                                                       rd::Option{<:ReturnsResult} = nothing,
                                                        nf::Option{<:AbstractVector} = nothing,
                                                        N::Option{<:Number} = nothing,
                                                        kwargs...)
@@ -52,7 +52,7 @@ function PortfolioOptimisers.plot_attribution_exposure(fa::FactorAttributionResu
 end
 function PortfolioOptimisers.plot_attribution_mu_vs_vol(fa::FactorAttributionResult;
                                                         by_family::Bool = false,
-                                                        rd::ReturnsResult = ReturnsResult(),
+                                                        rd::Option{<:ReturnsResult} = nothing,
                                                         nf::Option{<:AbstractVector} = nothing,
                                                         N::Option{<:Number} = nothing,
                                                         kwargs...)

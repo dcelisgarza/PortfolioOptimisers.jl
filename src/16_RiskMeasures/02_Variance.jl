@@ -1304,7 +1304,7 @@ function factory(r::UncertaintySetVariance, ucs::UcSE_UcS,
 end
 """
     ucs_risk_measure(r, rd, pr)
-    ucs_risk_measure(r::UncertaintySetVariance, rd::ReturnsResult, pr::AbstractPriorResult)
+    ucs_risk_measure(r::UncertaintySetVariance, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult)
     ucs_risk_measure(r::UncertaintySetVariance{<:Any, <:EllipsoidalUncertaintySet}, rd, pr)
     ucs_risk_measure(r::Union{RiskTrackingError, RiskTrackingRiskMeasure}, rd, pr)
     ucs_risk_measure(rs::AbstractVector, rd, pr)
@@ -1334,7 +1334,7 @@ A container rebuilds through its keyword constructor only when a part of it chan
 # Arguments
 
   - `r`, `rs`, `opt`, `est`: The measure, the tracker, the vector, the optimiser or the head.
-  - `rd`: The returns data that the model is built on, or `nothing` for an Allocation Set that fits no prior.
+  - `rd`: The returns data that the model is built on, or `nothing` when the solve holds none. A solve on a precomputed prior holds none, and so does an Allocation Set that fits no prior. With `nothing`, an estimator of a set that reads the prior result fits on `pr`. An estimator with a `pe` of its own refuses the call.
   - `pr`: The prior result that the model is built on, or `nothing` for an Allocation Set that fits no prior.
 
 # Returns
@@ -1354,7 +1354,7 @@ function ucs_risk_measure(r::Any, ::Any, ::Any)
 end
 function ucs_risk_measure(r::UncertaintySetVariance{<:Any,
                                                     <:AbstractUncertaintySetEstimator},
-                          rd::ReturnsResult, pr::AbstractPriorResult)
+                          rd::Option{<:ReturnsResult}, pr::AbstractPriorResult)
     return rebuild_struct(r,
                           (;
                            ucs = resolve_ellipsoid_chol(sigma_ucs(r.ucs, rd, pr),
@@ -1406,6 +1406,7 @@ function holds_ucs_estimator(rs::VecBaseRM)
 end
 """
     resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv, rd::ReturnsResult)
+    resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv, rd::Nothing)
 
 Resolve a risk measure against a prior result, with each estimator of an uncertainty set that it holds fitted on the returns data.
 
@@ -1413,7 +1414,7 @@ A reader that computes the values of a measure, and builds no model, calls it: [
 
 # Algorithm
 
- 1. When [`holds_ucs_estimator`](@ref) is `true`, return `factory(r, pr, slv, rd)`, which fits the sets on `rd` and `pr`.
+ 1. When [`holds_ucs_estimator`](@ref) is `true`, return `factory(r, pr, slv, rd)`, which fits the sets on `rd` and `pr`. With no returns data, `rd = nothing`, the method passes an empty [`ReturnsResult`](@ref) in that slot, because `nothing` there names no uncertainty set. A set that reads the prior result then fits on `pr`, inside a composite measure too. A set with a `pe` of its own refuses the call.
  2. Otherwise return `factory(r, pr, slv)`.
 
 # Arguments
@@ -1441,6 +1442,12 @@ function resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv,
     else
         factory(r, pr, slv)
     end
+end
+function resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv, ::Nothing)
+    # `nothing` in the slot after `slv` names no uncertainty set, so the call with no returns
+    # data passes the data that hold nothing. A composite measure gives the slot to the
+    # measures that it holds, so the sets that read the prior fit at every depth.
+    return resolve_ucs_measure(r, pr, slv, ReturnsResult())
 end
 """
     reader_frames(r::UncertaintySetVariance, path::AbstractString, refit::Bool)

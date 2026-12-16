@@ -27,4 +27,5 @@ PortfolioOptimisers.refits_regression(::Union{EmpiricalPrior, LowDimensionEnsemb
 stamp_returns_source
 record_returns_source
 prior_returns_source
+PortfolioOptimisers.no_prior_returns_refusal
 ```

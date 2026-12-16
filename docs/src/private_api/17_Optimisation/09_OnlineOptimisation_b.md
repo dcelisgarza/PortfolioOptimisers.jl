@@ -1,5 +1,5 @@
 ```@meta
-Description = "Online optimisation (b), private API of PortfolioOptimisers.jl: batch_from_state, read_folded_prior, batch_without_state, step_head_finaliser, …"
+Description = "Online optimisation (b), private API of PortfolioOptimisers.jl: batch_from_state, read_folded_prior, batch_without_state, no_returns_data_refusal, …"
 ```
 
 # Online optimisation (b): private API
@@ -8,6 +8,7 @@ Description = "Online optimisation (b), private API of PortfolioOptimisers.jl: b
 PortfolioOptimisers.batch_from_state
 PortfolioOptimisers.read_folded_prior
 PortfolioOptimisers.batch_without_state
+PortfolioOptimisers.no_returns_data_refusal
 PortfolioOptimisers.step_head_finaliser
 PortfolioOptimisers.read_out_head_finaliser
 PortfolioOptimisers.read_out_finaliser
