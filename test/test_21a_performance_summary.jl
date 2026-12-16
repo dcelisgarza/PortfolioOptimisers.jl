@@ -110,6 +110,14 @@ end
     @test isnan(flat.sharpe_stderr)
 end
 
+@testset "#2852: a zero tail reports a positive zero cvar" begin
+    # The worst return is zero, so the CVaR is a zero loss, `+0.0`. The summary states it in
+    # return space, and a unary minus made it `-0.0`, which a table prints as `-0.00`.
+    ps = performance_summary([0.0, 0.01, 0.02, 0.03]; ppy = 4, alpha = 0.05)
+    @test iszero(ps.cvar) && !signbit(ps.cvar)
+    @test iszero(ps.max_drawdown) && !signbit(ps.max_drawdown)
+end
+
 @testset "#1333: a constant series and a constant excess series give NaN ratios" begin
     # The mean of equal values can round off them: `mean(fill(0.1, 3))` is
     # `0.10000000000000002`. `std` about that mean was a tiny positive number, so the guards

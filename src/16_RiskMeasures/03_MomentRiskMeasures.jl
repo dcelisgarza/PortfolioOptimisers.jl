@@ -1015,7 +1015,7 @@ The steps for [`LowOrderMoment`](@ref) and [`HighOrderMoment`](@ref):
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
                                        <:FirstLowerMoment}, val::VecNum)
     val = min.(val, zero(eltype(val)))
-    return isnothing(r.w) ? -Statistics.mean(val) : -Statistics.mean(val, r.w)
+    return zero_safe_neg(isnothing(r.w) ? Statistics.mean(val) : Statistics.mean(val, r.w))
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
                                        <:MeanAbsoluteDeviation}, val::VecNum)
@@ -1075,7 +1075,7 @@ function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeig
                                         <:ThirdLowerMoment, Nothing}, val::VecNum)
     val = min.(val, zero(eltype(val)))
     val .= val .^ 3
-    return isnothing(r.w) ? -Statistics.mean(val) : -Statistics.mean(val, r.w)
+    return zero_safe_neg(isnothing(r.w) ? Statistics.mean(val) : Statistics.mean(val, r.w))
 end
 function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
                                         <:ThirdLowerMoment, <:AbstractVarianceEstimator},
@@ -1083,7 +1083,7 @@ function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeig
     val = min.(val, zero(eltype(val)))
     sigma = Statistics.var(r.ve, val; mean = zero(eltype(val)))
     val .= val .^ 3
-    res = isnothing(r.w) ? -Statistics.mean(val) : -Statistics.mean(val, r.w)
+    res = zero_safe_neg(isnothing(r.w) ? Statistics.mean(val) : Statistics.mean(val, r.w))
     return res / (sigma * sqrt(sigma))
 end
 function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,

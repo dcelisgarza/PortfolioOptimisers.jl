@@ -321,6 +321,33 @@ function assert_half_open_unit_interval(::Option{<:UnresolvedValue},
     return nothing
 end
 """
+    zero_safe_neg(v::Number) -> Number
+
+Return the negation of `v`, as `zero(v) - v`, so that a zero gives `+0.0`.
+
+A Risk Series is signed as returns. A measure negates a value of its series to report a loss, and a report negates a loss to give a return. The unary minus turns an exact `+0.0` into `-0.0`. A series that never goes under water has an exact zero drawdown at each peak. A ratio of a positive return to a risk of `-0.0` is `-Inf`, and `isless` puts that risk below a zero risk.
+
+The subtraction from zero gives `+0.0` for both signed zeros. It gives the negation of `v` for every other value, the infinities included, and a `NaN` stays `NaN`. Each negation of a risk value calls this function, in both directions.
+
+# Arguments
+
+  - `v::Number`: A value of a return or drawdown series, or a reduction of one, such as its minimum or its mean. Or a loss that a measure returned.
+
+# Returns
+
+  - `Number`: `zero(v) - v`, of the type of `v`.
+
+# Related
+
+  - [`worst_positive_weight_loss`](@ref)
+  - [`positive_weight_losses`](@ref)
+  - [`WorstRealisation`](@ref)
+  - [`MaximumDrawdown`](@ref)
+"""
+function zero_safe_neg(v::Number)
+    return zero(v) - v
+end
+"""
     worst_positive_weight_loss(x::VecNum, ::Nothing) -> Number
     worst_positive_weight_loss(x::VecNum, w::VecNum) -> Number
 
@@ -343,10 +370,10 @@ This is the value of a tail measure at significance level zero. [`ConditionalVal
   - [`checked_observation_weights`](@ref)
 """
 function worst_positive_weight_loss(x::VecNum, ::Nothing)
-    return -minimum(x)
+    return zero_safe_neg(minimum(x))
 end
 function worst_positive_weight_loss(x::VecNum, w::VecNum)
-    return -minimum(x[t] for t in axes(x, 1) if zero(w[t]) < w[t])
+    return zero_safe_neg(minimum(x[t] for t in axes(x, 1) if zero(w[t]) < w[t]))
 end
 """
     positive_weight_rows(::Nothing, T::Integer) -> Base.OneTo
