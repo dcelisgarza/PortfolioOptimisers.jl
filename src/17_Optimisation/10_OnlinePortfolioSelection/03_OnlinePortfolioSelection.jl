@@ -1289,15 +1289,20 @@ Runs the Causal Pass.
 
 # Algorithm
 
- 1. Reset every schedule of the head to its fold-less value through [`reset_time_dependent_estimator`](@ref).
- 2. Fold every row of `rd` from the Start Allocation, with no carried state, through [`fold_online_selection`](@ref), giving `state`.
- 3. Read the Next-Period Allocation out of `state` through [`online_selection_result`](@ref).
+ 1. Refuse a missing `rd` or `rd.X` with an `IsNothingError`.
+ 2. Reset every schedule of the head to its fold-less value through [`reset_time_dependent_estimator`](@ref).
+ 3. Fold every row of `rd` from the Start Allocation, with no carried state, through [`fold_online_selection`](@ref), giving `state`.
+ 4. Read the Next-Period Allocation out of `state` through [`online_selection_result`](@ref).
 
 # Arguments
 
   - `opt`: The head.
   - $(arg_dict[:rd]) Every row is one Online Update, in order.
   - `kwargs`: Additional keyword arguments, ignored.
+
+# Validation
+
+  - `rd` is not `nothing`, and `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. A solve with no returns data passes `rd = nothing`, as `optimise(opt)` on a prior result does for an inner optimiser of a meta head or a fallback.
 
 # Returns
 
@@ -1312,7 +1317,9 @@ Runs the Causal Pass.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(opt::OnlinePortfolioSelection, rd::ReturnsResult; kwargs...)
+function _optimise(opt::OnlinePortfolioSelection, rd::Option{<:ReturnsResult}; kwargs...)
+    @argcheck(!isnothing(rd) && !isnothing(rd.X),
+              IsNothingError("`OnlinePortfolioSelection` folds every row of the returns matrix `rd.X`, and this call holds none. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`."))
     opt = reset_time_dependent_estimator(opt)
     state = fold_online_selection(opt, nothing, rd)
     return online_selection_result(opt, state)

@@ -1072,15 +1072,16 @@ Run the blend.
 
 # Algorithm
 
- 1. Resolve every [`TimeDependent`](@ref) field of `bl` to its static default, with [`reset_time_dependent_estimator`](@ref).
- 2. Read the Combination Weight `a`, a vector of ones when `bl.scale` is `nothing`, and take the members with a positive entry, `act`.
- 3. Give the Result of each member of `act` under `bl.ex`, with [`blend_member_result`](@ref). Then read its return code, weights and names with [`blend_member_output`](@ref) under `bl.mws`, in order.
- 4. Find the members to drop with [`dropped_sub_portfolios`](@ref) under `bl.min_solved`, and name them in one warning.
- 5. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
- 6. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
- 7. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`investable_finaliser`](@ref), with no mask.
- 8. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
- 9. Return a [`BlendResult`](@ref).
+ 1. Refuse a missing `rd` or `rd.X` with an `IsNothingError`.
+ 2. Resolve every [`TimeDependent`](@ref) field of `bl` to its static default, with [`reset_time_dependent_estimator`](@ref).
+ 3. Read the Combination Weight `a`, a vector of ones when `bl.scale` is `nothing`, and take the members with a positive entry, `act`.
+ 4. Give the Result of each member of `act` under `bl.ex`, with [`blend_member_result`](@ref). Then read its return code, weights and names with [`blend_member_output`](@ref) under `bl.mws`, in order.
+ 5. Find the members to drop with [`dropped_sub_portfolios`](@ref) under `bl.min_solved`, and name them in one warning.
+ 6. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
+ 7. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
+ 8. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`investable_finaliser`](@ref), with no mask.
+ 9. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
+10. Return a [`BlendResult`](@ref).
 
 # Arguments
 
@@ -1090,6 +1091,7 @@ Run the blend.
 
 # Validation
 
+  - `rd` is not `nothing`, and `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. A solve with no returns data passes `rd = nothing`, as `optimise(opt)` on a prior result does for an inner optimiser of a meta head or a fallback.
   - No member gives an efficient frontier. The method throws an `ArgumentError` otherwise.
   - Each member passes the checks of [`blend_member_output`](@ref) and [`blend_member_weights`](@ref).
 
@@ -1103,7 +1105,9 @@ Run the blend.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
+function _optimise(bl::Blend, rd::Option{<:ReturnsResult}; kwargs...)
+    @argcheck(!isnothing(rd) && !isnothing(rd.X),
+              IsNothingError("`Blend` puts the weights of its members on the assets of the returns matrix `rd.X`, and this call holds none. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`."))
     bl = reset_time_dependent_estimator(bl)
     Tf = eltype(rd.X)
     members = bl.members

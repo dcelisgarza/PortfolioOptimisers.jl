@@ -440,6 +440,12 @@ end
                                                          ex = sex))
         @test_throws PO.IsNothingError optimise(NestedClustered(; pe = pr, opti = ivo,
                                                                 opto = ivo, ex = sex))
+        # A naive inner optimiser reads the returns matrix of its window, and refuses the
+        # missing data by name, not with a `MethodError` on `nothing`.
+        @test_throws r"reads the assets of its window" optimise(NestedClustered(; pe = pr,
+                                                                                opti = EqualWeighted(),
+                                                                                opto = EqualWeighted(),
+                                                                                ex = sex))
         # Inner optimisers that hold the prior result solve, and the outer problem then
         # reads the rows of the returns data, which the solve does not hold. The inner
         # solves take `nothing` past the refusal of `optimise(opt, rd)`.

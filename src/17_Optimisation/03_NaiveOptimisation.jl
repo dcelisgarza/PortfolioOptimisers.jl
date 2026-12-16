@@ -753,7 +753,7 @@ Run the equal-weighted portfolio optimisation.
 
 # Algorithm
 
- 1. Refuse a missing `rd.X` with an `IsNothingError`.
+ 1. Refuse a missing `rd` or `rd.X` with an `IsNothingError`.
  2. Set every [`TimeDependent`](@ref) field of `ew` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Resolve the fee on the full universe of `rd`, giving `fees`.
  4. Reduce `ew` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `ew.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
@@ -771,7 +771,7 @@ Run the equal-weighted portfolio optimisation.
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise.
+  - `rd` is not `nothing`, and `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. A solve with no returns data passes `rd = nothing`, as `optimise(opt)` on a prior result does for an inner optimiser of a meta head or a fallback.
 
 # Related
 
@@ -780,8 +780,9 @@ Run the equal-weighted portfolio optimisation.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(ew::EqualWeighted, rd::ReturnsResult; kwargs...)
-    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+function _optimise(ew::EqualWeighted, rd::Option{<:ReturnsResult}; kwargs...)
+    @argcheck(!isnothing(rd) && !isnothing(rd.X),
+              IsNothingError("`EqualWeighted` reads the assets of its window off the returns matrix `rd.X`, and this call holds none. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`."))
     ew = reset_time_dependent_estimator(ew)
     # The fee is resolved on the caller's own universe before the reduction below narrows
     # `sets`, and placed on the axes the mask leaves after it.
@@ -1008,7 +1009,7 @@ Run the random-weighted portfolio optimisation.
 
 # Algorithm
 
- 1. Refuse a missing `rd.X` with an `IsNothingError`.
+ 1. Refuse a missing `rd` or `rd.X` with an `IsNothingError`.
  2. Set every [`TimeDependent`](@ref) field of `rw` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Refuse a vector `rw.alpha` whose length is not the width `Nf` of `rd.X`, with a `DimensionMismatch`.
  4. Resolve the fee on the full universe of `rd`, giving `fees`.
@@ -1028,7 +1029,7 @@ Run the random-weighted portfolio optimisation.
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise.
+  - `rd` is not `nothing`, and `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. A solve with no returns data passes `rd = nothing`, as `optimise(opt)` on a prior result does for an inner optimiser of a meta head or a fallback.
   - A vector `rw.alpha` has one entry per column of `rd.X`. The method throws a `DimensionMismatch` otherwise.
 
 # Related
@@ -1038,8 +1039,9 @@ Run the random-weighted portfolio optimisation.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(rw::RandomWeighted, rd::ReturnsResult; kwargs...)
-    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+function _optimise(rw::RandomWeighted, rd::Option{<:ReturnsResult}; kwargs...)
+    @argcheck(!isnothing(rd) && !isnothing(rd.X),
+              IsNothingError("`RandomWeighted` reads the assets of its window off the returns matrix `rd.X`, and this call holds none. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`."))
     rw = reset_time_dependent_estimator(rw)
     Nf = size(rd.X, 2)
     if isa(rw.alpha, VecNum)
@@ -1467,7 +1469,7 @@ Run the best constant rebalanced portfolio optimisation.
 
 # Algorithm
 
- 1. Refuse a missing `rd.X` with an `IsNothingError`.
+ 1. Refuse a missing `rd` or `rd.X` with an `IsNothingError`.
  2. Set every [`TimeDependent`](@ref) field of `bcrp` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Resolve the fee on the full universe of `rd`, giving `fees`.
  4. Reduce `bcrp` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `bcrp.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask, before the fixed point runs. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
@@ -1489,7 +1491,7 @@ A Hindsight Comparator is fit on the rows that it is scored on. So `predict(opti
 
 # Validation
 
-  - `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise.
+  - `rd` is not `nothing`, and `rd.X` is not `nothing`. The method throws an `IsNothingError` otherwise. A solve with no returns data passes `rd = nothing`, as `optimise(opt)` on a prior result does for an inner optimiser of a meta head or a fallback.
 
 # Related
 
@@ -1499,8 +1501,10 @@ A Hindsight Comparator is fit on the rows that it is scored on. So `predict(opti
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(bcrp::BestConstantRebalancedPortfolio, rd::ReturnsResult; kwargs...)
-    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+function _optimise(bcrp::BestConstantRebalancedPortfolio, rd::Option{<:ReturnsResult};
+                   kwargs...)
+    @argcheck(!isnothing(rd) && !isnothing(rd.X),
+              IsNothingError("`BestConstantRebalancedPortfolio` reads the assets of its window off the returns matrix `rd.X`, and this call holds none. A solve with no returns data, `optimise(opt)` on a prior result, passes none to this head as the inner optimiser of a meta head or as a fallback. Solve with the returns data, `optimise(opt, rd)`."))
     bcrp = reset_time_dependent_estimator(bcrp)
     # The fee is resolved on the caller's own universe before the reduction below narrows
     # `sets`, and placed on the axes the mask leaves after it.

@@ -480,5 +480,24 @@ end
                                                                  opt = InverseVolatility(),
                                                                  subset_size = 3,
                                                                  n_subsets = 4, ex = seq))
+        # A subset optimiser that reads the returns matrix of its window refuses the missing
+        # data by name, not with a `MethodError` on `nothing`.
+        for opt in (EqualWeighted(), RandomWeighted(), BestConstantRebalancedPortfolio(),
+                    OnlinePortfolioSelection(),
+                    Blend(; members = [EqualWeighted(), InverseVolatility()]))
+            @test_throws r"this call holds none" optimise(SubsetResampling(; pe = pr6,
+                                                                           opt = opt,
+                                                                           subset_size = 3,
+                                                                           n_subsets = 2,
+                                                                           ex = seq))
+        end
+        # A naive fallback of a head that fails on a prior result refuses the same way.
+        slv0 = Solver(; name = :clarabel0, solver = Clarabel.Optimizer,
+                      settings = Dict("verbose" => false, "max_iter" => 0))
+        @test_throws r"reads the assets of its window" optimise(MeanRisk(;
+                                                                         opt = JuMPOptimiser(;
+                                                                                             pe = pr6,
+                                                                                             slv = slv0),
+                                                                         fb = EqualWeighted()))
     end
 end
