@@ -371,7 +371,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Exception type thrown when a distance reader cannot estimate the correlation of one or more assets.
 
-A distance reader is the moment estimator and the distance estimator from which a clustering, a network or a phylogeny reads its distance matrix. It gives a `NaN` row and column, its diagonal entry included, for an asset whose correlation it cannot estimate. Two causes give such a row. An asset with zero variance has a correlation of `0 / 0` with every asset, itself included, see [`cov2cor_nan!`](@ref). An asset that the `CoveragePolicy` of a mask-aware reader refuses while the prior keeps it gives one too, because the policy of the reader asks for more observations than the policy of the prior. A graph verb raises this error before it builds the tree or the graph. The field `idx` names the columns, so a fit can drop those assets from the Investable Mask and fit again, see [`distance_reader_refusal_mask`](@ref). A fit of a hierarchical optimiser or of [`NestedClustered`](@ref) does, and so do the `ple` and `cte` readers of a [`JuMPOptimiser`](@ref), and the readers of a [`ProgrammeAllocationSet`](@ref) in its projection programme and in the leader re-solve of a [`FollowTheLeader`](@ref) rule. Every other caller has no fit to drop the assets from, so the error reaches it: a direct call of a graph verb, the factor phylogeny of [`FactorRiskContribution`](@ref), a selection rule, and a step of a pipeline. A reader whose estimator defines the dependence of a constant, such as [`GerberCovariance`](@ref), gives an asset with zero variance a finite row, so it does not refuse it.
+A distance reader is the moment estimator and the distance estimator from which a clustering, a network or a phylogeny reads its distance matrix. It gives a `NaN` row and column, its diagonal entry included, for an asset whose correlation it cannot estimate. Two causes give such a row. An asset with zero variance has a correlation of `0 / 0` with every asset, itself included, see [`cov2cor_nan!`](@ref). An asset that the `CoveragePolicy` of a mask-aware reader refuses while the prior keeps it gives one too, because the policy of the reader asks for more observations than the policy of the prior. A graph verb raises this error before it builds the tree or the graph. The field `idx` names the columns, and the field `N` counts the columns that the reader read. With the two fields a fit can drop those assets from the Investable Mask and fit again, see [`distance_reader_refusal_mask`](@ref). A fit of a hierarchical optimiser or of [`NestedClustered`](@ref) does, and so do the `ple` and `cte` readers of a [`JuMPOptimiser`](@ref), and the readers of a [`ProgrammeAllocationSet`](@ref) in its projection programme and in the leader re-solve of a [`FollowTheLeader`](@ref) rule. Every other caller has no fit to drop the assets from, so the error reaches it: a direct call of a graph verb, the factor phylogeny of [`FactorRiskContribution`](@ref), a selection rule, and a step of a pipeline. A reader whose estimator defines the dependence of a constant, such as [`GerberCovariance`](@ref), gives an asset with zero variance a finite row, so it does not refuse it.
 
 # Fields
 
@@ -379,7 +379,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    DistanceReaderRefusalError(msg, idx) -> DistanceReaderRefusalError
+    DistanceReaderRefusalError(msg, idx, N) -> DistanceReaderRefusalError
 
 Arguments correspond to the fields above.
 
@@ -387,7 +387,7 @@ Arguments correspond to the fields above.
 
 ```jldoctest
 julia> throw(DistanceReaderRefusalError(\"the distance reader cannot estimate the correlation of 1 asset(s), at the columns [3]\",
-                                        [3]))
+                                        [3], 5))
 ERROR: DistanceReaderRefusalError: the distance reader cannot estimate the correlation of 1 asset(s), at the columns [3]
 Stacktrace:
  [1] top-level scope
@@ -410,6 +410,10 @@ Stacktrace:
     $(field_dict[:idx_refused])
     """
     idx
+    """
+    $(field_dict[:n_read])
+    """
+    N
 end
 """
 $(DocStringExtensions.TYPEDEF)

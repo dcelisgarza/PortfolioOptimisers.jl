@@ -781,7 +781,10 @@ const RULED_SELF_FORWARDS = Dict{Symbol, Tuple{String, String}}(#
                                                                      "a dispatch problem: the slot of a composite holds a measure or a vector, `BaseRM_VecBaseRM`. One measure scores the prediction itself, so that a measure that refuses a prediction still refuses it, and a vector scores the return series of the prediction, read once. So no caller can pass the canonical form (#2100, #2103)"),
                                                                 :make_p_grid =>
                                                                     ("keep (b)",
-                                                                     "a dispatch problem: the field `p` of a randomised search holds one parameter set or a vector of sets, as the grid of a grid search does, so no caller can pass the canonical form, the vector of sets (#2100, #2103)"))
+                                                                     "a dispatch problem: the field `p` of a randomised search holds one parameter set or a vector of sets, as the grid of a grid search does, so no caller can pass the canonical form, the vector of sets (#2100, #2103)"),
+                                                                :batch_optimise =>
+                                                                    ("keep (b)",
+                                                                     "a dispatch problem: the inner optimiser of a meta-optimiser, `OptE_TD`, holds an optimiser or a `TimeDependent` schedule, which resolves to its `default` as `optimise(td::TD_OptE_Opt)` resolves it. A caller that reset the slot first would reset an optimiser twice, because `batch_optimise` resets every schedule in its tree (#2823)"))
 
 """
     self_verdict(t::Tree, d, call) -> Tuple{String, String}

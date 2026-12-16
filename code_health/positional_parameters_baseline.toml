@@ -124,7 +124,7 @@ Regression = { 2 = ["L"] }
 RelaxedRiskBudgeting = { 2 = ["rba"] }
 RepeatedObservations = { 1 = ["parent"], 2 = [], 3 = ["parent"] }
 Resume = { 2 = ["opt"] }
-ReturnsResult = { 2 = ["X"], 6 = ["B"] }
+ReturnsResult = { 1 = ["nx"], 2 = ["X"], 3 = ["nf"], 4 = ["F"], 5 = ["nb"], 6 = ["B"], 7 = ["ne"], 8 = ["E"], 9 = ["ng"], 10 = ["G"], 11 = ["ts"], 12 = ["iv"], 13 = ["ivpa"], 14 = ["pnl"] }
 RiskBudgeting = { 3 = ["rba"] }
 RiskTrackingError = { 4 = ["alg"] }
 RiskTrackingRiskMeasure = { 3 = ["r"], 4 = ["alg"] }

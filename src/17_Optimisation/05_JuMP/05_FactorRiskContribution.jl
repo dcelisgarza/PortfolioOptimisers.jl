@@ -469,7 +469,7 @@ Where:
   - [`RegE_Reg`](@ref)
 """
 function set_factor_risk_contribution_constraints!(model::JuMP.Model, re::RegE_Reg,
-                                                   rd::ReturnsResult,
+                                                   rd::Option{<:ReturnsResult},
                                                    pr::Option{<:AbstractPriorResult},
                                                    flag::Bool, wi::Option{<:VecNum};
                                                    hedge::Bool = false)
@@ -497,7 +497,7 @@ function set_factor_risk_contribution_constraints!(model::JuMP.Model, re::RegE_R
     return b1, b2, rr
 end
 """
-    _optimise(frc::FactorRiskContribution, rd::ReturnsResult = ReturnsResult();
+    _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = nothing;
               str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
               kwargs...) -> FactorRiskContributionResult
 
@@ -538,7 +538,7 @@ Build the model of a [`FactorRiskContribution`](@ref), solve it, and return its 
   - [`set_factor_risk_contribution_constraints!`](@ref)
   - [`FactorRiskContributionResult`](@ref)
 """
-function _optimise(frc::FactorRiskContribution, rd::ReturnsResult = ReturnsResult();
+function _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = nothing;
                    str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
                    kwargs...)
     frc = reset_time_dependent_estimator(frc)
@@ -566,10 +566,7 @@ function _optimise(frc::FactorRiskContribution, rd::ReturnsResult = ReturnsResul
                          kc = kc)
     # After the model is assembled, so the factor phylogeny reads the marks that the
     # variance builders and `mark_risk_minimised!` write, as the asset phylogeny does.
-    # A factor phylogeny reads the factor returns, so it drops their gaps as the loadings do,
-    # and its fixed observation weights lose the same observations (#1960).
-    frc_ple, rdf = shared_series_fit(frc.frc_ple, rd, nothing, true)
-    frc_plr = phylogeny_constraints(frc_ple, rdf.F)
+    frc_plr = factor_phylogeny_constraints(frc.frc_ple, rd)
     set_sdp_frc_phylogeny_constraints!(model, frc_plr)
     set_frc_iplg_constraints!(model, frc_plr, attrs.wb, transpose(rr.L),
                               isnothing(frc.opt.ss) ? kc : frc.opt.ss)
@@ -584,6 +581,41 @@ function _optimise(frc::FactorRiskContribution, rd::ReturnsResult = ReturnsResul
                                                                                    nothing)),
                                         r = factory(frc.r, attrs.pr, frc.opt.slv), rr = rr,
                                         frc_plr = frc_plr, fb = nothing)
+end
+"""
+    factor_phylogeny_constraints(ple, rd::ReturnsResult)
+    factor_phylogeny_constraints(ple, rd::Nothing)
+
+Resolve the factor phylogeny `frc_ple` of a [`FactorRiskContribution`](@ref) on the factor returns of the solve.
+
+A factor phylogeny reads the factor returns, so it drops their gaps as the loadings do, and its fixed observation weights lose the same observations. A solve on a precomputed prior holds no returns data, `rd = nothing`. A precomputed phylogeny then passes as it is, and `nothing` stays `nothing`.
+
+# Algorithm
+
+ 1. Drop the observations of a Shared Series gap of the factor returns from `rd` and from the observation weights of `ple`, with [`shared_series_fit`](@ref).
+ 2. Resolve `ple` on the factor returns `F` that are left, with [`phylogeny_constraints`](@ref). With no returns data, resolve it with no factor returns.
+
+# Arguments
+
+  - `ple`: The factor phylogeny of the head: an estimator, a result, a vector of them, or `nothing`.
+  - $(arg_dict[:rd]) Or `nothing` when the solve holds no returns data.
+
+# Returns
+
+  - `plr`: The resolved factor phylogeny, or `nothing`.
+
+# Related
+
+  - [`FactorRiskContribution`](@ref)
+  - [`phylogeny_constraints`](@ref)
+  - [`shared_series_fit`](@ref)
+"""
+function factor_phylogeny_constraints(ple, rd::ReturnsResult)
+    ple, rdf = shared_series_fit(ple, rd, nothing, true)
+    return phylogeny_constraints(ple, rdf.F)
+end
+function factor_phylogeny_constraints(ple, ::Nothing)
+    return phylogeny_constraints(ple, nothing)
 end
 @pipe_delegates FactorRiskContribution opt
 @pipe_route_sigma_ucs FactorRiskContribution

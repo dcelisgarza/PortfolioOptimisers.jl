@@ -412,6 +412,34 @@ function observation_count(X::Option{<:MatNum}, F::Option{<:MatNum})
     return isnothing(X) ? (isnothing(F) ? nothing : size(F, 1)) : size(X, 1)
 end
 """
+    implied_volatility_kwargs(rd::ReturnsResult) -> NamedTuple
+    implied_volatility_kwargs(rd::Nothing) -> NamedTuple
+
+Read the implied volatilities of the returns data, and their risk-premium adjustment, as the keywords that a graph verb and a seriation take.
+
+A fit on a prior result reads no returns data, so the call can hold none. The method for `nothing` gives an empty set of keywords, and the verb then reads its defaults, `iv = nothing` and `ivpa = nothing`.
+
+# Arguments
+
+  - `rd`: The returns data of the fit, or `nothing`.
+
+# Returns
+
+  - `kwargs::NamedTuple`: `(; iv = rd.iv, ivpa = rd.ivpa)`, or an empty `NamedTuple`.
+
+# Related
+
+  - [`ReturnsResult`](@ref)
+  - [`centrality_constraints`](@ref)
+  - [`phylogeny_constraints`](@ref)
+"""
+function implied_volatility_kwargs(rd::ReturnsResult)
+    return (; iv = rd.iv, ivpa = rd.ivpa)
+end
+function implied_volatility_kwargs(::Nothing)
+    return (;)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a view of the `ReturnsResult` object for the assets at indices `i`.

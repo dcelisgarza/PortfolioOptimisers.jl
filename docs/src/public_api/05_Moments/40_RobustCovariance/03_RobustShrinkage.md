@@ -11,6 +11,8 @@ AbstractJointFitRule
 ClimbJointFit
 FixPilotCentre
 BisectJointFit
+AbstractFixedFitRule
+TakePilotIntensity
 ConditionNumberIntensity
 SphericityIntensity
 OracleIntensity

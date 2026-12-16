@@ -1048,7 +1048,7 @@ function set_ucs_return_constraints!(model::JuMP.Model, i,
 end
 function set_return_constraints!(model::JuMP.Model, i,
                                  pret::ArithmeticReturn{<:Any, <:UcSE_UcS, <:Any},
-                                 pr::AbstractPriorResult; rd::ReturnsResult,
+                                 pr::AbstractPriorResult; rd::Option{<:ReturnsResult},
                                  prefix::Symbol = Symbol(""), kwargs...)
     settings = pret.settings
     # The set is a neighbourhood of the quantity it was calibrated on, so it names the

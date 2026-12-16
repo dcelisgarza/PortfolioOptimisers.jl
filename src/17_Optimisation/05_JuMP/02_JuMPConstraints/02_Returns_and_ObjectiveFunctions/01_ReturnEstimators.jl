@@ -850,7 +850,7 @@ function ucs_expected_return(ucs::NormBallUncertaintySet{<:Any, <:Any, <:Any,
     return dot_scalar(mu, w) - ucs.kappa * penalty
 end
 """
-    ucs_returns_estimator(rt, rd::ReturnsResult, pr::AbstractPriorResult)
+    ucs_returns_estimator(rt, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult)
 
 Fit the estimator in the `ucs` of an [`ArithmeticReturn`](@ref) on the returns data `rd` and the prior result `pr`, so that the set becomes an [`AbstractUncertaintySetResult`](@ref).
 
@@ -880,14 +880,15 @@ A set that is already fitted, `nothing`, and a term of another type return uncha
 """
 function ucs_returns_estimator(rt::ArithmeticReturn{<:Any,
                                                     <:AbstractUncertaintySetEstimator},
-                               rd::ReturnsResult, pr::AbstractPriorResult)
+                               rd::Option{<:ReturnsResult}, pr::AbstractPriorResult)
     return rebuild_struct(rt, (; ucs = mu_ucs(rt.ucs, rd, pr)))
 end
-function ucs_returns_estimator(rt::JuMPReturnsEstimator, ::ReturnsResult,
+function ucs_returns_estimator(rt::JuMPReturnsEstimator, ::Option{<:ReturnsResult},
                                ::AbstractPriorResult)
     return rt
 end
-function ucs_returns_estimator(rt::VecJRE, rd::ReturnsResult, pr::AbstractPriorResult)
+function ucs_returns_estimator(rt::VecJRE, rd::Option{<:ReturnsResult},
+                               pr::AbstractPriorResult)
     return [ucs_returns_estimator(rt_i, rd, pr) for rt_i in rt]
 end
 function holds_ucs_estimator(::ArithmeticReturn{<:Any, <:AbstractUncertaintySetEstimator})

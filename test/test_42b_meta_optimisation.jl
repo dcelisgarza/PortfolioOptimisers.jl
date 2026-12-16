@@ -431,6 +431,75 @@ end
               res.w
     end
 
+    @testset "a precomputed prior with no returns data refuses by name (#2823)" begin
+        # `optimise(opt)` on a prior result passes `nothing` as the returns data. An inner
+        # optimiser that fits its own prior needs the returns data, and the refusal names
+        # the missing data, as with an empty `ReturnsResult`.
+        pr = prior(EmpiricalPrior(), rd)
+        @test_throws PO.IsNothingError optimise(Stacking(; pe = pr, opti = opti, opto = ivo,
+                                                         ex = sex))
+        @test_throws PO.IsNothingError optimise(NestedClustered(; pe = pr, opti = ivo,
+                                                                opto = ivo, ex = sex))
+        # A naive inner optimiser reads the returns matrix of its window, and refuses the
+        # missing data by name, not with a `MethodError` on `nothing`.
+        @test_throws r"reads the returns matrix `rd.X` of its window" optimise(NestedClustered(;
+                                                                                               pe = pr,
+                                                                                               opti = EqualWeighted(),
+                                                                                               opto = EqualWeighted(),
+                                                                                               ex = sex))
+        # Inner optimisers that hold the prior result solve, and the outer problem then
+        # reads the rows of the returns data, which the solve does not hold. The inner
+        # solves take `nothing` past the refusal of `optimise(opt, rd)`.
+        ivp = InverseVolatility(; pe = pr)
+        @test_throws r"outer problem" optimise(Stacking(; pe = pr, opti = [ivp, ivp],
+                                                        opto = ivo, ex = sex))
+        @test_throws r"outer problem" optimise(NestedClustered(; pe = pr, opti = ivp,
+                                                               opto = ivo, ex = sex))
+    end
+
+    @testset "a schedule in the place of an inner optimiser runs its default (#2823)" begin
+        # The inner solves of a meta-optimiser call `batch_optimise`, which resolves a
+        # schedule in the place of the optimiser to its `default`, as `optimise` does. A
+        # `:nearest` schedule reaches the inner solve, because the inner cross-validation
+        # reads it. The solve over the full window runs the `default`.
+        tdn = TimeDependent([ivo, ew, ivo, ew], :nearest; default = ivo)
+        res = optimise(NestedClustered(; opti = tdn, opto = ivo, cv = cv, ex = sex), rd)
+        ref = optimise(NestedClustered(; opti = ivo, opto = ivo, cv = cv, ex = sex), rd)
+        @test all(x -> isa(x, OptimisationSuccess), res.retcode)
+        @test all(r.w ≈ q.w for (r, q) in zip(res.resi, ref.resi))
+        res = optimise(Stacking(; opti = [ew, tdn], opto = ivo, cv = cv, ex = sex), rd)
+        ref = optimise(Stacking(; opti = [ew, ivo], opto = ivo, cv = cv, ex = sex), rd)
+        @test inner_weights(res) ≈ inner_weights(ref)
+        # The constructor refuses `:nearest` on the `opt` of a SubsetResampling, so the
+        # head resets its schedule before the inner solves.
+        tdo = TimeDependent([ivo, ew]; default = ivo)
+        res = optimise(SubsetResampling(; opt = tdo, subset_size = 4, n_subsets = 3,
+                                        seed = 7, ex = sex), rd)
+        ref = optimise(SubsetResampling(; opt = ivo, subset_size = 4, n_subsets = 3,
+                                        seed = 7, ex = sex), rd)
+        @test res.w ≈ ref.w
+        # `batch_optimise` takes each form of a schedule in the place of the optimiser.
+        @test PO.batch_optimise(tdn, rd).w ≈ optimise(ivo, rd).w
+        @test PO.batch_optimise(TimeDependent(ctx -> ew; default = ew), rd).w ≈
+              optimise(ew, rd).w
+        @test_throws PO.TimeDependentDefaultError PO.batch_optimise(TimeDependent([ivo, ew]),
+                                                                    rd)
+        # With no returns data, a schedule runs on the prior result of its default, and
+        # `optimise(td, rd)` still refuses `nothing`.
+        pr = prior(EmpiricalPrior(), rd)
+        ivp = InverseVolatility(; pe = pr)
+        tdp = TimeDependent([ivp, ivp]; default = ivp)
+        @test PO.batch_optimise(tdp, nothing).w ≈ optimise(ivp).w
+        @test_throws PO.IsNothingError optimise(tdp, nothing)
+        # A meta-optimiser passes no schedule to an inner solve with no returns data. A
+        # `:nearest` schedule needs `cv`, which refuses an inner prior result, and the head
+        # resets every other schedule before the inner solves.
+        tdpn = TimeDependent([ivp, ivp, ivp, ivp], :nearest; default = ivp)
+        @test_throws r"precomputed AbstractPriorResult" NestedClustered(; pe = pr,
+                                                                        opti = tdpn,
+                                                                        opto = ivo, cv = cv)
+    end
+
     @testset "the constructor validates its arguments" begin
         @test_throws PO.IsEmptyError Stacking(; opti = [], opto = ivo)
         @test_throws ArgumentError Stacking(; opti = [ivo, 1.0], opto = ivo)

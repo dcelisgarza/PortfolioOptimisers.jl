@@ -26,13 +26,13 @@ NormBallUncertaintySetAlgorithm
 ucs(uc::Option{<:Tuple{Option{<:AbstractUncertaintySetResult}, Option{<:AbstractUncertaintySetResult}}}, args...; kwargs...)
 ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; kwargs...)
 ucs(ue::AbstractPriorUncertaintySetEstimator, ::AbstractPriorResult; kwargs...)
-ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult, pr::AbstractPriorResult; kwargs...)
+ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult; kwargs...)
 mu_ucs(uc::Option{<:AbstractUncertaintySetResult}, args...; kwargs...)
 mu_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; kwargs...)
-mu_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult, pr::AbstractPriorResult; kwargs...)
+mu_ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult; kwargs...)
 sigma_ucs(uc::Option{<:AbstractUncertaintySetResult}, args...; kwargs...)
 sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult; kwargs...)
-sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::ReturnsResult, pr::AbstractPriorResult; kwargs...)
+sigma_ucs(uc::AbstractUncertaintySetEstimator, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult; kwargs...)
 reads_prior_result
 k_ucs
 port_opt_view(risk_ucs::Option{<:AbstractUncertaintySetEstimator}, ::Any, args...)

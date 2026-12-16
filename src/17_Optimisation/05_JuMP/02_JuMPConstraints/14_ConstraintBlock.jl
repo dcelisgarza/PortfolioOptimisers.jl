@@ -634,7 +634,7 @@ Holds the Resolved Constraint Block of the glossary: the data that a [`Constrain
 
 The Result holds three kinds of data:
 
- 1. The prior result `pr` and the rows `rd` of its block. A block with no prior holds `nothing` in both. The block of a JuMP head holds the `pr` of the [`ResolvedJuMPOptimiser`](@ref), and the rows that [`investable_reduction`](@ref) viewed at the Investable Mask. The block builder reads `pr` for the tracking errors. The block of a [`ProgrammeAllocationSet`](@ref) holds the prior that the set fits on its own rows. The risk ceilings, the return floor and the tracking benchmark of the set read that prior and those rows.
+ 1. The prior result `pr` and the rows `rd` of its block. A block with no prior holds `nothing` in both. A block on a precomputed prior holds `nothing` in `rd`, because the solve holds no rows. The block of a JuMP head holds the `pr` of the [`ResolvedJuMPOptimiser`](@ref), and the rows that [`investable_reduction`](@ref) viewed at the Investable Mask. The block builder reads `pr` for the tracking errors. The block of a [`ProgrammeAllocationSet`](@ref) holds the prior that the set fits on its own rows. The risk ceilings, the return floor and the tracking benchmark of the set read that prior and those rows.
  2. The resolved slots. Each field holds the result of the slot of the block, and the five slots that change their name take the `r` of a result: `lcse` gives `lcsr`, `cte` gives `ctr`, `gcarde` gives `gcardr`, `sgcarde` gives `sgcardr` and `ple` gives `plr`. A Calibration Rule in `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp` or `linf` is resolved to its value. A [`CountOf`](@ref) or a [`FractionOf`](@ref) in `card` or `scard` is resolved to its number.
  3. The settings that need no resolution: `ss`, `xbgt`, `sbgt`, `gbgt`, `ccnt` and `cobj`.
 
@@ -687,7 +687,7 @@ Builds the Result from the values of stage 2 and the slots of the block that sta
     """
     pr
     """
-    $(field_dict[:rd]) The rows of the block, or `nothing` when the block has no prior. The rows are on the investable assets.
+    $(field_dict[:rd]) The rows of the block, or `nothing` when the block has none. A block with no prior has no rows, and so does a block on a precomputed prior. The rows are on the investable assets.
     """
     rd
     """
@@ -1043,13 +1043,14 @@ function shared_pair_resolution(f, a, b)::Tuple
     return f(a), f(b)
 end
 """
-    resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult, rd::ReturnsResult;
-                             slv, strict::Bool = false, kwargs...) -> ResolvedConstraintBlock
+    resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult,
+                             rd::Option{<:ReturnsResult}; slv, strict::Bool = false,
+                             kwargs...) -> ResolvedConstraintBlock
     resolve_constraint_block(cbe::ConstraintBlock, pr::Nothing,
                              rd::Option{<:Union{ReturnsResult, Integer}};
                              strict::Bool = false, kwargs...) -> ResolvedConstraintBlock
-    resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult,
-                             rd::Option{<:Integer}; kwargs...)
+    resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult, rd::Integer;
+                             kwargs...)
 
 Resolves a [`ConstraintBlock`](@ref) against its own prior and rows, to its [`ResolvedConstraintBlock`](@ref). This is stage 2 of the resolution.
 
@@ -1077,7 +1078,7 @@ The method on a prior result runs these steps.
 
   - `cbe`: The block, after stage 1 and the view at the mask.
   - `pr`: The prior result of the block, or `nothing` when the block has no prior.
-  - `rd`: The rows of the block. The method for `pr = nothing` reads their element type and their width, and gives them to the resolver of `lcse`, see [`rows_keywords`](@ref). Outside an Online Update it takes the number of assets in their place, or `nothing` when that number is not known.
+  - `rd`: The rows of the block, or `nothing` when the call holds none. A solve on a precomputed prior holds none. The method for `pr = nothing` reads their element type and their width, and gives them to the resolver of `lcse`, see [`rows_keywords`](@ref). Outside an Online Update it takes the number of assets in their place, or `nothing` when that number is not known.
   - `slv`: The solver of the owner, which a Calibration Rule resolves against.
   - $(arg_dict[:strict])
   - `kwargs...`: Passed to [`centrality_constraints`](@ref) and [`phylogeny_constraints`](@ref).
@@ -1087,7 +1088,7 @@ The method on a prior result runs these steps.
   - The rules of [`assert_investable_constraint_width`](@ref) for `lcsr` and `gcardr`. The method for `pr = nothing` checks them when it has rows or a number of assets.
   - The method for `pr = nothing` with `rd === nothing` refuses a [`FractionOf`](@ref) in `card`. An `IsNothingError` is thrown.
   - `l2c`, `linfc`, `l1` and `linf` are `nothing` or finite and `> 0` after the resolution. A `DomainError` or an `IsNonFiniteError` is thrown otherwise.
-  - A prior result with no rows. An `IsNothingError` is thrown. The prior of a block is fitted on its rows, so this pair does not occur in the library.
+  - A prior result with a number of assets in the place of the rows. An `IsNothingError` is thrown. The prior of a block is fitted on its rows, so this pair does not occur in the library. A prior result with `rd = nothing` is a precomputed prior, which needs no rows. The block resolves on the prior alone, and holds `rd = nothing`.
 
 # Returns
 
@@ -1101,7 +1102,7 @@ The method on a prior result runs these steps.
   - [`resolve_allocation_set_step`](@ref)
 """
 function resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult,
-                                  rd::ReturnsResult; slv, strict::Bool = false,
+                                  rd::Option{<:ReturnsResult}; slv, strict::Bool = false,
                                   kwargs...)::ResolvedConstraintBlock
     datatype = eltype(pr.X)
     N = size(pr.X, 2)
@@ -1125,18 +1126,18 @@ function resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult,
     vals = (;
             wb = weight_bounds_constraints(cbe.wb, sets; rd = rd, N = N, strict = strict,
                                            datatype = datatype), lcsr, gcardr,
-            ctr = centrality_constraints(cbe.cte, pr; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
-                                         strict = strict, kwargs...),
-            plr = phylogeny_constraints(cbe.ple, pr; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
-                                        kwargs...), l2c,
+            ctr = centrality_constraints(cbe.cte, pr; implied_volatility_kwargs(rd)...,
+                                         rd = rd, strict = strict, kwargs...),
+            plr = phylogeny_constraints(cbe.ple, pr; implied_volatility_kwargs(rd)...,
+                                        rd = rd, kwargs...), l2c,
             lpc = norm_ceiling_factory(cbe.lpc, pr, slv), linfc, l1,
             l2 = factory(cbe.l2, pr, slv), lp = factory(cbe.lp, pr, slv), linf,
             card = resolve_cardinality_cap(cbe.card, N),
             scard = resolve_cardinality_cap(cbe.scard, cbe.smtx))
     return ResolvedConstraintBlock(cbe; pr = pr, rd = rd, vals...)
 end
-function resolve_constraint_block(::ConstraintBlock, ::AbstractPriorResult,
-                                  ::Option{<:Integer}; kwargs...)
+function resolve_constraint_block(::ConstraintBlock, ::AbstractPriorResult, ::Integer;
+                                  kwargs...)
     return throw(IsNothingError("the prior result of a block is fitted on its rows, so a block with a prior and no rows cannot resolve the slots that read the rows."))
 end
 function resolve_constraint_block(cbe::ConstraintBlock, ::Nothing,
@@ -1184,9 +1185,9 @@ A centrality or phylogeny estimator reads the returns data, and no prior, unless
   - [`phylogeny_constraints`](@ref)
 """
 function rows_graph_constraints(cbe::ConstraintBlock, rd::ReturnsResult, strict::Bool)
-    ctr = centrality_constraints(cbe.cte, rd; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
+    ctr = centrality_constraints(cbe.cte, rd; implied_volatility_kwargs(rd)..., rd = rd,
                                  strict = strict)
-    plr = phylogeny_constraints(cbe.ple, rd; iv = rd.iv, ivpa = rd.ivpa, rd = rd)
+    plr = phylogeny_constraints(cbe.ple, rd; implied_volatility_kwargs(rd)..., rd = rd)
     return ctr, plr
 end
 function rows_graph_constraints(cbe::ConstraintBlock, ::Option{<:Integer}, ::Bool)

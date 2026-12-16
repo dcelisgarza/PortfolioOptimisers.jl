@@ -452,7 +452,7 @@ A precomputed result is an answer that the caller states, so it needs no data. A
 # Arguments
 
   - `re::RegE_Reg`: Regression result or estimator.
-  - `rd::ReturnsResult`: Returns result carrying `X` and `F`.
+  - `rd::Option{<:ReturnsResult}`: Returns result carrying `X` and `F`, or `nothing` when the call holds no returns data.
   - `pr::Option{<:AbstractPriorResult}`: Prior result, or `nothing` when the caller passed a bare matrix.
 
 # Validation
@@ -473,18 +473,21 @@ A precomputed result is an answer that the caller states, so it needs no data. A
   - [`refit_factor_regression`](@ref)
   - [`AbstractReturnsSource`](@ref)
 """
-function resolve_factor_regression(re::AbstractLoadingsRegressionResult, ::ReturnsResult,
+function resolve_factor_regression(re::AbstractLoadingsRegressionResult,
+                                   ::Option{<:ReturnsResult},
                                    ::Option{<:AbstractPriorResult} = nothing)
     return re
 end
 function resolve_factor_regression(re::AbstractTimeSeriesRegressionEstimator,
-                                   rd::ReturnsResult,
+                                   rd::Option{<:ReturnsResult},
                                    pr::Option{<:AbstractPriorResult} = nothing)
     rr = source_loadings(returns_source(re), isnothing(pr) ? nothing : pr.rr, re)
     return isnothing(rr) ? refit_factor_regression(re, rd, pr) : rr
 end
 """
     refit_factor_regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult,
+                            pr::Option{<:AbstractPriorResult} = nothing)
+    refit_factor_regression(re::AbstractTimeSeriesRegressionEstimator, rd::Nothing,
                             pr::Option{<:AbstractPriorResult} = nothing)
 
 Fit the factor loadings of a regression reader on the returns that its source names.
@@ -508,7 +511,7 @@ The function is [`regression(re::AbstractTimeSeriesRegressionEstimator, rd::Retu
 
 # Validation
 
-  - `!isnothing(rd.X)` and `!isnothing(rd.F)`. Throws an [`IsNothingError`](@ref) that names the three arguments `re`, `pr` and `rd` that can supply loadings.
+  - `rd` is not `nothing`, `!isnothing(rd.X)` and `!isnothing(rd.F)`. Throws an [`IsNothingError`](@ref) that names the three arguments `re`, `pr` and `rd` that can supply loadings.
   - The rules of [`benchmark_relative_returns`](@ref).
   - The rule of [`asset_fit_rows`](@ref): every asset carries at least two finite and active returns.
 
@@ -530,6 +533,10 @@ function refit_factor_regression(re::AbstractTimeSeriesRegressionEstimator,
     @argcheck(!isnothing(rd.X) && !isnothing(rd.F),
               IsNothingError("a factor decomposition needs loadings, and none of the three arguments `re`, `pr` and `rd` holds any. `re` is an estimator (`$(nameof(typeof(re)))`), so it must fit them from `rd.X` and `rd.F`; the prior carries no factor block to read them from instead.\nSupply the data as `rd`, or pass a precomputed `Regression` as `re`, or pass a prior fitted through a factor model (e.g. `FactorPrior`), which carries its own loadings in `rr`.\nGot\nisnothing(rd.X) => $(isnothing(rd.X))\nisnothing(rd.F) => $(isnothing(rd.F))\nisnothing(pr) => $(isnothing(pr))"))
     return regression(re, rd)
+end
+function refit_factor_regression(re::AbstractTimeSeriesRegressionEstimator, ::Nothing,
+                                 pr::Option{<:AbstractPriorResult} = nothing)
+    return throw(IsNothingError("a factor decomposition needs loadings, and none of the three arguments `re`, `pr` and `rd` holds any. `re` is an estimator (`$(nameof(typeof(re)))`), so it must fit them from `rd.X` and `rd.F`, and the call holds no returns data (`rd = nothing`); the prior carries no factor block to read them from instead.\nSupply the data as `rd`, or pass a precomputed `Regression` as `re`, or pass a prior fitted through a factor model (e.g. `FactorPrior`), which carries its own loadings in `rr`.\nGot\nisnothing(pr) => $(isnothing(pr))"))
 end
 # The prior route of the value-level `expected_risk`. A non-investable asset carries `NaN`
 # in `mu`, on the diagonal of `sigma` and down its column of `pr.X`, so the figure is `NaN`
@@ -1478,7 +1485,7 @@ end
         X::MatNum_Pr,
         fees::Option{<:Fees} = nothing;
         re::RegE_Reg = StepwiseRegression(),
-        rd::ReturnsResult = ReturnsResult(),
+        rd::Option{<:ReturnsResult} = nothing,
         delta::Number = 1e-6,
         strict::Bool = false,
         kwargs...
@@ -1545,7 +1552,7 @@ Where:
 # Keyword Arguments
 
   - `re::RegE_Reg = StepwiseRegression()`: Regression estimator or result for the factor loadings.
-  - `rd::ReturnsResult = ReturnsResult()`: Returns result that carries the factor returns `F`, which a regression estimator reads.
+  - `rd::Option{<:ReturnsResult} = nothing`: Returns result that carries the factor returns `F`, which a regression estimator reads.
   - `delta::Number = 1e-6`: Step of the finite difference.
   - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures. A single measure ignores it.
   - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
@@ -1576,9 +1583,9 @@ Where:
 function factor_risk_contribution(r::BaseRM_VecBaseRM, w::VecNum, X::MatNum_Pr,
                                   fees::Option{<:Fees} = nothing;
                                   re::RegE_Reg = StepwiseRegression(),
-                                  rd::ReturnsResult = ReturnsResult(), delta::Number = 1e-6,
-                                  sca::Option{<:Scalariser} = nothing, strict::Bool = false,
-                                  kwargs...)
+                                  rd::Option{<:ReturnsResult} = nothing,
+                                  delta::Number = 1e-6, sca::Option{<:Scalariser} = nothing,
+                                  strict::Bool = false, kwargs...)
     # The function reduces once, and the loadings come from the reduced prior or
     # from the reduced data, so the regression is fitted over the live assets alone. The
     # answer is per factor rather than per asset, so nothing expands.

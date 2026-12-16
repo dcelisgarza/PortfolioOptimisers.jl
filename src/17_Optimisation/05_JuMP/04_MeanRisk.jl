@@ -789,7 +789,7 @@ function solve_mean_risk!(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResu
 end
 """
     build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
-                          rd::ReturnsResult, str_names::Bool; blocks::Tuple = ())
+                          rd::Option{<:ReturnsResult}, str_names::Bool; blocks::Tuple = ())
 
 Build the model of a [`MeanRisk`](@ref), with every constraint, return term and risk measure, and with no objective.
 
@@ -820,7 +820,8 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
   - [`assemble_jump_model!`](@ref)
 """
 function build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
-                               rd::ReturnsResult, str_names::Bool; blocks::Tuple = ())
+                               rd::Option{<:ReturnsResult}, str_names::Bool;
+                               blocks::Tuple = ())
     model = JuMP.Model()
     JuMP.set_string_names_on_creation(model, str_names)
     set_model_scales!(model, mr.opt.sc, mr.opt.so)
@@ -870,7 +871,7 @@ function set_frontier_spans!(model::JuMP.Model, name::Symbol, resolved::VecPair)
 end
 """
     resolve_ratio_frontier!(model::JuMP.Model, mr::MeanRisk,
-                            attrs::ResolvedJuMPOptimiser, rd::ReturnsResult;
+                            attrs::ResolvedJuMPOptimiser, rd::Option{<:ReturnsResult};
                             blocks::Tuple = ())
 
 Resolve each [`Frontier`](@ref) of the model of a [`MaximumRatio`](@ref) on a model that is not homogenised, and write the spans into the registries of `model`.
@@ -917,12 +918,12 @@ The cost is one more model build. Only a `MaximumRatio` pays it, and only when a
   - [`compute_risk_ubs`](@ref)
 """
 function resolve_ratio_frontier!(::JuMP.Model, ::MeanRisk, ::ResolvedJuMPOptimiser,
-                                 ::ReturnsResult; blocks::Tuple = ())
+                                 ::Option{<:ReturnsResult}; blocks::Tuple = ())
     return nothing
 end
 function resolve_ratio_frontier!(model::JuMP.Model,
                                  mr::MeanRisk{<:Any, <:Any, <:MaximumRatio},
-                                 attrs::ResolvedJuMPOptimiser, rd::ReturnsResult;
+                                 attrs::ResolvedJuMPOptimiser, rd::Option{<:ReturnsResult};
                                  blocks::Tuple = ())
     names = filter((:ret_frontier, :risk_frontier)) do name
         return shared_has(model, name) &&
@@ -945,7 +946,7 @@ function resolve_ratio_frontier!(model::JuMP.Model,
     return nothing
 end
 """
-    _optimise(mr::MeanRisk, rd::ReturnsResult = ReturnsResult(); str_names::Bool = false,
+    _optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing; str_names::Bool = false,
               save::Bool = true, blocks::Tuple = (), kwargs...) -> MeanRiskResult
 
 Build the model of a [`MeanRisk`](@ref), solve it, and return its result.
@@ -985,7 +986,7 @@ Build the model of a [`MeanRisk`](@ref), solve it, and return its result.
   - [`solve_mean_risk!`](@ref)
   - [`MeanRiskResult`](@ref)
 """
-function _optimise(mr::MeanRisk, rd::ReturnsResult = ReturnsResult();
+function _optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
                    str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
                    kwargs...)
     mr = reset_time_dependent_estimator(mr)

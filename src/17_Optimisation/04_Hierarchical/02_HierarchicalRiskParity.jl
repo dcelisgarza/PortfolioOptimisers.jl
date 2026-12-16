@@ -432,7 +432,7 @@ Recursive bisection splits the leaf order of the dendrogram, so that order is an
   - [`_optimise`](@ref)
 """
 function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskMeasure},
-                   rd::ReturnsResult = ReturnsResult(); rmsk::Option{BitVector} = nothing,
+                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
                    kwargs...)
     hrp = reset_time_dependent_estimator(hrp)
     pr = prior(hrp.opt.pe, rd)
@@ -472,7 +472,8 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
     # Recursive bisection splits the order of the seriation.
     # A distance reader that refuses an asset the prior kept raises before it orders. Fit
     # again from the same prior result, without that asset (`distance_reader_refusal_mask`).
-    ser = distance_reader_call(seriate, hrp.ser, pr; rd = rd, iv = rd.iv, ivpa = rd.ivpa)
+    ser = distance_reader_call(seriate, hrp.ser, pr; rd = rd,
+                               implied_volatility_kwargs(rd)...)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, hrp.opt.strict)
     if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = ser isa DistanceReaderRefusalError ? ser : rwf
@@ -626,7 +627,7 @@ Run the Hierarchical Risk Parity optimisation for a vector of risk measures, sca
   - [`_optimise`](@ref)
 """
 function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
-                   rd::ReturnsResult = ReturnsResult(); rmsk::Option{BitVector} = nothing,
+                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
                    kwargs...)
     hrp = reset_time_dependent_estimator(hrp)
     pr = prior(hrp.opt.pe, rd)
@@ -666,7 +667,8 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
     # Recursive bisection splits the order of the seriation.
     # A distance reader that refuses an asset the prior kept raises before it orders. Fit
     # again from the same prior result, without that asset (`distance_reader_refusal_mask`).
-    ser = distance_reader_call(seriate, hrp.ser, pr; rd = rd, iv = rd.iv, ivpa = rd.ivpa)
+    ser = distance_reader_call(seriate, hrp.ser, pr; rd = rd,
+                               implied_volatility_kwargs(rd)...)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, hrp.opt.strict)
     if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = ser isa DistanceReaderRefusalError ? ser : rwf

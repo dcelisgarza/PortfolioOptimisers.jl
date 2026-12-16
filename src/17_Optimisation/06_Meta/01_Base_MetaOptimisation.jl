@@ -1310,6 +1310,9 @@ end
                           u::SubPortfolioUniverse, rd::ReturnsResult,
                           pr::AbstractPriorResult, fees::Option{<:Fees}, wi::MatNum,
                           resi::VecOpt)
+    predict_outer_returns(cv, opt, u::SubPortfolioUniverse, rd::Nothing,
+                          pr::AbstractPriorResult, fees::Option{<:Fees}, wi::MatNum,
+                          resi::VecOpt)
 
 Predict the returns of the sub-portfolios of a meta-optimiser as the [`ReturnsResult`](@ref) of the outer problem.
 
@@ -1320,6 +1323,7 @@ The methods dispatch on `cv`, which selects the prediction, so a custom cross-va
   - Without folds, the column of each sub-portfolio is the net return of its own solve in `resi`, on the Prior Result and the Fees viewed onto it with [`sub_portfolio_view`](@ref).
   - A scheme of [`OptCVE_Onl`](@ref) predicts each sub-portfolio out of sample and stacks the folds with [`rebuild_returns_result`](@ref). An Online Scheme steps each sub-portfolio from fold to fold and does not refit it.
   - A [`CombinatorialCrossValidation`](@ref) does the same, and first the `scorer` of the meta-optimiser selects one path from the population of each sub-portfolio. When `scorer` is `nothing`, [`NearestQuantilePrediction`](@ref) selects it. A sub-portfolio with no path whose every fold solved has no path to select, so its column is `NaN`, as the column of a dropped sub-portfolio is (see [`dropped_sub_portfolios`](@ref)).
+  - A solve on a precomputed prior holds no returns data, `rd = nothing`. Every scheme reads the rows of the returns data, so the method on `nothing` raises an [`IsNothingError`](@ref) under any `cv`.
 
 `wi` holds the weights of the inner optimisers alone. A Combination Weight acts at the combination after the outer solve, so no method applies it here (see [`combination_weights`](@ref)).
 
@@ -1362,7 +1366,7 @@ With cross-validation:
   - `cv`: The cross-validation scheme of the meta-optimiser, or `nothing`.
   - `opt`: The meta-optimiser. Every method reads its `pcol` field, the rule of the panel collapse. The method without folds also reads the source of its prior estimator `pe`. The cross-validated methods read its `opti` and `ex` fields, and the combinatorial method reads its `scorer` field.
   - `u`: Sub-portfolio enumeration.
-  - `rd`: Returns data.
+  - `rd`: Returns data, or `nothing` when the solve holds none.
   - `pr`: Prior Result over the whole universe.
   - `fees`: Fees over the whole universe.
   - `wi`: Inner weights, `assets × sub-portfolios`.
@@ -1416,6 +1420,10 @@ function predict_outer_returns(cv::CombinatorialCrossValidation, opt,
     rdo = rebuild_returns_result(rd, paths, u, opt.pcol)
     rdo.X[:, .!solved] .= NaN
     return rdo
+end
+function predict_outer_returns(::Any, ::Any, ::SubPortfolioUniverse, ::Nothing,
+                               ::AbstractPriorResult, ::Option{<:Fees}, ::MatNum, ::VecOpt)
+    return throw(IsNothingError("the outer problem of a meta-optimiser reads the rows of the returns data, and the solve holds none (`rd = nothing`), as a solve on a precomputed prior does. Pass the returns data to `optimise(opt, rd)`."))
 end
 """
     assert_meta_scorer(cv::Option{<:OptCVE_Onl},

@@ -5,7 +5,7 @@ Description = "Investable universe, private API of PortfolioOptimisers.jl: inves
 # Investable universe: private API
 
 ```@docs
-investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator, rd::ReturnsResult, ::Nothing)
+investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator, rd::Option{<:ReturnsResult}, ::Nothing)
 coverage_reduction(opt::AbstractOptimisationEstimator, rd::ReturnsResult)
 expand_investable_weights
 assert_internal_optimiser(::NonFiniteAllocationOptimisationResult)
@@ -16,4 +16,7 @@ PortfolioOptimisers.shared_series_solve
 PortfolioOptimisers.covered_solve
 PortfolioOptimisers.uncovered_window_failure
 PortfolioOptimisers.walk_fallbacks
+PortfolioOptimisers.batch_optimise
+PortfolioOptimisers.assert_returns_data_entry
+PortfolioOptimisers.returns_data_entry_message
 ```

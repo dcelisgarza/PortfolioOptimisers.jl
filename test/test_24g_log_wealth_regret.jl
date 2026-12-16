@@ -942,7 +942,13 @@ be-the-leader's own path length, which is the gap the issue measured.
         @test_throws ArgumentError predict(res,
                                            ReturnsResult(; nx = ["A", "B"], X = X3,
                                                          ts = ts3 .+ Day(1)))
+        # The method that takes data refuses no returns data (#2823).
         @test_throws po.IsNothingError optimise(est, ReturnsResult())
+        @test_throws po.IsNothingError optimise(est, nothing)
+        # With no data the estimator holds no state and no prior, so the read-out passes
+        # `nothing` as the returns data, and the fit refuses it.
+        @test po.batch_from_state(est) === (est, nothing)
+        @test_throws po.IsNothingError optimise(est)
         @test optimise(est, rd3; dims = 2).w ≈ res.w
         # The estimator views its bounds and sets.
         sets = UniverseSets(; dict = Dict("nx" => ["A", "B"]))

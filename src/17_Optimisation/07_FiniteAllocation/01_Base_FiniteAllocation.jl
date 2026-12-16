@@ -1485,6 +1485,11 @@ function port_opt_view(fai::FiniteAllocationInput, i, args...)::FiniteAllocation
                            fees = port_opt_view(lift_fees(fai.fees), i),
                            imsk = isnothing(imsk) ? nothing : imsk[i], wr = nothing))
 end
+# The docstring of `returns_data_entry_message` states this method.
+function returns_data_entry_message(::FiniteAllocationOptimisationEstimator,
+                                    what::AbstractString)
+    return "`optimise(opt, x)` allocates the weights that `x` holds, a `FiniteAllocationInput`, and this `x` is $what. A finite allocation reads no returns data. Allocate the result `res` of an optimiser with `optimise(opt, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."
+end
 export FiniteAllocationInput
 public FiniteAllocationOptimisationEstimator, AbstractCollateralAlgorithm,
        AbstractWeightRedistributionAlgorithm

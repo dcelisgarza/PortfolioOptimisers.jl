@@ -462,4 +462,43 @@ end
         @test v.pe.X == pr6.X[:, [2, 4, 5]]
         @test isa(v.fb, EqualWeighted) && v.subset_size === sr.subset_size
     end
+    @testset "a precomputed prior solves with no returns data (#2823)" begin
+        # `optimise(sr)` passes `nothing` as the returns data. Each subset optimiser that
+        # holds a prior result reads its view, so the solve needs no returns, as the solve
+        # over the returns data gives.
+        pr6 = prior(EmpiricalPrior(), rd6)
+        sr = SubsetResampling(; pe = pr6, opt = InverseVolatility(; pe = pr6),
+                              subset_size = 3, n_subsets = 4, ex = seq, seed = 5)
+        res = optimise(sr)
+        ref = optimise(sr, rd6)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test res.idx == ref.idx && isapprox(res.w, ref.w; rtol = 1e-14)
+        # The method that takes data refuses no returns data, and names `optimise(opt)`.
+        @test_throws r"optimise\(opt\)" optimise(sr, nothing)
+        # A subset optimiser that fits its own prior needs the returns data, and says so.
+        @test_throws PO.IsNothingError optimise(SubsetResampling(; pe = pr6,
+                                                                 opt = InverseVolatility(),
+                                                                 subset_size = 3,
+                                                                 n_subsets = 4, ex = seq))
+        # A subset optimiser that reads the returns matrix of its window refuses the missing
+        # data by name, not with a `MethodError` on `nothing`.
+        for opt in (EqualWeighted(), RandomWeighted(), BestConstantRebalancedPortfolio(),
+                    OnlinePortfolioSelection(),
+                    Blend(; members = [EqualWeighted(), InverseVolatility()]))
+            @test_throws r"this call holds no returns data" optimise(SubsetResampling(;
+                                                                                      pe = pr6,
+                                                                                      opt = opt,
+                                                                                      subset_size = 3,
+                                                                                      n_subsets = 2,
+                                                                                      ex = seq))
+        end
+        # A naive fallback of a head that fails on a prior result refuses the same way.
+        slv0 = Solver(; name = :clarabel0, solver = Clarabel.Optimizer,
+                      settings = Dict("verbose" => false, "max_iter" => 0))
+        @test_throws r"reads the returns matrix `rd.X` of its window" optimise(MeanRisk(;
+                                                                                        opt = JuMPOptimiser(;
+                                                                                                            pe = pr6,
+                                                                                                            slv = slv0),
+                                                                                        fb = EqualWeighted()))
+    end
 end

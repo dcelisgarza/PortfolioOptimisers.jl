@@ -5,5 +5,5 @@ Description = "Near optimal centering (b), public API of PortfolioOptimisers.jl:
 # Near optimal centering (b)
 
 ```@docs
-_optimise(noc::NearOptimalCentering, rd::ReturnsResult = ReturnsResult())
+_optimise(noc::NearOptimalCentering, rd::Option{<:ReturnsResult} = nothing)
 ```

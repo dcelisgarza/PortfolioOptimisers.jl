@@ -11,7 +11,7 @@ SubsetResampling
 factory(sr::SubsetResamplingResult, fb::Option{<:OptE_Opt_FbChain})
 factory(sr::SubsetResampling, w::AbstractVector)
 port_opt_view(sr::SubsetResampling, i, X::MatNum, args...)
-_optimise(sr::SubsetResampling, rd::ReturnsResult)
+_optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult})
 needs_previous_weights(opt::SubsetResampling)
 ```
 
