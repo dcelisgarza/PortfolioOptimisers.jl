@@ -62,8 +62,8 @@ pretty_table(DataFrame("Measure" => ["StandardDeviation", "MAD (LowOrderMoment)"
     [`ConditionalValueatRisk`](@ref). Without `factory`, such a measure gives every observation the
     same weight. The optimisers call `factory` on every measure, and you can call it on any
     measure. [`EntropicValueatRisk`](@ref), [`RelativisticValueatRisk`](@ref) and their drawdown
-    forms solve a subproblem to compute the risk. Before you call one of them outside an
-    optimiser, put a [`Solver`](@ref) in its `slv` field.
+    forms compute the risk from an exact root, so they need no [`Solver`](@ref) outside an
+    optimiser.
 
 !!! note
 

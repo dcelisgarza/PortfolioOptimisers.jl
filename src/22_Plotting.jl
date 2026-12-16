@@ -555,7 +555,6 @@ function plot_clusters end
         w::ArrNum,
         X::MatNum,
         fees::Option{<:Fees} = nothing;
-        slv::Option{<:Slv_VecSlv} = nothing,
         ts::AbstractVector = 1:size(X, 1),
         compound::Bool = false,
         alpha::Number = 0.05,
@@ -564,16 +563,16 @@ function plot_clusters end
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_drawdowns(w, rd::ReturnsResult, fees = nothing; slv, compound, alpha, kappa, rw, strict, kwargs...) -> Plot
-    plot_drawdowns(res::OptimisationResult, rd::ReturnsResult; slv, compound, alpha, kappa, rw, strict, kwargs...) -> Plot
-    plot_drawdowns(pred::PredictionResult; slv, compound, alpha, kappa, rw, kwargs...) -> Plot
-    plot_drawdowns(mpred::MultiPeriodPredictionResult; slv, compound, alpha, kappa, rw, kwargs...) -> Plot
-    plot_drawdowns(ppred::PopulationPredictionResult; slv, compound, alpha, kappa, rw, kwargs...) -> Plot
-    plot_drawdowns(ret::VecNum; ts::AbstractVector, slv, compound, alpha, kappa, rw, kwargs...) -> Plot
+    plot_drawdowns(w, rd::ReturnsResult, fees = nothing; compound, alpha, kappa, rw, strict, kwargs...) -> Plot
+    plot_drawdowns(res::OptimisationResult, rd::ReturnsResult; compound, alpha, kappa, rw, strict, kwargs...) -> Plot
+    plot_drawdowns(pred::PredictionResult; compound, alpha, kappa, rw, kwargs...) -> Plot
+    plot_drawdowns(mpred::MultiPeriodPredictionResult; compound, alpha, kappa, rw, kwargs...) -> Plot
+    plot_drawdowns(ppred::PopulationPredictionResult; compound, alpha, kappa, rw, kwargs...) -> Plot
+    plot_drawdowns(ret::VecNum; ts::AbstractVector, compound, alpha, kappa, rw, kwargs...) -> Plot
 
 Plot the cumulative returns of a portfolio above its drawdown, in two panels that share the time axis.
 
-The upper panel is [`cumulative_returns`](@ref) of the net portfolio returns. The lower panel is their [`drawdowns`](@ref) in percent, with one horizontal line for each of these measures of the returns, negated and in percent: [`AverageDrawdown`](@ref), [`UlcerIndex`](@ref), [`DrawdownatRisk`](@ref), [`ConditionalDrawdownatRisk`](@ref) and [`MaximumDrawdown`](@ref). With `slv`, [`EntropicDrawdownatRisk`](@ref) and [`RelativisticDrawdownatRisk`](@ref) add two more lines. Under `compound` each measure is its relative form, such as [`RelativeMaximumDrawdown`](@ref). A population draws the mean of the return series of its members, which must be of one length, on the time axis of the first member. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The upper panel is [`cumulative_returns`](@ref) of the net portfolio returns. The lower panel is their [`drawdowns`](@ref) in percent, with one horizontal line for each of these measures of the returns, negated and in percent: [`AverageDrawdown`](@ref), [`UlcerIndex`](@ref), [`DrawdownatRisk`](@ref), [`ConditionalDrawdownatRisk`](@ref), [`MaximumDrawdown`](@ref), [`EntropicDrawdownatRisk`](@ref) and [`RelativisticDrawdownatRisk`](@ref). Under `compound` each measure is its relative form, such as [`RelativeMaximumDrawdown`](@ref). A population draws the mean of the return series of its members, which must be of one length, on the time axis of the first member. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 A gap in the returns does not make the figure `NaN`. A prediction arity is finite already, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`.
 
@@ -582,7 +581,6 @@ A gap in the returns does not make the figure `NaN`. A prediction arity is finit
   - `w`: Portfolio weights.
   - `X`: Asset returns matrix (observations × assets).
   - `fees`: Transaction fees, or `nothing`.
-  - `slv`: Solver of the entropic and relativistic lines. `nothing` leaves out the two lines.
   - `ts`: Labels of the time axis. A returns result or a prediction gives its own.
   - `compound`: Compound the returns and use the relative drawdown measures when `true`.
   - `alpha`: Significance level of the drawdown at risk lines.
@@ -595,8 +593,8 @@ A gap in the returns does not make the figure `NaN`. A prediction arity is finit
 
 # Validation
 
-  - `0 < alpha < 1`, else a `DomainError` is raised, whether or not `slv` is given.
-  - `0 < kappa < 1`, else a `DomainError` is raised, whether or not `slv` is given.
+  - `0 < alpha < 1`, else a `DomainError` is raised.
+  - `0 < kappa < 1`, else a `DomainError` is raised.
 
 # Returns
 
@@ -692,7 +690,6 @@ function plot_measures end
         w::ArrNum,
         X::MatNum,
         fees::Option{<:Fees} = nothing;
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Number = 0.05,
         kappa::Number = 0.3,
         rw = nothing,
@@ -701,16 +698,16 @@ function plot_measures end
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_histogram(w, rd::ReturnsResult, fees = nothing; slv, alpha, kappa, rw, points, reference, strict, kwargs...) -> Plot
-    plot_histogram(res::OptimisationResult, rd::ReturnsResult; slv, alpha, kappa, rw, points, reference, strict, kwargs...) -> Plot
-    plot_histogram(pred::PredictionResult; slv, alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(mpred::MultiPeriodPredictionResult; slv, alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(ppred::PopulationPredictionResult; slv, alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(ret::VecNum; slv, alpha, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(w, rd::ReturnsResult, fees = nothing; alpha, kappa, rw, points, reference, strict, kwargs...) -> Plot
+    plot_histogram(res::OptimisationResult, rd::ReturnsResult; alpha, kappa, rw, points, reference, strict, kwargs...) -> Plot
+    plot_histogram(pred::PredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(mpred::MultiPeriodPredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(ppred::PopulationPredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(ret::VecNum; alpha, kappa, rw, points, reference, kwargs...) -> Plot
 
 Plot the histogram of the returns of a portfolio, with a vertical line for each of several statistics and an optional fitted Normal density.
 
-The histogram is normalised to a density. Vertical lines mark, in this order: the mean ``\\bar{r}``, and ``\\bar{r}`` less the standard deviation, less the mean absolute deviation, and less the Gini mean difference; the negated value at risk, conditional value at risk and tail Gini; with `slv`, the negated entropic and relativistic values at risk; and the worst return. A population draws the mean of the return series of its members. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The histogram is normalised to a density. Vertical lines mark, in this order: the mean ``\\bar{r}``, and ``\\bar{r}`` less the standard deviation, less the mean absolute deviation, and less the Gini mean difference; the negated value at risk, conditional value at risk and tail Gini; the negated entropic and relativistic values at risk; and the worst return. A population draws the mean of the return series of its members. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 The figure reads only the finite returns, as [`plot_exposure_distribution`](@ref) does. A return that is `NaN` or infinite is absent: the bins, the mean, the moments, every vertical line and the fitted Normal law read the finite returns, and ``T`` counts them. A walk-forward fold that failed to solve has `NaN` weights, so its returns are absent, and the figure of a [`portfolio_report`](@ref) still draws. A series with no finite return, such as a path whose every fold failed, draws the axes alone, with no bin and no line.
 
@@ -739,7 +736,6 @@ Where:
   - `w`: Portfolio weights.
   - `X`: Asset returns matrix (observations × assets).
   - `fees`: Transaction fees, or `nothing`.
-  - `slv`: Solver of the entropic and relativistic lines. `nothing` leaves out the two lines.
   - `alpha`: Significance level of the tail lines.
   - `kappa`: Deformation parameter of the relativistic line.
   - `rw`: Observation weights of the mean absolute deviation line and of the four value at risk lines (plain, conditional, entropic and relativistic), or `nothing`. The mean, the standard deviation, the Gini mean difference and the tail Gini lines read no weights.
@@ -1244,7 +1240,7 @@ Where:
 
 # Arguments
 
-  - `r`: Risk or return measure, or a vector of them that `sca` combines. A measure can carry its own solver, such as `EntropicValueatRisk(; slv = ...)`.
+  - `r`: Risk or return measure, or a vector of them that `sca` combines.
   - `w`: Portfolio weights.
   - `X`: Asset returns matrix (observations × assets).
   - `fees`: Transaction fees, or `nothing`.
@@ -1696,7 +1692,6 @@ function plot_cokurtosis end
         ts = 1:size(rd.X, 1),
         nx = 1:size(rd.X, 2),
         r::BaseRM_VecBaseRM = Variance(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         compound::Bool = false,
         N::Option{<:Number} = nothing,
         delta::Number = 1e-6,
@@ -1731,7 +1726,6 @@ Each panel takes its own side of the draw and compute rule, and this figure adds
   - `nx`: Asset names.
   - `r`: Risk measure of panel 3, or a vector of them that `sca` combines.
   - `sca`: Scalariser that combines the measures in `r`. It has no effect when `r` is one measure. Pass `res.sca` to match the optimisation.
-  - `slv`: Solver of the entropic and relativistic drawdown lines of panel 4.
   - `compound`: Compound the returns of panels 2 and 4 when `true`.
   - `N`: The count or the share of the bars of panels 1 and 3.
   - `delta`: Finite difference step of panel 3.

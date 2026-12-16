@@ -56,6 +56,19 @@ end
 # A rule of the caller that drops each start that reaches an exact fit.
 struct DropStartExactFit <: POR.AbstractExactFitRule end
 POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
+# A test of the caller that reads a pivot share of at most `sqrt(eps)` as zero.
+struct RootEpsExactFitTest <: POR.AbstractExactFitTest end
+function POR.scatter_factor(::RootEpsExactFitTest, S::AbstractMatrix, ::AbstractMatrix,
+                            ::Integer, ::Any)
+    C = cholesky(Symmetric(S); check = false)
+    tol = sqrt(eps(eltype(S)))
+    ok = issuccess(C) && all(j -> abs2(C.factors[j, j]) > tol * S[j, j], axes(S, 1))
+    return ok ? C : nothing
+end
+function POR.exact_fit_spectrum(::RootEpsExactFitTest, S::AbstractMatrix, ::AbstractMatrix)
+    E = eigen(Symmetric(S))
+    return E.values, E.vectors, sqrt(eps(eltype(S))) * max(last(E.values), 0)
+end
 
 @testset "Robust covariance estimators (#2025)" begin
     @testset "Parity with R" begin
@@ -546,16 +559,20 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         Z = first(POR.mcd_standardise(X, nothing))
         h = POR.mcd_subset_size(nothing, 0.5, 150, 3)
         idx = first(POR.mcd_search(DetMCD(), POR.mcd_sample(nothing, X, nothing), h, 1.0,
-                                   200, nothing))
+                                   200, nothing, PivotShareTest()))
         # The best subset of the search is a fixed point of the C-step.
-        idx1, _, done1 = POR.mcd_csteps(Z, idx, h, false, nothing, 1, nothing)
+        idx1, _, done1 = POR.mcd_csteps(Z, idx, h, false, nothing, 1, nothing,
+                                        PivotShareTest())
         @test idx1 == idx
         @test done1
         # A C-step never raises the determinant.
         start = collect(1:h)
-        _, o0, d0 = POR.mcd_csteps(Z, start, h, false, nothing, 0, nothing)
-        _, o1, d1 = POR.mcd_csteps(Z, start, h, false, nothing, 1, nothing)
-        _, o9, d9 = POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
+        _, o0, d0 = POR.mcd_csteps(Z, start, h, false, nothing, 0, nothing,
+                                   PivotShareTest())
+        _, o1, d1 = POR.mcd_csteps(Z, start, h, false, nothing, 1, nothing,
+                                   PivotShareTest())
+        _, o9, d9 = POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing,
+                                   PivotShareTest())
         @test o9 <= o1 <= o0
         @test (d0, d1, d9) == (false, false, true)
         # A seed makes FastMCD reproducible, and no seed draws from the generator.
@@ -600,7 +617,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                                                                                      n_starts = 10)),
                                           H)
         end
-        @test isnothing(POR.scatter_cholesky([1.0 1.0; 1.0 1.0]))
+        @test isnothing(POR.scatter_cholesky([1.0 1.0; 1.0 1.0], 2))
         C = randn(StableRNG(4), 60, 3)
         C[:, 2] .= 0.7
         for ce in (MinimumCovarianceDeterminant(),
@@ -635,7 +652,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         Z = first(POR.mcd_standardise(X, nothing))
         h = POR.mcd_subset_size(nothing, 0.5, 250, 8)
         starts = POR.mcd_starts(DetMCD(), Z, h, false, nothing)
-        runs = [POR.mcd_csteps(Z, s, h, false, nothing, 1, nothing) for s in starts]
+        runs = [POR.mcd_csteps(Z, s, h, false, nothing, 1, nothing, PivotShareTest())
+                for s in starts]
         raw = @test_logs (:warn, msg) StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 1,
                                                                                 rw = nothing),
                                                    X)
@@ -668,8 +686,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The rule is the default, and `nothing` raises at an exact fit.
         @test MinimumCovarianceDeterminant().exact_fit === DropExactFit()
         raise = MinimumCovarianceDeterminant(; exact_fit = nothing)
-        @test MinimumCovarianceDeterminant(nothing, DetMCD(), DropExactFit(), 200, 0.5,
-                                           nothing,
+        @test MinimumCovarianceDeterminant(nothing, DetMCD(), DropExactFit(),
+                                           PivotShareTest(), 200, 0.5, nothing,
                                            MinimumCovarianceDeterminantSmallSampleCorrection(),
                                            MinimumCovarianceDeterminantReweighting(), 0.975,
                                            nothing).exact_fit === DropExactFit()
@@ -701,22 +719,25 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The steps from a regular start stop at the last subset that is not an exact fit, whose
         # objective is its own log-determinant. The next step is the exact fit.
         start = collect(1:h)
-        idx, obj, done = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit())
+        idx, obj, done = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit(),
+                                        PivotShareTest())
         @test done
         m, S = POR.mcd_subset_fit(Z, idx, false)
         @test idx != start
         @test obj == logdet(cholesky(Symmetric(S)))
         nxt = POR.nearest_positions(POR.squared_distances(Z, m, S), h)
-        @test isnothing(POR.scatter_cholesky(last(POR.mcd_subset_fit(Z, nxt, false))))
-        @test_throws "exact fit" POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
+        @test isnothing(POR.scatter_cholesky(POR.mcd_subset_fit(Z, nxt, false)[2], h))
+        @test_throws "exact fit" POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing,
+                                                PivotShareTest())
         # A rule of the caller gives the start an objective of its own.
-        @test POR.mcd_csteps(Z, start, h, false, nothing, 200, DropStartExactFit()) ==
-              (idx, Inf, true)
+        @test POR.mcd_csteps(Z, start, h, false, nothing, 200, DropStartExactFit(),
+                             PivotShareTest()) == (idx, Inf, true)
         # A start that is an exact fit has no subset to keep.
         zs = findall(iszero, X[:, 4])[1:h]
-        @test POR.mcd_csteps(Z, reverse(zs), h, false, nothing, 200, DropExactFit()) ==
-              (zs, Inf, true)
-        @test_throws "exact fit" POR.mcd_csteps(Z, zs, h, false, nothing, 200, nothing)
+        @test POR.mcd_csteps(Z, reverse(zs), h, false, nothing, 200, DropExactFit(),
+                             PivotShareTest()) == (zs, Inf, true)
+        @test_throws "exact fit" POR.mcd_csteps(Z, zs, h, false, nothing, 200, nothing,
+                                                PivotShareTest())
         # The kept observations of the reweighting step are an exact fit, so the fit keeps the
         # raw fit, whose subset holds days of a return that is not zero.
         r = StatsAPI.fit(drop, X)
@@ -728,8 +749,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test all(iszero, X[.!POR.robust_outliers(nothing, raw.d2, 4, 0.975), 4])
         smp = POR.mcd_sample(nothing, X, nothing)
         zidx = findall(iszero, X[:, 4])
-        @test_throws "hyperplane" POR.mcd_fit(drop, smp, zidx, 1.0, nothing)
-        @test POR.mcd_fit(drop, smp, zidx, 1.0, nothing, DropExactFit(), raw) === raw
+        @test_throws "hyperplane" POR.mcd_fit(drop, smp, zidx, 1.0, 1.0, nothing)
+        @test POR.mcd_fit(drop, smp, zidx, 1.0, 1.0, nothing, DropExactFit(), raw) === raw
         # A shrinkage makes the scatter of such kept observations regular, so the step fits
         # them.
         tiny = MinimumCovarianceDeterminantShrinkage(; intensity = 1e-4)
@@ -744,12 +765,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         bq = MinimumCovarianceDeterminant(; exact_fit = DropExactFit(),
                                           rw = BisquareReweighting())
         @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
-                                                     raw.sigma, false, 0.975, nothing)
+                                                     raw.sigma, false, 0.975, nothing,
+                                                     PivotShareTest())
         # The stop is no failure to converge, so the fit does not warn.
         rb = @test_logs StatsAPI.fit(bq, X)
         @test isposdef(rb.sigma)
-        wfactor(w, mu, fixed) = POR.scatter_cholesky(last(POR.weighted_scatter(X, w, mu,
-                                                                               fixed)))
+        wfactor(w, mu, fixed) = POR.scatter_cholesky(POR.weighted_scatter(X, w, mu, fixed)[2],
+                                                     size(X, 1))
         @test isnothing(wfactor(rb.w, rb.mu, false))
         @test_throws "hyperplane" POR.weighted_shape(X, rb.w, rb.mu, false)
         @test !isnothing(wfactor(raw.w, raw.mu, false))
@@ -794,6 +816,436 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                   cov(MinimumCovarianceDeterminant(; me = me, shr = shr, rw = nothing,
                                                    exact_fit = DropExactFit()), x)
         end
+    end
+    @testset "An exact fit kept as a diagnostic (#2643)" begin
+        keep(; kwargs...) = MinimumCovarianceDeterminant(; exact_fit = KeepExactFit(),
+                                                         kwargs...)
+        # The observations of `r` lie on the hyperplanes of the fit, to the rounding.
+        function on_planes(X, r, rows)
+            hp = r.hyperplane
+            return maximum(abs, X[rows, :] * hp.normal .- transpose(hp.offset))
+        end
+        # The interface of the family.
+        @test POR.exact_fit_objective(KeepExactFit(), -3.5) == -Inf
+        @test POR.exact_fit_objective(KeepExactFit(), Inf) == -Inf
+        @test POR.exact_fit_stop(KeepExactFit(), nothing)
+        @test !POR.exact_fit_stop(KeepExactFit(), cholesky([2.0 0.5; 0.5 1.0]))
+        # On data with no exact fit, the rule changes nothing and does not warn.
+        Xc, = robust_test_sample(StableRNG(7), 150, 3; nbad = 20, shift = 5)
+        rc = @test_logs StatsAPI.fit(keep(), Xc)
+        dc = StatsAPI.fit(MinimumCovarianceDeterminant(), Xc)
+        @test isnothing(rc.hyperplane)
+        @test rc.sigma == dc.sigma
+        @test rc.d2 == dc.d2
+        # The default is unchanged: it drops the exact fit, and its fit has no hyperplane.
+        X = exact_fit_sample(1, 0.6)
+        n, p = size(X)
+        h = POR.mcd_subset_size(nothing, 0.5, n, p)
+        zero4 = iszero.(X[:, 4])
+        d = StatsAPI.fit(MinimumCovarianceDeterminant(), X)
+        @test isnothing(d.hyperplane)
+        @test d.sigma ==
+              StatsAPI.fit(MinimumCovarianceDeterminant(; exact_fit = DropExactFit()), X).sigma
+        # The C-steps keep the exact fit that a step reaches, and a start that is one.
+        Z = first(POR.mcd_standardise(X, nothing))
+        start = collect(1:h)
+        idx, obj, done = POR.mcd_csteps(Z, start, h, false, nothing, 200, KeepExactFit(),
+                                        PivotShareTest())
+        @test (obj, done) == (-Inf, true)
+        @test isnothing(POR.scatter_cholesky(POR.mcd_subset_fit(Z, idx, false)[2], h))
+        prev, = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit(),
+                               PivotShareTest())
+        @test idx != prev
+        zs = findall(zero4)[1:h]
+        @test POR.mcd_csteps(Z, reverse(zs), h, false, nothing, 200, KeepExactFit(),
+                             PivotShareTest()) == (zs, -Inf, true)
+        # The raw exact fit: h days of a zero return of the last asset, on the hyperplane of
+        # the normal e4 and the offset zero.
+        for alg in (DetMCD(), FastMCD(; seed = 1, n_starts = 50))
+            r = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
+                                                                   rw = nothing), X)
+            hp = r.hyperplane
+            sub = r.w .> 0
+            @test count(sub) == h
+            @test all(zero4[sub])
+            @test size(hp.normal) == (p, 1)
+            @test abs.(vec(hp.normal)) ≈ [0, 0, 0, 1] atol = 1e-12
+            @test abs(only(hp.offset)) <= 1e-15
+            @test on_planes(X, r, sub) <= 1e-15
+            @test rank(r.sigma) == p - 1
+            @test r.mu[4] == 0
+            # Each day of a zero return is on the hyperplane, and has the distance in the
+            # pseudo-inverse of the covariance. Every other day is at the distance `Inf`.
+            @test isfinite.(r.d2) == zero4
+            D = X[zero4, :] .- transpose(r.mu)
+            @test r.d2[zero4] ≈ vec(sum((D * pinv(r.sigma)) .* D; dims = 2)) rtol = 1e-8
+            @test r.outlier[.!zero4] == trues(count(!, zero4))
+            @test r.outlier[zero4] ==
+                  (r.d2[zero4] .> quantile(POR.Distributions.Chisq(p - 1), 0.975))
+            # The consistency factor reads the rank `p - 1` of the fit, in the raw fit and in
+            # the reweighting step (#2643).
+            r0 = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
+                                                                    rw = nothing,
+                                                                    ssc = nothing), X)
+            @test r0.sigma ≈ POR.mcd_consistency(p - 1, h / n) * cov(X[r0.w .> 0, :]) rtol = 1e-12
+            @test r.sigma ≈ r0.sigma * POR.mcd_correction(keep().ssc, p, n, 0.5, :raw) rtol = 1e-12
+            w0 = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
+                                                                    ssc = nothing), X)
+            @test w0.sigma ≈ POR.mcd_consistency(p - 1, 0.975) * cov(X[w0.w .> 0, :]) rtol = 1e-12
+            # The reweighting step keeps the days on the hyperplane, whose fit is an exact fit
+            # too.
+            rw = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg), X)
+            @test count(rw.w .> 0) > h
+            @test all(zero4[rw.w .> 0])
+            @test rank(rw.sigma) == p - 1
+            @test on_planes(X, rw, rw.w .> 0) <= 1e-15
+            # Its cut-off reads the rank `p - 1` of the raw fit, as the flags of the raw fit
+            # do: it keeps the days inside the quantile of `p - 1` degrees of freedom. At the
+            # median, some days lie between that quantile and the one of `p`.
+            rh = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
+                                                                    rw = MinimumCovarianceDeterminantReweighting(;
+                                                                                                                 q = 0.5)),
+                                                               X)
+            qk = quantile(POR.Distributions.Chisq(p - 1), 0.5)
+            @test any(qk .< r.d2 .<= quantile(POR.Distributions.Chisq(p), 0.5))
+            @test (rh.w .> 0) == (r.d2 .<= qk)
+            @test (rw.w .> 0) == (r.d2 .<= quantile(POR.Distributions.Chisq(p - 1), 0.975))
+            # The bisquare M-step cannot scale an exact fit to the determinant one, so it
+            # returns the raw exact fit.
+            rb = StatsAPI.fit(keep(; alg = alg, rw = BisquareReweighting()), X)
+            @test rb.sigma == r.sigma
+            @test rb.hyperplane.normal == r.hyperplane.normal
+            @test rb.d2 == r.d2
+        end
+        # A shrinkage of the intensity zero leaves the exact fit singular. Each day off the
+        # hyperplane is at the distance `Inf`, an outlier, and the cut-off of the shrunk fit
+        # reads the finite distances.
+        d2i = [1.0, 2.0, Inf, 1.5, 0.5, 9.0]
+        fin = isfinite.(d2i)
+        oi = POR.robust_outliers(0.0, d2i, 2, 0.9)
+        @test oi[3]
+        @test oi[fin] == POR.robust_outliers(0.0, d2i[fin], 2, 0.9)
+        zshr = MinimumCovarianceDeterminantShrinkage(; intensity = 0)
+        for rw in (nothing, MinimumCovarianceDeterminantReweighting())
+            ce = keep(; shr = zshr, rw = rw)
+            rz = @test_logs (:warn, r"exact fit") match_mode = :any StatsAPI.fit(ce, X)
+            @test size(rz.hyperplane.normal) == (p, 1)
+            @test isfinite.(rz.d2) == zero4
+            @test all(rz.outlier[.!zero4])
+            @test rz.outlier[zero4] ==
+                  POR.robust_outliers(rz.intensity, rz.d2[zero4], p - 1, ce.q)
+        end
+        # Two assets of a zero return on the same days give two hyperplanes. The search first
+        # reaches the exact fit of `h - 1` of these days and one more day, on which the two
+        # assets are proportional, an exact fit on one hyperplane (#2832).
+        X2 = copy(X)
+        X2[zero4, 3] .= 0
+        rs = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; rw = nothing), X2)
+        @test count((rs.w .> 0) .& .!zero4) == 1
+        @test size(rs.hyperplane.normal) == (p, 1)
+        r2 = POR.mcd_fit(keep(; rw = nothing), POR.mcd_sample(nothing, X2, nothing),
+                         findall(zero4), 1.0, 1.0, nothing, KeepExactFit())
+        @test size(r2.hyperplane.normal) == (p, 2)
+        @test r2.hyperplane.normal' * r2.hyperplane.normal ≈ I atol = 1e-12
+        @test norm(r2.hyperplane.normal[1:2, :]) <= 1e-12
+        @test rank(r2.sigma) == p - 2
+        @test POR.exact_fit_rank(r2.hyperplane, p) == p - 2
+        @test POR.exact_fit_rank(nothing, p) == p
+        @test POR.exact_fit_rank(r2.hyperplane, 2) == 1
+        @test on_planes(X2, r2, zero4) <= 1e-15
+        @test isfinite.(r2.d2) == zero4
+        # A fixed centre: the hyperplane goes through it.
+        med = MedianExpectedReturns()
+        rf = StatsAPI.fit(keep(; me = med, rw = nothing), X)
+        @test rf.mu == mean(med, X; dims = 1)[:]
+        @test only(rf.hyperplane.offset) ≈ only(transpose(rf.hyperplane.normal) * rf.mu)
+        @test on_planes(X, rf, rf.w .> 0) <= 1e-15
+        # One variable: the run of `h` zeros has the variance zero, so the rank is zero, and
+        # each day of a zero return is at the distance zero.
+        x = X[:, 4:4]
+        hx = POR.mcd_subset_size(nothing, 0.5, n, 1)
+        r1 = StatsAPI.fit(keep(; rw = nothing, ssc = nothing), x)
+        @test r1.sigma == zeros(1, 1)
+        @test abs.(r1.hyperplane.normal) == ones(1, 1)
+        @test r1.d2 == ifelse.(zero4, 0.0, Inf)
+        @test r1.outlier == .!zero4
+        @test count(r1.w .> 0) == hx
+        # A hyperplane that is no axis, the subset of every observation: `alpha = 1`.
+        rng = StableRNG(3)
+        X3 = randn(rng, 50, 3)
+        X3[:, 3] .= X3[:, 1] .+ 2 .* X3[:, 2]
+        @test_throws "Use `exact_fit = KeepExactFit()`" cov(MinimumCovarianceDeterminant(;
+                                                                                         alpha = 1,
+                                                                                         ssc = nothing),
+                                                            X3)
+        r3 = StatsAPI.fit(keep(; alpha = 1, ssc = nothing, rw = nothing), X3)
+        nrm = vec(r3.hyperplane.normal)
+        @test abs.(nrm) ≈ [1, 2, 1] ./ sqrt(6) rtol = 1e-10
+        @test on_planes(X3, r3, 1:50) <= 1e-12
+        @test all(isfinite, r3.d2)
+        # A raw subset of `h < n` observations that is an exact fit, such as one that holds a
+        # value past the bound of the search, raises under `DropExactFit`, with no claim that it
+        # holds every observation.
+        smp = POR.mcd_sample(nothing, X, nothing)
+        @test_throws "the observations of the raw fit of the MCD lie on a hyperplane" POR.exact_fit_result(DropExactFit(),
+                                                                                                           MinimumCovarianceDeterminant(),
+                                                                                                           smp,
+                                                                                                           findall(zero4)[1:h],
+                                                                                                           1.0,
+                                                                                                           1.0,
+                                                                                                           nothing,
+                                                                                                           nothing)
+        # The fields of the result.
+        @test_throws DimensionMismatch ExactFitHyperplane(; normal = ones(2, 2),
+                                                          offset = [0.0])
+        hp = ExactFitHyperplane(; normal = reshape([0.0, 1.0], 2, 1), offset = [0.0])
+        @test_throws DimensionMismatch RobustCovarianceResult(; mu = [0.0],
+                                                              sigma = ones(1, 1),
+                                                              d2 = [1.0], w = [1.0],
+                                                              outlier = falses(1),
+                                                              hyperplane = hp)
+        @test isnothing(RobustCovarianceResult([0.0], ones(1, 1), [1.0], [1.0], falses(1),
+                                               nothing).hyperplane)
+    end
+    @testset "The fit reads an exact fit as its search does (#2827)" begin
+        # The last asset is 0.1 on 60 % of the days. The mean of `k` copies of 0.1 can differ
+        # from 0.1 in the last bit, which gave its scatter the variance 2e-34, a regular fit.
+        rng = StableRNG(1)
+        X = randn(rng, 100, 4)
+        on = rand(rng, 100) .< 0.6
+        X[on, 4] .= 0.1
+        @test iszero(POR.mcd_subset_fit(X, findall(on), false)[2][4, 4])
+        @test iszero(POR.weighted_scatter(X, float.(on), zeros(4), false)[2][4, 4])
+        @test first(POR.weighted_scatter(X, float.(on), zeros(4), false))[4] == 0.1
+        # The days that the reweighting step keeps are an exact fit, so `DropExactFit` keeps the
+        # raw fit, and `KeepExactFit` returns the exact fit with its hyperplane.
+        raw = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing), X)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(), X)
+        @test r.sigma == raw.sigma
+        @test r.sigma[4, 4] > 1e-5
+        rk = @test_logs (:warn, r"exact fit") match_mode = :any StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                                          exact_fit = KeepExactFit()),
+                                                                             X)
+        @test abs.(vec(rk.hyperplane.normal)) ≈ [0, 0, 0, 1]
+        @test abs.(rk.hyperplane.offset) ≈ [0.1]
+        # One variable, and the bisquare M-step, whose weights end on the days of 0.1.
+        @test cov(MinimumCovarianceDeterminant(), X[:, 4:4])[1] > 1e-5
+        rb = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = BisquareReweighting()), X)
+        @test rb.sigma[4, 4] > 1e-7
+        # Of the 120 days, 65 % lie on a hyperplane. Each subset of `h` days on it is an exact fit
+        # (#2832), so FastMCD returns a regular subset, and the fit reads it as the search does.
+        rng = StableRNG(5)
+        X5 = randn(rng, 120, 4)
+        on5 = rand(rng, 120) .< 0.65
+        X5[on5, 4] .= 0.3 .* X5[on5, 1] .- 1.7 .* X5[on5, 2] .+ 0.05
+        ce5 = MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 2, n_starts = 100))
+        smp = POR.mcd_sample(nothing, X5, nothing)
+        h = POR.mcd_subset_size(nothing, 0.5, 120, 4)
+        c = POR.mcd_consistency(4, h / 120)
+        idx, = POR.mcd_search(ce5.alg, smp, h, c, ce5.iters, DropExactFit(),
+                              PivotShareTest())
+        @test !isnothing(POR.scatter_cholesky(POR.mcd_subset_fit(smp.Z, idx, false)[2], h))
+        @test POR.mcd_fit(ce5, smp, idx, c, h / 120, nothing).w == float.(in(idx).(1:120))
+        @test all(isfinite, StatsAPI.fit(ce5, X5).sigma)
+        # A value past the bound of the search enters the fit with its own value.
+        Xo = randn(StableRNG(9), 80, 3)
+        Xo[5, 1] = 1e6
+        sub = collect(1:50)
+        for (shr, rho) in ((nothing, nothing),
+                           (MinimumCovarianceDeterminantShrinkage(; tgt = ConstantCorrelationTarget(),
+                                                                  intensity = 0.3), 0.3))
+            so = POR.mcd_sample(shr, Xo, nothing)
+            @test so.Y !== so.Z
+            @test so.Y[setdiff(1:80, 5), :] ≈ so.Z[setdiff(1:80, 5), :]
+            ro = POR.mcd_fit(MinimumCovarianceDeterminant(), so, sub, 1.0, 1.0, rho)
+            @test ro.mu ≈ vec(mean(Xo[sub, :]; dims = 1)) rtol = 1e-12
+            ref = isnothing(rho) ? cov(Xo[sub, :]) : 0.7 * cov(Xo[sub, :]) + 0.3 * so.tgt
+            @test ro.sigma ≈ ref rtol = 1e-10
+            @test issymmetric(ro.sigma)
+        end
+        # With no value past the bound, the search and the fit share one matrix.
+        @test smp.Y === smp.Z
+        # A target of `Float64` moves the coordinates of the search to `Float64`, and the fit
+        # in the units of the data keeps the type of the data, with a full and a diagonal root.
+        X32 = Float32.(randn(StableRNG(3), 60, 4))
+        for tgt in (nothing, ConstantCorrelationTarget(), Diagonal(collect(1.0:4.0)))
+            shr = if isnothing(tgt)
+                nothing
+            else
+                MinimumCovarianceDeterminantShrinkage(; tgt = tgt, intensity = 0.2f0)
+            end
+            r32 = StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr), X32)
+            @test eltype(r32.mu) == Float32
+            @test eltype(r32.sigma) == Float32
+            @test issymmetric(r32.sigma)
+            @test r32.sigma ≈
+                  StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr), Float64.(X32)).sigma rtol = 1e-4
+        end
+        # With a target of `Float32`, each test of an exact fit keeps the search in `Float32`.
+        shr32 = MinimumCovarianceDeterminantShrinkage(; tgt = Diagonal(ones(Float32, 4)),
+                                                      intensity = 0.2f0)
+        for test in (PivotShareTest(), DeviationRankTest())
+            r32 = StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr32,
+                                                            exact_fit_test = test), X32)
+            @test eltype(r32.d2) == Float32
+            @test eltype(r32.sigma) == Float32
+        end
+    end
+    @testset "The test of an exact fit covers the rounding of its scatter (#2832)" begin
+        # Of the 120 days, 65 % lie on the hyperplane x4 = 0.3 x1 - 1.7 x2 + 0.05. The pivot
+        # share of the exact fit of `h` of them read 1.3e-15, above the old tolerance `p * eps`,
+        # so the fit returned a correlation of the least eigenvalue 7.1e-16.
+        rng = StableRNG(5)
+        X5 = randn(rng, 120, 4)
+        on5 = rand(rng, 120) .< 0.65
+        X5[on5, 4] .= 0.3 .* X5[on5, 1] .- 1.7 .* X5[on5, 2] .+ 0.05
+        lce(r) = (d = sqrt.(diag(r.sigma));
+                  eigmin(Symmetric(r.sigma ./ (d .* transpose(d)))))
+        fast = FastMCD(; seed = 2, n_starts = 100)
+        r = StatsAPI.fit(MinimumCovarianceDeterminant(; alg = fast), X5)
+        @test lce(r) > 1e-8
+        rd = StatsAPI.fit(MinimumCovarianceDeterminant(; alg = fast,
+                                                       exact_fit_test = DeviationRankTest()),
+                          X5)
+        @test lce(rd) > 1e-8
+        # Each test reads every subset of `h` days on the hyperplane as an exact fit. The old
+        # rule read some of them as regular.
+        Z = POR.mcd_sample(nothing, X5, nothing).Z
+        h = POR.mcd_subset_size(nothing, 0.5, 120, 4)
+        days = findall(on5)
+        old = 0
+        for _ in 1:300
+            idx = sort(sample(rng, days, h; replace = false))
+            _, S, D = POR.mcd_subset_fit(Z, idx, false)
+            @test isnothing(POR.scatter_factor(PivotShareTest(), S, D, h - 1, nothing))
+            @test isnothing(POR.scatter_factor(DeviationRankTest(), S, D, h - 1, nothing))
+            C = cholesky(Symmetric(S); check = false)
+            old += issuccess(C) &&
+                   all(j -> abs2(C.factors[j, j]) > 4 * eps() * S[j, j], 1:4)
+        end
+        @test old > 0
+        # The rank test of the deviations reads a nearly dependent asset as regular, where the
+        # share test of the scatter reads an exact fit, and its factor is the Cholesky factor.
+        Xn = randn(StableRNG(7), 60, 3)
+        Xn[:, 3] .= Xn[:, 1] .+ 1e-9 .* randn(StableRNG(8), 60)
+        _, S, D = POR.mcd_subset_fit(Xn, collect(1:60), false)
+        @test isnothing(POR.scatter_factor(PivotShareTest(), S, D, 59, nothing))
+        Cd = POR.scatter_factor(DeviationRankTest(), S, D, 59, nothing)
+        @test Cd.U' * Cd.U ≈ S rtol = 1e-12
+        @test all(>(0), diag(Cd.U))
+        # With a shrinkage, the rows of the target join the deviations.
+        reg = POR.SubsetShrinkage(0.25, 2.0, Diagonal(ones(3)))
+        Sr = POR.shrink_scatter!(copy(S), reg)
+        @test POR.scatter_factor(DeviationRankTest(), Sr, D, 59, reg).U ≈ cholesky(Sr).U
+        @test POR.scatter_factor(PivotShareTest(), Sr, D, 59, reg).U ≈ cholesky(Sr).U
+        # Fewer rows than assets are an exact fit.
+        @test isnothing(POR.scatter_factor(DeviationRankTest(), D[1:2, :]' * D[1:2, :],
+                                           D[1:2, :], 1, nothing))
+        # The spectrum of the rank test pads the eigenvalues past the rows with zeros.
+        lambda, V, tau = POR.exact_fit_spectrum(DeviationRankTest(), D[1:2, :]' * D[1:2, :],
+                                                D[1:2, :])
+        @test lambda[1] == 0
+        @test issorted(lambda)
+        @test V * Diagonal(lambda) * V' ≈ D[1:2, :]' * D[1:2, :]
+        @test 0 < tau < 1e-20
+        # A test of the caller: the fit reads its factor and its spectrum. It reads an asset
+        # within 1e-6 of another as an exact fit, on the hyperplane x3 = x1, where the default
+        # reads a regular fit.
+        Xm = copy(Xn)
+        Xm[:, 3] .= Xm[:, 1] .+ 1e-6 .* randn(StableRNG(9), 60)
+        rq = @test_logs (:warn, r"exact fit") StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                        exact_fit = KeepExactFit(),
+                                                                                        exact_fit_test = RootEpsExactFitTest(),
+                                                                                        rw = nothing),
+                                                           Xm)
+        @test abs.(vec(rq.hyperplane.normal)) ≈ [1, 0, 1] / sqrt(2) atol = 1e-6
+        @test isnothing(StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                  exact_fit = KeepExactFit(),
+                                                                  rw = nothing), Xm).hyperplane)
+        # On regular data, the two tests give one fit: the search, one variable, a shrinkage and
+        # the bisquare step.
+        Xr = randn(StableRNG(11), 80, 3)
+        for kw in ((;), (; alg = fast), (; rw = BisquareReweighting()),
+                   (; shr = MinimumCovarianceDeterminantShrinkage()))
+            ce = MinimumCovarianceDeterminant(; kw...)
+            cr = MinimumCovarianceDeterminant(; kw..., exact_fit_test = DeviationRankTest())
+            ra, rr = StatsAPI.fit(ce, Xr), StatsAPI.fit(cr, Xr)
+            @test rr.w ≈ ra.w rtol = 1e-12
+            @test rr.sigma ≈ ra.sigma rtol = 1e-10
+            @test StatsAPI.fit(cr, Xr[:, 1:1]).sigma ≈ StatsAPI.fit(ce, Xr[:, 1:1]).sigma rtol = 1e-10
+        end
+        # The exact fit of the rank test has the hyperplane of the share test.
+        keep(test) = MinimumCovarianceDeterminant(; exact_fit = KeepExactFit(),
+                                                  exact_fit_test = test)
+        ka = @test_logs (:warn, r"exact fit") match_mode = :any StatsAPI.fit(keep(PivotShareTest()),
+                                                                             X5)
+        kr = @test_logs (:warn, r"exact fit") match_mode = :any StatsAPI.fit(keep(DeviationRankTest()),
+                                                                             X5)
+        @test abs.(kr.hyperplane.normal) ≈ abs.(ka.hyperplane.normal)
+        @test isfinite.(kr.d2) == isfinite.(ka.d2) == on5
+    end
+    @testset "The M-step of the bisquare reweighting reads the test of an exact fit" begin
+        # An asset within 8e-8 of another on 400 days. The least pivot share of the raw
+        # covariance, 34 eps, is above the rounding of its formation from the h = 202 rows,
+        # about sqrt(h) eps, and below the tolerance of the share test, (h + p) eps = 205 eps.
+        # The M-step read the raw covariance and each iterate at the share test, and raised.
+        # Measured on 20 draws at this offset: the least computed share was 13 eps, at most
+        # 9 eps from the exact share of the subset, and the share test raised on each draw.
+        # On this draw the M-step runs down to the offset 4.5e-8, and the share test raises
+        # up to 1.4e-7.
+        Xb = randn(StableRNG(9), 400, 3)
+        Xb[:, 3] .= Xb[:, 1] .+ 8e-8 .* randn(StableRNG(1009), 400)
+        ce = MinimumCovarianceDeterminant(; exact_fit_test = DeviationRankTest(),
+                                          rw = BisquareReweighting())
+        rb = StatsAPI.fit(ce, Xb)
+        @test isnothing(rb.hyperplane)
+        @test all(isfinite, rb.d2)
+        @test count(>(0), rb.w) > 350
+        # The fit of the M-step is its own fixed point: its weights give its location.
+        @test rb.mu ≈ vec(sum(rb.w .* Xb; dims = 1)) / sum(rb.w) rtol = 1e-6
+        # The share test reads every day as on the hyperplane x3 = x1, and the search raises.
+        @test_throws SingularFitError StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                rw = BisquareReweighting()),
+                                                   Xb)
+    end
+    @testset "The hyperplanes of an exact fit far from zero" begin
+        # Two hyperplanes, x3 = x1 + 1000 and x4 = x2 + 1000, of exact data near 1000 and
+        # 2000: each value is a multiple of 2^-40, so each sum is exact. The rounding of the
+        # location, about 1e-13, was a shift of the deviations. The rank test read it as a
+        # share above its tolerance, and found one hyperplane.
+        rng = StableRNG(1)
+        Xf = round.((1000 .+ randn(rng, 100, 4)) .* 2.0^40) ./ 2.0^40
+        onf = rand(rng, 100) .< 0.7
+        Xf[:, 3:4] .+= 1000
+        Xf[onf, 3] .= Xf[onf, 1] .+ 1000
+        Xf[onf, 4] .= Xf[onf, 2] .+ 1000
+        idx = findall(onf)
+        smp = POR.mcd_sample(nothing, Xf, nothing)
+        for test in (PivotShareTest(), DeviationRankTest())
+            ce = MinimumCovarianceDeterminant(; exact_fit = KeepExactFit(),
+                                              exact_fit_test = test, rw = nothing)
+            r = POR.exact_fit_result(KeepExactFit(), ce, smp, idx, 1.0, 0.5, nothing,
+                                     nothing)
+            @test size(r.hyperplane.normal, 2) == 2
+            @test r.mu ≈ vec(mean(Xf[idx, :]; dims = 1)) rtol = 1e-15
+            @test all(isfinite, r.d2[idx])
+            @test maximum(abs, Xf[idx, :] * r.hyperplane.normal .- r.hyperplane.offset') <
+                  1e-10
+        end
+        # With a fixed centre, the origin is the centre.
+        o, m, S, D = POR.mcd_fit_frame(Xf, idx, fill(1500.0, 4))
+        @test o == fill(1500.0, 4)
+        @test iszero(m)
+        @test S ≈ D' * D / length(idx)
+    end
+    @testset "The intensity of a fit gives its factor and its shrinkage" begin
+        # With no shrinkage, the scatter of the fit is `c` times the scatter of the search.
+        @test POR.mcd_fit_scale(nothing, 1.5, nothing) === (1.5, 1.5)
+        # With a shrinkage, the blend holds the factor, with the target in the units of the data.
+        T = Diagonal([2.0, 3.0])
+        f, reg = POR.mcd_fit_scale(0.25, 1.5, T)
+        @test f === 1.0
+        @test (reg.rho, reg.c, reg.tgt) === (0.25, 1.5, T)
     end
     @testset "Outliers of any size" begin
         # A bad tick can be many orders of magnitude larger than a return.
@@ -946,7 +1398,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         d2 = POR.squared_distances(X, mu, V)
         pos = trues(20)
         pos[3] = false
-        C = POR.scatter_cholesky(V)
+        C = POR.scatter_cholesky(V, 20)
         wt = ones(20)
         step = POR.spatial_median_step(X, mu, C, d2, wt, pos)
         a = ifelse.(pos, wt ./ sqrt.(d2), 0.0)
@@ -978,7 +1430,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         end
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
         @test POR.show_fields(MinimumCovarianceDeterminant()) ==
-              (:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)
+              (:me, :alg, :exact_fit, :exact_fit_test, :iters, :alpha, :shr, :ssc, :rw, :q)
         @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :iters, :w, :q)
         w = eweights(1:200, 0.05)
         @test POR.factory(MinimumCovarianceDeterminant(; me = MedianExpectedReturns()),

@@ -13,8 +13,13 @@ PortfolioOptimisers.mcd_sample
 PortfolioOptimisers.mcd_pilot
 PortfolioOptimisers.subset_shrinkage
 PortfolioOptimisers.pooled_intensity
+PortfolioOptimisers.mcd_fit_scale
+PortfolioOptimisers.mcd_units
+PortfolioOptimisers.exact_fit_result
+PortfolioOptimisers.exact_fit_rank
 PortfolioOptimisers.leave_one_out!
 PortfolioOptimisers.mcd_fit_rows
+PortfolioOptimisers.mcd_fit_frame
 PortfolioOptimisers.mcd_reweight_message
 ```
 

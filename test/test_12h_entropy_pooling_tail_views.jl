@@ -114,8 +114,7 @@ end
 @testset "ep_evar matches the EVaR risk measure" begin
     for j in (1, 5, 20)
         @test isapprox(PO.ep_evar(-rd.X[:, j], ep_w0, ep_a).evar,
-                       EntropicValueatRisk(; slv = slv, alpha = ep_a)(rd.X[:, j]),
-                       rtol = 1e-5)
+                       EntropicValueatRisk(; alpha = ep_a)(rd.X[:, j]), rtol = 1e-5)
     end
     # The dual variable it returns is the one that attains the value.
     res = PO.ep_evar(-rd.X[:, 1], ep_w0, ep_a)
@@ -126,8 +125,7 @@ end
     # Non-uniform prior weights.
     wv = StatsBase.pweights(LinearAlgebra.normalize(range(0.5, 1.5; length = T), 1))
     @test isapprox(PO.ep_evar(-rd.X[:, 1], wv, ep_a).evar,
-                   EntropicValueatRisk(; slv = slv, alpha = ep_a, w = wv)(rd.X[:, 1]),
-                   rtol = 1e-5)
+                   EntropicValueatRisk(; alpha = ep_a, w = wv)(rd.X[:, 1]), rtol = 1e-5)
 end
 
 @testset "CVaR views, linear formulation" begin
@@ -198,15 +196,13 @@ end
     # with the conic risk measure a solver answers.
     for j in (1, 5, 20)
         @test isapprox(PO.ep_rlvar(-rd.X[:, j], ep_w0, ep_a, ep_k).rlvar,
-                       RelativisticValueatRisk(; slv = slv, alpha = ep_a, kappa = ep_k)(rd.X[:,
-                                                                                             j]),
+                       RelativisticValueatRisk(; alpha = ep_a, kappa = ep_k)(rd.X[:, j]),
                        rtol = 1e-5)
     end
     # Several deformation parameters and significance levels.
     for a in (0.01, 0.05, 0.1), k in (0.1, 0.3, 0.6)
         @test isapprox(PO.ep_rlvar(-rd.X[:, 1], ep_w0, a, k).rlvar,
-                       RelativisticValueatRisk(; slv = slv, alpha = a, kappa = k)(rd.X[:,
-                                                                                       1]),
+                       RelativisticValueatRisk(; alpha = a, kappa = k)(rd.X[:, 1]),
                        rtol = 1e-5)
     end
     # The primal pair it returns is the one that attains the value.
@@ -225,13 +221,13 @@ end
     # EVaR: they are normalised to sum to one and enter as `T * w`.
     wv = StatsBase.pweights(LinearAlgebra.normalize(range(0.5, 1.5; length = T), 1))
     @test isapprox(PO.ep_rlvar(-rd.X[:, 1], wv, ep_a, ep_k).rlvar,
-                   RelativisticValueatRisk(; slv = slv, alpha = ep_a, kappa = ep_k, w = wv)(rd.X[:,
-                                                                                                 1]),
+                   RelativisticValueatRisk(; alpha = ep_a, kappa = ep_k, w = wv)(rd.X[:, 1]),
                    rtol = 1e-5)
     # Uniform weights passed explicitly reproduce the unweighted answer.
     @test isapprox(PO.ep_rlvar(-rd.X[:, 1], ep_w0, ep_a, ep_k).rlvar,
-                   RelativisticValueatRisk(; slv = slv, alpha = ep_a, kappa = ep_k,
-                                           w = ep_w0)(rd.X[:, 1]), rtol = 1e-5)
+                   RelativisticValueatRisk(; alpha = ep_a, kappa = ep_k, w = ep_w0)(rd.X[:,
+                                                                                         1]),
+                   rtol = 1e-5)
 end
 
 @testset "ep_rlvar_tail is the minimum of the two power cones" begin

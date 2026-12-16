@@ -745,12 +745,13 @@ function s_start_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetP
     end
 end
 """
-    srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number, q::Number)
+    srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number, q::Number,
+             C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(sigma, size(X, 1)))
         -> RobustCovarianceResult
 
 Builds the fit of an S or MM estimate from its location and its covariance.
 
-The weight of an observation is [`srho_weight`](@ref) at its squared distance in the metric of `sigma`, from [`squared_distances`](@ref). The covariance of the fit is `sigma` times the factor of [`s_consistency`](@ref), and the squared distances of the fit are in its metric. The flag of an observation is the one of [`robust_outliers`](@ref) at `q`.
+The weight of an observation is [`srho_weight`](@ref) at its squared distance in the metric of `sigma`, from [`squared_distances`](@ref). A caller that has the factorisation of `sigma` passes it. The covariance of the fit is `sigma` times the factor of [`s_consistency`](@ref), and the squared distances of the fit are in its metric. The flag of an observation is the one of [`robust_outliers`](@ref) at `q`.
 
 # Arguments
 
@@ -760,6 +761,11 @@ The weight of an observation is [`srho_weight`](@ref) at its squared distance in
   - `sigma`: The covariance, the scale times the shape, before the consistency factor.
   - `k`: The tuning constant of the rho function.
   - `q`: The probability of the cut-off of the outliers.
+  - `C`: The Cholesky factorisation of `sigma`, or `nothing` when `sigma` is singular.
+
+# Validation
+
+  - `sigma` is positive definite, and `C` is not `nothing`. Otherwise, the function raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref).
 
 # Returns
 
@@ -771,9 +777,10 @@ The weight of an observation is [`srho_weight`](@ref) at its squared distance in
   - [`MMCovariance`](@ref)
 """
 function srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number,
-                  q::Number)
+                  q::Number,
+                  C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(sigma, size(X, 1)))
     p = length(mu)
-    d2 = squared_distances(X, mu, sigma)
+    d2 = squared_distances(X, mu, sigma, C)
     w = srho_weight.(Ref(rho), d2, k)
     f = s_consistency(rho, d2, p)
     d2 ./= f
@@ -916,7 +923,7 @@ end
 
 Draws one start of [`FastS`](@ref).
 
-The function draws ``p + 1`` observations with no repetition. While their covariance matrix is singular, it adds one more observation that it draws from the rest, as [`fastmcd_random_start`](@ref) does. The start is the location and the scatter of the drawn observations, from [`mcd_fit_rows`](@ref).
+The function draws ``p + 1`` observations with no repetition. While [`scatter_cholesky`](@ref) reads their covariance matrix as singular, it adds one more observation that it draws from the rest, as [`fastmcd_random_start`](@ref) does. It reads the matrix at the `n` observations of `X`, the tolerance of [`s_isteps`](@ref). The start is the location and the scatter of the drawn observations, from [`mcd_fit_rows`](@ref).
 
 # Arguments
 
@@ -937,7 +944,8 @@ function fasts_random_start(rng::Random.AbstractRNG, X::MatNum, centre::Option{<
     n, p = size(X)
     idx = StatsBase.sample(rng, 1:n, min(p + 1, n); replace = false)
     mu, S = mcd_fit_rows(X, idx, centre)
-    while length(idx) < n && isnothing(scatter_cholesky(S))
+    # The tolerance of the I-steps, which read the start as the scatter of the `n` observations.
+    while length(idx) < n && isnothing(scatter_cholesky(S, n))
         push!(idx, rand(rng, setdiff(1:n, idx)))
         mu, S = mcd_fit_rows(X, idx, centre)
     end
@@ -1055,7 +1063,8 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
 function s_isteps(rho::AbstractSRho, X::MatNum, mu::VecNum, S::MatNum, fixed::Bool,
                   k::Number, b::Number, maxsteps::Integer, scale_iters::Integer,
                   degenerate::Option{<:AbstractDegenerateStartRule})
-    V = unit_determinant!(copy(S))
+    V = copy(S)
+    unit_determinant!(V, scatter_cholesky(V, size(X, 1)))
     t = squared_distances(X, mu, V)
     s, sdone = m_scale(rho, t, k, b, Statistics.median(t), scale_iters)
     tol = sqrt(eps(real(eltype(V))))
@@ -1139,7 +1148,8 @@ function s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Num
     a = one(s) / 2
     while true
         mua = mu + a * (mun - mu)
-        Va = unit_determinant!((1 - a) * V + a * Vn)
+        Va = (1 - a) * V + a * Vn
+        unit_determinant!(Va, scatter_cholesky(Va, size(X, 1)))
         if shape_converged(mu, V, mua, Va, s, tol)
             return nothing
         end
@@ -1152,11 +1162,12 @@ function s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Num
     end
 end
 """
-    shape_converged(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, s::Number, tol::Number) -> Bool
+    shape_converged(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, s::Number, tol::Number,
+                    C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(V, 1)) -> Bool
 
 Returns whether a step of a fixed point moved the location and the shape by less than `tol`.
 
-The relative change of the shape is in the Frobenius norm. The change of the location is its distance in the metric of the old scatter ``s \\mathbf{V}``, so the test does not change when the data are multiplied by a constant.
+The relative change of the shape is in the Frobenius norm. The change of the location is its distance in the metric of the old scatter ``s \\mathbf{V}``, so the test does not change when the data are multiplied by a constant. A caller that has the factorisation of `V` passes it.
 
 # Arguments
 
@@ -1164,6 +1175,7 @@ The relative change of the shape is in the Frobenius norm. The change of the loc
   - `mun`, `Vn`: The new location and shape.
   - `s`: The scale of the shape, so that ``s \\mathbf{V}`` is the scatter.
   - `tol`: The tolerance.
+  - `C`: The Cholesky factorisation of `V`, or `nothing` when `V` is singular.
 
 # Returns
 
@@ -1176,9 +1188,10 @@ The relative change of the shape is in the Frobenius norm. The change of the loc
   - [`tyler_steps`](@ref)
 """
 function shape_converged(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, s::Number,
-                         tol::Number)
+                         tol::Number,
+                         C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(V, 1))
     return LinearAlgebra.norm(Vn - V) <= tol * LinearAlgebra.norm(V) &&
-           only(squared_distances(transpose(mun), mu, V)) <= abs2(tol) * s
+           only(squared_distances(transpose(mun), mu, V, C)) <= abs2(tol) * s
 end
 """
     weighted_shape(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum}
@@ -1205,14 +1218,16 @@ With a fixed centre, the location stays at `mu`, and the scatter is about `mu`. 
 """
 function weighted_shape(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
     mun, S = weighted_scatter(X, w, mu, fixed)
-    return mun, unit_determinant!(S)
+    return mun, unit_determinant!(S, scatter_cholesky(S, size(X, 1)))
 end
 """
-    weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum}
+    weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum, MatNum}
 
-Returns the weighted mean of the observations and their weighted scatter about it, the sum of the weighted outer products of the deviations.
+Returns the weighted mean of the observations, their weighted scatter about it, and the rows of the scatter.
 
-With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
+The scatter is the sum of the weighted outer products of the deviations. With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
+
+With no fixed centre, the function subtracts the observation of the largest weight from each one before it takes the weighted mean. A column that is constant on the observations of positive weight is then zero on them. Its scatter is zero, an exact fit that [`scatter_cholesky`](@ref) reads. The weighted mean of equal values can differ from the value in the last bit. Without the subtraction, the scatter of such a column is the square of that rounding.
 
 # Arguments
 
@@ -1223,34 +1238,41 @@ With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
 
 # Returns
 
-  - `(mu, S)`: The location and the scatter.
+  - `(mu, S, D)`: The location, the scatter, and its rows: the deviations times the root of their weights, so `S = D' * D`.
 
 # Related
 
   - [`weighted_shape`](@ref)
   - [`bisquare_mstep`](@ref)
+  - [`mcd_subset_fit`](@ref)
 """
 function weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
-    mun = fixed ? mu : vec(transpose(X) * w) / sum(w)
-    D = X .- transpose(mun)
-    A = sqrt.(w) .* D
-    return mun, transpose(A) * A
+    if fixed
+        A = sqrt.(w) .* (X .- transpose(mu))
+        return mu, transpose(A) * A, A
+    end
+    r = argmax(w)
+    D = X .- view(X, r:r, :)
+    a = transpose(D) * w / sum(w)
+    D .-= transpose(a)
+    D .*= sqrt.(w)
+    return view(X, r, :) .+ a, transpose(D) * D, D
 end
 """
-    unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S)) -> MatNum
+    unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky}) -> MatNum
 
 Scales a scatter matrix in place to the determinant one.
 
-The function reads the determinant from the Cholesky factorisation `C` of `S`, from [`scatter_cholesky`](@ref). A caller that has the factorisation then does not compute it again.
+The function reads the determinant from the Cholesky factorisation `C` of `S`. The caller computes it with [`scatter_cholesky`](@ref), or has it from its own test of an exact fit.
 
 # Arguments
 
   - `S`: The scatter matrix.
-  - `C`: The Cholesky factorisation of `S`, or `nothing` when `S` is singular.
+  - `C`: The Cholesky factorisation of `S`, or `nothing` when `S` is singular. A factorisation with `check = false` that failed reads as singular.
 
 # Validation
 
-  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref) that states that the weighted observations lie on a hyperplane.
+  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is a factorisation that succeeded. Otherwise, `C` is `nothing` or failed, and the function raises a [`SingularFitError`](@ref) that states that the weighted observations lie on a hyperplane.
 
 # Returns
 
@@ -1260,9 +1282,8 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`, f
 
   - [`weighted_shape`](@ref)
 """
-function unit_determinant!(S::MatNum,
-                           C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S))
-    @argcheck(!isnothing(C),
+function unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky})
+    @argcheck(!isnothing(C) && LinearAlgebra.issuccess(C),
               SingularFitError("the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))
     S ./= exp(LinearAlgebra.logdet(C) / size(S, 1))
     return S

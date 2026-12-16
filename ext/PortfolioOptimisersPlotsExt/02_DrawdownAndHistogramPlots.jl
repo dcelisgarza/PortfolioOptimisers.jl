@@ -9,22 +9,20 @@ function PortfolioOptimisers.plot_drawdowns(w::ArrNum, rd::ReturnsResult,
     return PortfolioOptimisers.plot_drawdowns(ret; ts = ts, kwargs...)
 end
 function PortfolioOptimisers.plot_drawdowns(res::OptimisationResult, rd::ReturnsResult;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
                                             compound::Bool = false, alpha::Number = 0.05,
                                             kappa::Number = 0.3, rw = nothing, kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
-    return PortfolioOptimisers.plot_drawdowns(w, rd, fees; slv = slv, compound = compound,
+    return PortfolioOptimisers.plot_drawdowns(w, rd, fees; compound = compound,
                                               alpha = alpha, kappa = kappa, rw = rw,
                                               kwargs...)
 end
-function PortfolioOptimisers.plot_drawdowns(pred::PredictionResult;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
-                                            compound::Bool = false, alpha::Number = 0.05,
-                                            kappa::Number = 0.3, rw = nothing, kwargs...)
+function PortfolioOptimisers.plot_drawdowns(pred::PredictionResult; compound::Bool = false,
+                                            alpha::Number = 0.05, kappa::Number = 0.3,
+                                            rw = nothing, kwargs...)
     rd = pred.rd
     ret = isa(rd.X, VecVecNum) ? first(rd.X) : rd.X
     ts = isnothing(rd.ts) ? (1:length(ret)) : rd.ts
-    return PortfolioOptimisers.plot_drawdowns(ret; slv = slv, ts = ts, compound = compound,
+    return PortfolioOptimisers.plot_drawdowns(ret; ts = ts, compound = compound,
                                               alpha = alpha, kappa = kappa, rw = rw,
                                               kwargs...)
 end
@@ -36,25 +34,23 @@ function PortfolioOptimisers.plot_histogram(w::ArrNum, rd::ReturnsResult,
     return PortfolioOptimisers.plot_histogram(ret; kwargs...)
 end
 function PortfolioOptimisers.plot_histogram(res::OptimisationResult, rd::ReturnsResult;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
                                             alpha::Number = 0.05, kappa::Number = 0.3,
                                             rw = nothing, points::Integer = 0,
                                             reference::Bool = true, kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
-    return PortfolioOptimisers.plot_histogram(w, rd, fees; slv = slv, alpha = alpha,
-                                              kappa = kappa, rw = rw, points = points,
-                                              reference = reference, kwargs...)
-end
-function PortfolioOptimisers.plot_histogram(pred::PredictionResult;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
-                                            alpha::Number = 0.05, kappa::Number = 0.3,
-                                            rw = nothing, points::Integer = 0,
-                                            reference::Bool = true, kwargs...)
-    rd = pred.rd
-    ret = isa(rd.X, VecVecNum) ? first(rd.X) : rd.X
-    return PortfolioOptimisers.plot_histogram(ret; slv = slv, alpha = alpha, kappa = kappa,
+    return PortfolioOptimisers.plot_histogram(w, rd, fees; alpha = alpha, kappa = kappa,
                                               rw = rw, points = points,
                                               reference = reference, kwargs...)
+end
+function PortfolioOptimisers.plot_histogram(pred::PredictionResult; alpha::Number = 0.05,
+                                            kappa::Number = 0.3, rw = nothing,
+                                            points::Integer = 0, reference::Bool = true,
+                                            kwargs...)
+    rd = pred.rd
+    ret = isa(rd.X, VecVecNum) ? first(rd.X) : rd.X
+    return PortfolioOptimisers.plot_histogram(ret; alpha = alpha, kappa = kappa, rw = rw,
+                                              points = points, reference = reference,
+                                              kwargs...)
 end
 ## ────────────────────────────────────────────────────────────────────────────
 ## Drawdowns
@@ -67,11 +63,9 @@ function PortfolioOptimisers.plot_drawdowns(w::ArrNum, X::MatNum,
     ret = calc_net_returns(w, filter_held_gaps(w, X, strict), fees)
     return PortfolioOptimisers.plot_drawdowns(ret; ts = ts, kwargs...)
 end
-function PortfolioOptimisers.plot_drawdowns(ret::VecNum;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
-                                            ts::AbstractVector, compound::Bool = false,
-                                            alpha::Number = 0.05, kappa::Number = 0.3,
-                                            rw = nothing, kwargs...)
+function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
+                                            compound::Bool = false, alpha::Number = 0.05,
+                                            kappa::Number = 0.3, rw = nothing, kwargs...)
     if !(zero(alpha) < alpha < one(alpha))
         throw(DomainError(alpha, "alpha must satisfy 0 < alpha < 1"))
     end
@@ -101,21 +95,16 @@ end
 
     risks = copy(base_risks)
     labels = copy(base_labels)
-    if !isnothing(slv)
-        if !compound
-            push!(risks, 100 * -EntropicDrawdownatRisk(; slv = slv, alpha = alpha)(ret),
-                  100 *
-                  -RelativisticDrawdownatRisk(; slv = slv, alpha = alpha, kappa = kappa)(ret))
-        else
-            push!(risks,
-                  100 * -RelativeEntropicDrawdownatRisk(; slv = slv, alpha = alpha)(ret),
-                  100 *
-                  -RelativeRelativisticDrawdownatRisk(; slv = slv, alpha = alpha,
-                                                      kappa = kappa)(ret))
-        end
-        push!(labels, "$(conf)% EDaR: $(round(risks[6]; digits=2))%",
-              "$(conf)% RLDaR ($(round(kappa; digits=2))): $(round(risks[7]; digits=2))%")
+    if !compound
+        push!(risks, 100 * -EntropicDrawdownatRisk(; alpha = alpha)(ret),
+              100 * -RelativisticDrawdownatRisk(; alpha = alpha, kappa = kappa)(ret))
+    else
+        push!(risks, 100 * -RelativeEntropicDrawdownatRisk(; alpha = alpha)(ret),
+              100 *
+              -RelativeRelativisticDrawdownatRisk(; alpha = alpha, kappa = kappa)(ret))
     end
+    push!(labels, "$(conf)% EDaR: $(round(risks[6]; digits=2))%",
+          "$(conf)% RLDaR ($(round(kappa; digits=2))): $(round(risks[7]; digits=2))%")
 
     theme_cols = palette(:Dark2_5, length(labels) + 1)
     dd_label = "$(compound ? "Compounded" : "Uncompounded") Drawdown"
@@ -143,11 +132,10 @@ function PortfolioOptimisers.plot_histogram(w::ArrNum, X::MatNum,
     ret = calc_net_returns(w, filter_held_gaps(w, X, strict), fees)
     return PortfolioOptimisers.plot_histogram(ret; kwargs...)
 end
-function PortfolioOptimisers.plot_histogram(ret::VecNum;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
-                                            alpha::Number = 0.05, kappa::Number = 0.3,
-                                            rw = nothing, points::Integer = 0,
-                                            reference::Bool = true, kwargs...)
+function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
+                                            kappa::Number = 0.3, rw = nothing,
+                                            points::Integer = 0, reference::Bool = true,
+                                            kwargs...)
     if !(zero(alpha) < alpha < one(alpha))
         throw(DomainError(alpha, "alpha must satisfy 0 < alpha < 1"))
     end
@@ -192,12 +180,10 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum;
 
     risks = copy(base_risks)
     risk_labels = copy(base_labels)
-    if !isnothing(slv)
-        push!(risks, -EntropicValueatRisk(; w = rw, slv = slv, alpha = alpha)(ret),
-              -RelativisticValueatRisk(; w = rw, slv = slv, alpha = alpha, kappa = kappa)(ret))
-        push!(risk_labels, "$(conf)% EVaR: $(round(100*risks[8]; digits=2))%",
-              "$(conf)% RLVaR ($(round(kappa; digits=2))): $(round(100*risks[9]; digits=2))%")
-    end
+    push!(risks, -EntropicValueatRisk(; w = rw, alpha = alpha)(ret),
+          -RelativisticValueatRisk(; w = rw, alpha = alpha, kappa = kappa)(ret))
+    push!(risk_labels, "$(conf)% EVaR: $(round(100*risks[8]; digits=2))%",
+          "$(conf)% RLVaR ($(round(kappa; digits=2))): $(round(100*risks[9]; digits=2))%")
     push!(risks, mir)
     push!(risk_labels, "Worst: $(round(100*mir; digits=2))%")
 
@@ -220,33 +206,30 @@ end
 ## ────────────────────────────────────────────────────────────────────────────
 
 function PortfolioOptimisers.plot_drawdowns(pred::MultiPeriodPredictionResult;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
                                             compound::Bool = false, alpha::Number = 0.05,
                                             kappa::Number = 0.3, rw = nothing, kwargs...)
     mrd = pred.mrd
     ret = isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
     ts = isnothing(mrd.ts) ? (1:length(ret)) : mrd.ts
-    return PortfolioOptimisers.plot_drawdowns(ret; slv = slv, ts = ts, compound = compound,
+    return PortfolioOptimisers.plot_drawdowns(ret; ts = ts, compound = compound,
                                               alpha = alpha, kappa = kappa, rw = rw,
                                               kwargs...)
 end
 function PortfolioOptimisers.plot_histogram(pred::MultiPeriodPredictionResult;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
                                             alpha::Number = 0.05, kappa::Number = 0.3,
                                             rw = nothing, points::Integer = 0,
                                             reference::Bool = true, kwargs...)
     mrd = pred.mrd
     ret = isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
-    return PortfolioOptimisers.plot_histogram(ret; slv = slv, alpha = alpha, kappa = kappa,
-                                              rw = rw, points = points,
-                                              reference = reference, kwargs...)
+    return PortfolioOptimisers.plot_histogram(ret; alpha = alpha, kappa = kappa, rw = rw,
+                                              points = points, reference = reference,
+                                              kwargs...)
 end
 ## ────────────────────────────────────────────────────────────────────────────
 ## PopulationPredictionResult: drawdowns, histogram, rolling measure
 ## ────────────────────────────────────────────────────────────────────────────
 
 function PortfolioOptimisers.plot_drawdowns(ppred::PopulationPredictionResult;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
                                             compound::Bool = false, alpha::Number = 0.05,
                                             kappa::Number = 0.3, rw = nothing, kwargs...)
     members = ppred.pred
@@ -257,12 +240,11 @@ function PortfolioOptimisers.plot_drawdowns(ppred::PopulationPredictionResult;
     avg_ret = vec(mean(hcat(rets...); dims = 2))
     first_mrd = isa(members[1], PredictionResult) ? members[1].rd : members[1].mrd
     ts = isnothing(first_mrd.ts) ? (1:length(avg_ret)) : first_mrd.ts
-    return PortfolioOptimisers.plot_drawdowns(avg_ret; slv = slv, ts = ts,
-                                              compound = compound, alpha = alpha,
-                                              kappa = kappa, rw = rw, kwargs...)
+    return PortfolioOptimisers.plot_drawdowns(avg_ret; ts = ts, compound = compound,
+                                              alpha = alpha, kappa = kappa, rw = rw,
+                                              kwargs...)
 end
 function PortfolioOptimisers.plot_histogram(ppred::PopulationPredictionResult;
-                                            slv::Option{<:Slv_VecSlv} = nothing,
                                             alpha::Number = 0.05, kappa::Number = 0.3,
                                             rw = nothing, points::Integer = 0,
                                             reference::Bool = true, kwargs...)
@@ -272,8 +254,8 @@ function PortfolioOptimisers.plot_histogram(ppred::PopulationPredictionResult;
         return isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
     end
     avg_ret = vec(mean(hcat(rets...); dims = 2))
-    return PortfolioOptimisers.plot_histogram(avg_ret; slv = slv, alpha = alpha,
-                                              kappa = kappa, rw = rw, points = points,
+    return PortfolioOptimisers.plot_histogram(avg_ret; alpha = alpha, kappa = kappa,
+                                              rw = rw, points = points,
                                               reference = reference, kwargs...)
 end
 ## ────────────────────────────────────────────────────────────────────────────

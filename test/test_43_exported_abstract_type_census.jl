@@ -141,6 +141,9 @@
     `AbstractExactFitRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2635,
     the ruling of judgement 4 of PR 2630): `DropExactFit` subtypes it, and the field
     `exact_fit` of a `MinimumCovarianceDeterminant` holds it or `nothing`.
+    `AbstractExactFitTest` joined with its `# Interfaces` section on 2026-12-15 (issue #2832,
+    the maintainer's ruling): `PivotShareTest` and `DeviationRankTest` subtype it, and the
+    field `exact_fit_test` of a `MinimumCovarianceDeterminant` holds one of them.
     `AbstractRetryRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2605):
     `FailureRetry`, `BudgetRetry` and `LeastCashRetry` subtype it, and the field `retry` of a
     `ThresholdWeightFinaliser` holds one of them.
@@ -158,6 +161,9 @@
     #2799, the maintainer's ruling): `InlineDifferenceRobustTail` and
     `AuxiliaryDifferenceRobustTail` subtype it, and the field `alg` of the three
     distributionally robust tail measures holds one of them.
+    `AbstractFixedFitRule` joined with its `# Interfaces` section on 2026-12-15 (issue #2750,
+    the maintainer's ruling of 2026-12-14): `TakePilotIntensity` subtypes
+    it, and the field `fixed_fit` of an `OracleIntensity` holds one of them or `nothing`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -215,9 +221,11 @@
         :AbstractEntropyPoolingViewFormulation,
         :AbstractEstimatorValueAlgorithm,
         :AbstractExactFitRule,
+        :AbstractExactFitTest,
         :AbstractExogenousGraph,
         :AbstractExpectedReturnsEstimator,
         :AbstractExposureEstimator,
+        :AbstractFixedFitRule,
         :AbstractFoldAggregation,
         :AbstractFoldStatistic,
         :AbstractForecastErrorAlgorithm,
