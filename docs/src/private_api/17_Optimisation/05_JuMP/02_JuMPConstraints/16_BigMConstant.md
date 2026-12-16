@@ -13,4 +13,7 @@ set_big_m_rows!
 assert_no_waiting_big_m_rows
 set_scale_ceiling_certificate!
 scale_ceiling_certificate!
+warn_scale_ceiling
+scale_ceiling_solve
+scale_ceiling_entry
 ```

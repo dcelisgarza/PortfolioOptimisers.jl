@@ -2004,14 +2004,25 @@ end
     @test pe.risk_form_scale_ceiling(1.0, 40.0, 0.01) ≈ (1 + 1e-6) * 100
     @test pe.risk_form_scale_ceiling(1.0, 40.0, 10.0) ≈ 1 + 1e-6
     # The certificate warns when the risk of the solve is above the floor, and the solve
-    # stays a success. A failed solve, a floor that is not positive and a ceiling below one
-    # register nothing.
+    # stays a success. `RefuseScaleCeiling` makes it a failure. A floor that is not
+    # positive and a ceiling below one register nothing.
     m = res.model
     pe.shared_set!(m, :k_cert, 1e-12)
     rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
-    @test_logs (:warn, r"can cut a better book") pe.scale_ceiling_certificate!(m, rc)
+    @test (@test_logs (:warn, r"can cut a better book") pe.scale_ceiling_certificate!(m,
+                                                                                      nothing,
+                                                                                      rc)) ===
+          rc
     @test rc.res[:scale_ceiling][:factor] > 1
-    @test isnothing(pe.scale_ceiling_certificate!(m, OptimisationFailure(; res = nothing)))
+    rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
+    rf = @test_logs (:warn, r"RefuseScaleCeiling makes the solve a failure") pe.scale_ceiling_certificate!(m,
+                                                                                                           RefuseScaleCeiling(),
+                                                                                                           rc)
+    @test isa(rf, OptimisationFailure)
+    @test rf.res[:scale_ceiling][:factor] > 1
+    rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
+    @test (@test_logs pe.scale_ceiling_certificate!(m, RaiseScaleCeiling(), rc)) === rc
+    @test haskey(rc.res, :scale_ceiling)
     # With no solver that solves the relaxations, the ceiling keeps the estimate.
     none = [Solver(; name = :none, solver = nothing)]
     @test pe.relaxation_excess_range(m, none, 1e-5) == (nothing, nothing)
@@ -2072,6 +2083,91 @@ end
     @test length(m[:big_m_rows]) == 1
     mr = MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slvm))
     @test_throws ArgumentError pe.optimise_JuMP_model!(m, mr)
+end
+
+@testset "The action on a failed certificate of the ceiling of the scale (#2850)" begin
+    pe = PortfolioOptimisers
+    function panel_prior(mu, sd)
+        Z = randn(StableRNG(1), 200, length(mu))
+        Z = Matrix(qr(Z .- mean(Z; dims = 1)).Q)[:, eachindex(mu)] * sqrt(199)
+        return prior(EmpiricalPrior(),
+                     ReturnsResult(; nx = string.("a", eachindex(mu)), X = Z .* sd' .+ mu'))
+    end
+    slvm = Solver(; name = :highs,
+                  solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                     JuMP.MOI.Silent() => true),
+                  check_sol = (; allow_local = true, allow_almost = true))
+    r = ConditionalValueatRisk()
+    # The case of #2760: no book of the relaxation earns above the rate, so the ceiling is
+    # an estimate with a certificate. The floor holds the least risk and no penalty, so an
+    # L1 penalty that outweighs the risk fails the certificate.
+    mu = vcat(fill(0.9e-5, 2), fill(5e-4, 5))
+    pr = panel_prior(mu, vcat(fill(2e-3, 2), fill(1e-2, 5)))
+    lcs = LinearConstraint(;
+                           ineq = PartialLinearConstraint(; A = [-1.0 -1.0 0 0 0 0 0],
+                                                          B = [-0.97]))
+    function ratio_book(kceil; kw...)
+        return optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = 1e-5),
+                                 opt = JuMPOptimiser(; pe = pr, slv = slvm, lcse = lcs,
+                                                     card = 4, kceil = kceil, kw...)))
+    end
+    # The default keeps the book, warns, and writes the factor.
+    res0 = @test_logs (:warn, r"can cut a better book") match_mode = :any ratio_book(nothing;
+                                                                                     l1 = 0.05)
+    @test isa(res0.retcode, OptimisationSuccess)
+    fac = res0.retcode.res[:scale_ceiling][:factor]
+    @test fac > 1
+    # `RefuseScaleCeiling` fails the solve with the same entry.
+    resf = @test_logs (:warn, r"RefuseScaleCeiling") match_mode = :any ratio_book(RefuseScaleCeiling();
+                                                                                  l1 = 0.05)
+    @test isa(resf.retcode, OptimisationFailure)
+    @test isapprox(resf.retcode.res[:scale_ceiling][:factor], fac; rtol = 1e-6)
+    # `RaiseScaleCeiling` solves again with the ceiling times the factor, and the
+    # certificate holds.
+    resr = ratio_book(RaiseScaleCeiling(); l1 = 0.05)
+    @test isa(resr.retcode, OptimisationSuccess)
+    @test !haskey(resr.retcode.res, :scale_ceiling)
+    @test resr.model[:k_ceil] >= (1 - 1e-9) * fac * res0.model[:k_ceil]
+    @test value(resr.model[:obj_expr]) <= (1 + 1e-6) * resr.model[:k_cert]
+    # A certificate that holds solves once under every action, with the book of `nothing`.
+    ref = ratio_book(nothing)
+    for kceil in (RefuseScaleCeiling(), RaiseScaleCeiling())
+        res = ratio_book(kceil)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test res.w == ref.w
+        @test res.model[:k_ceil] == ref.model[:k_ceil]
+    end
+    # The raise stops after `maxiter` solves, keeps the last book, and warns.
+    calls = Float64[]
+    entry = Dict{Symbol, Any}(:risk => 2.0, :floor => 1.0, :factor => 2.0)
+    out = @test_logs (:warn, r"solved 2 more times") pe.scale_ceiling_solve(
+                                                                            RaiseScaleCeiling(;
+                                                                                              maxiter = 2)
+                                                                            ) do fac
+        push!(calls, fac)
+        return fac,
+               OptimisationSuccess(;
+                                   res = Dict{Symbol, Any}(:scale_ceiling => copy(entry)))
+    end
+    @test calls == [1, 2, 4]
+    @test out[1] == 4
+    # A frontier raises by the largest factor of its points, and a failed point holds none.
+    s3 = OptimisationSuccess(;
+                             res = Dict{Symbol, Any}(:scale_ceiling =>
+                                                         Dict{Symbol, Any}(:factor => 3.0)))
+    s5 = OptimisationSuccess(;
+                             res = Dict{Symbol, Any}(:scale_ceiling =>
+                                                         Dict{Symbol, Any}(:factor => 5.0)))
+    f0 = OptimisationFailure(; res = nothing)
+    @test pe.scale_ceiling_entry([s3, s5, f0])[:factor] == 5.0
+    @test isnothing(pe.scale_ceiling_entry([f0]))
+    # Every other action solves once.
+    @test pe.scale_ceiling_solve(fac -> (fac, s3), RefuseScaleCeiling()) == (1, s3)
+    @test RaiseScaleCeiling().maxiter == 3
+    @test_throws DomainError RaiseScaleCeiling(; maxiter = 0)
+    @test isnothing(JuMPOptimiser(; slv = slvm).kceil)
+    # The inputs of a ceiling that no action raised hold the factor `1`.
+    @test pe.ScaleCeiling(nothing, nothing, nothing).fac == 1
 end
 
 @testset "A Gate Leak: the binaries of a solved model against their gates (#2834)" begin

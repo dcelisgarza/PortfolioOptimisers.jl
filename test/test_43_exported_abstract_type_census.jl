@@ -167,6 +167,9 @@
     `AbstractFixedFitRule` joined with its `# Interfaces` section on 2026-12-15 (issue #2750,
     the maintainer's ruling of 2026-12-14): `TakePilotIntensity` subtypes
     it, and the field `fixed_fit` of an `OracleIntensity` holds one of them or `nothing`.
+    `ScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
+    the maintainer's ruling on J2): `RefuseScaleCeiling` and `RaiseScaleCeiling` subtype it,
+    and the field `kceil` of a `JuMPOptimiser` holds one of them or `nothing`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -404,6 +407,7 @@
         :RegimeAdjustedMethod,
         :RobustTailFormulation,
         :Scalariser,
+        :ScaleCeilingAction,
         :SchurComplementAlgorithm,
         :SubPortfolioUniverse,
         :SubsetSizeEstimator,

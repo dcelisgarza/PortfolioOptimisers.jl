@@ -279,7 +279,8 @@ MeanRisk
       │       sc ┼ Int64: 1
       │       so ┼ Int64: 1
       │   strict ┼ Bool: false
-      │     leak ┴ nothing
+      │     leak ┼ nothing
+      │    kceil ┴ nothing
     r ┼ Variance
       │    settings ┼ RiskMeasureSettings
       │             │   scale ┼ Float64: 1.0
@@ -790,7 +791,8 @@ function solve_mean_risk!(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResu
 end
 """
     build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
-                          rd::Option{<:ReturnsResult}, str_names::Bool; blocks::Tuple = ())
+                          rd::Option{<:ReturnsResult}, str_names::Bool; blocks::Tuple = (),
+                          fac::Number = 1)
 
 Build the model of a [`MeanRisk`](@ref), with every constraint, return term and risk measure, and with no objective.
 
@@ -801,7 +803,7 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
  1. Make a new model. With `str_names`, give each variable and each row its string name.
  2. Register the scales with [`set_model_scales!`](@ref), the number of observations with [`set_model_observations!`](@ref), the homogenisation variables of a ratio with [`set_maximum_ratio_factor_variables!`](@ref), the corner of a lifted variance with [`set_sdp_lift_corner!`](@ref), and the weights with [`set_w!`](@ref).
  3. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref). Under a variable ``k``, the gate of a block with no stated big-M constant keeps its big-M rows, [`big_m_rows!`](@ref).
- 4. After the last row, compute the ceiling on ``k`` from the inputs of a [`ScaleCeiling`](@ref), and write the big-M rows that wait, with [`set_big_m_rows!`](@ref).
+ 4. After the last row, compute the ceiling on ``k`` from the inputs of a [`ScaleCeiling`](@ref) with the factor `fac`. Write the big-M rows that wait, with [`set_big_m_rows!`](@ref).
 
 # Arguments
 
@@ -810,6 +812,7 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
   - $(arg_dict[:rd])
   - `str_names::Bool`: `true` gives each variable and each row of the model its string name.
   - `blocks`: The blocks after the block of the head, as [`assemble_jump_model!`](@ref) takes them.
+  - `fac::Number`: The factor of the ceiling on ``k``, which [`scale_ceiling_solve`](@ref) raises under [`RaiseScaleCeiling`](@ref).
 
 # Returns
 
@@ -823,7 +826,7 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
 """
 function build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
                                rd::Option{<:ReturnsResult}, str_names::Bool;
-                               blocks::Tuple = ())
+                               blocks::Tuple = (), fac::Number = 1)
     model = JuMP.Model()
     JuMP.set_string_names_on_creation(model, str_names)
     set_model_scales!(model, mr.opt.sc, mr.opt.so)
@@ -833,7 +836,7 @@ function build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
     set_w!(model, attrs.pr.X, mr.wi)
     assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj; blocks = blocks)
     # After the last row, so the ceiling of a variable `k` reads every row.
-    set_big_m_rows!(model, ScaleCeiling(mr, attrs, nothing))
+    set_big_m_rows!(model, ScaleCeiling(mr, attrs, nothing, fac))
     return model
 end
 """
@@ -965,7 +968,8 @@ Build the model of a [`MeanRisk`](@ref), solve it, and return its result.
  5. Build the model with [`build_mean_risk_model`](@ref), which adds every block.
  6. Under [`MaximumRatio`](@ref), resolve each [`Frontier`](@ref) of the model on a model that is not homogenised, with [`resolve_ratio_frontier!`](@ref), which adds every block too. Under every other objective this step does nothing.
  7. Solve with [`solve_mean_risk!`](@ref), which sweeps a frontier when the model holds one, giving `retcode` and `sol`.
- 8. Build the result. It holds `attrs`, `retcode`, `sol`, the model when `save` is `true`, and the risk measures resolved against the prior.
+ 8. Under [`RaiseScaleCeiling`](@ref), repeat steps 5 to 7 with a larger ceiling of ``k`` while its certificate fails, with [`scale_ceiling_solve`](@ref).
+ 9. Build the result. It holds `attrs`, `retcode`, `sol`, the model when `save` is `true`, and the risk measures resolved against the prior.
 
 # Arguments
 
@@ -1001,12 +1005,17 @@ function _optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
     mr, rd = investable_view(mr, rd, attrs.pr, attrs.imsk)
     mr = bind_data_benchmark(mr, rd)
     mr = ucs_risk_measure(mr, rd, attrs.pr)
-    model = build_mean_risk_model(mr, attrs, rd, str_names; blocks = blocks)
-    resolve_ratio_frontier!(model, mr, attrs, rd; blocks = blocks)
-    retcode, sol = solve_mean_risk!(model, mr, attrs.pr,
-                                    Val(shared_has(model, :ret_frontier)),
-                                    Val(shared_has(model, :risk_frontier)), attrs.fees,
-                                    attrs)
+    model, retcode, sol = scale_ceiling_solve(mr.opt.kceil) do fac
+        # `local`, so each solve holds its own model and the closure boxes no variable.
+        local model = build_mean_risk_model(mr, attrs, rd, str_names; blocks = blocks,
+                                            fac = fac)
+        resolve_ratio_frontier!(model, mr, attrs, rd; blocks = blocks)
+        local retcode, sol = solve_mean_risk!(model, mr, attrs.pr,
+                                              Val(shared_has(model, :ret_frontier)),
+                                              Val(shared_has(model, :risk_frontier)),
+                                              attrs.fees, attrs)
+        return model, retcode, sol
+    end
     return MeanRiskResult(;
                           jr = JuMPOptimisationResult(; jor = attrs, retcode = retcode,
                                                       sol = sol,

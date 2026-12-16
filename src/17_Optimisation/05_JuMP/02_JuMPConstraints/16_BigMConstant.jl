@@ -286,18 +286,177 @@ function set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, rmin::Numb
     return nothing
 end
 """
-    scale_ceiling_certificate!(model::JuMP.Model, retcode)
+$(DocStringExtensions.TYPEDEF)
 
-Check a solved model against the floor of [`set_scale_ceiling_certificate!`](@ref), and warn when the ceiling of ``k`` can cut a better book.
+Abstract supertype for the actions on a failed certificate of the ceiling of the scale ``k``.
 
-[`optimise_JuMP_model!`](@ref) calls it after the solve. A failed solve, and a model with no floor, pass at once. The return form minimises the risk plus the penalties, `obj_expr`, and a penalty is not negative. When the value of the solve is above the floor, a book that the ceiling cuts can have a lower value.
+A [`MaximumRatio`](@ref) in the return form whose linear rows hold a book with no positive excess return has no exact ceiling ``\\bar{k}`` of ``k``. Its ceiling is an estimate, and the big-M constant of each gate reads it. After the solve, [`scale_ceiling_certificate!`](@ref) checks the certificate ``\\mathrm{obj}^{*} \\leq \\bar{k} R_{\\min}``. When it holds, no book that the ceiling cuts is better. When it fails, a book that the ceiling cuts can be better, and the field `kceil` of [`JuMPOptimiser`](@ref) takes an action.
 
-The function then adds the entry `:scale_ceiling` to the `res` of the return code, and warns. The entry holds the value of the solve and the floor. It also holds the factor of the default constant that a stated `ss` must reach to pass the check. The solve stays a success, because its book meets every row of the model.
+`nothing`, the default, keeps the solve, warns, and writes the entry `:scale_ceiling` into the `res` of the return code. The entry holds the factor by which to raise the ceiling. The other actions are a trade-off, so the user picks one:
+
+  - [`RefuseScaleCeiling`](@ref): return an [`OptimisationFailure`](@ref), so the fallback of the optimiser runs.
+  - [`RaiseScaleCeiling`](@ref): build and solve the model again with the ceiling times the factor, until the certificate holds or a count of solves runs out.
+
+A model whose ceiling is exact, a solve with a stated `ss`, and a [`RiskBudgeting`](@ref) register no certificate, so no action runs.
+
+# Interfaces
+
+To add an action, subtype `ScaleCeilingAction` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.take_scale_ceiling_action!`.
+
+## `take_scale_ceiling_action!`
+
+  - `take_scale_ceiling_action!(act::MyAction, retcode::OptimisationSuccess) -> OptimisationReturnCode`: Deal with a solve whose certificate failed. The `res` of `retcode` holds the entry `:scale_ceiling` with the keys `:risk`, `:floor` and `:factor`. Return the return code of the solve.
+
+# Related
+
+  - [`RefuseScaleCeiling`](@ref)
+  - [`RaiseScaleCeiling`](@ref)
+  - [`scale_ceiling_certificate!`](@ref)
+  - [`scale_ceiling`](@ref)
+"""
+abstract type ScaleCeilingAction <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Refuse a solve whose certificate of the ceiling of ``k`` fails, and return a failure.
+
+The return code is an [`OptimisationFailure`](@ref) whose `res` holds the entry `:scale_ceiling` of [`scale_ceiling_certificate!`](@ref). A warning names the factor by which to raise the ceiling. The fallback of the optimiser then runs, as after any failed solve.
+
+# Constructors
+
+    RefuseScaleCeiling() -> RefuseScaleCeiling
+
+# Related
+
+  - [`ScaleCeilingAction`](@ref)
+  - [`RaiseScaleCeiling`](@ref)
+"""
+struct RefuseScaleCeiling <: ScaleCeilingAction end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Build and solve the model again with a larger ceiling of ``k``, until the certificate of the ceiling holds.
+
+A failed certificate gives the factor ``\\mathrm{obj}^{*} / (\\bar{k} R_{\\min})``. The floor ``\\bar{k} R_{\\min}`` of a cut book grows with the ceiling. The ceiling times the factor then puts the floor at the value of the solve. A larger ceiling only adds books, so the value of the next solve is at or below the old one. The certificate then holds, up to the tolerance of the solver.
+
+[`scale_ceiling_solve`](@ref) builds and solves the model again with the product of the factors, at most `maxiter` more times. When the certificate still fails, the solve keeps its book, warns, and holds the entry `:scale_ceiling`, as with `nothing`. The book meets every row of the model. The certificate is sufficient and not necessary, so a failed certificate does not prove that a better book exists.
+
+Each solve again pays the build of the model, its relaxations and its solve.
+
+# Fields
+
+  - `maxiter::Integer`: The largest number of solves after the first.
+
+# Constructors
+
+    RaiseScaleCeiling(; maxiter::Integer = 3) -> RaiseScaleCeiling
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `maxiter` is positive.
+
+# Related
+
+  - [`ScaleCeilingAction`](@ref)
+  - [`RefuseScaleCeiling`](@ref)
+  - [`scale_ceiling_solve`](@ref)
+"""
+@concrete struct RaiseScaleCeiling <: ScaleCeilingAction
+    maxiter
+    function RaiseScaleCeiling(maxiter::Integer)
+        assert_nonempty_gt0_finite_val(maxiter, :maxiter)
+        return new{typeof(maxiter)}(maxiter)
+    end
+end
+function RaiseScaleCeiling(; maxiter::Integer = 3)
+    return RaiseScaleCeiling(maxiter)
+end
+"""
+    scale_ceiling_certificate!(model::JuMP.Model, act, retcode::OptimisationSuccess)
+
+Check a solved model against the floor of [`set_scale_ceiling_certificate!`](@ref), and take the action `act` when the ceiling of ``k`` can cut a better book.
+
+[`optimise_JuMP_model!`](@ref) calls it after a successful solve. A model with no floor passes at once. The return form minimises the risk plus the penalties, `obj_expr`, and a penalty is not negative. When the value of the solve is above the floor, a book that the ceiling cuts can have a lower value.
+
+The function then adds the entry `:scale_ceiling` to the `res` of the return code. The entry holds the value of the solve and the floor. It also holds the factor by which to raise the ceiling to pass the check. Then it calls [`take_scale_ceiling_action!`](@ref).
 
 # Arguments
 
   - $(arg_dict[:model])
+  - `act`: The action, the field `kceil` of [`JuMPOptimiser`](@ref).
   - `retcode`: The return code of the solve.
+
+# Returns
+
+  - `retcode::OptimisationReturnCode`: The return code of the solve after the action.
+
+# Related
+
+  - [`ScaleCeilingAction`](@ref)
+  - [`set_scale_ceiling_certificate!`](@ref)
+  - [`get_mip_ss`](@ref)
+"""
+function scale_ceiling_certificate!(model::JuMP.Model, act, retcode::OptimisationSuccess)
+    if !shared_has(model, :k_cert)
+        return retcode
+    end
+    floor = shared_get(model, :k_cert)
+    # The return form minimises the risk and the penalties, which are not negative.
+    risk = JuMP.value(model[:obj_expr])
+    if risk <= (1 + 1e-6) * floor
+        return retcode
+    end
+    # `Any` is the last resort (#1979): the entry holds three values.
+    retcode.res[:scale_ceiling] = Dict{Symbol, Any}(:risk => risk, :floor => floor,
+                                                    :factor => risk / floor)
+    return take_scale_ceiling_action!(act, retcode)
+end
+"""
+    take_scale_ceiling_action!(act::Nothing, retcode::OptimisationSuccess)
+    take_scale_ceiling_action!(act::RefuseScaleCeiling, retcode::OptimisationSuccess)
+    take_scale_ceiling_action!(act::RaiseScaleCeiling, retcode::OptimisationSuccess)
+
+Take the action `act` on a solve whose certificate of the ceiling of ``k`` failed.
+
+[`scale_ceiling_certificate!`](@ref) calls it after it writes the entry `:scale_ceiling` into the `res` of `retcode`. `nothing` warns and keeps the solve. [`RefuseScaleCeiling`](@ref) warns and returns an [`OptimisationFailure`](@ref). [`RaiseScaleCeiling`](@ref) keeps the solve and does not warn, because [`scale_ceiling_solve`](@ref) solves again and warns only when the count runs out.
+
+# Arguments
+
+  - `act`: The action.
+  - `retcode`: The return code of the solve, with the entry `:scale_ceiling`.
+
+# Returns
+
+  - `retcode::OptimisationReturnCode`: The return code of the solve after the action.
+
+# Related
+
+  - [`ScaleCeilingAction`](@ref)
+  - [`scale_ceiling_certificate!`](@ref)
+"""
+function take_scale_ceiling_action!(::Nothing, retcode::OptimisationSuccess)
+    warn_scale_ceiling(retcode.res[:scale_ceiling], "")
+    return retcode
+end
+function take_scale_ceiling_action!(::RefuseScaleCeiling, retcode::OptimisationSuccess)
+    warn_scale_ceiling(retcode.res[:scale_ceiling],
+                       " The action RefuseScaleCeiling makes the solve a failure.")
+    return OptimisationFailure(; res = retcode.res)
+end
+function take_scale_ceiling_action!(::RaiseScaleCeiling, retcode::OptimisationSuccess)
+    return retcode
+end
+"""
+    warn_scale_ceiling(entry::AbstractDict, tail::AbstractString) -> Nothing
+
+Warn that the ceiling of ``k`` can cut a better book, with the values of the entry `:scale_ceiling` of [`scale_ceiling_certificate!`](@ref).
+
+# Arguments
+
+  - `entry`: The entry, with the keys `:risk`, `:floor` and `:factor`.
+  - `tail`: The text that the action adds to the warning.
 
 # Returns
 
@@ -305,27 +464,100 @@ The function then adds the entry `:scale_ceiling` to the `res` of the return cod
 
 # Related
 
-  - [`set_scale_ceiling_certificate!`](@ref)
-  - [`get_mip_ss`](@ref)
+  - [`take_scale_ceiling_action!`](@ref)
+  - [`scale_ceiling_solve`](@ref)
 """
-function scale_ceiling_certificate!(::JuMP.Model, ::OptimisationFailure)
-    return nothing
-end
-function scale_ceiling_certificate!(model::JuMP.Model, retcode::OptimisationSuccess)
-    if !shared_has(model, :k_cert)
-        return nothing
-    end
-    floor = shared_get(model, :k_cert)
-    # The return form minimises the risk and the penalties, which are not negative.
-    risk = JuMP.value(model[:obj_expr])
-    if risk <= (1 + 1e-6) * floor
-        return nothing
-    end
-    factor = risk / floor
-    # `Any` is the last resort (#1979): the entry holds three values.
-    retcode.res[:scale_ceiling] = Dict{Symbol, Any}(:risk => risk, :floor => floor,
-                                                    :factor => factor)
-    @warn("The ceiling of the scale `k` can cut a better book: the risk of the solve, $(risk), is above the least risk of a book that the ceiling cuts, $(floor). State a big-M constant `ss` at least $(factor) times the default.\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
+function warn_scale_ceiling(entry::AbstractDict, tail::AbstractString)::Nothing
+    @warn("The ceiling of the scale `k` can cut a better book. The risk of the solve, $(entry[:risk]), is above the least risk of a book that the ceiling cuts, $(entry[:floor]). State a big-M constant `ss` at least $(entry[:factor]) times the default. Or set the field `kceil` of the `JuMPOptimiser` to `RaiseScaleCeiling()`.$(tail)\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
           maxlog = log_limit(:warn), _id = @log_id(:scale_ceiling))
     return nothing
 end
+"""
+    scale_ceiling_solve(f, act)
+    scale_ceiling_solve(f, act::RaiseScaleCeiling)
+
+Build and solve a model with `f`. Build and solve it again with a larger ceiling of ``k`` when the action `act` asks for it.
+
+`f` takes the factor of the ceiling, [`ScaleCeiling`](@ref), and builds and solves the model. It returns a tuple whose second entry is the return code, or the return codes of a frontier. Every action but [`RaiseScaleCeiling`](@ref) calls `f(1)` once.
+
+# Algorithm
+
+`RaiseScaleCeiling` runs these steps.
+
+ 1. Call `f(1)`.
+ 2. While [`scale_ceiling_entry`](@ref) finds a failed certificate, and fewer than `maxiter` solves followed the first, do these steps:
+     1. Multiply the factor of the ceiling by the factor of the entry.
+     2. Call `f` again.
+ 3. When the certificate still fails, warn.
+
+# Arguments
+
+  - `f`: Builds and solves the model at a factor of the ceiling.
+  - `act`: The action, the field `kceil` of [`JuMPOptimiser`](@ref).
+
+# Returns
+
+  - The value of the last call of `f`.
+
+# Related
+
+  - [`RaiseScaleCeiling`](@ref)
+  - [`scale_ceiling_entry`](@ref)
+  - [`scale_ceiling`](@ref)
+"""
+function scale_ceiling_solve(f, ::Any)
+    return f(1)
+end
+function scale_ceiling_solve(f, act::RaiseScaleCeiling)
+    fac = 1.0
+    out = f(fac)
+    for _ in 1:(act.maxiter)
+        entry = scale_ceiling_entry(out[2])
+        if isnothing(entry)
+            return out
+        end
+        fac *= entry[:factor]
+        out = f(fac)
+    end
+    entry = scale_ceiling_entry(out[2])
+    if !isnothing(entry)
+        warn_scale_ceiling(entry,
+                           " The action RaiseScaleCeiling solved $(act.maxiter) more times, and the certificate still fails.")
+    end
+    return out
+end
+"""
+    scale_ceiling_entry(retcode::OptimisationSuccess)
+    scale_ceiling_entry(retcode::OptimisationFailure)
+    scale_ceiling_entry(retcode::VecOptRetCode)
+
+Return the entry `:scale_ceiling` of a solve whose certificate of the ceiling of ``k`` failed, or `nothing` when no certificate failed.
+
+A frontier gives one return code for each point, and the function returns the entry whose factor is the largest. A failed solve holds no book, so it gives `nothing`.
+
+# Arguments
+
+  - `retcode`: The return code of the solve, or the return codes of a frontier.
+
+# Returns
+
+  - `entry::Option{<:AbstractDict}`: The entry, or `nothing`.
+
+# Related
+
+  - [`scale_ceiling_solve`](@ref)
+  - [`scale_ceiling_certificate!`](@ref)
+"""
+function scale_ceiling_entry(retcode::OptimisationSuccess)
+    return get(retcode.res, :scale_ceiling, nothing)
+end
+function scale_ceiling_entry(::OptimisationFailure)
+    return nothing
+end
+function scale_ceiling_entry(retcode::VecOptRetCode)
+    entries = filter(!isnothing, map(scale_ceiling_entry, retcode))
+    return isempty(entries) ? nothing : argmax(e -> e[:factor], entries)
+end
+
+export RefuseScaleCeiling, RaiseScaleCeiling
+public ScaleCeilingAction, take_scale_ceiling_action!

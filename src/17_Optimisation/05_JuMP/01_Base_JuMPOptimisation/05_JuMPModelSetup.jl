@@ -120,8 +120,8 @@ A solution is acceptable when JuMP reports it solved and feasible under the `che
      3. Solve. When that raises, record the error and go to the next solver.
      4. Check the solution with `JuMP.assert_is_solved_and_feasible`, and read the weights. When every weight is finite and one weight is not zero, stop the loop.
      5. Otherwise record the settings, the error of the check if there is one, the termination status and the solution summary under the name of the solver.
- 2. When a solver stopped the loop, the return code is an [`OptimisationSuccess`](@ref). Otherwise it is an [`OptimisationFailure`](@ref). A warning from [`failed_solve_msg`](@ref) gives one line for each failed stage of each solver, and states in words a status that makes the problem infeasible or unbounded. It points to `res` for the full data.
- 3. Check a ratio whose ceiling of ``k`` is an estimate with [`scale_ceiling_certificate!`](@ref). It warns when the ceiling can cut a better book.
+ 2. When a solver stopped the loop, the return code is an [`OptimisationSuccess`](@ref). Otherwise it is an [`OptimisationFailure`](@ref). A warning from [`failed_solve_msg`](@ref) gives one line for each failed stage of each solver, and states in words a status that makes the problem infeasible or unbounded. It points to `res` for the full data. A failure returns here, with the weights of [`process_model`](@ref).
+ 3. Check a ratio whose ceiling of ``k`` is an estimate with [`scale_ceiling_certificate!`](@ref), under the action of the field `kceil` of [`JuMPOptimiser`](@ref). The default `nothing` warns when the ceiling can cut a better book. [`RefuseScaleCeiling`](@ref) turns the success into a failure.
  4. Check the gates of a solved mixed-integer model with [`gate_leak_action!`](@ref), under the action of the field `leak` of [`JuMPOptimiser`](@ref). The default `nothing` checks nothing. An action can turn the success into a failure, or solve a polished copy of the model, whose weights the next step reads.
  5. Read the weights with [`process_model`](@ref), in [`gate_leak_action!`](@ref).
 
@@ -180,15 +180,16 @@ function optimise_JuMP_model!(model::JuMP.Model, opt::JuMPOptimisationEstimator,
         trial[:err] = JuMP.solution_summary(model)
         trials[solver.name] = trial
     end
-    retcode = if success
-        OptimisationSuccess(; res = trials)
-    else
+    if !success
         @warn(failed_solve_msg(trials) *
               "\nCheck `result.retcode.res` on the returned result for per-solver diagnostics.",
               maxlog = log_limit(:warn), _id = @log_id(Set(keys(trials))))
-        OptimisationFailure(; res = trials)
+        retcode = OptimisationFailure(; res = trials)
+        return retcode, process_model(model, retcode)
     end
-    scale_ceiling_certificate!(model, retcode)
+    # The checks take a success, so a solve with no action holds one type of return code.
+    retcode = scale_ceiling_certificate!(model, opt.opt.kceil,
+                                         OptimisationSuccess(; res = trials))
     return gate_leak_action!(model, opt.opt.leak, opt.opt.slv, retcode)
 end
 """

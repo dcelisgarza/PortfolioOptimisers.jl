@@ -1015,7 +1015,7 @@ function unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPr
                  1000 * N)
 end
 """
-    scale_ceiling(model::JuMP.Model, rb::RiskBudgeting, attrs, rbr) -> Number
+    scale_ceiling(model::JuMP.Model, rb::RiskBudgeting, attrs, rbr, fac::Number) -> Number
 
 Return the ceiling ``\\bar{k}`` on the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref), which sizes the big-M constant of the mixed-integer rows in [`get_mip_ss`](@ref).
 
@@ -1027,7 +1027,7 @@ The unscaled weights are ``k`` times the weights, so ``k`` is their gross size o
 
 ```math
 \\begin{align}
-\\bar{k} &= \\frac{10\\, \\hat{y}}{\\hat{g}}\\,.
+\\bar{k} &= f\\, \\frac{10\\, \\hat{y}}{\\hat{g}}\\,.
 \\end{align}
 ```
 
@@ -1036,6 +1036,7 @@ Where:
   - $(math_dict[:k_ceil])
   - ``\\hat{y}``: The gross size of the unscaled weights, from [`unscaled_book_estimate`](@ref).
   - ``\\hat{g}``: The size of the book, from [`book_size_estimate`](@ref).
+  - ``f``: The factor `fac` of the ceiling.
 
 # Arguments
 
@@ -1043,6 +1044,7 @@ Where:
   - `rb::RiskBudgeting`: The optimiser.
   - `attrs::ResolvedJuMPOptimiser`: The resolved bundle of the optimiser. The function reads its prior and its weight bounds.
   - `rbr`: The resolved budget of the model, an [`AbstractResolvedRiskBudgeting`](@ref) from [`set_risk_budgeting_constraints!`](@ref). The head picks the method, so neither `attrs` nor `rbr` carries a type in the signature.
+  - `fac::Number`: The factor of the ceiling, the field `fac` of the [`ScaleCeiling`](@ref). A `RiskBudgeting` registers no certificate of its ceiling, so no action raises it, and the head passes `1`.
 
 # Returns
 
@@ -1058,10 +1060,10 @@ Where:
   - [`maximum_ratio_scale_ceiling`](@ref)
   - [`book_size_estimate`](@ref)
 """
-function scale_ceiling(::JuMP.Model, rb::RiskBudgeting, attrs, rbr)
+function scale_ceiling(::JuMP.Model, rb::RiskBudgeting, attrs, rbr, fac::Number)
     g = book_size_estimate(attrs.wb, rb.opt.bgt, rb.opt.sbgt, rb.opt.gbgt,
                            size(attrs.pr.X, 2))
-    return 10 * unscaled_book_estimate(rbr, attrs.pr) / g
+    return fac * 10 * unscaled_book_estimate(rbr, attrs.pr) / g
 end
 """
     _set_risk_budgeting_constraints!(model::JuMP.Model, rb::RiskBudgeting,

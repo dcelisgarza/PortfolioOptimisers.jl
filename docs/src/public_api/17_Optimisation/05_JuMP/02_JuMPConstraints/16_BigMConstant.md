@@ -1,7 +1,14 @@
 ```@meta
-Description = "Big-M constant has no public API in PortfolioOptimisers.jl; its names are in the private API."
+Description = "Big-M constant, public API of PortfolioOptimisers.jl: ScaleCeilingAction, RefuseScaleCeiling, RaiseScaleCeiling, take_scale_ceiling_action!."
 ```
 
 # Big-M constant
 
-Every name of this topic is private. The [private page](@ref private-api-big-m-constant) documents them.
+The methods below are public. The other names of this topic are private, and the [private page](@ref private-api-big-m-constant) documents them.
+
+```@docs
+ScaleCeilingAction
+RefuseScaleCeiling
+RaiseScaleCeiling
+take_scale_ceiling_action!
+```

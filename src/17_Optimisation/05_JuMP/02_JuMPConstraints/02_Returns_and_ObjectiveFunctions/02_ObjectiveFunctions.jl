@@ -1454,7 +1454,8 @@ function relaxation_minimum(rlx::JuMP.Model, solver::Solver)
     end
 end
 """
-    scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, attrs, rbr) -> Number
+    scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, attrs, rbr,
+                  fac::Number) -> Number
 
 Return the ceiling ``\\bar{k}`` of the variable ``k`` of a head under [`MaximumRatio`](@ref), a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref).
 
@@ -1464,7 +1465,7 @@ In the return form, the normalisation fixes ``k = \\mathrm{ohf} / e(\\boldsymbol
 
 Otherwise the relaxation holds a book whose excess return is zero or less, and no linear programme bounds ``k`` of the best book. The ceiling is then the estimate of [`maximum_ratio_scale_ceiling`](@ref), and at least ``10\\, \\mathrm{ohf} / e^{+}``. Every book has ``k \\geq \\mathrm{ohf} / e^{+}``, so a smaller ceiling cuts every book.
 
-This ceiling is not a bound. [`relaxation_risk_floor`](@ref) gives the least risk ``R_{\\min}`` of a book of the relaxation of every row. [`set_scale_ceiling_certificate!`](@ref) registers the floor ``\\bar{k} R_{\\min}`` of the risk of a cut book. After the solve, [`scale_ceiling_certificate!`](@ref) warns when the risk of the solve is above that floor.
+This ceiling is not a bound. [`relaxation_risk_floor`](@ref) gives the least risk ``R_{\\min}`` of a book of the relaxation of every row. [`set_scale_ceiling_certificate!`](@ref) registers the floor ``\\bar{k} R_{\\min}`` of the risk of a cut book. After the solve, [`scale_ceiling_certificate!`](@ref) takes the action of the field `kceil` of [`JuMPOptimiser`](@ref) when the risk of the solve is above that floor. The default warns. [`RaiseScaleCeiling`](@ref) builds the model again with the factor `fac` of the ceiling, which multiplies this estimate, and the floor grows with it.
 
 The risk form holds ``k^{d} R(\\boldsymbol{w}) \\leq \\mathrm{ohf}``, so its ceiling is ``\\max(1, \\mathrm{ohf} / R_{\\min})`` for every degree ``d \\geq 1``, [`risk_form_scale_ceiling`](@ref). A floor that is not positive, or that no solver gave, keeps the estimate. The estimate reads the size of the book from [`book_size_estimate`](@ref), and the form of the return terms from [`may_take_risk_form`](@ref). It reads the bound of the box of each weight from [`ratio_excess_bound`](@ref).
 
@@ -1474,7 +1475,7 @@ The risk form holds ``k^{d} R(\\boldsymbol{w}) \\leq \\mathrm{ohf}``, so its cei
 \\begin{align}
 \\bar{k} &= \\begin{cases}
 \\left(1 + 10^{-6}\\right) \\dfrac{\\mathrm{ohf}}{e^{-}} & \\text{if the model takes the return form and } e^{-} > 0\\,, \\\\
-\\max\\left(\\hat{k},\\, \\dfrac{10\\, \\mathrm{ohf}}{e^{+}}\\right) & \\text{if the model takes the return form and } e^{-} \\leq 0 < e^{+}\\,, \\\\
+f \\max\\left(\\hat{k},\\, \\dfrac{10\\, \\mathrm{ohf}}{e^{+}}\\right) & \\text{if the model takes the return form and } e^{-} \\leq 0 < e^{+}\\,, \\\\
 \\left(1 + 10^{-6}\\right) \\max\\left(1,\\, \\dfrac{\\mathrm{ohf}}{R_{\\min}}\\right) & \\text{if the model takes the risk form and } R_{\\min} > 0\\,, \\\\
 \\hat{k} & \\text{otherwise}\\,.
 \\end{cases}
@@ -1488,6 +1489,7 @@ Where:
   - $(math_dict[:ohf_ratio])
   - ``e^{-}``, ``e^{+}``: The least and the largest excess return of [`relaxation_excess_range`](@ref). A programme that no solver solves gives the estimate.
   - ``R_{\\min}``: The least risk of [`relaxation_risk_floor`](@ref).
+  - ``f``: The factor `fac` of the ceiling.
 
 # Arguments
 
@@ -1495,6 +1497,7 @@ Where:
   - `head`: The head. Only a head under [`MaximumRatio`](@ref) has a variable ``k``, so only such a head reaches this method.
   - `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the head. The function reads its prior, its return terms, its fees, and the weight bounds, the linear constraints and the turnover constraints of its block.
   - `rbr`: Unused. A head under [`MaximumRatio`](@ref) has no resolved risk budget, and passes `nothing`. The head picks the method, so [`RiskBudgeting`](@ref) takes its own method.
+  - `fac::Number`: The factor of the ceiling, the field `fac` of the [`ScaleCeiling`](@ref). It multiplies the ceiling of an estimate whose certificate the solve checks, and no exact ceiling.
 
 # Returns
 
@@ -1506,7 +1509,8 @@ Where:
   - [`maximum_ratio_scale_ceiling`](@ref)
   - [`model_scale_ceiling!`](@ref)
 """
-function scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, attrs, _)
+function scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, attrs, _,
+                       fac::Number)
     (; obj, opt) = head
     g = book_size_estimate(attrs.wb, opt.bgt, opt.sbgt, opt.gbgt, size(attrs.pr.X, 2))
     risk_form = may_take_risk_form(attrs.ret, attrs.fees, opt.bgt)
@@ -1520,6 +1524,7 @@ function scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, a
     emin, emax = relaxation_excess_range(model, opt.slv, obj.rf)
     k = return_form_scale_ceiling(ohf, kb, emin, emax)
     if !isa(emin, Number) || emin <= zero(emin)
+        k *= fac
         set_scale_ceiling_certificate!(model, k, relaxation_risk_floor(model, opt.slv))
     end
     return k

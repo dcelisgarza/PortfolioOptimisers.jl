@@ -1127,6 +1127,10 @@ The user-facing extension point for a preference that the library does not name.
 A binary of a solved mixed-integer model that its gate does not follow. A gate is the product `g = b k` of a binary `b` and the scale `k`, which three big-M rows write. A solver holds `b` to its integrality tolerance, so under a large big-M constant a binary of `1e-7` can pass as zero while its gate holds weight, and a book can hold more assets than its cardinality. The field `leak` of `JuMPOptimiser` names the action: `PolishGateLeak` fixes each binary at its rounded value and solves again, `RefuseGateLeak` fails the solve, and `ResolveGateLeak` solves again with solvers of a tighter tolerance. `nothing`, the default, checks nothing.
 *Avoid*: a numerical error of the solver. The solve is correct to the tolerance that the solver states.
 
+**Scale Ceiling Certificate**
+The check that the ceiling `k̄` of the scale `k` of a ratio in the return form cuts no better book. When the linear rows hold a book with no positive excess return, `k̄` is an estimate, and the big-M constant of each gate reads it. A book that the ceiling cuts has a risk of at least `k̄ R_min`, where `R_min` is the least risk of the relaxation of the rows, so a solve whose value is at or below that floor is the optimum with no ceiling. The field `kceil` of `JuMPOptimiser` names the action when the certificate fails: `RefuseScaleCeiling` fails the solve, and `RaiseScaleCeiling` solves again with the ceiling times the factor of the failure. `nothing`, the default, keeps the book and warns. Issue #2850.
+*Avoid*: a bound on `k`. The certificate is sufficient and not necessary.
+
 ### 4.4 Constraints
 
 **Universe Sets**
