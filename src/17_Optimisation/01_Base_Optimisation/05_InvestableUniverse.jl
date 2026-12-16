@@ -753,7 +753,9 @@ function batch_optimise(res::OptimisationResult, args...; kwargs...)
     return res
 end
 """
-    assert_returns_data_entry(rd, args...) -> nothing
+    assert_returns_data_entry(::Any, ::Any...) -> nothing
+    assert_returns_data_entry(::Nothing, ::Any...)
+    assert_returns_data_entry(::typeof(ReturnsResult()), ::Any...)
 
 Refuse returns data that hold no field at the entry of `optimise(opt, rd)`.
 
@@ -776,19 +778,38 @@ The solve with no returns data is `optimise(opt)`, with no second argument, and 
 
   - [`optimise`](@ref)
   - [`batch_optimise`](@ref)
+  - [`returns_data_entry_message`](@ref)
 """
-function assert_returns_data_entry(rd, ::Any...)::Nothing
-    # A `ReturnsResult` whose every field is `nothing` is egal to the empty one, and its type
-    # decides the comparison for any other value.
-    if isnothing(rd) || rd === ReturnsResult()
-        what = if isnothing(rd)
-            "`nothing`"
-        else
-            "a `ReturnsResult` whose every field is `nothing`"
-        end
-        throw(IsNothingError("`optimise(opt, rd)` solves over the returns data `rd`, and this `rd` is $what. A solve with no returns data is `optimise(opt)`, with no second argument. It needs a prior result in the prior of `opt`, for example `pe = prior(EmpiricalPrior(), rd)`, or a state that `partial_fit!(opt, rd)` folded."))
-    end
+function assert_returns_data_entry(::Any, ::Any...)::Nothing
     return nothing
+end
+function assert_returns_data_entry(::Nothing, ::Any...)
+    return throw(IsNothingError(returns_data_entry_message("`nothing`")))
+end
+# A `ReturnsResult` whose every field is `nothing` has the type of the empty one, and no
+# other `ReturnsResult` has that type: each of its type parameters is `Nothing`.
+function assert_returns_data_entry(::typeof(ReturnsResult()), ::Any...)
+    return throw(IsNothingError(returns_data_entry_message("a `ReturnsResult` whose every field is `nothing`")))
+end
+"""
+    returns_data_entry_message(what::AbstractString) -> String
+
+Text of the refusal of [`assert_returns_data_entry`](@ref).
+
+# Arguments
+
+  - `what`: Name of the returns data that the call holds, `nothing` or an empty [`ReturnsResult`](@ref).
+
+# Returns
+
+  - `msg::String`: The text, which names the solve with no returns data, `optimise(opt)`.
+
+# Related
+
+  - [`assert_returns_data_entry`](@ref)
+"""
+function returns_data_entry_message(what::AbstractString)
+    return "`optimise(opt, rd)` solves over the returns data `rd`, and this `rd` is $what. A solve with no returns data is `optimise(opt)`, with no second argument. It needs a prior result in the prior of `opt`, for example `pe = prior(EmpiricalPrior(), rd)`, or a state that `partial_fit!(opt, rd)` folded."
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
