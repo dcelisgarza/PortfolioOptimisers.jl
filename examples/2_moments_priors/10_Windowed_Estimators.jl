@@ -17,7 +17,10 @@ observations more than others, instead of using the full sample with equal weigh
 Each moment estimator has a windowed form: [`WindowedExpectedReturns`](@ref),
 [`WindowedCovariance`](@ref), [`WindowedVariance`](@ref), [`WindowedCoskewness`](@ref) and
 [`WindowedCokurtosis`](@ref). Each wraps a plain estimator of its moment, such as `ce` for the
-covariance or `me` for the mean, and adds two keywords.
+covariance or `me` for the mean, and adds two keywords that this page uses. It also holds a `rule`,
+a [`RollingWindow`](@ref) by default, and a `cache`. Both matter only on the online step, where the
+rule says whether the window rolls or the estimator folds each new observation after the first fit,
+so a batch call, as on this page, never reads them.
 
   - `window` is an integer or a vector of indices. An integer uses the last `window`
     observations. A vector uses the observations at those indices, which is a period you pick.

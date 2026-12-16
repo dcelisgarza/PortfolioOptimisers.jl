@@ -5,12 +5,12 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "eb1bb39c6"
+commit = "735f73544"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { cyc = 5, cog = 9, arg = 9, macros = [] }
-"ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { cyc = 10, cog = 15, arg = 9, macros = [] }
+"ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { cyc = 9, cog = 13, arg = 8, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/03_MeasurePlots.jl" = { cyc = 7, cog = 14, arg = 11, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/04_CompositionPlots.jl" = { cyc = 10, cog = 10, arg = 14, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/05_ClusteringPlots.jl" = { cyc = 6, cog = 6, arg = 8, macros = [] }
@@ -18,7 +18,7 @@ commit = "eb1bb39c6"
 "ext/PortfolioOptimisersPlotsExt/07_FactorMomentPlots.jl" = { cyc = 3, cog = 4, arg = 4, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/08_AttributionPlots.jl" = { cyc = 4, cog = 5, arg = 7, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/09_CrossValidationPlots.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
-"ext/PortfolioOptimisersPlotsExt/10_FrontierPlots.jl" = { cyc = 5, cog = 9, arg = 17, macros = [] }
+"ext/PortfolioOptimisersPlotsExt/10_FrontierPlots.jl" = { cyc = 5, cog = 9, arg = 16, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/11_FactorDiagnosticsPlots.jl" = { cyc = 6, cog = 10, arg = 8, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/12_ForecastEvaluationPlots.jl" = { cyc = 5, cog = 8, arg = 8, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/13_CovarianceForecastPlots.jl" = { cyc = 4, cog = 5, arg = 8, macros = [] }
@@ -326,10 +326,10 @@ commit = "eb1bb39c6"
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 5, cog = 4, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 4, cog = 4, arg = 5, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 5, cog = 10, arg = 7, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 4, cog = 4, arg = 7, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 6, cog = 8, arg = 9, macros = [] }
+"src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 5, cog = 4, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 6, cog = 6, arg = 6, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 6, cog = 8, arg = 8, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 7, cog = 8, arg = 4, macros = [] }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }

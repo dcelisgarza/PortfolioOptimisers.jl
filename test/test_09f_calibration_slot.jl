@@ -915,14 +915,16 @@ end
     @test PO.resolve_deferred_quantities(stated, pr) === stated
 
     # Every shipped measure whose slots carry no order between them takes the same route.
-    # `ConditionalValueatRisk` carries `w` and no solver, and the four `PowerNorm` measures
-    # carry both.
+    # `ConditionalValueatRisk` and the four `PowerNorm` measures carry `w` and no solver, so
+    # the solver is the caller's.
     @test PO.resolve_deferred_quantities(ConditionalValueatRisk(; alpha = CTX), pr).alpha ==
           0.1
     @test PO.resolve_deferred_quantities(ConditionalValueatRisk(; alpha = CTX, w = ws),
                                          pr).alpha == 0.3
-    @test PO.resolve_deferred_quantities(PowerNormValueatRisk(; alpha = CTX, w = ws,
-                                                              slv = slv), pr).alpha == 0.7
+    @test PO.resolve_deferred_quantities(PowerNormValueatRisk(; alpha = CTX, w = ws), pr).alpha ==
+          0.3
+    @test PO.resolve_deferred_quantities(PowerNormValueatRisk(; alpha = CTX, w = ws), pr,
+                                         slv).alpha == 0.7
 
     # A weight builder carries neither field, so it reads the prior's weights and the solver
     # its container was given.
@@ -3331,14 +3333,17 @@ end
     @test occursin("probe_tail_weight", err.msg)
     @test occursin("factory", err.msg)
 
-    # Given the prior result the measure is resolved first, so the same call succeeds. The
-    # value is the robust one (#2781). `X60_H` holds unit-variance returns, many below -1,
-    # and the calibrated radius is below their mean distance to the support, so the ball
-    # holds no distribution and the value is `-Inf`, the value of the model too.
-    @test expected_risk(m, w, PR60_H) == -Inf
+    # Given the prior result the measure is resolved first, so the same call reaches the
+    # functor. The value is the robust one (#2781). `X60_H` holds unit-variance returns,
+    # many below -1, and the calibrated radius is below their mean distance to the support,
+    # so the ball holds no distribution, and the functor refuses the value, as the build
+    # does (#2782).
+    @test_throws SingularFitError expected_risk(m, w, PR60_H)
 
-    # A stated number still reaches the functor untouched, so nothing existing changed.
-    @test expected_risk(plain, w, X60_H) ≈ expected_risk(plain, w, PR60_H)
+    # A stated number still reaches the functor untouched, so nothing existing changed. The
+    # radius of `wide` is above the mean distance of `X60_H` to the support.
+    wide = DistributionallyRobustConditionalValueatRisk(; r = 2.0)
+    @test expected_risk(wide, w, X60_H) ≈ expected_risk(wide, w, PR60_H)
 end
 
 @testset "Ambiguity calibration: the two regularisation coefficients" begin
@@ -5213,8 +5218,7 @@ end
     @test out.alpha ≈ 4 / 60
     @test SIG_SEEN[] == (; key = :alpha, weighted = false, solved = false)
 
-    # The measure's own observation weights reach the rule, and so does the solver of a
-    # measure that carries one.
+    # The measure's own observation weights reach the rule.
     SIG_SEEN[] = nothing
     ws = pweights(range(; start = 1, stop = 2, length = 60))
     PO.resolve_deferred_quantities(ConditionalValueatRisk(; alpha = rule, w = ws), PR60_S)
@@ -5222,11 +5226,7 @@ end
 
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  settings = "verbose" => false)
-    SIG_SEEN[] = nothing
-    PO.resolve_deferred_quantities(EntropicValueatRisk(; alpha = rule, slv = slv), PR60_S)
-    @test SIG_SEEN[].solved
-    # On the `JuMP` route the measure states no solver and the caller threads one, and the
-    # owner settles the two with `sel`.
+    # On the `JuMP` route the measure states no solver and the caller threads one.
     SIG_SEEN[] = nothing
     PO.resolve_deferred_quantities(EntropicValueatRisk(; alpha = rule), PR60_S, slv)
     @test SIG_SEEN[].solved

@@ -925,7 +925,7 @@ end
 @testset "A relativistic bound is exact, and the risk expression lies above the measure" begin
     for (rm, key) in ((RelativisticValueatRisk, :rlvar_risk_),
                       (RelativisticDrawdownatRisk, :rldar_risk_))
-        f = rm(; slv = slv_rl)
+        f = rm()
         lo = value_rl(solve_rl(rm()), key)
         hi = f(X_rl * solve_rl(rm(), MaximumRatio()).w)
         ub = (lo + hi) / 2

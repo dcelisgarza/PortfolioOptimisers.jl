@@ -237,8 +237,9 @@ the rest of the objective, which here is the risk. The penalty is the coefficien
 norm of the weights.
 
 The number of effective assets, [`number_effective_assets`](@ref), is
-`sum(abs, w)^2 / (w ⋅ w)`. On these long-only weights, which sum to one, it is `1/(w ⋅ w)`. It
-measures how concentrated the weights are, and it is not a count of the weights that are not zero. A
+`sum(abs, w)^2 / (w ⋅ w)`. On weights whose absolute values sum to one, it is `1/(w ⋅ w)`. The
+weight bounds here allow short positions, so the formula is not `1/(w ⋅ w)` on a book with
+shorts. It measures how concentrated the weights are, and it is not a count of the weights that are not zero. A
 portfolio that holds fewer assets can still have more effective assets, if its weights are more
 even. A larger number of effective assets means a less concentrated portfolio.
 
@@ -420,13 +421,12 @@ order is 2, and differ on the other two. A value of `n_eff_2` below the floor on
 `linfc` row does not mean that the ceiling failed, because that ceiling bounds a different
 order.
 
-If the context names no order, the rule throws an error, and the message names the three
-ceilings that give one.
+The order of the context also tells the library which kind of slot it resolves. A
+[`FractionOf`](@ref) is a part of a set, and the order names the set. If the context names no
+order, the library reads the fraction as the significance level of a tail, and it returns the
+fraction itself, `0.5`, with no error. A ceiling never gets that reading, because each of the
+three constraint sites states its order.
 =#
 
-try
-    PortfolioOptimisers.resolve_calibration_slot(eaf, :l2c, pr, nothing, nothing,
-                                                 CalibrationContext())
-catch e
-    println(sprint(showerror, e))
-end
+PortfolioOptimisers.resolve_calibration_slot(eaf, :l2c, pr, nothing, nothing,
+                                             CalibrationContext())

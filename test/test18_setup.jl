@@ -330,10 +330,8 @@ const JULIA_NUMERICS_DRIFT = VERSION >= v"1.12.7"
 # The ratio `mr_block2` maximises, evaluated at a given weight vector. It is what case 42 is
 # held to, at whichever vertex the host reached, because its weights are not comparable.
 #
-# The prior is fitted once and cached, because only case 42 reads it. `factory` is what binds
-# the solver into a measure that needs one to evaluate -- `PowerNormValueatRiskRange`, case
-# 42's measure, is one of them, and calling the bare measure raises a `MethodError` rather
-# than answering.
+# The prior is fitted once and cached, because only case 42 reads it. `factory` binds the prior
+# and the solver into the measure, as the optimiser does.
 const MR_PRIOR = Ref{Any}(nothing)
 function mr_prior()
     if isnothing(MR_PRIOR[])

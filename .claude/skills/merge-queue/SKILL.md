@@ -146,7 +146,10 @@ Read the computer before you start each subagent, and start it only when it fits
 3. Start a light subagent, one that loads no package, while `MemAvailable` is above 5 GB.
 
 A count that the maintainer names for this session wins. Give the next ready merge the first slot.
-Choose the model of each subagent by `CLAUDE.md` § *Parallel sessions*.
+Choose the model of each subagent by `CLAUDE.md` § *Parallel sessions*. Start a turn, a rerun of
+gates or tests, and a takeover that finishes the listed steps of a progress file as
+`subagent_type: gate-runner` (sonnet). Start a build that needs a design, and a review, as
+`general-purpose` with `opus`.
 
 Do not call `EnterWorktree` while a subagent runs. It blocks every subagent, also one in its own
 worktree. Make the worktree of a subagent with `git worktree add` before you start it.

@@ -3,7 +3,6 @@
 ## ────────────────────────────────────────────────────────────────────────────
 
 function PortfolioOptimisers.plot_portfolio_dashboard(res::OptimisationResult, rd::Pr_RR;
-                                                      slv::Option{<:Slv_VecSlv} = nothing,
                                                       ts = 1:size(rd.X, 1),
                                                       nx = 1:size(rd.X, 2),
                                                       r::PortfolioOptimisers.BaseRM_VecBaseRM = Variance(),
@@ -34,9 +33,8 @@ function PortfolioOptimisers.plot_portfolio_dashboard(res::OptimisationResult, r
                                                     fees; nx = nx, N = N, delta = delta,
                                                     marginal = marginal,
                                                     percentage = percentage, sca = sca)
-    p4 = PortfolioOptimisers.plot_drawdowns(w, X, fees; slv = slv, ts = ts,
-                                            compound = compound, alpha = alpha,
-                                            kappa = kappa, rw = rw)
+    p4 = PortfolioOptimisers.plot_drawdowns(w, X, fees; ts = ts, compound = compound,
+                                            alpha = alpha, kappa = kappa, rw = rw)
     return plot(p1, p2, p3, p4; layout = (2, 2), size = (1200, 800), kwargs...)
 end
 ## ────────────────────────────────────────────────────────────────────────────

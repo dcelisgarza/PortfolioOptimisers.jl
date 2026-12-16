@@ -21,7 +21,7 @@ Go on when it prints the route. When it refuses, correct the line. When it exits
 | `own branch` | `origin/main` | none to store | `<prefix>-<feature>` |
 | `own branch after <target>` | `origin/main`, when `main` has `<target>` | none to store | `<prefix>-<feature>` |
 | `stacked on <target>` | the head branch of `<target>` | `origin/<that branch>` | `<prefix>-<feature>` |
-| `same branch #<pr>` | the head branch of `#<pr>` | `origin/<that branch>` | that branch |
+| `same branch <target>` | the head branch of `<target>` | `origin/<that branch>` | that branch |
 | `map #<map>` | the branch that the map names | `origin/<that branch>` | that branch |
 
 `main` is the only long-lived branch (GitHub Flow). A new worktree starts at `origin/main`. Reset

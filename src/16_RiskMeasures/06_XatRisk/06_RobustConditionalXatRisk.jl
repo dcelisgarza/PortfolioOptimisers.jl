@@ -7,11 +7,11 @@ The dual of the robust tail programme of one fixed portfolio, as a function of t
 
 # Mathematical definition
 
-The ambiguity matrix is ``\\mathbf{A} = c \\mathbf{1} \\mathbf{1}^{\\intercal} + s \\mathbf{M}``. Its row ``\\boldsymbol{a}_{t}`` is the scenario plus one, so a row inside the support is non-negative. Let ``c_{1} = 1`` and ``c_{2} = 1 + l / \\alpha``. The entries of ``\\mathbf{A}`` that are below zero are held apart, in ``\\boldsymbol{n} = \\mathbf{A}_{-} \\boldsymbol{w}`` and in the row sums ``\\boldsymbol{m}`` of ``\\mathbf{A}_{-} = \\min(\\mathbf{A}, 0)``, and then ``\\mathbf{A}`` holds ``\\max(\\mathbf{A}, 0)``. At ``\\lambda``:
+The ambiguity matrix is ``\\mathbf{A} = c \\mathbf{1} \\mathbf{1}^{\\intercal} + s \\mathbf{M}``. Its row ``\\boldsymbol{a}_{t}`` is the scenario plus one, so a row inside the support is non-negative. [`robust_tail_risk`](@ref) projects a sample outside the support onto it before it builds the dual, so every entry of ``\\mathbf{A}`` is non-negative here. Let ``c_{1} = 1`` and ``c_{2} = 1 + l / \\alpha``. At ``\\lambda``:
 
 ```math
 \\begin{align}
-\\phi_{t,i}(\\lambda) &= \\boldsymbol{a}_{t}^{\\intercal} \\left(c_{i} \\boldsymbol{w} - \\lambda\\right)_{+} + c_{i} n_{t} + \\lambda m_{t}\\,, \\\\
+\\phi_{t,i}(\\lambda) &= \\boldsymbol{a}_{t}^{\\intercal} \\left(c_{i} \\boldsymbol{w} - \\lambda\\right)_{+}\\,, \\\\
 z_{t}(\\lambda) &= -y_{t} + \\dfrac{\\alpha}{l} \\left(\\phi_{t,2}(\\lambda) - \\phi_{t,1}(\\lambda)\\right)\\,, \\\\
 g(\\lambda) &= r \\lambda + \\sum_{t=1}^{T} p_{t} \\left(\\phi_{t,1}(\\lambda) - y_{t}\\right) + l \\sum_{t=1}^{T} q_{t} z_{t}(\\lambda)\\,, \\\\
 g'(\\lambda) &= r + \\sum_{t=1}^{T} \\left(\\left(p_{t} - \\alpha q_{t}\\right) \\phi_{t,1}'(\\lambda) + \\alpha q_{t} \\phi_{t,2}'(\\lambda)\\right)\\,.
@@ -27,7 +27,7 @@ Where:
   - $(math_dict[:w_port])
   - $(math_dict[:alpha_rm])
   - $(math_dict[:l_ek])
-  - $(math_dict[:cal_r_radius])
+  - ``r``: The radius of the ball about the projected sample, the radius of the measure less the distance ``\\bar{d}`` that [`robust_tail_risk`](@ref) states.
   - ``p_{t}``: Probability of observation ``t``, its observation weight over the total weight.
   - $(math_dict[:pos_part])
   - $(math_dict[:T])
@@ -52,7 +52,7 @@ $(DocStringExtensions.FIELDS)
     """
     l
     """
-    Ambiguity radius ``r``.
+    The radius ``r`` of the ball about the projected sample.
     """
     radius
     """
@@ -75,14 +75,6 @@ $(DocStringExtensions.FIELDS)
     The constant ``c`` of the ambiguity matrix, one or zero.
     """
     c
-    """
-    The vector ``\\boldsymbol{n}`` of the negative entries.
-    """
-    nw
-    """
-    The row sums ``\\boldsymbol{m}`` of the negative entries.
-    """
-    nrow
     """
     The probabilities ``\\boldsymbol{p}`` of the observations.
     """
@@ -109,7 +101,7 @@ $(DocStringExtensions.FIELDS)
     scratch
 end
 function (d::RobustTailDual)(lambda::Number)
-    (; alpha, l, radius, y, w, M, s, c, nw, nrow, p, phi, V, negz, perm, scratch) = d
+    (; alpha, l, radius, y, w, M, s, c, p, phi, V, negz, perm, scratch) = d
     c2 = one(alpha) + l / alpha
     @. V[:, 1] = max(w - lambda, 0)
     @. V[:, 2] = max(c2 * w - lambda, 0)
@@ -121,12 +113,12 @@ function (d::RobustTailDual)(lambda::Number)
     base = zero(eltype(phi))
     sbase = zero(eltype(phi))
     for t in eachindex(y)
-        a1 = cs[1] + s * phi[t, 1] + nw[t] + lambda * nrow[t]
-        a2 = cs[2] + s * phi[t, 2] + c2 * nw[t] + lambda * nrow[t]
+        a1 = cs[1] + s * phi[t, 1]
+        a2 = cs[2] + s * phi[t, 2]
         negz[t] = y[t] - k * (a2 - a1)
         base += p[t] * (a1 - y[t])
-        phi[t, 3] = nrow[t] - (cs[3] + s * phi[t, 3])
-        phi[t, 4] = nrow[t] - (cs[4] + s * phi[t, 4])
+        phi[t, 3] = -(cs[3] + s * phi[t, 3])
+        phi[t, 4] = -(cs[4] + s * phi[t, 4])
         sbase += p[t] * phi[t, 3]
     end
     sortperm!(perm, negz; scratch = scratch)
@@ -134,10 +126,11 @@ function (d::RobustTailDual)(lambda::Number)
     cv = zero(eltype(phi))
     ds = zero(eltype(phi))
     for t in perm
-        take = min(p[t], alpha - acc)
-        if !(take > 0)
+        # An observation of zero weight takes nothing from the tail, and the tail goes on.
+        if !(acc < alpha)
             break
         end
+        take = min(p[t], alpha - acc)
         cv -= take * negz[t]
         ds += take * (phi[t, 4] - phi[t, 3])
         acc += take
@@ -153,12 +146,14 @@ This is the value that the JuMP formulation of [`DistributionallyRobustCondition
 
 # Mathematical definition
 
-The programme of [`DistributionallyRobustConditionalValueatRisk`](@ref) reads the series ``\\boldsymbol{y}`` in its rows and the rows ``\\boldsymbol{a}_{t}`` of the ambiguity matrix ``\\mathbf{A} = \\mathbf{1} \\mathbf{1}^{\\intercal} + s \\mathbf{M}`` in its transport term. Let ``c_{1} = 1`` and ``c_{2} = 1 + l / \\alpha``. At fixed ``\\boldsymbol{w}`` and ``\\lambda``, each entry of the support duals ``\\boldsymbol{u}_{t}^{(i)}`` is a problem of its own. The cone ``\\lvert u_{j} - c_{i} w_{j} \\rvert \\leq \\lambda`` with ``u_{j} \\geq 0`` leaves ``(c_{i} w_{j} - \\lambda)_{+} \\leq u_{j} \\leq c_{i} w_{j} + \\lambda``. That interval is not empty when ``\\lambda \\geq \\lambda_{0}``. The term ``u_{j} a_{t,j}`` is least at the lower end when ``a_{t,j} \\geq 0``, and at the upper end when ``a_{t,j} < 0``:
+The programme of [`DistributionallyRobustConditionalValueatRisk`](@ref) reads the series ``\\boldsymbol{y}`` in its rows and the rows ``\\boldsymbol{a}_{t}`` of the ambiguity matrix ``\\mathbf{A} = \\mathbf{1} \\mathbf{1}^{\\intercal} + s \\mathbf{M}`` in its transport term. A negative entry puts its observation outside the support of the ball. [`robust_tail_support_distance`](@ref) then gives the mean distance ``\\bar{d}`` of the sample to the support, and refuses a radius below it. The programme on the sample is the programme on the projected sample, with the radius ``r - \\bar{d}``, the rows ``\\max(\\boldsymbol{a}_{t}, 0)`` and the series ``y_{t} + \\max(-\\boldsymbol{a}_{t}, 0)^{\\intercal} \\boldsymbol{w}``. Below, every entry of ``\\mathbf{A}`` is non-negative, and ``r`` is the radius of the projected sample.
+
+Let ``c_{1} = 1`` and ``c_{2} = 1 + l / \\alpha``. At fixed ``\\boldsymbol{w}`` and ``\\lambda``, each entry of the support duals ``\\boldsymbol{u}_{t}^{(i)}`` is a problem of its own. The cone ``\\lvert u_{j} - c_{i} w_{j} \\rvert \\leq \\lambda`` with ``u_{j} \\geq 0`` leaves ``(c_{i} w_{j} - \\lambda)_{+} \\leq u_{j} \\leq c_{i} w_{j} + \\lambda``. That interval is not empty when ``\\lambda \\geq \\lambda_{0}``. The term ``u_{j} a_{t,j}`` is least at the lower end, because ``a_{t,j} \\geq 0``:
 
 ```math
 \\begin{align}
 \\lambda_{0} &= \\max\\left(0,\\, -c_{2} \\min_{j} w_{j}\\right)\\,, \\\\
-\\phi_{t,i}(\\lambda) &= \\sum_{j=1}^{N} \\left( \\left(a_{t,j}\\right)_{+} \\left(c_{i} w_{j} - \\lambda\\right)_{+} + \\min\\left(a_{t,j}, 0\\right) \\left(c_{i} w_{j} + \\lambda\\right) \\right)\\,.
+\\phi_{t,i}(\\lambda) &= \\sum_{j=1}^{N} a_{t,j} \\left(c_{i} w_{j} - \\lambda\\right)_{+}\\,.
 \\end{align}
 ```
 
@@ -172,9 +167,7 @@ z_{t}(\\lambda) &= -y_{t} + \\dfrac{\\alpha}{l} \\left(\\phi_{t,2}(\\lambda) - \
 \\end{align}
 ```
 
-``\\mathrm{CVaR}_{\\alpha}(\\boldsymbol{z})`` is the mean of the upper ``\\alpha`` tail of ``\\boldsymbol{z}`` under the probabilities ``p_{t}``, so it is the loss ``\\boldsymbol{z}`` itself and not its negation. ``g`` is the minimum of a linear programme over all its variables but ``\\lambda``, so it is convex and piecewise linear. Its slope changes where ``\\lambda = c_{i} w_{j}``, and where the order of the entries of ``\\boldsymbol{z}(\\lambda)`` changes at the boundary of the tail. The second set of points depends on the data, so ``g`` has no closed-form minimiser. Past ``\\lambda_{1} = \\max(\\lambda_{0}, c_{2} \\max_{j} w_{j})`` every positive part is zero, and ``g`` is affine with the slope ``r + \\sum_{t} p_{t} \\sum_{j} \\min(a_{t,j}, 0)``.
-
-That slope is below zero when the mean 1-norm distance of the observations to the support is larger than ``r``. The ball then holds no distribution on the support, the programme is unbounded below, and the value is ``-\\infty``. On a sample inside the support the slope is ``r > 0``.
+``\\mathrm{CVaR}_{\\alpha}(\\boldsymbol{z})`` is the mean of the upper ``\\alpha`` tail of ``\\boldsymbol{z}`` under the probabilities ``p_{t}``, so it is the loss ``\\boldsymbol{z}`` itself and not its negation. ``g`` is the minimum of a linear programme over all its variables but ``\\lambda``, so it is convex and piecewise linear. Its slope changes where ``\\lambda = c_{i} w_{j}``, and where the order of the entries of ``\\boldsymbol{z}(\\lambda)`` changes at the boundary of the tail. The second set of points depends on the data, so ``g`` has no closed-form minimiser. Past ``\\lambda_{1} = \\max(\\lambda_{0}, c_{2} \\max_{j} w_{j})`` every positive part is zero, and ``g`` is affine with the slope ``r \\geq 0``.
 
 Where:
 
@@ -196,10 +189,10 @@ Where:
 # Algorithm
 
  1. Read the probabilities `p` of the observations from the observation weights of `r`, with [`checked_observation_weights`](@ref).
- 2. If an entry of the ambiguity matrix is below zero, build the matrix, and split it into its positive part and its negative part. Otherwise keep `M` and `s`, and never build the matrix.
- 3. Build the [`RobustTailDual`](@ref) `d` of the programme.
+ 2. If an entry of the ambiguity matrix is below zero, build the matrix. Check the radius against the distance ``\\bar{d}`` of the sample to the support with [`robust_tail_support_distance`](@ref). Then project the matrix and the series onto the support. Otherwise keep `M` and `s`, and never build the matrix.
+ 3. Build the [`RobustTailDual`](@ref) `d` of the programme, with the radius ``r - \\bar{d}``, or ``r`` on a sample inside the support.
  4. Evaluate `d` at ``\\lambda_{0}``. A slope that is not below zero makes ``\\lambda_{0}`` the minimiser, so return its value.
- 5. Evaluate `d` at ``\\lambda_{1}``. A slope below zero returns ``-\\infty``, and a slope of zero returns the value at ``\\lambda_{1}``.
+ 5. Evaluate `d` at ``\\lambda_{1}``. A slope of zero returns the value at ``\\lambda_{1}``.
  6. Otherwise the two slopes bracket the minimiser. Return the minimum of [`convex_line_minimum`](@ref) over the bracket.
 
 The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the minimum, or it moves one end of the bracket. The new end has a slope of ``g`` that neither end had. ``g`` has a finite number of pieces, so the steps end. A value agrees with the JuMP expression of the measure at the same weights to the rounding of the arithmetic.
@@ -212,13 +205,18 @@ The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the mini
   - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
   - `s::Number`: Sign of `M` in the ambiguity matrix, one for the loss tail and minus one for the gain tail of a range.
 
+# Validation
+
+  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) when the radius `r.r` is below the mean distance of the sample to the support. The ball then holds no distribution on the support. The error names the observation and the asset that lie farthest outside the support.
+
 # Returns
 
-  - `rk::Number`: The value of the programme, or ``-\\infty`` when it is unbounded below.
+  - `rk::Number`: The value of the programme.
 
 # Related
 
   - [`RobustTailDual`](@ref)
+  - [`robust_tail_support_distance`](@ref)
   - [`convex_line_minimum`](@ref)
   - [`DistributionallyRobustConditionalValueatRisk`](@ref)
   - [`DistributionallyRobustConditionalDrawdownatRisk`](@ref)
@@ -237,32 +235,105 @@ function robust_tail_risk(r::RiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Nu
     ow = checked_observation_weights(r.w, y)
     p = isnothing(ow) ? fill(inv(convert(T, n)), n) : convert.(T, ow ./ sum(ow))
     d = if any(x -> s * x < -1, M)
+        # The projection onto the support moves each row to `max.(A, 0)`, and the series by
+        # the weights times the distance of each entry, `-min.(A, 0)`.
         A = one(T) .+ s .* M
-        A_neg = min.(A, zero(T))
-        robust_tail_dual(r, y, w, max.(A, zero(T)), one(T), zero(T), A_neg * w,
-                         vec(sum(A_neg; dims = 2)), p)
+        dbar = robust_tail_support_distance(r.r, A, ow)
+        robust_tail_dual(r, y - min.(A, zero(T)) * w, w, max.(A, zero(T)), one(T), zero(T),
+                         r.r - dbar, p)
     else
-        robust_tail_dual(r, y, w, M, s, one(T), zeros(T, n), zeros(T, n), p)
+        robust_tail_dual(r, y, w, M, s, one(T), r.r, p)
     end
     return robust_tail_minimum(d)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Build the [`RobustTailDual`](@ref) of the measure `r` on the series `y`, the weights `w` and the ambiguity matrix ``c \\mathbf{1} \\mathbf{1}^{\\intercal} + s \\mathbf{M}``.
+Return the mean 1-norm distance of a sample to the support of its Wasserstein ball, and refuse a radius below it.
+
+Row ``t`` of the ambiguity matrix `A` is one plus the scenario ``\\boldsymbol{\\xi}_{t}``, so the support ``\\boldsymbol{\\xi} \\geq -\\boldsymbol{1}`` is the set of rows with no negative entry. [`robust_tail_risk`](@ref) and [`set_robust_tail_projection!`](@ref) call it on a matrix with a negative entry. They then project the sample onto the support, with the radius `radius` less the distance. The projection is exact, so the robust value of a sample outside the support is the robust value of the projected sample.
+
+# Mathematical definition
+
+Let ``\\boldsymbol{p}_{t} = \\max(\\boldsymbol{\\xi}_{t}, -\\boldsymbol{1})`` be the projection of scenario ``t`` onto the support, entry by entry. The transport cost of the ball is the 1-norm, the dual of the infinity norm of the cones of Equation 27 of [drcvar](@cite). For each point ``\\boldsymbol{q}`` of the support and each asset ``j``, ``\\lvert \\xi_{t,j} - q_{j} \\rvert = \\lvert p_{t,j} - q_{j} \\rvert + \\lvert \\xi_{t,j} - p_{t,j} \\rvert``: the two sides are equal when ``\\xi_{t,j} \\geq -1``, and when ``\\xi_{t,j} < -1 \\leq q_{j}`` the move from ``\\xi_{t,j}`` to ``q_{j}`` passes ``p_{t,j} = -1``. For each scenario:
+
+```math
+\\begin{align}
+\\lVert \\boldsymbol{\\xi}_{t} - \\boldsymbol{q} \\rVert_{1} &= \\lVert \\boldsymbol{p}_{t} - \\boldsymbol{q} \\rVert_{1} + d_{t}\\,,\\quad d_{t} = \\lVert \\boldsymbol{\\xi}_{t} - \\boldsymbol{p}_{t} \\rVert_{1} = \\sum_{j=1}^{N} \\max\\left(-a_{t,j},\\, 0\\right)\\,, \\\\
+\\bar{d} &= \\sum_{t=1}^{T} \\pi_{t} d_{t}\\,.
+\\end{align}
+```
+
+Let ``\\hat{\\mathbb{P}}_{p}`` put the weight of each scenario on its projection. The cost of every coupling of the sample and a distribution ``\\mathbb{Q}`` on the support splits the same way. Then ``W(\\mathbb{Q}, \\hat{\\mathbb{P}}) = W(\\mathbb{Q}, \\hat{\\mathbb{P}}_{p}) + \\bar{d}``. The ball of radius ``r`` about ``\\hat{\\mathbb{P}}``, over the distributions on the support, is the ball of radius ``r - \\bar{d}`` about ``\\hat{\\mathbb{P}}_{p}``. The loss of each piece is affine in the scenario with the slope ``a_{i} \\boldsymbol{w}``, so at the projection the series of the rows moves by ``\\boldsymbol{w}^{\\intercal} (\\boldsymbol{p}_{t} - \\boldsymbol{\\xi}_{t})``.
+
+That holds for the drawdown twin too. Its rows read the portfolio drawdown, and its transport term reads the asset drawdowns. Its dual reads the loss as affine in the asset drawdowns, with the same slope. When ``r < \\bar{d}``, no distribution on the support lies in the ball, the dual is unbounded below, and the robust value does not exist. ``r = \\bar{d}`` is valid: the ball holds the projected sample alone.
+
+Where:
+
+  - ``\\boldsymbol{\\xi}_{t}``: Scenario ``t``, ``N \\times 1``, so that row ``t`` of `A` is ``\\boldsymbol{a}_{t} = \\boldsymbol{1} + \\boldsymbol{\\xi}_{t}``.
+  - ``\\boldsymbol{q}``: A point of the support, ``N \\times 1``.
+  - ``d_{t}``: The 1-norm distance of scenario ``t`` to the support.
+  - ``\\bar{d}``: The mean distance of the sample to the support.
+  - ``\\pi_{t}``: Probability of observation ``t``, its observation weight over the total weight. It is ``1 / T`` when there are no observation weights.
+  - ``W``: The type-1 Wasserstein distance with the 1-norm as the transport cost.
+  - $(math_dict[:cal_r_radius])
+  - $(math_dict[:T])
+  - $(math_dict[:N])
+
+# Arguments
+
+  - `radius::Number`: The radius ``r`` of the ball.
+  - `A::AbstractMatrix`: The ambiguity matrix, ``T \\times N``.
+  - `ow`: The checked observation weights, or `nothing` for none.
+
+# Validation
+
+  - `radius >= dbar`. Otherwise it raises a [`SingularFitError`](@ref) that names `radius` and ``\\bar{d}``. It also names the entry that lies farthest outside the support, by its observation and its asset, among the observations with a positive weight. The distance is a value of the window, so a solve of [`optimise`](@ref) catches the error, and its fallback chain runs, see [`covered_solve`](@ref).
+
+# Returns
+
+  - `dbar::Number`: The mean distance ``\\bar{d}``.
+
+# Related
+
+  - [`robust_tail_risk`](@ref)
+  - [`set_robust_tail_projection!`](@ref)
+  - [`DistributionallyRobustConditionalValueatRisk`](@ref)
+  - [`DistributionallyRobustConditionalDrawdownatRisk`](@ref)
+
+# References
+
+  - $(ref_dict[:drcvar]) Section 7.1, Equation 27.
+"""
+function robust_tail_support_distance(radius::Number, A::AbstractMatrix, ow)
+    dist = vec(sum(x -> max(-x, zero(x)), A; dims = 2))
+    dbar = isnothing(ow) ? Statistics.mean(dist) : Statistics.mean(dist, ow)
+    if radius < dbar
+        rows = isnothing(ow) ? axes(A, 1) : findall(x -> x > zero(x), ow)
+        k = argmin(view(A, rows, :))
+        t, j = rows[k[1]], k[2]
+        # The distance is a value of the window, so a solve reads the error as the failure of
+        # the window, and its fallback chain runs (#2708, #2741).
+        throw(SingularFitError("the radius r = $(radius) of the Wasserstein ball is below $(dbar), the mean 1-norm distance of the scenarios to the support of the ball, so the ball holds no distribution on the support and the robust value does not exist. The entry of observation $(t) and asset $(j) lies farthest outside the support: its entry of the ambiguity matrix, one plus the scenario, is $(A[t, j]). Give a radius of at least $(dbar), or correct the observation."))
+    end
+    return dbar
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Build the [`RobustTailDual`](@ref) of the measure `r` on the series `y`, the weights `w`, the ambiguity matrix ``c \\mathbf{1} \\mathbf{1}^{\\intercal} + s \\mathbf{M}`` and the radius `radius`.
 
 [`robust_tail_risk`](@ref) calls it once for each value. It allocates the buffers of the evaluation, so each evaluation of the dual reuses them.
 
 # Arguments
 
-  - `r`: The robust measure, read for `alpha`, `l` and `r`.
+  - `r`: The robust measure, read for `alpha` and `l`.
   - `y::VecNum`: Series that the rows read, ``T \\times 1``.
   - `w::VecNum`: Portfolio weights, ``N \\times 1``.
   - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
   - `s::Number`: Sign of `M` in the ambiguity matrix.
   - `c::Number`: Constant of the ambiguity matrix, one or zero.
-  - `nw::VecNum`: The product of the negative entries of the ambiguity matrix and `w`, ``T \\times 1``.
-  - `nrow::VecNum`: The row sums of the negative entries, ``T \\times 1``.
+  - `radius::Number`: The radius of the ball about the sample that the dual reads, `r.r` less the distance of the sample to the support.
   - `p::VecNum`: Probabilities of the observations, ``T \\times 1``.
 
 # Returns
@@ -275,10 +346,10 @@ Build the [`RobustTailDual`](@ref) of the measure `r` on the series `y`, the wei
   - [`robust_tail_risk`](@ref)
 """
 function robust_tail_dual(r::RiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Number,
-                          c::Number, nw::VecNum, nrow::VecNum, p::VecNum)
+                          c::Number, radius::Number, p::VecNum)
     T = eltype(p)
     n = length(y)
-    return RobustTailDual(r.alpha, r.l, r.r, y, w, M, s, c, nw, nrow, p, zeros(T, n, 4),
+    return RobustTailDual(r.alpha, r.l, radius, y, w, M, s, c, p, zeros(T, n, 4),
                           zeros(T, length(w), 4), zeros(T, n), collect(1:n), collect(1:n))
 end
 """
@@ -294,7 +365,7 @@ This is steps 4 to 6 of the `# Algorithm` of [`robust_tail_risk`](@ref). The bra
 
 # Returns
 
-  - `rk::Number`: The minimum of the dual, or ``-\\infty`` when the dual is unbounded below.
+  - `rk::Number`: The minimum of the dual.
 
 # Related
 
@@ -309,10 +380,10 @@ function robust_tail_minimum(d::RobustTailDual)
     if slo >= 0
         return glo
     end
+    # Past `hi` the slope is the radius, which is not negative, so a slope of zero there
+    # makes `hi` a minimiser.
     ghi, shi = d(hi)
-    if shi < 0
-        return oftype(ghi, -Inf)
-    elseif iszero(shi)
+    if iszero(shi)
         return ghi
     end
     return convex_line_minimum(d, lo, glo, slo, hi, ghi, shi)

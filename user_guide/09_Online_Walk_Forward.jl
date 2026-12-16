@@ -123,7 +123,8 @@ rows of the fold are added.
 
 The update takes the active mask of the panel with the rows, and no other part of the panel. A
 panel whose estimation mask differs from its active mask throws at the first fit, and so does one
-that has time-varying panel fields. The batch walk-forward accepts either kind of panel, because
+that has time-varying panel fields, except under a [`CrossSectionalFactorPrior`](@ref), which folds the
+rows of such a panel. The batch walk-forward accepts either kind of panel, because
 each fold refits over its whole window.
 
 ## 2. A prior with no update formula, and the rolling window

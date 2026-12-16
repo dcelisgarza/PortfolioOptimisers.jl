@@ -195,10 +195,10 @@ slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
               check_sol = (; allow_local = true, allow_almost = true))]
 
 x_aapl = rd.X[:, i_aapl]
-rlvar_of = w -> RelativisticValueatRisk(; alpha = 0.05, kappa = 0.3, slv = slv, w = w)(x_aapl)
+rlvar_of = w -> RelativisticValueatRisk(; alpha = 0.05, kappa = 0.3, w = w)(x_aapl)
 prior_cvar = ConditionalValueatRisk(; alpha = 0.05)(x_aapl)
-prior_evar = EntropicValueatRisk(; alpha = 0.05, slv = slv)(x_aapl)
-prior_rlvar = RelativisticValueatRisk(; alpha = 0.05, kappa = 0.3, slv = slv)(x_aapl)
+prior_evar = EntropicValueatRisk(; alpha = 0.05)(x_aapl)
+prior_rlvar = RelativisticValueatRisk(; alpha = 0.05, kappa = 0.3)(x_aapl)
 worst_loss = maximum(-x_aapl)
 
 pretty_table(DataFrame(["Statistic" => ["CVaR", "EVaR", "RLVaR, kappa = 0.3", "worst loss"],

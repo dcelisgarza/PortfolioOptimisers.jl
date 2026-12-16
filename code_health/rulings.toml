@@ -1096,6 +1096,24 @@ message = "local variable `τ` may be undefined"
 count = 1
 rationale = "a-form-its-package-recommends"
 
+# `StatsAPI.fit(GLM.LinearModel, X, y; kwargs...)`, the documented form of the GLM manual, in the
+# `fit` method of `LinearModel`. `GLM.delbeta!` writes `delbeta = mul!(p.delbeta, adjoint(p.X), r)`,
+# and JET reads the result of `mul!` through MutableArithmetics as a vector of element type
+# `Union{}`, so `invpermute!(delbeta, ch.p)` reaches every method of `invpermute!`. The method of
+# DataFrames for an `AbstractDataFrame` then ends in `Base.indexed_iterate(::Tuple{Any}, 2)`. The
+# running code passes a `Vector{Float64}` and never calls that method. The report appeared in the
+# run `plots_ext` under #2828, which changed no file on its path: the path enters through
+# `plot_factor_risk_contribution` of `04_CompositionPlots.jl`. The run `plots_ext` alone gives the
+# six reports of the baseline on the same tree, and the run after the run `main` gives seven, so
+# the count follows the analyses that the run `main` caches first. Measured on 2026-12-15 with
+# Julia 1.13.5, JET 0.13.7, GLM 1.9.5, MutableArithmetics 1.9.5 and DataFrames 1.8.3.
+[[dismissal]]
+file = "src/05_Moments/20_Base_Regression.jl"
+kind = "BuiltinErrorReport"
+message = "BoundsError: attempt to access Tuple{Any} at index [2]: getfield"
+count = 1
+rationale = "a-form-its-package-recommends"
+
 # `DataFrames.DataFrame(::TimeArray)`, the documented conversion of a `TimeArray` to a table,
 # reaches `@sync` of Base (`base/task.jl`), whose locals `c_ex` and `racy` JET reads as maybe
 # undefined. The reports appeared under #1973 part E, which changed no line of this file.

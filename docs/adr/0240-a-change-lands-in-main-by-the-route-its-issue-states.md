@@ -492,3 +492,19 @@ three are near to the work of this repository:
 
 `CLAUDE.md` § *Parallel sessions* holds the ladder and the prefixes, and the `land-work` skill holds
 the steps.
+
+## Amendment (2026-12-15, a branch after `same branch`)
+
+The build of #2782 found the defect #2819 on the branch `fix-robust-tail-support` before that branch
+had a pull request. Row B of the ladder gave `same branch`, and `CLAUDE.md` § *Parallel sessions*
+says to write the name of the branch in place of `#<pr>` while the branch has no pull request. The
+line `same branch fix-robust-tail-support` was refused, because the amendment of 2026-11-24 gave
+`same branch` the target `#<pr>` alone (#2821).
+
+1. **The value.** `same branch <target>` replaces `same branch #<pr>` of item 2 of the amendment of
+   2026-11-24. A target is `#<pr>`, or the name of a branch while that branch has no pull request,
+   as for `stacked on <target>`. `map` keeps `#<map>`.
+2. **The tools.** `code_health/lands_on.sh` reads the state of a branch target of `same branch` as
+   it reads that of `stacked on`, and a branch that origin does not have fails the check. A pull
+   request agrees with `same branch <target>` when it is `<target>`, or when its head branch is
+   `<target>`.

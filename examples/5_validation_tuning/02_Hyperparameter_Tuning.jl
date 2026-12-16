@@ -127,8 +127,8 @@ these fields.
   - `ranked` holds the `n_best` best estimators, best first, so `ranked[1]` is `opt`.
   - `rank_idx` holds the column of each one in `test_scores`, and `rank_scores` holds its mean
     test score.
-  - `path_ids` gives the path of each row of `test_scores`. It is `nothing` here, because the
-    default scheme has one path.
+  - `path_ids` gives the path of each row of `test_scores`. It is `nothing` here, because only
+    a [`MultipleRandomised`](@ref) scheme sets it.
   - `rank_predictions` is `nothing` unless you set `rank_prediction = true`. Section 2.3 shows
     it.
 

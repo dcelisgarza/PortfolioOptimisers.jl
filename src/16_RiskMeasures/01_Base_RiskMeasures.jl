@@ -326,7 +326,7 @@ end
 
 Return the largest loss of `x` among the observations with positive weight.
 
-This is the value of a tail measure at significance level zero. [`ConditionalValueatRisk`](@ref) and [`EntropicValueatRisk`](@ref) read it on the returns, [`PRM`](@ref) reads it as the value of [`PowerNormValueatRisk`](@ref) under the condition of that measure, and [`ConditionalDrawdownatRisk`](@ref) and [`EntropicDrawdownatRisk`](@ref) read it on the drawdowns. An observation with zero weight has no probability, so it cannot be the worst outcome. [`WorstRealisation`](@ref) and [`MaximumDrawdown`](@ref) read every observation instead.
+This is the value of a tail measure at significance level zero. [`ConditionalValueatRisk`](@ref) reads it on the returns, and [`ConditionalDrawdownatRisk`](@ref) reads it on the drawdowns. [`worst_loss_distribution`](@ref) reads it for the Worst-Case Distribution of the entropic, the relativistic and the power norm measures when they are the largest loss. An observation with zero weight has no probability, so it cannot be the worst outcome. [`WorstRealisation`](@ref) and [`MaximumDrawdown`](@ref) read every observation instead.
 
 # Arguments
 
@@ -354,7 +354,7 @@ end
 
 Return the indices of the observations with positive weight.
 
-A programme with one row for each observation builds its rows on these indices. An observation with zero weight has no probability, so its row does not change the optimum. But the row of a large loss makes a cone programme harder to solve, and an exponential cone row can stop the solver far from the optimum. [`ERM`](@ref), [`RRM`](@ref), [`PRM`](@ref) and the JuMP constraint layer of their measures read it.
+A programme with one row for each observation builds its rows on these indices. An observation with zero weight has no probability, so its row does not change the optimum. But the row of a large loss makes a cone programme harder to solve, and an exponential cone row can stop the solver far from the optimum. The JuMP constraint layer of the entropic, the relativistic and the power norm measures reads it, and [`ERM_worst_case`](@ref), [`RRM_worst_case`](@ref) and [`PRM_worst_case`](@ref) expand their distribution from these rows.
 
 # Arguments
 
@@ -2589,7 +2589,7 @@ The order is the precedence. A Deferred Quantity on `x` is named before anything
 # Validation
 
   - Throws an `ArgumentError` when a slot of `x`, or of any child the walk reaches, holds a [`DeferredQuantity`](@ref). The message names the slot, the Estimator standing in it and the two ways out.
-  - Throws an [`IsNothingError`](@ref) when a slot that [`functor_slots`](@ref) declares for `x`, or for any child the walk reaches, holds `nothing`. The message names the slot and the ways out: a prior result that carries the quantity, or the quantity stated on the measure. For the solver slot `slv`, the way out is a `Solver` stated on the measure.
+  - Throws an [`IsNothingError`](@ref) when a slot that [`functor_slots`](@ref) declares for `x`, or for any child the walk reaches, holds `nothing`. The message names the slot and the ways out: a prior result that carries the quantity, or the quantity stated on the measure.
 
 # Returns
 
@@ -2622,7 +2622,7 @@ Refuse a slot that [`functor_slots`](@ref) declares for `x` and that holds `noth
 
 [`assert_resolved_slots`](@ref) calls it at each level of its walk, and [`assert_scoreable`](@ref) calls that walk on the measure that a selector scores with, so a child of a container is checked too. Neither route has an optimiser to fill a slot, so the functor would meet the `nothing` several frames down, with an error that names neither the measure nor the slot.
 
-The message depends on the slot. A moment slot, such as the `sigma` of a [`Variance`](@ref), can come from a prior result, so the message names a prior result and the quantity stated on the measure. A solver slot `slv`, such as that of an [`EntropicValueatRisk`](@ref), comes from no data, so the message names a `Solver` stated on the measure.
+Each declared slot is a moment slot, such as the `sigma` of a [`Variance`](@ref), that can come from a prior result, so the message names a prior result and the quantity stated on the measure.
 
 # Algorithm
 
@@ -2646,17 +2646,12 @@ The message depends on the slot. A moment slot, such as the `sigma` of a [`Varia
   - [`functor_slots`](@ref)
   - [`assert_resolved_slots`](@ref)
   - [`assert_scoreable`](@ref)
-  - [`checked_kernel_solver`](@ref)
 """
 function assert_filled_functor_slots(x)::Nothing
     for (key, slot) in pairs(functor_slots(x))
         if isnothing(slot)
             name = nameof(typeof(x))
-            msg = if key === :slv
-                "`$name.slv` is `nothing`, and the functor solves a conic programme with it, so the call would meet the `nothing` several frames down. Nothing on this route fills it: a returns matrix and a prior result carry no solver, and only an optimiser gives the measure its own. State the solver on the measure, as `$name(; slv = Solver(; solver = Clarabel.Optimizer))` does."
-            else
-                "`$name.$key` is `nothing`, and the functor reads the slot as it stands, so the call would meet the `nothing` several frames down. Nothing on this route fills it: a bare returns matrix carries no moments, and a prior result fills a slot only from a field it carries. Pass a prior result that carries the quantity — `expected_risk(r, w, prior(EmpiricalPrior(), X))` fills a covariance, and `prior(HighOrderPriorEstimator(), X)` a co-moment tensor — or state the quantity on the measure, as `Variance(; sigma = cov(PortfolioOptimisersCovariance(), X))` does."
-            end
+            msg = "`$name.$key` is `nothing`, and the functor reads the slot as it stands, so the call would meet the `nothing` several frames down. Nothing on this route fills it: a bare returns matrix carries no moments, and a prior result fills a slot only from a field it carries. Pass a prior result that carries the quantity — `expected_risk(r, w, prior(EmpiricalPrior(), X))` fills a covariance, and `prior(HighOrderPriorEstimator(), X)` a co-moment tensor — or state the quantity on the measure, as `Variance(; sigma = cov(PortfolioOptimisersCovariance(), X))` does."
             throw(IsNothingError(msg))
         end
     end
