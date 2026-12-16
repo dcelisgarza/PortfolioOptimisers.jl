@@ -308,4 +308,67 @@ end
         @test !any(p -> p[1].name in verbs || p[2].name in verbs,
                    Test.detect_ambiguities(PortfolioOptimisers))
     end
+    # Issue #2852: a measure negated an exact `+0.0` into `-0.0`, so a ratio of a positive
+    # return to that risk was `-Inf`, and `isless` put the measure below a zero risk.
+    @testset "A zero loss is a positive zero" begin
+        @test PO.series_loss(0.0) === 0.0
+        @test PO.series_loss(-0.0) === 0.0
+        @test PO.series_loss(0.0f0) === 0.0f0
+        for v in (0.25, -0.25, Inf, -Inf, 3.0f0, 1 // 3)
+            @test PO.series_loss(v) === -v
+        end
+        @test isnan(PO.series_loss(NaN))
+        fw = fweights([1, 2, 1, 1])
+        gain = [0.01, 0.02, 0.015, 0.03]
+        tail = [0.0, 0.01, 0.02, 0.03]
+        flat = zeros(4)
+        drawdowns = [MaximumDrawdown(), RelativeMaximumDrawdown(), AverageDrawdown(),
+                     AverageDrawdown(; w = fw), RelativeAverageDrawdown(),
+                     RelativeAverageDrawdown(; w = fw), DrawdownatRisk(),
+                     DrawdownatRisk(; w = fw), RelativeDrawdownatRisk(),
+                     ConditionalDrawdownatRisk(), ConditionalDrawdownatRisk(; w = fw),
+                     ConditionalDrawdownatRisk(; alpha = 0.0),
+                     ConditionalDrawdownatRisk(; alpha = 0.0, w = fw),
+                     RelativeConditionalDrawdownatRisk(),
+                     RelativeConditionalDrawdownatRisk(; w = fw), EntropicDrawdownatRisk(),
+                     EntropicDrawdownatRisk(; w = fw), RelativeEntropicDrawdownatRisk(),
+                     RelativisticDrawdownatRisk(), RelativeRelativisticDrawdownatRisk(),
+                     PowerNormDrawdownatRisk(), RelativePowerNormDrawdownatRisk()]
+        tails = [WorstRealisation(), ValueatRisk(), ValueatRisk(; w = fw),
+                 ConditionalValueatRisk(), ConditionalValueatRisk(; w = fw),
+                 ConditionalValueatRisk(; alpha = 0.0),
+                 ConditionalValueatRisk(; alpha = 0.0, w = fw), EntropicValueatRisk(),
+                 EntropicValueatRisk(; w = fw), RelativisticValueatRisk(),
+                 PowerNormValueatRisk()]
+        ranges = [ValueatRiskRange(), ValueatRiskRange(; w = fw),
+                  ConditionalValueatRiskRange(), ConditionalValueatRiskRange(; w = fw),
+                  EntropicValueatRiskRange(), RelativisticValueatRiskRange(),
+                  PowerNormValueatRiskRange()]
+        moments = [LowOrderMoment(), LowOrderMoment(; w = fw), HighOrderMoment(),
+                   HighOrderMoment(; w = fw)]
+        cases = vcat([(r, x) for r in drawdowns for x in (gain, tail, flat)],
+                     [(r, x) for r in tails for x in (tail, flat)],
+                     [(r, flat) for r in vcat(ranges, moments)])
+        for (r, x) in cases
+            v = r(x)
+            @test iszero(v) && !signbit(v)
+            q = PO.worst_case_distribution(r, x)
+            if q isa AbstractVector
+                v = PO.worst_case_risk(r, x, q)
+                @test iszero(v) && !signbit(v)
+            end
+        end
+        X = [0.01 0.02; 0.02 0.01; 0.03 0.01]
+        pr = prior(EmpiricalPrior(), X)
+        w = [0.5, 0.5]
+        # A zero mean and a zero spread: the z-score of `alpha = 0.9` is negative, so its
+        # term is `-0.0`, and the negated mean must not be a second `-0.0`.
+        for alpha in (0.05, 0.9)
+            alg = DistributionValueatRisk(; mu = zeros(2), sigma = zeros(2, 2))
+            v = ValueatRisk(; alpha = alpha, alg = alg)(w)
+            @test iszero(v) && !signbit(v)
+        end
+        @test expected_ratio(MaximumDrawdown(), ArithmeticReturn(), w, pr) == Inf
+        @test expected_ratio(ConditionalDrawdownatRisk(), ArithmeticReturn(), w, pr) == Inf
+    end
 end

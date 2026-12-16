@@ -98,7 +98,7 @@ function MaximumDrawdown(;
 end
 function (::MaximumDrawdown)(x::VecNum)
     dd = absolute_drawdown_vec(x)
-    return -minimum(dd)
+    return series_loss(minimum(dd))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -198,7 +198,7 @@ function RelativeMaximumDrawdown(;
 end
 function (::RelativeMaximumDrawdown)(x::VecNum)
     dd = relative_drawdown_vec(x)
-    return -minimum(dd)
+    return series_loss(minimum(dd))
 end
 
 # Expected-risk input kind — see `risk_input_kind`.

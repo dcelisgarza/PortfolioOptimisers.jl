@@ -786,7 +786,8 @@ function (r::ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::Vec
                                                                           ::Any = nothing)
     alg = r.alg
     z = compute_value_at_risk_z(alg.dist, r.alpha)
-    return -LinearAlgebra.dot(alg.mu, w) + z * sqrt(checked_quadratic_form(w, alg.sigma))
+    return series_loss(LinearAlgebra.dot(alg.mu, w)) +
+           z * sqrt(checked_quadratic_form(w, alg.sigma))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1319,13 +1320,13 @@ With observation weights:
 function empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, ::Nothing)
     T = length(x)
     k = clamp(floor(Int, (alpha + s) * T) + 1, 1, T)
-    return -partialsort!(x, k)
+    return series_loss(partialsort!(x, k))
 end
 function empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, w::VecNum)
     order = sortperm(x)
     cum_w = cumsum(view(w, order))
     k = min(searchsortedlast(cum_w, (alpha + s) * cum_w[end]) + 1, length(x))
-    return -x[order[k]]
+    return series_loss(x[order[k]])
 end
 function (r::DrawdownatRisk)(x::VecNum)
     _, s = mip_var_bounds(r.b, r.s)

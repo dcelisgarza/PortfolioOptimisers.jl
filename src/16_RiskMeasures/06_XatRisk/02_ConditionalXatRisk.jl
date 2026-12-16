@@ -530,7 +530,7 @@ function (r::ConditionalValueatRisk{<:Any, <:Any, Nothing})(x::VecNum)
     aT = r.alpha * length(x)
     idx = min(floor(Int, aT) + 1, length(x))
     partialsort!(x, 1:idx)
-    var = -x[idx]
+    var = series_loss(x[idx])
     sum_var = zero(eltype(x))
     for i in 1:(idx - 1)
         sum_var += x[i] + var
@@ -550,13 +550,13 @@ function (r::ConditionalValueatRisk{<:Any, <:Any, <:ObsWeights})(x::VecNum)
     alpha = sw * r.alpha
     idx = searchsortedlast(cum_w, alpha) + 1
     return if idx == 1
-        -sorted_x[1]
+        series_loss(sorted_x[1])
     else
         idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
-        -(LinearAlgebra.dot(view(x, ord), view(w, ord)) +
-          sorted_x[idx] * (alpha - cum_w[k])) / alpha
+        series_loss((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
+                     sorted_x[idx] * (alpha - cum_w[k])) / alpha)
     end
 end
 """
@@ -987,7 +987,7 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, Nothing})(x::VecNu
     aT = alpha * length(x)
     idx1 = min(floor(Int, aT) + 1, length(x))
     partialsort!(x, 1:idx1)
-    var1 = -x[idx1]
+    var1 = series_loss(x[idx1])
     sum_var1 = zero(eltype(x))
     for i in 1:(idx1 - 1)
         sum_var1 += x[i] + var1
@@ -1021,13 +1021,13 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     alpha = sw * r.alpha
     idx = searchsortedlast(cum_w, alpha) + 1
     loss = if idx == 1
-        -sorted_x[1]
+        series_loss(sorted_x[1])
     else
         idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
-        -(LinearAlgebra.dot(view(x, ord), view(w, ord)) +
-          sorted_x[idx] * (alpha - cum_w[k])) / (alpha)
+        series_loss((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
+                     sorted_x[idx] * (alpha - cum_w[k])) / alpha)
     end
 
     # Reverse the **permutation**, never the views. `sorted_x` and `sorted_w` are views, so
@@ -1042,13 +1042,13 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     beta = sw * r.beta
     idx = searchsortedlast(cum_w, beta) + 1
     gain = if idx == 1
-        -sorted_x[1]
+        series_loss(sorted_x[1])
     else
         idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
-        -(LinearAlgebra.dot(view(x, ord), view(w, ord)) + sorted_x[idx] * (beta - cum_w[k])) /
-        (beta)
+        series_loss((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
+                     sorted_x[idx] * (beta - cum_w[k])) / beta)
     end
     return loss - gain
 end
@@ -1486,7 +1486,7 @@ function conditional_drawdown_at_risk(dd::VecNum, alpha::Real, ::Nothing)
     aT = alpha * length(dd)
     idx = min(floor(Int, aT) + 1, length(dd))
     partialsort!(dd, 1:idx)
-    var = -dd[idx]
+    var = series_loss(dd[idx])
     sum_var = zero(eltype(dd))
     for i in 1:(idx - 1)
         sum_var += dd[i] + var
@@ -1505,13 +1505,13 @@ function conditional_drawdown_at_risk(dd::VecNum, alpha::Real, w::VecNum)
     alpha = sw * alpha
     idx = searchsortedlast(cum_w, alpha) + 1
     return if idx == 1
-        -sorted_dd[1]
+        series_loss(sorted_dd[1])
     else
         idx = ifelse(idx > length(dd), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
-        -(LinearAlgebra.dot(view(dd, ord), view(w, ord)) +
-          sorted_dd[idx] * (alpha - cum_w[k])) / alpha
+        series_loss((LinearAlgebra.dot(view(dd, ord), view(w, ord)) +
+                     sorted_dd[idx] * (alpha - cum_w[k])) / alpha)
     end
 end
 function (r::ConditionalDrawdownatRisk)(x::VecNum)

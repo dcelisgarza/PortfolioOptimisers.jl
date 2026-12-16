@@ -186,10 +186,10 @@ Where:
   - [`checked_observation_weights`](@ref)
 """
 function average_drawdown(dd::VecNum, ::Nothing)
-    return -Statistics.mean(dd)
+    return series_loss(Statistics.mean(dd))
 end
 function average_drawdown(dd::VecNum, w::VecNum)
-    return -LinearAlgebra.dot(w, dd) / sum(w)
+    return series_loss(LinearAlgebra.dot(w, dd) / sum(w))
 end
 function (r::AverageDrawdown)(x::VecNum)
     return average_drawdown(absolute_drawdown_vec(x), checked_observation_weights(r.w, x))
