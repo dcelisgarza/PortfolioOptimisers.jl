@@ -1061,7 +1061,7 @@ end
     @test PO.prices_no_asset(pw)
     # The estimate holds the scenarios of the fit, the last rows of the window.
     @test pw.X == rd.X[(end - size(pw.X, 1) + 1):end, :]
-    # At one factor, every spanned part is a multiple of the factor mean, so the weight has no
+    # At one factor, the spanned part and the factor mean lie on one line in the metric, so the weight has no
     # value, and the prior gives the `NaN` estimate with the rank cause (ruled on #2866).
     p1 = @test_logs((:warn,
                      r"returns the `NaN` estimate: `BodnarOkhrinParolya` needs a factor covariance of rank two or more"),
@@ -1194,7 +1194,7 @@ end
           PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
                                      [0.2, 0.4, 0.6 + 1e-6], W, ev, 50) <
           1e-3
-    # At rank one, every `g` is a multiple of the mean, so no fit near it has a weight, and the
+    # At rank one, `W' g` and `W' mu` lie on one line in the metric, so no fit near it has a weight, and the
     # function raises the rank cause. The mean itself still gives the weight one, and a zero
     # spanned part keeps the raise of its gap.
     W1 = reshape([2.0], 1, 1)
@@ -1232,6 +1232,7 @@ end
     @test err isa DomainError
     @test occursin("rank two or more", err.msg)
     @test occursin("got K = 0", err.msg)
+    @test occursin("in the metric of the factor covariance", err.msg)
     @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), zeros(2), zeros(2), zeros(2, 0),
                                      Float64[], 50) == 1
     # The `T > K` guard reads the sample size alone, so it still fires where `g` is the mean.

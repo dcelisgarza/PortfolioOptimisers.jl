@@ -175,9 +175,9 @@ and the numerator tends to `-K v / (T - K)`, so the clipped weight tends to zero
 direction. A factor mean that is zero in the metric of the factor covariance, `W' mu == 0`, gives
 the gap zero, and a spanned part that is not zero in that metric gets the weight zero by the same
 limit. A gap that rounds below zero takes the same weight, because the gap is never negative in
-exact arithmetic. Before, such a gap gave the weight one. At rank one, every spanned part is a
-multiple of the factor mean, and at rank zero, every spanned part is zero in the metric of the
-factor covariance. So no fit near either has a weight, and the rule raises a cause of its own,
+exact arithmetic. Before, such a gap gave the weight one. Below rank two, the spanned part and
+the factor mean lie on one line in the metric of the factor covariance, and at rank zero every
+spanned part is zero in that metric. So no fit near either has a weight, and the rule raises a cause of its own,
 which the prior reads to return the `NaN` estimate. At rank one or more, a spanned part of zero
 keeps its raise ([#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865)).
 
