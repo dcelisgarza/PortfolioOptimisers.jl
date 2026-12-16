@@ -569,7 +569,7 @@ Return the weight of the factor mean that the shrinkage intensity of `alg` gives
   - [`JamesStein`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one.
   - [`BodnarOkhrinParolya`](@ref): `T > K`, with `K` the rank of the factor covariance. Raises a `DomainError`.
   - [`BodnarOkhrinParolya`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one. This holds at every `K`.
-  - [`BodnarOkhrinParolya`](@ref): `K >= 2`. At `K = 1`, `W' mu` and `W' g` are numbers. At `K = 0`, they are empty. Both lie on one line in the metric of the factor covariance. The Cauchy-Schwarz gap `u v - s^2` is then zero for every forecast, and no fit near it has a weight. Raises a `DomainError`.
+  - [`BodnarOkhrinParolya`](@ref): `K >= 2`. At `K = 1`, `W' mu` and `W' g` are numbers. At `K = 0`, they are empty. One of the two is a multiple of the other. The Cauchy-Schwarz gap `u v - s^2` is then zero for every forecast, and no fit near it has a weight. Raises a `DomainError`.
   - [`BodnarOkhrinParolya`](@ref): `v`, the square of the whitened norm of `g`, is not zero, which fails when `g` is zero. The weight has no limit there. Raises a `DomainError`.
   - [`BodnarOkhrinParolya`](@ref): when `g` is another multiple of `mu`, the gap is zero, and the function returns zero. The same holds when the factor mean is zero in the metric of the factor covariance, `W' mu == 0`, and `W' g` is not. Near either case, the gap is small and positive, and the numerator is near `-K v / (T - K)`, which is negative. The clipped weight thus tends to zero from every direction. The gap is never negative in exact arithmetic. The function reads a negative gap as the rounding of a zero gap, and returns zero too.
 
@@ -684,7 +684,7 @@ Return the cause when the fit is too small for the [`BodnarOkhrinParolya`](@ref)
 
 The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covariance of the estimated factors. The term is undefined at ``T = K`` and negative below it, so the weight needs ``T > K``.
 
-The weight also needs ``K \\geq 2``. At ``K = 1``, `W' mu` and `W' g` are numbers. At ``K = 0``, they are empty. Both lie on one line in the metric of the factor covariance. In both cases, the Cauchy-Schwarz gap of the weight is zero for every forecast.
+The weight also needs ``K \\geq 2``. At ``K = 1``, `W' mu` and `W' g` are numbers. At ``K = 0``, they are empty. One of the two is a multiple of the other. In both cases, the Cauchy-Schwarz gap of the weight is zero for every forecast.
 
 The function gives no rank cause when `mu == g`, where every weight gives the same blend. At ``K = 1``, it gives none when `W' g` is zero, where [`stein_spanned_shrinkage`](@ref) raises its own cause. At ``K = 0``, the rank is the only cause. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
 
@@ -709,13 +709,13 @@ function stein_rows_message(T::Number, mu::VecNum, g::VecNum, W::MatNum)
     if !(T > K)
         return "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K. Give more observations or flatter observation weights, or take BayesStein or JamesStein in `alg`"
     end
-    # Below rank two `W' mu` and `W' g` have at most one entry, so they lie on one line in the
-    # metric of the factor covariance, and the gap is zero for every forecast (ruled on
-    # #2866). The mean itself gives the weight one. At rank one a zero `W' g` is #2865. At
-    # rank zero every `W' g` is zero, so the rank is the only cause there, and `iszero(K)`
-    # also guards the column read.
+    # Below rank two `W' mu` and `W' g` have at most one entry, so they lie on one line
+    # through the origin in the metric of the factor covariance, and the gap is zero for
+    # every forecast (ruled on #2866). The mean itself gives the weight one. At rank one a
+    # zero `W' g` is #2865. At rank zero every `W' g` is zero, so the rank is the only
+    # cause there, and `iszero(K)` also guards the column read.
     if K < 2 && mu != g && (iszero(K) || !iszero(LinearAlgebra.dot(view(W, :, 1), g)))
-        return "`BodnarOkhrinParolya` needs a factor covariance of rank two or more. Below rank two, the spanned part of the Return Forecast and the factor mean lie on one line in the metric of the factor covariance, so the Cauchy-Schwarz gap of the weight is zero for every forecast, got K = $K. Take BayesStein or JamesStein in `alg`"
+        return "`BodnarOkhrinParolya` needs a factor covariance of rank two or more. Below rank two, the spanned part of the Return Forecast and the factor mean lie on one line through the origin in the metric of the factor covariance, so the Cauchy-Schwarz gap of the weight is zero for every forecast, got K = $K. Take BayesStein or JamesStein in `alg`"
     end
     return nothing
 end
