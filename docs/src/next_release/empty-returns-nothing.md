@@ -12,8 +12,9 @@ A solve on a precomputed prior holds no returns data. It held a `ReturnsResult()
 
 ## [Calls that now raise](@id migration-next-empty-returns-nothing-raises)
 
-- **`optimise(opt, nothing)` and `optimise(opt, ReturnsResult())`** raise an `IsNothingError` that names `optimise(opt)`. They solved before this release when the prior of `opt` was a result, and a `PreviousWeights` held its weights. Drop the second argument: `optimise(opt)` solves on the prior result, or on the state that `partial_fit!` folded, and `optimise(pw)` holds the weights of a `PreviousWeights`. A `ReturnsResult` that holds some of its fields, such as the factor returns alone, still passes.
+- **`optimise(opt, nothing)` and `optimise(opt, ReturnsResult())`** raise an `IsNothingError` that names `optimise(opt)`. Before this release, `optimise(opt, ReturnsResult())` solved when the prior of `opt` was a result, and a `PreviousWeights` held its weights, while `optimise(opt, nothing)` raised a `MethodError`. A finite allocator, such as `DiscreteAllocation`, gets a text that names `FiniteAllocationInput` instead. Drop the second argument: `optimise(opt)` solves on the prior result, or on the state that `partial_fit!` folded, and `optimise(pw)` holds the weights of a `PreviousWeights`. A `ReturnsResult` that holds some of its fields, such as the factor returns alone, still passes.
 - **`prior(pe, nothing)`, and `ucs`, `mu_ucs` and `sigma_ucs` of an estimator with `nothing` as the returns data,** raise an `IsNothingError` that says the fit needs returns data. They raised a `MethodError` before.
+- **A `Blend` that runs with no returns data**, as the inner optimiser of a meta head or as a fallback of `optimise(opt)` on a prior result, raises an `IsNothingError` that names the returns matrix. It raised a `MethodError` before. `EqualWeighted`, `RandomWeighted`, `BestConstantRebalancedPortfolio` and `OnlinePortfolioSelection` raise an `IsNothingError` there as before, with a text that names the head.
 
 ## [The refusal of a distance reader counts its columns](@id migration-next-empty-returns-nothing-refusal)
 
