@@ -37,9 +37,9 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # `declare_mip_gate!`, which the check of a Gate Leak
                                   # reads after the solve.
                                   :mip_gates,
-                                  # The floor of the risk of a book that the ceiling of
-                                  # `k` cuts, which the certificate of a ratio reads after
-                                  # the solve.
+                                  # The floor of the objective of a book that the ceiling
+                                  # of `k` cuts, or the reason that no floor bounds one,
+                                  # which the certificate of a ratio reads after the solve.
                                   :k_cert,
                                   # The fee spine, established once by the fee builder and
                                   # read by the return and the net-series builders. `:fees`

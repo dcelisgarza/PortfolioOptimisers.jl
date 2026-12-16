@@ -544,8 +544,8 @@ function OptimisationFailure(; res = nothing)
     return OptimisationFailure(res)
 end
 """
-    field_frames(x, path::AbstractString, refit::Bool,
-                 names::Tuple = fieldnames(typeof(x))) -> ReturnsFrames
+    field_frames(x, path::AbstractString, refit::Bool) -> ReturnsFrames
+    field_frames(x, path::AbstractString, refit::Bool, names::Tuple) -> ReturnsFrames
 
 Return the frames that the fields of `x` add to the group of a head, for the frame walk.
 
@@ -565,7 +565,7 @@ The walk does not specialise on `x`, so it compiles once, and `x` comes as one h
   - $(arg_dict[:frame_x])
   - $(arg_dict[:frame_path])
   - $(arg_dict[:frame_refit])
-  - `names`: The fields to walk. The default is every field of `x`.
+  - `names`: The fields to walk. The method with no `names` walks every field of `x`.
 
 # Returns
 

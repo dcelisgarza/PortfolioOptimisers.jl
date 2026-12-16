@@ -28,6 +28,8 @@ return_form_scale_ceiling
 risk_form_scale_ceiling
 risk_floor_row
 relaxation_risk_floor
+relaxation_objective_floor
+relaxation_least_value
 relaxation_minimum
 scale_ceiling(::JuMP.Model, ::ScaleCeiling{<:RiskJuMPOptimisationEstimator})
 add_penalty_to_objective!

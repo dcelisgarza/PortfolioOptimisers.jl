@@ -1946,6 +1946,31 @@ function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, ::PickOneOf28
     JuMP.@constraint(m, sum(z) <= 1)
     return nothing
 end
+# The same gate with a big-M constant of its own (#2874).
+struct PickOneStated2874 <: PortfolioOptimisers.CustomJuMPConstraint
+    ss::Float64
+end
+function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, c::PickOneStated2874, o,
+                                                    a)
+    pe = PortfolioOptimisers
+    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:pick_), :b, :g, 2, a.cbr.wb, c.ss)
+    y = pe.get_w(m)
+    sc = pe.get_constraint_scale(m)
+    JuMP.@constraint(m, sc * (y[1:2] .- g) .<= 0)
+    JuMP.@constraint(m, sum(z) <= 1)
+    return nothing
+end
+# A reward on the first two assets, a negative term of the Objective Penalty (#2874).
+struct PairReward2874 <: PortfolioOptimisers.CustomJuMPObjective
+    lam::Float64
+end
+function PortfolioOptimisers.add_custom_objective_term!(m::JuMP.Model, obj,
+                                                        c::PairReward2874, o, a)
+    y = PortfolioOptimisers.get_w(m)
+    PortfolioOptimisers.add_to_objective_penalty!(m,
+                                                  JuMP.@expression(m, -c.lam * sum(y[1:2])))
+    return nothing
+end
 
 @testset "The big-M rows of a variable scale wait for the last row (#2850, #2833)" begin
     pe = PortfolioOptimisers
@@ -2009,24 +2034,29 @@ end
     m = res.model
     pe.shared_set!(m, :k_cert, 1e-12)
     rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
-    @test (@test_logs (:warn, r"can cut a better book") pe.scale_ceiling_certificate!(m,
+    @test (@test_logs (:warn, r"can cut a better book") pe.scale_ceiling_certificate!(m, m,
                                                                                       nothing,
                                                                                       rc)) ===
           rc
     @test rc.res[:scale_ceiling][:factor] > 1
     rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
     rf = @test_logs (:warn, r"RefuseScaleCeiling makes the solve a failure") pe.scale_ceiling_certificate!(m,
+                                                                                                           m,
                                                                                                            RefuseScaleCeiling(),
                                                                                                            rc)
     @test isa(rf, OptimisationFailure)
     @test rf.res[:scale_ceiling][:factor] > 1
     rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
-    @test (@test_logs pe.scale_ceiling_certificate!(m, RaiseScaleCeiling(), rc)) === rc
+    @test (@test_logs pe.scale_ceiling_certificate!(m, m, RaiseScaleCeiling(), rc)) === rc
     @test haskey(rc.res, :scale_ceiling)
+    # A failed solve holds no book to check.
+    rcf = OptimisationFailure(; res = Dict{Symbol, Any}())
+    @test pe.scale_ceiling_certificate!(m, m, nothing, rcf) === rcf
     # With no solver that solves the relaxations, the ceiling keeps the estimate.
     none = [Solver(; name = :none, solver = nothing)]
     @test pe.relaxation_excess_range(m, none, 1e-5) == (nothing, nothing)
     @test isnothing(pe.relaxation_risk_floor(m, none))
+    @test isnothing(pe.relaxation_objective_floor(m, none))
     # An infeasible relaxation gives no floor and no range, and an unbounded largest excess
     # return gives no range.
     rlx = JuMP.Model()
@@ -2039,21 +2069,39 @@ end
     JuMP.@variable(rlx, x >= 0)
     JuMP.@objective(rlx, Min, x)
     @test pe.relaxation_extremes(rlx, slvm) == (nothing, nothing)
+    # A floor that is not positive, that no solver gave, or a ceiling below one bounds no
+    # cut book, so the model registers the reason in place of the floor.
     m = JuMP.Model()
     pe.set_scale_ceiling_certificate!(m, 10.0, nothing)
+    @test occursin("no solver", m[:k_cert])
     pe.set_scale_ceiling_certificate!(m, 10.0, 0.0)
+    @test occursin("not positive", m[:k_cert])
     pe.set_scale_ceiling_certificate!(m, 0.5, 1.0)
-    @test !haskey(m, :k_cert)
+    @test occursin("below one", m[:k_cert])
+    pe.set_scale_ceiling_certificate!(m, 2.0, 1.5)
+    @test m[:k_cert] == 3.0
+    m = JuMP.Model()
     @test isnothing(pe.relaxation_risk_floor(m, slvm))
+    @test isnothing(pe.relaxation_objective_floor(m, slvm))
     @test isnothing(pe.relaxation_minimum(m, Solver(; solver = nothing)))
     # The ceiling reads the least and the largest excess return of the linear rows. When
     # the least is positive, the ceiling holds every book, and when the largest is not
     # positive, the estimate stays.
-    @test pe.return_form_scale_ceiling(1.0, 40.0, nothing, nothing) == 40.0
-    @test pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0) ≈ (1 + 1e-6) * 2
-    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.01) ≈ 1000
-    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 1.0) == 40.0
-    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.0) == 40.0
+    @test pe.return_form_scale_ceiling(1.0, 40.0, nothing, nothing) == (40.0, false)
+    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0)
+    @test k ≈ (1 + 1e-6) * 2
+    @test exact
+    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.01)
+    @test k ≈ 1000
+    @test !exact
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 1.0) == (40.0, false)
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.0) == (40.0, false)
+    # A positive least excess return within 1e-6 of the largest counts as zero, so the
+    # estimate stays with a certificate, and the function warns. Its ceiling was 1e9.
+    k, exact = @test_logs (:warn, r"counts as zero") pe.return_form_scale_ceiling(1.0, 40.0,
+                                                                                  1e-9, 1.0)
+    @test k == 40.0
+    @test !exact
     # A relaxation that no solver solves gives no range.
     m = JuMP.Model()
     JuMP.@variable(m, x >= 0)
@@ -2067,6 +2115,44 @@ end
     @test haskey(res.model, :pick_g)
     ref, _ = book(1e5; ccnt = PickOneOf2833())
     @test isapprox(res.w, ref.w; atol = 1e-6)
+    # A gate that states its own constant waits as the gates of the library do, so the
+    # first gate of the head registers the shared constant from the ceiling. The stated 0.5
+    # set the constant of the head before, which held `k` at 0.5 and cut every book.
+    res, ratio = book(nothing; card = 4, ccnt = PickOneStated2874(0.5))
+    ref, ratio_ref = book(1e5; card = 4, ccnt = PickOneStated2874(1e5))
+    @test isapprox(ratio, ratio_ref; rtol = 1e-6)
+    @test value(res.model[:ss]) ≈ res.model[:k_ceil]
+    # Rows that all state the constant compute no ceiling.
+    @test !haskey(ref.model, :k_ceil)
+    @test isempty(ref.model[:big_m_rows])
+    # A row of the default reads the ceiling only when no earlier row registers the
+    # constant of its key.
+    wb2 = WeightBounds(; lb = zeros(2), ub = ones(2))
+    asp = pe.AssetMIPSpace()
+    ssp = pe.SubsetMIPSpace([1.0 1.0], :g_, 1)
+    rw(sp, ss) = pe.BigMRows(sp, wb2, ss, Returns(nothing))
+    m = JuMP.Model()
+    @test !pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(asp, nothing)])
+    @test pe.reads_scale_ceiling(m, [rw(asp, nothing), rw(asp, 0.5)])
+    @test pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(ssp, nothing)])
+    @test pe.mip_ss_key(ssp) == pe.mip_key(ssp, :ss)
+    m[:ss] = 1.0
+    @test !pe.reads_scale_ceiling(m, [rw(asp, nothing)])
+    # A reward lowers the objective of a cut book with its scale, so the least risk alone
+    # is no floor. Here the least risk plus the penalty is negative, so no floor bounds a
+    # cut book, and the model registers no certificate. The floor of the risk alone passed
+    # the book at the ceiling, while a larger constant gives a lower objective.
+    # The solve then warns that its ceiling is unchecked, and writes the reason.
+    res, _ = @test_logs (:warn, r"no certificate checks") match_mode = :any book(nothing;
+                                                                                 card = 4,
+                                                                                 cobj = PairReward2874(3e-3))
+    ref, _ = book(1e5; card = 4, cobj = PairReward2874(3e-3))
+    @test occursin("not positive", res.model[:k_cert])
+    @test isnothing(res.retcode.res[:scale_ceiling][:floor])
+    @test occursin("not positive", res.retcode.res[:scale_ceiling][:reason])
+    @test isnothing(pe.scale_ceiling_entry(res.retcode))
+    @test value(ref.model[:obj_expr]) < value(res.model[:obj_expr])
+    @test pe.relaxation_objective_floor(res.model, slvm) < 0
     # A constant `k` writes the rows at once, so a model of one keeps no list.
     rk = optimise(MeanRisk(; r = r,
                            opt = JuMPOptimiser(; pe = pr, slv = slvm, lcse = lcs,
@@ -2099,32 +2185,42 @@ end
                   check_sol = (; allow_local = true, allow_almost = true))
     r = ConditionalValueatRisk()
     # The case of #2760: no book of the relaxation earns above the rate, so the ceiling is
-    # an estimate with a certificate. The floor holds the least risk and no penalty, so an
-    # L1 penalty that outweighs the risk fails the certificate.
+    # an estimate with a certificate.
     mu = vcat(fill(0.9e-5, 2), fill(5e-4, 5))
     pr = panel_prior(mu, vcat(fill(2e-3, 2), fill(1e-2, 5)))
     lcs = LinearConstraint(;
                            ineq = PartialLinearConstraint(; A = [-1.0 -1.0 0 0 0 0 0],
                                                           B = [-0.97]))
-    function ratio_book(kceil; kw...)
+    function ratio_book(kceil; pri = pr, lcse = lcs, kw...)
         return optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = 1e-5),
-                                 opt = JuMPOptimiser(; pe = pr, slv = slvm, lcse = lcs,
+                                 opt = JuMPOptimiser(; pe = pri, slv = slvm, lcse = lcse,
                                                      card = 4, kceil = kceil, kw...)))
     end
+    # The floor bounds the risk plus the penalty of a cut book, so an L1 penalty raises it,
+    # and the certificate holds. The floor of the risk alone failed it.
+    res = ratio_book(nothing; l1 = 0.05)
+    @test !haskey(res.retcode.res, :scale_ceiling)
+    @test res.model[:k_cert] > 10 * ratio_book(nothing).model[:k_cert]
+    # Bonds that earn below the rate, with a small risk, and no linear row: the best book
+    # holds equities, whose risk is far above the least risk of the bonds, so the
+    # certificate fails.
+    prb = panel_prior(mu, vcat(fill(2e-4, 2), fill(1e-2, 5)))
     # The default keeps the book, warns, and writes the factor.
     res0 = @test_logs (:warn, r"can cut a better book") match_mode = :any ratio_book(nothing;
-                                                                                     l1 = 0.05)
+                                                                                     pri = prb,
+                                                                                     lcse = nothing)
     @test isa(res0.retcode, OptimisationSuccess)
     fac = res0.retcode.res[:scale_ceiling][:factor]
     @test fac > 1
     # `RefuseScaleCeiling` fails the solve with the same entry.
     resf = @test_logs (:warn, r"RefuseScaleCeiling") match_mode = :any ratio_book(RefuseScaleCeiling();
-                                                                                  l1 = 0.05)
+                                                                                  pri = prb,
+                                                                                  lcse = nothing)
     @test isa(resf.retcode, OptimisationFailure)
     @test isapprox(resf.retcode.res[:scale_ceiling][:factor], fac; rtol = 1e-6)
     # `RaiseScaleCeiling` solves again with the ceiling times the factor, and the
     # certificate holds.
-    resr = ratio_book(RaiseScaleCeiling(); l1 = 0.05)
+    resr = ratio_book(RaiseScaleCeiling(); pri = prb, lcse = nothing)
     @test isa(resr.retcode, OptimisationSuccess)
     @test !haskey(resr.retcode.res, :scale_ceiling)
     @test resr.model[:k_ceil] >= (1 - 1e-9) * fac * res0.model[:k_ceil]
@@ -2139,7 +2235,7 @@ end
     end
     # The raise stops after `maxiter` solves, keeps the last book, and warns.
     calls = Float64[]
-    entry = Dict{Symbol, Any}(:risk => 2.0, :floor => 1.0, :factor => 2.0)
+    entry = Dict{Symbol, Any}(:objective => 2.0, :floor => 1.0, :factor => 2.0)
     out = @test_logs (:warn, r"solved 2 more times") pe.scale_ceiling_solve(
                                                                             RaiseScaleCeiling(;
                                                                                               maxiter = 2),
@@ -2151,6 +2247,22 @@ end
     end
     @test calls == [1, 2, 4]
     @test out[1] == 4
+    # A raised solve that fails ends the raise, and the action keeps the book of the
+    # solve before it, which met every row, with its entry.
+    out = @test_logs (:warn, r"at a larger ceiling failed") pe.scale_ceiling_solve(
+                                                                                   RaiseScaleCeiling(),
+                                                                                   1.0
+                                                                                   ) do fac
+        rc = if fac == 1
+            OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => copy(entry)))
+        else
+            OptimisationFailure(; res = nothing)
+        end
+        return fac, rc
+    end
+    @test out[1] == 1
+    @test haskey(out[2].res, :scale_ceiling)
+    @test pe.solve_failures([OptimisationFailure(; res = nothing) for _ in 1:2]) == 2
     # A frontier raises by the largest factor of its points, and a failed point holds none.
     s3 = OptimisationSuccess(;
                              res = Dict{Symbol, Any}(:scale_ceiling =>
@@ -2233,6 +2345,40 @@ end
         @test res.w == ref.w
         @test !haskey(res.retcode.res, :gate_leak)
     end
+    # The sign bits of the exact decomposition join the check, each as its own gate. A
+    # bit of 2.5e-6 rounds to the short side, and the pin `lw <= ss * xb` lets the long
+    # part of each asset hold 0.025.
+    function xbook(leak)
+        bc = BudgetCosts(; bgt = 1.0, w = fill(1 / 8, 8), up = 0.1, un = 0.1)
+        return optimise(MeanRisk(; r = ConditionalValueatRisk(),
+                                 opt = JuMPOptimiser(; pe = pr, slv = highs(1e-3),
+                                                     wb = WeightBounds(; lb = -1.0,
+                                                                       ub = 1.0), bgt = bc,
+                                                     xbgt = true, ss = 1e4, leak = leak)))
+    end
+    res = xbook(nothing)
+    @test all(>(1e-3), value.(res.model[:lw]))
+    found = pe.gate_leak(res.model, 1e-6)
+    @test found[1] == :xbgt_ib
+    @test 1e-6 < found[3] < 1e-3
+    res = @test_logs (:warn, r"Gate leak") match_mode = :any xbook(RefuseGateLeak())
+    @test isa(res.retcode, OptimisationFailure)
+    @test res.retcode.res[:gate_leak][:gate] == :xbgt_ib
+    # The polish fixes the sign bits too, and each one rounds to the short side, so the
+    # copy holds no book.
+    res = @test_logs (:warn, r"Gate leak") match_mode = :any xbook(PolishGateLeak())
+    @test isa(res.retcode, OptimisationFailure)
+    @test res.retcode.res[:gate_leak][:action] == :polish
+    # The binaries of a mixed-integer value at risk join the check too, so the polished
+    # copy holds no binary.
+    v = optimise(MeanRisk(; r = ValueatRisk(; alg = MIPValueatRisk()),
+                          opt = JuMPOptimiser(; pe = pr, slv = highs(1e-3))))
+    @test [g.key for g in v.model[:mip_gates]] == [:z_var_1]
+    rc, polished = pe.take_gate_leak_action!(v.model, PolishGateLeak(), highs(1e-10),
+                                             Dict{Symbol, Any}(), (:z_var_1, 1, 0.0, 0.0))
+    @test isa(rc, OptimisationSuccess)
+    @test polished !== v.model
+    @test !any(JuMP.is_binary, JuMP.all_variables(polished))
     # A model with no gate holds no list, and a failed solve is not checked.
     m = JuMP.Model()
     @test isnothing(pe.gate_leak(m, 1e-6))
@@ -2240,7 +2386,7 @@ end
     rc = OptimisationFailure(; res = Dict{Symbol, Any}())
     rcf, solf = pe.gate_leak_action!(m, RefuseGateLeak(), nothing, rc)
     @test rcf === rc
-    @test all(isnan, solf.w)
+    @test solf === m
     # The polish of a binary that a solver left at 5e-5: the copy holds the rounded
     # binaries, and the result reads the weights of the copy. A mock solver states the
     # values, because HiGHS rounds such a binary itself.
@@ -2268,11 +2414,27 @@ end
     @test polished !== m
     @test isapprox(value.(polished[:w]), [1, 0, 1]; atol = 1e-8)
     @test value(m[:w][2]) == 0.5
-    # The verb of the solve reads the weights of the copy.
+    # The verb of the solve returns the copy, whose weights the result reads.
     rc, sol = pe.gate_leak_action!(m, PolishGateLeak(), highs(1e-10),
                                    OptimisationSuccess(; res = Dict{Symbol, Any}()))
     @test isa(rc, OptimisationSuccess)
-    @test isapprox(sol.w, [1, 0, 1]; atol = 1e-8)
+    @test isapprox(value.(sol[:w]), [1, 0, 1]; atol = 1e-8)
+    # The certificate of the ceiling of `k` reads the book that the result reports, the
+    # polished copy. The leaking solve has an objective of 6.5, below the floor of 6.6,
+    # and the copy has 7, so the certificate fails. It read the solve that leaked before.
+    m[:obj_expr] = JuMP.@expression(m, 10 - (w[1] + w[2] + 2 * w[3]))
+    pe.shared_set!(m, :k_cert, 6.6)
+    @test value(m[:obj_expr]) ≈ 6.5
+    rc, solved = @test_logs (:warn, r"can cut a better book") pe.check_solved_model!(m,
+                                                                                     JuMPOptimiser(;
+                                                                                                   slv = highs(1e-10),
+                                                                                                   leak = PolishGateLeak()),
+                                                                                     OptimisationSuccess(;
+                                                                                                         res = Dict{Symbol,
+                                                                                                                    Any}()))
+    @test solved !== m
+    @test rc.res[:gate_leak][:action] == :polish
+    @test rc.res[:scale_ceiling][:objective] ≈ 7
     # The tolerance is non-negative and finite, and the solvers of a second solve are not
     # empty.
     @test PolishGateLeak().tol == RefuseGateLeak().tol == 1e-6

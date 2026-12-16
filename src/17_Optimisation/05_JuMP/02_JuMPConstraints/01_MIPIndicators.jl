@@ -734,7 +734,7 @@ The gate is the product of the binary and the budget scale ``k``. When ``k`` is 
 
 A [`CustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`. A row on `b * get_k(model)` is bilinear, and a row on `M * b` alone does not hold when ``k`` is a variable. With `ss = nothing`, the big-M constant reads the default ceiling of ``k``, as the gates of the library do.
 
-When ``k`` is a variable and `ss` is `nothing`, the two rows that read the big-M constant wait until the head has written every row of the model, because the ceiling of ``k`` reads those rows ([`big_m_rows!`](@ref)). The binaries, the gates and the row `gate_ub` exist at once, so the caller writes its rows on them.
+When ``k`` is a variable, the two rows that read the big-M constant wait until the head has written every row of the model ([`big_m_rows!`](@ref)). The default constant reads the ceiling of ``k``, and the ceiling reads those rows. A stated `ss` waits too. A gate of a custom constraint thus does not set the constant of the earlier gates of the library. The binaries, the gates and the row `gate_ub` exist at once, so the caller writes its rows on them.
 
 # JuMP formulation
 
@@ -791,13 +791,8 @@ function declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol,
     pfx = Symbol("")
     z = state_set!(model, pfx, mip_key(sp, bin),
                    JuMP.@variable(model, [1:N], binary = true))
-    gates = if shared_has(model, :mip_gates)
-        shared_get(model, :mip_gates)
-    else
-        shared_set!(model, :mip_gates, MIPGate[])
-    end
     if isa(k, Number)
-        push!(gates, MIPGate(mip_key(sp, bin), z, z))
+        register_mip_gate!(model, mip_key(sp, bin), z, z)
         return z, z
     end
     sc = get_constraint_scale(model)
@@ -812,7 +807,7 @@ function declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol,
                    JuMP.@constraint(model, sc * ((g + ssx * (1 .- z)) .- k) >= 0))
         return nothing
     end
-    push!(gates, MIPGate(mip_key(sp, gate), z, g))
+    register_mip_gate!(model, mip_key(sp, gate), z, g)
     return z, g
 end
 """
@@ -907,6 +902,8 @@ Unlike the held and long-short declarations there is no [`mip_wb`](@ref) here an
 indicator: a sign bit needs no weight-bound gating to mean what it means, and this bundle is
 only chosen when nothing in the model consumes a held indicator.
 
+The sign bits join the check of a Gate Leak, [`register_mip_gate!`](@ref), each as its own gate, because ``k`` does not scale a sign bit.
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -929,7 +926,10 @@ function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ss::Option{<:Number})
     big_m_rows!(Returns(nothing), model, sp, ss, wb)
     N = length(wx)
-    xb = model[mip_key(sp, :xbgt_ib)] = JuMP.@variable(model, [1:N], binary = true)
+    key = mip_key(sp, :xbgt_ib)
+    xb = model[key] = JuMP.@variable(model, [1:N], binary = true)
+    # A sign bit is not scaled by `k`, so it is its own gate.
+    register_mip_gate!(model, key, xb, xb)
     return SignIndicators(xb)
 end
 """
