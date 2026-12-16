@@ -84,7 +84,7 @@ The Entropic Value-at-Risk is the largest expected loss over a Kullback-Leibler 
 
 # Returns
 
-  - `q::Option{<:VecNum}`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero. `nothing` when a return is `NaN` at an observation of positive weight, or when the measure is ``-\\infty``. [`worst_case_distribution`](@ref) then gives the value of the measure.
+  - `q::Option{<:VecNum}`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero. `nothing` when a return is `NaN` at an observation of positive weight, or when the measure is ``-\\infty`` with a finite largest loss. [`worst_case_distribution`](@ref) then gives the value of the measure.
 
 # Related
 
