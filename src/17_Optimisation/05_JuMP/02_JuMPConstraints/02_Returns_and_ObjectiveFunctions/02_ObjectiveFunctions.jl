@@ -122,6 +122,10 @@ above zero. The weights then maximise the return expression at that scale, not t
 field `kmin` lets a caller read and set the floor, and a `kmin` that the caller names applies
 to both forms. `kmin = 0` turns the floor off and keeps only ``k \\geq 0``.
 
+The field `rtol` is the relative tolerance of the ceiling of ``k`` that sizes the big-M
+constant of a mixed-integer row ([`scale_ceiling`](@ref)). A larger `rtol` treats more least
+excess returns as zero, and the solve then checks the certificate of an estimate.
+
 # Mathematical definition
 
 ```math
@@ -192,7 +196,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MaximumRatio(; rf::Number = 0.0, ohf::Option{<:Number} = nothing,
-                 kmin::Option{<:Number} = nothing) -> MaximumRatio
+                 kmin::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing) -> MaximumRatio
 
 Keywords correspond to the struct's fields.
 
@@ -200,6 +204,7 @@ Keywords correspond to the struct's fields.
 
   - If `ohf` is provided: `ohf > 0`.
   - If `kmin` is provided: `kmin >= 0`.
+  - If `rtol` is provided: it is finite, and `0 <= rtol < 1`.
 
 # Related
 
@@ -231,19 +236,28 @@ Keywords correspond to the struct's fields.
     $(field_dict[:kmin])
     """
     kmin
-    function MaximumRatio(rf::Number, ohf::Option{<:Number}, kmin::Option{<:Number})
+    """
+    $(field_dict[:rtol_kceil])
+    """
+    rtol
+    function MaximumRatio(rf::Number, ohf::Option{<:Number}, kmin::Option{<:Number},
+                          rtol::Option{<:Number})
         if !isnothing(ohf)
             @argcheck(ohf > zero(ohf), DomainError(ohf, "ohf must be > 0"))
         end
         if !isnothing(kmin)
             @argcheck(kmin >= zero(kmin), DomainError(kmin, "kmin must be >= 0"))
         end
-        return new{typeof(rf), typeof(ohf), typeof(kmin)}(rf, ohf, kmin)
+        if !isnothing(rtol)
+            assert_nonempty_nonneg_finite_val(rtol, :rtol)
+            @argcheck(rtol < one(rtol), DomainError(rtol, "rtol must be < 1"))
+        end
+        return new{typeof(rf), typeof(ohf), typeof(kmin), typeof(rtol)}(rf, ohf, kmin, rtol)
     end
 end
 function MaximumRatio(; rf::Number = 0.0, ohf::Option{<:Number} = nothing,
-                      kmin::Option{<:Number} = nothing)
-    return MaximumRatio(rf, ohf, kmin)
+                      kmin::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing)
+    return MaximumRatio(rf, ohf, kmin, rtol)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1551,7 +1565,7 @@ Return the ceiling ``\\bar{k}`` of the variable ``k`` of a head under [`MaximumR
 
 [`model_scale_ceiling!`](@ref) calls it with the [`ScaleCeiling`](@ref) of the head. The type of the head picks the method. The call comes after the last row of the model and before the rows of the gates ([`set_big_m_rows!`](@ref)), so the ceiling reads every row.
 
-In the return form, the normalisation fixes ``k = \\mathrm{ohf} / e(\\boldsymbol{w})``. [`relaxation_excess_range`](@ref) gives the least excess return ``e^{-}`` and the largest one ``e^{+}`` of a book of the linear relaxation of the rows. The relaxation holds the weight bounds, the budgets, the linear, centrality and turnover rows, and every other affine row, those of a custom constraint too. When ``e^{-} > 10^{-6} e^{+}``, every book has ``k \\leq \\mathrm{ohf} / e^{-}``, so that is the ceiling. It is exact, with a margin of ``10^{-6}`` of it for the tolerance of the solver. A row that is not linear only makes the set of books smaller, so the ceiling holds over the model.
+In the return form, the normalisation fixes ``k = \\mathrm{ohf} / e(\\boldsymbol{w})``. [`relaxation_excess_range`](@ref) gives the least excess return ``e^{-}`` and the largest one ``e^{+}`` of a book of the linear relaxation of the rows. The relaxation holds the weight bounds, the budgets, the linear, centrality and turnover rows, and every other affine row, those of a custom constraint too. When ``e^{-} > \\tau e^{+}``, every book has ``k \\leq \\mathrm{ohf} / e^{-}``, so that is the ceiling. It is exact, with a margin of ``\\tau`` of it for the tolerance of the solver. A row that is not linear only makes the set of books smaller, so the ceiling holds over the model.
 
 Otherwise the relaxation holds a book whose excess return is zero or less, and no linear programme bounds ``k`` of the best book. The ceiling is then the estimate of [`maximum_ratio_scale_ceiling`](@ref), and at least ``10\\, \\mathrm{ohf} / e^{+}``. Every book has ``k \\geq \\mathrm{ohf} / e^{+}``, so a smaller ceiling cuts every book.
 
@@ -1564,9 +1578,9 @@ The risk form holds ``k^{d} R(\\boldsymbol{w}) \\leq \\mathrm{ohf}``, so its cei
 ```math
 \\begin{align}
 \\bar{k} &= \\begin{cases}
-\\left(1 + 10^{-6}\\right) \\dfrac{\\mathrm{ohf}}{e^{-}} & \\text{if the model takes the return form and } e^{-} > 10^{-6} e^{+}\\,, \\\\
-f \\max\\left(\\hat{k},\\, \\dfrac{10\\, \\mathrm{ohf}}{e^{+}}\\right) & \\text{if the model takes the return form and } e^{-} \\leq 10^{-6} e^{+}, 0 < e^{+}\\,, \\\\
-\\left(1 + 10^{-6}\\right) \\max\\left(1,\\, \\dfrac{\\mathrm{ohf}}{R_{\\min}}\\right) & \\text{if the model takes the risk form and } R_{\\min} > 0\\,, \\\\
+\\left(1 + \\tau\\right) \\dfrac{\\mathrm{ohf}}{e^{-}} & \\text{if the model takes the return form and } e^{-} > \\tau e^{+}\\,, \\\\
+f \\max\\left(\\hat{k},\\, \\dfrac{10\\, \\mathrm{ohf}}{e^{+}}\\right) & \\text{if the model takes the return form and } e^{-} \\leq \\tau e^{+}, 0 < e^{+}\\,, \\\\
+\\left(1 + \\tau\\right) \\max\\left(1,\\, \\dfrac{\\mathrm{ohf}}{R_{\\min}}\\right) & \\text{if the model takes the risk form and } R_{\\min} > 0\\,, \\\\
 \\hat{k} & \\text{otherwise}\\,.
 \\end{cases}
 \\end{align}
@@ -1580,6 +1594,7 @@ Where:
   - ``e^{-}``, ``e^{+}``: The least and the largest excess return of [`relaxation_excess_range`](@ref). A programme that no solver solves gives the estimate.
   - ``R_{\\min}``: The least risk of [`relaxation_risk_floor`](@ref).
   - ``f``: The factor `kc.fac` of the ceiling.
+  - ``\\tau``: The relative tolerance `rtol` of the [`MaximumRatio`](@ref), where `nothing` reads ``10^{-6}``.
 
 # Arguments
 
@@ -1610,11 +1625,12 @@ function scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskJuMPOptimisatio
     kb = maximum_ratio_scale_ceiling(model, obj, attrs.ret, attrs.pr, g, risk_form,
                                      attrs.lcsr, eb)
     ohf = shared_get(model, :ohf)
+    rtol = scale_ceiling_rtol(obj, attrs.pr.X)
     if shared_has(model, :sr_risk)
-        return risk_form_scale_ceiling(ohf, kb, relaxation_risk_floor(model, opt.slv))
+        return risk_form_scale_ceiling(ohf, kb, relaxation_risk_floor(model, opt.slv), rtol)
     end
     emin, emax = relaxation_excess_range(model, opt.slv, obj.rf)
-    k, exact = return_form_scale_ceiling(ohf, kb, emin, emax)
+    k, exact = return_form_scale_ceiling(ohf, kb, emin, emax, rtol)
     if !exact
         k *= fac
         set_scale_ceiling_certificate!(model, k, relaxation_objective_floor(model, opt.slv))
@@ -1622,17 +1638,42 @@ function scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskJuMPOptimisatio
     return k
 end
 """
-    risk_form_scale_ceiling(ohf::Number, kb::Number, rmin) -> Number
+    scale_ceiling_rtol(obj::MaximumRatio, X::AbstractMatrix) -> Number
+
+Return the relative tolerance of the ceiling of ``k``, the field `rtol` of `obj`.
+
+A field `nothing` reads ``10^{-6}`` in the element type of the returns `X`. The default thus takes the type of the data, as the factor `fac` of the ceiling does. The comparisons of [`return_form_scale_ceiling`](@ref) and [`risk_form_scale_ceiling`](@ref) then promote it as Julia does.
+
+# Arguments
+
+  - `obj`: The ratio objective.
+  - `X`: The returns of the prior.
+
+# Returns
+
+  - `rtol::Number`: The tolerance.
+
+# Related
+
+  - [`scale_ceiling`](@ref)
+  - [`MaximumRatio`](@ref)
+"""
+function scale_ceiling_rtol(obj::MaximumRatio, X::AbstractMatrix)
+    return something(obj.rtol, convert(eltype(X), 1e-6))
+end
+"""
+    risk_form_scale_ceiling(ohf::Number, kb::Number, rmin, rtol::Number) -> Number
 
 Return the ceiling of ``k`` of a [`MaximumRatio`](@ref) in the risk form, from the least risk of the relaxation.
 
-The risk form holds ``R(\\boldsymbol{y}) = k^{d} R(\\boldsymbol{w}) \\leq \\mathrm{ohf}`` for a risk of degree ``d \\geq 1``. Every book has ``R(\\boldsymbol{w}) \\geq R_{\\min}``, so ``k \\leq (\\mathrm{ohf} / R_{\\min})^{1/d}``, which is at most ``\\max(1, \\mathrm{ohf} / R_{\\min})``. That bound holds for every degree, so it is the ceiling, with a margin of ``10^{-6}`` of it for the tolerance of the solver. A floor that is not positive, or that no solver gave, keeps the estimate `kb`.
+The risk form holds ``R(\\boldsymbol{y}) = k^{d} R(\\boldsymbol{w}) \\leq \\mathrm{ohf}`` for a risk of degree ``d \\geq 1``. Every book has ``R(\\boldsymbol{w}) \\geq R_{\\min}``, so ``k \\leq (\\mathrm{ohf} / R_{\\min})^{1/d}``, which is at most ``\\max(1, \\mathrm{ohf} / R_{\\min})``. That bound holds for every degree, so it is the ceiling, with a margin of `rtol` of it for the tolerance of the solver. A floor that is not positive, or that no solver gave, keeps the estimate `kb`.
 
 # Arguments
 
   - `ohf`: The normalisation of the ratio.
   - `kb`: The estimate of [`maximum_ratio_scale_ceiling`](@ref).
   - `rmin`: The least risk of [`relaxation_risk_floor`](@ref), or `nothing`.
+  - `rtol`: The relative tolerance of [`scale_ceiling_rtol`](@ref).
 
 # Returns
 
@@ -1643,26 +1684,27 @@ The risk form holds ``R(\\boldsymbol{y}) = k^{d} R(\\boldsymbol{w}) \\leq \\math
   - [`scale_ceiling`](@ref)
   - [`relaxation_risk_floor`](@ref)
 """
-function risk_form_scale_ceiling(ohf::Number, kb::Number, ::Nothing)
+function risk_form_scale_ceiling(ohf::Number, kb::Number, ::Nothing, ::Number)
     return kb
 end
-function risk_form_scale_ceiling(ohf::Number, kb::Number, rmin::Number)
-    return rmin > zero(rmin) ? (1 + 1e-6) * max(one(ohf), ohf / rmin) : kb
+function risk_form_scale_ceiling(ohf::Number, kb::Number, rmin::Number, rtol::Number)
+    return rmin > zero(rmin) ? (1 + rtol) * max(one(ohf), ohf / rmin) : kb
 end
 """
-    return_form_scale_ceiling(ohf::Number, kb::Number, emin, emax) -> Tuple
+    return_form_scale_ceiling(ohf::Number, kb::Number, emin, emax, rtol::Number) -> Tuple
 
 Return the ceiling of ``k`` of a [`MaximumRatio`](@ref) in the return form, and whether it holds every book.
 
 The function reads the range of the excess return of the relaxation. [`scale_ceiling`](@ref) states the rule. A range that no solver gave, `nothing`, keeps the estimate `kb`.
 
-A least excess return ``e^{-}`` at or below ``10^{-6} e^{+}`` counts as zero. The relaxation gives each value to the tolerance of its solver, and ``10^{-6}`` is the margin that the ceiling already takes for that tolerance. A ceiling ``\\mathrm{ohf} / e^{-}`` from such a value is at least ``10^{6}`` times the least ``k`` of a book, a big-M constant that a solver cannot hold. The function then keeps the estimate, which the solve checks with its certificate, and warns once when ``e^{-}`` is positive.
+A least excess return ``e^{-}`` at or below `rtol` times ``e^{+}`` counts as zero. The relaxation gives each value to the tolerance of its solver, and `rtol` is the margin that the ceiling already takes for that tolerance. A ceiling ``\\mathrm{ohf} / e^{-}`` from such a value is at least ``1 / \\mathrm{rtol}`` times the least ``k`` of a book, a big-M constant that a solver cannot hold. The function then keeps the estimate, which the solve checks with its certificate, and warns once when ``e^{-}`` is positive.
 
 # Arguments
 
   - `ohf`: The normalisation of the ratio.
   - `kb`: The estimate of [`maximum_ratio_scale_ceiling`](@ref).
   - `emin`, `emax`: The range of [`relaxation_excess_range`](@ref), or `nothing`.
+  - `rtol`: The relative tolerance of [`scale_ceiling_rtol`](@ref).
 
 # Returns
 
@@ -1673,16 +1715,17 @@ A least excess return ``e^{-}`` at or below ``10^{-6} e^{+}`` counts as zero. Th
   - [`scale_ceiling`](@ref)
   - [`relaxation_excess_range`](@ref)
 """
-function return_form_scale_ceiling(ohf::Number, kb::Number, ::Nothing, ::Nothing)::Tuple
+function return_form_scale_ceiling(ohf::Number, kb::Number, ::Nothing, ::Nothing,
+                                   ::Number)::Tuple
     return kb, false
 end
-function return_form_scale_ceiling(ohf::Number, kb::Number, emin::Number,
-                                   emax::Number)::Tuple
-    if emin > 1e-6 * emax
-        return (1 + 1e-6) * ohf / emin, true
+function return_form_scale_ceiling(ohf::Number, kb::Number, emin::Number, emax::Number,
+                                   rtol::Number)::Tuple
+    if emin > rtol * emax
+        return (1 + rtol) * ohf / emin, true
     end
     if emin > zero(emin)
-        @warn("The least excess return of the relaxation of the rows, $(emin), is positive but within 1e-6 of the largest, $(emax). It counts as zero, so the ceiling of the scale `k` is an estimate, and the solve checks its certificate.",
+        @warn("The least excess return of the relaxation of the rows, $(emin), is positive but at or below $(rtol) times the largest, $(emax). That factor is the `rtol` of the `MaximumRatio`, and `nothing` reads 1e-6. The least counts as zero, so the ceiling of the scale `k` is an estimate, and the solve checks its certificate. A smaller `rtol` makes the ceiling exact.",
               maxlog = log_limit(:warn, 1), _id = @log_id(:return_form_scale_ceiling))
     end
     return (emax > zero(emax) ? max(kb, 10 * ohf / emax) : kb), false

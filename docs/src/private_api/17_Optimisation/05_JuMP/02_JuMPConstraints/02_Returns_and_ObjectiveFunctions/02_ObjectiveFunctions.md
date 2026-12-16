@@ -24,6 +24,7 @@ ratio_excess_bound
 relaxation_row
 relaxation_excess_range
 relaxation_extremes
+scale_ceiling_rtol
 return_form_scale_ceiling
 risk_form_scale_ceiling
 risk_floor_row

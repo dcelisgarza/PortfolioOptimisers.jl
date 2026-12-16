@@ -2025,10 +2025,12 @@ end
     @test count(>(1e-6), res.w) <= 4
     @test value(res.model[:k]) < res.model[:k_ceil]
     @test !haskey(res.model, :k_cert)
-    @test pe.risk_form_scale_ceiling(1.0, 40.0, nothing) == 40.0
-    @test pe.risk_form_scale_ceiling(1.0, 40.0, 0.0) == 40.0
-    @test pe.risk_form_scale_ceiling(1.0, 40.0, 0.01) ≈ (1 + 1e-6) * 100
-    @test pe.risk_form_scale_ceiling(1.0, 40.0, 10.0) ≈ 1 + 1e-6
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, nothing, 1e-6) == 40.0
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, 0.0, 1e-6) == 40.0
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, 0.01, 1e-6) ≈ (1 + 1e-6) * 100
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, 10.0, 1e-6) ≈ 1 + 1e-6
+    # The field `rtol` of the `MaximumRatio` is the margin of the ceiling.
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, 0.01, 1e-3) ≈ (1 + 1e-3) * 100
     # The certificate warns when the risk of the solve is above the floor, and the solve
     # stays a success. `RefuseScaleCeiling` makes it a failure. A floor that is not
     # positive and a ceiling below one register nothing.
@@ -2088,21 +2090,67 @@ end
     # The ceiling reads the least and the largest excess return of the linear rows. When
     # the least is positive, the ceiling holds every book, and when the largest is not
     # positive, the estimate stays.
-    @test pe.return_form_scale_ceiling(1.0, 40.0, nothing, nothing) == (40.0, false)
-    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0)
+    @test pe.return_form_scale_ceiling(1.0, 40.0, nothing, nothing, 1e-6) == (40.0, false)
+    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0, 1e-6)
     @test k ≈ (1 + 1e-6) * 2
     @test exact
-    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.01)
+    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.01, 1e-6)
     @test k ≈ 1000
     @test !exact
-    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 1.0) == (40.0, false)
-    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.0) == (40.0, false)
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 1.0, 1e-6) == (40.0, false)
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.0, 1e-6) == (40.0, false)
     # A positive least excess return within 1e-6 of the largest counts as zero, so the
     # estimate stays with a certificate, and the function warns. Its ceiling was 1e9.
     k, exact = @test_logs (:warn, r"counts as zero") pe.return_form_scale_ceiling(1.0, 40.0,
-                                                                                  1e-9, 1.0)
+                                                                                  1e-9, 1.0,
+                                                                                  1e-6)
     @test k == 40.0
     @test !exact
+    # The field `rtol` of the `MaximumRatio` sets the cut and the margin (ruling JA of
+    # #2874). A least excess return of a quarter of the largest is exact under the default,
+    # and counts as zero under `rtol = 0.5`.
+    k, exact = @test_logs (:warn, r"0.5 times the largest") pe.return_form_scale_ceiling(1.0,
+                                                                                         40.0,
+                                                                                         0.5,
+                                                                                         2.0,
+                                                                                         0.5)
+    @test (k, exact) == (40.0, false)
+    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0, 0.2)
+    @test k ≈ 1.2 * 2 && exact
+    # A field `rtol = nothing` reads 1e-6 in the element type of the returns of the prior
+    # (ruling JA of #2874), and the comparisons promote it as Julia does: a `Float32`
+    # panel gives a `Float32` tolerance and a `Float32` ceiling of `Float32` values.
+    @test pe.scale_ceiling_rtol(MaximumRatio(), zeros(Float64, 3, 2)) === 1e-6
+    @test pe.scale_ceiling_rtol(MaximumRatio(), zeros(Float32, 3, 2)) === 1.0f-6
+    @test pe.scale_ceiling_rtol(MaximumRatio(; rtol = 1e-3), zeros(Float32, 3, 2)) === 1e-3
+    k, exact = pe.return_form_scale_ceiling(1.0f0, 40.0f0, 0.5f0, 2.0f0, 1.0f-6)
+    @test k isa Float32 && k == (1 + 1.0f-6) * 2.0f0 && exact
+    @test pe.risk_form_scale_ceiling(1.0f0, 40.0f0, 0.01f0, 1.0f-6) isa Float32
+    # A book of eight assets that each earn above the rate: the default ceiling is exact,
+    # and a `rtol` above the ratio of the least to the largest excess return takes the
+    # estimate, whose certificate the solve checks. Both give the same book.
+    pr8 = panel_prior(collect(range(2e-4, 8e-4; length = 8)),
+                      collect(range(0.005, 0.02; length = 8)))
+    function ratio_book(obj)
+        return optimise(MeanRisk(; r = r, obj = obj,
+                                 opt = JuMPOptimiser(; pe = pr8, slv = slvm, card = 3)))
+    end
+    rex = ratio_book(MaximumRatio())
+    rest = @test_logs (:warn, r"counts as zero") match_mode = :any ratio_book(MaximumRatio(;
+                                                                                           rtol = 0.5))
+    @test isa(rex.retcode, OptimisationSuccess) && isa(rest.retcode, OptimisationSuccess)
+    @test !haskey(rex.model, :k_cert)
+    @test haskey(rest.model, :k_cert)
+    @test rest.model[:k_ceil] > rex.model[:k_ceil]
+    @test isapprox(rest.w, rex.w; atol = 1e-6)
+    @test isnothing(MaximumRatio().rtol)
+    @test MaximumRatio(; rtol = 1e-3).rtol == 1e-3
+    @test MaximumRatio(0.0, nothing, nothing, 0.0).rtol == 0.0
+    # A stated `1e-6` gives the book of the default, to the bit.
+    @test ratio_book(MaximumRatio(; rtol = 1e-6)).w == rex.w
+    @test_throws DomainError MaximumRatio(; rtol = 1.0)
+    @test_throws DomainError MaximumRatio(; rtol = -1e-3)
+    @test_throws DomainError MaximumRatio(; rtol = Inf)
     # A relaxation that no solver solves gives no range.
     m = JuMP.Model()
     JuMP.@variable(m, x >= 0)
