@@ -90,14 +90,14 @@ end
     ow0 = StatsBase.Weights([t % 3 == 0 ? 0.0 : 1.0 for t in 1:120])
     for (o, p) in ((nothing, _pe1836), (ow, ow / sum(ow)), (ow0, ow0 / sum(ow0)))
         v, q = _evar1836(x, 0.05, p)
-        @test isapprox(PO.ERM_worst_case(x, _slv1836, 0.05, o), q; rtol = 5e-4)
-        # The value of a solve meets the closed form to the gap of the solver, about 1e-8.
-        @test isapprox(PO.ERM(x, _slv1836, 0.05, o), v; rtol = 1e-5)
+        @test isapprox(PO.ERM_worst_case(x, 0.05, o), q; rtol = 5e-4)
+        # The value is the root of the closed form.
+        @test isapprox(PO.ERM(x, 0.05, o), v; rtol = 1e-5)
         v, q = _pnvar1836(x, 0.2, 1.5, p)
-        @test isapprox(PO.PRM_worst_case(x, _slv1836, 0.2, 1.5, o), q; rtol = 5e-4)
-        @test isapprox(PO.PRM(x, _slv1836, 0.2, 1.5, o), v; rtol = 1e-5)
+        @test isapprox(PO.PRM_worst_case(x, 0.2, 1.5, o), q; rtol = 5e-4)
+        @test isapprox(PO.PRM(x, 0.2, 1.5, o), v; rtol = 1e-5)
         q = _rlvar1836(x, 0.05, 0.3, p)
-        @test isapprox(PO.RRM_worst_case(x, _slv1836, 0.05, 0.3, o), q; rtol = 1e-4)
+        @test isapprox(PO.RRM_worst_case(x, 0.05, 0.3, o), q; rtol = 1e-4)
     end
     # The largest loss of positive weight takes the mass. The second observation has the
     # largest loss of all, but weight zero.

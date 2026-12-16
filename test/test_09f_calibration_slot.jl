@@ -915,14 +915,16 @@ end
     @test PO.resolve_deferred_quantities(stated, pr) === stated
 
     # Every shipped measure whose slots carry no order between them takes the same route.
-    # `ConditionalValueatRisk` carries `w` and no solver, and the four `PowerNorm` measures
-    # carry both.
+    # `ConditionalValueatRisk` and the four `PowerNorm` measures carry `w` and no solver, so
+    # the solver is the caller's.
     @test PO.resolve_deferred_quantities(ConditionalValueatRisk(; alpha = CTX), pr).alpha ==
           0.1
     @test PO.resolve_deferred_quantities(ConditionalValueatRisk(; alpha = CTX, w = ws),
                                          pr).alpha == 0.3
-    @test PO.resolve_deferred_quantities(PowerNormValueatRisk(; alpha = CTX, w = ws,
-                                                              slv = slv), pr).alpha == 0.7
+    @test PO.resolve_deferred_quantities(PowerNormValueatRisk(; alpha = CTX, w = ws), pr).alpha ==
+          0.3
+    @test PO.resolve_deferred_quantities(PowerNormValueatRisk(; alpha = CTX, w = ws), pr,
+                                         slv).alpha == 0.7
 
     # A weight builder carries neither field, so it reads the prior's weights and the solver
     # its container was given.
@@ -5216,8 +5218,7 @@ end
     @test out.alpha ≈ 4 / 60
     @test SIG_SEEN[] == (; key = :alpha, weighted = false, solved = false)
 
-    # The measure's own observation weights reach the rule, and so does the solver of a
-    # measure that carries one.
+    # The measure's own observation weights reach the rule.
     SIG_SEEN[] = nothing
     ws = pweights(range(; start = 1, stop = 2, length = 60))
     PO.resolve_deferred_quantities(ConditionalValueatRisk(; alpha = rule, w = ws), PR60_S)
@@ -5225,11 +5226,7 @@ end
 
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  settings = "verbose" => false)
-    SIG_SEEN[] = nothing
-    PO.resolve_deferred_quantities(EntropicValueatRisk(; alpha = rule, slv = slv), PR60_S)
-    @test SIG_SEEN[].solved
-    # On the `JuMP` route the measure states no solver and the caller threads one, and the
-    # owner settles the two with `sel`.
+    # On the `JuMP` route the measure states no solver and the caller threads one.
     SIG_SEEN[] = nothing
     PO.resolve_deferred_quantities(EntropicValueatRisk(; alpha = rule), PR60_S, slv)
     @test SIG_SEEN[].solved

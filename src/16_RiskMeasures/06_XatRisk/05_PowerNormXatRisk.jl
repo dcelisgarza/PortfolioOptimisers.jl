@@ -1,24 +1,22 @@
-# Clarabel.jl 4915b83e0d, `warmstart_test/portfolioOpt/higherorderRiskMeansure.jl`, L23
 """
-    PRM(x::VecNum, slv::Option{<:Slv_VecSlv}, alpha::Number = 0.05, p::Number = 2.0,
-        w::Option{<:ObsWeights} = nothing) -> Number
+    PRM(x::VecNum, alpha::Number = 0.05, p::Number = 2.0, w::Option{<:ObsWeights} = nothing)
+        -> Number
 
-Compute the Power Norm Value-at-Risk of the returns `x` with a power cone programme.
+Compute the Power Norm Value-at-Risk of the returns `x`, from the root of its optimality condition.
 
-[`PowerNormValueatRisk`](@ref) states the measure, its programme and the condition under which it is the largest loss. Under that condition the function returns the largest loss and builds no model. Otherwise every call builds a new `JuMP` model. The model holds the rows of the observations of positive weight only. An observation of weight zero does not change the optimum, but the rows of a large loss can stop the solver away from the optimum.
+[`PowerNormValueatRisk`](@ref) states the measure, its optimality condition and the condition under which it is the largest loss. [`power_norm_threshold`](@ref) finds the threshold ``\\eta`` that minimises the objective, and [`power_norm_objective`](@ref) evaluates the objective there. The objective is stationary at the root, so an error of the root moves the value by its square only. The function builds no model and calls no solver.
 
 # Algorithm
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
- 2. Check that `slv` is a solver, and not empty when it is a vector, with [`checked_kernel_solver`](@ref). The check comes before step 3, so the function refuses `slv = nothing` also when it needs no model.
- 3. When [`power_norm_is_worst_loss`](@ref) holds, return the largest loss among the observations of positive weight, with [`worst_positive_weight_loss`](@ref). This step builds no model.
- 4. Build and solve the power cone programme that [`PRM_model`](@ref) states.
- 5. When a solver solves the model, return its objective value. Otherwise, return `NaN`.
+ 2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
+ 3. When `l` is not finite, return it: `NaN` when a loss is `NaN`, ``+\\infty`` when a loss is ``+\\infty``, and ``-\\infty`` when every loss is. When `alpha` is at most `pl` to the power `1/p`, return `l`.
+ 4. When a loss is ``-\\infty``, find the Worst-Case Distribution on the finite losses with [`power_norm_finite_rows`](@ref), and return its value with [`finite_loss_value`](@ref).
+ 5. Otherwise, find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref), and return the objective at it, with [`power_norm_objective`](@ref).
 
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - $(arg_dict[:slv])
   - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
   - `p`: Order of the power norm, ``p > 1``.
   - `w`: Observation weights, or `nothing` for equal weights.
@@ -26,68 +24,79 @@ Compute the Power Norm Value-at-Risk of the returns `x` with a power cone progra
 # Validation
 
   - `w` passes [`checked_observation_weights`](@ref) against `x`. Otherwise that function raises its error.
-  - `slv` is not `nothing`, else [`IsNothingError`](@ref), and if `slv` is a `VecSlv`: `!isempty(slv)`, else `IsEmptyError`. See [`checked_kernel_solver`](@ref).
 
 The function does not check `alpha` or `p`. The constructors of the measures check them.
 
 # Returns
 
-  - The Power Norm Value-at-Risk of `x`, or `NaN` when step 6 does not return and no solver of `slv` solves the programme.
+  - The Power Norm Value-at-Risk of `x`. A return of `NaN` at an observation of positive weight gives `NaN`, as an unsolved model of the measure did.
 
 # Related
 
   - [`PowerNormValueatRisk`](@ref)
-  - [`PRM_model`](@ref)
   - [`PRM_worst_case`](@ref)
+  - [`power_norm_threshold`](@ref)
+  - [`power_norm_objective`](@ref)
   - [`ERM`](@ref)
   - [`RRM`](@ref)
-  - [`power_norm_is_worst_loss`](@ref)
-  - [`worst_positive_weight_loss`](@ref)
-  - [`positive_weight_rows`](@ref)
-  - [`checked_observation_weights`](@ref)
-  - [`optimise_JuMP_model!`](@ref)
-  - [`Slv_VecSlv`](@ref)
+  - [`positive_weight_losses`](@ref)
+  - [`worst_loss_probability`](@ref)
 
 # References
 
-  - $(ref_dict[:pnvar]) Equation 32.
-  - $(ref_dict[:chares2009]) Section 4.1, Equations 4.4 and 4.5.
+  - $(ref_dict[:pnvar]) Equation 4.
 """
-function PRM(x::VecNum, slv::Option{<:Slv_VecSlv}, alpha::Number = 0.05, p::Number = 2.0,
+function PRM(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
              w::Option{<:ObsWeights} = nothing)
     w = checked_observation_weights(w, x)
-    slv = checked_kernel_solver(slv, :PRM)
-    if power_norm_is_worst_loss(x, alpha, p, w)
-        return worst_positive_weight_loss(x, w)
+    L, pr = positive_weight_losses(x, w)
+    l = maximum(L)
+    if !isfinite(l)
+        return l
     end
-    model = PRM_model(x, slv, alpha, p, w)
-    return if isnothing(model)
-        NaN
-    else
-        JuMP.objective_value(model)
+    pl = worst_loss_probability(L, pr, l)
+    if alpha <= pl^inv(p)
+        return l
     end
+    if isinf(minimum(L))
+        return finite_loss_value(power_norm_finite_rows(L, pr, l, alpha, p), L, l)
+    end
+    u = power_norm_threshold(L, pr, l, pl, alpha, p)
+    return power_norm_objective(L, pr, l, alpha, p, u)
 end
 """
-    PRM_worst_case(x::VecNum, slv::Option{<:Slv_VecSlv}, alpha::Number = 0.05, p::Number = 2.0,
+    PRM_worst_case(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
                    w::Option{<:ObsWeights} = nothing) -> Option{<:VecNum}
 
-Compute the Worst-Case Distribution of the Power Norm Value-at-Risk of the returns `x`, from the dual of the programme of [`PRM_model`](@ref).
+Compute the Worst-Case Distribution of the Power Norm Value-at-Risk of the returns `x`, from the root of its optimality condition.
 
-The Power Norm Value-at-Risk is a coherent measure, so it is the largest expected loss over a set of distributions, and the Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the set that reaches it. So the expected loss under ``\\boldsymbol{q}`` equals the value of [`PRM`](@ref), to the tolerance of the solver, and ``-\\boldsymbol{q}`` is the gradient of that value with respect to `x`. [`risk_contribution`](@ref) and [`risk_gradient`](@ref) read it through [`worst_case_distribution`](@ref). [`PRM`](@ref) does not compute it, so a call of [`expected_risk`](@ref) does not pay for it.
+The Power Norm Value-at-Risk is a coherent measure, so it is the largest expected loss over a set of distributions, and the Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the set that reaches it. At the threshold ``\\eta`` of [`power_norm_threshold`](@ref) it is
+
+```math
+\\begin{align}
+q_i &= \\frac{p_i \\max(L_i - \\eta,\\, 0)^{p-1}}{\\sum_{j} p_j \\max(L_j - \\eta,\\, 0)^{p-1}}\\,.
+\\end{align}
+```
+
+The expected loss under ``\\boldsymbol{q}`` is then the value of [`PRM`](@ref), and ``-\\boldsymbol{q}`` is the gradient of that value with respect to `x`. [`risk_contribution`](@ref) and [`risk_gradient`](@ref) read it through [`worst_case_distribution`](@ref).
+
+Where:
+
+  - ``L_i``: Loss of observation ``i`` of positive weight.
+  - ``p_i``: Probability of observation ``i``.
+  - ``p``: Order of the power norm.
 
 # Algorithm
 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
- 2. Check that `slv` is a solver, and not empty when it is a vector, with [`checked_kernel_solver`](@ref). The check comes before step 3, so the function refuses `slv = nothing` also when it needs no model.
- 3. When [`power_norm_is_worst_loss`](@ref) holds, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref). This step builds no model.
- 4. Build and solve the programme with [`PRM_model`](@ref).
- 5. When no solver solves the model, or the solver gives no dual, return `nothing`.
- 6. Otherwise, take the dual of each row of `prm_loss`, and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
+ 2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
+ 3. When `l` is `NaN`, return `nothing`. When `l` is infinite, or `alpha` is at most `pl` to the power `1/p`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref).
+ 4. When a loss is ``-\\infty``, find the distribution on the finite losses with [`power_norm_finite_rows`](@ref), and expand it with [`finite_loss_distribution`](@ref).
+ 5. Otherwise, form the distribution above with [`power_norm_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
 
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - $(arg_dict[:slv])
   - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
   - `p`: Order of the power norm, ``p > 1``.
   - `w`: Observation weights, or `nothing` for equal weights.
@@ -95,187 +104,304 @@ The Power Norm Value-at-Risk is a coherent measure, so it is the largest expecte
 # Validation
 
   - `w` passes [`checked_observation_weights`](@ref) against `x`. Otherwise that function raises its error.
-  - `slv` is not `nothing`, else [`IsNothingError`](@ref), and if `slv` is a `VecSlv`: `!isempty(slv)`, else `IsEmptyError`. See [`checked_kernel_solver`](@ref).
 
 # Returns
 
-  - `q::VecNum`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero.
-  - `nothing`: When no solver of `slv` solves the programme, or the solver gives no dual.
+  - `q::Option{<:VecNum}`: The Worst-Case Distribution, one entry for each observation. An observation of weight zero has the entry zero. `nothing` when a return is `NaN` at an observation of positive weight, or when the measure is ``-\\infty`` with a finite largest loss. [`worst_case_distribution`](@ref) then gives the value of the measure.
 
 # Related
 
   - [`PRM`](@ref)
-  - [`PRM_model`](@ref)
+  - [`power_norm_threshold`](@ref)
   - [`ERM_worst_case`](@ref)
   - [`worst_case_distribution`](@ref)
 """
-function PRM_worst_case(x::VecNum, slv::Option{<:Slv_VecSlv}, alpha::Number = 0.05,
-                        p::Number = 2.0, w::Option{<:ObsWeights} = nothing)
+function PRM_worst_case(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
+                        w::Option{<:ObsWeights} = nothing)
     w = checked_observation_weights(w, x)
-    slv = checked_kernel_solver(slv, :PRM_worst_case)
-    if power_norm_is_worst_loss(x, alpha, p, w)
-        return worst_loss_distribution(x, w)
-    end
-    model = PRM_model(x, slv, alpha, p, w)
-    if isnothing(model) || !JuMP.has_duals(model)
+    L, pr = positive_weight_losses(x, w)
+    l = maximum(L)
+    if isnan(l)
         return nothing
     end
-    qr = JuMP.dual.(model[:prm_loss])
-    return expand_positive_weight_rows(qr, positive_weight_rows(w, length(x)), length(x))
+    if isinf(l)
+        return worst_loss_distribution(x, w)
+    end
+    pl = worst_loss_probability(L, pr, l)
+    if alpha <= pl^inv(p)
+        return worst_loss_distribution(x, w)
+    end
+    T = length(x)
+    rows = positive_weight_rows(w, T)
+    if isinf(minimum(L))
+        return finite_loss_distribution(power_norm_finite_rows(L, pr, l, alpha, p),
+                                        length(L), rows, T)
+    end
+    return expand_positive_weight_rows(power_norm_rows(L, pr, l, pl, alpha, p), rows, T)
 end
 """
-    power_norm_is_worst_loss(x::VecNum, alpha::Number, p::Number, w::Option{<:VecNum})
-        -> Bool
+    power_norm_rows(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
+                    p::Number) -> VecNum
 
-Return whether the Power Norm Value-at-Risk of `x` is the largest loss among the observations of positive weight.
+Return the Worst-Case Distribution of the Power Norm Value-at-Risk at the root of its optimality condition.
 
-[`PowerNormValueatRisk`](@ref) states the condition: `alpha` is at most the probability of the largest loss to the power `1/p`. [`PRM`](@ref) and [`PRM_worst_case`](@ref) read it, and build no model when it holds.
+[`PRM_worst_case`](@ref) and [`power_norm_finite_rows`](@ref) read it. [`PRM_worst_case`](@ref) states the distribution. The callers answer the case in which the measure is the largest loss, so the condition has one root.
 
 # Algorithm
 
- 1. Find `l`, the largest loss among the observations of positive weight, with [`worst_positive_weight_loss`](@ref).
- 2. Find `pl`, the probability of the observations at the loss `l`. It is their number divided by the number of observations without `w`, and their share of the sum of `w` with it.
- 3. Return whether `alpha` is at most `pl` to the power `1/p`.
+ 1. Find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref).
+ 2. Form the distribution from the gaps `l - L[i]`, and divide it by its sum.
 
 # Arguments
 
-  - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
+  - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
+  - `pr`: Probabilities of the same observations.
+  - `l`: The largest entry of `L`.
+  - `pl`: The probability of the observations at `l`, from [`worst_loss_probability`](@ref).
+  - `alpha`: Significance level, larger than `pl` to the power `1/p` and smaller than one.
   - `p`: Order of the power norm, ``p > 1``.
-  - `w`: Checked observation weights, or `nothing` for equal weights.
 
 # Returns
 
-  - `Bool`: Whether the measure is the largest loss.
+  - `q::VecNum`: The Worst-Case Distribution, one entry for each entry of `L`.
+
+# Related
+
+  - [`PRM_worst_case`](@ref)
+  - [`power_norm_threshold`](@ref)
+"""
+function power_norm_rows(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
+                         p::Number)
+    u = power_norm_threshold(L, pr, l, pl, alpha, p)
+    q = pr .* max.(1 .- (l .- L) / u, zero(u)) .^ (p - 1)
+    return q / sum(q)
+end
+"""
+    power_norm_finite_rows(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number)
+        -> Option{<:Tuple{VecNum, Vector{Int}}}
+
+Return the Worst-Case Distribution of the Power Norm Value-at-Risk on the finite losses, when a loss is ``-\\infty``.
+
+[`PRM`](@ref) and [`PRM_worst_case`](@ref) read it when a return is ``+\\infty``. That loss lies below every finite threshold ``\\eta``, so it adds nothing to the norm ``\\left(\\sum_i p_i \\max(L_i - \\eta, 0)^p\\right)^{1/p}``. On the finite losses, of total probability ``P``, the norm is ``P^{1/p}`` times the norm under the probabilities `pr / P`. The measure at the level `alpha` is then the measure at the level `alpha / P^(1/p)` on the finite losses.
+
+# Algorithm
+
+ 1. Take the indices `F` of the finite losses and their probability `P`, and the level `a = alpha / P^(1/p)`.
+ 2. When `a` is larger than one, the objective falls without bound as ``\\eta`` falls, and the measure is ``-\\infty``. Return `nothing`.
+ 3. When `a` is one, the objective falls to the expected loss under `pr[F] / P` as ``\\eta`` falls. Return that distribution.
+ 4. Otherwise, find the distribution on the finite losses with [`power_norm_rows`](@ref), at the level `a` and the probabilities `pr[F] / P`.
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight. At least one is ``-\\infty``, and the largest is finite.
+  - `pr`: Probabilities of the same observations.
+  - `l`: The largest entry of `L`.
+  - `alpha`: Significance level, larger than the probability of `l` to the power `1/p` and smaller than one.
+  - `p`: Order of the power norm, ``p > 1``.
+
+# Returns
+
+  - `nothing` when the measure is ``-\\infty``. Otherwise, the tuple `(q, F)` that [`finite_loss_value`](@ref) and [`finite_loss_distribution`](@ref) read.
 
 # Related
 
   - [`PRM`](@ref)
-  - [`PRM_worst_case`](@ref)
-  - [`worst_positive_weight_loss`](@ref)
+  - [`power_norm_rows`](@ref)
+  - [`finite_loss_value`](@ref)
 """
-function power_norm_is_worst_loss(x::VecNum, alpha::Number, p::Number, w::Option{<:VecNum})
-    l = worst_positive_weight_loss(x, w)
-    pl = if isnothing(w)
-        count(v -> -v == l, x) / length(x)
-    else
-        sum(w[t] for t in positive_weight_rows(w, length(x)) if -x[t] == l) / sum(w)
+function power_norm_finite_rows(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number)
+    F = findall(isfinite, L)
+    P = sum(view(pr, F))
+    a = alpha / P^inv(p)
+    if a > one(a)
+        return nothing
     end
-    return alpha <= pl^inv(p)
+    if a == one(a)
+        return view(pr, F) / P, F
+    end
+    LF = view(L, F)
+    pf = view(pr, F) / P
+    return power_norm_rows(LF, pf, l, worst_loss_probability(LF, pf, l), a, p), F
 end
 """
-    PRM_model(x::VecNum, slv::Slv_VecSlv, alpha::Number, p::Number, w::Option{<:VecNum})
-        -> Option{JuMP.Model}
+    power_norm_threshold(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
+                         p::Number) -> Number
 
-Build the power cone programme of [`PRM`](@ref) in a new model, and solve it.
+Find the distance ``u = \\ell - \\eta`` of the optimal threshold ``\\eta`` below the largest loss ``\\ell``, as the root of the optimality condition of [`PowerNormValueatRisk`](@ref).
 
-[`PRM`](@ref) reads the objective value of the solved model, and [`PRM_worst_case`](@ref) reads the dual of its rows `prm_loss`. The callers check `w` and `slv` first, and they answer the case of [`power_norm_is_worst_loss`](@ref) without a model.
+[`PRM`](@ref) and [`PRM_worst_case`](@ref) read it. The callers answer the case in which the measure is the largest loss, so the condition has one root, below the largest loss.
 
-# Algorithm
+# Mathematical definition
 
- 1. Find `rows`, the indices of the observations of positive weight, and `N`, their number. Without `w`, `rows` holds every observation.
- 2. Build the programme below in a new model. Its objective reads `iaT`, which is the inverse of `alpha` times the number of observations to the power `1/p` without `w`, and the inverse of `alpha` times the sum of `w` to the power `1/p` with it. The rows read `xr`, the entries of `x` in `rows`.
- 3. Solve the model with the solvers of `slv` in turn.
- 4. When a solver solves the model, return the model. Otherwise, return `nothing`.
+With ``u_i = \\max(L_i - \\eta, 0)``, the derivative of the objective in ``\\eta`` is zero where
 
-# JuMP formulation
+```math
+\\begin{align}
+g(\\eta) = \\frac{\\sum_{i} p_i u_i^{p-1}}{\\left(\\sum_{i} p_i u_i^{p}\\right)^{(p-1)/p}} &= \\alpha\\,.
+\\end{align}
+```
 
-## Variables
-
-  - `pvar_eta`: free scalar ``\\eta``.
-  - `pvar_t`: free scalar ``t``.
-  - `pvar_w`: ``N \\times 1`` vector ``\\boldsymbol{w}``, bounded below by zero, with one entry for each observation in ``\\mathcal{I}``.
-  - `pvar_v`: free ``N \\times 1`` vector ``\\boldsymbol{v}``, with one entry for each observation in ``\\mathcal{I}``.
-
-## Constraints
-
-No row carries a string name. The model registers these rows:
-
-  - ``\\sum_{i \\in \\mathcal{I}} v_i - t \\leq 0`` without observation weights, and ``\\sum_{i \\in \\mathcal{I}} q_i v_i - t \\leq 0`` with them.
-  - `prm_loss`: ``x_i + w_i + \\eta \\geq 0``, one row for each ``i \\in \\mathcal{I}``.
-  - ``(v_i,\\, t,\\, w_i) \\in \\mathcal{K}_{\\mathrm{pow}}(1/p)``, one row for each ``i \\in \\mathcal{I}``.
-
-The cone rows give ``v_i \\geq w_i^{p} / t^{p-1}``, so the first row gives ``t \\geq \\left(\\sum_{i \\in \\mathcal{I}} w_i^{p}\\right)^{1/p}`` without observation weights. At the optimum ``w_i = \\max(L_i - \\eta, 0)``, so the objective is the minimum of [`PowerNormValueatRisk`](@ref) over ``\\eta``. An observation of weight zero has ``p_i = 0``, so it adds no term to that minimum.
-
-The dual of the row of observation ``i`` in `prm_loss` is the entry of that observation in the Worst-Case Distribution of the measure, the distribution whose expected loss is the value of the measure. [`PRM_worst_case`](@ref) reads it.
-
-## Objective
-
-  - The model minimises ``\\eta + t / (\\alpha T^{1/p})`` without observation weights, and ``\\eta + t / (\\alpha W_{T}^{1/p})`` with them.
+The objective is convex, so ``g`` falls as ``\\eta`` rises. It tends to one as ``\\eta`` falls, and to ``\\pi_\\ell^{1/p}`` as ``\\eta`` rises to the largest loss ``\\ell``, where ``\\pi_\\ell`` is the probability of that loss. It has one root when ``\\pi_\\ell^{1/p} < \\alpha < 1``. The search reads the threshold through ``u = \\ell - \\eta`` and the losses through their gaps ``\\ell - L_i``, so a root between two close losses keeps its digits.
 
 Where:
 
-  - $(math_dict[:xret])
-  - $(math_dict[:T])
+  - ``L_i``: Loss of observation ``i`` of positive weight.
+  - ``p_i``: Probability of observation ``i``.
   - $(math_dict[:alpha_rm])
   - $(math_dict[:p_pnvar_order])
-  - ``L_i = -x_i``: Loss at observation ``i``.
-  - $(math_dict[:I_pos_obs])
-  - ``q_i``: Observation weight of observation ``i``.
-  - ``W_{T} = \\sum_{t=1}^{T} q_t``: Total observation weight.
-  - $(math_dict[:p_i_obs])
-  - $(math_dict[:pnvar_eta])
-  - $(math_dict[:pnvar_t])
-  - $(math_dict[:pnvar_w])
-  - $(math_dict[:pnvar_v])
-  - $(math_dict[:K_pow])
+
+# Algorithm
+
+ 1. Start `up` at the range of the losses, and double it until [`power_norm_condition`](@ref) is positive at `up`. The condition is negative at `u = 0`.
+ 2. Halve `lo = up / 2` until the condition is not positive at `lo`, or `lo` is zero, and move `up` down with it. The bracket `(lo, up)` then spans a factor of two at most.
+ 3. Find the root with `Roots.A42`, a bracketing method that keeps the root in its bracket.
 
 # Arguments
 
-  - `x`: Vector of portfolio returns.
-  - $(arg_dict[:slv])
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
+  - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
+  - `pr`: Probabilities of the same observations.
+  - `l`: The largest entry of `L`.
+  - `pl`: The probability of the observations at `l`, from [`worst_loss_probability`](@ref).
+  - `alpha`: Significance level, larger than `pl` to the power `1/p` and smaller than one.
   - `p`: Order of the power norm, ``p > 1``.
-  - `w`: Checked observation weights, or `nothing` for equal weights.
 
 # Returns
 
-  - `model::JuMP.Model`: The solved model.
-  - `nothing`: When no solver of `slv` solves the programme.
+  - `u::Number`: The distance of the threshold below the largest loss, positive.
 
 # Related
 
   - [`PRM`](@ref)
   - [`PRM_worst_case`](@ref)
-  - [`positive_weight_rows`](@ref)
-  - [`optimise_JuMP_model!`](@ref)
+  - [`power_norm_condition`](@ref)
+  - [`power_norm_objective`](@ref)
+
+# References
+
+  - $(ref_dict[:pnvar]) Equation 4.
 """
-function PRM_model(x::VecNum, slv::Slv_VecSlv, alpha::Number, p::Number,
-                   w::Option{<:VecNum})
-    T = length(x)
-    rows = positive_weight_rows(w, T)
-    N = length(rows)
-    xr = view(x, rows)
-    ip = inv(p)
-    model = JuMP.Model()
-    JuMP.set_string_names_on_creation(model, false)
-    JuMP.@variable(model, pvar_eta)
-    JuMP.@variable(model, pvar_t)
-    JuMP.@variable(model, pvar_w[1:N] >= 0)
-    JuMP.@variable(model, pvar_v[1:N])
-    iaT = if isnothing(w)
-        JuMP.@constraint(model, sum(pvar_v) - pvar_t <= 0)
-        inv(alpha * T^ip)
-    else
-        JuMP.@constraint(model, LinearAlgebra.dot(view(w, rows), pvar_v) - pvar_t <= 0)
-        inv(alpha * sum(w)^ip)
+function power_norm_threshold(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
+                              p::Number)
+    up = l - minimum(L)
+    while power_norm_condition(L, pr, l, pl, alpha, p, up) <= zero(up)
+        up += up
     end
-    JuMP.@constraint(model, prm_loss, (xr + pvar_w) .+ pvar_eta >= 0)
-    JuMP.@constraint(model, [k = 1:N],
-                     [pvar_v[k], pvar_t, pvar_w[k]] in JuMP.MOI.PowerCone(ip))
-    JuMP.@objective(model, Min, pvar_eta + iaT * pvar_t)
-    return if optimise_JuMP_model!(model, slv).success
-        model
-    else
-        nothing
+    lo = up / 2
+    while !iszero(lo) && power_norm_condition(L, pr, l, pl, alpha, p, lo) > zero(lo)
+        up = lo
+        lo /= 2
     end
+    return Roots.find_zero(u -> power_norm_condition(L, pr, l, pl, alpha, p, u), (lo, up),
+                           Roots.A42())
+end
+"""
+    power_norm_condition(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
+                         p::Number, u::Number) -> Number
+
+Evaluate ``g(\\eta) - \\alpha``, the optimality condition of [`power_norm_threshold`](@ref), at the threshold ``\\eta = \\ell - u``.
+
+The function divides each excess ``L_i - \\eta`` by the largest one, ``u``, so no power overflows. It forms ``s_i = \\max(1 - d_i, 0)``, with ``d_i = (\\ell - L_i) / u``. At `u` of zero or less it returns the limit ``\\pi_\\ell^{1/p} - \\alpha``.
+
+Below `alpha = 1/2` the function forms ``g`` from the sums of ``p_i s_i^{p-1}`` and ``p_i s_i^{p}``. At `alpha` of one half or more it forms ``g - 1`` from the shortfalls ``1 - s_i^{p-1}`` and ``1 - s_i^{p}`` of [`power_norm_shortfall`](@ref), through `expm1` and `log1p`, and adds ``1 - \\alpha``. At `alpha` near one the root is far below the losses, and every ``s_i`` and ``g`` are near one. The sums of the powers then lose the digits of ``g - \\alpha``, and the shortfalls keep them.
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight.
+  - `pr`: Probabilities of the same observations.
+  - `l`: The largest entry of `L`.
+  - `pl`: The probability of the observations at `l`.
+  - `alpha`: Significance level.
+  - `p`: Order of the power norm.
+  - `u`: The distance of the threshold below `l`.
+
+# Returns
+
+  - `Number`: The condition. It rises with `u`.
+
+# Related
+
+  - [`power_norm_threshold`](@ref)
+"""
+function power_norm_condition(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
+                              p::Number, u::Number)
+    if u <= zero(u)
+        return pl^inv(p) - alpha
+    end
+    a = zero(u)
+    b = zero(u)
+    if alpha < one(alpha) / 2
+        for i in eachindex(L, pr)
+            s = max(1 - (l - L[i]) / u, zero(u))
+            a += pr[i] * s^(p - 1)
+            b += pr[i] * s^p
+        end
+        return a / b^((p - 1) / p) - alpha
+    end
+    for i in eachindex(L, pr)
+        d = (l - L[i]) / u
+        a += pr[i] * power_norm_shortfall(d, p - 1)
+        b += pr[i] * power_norm_shortfall(d, p)
+    end
+    return expm1(log1p(-a) - (p - 1) / p * log1p(-b)) + (1 - alpha)
+end
+"""
+    power_norm_objective(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number,
+                         u::Number) -> Number
+
+Evaluate the objective of [`PowerNormValueatRisk`](@ref) at the threshold ``\\eta = \\ell - u``.
+
+With the excesses divided by the largest one, ``s_i = \\max(L_i - \\eta, 0) / (\\ell - \\eta)``, and ``n = \\left(\\sum_i p_i s_i^p\\right)^{1/p}``, the objective is ``\\eta + (\\ell - \\eta)\\, n / \\alpha = \\ell - (\\ell - \\eta)(\\alpha - n) / \\alpha``. At `alpha` near one the threshold is far below the losses, and ``\\eta + (\\ell - \\eta)\\, n / \\alpha`` is the difference of two large terms. At `alpha` of one half or more, the function forms ``\\alpha - n`` as ``(1 - n) - (1 - \\alpha)``, and ``1 - n`` from ``\\sum_i p_i (1 - s_i^p)`` through `expm1` and `log1p`, where each term keeps its digits. Below one half it forms ``n`` directly.
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight.
+  - `pr`: Probabilities of the same observations.
+  - `l`: The largest entry of `L`.
+  - `alpha`: Significance level.
+  - `p`: Order of the power norm.
+  - `u`: The distance of the threshold below `l`, positive.
+
+# Returns
+
+  - `Number`: The objective at the threshold.
+
+# Related
+
+  - [`PRM`](@ref)
+  - [`power_norm_threshold`](@ref)
+"""
+function power_norm_objective(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number,
+                              u::Number)
+    amn = if alpha < one(alpha) / 2
+        alpha -
+        sum(pr[i] * max(1 - (l - L[i]) / u, zero(u))^p for i in eachindex(L, pr))^inv(p)
+    else
+        acc = sum(pr[i] * power_norm_shortfall((l - L[i]) / u, p) for i in eachindex(L, pr))
+        -expm1(log1p(-acc) / p) - (1 - alpha)
+    end
+    return l - u * amn / alpha
+end
+"""
+    power_norm_shortfall(d::Number, p::Number) -> Number
+
+Return ``1 - (1 - d)^p`` for ``d`` in ``[0, 1)``, and one for ``d \\geq 1``, through `expm1` and `log1p`, so a small `d` keeps its digits.
+
+[`power_norm_condition`](@ref) reads it with the powers ``p - 1`` and ``p``, and [`power_norm_objective`](@ref) with the power ``p``. Each reads ``d`` as the gap of a loss below the largest loss, divided by the largest excess.
+
+# Related
+
+  - [`power_norm_condition`](@ref)
+  - [`power_norm_objective`](@ref)
+"""
+function power_norm_shortfall(d::Number, p::Number)
+    return d < one(d) ? -expm1(p * log1p(-d)) : one(d)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Measures the Power Norm Value-at-Risk (PNVaR), a threshold plus the power norm of the losses above it, divided by the significance level.
 
-[pnvar](@cite) defines the measure as the higher moment coherent risk measure. As ``p`` falls to one it falls to the Conditional Value-at-Risk, and it rises with ``p`` to the largest loss. [`PRM`](@ref) computes it with a power cone programme. The constructor refuses ``p = 1``, because the power cone of that programme is then degenerate and a solver does not solve it. [`ConditionalValueatRisk`](@ref) measures that case. On a short sample it equals [`WorstRealisation`](@ref). At the defaults `alpha = 0.05` and `p = 2`, this holds on every series of at most 400 equally weighted observations.
+[pnvar](@cite) defines the measure as the higher moment coherent risk measure. As ``p`` falls to one it falls to the Conditional Value-at-Risk, and it rises with ``p`` to the largest loss. [`PRM`](@ref) computes it from the root of its optimality condition, with no solver, and an optimiser writes it as a power cone programme. The constructor refuses ``p = 1``, because the power cone of that programme is then degenerate and a solver does not solve it. [`ConditionalValueatRisk`](@ref) measures that case. On a short sample it equals [`WorstRealisation`](@ref). At the defaults `alpha = 0.05` and `p = 2`, this holds on every series of at most 400 equally weighted observations.
 
 # Mathematical definition
 
@@ -349,7 +475,6 @@ $(DocStringExtensions.FIELDS)
 
     PowerNormValueatRisk(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Num_SigCal = 0.05,
         p::Number = 2.0,
         w::Option{<:ObsWeights} = nothing
@@ -361,7 +486,6 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha < 1`.
   - `p > 1`.
-  - If `slv` is a `VecSlv`: `!isempty(slv)`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -380,7 +504,7 @@ Keywords correspond to the struct's fields.
 
     (r::PowerNormValueatRisk)(x::VecNum)
 
-Computes the PNVaR of a portfolio returns vector `x` with [`PRM`](@ref). The value equals the largest loss of `x` under the condition in the mathematical definition, and [`PRM`](@ref) then returns it without a solver. Otherwise it returns `NaN` when no solver of `slv` solves the programme. The functor needs a solver: with `slv = nothing` the call raises an [`IsNothingError`](@ref) that names `slv`, see [`checked_kernel_solver`](@ref). It raises the error also under the condition in which the value is the largest loss. [`factory`](@ref) fills `slv` from the solver of the optimiser.
+Computes the PNVaR of a portfolio returns vector `x` with [`PRM`](@ref), from the root of the optimality condition of the measure. The value equals the largest loss of `x` under the condition in the mathematical definition. The functor needs no solver.
 
 ## Arguments
 
@@ -395,7 +519,6 @@ PowerNormValueatRisk
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
-       slv ┼ nothing
      alpha ┼ Float64: 0.05
          p ┼ Float64: 2.0
          w ┴ nothing
@@ -426,10 +549,6 @@ PowerNormValueatRisk
     """
     settings
     """
-    $(field_dict[:slv])
-    """
-    @cprop slv
-    """
     $(field_dict[:alpha])
     """
     alpha
@@ -441,32 +560,25 @@ PowerNormValueatRisk
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function PowerNormValueatRisk(settings::RiskMeasureSettings, slv::Option{<:Slv_VecSlv},
-                                  alpha::Num_SigCal, p::Number,
-                                  w::Option{<:StatsBase.AbstractWeights})
-        if isa(slv, VecSlv)
-            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
-        end
+    function PowerNormValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
+                                  p::Number, w::Option{<:StatsBase.AbstractWeights})
         assert_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(slv), typeof(alpha), typeof(p), typeof(w)}(settings,
-                                                                                       slv,
-                                                                                       alpha,
-                                                                                       p, w)
+        return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,
+                                                                          p, w)
     end
 end
 function PowerNormValueatRisk(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                              slv::Option{<:Slv_VecSlv} = nothing, alpha::Num_SigCal = 0.05,
-                              p::Number = 2.0,
+                              alpha::Num_SigCal = 0.05, p::Number = 2.0,
                               w::Option{<:ObsWeights} = nothing)::PowerNormValueatRisk
-    return PowerNormValueatRisk(settings, slv, alpha, p, w)
+    return PowerNormValueatRisk(settings, alpha, p, w)
 end
 # Calibration slots — see `calibration_slots`. `p` is the order of the norm, not a quantity
 # of the sample, so it is not one of them.
 calibration_slots(x::PowerNormValueatRisk) = (; alpha = x.alpha)
 function (r::PowerNormValueatRisk)(x::VecNum)
-    return PRM(x, r.slv, r.alpha, r.p, r.w)
+    return PRM(x, r.alpha, r.p, r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -502,7 +614,6 @@ $(DocStringExtensions.FIELDS)
 
     PowerNormValueatRiskRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Num_SigCal = 0.05,
         beta::Num_SigCal = alpha,
         pa::Number = 2.0,
@@ -516,7 +627,6 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha < 1`. If `beta` is a number: `0 < beta < 1`.
   - `pa > 1`, `pb > 1`.
-  - If `slv` is a `VecSlv`: `!isempty(slv)`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -535,7 +645,7 @@ Keywords correspond to the struct's fields.
 
     (r::PowerNormValueatRiskRange)(x::VecNum)
 
-Computes the PNVaR Range of a portfolio returns vector `x` with two calls of [`PRM`](@ref). The functor needs a solver, as the functor of [`PowerNormValueatRisk`](@ref) does.
+Computes the PNVaR Range of a portfolio returns vector `x` with two calls of [`PRM`](@ref). The functor needs no solver.
 
 ## Arguments
 
@@ -550,7 +660,6 @@ PowerNormValueatRiskRange
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
-       slv ┼ nothing
      alpha ┼ Float64: 0.05
       beta ┼ Float64: 0.05
         pa ┼ Float64: 2.0
@@ -580,10 +689,6 @@ PowerNormValueatRiskRange
     """
     settings
     """
-    $(field_dict[:slv])
-    """
-    @cprop slv
-    """
     $(field_dict[:alpha])
     """
     alpha
@@ -603,28 +708,23 @@ PowerNormValueatRiskRange
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function PowerNormValueatRiskRange(settings::RiskMeasureSettings,
-                                       slv::Option{<:Slv_VecSlv}, alpha::Num_SigCal,
+    function PowerNormValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                        beta::Num_SigCal, pa::Number, pb::Number,
                                        w::Option{<:ObsWeights})
-        if isa(slv, VecSlv)
-            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
-        end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(beta, :beta)
         @argcheck(pa > one(pa), DomainError(pa, "pa must be > 1"))
         @argcheck(pb > one(pb), DomainError(pb, "pb must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(slv), typeof(alpha), typeof(beta), typeof(pa),
-                   typeof(pb), typeof(w)}(settings, slv, alpha, beta, pa, pb, w)
+        return new{typeof(settings), typeof(alpha), typeof(beta), typeof(pa), typeof(pb),
+                   typeof(w)}(settings, alpha, beta, pa, pb, w)
     end
 end
 function PowerNormValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                   slv::Option{<:Slv_VecSlv} = nothing,
                                    alpha::Num_SigCal = 0.05, beta::Num_SigCal = alpha,
                                    pa::Number = 2.0, pb::Number = pa,
                                    w::Option{<:ObsWeights} = nothing)::PowerNormValueatRiskRange
-    return PowerNormValueatRiskRange(settings, slv, alpha, beta, pa, pb, w)
+    return PowerNormValueatRiskRange(settings, alpha, beta, pa, pb, w)
 end
 # Calibration slots — see `calibration_slots`. One slot per tail, each with its own role.
 calibration_slots(x::PowerNormValueatRiskRange) = (; alpha = x.alpha, beta = x.beta)
@@ -633,13 +733,13 @@ calibration_slots(x::PowerNormValueatRiskRange) = (; alpha = x.alpha, beta = x.b
 # what pins that pairing.
 function range_tails(r::PowerNormValueatRiskRange)
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(PowerNormValueatRisk(; settings = settings, slv = r.slv,
-                                           alpha = r.alpha, p = r.pa, w = r.w),
-                      PowerNormValueatRisk(; settings = settings, slv = r.slv,
-                                           alpha = r.beta, p = r.pb, w = r.w))
+    return RangeTails(PowerNormValueatRisk(; settings = settings, alpha = r.alpha, p = r.pa,
+                                           w = r.w),
+                      PowerNormValueatRisk(; settings = settings, alpha = r.beta, p = r.pb,
+                                           w = r.w))
 end
 function (r::PowerNormValueatRiskRange)(x::VecNum)
-    return PRM(x, r.slv, r.alpha, r.pa, r.w) + PRM(-x, r.slv, r.beta, r.pb, r.w)
+    return PRM(x, r.alpha, r.pa, r.w) + PRM(-x, r.beta, r.pb, r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -704,7 +804,6 @@ $(DocStringExtensions.FIELDS)
 
     PowerNormDrawdownatRisk(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Num_SigCal = 0.05,
         p::Number = 2.0,
         w::Option{<:ObsWeights} = nothing
@@ -716,7 +815,6 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha < 1`.
   - `p > 1`.
-  - If `slv` is a `VecSlv`: `!isempty(slv)`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -735,7 +833,7 @@ Keywords correspond to the struct's fields.
 
     (r::PowerNormDrawdownatRisk)(x::VecNum)
 
-Computes the PNDaR of a portfolio returns vector `x` with [`PRM`](@ref) on its drawdown series. The functor needs a solver, as the functor of [`PowerNormValueatRisk`](@ref) does.
+Computes the PNDaR of a portfolio returns vector `x` with [`PRM`](@ref) on its drawdown series. The functor needs no solver.
 
 ## Arguments
 
@@ -750,7 +848,6 @@ PowerNormDrawdownatRisk
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
-       slv ┼ nothing
      alpha ┼ Float64: 0.05
          p ┼ Float64: 2.0
          w ┴ nothing
@@ -782,10 +879,6 @@ PowerNormDrawdownatRisk
     """
     settings
     """
-    $(field_dict[:slv])
-    """
-    @cprop slv
-    """
     $(field_dict[:alpha])
     """
     alpha
@@ -797,32 +890,25 @@ PowerNormDrawdownatRisk
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function PowerNormDrawdownatRisk(settings::RiskMeasureSettings,
-                                     slv::Option{<:Slv_VecSlv}, alpha::Num_SigCal,
+    function PowerNormDrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                      p::Number, w::Option{<:ObsWeights})
-        if isa(slv, VecSlv)
-            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
-        end
         assert_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(slv), typeof(alpha), typeof(p), typeof(w)}(settings,
-                                                                                       slv,
-                                                                                       alpha,
-                                                                                       p, w)
+        return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,
+                                                                          p, w)
     end
 end
 function PowerNormDrawdownatRisk(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                 slv::Option{<:Slv_VecSlv} = nothing,
                                  alpha::Num_SigCal = 0.05, p::Number = 2.0,
                                  w::Option{<:ObsWeights} = nothing)::PowerNormDrawdownatRisk
-    return PowerNormDrawdownatRisk(settings, slv, alpha, p, w)
+    return PowerNormDrawdownatRisk(settings, alpha, p, w)
 end
 # Calibration slots — see `calibration_slots`.
 calibration_slots(x::PowerNormDrawdownatRisk) = (; alpha = x.alpha)
 function (r::PowerNormDrawdownatRisk)(x::VecNum)
     dd = absolute_drawdown_vec(x)
-    return PRM(dd, r.slv, r.alpha, r.p, r.w)
+    return PRM(dd, r.alpha, r.p, r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -874,7 +960,6 @@ $(DocStringExtensions.FIELDS)
 
     RelativePowerNormDrawdownatRisk(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-        slv::Option{<:Slv_VecSlv} = nothing,
         alpha::Num_SigCal = 0.05,
         p::Number = 2.0,
         w::Option{<:ObsWeights} = nothing
@@ -886,7 +971,6 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha < 1`.
   - `p > 1`.
-  - If `slv` is a `VecSlv`: `!isempty(slv)`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -905,7 +989,7 @@ Keywords correspond to the struct's fields.
 
     (r::RelativePowerNormDrawdownatRisk)(x::VecNum)
 
-Computes the Relative PNDaR of a portfolio returns vector `x` with [`PRM`](@ref) on its relative drawdown series. The functor needs a solver, as the functor of [`PowerNormValueatRisk`](@ref) does.
+Computes the Relative PNDaR of a portfolio returns vector `x` with [`PRM`](@ref) on its relative drawdown series. The functor needs no solver.
 
 ## Arguments
 
@@ -918,7 +1002,6 @@ julia> RelativePowerNormDrawdownatRisk()
 RelativePowerNormDrawdownatRisk
   settings ┼ HierarchicalRiskMeasureSettings
            │   scale ┴ Float64: 1.0
-       slv ┼ nothing
      alpha ┼ Float64: 0.05
          p ┼ Float64: 2.0
          w ┴ nothing
@@ -947,10 +1030,6 @@ RelativePowerNormDrawdownatRisk
     """
     settings
     """
-    $(field_dict[:slv])
-    """
-    @cprop slv
-    """
     $(field_dict[:alpha])
     """
     alpha
@@ -963,32 +1042,26 @@ RelativePowerNormDrawdownatRisk
     """
     @pprop @wprop w
     function RelativePowerNormDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
-                                             slv::Option{<:Slv_VecSlv}, alpha::Num_SigCal,
-                                             p::Number, w::Option{<:ObsWeights})
-        if isa(slv, VecSlv)
-            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
-        end
+                                             alpha::Num_SigCal, p::Number,
+                                             w::Option{<:ObsWeights})
         assert_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(slv), typeof(alpha), typeof(p), typeof(w)}(settings,
-                                                                                       slv,
-                                                                                       alpha,
-                                                                                       p, w)
+        return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,
+                                                                          p, w)
     end
 end
 function RelativePowerNormDrawdownatRisk(;
                                          settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-                                         slv::Option{<:Slv_VecSlv} = nothing,
                                          alpha::Num_SigCal = 0.05, p::Number = 2.0,
                                          w::Option{<:ObsWeights} = nothing)::RelativePowerNormDrawdownatRisk
-    return RelativePowerNormDrawdownatRisk(settings, slv, alpha, p, w)
+    return RelativePowerNormDrawdownatRisk(settings, alpha, p, w)
 end
 # Calibration slots — see `calibration_slots`.
 calibration_slots(x::RelativePowerNormDrawdownatRisk) = (; alpha = x.alpha)
 function (r::RelativePowerNormDrawdownatRisk)(x::VecNum)
     dd = relative_drawdown_vec(x)
-    return PRM(dd, r.slv, r.alpha, r.p, r.w)
+    return PRM(dd, r.alpha, r.p, r.w)
 end
 
 # Expected-risk input kind — see `risk_input_kind`.
@@ -996,31 +1069,24 @@ risk_input_kind(::PowerNormValueatRisk) = NetReturnsInput()
 risk_input_kind(::PowerNormValueatRiskRange) = NetReturnsInput()
 risk_input_kind(::PowerNormDrawdownatRisk) = NetReturnsInput()
 risk_input_kind(::RelativePowerNormDrawdownatRisk) = NetReturnsInput()
-# Worst-Case Distribution — see `worst_case_distribution` and `worst_case_risk`.
-# The functor solves a programme with `slv`, and `nothing` there has no value-level reading.
-# An optimiser fills it through `factory` — see `functor_slots`.
-function functor_slots(r::Union{PowerNormValueatRisk, PowerNormValueatRiskRange,
-                                PowerNormDrawdownatRisk, RelativePowerNormDrawdownatRisk})
-    return (; slv = r.slv)
-end
 function worst_case_distribution(r::PowerNormValueatRisk, x::VecNum)
-    return PRM_worst_case(x, r.slv, r.alpha, r.p, r.w)
+    return PRM_worst_case(x, r.alpha, r.p, r.w)
 end
 function worst_case_distribution(r::PowerNormValueatRiskRange, x::VecNum)
-    return worst_case_pair(PRM_worst_case(x, r.slv, r.alpha, r.pa, r.w),
-                           PRM_worst_case(-x, r.slv, r.beta, r.pb, r.w))
+    return worst_case_pair(PRM_worst_case(x, r.alpha, r.pa, r.w),
+                           PRM_worst_case(-x, r.beta, r.pb, r.w))
 end
 function worst_case_distribution(r::PowerNormDrawdownatRisk, x::VecNum)
-    return PRM_worst_case(absolute_drawdown_vec(x), r.slv, r.alpha, r.p, r.w)
+    return PRM_worst_case(absolute_drawdown_vec(x), r.alpha, r.p, r.w)
 end
 function worst_case_distribution(r::RelativePowerNormDrawdownatRisk, x::VecNum)
-    return PRM_worst_case(relative_drawdown_vec(x), r.slv, r.alpha, r.p, r.w)
+    return PRM_worst_case(relative_drawdown_vec(x), r.alpha, r.p, r.w)
 end
 function worst_case_risk(::PowerNormDrawdownatRisk, x::VecNum, q::VecNum)
-    return -LinearAlgebra.dot(q, absolute_drawdown_vec(x))
+    return -worst_case_dot(q, absolute_drawdown_vec(x))
 end
 function worst_case_risk(::RelativePowerNormDrawdownatRisk, x::VecNum, q::VecNum)
-    return -LinearAlgebra.dot(q, relative_drawdown_vec(x))
+    return -worst_case_dot(q, relative_drawdown_vec(x))
 end
 
 export PowerNormValueatRisk, PowerNormValueatRiskRange, PowerNormDrawdownatRisk,

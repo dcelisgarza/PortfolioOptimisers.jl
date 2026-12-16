@@ -40,8 +40,8 @@ takes the tail fraction ``\alpha`` as CVaR does.
     supports both, so the Clarabel solver in `opt` handles both cones, and no other solver
     is needed. The [previous page](@ref example-browniandistancevariance-and-varianceskewkurtosis)
     solves `VarianceSkewKurtosis` with SCS, because it builds a large semidefinite problem.
-    These measures also take an `slv` field. You need it only when you evaluate a measure alone with [`expected_risk`](@ref), as we do below, and not when the
-    measure is the objective of a `MeanRisk`.
+    The measures need no solver of their own. When you evaluate one alone with
+    [`expected_risk`](@ref), as we do below, it computes its value from an exact root.
 =#
 
 using PortfolioOptimisers, PrettyTables, DataFrames, Statistics
@@ -106,13 +106,12 @@ plot_stacked_bar_composition(results, rd)
 ## 3. How different is each measure from CVaR?
 
 We evaluate each minimum-risk portfolio under *every* measure. Each row of the table is one
-portfolio, and each column one measure. We pass `slv` here, because we evaluate the measures
-alone.
+portfolio, and each column one measure. We evaluate the measures alone, and they need no
+solver.
 =#
 
-evals = ["CVaR" => ConditionalValueatRisk(), "EVaR" => EntropicValueatRisk(; slv = slv),
-         "RLVaR" => RelativisticValueatRisk(; slv = slv),
-         "PNVaR" => PowerNormValueatRisk(; slv = slv, p = 1.5)]
+evals = ["CVaR" => ConditionalValueatRisk(), "EVaR" => EntropicValueatRisk(),
+         "RLVaR" => RelativisticValueatRisk(), "PNVaR" => PowerNormValueatRisk(; p = 1.5)]
 
 cross = DataFrame(; minimises = names_r)
 for (mname, m) in evals
@@ -135,9 +134,9 @@ We also evaluate EVaR and [`WorstRealisation`](@ref), the two limits.
 
 w_fixed = results[1].w
 kappas = [0.01, 0.1, 0.3, 0.6, 0.99]
-rlvar_curve = [expected_risk(RelativisticValueatRisk(; slv = slv, kappa = k), w_fixed,
-                             rd.X) for k in kappas]
-evar_ref = expected_risk(EntropicValueatRisk(; slv = slv), w_fixed, rd.X)
+rlvar_curve = [expected_risk(RelativisticValueatRisk(; kappa = k), w_fixed, rd.X)
+               for k in kappas]
+evar_ref = expected_risk(EntropicValueatRisk(), w_fixed, rd.X)
 wr_ref = expected_risk(WorstRealisation(), w_fixed, rd.X)
 
 pretty_table(DataFrame(; :kappa => kappas, :RLVaR => rlvar_curve); formatters = [resfmt])
@@ -163,8 +162,7 @@ worst realisation `wr_ref` of section 4.
 =#
 
 ps = [1.25, 1.5, 1.75, 1.8]
-pnvar_curve = [expected_risk(PowerNormValueatRisk(; slv = slv, p = p), w_fixed, rd.X)
-               for p in ps]
+pnvar_curve = [expected_risk(PowerNormValueatRisk(; p = p), w_fixed, rd.X) for p in ps]
 pretty_table(DataFrame(; :p => ps, :PNVaR => pnvar_curve, :worst_realisation => wr_ref);
              formatters = [resfmt])
 
@@ -375,7 +373,3 @@ Every one of them is convex. We minimised all of them with Clarabel on this page
 #src   (#1282), and the docstring states it. So sections 2 and 3 use p = 1.5, and the
 #src   p-sweep stops at 1.8. Measured: PNVaR(w_cvar) = 2.082/2.347/2.472/2.476 % against
 #src   WR 2.479 %.
-#src - The `slv`-only-for-standalone-evaluation contract is a mild ergonomics trap: the same
-#src   measure needs `slv` for `expected_risk` but not when it is a `MeanRisk` objective. Noted
-#src   explicitly in the opening admonition so a reader who copies a measure between the two
-#src   contexts is not surprised by a missing-solver error.
