@@ -129,6 +129,9 @@
     a `ConcentrationLimit` subtype them. `HeldSideFormulation` joined with its `# Interfaces`
     section on 2026-12-03 (issue #2512): `WeightBoundsHeldSide` and `LinearRelaxationHeldSide`
     subtype it, and the field `alg` of a `MixedIntegerRiskBudgeting` holds one of them.
+    `GateLeakAction` joined with its `# Interfaces` section on 2026-12-15 (issue #2834):
+    `PolishGateLeak`, `RefuseGateLeak` and `ResolveGateLeak` subtype it, and the field `leak`
+    of a `JuMPOptimiser` holds one of them.
     `AbstractRelistingAlgorithm` and `AbstractBookRestart` joined with their `# Interfaces`
     sections on 2026-12-01 (issue #2346, the ruling after the re-audit of #2358): the `relist`
     and the `restart` rules of an `OnlinePortfolioSelection` subtype them.
@@ -373,6 +376,7 @@
         :DynamicAbstractWeights,
         :FiniteAllocationOptimisationEstimator,
         :FrontierBoundEstimator,
+        :GateLeakAction,
         :GerberCovarianceAlgorithm,
         :GerberIQCovarianceAlgorithm,
         :GerberIQDecayEstimator,

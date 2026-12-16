@@ -1658,13 +1658,15 @@ end
         @test value(res.model[:k]) < res.model[:ss]
         @test argmax(res.w) == 1
     end
-    # An asset of low volatility that the bounds hold at a quarter of the book makes the
-    # constant large beside `k`. The book still holds the cardinality.
+    # An asset of low volatility that the bounds hold at a quarter of the book. The estimate
+    # gave a constant above 1000 `k`. The bounds give every book a positive excess return, so
+    # the least one of the linear rows bounds `k` (#2850), and the constant is ten `k`. The
+    # book still holds the cardinality.
     pr = panel_prior(vcat(1e-6, [4e-4, 5e-4, 6e-4, 3e-4, 7e-4, 5e-4, 2e-4, 1e-4], -1e-4),
                      vcat(1e-5, range(0.008, 0.015; length = 9)))
     wb = WeightBounds(; lb = 0.0, ub = 0.25)
     res, ratio = book(pr; card = 5, wb = wb)
-    @test res.model[:ss] > 1000 * value(res.model[:k])
+    @test value(res.model[:k]) < res.model[:ss] < 100 * value(res.model[:k])
     @test count(>(1e-6), res.w) == 5
     @test isapprox(ratio, book(pr; card = 5, wb = wb, ss = 30)[2]; rtol = 1e-6)
     # The estimate. Equal volatilities keep the mean of the positive excess returns.
@@ -1705,7 +1707,9 @@ end
                             eq = pe.PartialLinearConstraint(; A = [1.0 1.0 0.0], B = [0.0]))
     res, _ = book(pr; card = 2, lcse = lcse)
     @test isapprox(res.w, [0, 0, 1]; atol = 1e-6)
-    @test isapprox(2 * value(res.model[:k]), res.model[:ss]; rtol = 1e-6)
+    # The linear rows hold one book, so the least excess return gives its `k` (#2850).
+    @test value(res.model[:k]) <= res.model[:ss]
+    @test isapprox(value(res.model[:k]), res.model[:ss]; rtol = 1e-5)
     # The same at a rate, where the asset earns `5e-7` above it, and the others `1e-3`.
     pr = panel_prior([0.002, 0.002, 0.0010005], fill(0.01, 3))
     sol = optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = 0.001),
@@ -1725,7 +1729,9 @@ end
     @test 0 < minimum(prs.mu) < 1e-3 * mean(prs.mu)
     res, _ = book(prs; card = 5)
     @test count(>(1e-6), res.w) <= 5
-    @test res.model[:ss] < 100 * value(res.model[:k])
+    # The book of the asset of the least excess return alone meets every row, so the ceiling
+    # of `k` holds its scale (#2850), far above the `k` of the best book.
+    @test res.model[:ss] > 1000 * value(res.model[:k])
     # Cash is an asset with no variance. The bound keeps the risk of the book positive.
     # The variance of a constant column is a rounding residue of its mean: zero on one machine,
     # `1.7e-39` on CI. Set it to zero, so that the case reaches the branch of no variance.
@@ -1926,6 +1932,243 @@ end
     @test pe.budget_lower_bound(BudgetRange(; lb = 0.5, ub = nothing)) == 0.5
     @test isnothing(pe.budget_lower_bound(bc))
     @test isnothing(pe.budget_lower_bound(nothing))
+end
+
+# A gate of a custom constraint under a variable `k` (#2833). Hold asset 1 or asset 2, not
+# both.
+struct PickOneOf2833 <: PortfolioOptimisers.CustomJuMPConstraint end
+function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, ::PickOneOf2833, o, a)
+    pe = PortfolioOptimisers
+    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:pick_), :b, :g, 2, a.cbr.wb, a.cbr.ss)
+    y = pe.get_w(m)
+    sc = pe.get_constraint_scale(m)
+    JuMP.@constraint(m, sc * (y[1:2] .- g) .<= 0)
+    JuMP.@constraint(m, sum(z) <= 1)
+    return nothing
+end
+
+@testset "The big-M rows of a variable scale wait for the last row (#2850, #2833)" begin
+    pe = PortfolioOptimisers
+    function panel_prior(mu, sd)
+        Z = randn(StableRNG(1), 200, length(mu))
+        Z = Matrix(qr(Z .- mean(Z; dims = 1)).Q)[:, eachindex(mu)] * sqrt(199)
+        return prior(EmpiricalPrior(),
+                     ReturnsResult(; nx = string.("a", eachindex(mu)), X = Z .* sd' .+ mu'))
+    end
+    slvm = Solver(; name = :highs,
+                  solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                     JuMP.MOI.Silent() => true),
+                  check_sol = (; allow_local = true, allow_almost = true))
+    r = ConditionalValueatRisk()
+    # Two bonds that earn below the rate and five equities. A linear row holds the bonds at
+    # 97 % at least, so the best book earns little above the rate and needs `k = 72.8`. The
+    # gate of the cardinality read a ceiling of 28.6 before the linear row existed, so HiGHS
+    # reported the model infeasible, and a stated `ss` solved it.
+    mu = vcat(fill(0.9e-5, 2), fill(5e-4, 5))
+    pr = panel_prior(mu, vcat(fill(2e-3, 2), fill(1e-2, 5)))
+    lcs = LinearConstraint(;
+                           ineq = PartialLinearConstraint(; A = [-1.0 -1.0 0 0 0 0 0],
+                                                          B = [-0.97]))
+    function book(ss; kw...)
+        sol = optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = 1e-5),
+                                opt = JuMPOptimiser(; pe = pr, slv = slvm, lcse = lcs,
+                                                    ss = ss, kw...)))
+        @test isa(sol.retcode, OptimisationSuccess)
+        return sol, (dot(sol.w, pr.mu) - 1e-5) / expected_risk(r, sol.w, pr)
+    end
+    res, ratio = book(nothing; card = 4)
+    ref, ratio_ref = book(1e5; card = 4)
+    @test isapprox(ratio, ratio_ref; rtol = 1e-6)
+    @test isapprox(value(res.model[:k]), value(ref.model[:k]); rtol = 1e-6)
+    @test value(res.model[:k]) < res.model[:k_ceil]
+    # Every row that reads the constant was written, and no row waits.
+    @test isempty(res.model[:big_m_rows])
+    # A book of the relaxation earns no more than the rate, so the ceiling is an estimate,
+    # and the floor of the risk of a cut book certifies the solve.
+    @test res.model[:k_cert] > 0
+    @test value(res.model[:obj_expr]) <= res.model[:k_cert]
+    @test !haskey(res.retcode.res, :scale_ceiling)
+    # The risk form, which a fee takes, reads the ceiling from the least risk of the
+    # relaxation, a bound for every degree of the risk.
+    # The objective of this form is near 1e-6, below the tolerances of HiGHS, so `so` scales
+    # it. The reference states `ss = 10`: `1e5` lets the binaries leak and holds five assets.
+    res, ratio = book(nothing; card = 4, fees = Fees(; l = 1e-6), so = 1e4)
+    ref, ratio_ref = book(10.0; card = 4, fees = Fees(; l = 1e-6), so = 1e4)
+    @test haskey(res.model, :sr_risk)
+    @test isapprox(ratio, ratio_ref; rtol = 1e-3)
+    @test count(>(1e-6), res.w) <= 4
+    @test value(res.model[:k]) < res.model[:k_ceil]
+    @test !haskey(res.model, :k_cert)
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, nothing) == 40.0
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, 0.0) == 40.0
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, 0.01) ≈ (1 + 1e-6) * 100
+    @test pe.risk_form_scale_ceiling(1.0, 40.0, 10.0) ≈ 1 + 1e-6
+    # The certificate warns when the risk of the solve is above the floor, and the solve
+    # stays a success. A failed solve, a floor that is not positive and a ceiling below one
+    # register nothing.
+    m = res.model
+    pe.shared_set!(m, :k_cert, 1e-12)
+    rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
+    @test_logs (:warn, r"can cut a better book") pe.scale_ceiling_certificate!(m, rc)
+    @test rc.res[:scale_ceiling][:factor] > 1
+    @test isnothing(pe.scale_ceiling_certificate!(m, OptimisationFailure(; res = nothing)))
+    # With no solver that solves the relaxations, the ceiling keeps the estimate.
+    none = [Solver(; name = :none, solver = nothing)]
+    @test pe.relaxation_excess_range(m, none, 1e-5) == (nothing, nothing)
+    @test isnothing(pe.relaxation_risk_floor(m, none))
+    # An infeasible relaxation gives no floor and no range, and an unbounded largest excess
+    # return gives no range.
+    rlx = JuMP.Model()
+    JuMP.@variable(rlx, x >= 1)
+    JuMP.@constraint(rlx, x <= 0)
+    JuMP.@objective(rlx, Min, x)
+    @test isnothing(pe.relaxation_minimum(rlx, slvm))
+    @test pe.relaxation_extremes(rlx, slvm) == (nothing, nothing)
+    rlx = JuMP.Model()
+    JuMP.@variable(rlx, x >= 0)
+    JuMP.@objective(rlx, Min, x)
+    @test pe.relaxation_extremes(rlx, slvm) == (nothing, nothing)
+    m = JuMP.Model()
+    pe.set_scale_ceiling_certificate!(m, 10.0, nothing)
+    pe.set_scale_ceiling_certificate!(m, 10.0, 0.0)
+    pe.set_scale_ceiling_certificate!(m, 0.5, 1.0)
+    @test !haskey(m, :k_cert)
+    @test isnothing(pe.relaxation_risk_floor(m, slvm))
+    @test isnothing(pe.relaxation_minimum(m, Solver(; solver = nothing)))
+    # The ceiling reads the least and the largest excess return of the linear rows. When
+    # the least is positive, the ceiling holds every book, and when the largest is not
+    # positive, the estimate stays.
+    @test pe.return_form_scale_ceiling(1.0, 40.0, nothing, nothing) == 40.0
+    @test pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0) ≈ (1 + 1e-6) * 2
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.01) ≈ 1000
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 1.0) == 40.0
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.0) == 40.0
+    # A relaxation that no solver solves gives no range.
+    m = JuMP.Model()
+    JuMP.@variable(m, x >= 0)
+    @test pe.relaxation_extremes(m, Solver(; solver = nothing)) == (nothing, nothing)
+    m[:ret] = JuMP.@expression(m, x^2)
+    @test pe.relaxation_excess_range(m, slvm, 0.0) == (nothing, nothing)
+    # A custom constraint gates its rows with `declare_mip_gate!` and the default constant.
+    # It raised before, because no gate of the library had computed the ceiling.
+    res, _ = book(nothing; ccnt = PickOneOf2833())
+    @test count(>(1e-8), res.w[1:2]) <= 1
+    @test haskey(res.model, :pick_g)
+    ref, _ = book(1e5; ccnt = PickOneOf2833())
+    @test isapprox(res.w, ref.w; atol = 1e-6)
+    # A constant `k` writes the rows at once, so a model of one keeps no list.
+    rk = optimise(MeanRisk(; r = r,
+                           opt = JuMPOptimiser(; pe = pr, slv = slvm, lcse = lcs,
+                                               ccnt = PickOneOf2833())))
+    @test isa(rk.retcode, OptimisationSuccess)
+    @test !haskey(rk.model, :big_m_rows)
+    @test count(>(1e-8), rk.w[1:2]) <= 1
+    # A row that waits for the ceiling refuses the solve, which would drop the gate.
+    m = JuMP.Model()
+    JuMP.@variable(m, k >= 0)
+    JuMP.@variable(m, w[1:2])
+    pe.big_m_rows!(Returns(nothing), m, pe.AssetMIPSpace(), nothing,
+                   WeightBounds(; lb = zeros(2), ub = ones(2)))
+    @test length(m[:big_m_rows]) == 1
+    mr = MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slvm))
+    @test_throws ArgumentError pe.optimise_JuMP_model!(m, mr)
+end
+
+@testset "A Gate Leak: the binaries of a solved model against their gates (#2834)" begin
+    pe = PortfolioOptimisers
+    function panel_prior(mu, sd)
+        Z = randn(StableRNG(1), 200, length(mu))
+        Z = Matrix(qr(Z .- mean(Z; dims = 1)).Q)[:, eachindex(mu)] * sqrt(199)
+        return prior(EmpiricalPrior(),
+                     ReturnsResult(; nx = string.("a", eachindex(mu)), X = Z .* sd' .+ mu'))
+    end
+    highs(tol) = Solver(; name = Symbol(:highs, tol),
+                        solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                           JuMP.MOI.Silent() => true,
+                                                           "mip_feasibility_tolerance" =>
+                                                               tol, "presolve" => "off"),
+                        check_sol = (; allow_local = true, allow_almost = true))
+    pr = panel_prior(collect(range(2e-4, 8e-4; length = 8)),
+                     collect(range(0.005, 0.02; length = 8)))
+    # A loose integrality tolerance and a large constant: each binary is below 1e-6, the
+    # tolerance passes it as zero, and the book holds eight assets under `card = 1`.
+    function book(leak; card = 1, obj = MaximumRatio())
+        return optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = obj,
+                                 opt = JuMPOptimiser(; pe = pr, slv = highs(1e-3),
+                                                     card = card, ss = 1e6, leak = leak)))
+    end
+    res = book(nothing)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test count(>(1e-8), res.w) == 8
+    found = pe.gate_leak(res.model, 1e-6)
+    @test found[1] == :ibf
+    @test found[3] < 1e-6 && found[4] > 0.1
+    @test isnothing(pe.gate_leak(res.model, 1.0))
+    # The refusal fails the solve, and names the leak.
+    res = @test_logs (:warn, r"Gate leak") match_mode = :any book(RefuseGateLeak())
+    @test isa(res.retcode, OptimisationFailure)
+    @test res.retcode.res[:gate_leak][:action] == :refuse
+    @test res.retcode.res[:gate_leak][:gate] == :ibf
+    # A second solve of a tight tolerance holds one asset.
+    res = book(ResolveGateLeak(; slv = [highs(1e-10)]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test count(>(1e-8), res.w) == 1
+    @test res.retcode.res[:gate_leak][:action] == :resolve
+    # A second solve that still leaks fails.
+    res = @test_logs (:warn, r"Gate leak") match_mode = :any book(ResolveGateLeak(;
+                                                                                  slv = highs(1e-3)))
+    @test isa(res.retcode, OptimisationFailure)
+    @test res.retcode.res[:gate_leak][:action] == :resolve
+    # Each binary rounds to zero, so the polished model holds no book, and the solve fails.
+    res = @test_logs (:warn, r"Gate leak") match_mode = :any book(PolishGateLeak())
+    @test isa(res.retcode, OptimisationFailure)
+    @test res.retcode.res[:gate_leak][:action] == :polish
+    # A model whose gates do not leak keeps its solve under any action.
+    ref = book(nothing; obj = MinimumRisk())
+    for leak in (PolishGateLeak(), RefuseGateLeak(), ResolveGateLeak(; slv = highs(1e-10)))
+        res = book(leak; obj = MinimumRisk())
+        @test res.w == ref.w
+        @test !haskey(res.retcode.res, :gate_leak)
+    end
+    # A model with no gate holds no list, and a failed solve is not checked.
+    m = JuMP.Model()
+    @test isnothing(pe.gate_leak(m, 1e-6))
+    rc = OptimisationFailure(; res = Dict{Symbol, Any}())
+    @test pe.gate_leak_action!(m, RefuseGateLeak(), nothing, rc) === (rc, m)
+    # The polish of a binary that a solver left at 5e-5: the copy holds the rounded
+    # binaries, and the result reads the weights of the copy. A mock solver states the
+    # values, because HiGHS rounds such a binary itself.
+    mo = JuMP.MOI.Utilities
+    m = JuMP.Model(() -> mo.MockOptimizer(mo.Model{Float64}()); add_bridges = false)
+    m[:k] = 1
+    JuMP.@variable(m, 0 <= w[1:3] <= 1)
+    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:t_), :b, :g, 3,
+                                WeightBounds(; lb = 0.0, ub = 1.0), 1e4)
+    @test g === z
+    JuMP.@constraint(m, w .<= 1e4 * z)
+    JuMP.@constraint(m, sum(z) <= 2)
+    JuMP.@objective(m, Max, w[1] + w[2] + 2 * w[3])
+    mo.attach_optimizer(m)
+    mo.set_mock_optimize!(JuMP.unsafe_backend(m),
+                          mk -> mo.mock_optimize!(mk, JuMP.MOI.OPTIMAL,
+                                                  (JuMP.MOI.FEASIBLE_POINT,
+                                                   [1.0, 0.5, 1.0, 1.0, 5e-5, 1.0])))
+    JuMP.optimize!(m)
+    @test pe.gate_leak(m, 1e-6)[1:3] == (:t_b, 2, 5e-5)
+    rc, polished = pe.gate_leak_action!(m, PolishGateLeak(), highs(1e-10),
+                                        OptimisationSuccess(; res = Dict{Symbol, Any}()))
+    @test isa(rc, OptimisationSuccess)
+    @test rc.res[:gate_leak][:action] == :polish
+    @test polished !== m
+    @test isapprox(value.(polished[:w]), [1, 0, 1]; atol = 1e-8)
+    @test value(m[:w][2]) == 0.5
+    # The tolerance is non-negative and finite, and the solvers of a second solve are not
+    # empty.
+    @test PolishGateLeak().tol == RefuseGateLeak().tol == 1e-6
+    @test_throws DomainError PolishGateLeak(; tol = -1.0)
+    @test_throws DomainError RefuseGateLeak(; tol = Inf)
+    @test_throws IsEmptyError ResolveGateLeak(; slv = Solver[])
+    @test isnothing(JuMPOptimiser(; slv = highs(1e-3)).leak)
 end
 
 @testset "The bounds give the side of a held bit (#2372)" begin

@@ -1123,6 +1123,10 @@ Under MaximumRatio every regularisation penalty has degree one in the homogenisa
 **Custom Term**
 The user-facing extension point for a preference that the library does not name. A Custom Objective Term prices such a preference, and a Custom Constraint enforces it.
 
+**Gate Leak**
+A binary of a solved mixed-integer model that its gate does not follow. A gate is the product `g = b k` of a binary `b` and the scale `k`, which three big-M rows write. A solver holds `b` to its integrality tolerance, so under a large big-M constant a binary of `1e-7` can pass as zero while its gate holds weight, and a book can hold more assets than its cardinality. The field `leak` of `JuMPOptimiser` names the action: `PolishGateLeak` fixes each binary at its rounded value and solves again, `RefuseGateLeak` fails the solve, and `ResolveGateLeak` solves again with solvers of a tighter tolerance. `nothing`, the default, checks nothing.
+*Avoid*: a numerical error of the solver. The solve is correct to the tolerance that the solver states.
+
 ### 4.4 Constraints
 
 **Universe Sets**

@@ -13,4 +13,11 @@ set_portfolio_returns!
 set_net_portfolio_returns!
 set_asset_returns_plus_one!
 set_portfolio_drawdowns_plus_one!
+MIPGate
+gate_leak
+quiet_copy_model
+gate_leak_action!
+solve_with_any!
+gate_leak_entry
+refuse_gate_leak
 ```

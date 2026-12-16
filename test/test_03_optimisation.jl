@@ -1040,6 +1040,47 @@ function PO.add_custom_constraint!(model::JuMP.Model, ccnt::ScoreFloorNoK, optim
     return nothing
 end
 
+# A degree-two bound `‖w‖² ≤ c`. The perspective row is `[√c k; y] ∈ SOC`, which holds on the
+# reported weights `w = y / k`.
+struct SqNormCap{T} <: PO.CustomJuMPConstraint
+    c::T
+end
+function PO.add_custom_constraint!(model::JuMP.Model, ccnt::SqNormCap, optimiser, attrs)
+    y = PO.get_w(model)
+    k = PO.get_k(model)
+    sc = PO.get_constraint_scale(model)
+    JuMP.@constraint(model, [sc * sqrt(ccnt.c) * k; sc * y] in JuMP.SecondOrderCone())
+    return nothing
+end
+
+# The old recipe, "multiply the constant bound by `k`": it states `‖w‖² ≤ c / k`.
+struct SqNormCapOldRecipe{T} <: PO.CustomJuMPConstraint
+    c::T
+end
+function PO.add_custom_constraint!(model::JuMP.Model, ccnt::SqNormCapOldRecipe, optimiser,
+                                   attrs)
+    y = PO.get_w(model)
+    k = PO.get_k(model)
+    sc = PO.get_constraint_scale(model)
+    JuMP.@constraint(model, sc * (dot(y, y) - ccnt.c * k) <= 0)
+    return nothing
+end
+
+# An L2 term `λ ‖y‖² / k_e`, stated as a rotated second-order cone, with `effective_k`.
+struct SqNormPenalty{T} <: PO.CustomJuMPObjective
+    lambda::T
+end
+function PO.add_custom_objective_term!(model::JuMP.Model, obj, cobj::SqNormPenalty,
+                                       optimiser, attrs)
+    y = PO.get_w(model)
+    ke = PO.effective_k(model)
+    sc = PO.get_constraint_scale(model)
+    t = JuMP.@variable(model)
+    JuMP.@constraint(model, [sc * t; sc * ke / 2; sc * y] in JuMP.RotatedSecondOrderCone())
+    PO.add_to_objective_penalty!(model, cobj.lambda * t)
+    return nothing
+end
+
 # Records the arguments the objective hook is handed, without touching `obj_expr`. Used to
 # pin the calling convention on every path that invokes the hook.
 struct SpyObjective{T} <: PO.CustomJuMPObjective
@@ -1129,6 +1170,27 @@ struct InertObjective <: PO.CustomJuMPObjective end
         wrong = ratio(; ccnt = ScoreFloorNoK(score, f))
         @test isapprox(exposure(right), f; atol = 1e-4)
         @test !isapprox(exposure(wrong), f; atol = 1e-3)
+    end
+
+    @testset "constraint hook: a degree-two row is the perspective under a ratio objective" begin
+        # `‖w‖² ≤ c` is `[√c k; y] ∈ SOC`. The recipe "multiply the constant bound by `k`"
+        # states `‖w‖² ≤ c / k`, which does not bound the reported weights.
+        free = ratio()
+        c = dot(free.w, free.w) / 2            # below the free optimum, so it binds
+        right = ratio(; ccnt = SqNormCap(c))
+        @test dot(right.w, right.w) <= c + 1e-6
+        @test dot(right.w, right.w) > c - 1e-4 # and it binds
+        wrong = ratio(; ccnt = SqNormCapOldRecipe(c))
+        @test dot(wrong.w, wrong.w) > c + 1e-4
+    end
+
+    @testset "objective hook: an L2 term with effective_k equals the built-in l2 penalty" begin
+        lam = 1e-3
+        mine = ratio(; cobj = SqNormPenalty(lam))
+        builtin = ratio(; l2 = L2Regularisation(; val = lam, alg = RSOCRiskExpression()))
+        free = ratio()
+        @test !isapprox(mine.w, free.w; rtol = 1e-3) # the penalty does something
+        @test isapprox(mine.w, builtin.w; rtol = 1e-5)
     end
 
     @testset "objective hook: the same term is sense-correct without sign dispatch" begin
@@ -2248,12 +2310,18 @@ end
         @test o.wb === o.cbe.wb === wb3
         @test (o.card, o.l1, o.xbgt) == (3, 0.1, false)
         @test fieldnames(JuMPOptimiser) ==
-              (:pe, :slv, :cbe, :bgt, :fees, :ret, :sca, :sc, :so, :strict, :cache)
+              (:pe, :slv, :cbe, :bgt, :fees, :ret, :sca, :sc, :so, :strict, :cache, :leak)
         @test all(in(propertynames(o)), fieldnames(ConstraintBlock))
         # The positional constructor takes the block as one argument.
         p = JuMPOptimiser(o.pe, o.slv, o.cbe, o.bgt, o.fees, o.ret, o.sca, o.sc, o.so,
                           o.strict, o.cache)
         @test p.cbe === o.cbe
+        # The last field, `leak`, defaults to `nothing`, so a call of the eleven fields
+        # before it keeps its meaning (#2834).
+        @test isnothing(p.leak)
+        pl = JuMPOptimiser(o.pe, o.slv, o.cbe, o.bgt, o.fees, o.ret, o.sca, o.sc, o.so,
+                           o.strict, o.cache, RefuseGateLeak())
+        @test pl.leak === RefuseGateLeak()
         # A flat keyword replaces that slot of a given block, and the default of a flat
         # keyword leaves every other slot as it is.
         cbe = ConstraintBlock(; wb = WeightBounds(; lb = 0.0, ub = 0.4), card = 3)

@@ -278,7 +278,8 @@ MeanRisk
       │      sca ┼ nothing
       │       sc ┼ Int64: 1
       │       so ┼ Int64: 1
-      │   strict ┴ Bool: false
+      │   strict ┼ Bool: false
+      │     leak ┴ nothing
     r ┼ Variance
       │    settings ┼ RiskMeasureSettings
       │             │   scale ┼ Float64: 1.0

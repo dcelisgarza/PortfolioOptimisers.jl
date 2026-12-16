@@ -28,7 +28,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :opt_rjumpe => "`opt::RiskConstraintOwner`: The owner of the risk constraint, a risk-based JuMP optimisation estimator or a programme Allocation Set.",
                  :ci => "`i`: Constraint index for unique variable and constraint naming.",
                  :wb_arg => "`wb::WeightBounds`: Weight bound specification containing lower and upper bounds.",
-                 :ss_arg => "`ss::Option{<:Num_SCeil}`: Big-M scaling constant. `nothing`, or the inputs of the ceiling of a variable ``k`` ([`ScaleCeiling`](@ref)), takes the default of [`get_mip_ss`](@ref).",
+                 :ss_arg => "`ss::Option{<:Number}`: Big-M scaling constant. `nothing` takes the default of [`get_mip_ss`](@ref). Under a variable ``k``, the rows that read the default wait for the last row of the model, [`big_m_rows!`](@ref).",
                  :lt_arg => "`lt::Option{<:Threshold}`: Long-side minimum-holding threshold.",
                  :st_arg => "`st::Option{<:Threshold}`: Short-side minimum-holding threshold.",
                  :lt_flag_arg => "`lt_flag::Bool`: Whether to apply the long-side threshold.",
@@ -101,6 +101,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :cbe => "`cbe`: Constraint Block that holds the feasible set of the weights and the terms of the Objective Penalty, see [`ConstraintBlock`](@ref). Its slots are flat keywords and properties of the owner.",#
                  :sc => "`sc`: Constraint scale factor.",#
                  :so => "`so`: Objective scale factor.",#
+                 :leak => "`leak`: Optional action on a Gate Leak, a binary of a solved mixed-integer model that its gate does not follow, see [`GateLeakAction`](@ref). The actions are [`PolishGateLeak`](@ref), [`RefuseGateLeak`](@ref) and [`ResolveGateLeak`](@ref). `nothing` checks nothing. A model with no gate pays nothing under any value.",#
                  :ss => "`ss`: Optional big-M constant of the mixed-integer rows. `nothing` derives it from the weight bounds and from the scale of the variable `k` of the model, [`get_mip_ss`](@ref). Under [`MaximumRatio`](@ref) and in [`RiskBudgeting`](@ref) the rows keep `k` at or below it, and the solve does not report a book that they cut. State a larger number when a book that meets every constraint fails, or to check that the default cuts no better book.",#
                  :card => "`card`: Global cardinality cap, the largest number of assets that the portfolio holds. An `Integer` or a [`CountOf`](@ref) is the number itself, and a number above the number of assets does not bind. A [`FractionOf`](@ref) is a fraction of the investable assets, rounded down to at least one asset, so it keeps its meaning when a view, a resample or the Investable Mask reduces the universe. A plain number is read through [`cardinality_cap`](@ref).",#
                  :cardr => "`card`: Global cardinality cap, the largest number of assets that the portfolio holds.",#
