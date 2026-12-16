@@ -2444,3 +2444,53 @@ The changes that a call can meet:
 - `expected_risk`, an asset selector and a hierarchical optimiser evaluate these measures with no solver, and no longer raise an `IsNothingError` for a missing solver.
 - `plot_drawdowns`, `plot_histogram` and `plot_portfolio_dashboard` take no keyword `slv`. They always draw the entropic and relativistic lines. Remove `slv = ...` from each call.
 - The values of these measures move to the exact values, by as much as the solver missed them. The move is about `1e-5` of the value at the usual levels, and larger at `alpha` near zero or one, where the solver stopped far from the value.
+
+## From v0.61.0 to v0.61.1
+
+### [The test of an exact fit covers the rounding of the scatter](@id migration-next-mcd-exact-fit-test)
+
+The search of `MinimumCovarianceDeterminant` read a scatter as an exact fit when a pivot share of its Cholesky factorisation was at most `p * eps`. The rounding of the scatter of `h` observations is larger than that, so a subset of `h` observations on a hyperplane could pass as a regular subset by chance. The fit then returned a covariance whose least eigenvalue was the rounding. The new field `exact_fit_test` holds the test:
+
+- **`PivotShareTest()`**, the default, reads a share of at most `(h + p) * eps` as zero, which covers the rounding of the formation of the scatter and of its factorisation.
+- **`DeviationRankTest()`** reads the QR factorisation of the deviations of the observations. It reads a share as zero only below about the square of that tolerance, so it keeps a regular subset of nearly dependent assets, at about twice the cost of a concentration step.
+- **A test of your own** subtypes `PortfolioOptimisers.AbstractExactFitTest`, and adds a method of `PortfolioOptimisers.scatter_factor` and of `PortfolioOptimisers.exact_fit_spectrum`.
+
+The steps of the search, the fit of the subset, the M-step of `BisquareReweighting` and the hyperplanes of `KeepExactFit()` read the test. The S, MM and Tyler estimators read the tolerance of `PivotShareTest()`.
+
+- **A subset of `h` observations on a hyperplane whose share fell between `p * eps` and `(h + p) * eps`** is an exact fit. `DropExactFit()`, the default, now keeps a regular subset in its place, where the fit returned a covariance of rank `p - 1`.
+- **The M-step of `BisquareReweighting`**, in `MMCovariance` and after the MCD, reads each weighted scatter at the test, and its factor serves the next step. A fit that `DeviationRankTest()` reads as regular, such as an asset within `3e-8` of another, gets the M-step where it raised a `SingularFitError`. The step saves a Cholesky factorisation at each iteration, so its fits move in the last bits. The largest relative change of a covariance was `3e-13`, on 1000 days of 20 assets, and no outlier flag changed. A share below the rounding of the raw covariance, about `p * eps`, is still lost, and the M-step still raises.
+- **The exact fit of `KeepExactFit()`** reads the residuals from the first observation of its subset, so the rounding of its location no longer shifts them. Under `DeviationRankTest()`, two hyperplanes of exact data far from zero no longer read as one. Its normals and distances can move in the last bits.
+- **A start of `FastS`** grows until the I-steps read it as regular, where a draw whose share lay between the two tolerances raised a `SingularFitError`.
+- **Every other fit** keeps its value bit for bit. On 650 fits over windows of SP500 returns, ticked returns with zero returns and normal data, of the MCD with each search, reweighting step and rule, and of the S, MM and Tyler estimators, the change of the test moved no result.
+
+#### [A method that is no longer called](@id migration-next-mcd-exact-fit-test-refine)
+
+- **A method of `PortfolioOptimisers.mcd_refine` for a search of your own** takes the test of an exact fit after the rule: `mcd_refine(alg, Z, starts, h, fixed, reg, exact, test)`. The search no longer calls a method of seven arguments. It calls the default method, which keeps every start, and it raises no error. Add the argument, and pass it on to the concentration steps.
+
+#### [Calls that now raise](@id migration-next-mcd-exact-fit-test-raises)
+
+- **The positional constructor of `MinimumCovarianceDeterminant`** takes `exact_fit_test` after `exact_fit`. A call with the ten old arguments raises a `MethodError`. The keyword constructor is unchanged.
+
+### [The fit of a subset of an MCD takes the fraction of its consistency factor](@id migration-next-mcd-fit-consistency-fraction)
+
+The consistency factor of a `MinimumCovarianceDeterminant` reads the number of assets and a fraction of the observations: `h / n` for the raw fit, and the quantile `q` of the reweighting step. An exact fit on `k` hyperplanes has the rank `p - k`, and its distances have `p - k` degrees of freedom. So the exact fit of `KeepExactFit()` now takes the factor at the rank `p - k`, and the fit of a subset takes the fraction to compute it. A fit that is not an exact fit does not change.
+
+#### [Calls that now raise](@id migration-next-mcd-fit-consistency-fraction-raises)
+
+- **`PortfolioOptimisers.mcd_fit(ce, smp, idx, c, rho, ...)`** raises a `MethodError`. The fraction `a` of the factor `c` comes after `c`: `mcd_fit(ce, smp, idx, c, a, rho, exact, raw)`. Pass `h / n` with the factor of the raw fit, and `1` with a factor of one.
+
+#### [A call that now gives another fit](@id migration-next-mcd-fit-consistency-fraction-moves)
+
+- **`PortfolioOptimisers.mcd_fit(ce, smp, idx, c, rho, nothing)`**, with a number `rho` and no rule, does not raise. It reads `rho` as the fraction `a`, and `nothing` as the intensity, so it fits with no shrinkage. Add the fraction: `mcd_fit(ce, smp, idx, c, a, rho, nothing)`.
+
+### [The fit of an MCD reads an exact fit as its search does](@id migration-next-mcd-fit-in-search-coordinates)
+
+The search of `MinimumCovarianceDeterminant` reads the standardised data. The fit of the subset read the data in their own units, so the two could disagree on whether a subset lies on a hyperplane. Now the fit reads the subset in the coordinates of the search, and takes its location and its scatter to the units of the data.
+
+- **An asset that is constant on most days** gets the raw fit under `DropExactFit()`, the default, where it got a variance of about `1e-34`. The mean of many equal values can differ from the value in the last bit, and that rounding passed as a variance. The same holds for one variable and for the M-step of `BisquareReweighting`. With `KeepExactFit()`, the fit returns the exact fit with its hyperplane.
+- **A `FastMCD` search whose subset was regular in the coordinates of the search and singular in the units of the data** returns a fit, where it raised a `SingularFitError`.
+- **Every other fit** moves in the last bits. On SP500 windows, ticked returns and normal data, the subset and the outlier flags of each fit stay the same.
+
+#### [Calls that now raise](@id migration-next-mcd-fit-in-search-coordinates-raises)
+
+- **`MinimumCovarianceDeterminantSample(X, Z, tgt, intensity, centre)`** raises a `MethodError`. The sample has three new fields: `Y`, the data of the fit in the coordinates of the search, `loc`, the origin of these coordinates, and `scl`, the matrix that takes them to the units of the data. Build a sample with `PortfolioOptimisers.mcd_sample`, or pass the eight fields `(X, Z, Y, tgt, intensity, centre, loc, scl)`.
