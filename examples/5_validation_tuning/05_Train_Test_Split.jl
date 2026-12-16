@@ -193,8 +193,10 @@ window alone. A
 assets. A [`PriceGapFill`](@ref) fitted before it would compute its fill values from them.
 Their fitted state would then depend on the test rows.
 
-The `Pipeline` constructor therefore throws an error when a split is not the first step. It does the
-same for a split inside a nested pipeline, even when the nested pipeline is the first step.
+The `Pipeline` constructor therefore throws an error when a split is not the first step. The one
+step that can come before it is an [`ObservationWindow`](@ref), which cuts rows and fits no state.
+The constructor also throws an error for a split inside a nested pipeline, even when the nested
+pipeline is the first step.
 =#
 
 try
@@ -331,7 +333,8 @@ rows become part of the fit, and the score is in sample again.
     rows between the two windows are an embargo.
   - [`TrainTestSplit`](@ref) is the first step of a [`Pipeline`](@ref), so the asset filter,
     the gap fill, the prior and the optimiser after it see only the training window. The
-    `Pipeline` constructor throws an error for a split in any other position.
+    `Pipeline` constructor throws an error for a split in any other position, except the
+    second step after an `ObservationWindow`.
   - [`fit_predict`](@ref) on a pipeline with a split scores on the held-out window. The fitted
     result of the split keeps both windows, `res["split"].train` and `res["split"].test`.
   - A fitted split returns new data unchanged, and a prediction on new rows still works.

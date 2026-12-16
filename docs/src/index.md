@@ -276,13 +276,13 @@ plot_risk_contribution(factory(Variance(), res.pr), mip_res.w, rd.X; nx = rd.nx)
 The histogram shows the distribution of the portfolio returns.
 
 ```@example 0_index
-plot_histogram(mip_res.w, rd.X; slv = slv)
+plot_histogram(mip_res.w, rd.X)
 ```
 
 The drawdown plot shows the compounded drawdowns. Pass `compound = false` for the uncompounded ones.
 
 ```@example 0_index
-plot_drawdowns(mip_res.w, rd.X; slv = slv, ts = rd.ts, compound = true)
+plot_drawdowns(mip_res.w, rd.X; ts = rd.ts, compound = true)
 ```
 
 The [Plotting](@ref api-plotting) page lists the other plots.

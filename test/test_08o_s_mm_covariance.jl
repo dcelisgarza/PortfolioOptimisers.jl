@@ -208,7 +208,7 @@ end
         raw = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing), X)
         r = StatsAPI.fit(ce, X)
         ref = POS.bisquare_mstep(BisquareReweighting(), X, raw.mu, raw.sigma, false, 0.975,
-                                 nothing)
+                                 nothing, PivotShareTest())
         @test r.sigma ≈ ref.sigma
         @test det(r.sigma) ≈ det(raw.sigma)
         med = vec(median(X; dims = 1))
@@ -225,7 +225,8 @@ end
         @test_logs (:warn, r"did not converge") POS.bisquare_mstep(BisquareReweighting(;
                                                                                        iters = 1),
                                                                    X, s.mu, s.sigma, false,
-                                                                   0.975, nothing)
+                                                                   0.975, nothing,
+                                                                   PivotShareTest())
         _, _, _, done = POS.s_isteps(BisquareRho(), X, vec(mean(X; dims = 1)), cov(X),
                                      false, k, b, 1, 1000, DropDegenerateStart())
         @test !done
@@ -422,9 +423,19 @@ end
         rng = StableRNG(4)
         sizes = map(1:50) do _
             mu, S = POS.fasts_random_start(rng, Xt, nothing)
-            !isnothing(POS.scatter_cholesky(S))
+            !isnothing(POS.scatter_cholesky(S, size(Xt, 1)))
         end
         @test all(sizes)
+        # Half of the rows lie within 1e-7 of the line x2 = x1. A draw of three of them has a
+        # pivot share of about 1e-14, above the tolerance at its three rows and below the one
+        # at the 100 rows of the I-steps, so the start grows until the I-steps read it.
+        Xl = randn(StableRNG(21), 100, 2)
+        Xl[1:50, 2] .= Xl[1:50, 1] .+ 1e-7 .* randn(StableRNG(22), 50)
+        rng = StableRNG(3)
+        @test all(1:200) do _
+            mu, S = POS.fasts_random_start(rng, Xl, nothing)
+            !isnothing(POS.scatter_cholesky(S, size(Xl, 1)))
+        end
         runs = POS.s_refine(FastS(; n_starts = 4, n_best = 2), BisquareRho(), X,
                             [(s.mu, s.sigma), (vec(mean(X; dims = 1)), cov(X)),
                              (s.mu, 2 .* s.sigma), (zeros(3), Matrix(1.0I, 3, 3))], false,
@@ -642,7 +653,8 @@ end
                                DropDegenerateStart())
         w = POS.srho_weight.(Ref(rho), POS.squared_distances(Xt, m, V) ./ s, k)
         mun, Vn = POS.weighted_shape(Xt, w, m, false)
-        up = (2 * m - mun, POS.unit_determinant!(2 * V - Vn))
+        Vt = 2 * V - Vn
+        up = (2 * m - mun, POS.unit_determinant!(Vt, POS.scatter_cholesky(Vt, size(Xt, 1))))
         @test isnothing(POS.s_descent_step(rho, Xt, (m, V, s), up, k, b, 1000, false, tol))
         @test POS.s_descent_step(rho, Xt, (m, V, s), (mun, Vn), k, b, 1000, false, tol)[4] <
               s
@@ -824,7 +836,8 @@ end
         Z = randn(StableRNG(2), 40, 3)
         Z[:, 2] .= 1
         @test_throws SingularFitError StatsAPI.fit(SCovariance(), Z)
-        @test_throws SingularFitError POS.unit_determinant!(zeros(2, 2))
+        S0 = zeros(2, 2)
+        @test_throws SingularFitError POS.unit_determinant!(S0, POS.scatter_cholesky(S0, 2))
         Y = copy(X)
         Y[1, 1] = NaN
         @test_throws POS.IsNonFiniteError StatsAPI.fit(SCovariance(), Y)

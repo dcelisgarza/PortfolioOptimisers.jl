@@ -260,7 +260,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rob_q => "`q`: Probability of the cut-off of the squared distance above which an observation is an outlier, `0 < q < 1`. See [`robust_outliers`](@ref).",#
                  :rob_ce => "`ce`: Robust covariance estimator whose location is the expected return.",#
                  :mcd_alg => "`alg`: Search algorithm of the subset of the minimum covariance determinant, a subtype of [`AbstractMinimumCovarianceDeterminantAlgorithm`](@ref).",#
-                 :mcd_exact_fit => "`exact_fit`: Rule for an exact fit, a subset of `h` observations that lie on a hyperplane, a subtype of [`AbstractExactFitRule`](@ref). [`DropExactFit`](@ref), the default, keeps the best subset that is not an exact fit. If `nothing`, the fit raises a [`SingularFitError`](@ref) at the first exact fit.",#
+                 :mcd_exact_fit => "`exact_fit`: Rule for an exact fit, a subset of `h` observations that lie on a hyperplane, a subtype of [`AbstractExactFitRule`](@ref). [`DropExactFit`](@ref), the default, keeps the best subset that is not an exact fit. [`KeepExactFit`](@ref) returns the exact fit, whose covariance is singular, with its hyperplane. If `nothing`, the fit raises a [`SingularFitError`](@ref) at the first exact fit.",#
+                 :mcd_exact_fit_test => "`exact_fit_test`: Test that reads whether the scatter of a subset is an exact fit, a subtype of [`AbstractExactFitTest`](@ref). [`PivotShareTest`](@ref), the default, reads the Cholesky pivots of the scatter. [`DeviationRankTest`](@ref) reads the QR factorisation of the deviations of the observations.",#
                  :mcd_iters => "`iters`: Largest number of concentration steps from one start of the search, positive. When the steps from the best start do not converge in them, the fit keeps the last subset with a warning. It is not the `n_csteps` of [`FastMCD`](@ref), the number of steps before that search keeps its best starts.",#
                  :mcd_alpha => "`alpha`: Subset fraction of the minimum covariance determinant, `1/2 <= alpha <= 1`. The subset holds `h` observations, `h = (n + p + 1) ÷ 2` at `alpha = 1/2` and `h = n` at `alpha = 1`. With a shrinkage, `h = ⌈alpha n⌉` and at least `n ÷ 2 + 1`.",#
                  :mcd_ssc => "`ssc`: Optional small-sample correction of the covariance. If `nothing`, the covariance gets the consistency factor alone. It is `nothing` when the fit shrinks.",#
@@ -300,6 +301,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :mcd_tgt => "`tgt`: Target of the shrinkage, a positive definite matrix.",#
                  :mcd_X => "`X`: Data matrix in its own units, `observations × assets`.",#
                  :mcd_Z => "`Z`: Standardised data of the search, in the coordinates that turn the target into the identity matrix when the fit shrinks.",#
+                 :mcd_Y => "`Y`: Data of the fit in the coordinates of the search, without the bound on the values of `Z`. It is `Z` itself when no value reaches the bound.",#
+                 :mcd_loc => "`loc`: Origin of the coordinates of the search in the units of the data: the fixed centre, or the median of each column.",#
+                 :mcd_scl => "`scl`: Matrix that takes the coordinates of the search to the units of the data. An observation `y` of `Y` is `loc + scl' * y` in the units of the data.",#
                  :mcd_smp_tgt => "`tgt`: Target of the shrinkage in the units of the data, or `nothing`.",#
                  :mcd_smp_intensity => "`intensity`: Shrinkage intensity or its rule, or `nothing`.",#
                  :mcd_centre => "`centre`: Fixed centre of the fit, or `nothing` for a joint location.",#
@@ -308,4 +312,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rob_sigma => "`sigma`: Robust covariance matrix `assets × assets`.",#
                  :rob_d2 => "`d2`: Squared robust distance of each observation from `mu` in the metric of `sigma`, `observations × 1`. In a shrunk MCD fit, the distance of an observation of the subset comes from the fit that leaves it out.",#
                  :rob_w => "`w`: Weight of each observation in the estimate of `sigma`, `observations × 1`.",#
-                 :rob_outlier => "`outlier`: Outlier flag of each observation, `observations × 1`. An observation is an outlier when its squared distance is above the cut-off of the estimator.")
+                 :rob_outlier => "`outlier`: Outlier flag of each observation, `observations × 1`. An observation is an outlier when its squared distance is above the cut-off of the estimator.",#
+                 :rob_hyperplane => "`hyperplane`: Hyperplane of an exact fit, an [`ExactFitHyperplane`](@ref), or `nothing` when `sigma` is not the covariance of an exact fit. [`KeepExactFit`](@ref) sets it.",#
+                 :efh_normal => "`normal`: Unit normal of each hyperplane that holds the observations of the exact fit, in the units of the data, `assets × k`. Its columns are orthonormal, and `k` is the dimension of the null space of the covariance.",#
+                 :efh_offset => "`offset`: Offset of each hyperplane, `k × 1`. An observation `x` of the exact fit has `transpose(normal) * x == offset`, to the rounding of the fit.")

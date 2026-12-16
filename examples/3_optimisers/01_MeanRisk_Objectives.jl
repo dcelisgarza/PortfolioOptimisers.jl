@@ -93,7 +93,7 @@ opt = JuMPOptimiser(; pe = pr, slv = slv)
     because they solve many times on one fixed window. Use the estimator form when the data
     changes between calls.
 
-    - Cross-validation fits the optimiser again on each training fold, so it needs the estimator form. A result fitted on the whole sample has already seen the test data, and the library does not accept one.
+    - Cross-validation fits the optimiser again on each training fold, so it needs the estimator form. A prior computed on the whole sample has already seen the test data, so an optimiser that holds one raises an `ArgumentError` there.
     - The meta-optimisers [`Stacking`](@ref) and [`NestedClustered`](@ref) give their *outer* optimiser synthetic returns that they build from the inner solves. The assets of the outer optimiser are the inner portfolios, so a prior computed on the original assets does not apply, and that field takes an estimator.
 
     The [meta-optimisers](@ref example-meta-optimisers) and

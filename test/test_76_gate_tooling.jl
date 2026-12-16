@@ -1741,7 +1741,8 @@ end
              ("own branch after #12", "own branch", "#12"),
              ("own branch after fix-a", "own branch", "fix-a"),
              ("same branch #12", "same branch", "#12"),
-             ("stacked on #12", "stacked on", "#12"),
+             ("same branch fix-robust-tail-support", "same branch",
+              "fix-robust-tail-support"), ("stacked on #12", "stacked on", "#12"),
              ("stacked on dev-a.b", "stacked on", "dev-a.b"),
              ("stacked on feat-a.b", "stacked on", "feat-a.b"), ("map #3", "map", "#3"),
              ("one branch map-3-a", "one branch", "map-3-a"),
@@ -1753,10 +1754,10 @@ end
         # gone, a target takes a prefix that names what its branch does, and the branch of a map
         # takes `map-`.
         for value in ("", "#12", "own branch (dev-a)", "dev-a", "dev after the merge",
-                      "same branch dev-a", "stacked on main", "map", "dev, then main", "dev-sweep",
-                      "sweep the file", "dev", "dev after #12", "sweep", "sweep after #12",
-                      "own branch after research-a", "own branch after main", "one branch feat-a",
-                      "stacked on agents/a")
+                      "same branch main", "same branch research-a", "stacked on main", "map",
+                      "dev, then main", "dev-sweep", "sweep the file", "dev", "dev after #12",
+                      "sweep", "sweep after #12", "own branch after research-a",
+                      "own branch after main", "one branch feat-a", "stacked on agents/a")
             @test line(value) == (1, "")
         end
         @test lands_on("no line\n") == (3, "")
@@ -1790,6 +1791,8 @@ end
         @test agrees("9", "dev-x", "main", "stacked on", "dev-gone")
         @test agrees("9", "dev-x", "main", "same branch", "#9")
         @test !agrees("9", "dev-x", "main", "same branch", "#1")
+        @test agrees("9", "dev-x", "main", "same branch", "dev-x")
+        @test !agrees("9", "dev-x", "main", "same branch", "dev-y")
         @test agrees("9", "dev-x", "main", "map", "#3")
     end
     @testset "lands_on.sh reads the pull request of a branch before the branch" begin
@@ -1821,6 +1824,28 @@ end
                check_issue 1 2>/dev/null
                """
         @test run(ignorestatus(`bash -c $bash _ $script`)).exitcode == 1
+        # `same branch <branch>` reads the state of the branch as `stacked on <branch>` does.
+        function issue(route, branch, ref)
+            bash = """
+                   source "\$1"
+                   gh() { case "\$*" in
+                       *title*) echo a title ;;
+                       *body*) printf '**Lands on:** $route $branch\\n' ;;
+                       *pulls\\?state=all*) ;;
+                       *matching-refs*) printf '%s' "$ref" ;;
+                   esac; }
+                   check_issue 1 2>&1
+                   """
+            out = IOBuffer()
+            code = run(pipeline(ignorestatus(`bash -c $bash _ $script`); stdout = out)).exitcode
+            return code, String(take!(out))
+        end
+        for route in ("same branch", "stacked on")
+            @test issue(route, "fix-a", "refs/heads/fix-a") == (0, "$route\tfix-a\n")
+            code, msg = issue(route, "fix-b", "")
+            @test code == 1
+            @test occursin("fix-b is gone", msg)
+        end
     end
     @testset "each list of branch prefixes is the list of lands_on.sh" begin
         #=

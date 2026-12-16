@@ -35,6 +35,17 @@ function _fixed_w_programme(alpha, l, radius, y, w, A; ow = nothing)
     return termination_status(m) == MOI.OPTIMAL ? objective_value(m) : -Inf
 end
 
+# The programme is infeasible in its primal when the ball holds no distribution on the support,
+# and its dual is then unbounded: the functor raises a `SingularFitError` there (#2782). Elsewhere
+# the functor is the optimum of the programme.
+function _test_robust_value(f, ref)
+    if isinf(ref)
+        @test_throws SingularFitError f()
+    else
+        @test isapprox(f(), ref; rtol = 1e-9, atol = 1e-12)
+    end
+end
+
 const _hgs2781 = Solver(; name = :highs, solver = HiGHS.Optimizer,
                         check_sol = (; allow_local = true, allow_almost = true),
                         settings = Dict("log_to_console" => false))
@@ -67,41 +78,47 @@ const _clr2781 = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
             r = DistributionallyRobustConditionalValueatRisk(; alpha = alpha, l = l,
                                                              r = radius, w = ow)
             ref = _fixed_w_programme(alpha, l, radius, x, w, X .+ 1; ow = p)
-            val = r(w, X)
             nneg += isinf(ref)
-            @test isequal(val, ref) || isapprox(val, ref; rtol = 1e-9, atol = 1e-12)
+            _test_robust_value(() -> r(w, X), ref)
             # The gain tail of a range reads the negated returns and `1 .- X`.
             ref = _fixed_w_programme(alpha, l, radius, -x, w, 1 .- X; ow = p)
-            val = PO.gain_tail_risk(r, w, X, nothing)
-            @test isequal(val, ref) || isapprox(val, ref; rtol = 1e-9, atol = 1e-12)
+            _test_robust_value(() -> PO.gain_tail_risk(r, w, X, nothing), ref)
             # The drawdown twin reads the portfolio drawdown in its rows and the drawdowns of
             # the assets in its transport term.
             rd = DistributionallyRobustConditionalDrawdownatRisk(; alpha = alpha, l = l,
                                                                  r = radius, w = ow)
             ref = _fixed_w_programme(alpha, l, radius, PO.absolute_drawdown_vec(x), w,
                                      PO.absolute_drawdown_arr(X) .+ 1; ow = p)
-            val = rd(w, X)
-            @test isequal(val, ref) || isapprox(val, ref; rtol = 1e-9, atol = 1e-12)
+            _test_robust_value(() -> rd(w, X), ref)
         end
-        # Some samples lie so far outside the support that the ball holds no distribution.
+        # Some samples lie so far outside the support that the ball holds no distribution,
+        # and there the functor refuses the value (#2782).
         @test nneg > 0
     end
 
-    @testset "An empty ball gives minus infinity, and an exact zero slope its edge" begin
+    @testset "An empty ball raises, and a radius equal to the distance gives its edge" begin
         # One entry of -0.5 in the ambiguity matrix over two observations puts the mean
         # distance to the support at 0.25. A radius below it leaves the ball empty, a radius
-        # equal to it makes the dual flat past the largest weight.
+        # equal to it holds the projected sample alone (#2782).
         X = [-1.5 0.01; 0.02 -0.01]
         w = [0.5, 0.5]
-        for (radius, val) in ((0.1, -Inf), (0.25, nothing), (0.5, nothing))
+        for radius in (0.1, 0.25, 0.5)
             r = DistributionallyRobustConditionalValueatRisk(; alpha = 0.5, l = 1.0,
                                                              r = radius)
             ref = _fixed_w_programme(0.5, 1.0, radius, X * w, w, X .+ 1)
-            if isnothing(val)
-                @test isapprox(r(w, X), ref; rtol = 1e-12)
-            else
-                @test r(w, X) == val
+            if radius < 0.25
                 @test isinf(ref)
+                err = try
+                    r(w, X)
+                catch e
+                    e
+                end
+                @test err isa SingularFitError
+                @test occursin("r = $(radius)", err.msg)
+                @test occursin("observation 1", err.msg) && occursin("asset 1", err.msg)
+                @test occursin("0.25", err.msg)
+            else
+                @test isapprox(r(w, X), ref; rtol = 1e-12)
             end
         end
         # A large radius makes the smallest multiplier optimal, the equally weighted limit
@@ -257,4 +274,219 @@ const _clr2781 = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                            rtol = 1e-5)
         end
     end
+end
+
+# The robust programme of the returns `X * w` over a long-only book with a budget of one,
+# written as Equation 27 reads it, on the raw sample. It is the definition also when an
+# observation lies outside the support, and HiGHS solves it as one linear programme.
+function _raw_programme_optimum(alpha, l, radius, X, A, y; ow = nothing)
+    T, N = size(A)
+    m = Model(HiGHS.Optimizer)
+    set_silent(m)
+    a1, b1, a2, b2 = -1.0, l, -1 - l / alpha, l * (1 - 1 / alpha)
+    @variable(m, w[1:N] >= 0)
+    @constraint(m, sum(w) == 1)
+    @variable(m, lb)
+    @variable(m, tau)
+    @variable(m, s[1:T])
+    @variable(m, u[1:T, 1:N] >= 0)
+    @variable(m, v[1:T, 1:N] >= 0)
+    yw = y(w)
+    @constraint(m, [t = 1:T], b1 * tau + a1 * yw[t] + A[t, :]' * u[t, :] <= s[t])
+    @constraint(m, [t = 1:T], b2 * tau + a2 * yw[t] + A[t, :]' * v[t, :] <= s[t])
+    @constraint(m, [t = 1:T, j = 1:N], u[t, j] + a1 * w[j] <= lb)
+    @constraint(m, [t = 1:T, j = 1:N], -u[t, j] - a1 * w[j] <= lb)
+    @constraint(m, [t = 1:T, j = 1:N], v[t, j] + a2 * w[j] <= lb)
+    @constraint(m, [t = 1:T, j = 1:N], -v[t, j] - a2 * w[j] <= lb)
+    p = isnothing(ow) ? fill(1 / T, T) : ow ./ sum(ow)
+    @objective(m, Min, radius * lb + p' * s)
+    optimize!(m)
+    return termination_status(m), objective_value(m), value.(w)
+end
+
+@testset "A sample outside the support of the ball (#2782)" begin
+    # The reproductions of #2782. Each was unbounded below before the fix: the solver
+    # reported a dual infeasible model, or an objective near -1e12 at an ALMOST status.
+    rng = StableRNG(270)
+    X = 0.02 .* randn(rng, 250, 20) .+ 0.0005 .* randn(rng, 1, 20)
+    D = PO.absolute_drawdown_arr(X) .+ 1
+    Xn = copy(X)
+    Xn[5, 2] = -1.5
+    Xg = copy(X)
+    Xg[7, 2] = 1.5
+    t, j = Tuple(argmin(D))
+    solve(r, X) = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
+                                    opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), X),
+                                                        slv = _clr2781)))
+    function refusal(f)
+        return try
+            f()
+            nothing
+        catch e
+            e
+        end
+    end
+    w = fill(1 / 20, 20)
+    # The distance of each sample to the support, as the library sums it. A radius one
+    # rounding below it is refused, because the ball is then empty.
+    dist(A, ow = nothing) = PO.robust_tail_support_distance(Inf, A, ow)
+    @test dist(Xn .+ 1) == 0.5 / 250
+    @test isapprox(dist(D), sum(x -> max(-x, 0), D) / 250; rtol = 1e-14)
+    for (R, Xs, t, j, dbar) in
+        ((DistributionallyRobustConditionalDrawdownatRisk, X, t, j, dist(D)),
+         (DistributionallyRobustConditionalValueatRisk, Xn, 5, 2, dist(Xn .+ 1)),
+         (r -> DistributionallyRobustConditionalValueatRiskRange(; r_a = 1e-3, r_b = r), Xg,
+          7, 2, dist(1 .- Xg)))
+        rm = if R === DistributionallyRobustConditionalDrawdownatRisk ||
+                R === DistributionallyRobustConditionalValueatRisk
+            R(; r = 1e-3)
+        else
+            R(1e-3)
+        end
+        # A radius below the mean distance to the support leaves the ball empty: the build
+        # and the functor refuse it, and name the farthest observation and asset.
+        for err in (refusal(() -> solve(rm, Xs)), refusal(() -> expected_risk(rm, w, Xs)))
+            @test err isa SingularFitError
+            @test occursin("observation $t", err.msg) && occursin("asset $j", err.msg)
+            @test occursin("r = 0.001", err.msg)
+        end
+        # At a radius of the distance, and above it, the optimum is finite, and the functor
+        # at the optimum is the risk expression of the model.
+        for radius in (dbar, dbar + 0.01)
+            rm = if R === DistributionallyRobustConditionalDrawdownatRisk ||
+                    R === DistributionallyRobustConditionalValueatRisk
+                R(; r = radius)
+            else
+                R(radius)
+            end
+            sol = solve(rm, Xs)
+            val = JuMP.value(sol.model[:risk])
+            @test isfinite(val)
+            @test isapprox(expected_risk(rm, sol.w, Xs), val; rtol = 1e-6)
+        end
+    end
+
+    # The value pins the definition: the optimum of the raw programme, on a return below
+    # -100 %, on a gain above +100 % (the gain tail reads -X), and on a drawdown past -100 %.
+    rng = StableRNG(27820)
+    X = 0.02 .* randn(rng, 40, 5) .+ 0.001
+    Xn = copy(X)
+    Xn[5, 2] = -1.5
+    Xn[9, 4] = -1.1
+    Xg = copy(X)
+    Xg[7, 2] = 1.5
+    Xd = copy(X)
+    Xd[11:12, 4] .= -0.6
+    Dd = PO.absolute_drawdown_arr(Xd) .+ 1
+    p = collect(range(0.2, 1.0; length = 40))
+    for ow in (nothing, p)
+        q = isnothing(ow) ? fill(1 / 40, 40) : ow ./ sum(ow)
+        wts = isnothing(ow) ? nothing : pweights(ow)
+        dn = PO.robust_tail_support_distance(Inf, Xn .+ 1, wts)
+        @test isapprox(dn, 0.5 * q[5] + 0.1 * q[9]; rtol = 1e-14)
+        for radius in (dn, dn + 0.005)
+            st, ref, wref = _raw_programme_optimum(0.05, 1.0, radius, Xn, Xn .+ 1,
+                                                   w -> Xn * w; ow = ow)
+            @test st == MOI.OPTIMAL
+            rm = DistributionallyRobustConditionalValueatRisk(; r = radius, w = wts)
+            sol = optimise(MeanRisk(; r = rm, obj = MinimumRisk(),
+                                    opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xn),
+                                                        slv = _hgs2781)))
+            @test isapprox(JuMP.value(sol.model[:risk]), ref; atol = 1e-10)
+            @test isapprox(sol.w, wref; atol = 1e-6)
+            @test isapprox(rm(sol.w, Xn), ref; atol = 1e-10)
+        end
+        # The gain tail of a range reads -X and 1 - X.
+        dg = 0.5 * q[7]
+        st, ref, wref = _raw_programme_optimum(0.05, 1.0, dg + 0.001, Xg, 1 .- Xg,
+                                               w -> -Xg * w; ow = ow)
+        @test st == MOI.OPTIMAL
+        rm = DistributionallyRobustConditionalValueatRisk(; r = dg + 0.001, w = wts)
+        @test isapprox(PO.gain_tail_risk(rm, wref, Xg, nothing), ref; atol = 1e-10)
+        # The drawdown twin, at the weights of its own optimum.
+        dd = sum(q .* vec(sum(x -> max(-x, 0), Dd; dims = 2)))
+        rm = DistributionallyRobustConditionalDrawdownatRisk(; r = dd + 0.005, w = wts)
+        sol = optimise(MeanRisk(; r = rm, obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xd),
+                                                    slv = _hgs2781)))
+        ref = _fixed_w_programme(0.05, 1.0, dd + 0.005,
+                                 PO.absolute_drawdown_vec(Xd * sol.w), sol.w, Dd; ow = ow)
+        @test isapprox(JuMP.value(sol.model[:risk]), ref; atol = 1e-10)
+        @test isapprox(rm(sol.w, Xd), ref; atol = 1e-10)
+    end
+
+    # An observation of zero weight holds no mass, so it adds nothing to the distance, and a
+    # radius below its distance still builds.
+    p0 = ones(40)
+    p0[5] = 0.0
+    p0[9] = 0.0
+    rm = DistributionallyRobustConditionalValueatRisk(; r = 1e-3, w = pweights(p0))
+    st, ref, _ = _raw_programme_optimum(0.05, 1.0, 1e-3, Xn, Xn .+ 1, w -> Xn * w; ow = p0)
+    sol = optimise(MeanRisk(; r = rm, obj = MinimumRisk(),
+                            opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xn),
+                                                slv = _hgs2781)))
+    @test isapprox(JuMP.value(sol.model[:risk]), ref; atol = 1e-10)
+    @test isapprox(rm(sol.w, Xn), ref; atol = 1e-10)
+    # Inside the support too: an observation of zero weight with the largest loss takes
+    # nothing from the tail, and the tail fills from the observations after it.
+    Xz = copy(X)
+    Xz[3, :] .= -0.5
+    p0 = ones(40)
+    p0[3] = 0.0
+    rm = DistributionallyRobustConditionalValueatRisk(; r = 1e-3, w = pweights(p0))
+    st, ref, _ = _raw_programme_optimum(0.05, 1.0, 1e-3, Xz, Xz .+ 1, w -> Xz * w; ow = p0)
+    sol = optimise(MeanRisk(; r = rm, obj = MinimumRisk(),
+                            opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xz),
+                                                slv = _hgs2781)))
+    @test isapprox(JuMP.value(sol.model[:risk]), ref; atol = 1e-10)
+    @test isapprox(rm(sol.w, Xz), ref; atol = 1e-10)
+    @test isapprox(rm(sol.w, Xz),
+                   DistributionallyRobustConditionalValueatRisk(; r = 1e-3)(sol.w,
+                                                                            Xz[setdiff(1:40,
+                                                                                       3),
+                                                                               :]);
+                   rtol = 1e-12)
+    # The farthest entry that the error names is one of an observation with weight.
+    p0 = ones(40)
+    p0[5] = 0.0
+    rm = DistributionallyRobustConditionalValueatRisk(; r = 1e-3, w = pweights(p0))
+    err = refusal(() -> rm(fill(0.2, 5), Xn))
+    @test err isa SingularFitError
+    @test occursin("observation 9", err.msg) && occursin("asset 4", err.msg)
+end
+
+@testset "A ball that holds no distribution fails the solve, so it falls back (#2782)" begin
+    # The distance of a sample to the support is a value of the window. The review of #2820
+    # found that its refusal, a `DomainError`, went past the fallback chain of a solve, where
+    # the unbounded model had failed the solve before. The refusal is now a
+    # `SingularFitError`, which the solve reads as the failure of the window (#2708).
+    X = 0.02 .* randn(StableRNG(27822), 60, 4) .+ 0.001
+    X[5, 2] = -1.5
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    for r in (DistributionallyRobustConditionalValueatRisk(; r = 1e-3),
+              DistributionallyRobustConditionalDrawdownatRisk(; r = 1e-3),
+              DistributionallyRobustConditionalValueatRiskRange(; r_a = 1e-3, r_b = 1e-3))
+        heads = (fb -> MeanRisk(; r = r, obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; slv = _clr2781), fb = fb),
+                 fb -> HierarchicalRiskParity(; r = r, fb = fb))
+        for mk in heads
+            res = optimise(mk(nothing), rd)
+            @test isa(res.retcode, OptimisationFailure)
+            @test all(isnan, res.w)
+            # The drawdown of asset 2 stays outside the support after observation 5, so its
+            # farthest entry can be a later observation.
+            @test occursin("the robust value does not exist", res.retcode.res)
+            @test occursin("and asset 2 lies farthest", res.retcode.res)
+            # The fallback chain runs, in a solve and in the step of a Pipeline.
+            resf = optimise(mk(EqualWeighted()), rd)
+            @test resf.w == fill(0.25, 4)
+            @test isa(resf.fb[1][2].retcode, OptimisationFailure)
+            @test fit(Pipeline(; steps = (mk(EqualWeighted()),)), rd).w == fill(0.25, 4)
+        end
+    end
+    # A radius above the distance keeps the solve.
+    r = DistributionallyRobustConditionalValueatRisk(; r = 0.02)
+    @test isa(optimise(MeanRisk(; r = r, obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; slv = _clr2781)), rd).retcode,
+              OptimisationSuccess)
 end

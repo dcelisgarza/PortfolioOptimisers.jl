@@ -204,8 +204,9 @@ to `model`.
 Selects the net portfolio returns with [`risk_series`](@ref), builds the gross asset returns
 the transport cost is measured against, and delegates to
 [`set_dr_conditional_risk_constraints!`](@ref). That function writes the dual programme of the
-`r.r`-radius Wasserstein ambiguity ball. It writes the compact linear form when no gross return
-is negative, and the infinity-norm cones otherwise.
+`r.r`-radius Wasserstein ambiguity ball in its compact linear form. A gross return below zero
+puts its observation outside the support of the ball. The function then projects the sample onto
+the support first, with [`set_robust_tail_projection!`](@ref).
 
 The gain tail carries its own ambiguity ball, so its Model State entries are namespaced under
 a nested prefix rather than allowed to collide with those of the loss tail.
@@ -251,17 +252,10 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     ambiguity = set_asset_returns_plus_one!(model, X; prefix = prefix)
     return set_dr_conditional_risk_constraints!(model, i, r, opt, pr, w, series, ambiguity,
                                                 (; lb = :lb_drcvar_, tau = :tau_drcvar_,
-                                                 s = :s_drcvar_, tu = :tu_drcvar_,
-                                                 tv = :tv_drcvar_, u = :u_drcvar_,
-                                                 v = :v_drcvar_, cu = :cu_drcvar_,
-                                                 cv = :cv_drcvar_,
-                                                 cu_infnorm = :cu_drcvar_infnorm_,
-                                                 cv_infnorm = :cv_drcvar_infnorm_,
-                                                 cu_lb = :cu_drcvar_lb_,
-                                                 cv_lb = :cv_drcvar_lb_, gu = :gu_drcvar_,
-                                                 gv = :gv_drcvar_, gd = :gd_drcvar_,
-                                                 cgd = :cgd_drcvar_, e = :e_drcvar_,
-                                                 cgu_lb = :cgu_drcvar_lb_,
+                                                 pa = :pa_drcvar_, ps = :ps_drcvar_,
+                                                 gu = :gu_drcvar_, gv = :gv_drcvar_,
+                                                 gd = :gd_drcvar_, cgd = :cgd_drcvar_,
+                                                 e = :e_drcvar_, cgu_lb = :cgu_drcvar_lb_,
                                                  cgu_ub = :cgu_drcvar_ub_,
                                                  cgv_lb = :cgv_drcvar_lb_,
                                                  cgv_ub = :cgv_drcvar_ub_, ce = :ce_drcvar_,
@@ -280,12 +274,14 @@ the programme once.
 
 `ambiguity` is the per-observation, per-asset matrix the transport cost is measured against:
 gross asset returns for the returns twin, drawdowns-plus-one for the drawdown twin. Row ``t``
-of it is the slack of observation ``t`` in the support of the ball. When no entry is negative,
-every observation lies in the support, and [`set_dr_conditional_compact_constraints!`](@ref)
-writes the programme with `N + T` variables and linear rows. Otherwise
-[`set_dr_conditional_cone_constraints!`](@ref) writes it with two `T × N` matrices of
-variables and `2T` infinity-norm cones, because the compact form is not exact there. The two
-forms have the same optimal value whenever both are exact.
+of it is the slack of observation ``t`` in the support of the ball.
+
+A negative entry puts its observation outside the support. [`set_robust_tail_projection!`](@ref) then projects the sample
+onto the support, and returns the radius ``\\varepsilon - \\bar{d}``. The projection is exact for
+the 1-norm transport cost. The function refuses a radius below the mean distance ``\\bar{d}`` of
+the sample to the support. Every entry of the matrix is then non-negative, and
+[`set_dr_conditional_compact_constraints!`](@ref) writes the programme with `2N + T` variables
+and linear rows.
 
 # Mathematical definition
 
@@ -326,12 +322,12 @@ Where:
 
 ## Expressions
 
-  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``, where ``m`` is the mean term that [`set_dr_conditional_compact_constraints!`](@ref) or [`set_dr_conditional_cone_constraints!`](@ref) returns.
+  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``.
 
 Where:
 
-  - ``\\varepsilon``: The radius of the ambiguity ball, `r.r`.
-  - ``m``: The weighted mean of ``s_{t}`` over the observations, written by the form that the builder selects.
+  - ``\\varepsilon``: The radius that [`set_robust_tail_projection!`](@ref) returns: `r.r`, less the mean distance of the sample to the support when an observation lies outside it.
+  - ``m``: The weighted mean of ``s_{t}`` over the observations, the mean term that [`set_dr_conditional_compact_constraints!`](@ref) returns.
 
 # Arguments
 
@@ -356,8 +352,8 @@ Where:
 
 # Related
 
-  - [`set_dr_conditional_compact_constraints!`](@ref): the form for a non-negative `ambiguity`.
-  - [`set_dr_conditional_cone_constraints!`](@ref): the form for any other `ambiguity`.
+  - [`set_robust_tail_projection!`](@ref): the projection of a sample outside the support.
+  - [`set_dr_conditional_compact_constraints!`](@ref): the form of the programme.
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
@@ -369,16 +365,12 @@ function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::Risk
     tau = state_set!(model, prefix, keys.tau, i, JuMP.@variable(model))
     wi = nothing_scalar_array_selector(r.w, pr.w)
     wi = checked_observation_weights(wi, pr.X)
-    # The compact form is exact only when every observation lies in the support, that is
-    # when no entry of the ambiguity matrix is negative. Any other matrix keeps the cones.
-    mean_s = if all(x -> x >= zero(x), ambiguity)
-        set_dr_conditional_compact_constraints!(model, i, r, w, series, ambiguity, wi, lb,
-                                                tau, keys; prefix = prefix)
-    else
-        set_dr_conditional_cone_constraints!(model, i, r, w, series, ambiguity, wi, lb, tau,
-                                             keys; prefix = prefix)
-    end
-    risk = JuMP.@expression(model, r.r * lb + mean_s)
+    series, ambiguity, radius = set_robust_tail_projection!(model, i, r, w, series,
+                                                            ambiguity, wi, keys;
+                                                            prefix = prefix)
+    mean_s = set_dr_conditional_compact_constraints!(model, i, r, w, series, ambiguity, wi,
+                                                     lb, tau, keys; prefix = prefix)
+    risk = JuMP.@expression(model, radius * lb + mean_s)
     state_set!(model, prefix, keys.risk, i, risk)
     set_risk_bounds_and_expression!(model, opt, risk, r.settings, keys.risk, i;
                                     prefix = prefix)
@@ -387,9 +379,84 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Project a sample onto the support of its Wasserstein ball, and return the series, the ambiguity matrix and the radius of the programme.
+
+A sample inside the support has no negative entry in `ambiguity`. It is returned as it is, with the radius `r.r`, and the model gains no entry.
+
+Otherwise [`robust_tail_support_distance`](@ref) gives the mean distance ``\\bar{d}`` of the sample to the support, and refuses a radius below it. The projection is exact for the 1-norm transport cost. The programme on the sample is the programme on the projected sample with the radius ``r - \\bar{d}``. The `# Mathematical definition` of [`robust_tail_support_distance`](@ref) derives it. Every entry of the projected matrix is non-negative, so [`set_dr_conditional_compact_constraints!`](@ref) is exact on it.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\tilde{\\mathbf{A}} &= \\max\\left(\\mathbf{A},\\, 0\\right)\\,, \\\\
+\\tilde{y}_{t} &= \\hat{r}_{t} + \\max\\left(-\\boldsymbol{A}_{t},\\, \\boldsymbol{0}\\right)^{\\intercal} \\boldsymbol{w}\\,, \\\\
+\\tilde{\\varepsilon} &= \\varepsilon - \\bar{d}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{A}``: The matrix `ambiguity`, ``T \\times N``, with row ``t`` written ``\\boldsymbol{A}_{t}``, ``N \\times 1``.
+  - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
+  - ``\\varepsilon``: The radius of the ambiguity ball, `r.r`.
+  - ``\\bar{d}``: The mean 1-norm distance of the sample to the support, weighted by `wi` when it holds weights.
+  - $(math_dict[:w_port])
+
+# JuMP formulation
+
+## Expressions
+
+  - `pa` (the name in `keys.pa`): ``\\tilde{\\mathbf{A}}``, ``T \\times N``, registered only for a sample outside the support.
+  - `ps` (the name in `keys.ps`): ``\\tilde{\\boldsymbol{y}}``, ``T \\times 1``, registered only for a sample outside the support.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `r::RiskMeasure`: The robust conditional risk measure, read for `r`.
+  - `w`: The portfolio weight variables, read under the *outer* prefix.
+  - `series`: The per-observation return series from [`risk_series`](@ref).
+  - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against.
+  - `wi`: The checked observation weights, or `nothing` for none.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `pa` and `ps`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Validation
+
+  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) when `r.r` is below ``\\bar{d}``, and names the observation and the asset that lie farthest outside the support.
+
+# Returns
+
+  - `(series, ambiguity, radius)::Tuple`: The series, the ambiguity matrix and the radius that the programme reads.
+
+# Related
+
+  - [`robust_tail_support_distance`](@ref)
+  - [`set_dr_conditional_risk_constraints!`](@ref)
+  - [`set_dr_conditional_compact_constraints!`](@ref)
+"""
+function set_robust_tail_projection!(model::JuMP.Model, i::Any, r::RiskMeasure, w, series,
+                                     ambiguity, wi, keys::NamedTuple;
+                                     prefix::Symbol = Symbol(""))
+    if all(x -> x >= zero(x), ambiguity)
+        return series, ambiguity, r.r
+    end
+    dbar = robust_tail_support_distance(r.r, ambiguity, wi)
+    pa = max.(ambiguity, zero(eltype(ambiguity)))
+    # The distance of each entry to the support. Only the entries outside it are not zero,
+    # so the sparse product adds a term for each of them alone.
+    C = SparseArrays.sparse(pa - ambiguity)
+    pa = state_set!(model, prefix, keys.pa, i, JuMP.@expression(model, pa))
+    ps = state_set!(model, prefix, keys.ps, i, JuMP.@expression(model, series + C * w))
+    return ps, pa, r.r - dbar
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Return the coefficients of the two affine pieces of the loss of the robust conditional measure `r`.
 
-The compact form and the cone form of the robust tail programme read them in their rows.
+The compact form of the robust tail programme reads them in its rows.
 
 # Mathematical definition
 
@@ -417,7 +484,6 @@ Where:
 
   - [`set_dr_conditional_risk_constraints!`](@ref)
   - [`set_dr_conditional_compact_constraints!`](@ref)
-  - [`set_dr_conditional_cone_constraints!`](@ref)
 """
 function robust_tail_pieces(r::RiskMeasure)
     alpha = r.alpha
@@ -429,7 +495,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Write the compact linear form of the Wasserstein-robust conditional programme, and return its mean term.
 
-[`set_dr_conditional_risk_constraints!`](@ref) calls it when no entry of `ambiguity` is negative, where it is exact: the `# Mathematical definition` of that function derives it. Each piece takes one non-negative vector of `N` entries in place of a `T × N` matrix. Its infinity norm becomes two linear rows of `N` entries. The exceedance of the second piece over the first is the one row for each observation. The row reads the difference of the two dual vectors through [`set_robust_tail_difference!`](@ref), in the form that `alg` states.
+[`set_dr_conditional_risk_constraints!`](@ref) calls it on the matrix that [`set_robust_tail_projection!`](@ref) returns. That matrix has no negative entry, so the form is exact: the `# Mathematical definition` of that function derives it. Each piece takes one non-negative vector of `N` entries in place of a `T × N` matrix. Its infinity norm becomes two linear rows of `N` entries. The exceedance of the second piece over the first is the one row for each observation. The row reads the difference of the two dual vectors through [`set_robust_tail_difference!`](@ref), in the form that `alg` states.
 
 # JuMP formulation
 
@@ -482,7 +548,7 @@ Where:
 # Related
 
   - [`set_dr_conditional_risk_constraints!`](@ref)
-  - [`set_dr_conditional_cone_constraints!`](@ref): the form for a matrix with a negative entry.
+  - [`set_robust_tail_projection!`](@ref): the projection that makes the matrix non-negative.
   - [`set_robust_tail_difference!`](@ref)
   - [`RobustTailFormulation`](@ref)
 """
@@ -585,100 +651,6 @@ function set_robust_tail_difference!(model::JuMP.Model, i::Any,
     state_set!(model, prefix, keys.cgd, i, JuMP.@constraint(model, sc * (d - gv + gu) == 0))
     return d
 end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Write the Wasserstein-robust conditional programme with its infinity-norm cones, and return its mean term.
-
-[`set_dr_conditional_risk_constraints!`](@ref) calls it when an entry of `ambiguity` is negative, that is when an observation lies outside the support of the ball. The compact form is not exact there, so this form keeps one vector of `N` dual variables for each piece and each observation.
-
-# JuMP formulation
-
-## Variables
-
-  - `w`: read, the portfolio weights.
-  - `lb`, `tau`: read, ``\\lambda`` and ``\\tau``.
-  - `s` (the name in `keys.s`): created, ``\\boldsymbol{s}``, ``T \\times 1``.
-  - `tu`, `tv` (the names in `keys.tu`, `keys.tv`): created, the norm bounds ``t^{u}_{t}`` and ``t^{v}_{t}``, ``T \\times 1`` each.
-  - `u`, `v` (the names in `keys.u`, `keys.v`): created, ``\\mathbf{U} \\geq 0`` and ``\\mathbf{V} \\geq 0``, ``T \\times N`` each, with rows ``\\boldsymbol{u}_{t}`` and ``\\boldsymbol{v}_{t}``.
-
-## Constraints
-
-  - `cu` (the name in `keys.cu`): ``s_c \\left(b_{1} \\tau + a_{1} \\hat{r}_{t} + \\boldsymbol{A}_{t}^{\\intercal} \\boldsymbol{u}_{t} - s_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
-  - `cv` (the name in `keys.cv`): ``s_c \\left(b_{2} \\tau + a_{2} \\hat{r}_{t} + \\boldsymbol{A}_{t}^{\\intercal} \\boldsymbol{v}_{t} - s_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
-  - `cu_infnorm` (the name in `keys.cu_infnorm`): ``\\left[s_c t^{u}_{t},\\, s_c \\left(-\\boldsymbol{u}_{t} - a_{1} \\boldsymbol{w}\\right)\\right] \\in \\mathcal{K}_{\\infty}^{N+1}``, ``t = 1, \\ldots, T``
-  - `cv_infnorm` (the name in `keys.cv_infnorm`): ``\\left[s_c t^{v}_{t},\\, s_c \\left(-\\boldsymbol{v}_{t} - a_{2} \\boldsymbol{w}\\right)\\right] \\in \\mathcal{K}_{\\infty}^{N+1}``, ``t = 1, \\ldots, T``
-  - `cu_lb` (the name in `keys.cu_lb`): ``s_c \\left(t^{u}_{t} - \\lambda\\right) \\leq 0``
-  - `cv_lb` (the name in `keys.cv_lb`): ``s_c \\left(t^{v}_{t} - \\lambda\\right) \\leq 0``
-
-Where:
-
-  - $(math_dict[:sc_scale])
-  - ``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` that [`robust_tail_pieces`](@ref) returns, as the `# Mathematical definition` of [`set_dr_conditional_risk_constraints!`](@ref) states them.
-  - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
-  - ``\\boldsymbol{A}_{t}``: Row ``t`` of `ambiguity`, ``N \\times 1``.
-  - ``\\mathcal{K}_{\\infty}^{N+1}``: The infinity-norm cone of dimension ``N + 1``.
-  - $(math_dict[:w_port])
-  - $(math_dict[:T])
-  - $(math_dict[:N])
-
-# Arguments
-
-  - $(arg_dict[:model])
-  - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha` and `l`.
-  - `w`: The portfolio weight variables, read under the *outer* prefix.
-  - `series`: The per-observation return series from [`risk_series`](@ref).
-  - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against.
-  - `wi`: The checked observation weights, or `nothing` for none.
-  - `lb`, `tau`: The variables ``\\lambda`` and ``\\tau``.
-  - `keys::NamedTuple`: Bare Model State entry names, read for `s`, `tu`, `tv`, `u`, `v`, `cu`, `cv`, `cu_infnorm`, `cv_infnorm`, `cu_lb` and `cv_lb`.
-  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
-
-# Returns
-
-  - The mean of ``\\boldsymbol{s}`` over the observations, weighted by `wi` when it holds weights.
-
-# Related
-
-  - [`set_dr_conditional_risk_constraints!`](@ref)
-  - [`set_dr_conditional_compact_constraints!`](@ref): the form for a non-negative matrix.
-"""
-function set_dr_conditional_cone_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure, w,
-                                              series, ambiguity, wi, lb, tau,
-                                              keys::NamedTuple; prefix::Symbol = Symbol(""))
-    sc = get_constraint_scale(model)
-    a1, b1, a2, b2 = robust_tail_pieces(r)
-    T, N = size(ambiguity)
-    s = state_set!(model, prefix, keys.s, i, JuMP.@variable(model, [1:T]))
-    tu = state_set!(model, prefix, keys.tu, i, JuMP.@variable(model, [1:T]))
-    tv = state_set!(model, prefix, keys.tv, i, JuMP.@variable(model, [1:T]))
-    u = state_set!(model, prefix, keys.u, i,
-                   JuMP.@variable(model, [1:T, 1:N], lower_bound = 0))
-    v = state_set!(model, prefix, keys.v, i,
-                   JuMP.@variable(model, [1:T, 1:N], lower_bound = 0))
-    # One `dot` for each row. `sum(u .* ambiguity; dims = 2)` reduces with a plain `+` and
-    # copies each partial sum, which cost 781 MiB for each row on 1000 × 100 (#2062).
-    u_cost = [LinearAlgebra.dot(view(ambiguity, t, :), view(u, t, :)) for t in 1:T]
-    v_cost = [LinearAlgebra.dot(view(ambiguity, t, :), view(v, t, :)) for t in 1:T]
-    state_set!(model, prefix, keys.cu, i,
-               JuMP.@constraint(model, sc * (b1 * tau .+ (a1 * series + u_cost - s)) <= 0))
-    state_set!(model, prefix, keys.cv, i,
-               JuMP.@constraint(model, sc * (b2 * tau .+ (a2 * series + v_cost - s)) <= 0))
-    state_set!(model, prefix, keys.cu_infnorm, i,
-               JuMP.@constraint(model, [i = 1:T],
-                                [sc * tu[i]
-                                 sc * (-view(u, i, :) - a1 * w)] in
-                                JuMP.MOI.NormInfinityCone(1 + N)))
-    state_set!(model, prefix, keys.cv_infnorm, i,
-               JuMP.@constraint(model, [i = 1:T],
-                                [sc * tv[i]
-                                 sc * (-view(v, i, :) - a2 * w)] in
-                                JuMP.MOI.NormInfinityCone(1 + N)))
-    state_set!(model, prefix, keys.cu_lb, i, JuMP.@constraint(model, sc * (tu .- lb) <= 0))
-    state_set!(model, prefix, keys.cv_lb, i, JuMP.@constraint(model, sc * (tv .- lb) <= 0))
-    return isnothing(wi) ? Statistics.mean(s) : Statistics.mean(s, wi)
-end
 function range_risk_key(::DistributionallyRobustConditionalValueatRiskRange)
     return :drcvar_range_risk_
 end
@@ -769,17 +741,10 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     ambiguity = set_portfolio_drawdowns_plus_one!(model, pr.X; prefix = prefix)
     return set_dr_conditional_risk_constraints!(model, i, r, opt, pr, w, series, ambiguity,
                                                 (; lb = :lb_drcdar_, tau = :tau_drcdar_,
-                                                 s = :s_drcdar_, tu = :tu_drcdar_,
-                                                 tv = :tv_drcdar_, u = :u_drcdar_,
-                                                 v = :v_drcdar_, cu = :cu_drcdar_,
-                                                 cv = :cv_drcdar_,
-                                                 cu_infnorm = :cu_drcdar_infnorm_,
-                                                 cv_infnorm = :cv_drcdar_infnorm_,
-                                                 cu_lb = :cu_drcdar_lb_,
-                                                 cv_lb = :cv_drcdar_lb_, gu = :gu_drcdar_,
-                                                 gv = :gv_drcdar_, gd = :gd_drcdar_,
-                                                 cgd = :cgd_drcdar_, e = :e_drcdar_,
-                                                 cgu_lb = :cgu_drcdar_lb_,
+                                                 pa = :pa_drcdar_, ps = :ps_drcdar_,
+                                                 gu = :gu_drcdar_, gv = :gv_drcdar_,
+                                                 gd = :gd_drcdar_, cgd = :cgd_drcdar_,
+                                                 e = :e_drcdar_, cgu_lb = :cgu_drcdar_lb_,
                                                  cgu_ub = :cgu_drcdar_ub_,
                                                  cgv_lb = :cgv_drcdar_lb_,
                                                  cgv_ub = :cgv_drcdar_ub_, ce = :ce_drcdar_,

@@ -615,7 +615,7 @@ Resolves one calibration slot against the prior result `pr`, the effective obser
 
 The function calls a rule in a slot as `alg(key, pr, w, slv, ctx)`. So a callable rule and a plain function are the same here. It returns every other occupant, such as a stated number, unchanged.
 
-A rule gets no portfolio. A prior result holds no portfolio weight vector, so no rule can measure the loss series of a portfolio. A rule can measure the series of each **column** of the sample, and `ctx.series` tells it which series the slot owner prices. A rule gets the solver on both routes that resolve a measure, so it can call [`ERM`](@ref) or [`RRM`](@ref):
+A rule gets no portfolio. A prior result holds no portfolio weight vector, so no rule can measure the loss series of a portfolio. A rule can measure the series of each **column** of the sample, and `ctx.series` tells it which series the slot owner prices. A rule gets the solver on both routes that resolve a measure, so it can solve a model of its own:
 
   - On the [`factory`](@ref) route, [`@propagatable`](@ref) runs the `@cprop` selection before the resolution, so the struct holds the solver.
   - On the `JuMP` route, no selection runs. [`set_risk_constraints!`](@ref) passes the solver to [`resolve_deferred_quantities`](@ref), and the owner selects it as `sel(x.slv, slv)`.
@@ -944,7 +944,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Computes the Kaniadakis deformation parameter that makes a relativistic measure spend a stated entropy budget.
 
-[`RRM`](@ref) multiplies its dual variable by `kappa_log(inv(alpha * T), kappa)`, where `T` is the row count of the sample of the measure. So that coefficient is the price that the model pays for the deformation, and `target` states it. The rule returns the ``\\kappa`` that gives it. A stated `kappa` fixes the shape of the deformation and lets the price change with the sample. This rule fixes the price and lets the shape change. The Kaniadakis logarithm is Equation 63 of [kaniadakis2001](@cite).
+[`set_relativistic_risk_constraints!`](@ref) multiplies its dual variable by `kappa_log(inv(alpha * T), kappa)`, where `T` is the row count of the sample of the measure. So that coefficient is the price that the model pays for the deformation, and `target` states it. The rule returns the ``\\kappa`` that gives it. A stated `kappa` fixes the shape of the deformation and lets the price change with the sample. This rule fixes the price and lets the shape change. The Kaniadakis logarithm is Equation 63 of [kaniadakis2001](@cite).
 
 The rule reads its sibling `alpha` from `ctx.alpha`. So the resolution method of the owner resolves `alpha` first and puts the number in the context of the slot that reads it. A caller who runs the rule outside a measure states `alpha` in the context.
 

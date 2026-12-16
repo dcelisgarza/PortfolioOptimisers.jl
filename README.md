@@ -168,7 +168,7 @@ plot_risk_contribution(factory(Variance(), res.pr), mip_res.w, rd.X; nx = rd.nx,
 The histogram shows the distribution of the portfolio returns.
 
 ```julia
-plot_histogram(mip_res.w, rd.X; slv = slv)
+plot_histogram(mip_res.w, rd.X)
 ```
 
 ![Fig. 3](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/main/docs/src/assets/readme_3.svg)
@@ -176,7 +176,7 @@ plot_histogram(mip_res.w, rd.X; slv = slv)
 The drawdown plot shows the compounded drawdowns. Pass `compound = false` for the uncompounded ones.
 
 ```julia
-plot_drawdowns(mip_res.w, rd.X; slv = slv, ts = rd.ts, compound = true)
+plot_drawdowns(mip_res.w, rd.X; ts = rd.ts, compound = true)
 ```
 
 ![Fig. 4](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/main/docs/src/assets/readme_4.svg)

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base robust covariance, public API of PortfolioOptimisers.jl: AbstractRobustCovarianceEstimator, RobustCovarianceResult, cov, cor, needs_general_position, …"
+Description = "Base robust covariance, public API of PortfolioOptimisers.jl: AbstractRobustCovarianceEstimator, RobustCovarianceResult, ExactFitHyperplane, cov, cor, …"
 ```
 
 # Base robust covariance
@@ -7,6 +7,7 @@ Description = "Base robust covariance, public API of PortfolioOptimisers.jl: Abs
 ```@docs
 AbstractRobustCovarianceEstimator
 RobustCovarianceResult
+ExactFitHyperplane
 cov(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
 cor(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
 PortfolioOptimisers.needs_general_position

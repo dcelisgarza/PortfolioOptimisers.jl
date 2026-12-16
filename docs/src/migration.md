@@ -2364,7 +2364,7 @@ The changes that a call can meet:
 - `expected_risk` of these measures returns the robust value, a number other than before.
 - The measures read the weights, so they have no functor on a return series. A call `r(x)` raises an `ArgumentError` that names `expected_risk`. Call `r(w, X)` or `expected_risk(r, w, X)`. They no longer score a single asset in an asset selection, and they refuse a weight path, as the other measures that read the weights do.
 - A `GenericValueatRiskRange` with a distributionally robust tail reads the weights too, and its functor on a return series raises an `ArgumentError`.
-- When the scenarios lie farther outside the support than the radius, the ball holds no distribution, and the value is `-Inf`.
+- When the scenarios lie farther outside the support than the radius, the ball holds no distribution, and the value is `-Inf`. From v0.60.1 the functor raises a `SingularFitError` there, as the build does, see [The robust tail measures project a sample outside the support of their ball](@ref migration-next-robust-tail-support-projection).
 - A constant fee moves the robust value at the rate `1 + l`, so it no longer cancels from a `DistributionallyRobustConditionalValueatRiskRange` whose two tails have different `l_a` and `l_b`. The risk contributions of such a range under a fixed fee change with it.
 
 ## From v0.58.0 to v0.59.0
@@ -2409,3 +2409,88 @@ r = DistributionallyRobustConditionalValueatRisk(RiskMeasureSettings(), 0.05, 1.
                                                  nothing, InlineDifferenceRobustTail())
 r = DistributionallyRobustConditionalValueatRisk(; alg = AuxiliaryDifferenceRobustTail())
 ```
+
+## From v0.60.0 to v0.60.1
+
+### [The robust tail measures project a sample outside the support of their ball](@id migration-next-robust-tail-support-projection)
+
+This change is a bug fix. A sample inside the support of the ball builds the same model, and its functor gives the same value, bit for bit.
+
+Before, `DistributionallyRobustConditionalValueatRisk`, `DistributionallyRobustConditionalDrawdownatRisk` and `DistributionallyRobustConditionalValueatRiskRange` wrote their cone form on a sample with a scenario outside the support: a return below -100 %, a gain above +100 % on the gain tail of the range, or an uncompounded drawdown of an asset past -100 %. When the radius was below the mean distance of the sample to the support, the model was unbounded below. A solver reported it infeasible in its dual, or returned an objective near `-1e12` at an `ALMOST` status, and the functor returned `-Inf`.
+
+Now the measures project such a sample onto the support, and take the radius less its mean distance to the support. The projection is exact for the 1-norm transport cost of the ball, so the value does not change where it was finite, and the build takes the compact linear form on every sample. A radius below the distance leaves no distribution on the support in the ball, and the build and the functor raise a `SingularFitError` that names the radius, the distance, and the observation and the asset that lie farthest outside the support. The distance is a value of the window, as the observation weights of a risk measure are, so `optimise` over a `ReturnsResult` catches the error, and returns an `OptimisationFailure` whose reason is its message. The fallback chain then runs, and a fold of a walk-forward holds its book.
+
+| Call | Before | Now |
+| --- | --- | --- |
+| `optimise` with one of these measures, on a sample outside the support, with a radius below its distance to the support | An unbounded model: an `OptimisationFailure`, or a weight vector at an objective near `-1e12` under a solver that accepts an `ALMOST` status | Over a `ReturnsResult`, an `OptimisationFailure` that names the radius and the distance, and the fallback chain runs. With no returns data, as with a prior result in `pe`, a `SingularFitError` |
+| `expected_risk` and the functor of one of these measures on such a sample | `-Inf` | `SingularFitError` |
+| A model of one of these measures on a sample outside the support, with a radius at or above its distance | The cone form, which registers `s_drcvar_`, `u_drcvar_`, `v_drcvar_`, `tu_drcvar_`, `tv_drcvar_` and their rows | The compact form on the projected sample, which registers the projected matrix `pa_drcvar_` and series `ps_drcvar_`, with the same optimal value. The drawdown takes `drcdar` in place of `drcvar`, and the gain tail of a range the prefix `gain_` |
+
+A read of `model[:u_drcvar_1]` raises a `KeyError`. Read the compact form, such as `model[:gu_drcvar_1]`, or the projected sample, `model[:pa_drcvar_1]` and `model[:ps_drcvar_1]`.
+
+To build on a sample outside the support, give a radius of at least its distance to the support, which the error states, or correct the observation that it names.
+
+## From v0.60.1 to v0.61.0
+
+### [The entropic, relativistic and power norm measures need no solver](@id migration-next-exact-entropic-relativistic-power-norm)
+
+Before, the functors of `EntropicValueatRisk`, `EntropicValueatRiskRange`, `EntropicDrawdownatRisk`, `RelativeEntropicDrawdownatRisk`, `RelativisticValueatRisk`, `RelativisticValueatRiskRange`, `RelativisticDrawdownatRisk`, `RelativeRelativisticDrawdownatRisk`, `PowerNormValueatRisk`, `PowerNormValueatRiskRange`, `PowerNormDrawdownatRisk` and `RelativePowerNormDrawdownatRisk` solved a conic programme with the solver in their field `slv`. A call with no solver raised an `IsNothingError`, a failed solve returned `NaN`, and the value was the point where the solver stopped. At `alpha` near one that point was up to 50 % away from the value of the measure.
+
+Now each functor finds the root of the one-dimensional optimality condition of its measure, with no solver, and returns the expected loss under the worst-case distribution at the root. The value is exact to the rounding of the arithmetic, and a call takes a fraction of a millisecond in place of tens of milliseconds. An optimiser still writes each measure as its conic programme.
+
+The changes that a call can meet:
+
+- The twelve measures have no field `slv`, and their constructors take no keyword `slv`. Remove `slv = ...` from each call. The positional constructor takes `settings` and then the parameters of the measure, as before but without `slv`, and each type has one type parameter less, the one of `slv`.
+- `expected_risk`, an asset selector and a hierarchical optimiser evaluate these measures with no solver, and no longer raise an `IsNothingError` for a missing solver.
+- `plot_drawdowns`, `plot_histogram` and `plot_portfolio_dashboard` take no keyword `slv`. They always draw the entropic and relativistic lines. Remove `slv = ...` from each call.
+- The values of these measures move to the exact values, by as much as the solver missed them. The move is about `1e-5` of the value at the usual levels, and larger at `alpha` near zero or one, where the solver stopped far from the value.
+
+## From v0.61.0 to v0.62.0
+
+### [The test of an exact fit covers the rounding of the scatter](@id migration-next-mcd-exact-fit-test)
+
+The search of `MinimumCovarianceDeterminant` read a scatter as an exact fit when a pivot share of its Cholesky factorisation was at most `p * eps`. The rounding of the scatter of `h` observations is larger than that, so a subset of `h` observations on a hyperplane could pass as a regular subset by chance. The fit then returned a covariance whose least eigenvalue was the rounding. The new field `exact_fit_test` holds the test:
+
+- **`PivotShareTest()`**, the default, reads a share of at most `(h + p) * eps` as zero, which covers the rounding of the formation of the scatter and of its factorisation.
+- **`DeviationRankTest()`** reads the QR factorisation of the deviations of the observations. It reads a share as zero only below about the square of that tolerance, so it keeps a regular subset of nearly dependent assets, at about twice the cost of a concentration step.
+- **A test of your own** subtypes `PortfolioOptimisers.AbstractExactFitTest`, and adds a method of `PortfolioOptimisers.scatter_factor` and of `PortfolioOptimisers.exact_fit_spectrum`.
+
+The steps of the search, the fit of the subset, the M-step of `BisquareReweighting` and the hyperplanes of `KeepExactFit()` read the test. The S, MM and Tyler estimators read the tolerance of `PivotShareTest()`.
+
+- **A subset of `h` observations on a hyperplane whose share fell between `p * eps` and `(h + p) * eps`** is an exact fit. `DropExactFit()`, the default, now keeps a regular subset in its place, where the fit returned a covariance of rank `p - 1`.
+- **The M-step of `BisquareReweighting`**, in `MMCovariance` and after the MCD, reads each weighted scatter at the test, and its factor serves the next step. A fit that `DeviationRankTest()` reads as regular, such as an asset within `8e-8` of another on 400 days, gets the M-step where it raised a `SingularFitError`, when the rounding of the raw covariance keeps its least pivot share. The step saves a Cholesky factorisation at each iteration, so its fits move in the last bits. The largest relative change of a covariance was `3e-13`, on 1000 days of 20 assets, and no outlier flag changed. A share below the rounding of the raw covariance is still lost, and the M-step still raises. With no shrinkage, the raw covariance scales the scatter of the `h` observations, whose rounding is about `sqrt(h) * eps` and at most `(h + p) * eps`. With a shrinkage, it is formed from the factor of the scatter, whose rounding is about `p * eps`.
+- **The exact fit of `KeepExactFit()`** reads the residuals from the first observation of its subset, so the rounding of its location no longer shifts them. Under `DeviationRankTest()`, two hyperplanes of exact data far from zero no longer read as one. Its normals and distances can move in the last bits.
+- **A start of `FastS`** grows until the I-steps read it as regular, where a draw whose share lay between the two tolerances raised a `SingularFitError`.
+- **Every other fit** keeps its value bit for bit. On 650 fits over windows of SP500 returns, ticked returns with zero returns and normal data, of the MCD with each search, reweighting step and rule, and of the S, MM and Tyler estimators, the change of the test moved no result.
+
+#### [A method that is no longer called](@id migration-next-mcd-exact-fit-test-refine)
+
+- **A method of `PortfolioOptimisers.mcd_refine` for a search of your own** takes the test of an exact fit after the rule: `mcd_refine(alg, Z, starts, h, fixed, reg, exact, test)`. The search no longer calls a method of seven arguments. It calls the default method, which keeps every start, and it raises no error. Add the argument, and pass it on to the concentration steps.
+
+#### [Calls that now raise](@id migration-next-mcd-exact-fit-test-raises)
+
+- **The positional constructor of `MinimumCovarianceDeterminant`** takes `exact_fit_test` after `exact_fit`. A call with the ten old arguments raises a `MethodError`. The keyword constructor is unchanged.
+
+### [The fit of a subset of an MCD takes the fraction of its consistency factor](@id migration-next-mcd-fit-consistency-fraction)
+
+The consistency factor of a `MinimumCovarianceDeterminant` reads the number of assets and a fraction of the observations: `h / n` for the raw fit, and the quantile `q` of the reweighting step. An exact fit on `k` hyperplanes has the rank `p - k`, and its distances have `p - k` degrees of freedom. So the exact fit of `KeepExactFit()` now takes the factor at the rank `p - k`, and the fit of a subset takes the fraction to compute it. A fit that is not an exact fit does not change.
+
+#### [Calls that now raise](@id migration-next-mcd-fit-consistency-fraction-raises)
+
+- **`PortfolioOptimisers.mcd_fit(ce, smp, idx, c, rho, ...)`** raises a `MethodError`. The fraction `a` of the factor `c` comes after `c`: `mcd_fit(ce, smp, idx, c, a, rho, exact, raw)`. Pass `h / n` with the factor of the raw fit, and `1` with a factor of one.
+
+#### [A call that now gives another fit](@id migration-next-mcd-fit-consistency-fraction-moves)
+
+- **`PortfolioOptimisers.mcd_fit(ce, smp, idx, c, rho, nothing)`** and **`PortfolioOptimisers.mcd_fit(ce, smp, idx, c, rho, nothing, nothing)`**, with a number `rho` and no rule, do not raise. Each reads `rho` as the fraction `a`, and `nothing` as the intensity, so it fits with no shrinkage. Add the fraction: `mcd_fit(ce, smp, idx, c, a, rho, nothing)` and `mcd_fit(ce, smp, idx, c, a, rho, nothing, nothing)`.
+
+### [The fit of an MCD reads an exact fit as its search does](@id migration-next-mcd-fit-in-search-coordinates)
+
+The search of `MinimumCovarianceDeterminant` reads the standardised data. The fit of the subset read the data in their own units, so the two could disagree on whether a subset lies on a hyperplane. Now the fit reads the subset in the coordinates of the search, and takes its location and its scatter to the units of the data.
+
+- **An asset that is constant on most days** gets the raw fit under `DropExactFit()`, the default, where it got a variance of about `1e-34`. The mean of many equal values can differ from the value in the last bit, and that rounding passed as a variance. The same holds for one variable and for the M-step of `BisquareReweighting`. With `KeepExactFit()`, the fit returns the exact fit with its hyperplane.
+- **A `FastMCD` search whose subset was regular in the coordinates of the search and singular in the units of the data** returns a fit, where it raised a `SingularFitError`.
+- **Every other fit** moves in the last bits. On SP500 windows, ticked returns and normal data, the subset and the outlier flags of each fit stay the same.
+
+#### [Calls that now raise](@id migration-next-mcd-fit-in-search-coordinates-raises)
+
+- **`MinimumCovarianceDeterminantSample(X, Z, tgt, intensity, centre)`** raises a `MethodError`. The sample has three new fields: `Y`, the data of the fit in the coordinates of the search, `loc`, the origin of these coordinates, and `scl`, the matrix that takes them to the units of the data. Build a sample with `PortfolioOptimisers.mcd_sample`, or pass the eight fields `(X, Z, Y, tgt, intensity, centre, loc, scl)`.

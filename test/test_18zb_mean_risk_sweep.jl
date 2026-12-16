@@ -502,7 +502,7 @@ end
                                    msf < 0.8 ? tight : empty(tight)))
            for (i, msf) in enumerate((0.99, 0.95, 0.9, 0.85, 0.75, 0.65))]
     opt = JuMPOptimiser(; pe = pr, slv = slv)
-    ev(; kwargs...) = EntropicValueatRisk(; slv = slv, kwargs...)
+    ev(; kwargs...) = EntropicValueatRisk(; kwargs...)
     rk = factory(ev(), pr)
     lo = expected_risk(rk, optimise(MeanRisk(; opt = opt, r = ev())).w, pr)
     hi = expected_risk(rk, optimise(MeanRisk(; opt = opt, obj = MaximumReturn())).w, pr)

@@ -158,7 +158,46 @@ is [`L2Norm`](@ref). [`L1Norm`](@ref) uses the sum of the absolute differences, 
 a p-norm of them, and [`LInfNorm`](@ref) the largest difference in one period. Each `alg`
 except `LInfNorm` divides its norm by a factor of the number of observations, and `err` is in
 the units of that result. With `L1Norm` the result is the mean absolute difference. `LInfNorm`
-does not divide, so its `err` bounds the largest difference in one period.
+does not divide, so its `err` bounds the largest difference in one period. [`SquaredL2Norm`](@ref)
+is the fifth norm. It squares the `L2Norm` result, so `err` is a squared quantity: the budget
+`err = 5e-3` of `L2Norm` is the budget `err = (5e-3)^2` of `SquaredL2Norm`, and the two give the same
+portfolio. The cell below solves both at the third budget of the table.
+=#
+
+w_l2 = track_res[3].w
+w_sq = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
+                         opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                             tr = TrackingError(;
+                                                                tr = WeightsTracking(;
+                                                                                     w = equal_weight),
+                                                                alg = SquaredL2Norm(),
+                                                                err = err_vals[3]^2)))).w
+isapprox(w_l2, w_sq; atol = 1e-4)
+
+#=
+[`TrackingError`](@ref) bounds a norm of the difference of two return series. To bound a risk
+measure instead, put a [`RiskTrackingError`](@ref) in `tr`. Its `alg` takes one of two
+[`VariableTracking`](@ref) algorithms. [`IndependentVariableTracking`](@ref), the default, bounds
+the risk of the weight difference, `r(w - w_b)`. [`DependentVariableTracking`](@ref) bounds the
+absolute difference of the two risks, `|r(w) - r(w_b)|`. The default `err = 0.0` pins the portfolio
+to the benchmark, so give an `err`. The cell prints the risk gap that each algorithm leaves, for the
+same `err`.
+=#
+
+w_ind, w_dep = [optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
+                                  opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                      tr = RiskTrackingError(;
+                                                                             tr = WeightsTracking(;
+                                                                                                  w = equal_weight),
+                                                                             r = StandardDeviation(),
+                                                                             err = 0.005,
+                                                                             alg = alg)))).w
+                for alg in (IndependentVariableTracking(), DependentVariableTracking())]
+sd_of(w) = sqrt(w' * pr.sigma * w)
+(independent = sd_of(w_ind - equal_weight),
+ dependent = abs(sd_of(w_dep) - sd_of(equal_weight)))
+
+#=
 
 ## 6. Comparing the approaches
 

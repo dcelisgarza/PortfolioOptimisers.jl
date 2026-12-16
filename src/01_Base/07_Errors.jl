@@ -471,6 +471,8 @@ Ties, discrete returns and a window that is short against the number of assets g
 
 A weighted fit and a weighted risk measure divide by the sum of their observation weights. They have no value over a window where no observation weight is above zero, see [`fit_observation_weights`](@ref) and [`checked_observation_weights`](@ref). A view that cuts fixed weights to the observations of a window can give such weights, see [`shared_series_estimator`](@ref). A [`DynamicAbstractWeights`](@ref) that resolves to zeros on the window gives them too. The cause is a value of the window, not of the configuration. An estimator and a risk measure thus accept such weights at construction, and the fit or the evaluation raises.
 
+A Wasserstein-robust tail measure has no value over a window whose scenarios lie farther outside the support of its ball than its radius, see [`robust_tail_support_distance`](@ref). The distance is a value of the window, so the evaluation and the JuMP build of the measure raise this error.
+
 An estimator need not give a positive semidefinite covariance matrix, such as a `DistanceCovariance` on a short window. Such a matrix has no square root, and [`matrix_square_root`](@ref) raises this error. A solve that reads the square root, such as the cone of a [`Variance`](@ref), falls back. The value of a risk measure over such a matrix can be a negative variance, and [`checked_quadratic_form`](@ref) raises this error there too.
 
 A prior catches this error from the fit of its moments. It returns the `NaN` estimate with a warning that names the cause, see [`warned_no_asset_prior`](@ref). A solve over that prior fails, and its fallback chain runs.
@@ -507,6 +509,7 @@ Stacktrace:
   - [`covered_solve`](@ref)
   - [`matrix_square_root`](@ref)
   - [`checked_quadratic_form`](@ref)
+  - [`robust_tail_support_distance`](@ref)
   - [`OptimisationFailure`](@ref)
   - [`TylerCovariance`](@ref)
   - [`MinimumCovarianceDeterminant`](@ref)

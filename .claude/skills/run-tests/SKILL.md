@@ -19,6 +19,11 @@ in a fresh bare process, not in a kaimon REPL. The `run-doctests` skill owns the
   command. It runs each file after the `init_code` preamble of `test/runtests.jl`,
   prints one `RESULT` line per file, and writes the verdict to `<path>` when it ends. The header of
   `test/run_files.jl` explains every option. Rerun a failure that only CI shows with `--ci`.
+- **Run the targeted files in one call, once.** Put each targeted test file and each census in one
+  `run_files.jl` call: each call loads the package again and waits for a slot. When the change
+  adds code under `src/` or `ext/`, give that call `--coverage=<absolute dir>`. A coverage run
+  records the stamp of each green file as a plain run does (`record_gate` in `test/run_files.jl`),
+  and the `coverage` stamp too, so a plain run of the same files before it repeats the work.
 - **Wait on a run by its PID file, and give each run a new `<path>`.** A wait that starts before
   the driver does reads the files of the earlier run at that path. The driver writes its PID to
   `<path>.pid` at the start, so keep the turn open with

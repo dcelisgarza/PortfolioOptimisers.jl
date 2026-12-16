@@ -18,10 +18,11 @@ than CVaR does.
     which has a deformation parameter ``\kappa \in (0, 1)``. It moves from EVaR as
     ``\kappa \to 0`` to the worst realisation as ``\kappa \to 1``, so ``\kappa`` sets how much
     the largest losses count. The solver works over the power cone.
-  - [`PowerNormValueatRisk`](@ref), PNVaR, generalises EVaR by replacing the
-    moment-generating function with a power norm of power ``p \ge 1``. The solver also works
-    over the power cone, and the measure also moves toward the worst realisation as ``p``
-    grows. On a finite sample it reaches the worst realisation at a finite ``p``.
+  - [`PowerNormValueatRisk`](@ref), PNVaR, generalises CVaR by replacing the mean of the
+    losses above the threshold with their power norm of power ``p > 1``. It tends to CVaR as
+    ``p`` falls to one, and no order holds between it and EVaR. The solver works over the
+    power cone, and the measure moves toward the worst realisation as ``p`` grows. On a
+    finite sample it reaches the worst realisation at a finite ``p``.
   - [`GenericValueatRiskRange`](@ref) combines *any* two of these measures into a range, one
     measure on the losses and another on the gains.
 
@@ -39,8 +40,8 @@ takes the tail fraction ``\alpha`` as CVaR does.
     supports both, so the Clarabel solver in `opt` handles both cones, and no other solver
     is needed. The [previous page](@ref example-browniandistancevariance-and-varianceskewkurtosis)
     solves `VarianceSkewKurtosis` with SCS, because it builds a large semidefinite problem.
-    These measures also take an `slv` field. You need it only when you evaluate a measure alone with [`expected_risk`](@ref), as we do below, and not when the
-    measure is the objective of a `MeanRisk`.
+    The measures need no solver of their own. When you evaluate one alone with
+    [`expected_risk`](@ref), as we do below, it computes its value from an exact root.
 =#
 
 using PortfolioOptimisers, PrettyTables, DataFrames, Statistics
@@ -105,13 +106,12 @@ plot_stacked_bar_composition(results, rd)
 ## 3. How different is each measure from CVaR?
 
 We evaluate each minimum-risk portfolio under *every* measure. Each row of the table is one
-portfolio, and each column one measure. We pass `slv` here, because we evaluate the measures
-alone.
+portfolio, and each column one measure. We evaluate the measures alone, and they need no
+solver.
 =#
 
-evals = ["CVaR" => ConditionalValueatRisk(), "EVaR" => EntropicValueatRisk(; slv = slv),
-         "RLVaR" => RelativisticValueatRisk(; slv = slv),
-         "PNVaR" => PowerNormValueatRisk(; slv = slv, p = 1.5)]
+evals = ["CVaR" => ConditionalValueatRisk(), "EVaR" => EntropicValueatRisk(),
+         "RLVaR" => RelativisticValueatRisk(), "PNVaR" => PowerNormValueatRisk(; p = 1.5)]
 
 cross = DataFrame(; minimises = names_r)
 for (mname, m) in evals
@@ -134,9 +134,9 @@ We also evaluate EVaR and [`WorstRealisation`](@ref), the two limits.
 
 w_fixed = results[1].w
 kappas = [0.01, 0.1, 0.3, 0.6, 0.99]
-rlvar_curve = [expected_risk(RelativisticValueatRisk(; slv = slv, kappa = k), w_fixed,
-                             rd.X) for k in kappas]
-evar_ref = expected_risk(EntropicValueatRisk(; slv = slv), w_fixed, rd.X)
+rlvar_curve = [expected_risk(RelativisticValueatRisk(; kappa = k), w_fixed, rd.X)
+               for k in kappas]
+evar_ref = expected_risk(EntropicValueatRisk(), w_fixed, rd.X)
 wr_ref = expected_risk(WorstRealisation(), w_fixed, rd.X)
 
 pretty_table(DataFrame(; :kappa => kappas, :RLVaR => rlvar_curve); formatters = [resfmt])
@@ -156,14 +156,13 @@ hline!([wr_ref]; label = "Worst realisation", linestyle = :dot)
 #=
 ## 5. The power `p` of the power-norm VaR
 
-[`PowerNormValueatRisk`](@ref) has a power ``p \ge 1`` with a similar effect. A larger `p`
+[`PowerNormValueatRisk`](@ref) has a power ``p > 1`` with a similar effect. A larger `p`
 moves the measure toward the worst realisation. We evaluate it on the same portfolio, beside the
 worst realisation `wr_ref` of section 4.
 =#
 
 ps = [1.25, 1.5, 1.75, 1.8]
-pnvar_curve = [expected_risk(PowerNormValueatRisk(; slv = slv, p = p), w_fixed, rd.X)
-               for p in ps]
+pnvar_curve = [expected_risk(PowerNormValueatRisk(; p = p), w_fixed, rd.X) for p in ps]
 pretty_table(DataFrame(; :p => ps, :PNVaR => pnvar_curve, :worst_realisation => wr_ref);
              formatters = [resfmt])
 
@@ -175,8 +174,9 @@ observations at ``\alpha = 0.05`` this is ``p \ge 1.85``, so the sweep stops at 
 the default `p = 2` the measure is the worst realisation. Raise `alpha` or use more
 observations to keep a larger `p` below that point.
 
-We start above `p = 1` on purpose. The constructor accepts `p = 1`, but the power cone
-degenerates at that value, and the solver stops without a solution.
+We start above `p = 1` on purpose. The constructor refuses `p = 1`, because the power cone
+degenerates at that value and no solver solves it. [`ConditionalValueatRisk`](@ref) measures
+that case.
 
 ## 6. Both tails with `GenericValueatRiskRange`
 
@@ -343,7 +343,7 @@ does.
   - [`RelativisticValueatRisk`](@ref) generalises EVaR, and ``\kappa`` moves it from EVaR
     (``\kappa \to 0``) to the worst realisation (``\kappa \to 1``), over the power cone.
   - [`PowerNormValueatRisk`](@ref) moves toward the worst realisation as its power
-    ``p \ge 1`` grows, and it equals the worst realisation once ``\alpha T^{1/p} \le 1``.
+    ``p > 1`` grows, and it equals the worst realisation once ``\alpha T^{1/p} \le 1``.
   - [`GenericValueatRiskRange`](@ref) combines any two of them into one measure of both
     tails, with a different measure on each side. A bound or a [`Frontier`](@ref) on one tail
     applies to that tail alone.
@@ -373,7 +373,3 @@ Every one of them is convex. We minimised all of them with Clarabel on this page
 #src   (#1282), and the docstring states it. So sections 2 and 3 use p = 1.5, and the
 #src   p-sweep stops at 1.8. Measured: PNVaR(w_cvar) = 2.082/2.347/2.472/2.476 % against
 #src   WR 2.479 %.
-#src - The `slv`-only-for-standalone-evaluation contract is a mild ergonomics trap: the same
-#src   measure needs `slv` for `expected_risk` but not when it is a `MeanRisk` objective. Noted
-#src   explicitly in the opening admonition so a reader who copies a measure between the two
-#src   contexts is not surprised by a missing-solver error.
