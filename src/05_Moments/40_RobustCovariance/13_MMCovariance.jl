@@ -145,7 +145,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 # Validation
 
   - `sigma` has a Cholesky factorisation, and the test `test` reads the weighted scatter of each step as regular. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that the test reads as an exact fit stops the steps instead.
-  - `sigma` is a matrix in the units of the data. A pivot share below the rounding of its entries, about ``p \\epsilon``, is lost, and its factorisation then fails. A raw fit of [`DeviationRankTest`](@ref) can keep such a share.
+  - `sigma` is a matrix in the units of the data. A pivot share below the rounding of its entries is lost, and its factorisation then fails. The raw fit of an MCD with no shrinkage scales the scatter of its `h` observations, whose rounding is about ``\\sqrt{h} \\epsilon`` and at most ``(h + p) \\epsilon``. With a shrinkage, it forms `sigma` from the factor of the scatter, whose rounding is about ``p \\epsilon``. A raw fit of [`DeviationRankTest`](@ref) can keep a share below these lines.
 
 # Returns
 
