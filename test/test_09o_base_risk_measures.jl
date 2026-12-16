@@ -4,6 +4,7 @@
 # the centre a deferred tensor is taken about, the four family traits over every concrete
 # measure, and the refusals and pass-throughs no other file reaches.
 using Clarabel, InteractiveUtils, JuMP, LinearAlgebra, Statistics, StableRNGs
+using Distributions: Laplace
 
 const PO = PortfolioOptimisers
 
@@ -366,6 +367,17 @@ end
         for alpha in (0.05, 0.9)
             alg = DistributionValueatRisk(; mu = zeros(2), sigma = zeros(2, 2))
             v = ValueatRisk(; alpha = alpha, alg = alg)(w)
+            @test iszero(v) && !signbit(v)
+        end
+        # The parametric range is the spread of its z-scores over one standard deviation. At
+        # `alpha = beta = 0.5` both Laplace z-scores are zero, so the range is zero at every
+        # spread. At `alpha + beta > 1` and a zero spread, a negative spread of the z-scores
+        # times a zero deviation is `-0.0`. The empirical range gives `+0.0` in both cases.
+        laplace = DistributionValueatRisk(; dist = Laplace(), mu = zeros(2),
+                                          sigma = [1.0 0.0; 0.0 1.0])
+        normal = DistributionValueatRisk(; mu = zeros(2), sigma = zeros(2, 2))
+        for (alpha, alg) in ((0.5, laplace), (0.9, normal))
+            v = ValueatRiskRange(; alpha = alpha, beta = alpha, alg = alg)(w)
             @test iszero(v) && !signbit(v)
         end
         @test expected_ratio(MaximumDrawdown(), ArithmeticReturn(), w, pr) == Inf

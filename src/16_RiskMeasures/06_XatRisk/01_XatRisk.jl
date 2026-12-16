@@ -1028,7 +1028,10 @@ function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatR
     alg = r.alg
     z_l = compute_value_at_risk_z(alg.dist, r.alpha)
     z_h = compute_value_at_risk_cz(alg.dist, r.beta)
-    return (z_l - z_h) * sqrt(checked_quadratic_form(w, alg.sigma))
+    v = (z_l - z_h) * sqrt(checked_quadratic_form(w, alg.sigma))
+    # A zero range is `+0.0`, as the empirical range gives it: `v + zero(v)` turns `-0.0` into
+    # `+0.0`, and leaves every other value as it is.
+    return v + zero(v)
 end
 """
 $(DocStringExtensions.TYPEDEF)
