@@ -1,5 +1,5 @@
 ```@meta
-Description = "Migration: a shrunk expected returns estimator returns the sample mean where its target equals the sample mean or its covariance is exactly zero, in place of a raise."
+Description = "Migration: a shrunk mean returns the sample mean where its target equals the sample mean or its covariance is exactly zero, in place of a raise."
 ```
 
 # [A target equal to the sample mean gives the sample mean](@id migration-next-shrunk-mean-at-a-target-equal-to-the-mean)

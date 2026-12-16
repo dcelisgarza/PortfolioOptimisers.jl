@@ -564,9 +564,9 @@ Return the weight of the factor mean that the shrinkage intensity of `alg` gives
   - [`JamesStein`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one.
   - [`BodnarOkhrinParolya`](@ref): `T > K`, with `K` the rank of the factor covariance. Raises a `DomainError`.
   - [`BodnarOkhrinParolya`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one. This holds at every `K`.
-  - [`BodnarOkhrinParolya`](@ref): `K >= 2`. At `K = 1`, every `g` is a multiple of `mu`, so the Cauchy-Schwarz gap `u v - s^2` is zero for every forecast, and no fit near it has a weight. Raises a `DomainError`.
+  - [`BodnarOkhrinParolya`](@ref): `K >= 2`. At `K = 1`, every `g` is a multiple of `mu`. The Cauchy-Schwarz gap `u v - s^2` is then zero for every forecast, and no fit near it has a weight. Raises a `DomainError`.
   - [`BodnarOkhrinParolya`](@ref): `v`, the square of the whitened norm of `g`, is not zero, which fails when `g` is zero. Raises a `DomainError`.
-  - [`BodnarOkhrinParolya`](@ref): when `g` is another multiple of `mu`, the gap is zero, and the function returns zero. Near such a `g`, the gap is small and positive, and the numerator is near `-K v / (T - K)`, which is negative. So the clipped weight tends to zero from every direction. The gap is never negative in exact arithmetic, so the function reads a negative gap as the rounding of a zero gap, and returns zero too.
+  - [`BodnarOkhrinParolya`](@ref): when `g` is another multiple of `mu`, the gap is zero, and the function returns zero. Near such a `g`, the gap is small and positive, and the numerator is near `-K v / (T - K)`, which is negative. The clipped weight thus tends to zero from every direction. The gap is never negative in exact arithmetic. The function reads a negative gap as the rounding of a zero gap, and returns zero too.
 
 # Returns
 
@@ -667,9 +667,11 @@ end
 """
     stein_rows_message(T::Number, mu::VecNum, g::VecNum, W::MatNum) -> Option{String}
 
-Return the cause when the effective sample size `T` or the rank of the factor covariance is too small for the [`BodnarOkhrinParolya`](@ref) weight of a [`SteinShrinkage`](@ref), and `nothing` otherwise.
+Return the cause when the fit is too small for the [`BodnarOkhrinParolya`](@ref) weight of a [`SteinShrinkage`](@ref), and `nothing` otherwise.
 
-The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covariance of the estimated factors. The term is undefined at ``T = K`` and negative below it, so the weight needs ``T > K``. The weight also needs ``K \\geq 2``. At ``K = 1``, every `g` is a multiple of `mu`, so the Cauchy-Schwarz gap of the weight is zero for every forecast. The function gives no rank cause when `mu == g`, where every weight gives the same blend, or when `W' g` is zero, where [`stein_spanned_shrinkage`](@ref) raises its own cause. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
+The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covariance of the estimated factors. The term is undefined at ``T = K`` and negative below it, so the weight needs ``T > K``.
+
+The weight also needs ``K \\geq 2``. At ``K = 1``, every `g` is a multiple of `mu`, so the Cauchy-Schwarz gap of the weight is zero for every forecast. The function gives no rank cause when `mu == g`, where every weight gives the same blend. It gives none when `W' g` is zero, where [`stein_spanned_shrinkage`](@ref) raises its own cause. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
 
 # Arguments
 
