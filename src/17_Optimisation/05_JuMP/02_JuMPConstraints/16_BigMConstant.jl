@@ -417,7 +417,7 @@ To add an action, subtype `ScaleCeilingAction` and implement the method below. T
 
 ## `take_scale_ceiling_action!`
 
-  - `take_scale_ceiling_action!(act::MyAction, retcode::OptimisationSuccess) -> OptimisationReturnCode`: Deal with a solve whose certificate failed. The `res` of `retcode` holds the entry `:scale_ceiling`, a `NamedTuple` with the keys `:objective`, `:floor` and `:factor`. Return the return code of the solve.
+  - `take_scale_ceiling_action!(act::MyAction, retcode::OptimisationSuccess) -> OptimisationReturnCode`: Deal with a solve whose certificate failed. The `res` of `retcode` holds the entry `:scale_ceiling`, a `NamedTuple` with the keys `:objective`, `:floor`, `:factor` and `:solver`. The last is the solver of the model that the certificate read. Return the return code of the solve.
 
 # Related
 
@@ -488,14 +488,14 @@ function RaiseScaleCeiling(; maxiter::Integer = 3)
     return RaiseScaleCeiling(maxiter)
 end
 """
-    scale_ceiling_certificate!(model::JuMP.Model, solved::JuMP.Model, act, retcode::OptimisationSuccess)
-    scale_ceiling_certificate!(model::JuMP.Model, solved::JuMP.Model, act, retcode::OptimisationFailure)
+    scale_ceiling_certificate!(model::JuMP.Model, solved::JuMP.Model, act, retcode::OptimisationSuccess, solver)
+    scale_ceiling_certificate!(model::JuMP.Model, solved::JuMP.Model, act, retcode::OptimisationFailure, solver)
 
 Check a solved model against the floor of [`set_scale_ceiling_certificate!`](@ref), and take the action `act` when the ceiling of ``k`` can cut a better book.
 
 [`check_solved_model!`](@ref) calls it after the action on a Gate Leak, and `solved` is the model whose weights the result reads. The floor comes from `model`, because a copy holds no number of Model State. A model with no floor passes at once, and so does a failed solve. The return form minimises the risk plus the Objective Penalty, `obj_expr`, and the floor bounds that sum on each book that the ceiling cuts ([`relaxation_objective_floor`](@ref)). When the value of the solve is above the floor, a book that the ceiling cuts can have a lower value.
 
-The function then adds the entry `:scale_ceiling` to the `res` of the return code. The entry holds the value of the solve and the floor. It also holds the factor by which to raise the ceiling to pass the check. Then it calls [`take_scale_ceiling_action!`](@ref). A model that registered a reason in place of the floor warns once and writes the reason into the entry, [`check_scale_ceiling!`](@ref).
+The function then adds the entry `:scale_ceiling` to the `res` of the return code. The entry holds the value of the solve and the floor. It also holds the factor by which to raise the ceiling to pass the check. It names the solver of `solved`. Then it calls [`take_scale_ceiling_action!`](@ref). A model that registered a reason in place of the floor warns once and writes the reason into the entry, [`check_scale_ceiling!`](@ref).
 
 # Arguments
 
@@ -503,6 +503,7 @@ The function then adds the entry `:scale_ceiling` to the `res` of the return cod
   - `solved`: The model whose weights the result reads.
   - `act`: The action, the field `kceil` of [`JuMPOptimiser`](@ref).
   - `retcode`: The return code of the solve.
+  - `solver`: The `name` of the solver of `solved`. It is the solver of the polish or of the re-solve of the gate action, else the solver of the first solve.
 
 # Returns
 
@@ -516,23 +517,25 @@ The function then adds the entry `:scale_ceiling` to the `res` of the return cod
   - [`get_mip_ss`](@ref)
 """
 function scale_ceiling_certificate!(model::JuMP.Model, solved::JuMP.Model, act,
-                                    retcode::OptimisationSuccess)
+                                    retcode::OptimisationSuccess, solver)
     if !shared_has(model, :k_cert)
         return retcode
     end
-    return check_scale_ceiling!(shared_get(model, :k_cert), solved, act, retcode)
+    return check_scale_ceiling!(shared_get(model, :k_cert), solved, act, retcode, solver)
 end
 function scale_ceiling_certificate!(::JuMP.Model, ::JuMP.Model, ::Any,
-                                    retcode::OptimisationFailure)
+                                    retcode::OptimisationFailure, ::Any)
     return retcode
 end
 """
-    check_scale_ceiling!(floor::Number, solved::JuMP.Model, act, retcode::OptimisationSuccess)
-    check_scale_ceiling!(reason::AbstractString, solved::JuMP.Model, act, retcode::OptimisationSuccess)
+    check_scale_ceiling!(floor::Number, solved::JuMP.Model, act, retcode::OptimisationSuccess, solver)
+    check_scale_ceiling!(reason::AbstractString, solved::JuMP.Model, act, retcode::OptimisationSuccess, solver)
 
 Check the value of the solve against the floor of the certificate of the ceiling of ``k``, or report that no floor registered.
 
-[`scale_ceiling_certificate!`](@ref) calls it with the Model State entry `:k_cert` that [`set_scale_ceiling_certificate!`](@ref) registered. A floor is a number. A value of the solve above it writes the entry `:scale_ceiling`, with the keys `:objective`, `:floor` and `:factor`, and takes the action `act`. A reason is a text that states why no floor bounds a book that the ceiling cuts. The ceiling is then unchecked, so the function warns once and writes the entry `:scale_ceiling` with the keys `:floor`, which is `nothing`, and `:reason`. No action runs, because no factor raises the ceiling to a floor that does not exist.
+[`scale_ceiling_certificate!`](@ref) calls it with the Model State entry `:k_cert` that [`set_scale_ceiling_certificate!`](@ref) registered. A floor is a number. A value of the solve above it writes the entry `:scale_ceiling` and takes the action `act`. The entry has the keys `:objective`, `:floor`, `:factor` and `:solver`.
+
+A reason is a text that states why no floor bounds a book that the ceiling cuts. The ceiling is then unchecked, so the function warns once and writes the entry `:scale_ceiling`. Its keys are `:floor`, which is `nothing`, `:reason` and `:solver`. No action runs, because no factor raises the ceiling to a floor that does not exist.
 
 # Arguments
 
@@ -540,6 +543,7 @@ Check the value of the solve against the floor of the certificate of the ceiling
   - `solved`: The model whose weights the result reads.
   - `act`: The action, the field `kceil` of [`JuMPOptimiser`](@ref).
   - `retcode`: The return code of the solve.
+  - `solver`: The `name` of the solver that solved `solved`, which the entry holds under `:solver`.
 
 # Returns
 
@@ -551,18 +555,19 @@ Check the value of the solve against the floor of the certificate of the ceiling
   - [`set_scale_ceiling_certificate!`](@ref)
 """
 function check_scale_ceiling!(floor::Number, solved::JuMP.Model, act,
-                              retcode::OptimisationSuccess)
+                              retcode::OptimisationSuccess, solver)
     # The return form minimises the risk plus the Objective Penalty, which the floor bounds.
     val = JuMP.value(solved[:obj_expr])
     if val <= (1 + 1e-6) * floor
         return retcode
     end
-    retcode.res[:scale_ceiling] = (; objective = val, floor = floor, factor = val / floor)
+    retcode.res[:scale_ceiling] = (; objective = val, floor = floor, factor = val / floor,
+                                   solver = solver)
     return take_scale_ceiling_action!(act, retcode)
 end
 function check_scale_ceiling!(reason::AbstractString, ::JuMP.Model, ::Any,
-                              retcode::OptimisationSuccess)
-    retcode.res[:scale_ceiling] = (; floor = nothing, reason = reason)
+                              retcode::OptimisationSuccess, solver)
+    retcode.res[:scale_ceiling] = (; floor = nothing, reason = reason, solver = solver)
     @warn("The ceiling of the scale `k` is an estimate that no certificate checks: $(reason). A book that the ceiling cuts can be better. State a big-M constant `ss` to set the ceiling yourself.\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
           maxlog = log_limit(:warn, 1), _id = @log_id(:scale_ceiling_unchecked))
     return retcode
@@ -610,7 +615,7 @@ Warn that the ceiling of ``k`` can cut a better book, with the values of the ent
 
 # Arguments
 
-  - `entry`: The entry, with the keys `:objective`, `:floor` and `:factor`.
+  - `entry`: The entry, with the keys `:objective`, `:floor`, `:factor` and `:solver`.
   - `tail`: The text that the action adds to the warning.
 
 # Returns
