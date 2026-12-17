@@ -2757,6 +2757,9 @@ struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
         @test PO.gerber_iq_eps(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X) ==
               PO.gerber_iq_eps(nothing, X) ==
               round(Int, T - T / N)
+        # Issue #2876: an exact half rounds up. `T = 6, N = 4` gives `4.5`.
+        @test PO.gerber_iq_eps(nothing, ones(6, 4)) == 5
+        @test PO.gerber_iq_eps(nothing, ones(10, 4)) == 8
         @test PO.gerber_iq_gamma(0.1, X) == 0.1
         @test PO.gerber_iq_gamma(x -> log(2) / size(x, 2), X) ==
               PO.gerber_iq_gamma(nothing, X) ==

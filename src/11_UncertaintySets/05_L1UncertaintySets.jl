@@ -796,7 +796,7 @@ The member of [`AbstractCountOrFraction`](@ref) selects the rule. The function c
 # Algorithm
 
  1. For a [`CountOf`](@ref), use `active.val` as the count `q`.
- 2. For a [`FractionOf`](@ref), take `q = round(Int, active.val * N)`, the fraction of the universe rounded to the nearest asset.
+ 2. For a [`FractionOf`](@ref), take `q = `[`fraction_nearest`](@ref)`(active.val, N)`, the fraction of the universe rounded to the nearest asset. An exact half rounds up.
  3. Return `clamp(q, 1, N)`, a count that the ranking can give.
 
 # Arguments
@@ -834,7 +834,7 @@ function l1_active_count(active::CountOf, N::Integer)
     return clamp(Int(active.val), 1, N)
 end
 function l1_active_count(active::FractionOf, N::Integer)
-    return clamp(round(Int, active.val * N), 1, N)
+    return clamp(fraction_nearest(active.val, N), 1, N)
 end
 """
     l1_active_pairs(active::CountOf, N::Integer)
@@ -847,7 +847,7 @@ Convert an `active` target, a count or a fraction of the universe, to a number o
 # Algorithm
 
  1. For a [`CountOf`](@ref), return `max(active.val ÷ 2, 1)`.
- 2. For a [`FractionOf`](@ref), return `clamp(round(Int, active.val * N / 2), 1, N ÷ 2)`.
+ 2. For a [`FractionOf`](@ref), return `clamp((fraction_floor(active.val, N) + 1) ÷ 2, 1, N ÷ 2)`, the number of pairs nearest to `active.val * N / 2`. An exact half rounds up.
 
 # Arguments
 
@@ -882,7 +882,7 @@ function l1_active_pairs(active::CountOf, ::Integer)
     return max(Int(active.val) ÷ 2, 1)
 end
 function l1_active_pairs(active::FractionOf, N::Integer)
-    return clamp(round(Int, active.val * N / 2), 1, N ÷ 2)
+    return clamp(div(fraction_floor(active.val, N) + 1, 2), 1, N ÷ 2)
 end
 """
     l1_eps_from_ladder(method, ladder::VecNum, q::Int)

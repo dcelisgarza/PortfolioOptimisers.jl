@@ -396,7 +396,7 @@ This function is the fourth kernel of [`AbstractSeparationAlgorithm`](@ref), and
 
 # A fraction is a quantile of the separations
 
-A [`FractionOf`](@ref) budget names the share of the reachable pairs that the budget relates. The kernel measures the separations over `g` with [`separation_matrix`](@ref), and takes their quantile at `val` over the reachable off-diagonal pairs with [`separation_quantile`](@ref). [`HopCount`](@ref) rounds the quantile to the nearest `Int`, because a hop count is an `Integer`. The smallest off-diagonal hop separation is `1`, so the rounded value is never below one. [`PathLength`](@ref) takes the quantile as its radius, with no rounding.
+A [`FractionOf`](@ref) budget names the share of the reachable pairs that the budget relates. The kernel measures the separations over `g` with [`separation_matrix`](@ref), and takes their quantile at `val` over the reachable off-diagonal pairs with [`separation_quantile`](@ref). [`HopCount`](@ref) rounds the quantile to the nearest `Int`, an exact half rounding up, because a hop count is an `Integer`. The smallest off-diagonal hop separation is `1`, so the rounded value is never below one. [`PathLength`](@ref) takes the quantile as its radius, with no rounding.
 
 The fraction costs one traversal of all pairs, and a stated budget does not. The hop branch of [`_phylogeny_matrix`](@ref) does not run the traversal otherwise, because that branch sums matrix powers. The fraction does not cost a second structure, because it reads the graph that its consumer built. Under [`VariationOfInformationDistance`](@ref), the distance is `98%` of the run time of [`clusterise`](@ref).
 
@@ -426,7 +426,7 @@ The kernel builds the resolved member through its usual constructor, which wraps
 
  1. Return `sep` unchanged when its budget is a value. The wrapper has a method of its own for this case, so a stated budget builds no structure.
  2. In the wrapper, build the structure that the fraction or the rule measures over with [`separation_graph`](@ref). The methods that take `g` receive it and start at step 3.
- 3. For a [`FractionOf`](@ref), measure `d = separation_matrix(sep, g)` and take `separation_quantile(sep, d, val)`. Round it to the nearest `Int` for a [`HopCount`](@ref). Go to step 6.
+ 3. For a [`FractionOf`](@ref), measure `d = separation_matrix(sep, g)` and take `separation_quantile(sep, d, val)`. Round it to the nearest `Int` for a [`HopCount`](@ref), an exact half rounding up. Go to step 6.
  4. For a rule, call it with `nte`, `X` and `g`, and pass on `dims` and `kwargs`. The rule returns the budget.
  5. Check the type of that answer. A [`HopCount`](@ref) rule must return an `Integer`, and a [`PathLength`](@ref) rule must return a `Number`. Throw an `ArgumentError` otherwise.
  6. Build the member again through its usual constructor, with the answer as its budget.
@@ -494,7 +494,7 @@ end
 function resolve_separation(sep::HopCount{<:FractionOf}, ::AbstractNetworkEstimator,
                             ::MatNum, g::Gr_AVG; kwargs...)::HopCount
     d = separation_matrix(sep, g)
-    return HopCount(round(Int, separation_quantile(sep, d, sep.n.val)))
+    return HopCount(round(Int, separation_quantile(sep, d, sep.n.val), RoundNearestTiesUp))
 end
 function resolve_separation(sep::PathLength{<:FractionOf}, ::AbstractNetworkEstimator,
                             ::MatNum, g::Gr_AVG; kwargs...)::PathLength

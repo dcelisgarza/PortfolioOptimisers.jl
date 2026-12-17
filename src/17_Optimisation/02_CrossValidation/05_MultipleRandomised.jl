@@ -497,7 +497,7 @@ end
 
 Get the actual asset subset size for multiple-randomised cross-validation.
 
-Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. A fraction rounds to the nearest asset, and it gives at least one asset.
+Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. A fraction rounds to the nearest asset, an exact half rounds up, and it gives at least one asset.
 
 # Arguments
 
@@ -522,7 +522,7 @@ function get_subset_size(subset_size::CountOf, rd::Union{Pr_RR, AbstractPricesRe
 end
 function get_subset_size(subset_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult},
                          args...)
-    return max(round(Int, subset_size.val * size(rd.X, 2)), 1)
+    return max(fraction_nearest(subset_size.val, size(rd.X, 2)), 1)
 end
 function get_subset_size(subset_size::SubsetSizeEC, rd::Union{Pr_RR, AbstractPricesResult})
     res = subset_size(rd)
@@ -536,7 +536,7 @@ end
 
 Get the actual rolling window size for multiple-randomised cross-validation.
 
-Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of the observations, or a callable. A fraction rounds to the nearest observation, and it gives at least two observations.
+Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of the observations, or a callable. A fraction rounds to the nearest observation, an exact half rounds up, and it gives at least two observations.
 
 # Arguments
 
@@ -566,7 +566,7 @@ function get_window_size(window_size::CountOf, rd::Union{Pr_RR, AbstractPricesRe
 end
 function get_window_size(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult},
                          args...)
-    window_size = max(round(Int, window_size.val * size(rd.X, 1)), 2)
+    window_size = max(fraction_nearest(window_size.val, size(rd.X, 1)), 2)
     @argcheck(window_size <= size(rd.X, 1),
               "window_size must not be greater than the number of observations")
     return window_size

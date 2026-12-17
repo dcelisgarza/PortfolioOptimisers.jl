@@ -276,7 +276,7 @@ function rule_tail_count(tail::CountOf, ::Integer)
     return tail.val
 end
 function rule_tail_count(tail::FractionOf, n::Integer)
-    return div(fraction_floor(tail.val, 2 * n) + 1, 2)
+    return fraction_nearest(tail.val, n)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

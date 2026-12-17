@@ -1255,7 +1255,7 @@ function resolve_separation(sep::HopCount{<:FractionOf}, ::WalkProfilePanel, ::M
     end
     @argcheck(!isempty(v),
               ArgumentError("a FractionOf hop budget of a WalkProfilePanel takes a quantile of the hops from each asset to each node that the walk reaches, and the walk from the $(length(ia)) assets of this graph reaches no other node."))
-    return HopCount(round(Int, Statistics.quantile(v, sep.n.val)))
+    return HopCount(round(Int, Statistics.quantile(v, sep.n.val), RoundNearestTiesUp))
 end
 function resolve_separation(sep::HopCount{<:HopCountRule}, ape::WalkProfilePanel, X::MatNum,
                             g::Graphs.AbstractGraph, ::VecInt)::HopCount

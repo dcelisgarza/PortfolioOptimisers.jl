@@ -77,6 +77,12 @@ end
                   FractionOf(1.0)
             @test PortfolioOptimisers.l1_active_pairs(CountOf(7), 10) == 3
             @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10) == 4
+            # Issue #2876: an exact half rounds up, and the product `0.575 * 100` is below one.
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.5), 5) == 3
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.5), 7) == 4
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.575), 100) == 58
+            @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.5), 10) == 3
+            @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.575), 100) == 29
             # alg must be one of the two L1 shapes.
             @test_throws ArgumentError CharacteristicUncertaintySet(;
                                                                     alg = BoxUncertaintySetAlgorithm())

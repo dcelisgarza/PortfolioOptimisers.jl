@@ -317,6 +317,47 @@ function fraction_ceil(f::Number, n::Real)::Int
     return n > 0 && c * one(f) / n < f ? c + 1 : c
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the number of members of a set of size `n` that is nearest to the fraction `f`, and an exact half rounds up.
+
+Julia's default `RoundNearest` sends an exact half to the even integer, so `round(Int, 0.5 * 5)` is `2`. A product can also land just below a half: the product of `0.575` and `100` is `57.49999999999999`. This function counts the half members with [`fraction_floor`](@ref), which is exact, and so finds the half that the product rounds away.
+
+# Algorithm
+
+ 1. Take `h = fraction_floor(f, 2n)`, the number of half members.
+ 2. Return `(h + 1) ÷ 2`.
+
+# Arguments
+
+  - `f`: The fraction of the set, such as the `val` of a [`FractionOf`](@ref).
+  - `n`: The size of the set, `n >= 0`.
+
+# Returns
+
+  - `c::Int`: The number of members nearest to `f n`, with an exact half rounded up.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.fraction_nearest(0.5, 5)
+3
+
+julia> PortfolioOptimisers.fraction_nearest(0.575, 100)
+58
+```
+
+# Related
+
+  - [`FractionOf`](@ref)
+  - [`fraction_floor`](@ref)
+  - [`fraction_ceil`](@ref)
+  - [`rule_tail_count`](@ref)
+"""
+function fraction_nearest(f::Number, n::Real)::Int
+    return div(fraction_floor(f, 2 * n) + 1, 2)
+end
+"""
     cardinality_cap(x::Option{<:Union{UnresolvedValue, Integer, VecInt}})
     cardinality_cap(x::Real)
     cardinality_cap(x::VecReal_CountFraction)

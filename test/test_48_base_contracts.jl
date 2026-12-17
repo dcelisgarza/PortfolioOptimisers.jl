@@ -777,6 +777,13 @@ end
     @test pe.fraction_ceil(nextfloat(0.07), 100) == 8
     @test pe.fraction_floor(prevfloat(0.29), 100) == 28
     @test pe.fraction_ceil(0.5, 7) == 4
+    # Issue #2876: the nearest count sends an exact half up, and finds a half that the product
+    # rounds away (`0.575 * 100 == 57.49999999999999`).
+    @test pe.fraction_nearest(0.5, 5) == 3
+    @test pe.fraction_nearest(0.3, 5) == 2
+    @test pe.fraction_nearest(0.575, 100) == 58
+    @test pe.fraction_nearest(0.5, 0) == 0
+    @test pe.fraction_nearest(1 // 2, 7) == 4
     @test pe.fraction_ceil(nextfloat(0.0), 100) == 1
     @test pe.fraction_ceil(0.5, 0) == 0
     # An empty set gives zero in each numeric type: a `Rational` raises on `0 // 0`.

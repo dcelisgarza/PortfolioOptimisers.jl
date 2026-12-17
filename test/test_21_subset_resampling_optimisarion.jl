@@ -203,8 +203,17 @@ end
     @testset "the subset size" begin
         pr5 = prior(EmpiricalPrior(), ReturnsResult(; nx = rd.nx[1:5], X = X[:, 1:5]))
         pr6 = prior(EmpiricalPrior(), rd6)
-        # `round` takes the even integer at a tie: `0.5 * 5 = 2.5` gives 2.
-        @test PO.get_subset_size(FractionOf(0.5), pr5) == 2
+        # Issue #2876: an exact half rounds up, as `rule_tail_count` does. `round` would take
+        # the even integer: `0.5 * 5 = 2.5` gives 2.
+        @test PO.get_subset_size(FractionOf(0.5), pr5) == 3
+        @test PO.get_subset_size(FractionOf(0.3), pr5) == 2
+        @test PO.get_subset_size(FractionOf(0.575),
+                                 ReturnsResult(; nx = string.(1:100), X = ones(5, 100))) ==
+              58
+        rd101 = ReturnsResult(; nx = ["a", "b"], X = ones(101, 2))
+        @test PO.get_window_size(FractionOf(0.5), rd101) == 51
+        @test PO.get_window_size(FractionOf(0.5),
+                                 ReturnsResult(; nx = ["a", "b"], X = ones(103, 2))) == 52
         @test PO.get_subset_size(FractionOf(eps()), pr6) == 1
         @test PO.get_subset_size(pr -> 3, pr6) == 3
         @test PO.get_subset_size(FractionOf(1 // 2), pr6) == 3

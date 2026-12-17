@@ -212,7 +212,7 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
 
  1. Return the number unchanged when `e` is a `Number`.
  2. Call `e(X)` when `e` is a `Function`, and return its result.
- 3. Read `T` and `N` from `size(X)` when `e` is `nothing`, and return `round(Int, T - T / N)`.
+ 3. Read `T` and `N` from `size(X)` when `e` is `nothing`, and return `round(Int, T - T / N)`, with an exact half rounded up.
  4. Throw an `ArgumentError` for a [`GerberIQEpsilonEstimator`](@ref) that implements no method of its own.
 
 # Arguments
@@ -220,7 +220,7 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
   - `e`: The delay, or the rule that computes it.
       + `::Number`: The method returns the number unchanged.
       + `::Function`: A function that takes the data matrix `X` and returns a `Number`.
-      + `::Nothing`: The default. It returns `round(Int, T - T / N)`, where `T` is the number of rows of `X` and `N` the number of columns.
+      + `::Nothing`: The default. It returns `round(Int, T - T / N)`, with an exact half rounded up, where `T` is the number of rows of `X` and `N` the number of columns.
       + `::GerberIQEpsilonEstimator`: The fallback of the family, for a subtype that implements no method of its own. It always throws.
   - $(arg_dict[:X])
 
@@ -252,7 +252,7 @@ function gerber_iq_eps(e::Function, X::MatNum)
 end
 function gerber_iq_eps(::Nothing, X::MatNum)
     T, N = size(X)
-    return round(Int, T - T / N)
+    return round(Int, T - T / N, RoundNearestTiesUp)
 end
 function gerber_iq_eps(e::GerberIQEpsilonEstimator, ::MatNum)
     return throw(ArgumentError("$(typeof(e)) subtypes GerberIQEpsilonEstimator but does not implement gerber_iq_eps. Extension authors: a delay estimator must implement gerber_iq_eps(e, X) -> Number, the delay in periods computed from the returns matrix X."))
