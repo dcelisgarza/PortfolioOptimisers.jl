@@ -131,9 +131,13 @@ its range form refused.
   and drawdown forms, `owa_cvar` and `OrderedWeightsArrayConditionalValueatRisk` call it. The
   tail Gini takes `0 < alpha_i < alpha <= 1`.
 - `ValueatRisk`, `ValueatRiskRange`, `DrawdownatRisk` and `RelativeDrawdownatRisk` keep
-  `0 < alpha < 1`. At level one every threshold meets the condition of the Value-at-Risk, so the
-  measure is the infimum of every number, and a parametric quantile at zero probability is
-  ``-\infty``. A Deformation Parameter keeps `(0, 1)`: it is no Significance Level.
+  `0 < alpha < 1` in this release, because their forms do not agree at level one. The empirical
+  quantile takes the order statistic `clamp(floor(Int, (alpha + s) * T) + 1, 1, T)`, which is
+  minus the best return at level one. The parametric quantile is infinite there, and the
+  mixed-integer programme lets every binary switch on, so only its big-M bounds the threshold.
+  The maintainer ruled that these forms accept `alpha = 1` as the best case, in
+  [#2903](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2903). A Deformation
+  Parameter keeps `(0, 1)`: it is no Significance Level.
 - `set_mean_loss_constraints!` writes the mean loss as one affine expression at level one. The
   conditional, the entropic, the relativistic and the power norm builders call it, as they call
   `set_worst_loss_constraints!` at level zero. The cones of the last three reach the mean loss
