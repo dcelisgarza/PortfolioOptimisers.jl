@@ -63,7 +63,7 @@ The first try is the plain Cholesky factor of the lower triangle. Where it fails
 ```math
 \\begin{align}
 s &= \\frac{1}{N} \\sum_{i=1}^{N} \\lvert \\Sigma_{ii} \\rvert\\,, \\\\
-\\lambda_{k} &= 10^{k-1} \\max(r s, \\epsilon s)\\,, \\\\
+\\lambda_{k} &= g^{k-1} \\max(r s, \\epsilon s)\\,, \\\\
 \\mathbf{L}_{k} \\mathbf{L}_{k}^{\\intercal} &= \\frac{\\mathbf{\\Sigma} + \\mathbf{\\Sigma}^{\\intercal}}{2} + \\lambda_{k} \\mathbf{I}\\,.
 \\end{align}
 ```
@@ -75,6 +75,7 @@ Where:
   - ``\\Sigma_{ii}``: Variance ``i`` of the covariance matrix ``\\mathbf{\\Sigma}``.
   - ``r``: The relative ridge `ridge`.
   - ``\\epsilon``: The machine epsilon of the element type of the plain factor, which keeps the ridge above zero when ``r`` is zero, and above the rounding of that type when ``r`` is smaller.
+  - ``g``: The growth `step` of the ridge from one try to the next.
   - ``\\lambda_{k}``: Ridge of try ``k``, for ``k = 1, \\ldots,`` `tries`.
   - ``\\mathbf{L}_{k}``: Lower Cholesky factor of try ``k``.
   - $(math_dict[:I_identity])
@@ -90,6 +91,7 @@ $(DocStringExtensions.FIELDS)
     RidgeCholeskySquareRoot(;
         ridge::Number = 1e-12,
         tries::Integer = 3,
+        step::Number = 10,
     ) -> RidgeCholeskySquareRoot
 
 Keywords correspond to the struct's fields.
@@ -98,6 +100,7 @@ Keywords correspond to the struct's fields.
 
   - `ridge` is finite and `>= 0`.
   - `tries > 0`.
+  - `step` is finite and `> 1`.
 
 # Examples
 
@@ -105,7 +108,8 @@ Keywords correspond to the struct's fields.
 julia> RidgeCholeskySquareRoot()
 RidgeCholeskySquareRoot
   ridge ┼ Float64: 1.0e-12
-  tries ┴ Int64: 3
+  tries ┼ Int64: 3
+   step ┴ Int64: 10
 ```
 
 A matrix of rank one has no Cholesky factor. The first ridge, `1e-12` of the mean variance, makes it positive definite.
@@ -128,22 +132,29 @@ true
 """
 @concrete struct RidgeCholeskySquareRoot <: AbstractMatrixSquareRootAlgorithm
     """
-    Ridge of the first try relative to the mean absolute variance, ``r``. Each later try multiplies the ridge by ten.
+    Ridge of the first try relative to the mean absolute variance, ``r``. Each later try multiplies the ridge by `step`.
     """
     ridge
     """
     Number of tries with a ridge, after the plain Cholesky factor fails.
     """
     tries
-    function RidgeCholeskySquareRoot(ridge::Number, tries::Integer)
+    """
+    Factor of the ridge of each try over the ridge of the try before, ``g``.
+    """
+    step
+    function RidgeCholeskySquareRoot(ridge::Number, tries::Integer, step::Number)
         assert_finite(ridge, :ridge)
         assert_nonneg(ridge, :ridge)
         assert_gt0(tries, :tries)
-        return new{typeof(ridge), typeof(tries)}(ridge, tries)
+        assert_finite(step, :step)
+        @argcheck(step > one(step), DomainError(step, "step must be > 1"))
+        return new{typeof(ridge), typeof(tries), typeof(step)}(ridge, tries, step)
     end
 end
-function RidgeCholeskySquareRoot(; ridge::Number = 1e-12, tries::Integer = 3)
-    return RidgeCholeskySquareRoot(ridge, tries)
+function RidgeCholeskySquareRoot(; ridge::Number = 1e-12, tries::Integer = 3,
+                                 step::Number = 10)
+    return RidgeCholeskySquareRoot(ridge, tries, step)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -201,7 +212,7 @@ Factorises a covariance matrix under the ridge schedule of a [`RidgeCholeskySqua
 
  1. Try the plain Cholesky factorisation of the lower triangle of `sigma`. Return it where it succeeds.
  2. Symmetrise `sigma`, and take the mean absolute diagonal as the scale. Where that is not a finite positive number, take the largest absolute entry, and at least one.
- 3. Add a ridge of `max(alg.ridge * scale, eps * scale)` to the diagonal, and try again. The ridge and `eps` take the element type of the plain factor of step 1. Multiply the ridge by ten after each failure, for `alg.tries` tries in all.
+ 3. Add a ridge of `max(alg.ridge * scale, eps * scale)` to the diagonal, and try again. The ridge and `eps` take the element type of the plain factor of step 1. Multiply the ridge by `alg.step` after each failure, for `alg.tries` tries in all.
  4. Return `nothing` where every try fails.
 
 # Arguments
@@ -240,7 +251,7 @@ function ridge_cholesky(alg::RidgeCholeskySquareRoot, sigma::MatNum)
         if LinearAlgebra.issuccess(chol)
             return chol
         end
-        ridge *= 10
+        ridge *= convert(T, alg.step)
     end
     return nothing
 end
