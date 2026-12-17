@@ -737,9 +737,9 @@ function regression(re::DimensionReductionRegression, X::MatNum, F::MatNum;
     edof = [fi.edof for fi in fits]
     b = view(rr, :, 1)
     M = view(rr, :, 2:cols)
-    L = transpose(LinearAlgebra.pinv(Vp) * transpose(M .* transpose(sigma)))
+    L0 = transpose(LinearAlgebra.pinv(Vp) * transpose(M .* transpose(sigma)))
     # The sign of a component is arbitrary, and the last bits of the fit decide it (#1756).
-    L = L .* transpose(map(c -> ifelse(sum(c) < zero(eltype(L)), -1, 1), eachcol(L)))
+    L = L0 .* transpose(map(c -> ifelse(sum(c) < zero(eltype(L0)), -1, 1), eachcol(L0)))
     return Regression(; b = b, M = M, L = L, edof = edof)
 end
 function reads_active_mask(::DimensionReductionRegression)

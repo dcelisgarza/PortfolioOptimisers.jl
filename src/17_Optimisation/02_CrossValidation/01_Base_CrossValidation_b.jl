@@ -107,10 +107,10 @@ function reconstruct_rd(res::NonFiniteAllocationOptimisationResult, rd::ReturnsR
         # the same weights the series was formed from — see the singular twin above.
         cw = [synthetic_asset_weights(wi) for wi in w]
         if iv_flag
-            iv = [collapse_fold_rate(iv, wi, rd.pnl) for wi in cw]
+            iv = [collapse_fold_rate(rd.iv, wi, rd.pnl) for wi in cw]
         end
         if ivpa_flag
-            ivpa = [collapse_fold_rate(ivpa, wi, rd.pnl) for wi in cw]
+            ivpa = [collapse_fold_rate(rd.ivpa, wi, rd.pnl) for wi in cw]
         end
     end
     if isa(ivpa, Number)

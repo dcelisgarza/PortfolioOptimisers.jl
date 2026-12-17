@@ -1077,6 +1077,34 @@ is the workflow that applies them.
   process order, single-threaded, as the median of five fits after a warm-up. A comparison with
   another library times that library in that same run.
 
+## A closure captures no boxed variable
+
+A closure captures each local variable of the function that it reads. Julia boxes a captured
+variable that the function assigns more than once, or that the closure assigns (`Core.Box`).
+Lowering makes this choice before inference, so the box holds a value of no known type, and each
+read of it is a dynamic call. A comprehension, a generator, a `do` block, a local function and the
+closure that a JuMP macro writes for a container are closures. A local function that calls itself
+captures its own name. The boxes that #2871 removed made a call up to 26 times slower.
+
+- **A value that replaces a captured variable takes a new name.** Write `L0` and then `L`, not `L`
+  twice. A value that a branch picks is one expression, `x = flag ? a : b`, or a tuple of them.
+- **A local function declares its own variables `local`**, or names them with a name that the
+  function around it does not assign. A closure that assigns a name of the function around it
+  writes that variable, which is a defect even where the order of the calls hides it.
+- **A closure computes from its argument a value that the function would advance**, as
+  `lam = decay^(k - 1)` in the closure of `map(1:K) do k`, and not `lam *= decay` on a variable
+  of the function. A `Ref` is the form only where no closed form exists.
+- **A local function that calls itself is a loop**, or a function of the module.
+- **A capture that only a comparison reads is a `Base.Fix2`**: `findfirst(==(a), nx)`, not
+  `findfirst(x -> x == a, nx)`.
+- **`let x = x` binds a capture once** where a new name reads worse, as in a macro that parses its
+  arguments into a variable.
+
+`test/test_93_boxed_capture_census.jl` gates it. It reads the lowered body of each method of the
+package and of its loaded extensions, the keyword bodies, the macros and the methods of an `@eval`
+included, and fails on a box that its `KEEP` list does not name. `KEEP` holds each kept box with
+its reason. It is empty.
+
 ## A JuMP model is built in the measured forms
 
 Issue #2062 measured each choice that a builder of a JuMP model makes. The probes ran in a bare

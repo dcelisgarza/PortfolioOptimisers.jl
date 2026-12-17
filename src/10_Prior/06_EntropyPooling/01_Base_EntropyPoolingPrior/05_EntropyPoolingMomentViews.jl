@@ -480,13 +480,13 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
             asset1 = n.captures[1]
             asset2 = n.captures[2]
             if startswith(asset1, "[") && endswith(asset1, "]")
-                asset1 = split(@view(n.captures[1][2:(end - 1)]), ", ")
-                asset2 = split(@view(n.captures[2][2:(end - 1)]), ", ")
-                j = [findfirst(x -> x == a1, nx) for a1 in asset1]
-                k = [findfirst(x -> x == a2, nx) for a2 in asset2]
+                group1 = split(@view(n.captures[1][2:(end - 1)]), ", ")
+                group2 = split(@view(n.captures[2][2:(end - 1)]), ", ")
+                j = [findfirst(x -> x == a1, nx) for a1 in group1]
+                k = [findfirst(x -> x == a2, nx) for a2 in group2]
             else
-                j = findfirst(x -> x == asset1, nx)
-                k = findfirst(x -> x == asset2, nx)
+                j = findfirst(==(asset1), nx)
+                k = findfirst(==(asset2), nx)
                 if isnothing(j)
                     msg = unknown_variable_msg(asset1, nx, sets.xkey)
                     strict_diagnostic(msg, strict; id = @log_id(asset1, sets.xkey),
@@ -511,21 +511,21 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
         asset1 = n.captures[1]
         asset2 = n.captures[2]
         if startswith(asset1, "[") && endswith(asset1, "]")
-            asset1 = split(@view(n.captures[1][2:(end - 1)]), ", ")
-            asset2 = split(@view(n.captures[2][2:(end - 1)]), ", ")
+            group1 = split(@view(n.captures[1][2:(end - 1)]), ", ")
+            group2 = split(@view(n.captures[2][2:(end - 1)]), ", ")
             # A pair group sheds its departed pairs before it is written out, so a departed
             # name reaching here means the group lost *every* pair and `replace_group_by_assets`
             # kept one to say so. The row goes whole, in silence. See ADR 0125.
-            if any(∈(other), asset1) || any(∈(other), asset2)
+            if any(∈(other), group1) || any(∈(other), group2)
                 record_non_investable_drop!(ledger, "the row `$(res.eqn)`")
                 return RhoParsingResult(empty(variables), empty(coeffs), res.op, res.rhs,
                                         res.eqn, empty(jk_idx))
             end
-            j = [findfirst(x -> x == a1, nx) for a1 in asset1]
-            k = [findfirst(x -> x == a2, nx) for a2 in asset2]
+            j = [findfirst(x -> x == a1, nx) for a1 in group1]
+            k = [findfirst(x -> x == a2, nx) for a2 in group2]
         else
-            j = findfirst(x -> x == asset1, nx)
-            k = findfirst(x -> x == asset2, nx)
+            j = findfirst(==(asset1), nx)
+            k = findfirst(==(asset2), nx)
             # A pair naming an asset on the Non-Investable Axis is a correlation the data no
             # longer holds. The row goes whole and in silence, and the emptied variable list
             # is how it says so to the builder one call later. See ADR 0125.

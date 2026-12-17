@@ -118,10 +118,11 @@ function hac_log_det_peak(gh::VecNum, rh::VecNum, xf::AbstractRange, slope)
         end
     end
     rule = gauss_legendre_rule(one(a))
+    cut = lo
 
-    return lo,
+    return cut,
            gh[p - 1] +
-           (lo - a) / 2 * sum(((t, wt),) -> wt * slope(a + (lo - a) * (1 + t) / 2), rule)
+           (cut - a) / 2 * sum(((t, wt),) -> wt * slope(a + (cut - a) * (1 + t) / 2), rule)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

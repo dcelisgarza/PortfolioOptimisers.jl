@@ -390,8 +390,11 @@ function exposure_result(de::DependencyExposure, blocks::AbstractVector,
     if none > 0
         nodes = [nodes; exposure_none_label(nodes)]
     end
-    R = [snapshot_reach(de.reach, de.dir, snaps[p], nx, nodes, none,
+    # `let`: the branch above assigns `nodes` a second time, and a closure boxes such a name.
+    R = let nodes = nodes
+        [snapshot_reach(de.reach, de.dir, snaps[p], nx, nodes, none,
                         exposure_held(W, ridx, p)) for p in eachindex(snaps)]
+    end
     T = mapreduce(r -> promote_type(eltype(r[2]), eltype(r[3])), promote_type, R;
                   init = eltype(W))
     L = fill(convert(T, NaN), length(ridx), length(nodes), 3)

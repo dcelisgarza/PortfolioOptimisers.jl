@@ -1103,12 +1103,12 @@ function set_ucs_variance_risk!(model::JuMP.Model, i::Any, ucs::BoxUncertaintySe
     Au = state_build!(model, prefix, :Au) do
         sc = get_constraint_scale(model)
         N = size(W, 1)
-        Au = JuMP.@variable(model, [1:N, 1:N], Symmetric, lower_bound = 0)
-        Al = state_set!(model, prefix, :Al,
-                        JuMP.@variable(model, [1:N, 1:N], Symmetric, lower_bound = 0))
+        U = JuMP.@variable(model, [1:N, 1:N], Symmetric, lower_bound = 0)
+        L = state_set!(model, prefix, :Al,
+                       JuMP.@variable(model, [1:N, 1:N], Symmetric, lower_bound = 0))
         state_set!(model, prefix, :cbucs_variance,
-                   JuMP.@constraint(model, sc * (Au - Al - W) == 0))
-        return Au
+                   JuMP.@constraint(model, sc * (U - L - W) == 0))
+        return U
     end
     Al = state_get(model, prefix, :Al)
     ub = ucs.ub
