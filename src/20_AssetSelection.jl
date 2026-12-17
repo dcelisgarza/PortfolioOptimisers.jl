@@ -241,7 +241,7 @@ Convert one tail of a [`RankRule`](@ref) to the number of assets that it takes f
 
  1. Return `nothing` for a tail of `nothing`.
  2. Return `tail.val` for a [`CountOf`](@ref).
- 3. For a [`FractionOf`](@ref), count the half assets `h` with [`fraction_floor`](@ref)`(tail.val, 2 * n)`, and return `(h + 1) ÷ 2`. It is the number of assets nearest to the fraction, and an exact half rounds up. The exact floor finds a half that the product rounds away: the product of `0.575` and `100` is `57.49999999999999`.
+ 3. For a [`FractionOf`](@ref), return [`fraction_nearest`](@ref)`(tail.val, n)`, the number of assets nearest to the fraction. An exact half rounds up, and the exact floor finds a half that the product rounds away: the product of `0.575` and `100` is `57.49999999999999`.
 
 # Arguments
 
@@ -268,6 +268,7 @@ julia> PortfolioOptimisers.rule_tail_count(CountOf(50), 30)
   - [`rule_keep`](@ref)
   - [`tail_mask`](@ref)
   - [`fraction_floor`](@ref)
+  - [`fraction_nearest`](@ref)
 """
 function rule_tail_count(::Nothing, ::Integer)
     return nothing

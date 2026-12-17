@@ -495,6 +495,19 @@ end
     @test RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.99).min_obs ==
           round(Int, PortfolioOptimisers.decay_half_life(0.99))
     @test PortfolioOptimisers.decay_half_life(0.5) == 1
+    # An exact half of a half-life rounds up (#2876): the half-life of `exp2(-inv(162.5))` is
+    # exactly 162.5, and that of `exp2(-inv(5.0))` halved is exactly 2.5.
+    let d162 = exp2(-inv(162.5)), d5 = exp2(-inv(5.0))
+        @test PortfolioOptimisers.decay_half_life(d162) == 162.5
+        @test PortfolioOptimisers.decay_half_life(d5) / 2 == 2.5
+        @test ExpWeightedExpectedReturns(; decay = d162).min_obs == 163
+        @test ExpWeightedVariance(; decay = d162).min_obs == 163
+        @test ExpWeightedCovariance(; decay = d162).min_obs == 163
+        @test RegimeAdjustedExpWeightedVariance(; decay = d162).min_obs == 163
+        @test RegimeAdjustedExpWeightedCovariance(; decay = d162).min_obs == 163
+        @test RegimeAdjustedExpWeightedVariance(; decay = d5).regime_min_obs == 3
+        @test RegimeAdjustedExpWeightedCovariance(; decay = d5).regime_min_obs == 3
+    end
     @test all(h -> round(Int, PortfolioOptimisers.decay_half_life(exp2(-inv(h)))) == h,
               1:500)
 

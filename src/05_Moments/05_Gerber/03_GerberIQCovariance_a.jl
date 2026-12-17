@@ -206,6 +206,8 @@ Where:
   - $(math_dict[:T])
   - $(math_dict[:N])
 
+``\\mathrm{round}`` rounds an exact half up.
+
 The decay discounts an observation only when its index satisfies ``k < T - \\varepsilon``. So this default discounts about the oldest ``T/N`` observations, and the other observations keep their full weight. The formula is the library's, not the formula of the source. The source states only that the delay is a whole number of periods, no larger than the lookback duration. It leaves the value to expert judgement or to an outer optimisation. Table 2 of [gerber2025squeezing](@cite) sets the delay to zero in the study of the source.
 
 # Algorithm

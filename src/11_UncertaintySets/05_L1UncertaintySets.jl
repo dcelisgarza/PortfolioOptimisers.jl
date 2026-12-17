@@ -842,7 +842,7 @@ end
 
 Convert an `active` target, a count or a fraction of the universe, to a number of long and short pairs for the paired ladder of [`l1_resolve_eps`](@ref).
 
-`active` counts assets, and each entry of the paired ladder activates a pair of one long asset and one short asset. A count and the equal fraction give the same number of pairs when the count is even. For an odd count, the integer division rounds down and the fraction rounds to the nearest integer, so the two can differ by one pair. For example, with `N = 10`, `CountOf(7)` gives three pairs, and `FractionOf(0.7)` gives four.
+`active` counts assets, and each entry of the paired ladder activates a pair of one long asset and one short asset. A count and the equal fraction give the same number of pairs when the count is even. For an odd count, the integer division rounds down and the fraction rounds to the nearest integer, with an exact half rounding up. The two can differ by one pair. For example, with `N = 10`, `CountOf(7)` gives three pairs, and `FractionOf(0.7)` gives four.
 
 # Algorithm
 

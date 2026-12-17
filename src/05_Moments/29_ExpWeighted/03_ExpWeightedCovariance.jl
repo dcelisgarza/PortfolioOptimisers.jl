@@ -19,12 +19,12 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedCovariance(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Integer = round(Int, max(1, decay_half_life(decay))),
+        min_obs::Integer = round(Int, max(1, decay_half_life(decay)), RoundNearestTiesUp),
         centring::AbstractCentring = EstimatedCentring(),
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ExpWeightedCovariance
 
-Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, the count of observations after which a weight halves.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, the count of observations after which a weight halves. It is rounded to the nearest integer, and at least one. An exact half rounds up.
 
 ## Validation
 
@@ -124,8 +124,8 @@ julia> pe.ce.window
     end
 end
 function ExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
-                               min_obs::Integer = round(Int,
-                                                        max(1, decay_half_life(decay))),
+                               min_obs::Integer = round(Int, max(1, decay_half_life(decay)),
+                                                        RoundNearestTiesUp),
                                centring::AbstractCentring = EstimatedCentring(),
                                cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedCovariance
     return ExpWeightedCovariance(decay, min_obs, centring, cache)

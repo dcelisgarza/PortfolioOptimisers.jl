@@ -80,7 +80,7 @@ end
 
 Resolve the hop budget of the reach of a [`DependencyExposure`](@ref) over one snapshot.
 
-A count is the budget. A fraction takes its quantile over the hops of the pairs of a held asset and another node that the direction reaches, and rounds it to the nearest `Int`. So `FractionOf(1.0)` is the largest hop count of those pairs, and the budget reaches every node that a path reaches.
+A count is the budget. A fraction takes its quantile over the hops of the pairs of a held asset and another node that the direction reaches, and rounds it to the nearest `Int`, an exact half rounding up. So `FractionOf(1.0)` is the largest hop count of those pairs, and the budget reaches every node that a path reaches.
 
 # Algorithm
 

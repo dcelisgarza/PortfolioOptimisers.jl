@@ -283,7 +283,7 @@ The subsets are distinct, so ``M \\leq \\binom{N}{k}``. When each ``\\boldsymbol
 
 A subset whose solve fails is dropped when enough of the others solve, see `min_solved`. The average is then over the ``M'`` subsets that solved, with ``1 / M'`` in place of ``1 / M``, so it keeps the budget. Each point of an efficient frontier drops its own subsets.
 
-``\\mathrm{round}`` gives the nearest integer, and the even integer at a tie. So ``s = 0.8`` on ``N = 12`` assets gives ``k = 10``, and ``s = 0.5`` on ``N = 5`` assets gives ``k = 2``.
+``\\mathrm{round}`` gives the nearest integer, and an exact half rounds up. So ``s = 0.8`` on ``N = 12`` assets gives ``k = 10``, and ``s = 0.5`` on ``N = 5`` assets gives ``k = 3``.
 
 # Fields
 
