@@ -7,6 +7,10 @@ Return the big-M constant of the MIP constraints in the space `sp`.
 
 A stated `ss` is returned as it is. A `nothing` takes the bound that the model holds on each term that the constant releases. The bound takes no factor of its own. The ceiling ``\\bar{k}`` of a variable ``k`` is the one that [`set_big_m_rows!`](@ref) registers after the last row of the model, so the rows that read it wait for it, [`big_m_rows!`](@ref). A model with a stated constant or with no gate does not compute it.
 
+Every block of a model bounds the same weights, so the model holds the bounds of each block on each weight. The bounds of a weight are then the largest lower bound and the smallest upper bound over the blocks. The default constant of each block, the head included, reads them.
+
+A model of more than one block registers the bounds of its blocks under `:block_wb` ([`assemble_jump_model!`](@ref)). The bounds `wb` of the call join them. A model of one block reads `wb` alone. A stated `ss` of a block holds for that block.
+
 A row on the weights of the space, such as a threshold or the pin of the decomposition, is slack when its bit is off only if the constant is at or above the size of the gated term. That term is the expression of [`mip_wx!`](@ref), ``k \\boldsymbol{x}``, where ``\\boldsymbol{x}`` is the weights of the asset space or the sums of the groups of a sub-group space. A row that makes a gate ``k z`` from a binary ``z`` needs a constant at or above ``k``. When every weight bound is finite, the bounds hold ``\\lvert x_i \\rvert \\leq B``, so ``B`` is the constant when ``k`` is a number, and the constant is exact. When ``k`` is a variable, ``k \\leq \\bar{k}`` gives ``\\lvert k x_i \\rvert \\leq \\bar{k} B``, and the constant is ``\\bar{k} \\max(1, B)``, which also holds the gate. A sub-group space gates the sum of a group, so its ``B`` is the bound of the largest group sum, which can be larger than the bound of one asset. The bound holds because a selection matrix has no negative entry.
 
 A constant far above the gated terms is not a safe margin. It loosens the relaxation, and a solver can then fail on a book that meets every constraint. A `MixedIntegerRiskBudgeting` with bounds of `±10`, no budget and a cardinality failed as `INFEASIBLE` with Pajarito at the old constant `1000 b = 10^4`, and it solved at every constant from `2` to `1000`.
@@ -32,8 +36,8 @@ Where:
   - ``M``: Big-M constant.
   - ``B``: The bound on the size of each gated term of `sp`, and ``1`` when it is zero.
   - ``\\mathbf{S}``: The map of `sp` from the bounds of the assets to the bounds of its terms, [`mip_bounds`](@ref). It is the identity for the asset space, and the selection matrix `smtx` for a [`SubsetMIPSpace`](@ref).
-  - ``\\ell_{j}``, ``u_{j}``: The lower and upper bounds of asset ``j``.
-  - ``b``: The largest magnitude of a finite bound of `wb`, and ``1`` when no bound is finite or every finite bound is zero.
+  - ``\\ell_{j}``, ``u_{j}``: The lower and upper bounds that the model holds on asset ``j``. These are the largest lower bound and the smallest upper bound of `wb` and of each block.
+  - ``b``: The largest magnitude of a finite bound of these, and ``1`` when no bound is finite or every finite bound is zero.
   - $(math_dict[:k_budget])
   - $(math_dict[:k_ceil])
 
@@ -52,6 +56,7 @@ Where:
 
   - [`mip_constraints`](@ref)
   - [`set_mip_ss_expr!`](@ref)
+  - [`mip_ss_of_bounds`](@ref)
   - [`model_scale_ceiling!`](@ref)
   - [`maximum_ratio_scale_ceiling`](@ref)
   - [`scale_ceiling`](@ref)
@@ -60,19 +65,58 @@ Where:
 function get_mip_ss(ss::Number, args...)
     return ss
 end
-function get_mip_ss(ss::Nothing, wb::WeightBounds, model::JuMP.Model,
+function get_mip_ss(::Nothing, wb::WeightBounds, model::JuMP.Model,
                     sp::AbstractMIPSpace = AssetMIPSpace())
-    finite = all(isfinite, wb.lb) && all(isfinite, wb.ub)
+    # Every block of a model of more than one block bounds the same weights, so the model
+    # holds the intersection of their bounds (#2878). A model of one block reads the bounds
+    # of the call alone, and pays for no intersection.
+    if shared_has(model, :block_wb)
+        wbs = shared_get(model, :block_wb)
+        lb = mapreduce(x -> x.lb, (a, b) -> max.(a, b), wbs; init = wb.lb)
+        ub = mapreduce(x -> x.ub, (a, b) -> min.(a, b), wbs; init = wb.ub)
+        return mip_ss_of_bounds(lb, ub, model, sp)
+    end
+    return mip_ss_of_bounds(wb.lb, wb.ub, model, sp)
+end
+"""
+    mip_ss_of_bounds(lb::VecNum, ub::VecNum, model::JuMP.Model, sp::AbstractMIPSpace) -> Number
+
+Return the default big-M constant of the space `sp` from the bounds `lb` and `ub` that the model holds on the weights.
+
+[`get_mip_ss`](@ref) gives the bounds and states the constant. It is the bound `B` of each gated term of `sp` for a number ``k``, and ``\\bar{k} \\max(1, B)`` for a variable ``k``. An infinite bound falls back to `1000 b`.
+
+# Arguments
+
+  - `lb`: The lower bound of each weight.
+  - `ub`: The upper bound of each weight.
+  - $(arg_dict[:model])
+  - `sp`: The space of the gated terms.
+
+# Returns
+
+  - `ss::Number`: The big-M constant.
+
+# Related
+
+  - [`get_mip_ss`](@ref)
+  - [`mip_bounds`](@ref)
+"""
+function mip_ss_of_bounds(lb::VecNum, ub::VecNum, model::JuMP.Model, sp::AbstractMIPSpace)
+    finite = all(isfinite, lb) && all(isfinite, ub)
     # With every bound finite, the bound of each gated term of `sp`, exact for a number `k`.
     # An infinite bound holds nothing, so the largest finite magnitude stands in for it.
     m = if finite
-        mip_bounds(sp, max.(abs.(wb.lb), abs.(wb.ub)))
+        mip_bounds(sp, max.(abs.(lb), abs.(ub)))
     else
-        abs.(filter(isfinite, vcat(wb.lb, wb.ub)))
+        abs.(filter(isfinite, vcat(lb, ub)))
     end
     B = maximum(m; init = zero(eltype(m)))
     B = ifelse(iszero(B), one(B), B)
-    M = isa(get_k(model), Number) ? B : model_scale_ceiling!(model, ss) * max(one(B), B)
+    M = if isa(get_k(model), Number)
+        B
+    else
+        model_scale_ceiling!(model, nothing) * max(one(B), B)
+    end
     return finite ? M : max(1000 * B, M)
 end
 """
@@ -80,7 +124,7 @@ end
 
 Register the big-M constant of the space `sp` as a model expression and return it.
 
-The constant belongs to the space that [`mip_ss_space`](@ref) gives, under its key `mip_key(mip_ss_space(sp), :ss)`. The first caller of a key registers the constant with [`get_mip_ss`](@ref), and every later caller of that key reads the registered expression. Each call of the asset space has its own key under its `prefix`, and a later block or a custom gate keeps its stated `ss`. The head keeps the bare key `:ss`.
+The constant belongs to the space that [`mip_ss_space`](@ref) gives, under its key `mip_key(mip_ss_space(sp), :ss)`. The first caller of a key registers the constant with [`get_mip_ss`](@ref), and every later caller of that key reads the registered expression. Each call of the asset space has its own key under its `prefix`, and a later block or a custom gate keeps its stated `ss`. The default constant of each block reads the bounds of every block, [`get_mip_ss`](@ref). The head keeps the bare key `:ss`, which the bits of the weights read too ([`mip_bit_space`](@ref)).
 
 # Arguments
 

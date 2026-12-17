@@ -1,11 +1,12 @@
 ```@meta
-Description = "Big-M constant, private API of PortfolioOptimisers.jl: get_mip_ss, set_mip_ss_expr!, BigMRows, big_m_rows!, mip_ss_space, reads_scale_ceiling, …"
+Description = "Big-M constant, private API of PortfolioOptimisers.jl: get_mip_ss, mip_ss_of_bounds, set_mip_ss_expr!, BigMRows, big_m_rows!, mip_ss_space, …"
 ```
 
 # [Big-M constant: private API](@id private-api-big-m-constant)
 
 ```@docs
 get_mip_ss
+mip_ss_of_bounds
 set_mip_ss_expr!
 BigMRows
 big_m_rows!

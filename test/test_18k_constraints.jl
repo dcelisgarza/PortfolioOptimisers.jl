@@ -2254,7 +2254,9 @@ end
 @testset "A later block reads the big-M constant of its own prefix (#2878)" begin
     # Each block registers its constant under the key of its prefix. Before, the first block
     # that registered the shared key `:ss` set the constant of every block, so a later block
-    # dropped its stated `ss`, and its default read the bounds of the head.
+    # dropped its stated `ss`. Every block bounds the same weights, so the default constant
+    # of each block, the head included, reads the intersection of the bounds of all blocks
+    # (the ruling N5 of 2026-12-17). Before, the default read the bounds of the head alone.
     pe = PortfolioOptimisers
     X = randn(StableRNG(3), 200, 6) .* 0.01 .+ 5e-4
     rd = ReturnsResult(; nx = string.("a", 1:6), X = X)
@@ -2265,15 +2267,16 @@ end
                  check_sol = (; allow_local = true, allow_almost = true))
     sb = BudgetRange(; lb = 0.0, ub = 1.0)
     # A long-short book with thresholds in both blocks, so the rows of each read a constant.
-    function two_blocks(ssh, ssb; b = 1.0)
-        opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -1.0, ub = 1.0),
+    # `bh` bounds the weights of the head, and `b` those of the later block.
+    function two_blocks(ssh, ssb; bh = 1.0, b = 1.0, obj = MinimumRisk())
+        opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -bh, ub = bh),
                             sbgt = sb, lt = Threshold(; val = 0.02),
                             st = Threshold(; val = 0.02), ss = ssh)
         set = ProgrammeAllocationSet(; slv = slv, wb = WeightBounds(; lb = -b, ub = b),
                                      sbgt = sb, lt = Threshold(; val = 0.03),
                                      st = Threshold(; val = 0.03), ss = ssb)
         set = pe.resolve_allocation_set(set, 6, false, Float64)
-        res = optimise(MeanRisk(; r = ConditionalValueatRisk(), opt = opt), rd;
+        res = optimise(MeanRisk(; r = ConditionalValueatRisk(), opt = opt, obj = obj), rd;
                        blocks = ((set, rd),))
         @test isa(res.retcode, OptimisationSuccess)
         return res.model
@@ -2286,16 +2289,59 @@ end
     m = two_blocks(nothing, 7.0)
     @test m[:ss] == 1.0
     @test m[:blk_2_ss] == 7.0
-    @test all(==(1.0), row_ss(m, :w_mip_lt))
-    @test all(==(7.0), row_ss(m, :blk_2_w_mip_lt))
-    @test all(==(7.0), row_ss(m, :blk_2_w_mip_st))
-    # The default of the later block reads its own bounds, and the stated constant of the
-    # head stays with the head.
+    @test all(x -> isapprox(x, 1.0; rtol = 1e-10), row_ss(m, :w_mip_lt))
+    @test all(x -> isapprox(x, 7.0; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
+    @test all(x -> isapprox(x, 7.0; rtol = 1e-10), row_ss(m, :blk_2_w_mip_st))
+    # The stated constant of the head stays with the head, and the default of the later
+    # block reads the tighter bounds of the two blocks, its own here.
     m = two_blocks(10.0, nothing; b = 0.5)
     @test m[:ss] == 10.0
-    @test m[:blk_2_ss] == 0.5
-    @test all(==(10.0), row_ss(m, :w_mip_st))
-    @test all(==(0.5), row_ss(m, :blk_2_w_mip_lt))
+    @test m[:blk_2_ss] ≈ 0.5
+    @test all(x -> isapprox(x, 10.0; rtol = 1e-10), row_ss(m, :w_mip_st))
+    @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
+    # A number `k`. The head is tighter: the later block reads the bounds of the head.
+    m = two_blocks(nothing, nothing; bh = 0.5, b = 1.0)
+    @test m[:ss] ≈ 0.5
+    @test m[:blk_2_ss] ≈ 0.5
+    @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
+    # The later block is tighter: the head reads the bounds of the later block.
+    m = two_blocks(nothing, nothing; bh = 1.0, b = 0.5)
+    @test m[:ss] ≈ 0.5
+    @test m[:blk_2_ss] ≈ 0.5
+    @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :w_mip_lt))
+    # A stated constant of one block holds for that block alone.
+    m = two_blocks(nothing, 7.0; bh = 1.0, b = 0.5)
+    @test m[:ss] ≈ 0.5
+    @test m[:blk_2_ss] == 7.0
+    # A variable `k`. The rows of each block wait for the ceiling of `k`, and the default
+    # constant is the ceiling times the largest bound of the intersection, when it is above
+    # one.
+    mr = MaximumRatio()
+    m = two_blocks(nothing, 7.0; obj = mr)
+    @test m[:blk_2_ss] == 7.0
+    @test value(m[:ss]) ≈ m[:k_ceil]
+    m = two_blocks(nothing, nothing; obj = mr)
+    @test value(m[:blk_2_ss]) ≈ m[:k_ceil]
+    m = two_blocks(1e3, nothing; obj = mr)
+    @test m[:ss] == 1e3
+    @test haskey(m, :k_ceil)
+    @test value(m[:blk_2_ss]) ≈ m[:k_ceil]
+    m = two_blocks(nothing, nothing; bh = 2.0, b = 1.5, obj = mr)
+    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
+    @test value(m[:blk_2_ss]) ≈ 1.5 * m[:k_ceil]
+    m = two_blocks(nothing, nothing; bh = 1.5, b = 2.0, obj = mr)
+    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
+    @test value(m[:blk_2_ss]) ≈ 1.5 * m[:k_ceil]
+    m = two_blocks(nothing, 7.0; bh = 2.0, b = 1.5, obj = mr)
+    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
+    @test m[:blk_2_ss] == 7.0
+    # A model of two blocks registers the bounds of both, and a model of one block none.
+    @test length(m[:block_wb]) == 2
+    opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -0.5, ub = 0.5),
+                        sbgt = sb, lt = Threshold(; val = 0.02))
+    res = optimise(MeanRisk(; r = ConditionalValueatRisk(), opt = opt), rd)
+    @test !haskey(res.model, :block_wb)
+    @test res.model[:ss] ≈ 0.5
 end
 
 @testset "The action on a failed certificate of the ceiling of the scale (#2850)" begin

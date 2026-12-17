@@ -33,6 +33,11 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # gives, and the rows that read the constant, which wait
                                   # for it (`big_m_rows!`, `set_big_m_rows!`).
                                   :k_ceil, :big_m_rows,
+                                  # The weight bounds of each block of a head of more than
+                                  # one block. Each block bounds the weights of the head,
+                                  # so the default big-M constant of each block reads them
+                                  # all (`get_mip_ss`).
+                                  :block_wb,
                                   # The binaries and the gates of every call of
                                   # `declare_mip_gate!`, which the check of a Gate Leak
                                   # reads after the solve.

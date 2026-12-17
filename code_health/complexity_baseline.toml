@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "11a4ca052"
+commit = "4e7600648"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -405,7 +405,7 @@ commit = "11a4ca052"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { cyc = 5, cog = 7, arg = 5, macros = [] }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { cyc = 6, cog = 5, arg = 13, macros = ["@forward_properties"] }
-"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { cyc = 5, cog = 4, arg = 9, macros = [] }
+"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { cyc = 6, cog = 5, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@forward_properties", "@pipe_delegates", "@pipe_route_sigma_ucs", "@propagatable"] }
 "src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl" = { cyc = 4, cog = 4, arg = 9, macros = ["@forward_properties", "@pipe_delegates", "@pipe_route_sigma_ucs", "@propagatable"] }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl" = { cyc = 12, cog = 12, arg = 16, macros = ["@forward_properties", "@propagatable"] }

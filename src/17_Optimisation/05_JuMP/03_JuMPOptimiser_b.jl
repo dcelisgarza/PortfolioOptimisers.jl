@@ -423,7 +423,11 @@ first, and the keyword `blocks` gives the others, as the head gave them to
 [`resolve_jump_optimiser`](@ref). Each block after the first takes its own namespace, and its
 owner is its [`ProgrammeAllocationSet`](@ref), see [`later_constraint_blocks`](@ref).
 
- 0. Each block after the first marks `sdp_phylogeny` on the weights of the head when its
+ 0. A model of more than one block registers the weight bounds of each block under
+    `:block_wb`. Every block bounds the same weights, so the default big-M constant of each
+    block reads the intersection of those bounds, [`get_mip_ss`](@ref). The head registers
+    its constant in phase 1 of its own block, so the entry comes first.
+    Each block after the first marks `sdp_phylogeny` on the weights of the head when its
     phylogeny `plr` holds a semidefinite phylogeny, [`mark_sdp_phylogeny!`](@ref). The mark
     comes before phase 1 of the head, because a tracking error of the head builds a variance
     in that phase. A dependent [`Variance`](@ref) tracking error then takes the semidefinite
@@ -506,6 +510,12 @@ function assemble_jump_model!(model::JuMP.Model, optimiser::JuMPOptimisationEsti
     # Each block after the first comes with the set that owns it and its own namespace
     # (ADR 0237).
     later = later_constraint_blocks(blocks, attrs)
+    wbs = (cbr.wb, map(x -> x[2].wb, later)...)
+    # Every block bounds the same weights, so the default big-M constant of each block reads
+    # the bounds of all of them (#2878). The head registers its constant in its phase 1.
+    if !(isempty(later))
+        shared_set!(model, :block_wb, wbs)
+    end
     # A later block holds the weights of the head, so it marks its semidefinite phylogeny on
     # them before phase 1 of the head, whose tracking errors build a variance too (#2126).
     for (_, cbri, _) in later
@@ -539,8 +549,7 @@ function assemble_jump_model!(model::JuMP.Model, optimiser::JuMPOptimisationEsti
         add_custom_objective_term!(model, obj, cbri.cobj, set, cbri)
     end
     # After every row of every block, so the presolve of a held contract reads each one.
-    set_held_side_constraints!(model, opt.slv, (cbr.wb, map(x -> x[2].wb, later)...),
-                               decomposition_contract(model))
+    set_held_side_constraints!(model, opt.slv, wbs, decomposition_contract(model))
     assert_frontier_sweep_cap(model)
     assert_frontier_sweep_owner(model, optimiser)
     return nothing

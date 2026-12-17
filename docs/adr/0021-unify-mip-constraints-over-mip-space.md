@@ -221,3 +221,19 @@ belong to their owner (`mip_bit_space`), so the gate rows that define them read 
 owner, which the call that declares the bits registers. `:ss` leaves `SHARED_STATE`: no nested
 risk build reads it. A model of one block and no custom gate builds the same rows, under the same
 key.
+
+The default constant of each block, the head included, reads the bounds of every block, as the
+maintainer ruled on 2026-12-17 (N5 of the merge queue #2780). The amendment of 2026-11-24 defines
+the constant as the bound that the model holds on each gated term. Every block bounds the same
+weights, so the model holds the largest lower bound and the smallest upper bound of each weight over
+the blocks. Two other forms were refused: the bounds of the block alone, which is looser when the
+head is tighter, and the intersection with the head for a later block alone, which is looser when
+another later block is tighter. `assemble_jump_model!` knows every block before the head builds its
+own, so a model of more than one block registers the bounds of its blocks under `:block_wb` first,
+and `get_mip_ss` intersects them with the bounds of the call. Under a number `k` the head registers
+its constant in its own phase 1, before a later block adds its bounds, so the constant could not
+wait for the bounds of each block as the ceiling `k_ceil` waits for the rows (#2850). A model of
+one block registers nothing and computes no intersection: its weights and its allocations are the
+same as before, bit for bit and byte for byte. The constant of the head now moves on a model whose
+later block has tighter bounds, so the migration guide names it. A stated `ss` holds for its block
+alone.
