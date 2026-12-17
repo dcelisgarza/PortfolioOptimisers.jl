@@ -696,7 +696,8 @@ A frontier gives one return code for each point, and the function returns the en
   - [`scale_ceiling_certificate!`](@ref)
 """
 function scale_ceiling_entry(retcode::OptimisationSuccess)
-    entry = get(retcode.res, :scale_ceiling, nothing)
+    # `check_scale_ceiling!` writes the entry as a `NamedTuple`.
+    entry = get(retcode.res, :scale_ceiling, nothing)::Option{<:NamedTuple}
     # An unchecked ceiling holds no factor, so no solve raises it.
     return isnothing(entry) || !haskey(entry, :factor) ? nothing : entry
 end
