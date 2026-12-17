@@ -266,6 +266,33 @@ end
             @test all(length(a) == 3 for a in sup.asset_idx)
         end
         @test PO.get_window_size(FractionOf(1 // 2), rd6, tu) == 40
+        #=
+        A window size estimator receives the mode of its owner, as a subset size estimator
+        does, and a plain function takes the data alone (review of #2893). `rd101` has 101
+        rows, so half of them is 50.5.
+        =#
+        @eval struct HalfWindow2893 <: PortfolioOptimisers.WindowSizeEstimator end
+        @eval (::HalfWindow2893)(rd, r::RoundingMode) = round(Int, size(rd.X, 1) / 2, r)
+        @eval struct HalfSubset2893 <: PortfolioOptimisers.SubsetSizeEstimator end
+        @eval (::HalfSubset2893)(rd, r::RoundingMode) = round(Int, size(rd.X, 2) / 2, r)
+        @test PO.get_window_size(HalfWindow2893(), rd101, tu) == 51
+        @test PO.get_window_size(HalfWindow2893(), rd101, RoundDown) == 50
+        @test PO.get_window_size(pr -> 30, rd6, RoundDown) == 30
+        @test_throws ArgumentError PO.get_window_size(pr -> 81, rd6, tu)
+        @test_throws DomainError PO.get_window_size(pr -> 1, rd6, tu)
+        @test PO.get_subset_size(HalfSubset2893(), pr5, tu) == 3
+        @test PO.get_subset_size(HalfSubset2893(), pr5, RoundDown) == 2
+        @test_throws ArgumentError PO.get_subset_size(pr -> 7, pr6, tu)
+        @test_throws DomainError PO.get_subset_size(pr -> 0, pr6, tu)
+        let rd5 = ReturnsResult(; nx = rd.nx[1:5], X = X[:, 1:5]),
+            kw = (; subset_size = HalfSubset2893(), n_subsets = 2, seed = 3)
+
+            sdn = split(MultipleRandomised(IndexWalkForward(10, 5); rounding = RoundDown,
+                                           kw...), rd5)
+            sup = split(MultipleRandomised(IndexWalkForward(10, 5); kw...), rd5)
+            @test all(length(a) == 2 for a in sdn.asset_idx)
+            @test all(length(a) == 3 for a in sup.asset_idx)
+        end
         # Issue #2013: the plain form is read by its type, and the wrapper keeps its own.
         @test MultipleRandomised(wf; subset_size = 2, window_size = 30).window_size ===
               CountOf(30)

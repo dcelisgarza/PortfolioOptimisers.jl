@@ -433,7 +433,7 @@ $(val_dict[:count_fraction_grid])
     """
     seed
     """
-    $(field_dict[:rounding]) Only a [`FractionOf`](@ref) in `subset_size` reads it.
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `subset_size` reads it, and a [`SubsetSizeEstimator`](@ref) in `subset_size`, such as [`PowerSubsetSize`](@ref), receives it.
     """
     rounding
     """

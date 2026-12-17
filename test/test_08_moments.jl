@@ -2458,6 +2458,20 @@
                                Th) == floor(Int, khg)
         @test PO.calc_num_bins(HacineGharbiRavier(; rounding = RoundUp), xh, yh, 1, 2,
                                Th) == ceil(Int, khg)
+        #=
+        A range of less than one width is one bin under `RoundDown` too. The range of `xz`
+        over its Freedman-Diaconis width is `cbrt(4) / 2`, below one, and over its Scott
+        width it is below one too. The mutual information then reads one bin, and raised
+        on an empty range before (review of #2893).
+        =#
+        xz = [0.0, 0.0, 1.0, 1.0]
+        @test 1 / PO.bin_width(FreedmanDiaconis(), xz) < 1
+        @test 1 / PO.bin_width(Scott(), xz) < 1
+        @test PO.calc_num_bins(FreedmanDiaconis(; rounding = RoundDown), xz, xz, 1, 1) == 1
+        @test PO.calc_num_bins(Scott(; rounding = RoundDown), xz, xz, 1, 1) == 1
+        Xz = [xz [1.0, 0.5, 0.2, 0.9]]
+        @test size(PO.mutual_info(Xz, FreedmanDiaconis(; rounding = RoundDown))) == (2, 2)
+        @test size(PO.mutual_info(Xz, Scott(; rounding = RoundDown))) == (2, 2)
         @test 11 isa PO.Int_Bin
         @test HacineGharbiRavier() isa PO.Int_Bin
         #=

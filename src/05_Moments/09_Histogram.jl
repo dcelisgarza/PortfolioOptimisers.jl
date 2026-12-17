@@ -592,7 +592,7 @@ The [`BinWidthBins`](@ref) method turns a bin width into a bin count.
 
  1. Read the range of `xj` into `rxj`, and divide it by [`bin_width`](@ref) of `xj` and `w`. The result is `k1`. A constant `xj` has a zero range and a zero width, and their quotient is `NaN`, so `k1` is one bin.
  2. When `j` and `i` differ, repeat step 1 for `xi` to get `k2`, and select the larger of `k1` and `k2`. The joint histogram is square, so one count is for both axes, and the larger of the two keeps the finer resolution. When `j` and `i` are equal, the pair is a variable against itself, so select `k1` and do not read `xi`.
- 3. Round the selected value to an integer by [`bin_rounding`](@ref) of `bins`, and return it. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up.
+ 3. Round the selected value to an integer by [`bin_rounding`](@ref) of `bins`, and return it, at least one. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up. A range of less than one width is one bin, also under `RoundDown`.
 
 The [`HacineGharbiRavier`](@ref) method reads the pair instead of a width.
 
@@ -636,14 +636,17 @@ function calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i
     xjl, xju = extrema(xj)
     rxj = xju - xjl
     k1 = iszero(rxj) ? one(rxj) : rxj / bin_width(bins, xj, wa...)
-    return round(Int,
-                 if j != i
-                     xil, xiu = extrema(xi)
-                     rxi = xiu - xil
-                     max(k1, iszero(rxi) ? one(rxi) : rxi / bin_width(bins, xi, wa...))
-                 else
-                     k1
-                 end, bin_rounding(bins))
+    # A range of less than one width rounds to zero bins under `RoundDown`, and a histogram
+    # holds at least one bin.
+    return max(1,
+               round(Int,
+                     if j != i
+                         xil, xiu = extrema(xi)
+                         rxi = xiu - xil
+                         max(k1, iszero(rxi) ? one(rxi) : rxi / bin_width(bins, xi, wa...))
+                     else
+                         k1
+                     end, bin_rounding(bins)))
 end
 function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
                        i::Integer, T::Number,
