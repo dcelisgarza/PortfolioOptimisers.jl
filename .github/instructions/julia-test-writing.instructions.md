@@ -37,8 +37,9 @@ applyTo: "test/test_*.jl"
 
 Machines differ in the last bits of a floating-point result: the BLAS, the CPU and the order of a
 sum can each change them. A test that reads those bits fails on one machine and passes on another.
-The maintainer ruled (2026-12-17, #2898): "small differences from machine to machine are expected,
-you can use reasonable tolerances".
+The maintainer ruled (2026-12-17, #2898): "you dont have to be so strict with the tests,
+small differences from differences and environments from machine to machine are expected, you can use
+reasonable tolerances".
 
 - **Compare with `≈`, not with `==`.** Give `rtol`, and give `atol` too when a cell can be near
   zero. Size each from the spread that you measure over the machines and the seeds that you can
