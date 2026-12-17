@@ -2622,7 +2622,7 @@ end
 struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
 # A delay estimator that rounds half the rows by the mode of the decay (#2876).
 struct HalfDelay2876 <: PO.GerberIQEpsilonEstimator end
-function PO.gerber_iq_eps(::HalfDelay2876, X::AbstractMatrix, r::RoundingMode)
+function PO.gerber_iq_eps(::HalfDelay2876, X::PO.MatNum, r::RoundingMode)
     return round(Int, size(X, 1) / 2 - 0.5, r)
 end
 

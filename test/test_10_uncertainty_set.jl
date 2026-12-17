@@ -94,17 +94,20 @@ end
             @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.5), 10, RoundDown) == 2
             @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10, RoundUp) == 4
             @test PortfolioOptimisers.l1_active_pairs(CountOf(7), 10, RoundUp) == 3
-            let mus = collect(range(0.01, 0.1; length = 5)), sds = fill(0.2, 5)
-                fd(r) = ActiveAssetsUncertaintyAlgorithm(; active = FractionOf(0.5),
-                                                         rounding = r)
+            # The calibration reads the field. The ladder takes the characteristic in
+            # descending order, with no tie.
+            let mus = [0.1, 0.08, 0.05, 0.03, 0.01], sds = fill(0.2, 5)
+                fd(f, r) = ActiveAssetsUncertaintyAlgorithm(; active = FractionOf(f),
+                                                            rounding = r)
+                cnt(k) = ActiveAssetsUncertaintyAlgorithm(; active = CountOf(k))
                 eps_of(m, paired) = PortfolioOptimisers.l1_resolve_eps(m, mus, sds, paired)
-                @test eps_of(fd(RoundDown), false) ==
-                      eps_of(ActiveAssetsUncertaintyAlgorithm(; active = CountOf(2)), false)
-                @test eps_of(fd(RoundNearestTiesUp), false) ==
-                      eps_of(ActiveAssetsUncertaintyAlgorithm(; active = CountOf(3)), false)
-                @test eps_of(fd(RoundDown), false) != eps_of(fd(RoundNearestTiesUp), false)
-                @test eps_of(fd(RoundUp), true) ==
-                      eps_of(ActiveAssetsUncertaintyAlgorithm(; active = CountOf(4)), true)
+                @test eps_of(fd(0.5, RoundDown), false) == eps_of(cnt(2), false)
+                @test eps_of(fd(0.5, RoundNearestTiesUp), false) == eps_of(cnt(3), false)
+                @test eps_of(fd(0.5, RoundDown), false) !=
+                      eps_of(fd(0.5, RoundNearestTiesUp), false)
+                # `0.6 * 5 / 2 = 1.5` pairs.
+                @test eps_of(fd(0.6, RoundDown), true) == eps_of(cnt(2), true)
+                @test eps_of(fd(0.6, RoundNearestTiesUp), true) == eps_of(cnt(4), true)
             end
             # alg must be one of the two L1 shapes.
             @test_throws ArgumentError CharacteristicUncertaintySet(;
