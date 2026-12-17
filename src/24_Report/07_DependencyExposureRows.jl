@@ -383,13 +383,11 @@ function exposure_result(de::DependencyExposure, blocks::AbstractVector,
     snaps, ridx, first_keys = exposure_snapshots(blocks)
     exposure_unplaced_rows!(de, ridx, labels, first_keys, gname)
     known = unique(String[n for s in snaps for n in first(s).nodes])
-    nodes = exposure_nodes(de.nodes, known, length(ridx))
+    nodes0 = exposure_nodes(de.nodes, known, length(ridx))
     lost = [exposure_unplaced_assets(de, W, nx, ridx, labels, snaps[p], p, gname)
             for p in eachindex(snaps)]
-    none = any(lost) ? length(nodes) + 1 : 0
-    if none > 0
-        nodes = [nodes; exposure_none_label(nodes)]
-    end
+    none = any(lost) ? length(nodes0) + 1 : 0
+    nodes = iszero(none) ? nodes0 : [nodes0; exposure_none_label(nodes0)]
     R = [snapshot_reach(de.reach, de.dir, snaps[p], nx, nodes, none,
                         exposure_held(W, ridx, p)) for p in eachindex(snaps)]
     T = mapreduce(r -> promote_type(eltype(r[2]), eltype(r[3])), promote_type, R;

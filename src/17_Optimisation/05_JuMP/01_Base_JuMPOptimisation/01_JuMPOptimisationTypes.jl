@@ -261,7 +261,7 @@ To add a constraint, subtype `CustomJuMPConstraint` with the parameters of the c
 
 ## `add_custom_constraint!`
 
-  - `add_custom_constraint!(model::JuMP.Model, ccnt::MyConstraint, optimiser, attrs) -> Nothing`: Add the constraint to `model`. The verb has no fallback for a subtype, so a subtype with no method of its own raises. Multiply the constraint by [`get_constraint_scale`](@ref). Multiply a constant bound by [`get_k`](@ref), the homogenisation variable, so that the bound holds on the reported weights under a ratio objective.
+  - `add_custom_constraint!(model::JuMP.Model, ccnt::MyConstraint, optimiser, attrs) -> Nothing`: Add the constraint to `model`. The verb has no fallback for a subtype, so a subtype with no method of its own raises. Multiply the constraint by [`get_constraint_scale`](@ref). Under a ratio objective, write the row on the scaled weights `y = get_w(model)` so that it holds on the reported weights. See the rule below.
 
 ### Arguments
 
@@ -273,6 +273,24 @@ To add a constraint, subtype `CustomJuMPConstraint` with the parameters of the c
 ### Returns
 
   - `nothing`.
+
+## A row under a variable `k`
+
+Under a ratio objective the model solves for the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}``. [`get_w`](@ref) returns ``\\boldsymbol{y}``, and [`get_k`](@ref) returns the variable `k`.
+
+Write the row in conic form, then multiply the constant part of each cone argument by `get_k(model)`. The row then has degree one in ``(\\boldsymbol{y}, k)``, and it holds on the reported weights ``\\boldsymbol{w} = \\boldsymbol{y} / k``.
+
+An affine row ``\\boldsymbol{a}^\\intercal \\boldsymbol{w} \\leq c`` is ``\\boldsymbol{a}^\\intercal \\boldsymbol{y} \\leq c\\, k``. A row ``\\lVert \\boldsymbol{w} \\rVert_2^2 \\leq c`` is the cone `[sqrt(c) * k; y] in SecondOrderCone()`. Do not write ``\\lVert \\boldsymbol{y} \\rVert_2^2 \\leq c\\, k``, which states ``\\lVert \\boldsymbol{w} \\rVert_2^2 \\leq c / k``.
+
+## A binary, a variable bound and an integer variable
+
+A binary that gates a scaled row under a variable `k` needs the gate ``g = b\\, k``. Do not write `b * get_k(model)`. It is bilinear, and a conic mixed-integer solver refuses it. Do not write a bare `M * b`. It is wrong whenever `k` is not one.
+
+Call [`declare_mip_gate!`](@ref) with an [`AssetMIPSpace`](@ref) of your own prefix and your own key names. Then they do not collide with the keys of the library. Pass the big-M constant of the block, `attrs.cbr.ss`, so that a stated `ss` reaches the gate. Its default `nothing` takes the default constant, which under a variable `k` reads the ceiling of `k` after the last row of the model. It returns `(z, g)`, where `g` is `z` when `k` is the number `1`. Write the gated rows on `g`, for example `y[i] <= u * g[i]`, and count the binaries with `z`.
+
+Pass the largest coefficient of your rows on the gate, here `u`, as the last argument `s`. The check of a Gate Leak scales the gate by it, so its tolerance is the largest term that your row lets leak ([`GateLeakAction`](@ref)).
+
+A bound of a JuMP variable that the constraint creates bounds the scaled variable and cannot take `k`. An example is `@variable(model, 0 <= t[1:N] <= 0.05)`. Write the bound as a row, `t .<= 0.05 * get_k(model)`. An integer variable, such as a lot count, cannot be scaled by a variable `k`, because the row needs ``n\\, k``. The library does not refuse such a variable. The user decides whether the constraint on the scaled variable is what they mean under a ratio objective.
 
 # Related
 
@@ -320,7 +338,7 @@ To add a penalty or a reward, subtype `CustomJuMPObjective` with the parameters 
 
 ## `add_custom_objective_term!`
 
-  - `add_custom_objective_term!(model::JuMP.Model, obj, cobj::MyObjective, optimiser, attrs) -> Nothing`: Add the term to the objective of `model`. The verb has no fallback for a subtype, so a subtype with no method of its own raises. Add the term through [`add_to_objective_penalty!`](@ref), and do not write the objective expression. The model adds the accumulated penalty with the sign that the sense of the objective needs, so a positive term always makes the objective worse, and a reward is a negative term. A term that is not homogeneous of degree one in the weights multiplies its constants by [`get_k`](@ref).
+  - `add_custom_objective_term!(model::JuMP.Model, obj, cobj::MyObjective, optimiser, attrs) -> Nothing`: Add the term to the objective of `model`. The verb has no fallback for a subtype, so a subtype with no method of its own raises. Add the term through [`add_to_objective_penalty!`](@ref), and do not write the objective expression. The model adds the accumulated penalty with the sign that the sense of the objective needs, so a positive term always makes the objective worse, and a reward is a negative term. Under a ratio objective, write the term as a perspective of the scaled weights `y = get_w(model)`, with [`effective_k`](@ref). See the rule below.
 
 ### Arguments
 
@@ -333,6 +351,14 @@ To add a penalty or a reward, subtype `CustomJuMPObjective` with the parameters 
 ### Returns
 
   - `nothing`.
+
+## A term under a variable `k`
+
+Write the term as the perspective ``k f(\\boldsymbol{y} / k)`` of ``f(\\boldsymbol{w})``. The model solves for the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}``, which [`get_w`](@ref) returns.
+
+A constant ``c`` becomes ``c\\, k_e``. An affine term needs nothing. The term ``\\lVert \\boldsymbol{w} \\rVert_2^2`` becomes ``\\lVert \\boldsymbol{y} \\rVert_2^2 / k_e``, where ``k_e`` is [`effective_k`](@ref).
+
+Read `effective_k` in a term and [`get_k`](@ref) in a constraint, because [`RiskBudgeting`](@ref) gives a term the number `1` and a constraint the variable. State ``\\lVert \\boldsymbol{y} \\rVert_2^2 / k_e`` as a rotated second-order cone, as the built-in L2 penalty does. Write the bound of an auxiliary variable of the term as a row. An integer variable cannot take a variable `k`.
 
 # Related
 
@@ -409,7 +435,11 @@ Implement this verb for a subtype of [`CustomJuMPObjective`](@ref) to price a pr
 
 `add_to_objective_penalty!` changes an affine accumulator into a quadratic one when a term needs it, so a quadratic term is valid on every configuration.
 
-A term that is not homogeneous of degree one in `w` multiplies each constant by [`get_k`](@ref), because a ratio objective solves for the weights in a rescaled space.
+A term is the perspective ``k_e f(\\boldsymbol{y} / k_e)`` of ``f(\\boldsymbol{w})``. A ratio objective solves for the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}``, which [`get_w`](@ref) returns.
+
+A constant ``c`` becomes ``c\\, k_e``. An affine term needs nothing. The term ``\\lVert \\boldsymbol{w} \\rVert_2^2`` becomes ``\\lVert \\boldsymbol{y} \\rVert_2^2 / k_e``. Here ``k_e`` is [`effective_k`](@ref): the variable `k` under [`MaximumRatio`](@ref), and the number `1` under [`RiskBudgeting`](@ref). Read `effective_k` in a term and [`get_k`](@ref) in a constraint.
+
+A variable that the term creates cannot carry a bound of its own under a variable `k`, because the bound limits the scaled variable. Write the bound as a row, `t <= c * get_k(model)`. An integer variable cannot be scaled by a variable `k`.
 
 `nothing`, the value when no custom term is configured, is the only no-op.
 
@@ -480,7 +510,13 @@ end
 
 Add a custom constraint to the JuMP model.
 
-Implement this verb for a subtype of [`CustomJuMPConstraint`](@ref) to impose a preference that the library does not name. Multiply the constraint by [`get_constraint_scale`](@ref). Multiply a constant bound by [`get_k`](@ref), the homogenisation variable, so that the bound holds on the reported weights under a ratio objective.
+Implement this verb for a subtype of [`CustomJuMPConstraint`](@ref) to impose a preference that the library does not name. Multiply the constraint by [`get_constraint_scale`](@ref). Under a ratio objective the model solves for the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}``. [`get_w`](@ref) returns ``\\boldsymbol{y}``, and [`get_k`](@ref) returns the variable `k`.
+
+Write the row in conic form, then multiply the constant part of each cone argument by `get_k(model)`. The row then has degree one in ``(\\boldsymbol{y}, k)``, and it holds on the reported weights ``\\boldsymbol{w} = \\boldsymbol{y} / k``.
+
+An affine row ``\\boldsymbol{a}^\\intercal \\boldsymbol{w} \\leq c`` is ``\\boldsymbol{a}^\\intercal \\boldsymbol{y} \\leq c\\, k``. A row ``\\lVert \\boldsymbol{w} \\rVert_2^2 \\leq c`` is the cone `[sqrt(c) * k; y] in SecondOrderCone()`. Do not write ``\\lVert \\boldsymbol{y} \\rVert_2^2 \\leq c\\, k``, which states ``\\lVert \\boldsymbol{w} \\rVert_2^2 \\leq c / k``.
+
+A binary that gates a scaled row needs the gate ``g = b\\, k`` that [`declare_mip_gate!`](@ref) returns, and not `b * get_k(model)`. A bound of a variable that the constraint creates is a row, `t .<= c * get_k(model)`. An integer variable cannot take a variable `k`. See [`CustomJuMPConstraint`](@ref).
 
 `nothing`, the value when no custom constraint is configured, is the only no-op.
 
@@ -515,7 +551,7 @@ function add_custom_constraint!(::JuMP.Model, ccnt::CustomJuMPConstraint, ::Any,
 
                                    PortfolioOptimisers.add_custom_constraint!(model::JuMP.Model, ccnt::$(nameof(typeof(ccnt))), optimiser, attrs)
 
-                               Scale the constraint by `get_constraint_scale(model)` and multiply any constant bound by `get_k(model)`, the homogenisation variable, so that the bound holds against the unrescaled weights under a ratio objective."""))
+                               Scale the constraint by `get_constraint_scale(model)`. Write the row in conic form, and multiply the constant part of each cone argument by `get_k(model)`, the homogenisation variable. The row then has degree one in the scaled weights and holds on the reported weights under a ratio objective (`a'y <= b * k`, and `[sqrt(c) * k; y] in SecondOrderCone()` for `norm(w)^2 <= c`)."""))
 end
 """
     add_custom_constraint!(model::JuMP.Model, ccnts::VecJuMPConstr, optimiser, attrs)
@@ -607,37 +643,31 @@ The inputs of the ceiling ``\\bar{k}`` of the variable ``k`` of a head.
 
 The default big-M constant of the mixed-integer rows reads the ceiling.
 
-A head whose ``k`` is a variable passes it to the mixed-integer builders. It takes the place of a big-M constant that the caller did not state. The ceiling costs a pass over the assets, and for a ratio a sort of the returns. Only [`get_mip_ss`](@ref) reads it, and only for a gate of a model with a variable ``k``. [`model_scale_ceiling!`](@ref) computes it there, once for each model, with [`scale_ceiling`](@ref). A model with no gate, or with a stated constant, does not compute it.
+A head whose ``k`` is a variable passes it to [`set_big_m_rows!`](@ref) after its last row. The ceiling reads the rows of the model. A gate of a model with a variable ``k`` and no stated big-M constant keeps its big-M rows until then, [`big_m_rows!`](@ref).
+
+The ceiling costs a pass over the assets and a sort of the returns. A ratio in its return form also solves the linear rows twice. [`model_scale_ceiling!`](@ref) computes it once for each model, with [`scale_ceiling`](@ref), whose method the type of `head` picks. A model with no gate, or with a stated constant, does not compute it.
 
 # Fields
 
   - `head`: The head whose ``k`` is a variable: a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref) under [`MaximumRatio`](@ref), or a [`RiskBudgeting`](@ref).
   - `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the head.
   - `rbr`: The resolved budget of a [`RiskBudgeting`](@ref), from [`set_risk_budgeting_constraints!`](@ref), or `nothing`.
+  - `fac`: The factor of the ceiling, of the element type of the returns of the prior. It is `one` of that type, except in a solve again of [`RaiseScaleCeiling`](@ref), which raises the ceiling of an estimate whose certificate failed.
 
 # Related
 
   - [`scale_ceiling`](@ref)
   - [`model_scale_ceiling!`](@ref)
+  - [`set_big_m_rows!`](@ref)
   - [`get_mip_ss`](@ref)
-  - [`Num_SCeil`](@ref)
+  - [`scale_ceiling_solve`](@ref)
 """
 @concrete struct ScaleCeiling <: AbstractResult
     head
     attrs
     rbr
+    fac
 end
-"""
-    const Num_SCeil = Union{Number, ScaleCeiling}
-
-Alias for the big-M slot `ss` of a mixed-integer builder: a constant, or the inputs of the ceiling of a variable ``k``.
-
-# Related
-
-  - [`ScaleCeiling`](@ref)
-  - [`get_mip_ss`](@ref)
-"""
-const Num_SCeil = Union{Number, ScaleCeiling}
 
 export JuMPOptimisationSolution, JuMPOptimisationResult
 public CustomJuMPObjective, CustomJuMPConstraint, VecJuMPObj, VecJuMPConstr,

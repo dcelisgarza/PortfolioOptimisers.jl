@@ -775,6 +775,8 @@ Where:
   - $(math_dict[:f_o_fee])
   - $(math_dict[:k_budget])
 
+Each fee raises the scale of the gates that it reads to its fee, for the check of a Gate Leak ([`raise_long_scale!`](@ref)).
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -812,24 +814,29 @@ function set_fixed_fees!(model::JuMP.Model, sp::AbstractMIPSpace, ind::HeldIndic
         ffl = model[mip_key(sp, :ffl)] = JuMP.@expression(model,
                                                           dot_scalar(fv, view(g, il)))
         add_to_one_time_fees!(model, ffl)
+        raise_long_scale!(model, ind, fv, 0, il)
     end
     if ffs_flag && !isempty(is)
         fv = nothing_scalar_array_view(ffs, is)
         ffs = model[mip_key(sp, :ffs)] = JuMP.@expression(model,
                                                           dot_scalar(fv, view(g, is)))
         add_to_one_time_fees!(model, ffs)
+        raise_short_scale!(model, ind, fv, 0, is)
     end
     return nothing
 end
 function set_fixed_fees!(model::JuMP.Model, sp::AbstractMIPSpace, ind::LongShortIndicators,
                          ffl::Option{<:Num_VecNum}, ffs::Option{<:Num_VecNum},
                          ffl_flag::Bool, ffs_flag::Bool)
-    if ffl_flag
+    # A flag holds only with a fee. The check of `nothing` narrows the type of the fee.
+    if ffl_flag && !isnothing(ffl)
+        raise_long_scale!(model, ind, ffl, 0)
         ffl = model[mip_key(sp, :ffl)] = JuMP.@expression(model,
                                                           dot_scalar(ffl, long_gate(ind)))
         add_to_one_time_fees!(model, ffl)
     end
-    if ffs_flag
+    if ffs_flag && !isnothing(ffs)
+        raise_short_scale!(model, ind, ffs, 0)
         ffs = model[mip_key(sp, :ffs)] = JuMP.@expression(model,
                                                           dot_scalar(ffs, short_gate(ind)))
         add_to_one_time_fees!(model, ffs)

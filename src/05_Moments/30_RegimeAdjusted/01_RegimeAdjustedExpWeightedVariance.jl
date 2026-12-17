@@ -1232,10 +1232,11 @@ function regime_bias_table(method::Union{RegimeAdjustedMethod, RegimeTermMoments
     s = exp.(range(-60 * one(h), 50 * one(h); step = h))
     lG = zero(s)
     G = similar(s)
-    lam = one(decay)
+    # The weight of the newest count is `decay^(k - 1)`, computed for each `k`, so the closure
+    # reassigns no captured variable and nothing is boxed (#2871).
     return map(1:K) do k
+        lam = decay^(k - 1)
         lG .-= log1p.(lam .* s) ./ 2
-        lam *= decay
         G .= exp.(lG)
         return regime_bias_factor(method, s, G,
                                   (one(decay) - decay) / (one(decay) - decay^k), h)

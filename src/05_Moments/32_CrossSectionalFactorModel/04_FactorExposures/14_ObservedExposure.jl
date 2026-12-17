@@ -668,12 +668,12 @@ function cross_sectional_observed(obs::AbstractVector{<:Pair}, rd::ReturnsResult
     # The members that can read returns read the returns net of the members that read none,
     # so a Descriptor of the returns measures the local move of an asset, and no member reads
     # net returns that its own factor enters.
-    Xn = nothing
-    rdn = rd
-    if !isempty(i1) && !isempty(i2)
-        Xn = cross_sectional_local_returns(nothing, cross_sectional_observed_stack(m1, rd),
+    Xn, rdn = if !isempty(i1) && !isempty(i2)
+        Xl = cross_sectional_local_returns(nothing, cross_sectional_observed_stack(m1, rd),
                                            rd.X, rd, lag, kx.Xn, g0)
-        rdn = rebuild_struct(rd, (; X = Xn))
+        (Xl, rebuild_struct(rd, (; X = Xl)))
+    else
+        (nothing, rd)
     end
     m2 = [member(k, rdn) for k in i2]
     # The two stages put the members back in the order of `ob`. An empty stage takes an inferred

@@ -70,6 +70,19 @@
         @test isnothing(nbs)
     end
 
+    @testset "a population prediction collapses iv and ivpa as each member does (#2871)" begin
+        res = optimise(InverseVolatility(), rd)
+        ws = [res.w, fill(inv(N), N)]
+        Xs = [X * wi for wi in ws]
+        pop = PO.reconstruct_rd(res, rd, Xs, nothing, ws)
+        for (i, wi) in pairs(ws)
+            single = PO.reconstruct_rd(res, rd, Xs[i], nothing, wi)
+            @test pop.iv[i] == single.iv
+            @test pop.ivpa[i] == single.ivpa
+        end
+        @test pop.iv[1] != pop.iv[2]
+    end
+
     @testset "the fold-less path: outer returns X W, final weights W v" begin
         st = Stacking(; opti = opti, opto = InverseVolatility())
         r = optimise(st, rd)

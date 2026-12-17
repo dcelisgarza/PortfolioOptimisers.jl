@@ -53,10 +53,10 @@ function set_risk_constraints!(model::JuMP.Model, ::Any, r::Range, opt::RiskCons
         wr_risk = set_wr_risk_expression!(model, pr.X; prefix = prefix)
         net_X = get_net_X(model, prefix)
         br_risk = state_set!(model, prefix, :br_risk, JuMP.@variable(model))
-        range_risk = JuMP.@expression(model, wr_risk - br_risk)
+        rng = JuMP.@expression(model, wr_risk - br_risk)
         state_set!(model, prefix, :cbr,
                    JuMP.@constraint(model, sc * (br_risk .+ net_X) <= 0))
-        return range_risk
+        return rng
     end
     set_unindexed_risk_bounds_and_expression!(model, opt, range_risk, r, :range_risk;
                                               prefix = prefix)

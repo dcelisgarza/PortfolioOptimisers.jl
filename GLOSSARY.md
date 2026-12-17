@@ -1123,6 +1123,16 @@ Under MaximumRatio every regularisation penalty has degree one in the homogenisa
 **Custom Term**
 The user-facing extension point for a preference that the library does not name. A Custom Objective Term prices such a preference, and a Custom Constraint enforces it.
 
+**Gate Leak**
+A binary of a solved mixed-integer model that its gate does not follow. A gate is the product `g = b k` of a binary `b` and the scale `k`, which three big-M rows write. A solver holds `b` to its integrality tolerance, so under a large big-M constant a binary of `1e-7` can pass as zero while its gate holds weight, and a book can hold more assets than its cardinality. A binary that `k` does not scale, a sign bit of the exact decomposition or a binary of a mixed-integer value at risk, is its own gate.
+The size of a leak is the term that a row lets through: the distance of the gate from its rounded binary times the largest coefficient of a row that reads it, such as the weight bound or the big-M constant, so the tolerance of an action is in the units of the reported weights for every gate.
+The field `leak` of `JuMPOptimiser` names the action: `PolishGateLeak` fixes each binary at its rounded value and solves again, `RefuseGateLeak` fails the solve, and `ResolveGateLeak` solves again with solvers of a tighter tolerance. `nothing`, the default, checks nothing.
+*Avoid*: a numerical error of the solver. The solve is correct to the tolerance that the solver states.
+
+**Scale Ceiling Certificate**
+The check that the ceiling `k̄` of the scale `k` of a ratio in the return form cuts no better book. When the linear rows hold a book whose excess return is at or below the field `rtol` of the `MaximumRatio` times the largest, `k̄` is an estimate, and the big-M constant of each gate reads it. A book that the ceiling cuts has an objective, the risk plus the Objective Penalty, of at least `k̄` times the least objective of the relaxation of the rows. A solve whose value is at or below that floor is then the optimum with no ceiling. The field `kceil` of `JuMPOptimiser` names the action when the certificate fails: `RefuseScaleCeiling` fails the solve, and `RaiseScaleCeiling` solves again with the ceiling times the factor of the failure. `nothing`, the default, keeps the book and warns. When no floor bounds a cut book, the ceiling is unchecked, and the solve warns once and writes the reason. Issue #2850.
+*Avoid*: a bound on `k`. The certificate is sufficient and not necessary.
+
 ### 4.4 Constraints
 
 **Universe Sets**
