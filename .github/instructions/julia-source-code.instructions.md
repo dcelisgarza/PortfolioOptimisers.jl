@@ -11,8 +11,8 @@ lists the main ones, one line each, with a link to the section here that owns it
 
 **The standing test.** Pick the form that improves the code most by architecture, performance,
 maintenance, testability, ergonomics and Julia idiom, weighed in the order of importance below.
-When the effect is not clear, a measurement decides. The maintainer ruled the test on 2026-11-13 (#2072), and it holds for
-every change and every addition. Each ruling of § *A wrapper is for convenience or for a dispatch
+When the effect is not clear, a measurement decides. The maintainer ruled the test on
+2026-11-13 (#2072), and it holds for every change and every addition. Each ruling of § *A wrapper is for convenience or for a dispatch
 problem* and of § *A function returns a defined type or a plain tuple, not a named tuple* applies
 it, and § *The simple form wins* applies it to a layer that a change adds.
 

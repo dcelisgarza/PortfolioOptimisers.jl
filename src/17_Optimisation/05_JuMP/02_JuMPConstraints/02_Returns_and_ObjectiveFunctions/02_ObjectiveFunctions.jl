@@ -1430,7 +1430,7 @@ end
 """
     relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv) -> Tuple{Option{<:Number}, Bool}
 
-Return the least value ``F_{\\min}`` of the risk plus the Objective Penalty of a book of the relaxation of the rows of `model`, at ``k = 1``.
+Return the least value ``F_{\\min}`` of the risk plus the Objective Penalty of a book of the relaxation of the rows of `model`, at ``k = 1``. Also return whether the value holds the penalty.
 
 [`scale_ceiling`](@ref) of a [`MaximumRatio`](@ref) in the return form reads it when the ceiling is an estimate. [`set_scale_ceiling_certificate!`](@ref) then registers ``\\bar{k} F_{\\min}``, the floor of the objective of a book that the ceiling cuts. The return form minimises `obj_expr`, the risk plus the penalty `op`. A custom term can be a reward, a negative term, so the least risk alone is no floor of the objective.
 

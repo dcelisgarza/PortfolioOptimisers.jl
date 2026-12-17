@@ -370,7 +370,8 @@ replaces "with the built option first" in § 5.6.
    never traded. Testability and the order joined the standing test on the same day. Each line has
    a short example: a call, a field, a type, an input and its result, or a measured time or size.
    Performance gives a measurement when the options can differ, else it says that they do not
-   differ. An axis on which no option differs is named once, as equal.
+   differ. An axis on which no option differs is named once, as equal. This replaces the list of
+   axes in § 5.1.
 6. **Correctness comes first, and it is paramount** (maintainer, 2026-12-16: "correctness as well,
    that is paramount"). The first line of each option is correctness: does it give the right
    result in every case, and is it exact? The example is an input and the result that the option

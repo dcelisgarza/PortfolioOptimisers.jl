@@ -2558,6 +2558,16 @@ end
     @test sc[:ilb] == (ones(8), fill(10.0, 8)) && all(iszero, sc[:isb][2])
     sc = scales(mr(; fees = Fees(; fl = 2.0), card = 4))
     @test all(==(2.0), sc[:ib][1])
+    # A long-short fee raises the gate of each side with its own fee, and a held book with
+    # short-only assets raises the held gate with the fee of the side of each asset.
+    sc = scales(mr(; wb = WeightBounds(; lb = -1.0, ub = 1.0),
+                   fees = Fees(; fl = 2.0, fs = 3.0), card = 4))
+    @test all(==(2.0), sc[:ilb][1]) && all(==(3.0), sc[:isb][1])
+    sc = scales(mr(;
+                   wb = WeightBounds(; lb = [-1.0, -1, 0, 0, 0, 0, 0, 0],
+                                     ub = [0.0, 0, 1, 1, 1, 1, 1, 1]),
+                   fees = Fees(; fl = 2.0, fs = 3.0), card = 4))
+    @test sc[:ib][1] == [3.0, 3, 2, 2, 2, 2, 2, 2]
     # A row on a binary is in the units of the model, so its scale is divided by `k`. A row
     # on a gate of `k` scales with `k` on both sides. The mock solve holds `w = [1, 0.5, 1]`
     # and `z = [1, 5e-5, 1]`, read here at `k = 2` with `w` as the gate of `z`.

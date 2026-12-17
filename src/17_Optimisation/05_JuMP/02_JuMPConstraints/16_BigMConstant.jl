@@ -325,7 +325,7 @@ The return form minimises that objective. A solve whose objective is at or below
   - $(arg_dict[:model])
   - `k`: The ceiling ``\\bar{k}``.
   - `fmin`: The least value of [`relaxation_objective_floor`](@ref), or `nothing` when no solver gave one.
-  - `penalty`: Whether `fmin` is the least risk plus the Objective Penalty, or the least risk. The reason names the quantity that `penalty` says `fmin` is, the least risk or the least risk plus the Objective Penalty.
+  - `penalty`: `true` when `fmin` is the least risk plus the Objective Penalty, `false` when it is the least risk. The reason names that quantity.
 
 # Returns
 
