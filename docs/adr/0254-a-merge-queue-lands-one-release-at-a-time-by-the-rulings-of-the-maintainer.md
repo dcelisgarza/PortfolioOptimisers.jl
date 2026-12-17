@@ -404,3 +404,38 @@ head is red. The rule of the tolerance is in `.github/instructions/julia-test-wr
 
 The `merge-queue` skill, § *The work on one pull request*, step 4, names the case, and the
 `land-work` skill, § *Review*, points to it.
+
+## Amendment (2026-12-17, the order of the rows)
+
+The maintainer asked on 2026-12-17, in the queue session of #2780 (#2915): "i think we should edit
+the merge-queue skill to prioritise prs, superseded by fixes depending on the severity of the
+problem, then new fixes unrelated to an existing pr based on how easy they are, and finally new
+features based on how big a pr they would make". Before, § 2.3 ordered the rows by readiness
+alone, and it gave no order to a row that has no pull request.
+
+**The rows go in four groups, in this order.** A ruling of the maintainer on one row wins over the
+group of the row.
+
+1. **The open pull requests.** § 2.3 orders them: a ready pull request first.
+2. **The fixes that an open pull request found or needs**, the most severe problem first. Such a fix
+   has the route `same branch`, `stacked on` or `own branch after` a pull request of the queue.
+3. **The new fixes with no relation to an open pull request**, the easiest first.
+4. **The new features**, the smallest pull request first. An ergonomics change and a performance
+   change that adds no defect fix go in this group.
+
+A row moves to group 1 when its pull request opens. A tie in a group goes to the older issue.
+
+**The measure of each order:**
+
+- **Severity**, from the most severe:
+  1. a wrong result with no error: a wrong number, a lost constraint, a solve that reports success
+     on a wrong model;
+  2. a raise, a crash or a refusal on a valid input;
+  3. a cost: time, memory or allocations;
+  4. a text: a docstring, a message, a page, a tool or a gate.
+
+  In one level, a defect on a default path goes before a defect on an opt-in path.
+- **Ease**: a settled design before one that needs a ruling, then the smallest expected diff.
+- **Size**: the expected lines of the pull request, its source, tests and docs together.
+
+The `merge-queue` skill, § *The body of the queue issue*, names the order.
