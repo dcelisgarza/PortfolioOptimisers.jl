@@ -7,9 +7,10 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
 ## Orientation
 
 - **The standing test picks every design**: the form that improves the code most by
-  architecture, maintenance, testability, ergonomics and Julia idiom, with no loss of performance.
-  In the order of importance, the axes are correctness, architecture, maintenance, testability,
-  performance, ergonomics and Julia idiom. Make the better change even when it breaks an
+  architecture, performance, maintenance, testability, ergonomics and Julia idiom. In the order
+  of importance, the axes are correctness, architecture, performance, maintenance, testability,
+  ergonomics and Julia idiom, and the order is not strict when it costs a large loss of code
+  quality. Make the better change even when it breaks an
   interface or replaces a past choice, and name the break in a page of its own,
   `docs/src/next_release/<feature>.md`.
   `.github/instructions/julia-source-code.instructions.md`

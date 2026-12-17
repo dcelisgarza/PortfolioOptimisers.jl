@@ -311,7 +311,8 @@ function assert_no_waiting_big_m_rows(model::JuMP.Model)::Nothing
     return nothing
 end
 """
-    set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, floor)
+    set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, fmin::Option{<:Number},
+                                   penalty::Bool)
 
 Register the floor ``\\bar{k} F_{\\min}`` of the objective of each book that the ceiling ``\\bar{k}`` of ``k`` cuts, for [`scale_ceiling_certificate!`](@ref).
 
@@ -323,7 +324,8 @@ The return form minimises that objective. A solve whose objective is at or below
 
   - $(arg_dict[:model])
   - `k`: The ceiling ``\\bar{k}``.
-  - `floor`: The result of [`relaxation_objective_floor`](@ref), `nothing` or `(; fmin, penalty)`. The reason names the quantity that `penalty` says `fmin` is, the least risk or the least risk plus the Objective Penalty.
+  - `fmin`: The least value of [`relaxation_objective_floor`](@ref), or `nothing` when no solver gave one.
+  - `penalty`: Whether `fmin` is the least risk plus the Objective Penalty, or the least risk. The reason names the quantity that `penalty` says `fmin` is, the least risk or the least risk plus the Objective Penalty.
 
 # Returns
 
@@ -334,14 +336,13 @@ The return form minimises that objective. A solve whose objective is at or below
   - [`scale_ceiling_certificate!`](@ref)
   - [`relaxation_objective_floor`](@ref)
 """
-function set_scale_ceiling_certificate!(model::JuMP.Model, ::Number, ::Nothing)
+function set_scale_ceiling_certificate!(model::JuMP.Model, ::Number, ::Nothing, ::Bool)
     shared_set!(model, :k_cert,
                 "no solver solved the relaxation that gives the floor of the objective")
     return nothing
 end
-function set_scale_ceiling_certificate!(model::JuMP.Model, k::Number,
-                                        floor::NamedTuple{(:fmin, :penalty)})
-    (; fmin, penalty) = floor
+function set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, fmin::Number,
+                                        penalty::Bool)
     cert = if fmin <= zero(fmin)
         what = penalty ? "the least risk plus the Objective Penalty" : "the least risk"
         "$(what) of the relaxation of the rows, $(fmin), is not positive"

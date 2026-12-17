@@ -2059,7 +2059,7 @@ end
     none = [Solver(; name = :none, solver = nothing)]
     @test pe.relaxation_excess_range(m, none, 1e-5) == (nothing, nothing)
     @test isnothing(pe.relaxation_risk_floor(m, none))
-    @test isnothing(pe.relaxation_objective_floor(m, none))
+    @test pe.relaxation_objective_floor(m, none) == (nothing, false)
     # An infeasible relaxation gives no floor and no range, and an unbounded largest excess
     # return gives no range.
     rlx = JuMP.Model()
@@ -2075,21 +2075,24 @@ end
     # A floor that is not positive, that no solver gave, or a ceiling below one bounds no
     # cut book, so the model registers the reason in place of the floor.
     m = JuMP.Model()
-    pe.set_scale_ceiling_certificate!(m, 10.0, nothing)
+    pe.set_scale_ceiling_certificate!(m, 10.0, nothing, false)
     @test occursin("no solver", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 10.0, (; fmin = 0.0, penalty = false))
+    pe.set_scale_ceiling_certificate!(m, 10.0, 0.0, false)
     @test occursin("the least risk of the relaxation", m[:k_cert])
     @test occursin("is not positive", m[:k_cert]) && !occursin("Penalty", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 10.0, (; fmin = -0.5, penalty = true))
+    pe.set_scale_ceiling_certificate!(m, 10.0, -0.5, true)
     @test occursin("the least risk plus the Objective Penalty of the relaxation",
                    m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 0.5, (; fmin = 1.0, penalty = true))
+    pe.set_scale_ceiling_certificate!(m, 0.5, 1.0, true)
     @test occursin("below one", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 2.0, (; fmin = 1.5, penalty = false))
+    pe.set_scale_ceiling_certificate!(m, 2.0, 1.5, false)
     @test m[:k_cert] == 3.0
+    # The arguments in the wrong order match no method.
+    @test_throws MethodError pe.set_scale_ceiling_certificate!(m, 2.0, false, 1.5)
+    @test_throws MethodError pe.set_scale_ceiling_certificate!(m, 2.0, 1.5, nothing)
     m = JuMP.Model()
     @test isnothing(pe.relaxation_risk_floor(m, slvm))
-    @test isnothing(pe.relaxation_objective_floor(m, slvm))
+    @test pe.relaxation_objective_floor(m, slvm) == (nothing, false)
     @test isnothing(pe.relaxation_minimum(m, Solver(; solver = nothing)))
     # The ceiling reads the least and the largest excess return of the linear rows. When
     # the least is positive, the ceiling holds every book, and when the largest is not
@@ -2205,8 +2208,8 @@ end
     @test occursin("not positive", res.retcode.res[:scale_ceiling][:reason])
     @test isnothing(pe.scale_ceiling_entry(res.retcode))
     @test value(ref.model[:obj_expr]) < value(res.model[:obj_expr])
-    flr = pe.relaxation_objective_floor(res.model, slvm)
-    @test flr.fmin < 0 && flr.penalty
+    fmin, penalty = pe.relaxation_objective_floor(res.model, slvm)
+    @test fmin < 0 && penalty
     @test occursin("the least risk plus the Objective Penalty", res.model[:k_cert])
     # A least risk that is not positive is returned as the least risk, and the reason names it.
     zm = JuMP.Model()
@@ -2214,9 +2217,9 @@ end
     JuMP.@variable(zm, 0 <= zx <= 1)
     zm[:k] = zk
     zm[:risk] = JuMP.@expression(zm, zx - 1)
-    flr = pe.relaxation_objective_floor(zm, slvm)
-    @test flr.penalty == false && flr.fmin ≈ -1
-    pe.set_scale_ceiling_certificate!(zm, 10.0, flr)
+    fmin, penalty = pe.relaxation_objective_floor(zm, slvm)
+    @test penalty == false && fmin ≈ -1
+    pe.set_scale_ceiling_certificate!(zm, 10.0, fmin, penalty)
     @test occursin("the least risk of the relaxation of the rows", zm[:k_cert])
     # A constant `k` writes the rows at once, so a model of one keeps no list.
     rk = optimise(MeanRisk(; r = r,

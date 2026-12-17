@@ -1428,7 +1428,7 @@ function relaxation_risk_floor(model::JuMP.Model, slv::Slv_VecSlv)
     return relaxation_least_value(rlx, slv, JuMP.value(v -> rmap[v], get_risk(model)))
 end
 """
-    relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv) -> Option{<:NamedTuple}
+    relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv) -> Tuple{Option{<:Number}, Bool}
 
 Return the least value ``F_{\\min}`` of the risk plus the Objective Penalty of a book of the relaxation of the rows of `model`, at ``k = 1``.
 
@@ -1465,7 +1465,7 @@ A book that the ceiling cuts has ``k > \\bar{k} \\geq 1``, and its objective in 
 
 # Returns
 
-  - `floor::Option{<:NamedTuple}`: `nothing` when no solver gave a least value. Otherwise `(; fmin, penalty)`, where `fmin` is the least value and `penalty` says which quantity it is. `penalty = false` means ``\\min R``, the least risk, which the function returns when it is not positive or the model holds no penalty. `penalty = true` means ``F_{\\min}``, the least risk plus the Objective Penalty.
+  - `(fmin, penalty)::Tuple{Option{<:Number}, Bool}`: `(nothing, false)` when no solver gave a least value. Otherwise `fmin` is the least value and `penalty` says which quantity it is. `penalty = false` means ``\\min R``, the least risk, which the function returns when it is not positive or the model holds no penalty. `penalty = true` means ``F_{\\min}``, the least risk plus the Objective Penalty.
 
 # Related
 
@@ -1473,23 +1473,24 @@ A book that the ceiling cuts has ``k > \\bar{k} \\geq 1``, and its objective in 
   - [`set_scale_ceiling_certificate!`](@ref)
   - [`add_to_objective_penalty!`](@ref)
 """
-function relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv)
+function relaxation_objective_floor(model::JuMP.Model,
+                                    slv::Slv_VecSlv)::Tuple{Option{<:Number}, Bool}
     if !shared_has(model, :risk)
-        return nothing
+        return nothing, false
     end
     rlx, rmap = quiet_copy_model(model; filter_constraints = c -> risk_floor_row(model, c))
     JuMP.fix(rmap[get_k(model)], 1; force = true)
     risk = JuMP.value(v -> rmap[v], get_risk(model))
     rmin = relaxation_least_value(rlx, slv, risk)
     if isnothing(rmin)
-        return nothing
+        return nothing, false
     end
     if rmin <= zero(rmin) || !shared_has(model, :op)
-        return (; fmin = rmin, penalty = false)
+        return rmin, false
     end
     op = JuMP.value(v -> rmap[v], shared_get(model, :op))
     fmin = relaxation_least_value(rlx, slv, risk + op)
-    return isnothing(fmin) ? nothing : (; fmin, penalty = true)
+    return isnothing(fmin) ? (nothing, false) : (fmin, true)
 end
 """
     relaxation_least_value(rlx::JuMP.Model, slv::Slv_VecSlv, expr) -> Option{<:Number}
@@ -1637,7 +1638,8 @@ function scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskJuMPOptimisatio
     k, exact = return_form_scale_ceiling(ohf, kb, emin, emax, rtol)
     if !exact
         k *= fac
-        set_scale_ceiling_certificate!(model, k, relaxation_objective_floor(model, opt.slv))
+        fmin, penalty = relaxation_objective_floor(model, opt.slv)
+        set_scale_ceiling_certificate!(model, k, fmin, penalty)
     end
     return k
 end

@@ -364,8 +364,10 @@ replaces "with the built option first" in § 5.6.
    options are still evaluated on the design axes, if those details can be included with short
    examples i'd appreciate it, that should also be a rule"). For each option, the question gives
    one line for each axis that the option changes, in the order of importance that the standing
-   test gives: correctness, architecture, maintenance, testability, performance, ergonomics and
-   Julia idiom. Testability and the order joined the standing test on the same day. Each line has
+   test gives: correctness, architecture, performance, maintenance, testability, ergonomics and
+   Julia idiom. The order is not strict: a small gain on a higher axis that costs a large loss
+   of code quality on the lower axes is weighed and tabled as a judgement, and correctness is
+   never traded. Testability and the order joined the standing test on the same day. Each line has
    a short example: a call, a field, a type, an input and its result, or a measured time or size.
    Performance gives a measurement when the options can differ, else it says that they do not
    differ. An axis on which no option differs is named once, as equal.
