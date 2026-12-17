@@ -61,7 +61,10 @@ The method is in the `merge-queue` skill and ADR 0254.
 ```
 
 *Kind* is `patch`, `break` or `no version`. *Version* is a target until the turn push sets it
-(§ 2.2). Order the rows by § 2.3: a pull request with no open build and no open judgement first.
+(§ 2.2). Order the rows in four groups (ADR 0254, § *Amendment (2026-12-17, the order of the
+rows)*): the open pull requests, a ready one first (§ 2.3); the fixes that an open pull request
+found or needs, the most severe first; the other fixes, the easiest first; the features, the
+smallest pull request first. A ruling of the maintainer on one row wins.
 Another session adds a row for each issue and pull request that it opens (ADR 0254,
 § *Amendment (2026-12-14, the rows of another session)*, and `land-work` § *The merge queue*), with
 `another session` in *Held by*. Keep that row, put it in order, and take it at the review.

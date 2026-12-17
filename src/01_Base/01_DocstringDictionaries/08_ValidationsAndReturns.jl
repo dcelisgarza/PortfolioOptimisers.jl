@@ -26,7 +26,8 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :fd_panel => "The panel resolves. [`asset_panel`](@ref) raises an [`IsNothingError`](@ref) that names the site when it does not.",#
                  :fd_strict => "Under `de.strict = true`, every entry of `de.sel` names a Panel Field, a level, a label or a group that the panel holds. Raises an `ArgumentError`. Under `de.strict = false`, such an entry warns, and the estimator drops it.",#
                  :alpha => "`0 < alpha < 1`.",#
-                 :alpha_tail0 => "If `alpha` is a number: `0 <= alpha < 1`. At `alpha = 0` the measure is the largest loss among the observations with positive weight, [`worst_positive_weight_loss`](@ref), and an observation with zero weight cannot set it.",#
+                 :alpha_tail0 => "If `alpha` is a number: `0 <= alpha <= 1`. At `alpha = 0` the measure is the largest loss among the observations with positive weight, [`worst_positive_weight_loss`](@ref), and an observation with zero weight cannot set it. At `alpha = 1` the tail holds the whole sample, and the measure is the mean loss under the observation weights.",#
+                 :alpha_tail1 => "If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the tail holds the whole sample, and the weights give the mean loss.",#
                  :beta => "`0 < beta < 1`.",#
                  :bins => "If `bins` is an integer, `0 < bins <= RESOURCE_LIMITS[].max_bins`. The joint histogram is `bins × bins`, and [`RESOURCE_LIMITS`](@ref) sets the cap.",#
                  :ep_gridK => "`isodd(K)` and `1 <= K <= RESOURCE_LIMITS[].max_ep_grid`. Each grid point is one binary variable of the mixed-integer program that an upper-bound or equality view builds, and [`RESOURCE_LIMITS`](@ref) sets the cap.",#
@@ -38,7 +39,7 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :D => "`!isempty(D)`.",#
                  :ck => "`k >= 1`.",#
                  :lm_k => "`k >= 2`.",#
-                 :alpha_i_alpha => "`0 < alpha_i < alpha < 1`, checked when `alpha` is a number. When `alpha` holds a Calibration Rule only `0 < alpha_i < 1` is checked here, and the joint bound is checked when the rebuild runs at fold time. A rule that returns a value at or below the stated `alpha_i` is refused there, and this joint bound is the whole of the ordering validation.",#
+                 :alpha_i_alpha => "`0 < alpha_i < alpha <= 1`, checked when `alpha` is a number. When `alpha` holds a Calibration Rule only `0 < alpha_i < 1` is checked here, and the joint bound is checked when the rebuild runs at fold time. A rule that returns a value at or below the stated `alpha_i` is refused there, and this joint bound is the whole of the ordering validation.",#
                  :a_sim_ge2 => "`a_sim >= 2`. The quadrature grid needs its two ends.",#
                  :S_D => "`size(S) == size(D)`.",#
                  :S_P => "If `P` is not `nothing`, `!isempty(P)` and `size(S) == size(P)`.",#

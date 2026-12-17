@@ -1250,7 +1250,7 @@ end
 
 Compute the OWA weight vector of the conditional value at risk.
 
-The weights put the mass ``-1`` on the ``\\alpha T`` smallest returns, so the risk is the mean loss of the worst ``\\alpha`` share of the sample. When ``\\alpha T`` is not an integer, the order statistic at the boundary takes the remaining fraction. The vector is nondecreasing and sums to ``-1``, and it gives the value of [`ConditionalValueatRisk`](@ref) with no observation weights.
+The weights put the mass ``-1`` on the ``\\alpha T`` smallest returns, so the risk is the mean loss of the worst ``\\alpha`` share of the sample. When ``\\alpha T`` is not an integer, the order statistic at the boundary takes the remaining fraction. At ``\\alpha = 1`` every weight is ``-1/T``, so the risk is the mean loss. The vector is nondecreasing and sums to ``-1``, and it gives the value of [`ConditionalValueatRisk`](@ref) with no observation weights.
 
 # Mathematical definition
 
@@ -1282,7 +1282,7 @@ Where:
 
 # Validation
 
-  - `0 < alpha < 1`.
+  - `0 < alpha <= 1`.
 
 # Returns
 
@@ -1301,11 +1301,17 @@ Where:
   - $(ref_dict[:cajas2025]) Section 7.2.2.4.
 """
 function owa_cvar(T::Integer, alpha::Number = 0.05)
-    assert_unit_interval(alpha, :alpha)
+    assert_half_open_unit_interval(alpha, :alpha)
     k = floor(Int, T * alpha)
-    w = zeros(typeof(alpha), T)
-    w[1:k] .= -one(alpha) / (T * alpha)
-    w[k + 1] = -one(alpha) - sum(@view(w[1:k]))
+    # The weight of an order statistic in the tail sets the element type, so an integer
+    # level of one gives a vector of fractions.
+    v = -one(alpha) / (T * alpha)
+    w = zeros(typeof(v), T)
+    w[1:k] .= v
+    # At `alpha = 1` the tail holds the whole sample, and no order statistic takes the rest.
+    if k < T
+        w[k + 1] = -one(alpha) - sum(@view(w[1:k]))
+    end
     return w
 end
 """
@@ -1329,7 +1335,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - $(val_dict[:alpha])
+  - $(val_dict[:alpha_tail1])
 
 # Examples
 
@@ -1358,7 +1364,7 @@ OrderedWeightsArrayConditionalValueatRisk
     """
     alpha
     function OrderedWeightsArrayConditionalValueatRisk(alpha::Num_SigCal)
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         return new{typeof(alpha)}(alpha)
     end
 end
@@ -1395,13 +1401,13 @@ Where:
 # Arguments
 
   - `T`: Number of observations.
-  - `alphas`: Vector of significance levels, each in ``(0, 1)``.
+  - `alphas`: Vector of significance levels, each in ``(0, 1]``.
   - `weights`: Vector of the weight of each level.
 
 # Validation
 
   - `length(alphas) == length(weights)`. Raises a `DimensionMismatch`.
-  - Each entry of `alphas` satisfies `0 < alpha < 1`, through [`owa_cvar`](@ref).
+  - Each entry of `alphas` satisfies `0 < alpha <= 1`, through [`owa_cvar`](@ref).
 
 # Returns
 
@@ -1462,7 +1468,7 @@ Where:
 
 # Validation
 
-  - `0 < alpha_i < alpha < 1`. Raises a `DomainError`.
+  - `0 < alpha_i < alpha <= 1`. Raises a `DomainError`.
   - `a_sim >= 2`. Raises a `DomainError`.
 
 # Returns
@@ -1484,14 +1490,14 @@ Where:
 """
 function owa_tg(T::Integer; alpha_i::Number = 1e-4, alpha::Number = 0.05,
                 a_sim::Integer = 100)
-    @argcheck(zero(alpha) < alpha_i < alpha < one(alpha),
+    @argcheck(zero(alpha) < alpha_i < alpha <= one(alpha),
               DomainError((alpha_i, alpha),
-                          "`alpha_i` is $alpha_i and `alpha` is $alpha. The tail Gini integrates the CVaR from the inner level `alpha_i` to the outer level `alpha`, so `0 < alpha_i < alpha < 1` must hold."))
+                          "`alpha_i` is $alpha_i and `alpha` is $alpha. The tail Gini integrates the CVaR from the inner level `alpha_i` to the outer level `alpha`, so `0 < alpha_i < alpha <= 1` must hold."))
     @argcheck(2 <= a_sim,
               DomainError(a_sim, "`a_sim` is $a_sim, and the grid needs `a_sim >= 2`."))
     alphas = range(alpha_i, alpha; length = a_sim)
     n = length(alphas)
-    w = Vector{typeof(alpha)}(undef, n)
+    w = Vector{eltype(alphas)}(undef, n)
     w[1] = alphas[2] * alphas[1] / alphas[n]^2
     for i in 2:(n - 1)
         w[i] = (alphas[i + 1] - alphas[i - 1]) * alphas[i] / alphas[n]^2
@@ -1567,9 +1573,9 @@ OrderedWeightsArrayTailGini
         # is checked on its own here and the pair is checked again when the rebuild runs at
         # fold time, against the number the rule returned.
         if isa(alpha, Number)
-            @argcheck(0 < alpha_i < alpha < 1,
+            @argcheck(0 < alpha_i < alpha <= 1,
                       DomainError((alpha_i, alpha),
-                                  "`alpha_i` is $alpha_i and `alpha` is $alpha. The tail Gini integrates the CVaR from the inner level `alpha_i` to the outer level `alpha`, so `0 < alpha_i < alpha < 1` must hold."))
+                                  "`alpha_i` is $alpha_i and `alpha` is $alpha. The tail Gini integrates the CVaR from the inner level `alpha_i` to the outer level `alpha`, so `0 < alpha_i < alpha <= 1` must hold."))
         else
             assert_unit_interval(alpha_i, :alpha_i)
         end
@@ -1727,7 +1733,7 @@ Where:
 
 # Validation
 
-  - `0 < alpha < 1` and `0 < beta < 1`, through [`owa_cvar`](@ref).
+  - `0 < alpha <= 1` and `0 < beta <= 1`, through [`owa_cvar`](@ref).
 
 # Returns
 
@@ -1786,7 +1792,7 @@ Where:
 # Validation
 
   - `length(alphas) == length(weights_a)` and `length(betas) == length(weights_b)`, through [`owa_wcvar`](@ref). Raises a `DimensionMismatch`.
-  - Each level is in ``(0, 1)``, through [`owa_cvar`](@ref).
+  - Each level is in ``(0, 1]``, through [`owa_cvar`](@ref).
 
 # Returns
 
@@ -1847,7 +1853,7 @@ Where:
 
 # Validation
 
-  - `0 < alpha_i < alpha < 1` and `0 < beta_i < beta < 1`, through [`owa_tg`](@ref). Raises a `DomainError`.
+  - `0 < alpha_i < alpha <= 1` and `0 < beta_i < beta <= 1`, through [`owa_tg`](@ref). Raises a `DomainError`.
   - `a_sim >= 2` and `b_sim >= 2`, through [`owa_tg`](@ref). Raises a `DomainError`.
 
 # Returns

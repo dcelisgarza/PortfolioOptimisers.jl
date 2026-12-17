@@ -12,12 +12,13 @@ Compute the Power Norm Value-at-Risk of the returns `x`, from the root of its op
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
  3. When `l` is not finite, return it: `NaN` when a loss is `NaN`, ``+\\infty`` when a loss is ``+\\infty``, and ``-\\infty`` when every loss is. When `alpha` is at most `pl` to the power `1/p`, return `l`.
  4. When a loss is ``-\\infty``, find the Worst-Case Distribution on the finite losses with [`power_norm_finite_rows`](@ref), and return its value with [`finite_loss_value`](@ref).
- 5. Otherwise, find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref), and return the objective at it, with [`power_norm_objective`](@ref).
+ 5. When `alpha` is one, the objective falls to the expected loss as ``\\eta`` falls, so return the expected loss `dot(pr, L)`.
+ 6. Otherwise, find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref), and return the objective at it, with [`power_norm_objective`](@ref).
 
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
+  - `alpha`: Significance level, ``\\alpha \\in (0, 1]``.
   - `p`: Order of the power norm, ``p > 1``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
@@ -61,6 +62,9 @@ function PRM(x::VecNum, alpha::Number = 0.05, p::Number = 2.0,
     if isinf(minimum(L))
         return finite_loss_value(power_norm_finite_rows(L, pr, l, alpha, p), L, l)
     end
+    if isone(alpha)
+        return LinearAlgebra.dot(pr, L)
+    end
     u = power_norm_threshold(L, pr, l, pl, alpha, p)
     return power_norm_objective(L, pr, l, alpha, p, u)
 end
@@ -97,7 +101,7 @@ Where:
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
+  - `alpha`: Significance level, ``\\alpha \\in (0, 1]``.
   - `p`: Order of the power norm, ``p > 1``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
@@ -149,8 +153,9 @@ Return the Worst-Case Distribution of the Power Norm Value-at-Risk at the root o
 
 # Algorithm
 
- 1. Find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref).
- 2. Form the distribution from the gaps `l - L[i]`, and divide it by its sum.
+ 1. At `alpha = 1` the objective falls to the expected loss as ``\\eta`` falls, so return `pr` divided by its sum.
+ 2. Find the distance `u` of the threshold below `l` with [`power_norm_threshold`](@ref).
+ 3. Form the distribution from the gaps `l - L[i]`, and divide it by its sum.
 
 # Arguments
 
@@ -158,7 +163,7 @@ Return the Worst-Case Distribution of the Power Norm Value-at-Risk at the root o
   - `pr`: Probabilities of the same observations.
   - `l`: The largest entry of `L`.
   - `pl`: The probability of the observations at `l`, from [`worst_loss_probability`](@ref).
-  - `alpha`: Significance level, larger than `pl` to the power `1/p` and smaller than one.
+  - `alpha`: Significance level, larger than `pl` to the power `1/p` and at most one.
   - `p`: Order of the power norm, ``p > 1``.
 
 # Returns
@@ -172,6 +177,9 @@ Return the Worst-Case Distribution of the Power Norm Value-at-Risk at the root o
 """
 function power_norm_rows(L::VecNum, pr::VecNum, l::Number, pl::Number, alpha::Number,
                          p::Number)
+    if isone(alpha)
+        return pr / sum(pr)
+    end
     u = power_norm_threshold(L, pr, l, pl, alpha, p)
     q = pr .* max.(1 .- (l .- L) / u, zero(u)) .^ (p - 1)
     return q / sum(q)
@@ -196,7 +204,7 @@ Return the Worst-Case Distribution of the Power Norm Value-at-Risk on the finite
   - `L`: Losses of the observations with positive weight. At least one is ``-\\infty``, and the largest is finite.
   - `pr`: Probabilities of the same observations.
   - `l`: The largest entry of `L`.
-  - `alpha`: Significance level, larger than the probability of `l` to the power `1/p` and smaller than one.
+  - `alpha`: Significance level, larger than the probability of `l` to the power `1/p` and at most one.
   - `p`: Order of the power norm, ``p > 1``.
 
 # Returns
@@ -262,7 +270,7 @@ Where:
   - `pr`: Probabilities of the same observations.
   - `l`: The largest entry of `L`.
   - `pl`: The probability of the observations at `l`, from [`worst_loss_probability`](@ref).
-  - `alpha`: Significance level, larger than `pl` to the power `1/p` and smaller than one.
+  - `alpha`: Significance level, larger than `pl` to the power `1/p` and at most one.
   - `p`: Order of the power norm, ``p > 1``.
 
 # Returns
@@ -484,7 +492,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
   - `p > 1`.
   - $(val_dict[:oow_rm])
 
@@ -562,7 +570,7 @@ PowerNormValueatRisk
     @pprop @wprop w
     function PowerNormValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                   p::Number, w::Option{<:StatsBase.AbstractWeights})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,
@@ -625,7 +633,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`. If `beta` is a number: `0 < beta < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`. If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
   - `pa > 1`, `pb > 1`.
   - $(val_dict[:oow_rm])
 
@@ -711,8 +719,8 @@ PowerNormValueatRiskRange
     function PowerNormValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                        beta::Num_SigCal, pa::Number, pb::Number,
                                        w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
-        assert_unit_interval(beta, :beta)
+        assert_half_open_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(beta, :beta)
         @argcheck(pa > one(pa), DomainError(pa, "pa must be > 1"))
         @argcheck(pb > one(pb), DomainError(pb, "pb must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -813,7 +821,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
   - `p > 1`.
   - $(val_dict[:oow_rm])
 
@@ -892,7 +900,7 @@ PowerNormDrawdownatRisk
     @pprop @wprop w
     function PowerNormDrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                      p::Number, w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,
@@ -969,7 +977,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
   - `p > 1`.
   - $(val_dict[:oow_rm])
 
@@ -1044,7 +1052,7 @@ RelativePowerNormDrawdownatRisk
     function RelativePowerNormDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
                                              alpha::Num_SigCal, p::Number,
                                              w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(p), typeof(w)}(settings, alpha,

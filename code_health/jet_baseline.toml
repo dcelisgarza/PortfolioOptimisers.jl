@@ -336,7 +336,7 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { raw = 0, reviewed = 0 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { raw = 2, reviewed = 2 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { raw = 3, reviewed = 3 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { raw = 0, reviewed = 0 }
