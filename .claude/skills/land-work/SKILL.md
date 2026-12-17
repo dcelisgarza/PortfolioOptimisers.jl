@@ -161,6 +161,11 @@ of the registration bot with no `@`. The bot answers each mention in a pull requ
 that does nothing, and a mention in a comment of an issue starts a registration. Only the maintainer
 writes the mention, in the registration comment on #50.
 
+A test that compares floating-point results takes a tolerance, not exact bits
+(`julia-test-writing.instructions.md`, § *A comparison of floating-point results takes a
+tolerance*). Fix a CI red of the last bits only on the branch, and see ADR 0254,
+§ *Amendment (2026-12-17, a red of the last bits)*, for the merge.
+
 A new push keeps the verdict when the diff did not change. When it changed, review what changed, and
 record the verdict again.
 

@@ -389,3 +389,18 @@ replaces "with the built option first" in § 5.6.
      exception that the survey lists.
 
 The `merge-queue` skill, § *Judgements*, step 2, names the order.
+
+## Amendment (2026-12-17, a red of the last bits)
+
+The `Test` run of #2866 (5 h 9 min) failed at one line, `test/test_08_moments.jl:3804`: an exact
+assert that a mean rounds, which the last bits of a sum decide, and so a machine decides. The
+maintainer ruled in the queue session of #2780 (#2898): "you can add a tolerance and be done with it".
+
+**A red that is only a miss of the last bits needs no new whole `Test` run.** The waiver holds when
+the branch fixes the red with a tolerance or with a premise that picks its data on the machine that
+runs it, the test files that reach the fix run green locally on the new head, and no check of the new
+head is red. The rule of the tolerance is in `.github/instructions/julia-test-writing.instructions.md`,
+§ *A comparison of floating-point results takes a tolerance*.
+
+The `merge-queue` skill, § *The work on one pull request*, step 4, names the case, and the
+`land-work` skill, § *Review*, points to it.

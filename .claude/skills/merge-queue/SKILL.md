@@ -94,6 +94,9 @@ Do the first step that is not done. Write a comment on the queue issue at each p
    A parent on `main` whose checks still run, with no red check, counts as green. Add the fix of a
    later red of `main` to the queue as a row at once. See ADR 0254,
    § *Amendment (2026-12-14, a pending parent)*.
+   A parent that is red only on the last bits of a result, fixed on the branch by a tolerance or a
+   portable premise, needs no new whole `Test` run. See ADR 0254,
+   § *Amendment (2026-12-17, a red of the last bits)*.
    1. Write the squash body to a file: the release notes block, from `Release notes:` to
       `Closed issues: …`. For a pull request with no version, the commit messages (§ 6.3).
    2. `grep -n -i 'co-authored-by\|generated with' <file>` prints nothing.
