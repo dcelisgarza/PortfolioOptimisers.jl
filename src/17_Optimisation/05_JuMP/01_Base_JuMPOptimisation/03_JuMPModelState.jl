@@ -48,10 +48,11 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # falls on. A nested build charges the same fee as its
                                   # parent, so all three are shared rather than prefixed.
                                   :one_time_fees, :fee_fa, :decomposition_contract,
-                                  # The big-M constant of every MIP builder. The bundle of
-                                  # MIP bits is not here: it belongs to the weights, so it
-                                  # goes under their owner, `weights_prefix`, as `W` does.
-                                  :ss,
+                                  # The big-M constant `ss` is not here: each call of a MIP
+                                  # builder reads the constant of its own prefix
+                                  # (`mip_ss_space`). The bundle of MIP bits is not here
+                                  # either: it belongs to the weights, so it goes under
+                                  # their owner, `weights_prefix`, as `W` does.
                                   # Weight shaping: outer level only. A nested build shifts
                                   # the weights through its own prefixed `:w`; it does not
                                   # reshape the long/short parts. `:w_gross_ub` bounds the
@@ -218,7 +219,9 @@ The key is the concatenation of the parts, with no delimiter, so two different s
   - [`assert_state_key_free`](@ref)
 """
 function state_key(prefix::Symbol, name::Symbol)
-    return Symbol(prefix, name)
+    # The empty prefix of a head gives `name` itself. `Symbol` builds a string and interns
+    # it, 32 bytes for each key that a head reads.
+    return prefix === Symbol("") ? name : Symbol(prefix, name)
 end
 function state_key(prefix::Symbol, name::Symbol, i)
     return Symbol(prefix, name, i)

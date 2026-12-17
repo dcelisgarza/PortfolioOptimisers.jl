@@ -42,7 +42,7 @@ Where:
   - $(arg_dict[:ss_arg])
   - $(arg_dict[:wb_arg]) The optimiser expands an absent bound to a vector before the MIP builders run, so both sides are vectors.
   - $(arg_dict[:model])
-  - `sp::AbstractMIPSpace`: The space of the gated terms. Every space except a [`SubsetMIPSpace`](@ref) gates the weights or reads the gate rows alone, so it takes the asset space.
+  - `sp::AbstractMIPSpace`: The space of the gated terms, which [`mip_ss_space`](@ref) gives. Every space except a [`SubsetMIPSpace`](@ref) gates the weights or reads the gate rows alone, so it is an asset space.
 
 # Returns
 
@@ -77,11 +77,10 @@ function get_mip_ss(ss::Nothing, wb::WeightBounds, model::JuMP.Model,
 end
 """
     set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Number}, wb::WeightBounds)
-    set_mip_ss_expr!(model::JuMP.Model, sp::SubsetMIPSpace, ss::Option{<:Number}, wb::WeightBounds)
 
 Register the big-M constant of the space `sp` as a model expression and return it.
 
-The first caller registers the constant with [`get_mip_ss`](@ref), and every later caller reads the registered expression. The asset space, the factor space and the concentration space share the key `:ss`, with the constant of the asset space: their rows gate the weights, or they read the constant in the gate rows of [`declare_mip_gate!`](@ref) alone. A [`SubsetMIPSpace`](@ref) gates the sums of its groups, which can be larger than the bound of one asset, so it registers its own constant under `mip_key(sp, :ss)`.
+The constant belongs to the space that [`mip_ss_space`](@ref) gives, under its key `mip_key(mip_ss_space(sp), :ss)`. The first caller of a key registers the constant with [`get_mip_ss`](@ref), and every later caller of that key reads the registered expression. Each call of the asset space has its own key under its `prefix`, and a later block or a custom gate keeps its stated `ss`. The head keeps the bare key `:ss`.
 
 # Arguments
 
@@ -97,26 +96,17 @@ The first caller registers the constant with [`get_mip_ss`](@ref), and every lat
 # Related
 
   - [`get_mip_ss`](@ref)
+  - [`mip_ss_space`](@ref)
   - [`short_mip_threshold_constraints`](@ref)
   - [`mip_constraints`](@ref)
 """
-function set_mip_ss_expr!(model::JuMP.Model, ::AbstractMIPSpace, ss::Option{<:Number},
+function set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Number},
                           wb::WeightBounds)
-    if shared_has(model, :ss)
-        return shared_get(model, :ss)
-    end
-    return shared_set!(model, :ss, JuMP.@expression(model, get_mip_ss(ss, wb, model)))
-end
-function set_mip_ss_expr!(model::JuMP.Model, sp::SubsetMIPSpace, ss::Option{<:Number},
-                          wb::WeightBounds)
+    ssp = mip_ss_space(sp)
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
-    pfx = Symbol("")
-    key = mip_key(sp, :ss)
-    if state_has(model, pfx, key)
-        return state_get(model, pfx, key)
+    return state_build!(model, Symbol(""), mip_key(ssp, :ss)) do
+        return JuMP.@expression(model, get_mip_ss(ss, wb, model, ssp))
     end
-    return state_set!(model, pfx, key,
-                      JuMP.@expression(model, get_mip_ss(ss, wb, model, sp)))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -150,7 +140,7 @@ Write the rows of `f` that read the big-M constant of the space `sp`, now or aft
 
 `f` takes the constant that [`set_mip_ss_expr!`](@ref) registers and writes the rows that read it. When ``k`` is a number, the bounds of the weights or the stated `ss` give the constant, and the function calls `f` at once. When ``k`` is a variable, the function keeps `f` and `ss` in a [`BigMRows`](@ref) under `:big_m_rows`. The head writes the rows with [`set_big_m_rows!`](@ref) after its last row.
 
-The default constant reads the ceiling ``\\bar{k}`` of ``k``, and that ceiling reads every row of the model ([`scale_ceiling`](@ref)). A row with a stated `ss` waits too, so the rows register the shared constant in the order of the calls, whatever each one states. A model with no gate keeps nothing and pays nothing.
+The default constant reads the ceiling ``\\bar{k}`` of ``k``, and that ceiling reads every row of the model ([`scale_ceiling`](@ref)). A row with a stated `ss` waits too, so the rows of one key register its constant in the order of the calls ([`mip_ss_space`](@ref)). A model with no gate keeps nothing and pays nothing.
 
 A row that reads the constant gates a term with a binary. The other rows of the call do not read it, and the function does not hold them back.
 
@@ -188,29 +178,38 @@ function big_m_rows!(f::Function, model::JuMP.Model, sp::AbstractMIPSpace,
     return nothing
 end
 """
-    mip_ss_key(sp::AbstractMIPSpace) -> Symbol
-    mip_ss_key(sp::SubsetMIPSpace) -> Symbol
+    mip_ss_space(sp::AbstractMIPSpace)
+    mip_ss_space(sp::FactorMIPSpace)
+    mip_ss_space(sp::ConcentrationMIPSpace)
 
-Return the model key under which [`set_mip_ss_expr!`](@ref) registers the big-M constant of the space `sp`: the shared `:ss`, or `mip_key(sp, :ss)` for a [`SubsetMIPSpace`](@ref).
+Return the space whose big-M constant the rows of the space `sp` read.
+
+[`set_mip_ss_expr!`](@ref) registers the constant under `mip_key(mip_ss_space(sp), :ss)`, and [`get_mip_ss`](@ref) sizes it from the bounds of that space. The asset space and a [`SubsetMIPSpace`](@ref) own their constant, so the general method returns `sp`. The key of the asset space takes its `prefix`, so each block and each custom gate keeps its own constant. A sub-group keeps the constant of the bound of its largest group sum.
+
+The rows of a [`FactorMIPSpace`](@ref) and of a [`ConcentrationMIPSpace`](@ref) read the constant in their gates alone, and they read the constant of the asset space of their call. For the factor space, that is the head. For the concentration space, it is the `prefix` of the rule.
 
 # Arguments
 
-  - `sp`: The space.
+  - `sp`: The space of the rows that read the constant.
 
 # Returns
 
-  - `key::Symbol`: The key of the constant.
+  - `ssp::AbstractMIPSpace`: The space that owns the constant.
 
 # Related
 
   - [`set_mip_ss_expr!`](@ref)
   - [`reads_scale_ceiling`](@ref)
+  - [`mip_key`](@ref)
 """
-function mip_ss_key(::AbstractMIPSpace)::Symbol
-    return :ss
+function mip_ss_space(sp::AbstractMIPSpace)
+    return sp
 end
-function mip_ss_key(sp::SubsetMIPSpace)::Symbol
-    return mip_key(sp, :ss)
+function mip_ss_space(::FactorMIPSpace)
+    return AssetMIPSpace()
+end
+function mip_ss_space(sp::ConcentrationMIPSpace)
+    return AssetMIPSpace(sp.prefix)
 end
 """
     reads_scale_ceiling(model::JuMP.Model, rows::AbstractVector{BigMRows}) -> Bool
@@ -231,12 +230,12 @@ Return `true` when a row of `rows` registers the default big-M constant, which r
 # Related
 
   - [`set_big_m_rows!`](@ref)
-  - [`mip_ss_key`](@ref)
+  - [`mip_ss_space`](@ref)
 """
 function reads_scale_ceiling(model::JuMP.Model, rows::AbstractVector{BigMRows})::Bool
     keys = Set{Symbol}()
     for r in rows
-        key = mip_ss_key(r.sp)
+        key = mip_key(mip_ss_space(r.sp), :ss)
         if isnothing(r.ss) && !state_has(model, Symbol(""), key) && !in(key, keys)
             return true
         end

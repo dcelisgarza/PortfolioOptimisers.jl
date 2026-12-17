@@ -201,3 +201,23 @@ it. The inputs are arguments of the builders, not a hidden context, and the mode
 not a closure. A ratio model of 200 assets with no gate or with a stated `ss` skips the 12 µs and
 the 3.6 kB of the ceiling, and allocates 1.8 kB less than before. The ceiling of a model with no
 turnover is the same number, bit for bit.
+
+## Amendment (2026-12-17)
+
+Each call of the asset space reads the big-M constant of its own prefix (#2878). The amendment of
+2026-11-24 kept one key `:ss` for every space but a sub-group, and every block of a model and every
+custom gate calls the builders with `AssetMIPSpace(prefix)`. So the first call that registered
+`:ss` set the constant of every call: a later block or a custom gate that stated its own `ss` read
+the constant of the head, and its default read the bounds of the head. That was against the text of
+the slot `ss` of each block.
+
+`mip_ss_space(sp)` now names the space that owns the constant of `sp`, and `set_mip_ss_expr!`
+registers it once under `mip_key(mip_ss_space(sp), :ss)` with `state_build!`. The asset space and a
+sub-group own theirs, so a later block keys its constant as `blk_i_ss`, a custom gate under
+`AssetMIPSpace(:pick_)` as `pick_ss`, and the head keeps the bare `:ss`. The factor space reads the
+constant of the head, and a concentration rule reads the constant of the asset space of its prefix,
+because their rows read the constant in their gates alone, as before. The bits of the weights
+belong to their owner (`mip_bit_space`), so the gate rows that define them read the constant of the
+owner, which the call that declares the bits registers. `:ss` leaves `SHARED_STATE`: no nested
+risk build reads it. A model of one block and no custom gate builds the same rows, under the same
+key.

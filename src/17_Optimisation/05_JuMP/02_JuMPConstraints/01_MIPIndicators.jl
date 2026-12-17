@@ -18,7 +18,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Asset-space MIP constraints: indicators gate the portfolio weights `w` directly.
 
-The space carries two Model State namespaces. The rows of one call, such as the gates of its bounds, its thresholds and its cardinality, take `prefix`. The bits of the weights take `owner`, the namespace that owns the weights under `prefix` ([`weights_prefix`](@ref)), because one bit for each asset is a fact of the weights and not of one call. [`mip_bit_space`](@ref) gives the space of the bits. With the empty `prefix` of a head, both are empty, and the model keys are the bare names (`:ib`, `:i_mip`, `:w_mip_lt`, ...).
+The space carries two Model State namespaces. The rows of one call, such as the gates of its bounds, its thresholds and its cardinality, take `prefix`. The big-M constant that they read takes it too ([`mip_ss_space`](@ref)). The bits of the weights take `owner`, the namespace that owns the weights under `prefix` ([`weights_prefix`](@ref)), because one bit for each asset is a fact of the weights and not of one call. [`mip_bit_space`](@ref) gives the space of the bits. With the empty `prefix` of a head, both are empty, and the model keys are the bare names (`:ib`, `:i_mip`, `:w_mip_lt`, ...).
 
 A [`CustomJuMPConstraint`](@ref) that gates a row with a binary passes `AssetMIPSpace(prefix)` to [`declare_mip_gate!`](@ref), with a `prefix` of its own, such as `:pick_`, so that the keys of its binaries and gates do not collide with the keys of the library.
 
@@ -820,11 +820,11 @@ Declare `N` binaries and the gate of each one, and return both.
 
 The gate is the product of the binary and the budget scale ``k``. When ``k`` is a number, it is 1, so the gate is the binary itself, and the function adds no gate variable and no row. When ``k`` is a variable, the product is a continuous variable, and big-M rows link it to the binary. Every builder that gates a row with a binary calls this function, so the link has one form in the library. The rows that the caller writes on the gate give the binary its meaning.
 
-A [`CustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`.
+A [`CustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. Its big-M constant takes that prefix too, so its `ss` is its own ([`mip_ss_space`](@ref)). It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`.
 
 It passes the largest coefficient of its rows on the gate as `s`, here ``u_i``. That coefficient scales the check of a Gate Leak ([`gate_leak`](@ref)). A row that counts the binaries gates no term, so it adds nothing to `s`. A row on `b * get_k(model)` is bilinear, and a row on `M * b` alone does not hold when ``k`` is a variable. With `ss = nothing`, the big-M constant reads the default ceiling of ``k``, as the gates of the library do.
 
-When ``k`` is a variable, the two rows that read the big-M constant wait until the head has written every row of the model ([`big_m_rows!`](@ref)). The default constant reads the ceiling of ``k``, and the ceiling reads those rows. A stated `ss` waits too. A gate of a custom constraint thus does not set the constant of the earlier gates of the library. The binaries, the gates and the row `gate_ub` exist at once, so the caller writes its rows on them.
+When ``k`` is a variable, the two rows that read the big-M constant wait until the head has written every row of the model ([`big_m_rows!`](@ref)). The default constant reads the ceiling of ``k``, and the ceiling reads those rows. A stated `ss` waits too, and the rows of each key register its constant in the order of the calls. The binaries, the gates and the row `gate_ub` exist at once, so the caller writes its rows on them.
 
 # JuMP formulation
 
