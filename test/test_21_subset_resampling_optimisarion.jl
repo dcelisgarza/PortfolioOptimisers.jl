@@ -267,21 +267,21 @@ end
         end
         @test PO.get_window_size(FractionOf(1 // 2), rd6, tu) == 40
         #=
-        A window size estimator receives the mode of its owner, as a subset size estimator
-        does, and a plain function takes the data alone (review of #2893). `rd101` has 101
-        rows, so half of them is 50.5.
+        A window size estimator and a subset size estimator take the data alone, and a struct
+        that rounds owns its mode: the `rounding` of the owner reaches neither (#2893).
+        `rd101` has 101 rows, so half of them is 50.5.
         =#
         @eval struct HalfWindow2893 <: PortfolioOptimisers.WindowSizeEstimator end
-        @eval (::HalfWindow2893)(rd, r::RoundingMode) = round(Int, size(rd.X, 1) / 2, r)
+        @eval (::HalfWindow2893)(rd) = round(Int, size(rd.X, 1) / 2, RoundNearestTiesUp)
         @eval struct HalfSubset2893 <: PortfolioOptimisers.SubsetSizeEstimator end
-        @eval (::HalfSubset2893)(rd, r::RoundingMode) = round(Int, size(rd.X, 2) / 2, r)
+        @eval (::HalfSubset2893)(rd) = round(Int, size(rd.X, 2) / 2, RoundNearestTiesUp)
         @test PO.get_window_size(HalfWindow2893(), rd101, tu) == 51
-        @test PO.get_window_size(HalfWindow2893(), rd101, RoundDown) == 50
+        @test PO.get_window_size(HalfWindow2893(), rd101, RoundDown) == 51
         @test PO.get_window_size(pr -> 30, rd6, RoundDown) == 30
         @test_throws ArgumentError PO.get_window_size(pr -> 81, rd6, tu)
         @test_throws DomainError PO.get_window_size(pr -> 1, rd6, tu)
         @test PO.get_subset_size(HalfSubset2893(), pr5, tu) == 3
-        @test PO.get_subset_size(HalfSubset2893(), pr5, RoundDown) == 2
+        @test PO.get_subset_size(HalfSubset2893(), pr5, RoundDown) == 3
         @test_throws ArgumentError PO.get_subset_size(pr -> 7, pr6, tu)
         @test_throws DomainError PO.get_subset_size(pr -> 0, pr6, tu)
         let rd5 = ReturnsResult(; nx = rd.nx[1:5], X = X[:, 1:5]),
@@ -290,7 +290,7 @@ end
             sdn = split(MultipleRandomised(IndexWalkForward(10, 5); rounding = RoundDown,
                                            kw...), rd5)
             sup = split(MultipleRandomised(IndexWalkForward(10, 5); kw...), rd5)
-            @test all(length(a) == 2 for a in sdn.asset_idx)
+            @test all(length(a) == 3 for a in sdn.asset_idx)
             @test all(length(a) == 3 for a in sup.asset_idx)
         end
         # Issue #2013: the plain form is read by its type, and the wrapper keeps its own.
@@ -338,22 +338,34 @@ end
         @test PowerSubsetSize(; p = 1)(rd100) == 100
         @test PowerSubsetSize(; p = 1 // 2)(rd6) == 2
         @test PO.get_subset_size(PowerSubsetSize(), rd6, RoundNearestTiesUp) == 4
+        @test PowerSubsetSize().rounding === RoundNearestTiesUp
         # `4^p` is exactly 2.5 in floating point at this `p`: the default rounds the half up,
-        # and the owner's mode reaches the power through `get_subset_size`.
+        # and the field `rounding` of the power rounds it by another mode. The `rounding` of
+        # the owner does not reach the power.
         p25 = 0.6609640474436812
         rd4 = ReturnsResult(; nx = ["A", "B", "C", "D"], X = X100[:, 1:4])
         @test size(rd4.X, 2)^p25 == 2.5
         @test PowerSubsetSize(; p = p25)(rd4) == 3
-        @test PowerSubsetSize(; p = p25)(rd4, RoundNearest) == 2
+        @test PowerSubsetSize(; p = p25, rounding = RoundNearest)(rd4) == 2
+        @test PowerSubsetSize(; p = p25, rounding = RoundDown)(rd4) == 2
+        @test PowerSubsetSize(; rounding = RoundDown) === PowerSubsetSize(0.8, RoundDown)
         @test PO.get_subset_size(PowerSubsetSize(; p = p25), rd4, RoundNearestTiesUp) == 3
-        @test PO.get_subset_size(PowerSubsetSize(; p = p25), rd4, RoundDown) == 2
+        @test PO.get_subset_size(PowerSubsetSize(; p = p25), rd4, RoundDown) == 3
+        @test PO.get_subset_size(PowerSubsetSize(; p = p25, rounding = RoundDown), rd4,
+                                 RoundNearestTiesUp) == 2
         sr4 = SubsetResampling(; opt = InverseVolatility(),
                                subset_size = PowerSubsetSize(; p = p25), ex = seq, seed = 1)
         @test size(optimise(sr4, rd4).idx, 1) == 3
         sr4d = SubsetResampling(; opt = InverseVolatility(),
+                                subset_size = PowerSubsetSize(; p = p25,
+                                                              rounding = RoundDown),
+                                ex = seq, seed = 1)
+        @test size(optimise(sr4d, rd4).idx, 1) == 2
+        # A mode set on the owner does not reach the power.
+        sr4o = SubsetResampling(; opt = InverseVolatility(),
                                 subset_size = PowerSubsetSize(; p = p25), ex = seq,
                                 seed = 1, rounding = RoundDown)
-        @test size(optimise(sr4d, rd4).idx, 1) == 2
+        @test size(optimise(sr4o, rd4).idx, 1) == 3
         @test_throws DomainError PowerSubsetSize(; p = 0)
         @test_throws DomainError PowerSubsetSize(; p = 1.5)
         sr = SubsetResampling(; opt = InverseVolatility(), ex = seq, seed = 1)

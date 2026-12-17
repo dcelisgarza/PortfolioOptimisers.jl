@@ -136,21 +136,35 @@ A subtype computes the delay of the temporal vector of the source. The delay is 
 
 # Interfaces
 
-To add a delay estimator, subtype `GerberIQEpsilonEstimator` and implement this method:
+To add a delay estimator, subtype `GerberIQEpsilonEstimator` and make an instance callable, as a function that computes the delay is:
 
-## `gerber_iq_eps`
+## Call
 
-  - `gerber_iq_eps(e::MyGerberIQEps, X::MatNum, rounding::RoundingMode) -> Number`: The delay, in periods, computed from `X`. A subtype that implements no method raises an `ArgumentError` that names the subtype.
+  - `(e::MyGerberIQEps)(X::MatNum) -> Number`: The delay, in periods, computed from `X`. The library calls it, so a subtype that is not callable gets a `MethodError`. A method of `gerber_iq_eps` for the subtype is not read.
 
 ### Arguments
 
   - `e`: The instance of the subtype.
   - `X`: Returns matrix, `observations × assets`.
-  - `rounding`: The `rounding` field of the [`ExpGerberIQDecay`](@ref). A subtype that rounds its delay to a whole number of periods can round by it, and a subtype that does not round ignores it.
 
 ### Returns
 
   - `eps::Number`: The delay.
+
+The `rounding` of the [`ExpGerberIQDecay`](@ref) does not reach a subtype. A subtype that rounds its delay owns its mode.
+
+# Examples
+
+A delay of half the observations.
+
+```jldoctest
+julia> struct HalfDelay <: PortfolioOptimisers.GerberIQEpsilonEstimator end
+
+julia> (::HalfDelay)(X) = size(X, 1) ÷ 2
+
+julia> ExpGerberIQDecay(; e = HalfDelay()).e
+HalfDelay()
+```
 
 # Related
 
@@ -184,14 +198,13 @@ Each arm is one way to give the delay. A `Number` is the delay. A `Function` com
 """
 const GerberIQEps = Union{Number, Function, GerberIQEpsilonEstimator}
 """
-    gerber_iq_eps(e::Number, ::MatNum, ::RoundingMode) -> Number
-    gerber_iq_eps(e::Function, X::MatNum, ::RoundingMode) -> Number
+    gerber_iq_eps(e::Number, ::MatNum) -> Number
+    gerber_iq_eps(e::Union{Function, GerberIQEpsilonEstimator}, X::MatNum) -> Number
     gerber_iq_eps(e::Nothing, X::MatNum, rounding::RoundingMode) -> Int
-    gerber_iq_eps(e::GerberIQEpsilonEstimator, X::MatNum, ::RoundingMode)
 
 Returns the delay `e` of the Gerber IQ decay. A rule in `e` computes the delay from `X`.
 
-`rounding` is the `rounding` field of the [`ExpGerberIQDecay`](@ref). The default formula of `e = nothing` rounds by it. A stated number and a function do not read it. A [`GerberIQEpsilonEstimator`](@ref) receives it, and can round its delay by it.
+The default delay of `e = nothing` rounds by `rounding`, the `rounding` field of the [`ExpGerberIQDecay`](@ref) that owns it. A stated number, a function and a [`GerberIQEpsilonEstimator`](@ref) do not take it.
 
 # Mathematical definition
 
@@ -216,23 +229,18 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
 # Algorithm
 
  1. Return the number unchanged when `e` is a `Number`.
- 2. Call `e(X)` when `e` is a `Function`, and return its result.
+ 2. Call `e(X)` when `e` is a `Function` or a [`GerberIQEpsilonEstimator`](@ref), and return its result.
  3. Read `T` and `N` from `size(X)` when `e` is `nothing`, and return `round(Int, T - T / N, rounding)`.
- 4. Throw an `ArgumentError` for a [`GerberIQEpsilonEstimator`](@ref) that implements no method of its own.
 
 # Arguments
 
   - `e`: The delay, or the rule that computes it.
       + `::Number`: The method returns the number unchanged.
       + `::Function`: A function that takes the data matrix `X` and returns a `Number`.
+      + `::GerberIQEpsilonEstimator`: A callable subtype that takes the data matrix `X` and returns a `Number`.
       + `::Nothing`: The default. It returns `round(Int, T - T / N, rounding)`, where `T` is the number of rows of `X` and `N` the number of columns.
-      + `::GerberIQEpsilonEstimator`: The fallback of the family, for a subtype that implements no method of its own. It always throws.
   - $(arg_dict[:X])
-  - $(arg_dict[:rounding]) The method of `e = nothing` and a [`GerberIQEpsilonEstimator`](@ref) read it.
-
-# Validation
-
-  - A [`GerberIQEpsilonEstimator`](@ref) subtype that implements no method raises an `ArgumentError` that names the subtype. Without the refusal, such a subtype gets the default delay in silence.
+  - $(arg_dict[:rounding]) Only the method of `e = nothing` reads it.
 
 # Returns
 
@@ -250,18 +258,15 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.2, Equation 5.
 """
-function gerber_iq_eps(e::Number, ::MatNum, ::RoundingMode)
+function gerber_iq_eps(e::Number, ::MatNum)
     return e
 end
-function gerber_iq_eps(e::Function, X::MatNum, ::RoundingMode)
+function gerber_iq_eps(e::Union{Function, GerberIQEpsilonEstimator}, X::MatNum)
     return e(X)
 end
 function gerber_iq_eps(::Nothing, X::MatNum, rounding::RoundingMode)
     T, N = size(X)
     return round(Int, T - T / N, rounding)
-end
-function gerber_iq_eps(e::GerberIQEpsilonEstimator, ::MatNum, ::RoundingMode)
-    return throw(ArgumentError("$(typeof(e)) subtypes GerberIQEpsilonEstimator but does not implement gerber_iq_eps. Extension authors: a delay estimator must implement gerber_iq_eps(e, X, rounding) -> Number, the delay in periods computed from the returns matrix X, where rounding is the RoundingMode of the decay."))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -274,11 +279,11 @@ A subtype computes the decay rate of the temporal vector of the source. The deca
 
 # Interfaces
 
-To add a decay rate estimator, subtype `GerberIQGammaEstimator` and implement this method:
+To add a decay rate estimator, subtype `GerberIQGammaEstimator` and make an instance callable, as a function that computes the rate is:
 
-## `gerber_iq_gamma`
+## Call
 
-  - `gerber_iq_gamma(y::MyGerberIQGamma, X::MatNum) -> Number`: The decay rate, computed from `X`. A subtype that implements no method raises an `ArgumentError` that names the subtype.
+  - `(y::MyGerberIQGamma)(X::MatNum) -> Number`: The decay rate, computed from `X`. The library calls it, so a subtype that is not callable gets a `MethodError`. A method of `gerber_iq_gamma` for the subtype is not read.
 
 ### Arguments
 
@@ -288,6 +293,19 @@ To add a decay rate estimator, subtype `GerberIQGammaEstimator` and implement th
 ### Returns
 
   - `gamma::Number`: The decay rate.
+
+# Examples
+
+A decay rate with a half-life of ten periods.
+
+```jldoctest
+julia> struct TenPeriodRate <: PortfolioOptimisers.GerberIQGammaEstimator end
+
+julia> (::TenPeriodRate)(X) = log(2) / 10
+
+julia> ExpGerberIQDecay(; y = TenPeriodRate()).y
+TenPeriodRate()
+```
 
 # Related
 
@@ -322,9 +340,8 @@ Each arm is one way to give the decay rate. A `Number` is the rate. A `Function`
 const GerberIQGamma = Union{Number, Function, GerberIQGammaEstimator}
 """
     gerber_iq_gamma(y::Number, ::MatNum) -> Number
-    gerber_iq_gamma(y::Function, X::MatNum) -> Number
+    gerber_iq_gamma(y::Union{Function, GerberIQGammaEstimator}, X::MatNum) -> Number
     gerber_iq_gamma(y::Nothing, X::MatNum) -> Number
-    gerber_iq_gamma(y::GerberIQGammaEstimator, X::MatNum)
 
 Returns the rate `y` of the Gerber IQ decay. A rule in `y` computes the rate from `X`.
 
@@ -348,22 +365,17 @@ The default is a half-life of ``N`` periods. After the delay, the weight of a co
 # Algorithm
 
  1. Return the number unchanged when `y` is a `Number`.
- 2. Call `y(X)` when `y` is a `Function`, and return its result.
+ 2. Call `y(X)` when `y` is a `Function` or a [`GerberIQGammaEstimator`](@ref), and return its result.
  3. Return `log(2) / size(X, 2)` when `y` is `nothing`.
- 4. Throw an `ArgumentError` for a [`GerberIQGammaEstimator`](@ref) that implements no method of its own.
 
 # Arguments
 
   - `y`: The decay rate, or the rule that computes it.
       + `::Number`: The method returns the number unchanged.
       + `::Function`: A function that takes the data matrix `X` and returns a `Number`.
+      + `::GerberIQGammaEstimator`: A callable subtype that takes the data matrix `X` and returns a `Number`.
       + `::Nothing`: The default. It returns `log(2) / size(X, 2)`.
-      + `::GerberIQGammaEstimator`: The fallback of the family, for a subtype that implements no method of its own. It always throws.
   - $(arg_dict[:X])
-
-# Validation
-
-  - A [`GerberIQGammaEstimator`](@ref) subtype that implements no method raises an `ArgumentError` that names the subtype. Without the refusal, such a subtype gets the default rate in silence.
 
 # Returns
 
@@ -384,14 +396,11 @@ The default is a half-life of ``N`` periods. After the delay, the weight of a co
 function gerber_iq_gamma(y::Number, ::MatNum)
     return y
 end
-function gerber_iq_gamma(y::Function, X::MatNum)
+function gerber_iq_gamma(y::Union{Function, GerberIQGammaEstimator}, X::MatNum)
     return y(X)
 end
 function gerber_iq_gamma(::Nothing, X::MatNum)
     return log(2) / size(X, 2)
-end
-function gerber_iq_gamma(y::GerberIQGammaEstimator, ::MatNum)
-    return throw(ArgumentError("$(typeof(y)) subtypes GerberIQGammaEstimator but does not implement gerber_iq_gamma. Extension authors: a decay rate estimator must implement gerber_iq_gamma(y, X) -> Number, the decay rate computed from the returns matrix X."))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -411,11 +420,11 @@ The library ships the first choice as [`AssetVolatilityGerberIQScaler`](@ref). `
 
 # Interfaces
 
-To add a scaler, subtype `GerberIQScalerEstimator` and implement this method:
+To add a scaler, subtype `GerberIQScalerEstimator` and make an instance callable, as a function that scales the thresholds is:
 
-## `gerber_iq_scaling`
+## Call
 
-  - `gerber_iq_scaling(sca::MyGerberIQScaler, sdi::Number, sdj::Number) -> (Number, Number)`: The scales of the thresholds of assets `i` and `j`, computed from their standard deviations. A subtype that implements no method raises an `ArgumentError` that names the subtype.
+  - `(sca::MyGerberIQScaler)(sdi::Number, sdj::Number) -> (Number, Number)`: The scales of the thresholds of assets `i` and `j`, computed from their standard deviations. The library calls it, so a subtype that is not callable gets a `MethodError`. A method of `gerber_iq_scaling` for the subtype is not read.
 
 ### Arguments
 
@@ -425,6 +434,19 @@ To add a scaler, subtype `GerberIQScalerEstimator` and implement this method:
 ### Returns
 
   - `(sci, scj)::Tuple{Number, Number}`: The scales of assets `i` and `j`.
+
+# Examples
+
+A scaler that gives both assets the larger of the two volatilities.
+
+```jldoctest
+julia> struct MaxVolatilityScaler <: PortfolioOptimisers.GerberIQScalerEstimator end
+
+julia> (::MaxVolatilityScaler)(sdi, sdj) = (max(sdi, sdj), max(sdi, sdj))
+
+julia> MaxVolatilityScaler()(0.1, 0.2)
+(0.2, 0.2)
+```
 
 # Related
 
@@ -443,7 +465,7 @@ abstract type GerberIQScalerEstimator <: AbstractEstimator end
 
 A type alias for the union of `Function` and `GerberIQScalerEstimator`, the types that scale the thresholds of the Gerber IQ statistic.
 
-The alias has no `Number` arm, because a scaler is a rule on the two standard deviations of the pair, not a value. A `Function` takes `sdi` and `sdj` and returns the two scaled values. A [`GerberIQScalerEstimator`](@ref) does the same through [`gerber_iq_scaling`](@ref).
+The alias has no `Number` arm, because a scaler is a rule on the two standard deviations of the pair, not a value. A `Function` takes `sdi` and `sdj` and returns the two scaled values. A callable [`GerberIQScalerEstimator`](@ref) does the same through [`gerber_iq_scaling`](@ref).
 
 # Related
 
@@ -500,11 +522,12 @@ AssetVolatilityGerberIQScaler()
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.1 and Section 4.
 """
 struct AssetVolatilityGerberIQScaler <: GerberIQScalerEstimator end
+function (::AssetVolatilityGerberIQScaler)(sdi::Number, sdj::Number)
+    return sdi, sdj
+end
 """
-    gerber_iq_scaling(sca::AssetVolatilityGerberIQScaler, sdi::Number, sdj::Number) -> (Number, Number)
     gerber_iq_scaling(sca::Nothing, sdi::Number, sdj::Number) -> (Number, Number)
-    gerber_iq_scaling(sca::Function, sdi::Number, sdj::Number) -> (Number, Number)
-    gerber_iq_scaling(sca::GerberIQScalerEstimator, sdi::Number, sdj::Number)
+    gerber_iq_scaling(sca::GerberIQScaler, sdi::Number, sdj::Number) -> (Number, Number)
 
 Computes the scaling factors of the thresholds of a pair of assets in the Gerber IQ statistic.
 
@@ -532,27 +555,20 @@ Where:
 
 # Algorithm
 
- 1. Return `(sdi, sdj)` unchanged for [`AssetVolatilityGerberIQScaler`](@ref).
- 2. Compute `(sdi + sdj) / 2` once for `nothing`, and return it for both axes.
- 3. Call `sca(sdi, sdj)` for a `Function`, and return its result.
- 4. Throw an `ArgumentError` for any other [`GerberIQScalerEstimator`](@ref).
+ 1. Compute `(sdi + sdj) / 2` once for `nothing`, and return it for both axes.
+ 2. Call `sca(sdi, sdj)` for a `Function` or a [`GerberIQScalerEstimator`](@ref), and return its result. [`AssetVolatilityGerberIQScaler`](@ref) returns `(sdi, sdj)` unchanged.
 
 # Arguments
 
   - `sca`: The threshold scaler.
 
-      + `::AssetVolatilityGerberIQScaler`: The method returns `sdi` and `sdj` unchanged, so each asset has the units of its own volatility.
       + `::Nothing`: The default. The method returns the mean of `sdi` and `sdj` for both assets.
       + `::Function`: A function that takes `sdi` and `sdj` and returns the two scaling factors.
-      + `::GerberIQScalerEstimator`: The fallback of the family, for a subtype that implements no method of its own. It always throws.
+      + `::GerberIQScalerEstimator`: A callable subtype that takes `sdi` and `sdj` and returns the two scaling factors. [`AssetVolatilityGerberIQScaler`](@ref) returns `sdi` and `sdj` unchanged, so each asset has the units of its own volatility.
 
   - `sdi`: Standard deviation of asset `i`.
 
   - `sdj`: Standard deviation of asset `j`.
-
-# Validation
-
-  - A [`GerberIQScalerEstimator`](@ref) subtype that implements no method raises an `ArgumentError` that names the subtype. Without the refusal, such a subtype gets the pair mean in silence.
 
 # Returns
 
@@ -571,18 +587,12 @@ Where:
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.1, Section 4 and Table 2.
 """
-function gerber_iq_scaling(::AssetVolatilityGerberIQScaler, sdi::Number, sdj::Number)
-    return sdi, sdj
-end
 function gerber_iq_scaling(::Nothing, sdi::Number, sdj::Number)
     res = (sdi + sdj) / 2
     return res, res
 end
-function gerber_iq_scaling(sca::Function, sdi::Number, sdj::Number)
+function gerber_iq_scaling(sca::GerberIQScaler, sdi::Number, sdj::Number)
     return sca(sdi, sdj)
-end
-function gerber_iq_scaling(sca::GerberIQScalerEstimator, ::Number, ::Number)
-    return throw(ArgumentError("$(typeof(sca)) subtypes GerberIQScalerEstimator but does not implement gerber_iq_scaling. Extension authors: a threshold scaler must implement gerber_iq_scaling(sca, sdi, sdj) -> (sci, scj), the scales of the thresholds of assets i and j computed from their standard deviations."))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -698,7 +708,7 @@ $(DocStringExtensions.FIELDS)
                      y::Option{<:GerberIQGamma} = nothing,
                      rounding::RoundingMode = RoundNearestTiesUp)
 
-Keywords correspond to the struct's fields. `rounding` rounds the default delay of `e = nothing`, and a [`GerberIQEpsilonEstimator`](@ref) in `e` receives it. A stated number and a function do not read it.
+Keywords correspond to the struct's fields. `rounding` rounds the default delay of `e = nothing`. A stated number, a function and a [`GerberIQEpsilonEstimator`](@ref) do not read it.
 
 ## Validation
 
@@ -772,7 +782,7 @@ ExpGerberIQDecay
     """
     y
     """
-    $(field_dict[:rounding]) [`gerber_iq_eps`](@ref) passes it to the default delay of `e = nothing` and to a [`GerberIQEpsilonEstimator`](@ref) in `e`.
+    $(field_dict[:rounding]) [`gerber_iq_eps`](@ref) passes it to the default delay of `e = nothing` alone.
     """
     rounding
     function ExpGerberIQDecay(e::Option{<:GerberIQEps}, y::Option{<:GerberIQGamma},
@@ -889,7 +899,11 @@ function regenerate_decay(decay::ExpGerberIQDecay{<:Number, <:Number}, ::Abstrac
     return decay
 end
 function regenerate_decay(decay::ExpGerberIQDecay{<:Any, <:Any}, X::AbstractMatrix)
-    e = gerber_iq_eps(decay.e, X, decay.rounding)
+    e = if isnothing(decay.e)
+        gerber_iq_eps(nothing, X, decay.rounding)
+    else
+        gerber_iq_eps(decay.e, X)
+    end
     y = gerber_iq_gamma(decay.y, X)
     return ExpGerberIQDecay(; e = e, y = y, rounding = decay.rounding)
 end
@@ -2218,5 +2232,4 @@ export AssetVolatilityGerberIQScaler, BasicGerberIQ, PartialGerberIQ, FullGerber
        ExpGerberIQDecay, GerberIQCovariance
 public BaseGerberIQCovariance, GerberIQCovarianceAlgorithm, GerberIQEpsilonEstimator,
        GerberIQGammaEstimator, GerberIQScalerEstimator, GerberIQDecayEstimator,
-       regenerate_decay, clamp_gerber_iq_n, gerber_iq_eps, gerber_iq_gamma,
-       gerber_iq_scaling, gerber_iq_assert_c_d, gerber_iq_weight
+       regenerate_decay, clamp_gerber_iq_n, gerber_iq_assert_c_d, gerber_iq_weight

@@ -3,8 +3,8 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for estimators that determine the size of each asset subset.
 
-A subtype reaches a [`MultipleRandomised`](@ref) or a [`SubsetResampling`](@ref) through its `subset_size` field. The owner calls it on the
-returns data and on its own `rounding` field to give the value. [`PowerSubsetSize`](@ref) is the default `subset_size` of `SubsetResampling`.
+A subtype reaches a [`MultipleRandomised`](@ref) or a [`SubsetResampling`](@ref) through its `subset_size` field, and is called on the
+returns data to give the value. The `rounding` of the owner does not reach it. A subtype that rounds owns its mode, as [`PowerSubsetSize`](@ref) does. [`PowerSubsetSize`](@ref) is the default `subset_size` of `SubsetResampling`.
 
 # Interfaces
 
@@ -12,13 +12,12 @@ To implement a new subset size, subtype `SubsetSizeEstimator` and make an instan
 
 ## Call
 
-  - `(s::MySubsetSize)(rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode) -> Integer`: The number of assets in each subset, from `1` to the number of assets of `rd`.
+  - `(s::MySubsetSize)(rd::Union{Pr_RR, AbstractPricesResult}) -> Integer`: The number of assets in each subset, from `1` to the number of assets of `rd`.
 
 ### Arguments
 
   - `s`: The subset size estimator.
   - `rd`: The prior result or the returns result of the assets to draw from. Its `X` holds one column for each asset.
-  - `rounding`: The `rounding` field of the owner. A subtype that rounds a real number to the subset size can round by it, and a subtype that does not round ignores it.
 
 ### Returns
 
@@ -26,17 +25,15 @@ To implement a new subset size, subtype `SubsetSizeEstimator` and make an instan
 
 # Examples
 
-A subset size that takes half the assets, rounded by the mode of its owner.
+A subset size that takes half the assets, rounded up.
 
 ```jldoctest
 julia> struct HalfSubsetSize <: PortfolioOptimisers.SubsetSizeEstimator end
 
-julia> (::HalfSubsetSize)(rd, rounding::RoundingMode) = round(Int, size(rd.X, 2) / 2, rounding)
+julia> (::HalfSubsetSize)(rd) = cld(size(rd.X, 2), 2)
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\", \"D\", \"E\"], X = rand(10, 5));
-
-julia> HalfSubsetSize()(rd, RoundNearestTiesUp), HalfSubsetSize()(rd, RoundDown)
-(3, 2)
+julia> HalfSubsetSize()(ReturnsResult(; nx = [\"A\", \"B\", \"C\", \"D\", \"E\"], X = rand(10, 5)))
+3
 
 julia> SubsetResampling(; opt = InverseVolatility(), subset_size = HalfSubsetSize()).subset_size
 HalfSubsetSize()
@@ -103,8 +100,8 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for estimators that determine the rolling window size.
 
-A subtype reaches a [`MultipleRandomised`](@ref) through its `window_size` field. The owner calls it on the
-returns data and on its own `rounding` field to give the value.
+A subtype reaches a [`MultipleRandomised`](@ref) through its `window_size` field, and is called on the
+returns data to give the value. The `rounding` of the owner does not reach it. A subtype that rounds owns its mode.
 
 # Interfaces
 
@@ -112,13 +109,12 @@ To implement a new window size, subtype `WindowSizeEstimator` and make an instan
 
 ## Call
 
-  - `(w::MyWindowSize)(rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode) -> Integer`: The number of observations in the window of each path.
+  - `(w::MyWindowSize)(rd::Union{Pr_RR, AbstractPricesResult}) -> Integer`: The number of observations in the window of each path.
 
 ### Arguments
 
   - `w`: The window size estimator.
   - `rd`: The prior result, the returns result or the prices result of the assets to draw from. Its `X` holds one row for each observation and one column for each asset.
-  - `rounding`: The `rounding` field of the owner. A subtype that rounds a real number to the window size can round by it, and a subtype that does not round ignores it.
 
 ### Returns
 
@@ -126,19 +122,15 @@ To implement a new window size, subtype `WindowSizeEstimator` and make an instan
 
 # Examples
 
-A window size that takes half the observations, rounded by the mode of its owner.
+A window size that takes half the observations, rounded down.
 
 ```jldoctest
 julia> struct HalfWindowSize <: PortfolioOptimisers.WindowSizeEstimator end
 
-julia> function (::HalfWindowSize)(rd, rounding::RoundingMode)
-           return max(2, round(Int, size(rd.X, 1) / 2, rounding))
-       end
+julia> (::HalfWindowSize)(rd) = max(2, fld(size(rd.X, 1), 2))
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = rand(21, 3));
-
-julia> HalfWindowSize()(rd, RoundNearestTiesUp), HalfWindowSize()(rd, RoundDown)
-(11, 10)
+julia> HalfWindowSize()(ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = rand(21, 3)))
+10
 
 julia> MultipleRandomised(IndexWalkForward(4, 2); window_size = HalfWindowSize()).window_size
 HalfWindowSize()
@@ -215,7 +207,7 @@ $(DocStringExtensions.FIELDS)
     ) -> MultipleRandomised
     MultipleRandomised(; cv::WalkForward_Onl, kwargs...) -> MultipleRandomised
 
-`cv` is positional; remaining arguments are keyword and correspond to the struct's fields. `rounding` turns a [`FractionOf`](@ref) in `subset_size` or `window_size` into a count, and a [`SubsetSizeEstimator`](@ref) or a [`WindowSizeEstimator`](@ref) in either field receives it. The second form takes `cv` as a keyword too, so every field is a keyword, as [`rebuild_struct`](@ref) needs. A plain number in `subset_size` or `window_size` is read through [`count_or_fraction`](@ref), so the field holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
+`cv` is positional; remaining arguments are keyword and correspond to the struct's fields. `rounding` turns a [`FractionOf`](@ref) in `subset_size` or `window_size` into a count. It does not reach a [`SubsetSizeEstimator`](@ref) or a [`WindowSizeEstimator`](@ref). The second form takes `cv` as a keyword too, so every field is a keyword, as [`rebuild_struct`](@ref) needs. A plain number in `subset_size` or `window_size` is read through [`count_or_fraction`](@ref), so the field holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
 
 ## Validation
 
@@ -270,7 +262,7 @@ $(val_dict[:count_fraction_grid])
     """
     seed
     """
-    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `subset_size` or `window_size` reads it, and a [`SubsetSizeEstimator`](@ref) or a [`WindowSizeEstimator`](@ref) in either field receives it.
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `subset_size` or `window_size` reads it. A [`SubsetSizeEstimator`](@ref) or a [`WindowSizeEstimator`](@ref) in either field does not.
     """
     rounding
     function MultipleRandomised(cv::WalkForward_Onl, subset_size::SubsetSizeE,
@@ -517,13 +509,13 @@ end
 
 Get the actual asset subset size for multiple-randomised cross-validation.
 
-Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. A fraction rounds to a count of assets by `rounding` with [`fraction_round`](@ref), and it gives at least one asset. A [`SubsetSizeEstimator`](@ref) is called with `rd` and `rounding`, and a plain function with `rd` alone.
+Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. A fraction rounds to a count of assets by `rounding` with [`fraction_round`](@ref), and it gives at least one asset. A [`SubsetSizeEstimator`](@ref) or a plain function is called with `rd` alone.
 
 # Arguments
 
   - `subset_size`: A [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable.
   - `rd`: Returns result or prior.
-  - $(arg_dict[:rounding]) A [`FractionOf`](@ref) reads it, and a [`SubsetSizeEstimator`](@ref) receives it.
+  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
 
 # Returns
 
@@ -544,18 +536,9 @@ function get_subset_size(subset_size::FractionOf, rd::Union{Pr_RR, AbstractPrice
                          rounding::RoundingMode)
     return max(fraction_round(subset_size.val, size(rd.X, 2), rounding), 1)
 end
-function get_subset_size(subset_size::Function, rd::Union{Pr_RR, AbstractPricesResult},
+function get_subset_size(subset_size::SubsetSizeEC, rd::Union{Pr_RR, AbstractPricesResult},
                          ::RoundingMode)
     res = subset_size(rd)
-    assert_nonempty_nonneg_finite_val(res - 1, "subset_size - 1")
-    @argcheck(res <= size(rd.X, 2),
-              "subset_size must not be greater than the number of assets")
-    return res
-end
-function get_subset_size(subset_size::SubsetSizeEstimator,
-                         rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode)
-    # An estimator also takes the mode of its owner.
-    res = subset_size(rd, rounding)
     assert_nonempty_nonneg_finite_val(res - 1, "subset_size - 1")
     @argcheck(res <= size(rd.X, 2),
               "subset_size must not be greater than the number of assets")
@@ -566,13 +549,13 @@ end
 
 Get the actual rolling window size for multiple-randomised cross-validation.
 
-Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of the observations, or a callable. A fraction rounds to a count of observations by `rounding` with [`fraction_round`](@ref), and it gives at least two observations. A [`WindowSizeEstimator`](@ref) is called with `rd` and `rounding`, and a plain function with `rd` alone.
+Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of the observations, or a callable. A fraction rounds to a count of observations by `rounding` with [`fraction_round`](@ref), and it gives at least two observations. A [`WindowSizeEstimator`](@ref) or a plain function is called with `rd` alone.
 
 # Arguments
 
   - `window_size`: Window size specification (`nothing`, a [`CountOf`](@ref), a [`FractionOf`](@ref), or a callable).
   - `rd`: Returns result or prior.
-  - $(arg_dict[:rounding]) A [`FractionOf`](@ref) reads it, and a [`WindowSizeEstimator`](@ref) receives it.
+  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
 
 # Returns
 
@@ -601,18 +584,9 @@ function get_window_size(window_size::FractionOf, rd::Union{Pr_RR, AbstractPrice
               "window_size must not be greater than the number of observations")
     return window_size
 end
-function get_window_size(window_size::Function, rd::Union{Pr_RR, AbstractPricesResult},
+function get_window_size(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult},
                          ::RoundingMode)
     res = window_size(rd)
-    assert_nonempty_nonneg_finite_val(res - 2, "window_size - 2")
-    @argcheck(res <= size(rd.X, 1),
-              "window_size must not be greater than the number of observations")
-    return res
-end
-function get_window_size(window_size::WindowSizeEstimator,
-                         rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode)
-    # An estimator also takes the mode of its owner.
-    res = window_size(rd, rounding)
     assert_nonempty_nonneg_finite_val(res - 2, "window_size - 2")
     @argcheck(res <= size(rd.X, 1),
               "window_size must not be greater than the number of observations")

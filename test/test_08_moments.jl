@@ -1323,11 +1323,18 @@
         @test all(giqw(a, b, full) ≈ giqw(b, a, full)
                   for a in range(-4, 4; length = 31), b in range(-4, 4; length = 31))
     end
-    # Subtypes of the three Gerber IQ rule families with no method of their own (#1878).
-    struct NoMethodGerberIQScaler <: PortfolioOptimisers.GerberIQScalerEstimator end
-    struct NoMethodGerberIQEps <: PortfolioOptimisers.GerberIQEpsilonEstimator end
-    struct NoMethodGerberIQGamma <: PortfolioOptimisers.GerberIQGammaEstimator end
-    @testset "Gerber IQ: `nothing` is the pair-mean scaler, and a subtype with no method raises (#1878, #1867)" begin
+    # A subtype of each of the three Gerber IQ rule families is a callable struct, as a
+    # function is (#1878, #2876). One with no call raises a `MethodError`.
+    struct NoCallGerberIQScaler <: PortfolioOptimisers.GerberIQScalerEstimator end
+    struct NoCallGerberIQEps <: PortfolioOptimisers.GerberIQEpsilonEstimator end
+    struct NoCallGerberIQGamma <: PortfolioOptimisers.GerberIQGammaEstimator end
+    struct PairMeanScaler2876 <: PortfolioOptimisers.GerberIQScalerEstimator end
+    (::PairMeanScaler2876)(sdi, sdj) = ((sdi + sdj) / 2, (sdi + sdj) / 2)
+    struct FixedEps2876 <: PortfolioOptimisers.GerberIQEpsilonEstimator end
+    (::FixedEps2876)(X) = size(X, 1) - size(X, 1) / size(X, 2)
+    struct FixedGamma2876 <: PortfolioOptimisers.GerberIQGammaEstimator end
+    (::FixedGamma2876)(X) = log(2) / size(X, 2)
+    @testset "Gerber IQ: `nothing` is the pair-mean scaler, and a subtype is a callable struct (#1878, #1867, #2876)" begin
         # `nothing` gives both assets of the pair the mean of their volatilities.
         @test PortfolioOptimisers.gerber_iq_scaling(nothing, 1.0, 3.0) == (2.0, 2.0)
         Xg = randn(StableRNG(1878), 60, 4)
@@ -1338,15 +1345,31 @@
         # `nothing` keeps the default delay and the default rate.
         @test PortfolioOptimisers.gerber_iq_eps(nothing, Xg, RoundNearestTiesUp) == 45
         @test PortfolioOptimisers.gerber_iq_gamma(nothing, Xg) == log(2) / 4
-        # A subtype with no method of its own raises. It got the default in silence before.
-        @test_throws ArgumentError PortfolioOptimisers.gerber_iq_scaling(NoMethodGerberIQScaler(),
-                                                                         1.0, 3.0)
-        @test_throws ArgumentError cov(GerberIQCovariance(; sc = NoMethodGerberIQScaler(),
-                                                          ex = seq), Xg)
-        @test_throws ArgumentError PortfolioOptimisers.gerber_iq_eps(NoMethodGerberIQEps(),
-                                                                     Xg, RoundNearestTiesUp)
-        @test_throws ArgumentError PortfolioOptimisers.gerber_iq_gamma(NoMethodGerberIQGamma(),
-                                                                       Xg)
+        # A callable subtype of each family runs through the estimator, and equals the
+        # function or the default that it states.
+        @test PortfolioOptimisers.gerber_iq_scaling(PairMeanScaler2876(), 1.0, 3.0) ==
+              (2.0, 2.0)
+        @test PortfolioOptimisers.gerber_iq_eps(FixedEps2876(), Xg) == 45
+        @test PortfolioOptimisers.gerber_iq_gamma(FixedGamma2876(), Xg) == log(2) / 4
+        @test cov(GerberIQCovariance(; sc = PairMeanScaler2876(), ex = seq), Xg) ==
+              cov(GerberIQCovariance(; ex = seq), Xg)
+        dc = PortfolioOptimisers.regenerate_decay(ExpGerberIQDecay(; e = FixedEps2876(),
+                                                                   y = FixedGamma2876()),
+                                                  Xg)
+        @test dc.e == 45 && dc.y == log(2) / 4
+        @test cov(GerberIQCovariance(;
+                                     decay = ExpGerberIQDecay(; e = FixedEps2876(),
+                                                              y = FixedGamma2876()),
+                                     ex = seq), Xg) ==
+              cov(GerberIQCovariance(; decay = ExpGerberIQDecay(), ex = seq), Xg)
+        # A subtype with no call has no method. It got the default in silence before #1878.
+        @test_throws MethodError PortfolioOptimisers.gerber_iq_scaling(NoCallGerberIQScaler(),
+                                                                       1.0, 3.0)
+        @test_throws MethodError cov(GerberIQCovariance(; sc = NoCallGerberIQScaler(),
+                                                        ex = seq), Xg)
+        @test_throws MethodError PortfolioOptimisers.gerber_iq_eps(NoCallGerberIQEps(), Xg)
+        @test_throws MethodError PortfolioOptimisers.gerber_iq_gamma(NoCallGerberIQGamma(),
+                                                                     Xg)
     end
     @testset "Regression" begin
         res = [StepwiseRegression(; alg = ForwardSelection()),

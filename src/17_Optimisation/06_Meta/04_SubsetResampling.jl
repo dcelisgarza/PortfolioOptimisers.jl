@@ -169,7 +169,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Sizes each asset subset as a power of the number of assets, the subset size of [shen2017](@cite).
 
-An instance is the default `subset_size` of [`SubsetResampling`](@ref). A call of the instance on a prior result or a returns result, and a `RoundingMode`, gives the subset size. [`get_subset_size`](@ref) passes the `rounding` field of the owner, a [`SubsetResampling`](@ref) or a [`MultipleRandomised`](@ref).
+An instance is the default `subset_size` of [`SubsetResampling`](@ref). A call of the instance on a prior result or a returns result gives the subset size. The instance rounds by its own `rounding` field. The `rounding` of the owner, a [`SubsetResampling`](@ref) or a [`MultipleRandomised`](@ref), does not reach it, so set the mode here to change it.
 
 # Mathematical definition
 
@@ -185,7 +185,7 @@ Where:
   - ``p``: Exponent of the number of assets, `p`.
   - $(math_dict[:N])
 
-``\\mathrm{round}`` rounds by the `RoundingMode` of the call. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up. ``N^{p}`` is not a half for an integer ``N`` and a rational ``p``, but its floating-point value can be. `4^0.6609640474436812` is `2.5`, which gives ``k = 3``. When ``N \\geq 1`` and ``0 < p \\leq 1``, ``1 \\leq N^{p} \\leq N``, so ``1 \\leq k \\leq N``. So ``p = 0.8`` on ``N = 100`` assets gives ``k = 40``, and ``p = 0.7`` gives ``k = 25``.
+``\\mathrm{round}`` rounds by the field `rounding`. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up. ``N^{p}`` is not a half for an integer ``N`` and a rational ``p``, but its floating-point value can be. `4^0.6609640474436812` is `2.5`, which gives ``k = 3``. When ``N \\geq 1`` and ``0 < p \\leq 1``, ``1 \\leq N^{p} \\leq N``, so ``1 \\leq k \\leq N``. So ``p = 0.8`` on ``N = 100`` assets gives ``k = 40``, and ``p = 0.7`` gives ``k = 25``.
 
 [shen2017](@citet) state the subset size as ``b = n^{p}`` and give no rounding rule. The simulation study uses ``p = 0.8``, and the empirical study uses ``p = 0.7``.
 
@@ -195,9 +195,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    PowerSubsetSize(; p::Real = 0.8) -> PowerSubsetSize
+    PowerSubsetSize(; p::Real = 0.8, rounding::RoundingMode = RoundNearestTiesUp) -> PowerSubsetSize
+    PowerSubsetSize(p::Real, rounding::RoundingMode) -> PowerSubsetSize
 
-Keywords correspond to the struct's fields. The default is the exponent of the simulation study of [shen2017](@cite).
+Keywords correspond to the struct's fields. The default `p` is the exponent of the simulation study of [shen2017](@cite).
 
 ## Validation
 
@@ -208,7 +209,8 @@ Keywords correspond to the struct's fields. The default is the exponent of the s
 ```jldoctest
 julia> PowerSubsetSize()
 PowerSubsetSize
-  p ┴ Float64: 0.8
+         p ┼ Float64: 0.8
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 ```
 
 # Related
@@ -226,18 +228,22 @@ PowerSubsetSize
     The exponent ``p`` of the number of assets.
     """
     p
-    function PowerSubsetSize(p::Real)
+    """
+    $(field_dict[:rounding]) It rounds the power ``N^{p}`` to a count of assets. The `rounding` of the owner does not reach it.
+    """
+    rounding
+    function PowerSubsetSize(p::Real, rounding::RoundingMode)
         @argcheck(zero(p) < p <= one(p),
                   DomainError(p, "0 < p <= 1 must hold. Got\np => $p"))
-        return new{typeof(p)}(p)
+        return new{typeof(p), typeof(rounding)}(p, rounding)
     end
 end
-function PowerSubsetSize(; p::Real = 0.8)::PowerSubsetSize
-    return PowerSubsetSize(p)
+function PowerSubsetSize(; p::Real = 0.8,
+                         rounding::RoundingMode = RoundNearestTiesUp)::PowerSubsetSize
+    return PowerSubsetSize(p, rounding)
 end
-function (s::PowerSubsetSize)(rd::Union{Pr_RR, AbstractPricesResult},
-                              rounding::RoundingMode = RoundNearestTiesUp)::Integer
-    return round(Int, size(rd.X, 2)^s.p, rounding)
+function (s::PowerSubsetSize)(rd::Union{Pr_RR, AbstractPricesResult})::Integer
+    return round(Int, size(rd.X, 2)^s.p, s.rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -312,7 +318,7 @@ $(DocStringExtensions.FIELDS)
         cache::Option{<:ReturnsBufferState} = nothing
     ) -> SubsetResampling
 
-Keywords correspond to the struct's fields. The default `subset_size` is the subset size of the simulation study of [shen2017](@cite), ``k = \\mathrm{round}\\left(N^{0.8}\\right)``, see [`PowerSubsetSize`](@ref). `rounding` turns a [`FractionOf`](@ref) in `subset_size`, and the power ``N^{p}`` of a [`PowerSubsetSize`](@ref), into a count of assets. A [`SubsetSizeEstimator`](@ref) receives it.
+Keywords correspond to the struct's fields. The default `subset_size` is the subset size of the simulation study of [shen2017](@cite), ``k = \\mathrm{round}\\left(N^{0.8}\\right)``, see [`PowerSubsetSize`](@ref). `rounding` turns a [`FractionOf`](@ref) in `subset_size` into a count of assets. It does not reach a [`SubsetSizeEstimator`](@ref), so a [`PowerSubsetSize`](@ref) rounds by its own `rounding`.
 
 ## Time-dependent fields
 
@@ -433,7 +439,7 @@ $(val_dict[:count_fraction_grid])
     """
     seed
     """
-    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `subset_size` reads it, and a [`SubsetSizeEstimator`](@ref) in `subset_size`, such as [`PowerSubsetSize`](@ref), receives it.
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `subset_size` reads it. A [`SubsetSizeEstimator`](@ref) in `subset_size`, such as [`PowerSubsetSize`](@ref), does not, and it rounds by its own `rounding`.
     """
     rounding
     """

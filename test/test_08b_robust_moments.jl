@@ -2620,10 +2620,11 @@ end
 # A decay that implements no `regenerate_decay` of its own. It reaches the fallback that the
 # `GerberIQDecayEstimator` interface documents for an extension author.
 struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
-# A delay estimator that rounds half the rows by the mode of the decay (#2876).
+# A delay estimator that owns its rounding mode: the mode of the decay does not reach it
+# (#2876).
 struct HalfDelay2876 <: PO.GerberIQEpsilonEstimator end
-function PO.gerber_iq_eps(::HalfDelay2876, X::PO.MatNum, r::RoundingMode)
-    return round(Int, size(X, 1) / 2 - 0.5, r)
+function (::HalfDelay2876)(X::PO.MatNum)
+    return round(Int, size(X, 1) / 2 - 0.5, RoundNearestTiesUp)
 end
 
 @testset "GerberIQCovariance" begin
@@ -2769,9 +2770,8 @@ end
         # A number passes through, a function is called on `X`, and `nothing` takes the
         # source's own default. The three routes reach the same number when they are asked
         # for it.
-        @test PO.gerber_iq_eps(3.0, X, RoundNearestTiesUp) == 3.0
-        @test PO.gerber_iq_eps(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X,
-                               RoundNearestTiesUp) ==
+        @test PO.gerber_iq_eps(3.0, X) == 3.0
+        @test PO.gerber_iq_eps(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X) ==
               PO.gerber_iq_eps(nothing, X, RoundNearestTiesUp) ==
               round(Int, T - T / N)
         # Issue #2876: an exact half rounds up. `T = 6, N = 4` gives `4.5`.
@@ -2780,12 +2780,13 @@ end
         @test PO.gerber_iq_eps(nothing, ones(6, 4), RoundDown) == 4
         @test PO.gerber_iq_eps(nothing, ones(10, 4), RoundNearest) == 8
         # A stated delay and a rule ignore the rounding.
-        @test PO.gerber_iq_eps(3.5, X, RoundDown) == 3.5
-        @test PO.gerber_iq_eps(x -> 2.5, X, RoundDown) == 2.5
+        @test PO.gerber_iq_eps(3.5, X) == 3.5
+        @test PO.gerber_iq_eps(x -> 2.5, X) == 2.5
         @test @inferred(PO.gerber_iq_eps(nothing, X, RoundDown)) == floor(Int, T - T / N)
-        # A delay estimator receives the mode of the decay.
+        # A delay estimator is a callable struct, and the mode of the decay does not reach it.
+        @test PO.gerber_iq_eps(HalfDelay2876(), ones(6, 4)) == 3
         @test PO.regenerate_decay(ExpGerberIQDecay(; e = HalfDelay2876(),
-                                                   rounding = RoundDown), ones(6, 4)).e == 2
+                                                   rounding = RoundDown), ones(6, 4)).e == 3
         @test PO.regenerate_decay(ExpGerberIQDecay(; e = HalfDelay2876()), ones(6, 4)).e ==
               3
         @test PO.gerber_iq_gamma(0.1, X) == 0.1
