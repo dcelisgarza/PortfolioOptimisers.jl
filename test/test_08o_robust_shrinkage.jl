@@ -476,7 +476,7 @@ end
     end
     @testset "Data spherical to rounding take the full shrinkage (#2868)" begin
         # The rows of a Hadamard matrix of 4, 8 or 16 assets and their negatives, with the
-        # assets in another order, some signs flipped and a scale. The spatial sign scatter is
+        # observations in another order, some signs flipped and a scale. The spatial sign scatter is
         # the identity matrix in exact arithmetic, and so is the Tyler shape. The exact
         # intensity of `AsymptoticIntensity`, and of `OracleIntensity` with
         # `PenalisedShrinkage`, is then one. Each rule divides by the excess over one of a ratio

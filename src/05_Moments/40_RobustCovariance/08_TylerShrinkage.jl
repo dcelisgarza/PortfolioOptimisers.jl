@@ -1252,7 +1252,7 @@ Returns the weight of the target that [`AsymptoticIntensity`](@ref) gives to a T
 
 # Returns
 
-  - `weight::Number`: The weight, positive. It can be above one, and it is `Inf` when the spatial sign scatter is the identity matrix to rounding.
+  - `weight::Number`: The weight, positive. It can be above one. It is `Inf` when the mean of the squares of the eigenvalues of the spatial sign scatter rounds to one or below.
 
 # Related
 
