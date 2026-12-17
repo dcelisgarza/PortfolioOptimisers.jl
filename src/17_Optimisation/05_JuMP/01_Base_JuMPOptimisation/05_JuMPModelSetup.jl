@@ -738,7 +738,7 @@ function solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv)::Bool
     return false
 end
 """
-    gate_leak_entry(found::Tuple, action::Symbol) -> Dict
+    gate_leak_entry(found::Tuple, action::Symbol) -> NamedTuple
 
 Return the entry `:gate_leak` of the `res` of a return code: the leak `found` of [`gate_leak`](@ref) and the action taken.
 
@@ -749,17 +749,15 @@ Return the entry `:gate_leak` of the `res` of a return code: the leak `found` of
 
 # Returns
 
-  - `entry::Dict{Symbol, Any}`: The keys `:gate`, `:index`, `:binary`, `:gate_over_k`, `:leak` and `:action`.
+  - `entry::NamedTuple`: The keys `:gate`, `:index`, `:binary`, `:gate_over_k`, `:leak` and `:action`.
 
 # Related
 
   - [`gate_leak_action!`](@ref)
 """
-function gate_leak_entry(found::Tuple, action::Symbol)::Dict
-    # `Any` is the last resort (#1979): the entry holds a key, an index, three values and an
-    # action.
-    return Dict{Symbol, Any}(:gate => found[1], :index => found[2], :binary => found[3],
-                             :gate_over_k => found[4], :leak => found[5], :action => action)
+function gate_leak_entry(found::Tuple, action::Symbol)::NamedTuple
+    return (; gate = found[1], index = found[2], binary = found[3], gate_over_k = found[4],
+            leak = found[5], action = action)
 end
 """
     refuse_gate_leak(trials, found::Tuple, action::Symbol) -> OptimisationFailure

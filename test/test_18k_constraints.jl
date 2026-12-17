@@ -2041,6 +2041,7 @@ end
                                                                                       nothing,
                                                                                       rc)) ===
           rc
+    @test rc.res[:scale_ceiling] isa NamedTuple
     @test rc.res[:scale_ceiling][:factor] > 1
     rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
     rf = @test_logs (:warn, r"RefuseScaleCeiling makes the solve a failure") pe.scale_ceiling_certificate!(m,
@@ -2204,6 +2205,7 @@ end
                                                                                  cobj = PairReward2874(3e-3))
     ref, _ = book(1e5; card = 4, cobj = PairReward2874(3e-3))
     @test occursin("not positive", res.model[:k_cert])
+    @test res.retcode.res[:scale_ceiling] isa NamedTuple
     @test isnothing(res.retcode.res[:scale_ceiling][:floor])
     @test occursin("not positive", res.retcode.res[:scale_ceiling][:reason])
     @test isnothing(pe.scale_ceiling_entry(res.retcode))
@@ -2390,6 +2392,7 @@ end
     # The refusal fails the solve, and names the leak.
     res = @test_logs (:warn, r"Gate leak") match_mode = :any book(RefuseGateLeak())
     @test isa(res.retcode, OptimisationFailure)
+    @test res.retcode.res[:gate_leak] isa NamedTuple
     @test res.retcode.res[:gate_leak][:action] == :refuse
     @test res.retcode.res[:gate_leak][:gate] == :ibf
     # A second solve of a tight tolerance holds one asset.

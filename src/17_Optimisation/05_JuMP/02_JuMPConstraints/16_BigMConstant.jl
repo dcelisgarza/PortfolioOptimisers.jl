@@ -489,7 +489,7 @@ end
 
 Check the value of the solve against the floor of the certificate of the ceiling of ``k``, or report that no floor registered.
 
-[`scale_ceiling_certificate!`](@ref) calls it with the Model State entry `:k_cert` that [`set_scale_ceiling_certificate!`](@ref) registered. A floor is a number. A value of the solve above it writes the entry `:scale_ceiling`, with the keys `:objective`, `:floor` and `:factor`, and takes the action `act`. A reason is a text that states why no floor bounds a book that the ceiling cuts. The ceiling is then unchecked, so the function warns once and writes the entry `:scale_ceiling` with the keys `:floor => nothing` and `:reason`. No action runs, because no factor raises the ceiling to a floor that does not exist.
+[`scale_ceiling_certificate!`](@ref) calls it with the Model State entry `:k_cert` that [`set_scale_ceiling_certificate!`](@ref) registered. A floor is a number. A value of the solve above it writes the entry `:scale_ceiling`, with the keys `:objective`, `:floor` and `:factor`, and takes the action `act`. A reason is a text that states why no floor bounds a book that the ceiling cuts. The ceiling is then unchecked, so the function warns once and writes the entry `:scale_ceiling` with the keys `:floor`, which is `nothing`, and `:reason`. No action runs, because no factor raises the ceiling to a floor that does not exist.
 
 # Arguments
 
@@ -514,15 +514,12 @@ function check_scale_ceiling!(floor::Number, solved::JuMP.Model, act,
     if val <= (1 + 1e-6) * floor
         return retcode
     end
-    # `Any` is the last resort (#1979): the entry holds three values.
-    retcode.res[:scale_ceiling] = Dict{Symbol, Any}(:objective => val, :floor => floor,
-                                                    :factor => val / floor)
+    retcode.res[:scale_ceiling] = (; objective = val, floor = floor, factor = val / floor)
     return take_scale_ceiling_action!(act, retcode)
 end
 function check_scale_ceiling!(reason::AbstractString, ::JuMP.Model, ::Any,
                               retcode::OptimisationSuccess)
-    # `Any` is the last resort (#1979): the entry holds a missing floor and a text.
-    retcode.res[:scale_ceiling] = Dict{Symbol, Any}(:floor => nothing, :reason => reason)
+    retcode.res[:scale_ceiling] = (; floor = nothing, reason = reason)
     @warn("The ceiling of the scale `k` is an estimate that no certificate checks: $(reason). A book that the ceiling cuts can be better. State a big-M constant `ss` to set the ceiling yourself.\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
           maxlog = log_limit(:warn, 1), _id = @log_id(:scale_ceiling_unchecked))
     return retcode
@@ -563,7 +560,7 @@ function take_scale_ceiling_action!(::RaiseScaleCeiling, retcode::OptimisationSu
     return retcode
 end
 """
-    warn_scale_ceiling(entry::AbstractDict, tail::AbstractString) -> Nothing
+    warn_scale_ceiling(entry::NamedTuple, tail::AbstractString) -> Nothing
 
 Warn that the ceiling of ``k`` can cut a better book, with the values of the entry `:scale_ceiling` of [`scale_ceiling_certificate!`](@ref).
 
@@ -581,7 +578,7 @@ Warn that the ceiling of ``k`` can cut a better book, with the values of the ent
   - [`take_scale_ceiling_action!`](@ref)
   - [`scale_ceiling_solve`](@ref)
 """
-function warn_scale_ceiling(entry::AbstractDict, tail::AbstractString)::Nothing
+function warn_scale_ceiling(entry::NamedTuple, tail::AbstractString)::Nothing
     @warn("The ceiling of the scale `k` can cut a better book. The objective of the solve, $(entry[:objective]), is above the floor of the objective of a book that the ceiling cuts, $(entry[:floor]). State a big-M constant `ss` at least $(entry[:factor]) times the default. Or set the field `kceil` of the `JuMPOptimiser` to `RaiseScaleCeiling()`.$(tail)\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
           maxlog = log_limit(:warn), _id = @log_id(:scale_ceiling))
     return nothing
@@ -690,7 +687,7 @@ A frontier gives one return code for each point, and the function returns the en
 
 # Returns
 
-  - `entry::Option{<:AbstractDict}`: The entry, or `nothing`.
+  - `entry::Option{<:NamedTuple}`: The entry, or `nothing`.
 
 # Related
 
