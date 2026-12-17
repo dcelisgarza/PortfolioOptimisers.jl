@@ -101,7 +101,7 @@ commit = "4e7600648"
 "src/04_MatrixProcessing/03_Detone.jl" = { cyc = 6, cog = 6, arg = 2, macros = [] }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { cyc = 4, cog = 3, arg = 6, macros = [] }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { cyc = 6, cog = 7, arg = 2, macros = [] }
-"src/05_Moments/01_Base_Moments.jl" = { cyc = 19, cog = 26, arg = 9, macros = ["@define_pretty_show"] }
+"src/05_Moments/01_Base_Moments.jl" = { cyc = 20, cog = 27, arg = 9, macros = ["@define_pretty_show"] }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { cyc = 5, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/03_Covariance.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/04_SimpleVariance.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
@@ -494,7 +494,7 @@ commit = "4e7600648"
 "src/24_Report/04_PortfolioReport.jl" = { cyc = 5, cog = 5, arg = 8, macros = [] }
 "src/24_Report/05_DependencyExposureTypes.jl" = { cyc = 2, cog = 1, arg = 10, macros = [] }
 "src/24_Report/06_DependencyReach.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
-"src/24_Report/07_DependencyExposureRows.jl" = { cyc = 7, cog = 10, arg = 8, macros = [] }
+"src/24_Report/07_DependencyExposureRows.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
 "src/24_Report/08_DependencyExposureMethods.jl" = { cyc = 3, cog = 4, arg = 6, macros = [] }
 "src/24_Report/09_DependencyReport.jl" = { cyc = 5, cog = 3, arg = 4, macros = [] }
 "src/24_Report/10_DependencySpace.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }

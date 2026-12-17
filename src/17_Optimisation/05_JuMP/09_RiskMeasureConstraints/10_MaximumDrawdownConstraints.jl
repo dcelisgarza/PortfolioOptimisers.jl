@@ -48,10 +48,10 @@ function set_risk_constraints!(model::JuMP.Model, ::Any, r::MaximumDrawdown,
         sc = get_constraint_scale(model)
         dd = set_drawdown_constraints!(model, pr.X; prefix = prefix)
         T = length(dd) - 1
-        mdd_risk = JuMP.@variable(model)
+        mdd = JuMP.@variable(model)
         state_set!(model, prefix, :cmdd_risk,
-                   JuMP.@constraint(model, sc * (mdd_risk .- view(dd, 2:(T + 1))) >= 0))
-        return mdd_risk
+                   JuMP.@constraint(model, sc * (mdd .- view(dd, 2:(T + 1))) >= 0))
+        return mdd
     end
     set_unindexed_risk_bounds_and_expression!(model, opt, mdd_risk, r, :mdd_risk;
                                               prefix = prefix)

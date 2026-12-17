@@ -110,14 +110,14 @@ function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:O
     views = [result_investable_view(res, nothing, fees) for res in res_vec]
     w = getindex.(views, 2)
     pr = getindex.(views, 3)
-    fees = getindex.(views, 4)
+    fs = getindex.(views, 4)
     n = length(res_vec)
     function per_result(m)
         return factory ? PortfolioOptimisers.factory.(Ref(m), pr, Ref(slv)) : fill(m, n)
     end
-    xr = expected_risk.(per_result(x), w, pr, fees)
-    yr = expected_risk.(per_result(y), w, pr, fees)
-    cr = expected_risk.(per_result(c), w, pr, fees)
+    xr = expected_risk.(per_result(x), w, pr, fs)
+    yr = expected_risk.(per_result(y), w, pr, fs)
+    cr = expected_risk.(per_result(c), w, pr, fs)
     return efficient_frontier_plot(xr, yr, cr, measure_label(x), measure_label(y),
                                    measure_label(c); min_risk = min_risk,
                                    max_score = max_score, kwargs...)

@@ -516,7 +516,7 @@ function set_sdp_objective_lift!(model::JuMP.Model, corner::Option{<:Number};
     owner = weights_prefix(model, prefix)
     lp = nested_prefix(owner, :lift_)
     c = isnothing(corner) ? shared_get(model, :sdp_corner) : corner
-    W = state_build!(model, lp, :W) do
+    lift = state_build!(model, lp, :W) do
         w = get_w(model, owner)
         sc = get_constraint_scale(model)
         N = length(w)
@@ -528,7 +528,7 @@ function set_sdp_objective_lift!(model::JuMP.Model, corner::Option{<:Number};
         return W
     end
     assert_one_lift_corner(state_get(model, lp, :corner), c)
-    return W
+    return lift
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -595,7 +595,7 @@ Where:
 function set_sdp_frc_objective_lift!(model::JuMP.Model, corner::Option{<:Number})
     lp = nested_prefix(Symbol(""), :lift_)
     c = isnothing(corner) ? shared_get(model, :sdp_corner) : corner
-    W = state_build!(model, lp, :frc_W) do
+    lift = state_build!(model, lp, :frc_W) do
         w1 = shared_get(model, :w1)
         z = shared_has(model, :w2) ? vcat(w1, shared_get(model, :w2)) : w1
         sc = get_constraint_scale(model)
@@ -608,7 +608,7 @@ function set_sdp_frc_objective_lift!(model::JuMP.Model, corner::Option{<:Number}
         return W
     end
     assert_one_lift_corner(state_get(model, lp, :frc_corner), c)
-    return W
+    return lift
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

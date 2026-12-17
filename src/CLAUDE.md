@@ -41,6 +41,8 @@ routes every subject that this list does not name.
   parameter that moves is checked against each method that reads it.**
   [`julia-source-code.instructions.md`][sc] § *A bound on a type parameter by its position is
   guarded by a census*. `test/test_91_positional_parameter_census.jl` gates it.
+- **A closure captures no boxed variable.** [`julia-source-code.instructions.md`][sc] § *A closure
+  captures no boxed variable*. `test/test_93_boxed_capture_census.jl` gates it.
 - **The simple form wins, and a method for each type wins over a new dependency.**
   [`julia-source-code.instructions.md`][sc] § *The simple form wins*.
 - **The text of a field or an argument comes from the docstring dictionaries.**

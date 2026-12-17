@@ -177,9 +177,10 @@ function price_level_statistic(alg::GaussianWeightedDoubleEstimate, P::AbstractM
     K = size(P, 1)
     g = [exp(-k^2 / (2 * alg.tau^2)) for k in 1:l]
     # The weighted mean of the `l` levels ending at row `u`, truncated at the first row.
+    # `local`: the body below assigns its own `num` and `den`, which this function must not share.
     function estimate(u)
-        num = zeros(typeof(g[1] * one(eltype(P))), size(P, 2))
-        den = zero(g[1])
+        local num = zeros(typeof(g[1] * one(eltype(P))), size(P, 2))
+        local den = zero(g[1])
         for k in 1:min(l, u)
             @views num .+= g[k] .* P[u - k + 1, :]
             den += g[k]

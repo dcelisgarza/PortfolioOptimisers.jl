@@ -1341,7 +1341,7 @@ function expr_to_lens_chain(ex)
             push!(optics, Accessors.PropertyLens((ex.args[2]::QuoteNode).value))
             ex = ex.args[1]
         elseif ex.head === :ref
-            indices = ntuple(i -> _eval_index(ex.args[i + 1]), length(ex.args) - 1)
+            indices = Tuple(_eval_index(a) for a in ex.args[2:end])
             push!(optics, Accessors.IndexLens(indices))
             ex = ex.args[1]
         else

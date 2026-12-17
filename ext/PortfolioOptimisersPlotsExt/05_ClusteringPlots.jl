@@ -143,10 +143,8 @@ function PortfolioOptimisers.plot_centrality(cte::AbstractCentralityEstimator, X
     N, idx = relevant_assets(scores, M, N)
     top_idx = view(idx, 1:N)
     sort!(top_idx; by = i -> scores[i], rev = true)
-    if percentage
-        scores /= sum(scores)
-    end
-    return bar(scores[top_idx]; xticks = (1:N, nx[top_idx]), title = "Asset Centrality",
+    shown = percentage ? scores / sum(scores) : scores
+    return bar(shown[top_idx]; xticks = (1:N, nx[top_idx]), title = "Asset Centrality",
                xlabel = "Asset", ylabel = "Centrality Score", xrotation = 90,
                legend = false, kwargs...)
 end

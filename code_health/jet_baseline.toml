@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["GraphRecipes", "StatsPlots"]
-commit = "033aaebf1"
+commit = "63566a4fa"
 
 [run.main]
 load_set = ["GraphRecipes", "StatsPlots"]
@@ -513,7 +513,7 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { raw = 0, reviewed = 0 }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { raw = 1, reviewed = 1 }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { raw = 0, reviewed = 0 }
-"ext/PortfolioOptimisersPlotsExt/03_MeasurePlots.jl" = { raw = 3, reviewed = 3 }
+"ext/PortfolioOptimisersPlotsExt/03_MeasurePlots.jl" = { raw = 2, reviewed = 2 }
 "ext/PortfolioOptimisersPlotsExt/04_CompositionPlots.jl" = { raw = 0, reviewed = 0 }
 "ext/PortfolioOptimisersPlotsExt/05_ClusteringPlots.jl" = { raw = 2, reviewed = 2 }
 "ext/PortfolioOptimisersPlotsExt/06_MomentPlots.jl" = { raw = 0, reviewed = 0 }
