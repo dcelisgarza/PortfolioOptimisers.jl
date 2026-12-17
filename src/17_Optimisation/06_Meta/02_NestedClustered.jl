@@ -621,7 +621,7 @@ Cluster ``C_k`` is dropped when its inner solve fails and enough of the others s
 
 !!! note "One cluster"
 
-    The outer optimiser fits also when the clustering finds one cluster. Its problem then has one synthetic asset, and its own constraints set the weight of that asset, so the weight is `1` only under a budget of `1`. An outer estimator that refuses one asset throws in this case. A prior with a [`ShrunkExpectedReturns`](@ref) mean is an example, because its James-Stein intensity is not defined at `N = 1`. A clustering can find one cluster in some folds of a cross-validation and several clusters in other folds. When the data can form one cluster, give the outer optimiser estimators that accept one asset.
+    The outer optimiser fits also when the clustering finds one cluster. Its problem then has one synthetic asset, and its own constraints set the weight of that asset, so the weight is `1` only under a budget of `1`. An outer estimator that refuses one asset throws in this case. A prior whose [`ShrunkExpectedReturns`](@ref) mean takes [`BodnarOkhrinParolya`](@ref) is an example, because its Cauchy-Schwarz gap is zero at `N = 1`. A clustering can find one cluster in some folds of a cross-validation and several clusters in other folds. When the data can form one cluster, give the outer optimiser estimators that accept one asset.
 
 # Fields
 
