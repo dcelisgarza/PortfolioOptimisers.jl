@@ -311,6 +311,22 @@ end
         @test PowerSubsetSize(; p = 1)(rd100) == 100
         @test PowerSubsetSize(; p = 1 // 2)(rd6) == 2
         @test PO.get_subset_size(PowerSubsetSize(), rd6, RoundNearestTiesUp) == 4
+        # `4^p` is exactly 2.5 in floating point at this `p`: the default rounds the half up,
+        # and the owner's mode reaches the power through `get_subset_size`.
+        p25 = 0.6609640474436812
+        rd4 = ReturnsResult(; nx = ["A", "B", "C", "D"], X = X100[:, 1:4])
+        @test size(rd4.X, 2)^p25 == 2.5
+        @test PowerSubsetSize(; p = p25)(rd4) == 3
+        @test PowerSubsetSize(; p = p25)(rd4, RoundNearest) == 2
+        @test PO.get_subset_size(PowerSubsetSize(; p = p25), rd4, RoundNearestTiesUp) == 3
+        @test PO.get_subset_size(PowerSubsetSize(; p = p25), rd4, RoundDown) == 2
+        sr4 = SubsetResampling(; opt = InverseVolatility(),
+                               subset_size = PowerSubsetSize(; p = p25), ex = seq, seed = 1)
+        @test size(optimise(sr4, rd4).idx, 1) == 3
+        sr4d = SubsetResampling(; opt = InverseVolatility(),
+                                subset_size = PowerSubsetSize(; p = p25), ex = seq,
+                                seed = 1, rounding = RoundDown)
+        @test size(optimise(sr4d, rd4).idx, 1) == 2
         @test_throws DomainError PowerSubsetSize(; p = 0)
         @test_throws DomainError PowerSubsetSize(; p = 1.5)
         sr = SubsetResampling(; opt = InverseVolatility(), ex = seq, seed = 1)

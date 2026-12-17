@@ -292,8 +292,9 @@ DependencyExposure
       ng ┼ String: "supply"
    reach ┼ ShortestHops
          │     sep ┼ HopCount
-         │         │   n ┼ FractionOf
-         │         │     │   val ┴ Float64: 1.0
+         │         │          n ┼ FractionOf
+         │         │            │   val ┴ Float64: 1.0
+         │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
          │   decay ┴ nothing
      dir ┼ InEdges()
      src ┼ TargetWeights()

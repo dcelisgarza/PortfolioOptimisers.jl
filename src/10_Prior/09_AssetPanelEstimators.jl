@@ -892,7 +892,9 @@ The weights are non-negative, so each profile is in the non-negative orthant and
 
 # The budget
 
-`sep` is a [`HopCount`](@ref), because a matrix power counts edges and a walk has no radius. A [`PathLength`](@ref) fails at dispatch. A [`CountOf`](@ref) is the budget. A [`FractionOf`](@ref) takes its quantile over the hop separations of the pairs of an asset and a node that the walk direction reaches, and rounds it to an `Int` by the `rounding` field of the [`HopCount`](@ref). The default rounds to the nearest `Int`, and an exact half rounds up. A rule is called as `n(ape, X, g; dims = 1)`, with this producer in place of a network estimator and the directed graph of the walk as `g`. [`resolve_separation`](@ref) resolves each graph and each single direction on its own.
+`sep` is a [`HopCount`](@ref), because a matrix power counts edges and a walk has no radius. A [`PathLength`](@ref) fails at dispatch. A [`CountOf`](@ref) is the budget. A [`FractionOf`](@ref) takes its quantile over the hop separations of the pairs of an asset and a node that the walk direction reaches, and rounds it to an `Int` by the `rounding` field of the [`HopCount`](@ref). The default rounds to the nearest `Int`, and an exact half rounds up.
+
+A rule is called as `n(ape, X, g; dims = 1)`, with this producer in place of a network estimator and the directed graph of the walk as `g`. [`resolve_separation`](@ref) resolves each graph and each single direction on its own.
 
 # The scale of the weights
 
@@ -938,8 +940,9 @@ julia> WalkProfilePanel(; ng = \"supply\", dir = BothEdges())
 WalkProfilePanel
       ng ┼ String: "supply"
      sep ┼ HopCount
-         │   n ┼ CountOf
-         │     │   val ┴ Int64: 2
+         │          n ┼ CountOf
+         │            │   val ┴ Int64: 2
+         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
    decay ┼ ExponentialDecay
          │   rate ┴ Float64: 0.6931471805599453
      dir ┼ BothEdges()

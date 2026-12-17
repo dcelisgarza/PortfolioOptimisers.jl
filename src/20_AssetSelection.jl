@@ -118,7 +118,7 @@ Take a number of assets from each end of the order of the scores, then keep them
 
 `best` and `worst` are **sizes of the part that the rule takes from each end**, not positions. Each is a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the assets with a finite score. `best = CountOf(20)` means twenty assets, not the asset at rank twenty, and `best = FractionOf(0.2)` means a fifth of the scored assets. A plain number is read through [`count_or_fraction`](@ref). [`bigger_is_better`](@ref) of the score sets which end is the best. For a risk measure, `RankRule(; best = 20)` keeps the twenty assets with the lowest risk. For `MeanReturn`, it keeps the twenty with the highest return. A rule with both tails takes both ends. `action = :drop` takes the complement of the selection. With it, a rule can drop the five worst assets with no knowledge of the size of the universe.
 
-A count **saturates** at the number of assets. On a window of 30 assets, `best = 50` keeps all 30 and does not throw. A hyperparameter search over `best` then does not fail at its largest value. A fraction becomes a count on the window that the rule fits, with [`rule_tail_count`](@ref) over the `n` assets with a finite score. An exact half rounds **up**. For example, `best = FractionOf(0.625)` on a window of 4 assets takes 3 assets, and not the 2 that the default `RoundNearest` of Julia gives. An asset with no score does not count in the size of the universe.
+A count **saturates** at the number of assets. On a window of 30 assets, `best = 50` keeps all 30 and does not throw. A hyperparameter search over `best` then does not fail at its largest value. A fraction becomes a count on the window that the rule fits, with [`rule_tail_count`](@ref) over the `n` assets with a finite score. It rounds by the field `rounding`, and under the default `RoundNearestTiesUp` an exact half rounds **up**. For example, `best = FractionOf(0.625)` on a window of 4 assets takes 3 assets, and not the 2 that the default `RoundNearest` of Julia gives. An asset with no score does not count in the size of the universe.
 
 !!! warning
 
@@ -150,7 +150,7 @@ Where:
   - ``\\mathcal{T}(k)``: The tail of size ``k``, at the end that the subscript names.
   - ``a_{i}``: The number of assets in ``\\mathcal{F}`` whose score is strictly better than ``s_{i}``. At the `best` end, a larger score is better when [`bigger_is_better`](@ref) is `true`, and a smaller score is better when it is `false`. The `worst` end reverses this order.
   - ``e_{i}``: The number of assets in ``\\mathcal{F}`` whose score is equal to ``s_{i}``. The number includes asset ``i``, so ``e_{i} \\geq 1``.
-  - ``k_{b}``, ``k_{w}``: The counts of `best` and `worst` from [`rule_tail_count`](@ref), each saturated to ``[0,\\, N_{\\mathcal{F}}]``. A tail of `nothing` is ``0``. A [`CountOf`](@ref) is its `val`. A [`FractionOf`](@ref) ``f`` is ``\\left\\lfloor f N_{\\mathcal{F}} + \\frac{1}{2} \\right\\rfloor``.
+  - ``k_{b}``, ``k_{w}``: The counts of `best` and `worst` from [`rule_tail_count`](@ref), each saturated to ``[0,\\, N_{\\mathcal{F}}]``. A tail of `nothing` is ``0``. A [`CountOf`](@ref) is its `val`. A [`FractionOf`](@ref) ``f`` is ``f N_{\\mathcal{F}}`` rounded by `rounding`, ``\\left\\lfloor f N_{\\mathcal{F}} + \\frac{1}{2} \\right\\rfloor`` under the default.
   - ``\\mathcal{S}``: The union of the two tails, before the rule applies `action`.
 
 Three facts follow from this definition. A tail admits asset ``i`` only when the whole tied block of ``i`` fits in ``k``. A tail excludes a block that crosses the cut, so ``\\left| \\mathcal{T}(k) \\right| \\leq k``. If all the finite scores are equal, ``a_{i} + e_{i} = N_{\\mathcal{F}}`` for every asset of ``\\mathcal{F}``, so every tail of size ``k < N_{\\mathcal{F}}`` is empty. An asset outside ``\\mathcal{F}`` is in no tail and in neither keep-set, so an asset with no score never survives the rule.
@@ -165,6 +165,7 @@ $(DocStringExtensions.FIELDS)
         best::Option{<:Real_CountFraction} = nothing,
         worst::Option{<:Real_CountFraction} = nothing,
         action::Symbol = :keep,
+        rounding::RoundingMode = RoundNearestTiesUp,
     ) -> RankRule
 
 Keywords correspond to the struct's fields. The constructor reads a plain `best` or `worst` through [`count_or_fraction`](@ref), so each field holds a [`CountOf`](@ref), a [`FractionOf`](@ref) or `nothing`.
@@ -182,10 +183,11 @@ $(val_dict[:count_fraction_grid])
 ```jldoctest
 julia> RankRule(; worst = CountOf(5), action = :drop)   # drop the five worst
 RankRule
-    best ┼ nothing
-   worst ┼ CountOf
-         │   val ┴ Int64: 5
-  action ┴ Symbol: :drop
+      best ┼ nothing
+     worst ┼ CountOf
+           │   val ┴ Int64: 5
+    action ┼ Symbol: :drop
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 
 julia> RankRule(; best = FractionOf(0.1)).best   # keep the best decile
 FractionOf
@@ -213,25 +215,33 @@ FractionOf
     $(field_dict[:pre_action])
     """
     action
+    """
+    $(field_dict[:rounding]) [`rule_tail_count`](@ref) rounds a [`FractionOf`](@ref) tail by it.
+    """
+    rounding
     function RankRule(best::Option{<:Real_CountFraction},
-                      worst::Option{<:Real_CountFraction}, action::Symbol)
+                      worst::Option{<:Real_CountFraction}, action::Symbol,
+                      rounding::RoundingMode)
         @argcheck(!(isnothing(best) && isnothing(worst)),
                   IsNothingError("a RankRule needs at least one of best, worst"))
         best = count_or_fraction(best)
         worst = count_or_fraction(worst)
         assert_selection_action(action)
-        return new{typeof(best), typeof(worst), typeof(action)}(best, worst, action)
+        return new{typeof(best), typeof(worst), typeof(action), typeof(rounding)}(best,
+                                                                                  worst,
+                                                                                  action,
+                                                                                  rounding)
     end
 end
 function RankRule(; best::Option{<:Real_CountFraction} = nothing,
-                  worst::Option{<:Real_CountFraction} = nothing,
-                  action::Symbol = :keep)::RankRule
-    return RankRule(best, worst, action)
+                  worst::Option{<:Real_CountFraction} = nothing, action::Symbol = :keep,
+                  rounding::RoundingMode = RoundNearestTiesUp)::RankRule
+    return RankRule(best, worst, action, rounding)
 end
 """
-    rule_tail_count(tail::Nothing, n::Integer)
-    rule_tail_count(tail::CountOf, n::Integer)
-    rule_tail_count(tail::FractionOf, n::Integer)
+    rule_tail_count(tail::Nothing, n::Integer, rounding::RoundingMode)
+    rule_tail_count(tail::CountOf, n::Integer, rounding::RoundingMode)
+    rule_tail_count(tail::FractionOf, n::Integer, rounding::RoundingMode)
 
 Convert one tail of a [`RankRule`](@ref) to the number of assets that it takes from its end.
 
@@ -241,12 +251,13 @@ Convert one tail of a [`RankRule`](@ref) to the number of assets that it takes f
 
  1. Return `nothing` for a tail of `nothing`.
  2. Return `tail.val` for a [`CountOf`](@ref).
- 3. For a [`FractionOf`](@ref), return [`fraction_round`](@ref)`(tail.val, n, RoundNearestTiesUp)`, the number of assets nearest to the fraction. An exact half rounds up, and the exact floor finds a half that the product rounds away: the product of `0.575` and `100` is `57.49999999999999`.
+ 3. For a [`FractionOf`](@ref), return [`fraction_round`](@ref)`(tail.val, n, rounding)`. Under the default `RoundNearestTiesUp` it is the number of assets nearest to the fraction, and an exact half rounds up. The count is exact, so it finds a half that the product rounds away: the product of `0.575` and `100` is `57.49999999999999`.
 
 # Arguments
 
   - `tail`: The `best` or the `worst` field of the rule.
   - `n`: The number of assets with a finite score.
+  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
 
 # Returns
 
@@ -255,10 +266,13 @@ Convert one tail of a [`RankRule`](@ref) to the number of assets that it takes f
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.rule_tail_count(FractionOf(0.625), 4)
+julia> PortfolioOptimisers.rule_tail_count(FractionOf(0.625), 4, RoundNearestTiesUp)
 3
 
-julia> PortfolioOptimisers.rule_tail_count(CountOf(50), 30)
+julia> PortfolioOptimisers.rule_tail_count(FractionOf(0.625), 4, RoundDown)
+2
+
+julia> PortfolioOptimisers.rule_tail_count(CountOf(50), 30, RoundNearestTiesUp)
 50
 ```
 
@@ -270,14 +284,14 @@ julia> PortfolioOptimisers.rule_tail_count(CountOf(50), 30)
   - [`fraction_floor`](@ref)
   - [`fraction_round`](@ref)
 """
-function rule_tail_count(::Nothing, ::Integer)
+function rule_tail_count(::Nothing, ::Integer, ::RoundingMode)
     return nothing
 end
-function rule_tail_count(tail::CountOf, ::Integer)
+function rule_tail_count(tail::CountOf, ::Integer, ::RoundingMode)
     return tail.val
 end
-function rule_tail_count(tail::FractionOf, n::Integer)
-    return fraction_round(tail.val, n, RoundNearestTiesUp)
+function rule_tail_count(tail::FractionOf, n::Integer, rounding::RoundingMode)
+    return fraction_round(tail.val, n, rounding)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -394,8 +408,9 @@ function rule_keep(rule::ThresholdRule, scores::VecNum, ::Bool)::BitVector
 end
 function rule_keep(rule::RankRule, scores::VecNum, bib::Bool)::BitVector
     n = count(isfinite, scores)
-    return tail_action_mask(rule_tail_count(rule.best, n), rule_tail_count(rule.worst, n),
-                            rule.action, scores, bib)
+    return tail_action_mask(rule_tail_count(rule.best, n, rule.rounding),
+                            rule_tail_count(rule.worst, n, rule.rounding), rule.action,
+                            scores, bib)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

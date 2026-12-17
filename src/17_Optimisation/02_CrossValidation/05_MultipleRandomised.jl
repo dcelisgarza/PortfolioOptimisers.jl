@@ -3,8 +3,8 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for estimators that determine the size of each asset subset.
 
-A subtype reaches a [`MultipleRandomised`](@ref) or a [`SubsetResampling`](@ref) through its `subset_size` field, and is called on the
-returns data to give the value. [`PowerSubsetSize`](@ref) is the default `subset_size` of `SubsetResampling`.
+A subtype reaches a [`MultipleRandomised`](@ref) or a [`SubsetResampling`](@ref) through its `subset_size` field. The owner calls it on the
+returns data and on its own `rounding` field to give the value. [`PowerSubsetSize`](@ref) is the default `subset_size` of `SubsetResampling`.
 
 # Interfaces
 
@@ -12,12 +12,13 @@ To implement a new subset size, subtype `SubsetSizeEstimator` and make an instan
 
 ## Call
 
-  - `(s::MySubsetSize)(rd::Union{Pr_RR, AbstractPricesResult}) -> Integer`: The number of assets in each subset, from `1` to the number of assets of `rd`.
+  - `(s::MySubsetSize)(rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode) -> Integer`: The number of assets in each subset, from `1` to the number of assets of `rd`.
 
 ### Arguments
 
   - `s`: The subset size estimator.
   - `rd`: The prior result or the returns result of the assets to draw from. Its `X` holds one column for each asset.
+  - `rounding`: The `rounding` field of the owner. A subtype that rounds a real number to the subset size can round by it, and a subtype that does not round ignores it.
 
 ### Returns
 
@@ -25,15 +26,17 @@ To implement a new subset size, subtype `SubsetSizeEstimator` and make an instan
 
 # Examples
 
-A subset size that takes half the assets, rounded up.
+A subset size that takes half the assets, rounded by the mode of its owner.
 
 ```jldoctest
 julia> struct HalfSubsetSize <: PortfolioOptimisers.SubsetSizeEstimator end
 
-julia> (::HalfSubsetSize)(rd) = cld(size(rd.X, 2), 2)
+julia> (::HalfSubsetSize)(rd, rounding::RoundingMode) = round(Int, size(rd.X, 2) / 2, rounding)
 
-julia> HalfSubsetSize()(ReturnsResult(; nx = [\"A\", \"B\", \"C\", \"D\", \"E\"], X = rand(10, 5)))
-3
+julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\", \"D\", \"E\"], X = rand(10, 5));
+
+julia> HalfSubsetSize()(rd, RoundNearestTiesUp), HalfSubsetSize()(rd, RoundDown)
+(3, 2)
 
 julia> SubsetResampling(; opt = InverseVolatility(), subset_size = HalfSubsetSize()).subset_size
 HalfSubsetSize()
@@ -509,13 +512,13 @@ end
 
 Get the actual asset subset size for multiple-randomised cross-validation.
 
-Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. A fraction rounds to a count of assets by `rounding` with [`fraction_round`](@ref), and it gives at least one asset.
+Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. A fraction rounds to a count of assets by `rounding` with [`fraction_round`](@ref), and it gives at least one asset. A [`SubsetSizeEstimator`](@ref) is called with `rd` and `rounding`, and a plain function with `rd` alone.
 
 # Arguments
 
   - `subset_size`: A [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable.
   - `rd`: Returns result or prior.
-  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
+  - $(arg_dict[:rounding]) A [`FractionOf`](@ref) reads it, and a [`SubsetSizeEstimator`](@ref) receives it.
 
 # Returns
 
@@ -537,8 +540,9 @@ function get_subset_size(subset_size::FractionOf, rd::Union{Pr_RR, AbstractPrice
     return max(fraction_round(subset_size.val, size(rd.X, 2), rounding), 1)
 end
 function get_subset_size(subset_size::SubsetSizeEC, rd::Union{Pr_RR, AbstractPricesResult},
-                         ::RoundingMode)
-    res = subset_size(rd)
+                         rounding::RoundingMode)
+    # A plain function takes the data alone, and an estimator also takes the mode of its owner.
+    res = isa(subset_size, Function) ? subset_size(rd) : subset_size(rd, rounding)
     assert_nonempty_nonneg_finite_val(res - 1, "subset_size - 1")
     @argcheck(res <= size(rd.X, 2),
               "subset_size must not be greater than the number of assets")

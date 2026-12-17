@@ -2437,6 +2437,27 @@
         # An `Integer` is returned unchanged and reads no other argument.
         @test PO.calc_num_bins(11, xh, yh, 1, 2, Th) == 11
         @test PO.calc_num_bins(11) == 11
+        #=
+        A bin count rounds by the `rounding` of its rule, and an exact half rounds up by
+        default (#2876). The range of `xf` over its Freedman-Diaconis width is exactly 2.5.
+        Knuth's quotient is a whole number up to the last bit, so it rounds to the nearest.
+        =#
+        xf = [1.0, 5.0, 3.0, 7.0, 6.0, 7.0, 11.0, 3.0]
+        @test (maximum(xf) - minimum(xf)) / PO.bin_width(FreedmanDiaconis(), xf) == 2.5
+        @test PO.calc_num_bins(FreedmanDiaconis(), xf, xf, 1, 1) == 3
+        @test PO.calc_num_bins(FreedmanDiaconis(; rounding = RoundNearest), xf, xf, 1, 1) ==
+              2
+        @test PO.bin_rounding(Knuth()) === RoundNearestTiesUp
+        @test PO.bin_rounding(Scott(; rounding = RoundUp)) === RoundUp
+        ksc = (maximum(xh) - minimum(xh)) / PO.bin_width(Scott(), xh)
+        @test PO.calc_num_bins(Scott(; rounding = RoundDown), xh, xh, 1, 1) ==
+              floor(Int, ksc)
+        @test PO.calc_num_bins(Scott(; rounding = RoundUp), xh, xh, 1, 1) == ceil(Int, ksc)
+        khg = sqrt(1 + sqrt(1 + 24 * Th / (1 - ch^2))) / sqrt(2)
+        @test PO.calc_num_bins(HacineGharbiRavier(; rounding = RoundDown), xh, yh, 1, 2,
+                               Th) == floor(Int, khg)
+        @test PO.calc_num_bins(HacineGharbiRavier(; rounding = RoundUp), xh, yh, 1, 2,
+                               Th) == ceil(Int, khg)
         @test 11 isa PO.Int_Bin
         @test HacineGharbiRavier() isa PO.Int_Bin
         #=

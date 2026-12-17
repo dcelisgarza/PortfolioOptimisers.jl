@@ -1714,15 +1714,24 @@ end
         s10 = collect(1.0:10.0)
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.05)), s10, false)) == 1
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.04)), s10, false)) == 0
-        @test PO.rule_tail_count(FractionOf(0.625), 4) == 3
+        @test PO.rule_tail_count(FractionOf(0.625), 4, RoundNearestTiesUp) == 3
         # An exact half is found where the product rounds it away: 0.575 * 100 is
         # 57.49999999999999.
-        @test all(k -> PO.rule_tail_count(FractionOf(k / 100), 100) == k, 1:100)
-        @test all(k -> PO.rule_tail_count(FractionOf((2k - 1) / 200), 100) == k, 1:100)
-        @test PO.rule_tail_count(FractionOf(prevfloat(0.575)), 100) == 57
-        @test PO.rule_tail_count(FractionOf(1 // 2), 0) == 0
-        @test PO.rule_tail_count(CountOf(50), 30) == 50
-        @test isnothing(PO.rule_tail_count(nothing, 30))
+        @test all(k -> PO.rule_tail_count(FractionOf(k / 100), 100, RoundNearestTiesUp) == k,
+                  1:100)
+        @test all(k -> PO.rule_tail_count(FractionOf((2k - 1) / 200), 100,
+                                          RoundNearestTiesUp) == k, 1:100)
+        @test PO.rule_tail_count(FractionOf(prevfloat(0.575)), 100, RoundNearestTiesUp) ==
+              57
+        @test PO.rule_tail_count(FractionOf(1 // 2), 0, RoundNearestTiesUp) == 0
+        @test PO.rule_tail_count(CountOf(50), 30, RoundNearestTiesUp) == 50
+        @test isnothing(PO.rule_tail_count(nothing, 30, RoundNearestTiesUp))
+        # The `rounding` of the rule picks the mode of a fraction (#2876): half of five
+        # assets is three under the default, and two under `RoundDown`.
+        @test PO.rule_tail_count(FractionOf(0.625), 4, RoundDown) == 2
+        @test count(PO.rule_keep(RankRule(; best = FractionOf(0.5)), s, false)) == 3
+        @test count(PO.rule_keep(RankRule(; best = FractionOf(0.5), rounding = RoundDown),
+                                 s, false)) == 2
 
         # `:drop` is the exact complement of `:keep` on the same rule and scores
         @test PO.rule_keep(RankRule(; best = 2, action = :drop), s, false) ==
@@ -1784,12 +1793,12 @@ end
     end
 
     @testset "selection rule validators" begin
-        @test_throws PO.IsNothingError RankRule(nothing, nothing, :keep)
-        @test_throws DomainError RankRule(-1, nothing, :keep)
-        @test_throws DomainError RankRule(nothing, -1, :keep)
+        @test_throws PO.IsNothingError RankRule(nothing, nothing, :keep, RoundNearestTiesUp)
+        @test_throws DomainError RankRule(-1, nothing, :keep, RoundNearestTiesUp)
+        @test_throws DomainError RankRule(nothing, -1, :keep, RoundNearestTiesUp)
         # Issue #2013: a count is at least one, so a tail of zero is refused, and
         # `nothing` states a tail that takes no asset.
-        @test_throws DomainError RankRule(0, 2, :keep)
+        @test_throws DomainError RankRule(0, 2, :keep, RoundNearestTiesUp)
         @test findall(PO.rule_keep(RankRule(; worst = 2), [1.0, 2.0, 3.0, 4.0], false)) ==
               [3, 4]
 

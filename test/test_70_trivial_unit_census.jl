@@ -338,6 +338,9 @@ end
                                                :merge_column => "rule 3: its callee `merge_states` is a shared public verb",
                                                :buffer_asset_panel => "rule 3: four functions share its callee `sample_buffer_panel`",
                                                :attach_universe_masks => "rule 3: the callee of its method for a panel with no Panel Field is the constructor `AssetPanel`",
+                                               # src/01_Base and src/20_AssetSelection.jl (#2876).
+                                               :fraction_round => "one method for each `RoundingMode`: the floor modes call `fraction_floor` and the ceiling modes call `fraction_ceil`, which many readers of a fraction share (rule 3, #2876)",
+                                               :rule_tail_count => "one method for each form of a tail: the `FractionOf` method calls `fraction_round`, which five readers of a fraction share (rule 3, #2876)",
                                                # src/01_Base (#2088).
                                                :observed_weights => "a per-form method sends a `DynamicAbstractWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
                                                :online_state_seed => "each form seeds a buffer through the constructor of its state type, `SampleBufferState`, `ReturnsBufferState` or `PipelineBufferState` (rule 3, #2088)",

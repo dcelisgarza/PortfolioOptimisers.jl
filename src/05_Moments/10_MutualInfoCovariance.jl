@@ -70,7 +70,8 @@ MutualInformationCovariance
             │             │   w ┴ nothing
             │           w ┼ nothing
             │   corrected ┴ Bool: true
-       bins ┼ HacineGharbiRavier()
+       bins ┼ HacineGharbiRavier
+            │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
   normalise ┴ Bool: true
 ```
 

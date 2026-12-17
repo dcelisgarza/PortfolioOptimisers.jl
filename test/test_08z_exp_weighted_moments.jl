@@ -522,6 +522,31 @@ end
               2
         @test ExpWeightedVariance(; decay = d162, rounding = dn, min_obs = 7).min_obs == 7
         @test ExpWeightedVariance(; decay = d162, rounding = RoundUp).min_obs == 163
+        # The positional constructor takes the mode last, and rounds a `nothing` warm-up by it.
+        ctr = PortfolioOptimisers.EstimatedCentring()
+        zsd = PortfolioOptimisers.ZeroStartDebias()
+        @test ExpWeightedExpectedReturns(d162, nothing, zsd, nothing).min_obs == 163
+        @test ExpWeightedExpectedReturns(d162, nothing, zsd, nothing, dn).min_obs == 162
+        @test ExpWeightedVariance(d162, nothing, ctr, nothing, dn).min_obs == 162
+        @test ExpWeightedCovariance(d162, nothing, ctr, nothing, dn).min_obs == 162
+        @test ExpWeightedCovariance(d162, 9, ctr, nothing, dn).min_obs == 9
+        rv = RegimeAdjustedExpWeightedVariance(; decay = d5)
+        rvd = RegimeAdjustedExpWeightedVariance(rv.decay, nothing, rv.hac_lags,
+                                                rv.hac_floor, rv.regime_method,
+                                                rv.regime_decay, nothing,
+                                                rv.regime_lohi_mult, rv.min_val,
+                                                rv.centring, rv.debias, rv.cache, dn)
+        @test (rvd.min_obs, rvd.regime_min_obs) == (5, 2)
+        rc = RegimeAdjustedExpWeightedCovariance(; decay = d5)
+        rcd = RegimeAdjustedExpWeightedCovariance(rc.decay, rc.cor_decay, nothing,
+                                                  rc.hac_lags, rc.hac_floor,
+                                                  rc.hac_vol_before, rc.cor_vol,
+                                                  rc.regime_method, rc.regime_decay,
+                                                  nothing, rc.regime_target,
+                                                  rc.regime_lohi_mult, rc.min_val,
+                                                  rc.centring, rc.debias, rc.cache, dn)
+        @test (rcd.min_obs, rcd.regime_min_obs) == (5, 2)
+        @test (rc.min_obs, rc.regime_min_obs) == (5, 3)
     end
     @test all(h -> round(Int, PortfolioOptimisers.decay_half_life(exp2(-inv(h)))) == h,
               1:500)

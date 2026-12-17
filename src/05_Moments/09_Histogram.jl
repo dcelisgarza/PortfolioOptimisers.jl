@@ -88,6 +88,8 @@ To add a bin width rule, subtype `BinWidthBins`, keep its parameters in the fiel
 
 A rule that also accepts observation weights adds the method `bin_width(bins, x, w::StatsBase.AbstractWeights)`. A weighted estimate of the mutual information calls it. A rule without it raises a `MethodError` on observation weights.
 
+[`calc_num_bins`](@ref) rounds the quotient of the range and the width to a count by [`bin_rounding`](@ref). Its fallback is `RoundNearestTiesUp`. A rule whose struct holds a `rounding` field adds a method of `bin_rounding` that returns it.
+
 ## Arguments
 
   - $(arg_dict[:bins])
@@ -184,15 +186,22 @@ Histogram binning algorithm using the Freedman-Diaconis rule.
 
 `FreedmanDiaconis` selects the bin width from the interquartile range of the data and the number of observations [freedman1981](@cite). The interquartile range reads the middle half of the sorted data, so a change to the value of the largest or the smallest observation does not change the width. The standard deviation that [`Scott`](@ref) reads does change.
 
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
 # Constructors
 
-    FreedmanDiaconis() -> FreedmanDiaconis
+    FreedmanDiaconis(; rounding::RoundingMode = RoundNearestTiesUp) -> FreedmanDiaconis
+
+Keywords correspond to the struct's fields.
 
 # Examples
 
 ```jldoctest
 julia> FreedmanDiaconis()
-FreedmanDiaconis()
+FreedmanDiaconis
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 ```
 
 # Related
@@ -207,7 +216,18 @@ FreedmanDiaconis()
 
   - $(ref_dict[:freedman1981]) Section 1, Rule 1.8.
 """
-struct FreedmanDiaconis <: BinWidthBins end
+@concrete struct FreedmanDiaconis <: BinWidthBins
+    """
+    $(field_dict[:rounding]) [`calc_num_bins`](@ref) rounds the bin count by it.
+    """
+    rounding
+    function FreedmanDiaconis(rounding::RoundingMode)
+        return new{typeof(rounding)}(rounding)
+    end
+end
+function FreedmanDiaconis(; rounding::RoundingMode = RoundNearestTiesUp)::FreedmanDiaconis
+    return FreedmanDiaconis(rounding)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -215,15 +235,22 @@ Histogram binning algorithm using Scott's rule.
 
 `Scott` selects the bin width from the standard deviation of the data and the number of observations [scott1979](@cite). The width minimises the integrated squared error of the histogram when the data are normal, as [`bin_width`](@ref) states.
 
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
 # Constructors
 
-    Scott() -> Scott
+    Scott(; rounding::RoundingMode = RoundNearestTiesUp) -> Scott
+
+Keywords correspond to the struct's fields.
 
 # Examples
 
 ```jldoctest
 julia> Scott()
-Scott()
+Scott
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 ```
 
 # Related
@@ -238,7 +265,18 @@ Scott()
 
   - $(ref_dict[:scott1979]) Section 5, Equation 6.
 """
-struct Scott <: BinWidthBins end
+@concrete struct Scott <: BinWidthBins
+    """
+    $(field_dict[:rounding]) [`calc_num_bins`](@ref) rounds the bin count by it.
+    """
+    rounding
+    function Scott(rounding::RoundingMode)
+        return new{typeof(rounding)}(rounding)
+    end
+end
+function Scott(; rounding::RoundingMode = RoundNearestTiesUp)::Scott
+    return Scott(rounding)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -270,19 +308,26 @@ Where:
   - ``M``: Number of bins.
   - $(math_dict[:T])
   - ``\\rho``: Pearson correlation between the two series.
-  - ``[\\cdot]``: Rounding to the nearest integer.
+  - ``[\\cdot]``: Rounding to an integer by the field `rounding`. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up.
 
 Equation 13 of [hacinegharbi2012](@cite) states the univariate form, and its Section 3.1 says that no earlier work on histogram estimation used that approach. Equations 36 and 37 of [hacinegharbi2013](@cite) state it again, as the bin count that minimises the mean square error. Equation 19 of [hacinegharbi2018](@cite) states the bi-histogram form, and its Equation 20 restates the univariate one from [hacinegharbi2012](@cite). Snippet 3.3 in Section 3.9 of [mlp1](@cite) gives both closed forms as code, and this method follows that code with one change. At sample sizes of 50, 250 and 1000, the method returns the bin counts that the two formulas give for the correlations of the pairs. The change is the guard at ``\\rho^2 = 1``, which the library adds. No equation of the cited works covers that case, and Snippet 3.3 applies the bi-histogram form at every correlation. Equation 16 of [hacinegharbi2012](@cite) and Equation 26 of [hacinegharbi2013](@cite) give a different bi-histogram form for the mutual information. The library does not use that form.
 
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
 # Constructors
 
-    HacineGharbiRavier() -> HacineGharbiRavier
+    HacineGharbiRavier(; rounding::RoundingMode = RoundNearestTiesUp) -> HacineGharbiRavier
+
+Keywords correspond to the struct's fields.
 
 # Examples
 
 ```jldoctest
 julia> HacineGharbiRavier()
-HacineGharbiRavier()
+HacineGharbiRavier
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 ```
 
 # Related
@@ -301,7 +346,19 @@ HacineGharbiRavier()
   - $(ref_dict[:hacinegharbi2018]) Section 2.2, Equation 19, and Section 3.1, Equation 20.
   - $(ref_dict[:mlp1]) Section 3.9, Snippet 3.3.
 """
-struct HacineGharbiRavier <: AbstractBins end
+@concrete struct HacineGharbiRavier <: AbstractBins
+    """
+    $(field_dict[:rounding]) [`calc_num_bins`](@ref) rounds the bin count by it.
+    """
+    rounding
+    function HacineGharbiRavier(rounding::RoundingMode)
+        return new{typeof(rounding)}(rounding)
+    end
+end
+function HacineGharbiRavier(;
+                            rounding::RoundingMode = RoundNearestTiesUp)::HacineGharbiRavier
+    return HacineGharbiRavier(rounding)
+end
 """
     bin_width(::Scott, x::VecNum, w::Option{<:StatsBase.AbstractWeights} = nothing)
 
@@ -491,6 +548,34 @@ function bin_width(bins::Knuth, x::VecNum, w::Option{<:StatsBase.AbstractWeights
     return rx / clamp(floor(Int, first(Optim.minimizer(res))), 1, floor(Int, n))
 end
 """
+    bin_rounding(bins::BinWidthBins) -> RoundingMode
+
+Return the `RoundingMode` by which [`calc_num_bins`](@ref) rounds the bin count of a [`BinWidthBins`](@ref) rule.
+
+The fallback returns `RoundNearestTiesUp`, and [`Knuth`](@ref) takes it. The range over the `Knuth` width is a whole number up to the last bit, and a nearest mode recovers it. A rule with a `rounding` field returns the field.
+
+# Arguments
+
+  - $(arg_dict[:bins])
+
+# Returns
+
+  - `rounding::RoundingMode`: The mode of the bin count.
+
+# Related
+
+  - [`BinWidthBins`](@ref)
+  - [`FreedmanDiaconis`](@ref)
+  - [`Scott`](@ref)
+  - [`calc_num_bins`](@ref)
+"""
+function bin_rounding(::BinWidthBins)
+    return RoundNearestTiesUp
+end
+function bin_rounding(bins::Union{FreedmanDiaconis, Scott})
+    return bins.rounding
+end
+"""
     calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
                   T::Any = nothing, w::Option{<:StatsBase.AbstractWeights} = nothing)
     calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
@@ -507,14 +592,14 @@ The [`BinWidthBins`](@ref) method turns a bin width into a bin count.
 
  1. Read the range of `xj` into `rxj`, and divide it by [`bin_width`](@ref) of `xj` and `w`. The result is `k1`. A constant `xj` has a zero range and a zero width, and their quotient is `NaN`, so `k1` is one bin.
  2. When `j` and `i` differ, repeat step 1 for `xi` to get `k2`, and select the larger of `k1` and `k2`. The joint histogram is square, so one count is for both axes, and the larger of the two keeps the finer resolution. When `j` and `i` are equal, the pair is a variable against itself, so select `k1` and do not read `xi`.
- 3. Round the selected value to the nearest integer, and return it.
+ 3. Round the selected value to an integer by [`bin_rounding`](@ref) of `bins`, and return it. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up.
 
 The [`HacineGharbiRavier`](@ref) method reads the pair instead of a width.
 
  1. Take the Pearson correlation of the pair into `corr`. With weights, it is the weighted Pearson correlation, clamped to ``[-1, 1]``. A pair of equal columns gives exactly one, and a constant column gives `NaN`, as without weights.
  2. Return one bin when `corr` is `NaN`. The correlation of a pair is `0 / 0` when one variable is constant, and one bin holds a constant, as in step 1 of the [`BinWidthBins`](@ref) method.
  3. Select the closed form of [`HacineGharbiRavier`](@ref) that `corr` falls under.
- 4. Round the selected value to the nearest integer, and return it.
+ 4. Round the selected value to an integer by the field `rounding` of `bins`, and return it.
 
 The `Integer` method returns `bins` unchanged.
 
@@ -558,10 +643,11 @@ function calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i
                      max(k1, iszero(rxi) ? one(rxi) : rxi / bin_width(bins, xi, wa...))
                  else
                      k1
-                 end)
+                 end, bin_rounding(bins))
 end
-function calc_num_bins(::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
-                       T::Number, w::Option{<:StatsBase.AbstractWeights} = nothing)
+function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
+                       i::Integer, T::Number,
+                       w::Option{<:StatsBase.AbstractWeights} = nothing)
     corr = if isnothing(w)
         Statistics.cor(xj, xi)
     elseif allequal(xj) || allequal(xi)
@@ -597,7 +683,7 @@ function calc_num_bins(::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
                      z / 6 + 2 / (3 * z) + 1 / 3
                  else
                      sqrt(1 + sqrt(1 + 24 * T / (1 - corr^2))) / sqrt(2)
-                 end)
+                 end, bins.rounding)
 end
 function calc_num_bins(bins::Integer, args...)
     return bins
@@ -1248,4 +1334,4 @@ function mutual_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
 end
 
 export Knuth, FreedmanDiaconis, Scott, HacineGharbiRavier
-public AbstractBins, BinWidthBins, calc_num_bins, bin_width
+public AbstractBins, BinWidthBins, calc_num_bins, bin_width, bin_rounding

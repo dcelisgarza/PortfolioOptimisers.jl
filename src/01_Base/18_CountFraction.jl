@@ -326,7 +326,7 @@ end
 
 Returns the number of members of a set of size `n` that the fraction `f` gives, rounded by the mode `r`.
 
-The result is `round(Int, f * n, r)` computed exactly. A plain `round(Int, f * n, r)` reads the product, which can land on the wrong side of a whole number or of a half: the product of `0.575` and `100` is `57.49999999999999`, so `round(Int, 0.575 * 100, RoundNearestTiesUp)` is `57` and not `58`. This function counts the members with [`fraction_floor`](@ref) and [`fraction_ceil`](@ref), which compare the share of a count with the fraction, so it finds the whole number or the half that the product misses.
+The result is `round(Int, f * n, r)` computed exactly. A plain `round(Int, f * n, r)` reads the product, which can land on the wrong side of a whole number or of a half. The product of `0.575` and `100` is `57.49999999999999`, so `round(Int, 0.575 * 100, RoundNearestTiesUp)` is `57` and not `58`. This function counts the members with [`fraction_floor`](@ref) and [`fraction_ceil`](@ref). Each compares the share of a count with the fraction, so it finds the whole number or the half that the product misses.
 
 A fraction of a set and the size of the set are not negative, so `f n >= 0`. Over that domain, `RoundToZero` is `RoundDown`, `RoundFromZero` is `RoundUp`, and `RoundNearestTiesAway` is `RoundNearestTiesUp`. Each mode that `round(Int, x, r)` takes has a method.
 
@@ -336,7 +336,7 @@ A fraction of a set and the size of the set are not negative, so `f n >= 0`. Ove
  2. For `RoundUp` or `RoundFromZero`, return [`fraction_ceil`](@ref)`(f, n)`.
  3. For a nearest mode, take `h = fraction_floor(f, 2n)`, the number of half members.
  4. For `RoundNearestTiesUp` or `RoundNearestTiesAway`, return `(h + 1) ÷ 2`.
- 5. For `RoundNearest`, when `h` is odd and `fraction_ceil(f, 2n) == h`, `f n` is the exact half `h / 2`, so return the even one of `(h - 1) / 2` and `(h + 1) / 2`. Otherwise, return `(h + 1) ÷ 2`.
+ 5. For `RoundNearest`, `f n` is the exact half `h / 2` when `h` is odd and `fraction_ceil(f, 2n) == h`. Then return the even one of `(h - 1) / 2` and `(h + 1) / 2`. Otherwise, return `(h + 1) ÷ 2`.
 
 # Arguments
 
