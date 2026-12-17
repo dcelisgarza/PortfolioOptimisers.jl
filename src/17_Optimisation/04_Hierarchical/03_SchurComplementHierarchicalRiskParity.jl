@@ -1191,10 +1191,10 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
     # The type of the weights, so a failed allocation scores the largest value of that type.
     T = eltype(pr.X)
     if iszero(max_gamma)
-        nm_params = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = params.pdm,
-                                              alg = NonMonotonicSchurComplement(),
-                                              flag = params.flag)
-        wi, gi, _ = schur_complement_weights(pr, items, wb, nm_params)
+        nm_zero = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = params.pdm,
+                                            alg = NonMonotonicSchurComplement(),
+                                            flag = params.flag)
+        wi, gi, _ = schur_complement_weights(pr, items, wb, nm_zero)
         return wi, gi, r
     end
     nm_params = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = params.pdm,

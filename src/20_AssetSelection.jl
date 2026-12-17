@@ -1293,7 +1293,19 @@ The function compares the threshold with `rho` as the caller gives it. A caller 
 function correlation_components(rho::MatNum, t::Number)
     n = size(rho, 1)
     parent = collect(1:n)
-    find(i) = parent[i] == i ? i : (parent[i] = find(parent[i]))
+    # A loop and not a recursion: a local function that calls itself boxes its own name.
+    function find(i)
+        r = i
+        while parent[r] != r
+            r = parent[r]
+        end
+        while parent[i] != r
+            next = parent[i]
+            parent[i] = r
+            i = next
+        end
+        return r
+    end
     for j in 1:n, i in (j + 1):n
         if rho[i, j] >= t
             ri, rj = find(i), find(j)

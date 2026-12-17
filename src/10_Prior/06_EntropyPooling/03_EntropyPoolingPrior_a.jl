@@ -753,7 +753,7 @@ function ep_rlvar_grid(x::VecNum, w::VecNum, alpha::Number, kappa::Number, op::S
     # RLVaR is translation-equivariant, and so is the shift that attains it: subtracting
     # `delta` from every loss subtracts `delta` from both. A posterior that moves the RLVaR
     # to the target behaves, to first order, like that translation.
-    zc, wc, delta = zstar, w, pv - rhs
+    d0 = pv - rhs
     # Issue #530. To first order is not enough for the upper-bound half, which reaches the
     # target only where the grid holds the pair the posterior itself attains. That pair is
     # not the prior's, and over the fixture it reaches 8.4e5 times the prior's dual
@@ -763,13 +763,11 @@ function ep_rlvar_grid(x::VecNum, w::VecNum, alpha::Number, kappa::Number, op::S
     else
         ep_rlvar_anchor(x, w, alpha, kappa, rhs,
                         ep_rlvar_shift(x, w, kappa, lnk, zstar; args = args,
-                                       kwargs = kwargs, bracket = bracket).t - delta, zstar;
+                                       kwargs = kwargs, bracket = bracket).t - d0, zstar;
                         iters = iters, tol = tol, tilt_iters = tilt_iters, args = args,
                         kwargs = kwargs, bracket = bracket)
     end
-    if !isnothing(anc)
-        zc, wc, delta = anc.z, anc.w, zero(delta)
-    end
+    zc, wc, delta = isnothing(anc) ? (zstar, w, d0) : (anc.z, anc.w, zero(d0))
     # `K` is odd, so the centre is a grid point, and a grid of one point is the centre
     # alone. `range` refuses a single point between two ends that differ, so that case is
     # written out rather than left to raise from `Base`.

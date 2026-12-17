@@ -77,6 +77,10 @@ The variable `u` and the cone rows cover the observations of positive weight onl
 observation of weight zero does not change the measure, but the cone row of a large loss can
 stop the solver far from the optimum.
 
+At `alpha = 0` the function writes the largest loss with [`set_worst_loss_constraints!`](@ref),
+and at `alpha = 1` it writes the mean loss with [`set_mean_loss_constraints!`](@ref). The cone
+reaches neither value at a finite point.
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -111,6 +115,10 @@ function set_entropic_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasur
         return set_worst_loss_constraints!(model, i, r, opt, series, wi,
                                            (; var = keys.t, risk = keys.risk,
                                             bound = keys.cone); prefix = prefix)
+    end
+    if isone(r.alpha)
+        return set_mean_loss_constraints!(model, i, r, opt, series, wi, keys;
+                                          prefix = prefix)
     end
     sc = get_constraint_scale(model)
     rows = positive_weight_rows(wi, T)

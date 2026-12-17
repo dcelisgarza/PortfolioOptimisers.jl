@@ -2064,12 +2064,14 @@ end
         @test isapprox(erm(x, 1e-3), -minimum(x); rtol = 1e-5)
         # Level zero is the largest loss too.
         @test erm(x, 0) == -minimum(x)
-        # As alpha rises to one the EVaR falls to the mean loss, which it never reaches.
+        # As alpha rises to one the EVaR falls to the mean loss, which it reaches at one.
         evs = [erm(x, a) for a in (0.01, 0.05, 0.2, 0.5, 0.9, 0.999, 0.9999)]
         @test issorted(evs; rev = true)
         @test evs[end] > -mean(x)
         @test isapprox(evs[end], -mean(x); atol = 2e-4)
-        @test_throws DomainError EntropicValueatRisk(; alpha = 1)
+        @test erm(x, 1) ≈ -mean(x)
+        @test EntropicValueatRisk(; alpha = 1)(x) ≈ -mean(x)
+        @test_throws DomainError EntropicValueatRisk(; alpha = 1 + eps())
     end
 
     @testset "EVaR bounds the conditional value at risk" begin
@@ -3568,11 +3570,12 @@ end
     end
 
     @testset "Significance level zero" begin
-        @test_throws DomainError ConditionalValueatRisk(; alpha = 1)
+        @test_throws DomainError ConditionalValueatRisk(; alpha = 1 + eps())
         @test_throws DomainError ConditionalValueatRisk(; alpha = -0.1)
         @test_throws DomainError ValueatRisk(; alpha = 0)
         @test_throws DomainError ConditionalValueatRiskRange(; alpha = 0)
-        @test_throws DomainError PortfolioOptimisers.assert_half_open_unit_interval(1.0)
+        @test_throws DomainError PortfolioOptimisers.assert_half_open_unit_interval(0.0)
+        @test isnothing(PortfolioOptimisers.assert_half_open_unit_interval(1.0))
         @test isnothing(PortfolioOptimisers.assert_half_open_unit_interval(nothing))
         # Unweighted, level zero reads every observation.
         @test ConditionalValueatRisk(; alpha = 0)(xz) ≈ 0.5
@@ -3661,5 +3664,140 @@ end
                                                                         w = pweights(ones(119))),
                                                          obj = MinimumRisk(), opt = opt),
                                                 rd)
+    end
+end
+
+@testset "Every tail level accepts one, the mean loss (#2880)" begin
+    rng = StableRNG(2880)
+    x = 0.01 .* randn(rng, 150) .+ 0.0005
+    wt = pweights(rand(rng, 150) .+ 0.5)
+    dd = PortfolioOptimisers.absolute_drawdown_vec(x)
+    rdd = PortfolioOptimisers.relative_drawdown_vec(x)
+    @testset "The functor at level one is the mean loss" begin
+        for (R, kw) in ((ConditionalValueatRisk, (;)), (EntropicValueatRisk, (;)),
+                        (RelativisticValueatRisk, (;)), (RelativisticValueatRisk, (; kappa = 0.7)),
+                        (PowerNormValueatRisk, (;)), (PowerNormValueatRisk, (; p = 5.0)))
+            @test isapprox(R(; alpha = 1, kw...)(x), -mean(x); rtol = 1e-10)
+            @test isapprox(R(; alpha = 1, w = wt, kw...)(x), -mean(x, wt); rtol = 1e-10)
+        end
+        for R in
+            (ConditionalDrawdownatRisk, EntropicDrawdownatRisk, RelativisticDrawdownatRisk,
+             PowerNormDrawdownatRisk)
+            @test isapprox(R(; alpha = 1)(x), -mean(dd); rtol = 1e-10)
+            @test isapprox(R(; alpha = 1, w = wt)(x), -mean(dd, wt); rtol = 1e-10)
+        end
+        for R in (RelativeConditionalDrawdownatRisk, RelativeEntropicDrawdownatRisk,
+                  RelativeRelativisticDrawdownatRisk, RelativePowerNormDrawdownatRisk)
+            @test isapprox(R(; alpha = 1)(x), -mean(rdd); rtol = 1e-10)
+        end
+        # The two tails of a range at level one are the mean loss and the mean gain.
+        for (R, B) in ((ConditionalValueatRiskRange, ConditionalValueatRisk),
+                       (EntropicValueatRiskRange, EntropicValueatRisk),
+                       (RelativisticValueatRiskRange, RelativisticValueatRisk),
+                       (PowerNormValueatRiskRange, PowerNormValueatRisk))
+            @test isapprox(R(; alpha = 1, beta = 1)(x), 0; atol = 1e-15)
+            @test isapprox(R(; alpha = 1, beta = 1, w = wt)(x), 0; atol = 1e-15)
+            @test isapprox(R(; alpha = 1, beta = 0.05)(x), -mean(x) + B(; alpha = 0.05)(-x);
+                           rtol = 1e-10)
+        end
+        # The Worst-Case Distribution at level one is the sample distribution.
+        p = wt / sum(wt)
+        @test PO.ERM_worst_case(x, 1) ≈ fill(1 / 150, 150)
+        @test PO.ERM_worst_case(x, 1, wt) ≈ p
+        @test PO.RRM_worst_case(x, 1, 0.3, wt) ≈ p
+        @test PO.PRM_worst_case(x, 1, 2.0, wt) ≈ p
+        # A return of +Inf in the sample has no loss, so the mean loss is -Inf.
+        xi = copy(x)
+        xi[3] = Inf
+        @test PO.ERM(xi, 1) == -Inf
+        @test PO.RRM(xi, 1) == -Inf
+        @test PO.PRM(xi, 1) == -Inf
+    end
+    @testset "A level above one, a deformation of one, and VaR at one are refused" begin
+        for R in (ConditionalValueatRisk, ConditionalDrawdownatRisk, EntropicValueatRisk,
+                  RelativisticValueatRisk, PowerNormValueatRisk,
+                  DistributionallyRobustConditionalValueatRisk)
+            @test_throws DomainError R(; alpha = 1 + eps())
+        end
+        @test_throws DomainError ConditionalValueatRiskRange(; alpha = 1, beta = 1 + eps())
+        @test_throws DomainError RelativisticValueatRisk(; alpha = 1, kappa = 1)
+        # The forms of the Value-at-Risk do not agree at level one, so it stays open until
+        # #2903.
+        @test_throws DomainError ValueatRisk(; alpha = 1)
+        @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = 1)
+        @test_throws DomainError DrawdownatRisk(; alpha = 1)
+        @test_throws DomainError RelativeDrawdownatRisk(; alpha = 1)
+        @test_throws DomainError owa_cvar(10, 1 + eps())
+        @test_throws DomainError owa_tg(10; alpha_i = 0.5, alpha = 1 + eps())
+        @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = 1, alpha = 1)
+    end
+    @testset "The ordered weights at level one are the mean" begin
+        @test owa_cvar(10, 1) == fill(-0.1, 10)
+        @test owa_cvar(10, 1.0) ==
+              OrderedWeightsArrayConditionalValueatRisk(; alpha = 1.0)(10)
+        @test owa_cvarrg(10; alpha = 1, beta = 1) == zeros(10)
+        @test owa_wcvar(10, [0.5, 1.0], [0.5, 0.5]) ≈
+              0.5 * owa_cvar(10, 0.5) + 0.5 * owa_cvar(10, 1.0)
+        w = owa_tg(10; alpha = 1)
+        @test sum(w) ≈ -1
+        @test issorted(w)
+        @test OrderedWeightsArrayTailGini(; alpha = 1)(10) == w
+        @test isapprox(OrderedWeightsArray(; w = owa_cvar(150, 1))(x), -mean(x);
+                       rtol = 1e-12)
+    end
+    @testset "The performance summary takes the levels of its measure" begin
+        @test performance_summary(x; alpha = 1).cvar ≈ mean(x)
+        @test performance_summary(x; alpha = 0).cvar ≈ minimum(x)
+        @test_throws DomainError performance_summary(x; alpha = 1 + eps())
+    end
+    @testset "A solve at level one is exact and equals the functor" begin
+        X = 0.01 .* randn(StableRNG(11), 120, 4) .+ 0.0005
+        X[1, :] .= -0.2
+        rd = ReturnsResult(; nx = string.('A':'D'), X = X)
+        pr = prior(EmpiricalPrior(), rd)
+        wo = pweights(rand(StableRNG(3), 120))
+        wo0 = pweights([0.0; ones(119)])
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        opt = JuMPOptimiser(; pe = pr, slv = slv)
+        function solved(r)
+            res = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt), rd)
+            @test isa(res.retcode, OptimisationSuccess)
+            return res, JuMP.value(res.model[:risk]),
+                   expected_risk(factory(r, pr, slv), res.w, pr)
+        end
+        mean_loss(w, ow) = isnothing(ow) ? -mean(X * w) : -mean(X * w, ow)
+        for ow in (nothing, wo, wo0)
+            # The cone of each of these measures reaches the mean loss only at infinity.
+            for r in (ConditionalValueatRisk(; alpha = 1, w = ow),
+                      EntropicValueatRisk(; alpha = 1, w = ow),
+                      RelativisticValueatRisk(; alpha = 1, w = ow),
+                      PowerNormValueatRisk(; alpha = 1, w = ow))
+                res, model_risk, functor_risk = solved(r)
+                @test isapprox(model_risk, functor_risk; rtol = 1e-8)
+                @test isapprox(model_risk, mean_loss(res.w, ow); rtol = 1e-8)
+            end
+            for r in (ConditionalDrawdownatRisk(; alpha = 1, w = ow),
+                      EntropicDrawdownatRisk(; alpha = 1, w = ow),
+                      RelativisticDrawdownatRisk(; alpha = 1, w = ow),
+                      PowerNormDrawdownatRisk(; alpha = 1, w = ow),
+                      ConditionalValueatRiskRange(; alpha = 1, beta = 1, w = ow),
+                      EntropicValueatRiskRange(; alpha = 1, beta = 1, w = ow),
+                      DistributionallyRobustConditionalValueatRisk(; alpha = 1, w = ow),
+                      DistributionallyRobustConditionalDrawdownatRisk(; alpha = 1, w = ow),
+                      DistributionallyRobustConditionalValueatRiskRange(; alpha = 1, beta = 1,
+                                                                        w = ow))
+                res, model_risk, functor_risk = solved(r)
+                @test isapprox(model_risk, functor_risk; rtol = 1e-6, atol = 1e-9)
+            end
+        end
+        # The mean-loss arm builds no exceedance variable and no cone.
+        res, = solved(EntropicValueatRisk(; alpha = 1))
+        @test !haskey(res.model, :z_evar_1) && !haskey(res.model, :cevar_exp_cone_1)
+        res, model_risk = solved(OrderedWeightsArray(;
+                                                     w = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                   alpha = 1)))
+        @test isapprox(model_risk, -mean(X * res.w); rtol = 1e-6)
     end
 end

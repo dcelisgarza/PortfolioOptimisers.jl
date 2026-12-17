@@ -149,7 +149,7 @@ function entropy_pooling(w::VecNum, epc::AbstractDict, opt::JuMPEntropyPooling,
         end
         w1 = ep_jump_entropy_pooling(w, epc, tvs, opt)
     end
-    foreach(tv -> ep_check_tail_window(tv, w1), tvs)
+    foreach(Base.Fix2(ep_check_tail_window, w1), tvs)
     return w1
 end
 """

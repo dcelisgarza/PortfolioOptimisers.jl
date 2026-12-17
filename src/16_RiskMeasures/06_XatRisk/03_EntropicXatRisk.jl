@@ -16,7 +16,7 @@ Compute the Entropic Value-at-Risk of the returns `x`, from the root of its opti
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in [0, 1)``.
+  - `alpha`: Significance level, ``\\alpha \\in [0, 1]``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
 # Validation
@@ -75,7 +75,7 @@ The Entropic Value-at-Risk is the largest expected loss over a Kullback-Leibler 
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in [0, 1)``.
+  - `alpha`: Significance level, ``\\alpha \\in [0, 1]``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
 # Validation
@@ -145,16 +145,17 @@ Where:
 
 # Algorithm
 
- 1. Divide the losses by their range `D`, so the variable of the search is ``\\tau = \\theta D``. Take two forms of the scaled losses: `y`, centred on their mean, and `g`, the gaps below the largest loss. A gap keeps the digits of two close losses, which losses centred on their mean round away.
- 2. Bracket the root between ``\\tau = 0``, where the condition is negative, and the first power of two at which [`entropic_condition`](@ref) is positive. When ``\\tau`` passes a cap first, return the distribution of the largest loss. The cap is `-log(eps)` divided by the smallest gap, and at most the largest finite number. Every other probability is then below the epsilon of the largest one.
- 3. Find the root with `Roots.A42`, a bracketing method that keeps the root in its bracket.
- 4. Return the distribution at the root, with the exponent of the largest loss at zero.
+ 1. At `alpha = 1` the ball holds the sample distribution alone, so return `pr` divided by its sum.
+ 2. Divide the losses by their range `D`, so the variable of the search is ``\\tau = \\theta D``. Take two forms of the scaled losses: `y`, centred on their mean, and `g`, the gaps below the largest loss. A gap keeps the digits of two close losses, which losses centred on their mean round away.
+ 3. Bracket the root between ``\\tau = 0``, where the condition is negative, and the first power of two at which [`entropic_condition`](@ref) is positive. When ``\\tau`` passes a cap first, return the distribution of the largest loss. The cap is `-log(eps)` divided by the smallest gap, and at most the largest finite number. Every other probability is then below the epsilon of the largest one.
+ 4. Find the root with `Roots.A42`, a bracketing method that keeps the root in its bracket.
+ 5. Return the distribution at the root, with the exponent of the largest loss at zero.
 
 # Arguments
 
   - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
   - `pr`: Probabilities of the same observations.
-  - `alpha`: Significance level, larger than the probability of the largest loss and smaller than one.
+  - `alpha`: Significance level, larger than the probability of the largest loss and at most one.
 
 # Returns
 
@@ -171,6 +172,9 @@ Where:
   - $(ref_dict[:evar])
 """
 function entropic_rows(L::VecNum, pr::VecNum, alpha::Number)
+    if isone(alpha)
+        return pr / sum(pr)
+    end
     l = maximum(L)
     D = l - minimum(L)
     y = (L .- LinearAlgebra.dot(pr, L)) / D
@@ -210,7 +214,7 @@ Return the Worst-Case Distribution of the Entropic Value-at-Risk on the finite l
 
   - `L`: Losses of the observations with positive weight. At least one is ``-\\infty``, and the largest is finite.
   - `pr`: Probabilities of the same observations.
-  - `alpha`: Significance level, larger than the probability of the largest loss and smaller than one.
+  - `alpha`: Significance level, larger than the probability of the largest loss and at most one.
 
 # Returns
 
@@ -344,7 +348,7 @@ Where:
   - ``\\mathrm{VaR}_{\\alpha}``, ``\\mathrm{CVaR}_{\\alpha}``: Value-at-Risk and Conditional Value-at-Risk at the same level ``\\alpha``.
   - ``\\mathbb{E}_{P}[L]``: Expected loss under the sample distribution.
 
-The EVaR falls as ``\\alpha`` rises. It does not reach the expected loss, because the constructor refuses ``\\alpha = 1``. At ``\\alpha = 0`` the EVaR is the largest loss among the observations of positive weight. With equal observation weights and ``\\alpha T \\leq 1``, the ball holds every distribution on the sample, so the EVaR is the largest loss too.
+The EVaR falls as ``\\alpha`` rises. At ``\\alpha = 1`` the ball holds the sample distribution alone, and the EVaR is the expected loss. At ``\\alpha = 0`` the EVaR is the largest loss among the observations of positive weight. With equal observation weights and ``\\alpha T \\leq 1``, the ball holds every distribution on the sample, so the EVaR is the largest loss too.
 
 [evar](@cite) defines the EVaR. Section 7.2.2.6 of [cajas2025](@cite) states the definition, Equation 7.61, and the order above, Equation 7.62. It also writes the sample form as an exponential cone programme, Equations 7.63 and 7.64, and names an earlier work of its author as the source of that programme. No copy of that work was found. The weighted programme is the library's extension.
 
@@ -433,7 +437,7 @@ EntropicValueatRisk
     @pprop @wprop w
     function EntropicValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                  w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w)}(settings, alpha, w)
     end
@@ -493,7 +497,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`. If `beta` is a number: `0 < beta < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`. If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -568,8 +572,8 @@ EntropicValueatRiskRange
     @pprop @wprop w
     function EntropicValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                       beta::Num_SigCal, w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
-        assert_unit_interval(beta, :beta)
+        assert_half_open_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(beta, :beta)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(beta), typeof(w)}(settings,
                                                                              alpha, beta, w)
@@ -732,7 +736,7 @@ EntropicDrawdownatRisk
     @pprop @wprop w
     function EntropicDrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                     w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w)}(settings, alpha, w)
     end
@@ -872,7 +876,7 @@ RelativeEntropicDrawdownatRisk
     @pprop @wprop w
     function RelativeEntropicDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
                                             alpha::Num_SigCal, w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w)}(settings, alpha, w)
     end

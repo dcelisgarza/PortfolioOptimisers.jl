@@ -960,10 +960,10 @@ function regime_bias_table(method::Union{RegimeAdjustedMethod, RegimeTermMoments
            row = zeros(T, length(s), L), num = zeros(T, length(s)),
            lG = zeros(T, length(s)), k)
     G = similar(s)
-    lam = one(decay)
+    # The weight of the newest count is `decay^(k - 1)`, computed for each `k`, so the closure
+    # reassigns no captured variable and nothing is boxed (#2871).
     return map(1:K) do k
-        hac_ldl_row!(buf, s, decay, lam, k - 1)
-        lam *= decay
+        hac_ldl_row!(buf, s, decay, decay^(k - 1), k - 1)
         return regime_bias_factor(method, s, hac_laplace!(G, buf.lG),
                                   (one(decay) - decay) / (one(decay) - decay^k), h)
     end

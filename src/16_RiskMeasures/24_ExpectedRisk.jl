@@ -1127,12 +1127,12 @@ function risk_contribution(r::BaseRM_VecBaseRM, w::VecNum, X::MatNum_Pr,
     # The function reduces once, before the finite difference, so no perturbed
     # weight ever meets a `NaN` moment. The per asset answer expands back into a zero
     # vector of the full length, so a dead asset reports exactly `0`.
-    imsk, X, w, fees = investable_reduction(X, w, fees, strict)
-    r, X = resolve_risk_inputs(r, X)
-    ps = scalariser_element_weights(sca, r, w, X, fees; kwargs...)
-    qs = element_worst_case_distributions(ps, r, w, X, fees)
+    imsk, Xi, w, fees = investable_reduction(X, w, fees, strict)
+    r, Xr = resolve_risk_inputs(r, Xi)
+    ps = scalariser_element_weights(sca, r, w, Xr, fees; kwargs...)
+    qs = element_worst_case_distributions(ps, r, w, Xr, fees)
     rc = finite_difference_gradient(w, delta) do v
-        return adjusted_risk(ps, qs, r, v, X, fees; kwargs...)
+        return adjusted_risk(ps, qs, r, v, Xr, fees; kwargs...)
     end
     if !marginal
         rc .*= w

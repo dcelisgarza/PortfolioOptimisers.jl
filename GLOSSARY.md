@@ -1124,6 +1124,16 @@ Under MaximumRatio every regularisation penalty has degree one in the homogenisa
 **Custom Term**
 The user-facing extension point for a preference that the library does not name. A Custom Objective Term prices such a preference, and a Custom Constraint enforces it.
 
+**Gate Leak**
+A binary of a solved mixed-integer model that its gate does not follow. A gate is the product `g = b k` of a binary `b` and the scale `k`, which three big-M rows write. A solver holds `b` to its integrality tolerance, so under a large big-M constant a binary of `1e-7` can pass as zero while its gate holds weight, and a book can hold more assets than its cardinality. A binary that `k` does not scale, a sign bit of the exact decomposition or a binary of a mixed-integer value at risk, is its own gate.
+The size of a leak is the term that a row lets through: the distance of the gate from its rounded binary times the largest coefficient of a row that reads it, such as the weight bound or the big-M constant, so the tolerance of an action is in the units of the reported weights for every gate.
+The field `leak` of `JuMPOptimiser` names the action: `PolishGateLeak` fixes each binary at its rounded value and solves again, `RefuseGateLeak` fails the solve, and `ResolveGateLeak` solves again with solvers of a tighter tolerance. `nothing`, the default, checks nothing.
+*Avoid*: a numerical error of the solver. The solve is correct to the tolerance that the solver states.
+
+**Scale Ceiling Certificate**
+The check that the ceiling `k̄` of the scale `k` of a ratio in the return form cuts no better book. When the linear rows hold a book whose excess return is at or below the field `rtol` of the `MaximumRatio` times the largest, `k̄` is an estimate, and the big-M constant of each gate reads it. A book that the ceiling cuts has an objective, the risk plus the Objective Penalty, of at least `k̄` times the least objective of the relaxation of the rows. A solve whose value is at or below that floor is then the optimum with no ceiling. The field `kceil` of `JuMPOptimiser` names the action when the certificate fails: `RefuseScaleCeiling` fails the solve, and `RaiseScaleCeiling` solves again with the ceiling times the factor of the failure. `nothing`, the default, keeps the book and warns. When no floor bounds a cut book, the ceiling is unchecked, and the solve warns once and writes the reason. Issue #2850.
+*Avoid*: a bound on `k`. The certificate is sufficient and not necessary.
+
 ### 4.4 Constraints
 
 **Universe Sets**
@@ -1398,8 +1408,9 @@ The two measures whose sum is a Range variant: the **loss** tail on the net port
 The sign convention that lets a Range be a sum. The gain tail is the base measure applied to the *negated* returns, so it is reported on the same sign convention as the loss tail and the two add rather than subtract.
 
 **Significance Level**
-The probability mass in one end of the return distribution that a tail measure prices: `alpha` in the loss end, `beta` in the gain end, both in `(0, 1)`. At sample length `T` a tail at `alpha` holds `ceil(alpha * T)` of the sample's scenarios. The two ends are the **tail**, which is the lower one, and the **head**, which is the upper one. A Calibration Slot (§3.9) names its own end, so one rule serves both.
+The probability mass in one end of the return distribution that a tail measure prices: `alpha` in the loss end, `beta` in the gain end, both in `(0, 1]`. At sample length `T` a tail at `alpha` holds `ceil(alpha * T)` of the sample's scenarios. The two ends are the **tail**, which is the lower one, and the **head**, which is the upper one. A Calibration Slot (§3.9) names its own end, so one rule serves both.
 Six tail measures also take `alpha = 0`: `ConditionalValueatRisk`, `EntropicValueatRisk`, `ConditionalDrawdownatRisk`, `EntropicDrawdownatRisk` and the two relative drawdown variants. Their tail then holds only the largest loss among the observations with positive weight, which is the weighted form of `WorstRealisation` and `MaximumDrawdown` (ADR 0202).
+At `alpha = 1` the tail holds the whole sample, and the measure is the mean loss under the observation weights. A range at `alpha = beta = 1` is zero. The Value-at-Risk and its range and drawdown forms keep `(0, 1)` for now, because their forms do not agree at level one: the empirical quantile is minus the best return, the parametric quantile is infinite, and the mixed-integer programme bounds its threshold only by its big-M. #2903 opens their level to one, as the best case.
 *Avoid*: Deformation Parameter (below), which shares the range `(0, 1)` and nothing else.
 
 **Deformation Parameter**

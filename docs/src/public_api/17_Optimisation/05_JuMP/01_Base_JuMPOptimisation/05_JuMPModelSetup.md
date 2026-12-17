@@ -1,5 +1,5 @@
 ```@meta
-Description = "JuMP model setup, public API of PortfolioOptimisers.jl: set_risk_constraints!."
+Description = "JuMP model setup, public API of PortfolioOptimisers.jl: set_risk_constraints!, GateLeakAction, PolishGateLeak, RefuseGateLeak, ResolveGateLeak, …"
 ```
 
 # JuMP model setup
@@ -8,4 +8,9 @@ The methods below are public. The other names of this topic are private, and the
 
 ```@docs
 set_risk_constraints!
+GateLeakAction
+PolishGateLeak
+RefuseGateLeak
+ResolveGateLeak
+take_gate_leak_action!
 ```

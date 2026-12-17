@@ -44,7 +44,7 @@
         @test_throws DomainError plot_drawdowns(w, X; alpha = 0.0)
         @test_throws DomainError plot_drawdowns(w, X; alpha = 1.0)
         @test_throws DomainError plot_histogram(w, X; alpha = 0.0)
-        @test_throws DomainError plot_performance_summary(w, X; alpha = 1.0)
+        @test_throws DomainError plot_performance_summary(w, X; alpha = 1.1)
         # kappa validated in plot_drawdowns, plot_histogram
         @test_throws DomainError plot_drawdowns(w, X; kappa = 0.0)
         @test_throws DomainError plot_histogram(w, X; kappa = 1.0)

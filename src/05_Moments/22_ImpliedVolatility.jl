@@ -692,22 +692,22 @@ function predict_realised_vols(alg::ImpliedVolatilityRegression, iv::MatNum, X::
               DomainError(rv[k],
                           "Window $(k[1]) of $chunk has no dispersion for asset $(k[2]): its realised volatility is $(rv[k]). `ImpliedVolatilityRegression` takes the logarithm of the realised volatility of each window, so that value must be positive. State another `ImpliedVolatilityRegression.ws`, or remove the asset."))
     T2 = size(iv, 1)
-    rv = log.(rv)
-    iv = log.(iv)
+    lrv = log.(rv)
+    liv = log.(iv)
     # criterion_func = regression_criterion_func(alg.crit)
-    ovec = range(one(promote_type(eltype(rv), eltype(iv))),
-                 one(promote_type(eltype(rv), eltype(iv))); length = T2 - 1)
-    # reg = Matrix{promote_type(eltype(rv), eltype(iv))}(undef, N, 3)
-    # r2s = Vector{promote_type(eltype(rv), eltype(iv))}(undef, N)
-    rv_p = Vector{promote_type(eltype(rv), eltype(iv))}(undef, N)
+    ovec = range(one(promote_type(eltype(lrv), eltype(liv))),
+                 one(promote_type(eltype(lrv), eltype(liv))); length = T2 - 1)
+    # reg = Matrix{promote_type(eltype(lrv), eltype(liv))}(undef, N, 3)
+    # r2s = Vector{promote_type(eltype(lrv), eltype(liv))}(undef, N)
+    rv_p = Vector{promote_type(eltype(lrv), eltype(liv))}(undef, N)
     # The column of ones is first, and a penalised target must not shrink its coefficient.
     re = factory(alg.re, InterceptColumn(1))
     # fr = []
     for i in 1:N
-        X = [view(iv, :, i) view(rv, :, i)]
-        X_t = [ovec view(X, 1:(T2 - 1), :)]
-        X_p = [one(eltype(X)) transpose(view(X, T2, :))]
-        y_t = view(rv, 2:T2, i)
+        Z = [view(liv, :, i) view(lrv, :, i)]
+        X_t = [ovec view(Z, 1:(T2 - 1), :)]
+        X_p = [one(eltype(Z)) transpose(view(Z, T2, :))]
+        y_t = view(lrv, 2:T2, i)
         fri = StatsAPI.fit(re, X_t, y_t)
         # params = StatsAPI.coef(fri)
         # reg[i, 1] = params[1]

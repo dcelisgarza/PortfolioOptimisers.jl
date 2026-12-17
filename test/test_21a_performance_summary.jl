@@ -96,8 +96,10 @@ end
 
 @testset "performance_summary: validation and the degenerate series" begin
     ret = [0.01, -0.02, 0.03, 0.005]
-    @test_throws DomainError performance_summary(ret; alpha = 0.0)
-    @test_throws DomainError performance_summary(ret; alpha = 1.0)
+    # The level of the CVaR takes the range of the CVaR, `0 <= alpha <= 1` (#2880).
+    @test_throws DomainError performance_summary(ret; alpha = -0.1)
+    @test_throws DomainError performance_summary(ret; alpha = 1.1)
+    @test performance_summary(ret; alpha = 1.0).cvar ≈ sum(ret) / length(ret)
     @test_throws DomainError performance_summary(ret; ppy = 0)
     # A constant series has no drawdown, no losing period and no volatility, so every ratio
     # that divides by one of them is `NaN`.
@@ -1101,7 +1103,7 @@ end
     @test keys(opts.measures) == (:mdd,)
     @test_throws DomainError PO.SummaryOptions(12, 0.05, false, NaN, (;))
     @test_throws DomainError PO.SummaryOptions(-1, 0.05, false, 0, (;))
-    @test_throws DomainError PO.SummaryOptions(12, 0.0, false, 0, (;))
+    @test_throws DomainError PO.SummaryOptions(12, 1.1, false, 0, (;))
 
     # One record for the weight statistics, and its mean over many weight vectors.
     ws = PO.weight_statistics([0.65, 0.65, -0.3])

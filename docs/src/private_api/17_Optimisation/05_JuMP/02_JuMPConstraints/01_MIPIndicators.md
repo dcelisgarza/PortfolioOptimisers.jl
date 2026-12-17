@@ -1,5 +1,5 @@
 ```@meta
-Description = "MIP indicators, private API of PortfolioOptimisers.jl: AbstractMIPSpace, AbstractMIPIndicators, AssetMIPSpace, SubsetMIPSpace, HeldIndicators, …"
+Description = "MIP indicators, private API of PortfolioOptimisers.jl: AbstractMIPSpace, AbstractMIPIndicators, SubsetMIPSpace, HeldIndicators, LongShortIndicators, …"
 ```
 
 # [MIP indicators: private API](@id private-api-mip-indicators)
@@ -7,13 +7,10 @@ Description = "MIP indicators, private API of PortfolioOptimisers.jl: AbstractMI
 ```@docs
 AbstractMIPSpace
 AbstractMIPIndicators
-AssetMIPSpace
 SubsetMIPSpace
 HeldIndicators
 LongShortIndicators
 SignIndicators
-get_mip_ss
-set_mip_ss_expr!
 mip_bit_space
 mip_wx!
 mip_bounds
@@ -32,8 +29,11 @@ long_gate
 short_gate
 long_bin
 short_bin
+raise_long_scale!
+raise_short_scale!
 mip_gate_terms
 mip_wb
+gate_bound_scale
 short_mip_threshold_constraints
 mip_constraints
 sign_mip_constraints

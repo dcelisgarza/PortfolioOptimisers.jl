@@ -133,12 +133,77 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Encode the mean loss of `series` under the observation weights, and register it under the name in `keys`.
+
+This is the value at significance level one of the conditional, the entropic, the relativistic and the power norm tail programmes. At level one the tail holds the whole sample, so each measure is the mean loss. The entropic, the relativistic and the power norm programmes reach the mean loss only as a variable of the cone goes to infinity. A solver stops short of it.
+
+This function writes the mean loss as one affine expression, which is exact, and adds no variable and no row. The loss of observation `t` is `-series[t]`, as in each programme. An observation with zero weight has the coefficient zero.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\rho_{1}(\\boldsymbol{w}) &= -\\frac{1}{W_{T}} \\sum\\limits_{t=1}^{T} w_{t} s_{t}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\rho_{1}(\\boldsymbol{w})``: Tail risk at significance level one.
+  - ``s_{t}``: Entry ``t`` of `series`.
+  - $(math_dict[:w_t_obs]) Every ``w_{t}`` is one when the measure and the prior hold no weights.
+  - $(math_dict[:W_T_total])
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `r::RiskMeasure`: The tail risk measure, read for `settings`.
+  - $(arg_dict[:opt_rjumpe])
+  - `series`: The per-observation return series from [`risk_series`](@ref).
+  - `wi`: The observation weights of the measure, or of the prior when the measure states none, already resolved and checked by [`checked_observation_weights`](@ref) in the caller. `nothing` gives each observation the same weight.
+  - `keys::NamedTuple`: Bare Model State entry names, read for the risk `risk`.
+  - `prefix::Symbol`: Keyword, the Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `risk`: The mean-loss expression, which is the risk expression.
+
+# Related
+
+  - [`set_worst_loss_constraints!`](@ref)
+  - [`set_conditional_risk_constraints!`](@ref)
+  - [`set_entropic_risk_constraints!`](@ref)
+  - [`set_relativistic_risk_constraints!`](@ref)
+  - [`set_power_norm_risk_constraints!`](@ref)
+  - [`set_risk_bounds_and_expression!`](@ref)
+"""
+function set_mean_loss_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+                                    opt::RiskConstraintOwner, series, wi, keys::NamedTuple;
+                                    prefix::Symbol = Symbol(""))
+    risk = if isnothing(wi)
+        JuMP.@expression(model, -sum(series) / length(series))
+    else
+        JuMP.@expression(model, -LinearAlgebra.dot(wi, series) / sum(wi))
+    end
+    state_set!(model, prefix, keys.risk, i, risk)
+    set_risk_bounds_and_expression!(model, opt, risk, r.settings, keys.risk, i;
+                                    prefix = prefix)
+    return risk
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Encode the Rockafellar-Uryasev programme of `series` and register it under the names in
 `keys`.
 
 This is the shared body of `ConditionalValueatRisk` and `ConditionalDrawdownatRisk`. The two
 are one linearisation over different series, so [`risk_series`](@ref) chooses the series and
 this function writes the exceedance constraint once.
+
+At `alpha = 0` the function writes the largest loss with [`set_worst_loss_constraints!`](@ref),
+and at `alpha = 1` it writes the mean loss with [`set_mean_loss_constraints!`](@ref). The
+linearisation is exact at level one too, but the mean loss needs no variable and no row.
 
 # Arguments
 
@@ -174,6 +239,10 @@ function set_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMea
         return set_worst_loss_constraints!(model, i, r, opt, series, wi,
                                            (; var = keys.var, risk = keys.risk,
                                             bound = keys.exceedance); prefix = prefix)
+    end
+    if isone(r.alpha)
+        return set_mean_loss_constraints!(model, i, r, opt, series, wi, keys;
+                                          prefix = prefix)
     end
     sc = get_constraint_scale(model)
     var = state_set!(model, prefix, keys.var, i, JuMP.@variable(model))
