@@ -424,6 +424,9 @@ group of the row.
    change that adds no defect fix go in this group.
 
 A row moves to group 1 when its pull request opens. A tie in a group goes to the older issue.
+This replaces the order by § 2.3 alone in § *Amendment (2026-12-14, the rows of another
+session)*, item 3. § 4.3 still holds for the branch: a fix of group 3 or a feature of group 4
+gets its own branch and pull request, and it does not ride the branch of another row.
 
 **The measure of each order:**
 
