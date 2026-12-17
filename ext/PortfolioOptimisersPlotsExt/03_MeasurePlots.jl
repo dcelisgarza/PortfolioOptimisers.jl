@@ -56,9 +56,9 @@ function PortfolioOptimisers.plot_measures(res_vec::AbstractVector{<:Optimisatio
             investable_reduction(pri, wi, fi, strict)
         end
     end
-    pr = getindex.(views, 2)
+    prs = getindex.(views, 2)
     w = getindex.(views, 3)
-    fees = getindex.(views, 4)
+    fs = getindex.(views, 4)
     # Each axis becomes one measure **per result**, so the broadcasts below zip correctly.
     # `Ref` is what makes that safe: a single measure is not iterable and broadcasts as a
     # scalar, but a **vector** of measures is, so without `Ref` it would zip elementwise
@@ -67,16 +67,16 @@ function PortfolioOptimisers.plot_measures(res_vec::AbstractVector{<:Optimisatio
     # per-result shape, so one broadcast serves both.
     n = length(res_vec)
     function per_result(m)
-        return factory ? PortfolioOptimisers.factory.(Ref(m), pr, slv) : fill(m, n)
+        return factory ? PortfolioOptimisers.factory.(Ref(m), prs, slv) : fill(m, n)
     end
     x = per_result(x)
     y = per_result(y)
     z = isnothing(z) ? nothing : per_result(z)
     c = per_result(c)
-    xr = expected_risk.(x, w, pr, fees)
-    yr = expected_risk.(y, w, pr, fees)
-    zr = isnothing(z) ? nothing : expected_risk.(z, w, pr, fees)
-    cr = expected_risk.(c, w, pr, fees)
+    xr = expected_risk.(x, w, prs, fs)
+    yr = expected_risk.(y, w, prs, fs)
+    zr = isnothing(z) ? nothing : expected_risk.(z, w, prs, fs)
+    cr = expected_risk.(c, w, prs, fs)
     return if isnothing(zr)
         scatter(xr, yr; zcolor = cr, title = "Pareto Front", xlabel = "X", ylabel = "Y",
                 colorbar_title = "C", label = nothing, legend = true, kwargs...)

@@ -412,8 +412,9 @@ function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::Ve
         old_w = w
         w = max.(min.(w, ub), lb)
         idx = w .< ub .&& w .> lb
-        w_add = sum(x -> max(x, zero(eltype(w))), old_w ⊖ ub)
-        w_sub = sum(x -> min(x, zero(eltype(w))), old_w ⊖ lb)
+        z = zero(eltype(w))
+        w_add = sum(x -> max(x, z), old_w ⊖ ub)
+        w_sub = sum(x -> min(x, z), old_w ⊖ lb)
         delta = w_add + w_sub
         if !iszero(delta)
             # A new vector.

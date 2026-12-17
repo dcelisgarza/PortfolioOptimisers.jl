@@ -33,6 +33,36 @@ applyTo: "test/test_*.jl"
 
     This is a judgement for review, not a mechanical rule, so no census gates it.
 
+## A comparison of floating-point results takes a tolerance
+
+Machines differ in the last bits of a floating-point result: the BLAS, the CPU and the order of a
+sum can each change them. A test that reads those bits fails on one machine and passes on another.
+The maintainer ruled (2026-12-17, #2898): "you dont have to be so strict with the tests,
+small differences from differences and environments from machine to machine are expected, you can use
+reasonable tolerances".
+
+- **Compare with `≈`, not with `==`.** Give `rtol`, and give `atol` too when a cell can be near
+  zero. Size each from the spread that you measure over the machines and the seeds that you can
+  reach, and keep it as small as that spread allows. A cell near zero takes an `atol`, because an
+  `rtol` alone scales to zero there.
+
+    ```julia
+    @test w ≈ w_ref rtol = 1e-8 atol = 1e-12
+    ```
+
+- **Compare the exact bits only when the bits are the claim.** The cases are a refactor that must
+  give the same bits, a type, a count, and an exact formula whose IEEE rounding is fixed, such as a
+  constant. Say in the testset name that the claim is bitwise.
+- **A premise that needs a rounding picks its data on the machine that runs it.** Loop over seeds,
+  take the first data that meet the premise, and keep an assert that fails loudly when no seed
+  meets it. Do not hard-code a seed that meets the premise on one machine.
+- **A tolerance never hides a real difference of a result.** A tolerance far above the measured
+  spread, or one that passes a wrong value, is a defect. Check that the test still fails on the
+  defect that it guards.
+- **A CI red that is only a miss of the last bits** needs no new whole `Test` run before the merge
+  when the branch fixes it with a tolerance or a portable premise, and no check is red.
+  ADR 0254, § *Amendment (2026-12-17, a red of the last bits)*, owns that waiver.
+
 ## Validation Testing
 
 - **Argument validation.** Always test that each `@argcheck` validation throws when it must.

@@ -350,8 +350,16 @@ end
         our = cases[c][1]["Assets"]
         orc = load(c, "Assets")
         Na = size(our, 1) ÷ (size(our, 1) ÷ length(cases[c][2].mu))
-        @test cmp(cases[c][1]["AssetFactorVol"], load(c, "AssetFactorVol"), "$(c) afc vol")
-        @test cmp(cases[c][1]["AssetFactorMu"], load(c, "AssetFactorMu"), "$(c) afc mu")
+        # A cell near zero differs from the oracle's by round-off, so its relative gap is
+        # large and its gap to the array is not. `RollBase` volatility: maxrel 2.2e-12 on a cell
+        # of 3e-7, maxabs 6.5e-19, maxscaled 5.2e-16. The bound is absolute, as on the factor
+        # axis.
+        afv = cases[c][1]["AssetFactorVol"]
+        @test cmp(afv, load(c, "AssetFactorVol"), "$(c) afc vol";
+                  atol = 1e-14 * maximum(abs, filter(isfinite, afv)))
+        afm = cases[c][1]["AssetFactorMu"]
+        @test cmp(afm, load(c, "AssetFactorMu"), "$(c) afc mu";
+                  atol = 1e-14 * maximum(abs, filter(isfinite, afm)))
         # The contributions. The idiosyncratic mean of a time-series residual is round-off on
         # both sides, so it is read against the scale of the whole mean contribution. Measured
         # maxabs 4.2e-17 at most.

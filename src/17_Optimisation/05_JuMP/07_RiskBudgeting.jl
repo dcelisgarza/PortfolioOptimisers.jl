@@ -1015,11 +1015,11 @@ function unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPr
                  1000 * N)
 end
 """
-    scale_ceiling(model::JuMP.Model, rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser, rbr::AbstractResolvedRiskBudgeting) -> Number
+    scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskBudgeting}) -> Number
 
 Return the ceiling ``\\bar{k}`` on the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref), which sizes the big-M constant of the mixed-integer rows in [`get_mip_ss`](@ref).
 
-[`model_scale_ceiling!`](@ref) calls it with the fields of the [`ScaleCeiling`](@ref) of the head, on the first gate that reads the ceiling.
+[`model_scale_ceiling!`](@ref) calls it with the [`ScaleCeiling`](@ref) of the head. The type of the head picks the method. The call comes after the last row of the model, when a gate waits for the ceiling ([`set_big_m_rows!`](@ref)).
 
 The unscaled weights are ``k`` times the weights, so ``k`` is their gross size over the gross exposure of the book. The ceiling is an estimate with a margin, not a bound that the model holds. The factor ``10`` leaves room for a book that the constraints hold far from the estimate. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
 
@@ -1027,7 +1027,7 @@ The unscaled weights are ``k`` times the weights, so ``k`` is their gross size o
 
 ```math
 \\begin{align}
-\\bar{k} &= \\frac{10\\, \\hat{y}}{\\hat{g}}\\,.
+\\bar{k} &= f\\, \\frac{10\\, \\hat{y}}{\\hat{g}}\\,.
 \\end{align}
 ```
 
@@ -1036,13 +1036,18 @@ Where:
   - $(math_dict[:k_ceil])
   - ``\\hat{y}``: The gross size of the unscaled weights, from [`unscaled_book_estimate`](@ref).
   - ``\\hat{g}``: The size of the book, from [`book_size_estimate`](@ref).
+  - ``f``: The factor `kc.fac` of the ceiling.
 
 # Arguments
 
   - $(arg_dict[:model]) The function reads nothing of it.
-  - `rb::RiskBudgeting`: The optimiser.
-  - `attrs::ResolvedJuMPOptimiser`: The resolved bundle of the optimiser. The function reads its prior and its weight bounds.
-  - `rbr::AbstractResolvedRiskBudgeting`: The resolved budget of the model, from [`set_risk_budgeting_constraints!`](@ref).
+
+  - `kc::ScaleCeiling{<:RiskBudgeting}`: The inputs of the ceiling. The function reads each field of it:
+
+      + `head`: The optimiser.
+      + `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the optimiser. The function reads its prior and its weight bounds.
+      + `rbr`: The resolved budget of the model, an [`AbstractResolvedRiskBudgeting`](@ref) from [`set_risk_budgeting_constraints!`](@ref).
+      + `fac`: The factor of the ceiling. A `RiskBudgeting` registers no certificate of its ceiling, so no action raises it, and the head gives `one` of the element type of its returns.
 
 # Returns
 
@@ -1058,11 +1063,11 @@ Where:
   - [`maximum_ratio_scale_ceiling`](@ref)
   - [`book_size_estimate`](@ref)
 """
-function scale_ceiling(::JuMP.Model, rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser,
-                       rbr::AbstractResolvedRiskBudgeting)
-    g = book_size_estimate(attrs.wb, rb.opt.bgt, rb.opt.sbgt, rb.opt.gbgt,
-                           size(attrs.pr.X, 2))
-    return 10 * unscaled_book_estimate(rbr, attrs.pr) / g
+function scale_ceiling(::JuMP.Model, kc::ScaleCeiling{<:RiskBudgeting})
+    (; head, attrs, rbr, fac) = kc
+    (; bgt, sbgt, gbgt) = head.opt
+    g = book_size_estimate(attrs.wb, bgt, sbgt, gbgt, size(attrs.pr.X, 2))
+    return fac * 10 * unscaled_book_estimate(rbr, attrs.pr) / g
 end
 """
     _set_risk_budgeting_constraints!(model::JuMP.Model, rb::RiskBudgeting,
@@ -1316,7 +1321,7 @@ Build the model of a [`RiskBudgeting`](@ref), solve it, and return its result.
  4. Bind the benchmark of each [`DataBenchmarkTracking`](@ref) measure to `rd` with [`bind_data_benchmark`](@ref). Fit the uncertainty set of each [`UncertaintySetVariance`](@ref) on `rd` and the reduced prior with [`ucs_risk_measure`](@ref).
  5. Build a new model. Register the scales with [`set_model_scales!`](@ref) and the number of observations with [`set_model_observations!`](@ref).
  6. Add the weights, the row of the logarithm and the weight constraints with [`set_risk_budgeting_constraints!`](@ref), giving `rbr`. Its [`ScaleCeiling`](@ref) holds the inputs of the ceiling of [`scale_ceiling`](@ref) that sizes the default big-M constant of the mixed-integer rows.
- 7. Add the constraints of every block, the return terms and the risk measures with [`assemble_jump_model!`](@ref), under [`MinimumRisk`](@ref). The first gate of a block with no stated big-M constant computes the ceiling from these inputs.
+ 7. Add the constraints of every block, the return terms and the risk measures with [`assemble_jump_model!`](@ref), under [`MinimumRisk`](@ref). The gate of a block with no stated big-M constant keeps its big-M rows. After the last row, [`set_big_m_rows!`](@ref) computes the ceiling from these inputs and writes them.
  8. Set the objective [`MinimumRisk`](@ref), and solve with [`optimise_JuMP_model!`](@ref), giving `retcode` and `sol`. [`process_model`](@ref) divides the unscaled weights by ``k``.
  9. Build the result. It holds `attrs`, `retcode`, `sol`, the model when `save` is `true`, the risk measures resolved against the prior, and `rbr`.
 
@@ -1357,8 +1362,9 @@ function _optimise(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
     set_model_scales!(model, rb.opt.sc, rb.opt.so)
     set_model_observations!(model, size(attrs.pr.X, 1))
     rbr = set_risk_budgeting_constraints!(model, rb, attrs.pr, attrs.wb, rd)
-    assemble_jump_model!(model, rb, rb.opt, attrs, rd, rb.r, MinimumRisk(); blocks = blocks,
-                         kc = ScaleCeiling(rb, attrs, rbr))
+    assemble_jump_model!(model, rb, rb.opt, attrs, rd, rb.r, MinimumRisk(); blocks = blocks)
+    # After the last row, so the ceiling of a variable `k` reads every row.
+    set_big_m_rows!(model, ScaleCeiling(rb, attrs, rbr, one(eltype(attrs.pr.X))))
     set_portfolio_objective_function!(model, MinimumRisk())
     retcode, sol = optimise_JuMP_model!(model, rb, eltype(attrs.pr.X))
     return RiskBudgetingResult(;

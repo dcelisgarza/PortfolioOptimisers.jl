@@ -338,17 +338,19 @@ $(DocStringExtensions.FIELDS)
         sc::Number = 1,
         so::Number = 1,
         strict::Bool = false,
+        leak::Option{<:GateLeakAction} = nothing,
+        kceil::Option{<:ScaleCeilingAction} = nothing,
         cache::Option{<:ReturnsBufferState} = nothing,
         slots...,
     ) -> JuMPOptimiser
 
 Keywords correspond to the struct's fields and to the slots of [`ConstraintBlock`](@ref). `slots...` takes each keyword of the block with its type and its default: `wb`, `sbgt`, `gbgt`, `lt`, `st`, `lcse`, `cte`, `gcarde`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `sets`, `tr`, `ple`, `ccnt`, `cobj`, `ss`, `card`, `scard`, `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp`, `linf` and `xbgt`. The constructor builds the block in `cbe` from these flat keywords, with the defaults of the block. When the caller gives `cbe`, a flat keyword replaces that slot of the given block, and a slot that the caller does not name keeps its value, see [`constraint_block`](@ref). So the default of a flat keyword never overwrites a slot of a given block. A name that is neither a field nor a slot raises a `MethodError`.
 
-A field or a slot typed [`TD_Option`](@ref) or [`TD`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. A cross-validation fold loop resolves the schedule at each fold, and an `optimise` call outside a fold loop reads the static default of the field. So the prior estimator, the returns model, the scalariser, the asset sets and the constraints can change from fold to fold. The execution settings `slv`, `sc`, `so` and `strict` are static.
+A field or a slot typed [`TD_Option`](@ref) or [`TD`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. A cross-validation fold loop resolves the schedule at each fold, and an `optimise` call outside a fold loop reads the static default of the field. So the prior estimator, the returns model, the scalariser, the asset sets and the constraints can change from fold to fold. The execution settings `slv`, `sc`, `so`, `leak`, `kceil` and `strict` are static.
 
 `lcse`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `ple` and `scard` take a vector that mixes the members of their element type, such as `[Turnover(…), TurnoverEstimator(…)]`. Such a literal infers an element type that the positional constructor refuses, so the keyword constructor of the block narrows it through [`narrow_mixed_vector`](@ref), and the caller writes no [`concrete_typed_array`](@ref).
 
-The positional constructor takes the fields in the order of the struct: `pe`, `slv`, `cbe`, `bgt`, `fees`, `ret`, `sca`, `sc`, `so`, `strict` and `cache`. Before the block, it took one argument for each slot.
+The positional constructor takes the fields in the order of the struct. The order is `pe`, `slv`, `cbe`, `bgt`, `fees`, `ret`, `sca`, `sc`, `so`, `strict`, `leak`, `kceil` and `cache`. The execution settings `strict`, `leak` and `kceil` stand together, and the partial-fit state `cache` comes last. Before the block, the constructor took one argument for each slot.
 
 ## Validation
 
@@ -423,6 +425,14 @@ A value outside its bound raises an `IsEmptyError`, an `IsNonFiniteError`, a `Do
     """
     strict
     """
+    $(field_dict[:leak])
+    """
+    leak
+    """
+    $(field_dict[:kceil])
+    """
+    kceil
+    """
     $(field_dict[:cache_opt])
     """
     cache
@@ -430,7 +440,9 @@ A value outside its bound raises an `IsEmptyError`, an `IsNonFiniteError`, a `Do
                            bgt::TD_Option{<:Num_BgtCE}, fees::TD_Option{<:FeesE_Fees},
                            ret::TD{<:JRE_VecJRE},
                            sca::TD_Option{<:NonHierarchicalScalariser}, sc::Number,
-                           so::Number, strict::Bool, cache::Option{<:ReturnsBufferState})
+                           so::Number, strict::Bool, leak::Option{<:GateLeakAction},
+                           kceil::Option{<:ScaleCeilingAction},
+                           cache::Option{<:ReturnsBufferState})
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
@@ -460,7 +472,9 @@ A value outside its bound raises an `IsEmptyError`, an `IsNonFiniteError`, a `Do
                                            jump_optimiser_td_defaults())
         return new{typeof(pe), typeof(slv), typeof(cbe), typeof(bgt), typeof(fees),
                    typeof(ret), typeof(sca), typeof(sc), typeof(so), typeof(strict),
-                   typeof(cache)}(pe, slv, cbe, bgt, fees, ret, sca, sc, so, strict, cache)
+                   typeof(leak), typeof(kceil), typeof(cache)}(pe, slv, cbe, bgt, fees, ret,
+                                                               sca, sc, so, strict, leak,
+                                                               kceil, cache)
     end
 end
 function JuMPOptimiser(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(), slv::Slv_VecSlv,
@@ -470,10 +484,12 @@ function JuMPOptimiser(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(), slv::Slv_Ve
                        ret::TD{<:JRE_VecJRE} = ArithmeticReturn(),
                        sca::TD_Option{<:NonHierarchicalScalariser} = nothing,
                        sc::Number = 1, so::Number = 1, strict::Bool = false,
+                       leak::Option{<:GateLeakAction} = nothing,
+                       kceil::Option{<:ScaleCeilingAction} = nothing,
                        cache::Option{<:ReturnsBufferState} = nothing,
                        slots...)::JuMPOptimiser
     return JuMPOptimiser(pe, slv, constraint_block(cbe; slots...), bgt, fees, ret, sca, sc,
-                         so, strict, cache)
+                         so, strict, leak, kceil, cache)
 end
 # Each slot of the block is a property of the optimiser, and a patch of `Accessors.set` can
 # set it, so `opt.wb` and the search key `"opt.wb"` keep their meaning (ADR 0237).

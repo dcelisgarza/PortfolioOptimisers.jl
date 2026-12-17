@@ -2113,6 +2113,18 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
         @test length(POx.correlation_components(rho, 0.99)) == 3
     end
 
+    @testset "correlation_components follows a path of two links to its root (#2871)" begin
+        # The pairs (6, 2), (5, 3) and (6, 3), in the order of the walk, point 5 at 3 and
+        # then 3 at 2. The pair (7, 5) climbs the two links from 5 and points 5 at 2, and
+        # the lookups of the groups read 5 again.
+        rho = Matrix(1.0I, 7, 7)
+        for (i, j) in ((6, 2), (5, 3), (6, 3), (7, 5))
+            rho[i, j] = rho[j, i] = 0.9
+        end
+        @test sort(sort.(POx.correlation_components(rho, 0.5))) ==
+              [[1], [2, 3, 5, 6, 7], [4]]
+    end
+
     @testset "groups_argbest and the trust-neither tie policy" begin
         # one survivor per group: the best-scoring member
         @test findall(POx.groups_argbest([[1, 2], [3]], [5.0, 1.0, 9.0], false)) == [2, 3]

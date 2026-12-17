@@ -1248,6 +1248,18 @@ message = "invalid builtin function call: getfield"
 count = 6
 rationale = "a-form-its-package-recommends"
 
+# The box form of `set_ucs_variance_risk!` writes the row `@constraint(model, sc * (U - L - W) == 0)`
+# in the form of the JuMP manual. JET reads the rewrite of MutableArithmetics, `operate!!` to
+# `sub_mul`, and reports `-(::Nothing, ::Nothing)` there. Before #2871 the closure boxed the outer
+# `Au` and `Al`, so inference saw `Any` and JET reported nothing. Measured on 2026-12-17 with Julia
+# 1.13.5: the stack of the report runs from line 1110 into `MutableArithmetics/src/interface.jl`.
+[[dismissal]]
+file = "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/02_VarianceConstraints.jl"
+kind = "MethodErrorReport"
+message = "no matching method found `-(::Nothing, ::Nothing)`"
+count = 1
+rationale = "a-form-its-package-recommends"
+
 [[dismissal]]
 file = "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl"
 kind = "BuiltinErrorReport"

@@ -1186,9 +1186,9 @@ function set_budget_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, w::
     return nothing
 end
 """
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts, wb::WeightBounds, ss::Option{<:Num_SCeil})
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::Option{<:Num_BgtRg}, wb::WeightBounds, ss::Option{<:Num_SCeil})
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, wb::WeightBounds, ss::Option{<:Num_SCeil})
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts, wb::WeightBounds, ss::Option{<:Number})
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::Option{<:Num_BgtRg}, wb::WeightBounds, ss::Option{<:Number})
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, wb::WeightBounds, ss::Option{<:Number})
 
 Pin a [`BudgetCosts`](@ref) budget whose `xbgt` is `true`: keep one part of the trade of each asset at zero, and add the floor that holds the cost.
 
@@ -1211,7 +1211,7 @@ Where:
   - $(math_dict[:w_port])
   - $(math_dict[:k_budget])
   - ``\\boldsymbol{w}_p``, ``\\boldsymbol{w}_n``, ``\\boldsymbol{v}_p``, ``\\boldsymbol{v}_n``, ``\\boldsymbol{u}_p``, ``\\boldsymbol{u}_n``: As in [`BudgetCosts`](@ref).
-  - ``\\boldsymbol{g}``: The gate ``k\\,\\boldsymbol{z}`` of the binaries ``\\boldsymbol{z}``. [`declare_mip_gate!`](@ref) declares both, under the names `cost_bgt_z` and `cost_bgt_g`.
+  - ``\\boldsymbol{g}``: The gate ``k\\,\\boldsymbol{z}`` of the binaries ``\\boldsymbol{z}``. [`declare_mip_gate!`](@ref) declares both, under the names `cost_bgt_z` and `cost_bgt_g`. The scale of a gate is ``\\max(\\boldsymbol{u}_p, \\boldsymbol{u}_n)``, for the check of a Gate Leak.
   - ``\\mathrm{lb}``: The scalar `bgt`, or the `lb` of a [`BudgetRange`](@ref). A `lb` of `nothing` adds no floor.
 
 Under a head that holds each asset, [`set_held_cost_constraints!`](@ref) gives each binary the side of the trade that the sign of its asset leaves.
@@ -1237,16 +1237,15 @@ Under a head that holds each asset, [`set_held_cost_constraints!`](@ref) gives e
   - [`set_held_cost_constraints!`](@ref)
 """
 function set_cost_budget_mip_constraints!(::JuMP.Model, ::Option{<:Num_BgtRg},
-                                          ::WeightBounds, ::Option{<:Num_SCeil})::Nothing
+                                          ::WeightBounds, ::Option{<:Number})::Nothing
     return nothing
 end
 function set_cost_budget_mip_constraints!(::JuMP.Model, ::BudgetMarketImpact,
-                                          ::WeightBounds, ::Option{<:Num_SCeil})::Nothing
+                                          ::WeightBounds, ::Option{<:Number})::Nothing
     return nothing
 end
 function set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts,
-                                          wb::WeightBounds,
-                                          ss::Option{<:Num_SCeil})::Nothing
+                                          wb::WeightBounds, ss::Option{<:Number})::Nothing
     if !bgt.xbgt
         return nothing
     end
@@ -1254,8 +1253,9 @@ function set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts,
     sc = get_constraint_scale(model)
     wp = shared_get(model, :wp)
     wn = shared_get(model, :wn)
+    # The rows read each gate with the bound of the buy and of the sale.
     z, g = declare_mip_gate!(model, AssetMIPSpace(), :cost_bgt_z, :cost_bgt_g, length(wp),
-                             wb, ss)
+                             wb, ss, max.(bgt.up, bgt.un))
     JuMP.@constraint(model, cost_bgt_wp_xbgt, sc * (wp ⊖ bgt.up ⊙ g) <= 0)
     JuMP.@constraint(model, cost_bgt_wn_xbgt, sc * (wn ⊖ bgt.un ⊙ (k .- g)) <= 0)
     set_held_cost_constraints!(model, z, bgt.w, decomposition_contract(model))
@@ -1371,6 +1371,8 @@ part at zero, because the bounds of the entry admit no weight of that sign. A lo
 row ``sw_i \\leq 0`` has the same feasible set, but Pajarito repeated one integer solution on it
 under a tight big-M.
 
+For the check of a Gate Leak, each row raises the scales of its gates and binaries to ``M^l_i``, ``M^s_i`` and ``M`` ([`raise_long_scale!`](@ref)). The held method reads the held bit itself with ``M``.
+
 The contract `dc` defaults to [`decomposition_contract`](@ref) of `model`, so a call with six
 arguments reads the contract off the model.
 
@@ -1408,6 +1410,8 @@ function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
     model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
                                                        sc * (sw - ms ⊙ short_gate(ind)) <=
                                                        0)
+    raise_long_scale!(model, ind, ml, 0)
+    raise_short_scale!(model, ind, ms, 0)
     return nothing
 end
 function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
@@ -1431,6 +1435,8 @@ function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                                        sc *
                                                        (sw .- ss .* .!s .+ ss .* c .* ib) <=
                                                        0)
+    # Each row reads the held bit itself with the big-M constant.
+    raise_mip_gate_scale!(model, ib, 0, ss)
     return nothing
 end
 function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
@@ -1453,6 +1459,8 @@ function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                                        sc * (sw + wx -
                                                              ss * (1 .- short_bin(ind))) <=
                                                        0)
+    raise_long_scale!(model, ind, ml, ss)
+    raise_short_scale!(model, ind, ms, ss)
     return nothing
 end
 

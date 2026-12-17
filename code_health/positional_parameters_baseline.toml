@@ -130,6 +130,7 @@ RiskTrackingError = { 4 = ["alg"] }
 RiskTrackingRiskMeasure = { 3 = ["r"], 4 = ["alg"] }
 RobustExpectedReturns = { 1 = ["ce"] }
 RollingLogReturn = { 5 = ["cache"] }
+ScaleCeiling = { 1 = ["head"] }
 SchurComplementHierarchicalRiskParity = { 2 = ["ser"], 3 = ["params"] }
 SchurComplementHierarchicalRiskParityResult = { 3 = ["ser"] }
 SchurComplementParameters = { 4 = ["alg"] }

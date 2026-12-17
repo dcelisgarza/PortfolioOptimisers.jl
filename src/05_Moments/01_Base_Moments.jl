@@ -1929,9 +1929,11 @@ macro windowed_estimator(head, body)
                                      ".")
         end
     end
-    for (val, key) in
-        ((field, "field::Type = default"), (noun, "noun"), (forward, "forward"),
-         (doctest, "doctest"))
+    # A check of `field` by itself tells inference that `field` is a `Symbol` below.
+    if isnothing(field)
+        windowed_estimator_error("missing required `field::Type = default` declaration.")
+    end
+    for (val, key) in ((noun, "noun"), (forward, "forward"), (doctest, "doctest"))
         isnothing(val) && windowed_estimator_error("missing required `$(key)` declaration.")
     end
     if !isa(noun, AbstractString) || !isa(doctest, AbstractString)
@@ -1942,7 +1944,10 @@ macro windowed_estimator(head, body)
     end
     specs = [windowed_parse_forward(f) for f in forward]
     append!(specs, [(g, :AssetPanel, m, k) for (g, i, m, k) in specs if i === :MatNum])
-    refs = [windowed_method_ref(gen, field, name, input) for (gen, input, _, _) in specs]
+    # The parse above assigns `field` twice, and a closure boxes a name that is assigned twice.
+    refs = let field = field
+        [windowed_method_ref(gen, field, name, input) for (gen, input, _, _) in specs]
+    end
     # `Any` is the last resort (#1979): `defs` becomes the arguments of an `Expr(:block, …)`.
     defs = Any[]
     siblings = String[]

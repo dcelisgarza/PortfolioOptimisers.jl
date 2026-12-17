@@ -344,14 +344,15 @@ end
         attrs = PO.resolve_jump_optimiser(opt, rdk)
         rb = RiskBudgeting(; opt = opt)
         rbr = PO.ResolvedAssetRiskBudgeting(; rkb = RiskBudget(; val = fill(1 / N, N)))
-        @test PO.scale_ceiling(JuMP.Model(), rb, attrs, rbr) ≈ v * y
+        @test PO.scale_ceiling(JuMP.Model(), PO.ScaleCeiling(rb, attrs, rbr, 1.0)) ≈ v * y
         # The row of a factor budget reads the weights of the factors, so a factor basis
         # with large entries gives a large book, and one with small entries keeps `N`.
         for (b1, c) in ((1.0, 2), (0.1, 1), (-1e4, 1000))
             frb = PO.ResolvedFactorRiskBudgeting(; rkb = RiskBudget(; val = [0.5, 0.5]),
                                                  b1 = fill(b1, N, 2),
                                                  rr = PO.Regression(; M = ones(N, 2)))
-            @test PO.scale_ceiling(JuMP.Model(), rb, attrs, frb) ≈ c * v
+            @test PO.scale_ceiling(JuMP.Model(), PO.ScaleCeiling(rb, attrs, frb, 1.0)) ≈
+                  c * v
         end
     end
     # With no budget that sets the size of the book, a small cap sets it (#2309).

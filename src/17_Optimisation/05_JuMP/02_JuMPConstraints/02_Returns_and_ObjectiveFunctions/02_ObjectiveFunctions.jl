@@ -122,6 +122,10 @@ above zero. The weights then maximise the return expression at that scale, not t
 field `kmin` lets a caller read and set the floor, and a `kmin` that the caller names applies
 to both forms. `kmin = 0` turns the floor off and keeps only ``k \\geq 0``.
 
+The field `rtol` is the relative tolerance of the ceiling of ``k`` that sizes the big-M
+constant of a mixed-integer row ([`scale_ceiling`](@ref)). A larger `rtol` treats more least
+excess returns as zero, and the solve then checks the certificate of an estimate.
+
 # Mathematical definition
 
 ```math
@@ -192,7 +196,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MaximumRatio(; rf::Number = 0.0, ohf::Option{<:Number} = nothing,
-                 kmin::Option{<:Number} = nothing) -> MaximumRatio
+                 kmin::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing) -> MaximumRatio
 
 Keywords correspond to the struct's fields.
 
@@ -200,6 +204,7 @@ Keywords correspond to the struct's fields.
 
   - If `ohf` is provided: `ohf > 0`.
   - If `kmin` is provided: `kmin >= 0`.
+  - If `rtol` is provided: it is finite, and `0 <= rtol < 1`.
 
 # Related
 
@@ -231,19 +236,28 @@ Keywords correspond to the struct's fields.
     $(field_dict[:kmin])
     """
     kmin
-    function MaximumRatio(rf::Number, ohf::Option{<:Number}, kmin::Option{<:Number})
+    """
+    $(field_dict[:rtol_kceil])
+    """
+    rtol
+    function MaximumRatio(rf::Number, ohf::Option{<:Number}, kmin::Option{<:Number},
+                          rtol::Option{<:Number})
         if !isnothing(ohf)
             @argcheck(ohf > zero(ohf), DomainError(ohf, "ohf must be > 0"))
         end
         if !isnothing(kmin)
             @argcheck(kmin >= zero(kmin), DomainError(kmin, "kmin must be >= 0"))
         end
-        return new{typeof(rf), typeof(ohf), typeof(kmin)}(rf, ohf, kmin)
+        if !isnothing(rtol)
+            assert_nonempty_nonneg_finite_val(rtol, :rtol)
+            @argcheck(rtol < one(rtol), DomainError(rtol, "rtol must be < 1"))
+        end
+        return new{typeof(rf), typeof(ohf), typeof(kmin), typeof(rtol)}(rf, ohf, kmin, rtol)
     end
 end
 function MaximumRatio(; rf::Number = 0.0, ohf::Option{<:Number} = nothing,
-                      kmin::Option{<:Number} = nothing)
-    return MaximumRatio(rf, ohf, kmin)
+                      kmin::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing)
+    return MaximumRatio(rf, ohf, kmin, rtol)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1065,7 +1079,7 @@ end
 
 Return `k_ceil`, the ceiling on ``k`` that sizes the big-M constant of the mixed-integer rows under [`MaximumRatio`](@ref).
 
-[`scale_ceiling`](@ref) calls it for the [`ScaleCeiling`](@ref) of a ratio. The first gate of a model with no stated big-M constant reads the ceiling through [`model_scale_ceiling!`](@ref). The head has registered the corner of [`set_sdp_lift_corner!`](@ref) by then. Every other objective has the constant ``k = 1``, so no gate reads a ceiling.
+[`scale_ceiling`](@ref) calls it for the [`ScaleCeiling`](@ref) of a ratio. A model with a gate and no stated big-M constant computes the ceiling after its last row, [`set_big_m_rows!`](@ref). The head has registered the corner of [`set_sdp_lift_corner!`](@ref) by then. Every other objective has the constant ``k = 1``, so no gate reads a ceiling.
 
 The ceiling is an estimate with a margin, not a bound that the model holds. The solution sets ``k``: the return form fixes ``k = \\mathrm{ohf} / (\\mathrm{ret} - r_f)``. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
 
@@ -1206,18 +1220,396 @@ function ratio_excess_bound(obj::MaximumRatio, ret, pr::AbstractPriorResult,
     return isnothing(r) ? nothing : r - obj.rf
 end
 """
-    scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, attrs, ::Nothing) -> Number
+    relaxation_row(model::JuMP.Model, c::JuMP.ConstraintRef) -> Bool
 
-Return the ceiling ``\\bar{k}`` of the variable ``k`` of a head under [`MaximumRatio`](@ref), a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref).
+Return `true` when the row `c` of `model` belongs to the linear relaxation that [`relaxation_excess_range`](@ref) solves.
 
-[`model_scale_ceiling!`](@ref) calls it with the fields of the [`ScaleCeiling`](@ref) of the head, on the first gate that reads the ceiling. The function reads the objective `head.obj` and the budgets of the optimiser `head.opt`. [`book_size_estimate`](@ref) gives the size of the book, and [`may_take_risk_form`](@ref) the form of the return terms. [`ratio_excess_bound`](@ref) gives the bound of the box of each weight. [`maximum_ratio_scale_ceiling`](@ref) then gives the ceiling.
+The relaxation keeps each affine row, scalar or vector, and each bound of a variable, with the sense `<=`, `>=`, `==` or an interval. It drops every cone, every quadratic row and the integrality of each binary. It also drops the normalisation `sr_ret` of [`MaximumRatio`](@ref), the one row that is not homogeneous in ``(\\boldsymbol{y}, k)``. A dropped row only makes the set larger, so a bound over the relaxation holds over the model.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `head`: The head. Only a head under [`MaximumRatio`](@ref) has a variable ``k``, so only such a head reaches this method.
-  - `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the head. The function reads its prior, its return terms, its fees, and the weight bounds, the linear constraints and the turnover constraints of its block.
-  - `::Nothing`: The head has no resolved risk budget.
+  - `c`: A row of `model`.
+
+# Returns
+
+  - `flag::Bool`: Whether the relaxation keeps the row.
+
+# Related
+
+  - [`relaxation_excess_range`](@ref)
+"""
+function relaxation_row(model::JuMP.Model, c::JuMP.ConstraintRef)::Bool
+    (; func, set) = JuMP.constraint_object(c)
+    keep = isa(func,
+               Union{JuMP.AffExpr, JuMP.VariableRef, AbstractVector{<:JuMP.AffExpr},
+                     AbstractVector{<:JuMP.VariableRef}}) && isa(set,
+                                                                 Union{JuMP.MOI.LessThan, JuMP.MOI.GreaterThan, JuMP.MOI.EqualTo,
+                                                                       JuMP.MOI.Interval, JuMP.MOI.Nonnegatives, JuMP.MOI.Nonpositives,
+                                                                       JuMP.MOI.Zeros})
+    return keep && !(shared_has(model, :sr_ret) && c == shared_get(model, :sr_ret))
+end
+"""
+    relaxation_excess_range(model::JuMP.Model, slv::Slv_VecSlv, rf::Number) -> Tuple
+
+Return the least and the largest excess return over `rf` of a book of the linear relaxation of the rows of `model`, at ``k = 1``.
+
+[`scale_ceiling`](@ref) of a [`MaximumRatio`](@ref) in the return form reads it after the last row of the model. The rows of the gates come after it, [`set_big_m_rows!`](@ref). The return form fixes ``k = \\mathrm{ohf} / e(\\boldsymbol{w})``, where ``e`` is the excess return of the reported weights. Every row other than the normalisation is homogeneous in ``(\\boldsymbol{y}, k)``, so at ``k = 1`` the rows hold the reported weights ``\\boldsymbol{w}``. The least excess return ``e^{-}`` of the relaxation is then a floor on the excess return of every book of the model. The largest one, ``e^{+}``, is a ceiling.
+
+The function copies the rows that [`relaxation_row`](@ref) keeps, and fixes ``k`` at one. It minimises and maximises the excess return with each solver of `slv` in turn, until one solves both. The programme is linear when the return `ret` of the model is affine. A return of another form gives `(nothing, nothing)`. A programme that no solver solves gives the same, such as one that is unbounded because a dropped cone bounded a variable of the return.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+e^{-} &= \\min_{\\boldsymbol{w} \\in \\mathcal{W}} \\mathrm{ret}(\\boldsymbol{w}) - r_f\\,, & e^{+} &= \\max_{\\boldsymbol{w} \\in \\mathcal{W}} \\mathrm{ret}(\\boldsymbol{w}) - r_f\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{W}``: The books of the linear relaxation at ``k = 1``: every affine row and bound of `model` but the normalisation. Each binary is free.
+  - ``\\mathrm{ret}``: The return `ret` of the model.
+  - $(math_dict[:r_f_ratio])
+
+# JuMP formulation
+
+## Objective
+
+  - The objective of the copy, not of `model`: ``\\mathrm{ret} - r_f`` at ``k = 1``, minimised and then maximised.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `slv`: The solvers of the head, tried in order.
+  - `rf`: The rate of the [`MaximumRatio`](@ref).
+
+# Returns
+
+  - `(emin, emax)::Tuple`: The least and the largest excess return, or `(nothing, nothing)`.
+
+# Related
+
+  - [`relaxation_row`](@ref)
+  - [`scale_ceiling`](@ref)
+  - [`set_big_m_rows!`](@ref)
+"""
+function relaxation_excess_range(model::JuMP.Model, slv::Slv_VecSlv, rf::Number)::Tuple
+    ret = shared_get(model, :ret)
+    if !isa(ret, JuMP.AffExpr)
+        return nothing, nothing
+    end
+    rlx, rmap = quiet_copy_model(model; filter_constraints = c -> relaxation_row(model, c))
+    JuMP.fix(rmap[get_k(model)], 1; force = true)
+    JuMP.@objective(rlx, Min, JuMP.value(v -> rmap[v], ret) - rf)
+    for solver in slv
+        e = relaxation_extremes(rlx, solver)
+        if !isnothing(e[1])
+            return e
+        end
+    end
+    return nothing, nothing
+end
+"""
+    relaxation_extremes(rlx::JuMP.Model, solver::Solver) -> Tuple
+
+Solve the relaxation `rlx` of [`relaxation_excess_range`](@ref) with one solver, to the least and then to the largest value of its objective.
+
+A solver that raises, or that does not solve either programme to optimality, gives `(nothing, nothing)`, and the caller tries the next solver. The failure is not reported: the head then keeps the estimate of [`maximum_ratio_scale_ceiling`](@ref).
+
+# Arguments
+
+  - `rlx`: The relaxation, with the objective to minimise.
+  - `solver`: The solver to try.
+
+# Returns
+
+  - `(emin, emax)::Tuple`: The two values, or `(nothing, nothing)`.
+
+# Related
+
+  - [`relaxation_excess_range`](@ref)
+"""
+function relaxation_extremes(rlx::JuMP.Model, solver::Solver)::Tuple
+    try
+        JuMP.set_optimizer(rlx, solver.solver; add_bridges = solver.add_bridges)
+        set_solver_attributes(rlx, solver.settings)
+        JuMP.optimize!(rlx)
+        if !JuMP.is_solved_and_feasible(rlx)
+            return nothing, nothing
+        end
+        emin = JuMP.objective_value(rlx)
+        JuMP.set_objective_sense(rlx, JuMP.MOI.MAX_SENSE)
+        JuMP.optimize!(rlx)
+        if !JuMP.is_solved_and_feasible(rlx)
+            return nothing, nothing
+        end
+        return emin, JuMP.objective_value(rlx)
+    catch
+        return nothing, nothing
+    end
+end
+"""
+    risk_floor_row(model::JuMP.Model, c::JuMP.ConstraintRef) -> Bool
+
+Return `true` when the row `c` of `model` belongs to the relaxation that [`relaxation_risk_floor`](@ref) solves.
+
+The relaxation keeps every row and every cone of the model. It drops the integrality of each binary and the normalisation of [`MaximumRatio`](@ref), `sr_ret` or `sr_risk`. A dropped row only makes the set larger, so a floor over the relaxation holds over the model.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `c`: A row of `model`.
+
+# Returns
+
+  - `flag::Bool`: Whether the relaxation keeps the row.
+
+# Related
+
+  - [`relaxation_risk_floor`](@ref)
+"""
+function risk_floor_row(model::JuMP.Model, c::JuMP.ConstraintRef)::Bool
+    set = JuMP.constraint_object(c).set
+    if isa(set, Union{JuMP.MOI.ZeroOne, JuMP.MOI.Integer})
+        return false
+    end
+    return !any(k -> shared_has(model, k) && c == shared_get(model, k), (:sr_ret, :sr_risk))
+end
+"""
+    relaxation_risk_floor(model::JuMP.Model, slv::Slv_VecSlv) -> Option{<:Number}
+
+Return the least risk ``R_{\\min}`` of a book of the relaxation of the rows of `model`, at ``k = 1``.
+
+[`scale_ceiling`](@ref) of a [`MaximumRatio`](@ref) reads it after the last row of the model, when the excess return does not bound ``k``. Every row other than the normalisation is homogeneous in ``(\\boldsymbol{y}, k)``. At ``k = 1`` the rows then hold the reported weights, and the risk of the model there is the risk of the book. The least risk is a floor on the risk of every book of the model.
+
+The function copies the rows that [`risk_floor_row`](@ref) keeps, and fixes ``k`` at one. It minimises the scalarised risk of the model, [`get_risk`](@ref), with each solver of `slv` in turn, until one solves it. A model with no risk expression, or a programme that no solver solves, gives `nothing`.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+R_{\\min} &= \\min_{\\boldsymbol{w} \\in \\mathcal{W}} R(\\boldsymbol{w})\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{W}``: The books of the relaxation at ``k = 1``: every row and cone of `model` but the normalisation. Each binary is continuous.
+  - ``R``: The scalarised risk of the model.
+
+# JuMP formulation
+
+## Objective
+
+  - The objective of the copy, not of `model`: the scalarised risk `risk` at ``k = 1``, minimised.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `slv`: The solvers of the head, tried in order.
+
+# Returns
+
+  - `rmin::Option{<:Number}`: The least risk, or `nothing`.
+
+# Related
+
+  - [`risk_floor_row`](@ref)
+  - [`relaxation_excess_range`](@ref)
+  - [`scale_ceiling`](@ref)
+"""
+function relaxation_risk_floor(model::JuMP.Model, slv::Slv_VecSlv)
+    if !shared_has(model, :risk)
+        return nothing
+    end
+    rlx, rmap = quiet_copy_model(model; filter_constraints = c -> risk_floor_row(model, c))
+    JuMP.fix(rmap[get_k(model)], 1; force = true)
+    return relaxation_least_value(rlx, slv, JuMP.value(v -> rmap[v], get_risk(model)))
+end
+"""
+    relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv) -> Tuple{Option{<:Number}, Bool}
+
+Return the least value ``F_{\\min}`` of the risk plus the Objective Penalty of a book of the relaxation of the rows of `model`, at ``k = 1``. Also return whether the value holds the penalty.
+
+[`scale_ceiling`](@ref) of a [`MaximumRatio`](@ref) in the return form reads it when the ceiling is an estimate. [`set_scale_ceiling_certificate!`](@ref) then registers ``\\bar{k} F_{\\min}``, the floor of the objective of a book that the ceiling cuts. The return form minimises `obj_expr`, the risk plus the penalty `op`. A custom term can be a reward, a negative term, so the least risk alone is no floor of the objective.
+
+The function solves the relaxation of [`relaxation_risk_floor`](@ref) twice on one copy. It first minimises the risk. A least risk that is not positive, or that no solver gave, is returned as it is with `penalty = false`, and then no certificate registers. A model with no penalty returns the least risk with `penalty = false` too. Otherwise the function minimises the risk plus the penalty, and returns that value.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+F_{\\min} &= \\min_{\\boldsymbol{w} \\in \\mathcal{W}} R(\\boldsymbol{w}) + P(\\boldsymbol{w}) \\quad \\text{if } \\min_{\\boldsymbol{w} \\in \\mathcal{W}} R(\\boldsymbol{w}) > 0\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{W}``: The books of the relaxation of [`relaxation_risk_floor`](@ref).
+  - ``R``: The scalarised risk of the model.
+  - ``P``: The Objective Penalty `op`, and zero when the model holds none.
+
+A book that the ceiling cuts has ``k > \\bar{k} \\geq 1``, and its objective in the model is ``k^{d} R(\\boldsymbol{w}) + k P(\\boldsymbol{w})`` for a risk of degree ``d \\geq 1`` and a penalty that scales with ``k``. A positive least risk gives ``R \\geq 0`` on every book, so ``k^{d} R \\geq k R``, and the objective is at least ``k (R + P) \\geq \\bar{k} F_{\\min}`` when ``F_{\\min} > 0``. A term of the penalty that grows faster than ``k``, such as a squared norm, is not negative, so it keeps the bound.
+
+# JuMP formulation
+
+## Objective
+
+  - The objective of the copy, not of `model`: the scalarised risk `risk` at ``k = 1``, minimised, and then `risk + op`, minimised.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `slv`: The solvers of the head, tried in order.
+
+# Returns
+
+  - `(fmin, penalty)::Tuple{Option{<:Number}, Bool}`: `(nothing, false)` when no solver gave a least value. Otherwise `fmin` is the least value and `penalty` says which quantity it is. `penalty = false` means ``\\min R``, the least risk, which the function returns when it is not positive or the model holds no penalty. `penalty = true` means ``F_{\\min}``, the least risk plus the Objective Penalty.
+
+# Related
+
+  - [`relaxation_risk_floor`](@ref)
+  - [`set_scale_ceiling_certificate!`](@ref)
+  - [`add_to_objective_penalty!`](@ref)
+"""
+function relaxation_objective_floor(model::JuMP.Model,
+                                    slv::Slv_VecSlv)::Tuple{Option{<:Number}, Bool}
+    if !shared_has(model, :risk)
+        return nothing, false
+    end
+    rlx, rmap = quiet_copy_model(model; filter_constraints = c -> risk_floor_row(model, c))
+    JuMP.fix(rmap[get_k(model)], 1; force = true)
+    risk = JuMP.value(v -> rmap[v], get_risk(model))
+    rmin = relaxation_least_value(rlx, slv, risk)
+    if isnothing(rmin)
+        return nothing, false
+    end
+    if rmin <= zero(rmin) || !shared_has(model, :op)
+        return rmin, false
+    end
+    op = JuMP.value(v -> rmap[v], shared_get(model, :op))
+    fmin = relaxation_least_value(rlx, slv, risk + op)
+    return isnothing(fmin) ? (nothing, false) : (fmin, true)
+end
+"""
+    relaxation_least_value(rlx::JuMP.Model, slv::Slv_VecSlv, expr) -> Option{<:Number}
+
+Minimise `expr` over the relaxation `rlx` with each solver of `slv` in turn, and return the first least value, or `nothing`.
+
+# JuMP formulation
+
+## Objective
+
+  - The objective of the relaxation `rlx`, not of the model: `expr`, minimised.
+
+# Arguments
+
+  - `rlx`: The relaxation.
+  - `slv`: The solvers, tried in order.
+  - `expr`: The expression of `rlx` to minimise.
+
+# Returns
+
+  - `val::Option{<:Number}`: The least value, or `nothing`.
+
+# Related
+
+  - [`relaxation_minimum`](@ref)
+  - [`relaxation_risk_floor`](@ref)
+  - [`relaxation_objective_floor`](@ref)
+"""
+function relaxation_least_value(rlx::JuMP.Model, slv::Slv_VecSlv, expr)
+    JuMP.@objective(rlx, Min, expr)
+    for solver in slv
+        val = relaxation_minimum(rlx, solver)
+        if !isnothing(val)
+            return val
+        end
+    end
+    return nothing
+end
+"""
+    relaxation_minimum(rlx::JuMP.Model, solver::Solver) -> Option{<:Number}
+
+Solve the relaxation `rlx` with `solver`, and return its optimal value, or `nothing` when the solver does not solve it.
+
+# Arguments
+
+  - `rlx`: The relaxation, with its objective.
+  - `solver`: The solver.
+
+# Returns
+
+  - `val::Option{<:Number}`: The optimal value, or `nothing`.
+
+# Related
+
+  - [`relaxation_risk_floor`](@ref)
+"""
+function relaxation_minimum(rlx::JuMP.Model, solver::Solver)
+    try
+        JuMP.set_optimizer(rlx, solver.solver; add_bridges = solver.add_bridges)
+        set_solver_attributes(rlx, solver.settings)
+        JuMP.optimize!(rlx)
+        # The relaxation has one scalar objective, so its value is a `Float64`.
+        return if JuMP.is_solved_and_feasible(rlx)
+            JuMP.objective_value(rlx)::Float64
+        else
+            nothing
+        end
+    catch
+        return nothing
+    end
+end
+"""
+    scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskJuMPOptimisationEstimator})
+        -> Number
+
+Return the ceiling ``\\bar{k}`` of the variable ``k`` of a head under [`MaximumRatio`](@ref), a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref).
+
+[`model_scale_ceiling!`](@ref) calls it with the [`ScaleCeiling`](@ref) of the head. The type of the head picks the method. The call comes after the last row of the model and before the rows of the gates ([`set_big_m_rows!`](@ref)), so the ceiling reads every row.
+
+In the return form, the normalisation fixes ``k = \\mathrm{ohf} / e(\\boldsymbol{w})``. [`relaxation_excess_range`](@ref) gives the least excess return ``e^{-}`` and the largest one ``e^{+}`` of a book of the linear relaxation of the rows. The relaxation holds the weight bounds, the budgets, the linear, centrality and turnover rows, and every other affine row, those of a custom constraint too. When ``e^{-} > \\tau e^{+}``, every book has ``k \\leq \\mathrm{ohf} / e^{-}``, so that is the ceiling. It is exact, with a margin of ``\\tau`` of it for the tolerance of the solver. A row that is not linear only makes the set of books smaller, so the ceiling holds over the model.
+
+Otherwise the relaxation holds a book whose excess return is zero or less, and no linear programme bounds ``k`` of the best book. The ceiling is then the estimate of [`maximum_ratio_scale_ceiling`](@ref), and at least ``10\\, \\mathrm{ohf} / e^{+}``. Every book has ``k \\geq \\mathrm{ohf} / e^{+}``, so a smaller ceiling cuts every book.
+
+This ceiling is not a bound. [`relaxation_objective_floor`](@ref) gives the least value ``F_{\\min}`` of the risk plus the Objective Penalty of a book of the relaxation of every row. [`set_scale_ceiling_certificate!`](@ref) registers the floor ``\\bar{k} F_{\\min}`` of the objective of a cut book. After the solve, [`scale_ceiling_certificate!`](@ref) takes the action of the field `kceil` of [`JuMPOptimiser`](@ref) when the objective of the solve is above that floor. The default warns. [`RaiseScaleCeiling`](@ref) builds the model again with the factor `kc.fac` of the ceiling, which multiplies this estimate, and the floor grows with it.
+
+The risk form holds ``k^{d} R(\\boldsymbol{w}) \\leq \\mathrm{ohf}``, so its ceiling is ``\\max(1, \\mathrm{ohf} / R_{\\min})`` for every degree ``d \\geq 1``, [`risk_form_scale_ceiling`](@ref). A floor that is not positive, or that no solver gave, keeps the estimate. The estimate reads the size of the book from [`book_size_estimate`](@ref), and the form of the return terms from [`may_take_risk_form`](@ref). It reads the bound of the box of each weight from [`ratio_excess_bound`](@ref).
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\bar{k} &= \\begin{cases}
+\\left(1 + \\tau\\right) \\dfrac{\\mathrm{ohf}}{e^{-}} & \\text{if the model takes the return form and } e^{-} > \\tau e^{+}\\,, \\\\
+f \\max\\left(\\hat{k},\\, \\dfrac{10\\, \\mathrm{ohf}}{e^{+}}\\right) & \\text{if the model takes the return form and } e^{-} \\leq \\tau e^{+}, 0 < e^{+}\\,, \\\\
+\\left(1 + \\tau\\right) \\max\\left(1,\\, \\dfrac{\\mathrm{ohf}}{R_{\\min}}\\right) & \\text{if the model takes the risk form and } R_{\\min} > 0\\,, \\\\
+\\hat{k} & \\text{otherwise}\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:k_ceil])
+  - ``\\hat{k}``: The estimate of [`maximum_ratio_scale_ceiling`](@ref).
+  - $(math_dict[:ohf_ratio])
+  - ``e^{-}``, ``e^{+}``: The least and the largest excess return of [`relaxation_excess_range`](@ref). A programme that no solver solves gives the estimate.
+  - ``R_{\\min}``: The least risk of [`relaxation_risk_floor`](@ref).
+  - ``f``: The factor `kc.fac` of the ceiling.
+  - ``\\tau``: The relative tolerance `rtol` of the [`MaximumRatio`](@ref), where `nothing` reads ``10^{-6}``.
+
+# Arguments
+
+  - $(arg_dict[:model])
+
+  - `kc::ScaleCeiling{<:RiskJuMPOptimisationEstimator}`: The inputs of the ceiling. The function reads three fields of it:
+
+      + `head`: The head. Only a head under [`MaximumRatio`](@ref) has a variable ``k``, so only such a head reaches this method.
+      + `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the head. The function reads its prior, its return terms, its fees, and the weight bounds, the linear constraints and the turnover constraints of its block.
+      + `fac`: The factor of the ceiling. It multiplies the ceiling of an estimate whose certificate the solve checks, and no exact ceiling.
 
 # Returns
 
@@ -1229,14 +1621,120 @@ Return the ceiling ``\\bar{k}`` of the variable ``k`` of a head under [`MaximumR
   - [`maximum_ratio_scale_ceiling`](@ref)
   - [`model_scale_ceiling!`](@ref)
 """
-function scale_ceiling(model::JuMP.Model, head::RiskJuMPOptimisationEstimator, attrs,
-                       ::Nothing)
+function scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskJuMPOptimisationEstimator})
+    (; head, attrs, fac) = kc
     (; obj, opt) = head
     g = book_size_estimate(attrs.wb, opt.bgt, opt.sbgt, opt.gbgt, size(attrs.pr.X, 2))
     risk_form = may_take_risk_form(attrs.ret, attrs.fees, opt.bgt)
     eb = ratio_excess_bound(obj, attrs.ret, attrs.pr, attrs.wb, opt.bgt, attrs.tn)
-    return maximum_ratio_scale_ceiling(model, obj, attrs.ret, attrs.pr, g, risk_form,
-                                       attrs.lcsr, eb)
+    kb = maximum_ratio_scale_ceiling(model, obj, attrs.ret, attrs.pr, g, risk_form,
+                                     attrs.lcsr, eb)
+    ohf = shared_get(model, :ohf)
+    rtol = scale_ceiling_rtol(obj, attrs.pr.X)
+    if shared_has(model, :sr_risk)
+        return risk_form_scale_ceiling(ohf, kb, relaxation_risk_floor(model, opt.slv), rtol)
+    end
+    emin, emax = relaxation_excess_range(model, opt.slv, obj.rf)
+    k, exact = return_form_scale_ceiling(ohf, kb, emin, emax, rtol)
+    if !exact
+        k *= fac
+        fmin, penalty = relaxation_objective_floor(model, opt.slv)
+        set_scale_ceiling_certificate!(model, k, fmin, penalty)
+    end
+    return k
+end
+"""
+    scale_ceiling_rtol(obj::MaximumRatio, X::AbstractMatrix) -> Number
+
+Return the relative tolerance of the ceiling of ``k``, the field `rtol` of `obj`.
+
+A field `nothing` reads ``10^{-6}`` in the element type of the returns `X`. The default thus takes the type of the data, as the factor `fac` of the ceiling does. The comparisons of [`return_form_scale_ceiling`](@ref) and [`risk_form_scale_ceiling`](@ref) then promote it as Julia does.
+
+# Arguments
+
+  - `obj`: The ratio objective.
+  - `X`: The returns of the prior.
+
+# Returns
+
+  - `rtol::Number`: The tolerance.
+
+# Related
+
+  - [`scale_ceiling`](@ref)
+  - [`MaximumRatio`](@ref)
+"""
+function scale_ceiling_rtol(obj::MaximumRatio, X::AbstractMatrix)
+    return something(obj.rtol, convert(eltype(X), 1e-6))
+end
+"""
+    risk_form_scale_ceiling(ohf::Number, kb::Number, rmin, rtol::Number) -> Number
+
+Return the ceiling of ``k`` of a [`MaximumRatio`](@ref) in the risk form, from the least risk of the relaxation.
+
+The risk form holds ``R(\\boldsymbol{y}) = k^{d} R(\\boldsymbol{w}) \\leq \\mathrm{ohf}`` for a risk of degree ``d \\geq 1``. Every book has ``R(\\boldsymbol{w}) \\geq R_{\\min}``, so ``k \\leq (\\mathrm{ohf} / R_{\\min})^{1/d}``, which is at most ``\\max(1, \\mathrm{ohf} / R_{\\min})``. That bound holds for every degree, so it is the ceiling, with a margin of `rtol` of it for the tolerance of the solver. A floor that is not positive, or that no solver gave, keeps the estimate `kb`.
+
+# Arguments
+
+  - `ohf`: The normalisation of the ratio.
+  - `kb`: The estimate of [`maximum_ratio_scale_ceiling`](@ref).
+  - `rmin`: The least risk of [`relaxation_risk_floor`](@ref), or `nothing`.
+  - `rtol`: The relative tolerance of [`scale_ceiling_rtol`](@ref).
+
+# Returns
+
+  - `k::Number`: The ceiling.
+
+# Related
+
+  - [`scale_ceiling`](@ref)
+  - [`relaxation_risk_floor`](@ref)
+"""
+function risk_form_scale_ceiling(ohf::Number, kb::Number, ::Nothing, ::Number)
+    return kb
+end
+function risk_form_scale_ceiling(ohf::Number, kb::Number, rmin::Number, rtol::Number)
+    return rmin > zero(rmin) ? (1 + rtol) * max(one(ohf), ohf / rmin) : kb
+end
+"""
+    return_form_scale_ceiling(ohf::Number, kb::Number, emin, emax, rtol::Number) -> Tuple
+
+Return the ceiling of ``k`` of a [`MaximumRatio`](@ref) in the return form, and whether it holds every book.
+
+The function reads the range of the excess return of the relaxation. [`scale_ceiling`](@ref) states the rule. A range that no solver gave, `nothing`, keeps the estimate `kb`.
+
+A least excess return ``e^{-}`` at or below `rtol` times ``e^{+}`` counts as zero. The relaxation gives each value to the tolerance of its solver, and `rtol` is the margin that the ceiling already takes for that tolerance. A ceiling ``\\mathrm{ohf} / e^{-}`` from such a value is at least ``1 / \\mathrm{rtol}`` times the least ``k`` of a book, a big-M constant that a solver cannot hold. The function then keeps the estimate, which the solve checks with its certificate, and warns once when ``e^{-}`` is positive.
+
+# Arguments
+
+  - `ohf`: The normalisation of the ratio.
+  - `kb`: The estimate of [`maximum_ratio_scale_ceiling`](@ref).
+  - `emin`, `emax`: The range of [`relaxation_excess_range`](@ref), or `nothing`.
+  - `rtol`: The relative tolerance of [`scale_ceiling_rtol`](@ref).
+
+# Returns
+
+  - `(k, exact)::Tuple`: The ceiling, and `true` when it holds every book, so the solve checks no certificate.
+
+# Related
+
+  - [`scale_ceiling`](@ref)
+  - [`relaxation_excess_range`](@ref)
+"""
+function return_form_scale_ceiling(ohf::Number, kb::Number, ::Nothing, ::Nothing,
+                                   ::Number)::Tuple
+    return kb, false
+end
+function return_form_scale_ceiling(ohf::Number, kb::Number, emin::Number, emax::Number,
+                                   rtol::Number)::Tuple
+    if emin > rtol * emax
+        return (1 + rtol) * ohf / emin, true
+    end
+    if emin > zero(emin)
+        @warn("The least excess return of the relaxation of the rows, $(emin), is positive but at or below $(rtol) times the largest, $(emax). That factor is the `rtol` of the `MaximumRatio`, and `nothing` reads 1e-6. The least counts as zero, so the ceiling of the scale `k` is an estimate, and the solve checks its certificate. A smaller `rtol` makes the ceiling exact.",
+              maxlog = log_limit(:warn, 1), _id = @log_id(:return_form_scale_ceiling))
+    end
+    return (emax > zero(emax) ? max(kb, 10 * ohf / emax) : kb), false
 end
 """
     add_to_objective_penalty!(model::JuMP.Model, expr)
