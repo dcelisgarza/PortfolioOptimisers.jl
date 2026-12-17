@@ -482,8 +482,8 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
             if startswith(asset1, "[") && endswith(asset1, "]")
                 group1 = split(@view(n.captures[1][2:(end - 1)]), ", ")
                 group2 = split(@view(n.captures[2][2:(end - 1)]), ", ")
-                j = [findfirst(x -> x == a1, nx) for a1 in group1]
-                k = [findfirst(x -> x == a2, nx) for a2 in group2]
+                j = [findfirst(==(a1), nx) for a1 in group1]
+                k = [findfirst(==(a2), nx) for a2 in group2]
             else
                 j = findfirst(==(asset1), nx)
                 k = findfirst(==(asset2), nx)
@@ -521,8 +521,8 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
                 return RhoParsingResult(empty(variables), empty(coeffs), res.op, res.rhs,
                                         res.eqn, empty(jk_idx))
             end
-            j = [findfirst(x -> x == a1, nx) for a1 in group1]
-            k = [findfirst(x -> x == a2, nx) for a2 in group2]
+            j = [findfirst(==(a1), nx) for a1 in group1]
+            k = [findfirst(==(a2), nx) for a2 in group2]
         else
             j = findfirst(==(asset1), nx)
             k = findfirst(==(asset2), nx)

@@ -146,8 +146,8 @@ end
 
         #=
         Each function that keeps a box, keyed by `file => function`, with the boxed names and the
-        reason. A closure that must assign a variable of the function holds it in a `Ref`, so no
-        entry is expected here.
+        reason. A closure that advances a value computes it from its argument, or holds it in a
+        `Ref` where no closed form exists, so no entry is expected here.
         =#
         KEEP = Dict{Tuple{String, String}, Tuple{Vector{String}, String}}()
 
@@ -161,7 +161,7 @@ end
             end
         end
         if !isempty(unlisted)
-            @info "Closures that box a captured variable. Give a value that replaces a captured variable a new name, or make it one expression; declare `local` the own variables of a local function; hold a value that the closure advances in a `Ref`; write a local function that calls itself as a loop. A box that must stay goes into `KEEP` with its reason:\n" *
+            @info "Closures that box a captured variable. `.github/instructions/julia-source-code.instructions.md` § *A closure captures no boxed variable* gives the form that removes each box. A box that must stay goes into `KEEP` with its reason:\n" *
                   join(sort!(unlisted), "\n")
         end
         @test isempty(unlisted)

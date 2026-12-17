@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "c681c67f2"
+commit = "63566a4fa"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -493,7 +493,7 @@ commit = "c681c67f2"
 "src/24_Report/04_PortfolioReport.jl" = { cyc = 5, cog = 5, arg = 8, macros = [] }
 "src/24_Report/05_DependencyExposureTypes.jl" = { cyc = 2, cog = 1, arg = 10, macros = [] }
 "src/24_Report/06_DependencyReach.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
-"src/24_Report/07_DependencyExposureRows.jl" = { cyc = 7, cog = 10, arg = 8, macros = [] }
+"src/24_Report/07_DependencyExposureRows.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
 "src/24_Report/08_DependencyExposureMethods.jl" = { cyc = 3, cog = 4, arg = 6, macros = [] }
 "src/24_Report/09_DependencyReport.jl" = { cyc = 5, cog = 3, arg = 4, macros = [] }
 "src/24_Report/10_DependencySpace.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }
