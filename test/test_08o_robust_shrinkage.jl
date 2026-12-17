@@ -474,6 +474,50 @@ end
             @test errs(rule) < 1.15 * grid
         end
     end
+    @testset "Data spherical to rounding take the full shrinkage (#2868)" begin
+        # The rows of a Hadamard matrix of 4, 8 or 16 assets and their negatives, with the
+        # assets in another order, some signs flipped and a scale. The spatial sign scatter is
+        # the identity matrix in exact arithmetic, and so is the Tyler shape. The exact
+        # intensity of `AsymptoticIntensity`, and of `OracleIntensity` with
+        # `PenalisedShrinkage`, is then one. Each rule divides by the excess over one of a ratio
+        # that is at least one in exact arithmetic, and the excess rounds below zero on some of
+        # these samples. The rounding gave the asymptotic weight a large negative value, so the
+        # asymptotic rule returned the least shrinkage, and the oracle an intensity above one.
+        function hadamard_sample(k, a, c)
+            H = ones(1, 1)
+            for _ in 1:k
+                H = [H H; H -H]
+            end
+            p = size(H, 1)
+            Y = c .* H[mod.(a .* (0:(p - 1)), p) .+ 1, :] .*
+                transpose((-1.0) .^ (a .* (1:p) .÷ 3))
+            return vcat(Y, -Y)
+        end
+        tn, pn = TraceNormalisedShrinkage(), PenalisedShrinkage()
+        cases = Iterators.product(2:4, (1, 3), 0.01:0.0371:1.5)
+        Ws = [target_coordinates(hadamard_sample(k, a, c)) for (k, a, c) in cases]
+        # A count of the samples that fail, so that a failure prints numbers.
+        @test count(W -> !(POR.asymptotic_weight(W, nothing) > 0), Ws) == 0
+        for alg in (tn, pn)
+            @test count(W -> !isone(POR.tyler_intensity(AsymptoticIntensity(), alg, W,
+                                                        nothing, nothing, TYC)), Ws) == 0
+        end
+        rhos = [first(POR.penalised_oracle(W, nothing, TYC.iters)) for W in Ws]
+        @test count(>(1), rhos) == 0
+        @test count(rho -> !isapprox(rho, 1; atol = 1e-12), rhos) == 0
+        # The fit reports the intensity one, which a fixed intensity takes too.
+        X = hadamard_sample(4, 1, 0.3)
+        for alg in (tn, pn)
+            res = StatsAPI.fit(TylerCovariance(;
+                                               shr = TylerShrinkage(;
+                                                                    intensity = AsymptoticIntensity(),
+                                                                    alg = alg)), X)
+            @test isone(res.intensity)
+            @test res.sigma ≈ StatsAPI.fit(TylerCovariance(;
+                                           shr = TylerShrinkage(; intensity = 1.0,
+                                                                alg = alg)), X).sigma rtol = 1e-12
+        end
+    end
     @testset "Observation weights" begin
         X, = shrinkage_test_sample(StableRNG(2), 30, 45, 0)
         k = rand(StableRNG(2), 1:3, 30)

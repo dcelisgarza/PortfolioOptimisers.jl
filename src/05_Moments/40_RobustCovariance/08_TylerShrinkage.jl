@@ -1235,7 +1235,10 @@ function penalised_oracle(W::MatNum, w::Option{<:StatsBase.AbstractWeights}, ite
     # The eigenvalues of the inverse of the pilot, scaled to the trace `p`.
     s = p / sum(iv)
     a = p - 2 + p * sum(inv, iv) / s
-    return a / (a + n * (p + 2) * (s^2 * sum(abs2, iv) / p - 1)), lo
+    # `s^2 * sum(abs2, iv) / p >= 1` holds in exact arithmetic, and the floor keeps a rounding
+    # below one at the intensity one of the exact case (#2868).
+    d = max(s^2 * sum(abs2, iv) / p - 1, zero(s))
+    return a / (a + n * (p + 2) * d), lo
 end
 """
     asymptotic_weight(W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Number
@@ -1249,7 +1252,7 @@ Returns the weight of the target that [`AsymptoticIntensity`](@ref) gives to a T
 
 # Returns
 
-  - `weight::Number`: The weight, positive. It can be above one.
+  - `weight::Number`: The weight, positive. It can be above one, and it is `Inf` when the spatial sign scatter is the identity matrix to rounding.
 
 # Related
 
@@ -1263,7 +1266,10 @@ Returns the weight of the target that [`AsymptoticIntensity`](@ref) gives to a T
 function asymptotic_weight(W::MatNum, w::Option{<:StatsBase.AbstractWeights})
     p = size(W, 2)
     R = spatial_sign_scatter(W, observation_weight_vector(W, w))
-    return p / observation_weight_count(w, size(W, 1)) / (sum(abs2, R) / p - 1)
+    # `sum(abs2, R) / p >= 1` holds in exact arithmetic, and the floor keeps a rounding below one
+    # at the weight `Inf` of the exact case (#2868).
+    return p / observation_weight_count(w, size(W, 1)) /
+           max(sum(abs2, R) / p - 1, zero(eltype(R)))
 end
 function tyler_intensity(::AsymptoticIntensity, ::PenalisedShrinkage, W::MatNum,
                          w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum},
