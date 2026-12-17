@@ -3798,9 +3798,14 @@ end
             # Identical columns give equal means of several assets, whose grand mean rounds.
             # The target then missed the sample mean, so `intensity = nothing` returned about
             # -1e11, and Bodnar-Okhrin-Parolya with `GrandMean` a finite value, in place of
-            # the raise.
-            X3 = repeat(0.01 .* randn(StableRNG(7), 40) .+ 0.1, 1, 3)
-            mu3 = mean(X3; dims = 1)
+            # the raise. The last bits of a mean of 40 values depend on the machine, so the test
+            # takes the first seed whose grand mean rounds on the machine that runs it.
+            X3 = mu3 = nothing
+            for seed in 7:200
+                X3 = repeat(0.01 .* randn(StableRNG(seed), 40) .+ 0.1, 1, 3)
+                mu3 = mean(X3; dims = 1)
+                mean(fill(mu3[1], 3)) != mu3[1] && break
+            end
             @test mean(fill(mu3[1], 3)) != mu3[1]
             @test PO.target_mean(GrandMean(), mu3, cov(me460.ce, X3)) == vec(mu3)
             @test_throws DomainError js(X3, nothing)
