@@ -240,7 +240,7 @@ The rows `frc_card_plg_<i>` read the bits ``\\boldsymbol{b}`` and never the gate
 """
 function set_frc_iplg_constraints!(model::JuMP.Model, plgs::Option{<:PlC_VecPlC},
                                    wb::Option{<:WeightBounds}, Bt::MatNum,
-                                   ss::Option{<:Num_SCeil})
+                                   ss::Option{<:Number})
     if !(isa(plgs, IntegerPhylogeny) ||
          isa(plgs, AbstractVector) && any(x -> isa(x, IntegerPhylogeny), plgs))
         return nothing
@@ -250,7 +250,7 @@ function set_frc_iplg_constraints!(model::JuMP.Model, plgs::Option{<:PlC_VecPlC}
     if !isa(get_k(model), Number)
         # `factor_weight_bounds` refused a `nothing` bound above. The factor rows read the
         # constant in their gates alone, so the bounds of the assets size it.
-        set_mip_ss_expr!(model, sp, ss, wb::WeightBounds)
+        big_m_rows!(Returns(nothing), model, sp, ss, wb::WeightBounds)
     end
     w1 = mip_wx!(model, sp)
     ind = declare_mip_indicators!(model, sp, HeldIndicators, fwb, w1, ss)

@@ -129,6 +129,9 @@
     a `ConcentrationLimit` subtype them. `HeldSideFormulation` joined with its `# Interfaces`
     section on 2026-12-03 (issue #2512): `WeightBoundsHeldSide` and `LinearRelaxationHeldSide`
     subtype it, and the field `alg` of a `MixedIntegerRiskBudgeting` holds one of them.
+    `GateLeakAction` joined with its `# Interfaces` section on 2026-12-15 (issue #2834):
+    `PolishGateLeak`, `RefuseGateLeak` and `ResolveGateLeak` subtype it, and the field `leak`
+    of a `JuMPOptimiser` holds one of them.
     `AbstractRelistingAlgorithm` and `AbstractBookRestart` joined with their `# Interfaces`
     sections on 2026-12-01 (issue #2346, the ruling after the re-audit of #2358): the `relist`
     and the `restart` rules of an `OnlinePortfolioSelection` subtype them.
@@ -164,6 +167,9 @@
     `AbstractFixedFitRule` joined with its `# Interfaces` section on 2026-12-15 (issue #2750,
     the maintainer's ruling of 2026-12-14): `TakePilotIntensity` subtypes
     it, and the field `fixed_fit` of an `OracleIntensity` holds one of them or `nothing`.
+    `ScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
+    the maintainer's ruling on J2): `RefuseScaleCeiling` and `RaiseScaleCeiling` subtype it,
+    and the field `kceil` of a `JuMPOptimiser` holds one of them or `nothing`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -373,6 +379,7 @@
         :DynamicAbstractWeights,
         :FiniteAllocationOptimisationEstimator,
         :FrontierBoundEstimator,
+        :GateLeakAction,
         :GerberCovarianceAlgorithm,
         :GerberIQCovarianceAlgorithm,
         :GerberIQDecayEstimator,
@@ -400,6 +407,7 @@
         :RegimeAdjustedMethod,
         :RobustTailFormulation,
         :Scalariser,
+        :ScaleCeilingAction,
         :SchurComplementAlgorithm,
         :SubPortfolioUniverse,
         :SubsetSizeEstimator,
