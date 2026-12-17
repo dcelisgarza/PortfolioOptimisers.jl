@@ -12,7 +12,7 @@ To implement a new subset size, subtype `SubsetSizeEstimator` and make an instan
 
 ## Call
 
-  - `(s::MySubsetSize)(rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode) -> Integer`: The number of assets in each subset, from `1` to the number of assets of `rd`. A subtype that implements no call of two arguments raises an `ArgumentError` that names the subtype.
+  - `(s::MySubsetSize)(rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode) -> Integer`: The number of assets in each subset, from `1` to the number of assets of `rd`.
 
 ### Arguments
 
@@ -50,11 +50,6 @@ HalfSubsetSize()
   - [`SubsetSizeEC`](@ref)
 """
 abstract type SubsetSizeEstimator <: AbstractEstimator end
-# The fallback leaves both arguments untyped, so that a call of a subtype with any argument types
-# is more specific and never ambiguous with it.
-function (s::SubsetSizeEstimator)(rd, rounding)
-    return throw(ArgumentError("$(typeof(s)) subtypes SubsetSizeEstimator but does not implement its call. Extension authors: a subset size estimator must implement (s)(rd, rounding) -> Integer, the number of assets in each subset, where rounding is the RoundingMode of its owner."))
-end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -117,7 +112,7 @@ To implement a new window size, subtype `WindowSizeEstimator` and make an instan
 
 ## Call
 
-  - `(w::MyWindowSize)(rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode) -> Integer`: The number of observations in the window of each path. A subtype that implements no call of two arguments raises an `ArgumentError` that names the subtype.
+  - `(w::MyWindowSize)(rd::Union{Pr_RR, AbstractPricesResult}, rounding::RoundingMode) -> Integer`: The number of observations in the window of each path.
 
 ### Arguments
 
@@ -156,11 +151,6 @@ HalfWindowSize()
   - [`get_window_size`](@ref)
 """
 abstract type WindowSizeEstimator <: AbstractEstimator end
-# The fallback leaves both arguments untyped, so that a call of a subtype with any argument types
-# is more specific and never ambiguous with it.
-function (w::WindowSizeEstimator)(rd, rounding)
-    return throw(ArgumentError("$(typeof(w)) subtypes WindowSizeEstimator but does not implement its call. Extension authors: a window size estimator must implement (w)(rd, rounding) -> Integer, the number of observations in each window, where rounding is the RoundingMode of its MultipleRandomised."))
-end
 """
     const SubsetSizeEC
 

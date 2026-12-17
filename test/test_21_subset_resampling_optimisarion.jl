@@ -284,15 +284,6 @@ end
         @test PO.get_subset_size(HalfSubset2893(), pr5, RoundDown) == 2
         @test_throws ArgumentError PO.get_subset_size(pr -> 7, pr6, tu)
         @test_throws DomainError PO.get_subset_size(pr -> 0, pr6, tu)
-        # A subtype that keeps the call of one argument raises an error that names it.
-        @eval struct OldWindow2893 <: PortfolioOptimisers.WindowSizeEstimator end
-        @eval (::OldWindow2893)(rd) = 30
-        @eval struct OldSubset2893 <: PortfolioOptimisers.SubsetSizeEstimator end
-        @eval (::OldSubset2893)(rd) = 3
-        @test_throws "OldWindow2893" PO.get_window_size(OldWindow2893(), rd6, tu)
-        @test_throws ArgumentError PO.get_window_size(OldWindow2893(), rd6, tu)
-        @test_throws "OldSubset2893" PO.get_subset_size(OldSubset2893(), pr6, tu)
-        @test_throws ArgumentError PO.get_subset_size(OldSubset2893(), pr6, tu)
         let rd5 = ReturnsResult(; nx = rd.nx[1:5], X = X[:, 1:5]),
             kw = (; subset_size = HalfSubset2893(), n_subsets = 2, seed = 3)
 
