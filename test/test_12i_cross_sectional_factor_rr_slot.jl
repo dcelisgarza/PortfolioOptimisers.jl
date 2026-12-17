@@ -911,6 +911,11 @@ end
     @test PO.forecast_scale_warm_up(th, 2.0, 0.1, 5, 1) == 2.0
     @test PO.forecast_scale_warm_up(th, -0.5, 0.1, 5, 1) == 0.0
     @test PO.forecast_scale_warm_up(th, NaN, 0.1, 50, 1) == 1
+    # Each arm of a warm-up form has one type, so the default target `1` gives no `Int`.
+    for wu in (th, PlugInWarmUp(), PositivePartWarmUp()), n in (1, 5)
+        @test @inferred(PO.forecast_scale_warm_up(wu, NaN, 0.1, n, 1)) === 1.0
+        @test @inferred(PO.forecast_scale_warm_up(wu, NaN32, 0.1f0, n, 1)) === 1.0f0
+    end
     for (wu, form) in ((PlugInWarmUp(), :plugin), (PositivePartWarmUp(), :pospart)),
         (c, se) in ((2.0, 1.0), (3.0, 1.0), (0.4, 0.3), (-0.5, 0.2), (1.2, 0.5))
 
@@ -1056,8 +1061,22 @@ end
     @test PO.prices_no_asset(pw)
     # The estimate holds the scenarios of the fit, the last rows of the window.
     @test pw.X == rd.X[(end - size(pw.X, 1) + 1):end, :]
-    @test isnothing(PO.stein_rows_message(6, 5))
-    @test PO.stein_rows_message(5, 5) isa String
+    # At one factor, the spanned part and the factor mean lie on one line through the
+    # origin in the metric, so the weight has no value, and the prior gives the `NaN`
+    # estimate with the rank cause (ruled on #2866).
+    p1 = @test_logs((:warn,
+                     r"returns the `NaN` estimate: `BodnarOkhrinParolya` needs a factor covariance of rank two or more"),
+                    match_mode = :any,
+                    prior(CrossSectionalFactorPrior(;
+                                                    factors = ["market" =>
+                                                                   ConstantExposure()],
+                                                    pe = EmpiricalPrior(), rfe = rfe,
+                                                    lambda = bop), rd))
+    @test PO.prices_no_asset(p1)
+    mu5 = [0.1, 0.2, 0.3, 0.4, 0.5]
+    W5 = Matrix(1.0I, 5, 5)
+    @test isnothing(PO.stein_rows_message(6, mu5, reverse(mu5), W5))
+    @test PO.stein_rows_message(5, mu5, reverse(mu5), W5) isa String
 end
 
 @testset "Cross-sectional calibration rules: the history under a family re-basis and its edges" begin
@@ -1103,14 +1122,153 @@ end
     ev = ones(3)
     @test PO.stein_spanned_shrinkage(JamesStein(), [0.1, 0.2, 0.3], [0.1, 0.2, 0.3], W, ev,
                                      50) == 1
-    # Bodnar-Okhrin-Parolya needs more observations than the rank, and a target that is not a
-    # multiple of the mean.
+    # At rank zero no eigenvalue is kept, and James-Stein keeps the factor mean, as at every
+    # rank of two or less. A panel of zero returns gives a zero factor covariance, so a fit
+    # reaches that rank.
+    @test PO.stein_spanned_shrinkage(JamesStein(), zeros(2), zeros(2), zeros(2, 0),
+                                     Float64[], 50) == 1
+    @test PO.stein_spanned_shrinkage(JamesStein(), [0.1, 0.2], zeros(2), zeros(2, 0),
+                                     Float64[], 50) == 1
+    rdz = ReturnsResult(; nx = rd.nx, X = zeros(size(rd.X)), ts = rd.ts, pnl = rd.pnl)
+    pz = prior(CrossSectionalFactorPrior(; factors = factors, pe = EmpiricalPrior(),
+                                         rfe = rfe,
+                                         lambda = SteinShrinkage(; alg = JamesStein())),
+               rdz)
+    @test pz.rr.lambda == 1
+    # At rank zero every spanned part is zero in the metric of the factor covariance, so
+    # Bodnar-Okhrin-Parolya gives the rank cause, and the prior gives the `NaN` estimate.
+    pzb = @test_logs((:warn,
+                      r"returns the `NaN` estimate: `BodnarOkhrinParolya` needs a factor covariance of rank two or more.*got K = 0"),
+                     match_mode = :any,
+                     prior(CrossSectionalFactorPrior(; factors = factors,
+                                                     pe = EmpiricalPrior(), rfe = rfe,
+                                                     lambda = SteinShrinkage(;
+                                                                             alg = BodnarOkhrinParolya())),
+                           rdz))
+    @test PO.prices_no_asset(pzb)
+    # Bodnar-Okhrin-Parolya needs more observations than the rank, and a spanned part that is
+    # not zero in the metric of the factor covariance.
     @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
                                                         [0.1, 0.2, 0.3], [0.3, 0.1, 0.2], W,
                                                         ev, 3)
+    # A spanned part of zero has no limit (#2865). The raise names that cause and its value.
+    err = try
+        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3], zeros(3), W, ev,
+                                   50)
+        nothing
+    catch e
+        e
+    end
+    @test err isa DomainError
+    @test occursin("is zero in the metric of the factor covariance", err.msg)
+    @test err.val == 0
+    # Where `g` is the mean, the gap is zero, but every weight is the same blend, as under
+    # James-Stein (#2853).
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
+                                     [0.1, 0.2, 0.3], W, ev, 50) == 1
+    # Where `g` is another multiple of the mean, the gap is zero, and the clipped weight tends
+    # to zero from every direction near it, so it is zero (ruled on #2866). A gap that rounds
+    # below zero is such a multiple too: the raw weight then read a huge positive value, and
+    # the clip gave one.
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
+                                     [0.2, 0.4, 0.6], W, ev, 50) == 0
+    # A factor mean that is zero in the metric of the factor covariance closes the gap for
+    # every spanned part, and takes the same limit.
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), zeros(3), [0.1, 0.2, 0.3], W,
+                                     ev, 50) == 0
+    Wr = [1.0 0.3 0.0; 0.2 1.0 0.1; 0.0 0.4 1.0]
+    murs = ((0.1, 0.7, -0.3), (0.03, -0.011, 0.0071), (1 / 3, 2 / 7, -5 / 11))
+    # Some of the cases compute a gap below zero, so the loop pins the branch of a rounded
+    # gap: an exact test of a zero gap gives those cases the weight one. The sign of each
+    # rounding comes from the BLAS kernel, so the test asks for one negative gap of the nine.
+    gaps = map(Iterators.product(murs, (3.0, 1 / 3, -0.7))) do (mr, k)
+        mu3 = collect(mr)
+        @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), mu3, k .* mu3, Wr, ev,
+                                         50) == 0
+        zm = transpose(Wr) * mu3
+        zg = transpose(Wr) * (k .* mu3)
+        return dot(zm, zm) * dot(zg, zg) - dot(zm, zg)^2
+    end
+    @test any(<(0), gaps)
+    # Near a multiple, the weight is small: the limit is continuous.
+    @test 0 <=
+          PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
+                                     [0.2, 0.4, 0.6 + 1e-6], W, ev, 50) <
+          1e-3
+    # At rank one, `W' g` and `W' mu` lie on one line through the origin in the metric, so
+    # no fit near it has a weight, and the function raises the rank cause. The mean itself
+    # still gives the weight one, and a zero spanned part keeps the raise of its gap.
+    W1 = reshape([2.0], 1, 1)
+    err = try
+        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.3], W1, [0.25], 50)
+        nothing
+    catch e
+        e
+    end
+    @test err isa DomainError
+    @test occursin("rank two or more", err.msg)
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.1], W1, [0.25], 50) ==
+          1
+    err = try
+        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.0], W1, [0.25], 50)
+        nothing
+    catch e
+        e
+    end
+    @test err isa DomainError
+    @test occursin("Cauchy-Schwarz gap", err.msg)
+    @test occursin("is zero in the metric of the factor covariance", err.msg)
+    @test err.val == 0
+    # At rank zero every `W' g` is zero, so the rank is the only cause. The mean itself still
+    # gives the weight one.
+    @test PO.stein_rows_message(50, [0.1, 0.2], [0.3, 0.1], zeros(2, 0)) isa String
+    @test isnothing(PO.stein_rows_message(50, [0.1, 0.2], [0.1, 0.2], zeros(2, 0)))
+    err = try
+        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2], [0.3, 0.1],
+                                   zeros(2, 0), Float64[], 50)
+        nothing
+    catch e
+        e
+    end
+    @test err isa DomainError
+    @test occursin("rank two or more", err.msg)
+    @test occursin("got K = 0", err.msg)
+    @test occursin("in the metric of the factor covariance", err.msg)
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), zeros(2), zeros(2), zeros(2, 0),
+                                     Float64[], 50) == 1
+    # The `T > K` guard reads the sample size alone, so it still fires where `g` is the mean.
     @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
-                                                        [0.1, 0.2, 0.3], zeros(3), W, ev,
-                                                        50)
+                                                        [0.1, 0.2, 0.3], [0.1, 0.2, 0.3], W,
+                                                        ev, 3)
+    #=
+    Each exit returns the type of the weight that the formula gives, for a `Float32` fit too
+    (review of #2296). `T * dd` widens a `Float32` fit at a `Float64` sample size, so an exit
+    in the type of the distance gave a `Union`. The counts of `K / (T - K)` take the type of
+    the data, so an `Int` sample size keeps a `Float32` weight (#2397).
+    =#
+    W32 = Float32.(W)
+    ev32 = ones(Float32, 3)
+    m32 = Float32[0.1, 0.2, 0.3]
+    for (m, g) in ((m32, m32), (m32, 2 .* m32), (m32, Float32[0.3, 0.1, 0.2]),
+                   (zeros(Float32, 3), m32))
+        @test @inferred(PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), m, g, W32, ev32,
+                                                   50)) isa Float32
+    end
+    @test @inferred(PO.stein_spanned_shrinkage(JamesStein(), m32, m32, W32, ev32, 50.0)) ===
+          1.0
+    # Both arms of the precision blend have the type of the fit: a far spanned part gives a
+    # weight, and a near one the zero.
+    pr32 = PO.LowOrderPrior(; X = Float32.(randn(StableRNG(1), 40, 3)),
+                            mu = Float32[0.01, 0.02, -0.01],
+                            sigma = Matrix{Float32}(0.04I, 3, 3))
+    lam32 = map((Float32[0.3, -0.2, 0.2], Float32[0.011, 0.02, -0.01])) do g
+        cs32 = (; csfm = (; csr = (; f = zeros(Float32, 40, 3))), g = g)
+        return @inferred(PrecisionBlend()(:lambda, pr32, nothing, nothing,
+                                          CalibrationContext(; cs = cs32)))
+    end
+    @test lam32[1] > 0
+    @test iszero(lam32[2])
+    @test lam32 isa NTuple{2, Float32}
 end
 
 @testset "Cross-sectional calibration rules: each Stein intensity equals the library's" begin
