@@ -261,8 +261,10 @@ MahalanobisTarget
         assert_gt0(tries, :tries)
         assert_finite(step, :step)
         @argcheck(step > one(step), DomainError(step, "step must be > 1"))
-        fs = (recursion, indefinite, tries, step)
-        return new{map(typeof, fs)...}(fs...)
+        return new{typeof(recursion), typeof(indefinite), typeof(tries), typeof(step)}(recursion,
+                                                                                       indefinite,
+                                                                                       tries,
+                                                                                       step)
     end
 end
 function MahalanobisTarget(; recursion::AbstractLevelRecursion = MeanLevelRecursion(),
@@ -784,10 +786,27 @@ true
         if !isnothing(hac_lags)
             assert_nonempty_gt0_finite_val(hac_lags, :hac_lags)
         end
-        fs = (decay, cor_decay, min_obs, hac_lags, hac_floor, hac_vol_before, cor_vol,
-              regime_method, regime_decay, regime_min_obs, regime_target, regime_lohi_mult,
-              min_val, centring, debias, holiday, cache)
-        return new{map(typeof, fs)...}(fs...)
+        return new{typeof(decay), typeof(cor_decay), typeof(min_obs), typeof(hac_lags),
+                   typeof(hac_floor), typeof(hac_vol_before), typeof(cor_vol),
+                   typeof(regime_method), typeof(regime_decay), typeof(regime_min_obs),
+                   typeof(regime_target), typeof(regime_lohi_mult), typeof(min_val),
+                   typeof(centring), typeof(debias), typeof(holiday), typeof(cache)}(decay,
+                                                                                     cor_decay,
+                                                                                     min_obs,
+                                                                                     hac_lags,
+                                                                                     hac_floor,
+                                                                                     hac_vol_before,
+                                                                                     cor_vol,
+                                                                                     regime_method,
+                                                                                     regime_decay,
+                                                                                     regime_min_obs,
+                                                                                     regime_target,
+                                                                                     regime_lohi_mult,
+                                                                                     min_val,
+                                                                                     centring,
+                                                                                     debias,
+                                                                                     holiday,
+                                                                                     cache)
     end
 end
 # The pair bound reads `Tuple{Number, Number}` for the reason that the keyword constructor of
@@ -1265,62 +1284,6 @@ function regime_statistic(target::PortfolioTarget, X::VecNum, C::MatNum,
     end
 
     return length(X) * r .^ 2 ./ v
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Returns the correlation of the separate path on a block of assets, each pair normalised by the
-weight it holds.
-
-The correlation state ``Q`` and the weight state ``W`` step only on the pairs of which both
-assets are valid, ``W`` on a unit product, so ``Q_{ij} / W_{ij}`` is the weighted mean of the
-standardised product over the common observations of the pair. The correlation divides it by the
-root of the two weighted means of the squares, each over the observations of its own asset. An
-asset that lists late, or that has a holiday, holds fewer observations than an asset that did
-not, so its pairs hold less weight than the product of the two diagonal weights. A normalisation of
-``Q`` alone divides by that product, and it shrinks the correlation towards zero. Where every
-pair shares one history, ``W`` is one scalar on every entry, and the two normalisations agree.
-
-The update keeps ``Q`` and ``W`` exactly symmetric, see [`update_var_cor!`](@ref). Each entry
-multiplies ``Q_{ij} / W_{ij}`` by the product of the two inverse roots, so the block is exactly
-symmetric, and the function does not symmetrise it.
-
-A matrix of pairs, each normalised by its own weight, need not be positive semidefinite. The
-function makes no repair: [`regime_adjusted_covariance`](@ref) restores the report with
-[`restore_psd!`](@ref), and the regime statistic reads the block as it is.
-
-An asset whose diagonal mean is not above `min_val` has no scale to normalise by, so its
-correlation with every other asset is zero. A floor at `min_val` in place of the zero divides an
-off-diagonal mean by a root near zero. Under HAC, or on pairs with uneven histories, that mean
-need not be near zero, and the clamp then reports a correlation of one.
-
-# Arguments
-
-  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
-  - `idx::AbstractVector{<:Integer}`: Index of the assets of the block.
-  - `min_val::Number`: The diagonal mean at or below which an asset has a zero correlation.
-
-# Returns
-
-  - `rho::MatNum`: The correlation block, with a unit diagonal.
-
-# Related
-
-  - [`RegimeAdjustedCovarianceState`](@ref)
-  - [`pair_weighted_block`](@ref)
-  - [`restore_psd!`](@ref)
-  - [`update_var_cor!`](@ref)
-  - [`bias_corrected_covariance`](@ref)
-"""
-function pair_weighted_correlation(cache::RegimeAdjustedCovarianceState,
-                                   idx::AbstractVector{<:Integer}, min_val::Number)
-    C = pair_weighted_block(cache.cor_state, cache.cor_weight, idx)
-    T = eltype(C)
-    d = LinearAlgebra.diag(C)
-    inv_d = ifelse.(d .> min_val, inv.(sqrt.(abs.(d))), zero(T))
-    rho = clamp.(C .* (inv_d .* transpose(inv_d)), -one(T), one(T))
-    rho[LinearAlgebra.diagind(rho)] .= one(T)
-    return rho
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
