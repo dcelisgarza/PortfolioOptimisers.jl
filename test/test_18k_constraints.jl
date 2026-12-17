@@ -1619,6 +1619,13 @@ end
         @test isapprox(alt.w, res.w; rtol = 1e-6, atol = 1e-9)
         @test JuMP.has_values(alt.model) && haskey(alt.model, :k_ceil)
     end
+    # Each method that skips the big-M rows takes a `BoundBigM` as it takes a number.
+    let wb = WeightBounds(; lb = [0.0], ub = [1.0])
+        for bgt in (1.0, BudgetMarketImpact(; w = [0.0]))
+            @test isnothing(pe.set_cost_budget_mip_constraints!(JuMP.Model(), bgt, wb,
+                                                                BoundBigM()))
+        end
+    end
     # A sub-group reads the bound of its largest group sum, and the bounds keep their type.
     wbs = WeightBounds(; lb = [-1 // 1, 0 // 1, 0 // 1], ub = [1 // 2, 1 // 4, 1 // 4])
     sps = pe.SubsetMIPSpace([1 1 0; 0 0 1], :s, 1)
@@ -2285,7 +2292,7 @@ end
     zm[:risk] = JuMP.@expression(zm, zx - 1)
     fmin, penalty = pe.relaxation_objective_floor(zm, slvm)
     @test penalty == false && fmin ≈ -1
-    pe.set_scale_ceiling_certificate!(zm, 10.0, fmin, penalty)
+    pe.set_scale_ceiling_certificate!(zm, 10.0, fmin, penalty, 1e-6)
     @test occursin("the least risk of the relaxation of the rows", zm[:k_cert])
     # A constant `k` writes the rows at once, so a model of one keeps no list.
     rk = optimise(MeanRisk(; r = r,

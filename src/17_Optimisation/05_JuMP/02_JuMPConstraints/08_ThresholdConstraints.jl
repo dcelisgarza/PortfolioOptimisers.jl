@@ -69,7 +69,7 @@ The held method and the long-short method with ten arguments take the big-M cons
 function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                     ind::HeldIndicators, wx, lt::Option{<:Threshold},
                                     lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool,
-                                    ::Option{<:Number}, ::WeightBounds)
+                                    ::Option{<:Num_BoundBigM}, ::WeightBounds)
     sc = get_constraint_scale(model)
     g = held(ind)
     il = findall(!, ind.sht)
