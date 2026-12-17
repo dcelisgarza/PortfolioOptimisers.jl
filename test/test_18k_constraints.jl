@@ -2077,11 +2077,15 @@ end
     m = JuMP.Model()
     pe.set_scale_ceiling_certificate!(m, 10.0, nothing)
     @test occursin("no solver", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 10.0, 0.0)
-    @test occursin("not positive", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 0.5, 1.0)
+    pe.set_scale_ceiling_certificate!(m, 10.0, (; fmin = 0.0, penalty = false))
+    @test occursin("the least risk of the relaxation", m[:k_cert])
+    @test occursin("is not positive", m[:k_cert]) && !occursin("Penalty", m[:k_cert])
+    pe.set_scale_ceiling_certificate!(m, 10.0, (; fmin = -0.5, penalty = true))
+    @test occursin("the least risk plus the Objective Penalty of the relaxation",
+                   m[:k_cert])
+    pe.set_scale_ceiling_certificate!(m, 0.5, (; fmin = 1.0, penalty = true))
     @test occursin("below one", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 2.0, 1.5)
+    pe.set_scale_ceiling_certificate!(m, 2.0, (; fmin = 1.5, penalty = false))
     @test m[:k_cert] == 3.0
     m = JuMP.Model()
     @test isnothing(pe.relaxation_risk_floor(m, slvm))
@@ -2201,7 +2205,19 @@ end
     @test occursin("not positive", res.retcode.res[:scale_ceiling][:reason])
     @test isnothing(pe.scale_ceiling_entry(res.retcode))
     @test value(ref.model[:obj_expr]) < value(res.model[:obj_expr])
-    @test pe.relaxation_objective_floor(res.model, slvm) < 0
+    flr = pe.relaxation_objective_floor(res.model, slvm)
+    @test flr.fmin < 0 && flr.penalty
+    @test occursin("the least risk plus the Objective Penalty", res.model[:k_cert])
+    # A least risk that is not positive is returned as the least risk, and the reason names it.
+    zm = JuMP.Model()
+    JuMP.@variable(zm, zk >= 0)
+    JuMP.@variable(zm, 0 <= zx <= 1)
+    zm[:k] = zk
+    zm[:risk] = JuMP.@expression(zm, zx - 1)
+    flr = pe.relaxation_objective_floor(zm, slvm)
+    @test flr.penalty == false && flr.fmin ≈ -1
+    pe.set_scale_ceiling_certificate!(zm, 10.0, flr)
+    @test occursin("the least risk of the relaxation of the rows", zm[:k_cert])
     # A constant `k` writes the rows at once, so a model of one keeps no list.
     rk = optimise(MeanRisk(; r = r,
                            opt = JuMPOptimiser(; pe = pr, slv = slvm, lcse = lcs,
@@ -2517,7 +2533,7 @@ end
     @test rc.res[:scale_ceiling][:objective] ≈ 7
     # The rows of the library raise the scales of the gates that they read (#2881): the
     # cost budget reads its gate with `max(up, un)`, the concentration rule with
-    # `max(|c - t|, c)`, and a threshold reads a long-short bit with the big-M constant.
+    # `max(|c - t|, c)`, and the pin of the decomposition reads a long-short bit with the big-M constant.
     mr(; kw...) = optimise(MeanRisk(; r = ConditionalValueatRisk(),
                                     opt = JuMPOptimiser(; pe = pr, slv = highs(1e-9),
                                                         kw...)))
@@ -2532,6 +2548,13 @@ end
                    ss = 10.0))
     @test all(==(1.0), sc[:ilb][1]) && all(==(10.0), sc[:ilb][2])
     @test all(==(1.0), sc[:isb][1]) && all(==(10.0), sc[:isb][2])
+    # A threshold reads a long-short bit with its value and the big-M constant, and a fixed
+    # fee reads its gate with the fee.
+    sc = scales(mr(; wb = WeightBounds(; lb = -1.0, ub = 1.0), lt = Threshold(; val = 0.05),
+                   ss = 10.0))
+    @test sc[:ilb] == (ones(8), fill(10.0, 8)) && all(iszero, sc[:isb][2])
+    sc = scales(mr(; fees = Fees(; fl = 2.0), card = 4))
+    @test all(==(2.0), sc[:ib][1])
     # A row on a binary is in the units of the model, so its scale is divided by `k`. A row
     # on a gate of `k` scales with `k` on both sides. The mock solve holds `w = [1, 0.5, 1]`
     # and `z = [1, 5e-5, 1]`, read here at `k = 2` with `w` as the gate of `z`.

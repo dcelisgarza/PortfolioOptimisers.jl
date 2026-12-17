@@ -311,7 +311,7 @@ function assert_no_waiting_big_m_rows(model::JuMP.Model)::Nothing
     return nothing
 end
 """
-    set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, rmin)
+    set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, floor)
 
 Register the floor ``\\bar{k} F_{\\min}`` of the objective of each book that the ceiling ``\\bar{k}`` of ``k`` cuts, for [`scale_ceiling_certificate!`](@ref).
 
@@ -323,7 +323,7 @@ The return form minimises that objective. A solve whose objective is at or below
 
   - $(arg_dict[:model])
   - `k`: The ceiling ``\\bar{k}``.
-  - `rmin`: The least value ``F_{\\min}`` of [`relaxation_objective_floor`](@ref), or `nothing`.
+  - `floor`: The result of [`relaxation_objective_floor`](@ref), `nothing` or `(; fmin, penalty)`. The reason names the quantity that `penalty` says `fmin` is, the least risk or the least risk plus the Objective Penalty.
 
 # Returns
 
@@ -339,13 +339,16 @@ function set_scale_ceiling_certificate!(model::JuMP.Model, ::Number, ::Nothing)
                 "no solver solved the relaxation that gives the floor of the objective")
     return nothing
 end
-function set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, rmin::Number)
-    cert = if rmin <= zero(rmin)
-        "the least objective of the relaxation of the rows, $(rmin), is not positive"
+function set_scale_ceiling_certificate!(model::JuMP.Model, k::Number,
+                                        floor::NamedTuple{(:fmin, :penalty)})
+    (; fmin, penalty) = floor
+    cert = if fmin <= zero(fmin)
+        what = penalty ? "the least risk plus the Objective Penalty" : "the least risk"
+        "$(what) of the relaxation of the rows, $(fmin), is not positive"
     elseif k < one(k)
         "the ceiling of the scale `k`, $(k), is below one"
     else
-        k * rmin
+        k * fmin
     end
     shared_set!(model, :k_cert, cert)
     return nothing

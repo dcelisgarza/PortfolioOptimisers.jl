@@ -1428,13 +1428,13 @@ function relaxation_risk_floor(model::JuMP.Model, slv::Slv_VecSlv)
     return relaxation_least_value(rlx, slv, JuMP.value(v -> rmap[v], get_risk(model)))
 end
 """
-    relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv) -> Option{<:Number}
+    relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv) -> Option{<:NamedTuple}
 
 Return the least value ``F_{\\min}`` of the risk plus the Objective Penalty of a book of the relaxation of the rows of `model`, at ``k = 1``.
 
 [`scale_ceiling`](@ref) of a [`MaximumRatio`](@ref) in the return form reads it when the ceiling is an estimate. [`set_scale_ceiling_certificate!`](@ref) then registers ``\\bar{k} F_{\\min}``, the floor of the objective of a book that the ceiling cuts. The return form minimises `obj_expr`, the risk plus the penalty `op`. A custom term can be a reward, a negative term, so the least risk alone is no floor of the objective.
 
-The function solves the relaxation of [`relaxation_risk_floor`](@ref) twice on one copy. It first minimises the risk. A least risk that is not positive, or that no solver gave, is returned as it is, and then no certificate registers. A model with no penalty returns the least risk. Otherwise the function minimises the risk plus the penalty, and returns that value.
+The function solves the relaxation of [`relaxation_risk_floor`](@ref) twice on one copy. It first minimises the risk. A least risk that is not positive, or that no solver gave, is returned as it is with `penalty = false`, and then no certificate registers. A model with no penalty returns the least risk with `penalty = false` too. Otherwise the function minimises the risk plus the penalty, and returns that value.
 
 # Mathematical definition
 
@@ -1465,7 +1465,7 @@ A book that the ceiling cuts has ``k > \\bar{k} \\geq 1``, and its objective in 
 
 # Returns
 
-  - `fmin::Option{<:Number}`: The least value, the least risk when it is not positive or the model holds no penalty, or `nothing`.
+  - `floor::Option{<:NamedTuple}`: `nothing` when no solver gave a least value. Otherwise `(; fmin, penalty)`, where `fmin` is the least value and `penalty` says which quantity it is. `penalty = false` means ``\\min R``, the least risk, which the function returns when it is not positive or the model holds no penalty. `penalty = true` means ``F_{\\min}``, the least risk plus the Objective Penalty.
 
 # Related
 
@@ -1481,11 +1481,15 @@ function relaxation_objective_floor(model::JuMP.Model, slv::Slv_VecSlv)
     JuMP.fix(rmap[get_k(model)], 1; force = true)
     risk = JuMP.value(v -> rmap[v], get_risk(model))
     rmin = relaxation_least_value(rlx, slv, risk)
-    if isnothing(rmin) || rmin <= zero(rmin) || !shared_has(model, :op)
-        return rmin
+    if isnothing(rmin)
+        return nothing
+    end
+    if rmin <= zero(rmin) || !shared_has(model, :op)
+        return (; fmin = rmin, penalty = false)
     end
     op = JuMP.value(v -> rmap[v], shared_get(model, :op))
-    return relaxation_least_value(rlx, slv, risk + op)
+    fmin = relaxation_least_value(rlx, slv, risk + op)
+    return isnothing(fmin) ? nothing : (; fmin, penalty = true)
 end
 """
     relaxation_least_value(rlx::JuMP.Model, slv::Slv_VecSlv, expr) -> Option{<:Number}

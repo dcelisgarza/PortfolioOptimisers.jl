@@ -386,7 +386,7 @@ A threshold and the pin of the decomposition read the binary of a gate of ``k`` 
   - `key::Symbol`: The Model State key of the gates.
   - `z::Vector{JuMP.VariableRef}`: The binaries.
   - `g::Vector{JuMP.VariableRef}`: The gates. A binary that ``k`` does not scale is its own gate. Every binary is its own gate when ``k`` is a number. The sign bits of [`SignIndicators`](@ref) and the binaries of a mixed-integer [`ValueatRisk`](@ref) or [`DrawdownatRisk`](@ref) are their own gates too.
-  - `sg::Vector{Float64}`: The scale of each gate, the largest coefficient of a row on the gate. Both sides of such a row scale with ``k``, so the coefficient is in the units of the reported weights.
+  - `sg::Vector{Float64}`: The scale of each gate, the largest coefficient of a row on the gate. For a gate of ``k``, both sides of such a row scale with ``k``, so the coefficient is in the units of the reported weights. For a binary that is its own gate, the rows read it in the units of the model, and [`gate_leak`](@ref) divides the scale by ``k``.
   - `sz::Vector{Float64}`: The scale of each binary, the largest coefficient of a row on the binary itself, in the units of the model. [`gate_leak`](@ref) divides it by ``k``.
 
 # Related

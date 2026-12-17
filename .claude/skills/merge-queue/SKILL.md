@@ -131,7 +131,7 @@ AskUserQuestion during the run. When the maintainer asks:
 2. Ask each open row with the code before and after, and the cases that each option makes work or
    breaks. Order the options from your highest preference to your lowest. The first option is your
    recommendation: end its label with `(Recommended)`, and give the reason in one line. Name the
-   option built, and say why when it is not the first (§ 5, *Amendment (2026-12-16)*). For each
+   option built, and say why when it is not the first (ADR 0254, *Amendment (2026-12-16, the order of the options)*). For each
    option, give one line for each axis that it changes, each with a short example: correctness
    first (an input and its result), then architecture, maintenance, testability, performance,
    ergonomics and Julia idiom (a call, a field, or a measured time or size). Correctness is
