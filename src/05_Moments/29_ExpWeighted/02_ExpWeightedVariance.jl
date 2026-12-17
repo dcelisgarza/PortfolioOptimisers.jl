@@ -17,12 +17,13 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedVariance(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Integer = round(Int, max(1, decay_half_life(decay)), RoundNearestTiesUp),
+        rounding::RoundingMode = RoundNearestTiesUp,
+        min_obs::Integer = round(Int, max(1, decay_half_life(decay)), rounding),
         centring::AbstractCentring = EstimatedCentring(),
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ExpWeightedVariance
 
-Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, rounded to the nearest integer with an exact half rounding up, and at least one.
+Keywords correspond to the struct's fields, except `rounding`, which is a keyword and not a field. The default `min_obs` is the half-life of `decay`, rounded to an integer by `rounding`, and at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` does not read `rounding`.
 
 ## Validation
 
@@ -124,8 +125,9 @@ julia> pe.ve.window
     end
 end
 function ExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
+                             rounding::RoundingMode = RoundNearestTiesUp,
                              min_obs::Integer = round(Int, max(1, decay_half_life(decay)),
-                                                      RoundNearestTiesUp),
+                                                      rounding),
                              centring::AbstractCentring = EstimatedCentring(),
                              cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedVariance
     return ExpWeightedVariance(decay, min_obs, centring, cache)

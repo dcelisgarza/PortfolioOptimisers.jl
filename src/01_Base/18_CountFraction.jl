@@ -258,7 +258,7 @@ julia> PortfolioOptimisers.fraction_floor(0.5, 7)
 
   - [`FractionOf`](@ref)
   - [`fraction_ceil`](@ref)
-  - [`fraction_nearest`](@ref)
+  - [`fraction_round`](@ref)
   - [`split_count`](@ref)
   - [`neighbour_count`](@ref)
   - [`rule_tail_count`](@ref)
@@ -306,7 +306,7 @@ julia> PortfolioOptimisers.fraction_ceil(0.5, 7)
 
   - [`FractionOf`](@ref)
   - [`fraction_floor`](@ref)
-  - [`fraction_nearest`](@ref)
+  - [`fraction_round`](@ref)
   - [`ep_sbar`](@ref)
   - [`lower_tail_dependence`](@ref)
   - [`HillTailDecay`](@ref)
@@ -319,34 +319,49 @@ function fraction_ceil(f::Number, n::Real)::Int
     return n > 0 && c * one(f) / n < f ? c + 1 : c
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    fraction_round(f::Number, n::Real, r::RoundingMode{:Nearest})
+    fraction_round(f::Number, n::Real, r::Union{RoundingMode{:NearestTiesUp}, RoundingMode{:NearestTiesAway}})
+    fraction_round(f::Number, n::Real, r::Union{RoundingMode{:Down}, RoundingMode{:ToZero}})
+    fraction_round(f::Number, n::Real, r::Union{RoundingMode{:Up}, RoundingMode{:FromZero}})
 
-Returns the number of members of a set of size `n` that is nearest to the fraction `f`, and an exact half rounds up.
+Returns the number of members of a set of size `n` that the fraction `f` gives, rounded by the mode `r`.
 
-Julia's default `RoundNearest` sends an exact half to the even integer, so `round(Int, 0.5 * 5)` is `2`. A product can also land just below a half: the product of `0.575` and `100` is `57.49999999999999`. This function counts the half members with [`fraction_floor`](@ref), which is exact, and so finds the half that the product rounds away.
+The result is `round(Int, f * n, r)` computed exactly. A plain `round(Int, f * n, r)` reads the product, which can land on the wrong side of a whole number or of a half: the product of `0.575` and `100` is `57.49999999999999`, so `round(Int, 0.575 * 100, RoundNearestTiesUp)` is `57` and not `58`. This function counts the members with [`fraction_floor`](@ref) and [`fraction_ceil`](@ref), which compare the share of a count with the fraction, so it finds the whole number or the half that the product misses.
+
+A fraction of a set and the size of the set are not negative, so `f n >= 0`. Over that domain, `RoundToZero` is `RoundDown`, `RoundFromZero` is `RoundUp`, and `RoundNearestTiesAway` is `RoundNearestTiesUp`. Each mode that `round(Int, x, r)` takes has a method.
 
 # Algorithm
 
- 1. Take `h = fraction_floor(f, 2n)`, the number of half members.
- 2. Return `(h + 1) ÷ 2`.
+ 1. For `RoundDown` or `RoundToZero`, return [`fraction_floor`](@ref)`(f, n)`.
+ 2. For `RoundUp` or `RoundFromZero`, return [`fraction_ceil`](@ref)`(f, n)`.
+ 3. For a nearest mode, take `h = fraction_floor(f, 2n)`, the number of half members.
+ 4. For `RoundNearestTiesUp` or `RoundNearestTiesAway`, return `(h + 1) ÷ 2`.
+ 5. For `RoundNearest`, when `h` is odd and `fraction_ceil(f, 2n) == h`, `f n` is the exact half `h / 2`, so return the even one of `(h - 1) / 2` and `(h + 1) / 2`. Otherwise, return `(h + 1) ÷ 2`.
 
 # Arguments
 
   - `f`: The fraction of the set, such as the `val` of a [`FractionOf`](@ref).
   - `n`: The size of the set, `n >= 0`.
+  - `r`: The `RoundingMode`.
 
 # Returns
 
-  - `c::Int`: The number of members nearest to `f n`, with an exact half rounded up.
+  - `c::Int`: The number of members, `f n` rounded by `r`.
 
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.fraction_nearest(0.5, 5)
+julia> PortfolioOptimisers.fraction_round(0.5, 5, RoundNearestTiesUp)
 3
 
-julia> PortfolioOptimisers.fraction_nearest(0.575, 100)
+julia> PortfolioOptimisers.fraction_round(0.5, 5, RoundNearest)
+2
+
+julia> PortfolioOptimisers.fraction_round(0.575, 100, RoundNearestTiesUp)
 58
+
+julia> PortfolioOptimisers.fraction_round(0.5, 5, RoundDown)
+2
 ```
 
 # Related
@@ -356,8 +371,28 @@ julia> PortfolioOptimisers.fraction_nearest(0.575, 100)
   - [`fraction_ceil`](@ref)
   - [`rule_tail_count`](@ref)
 """
-function fraction_nearest(f::Number, n::Real)::Int
+function fraction_round(f::Number, n::Real, ::RoundingMode{:Nearest})::Int
+    h = fraction_floor(f, 2 * n)
+    # An odd count of halves that is also the ceiling is an exact half, and it goes to the
+    # even neighbour.
+    if isodd(h) && fraction_ceil(f, 2 * n) == h
+        m = div(h, 2)
+        return m + isodd(m)
+    end
+    return div(h + 1, 2)
+end
+function fraction_round(f::Number, n::Real,
+                        ::Union{RoundingMode{:NearestTiesUp},
+                                RoundingMode{:NearestTiesAway}})::Int
     return div(fraction_floor(f, 2 * n) + 1, 2)
+end
+function fraction_round(f::Number, n::Real,
+                        ::Union{RoundingMode{:Down}, RoundingMode{:ToZero}})::Int
+    return fraction_floor(f, n)
+end
+function fraction_round(f::Number, n::Real,
+                        ::Union{RoundingMode{:Up}, RoundingMode{:FromZero}})::Int
+    return fraction_ceil(f, n)
 end
 """
     cardinality_cap(x::Option{<:Union{UnresolvedValue, Integer, VecInt}})

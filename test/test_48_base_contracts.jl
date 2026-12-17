@@ -779,11 +779,35 @@ end
     @test pe.fraction_ceil(0.5, 7) == 4
     # Issue #2876: the nearest count sends an exact half up, and finds a half that the product
     # rounds away (`0.575 * 100 == 57.49999999999999`).
-    @test pe.fraction_nearest(0.5, 5) == 3
-    @test pe.fraction_nearest(0.3, 5) == 2
-    @test pe.fraction_nearest(0.575, 100) == 58
-    @test pe.fraction_nearest(0.5, 0) == 0
-    @test pe.fraction_nearest(1 // 2, 7) == 4
+    @test pe.fraction_round(0.5, 5, RoundNearestTiesUp) == 3
+    @test pe.fraction_round(0.3, 5, RoundNearestTiesUp) == 2
+    @test pe.fraction_round(0.575, 100, RoundNearestTiesUp) == 58
+    @test round(Int, 0.575 * 100, RoundNearestTiesUp) == 57
+    @test pe.fraction_round(0.5, 0, RoundNearestTiesUp) == 0
+    @test pe.fraction_round(1 // 2, 7, RoundNearestTiesUp) == 4
+    # Each mode against the exact rational answer: every `k / d` with `d <= 40`, of every set
+    # of `n <= 60` members, as a `Float64` and as a `Rational`. A fraction of a set and its
+    # size are not negative, so `RoundToZero` is the floor and `RoundFromZero` the ceiling.
+    exact = Dict(RoundNearest => x -> round(Int, x, RoundNearest),
+                 RoundNearestTiesUp => x -> round(Int, x, RoundNearestTiesUp),
+                 RoundNearestTiesAway => x -> round(Int, x, RoundNearestTiesAway),
+                 RoundDown => x -> floor(Int, x), RoundToZero => x -> floor(Int, x),
+                 RoundUp => x -> ceil(Int, x), RoundFromZero => x -> ceil(Int, x))
+    bad = Tuple{Any, Int, Int, Int}[]
+    for (r, ref) in exact, d in 1:40, k in 0:d, n in 0:60
+        want = ref(k * n // d)
+        pe.fraction_round(k / d, n, r) == want || push!(bad, (r, k, d, n))
+        pe.fraction_round(k // d, n, r) == want || push!(bad, (r, k, d, n))
+    end
+    @test isempty(bad)
+    # A half of a set of halves: the pairs of `l1_active_pairs` round `f N / 2`.
+    @test all(n -> pe.fraction_round(0.5, n / 2, RoundNearestTiesUp) ==
+                   round(Int, n // 4, RoundNearestTiesUp), 0:60)
+    @test pe.fraction_round(0.5, 5, RoundNearest) == 2
+    @test pe.fraction_round(0.5, 7, RoundNearest) == 4
+    @test pe.fraction_round(0.5, 5, RoundDown) == 2
+    @test pe.fraction_round(0.5, 5, RoundUp) == 3
+    @test @inferred(pe.fraction_round(0.575, 100, RoundNearest)) == 58
     @test pe.fraction_ceil(nextfloat(0.0), 100) == 1
     @test pe.fraction_ceil(0.5, 0) == 0
     # An empty set gives zero in each numeric type: a `Rational` raises on `0 // 0`.

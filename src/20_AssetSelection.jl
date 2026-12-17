@@ -241,7 +241,7 @@ Convert one tail of a [`RankRule`](@ref) to the number of assets that it takes f
 
  1. Return `nothing` for a tail of `nothing`.
  2. Return `tail.val` for a [`CountOf`](@ref).
- 3. For a [`FractionOf`](@ref), return [`fraction_nearest`](@ref)`(tail.val, n)`, the number of assets nearest to the fraction. An exact half rounds up, and the exact floor finds a half that the product rounds away: the product of `0.575` and `100` is `57.49999999999999`.
+ 3. For a [`FractionOf`](@ref), return [`fraction_round`](@ref)`(tail.val, n, RoundNearestTiesUp)`, the number of assets nearest to the fraction. An exact half rounds up, and the exact floor finds a half that the product rounds away: the product of `0.575` and `100` is `57.49999999999999`.
 
 # Arguments
 
@@ -268,7 +268,7 @@ julia> PortfolioOptimisers.rule_tail_count(CountOf(50), 30)
   - [`rule_keep`](@ref)
   - [`tail_mask`](@ref)
   - [`fraction_floor`](@ref)
-  - [`fraction_nearest`](@ref)
+  - [`fraction_round`](@ref)
 """
 function rule_tail_count(::Nothing, ::Integer)
     return nothing
@@ -277,7 +277,7 @@ function rule_tail_count(tail::CountOf, ::Integer)
     return tail.val
 end
 function rule_tail_count(tail::FractionOf, n::Integer)
-    return fraction_nearest(tail.val, n)
+    return fraction_round(tail.val, n, RoundNearestTiesUp)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

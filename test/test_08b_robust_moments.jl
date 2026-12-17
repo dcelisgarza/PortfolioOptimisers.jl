@@ -2620,6 +2620,11 @@ end
 # A decay that implements no `regenerate_decay` of its own. It reaches the fallback that the
 # `GerberIQDecayEstimator` interface documents for an extension author.
 struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
+# A delay estimator that rounds half the rows by the mode of the decay (#2876).
+struct HalfDelay2876 <: PO.GerberIQEpsilonEstimator end
+function PO.gerber_iq_eps(::HalfDelay2876, X::AbstractMatrix, r::RoundingMode)
+    return round(Int, size(X, 1) / 2 - 0.5, r)
+end
 
 @testset "GerberIQCovariance" begin
     rng = StableRNG(987654321)
@@ -2744,7 +2749,18 @@ struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
         # abstract type, which reads both parameters off `X` with the source's own defaults.
         dfb = PO.regenerate_decay(UnresolvedDecay(), X)
         @test dfb isa ExpGerberIQDecay
-        @test dfb.e == PO.gerber_iq_eps(nothing, X)
+        @test dfb.e == PO.gerber_iq_eps(nothing, X, RoundNearestTiesUp)
+        @test dfb.rounding === RoundNearestTiesUp
+
+        # The `rounding` field rounds the default delay alone, and the resolved decay keeps it.
+        @test ExpGerberIQDecay().rounding === RoundNearestTiesUp
+        X64 = ones(6, 4)
+        @test PO.regenerate_decay(ExpGerberIQDecay(), X64).e == 5
+        ddn = PO.regenerate_decay(ExpGerberIQDecay(; rounding = RoundDown), X64)
+        @test ddn.e == 4 && ddn.rounding === RoundDown
+        @test PO.regenerate_decay(ExpGerberIQDecay(; rounding = RoundNearest), X64).e == 4
+        @test PO.regenerate_decay(ExpGerberIQDecay(; e = 2.0, rounding = RoundDown), X64).e ==
+              2.0
         @test dfb.y == PO.gerber_iq_gamma(nothing, X)
     end
 
@@ -2753,13 +2769,25 @@ struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
         # A number passes through, a function is called on `X`, and `nothing` takes the
         # source's own default. The three routes reach the same number when they are asked
         # for it.
-        @test PO.gerber_iq_eps(3.0, X) == 3.0
-        @test PO.gerber_iq_eps(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X) ==
-              PO.gerber_iq_eps(nothing, X) ==
+        @test PO.gerber_iq_eps(3.0, X, RoundNearestTiesUp) == 3.0
+        @test PO.gerber_iq_eps(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X,
+                               RoundNearestTiesUp) ==
+              PO.gerber_iq_eps(nothing, X, RoundNearestTiesUp) ==
               round(Int, T - T / N)
         # Issue #2876: an exact half rounds up. `T = 6, N = 4` gives `4.5`.
-        @test PO.gerber_iq_eps(nothing, ones(6, 4)) == 5
-        @test PO.gerber_iq_eps(nothing, ones(10, 4)) == 8
+        @test PO.gerber_iq_eps(nothing, ones(6, 4), RoundNearestTiesUp) == 5
+        @test PO.gerber_iq_eps(nothing, ones(10, 4), RoundNearestTiesUp) == 8
+        @test PO.gerber_iq_eps(nothing, ones(6, 4), RoundDown) == 4
+        @test PO.gerber_iq_eps(nothing, ones(10, 4), RoundNearest) == 8
+        # A stated delay and a rule ignore the rounding.
+        @test PO.gerber_iq_eps(3.5, X, RoundDown) == 3.5
+        @test PO.gerber_iq_eps(x -> 2.5, X, RoundDown) == 2.5
+        @test @inferred(PO.gerber_iq_eps(nothing, X, RoundDown)) == floor(Int, T - T / N)
+        # A delay estimator receives the mode of the decay.
+        @test PO.regenerate_decay(ExpGerberIQDecay(; e = HalfDelay2876(),
+                                                   rounding = RoundDown), ones(6, 4)).e == 2
+        @test PO.regenerate_decay(ExpGerberIQDecay(; e = HalfDelay2876()), ones(6, 4)).e ==
+              3
         @test PO.gerber_iq_gamma(0.1, X) == 0.1
         @test PO.gerber_iq_gamma(x -> log(2) / size(x, 2), X) ==
               PO.gerber_iq_gamma(nothing, X) ==

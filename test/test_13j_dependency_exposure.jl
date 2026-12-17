@@ -289,6 +289,12 @@ dep_parts(res) = Matrix(DataFrame(res)[:, [:weight, :direct, :indirect]])
     # Issue #2876: a quantile of hops at an exact half rounds up. The median of 2 and 3 is 2.5.
     @test PO.resolve_separation(HopCount(; n = FractionOf(0.5)), ShortestHops(),
                                 reshape([2, 3], 2, 1), [true]) == HopCount(3)
+    @test PO.resolve_separation(HopCount(; n = FractionOf(0.5), rounding = RoundDown),
+                                ShortestHops(), reshape([2, 3], 2, 1), [true]) ==
+          HopCount(2, RoundDown)
+    @test PO.resolve_separation(HopCount(; n = FractionOf(0.5), rounding = RoundNearest),
+                                ShortestHops(), reshape([2, 3], 2, 1), [true]).n.val == 2
+    @test HopCount().rounding === RoundNearestTiesUp
 end
 
 @testset "the walk shares, and the contributions" begin

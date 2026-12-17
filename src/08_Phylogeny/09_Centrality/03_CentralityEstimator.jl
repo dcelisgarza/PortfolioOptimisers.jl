@@ -88,8 +88,9 @@ CentralityEstimator
         │         │     args ┼ Tuple{}: ()
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │     sep ┼ HopCount
-        │         │   n ┼ CountOf
-        │         │     │   val ┴ Int64: 1
+        │         │          n ┼ CountOf
+        │         │            │   val ┴ Int64: 1
+        │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
         │   x_src ┴ nothing
      ct ┼ DegreeCentrality
         │     kind ┼ Int64: 0

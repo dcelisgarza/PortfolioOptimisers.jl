@@ -579,14 +579,15 @@ $(DocStringExtensions.FIELDS)
     RegimeAdjustedExpWeightedCovariance(;
         decay::Number                                         = exp2(-inv(40.0)),
         cor_decay::Option{<:Number}                           = nothing,
-        min_obs::Integer                                      = round(Int, max(1, decay_half_life(decay), isnothing(cor_decay) ? 1 : decay_half_life(cor_decay, :cor_decay)), RoundNearestTiesUp),
+        rounding::RoundingMode                                = RoundNearestTiesUp,
+        min_obs::Integer                                      = round(Int, max(1, decay_half_life(decay), isnothing(cor_decay) ? 1 : decay_half_life(cor_decay, :cor_decay)), rounding),
         hac_lags::Option{<:Integer}                           = nothing,
         hac_floor::Option{<:AbstractHacFloor}                 = nothing,
         hac_vol_before::AbstractHacVolatilityTiming           = VolatilityBeforeUpdate(),
         cor_vol::Option{<:AbstractCorrelationVolatility}      = BiasCorrectedVolatility(),
         regime_method::Option{<:RegimeAdjustedMethod}         = FirstMomentRegimeAdjusted(),
         regime_decay::Number                                  = exp2(-2 / decay_half_life(decay)),
-        regime_min_obs::Integer                               = round(Int, max(1, decay_half_life(decay) / 2), RoundNearestTiesUp),
+        regime_min_obs::Integer                               = round(Int, max(1, decay_half_life(decay) / 2), rounding),
         regime_target::RegimeAdjustedTarget                   = PortfolioTarget(),
         regime_lohi_mult::Option{<:Tuple{Number, Number}}     = (0.7, 1.6),
         min_val::Number                                       = 1e-12,
@@ -595,8 +596,8 @@ $(DocStringExtensions.FIELDS)
         cache::Option{<:AbstractPartialFitState}              = nothing
     ) -> RegimeAdjustedExpWeightedCovariance
 
-Keywords correspond to the struct's fields. Where `cor_decay` is not `nothing`, the default
-`min_obs` reads the slower of the two decays. The default `min_obs` is that half-life, and the default `regime_min_obs` is half of the half-life of `decay`. Each rounds to the nearest integer, and is at least one. An exact half rounds up.
+Keywords correspond to the struct's fields, except `rounding`, which is a keyword and not a field. Where `cor_decay` is not `nothing`, the default
+`min_obs` reads the slower of the two decays. The default `min_obs` is that half-life, and the default `regime_min_obs` is half of the half-life of `decay`. Each rounds to an integer by `rounding`, and is at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` or `regime_min_obs` does not read `rounding`.
 
 ## Validation
 
@@ -756,6 +757,7 @@ end
 # `RegimeAdjustedExpWeightedVariance` states.
 function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              cor_decay::Option{<:Number} = nothing,
+                                             rounding::RoundingMode = RoundNearestTiesUp,
                                              min_obs::Integer = round(Int,
                                                                       max(1,
                                                                           decay_half_life(decay),
@@ -764,8 +766,7 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                                                           else
                                                                               decay_half_life(cor_decay,
                                                                                               :cor_decay)
-                                                                          end),
-                                                                      RoundNearestTiesUp),
+                                                                          end), rounding),
                                              hac_lags::Option{<:Integer} = nothing,
                                              hac_floor::Option{<:AbstractHacFloor} = nothing,
                                              hac_vol_before::AbstractHacVolatilityTiming = VolatilityBeforeUpdate(),
@@ -777,7 +778,7 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                                                              max(1,
                                                                                  decay_half_life(decay) /
                                                                                  2),
-                                                                             RoundNearestTiesUp),
+                                                                             rounding),
                                              regime_target::RegimeAdjustedTarget = PortfolioTarget(),
                                              regime_lohi_mult::Option{<:Tuple{Number,
                                                                               Number}} = (0.7,

@@ -140,12 +140,13 @@ To add a delay estimator, subtype `GerberIQEpsilonEstimator` and implement this 
 
 ## `gerber_iq_eps`
 
-  - `gerber_iq_eps(e::MyGerberIQEps, X::MatNum) -> Number`: The delay, in periods, computed from `X`. A subtype that implements no method raises an `ArgumentError` that names the subtype.
+  - `gerber_iq_eps(e::MyGerberIQEps, X::MatNum, rounding::RoundingMode) -> Number`: The delay, in periods, computed from `X`. A subtype that implements no method raises an `ArgumentError` that names the subtype.
 
 ### Arguments
 
   - `e`: The instance of the subtype.
   - `X`: Returns matrix, `observations × assets`.
+  - `rounding`: The `rounding` field of the [`ExpGerberIQDecay`](@ref). A subtype that rounds its delay to a whole number of periods can round by it, and a subtype that does not round ignores it.
 
 ### Returns
 
@@ -183,12 +184,14 @@ Each arm is one way to give the delay. A `Number` is the delay. A `Function` com
 """
 const GerberIQEps = Union{Number, Function, GerberIQEpsilonEstimator}
 """
-    gerber_iq_eps(e::Number, ::MatNum) -> Number
-    gerber_iq_eps(e::Function, X::MatNum) -> Number
-    gerber_iq_eps(e::Nothing, X::MatNum) -> Number
-    gerber_iq_eps(e::GerberIQEpsilonEstimator, X::MatNum)
+    gerber_iq_eps(e::Number, ::MatNum, ::RoundingMode) -> Number
+    gerber_iq_eps(e::Function, X::MatNum, ::RoundingMode) -> Number
+    gerber_iq_eps(e::Nothing, X::MatNum, rounding::RoundingMode) -> Int
+    gerber_iq_eps(e::GerberIQEpsilonEstimator, X::MatNum, ::RoundingMode)
 
 Returns the delay `e` of the Gerber IQ decay. A rule in `e` computes the delay from `X`.
+
+`rounding` is the `rounding` field of the [`ExpGerberIQDecay`](@ref). The default formula of `e = nothing` rounds by it. A stated number and a function do not read it. A [`GerberIQEpsilonEstimator`](@ref) receives it, and can round its delay by it.
 
 # Mathematical definition
 
@@ -206,7 +209,7 @@ Where:
   - $(math_dict[:T])
   - $(math_dict[:N])
 
-``\\mathrm{round}`` rounds an exact half up.
+``\\mathrm{round}`` rounds by `rounding`. The default of [`ExpGerberIQDecay`](@ref), `RoundNearestTiesUp`, gives the nearest integer, and an exact half rounds up.
 
 The decay discounts an observation only when its index satisfies ``k < T - \\varepsilon``. So this default discounts about the oldest ``T/N`` observations, and the other observations keep their full weight. The formula is the library's, not the formula of the source. The source states only that the delay is a whole number of periods, no larger than the lookback duration. It leaves the value to expert judgement or to an outer optimisation. Table 2 of [gerber2025squeezing](@cite) sets the delay to zero in the study of the source.
 
@@ -214,7 +217,7 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
 
  1. Return the number unchanged when `e` is a `Number`.
  2. Call `e(X)` when `e` is a `Function`, and return its result.
- 3. Read `T` and `N` from `size(X)` when `e` is `nothing`, and return `round(Int, T - T / N)`, with an exact half rounded up.
+ 3. Read `T` and `N` from `size(X)` when `e` is `nothing`, and return `round(Int, T - T / N, rounding)`.
  4. Throw an `ArgumentError` for a [`GerberIQEpsilonEstimator`](@ref) that implements no method of its own.
 
 # Arguments
@@ -222,9 +225,10 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
   - `e`: The delay, or the rule that computes it.
       + `::Number`: The method returns the number unchanged.
       + `::Function`: A function that takes the data matrix `X` and returns a `Number`.
-      + `::Nothing`: The default. It returns `round(Int, T - T / N)`, with an exact half rounded up, where `T` is the number of rows of `X` and `N` the number of columns.
+      + `::Nothing`: The default. It returns `round(Int, T - T / N, rounding)`, where `T` is the number of rows of `X` and `N` the number of columns.
       + `::GerberIQEpsilonEstimator`: The fallback of the family, for a subtype that implements no method of its own. It always throws.
   - $(arg_dict[:X])
+  - $(arg_dict[:rounding]) The method of `e = nothing` and a [`GerberIQEpsilonEstimator`](@ref) read it.
 
 # Validation
 
@@ -246,18 +250,18 @@ The decay discounts an observation only when its index satisfies ``k < T - \\var
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.2, Equation 5.
 """
-function gerber_iq_eps(e::Number, ::MatNum)
+function gerber_iq_eps(e::Number, ::MatNum, ::RoundingMode)
     return e
 end
-function gerber_iq_eps(e::Function, X::MatNum)
+function gerber_iq_eps(e::Function, X::MatNum, ::RoundingMode)
     return e(X)
 end
-function gerber_iq_eps(::Nothing, X::MatNum)
+function gerber_iq_eps(::Nothing, X::MatNum, rounding::RoundingMode)
     T, N = size(X)
-    return round(Int, T - T / N, RoundNearestTiesUp)
+    return round(Int, T - T / N, rounding)
 end
-function gerber_iq_eps(e::GerberIQEpsilonEstimator, ::MatNum)
-    return throw(ArgumentError("$(typeof(e)) subtypes GerberIQEpsilonEstimator but does not implement gerber_iq_eps. Extension authors: a delay estimator must implement gerber_iq_eps(e, X) -> Number, the delay in periods computed from the returns matrix X."))
+function gerber_iq_eps(e::GerberIQEpsilonEstimator, ::MatNum, ::RoundingMode)
+    return throw(ArgumentError("$(typeof(e)) subtypes GerberIQEpsilonEstimator but does not implement gerber_iq_eps. Extension authors: a delay estimator must implement gerber_iq_eps(e, X, rounding) -> Number, the delay in periods computed from the returns matrix X, where rounding is the RoundingMode of the decay."))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -690,10 +694,11 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ExpGerberIQDecay(e::Option{<:GerberIQEps} = nothing,
-                     y::Option{<:GerberIQGamma} = nothing)
+    ExpGerberIQDecay(; e::Option{<:GerberIQEps} = nothing,
+                     y::Option{<:GerberIQGamma} = nothing,
+                     rounding::RoundingMode = RoundNearestTiesUp)
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. `rounding` rounds the default delay of `e = nothing`, and a [`GerberIQEpsilonEstimator`](@ref) in `e` receives it. A stated number and a function do not read it.
 
 ## Validation
 
@@ -742,8 +747,9 @@ Where:
 ```jldoctest
 julia> ExpGerberIQDecay()
 ExpGerberIQDecay
-  e ┼ nothing
-  y ┴ nothing
+         e ┼ nothing
+         y ┼ nothing
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 ```
 
 # Related
@@ -765,19 +771,25 @@ ExpGerberIQDecay
     Decay rate. The decay discounts a co-movement at this rate for each period of age after `e`. The source names it ``\\gamma``.
     """
     y
-    function ExpGerberIQDecay(e::Option{<:GerberIQEps}, y::Option{<:GerberIQGamma})
+    """
+    $(field_dict[:rounding]) [`gerber_iq_eps`](@ref) passes it to the default delay of `e = nothing` and to a [`GerberIQEpsilonEstimator`](@ref) in `e`.
+    """
+    rounding
+    function ExpGerberIQDecay(e::Option{<:GerberIQEps}, y::Option{<:GerberIQGamma},
+                              rounding::RoundingMode)
         if isa(e, Number)
             assert_nonempty_nonneg_finite_val(e, :e)
         end
         if isa(y, Number)
             assert_nonempty_nonneg_finite_val(y, :y)
         end
-        return new{typeof(e), typeof(y)}(e, y)
+        return new{typeof(e), typeof(y), typeof(rounding)}(e, y, rounding)
     end
 end
 function ExpGerberIQDecay(; e::Option{<:GerberIQEps} = nothing,
-                          y::Option{<:GerberIQGamma} = nothing)::ExpGerberIQDecay
-    return ExpGerberIQDecay(e, y)
+                          y::Option{<:GerberIQGamma} = nothing,
+                          rounding::RoundingMode = RoundNearestTiesUp)::ExpGerberIQDecay
+    return ExpGerberIQDecay(e, y, rounding)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -844,9 +856,9 @@ The function allocates, and it never writes into its argument. A decay estimator
 # Algorithm
 
  1. Return `decay` unchanged when it is an [`ExpGerberIQDecay`](@ref) whose `e` and `y` are both a `Number`.
- 2. Otherwise resolve the delay `e` with [`gerber_iq_eps`](@ref). For an [`ExpGerberIQDecay`](@ref), the function gives it the field `e`. For each other subtype, it gives it `nothing`.
+ 2. Otherwise resolve the delay `e` with [`gerber_iq_eps`](@ref). For an [`ExpGerberIQDecay`](@ref), the function gives it the fields `e` and `rounding`. For each other subtype, it gives it `nothing` and `RoundNearestTiesUp`.
  3. Resolve the decay rate `y` in the same way with [`gerber_iq_gamma`](@ref).
- 4. Return a new [`ExpGerberIQDecay`](@ref) with `e` and `y`.
+ 4. Return a new [`ExpGerberIQDecay`](@ref) with `e` and `y`, and the `rounding` of `decay` when it is an [`ExpGerberIQDecay`](@ref).
 
 The fall-through does not know the fields of another subtype. So at step 2 it computes both parameters from `X` alone, and it returns an [`ExpGerberIQDecay`](@ref) in place of the subtype. A subtype that must keep its own form implements this function, as the `# Interfaces` section of [`GerberIQDecayEstimator`](@ref) states.
 
@@ -877,12 +889,12 @@ function regenerate_decay(decay::ExpGerberIQDecay{<:Number, <:Number}, ::Abstrac
     return decay
 end
 function regenerate_decay(decay::ExpGerberIQDecay{<:Any, <:Any}, X::AbstractMatrix)
-    e = gerber_iq_eps(decay.e, X)
+    e = gerber_iq_eps(decay.e, X, decay.rounding)
     y = gerber_iq_gamma(decay.y, X)
-    return ExpGerberIQDecay(; e = e, y = y)
+    return ExpGerberIQDecay(; e = e, y = y, rounding = decay.rounding)
 end
 function regenerate_decay(decay::GerberIQDecayEstimator, X::AbstractMatrix)
-    e = gerber_iq_eps(nothing, X)
+    e = gerber_iq_eps(nothing, X, RoundNearestTiesUp)
     y = gerber_iq_gamma(nothing, X)
     return ExpGerberIQDecay(; e = e, y = y)
 end
@@ -2096,8 +2108,9 @@ GerberIQCovariance
         │   kwargs ┴ @NamedTuple{}: NamedTuple()
       c ┼ Float64: 0.5
   decay ┼ ExpGerberIQDecay
-        │   e ┼ nothing
-        │   y ┴ nothing
+        │          e ┼ nothing
+        │          y ┼ nothing
+        │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
      oc ┼ nothing
      sc ┼ nothing
    kind ┼ BasicGerberIQ

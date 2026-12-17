@@ -147,14 +147,15 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedExpectedReturns(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Integer = round(Int, max(1, decay_half_life(decay)), RoundNearestTiesUp),
+        rounding::RoundingMode = RoundNearestTiesUp,
+        min_obs::Integer = round(Int, max(1, decay_half_life(decay)), rounding),
         debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ExpWeightedExpectedReturns
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields, except `rounding`, which is a keyword and not a field. It rounds the default `min_obs`, and a stated `min_obs` does not read it.
 
-The default `min_obs` is the half-life ``h = -1 / \\log_2 \\lambda`` of [`decay_half_life`](@ref) rounded to the nearest integer, an exact half rounding up, and at least one. The half-life is the count of observations over which a weight falls to one half, so after ``h`` valid observations the weight ``\\lambda^{n_i}`` that the cold start removes is one half. The default `decay` is ``2^{-1/40}``, a half-life of 40. The rule rounds, and does not truncate, because ``-1 / \\log_2 \\lambda`` of ``\\lambda = 2^{-1/h}`` often comes back a small amount below the integer ``h``.
+The default `min_obs` is the half-life ``h = -1 / \\log_2 \\lambda`` of [`decay_half_life`](@ref) rounded to an integer by `rounding`, and at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. The half-life is the count of observations over which a weight falls to one half, so after ``h`` valid observations the weight ``\\lambda^{n_i}`` that the cold start removes is one half. The default `decay` is ``2^{-1/40}``, a half-life of 40. The rule rounds, and does not truncate, because ``-1 / \\log_2 \\lambda`` of ``\\lambda = 2^{-1/h}`` often comes back a small amount below the integer ``h``.
 
 ## Validation
 
@@ -219,9 +220,10 @@ julia> pe.me.window
     end
 end
 function ExpWeightedExpectedReturns(; decay::Number = exp2(-inv(40.0)),
+                                    rounding::RoundingMode = RoundNearestTiesUp,
                                     min_obs::Integer = round(Int,
                                                              max(1, decay_half_life(decay)),
-                                                             RoundNearestTiesUp),
+                                                             rounding),
                                     debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
                                     cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedExpectedReturns
     return ExpWeightedExpectedReturns(decay, min_obs, debias, cache)

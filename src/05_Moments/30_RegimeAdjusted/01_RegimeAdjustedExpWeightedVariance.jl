@@ -574,12 +574,13 @@ $(DocStringExtensions.FIELDS)
 
     RegimeAdjustedExpWeightedVariance(;
         decay::Number             = exp2(-inv(40.0)),
-        min_obs::Integer          = round(Int, max(1, decay_half_life(decay)), RoundNearestTiesUp),
+        rounding::RoundingMode    = RoundNearestTiesUp,
+        min_obs::Integer          = round(Int, max(1, decay_half_life(decay)), rounding),
         hac_lags::Option{<:Integer} = nothing,
         hac_floor::Option{<:AbstractHacFloor} = nothing,
         regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
         regime_decay::Number      = exp2(-2 / decay_half_life(decay)),
-        regime_min_obs::Integer   = round(Int, max(1, decay_half_life(decay) / 2), RoundNearestTiesUp),
+        regime_min_obs::Integer   = round(Int, max(1, decay_half_life(decay) / 2), rounding),
         regime_lohi_mult::Option{<:Tuple{Number, Number}} = (0.7, 1.6),
         min_val::Number           = 1e-12,
         centring::AbstractCentring = EstimatedCentring(),
@@ -587,7 +588,7 @@ $(DocStringExtensions.FIELDS)
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> RegimeAdjustedExpWeightedVariance
 
-Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and the default `regime_min_obs` is half of it. Each rounds to the nearest integer, and is at least one. An exact half rounds up.
+Keywords correspond to the struct's fields, except `rounding`, which is a keyword and not a field. The default `min_obs` is the half-life of `decay`, and the default `regime_min_obs` is half of it. Each rounds to an integer by `rounding`, and is at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` or `regime_min_obs` does not read `rounding`.
 
 ## Validation
 
@@ -713,10 +714,11 @@ end
 # `<:` bound on each parameter makes each keyword call build its type again, and an online step
 # rebuilds the estimator through this constructor (`rebuild_struct`).
 function RegimeAdjustedExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
+                                           rounding::RoundingMode = RoundNearestTiesUp,
                                            min_obs::Integer = round(Int,
                                                                     max(1,
                                                                         decay_half_life(decay)),
-                                                                    RoundNearestTiesUp),
+                                                                    rounding),
                                            hac_lags::Option{<:Integer} = nothing,
                                            hac_floor::Option{<:AbstractHacFloor} = nothing,
                                            regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
@@ -726,7 +728,7 @@ function RegimeAdjustedExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
                                                                            max(1,
                                                                                decay_half_life(decay) /
                                                                                2),
-                                                                           RoundNearestTiesUp),
+                                                                           rounding),
                                            regime_lohi_mult::Option{<:Tuple{Number, Number}} = (0.7,
                                                                                                 1.6),
                                            min_val::Number = 1e-12,

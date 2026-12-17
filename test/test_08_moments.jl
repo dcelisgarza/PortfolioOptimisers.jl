@@ -1335,7 +1335,7 @@
         @test cov(GerberIQCovariance(; sc = pair_mean, ex = seq), Xg) ==
               cov(GerberIQCovariance(; ex = seq), Xg)
         # `nothing` keeps the default delay and the default rate.
-        @test PortfolioOptimisers.gerber_iq_eps(nothing, Xg) == 45
+        @test PortfolioOptimisers.gerber_iq_eps(nothing, Xg, RoundNearestTiesUp) == 45
         @test PortfolioOptimisers.gerber_iq_gamma(nothing, Xg) == log(2) / 4
         # A subtype with no method of its own raises. It got the default in silence before.
         @test_throws ArgumentError PortfolioOptimisers.gerber_iq_scaling(NoMethodGerberIQScaler(),
@@ -1343,7 +1343,7 @@
         @test_throws ArgumentError cov(GerberIQCovariance(; sc = NoMethodGerberIQScaler(),
                                                           ex = seq), Xg)
         @test_throws ArgumentError PortfolioOptimisers.gerber_iq_eps(NoMethodGerberIQEps(),
-                                                                     Xg)
+                                                                     Xg, RoundNearestTiesUp)
         @test_throws ArgumentError PortfolioOptimisers.gerber_iq_gamma(NoMethodGerberIQGamma(),
                                                                        Xg)
     end

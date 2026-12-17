@@ -118,8 +118,9 @@ Keywords correspond to the struct's fields.
 julia> ShortestHops(; sep = HopCount(2))
 ShortestHops
     sep ┼ HopCount
-        │   n ┼ CountOf
-        │     │   val ┴ Int64: 2
+        │          n ┼ CountOf
+        │            │   val ┴ Int64: 2
+        │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
   decay ┴ nothing
 ```
 
@@ -200,8 +201,9 @@ Keywords correspond to the struct's fields.
 julia> WalkShares(; sep = HopCount(3))
 WalkShares
     sep ┼ HopCount
-        │   n ┼ CountOf
-        │     │   val ┴ Int64: 3
+        │          n ┼ CountOf
+        │            │   val ┴ Int64: 3
+        │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
   decay ┼ nothing
     nrm ┼ WeightShare()
     wgt ┴ nothing

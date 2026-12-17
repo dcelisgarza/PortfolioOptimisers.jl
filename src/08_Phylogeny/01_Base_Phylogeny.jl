@@ -290,7 +290,7 @@ The original, [graphpo1](@cite), prints the indicator as ``\\mathbb{1}_{x > 1}``
 
 # The budget can be a rule
 
-`n` is a [`CountOf`](@ref) of hops, or a [`FractionOf`](@ref) of the reachable pairs that the budget relates. A caller who cannot state the budget in advance gives the fraction. This applies when the universe is a cross-validation fold or a subproblem of a meta optimiser. `HopCount(; n = FractionOf(0.25))` asks for the hop budget that relates about a quarter of the reachable pairs. [`resolve_separation`](@ref) measures the hop separations over the structure that the consumer built, takes their `0.25` quantile over the reachable pairs with [`separation_quantile`](@ref), and rounds it to the nearest `Int`. A plain `Integer` is a count, and any other plain real number is a fraction, through [`count_or_fraction`](@ref).
+`n` is a [`CountOf`](@ref) of hops, or a [`FractionOf`](@ref) of the reachable pairs that the budget relates. A caller who cannot state the budget in advance gives the fraction. This applies when the universe is a cross-validation fold or a subproblem of a meta optimiser. `HopCount(; n = FractionOf(0.25))` asks for the hop budget that relates about a quarter of the reachable pairs. [`resolve_separation`](@ref) measures the hop separations over the structure that the consumer built, takes their `0.25` quantile over the reachable pairs with [`separation_quantile`](@ref), and rounds it to an `Int` by `rounding`. The default `RoundNearestTiesUp` rounds to the nearest `Int`, and an exact half rounds up. A plain `Integer` is a count, and any other plain real number is a fraction, through [`count_or_fraction`](@ref).
 
 A stated count keeps the number of hops constant, and the number of related pairs changes with the graph. A fraction keeps the number of related pairs near the fraction, and the number of hops changes. The strength of a downstream constraint follows the number of related pairs. A hop count is an `Integer` and a quantile is not, so the share of related pairs is near the fraction but not equal to it. On a small graph the shells are coarse, and the share can be far from it. The smallest off-diagonal hop separation is `1`, so the rounded quantile is never below one.
 
@@ -305,10 +305,12 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     HopCount(;
-        n::HopCountValue = CountOf(1)
+        n::HopCountValue = CountOf(1),
+        rounding::RoundingMode = RoundNearestTiesUp
     ) -> HopCount
+    HopCount(n::HopCountValue, rounding::RoundingMode = RoundNearestTiesUp) -> HopCount
 
-Keywords correspond to the struct's fields. The constructor reads a plain number through [`count_or_fraction`](@ref).
+Keywords correspond to the struct's fields. The constructor reads a plain number through [`count_or_fraction`](@ref). The positional form takes `rounding` last, with the same default, so `HopCount(2)` states a budget of two hops.
 
 ## Validation
 
@@ -321,13 +323,15 @@ $(val_dict[:count_fraction_grid])
 ```jldoctest
 julia> HopCount()
 HopCount
-  n ┼ CountOf
-    │   val ┴ Int64: 1
+         n ┼ CountOf
+           │   val ┴ Int64: 1
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 
 julia> HopCount(; n = FractionOf(0.25))
 HopCount
-  n ┼ FractionOf
-    │   val ┴ Float64: 0.25
+         n ┼ FractionOf
+           │   val ┴ Float64: 0.25
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 ```
 
 # Related
@@ -355,7 +359,11 @@ HopCount
     $(field_dict[:ntn])
     """
     n
-    function HopCount(n::HopCountValue)
+    """
+    $(field_dict[:rounding]) Only a [`FractionOf`](@ref) reads it, when [`resolve_separation`](@ref) rounds the quantile of the hop separations.
+    """
+    rounding
+    function HopCount(n::HopCountValue, rounding::RoundingMode = RoundNearestTiesUp)
         # A fraction or a rule is a promise about a value that does not exist yet, so there
         # is nothing to check here. `resolve_separation` checks what it returns -- and it
         # returns it through this constructor, so the resource cap below covers a computed
@@ -364,11 +372,12 @@ HopCount
         if isa(n, CountOf)
             assert_resource_cap(n.val, RESOURCE_LIMITS[].max_hop_count, :n, :max_hop_count)
         end
-        return new{typeof(n)}(n)
+        return new{typeof(n), typeof(rounding)}(n, rounding)
     end
 end
-function HopCount(; n::HopCountValue = CountOf(1))::HopCount
-    return HopCount(n)
+function HopCount(; n::HopCountValue = CountOf(1),
+                  rounding::RoundingMode = RoundNearestTiesUp)::HopCount
+    return HopCount(n, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)

@@ -507,6 +507,21 @@ end
         @test RegimeAdjustedExpWeightedCovariance(; decay = d162).min_obs == 163
         @test RegimeAdjustedExpWeightedVariance(; decay = d5).regime_min_obs == 3
         @test RegimeAdjustedExpWeightedCovariance(; decay = d5).regime_min_obs == 3
+        # The `rounding` keyword picks the mode of the default, and a stated count ignores it.
+        dn = RoundDown
+        @test ExpWeightedExpectedReturns(; decay = d162, rounding = dn).min_obs == 162
+        @test ExpWeightedVariance(; decay = d162, rounding = dn).min_obs == 162
+        @test ExpWeightedCovariance(; decay = d162, rounding = dn).min_obs == 162
+        @test RegimeAdjustedExpWeightedVariance(; decay = d162, rounding = dn).min_obs ==
+              162
+        @test RegimeAdjustedExpWeightedCovariance(; decay = d162, rounding = dn).min_obs ==
+              162
+        @test RegimeAdjustedExpWeightedVariance(; decay = d5, rounding = dn).regime_min_obs ==
+              2
+        @test RegimeAdjustedExpWeightedCovariance(; decay = d5, rounding = RoundNearest).regime_min_obs ==
+              2
+        @test ExpWeightedVariance(; decay = d162, rounding = dn, min_obs = 7).min_obs == 7
+        @test ExpWeightedVariance(; decay = d162, rounding = RoundUp).min_obs == 163
     end
     @test all(h -> round(Int, PortfolioOptimisers.decay_half_life(exp2(-inv(h)))) == h,
               1:500)
