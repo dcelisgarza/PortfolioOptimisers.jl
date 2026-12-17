@@ -344,3 +344,63 @@ run ended.
 `main` turns red later, the queue session adds a row for its fix at once (§ 1).
 
 The `merge-queue` skill, § *The work on one pull request*, step 4, names the case.
+
+## Amendment (2026-12-16, the order of the options)
+
+**The options of a question go in the order of preference** (maintainer, 2026-12-16: "you are not
+telling me what the recommendations are when giving me your judgements, please make sure to specify
+them going forward", and "order them in order of highest level of preference to lowest"). This
+replaces "with the built option first" in § 5.6.
+
+1. The first option is the one that the session recommends. Its label ends with `(Recommended)`,
+   and its description gives the reason in one line: the precedent, the ruling, the measurement or
+   the axis that favours it.
+2. The other options follow from the highest preference to the lowest.
+3. The question names the option built. When the build chose another option than the one that the
+   session now recommends, the question says both, and why they differ.
+4. A row that a precedent decides (§ 5.4) names its precedent, and the recommendation is that
+   precedent.
+5. **Each option shows its result on the design axes** (maintainer, 2026-12-16: "i assume the
+   options are still evaluated on the design axes, if those details can be included with short
+   examples i'd appreciate it, that should also be a rule"). For each option, the question gives
+   one line for each axis that the option changes, in the order of importance that the standing
+   test gives: correctness, architecture, performance, maintenance, testability, ergonomics and
+   Julia idiom. The order is not strict: a small gain on a higher axis that costs a large loss
+   of code quality on the lower axes is weighed and tabled as a judgement, and correctness is
+   never traded. Testability and the order joined the standing test on the same day. Each line has
+   a short example: a call, a field, a type, an input and its result, or a measured time or size.
+   Performance gives a measurement when the options can differ, else it says that they do not
+   differ. An axis on which no option differs is named once, as equal. This replaces the list of
+   axes in § 5.1.
+6. **Correctness comes first, and it is paramount** (maintainer, 2026-12-16: "correctness as well,
+   that is paramount"). The first line of each option is correctness: does it give the right
+   result in every case, and is it exact? The example is an input and the result that the option
+   gives. An option that gives a wrong result in a case that another option gets right, or a less
+   exact result, ranks below every correct option, whatever its other axes. Only among options that
+   are equally correct do the other axes set the order.
+
+   For example, for an option that keeps a forward:
+
+   - Correctness: equal. Both forms walk the same fields and give the same frames.
+   - Architecture: one walk, with the specialised method in front of it.
+   - Performance: 4.98 µs and 1,856 B for each walk, against 7.5 µs for the defaulted form.
+   - Ergonomics: no change for a caller. `field_frames(x, path, refit)` stays.
+   - Julia idiom: rule 5 of the forward survey asks for a defaulted argument, so the forward is an
+     exception that the survey lists.
+
+The `merge-queue` skill, § *Judgements*, step 2, names the order.
+
+## Amendment (2026-12-17, a red of the last bits)
+
+The `Test` run of #2866 (5 h 9 min) failed at one line, `test/test_08_moments.jl:3804`: an exact
+assert that a mean rounds, which the last bits of a sum decide, and so a machine decides. The
+maintainer ruled in the queue session of #2780 (#2898): "you can add a tolerance and be done with it".
+
+**A red that is only a miss of the last bits needs no new whole `Test` run.** The waiver holds when
+the branch fixes the red with a tolerance or with a premise that picks its data on the machine that
+runs it, the test files that reach the fix run green locally on the new head, and no check of the new
+head is red. The rule of the tolerance is in `.github/instructions/julia-test-writing.instructions.md`,
+§ *A comparison of floating-point results takes a tolerance*.
+
+The `merge-queue` skill, § *The work on one pull request*, step 4, names the case, and the
+`land-work` skill, § *Review*, points to it.

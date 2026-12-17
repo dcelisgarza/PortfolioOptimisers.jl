@@ -9,12 +9,25 @@ lists the main ones, one line each, with a link to the section here that owns it
 
 ## A design is chosen by the standing test
 
-**The standing test.** Pick the form that improves the code most by architecture, maintenance,
-ergonomics and Julia idiom, with no loss of performance. When the effect is not clear, a
-measurement decides. The maintainer ruled the test on 2026-11-13 (#2072), and it holds for every
-change and every addition. Each ruling of § *A wrapper is for convenience or for a dispatch
+**The standing test.** Pick the form that improves the code most by architecture, performance,
+maintenance, testability, ergonomics and Julia idiom, weighed in the order of importance below.
+When the effect is not clear, a measurement decides. The maintainer ruled the test on
+2026-11-13 (#2072), and it holds for every change and every addition. Each ruling of § *A wrapper is for convenience or for a dispatch
 problem* and of § *A function returns a defined type or a plain tuple, not a named tuple* applies
 it, and § *The simple form wins* applies it to a layer that a change adds.
+
+**Testability is an axis of its own** (maintainer, 2026-12-16). A form is testable when a test can
+reach each of its paths and fails when the path breaks. A unit that takes its inputs as arguments
+is testable alone. A closure that captures a JuMP model, or a branch that only a whole pipeline
+reaches, is not. Rank a form on testability apart from maintenance.
+
+**The axes go in an order of importance** (maintainer, 2026-12-16): correctness, architecture,
+performance, maintenance, testability, ergonomics, Julia idiom. When two axes pull apart, the axis
+that comes first wins. The order is not strict (maintainer, 2026-12-16: "we want good, high
+quality code"). When a small gain on a higher axis costs a large loss of code quality on the
+lower axes, weigh the two, and table the choice as a judgement. Correctness is never traded.
+Ergonomics and Julia idiom come last, because a better architecture improves them too.
+§ *Correctness wins over convenience* below states the rule on correctness.
 
 **Correctness wins over convenience.** The design that is mathematically and internally
 consistent wins over the design that keeps an interface. Give a fix the form that the mathematics

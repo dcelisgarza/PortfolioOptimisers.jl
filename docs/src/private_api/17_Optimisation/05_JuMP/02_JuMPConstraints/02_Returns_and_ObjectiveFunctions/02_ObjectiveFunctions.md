@@ -21,7 +21,18 @@ tangency_risk_scale
 may_take_risk_form
 maximum_ratio_scale_ceiling
 ratio_excess_bound
-scale_ceiling(::JuMP.Model, ::RiskJuMPOptimisationEstimator, ::Any, ::Nothing)
+relaxation_row
+relaxation_excess_range
+relaxation_extremes
+scale_ceiling_rtol
+return_form_scale_ceiling
+risk_form_scale_ceiling
+risk_floor_row
+relaxation_risk_floor
+relaxation_objective_floor
+relaxation_least_value
+relaxation_minimum
+scale_ceiling(::JuMP.Model, ::ScaleCeiling{<:RiskJuMPOptimisationEstimator})
 add_penalty_to_objective!
 set_portfolio_objective_function!
 ```

@@ -442,6 +442,7 @@ include("17_Optimisation/05_JuMP/02_JuMPConstraints/12_RegularisationConstraints
 include("17_Optimisation/05_JuMP/02_JuMPConstraints/13_WeightNormConstraints.jl")
 include("17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl")
 include("17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl")
+include("17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl")
 include("17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl")
 include("17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl")
 include("17_Optimisation/05_JuMP/04_MeanRisk.jl")

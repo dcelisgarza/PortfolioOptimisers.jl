@@ -28,9 +28,19 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # `:k` from the objective and the prior alone.
                                   :sdp_corner,
                                   # The ceiling that sizes the big-M constant when `:k` is
-                                  # a variable, a number that the first gate of the model
-                                  # records from the inputs that the producer of `:k` gives.
-                                  :k_ceil,
+                                  # a variable, a number that the head records after its
+                                  # last row, from the inputs that the producer of `:k`
+                                  # gives, and the rows that read the constant, which wait
+                                  # for it (`big_m_rows!`, `set_big_m_rows!`).
+                                  :k_ceil, :big_m_rows,
+                                  # The binaries and the gates of every call of
+                                  # `declare_mip_gate!`, which the check of a Gate Leak
+                                  # reads after the solve.
+                                  :mip_gates,
+                                  # The floor of the objective of a book that the ceiling
+                                  # of `k` cuts, or the reason that no floor bounds one,
+                                  # which the certificate of a ratio reads after the solve.
+                                  :k_cert,
                                   # The fee spine, established once by the fee builder and
                                   # read by the return and the net-series builders. `:fees`
                                   # holds the per period terms and `:one_time_fees` the
@@ -51,9 +61,10 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # Returns and objective plumbing, outer level only. The
                                   # robust-cone scratch a return term raises (`bucs_w_i`,
                                   # `t_eucs_gw_i`) is index-suffixed and read by index, so
-                                  # it is not on this list; `sr_risk` stays because the
-                                  # ratio constraint is hoisted and registers exactly one.
-                                  :ohf, :op, :cost_bgt_expr, :sr_risk,
+                                  # it is not on this list; `sr_ret` and `sr_risk` stay
+                                  # because the ratio constraint is hoisted and registers
+                                  # exactly one of them.
+                                  :ohf, :op, :cost_bgt_expr, :sr_ret, :sr_risk,
                                   # Risk and return accumulation and frontier bookkeeping:
                                   # collected by the terminal scalarise steps (ADR 0024),
                                   # which run once at the outer level. A nested build
@@ -155,12 +166,12 @@ end
 
 Return the ceiling `k_ceil` of the variable ``k`` of the model, and compute it on the first read.
 
-[`get_mip_ss`](@ref) calls it for a gate of a model with a variable ``k`` and no stated big-M constant. The first call computes the ceiling from the fields of `ss` with [`scale_ceiling`](@ref) and registers it under `:k_ceil`. Every later gate, of another space or of another block, then reads the same number. A model with no gate never calls it, so it never computes the ceiling. `nothing` gives no inputs, so it reads the entry that the model holds.
+[`set_big_m_rows!`](@ref) calls it with the inputs `ss` after the last row of the model, and only when a gate waits for the ceiling. That call computes the ceiling with [`scale_ceiling`](@ref), which reads the rows of the model, and registers it under `:k_ceil`. [`get_mip_ss`](@ref) then calls it with `nothing` for each gate of a model with a variable ``k`` and no stated big-M constant. Each space and each block reads the same number. A model with no gate never calls it, so it never computes the ceiling.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `ss`: The inputs of the ceiling, or `nothing`.
+  - `ss`: The inputs of the ceiling, a [`ScaleCeiling`](@ref), or `nothing`.
 
 # Validation
 
@@ -183,7 +194,7 @@ function model_scale_ceiling!(model::JuMP.Model, ss::ScaleCeiling)
     if shared_has(model, :k_ceil)
         return shared_get(model, :k_ceil)
     end
-    return shared_set!(model, :k_ceil, scale_ceiling(model, ss.head, ss.attrs, ss.rbr))
+    return shared_set!(model, :k_ceil, scale_ceiling(model, ss))
 end
 """
     state_key(prefix::Symbol, name::Symbol)
