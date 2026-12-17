@@ -287,9 +287,9 @@ end
     assert_half_open_unit_interval(val::Number, sym::Sym_Str = :val)
     assert_half_open_unit_interval(::Option{<:UnresolvedValue}, ::Sym_Str = :val)
 
-Validate that `0 <= val < 1`.
+Validate that `0 < val <= 1`.
 
-The significance level of a tail measure whose limit at zero is defined takes this interval. At `val = 0` the tail holds only the worst observation with positive weight, which [`worst_positive_weight_loss`](@ref) gives. A level of one would hold the whole sample, so it stays open. A Calibration Rule is an [`UnresolvedValue`](@ref): it has no value until it resolves, so it selects the second method, and the rebuild after the resolution checks the number. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
+The significance level of a tail measure takes this interval when the measure has no form at level zero. At `val = 1` the tail holds the whole sample, so the measure is the mean loss under the observation weights. A tail measure with a form at level zero, such as [`ConditionalValueatRisk`](@ref), takes [`assert_closed_unit_interval`](@ref) instead. A Calibration Rule is an [`UnresolvedValue`](@ref): it has no value until it resolves, so it selects the second method, and the rebuild after the resolution checks the number. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
 
 # Arguments
 
@@ -298,7 +298,7 @@ The significance level of a tail measure whose limit at zero is defined takes th
 
 # Validation
 
-  - `0 <= val < 1`. Otherwise a `DomainError` is raised.
+  - `0 < val <= 1`. Otherwise a `DomainError` is raised.
   - `::Option{<:UnresolvedValue}`: No rule, so the call always passes.
 
 # Returns
@@ -309,11 +309,11 @@ The significance level of a tail measure whose limit at zero is defined takes th
 
   - [`assert_unit_interval`](@ref)
   - [`assert_closed_unit_interval`](@ref)
-  - [`worst_positive_weight_loss`](@ref)
+  - [`set_mean_loss_constraints!`](@ref)
 """
 function assert_half_open_unit_interval(val::Number, sym::Sym_Str = :val)::Nothing
-    @argcheck(zero(val) <= val < one(val),
-              DomainError(val, "0 <= $sym < 1 must hold. Got\n$sym => $val"))
+    @argcheck(zero(val) < val <= one(val),
+              DomainError(val, "0 < $sym <= 1 must hold. Got\n$sym => $val"))
     return nothing
 end
 function assert_half_open_unit_interval(::Option{<:UnresolvedValue},
@@ -366,7 +366,7 @@ This is the value of a tail measure at significance level zero. [`ConditionalVal
 
 # Related
 
-  - [`assert_half_open_unit_interval`](@ref)
+  - [`assert_closed_unit_interval`](@ref)
   - [`checked_observation_weights`](@ref)
 """
 function worst_positive_weight_loss(x::VecNum, ::Nothing)

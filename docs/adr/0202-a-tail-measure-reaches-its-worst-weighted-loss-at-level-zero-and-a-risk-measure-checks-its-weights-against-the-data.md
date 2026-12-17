@@ -116,3 +116,30 @@ at construction. Two options that keep the refusal of the constructor were rejec
   the catch of the solve, such as the cut of the step of a `Pipeline` group, would still raise,
   and a dynamic weight would still need the rule at evaluation, so the rule would sit in two
   places.
+
+## Amendment (2026-12-17) — from [#2880](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2880)
+
+The maintainer ruled that every tail level accepts `alpha = 1`. At level one the tail holds the
+whole sample, so the measure is the mean loss under the observation weights, and a range at
+`alpha = beta = 1` is zero. Before, the six measures of the decision took `0 <= alpha < 1`, and
+every other tail measure took `0 < alpha < 1`, so a level that one form of a measure accepted,
+its range form refused.
+
+- The six measures of the decision take `0 <= alpha <= 1`, through `assert_closed_unit_interval`.
+- `assert_half_open_unit_interval` now checks `0 < val <= 1`. The range measures, the
+  distributionally robust measures, the relativistic and the power norm measures with their range
+  and drawdown forms, `owa_cvar` and `OrderedWeightsArrayConditionalValueatRisk` call it. The
+  tail Gini takes `0 < alpha_i < alpha <= 1`.
+- `ValueatRisk`, `ValueatRiskRange`, `DrawdownatRisk` and `RelativeDrawdownatRisk` keep
+  `0 < alpha < 1`. At level one every threshold meets the condition of the Value-at-Risk, so the
+  measure is the infimum of every number, and a parametric quantile at zero probability is
+  ``-\infty``. A Deformation Parameter keeps `(0, 1)`: it is no Significance Level.
+- `set_mean_loss_constraints!` writes the mean loss as one affine expression at level one. The
+  conditional, the entropic, the relativistic and the power norm builders call it, as they call
+  `set_worst_loss_constraints!` at level zero. The cones of the last three reach the mean loss
+  only as a variable goes to infinity. On four assets and 120 observations, Clarabel stopped
+  between 0.5 % and 1.1 % above it. The root
+  solvers `entropic_rows`, `relativistic_rows`, `power_norm_rows` and `PRM` return the sample
+  distribution, or the mean loss, at level one, with no search.
+- The distributionally robust programmes have a finite optimum at level one, and they keep their
+  own form.

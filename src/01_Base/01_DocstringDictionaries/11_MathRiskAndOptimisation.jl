@@ -4,7 +4,7 @@
 # entry holds with a different description, in this file or in another one.
 unique_key_dict!(math_dict, :math_dict,
                  # Risk measure parameters.
-                 :alpha_rm => "``\\alpha``: Significance level (left tail probability), ``\\alpha \\in (0, 1)``.",#
+                 :alpha_rm => "``\\alpha``: Significance level (left tail probability). The validation of each measure states its range.",#
                  :w_port => "``\\boldsymbol{w}``: Portfolio weights vector ``N \\times 1``.",#
                  :W_feas => "``\\mathcal{W}``: Feasible weight set, the portfolios that the constraints of the optimiser admit.",#
                  # The divergence Ambiguity Set reading, in the sense GLOSSARY.md
