@@ -13,4 +13,6 @@ PolishGateLeak
 RefuseGateLeak
 ResolveGateLeak
 take_gate_leak_action!
+solve_with_any!
+gate_leak_entry
 ```

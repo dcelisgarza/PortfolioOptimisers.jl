@@ -142,6 +142,9 @@ end
                    ("src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl",
                     "optimise_JuMP_model!") => (1,
                                                 "a solver trial holds values of unrelated types: the settings, an exception, a termination status and a solution summary"),
+                   ("src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl",
+                    "solve_with_any!") => (1,
+                                           "a failed solver of the second loop holds a trial of the form of the first loop: the settings, an exception, a termination status and a solution summary"),
                    ("src/21_Pipeline/03_Pipeline.jl", "fit") => (1,
                                                                  "a `PipelineStep` that wraps a function fits to the value that the function returns, which can have any type"),
                    ("src/21_Pipeline/06_OnlinePipeline.jl", "fit_pipeline_from_state") =>

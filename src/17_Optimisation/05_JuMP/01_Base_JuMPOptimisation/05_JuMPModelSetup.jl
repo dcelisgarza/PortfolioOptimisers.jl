@@ -131,7 +131,7 @@ A solution is acceptable when JuMP reports it solved and feasible under the `che
 
 # Returns
 
-  - `(retcode, sol)`: The return code and the [`JuMPOptimisationSolution`](@ref). The `res` field of the return code is a `Dict` from the name of each solver that failed to what went wrong. The solver that succeeds adds no entry, so the `res` of a success on the first solver is empty. The checks of steps 3 and 4 add the entries `:gate_leak` and `:scale_ceiling`, each a `NamedTuple`.
+  - `(retcode, sol)`: The return code and the [`JuMPOptimisationSolution`](@ref). The `res` field of the return code is a `Dict` from the name of each solver that failed to what went wrong. The solver that succeeds adds no entry, so the `res` of a success on the first solver is empty. The checks of steps 3 and 4 add the entries `:gate_leak` and `:scale_ceiling`, each a `NamedTuple`. Each names its solver under `:solver`. `:gate_leak` names the solver of a polish or a re-solve under `:resolver`, and the failures of that second loop of solvers under `:retrials`.
 
 # Related
 
@@ -203,14 +203,14 @@ Check a successful solve of `model`: first the gates, then the ceiling of ``k``,
 
 [`optimise_JuMP_model!`](@ref) calls it after a solver solved the model. [`gate_leak_action!`](@ref) takes the action of the field `leak` of `opt` on a Gate Leak. It can solve a polished copy of the model, or solve the model again, and it returns the model whose weights the result reads. [`scale_ceiling_certificate!`](@ref) then checks that model against the floor of the ceiling of ``k``, under the action of the field `kceil`. The certificate thus reads the book that the result reports.
 
-The records of the two checks name the solvers. The solver of the first solve is `solver`. A polish or a re-solve of the gate action names the solver that solved again. The certificate then reads the model of that solver, and its entry names it.
+The records of the two checks name the solvers. The solver of the first solve is `solver`. The gate action returns the name of the solver that solved the model it returns. After a polish or a re-solve, that is the solver that solved again. The certificate reads that model, and its entry names that solver.
 
 # Arguments
 
   - $(arg_dict[:model])
   - `opt`: The [`JuMPOptimiser`](@ref) of the head, which holds `leak`, `kceil` and the solvers `slv`.
   - `retcode`: The return code of the solve.
-  - `solver`: The `name` of the solver of `opt.slv` that solved `model`.
+  - $(arg_dict[:solver_name])
 
 # Returns
 
@@ -224,11 +224,8 @@ The records of the two checks name the solvers. The solver of the first solve is
 """
 function check_solved_model!(model::JuMP.Model, opt::BaseJuMPOptimisationEstimator,
                              retcode::OptimisationSuccess, solver)::Tuple
-    retcode, solved = gate_leak_action!(model, opt.leak, opt.slv, retcode, solver)
-    # The model that the certificate reads is solved by the solver of the polish or of the
-    # re-solve when the gate action ran one, and by the solver of the first solve else.
-    leak = get(retcode.res, :gate_leak, nothing)::Option{<:NamedTuple}
-    solved_by = isnothing(leak) || isnothing(leak[:resolver]) ? solver : leak[:resolver]
+    retcode, solved, solved_by = gate_leak_action!(model, opt.leak, opt.slv, retcode,
+                                                   solver)
     return scale_ceiling_certificate!(model, solved, opt.kceil, retcode, solved_by), solved
 end
 """
@@ -254,7 +251,7 @@ To add an action, subtype `GateLeakAction` with a field `tol`, the largest leake
 
 ## `take_gate_leak_action!`
 
-  - `take_gate_leak_action!(model::JuMP.Model, leak::MyAction, slv, trials, found::Tuple, solver) -> Tuple`: Deal with the leak `found` of the solved `model`. Return `(retcode, solved)`: the return code, and the model whose weights the result reads. `slv` holds the solvers of the optimiser, and `trials` the `res` of the return code of the solve, which a new return code can hold. `solver` is the `name` of the solver that solved `model`. Write the entry `:gate_leak` with `gate_leak_entry`. It takes `solver`, and the `name` of the solver that solved again, or `nothing`. `solve_with_any!` returns that name.
+  - `take_gate_leak_action!(model::JuMP.Model, leak::MyAction, slv, trials, found::Tuple, solver) -> Tuple`: Deal with the leak `found` of the solved `model`. Return `(retcode, solved, solved_by)`: the return code, the model whose weights the result reads, and the `name` of the solver that solved that model. `slv` holds the solvers of the optimiser, and `trials` the `res` of the return code of the solve, which a new return code can hold. `solver` is the `name` of the solver that solved `model`. To solve a model again, call [`solve_with_any!`](@ref). It returns the `name` of the solver that solved, or `nothing`, and it records the failed solvers. Write the entry `:gate_leak` with [`gate_leak_entry`](@ref).
 
 # Related
 
@@ -272,7 +269,7 @@ Fix each binary of a leaking model at its rounded value, and solve the continuou
 
 The action solves a copy of the model, with each binary that [`gate_leak`](@ref) reads fixed, with the solvers of the optimiser. Those are every binary that the library declares. A binary that a custom constraint declares with its own `JuMP.@variable`, and not with [`declare_mip_gate!`](@ref), stays binary, so the copy is then still mixed-integer. The model that the result holds keeps the solve that leaked, and the weights come from the copy. A copy that no solver solves gives an [`OptimisationFailure`](@ref) that names the leak.
 
-The entry `:gate_leak` names the solver of the leaking solve under `:solver`. It names the solver that solved the copy under `:resolver`, or holds `nothing` when no solver solved it. The certificate of the ceiling of ``k`` reads the copy, so its entry names the solver of the copy.
+The entry `:gate_leak` names the solver of the leaking solve under `:solver`. It names the solver that solved the copy under `:resolver`, or holds `nothing` when no solver solved it. It holds the solvers that failed on the copy under `:retrials`. The certificate of the ceiling of ``k`` reads the copy, so its entry names the solver of the copy.
 
 # Fields
 
@@ -311,7 +308,7 @@ Refuse a leaking solve, and return a failure that names the leak.
 
 The return code is an [`OptimisationFailure`](@ref). The `res` of the return code holds the entry `:gate_leak`. It names the key of the gate, the index of the entry, the value of the binary and the value of the gate over ``k``.
 
-The entry names the solver of the leaking solve under `:solver`. It holds `nothing` under `:resolver`, because the action solves no second model. A warning names the leak. The fallback of the optimiser then runs, as after any failed solve.
+The entry names the solver of the leaking solve under `:solver`. It holds `nothing` under `:resolver` and `:retrials`, because the action solves no second model. A warning names the leak. The fallback of the optimiser then runs, as after any failed solve.
 
 # Fields
 
@@ -350,7 +347,7 @@ Solve a leaking model again with solvers whose integrality tolerance is tighter.
 
 The caller owns the settings of a solver, so the action holds the solvers of the second solve. Each states its own tighter tolerance in its `settings`, by the name that its solver gives the setting. HiGHS names it `"mip_feasibility_tolerance"`, Gurobi `"IntFeasTol"` and CPLEX `"CPX_PARAM_EPINT"`. Pajarito and another outer approximation take the setting of the mixed-integer solver inside them. The model keeps its rows and its big-M constants, and the solvers replace the solver of the first solve. A second solve that fails, or that still leaks, gives an [`OptimisationFailure`](@ref) that names the leak.
 
-The entry `:gate_leak` names the solver of the first solve under `:solver`. It names the solver of the second solve under `:resolver`, or holds `nothing` when no solver of `slv` solved. A second solve that still leaks names its own leak, so `:solver` is then the solver of the second solve. The certificate of the ceiling of ``k`` reads the model of the second solve, so its entry names that solver.
+The entry `:gate_leak` names the solver of the first solve under `:solver`. It names the solver of the second solve under `:resolver`, or holds `nothing` when no solver of `slv` solved. It holds the solvers of `slv` that failed under `:retrials`. A second solve that still leaks names its own leak, and `:resolver` then names its solver. The certificate of the ceiling of ``k`` reads the model of the second solve, so its entry names that solver.
 
 # Fields
 
@@ -641,11 +638,11 @@ On a leak, [`PolishGateLeak`](@ref) solves a copy of the model with each binary 
   - `leak`: The action, the `leak` field of [`JuMPOptimiser`](@ref).
   - `slv`: The solvers of the optimiser, which the polish uses.
   - `retcode`: The return code of the solve.
-  - `solver`: The `name` of the solver that solved `model`.
+  - $(arg_dict[:solver_name])
 
 # Returns
 
-  - `(retcode, solved)::Tuple`: The return code, and the model whose weights the result reads: `model`, or the polished copy.
+  - `(retcode, solved, solved_by)::Tuple`: The return code, the model whose weights the result reads, and the `name` of its solver. `solved` is `model` or the polished copy. `solved_by` is the solver whose solve `solved` holds. It is `solver` when the action solves no model again. It is `nothing` when the model of a re-solve holds a failed solve.
 
 # Related
 
@@ -654,18 +651,18 @@ On a leak, [`PolishGateLeak`](@ref) solves a copy of the model with each binary 
   - [`process_model`](@ref)
   - [`optimise_JuMP_model!`](@ref)
 """
-function gate_leak_action!(model::JuMP.Model, ::Nothing, ::Any, retcode, ::Any)::Tuple
-    return retcode, model
+function gate_leak_action!(model::JuMP.Model, ::Nothing, ::Any, retcode, solver)::Tuple
+    return retcode, model, solver
 end
 function gate_leak_action!(model::JuMP.Model, ::GateLeakAction, ::Any,
-                           retcode::OptimisationFailure, ::Any)::Tuple
-    return retcode, model
+                           retcode::OptimisationFailure, solver)::Tuple
+    return retcode, model, solver
 end
 function gate_leak_action!(model::JuMP.Model, leak::GateLeakAction, slv,
                            retcode::OptimisationSuccess, solver)::Tuple
     found = gate_leak(model, leak.tol)
     if isnothing(found)
-        return retcode, model
+        return retcode, model, solver
     end
     return take_gate_leak_action!(model, leak, slv, retcode.res, found, solver)
 end
@@ -683,11 +680,11 @@ Take the action `leak` on the Gate Leak `found` of a solved model.
   - `slv`: The solvers of the optimiser.
   - `trials`: The `res` of the return code of the solve.
   - `found`: The leak, from [`gate_leak`](@ref).
-  - `solver`: The `name` of the solver that solved `model`.
+  - $(arg_dict[:solver_name])
 
 # Returns
 
-  - `(retcode, solved)::Tuple`: As [`gate_leak_action!`](@ref) states.
+  - `(retcode, solved, solved_by)::Tuple`: As [`gate_leak_action!`](@ref) states.
 
 # Related
 
@@ -695,7 +692,8 @@ Take the action `leak` on the Gate Leak `found` of a solved model.
 """
 function take_gate_leak_action!(model::JuMP.Model, ::RefuseGateLeak, ::Any, trials,
                                 found::Tuple, solver)::Tuple
-    return refuse_gate_leak(trials, found, :refuse, solver, nothing), model
+    entry = gate_leak_entry(found, :refuse, solver, nothing, nothing)
+    return refuse_gate_leak(trials, entry), model, solver
 end
 function take_gate_leak_action!(model::JuMP.Model, leak::PolishGateLeak, slv, trials,
                                 found::Tuple, solver)::Tuple
@@ -705,39 +703,45 @@ function take_gate_leak_action!(model::JuMP.Model, leak::PolishGateLeak, slv, tr
         JuMP.unset_binary(b)
         JuMP.fix(b, round(JuMP.value(z)); force = true)
     end
-    resolver = solve_with_any!(polished, slv)
+    retrials = Dict{Sym_Str, AbstractDict{Symbol}}()
+    resolver = solve_with_any!(polished, slv, retrials)
+    entry = gate_leak_entry(found, :polish, solver, resolver, retrials)
     if !isnothing(resolver)
-        trials[:gate_leak] = gate_leak_entry(found, :polish, solver, resolver)
-        return OptimisationSuccess(; res = trials), polished
+        trials[:gate_leak] = entry
+        return OptimisationSuccess(; res = trials), polished, resolver
     end
-    return refuse_gate_leak(trials, found, :polish, solver, nothing), model
+    # The model that the result holds keeps the solve that leaked.
+    return refuse_gate_leak(trials, entry), model, solver
 end
 function take_gate_leak_action!(model::JuMP.Model, leak::ResolveGateLeak, ::Any, trials,
                                 found::Tuple, solver)::Tuple
-    resolver = solve_with_any!(model, leak.slv)
+    retrials = Dict{Sym_Str, AbstractDict{Symbol}}()
+    resolver = solve_with_any!(model, leak.slv, retrials)
     if !isnothing(resolver)
         again = gate_leak(model, leak.tol)
         if isnothing(again)
-            trials[:gate_leak] = gate_leak_entry(found, :resolve, solver, resolver)
-            return OptimisationSuccess(; res = trials), model
+            trials[:gate_leak] = gate_leak_entry(found, :resolve, solver, resolver,
+                                                 retrials)
+            return OptimisationSuccess(; res = trials), model, resolver
         end
+        # The entry names the leak of the second solve, and `resolver` names its solver.
         found = again
-        # The solve that leaks again is the one of the solver of the second loop.
-        solver = resolver
     end
-    return refuse_gate_leak(trials, found, :resolve, solver, resolver), model
+    entry = gate_leak_entry(found, :resolve, solver, resolver, retrials)
+    return refuse_gate_leak(trials, entry), model, resolver
 end
 """
-    solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv) -> Option{<:Sym_Str}
+    solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv, retrials::AbstractDict) -> Option{<:Sym_Str}
 
 Solve `model` with each solver of `slv` in turn, and return the `name` of the solver that solved it, or `nothing`.
 
-A solver solves the model when `JuMP.assert_is_solved_and_feasible` accepts the solve under its `check_sol` keywords. A solver that raises is skipped. The caller reports the failure, so the function records none.
+A solver solves the model when `JuMP.assert_is_solved_and_feasible` accepts the solve under its `check_sol` keywords. A solver that fails is skipped, and `retrials` records its failure under its `name`. The record has the form of a failure in the `res` of [`optimise_JuMP_model!`](@ref): a `Dict` from each stage to what went wrong. A raise names its stage, `:set_optimizer`, `:set_solver_attributes` or `:optimize!`. A solve that the check refuses holds `:settings`, `:assert_is_solved_and_feasible`, `:termination_status` and `:err`. A custom [`GateLeakAction`](@ref) calls it to solve a model again, and writes `retrials` into its entry with [`gate_leak_entry`](@ref).
 
 # Arguments
 
   - $(arg_dict[:model])
   - `slv`: The solvers, tried in order.
+  - `retrials`: The record of the failed solvers. The function adds an entry for each solver that fails, and none for the solver that solves.
 
 # Returns
 
@@ -746,58 +750,77 @@ A solver solves the model when `JuMP.assert_is_solved_and_feasible` accepts the 
 # Related
 
   - [`take_gate_leak_action!`](@ref)
+  - [`gate_leak_entry`](@ref)
+  - [`optimise_JuMP_model!`](@ref)
 """
-function solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv)::Option{<:Sym_Str}
+function solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv,
+                         retrials::AbstractDict)::Option{<:Sym_Str}
     for solver in slv
+        stage = :set_optimizer
         try
             JuMP.set_optimizer(model, solver.solver; add_bridges = solver.add_bridges)
+            stage = :set_solver_attributes
             set_solver_attributes(model, solver.settings)
+            stage = :optimize!
             JuMP.optimize!(model)
-            JuMP.assert_is_solved_and_feasible(model; solver.check_sol...)
-            return solver.name
-        catch
+        catch err
+            retrials[solver.name] = Dict(stage => err)
             continue
         end
+        # `Any` is the last resort (#1979), as for a trial of the first solve.
+        trial = Dict{Symbol, Any}(:settings => solver.settings)
+        try
+            JuMP.assert_is_solved_and_feasible(model; solver.check_sol...)
+            return solver.name
+        catch err
+            trial[:assert_is_solved_and_feasible] = err
+        end
+        trial[:termination_status] = JuMP.termination_status(model)
+        trial[:err] = JuMP.solution_summary(model)
+        retrials[solver.name] = trial
     end
     return nothing
 end
 """
-    gate_leak_entry(found::Tuple, action::Symbol, solver, resolver) -> NamedTuple
+    gate_leak_entry(found::Tuple, action::Symbol, solver, resolver, retrials) -> NamedTuple
 
-Return the entry `:gate_leak` of the `res` of a return code: the leak `found` of [`gate_leak`](@ref), the action taken, and the solvers.
+Return the entry `:gate_leak` of the `res` of a return code.
 
-The `res` of a return code holds a failure of a solver under its `name`, and no success. The entry names the solver of the leaking solve and the solver that solved again.
+The entry holds the leak `found` of [`gate_leak`](@ref), the action, the solvers, and the failed solvers of a second solve. The `res` of a return code holds a failure of a solver under its `name`, and no success. The entry names the solver of the leaking solve and the solver that solved again. It holds the failures of the second loop of solvers apart from those of the first, because one solver can be in both loops. A custom [`GateLeakAction`](@ref) writes its entry with this function.
 
 # Arguments
 
   - `found`: `(key, i, b, gk, d)`.
-  - `action`: `:polish`, `:refuse` or `:resolve`.
-  - `solver`: The `name` of the solver of the solve that leaks.
+  - `action`: `:polish`, `:refuse`, `:resolve`, or the name of a custom action.
+  - `solver`: The `name` of the solver of the first solve.
   - `resolver`: The `name` of the solver that solved again. It is `nothing` when the action solves no model, as [`RefuseGateLeak`](@ref), or when no solver solved.
+  - `retrials`: The failures of the second loop of solvers, from [`solve_with_any!`](@ref). It is empty when the first solver of the loop solved, and `nothing` when the action solves no model.
 
 # Returns
 
-  - `entry::NamedTuple`: The keys `:gate`, `:index`, `:binary`, `:gate_over_k`, `:leak`, `:action`, `:solver` and `:resolver`.
+  - `entry::NamedTuple`: The keys `:gate`, `:index`, `:binary`, `:gate_over_k`, `:leak`, `:action`, `:solver`, `:resolver` and `:retrials`.
 
 # Related
 
   - [`gate_leak_action!`](@ref)
+  - [`take_gate_leak_action!`](@ref)
+  - [`solve_with_any!`](@ref)
 """
-function gate_leak_entry(found::Tuple, action::Symbol, solver, resolver)::NamedTuple
+function gate_leak_entry(found::Tuple, action::Symbol, solver, resolver,
+                         retrials)::NamedTuple
     return (; gate = found[1], index = found[2], binary = found[3], gate_over_k = found[4],
-            leak = found[5], action = action, solver = solver, resolver = resolver)
+            leak = found[5], action = action, solver = solver, resolver = resolver,
+            retrials = retrials)
 end
 """
-    refuse_gate_leak(trials, found::Tuple, action::Symbol, solver, resolver) -> OptimisationFailure
+    refuse_gate_leak(trials, entry::NamedTuple) -> OptimisationFailure
 
 Return the [`OptimisationFailure`](@ref) of a Gate Leak, and warn.
 
 # Arguments
 
   - `trials`: The `res` of the return code of the solve.
-  - `found`: The leak, from [`gate_leak`](@ref).
-  - `action`: The action that ended in the failure.
-  - `solver`, `resolver`: The solvers of the entry, as [`gate_leak_entry`](@ref) states.
+  - `entry`: The entry `:gate_leak`, from [`gate_leak_entry`](@ref).
 
 # Returns
 
@@ -808,11 +831,10 @@ Return the [`OptimisationFailure`](@ref) of a Gate Leak, and warn.
   - [`gate_leak_action!`](@ref)
   - [`RefuseGateLeak`](@ref)
 """
-function refuse_gate_leak(trials, found::Tuple, action::Symbol, solver,
-                          resolver)::OptimisationFailure
-    trials[:gate_leak] = gate_leak_entry(found, action, solver, resolver)
-    @warn("Gate leak: entry $(found[2]) of the gates `$(found[1])` is $(found[4]) of the scale `k`, but its binary $(found[3]) rounds to $(round(found[3])). A row that reads it lets a term of $(found[5]) leak. The action $(action) did not remove it, so the solve is a failure.\nCheck `result.retcode.res[:gate_leak]` on the returned result.",
-          maxlog = log_limit(:warn), _id = @log_id(found[1], action))
+function refuse_gate_leak(trials, entry::NamedTuple)::OptimisationFailure
+    trials[:gate_leak] = entry
+    @warn("Gate leak: entry $(entry.index) of the gates `$(entry.gate)` is $(entry.gate_over_k) of the scale `k`, but its binary $(entry.binary) rounds to $(round(entry.binary)). A row that reads it lets a term of $(entry.leak) leak. The action $(entry.action) did not remove it, so the solve is a failure.\nCheck `result.retcode.res[:gate_leak]` on the returned result.",
+          maxlog = log_limit(:warn), _id = @log_id(entry.gate, entry.action))
     return OptimisationFailure(; res = trials)
 end
 """
@@ -1052,4 +1074,4 @@ This is the declaration of the generic function. Each risk measure defines a met
 function set_risk_constraints! end
 
 export PolishGateLeak, RefuseGateLeak, ResolveGateLeak
-public GateLeakAction, take_gate_leak_action!
+public GateLeakAction, take_gate_leak_action!, gate_leak_entry, solve_with_any!

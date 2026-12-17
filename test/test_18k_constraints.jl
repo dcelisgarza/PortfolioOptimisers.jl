@@ -2566,10 +2566,12 @@ end
     f = JuMP.constraint_object(v.model[:cvar_1]).func
     bv = JuMP.coefficient(f[1], gv.z[1]) / pe.get_constraint_scale(v.model)
     @test bv > 0 && all(==(bv), gv.sz)
-    rc, polished = pe.take_gate_leak_action!(v.model, PolishGateLeak(), highs(1e-10),
-                                             Dict{Symbol, Any}(),
-                                             (:z_var_1, 1, 0.0, 0.0, 0.0), :first)
+    rc, polished, solved_by = pe.take_gate_leak_action!(v.model, PolishGateLeak(),
+                                                        highs(1e-10), Dict{Symbol, Any}(),
+                                                        (:z_var_1, 1, 0.0, 0.0, 0.0),
+                                                        :first)
     @test isa(rc, OptimisationSuccess)
+    @test solved_by == Symbol(:highs, 1e-10)
     @test polished !== v.model
     @test !any(JuMP.is_binary, JuMP.all_variables(polished))
     # A model with no gate holds no list, and a failed solve is not checked.
@@ -2577,9 +2579,10 @@ end
     @test isnothing(pe.gate_leak(m, 1e-6))
     JuMP.@variable(m, w[1:2])
     rc = OptimisationFailure(; res = Dict{Symbol, Any}())
-    rcf, solf = pe.gate_leak_action!(m, RefuseGateLeak(), nothing, rc, :first)
+    rcf, solf, solved_by = pe.gate_leak_action!(m, RefuseGateLeak(), nothing, rc, :first)
     @test rcf === rc
     @test solf === m
+    @test solved_by === :first
     # The polish of a binary that a solver left at 5e-5: the copy holds the rounded
     # binaries, and the result reads the weights of the copy. A mock solver states the
     # values, because HiGHS rounds such a binary itself.
@@ -2857,6 +2860,27 @@ end
     @test [x.val for x in v] == ["clusters1", "clusters2"]
 end
 
+# A custom action on a Gate Leak (#2906): solve the model again with the solvers of the
+# optimiser, through the two public helpers that the `# Interfaces` section of
+# `GateLeakAction` names.
+struct ResolveWithOwnSolvers2906 <: PortfolioOptimisers.GateLeakAction
+    tol::Float64
+end
+function PortfolioOptimisers.take_gate_leak_action!(model::JuMP.Model,
+                                                    ::ResolveWithOwnSolvers2906, slv,
+                                                    trials, found::Tuple, solver)
+    pe = PortfolioOptimisers
+    retrials = Dict{Symbol, Any}()
+    resolver = pe.solve_with_any!(model, slv, retrials)
+    trials[:gate_leak] = pe.gate_leak_entry(found, :own_solvers, solver, resolver, retrials)
+    retcode = if isnothing(resolver)
+        OptimisationFailure(; res = trials)
+    else
+        OptimisationSuccess(; res = trials)
+    end
+    return retcode, model, resolver
+end
+
 @testset "The records of the checks name their solvers (#2906)" begin
     pe = PortfolioOptimisers
     function panel_prior(mu, sd)
@@ -2894,6 +2918,8 @@ end
     @test entry[:action] == :refuse
     @test entry[:solver] == Symbol(:highs, 1e-3)
     @test isnothing(entry[:resolver])
+    # A refusal runs no second loop of solvers, so it records no failure of one.
+    @test isnothing(entry[:retrials])
     # A re-solve names its own solver, and the solver of the solve that leaked.
     res = book(ResolveGateLeak(; slv = [dead, highs(1e-10)]))
     @test isa(res.retcode, OptimisationSuccess)
@@ -2901,6 +2927,17 @@ end
     @test entry[:action] == :resolve
     @test entry[:solver] == Symbol(:highs, 1e-3)
     @test entry[:resolver] == Symbol(:highs, 1e-10)
+    # The first solver of the second loop failed: the entry holds its failure apart from the
+    # failure of the same solver in the first loop, in the form of a trial of that loop.
+    @test collect(keys(entry[:retrials])) == [:dead]
+    @test keys(entry[:retrials][:dead]) ==
+          Set([:settings, :assert_is_solved_and_feasible, :termination_status, :err])
+    @test haskey(res.retcode.res, :dead)
+    # The first solver of the second loop solves: no failure to record.
+    res = book(ResolveGateLeak(; slv = highs(1e-10)))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test res.retcode.res[:gate_leak][:resolver] == Symbol(:highs, 1e-10)
+    @test isempty(res.retcode.res[:gate_leak][:retrials])
     # No solver of the second loop solves: the failure names the first solver alone.
     res = @test_logs (:warn, r"Gate leak") match_mode = :any book(ResolveGateLeak(;
                                                                                   slv = dead))
@@ -2908,6 +2945,7 @@ end
     entry = res.retcode.res[:gate_leak]
     @test entry[:solver] == Symbol(:highs, 1e-3)
     @test isnothing(entry[:resolver])
+    @test collect(keys(entry[:retrials])) == [:dead]
     # A second solve that leaks again names the leak of that solve, and its solver.
     res = @test_logs (:warn, r"Gate leak") match_mode = :any book(ResolveGateLeak(;
                                                                                   slv = [dead,
@@ -2916,7 +2954,10 @@ end
                                                                          highs(1e-3)])
     @test isa(res.retcode, OptimisationFailure)
     entry = res.retcode.res[:gate_leak]
-    @test entry[:solver] == entry[:resolver] == Symbol(:highs, 1e-4)
+    # `:solver` names the solver of the first solve in every entry.
+    @test entry[:solver] == Symbol(:highs, 1e-2)
+    @test entry[:resolver] == Symbol(:highs, 1e-4)
+    @test collect(keys(entry[:retrials])) == [:dead]
     # Each binary rounds to zero, so the polished model holds no book: no resolver.
     res = @test_logs (:warn, r"Gate leak") match_mode = :any book(PolishGateLeak())
     @test isa(res.retcode, OptimisationFailure)
@@ -2924,6 +2965,7 @@ end
     @test entry[:action] == :polish
     @test entry[:solver] == Symbol(:highs, 1e-3)
     @test isnothing(entry[:resolver])
+    @test Set(keys(entry[:retrials])) == Set([:dead, Symbol(:highs, 1e-3)])
     # The polish of a binary that a solver left at 5e-5, with a mock solver, as the
     # testset of #2834 builds it. The polished copy is solved by the second solver.
     mo = JuMP.MOI.Utilities
@@ -2946,11 +2988,13 @@ end
     end
     m = mock_gate()
     found = pe.gate_leak(m, 1e-6)
-    rc, polished = pe.take_gate_leak_action!(m, PolishGateLeak(), [dead, highs(1e-10)],
-                                             Dict{Symbol, Any}(), found, :first)
+    rc, polished, solved_by = pe.take_gate_leak_action!(m, PolishGateLeak(),
+                                                        [dead, highs(1e-10)],
+                                                        Dict{Symbol, Any}(), found, :first)
     @test isa(rc, OptimisationSuccess)
     @test rc.res[:gate_leak][:solver] == :first
-    @test rc.res[:gate_leak][:resolver] == Symbol(:highs, 1e-10)
+    @test rc.res[:gate_leak][:resolver] == solved_by == Symbol(:highs, 1e-10)
+    @test collect(keys(rc.res[:gate_leak][:retrials])) == [:dead]
     # The certificate reads the polished copy, so its entry names the solver of the copy.
     # The leaking solve has an objective of 6.5, below the floor of 6.6, and the copy has 7.
     m[:obj_expr] = JuMP.@expression(m, 10 - (m[:w][1] + m[:w][2] + 2 * m[:w][3]))
@@ -2975,11 +3019,25 @@ end
                                                                                      :first)
     @test solved === m
     @test rc.res[:scale_ceiling][:solver] == :first
-    # The name that `solve_with_any!` returns, `nothing` when no solver solves.
+    # The name that `solve_with_any!` returns, `nothing` when no solver solves, and the
+    # record of each solver that failed, under the stage that raised.
+    retrials = Dict{Symbol, Any}()
     @test @inferred(Union{Nothing, Symbol},
-                    pe.solve_with_any!(polished, [dead, highs(1e-10)])) ==
+                    pe.solve_with_any!(polished, [dead, highs(1e-10)], retrials)) ==
           Symbol(:highs, 1e-10)
-    @test isnothing(@inferred(Union{Nothing, Symbol}, pe.solve_with_any!(polished, dead)))
+    @test collect(keys(retrials)) == [:dead]
+    nosolver = Solver(; name = :nosolver, solver = nothing)
+    badsetting = Solver(; name = :badsetting,
+                        solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                           JuMP.MOI.Silent() => true),
+                        settings = Dict("not_a_setting_of_highs" => 1))
+    retrials = Dict{Symbol, Any}()
+    @test isnothing(@inferred(Union{Nothing, Symbol},
+                              pe.solve_with_any!(polished, [nosolver, badsetting, dead],
+                                                 retrials)))
+    @test only(keys(retrials[:nosolver])) == :set_optimizer
+    @test only(keys(retrials[:badsetting])) == :set_solver_attributes
+    @test haskey(retrials[:dead], :assert_is_solved_and_feasible)
     # A failed certificate of the ceiling of `k` names the solver that solved the model,
     # the second solver of the vector. The case of #2850, bonds that earn below the rate.
     slvm = Solver(; name = :highs,
@@ -3009,4 +3067,13 @@ end
     end
     @test out.res[:scale_ceiling] ==
           (; floor = nothing, reason = "a reason", solver = :highs)
+    # A custom action with the six arguments, which writes its entry with the public
+    # helpers, runs through `optimise`, and its third value reaches the certificate.
+    res = book(ResolveWithOwnSolvers2906(1e-6))
+    @test isa(res.retcode, OptimisationSuccess)
+    entry = res.retcode.res[:gate_leak]
+    @test entry[:action] == :own_solvers
+    @test entry[:solver] == entry[:resolver] == Symbol(:highs, 1e-3)
+    @test collect(keys(entry[:retrials])) == [:dead]
+    @test all(isfinite, res.w)
 end

@@ -21,7 +21,5 @@ gate_leak
 gate_term_leak
 quiet_copy_model
 gate_leak_action!
-solve_with_any!
-gate_leak_entry
 refuse_gate_leak
 ```

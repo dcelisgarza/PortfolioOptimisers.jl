@@ -543,7 +543,7 @@ A reason is a text that states why no floor bounds a book that the ceiling cuts.
   - `solved`: The model whose weights the result reads.
   - `act`: The action, the field `kceil` of [`JuMPOptimiser`](@ref).
   - `retcode`: The return code of the solve.
-  - `solver`: The `name` of the solver that solved `solved`, which the entry holds under `:solver`.
+  - $(arg_dict[:solver_name])
 
 # Returns
 
