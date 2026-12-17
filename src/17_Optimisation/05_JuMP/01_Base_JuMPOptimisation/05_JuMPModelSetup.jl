@@ -131,7 +131,7 @@ A solution is acceptable when JuMP reports it solved and feasible under the `che
 
 # Returns
 
-  - `(retcode, sol)`: The return code and the [`JuMPOptimisationSolution`](@ref). The `res` field of the return code is a `Dict` from the name of each solver that failed to what went wrong. The solver that succeeds adds no entry, so the `res` of a success on the first solver is empty.
+  - `(retcode, sol)`: The return code and the [`JuMPOptimisationSolution`](@ref). The `res` field of the return code is a `Dict` from the name of each solver that failed to what went wrong. The solver that succeeds adds no entry, so the `res` of a success on the first solver is empty. The checks of steps 3 and 4 add the entries `:gate_leak` and `:scale_ceiling`, each a `NamedTuple`.
 
 # Related
 
@@ -144,8 +144,10 @@ A solution is acceptable when JuMP reports it solved and feasible under the `che
 function optimise_JuMP_model!(model::JuMP.Model, opt::JuMPOptimisationEstimator,
                               datatype::DataType = Float64)
     assert_no_waiting_big_m_rows(model)
-    # A solver has a `Sym_Str` name, and each trial is a dictionary of its stages (#1979).
-    trials = Dict{Sym_Str, AbstractDict{Symbol}}()
+    # A solver has a `Sym_Str` name, and each trial is a dictionary of its stages (#1979). The
+    # entries `:gate_leak` and `:scale_ceiling` of the checks after the solve are records of
+    # fixed keys, so each is a `NamedTuple`.
+    trials = Dict{Sym_Str, Union{AbstractDict{Symbol}, NamedTuple}}()
     success = false
     for solver in opt.opt.slv
         try
