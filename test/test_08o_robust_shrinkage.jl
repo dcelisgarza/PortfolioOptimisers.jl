@@ -476,13 +476,14 @@ end
     end
     @testset "Data spherical to rounding take the full shrinkage (#2868)" begin
         # The rows of a Hadamard matrix of 4, 8 or 16 assets and their negatives, with the
-        # observations in another order, some signs flipped and a scale. The spatial sign scatter is
-        # the identity matrix in exact arithmetic, and so is the Tyler shape. The exact
-        # intensity of `AsymptoticIntensity`, and of `OracleIntensity` with
-        # `PenalisedShrinkage`, is then one. Each rule divides by the excess over one of a ratio
-        # that is at least one in exact arithmetic, and the excess rounds below zero on some of
-        # these samples. The rounding gave the asymptotic weight a large negative value, so the
-        # asymptotic rule returned the least shrinkage, and the oracle an intensity above one.
+        # observations in another order, some signs flipped and a scale. The spatial sign
+        # scatter is the identity matrix in exact arithmetic, and so is the Tyler shape. The
+        # exact intensity of `AsymptoticIntensity`, and of `OracleIntensity` with
+        # `PenalisedShrinkage`, is then one. Each rule divides by the excess over one of a
+        # ratio that is at least one in exact arithmetic, and the excess rounds below zero
+        # on some of these samples. The rounding gave the asymptotic weight a large negative
+        # value, so the asymptotic rule returned the least shrinkage, and the oracle an
+        # intensity above one.
         function hadamard_sample(k, a, c)
             H = ones(1, 1)
             for _ in 1:k
