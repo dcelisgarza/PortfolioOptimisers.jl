@@ -371,6 +371,7 @@ This is steps 4 to 6 of the `# Algorithm` of [`robust_tail_risk`](@ref). The bra
 
   - [`robust_tail_risk`](@ref)
   - [`convex_line_minimum`](@ref)
+  - [`robust_tail_piece_bound`](@ref)
 """
 function robust_tail_minimum(d::RobustTailDual)
     c2 = one(d.alpha) + d.l / d.alpha
@@ -386,7 +387,47 @@ function robust_tail_minimum(d::RobustTailDual)
     if iszero(shi)
         return ghi
     end
-    return convex_line_minimum(d, lo, glo, slo, hi, ghi, shi)
+    return convex_line_minimum(d, lo, glo, slo, hi, ghi, shi,
+                               robust_tail_piece_bound(length(d.y), length(d.w)))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return a bound on the count of the linear pieces of the dual of [`robust_tail_risk`](@ref), which bounds the steps of [`convex_line_minimum`](@ref).
+
+The slope of the dual ``g`` changes only where ``\\lambda`` crosses one of the ``2N`` points ``w_{j}`` and ``c_{2} w_{j}``, and where two entries of ``\\boldsymbol{z}(\\lambda)`` change their order. Between two of the ``2N`` points each entry is affine in ``\\lambda``, so two entries cross at most once, and the tail changes at most ``T (T - 1) / 2`` times. Each step of the cutting plane that does not end gives a new slope. The count of pieces thus bounds the steps.
+
+```math
+\\begin{align}
+n_{\\mathrm{max}} &= (2 N + 1) \\left(\\dfrac{T (T - 1)}{2} + 1\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``n_{\\mathrm{max}}``: The bound.
+  - $(math_dict[:T])
+  - $(math_dict[:N])
+
+The bound saturates at `typemax(Int)`.
+
+# Arguments
+
+  - `T::Integer`: The number of observations.
+  - `N::Integer`: The number of assets.
+
+# Returns
+
+  - `n::Int`: The bound.
+
+# Related
+
+  - [`convex_line_minimum`](@ref)
+  - [`robust_tail_minimum`](@ref)
+"""
+function robust_tail_piece_bound(T::Integer, N::Integer)::Int
+    n = (2 * Int128(N) + 1) * (Int128(T) * (T - 1) ÷ 2 + 1)
+    return Int(min(n, typemax(Int)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -397,13 +438,16 @@ Minimise a convex piecewise-linear function of one variable over a bracket, with
 
 Each step evaluates `f` where the two lines of support of the ends cross. If the value there equals the line of support, the point is the minimiser. Otherwise the point replaces the end whose slope has its sign. In one dimension, the line at a later end lies above the lines at the earlier ends. The two lines of the ends hold all that the steps learned.
 
-The steps are finite on a piecewise-linear function. A step that does not end gives a slope that neither end had, and `f` has a finite number of pieces. The loop also ends after 1000 steps, and when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took.
+The steps are finite on a piecewise-linear function. A step that does not end gives a slope that neither end had, and `f` has a finite number of pieces. A bound on the count of pieces, `maxiter`, thus bounds the steps. [`robust_tail_piece_bound`](@ref) gives it for the dual of [`robust_tail_risk`](@ref).
+
+The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took. A loop that takes `maxiter` steps and does not end warns once. The function then has more pieces than `maxiter` states, and the value can be above the minimum.
 
 # Arguments
 
   - `f`: The function, which returns the plain tuple of its value and a slope.
   - `lo`, `glo`, `slo`: The lower end of the bracket, the value and the slope there.
   - `hi`, `ghi`, `shi`: The upper end of the bracket, the value and the slope there.
+  - `maxiter::Integer`: The most steps, a bound on the count of the pieces of `f`.
 
 # Returns
 
@@ -412,12 +456,13 @@ The steps are finite on a piecewise-linear function. A step that does not end gi
 # Related
 
   - [`robust_tail_minimum`](@ref)
+  - [`robust_tail_piece_bound`](@ref)
   - [`RobustTailDual`](@ref)
 """
 function convex_line_minimum(f, lo::Number, glo::Number, slo::Number, hi::Number,
-                             ghi::Number, shi::Number)
+                             ghi::Number, shi::Number, maxiter::Integer)
     best = min(glo, ghi)
-    for _ in 1:1000
+    for i in 1:maxiter
         x = (ghi - glo + slo * lo - shi * hi) / (slo - shi)
         if !(lo < x < hi)
             break
@@ -427,6 +472,9 @@ function convex_line_minimum(f, lo::Number, glo::Number, slo::Number, hi::Number
         best = min(best, gx)
         if gx - m <= 8 * eps(typeof(gx)) * max(abs(gx), abs(m)) || iszero(sx)
             break
+        elseif i == maxiter
+            @warn("The cutting plane took $maxiter steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
+                  maxlog = 1)
         elseif sx < 0
             lo, glo, slo = x, gx, sx
         else
