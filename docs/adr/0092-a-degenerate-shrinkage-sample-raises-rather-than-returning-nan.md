@@ -109,3 +109,78 @@ three degenerate samples.
   turns the three `NaN` and `Inf` assertions into `@test_throws DomainError`, pins that the
   one-asset `BodnarOkhrinParolya` raise is the gap guard rather than the shape guard, and adds the
   `T < N` case that returned a finite coefficient of the wrong sign.
+
+## Amendment (2026-12-16)
+
+[#2853](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2853) changes case 1. The guard
+raised because the blend was `Inf - Inf`. Since the intensity rules of
+[#1784](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1784) landed, the field
+`intensity` of `JamesStein` maps the raw intensity, and the default `UnitIntervalIntensity` clamps
+it into `[0, 1]`. When the target equals the sample mean, the blend `mu + alpha * (b - mu)` is the
+sample mean for every finite `alpha`, so the case has an answer whenever the rule gives a finite
+intensity.
+
+**The intensity at a zero distance is the limit of the rule.** Write `c` for the numerator
+`N * mean(evals) - 2 * maximum(evals)`. The raw intensity `c / (T * dot(mb, mb))` tends to
+`sign(c) * Inf` as the distance tends to zero, and it is zero at every distance when `c` is zero.
+The method passes that limit through the rule:
+
+| Rule | `c < 0` (one asset) | `c == 0` | `c > 0` |
+| --- | --- | --- | --- |
+| `UnitIntervalIntensity` | the sample mean | the sample mean | the sample mean |
+| `NonNegativeIntensity` | the sample mean | the sample mean | `DomainError` |
+| `nothing` | `DomainError` | the sample mean | `DomainError` |
+
+A finite limit gives the sample mean, and the estimate is continuous there, because the distance of
+the blend from the sample mean is `abs(alpha)` times the distance of the target. An infinite limit
+gives a blend whose distance from the sample mean is `abs(c) / (T * norm(mb))`, which grows without
+a bound as the target nears the sample mean. That estimate has no limit, so the `DomainError` stays,
+and its message names the rule.
+
+**An exactly zero covariance gives the sample mean.** At an exactly zero covariance, the intensity
+of `JamesStein` and of `BayesStein` has the limit zero under every target and every rule. Both
+methods return the sample mean there, before the `VolatilityWeighted` target and the Bayes-Stein
+intensity solve against the singular matrix. Before, the solve raised a `SingularException`. A
+constant series gives an exactly zero covariance only when the mean of each column is exact, as for
+a dyadic value. When a column mean rounds, as it can for `0.03`, the covariance holds entries of the
+order of the square of that rounding, so it is not zero, and the solve still raises.
+[#2869](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2869) holds that case.
+
+**The two targets that read the sample mean give it exactly when its entries are equal.** The test
+of a zero distance is exact, so the target must equal the sample mean exactly where it does so in
+exact arithmetic. `GrandMean` and `VolatilityWeighted` are means of the entries of the sample mean,
+and a rounded sum can miss a mean of equal entries by a unit in the last place. At one asset, the
+`VolatilityWeighted` quotient `(s * mu) / s` missed `mu` on about one sample in ten. `intensity =
+nothing` then returned a value of the order of `1e13` in place of its raise, and the gap guard of
+`BodnarOkhrinParolya` let a finite value through. Equal means of several assets, as for identical
+columns, missed it under `GrandMean` too: `mean(fill(0.1, 3))` is `0.10000000000000002`. There
+`intensity = nothing` returned a large value, and `BodnarOkhrinParolya` with `GrandMean` a finite
+one, in place of the raise. Both targets now return the common entry when every entry of the sample
+mean is equal. That costs one pass over the means, which stops at the first unequal entry, and it
+moves no other result.
+
+**A zero numerator passes through the rule.** Where the numerator is zero, the raw intensity is
+zero at every distance, so the method passes zero to the rule, as it passes every other intensity.
+A user rule that maps zero to a value that is not finite therefore raises at a zero distance.
+
+**Cases 2 and 3 stay.** The `BodnarOkhrinParolya` coefficients have no clamp. When the target is a
+multiple of the sample mean, the coefficient of the sample mean tends to `-Inf`, and the estimate
+grows without a bound as the gap closes, so the gap guard keeps its raise. `T > N` is the published
+condition of the estimator. The clipped weight of `SteinShrinkage` with `BodnarOkhrinParolya`
+returns one when the spanned part equals the factor mean, where every weight gives the same blend,
+as its `JamesStein` method does. The maintainer ruled the other multiples on
+[#2866](https://github.com/dcelisgarza/PortfolioOptimisers.jl/pull/2866) (2026-12-16). At a factor
+covariance of rank two or more, another multiple gives the weight zero: the gap closes from above,
+and the numerator tends to `-K v / (T - K)`, so the clipped weight tends to zero from every
+direction. A factor mean that is zero in the metric of the factor covariance, `W' mu == 0`, gives
+the gap zero, and a spanned part that is not zero in that metric gets the weight zero by the same
+limit. A gap that rounds below zero takes the same weight, because the gap is never negative in
+exact arithmetic. Before, such a gap gave the weight one. Below rank two, the spanned part and
+the factor mean lie on one line through the origin in the metric of the factor covariance, and
+at rank zero every spanned part is zero in that metric. So no fit near either has a weight, and
+the rule raises a cause of its own, which the prior reads to return the `NaN` estimate. At rank
+one or more, a spanned part of zero keeps its raise
+([#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865)).
+
+Every non-degenerate result stays the same, bit for bit. A sample whose means are all equal can
+move by a unit in the last place, to the exact value.
