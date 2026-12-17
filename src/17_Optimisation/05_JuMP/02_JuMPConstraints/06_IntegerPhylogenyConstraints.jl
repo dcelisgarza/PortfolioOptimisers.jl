@@ -240,7 +240,7 @@ The rows `frc_card_plg_<i>` read the bits ``\\boldsymbol{b}`` and never the gate
 """
 function set_frc_iplg_constraints!(model::JuMP.Model, plgs::Option{<:PlC_VecPlC},
                                    wb::Option{<:WeightBounds}, Bt::MatNum,
-                                   ss::Option{<:Number})
+                                   ss::Option{<:Num_BoundBigM})
     if !(isa(plgs, IntegerPhylogeny) ||
          isa(plgs, AbstractVector) && any(x -> isa(x, IntegerPhylogeny), plgs))
         return nothing

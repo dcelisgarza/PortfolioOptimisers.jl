@@ -43,7 +43,8 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # reads after the solve.
                                   :mip_gates,
                                   # The floor of the objective of a book that the ceiling
-                                  # of `k` cuts, or the reason that no floor bounds one,
+                                  # of `k` cuts with its margin, or the reason that no floor
+                                  # bounds one,
                                   # which the certificate of a ratio reads after the solve.
                                   :k_cert,
                                   # The fee spine, established once by the fee builder and

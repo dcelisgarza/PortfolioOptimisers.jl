@@ -116,7 +116,7 @@ end
 function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                     ind::LongShortIndicators, wx, lt::Option{<:Threshold},
                                     lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool,
-                                    ss::Option{<:Number}, wb::WeightBounds)
+                                    ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
     big_m_rows!(model, sp, ss, wb) do ssx
         return set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag, st, st_flag, ssx)
     end
