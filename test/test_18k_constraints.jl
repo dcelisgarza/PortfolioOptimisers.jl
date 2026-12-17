@@ -2305,15 +2305,14 @@ end
     end
     # The raise stops after `maxiter` solves, keeps the last book, and warns.
     calls = Float64[]
-    entry = Dict{Symbol, Any}(:objective => 2.0, :floor => 1.0, :factor => 2.0)
+    # The entry takes the form that `check_scale_ceiling!` writes, a `NamedTuple`.
+    entry = (; objective = 2.0, floor = 1.0, factor = 2.0)
     out = @test_logs (:warn, r"solved 2 more times") pe.scale_ceiling_solve(
                                                                             RaiseScaleCeiling(;
                                                                                               maxiter = 2),
                                                                             1.0) do fac
         push!(calls, fac)
-        return fac,
-               OptimisationSuccess(;
-                                   res = Dict{Symbol, Any}(:scale_ceiling => copy(entry)))
+        return fac, OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => entry))
     end
     @test calls == [1, 2, 4]
     @test out[1] == 4
@@ -2324,7 +2323,7 @@ end
                                                                                    1.0
                                                                                    ) do fac
         rc = if fac == 1
-            OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => copy(entry)))
+            OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => entry))
         else
             OptimisationFailure(; res = nothing)
         end
@@ -2334,12 +2333,8 @@ end
     @test haskey(out[2].res, :scale_ceiling)
     @test pe.solve_failures([OptimisationFailure(; res = nothing) for _ in 1:2]) == 2
     # A frontier raises by the largest factor of its points, and a failed point holds none.
-    s3 = OptimisationSuccess(;
-                             res = Dict{Symbol, Any}(:scale_ceiling =>
-                                                         Dict{Symbol, Any}(:factor => 3.0)))
-    s5 = OptimisationSuccess(;
-                             res = Dict{Symbol, Any}(:scale_ceiling =>
-                                                         Dict{Symbol, Any}(:factor => 5.0)))
+    s3 = OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => (; factor = 3.0)))
+    s5 = OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => (; factor = 5.0)))
     f0 = OptimisationFailure(; res = nothing)
     @test pe.scale_ceiling_entry([s3, s5, f0])[:factor] == 5.0
     @test isnothing(pe.scale_ceiling_entry([f0]))
@@ -2348,7 +2343,7 @@ end
     # The factor keeps the type of the data on each path, so the build compiles for one type.
     @test (@inferred pe.scale_ceiling_solve(fac -> (fac, s3), nothing, 1.0f0)) ===
           (1.0f0, s3)
-    s2 = OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => copy(entry)))
+    s2 = OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => entry))
     out32 = @test_logs (:warn, r"solved 3 more times") @inferred pe.scale_ceiling_solve(fac -> (fac,
                                                                                                 s2),
                                                                                         RaiseScaleCeiling(),

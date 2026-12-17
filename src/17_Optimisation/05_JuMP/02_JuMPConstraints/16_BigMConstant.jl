@@ -374,7 +374,7 @@ To add an action, subtype `ScaleCeilingAction` and implement the method below. T
 
 ## `take_scale_ceiling_action!`
 
-  - `take_scale_ceiling_action!(act::MyAction, retcode::OptimisationSuccess) -> OptimisationReturnCode`: Deal with a solve whose certificate failed. The `res` of `retcode` holds the entry `:scale_ceiling` with the keys `:objective`, `:floor` and `:factor`. Return the return code of the solve.
+  - `take_scale_ceiling_action!(act::MyAction, retcode::OptimisationSuccess) -> OptimisationReturnCode`: Deal with a solve whose certificate failed. The `res` of `retcode` holds the entry `:scale_ceiling`, a `NamedTuple` with the keys `:objective`, `:floor` and `:factor`. Return the return code of the solve.
 
 # Related
 
@@ -548,11 +548,12 @@ Take the action `act` on a solve whose certificate of the ceiling of ``k`` faile
   - [`scale_ceiling_certificate!`](@ref)
 """
 function take_scale_ceiling_action!(::Nothing, retcode::OptimisationSuccess)
-    warn_scale_ceiling(retcode.res[:scale_ceiling], "")
+    # `check_scale_ceiling!` writes the entry as a `NamedTuple` before it calls the action.
+    warn_scale_ceiling(retcode.res[:scale_ceiling]::NamedTuple, "")
     return retcode
 end
 function take_scale_ceiling_action!(::RefuseScaleCeiling, retcode::OptimisationSuccess)
-    warn_scale_ceiling(retcode.res[:scale_ceiling],
+    warn_scale_ceiling(retcode.res[:scale_ceiling]::NamedTuple,
                        " The action RefuseScaleCeiling makes the solve a failure.")
     return OptimisationFailure(; res = retcode.res)
 end
