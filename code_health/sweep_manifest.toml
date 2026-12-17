@@ -454,7 +454,7 @@
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/13_WeightNormConstraints.jl" = { map = 11, units = 5, algorithm = 0, swept = true, bindings = ["norm_ball_dual_norm_epigraph!", "norm_epigraph!", "set_weight_norm_2_constraints!", "set_weight_norm_inf_constraints!", "set_weight_norm_p_constraints!"] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { map = 11, units = 27, swept = false }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { map = 11, units = 3, swept = false }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { map = 11, units = 19, swept = false }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { map = 11, units = 20, swept = false }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { map = 10, units = 10, algorithm = 3, swept = true, bindings = ["JuMPOptimisationResult", "JuMPOptimiser", "ResolvedJuMPOptimiser", "factory", "investable_view", "jump_optimiser_td_defaults", "needs_previous_weights", "obs_weights_view", "port_opt_view", "set_retcode"] }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { map = 10, units = 13, swept = false }
 "src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { map = 10, units = 17, algorithm = 8, swept = true, bindings = ["MeanRisk", "MeanRiskResult", "_optimise", "_rebuild_risk_frontier", "build_mean_risk_model", "compute_ret_lbs", "compute_risk_ubs", "mean_risk_td_defaults", "needs_previous_weights", "port_opt_view", "rebuild_risk_frontier", "resolve_ratio_frontier!", "return_term", "set_frontier_spans!", "set_retcode", "solve_mean_risk!", "unresolved_risk_frontier"] }

@@ -2172,13 +2172,16 @@ end
     @test haskey(res.model, :pick_g)
     ref, _ = book(1e5; ccnt = PickOneOf2833())
     @test isapprox(res.w, ref.w; atol = 1e-6)
-    # A gate that states its own constant waits as the gates of the library do, so the
-    # first gate of the head registers the shared constant from the ceiling. The stated 0.5
-    # set the constant of the head before, which held `k` at 0.5 and cut every book.
-    res, ratio = book(nothing; card = 4, ccnt = PickOneStated2874(0.5))
+    # A gate that states its own constant waits as the gates of the library do, and it
+    # registers the constant under the key of its prefix (#2878), so the gates of the head
+    # read the default constant from the ceiling. Before #2874, the stated constant of the
+    # gate set the constant of the head. Before #2878, the head set the constant of the gate,
+    # and dropped the stated one.
+    res, ratio = book(nothing; card = 4, ccnt = PickOneStated2874(1e5))
     ref, ratio_ref = book(1e5; card = 4, ccnt = PickOneStated2874(1e5))
     @test isapprox(ratio, ratio_ref; rtol = 1e-6)
     @test value(res.model[:ss]) ≈ res.model[:k_ceil]
+    @test value(res.model[:pick_ss]) == 1e5
     # Rows that all state the constant compute no ceiling.
     @test !haskey(ref.model, :k_ceil)
     @test isempty(ref.model[:big_m_rows])
@@ -2192,9 +2195,16 @@ end
     @test !pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(asp, nothing)])
     @test pe.reads_scale_ceiling(m, [rw(asp, nothing), rw(asp, 0.5)])
     @test pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(ssp, nothing)])
-    @test pe.mip_ss_key(ssp) == pe.mip_key(ssp, :ss)
+    # Each prefix of the asset space has its own key (#2878).
+    @test pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(pe.AssetMIPSpace(:blk_2_), nothing)])
+    @test pe.mip_ss_space(ssp) === ssp
+    @test pe.mip_ss_space(pe.FactorMIPSpace()) == asp
+    cl = ConcentrationLimit(; t = 0.15, c = 0.3, s = 0.6)
+    @test pe.mip_ss_space(pe.ConcentrationMIPSpace(cl, 1, :blk_2_)) ==
+          pe.AssetMIPSpace(:blk_2_)
     m[:ss] = 1.0
     @test !pe.reads_scale_ceiling(m, [rw(asp, nothing)])
+    @test pe.reads_scale_ceiling(m, [rw(pe.AssetMIPSpace(:pick_), nothing)])
     # A reward lowers the objective of a cut book with its scale, so the least risk alone
     # is no floor. Here the least risk plus the penalty is negative, so no floor bounds a
     # cut book, and the model registers no certificate. The floor of the risk alone passed
@@ -2239,6 +2249,99 @@ end
     @test length(m[:big_m_rows]) == 1
     mr = MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slvm))
     @test_throws ArgumentError pe.optimise_JuMP_model!(m, mr)
+end
+
+@testset "A later block reads the big-M constant of its own prefix (#2878)" begin
+    # Each block registers its constant under the key of its prefix. Before, the first block
+    # that registered the shared key `:ss` set the constant of every block, so a later block
+    # dropped its stated `ss`. Every block bounds the same weights, so the default constant
+    # of each block, the head included, reads the intersection of the bounds of all blocks
+    # (the ruling N5 of 2026-12-17). Before, the default read the bounds of the head alone.
+    pe = PortfolioOptimisers
+    X = randn(StableRNG(3), 200, 6) .* 0.01 .+ 5e-4
+    rd = ReturnsResult(; nx = string.("a", 1:6), X = X)
+    pr = prior(EmpiricalPrior(), rd)
+    slv = Solver(; name = :highs,
+                 solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                    JuMP.MOI.Silent() => true),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    sb = BudgetRange(; lb = 0.0, ub = 1.0)
+    # A long-short book with thresholds in both blocks, so the rows of each read a constant.
+    # `bh` bounds the weights of the head, and `b` those of the later block.
+    function two_blocks(ssh, ssb; bh = 1.0, b = 1.0, obj = MinimumRisk())
+        opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -bh, ub = bh),
+                            sbgt = sb, lt = Threshold(; val = 0.02),
+                            st = Threshold(; val = 0.02), ss = ssh)
+        set = ProgrammeAllocationSet(; slv = slv, wb = WeightBounds(; lb = -b, ub = b),
+                                     sbgt = sb, lt = Threshold(; val = 0.03),
+                                     st = Threshold(; val = 0.03), ss = ssb)
+        set = pe.resolve_allocation_set(set, 6, false, Float64)
+        res = optimise(MeanRisk(; r = ConditionalValueatRisk(), opt = opt, obj = obj), rd;
+                       blocks = ((set, rd),))
+        @test isa(res.retcode, OptimisationSuccess)
+        return res.model
+    end
+    # The constant term of a threshold row is the big-M constant, times the scale.
+    function row_ss(m, key)
+        c = JuMP.constant.(jump_function(constraint_object(m[key])))
+        return abs.(c) ./ pe.get_constraint_scale(m)
+    end
+    m = two_blocks(nothing, 7.0)
+    @test m[:ss] == 1.0
+    @test m[:blk_2_ss] == 7.0
+    @test all(x -> isapprox(x, 1.0; rtol = 1e-10), row_ss(m, :w_mip_lt))
+    @test all(x -> isapprox(x, 7.0; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
+    @test all(x -> isapprox(x, 7.0; rtol = 1e-10), row_ss(m, :blk_2_w_mip_st))
+    # The stated constant of the head stays with the head, and the default of the later
+    # block reads the tighter bounds of the two blocks, its own here.
+    m = two_blocks(10.0, nothing; b = 0.5)
+    @test m[:ss] == 10.0
+    @test m[:blk_2_ss] ≈ 0.5
+    @test all(x -> isapprox(x, 10.0; rtol = 1e-10), row_ss(m, :w_mip_st))
+    @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
+    # A number `k`. The head is tighter: the later block reads the bounds of the head.
+    m = two_blocks(nothing, nothing; bh = 0.5, b = 1.0)
+    @test m[:ss] ≈ 0.5
+    @test m[:blk_2_ss] ≈ 0.5
+    @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
+    # The later block is tighter: the head reads the bounds of the later block.
+    m = two_blocks(nothing, nothing; bh = 1.0, b = 0.5)
+    @test m[:ss] ≈ 0.5
+    @test m[:blk_2_ss] ≈ 0.5
+    @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :w_mip_lt))
+    # A stated constant of one block holds for that block alone.
+    m = two_blocks(nothing, 7.0; bh = 1.0, b = 0.5)
+    @test m[:ss] ≈ 0.5
+    @test m[:blk_2_ss] == 7.0
+    # A variable `k`. The rows of each block wait for the ceiling of `k`, and the default
+    # constant is the ceiling times the largest bound of the intersection, when it is above
+    # one.
+    mr = MaximumRatio()
+    m = two_blocks(nothing, 7.0; obj = mr)
+    @test m[:blk_2_ss] == 7.0
+    @test value(m[:ss]) ≈ m[:k_ceil]
+    m = two_blocks(nothing, nothing; obj = mr)
+    @test value(m[:blk_2_ss]) ≈ m[:k_ceil]
+    m = two_blocks(1e3, nothing; obj = mr)
+    @test m[:ss] == 1e3
+    @test haskey(m, :k_ceil)
+    @test value(m[:blk_2_ss]) ≈ m[:k_ceil]
+    m = two_blocks(nothing, nothing; bh = 2.0, b = 1.5, obj = mr)
+    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
+    @test value(m[:blk_2_ss]) ≈ 1.5 * m[:k_ceil]
+    m = two_blocks(nothing, nothing; bh = 1.5, b = 2.0, obj = mr)
+    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
+    @test value(m[:blk_2_ss]) ≈ 1.5 * m[:k_ceil]
+    m = two_blocks(nothing, 7.0; bh = 2.0, b = 1.5, obj = mr)
+    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
+    @test m[:blk_2_ss] == 7.0
+    # A model of two blocks registers the bounds of both, and a model of one block none.
+    @test length(m[:block_wb]) == 2
+    opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -0.5, ub = 0.5),
+                        sbgt = sb, lt = Threshold(; val = 0.02))
+    res = optimise(MeanRisk(; r = ConditionalValueatRisk(), opt = opt), rd)
+    @test !haskey(res.model, :block_wb)
+    @test res.model[:ss] ≈ 0.5
 end
 
 @testset "The action on a failed certificate of the ceiling of the scale (#2850)" begin
