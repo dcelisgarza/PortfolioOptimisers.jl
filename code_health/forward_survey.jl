@@ -1611,7 +1611,7 @@ const RULED_NAMED_TUPLES = Dict{Symbol, Tuple{String, String}}(#
                                                                     "the call is `rebuild_with_slots`, which merges it into the fields of the measure by key, so a struct would need a conversion back at each call (#2113, #2100)"),
                                                                :gate_leak_entry =>
                                                                    ("keep (keys)",
-                                                                    "the entry `:gate_leak` of the `res` of a return code, which a user reads by key, `res[:gate_leak][:solver]`: the maintainer ruled each record of the checks after a solve a `NamedTuple` on 2026-12-17, and the helper is public so that a custom `GateLeakAction` writes the same keys (#2906)"))
+                                                                    "the entry `:gate_leak` of the `res` of a return code, which a user reads by key, `res[:gate_leak][:solver]`: the maintainer ruled each record of the checks after a solve a `NamedTuple` (#2780, 2026-12-17 15:40 UTC), and the helper is public so that a custom `GateLeakAction` writes the same keys (#2906)"))
 
 # The shape of a literal as a key that does not depend on the order of the fields, or `nothing`
 # for a literal that splats or has no field.

@@ -2870,8 +2870,7 @@ function PortfolioOptimisers.take_gate_leak_action!(model::JuMP.Model,
                                                     ::ResolveWithOwnSolvers2906, slv,
                                                     trials, found::Tuple, solver)
     pe = PortfolioOptimisers
-    retrials = Dict{Symbol, Any}()
-    resolver = pe.solve_with_any!(model, slv, retrials)
+    resolver, retrials = pe.solve_with_any!(model, slv)
     trials[:gate_leak] = pe.gate_leak_entry(found, :own_solvers, solver, resolver, retrials)
     retcode = if isnothing(resolver)
         OptimisationFailure(; res = trials)
@@ -2933,6 +2932,12 @@ end
     @test keys(entry[:retrials][:dead]) ==
           Set([:settings, :assert_is_solved_and_feasible, :termination_status, :err])
     @test haskey(res.retcode.res, :dead)
+    # One name in both loops: the record of the first loop stays, and the entry holds the second.
+    dead2 = Solver(; name = :dead, solver = dead.solver, settings = "presolve" => "off",
+                   check_sol = dead.check_sol)
+    res = book(ResolveGateLeak(; slv = [dead2, highs(1e-10)]))
+    @test isnothing(res.retcode.res[:dead][:settings])
+    @test res.retcode.res[:gate_leak][:retrials][:dead][:settings] == ("presolve" => "off")
     # The first solver of the second loop solves: no failure to record.
     res = book(ResolveGateLeak(; slv = highs(1e-10)))
     @test isa(res.retcode, OptimisationSuccess)
@@ -3019,25 +3024,59 @@ end
                                                                                      :first)
     @test solved === m
     @test rc.res[:scale_ceiling][:solver] == :first
+    # The third value of a re-solve names its solver, or `nothing` when no solver solved.
+    rc, _, solved_by = pe.take_gate_leak_action!(mock_gate(),
+                                                 ResolveGateLeak(;
+                                                                 slv = [dead, highs(1e-10)]),
+                                                 nothing, Dict{Symbol, Any}(), found,
+                                                 :first)
+    @test isa(rc, OptimisationSuccess)
+    @test solved_by == Symbol(:highs, 1e-10)
+    rc, _, solved_by = @test_logs (:warn, r"Gate leak") match_mode = :any pe.take_gate_leak_action!(mock_gate(),
+                                                                                                    ResolveGateLeak(;
+                                                                                                                    slv = dead),
+                                                                                                    nothing,
+                                                                                                    Dict{Symbol,
+                                                                                                         Any}(),
+                                                                                                    found,
+                                                                                                    :first)
+    @test isnothing(solved_by)
     # The name that `solve_with_any!` returns, `nothing` when no solver solves, and the
     # record of each solver that failed, under the stage that raised.
-    retrials = Dict{Symbol, Any}()
-    @test @inferred(Union{Nothing, Symbol},
-                    pe.solve_with_any!(polished, [dead, highs(1e-10)], retrials)) ==
-          Symbol(:highs, 1e-10)
+    name, retrials = @inferred(Tuple{Union{Nothing, Symbol},
+                                     Dict{PortfolioOptimisers.Sym_Str,
+                                          AbstractDict{Symbol}}},
+                               pe.solve_with_any!(polished, [dead, highs(1e-10)]))
+    @test name == Symbol(:highs, 1e-10)
     @test collect(keys(retrials)) == [:dead]
     nosolver = Solver(; name = :nosolver, solver = nothing)
     badsetting = Solver(; name = :badsetting,
                         solver = optimizer_with_attributes(HiGHS.Optimizer,
                                                            JuMP.MOI.Silent() => true),
                         settings = Dict("not_a_setting_of_highs" => 1))
-    retrials = Dict{Symbol, Any}()
-    @test isnothing(@inferred(Union{Nothing, Symbol},
-                              pe.solve_with_any!(polished, [nosolver, badsetting, dead],
-                                                 retrials)))
+    name, retrials = @inferred(Tuple{Union{Nothing, Symbol},
+                                     Dict{PortfolioOptimisers.Sym_Str,
+                                          AbstractDict{Symbol}}},
+                               pe.solve_with_any!(polished, [nosolver, badsetting, dead]))
+    @test isnothing(name)
     @test only(keys(retrials[:nosolver])) == :set_optimizer
     @test only(keys(retrials[:badsetting])) == :set_solver_attributes
     @test haskey(retrials[:dead], :assert_is_solved_and_feasible)
+    # A solver with the default name, a `String`, records its failure under that name.
+    name, retrials = pe.solve_with_any!(polished,
+                                        Solver(; solver = dead.solver,
+                                               check_sol = dead.check_sol))
+    @test isnothing(name)
+    @test haskey(retrials, "")
+    # A solve whose weights are all zero fails, as in the first loop, and records no raise
+    # of the check.
+    zero_model = JuMP.Model()
+    JuMP.@variable(zero_model, 0 <= w[1:3] <= 1)
+    JuMP.@objective(zero_model, Min, sum(w))
+    name, retrials = pe.solve_with_any!(zero_model, [highs(1e-10)])
+    @test isnothing(name)
+    @test !haskey(retrials[Symbol(:highs, 1e-10)], :assert_is_solved_and_feasible)
+    @test haskey(retrials[Symbol(:highs, 1e-10)], :termination_status)
     # A failed certificate of the ceiling of `k` names the solver that solved the model,
     # the second solver of the vector. The case of #2850, bonds that earn below the rate.
     slvm = Solver(; name = :highs,
@@ -3068,7 +3107,7 @@ end
     @test out.res[:scale_ceiling] ==
           (; floor = nothing, reason = "a reason", solver = :highs)
     # A custom action with the six arguments, which writes its entry with the public
-    # helpers, runs through `optimise`, and its third value reaches the certificate.
+    # helpers, runs through `optimise`.
     res = book(ResolveWithOwnSolvers2906(1e-6))
     @test isa(res.retcode, OptimisationSuccess)
     entry = res.retcode.res[:gate_leak]

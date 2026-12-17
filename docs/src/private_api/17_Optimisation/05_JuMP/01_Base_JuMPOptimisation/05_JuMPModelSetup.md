@@ -22,4 +22,5 @@ gate_term_leak
 quiet_copy_model
 gate_leak_action!
 refuse_gate_leak
+usable_weights
 ```

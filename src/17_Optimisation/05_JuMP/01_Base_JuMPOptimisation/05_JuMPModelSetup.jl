@@ -170,10 +170,7 @@ function optimise_JuMP_model!(model::JuMP.Model, opt::JuMPOptimisationEstimator,
         trial = Dict{Symbol, Any}(:settings => solver.settings)
         try
             JuMP.assert_is_solved_and_feasible(model; solver.check_sol...)
-            wv = JuMP.value.(model[:w])
-            all_finite_weights = all(isfinite, wv)
-            all_non_zero_weights = !all(x -> isapprox(x, zero(datatype)), wv)
-            if all_finite_weights && all_non_zero_weights
+            if usable_weights(model)
                 success = true
                 solved_by = solver.name
                 break
@@ -251,7 +248,7 @@ To add an action, subtype `GateLeakAction` with a field `tol`, the largest leake
 
 ## `take_gate_leak_action!`
 
-  - `take_gate_leak_action!(model::JuMP.Model, leak::MyAction, slv, trials, found::Tuple, solver) -> Tuple`: Deal with the leak `found` of the solved `model`. Return `(retcode, solved, solved_by)`: the return code, the model whose weights the result reads, and the `name` of the solver that solved that model. `slv` holds the solvers of the optimiser, and `trials` the `res` of the return code of the solve, which a new return code can hold. `solver` is the `name` of the solver that solved `model`. To solve a model again, call [`solve_with_any!`](@ref). It returns the `name` of the solver that solved, or `nothing`, and it records the failed solvers. Write the entry `:gate_leak` with [`gate_leak_entry`](@ref).
+  - `take_gate_leak_action!(model::JuMP.Model, leak::MyAction, slv, trials, found::Tuple, solver) -> Tuple`: Deal with the leak `found` of the solved `model`. Return `(retcode, solved, solved_by)`: the return code, the model whose weights the result reads, and the `name` of the solver that solved that model. It is `nothing` when no solver solved it. `slv` holds the solvers of the optimiser, and `trials` the `res` of the return code of the solve, which a new return code can hold. `solver` is the `name` of the solver that solved `model`. To solve a model again, call [`solve_with_any!`](@ref). It returns the `name` of the solver that solved, or `nothing`, and the record of the solvers that failed. Write the entry `:gate_leak` with [`gate_leak_entry`](@ref).
 
 # Related
 
@@ -703,8 +700,7 @@ function take_gate_leak_action!(model::JuMP.Model, leak::PolishGateLeak, slv, tr
         JuMP.unset_binary(b)
         JuMP.fix(b, round(JuMP.value(z)); force = true)
     end
-    retrials = Dict{Sym_Str, AbstractDict{Symbol}}()
-    resolver = solve_with_any!(polished, slv, retrials)
+    resolver, retrials = solve_with_any!(polished, slv)
     entry = gate_leak_entry(found, :polish, solver, resolver, retrials)
     if !isnothing(resolver)
         trials[:gate_leak] = entry
@@ -715,8 +711,7 @@ function take_gate_leak_action!(model::JuMP.Model, leak::PolishGateLeak, slv, tr
 end
 function take_gate_leak_action!(model::JuMP.Model, leak::ResolveGateLeak, ::Any, trials,
                                 found::Tuple, solver)::Tuple
-    retrials = Dict{Sym_Str, AbstractDict{Symbol}}()
-    resolver = solve_with_any!(model, leak.slv, retrials)
+    resolver, retrials = solve_with_any!(model, leak.slv)
     if !isnothing(resolver)
         again = gate_leak(model, leak.tol)
         if isnothing(again)
@@ -731,21 +726,22 @@ function take_gate_leak_action!(model::JuMP.Model, leak::ResolveGateLeak, ::Any,
     return refuse_gate_leak(trials, entry), model, resolver
 end
 """
-    solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv, retrials::AbstractDict) -> Option{<:Sym_Str}
+    solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv) -> Tuple
 
-Solve `model` with each solver of `slv` in turn, and return the `name` of the solver that solved it, or `nothing`.
+Solve `model` with each solver of `slv` in turn. Return the `name` of the solver that solved it, or `nothing`, and the record of the solvers that failed.
 
-A solver solves the model when `JuMP.assert_is_solved_and_feasible` accepts the solve under its `check_sol` keywords. A solver that fails is skipped, and `retrials` records its failure under its `name`. The record has the form of a failure in the `res` of [`optimise_JuMP_model!`](@ref): a `Dict` from each stage to what went wrong. A raise names its stage, `:set_optimizer`, `:set_solver_attributes` or `:optimize!`. A solve that the check refuses holds `:settings`, `:assert_is_solved_and_feasible`, `:termination_status` and `:err`. A custom [`GateLeakAction`](@ref) calls it to solve a model again, and writes `retrials` into its entry with [`gate_leak_entry`](@ref).
+A solver solves the model when `JuMP.assert_is_solved_and_feasible` accepts the solve under its `check_sol` keywords. A solve whose weights are not finite, or are all zero, also fails, as in [`optimise_JuMP_model!`](@ref). A solver that fails is skipped, and the record holds its failure under its `name`. The record has the form of a failure in the `res` of [`optimise_JuMP_model!`](@ref): a `Dict` from each stage to what went wrong. A raise names its stage, `:set_optimizer`, `:set_solver_attributes` or `:optimize!`. A solve that the check refuses holds `:settings`, `:assert_is_solved_and_feasible`, `:termination_status` and `:err`.
+
+A custom [`GateLeakAction`](@ref) calls it to solve a model again, and writes the record into its entry with [`gate_leak_entry`](@ref).
 
 # Arguments
 
   - $(arg_dict[:model])
   - `slv`: The solvers, tried in order.
-  - `retrials`: The record of the failed solvers. The function adds an entry for each solver that fails, and none for the solver that solves.
 
 # Returns
 
-  - `name::Option{<:Sym_Str}`: The `name` of the first solver that solved the model, or `nothing`. The name tells the solvers apart only when each solver of `slv` has its own.
+  - `(name, retrials)::Tuple`: The `name` of the first solver that solved the model, or `nothing`, and the record of the solvers that failed. The record is a `Dict` from the `name` of each failed solver to its stages. It is empty when the first solver solves. The name tells the solvers apart only when each solver of `slv` has its own.
 
 # Related
 
@@ -753,8 +749,8 @@ A solver solves the model when `JuMP.assert_is_solved_and_feasible` accepts the 
   - [`gate_leak_entry`](@ref)
   - [`optimise_JuMP_model!`](@ref)
 """
-function solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv,
-                         retrials::AbstractDict)::Option{<:Sym_Str}
+function solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv)::Tuple
+    retrials = Dict{Sym_Str, AbstractDict{Symbol}}()
     for solver in slv
         stage = :set_optimizer
         try
@@ -771,7 +767,7 @@ function solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv,
         trial = Dict{Symbol, Any}(:settings => solver.settings)
         try
             JuMP.assert_is_solved_and_feasible(model; solver.check_sol...)
-            return solver.name
+            usable_weights(model) && return solver.name, retrials
         catch err
             trial[:assert_is_solved_and_feasible] = err
         end
@@ -779,7 +775,31 @@ function solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv,
         trial[:err] = JuMP.solution_summary(model)
         retrials[solver.name] = trial
     end
-    return nothing
+    return nothing, retrials
+end
+"""
+    usable_weights(model::JuMP.Model) -> Bool
+
+Return `true` when every weight of the solved `model` is finite and not every weight is zero.
+
+[`optimise_JuMP_model!`](@ref) and [`solve_with_any!`](@ref) call it, so a solve that gives a book of `NaN`, `Inf` or only zeros fails in both loops of solvers.
+
+# Arguments
+
+  - $(arg_dict[:model])
+
+# Returns
+
+  - `usable::Bool`: `true` when the weights are usable.
+
+# Related
+
+  - [`optimise_JuMP_model!`](@ref)
+  - [`solve_with_any!`](@ref)
+"""
+function usable_weights(model::JuMP.Model)::Bool
+    wv = JuMP.value.(model[:w])
+    return all(isfinite, wv) && !all(iszero, wv)
 end
 """
     gate_leak_entry(found::Tuple, action::Symbol, solver, resolver, retrials) -> NamedTuple
