@@ -678,8 +678,8 @@ it as it is.
     U = cholesky(Symmetric(fill(rho, na, na) + (1 - rho) * I)).U
     sig = collect(range(0.5, 2.0; length = na))
     X = (randn(StableRNG(28), 8, na) * U) .* transpose(sig)
-    function sep(rule; target = PortfolioTarget(; indefinite = rule))
-        return RegimeAdjustedExpWeightedCovariance(; decay = 2.0^(-1 / 10),
+    function sep(rule; target = PortfolioTarget(; indefinite = rule), kw...)
+        return RegimeAdjustedExpWeightedCovariance(; kw..., decay = 2.0^(-1 / 10),
                                                    cor_decay = 2.0^(-1 / 20), min_obs = 5,
                                                    regime_lohi_mult = nothing,
                                                    regime_decay = 2.0^(-1 / 6000),
@@ -704,14 +704,25 @@ it as it is.
     # Every block of these rows is young and indefinite, so no row is scored.
     @test isnothing(state(RefuseIndefiniteWarmUp())[2])
     @test isnothing(partial_fit!(sep(RefuseIndefiniteWarmUp()), X[1:7, :]).cache.regime_state)
-    # The Mahalanobis target holds the same rule, and it refuses the same young block.
+    # The Mahalanobis target holds the same rule, and it refuses the same young block. The
+    # rule acts on the block: the refusal drops it, and the score keeps it. A kept block this
+    # indefinite then fails the Cholesky of the target, so the statistic does not show the
+    # rule.
     for (rule, refused) in
         ((RefuseIndefiniteWarmUp(), true), (ScoreIndefiniteBlock(), false))
         ce = sep(rule; target = MahalanobisTarget(; indefinite = rule))
         cache = partial_fit!(ce, X[1:6, :]).cache
-        stats = PO.regime_target_statistic(ce.regime_target, cache, ce, X[7, :],
-                                           collect(1:na))
-        @test isnothing(stats) == refused
+        C = PO.regime_covariance_block(cache, ce, collect(1:na))
+        @test isnothing(PO.indefinite_block(ce.regime_target.indefinite, C, true)) ==
+              refused
+    end
+    # With no debias the bias factor is one, so the statistic of the young block reaches the
+    # rule, and the refusal returns `nothing`.
+    let rule = RefuseIndefiniteWarmUp()
+        ce = sep(rule; target = MahalanobisTarget(; indefinite = rule), debias = nothing)
+        cache = partial_fit!(ce, X[1:6, :]).cache
+        @test isnothing(PO.regime_target_statistic(ce.regime_target, cache, ce, X[7, :],
+                                                   collect(1:na)))
     end
     # The clip keeps the row, and it scores a third of the score (measured 15.1).
     @test 0 < state(ClipIndefiniteBlock())[2] < score / 2
