@@ -17,6 +17,7 @@ portfolio_regime_bias
 separate_direction_moments
 separate_path_sums!
 exp_weight_convolution_table
+pair_weighted_correlation
 regime_covariance_block
 regime_block_built
 portfolio_directions

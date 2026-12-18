@@ -10,6 +10,7 @@ robust_tail_risk
 robust_tail_support_distance
 robust_tail_dual
 robust_tail_minimum
+robust_tail_piece_bound
 convex_line_minimum
 ```
 

@@ -313,13 +313,13 @@ lines, and each one is driven here on purpose.
 
     # A singular block does not factorise plainly, and the first ridge repairs it.
     singular = [1.0 1.0; 1.0 1.0]
-    @test isnothing(PO.safe_regime_cholesky(singular, 1e-12)) == false
-    @test LinearAlgebra.issuccess(PO.safe_regime_cholesky(singular, 1e-12))
+    @test isnothing(PO.safe_regime_cholesky(singular, 1e-12, 3, 10)) == false
+    @test LinearAlgebra.issuccess(PO.safe_regime_cholesky(singular, 1e-12, 3, 10))
 
     # A zero diagonal sends the scale to the largest absolute entry, and an indefinite block
     # survives no ridge, so the helper refuses rather than throws.
     indefinite = [0.0 1.0; 1.0 0.0]
-    @test isnothing(PO.safe_regime_cholesky(indefinite, 1e-12))
+    @test isnothing(PO.safe_regime_cholesky(indefinite, 1e-12, 3, 10))
 
     # The Mahalanobis statistic passes that refusal on rather than raising.
     @test isnothing(PO.regime_statistic(PO.MahalanobisTarget(), [0.1, -0.2], indefinite,
@@ -530,4 +530,33 @@ end
         end
         @test exact
     end
+end
+
+@testset "The Mahalanobis target takes a rule for an indefinite block (#2907)" begin
+    # Eight assets at a correlation of 0.9 decorrelate at row 301, while asset 8 is on a
+    # holiday for 60 rows. Its held pairs make the block indefinite. The default passes the
+    # block to the ridges, and a block that no ridge factorises takes no regime update. The
+    # clip of the report scores every row.
+    t = PO.MahalanobisTarget()
+    @test t.indefinite === ScoreIndefiniteBlock() && t.tries == 3 && t.step == 10
+    @test_throws DomainError PO.MahalanobisTarget(; tries = 0)
+    @test_throws DomainError PO.MahalanobisTarget(; step = 1)
+    @test_throws DomainError PO.MahalanobisTarget(; step = Inf)
+    nobs = Dict{Any, Int}()
+    for rule in (ScoreIndefiniteBlock(), ClipIndefiniteBlock())
+        nobs[rule] = 0
+        for seed in 1:3
+            rng = StableRNG(seed)
+            C = fill(0.9, 8, 8)
+            C[LinearAlgebra.diagind(C)] .= 1
+            X = vcat(randn(rng, 300, 8) * LinearAlgebra.cholesky(C).U, randn(rng, 300, 8))
+            X[301:360, 8] .= NaN
+            ce = RegimeAdjustedExpWeightedCovariance(; decay = exp2(-1 / 20),
+                                                     regime_lohi_mult = nothing,
+                                                     regime_target = PO.MahalanobisTarget(;
+                                                                                          indefinite = rule))
+            nobs[rule] += partial_fit!(ce, X).cache.n_regime_obs
+        end
+    end
+    @test nobs[ScoreIndefiniteBlock()] < nobs[ClipIndefiniteBlock()]
 end

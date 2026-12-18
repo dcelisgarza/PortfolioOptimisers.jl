@@ -10,6 +10,7 @@ LogRiskBudgeting
 MixedIntegerRiskBudgeting
 AssetRiskBudgeting
 FactorRiskBudgeting
+RiskBudgetingScaleEstimate
 RiskBudgeting
 factory(res::RiskBudgetingResult, fb::Option{<:OptE_Opt_FbChain})
 port_opt_view(alg::LogRiskBudgeting{<:VecInt}, i, args...)

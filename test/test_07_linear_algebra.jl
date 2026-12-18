@@ -1479,6 +1479,14 @@ const PO = PortfolioOptimisers
     B = [1.0 1.0; 1.0 1.0 - 5e-11]
     @test isnothing(PO.ridge_cholesky(RidgeCholeskySquareRoot(; tries = 2), B))
     @test !isnothing(PO.ridge_cholesky(RidgeCholeskySquareRoot(; tries = 3), B))
+    # The growth of the ridge is the field `step`: at 100 the second ridge is 1e-10.
+    @test !isnothing(PO.ridge_cholesky(RidgeCholeskySquareRoot(; tries = 2, step = 100), B))
+    @test isnothing(PO.ridge_cholesky(RidgeCholeskySquareRoot(; tries = 3, step = 2), B))
+    @test RidgeCholeskySquareRoot().step == 10
+    @test_throws DomainError RidgeCholeskySquareRoot(; step = 1)
+    @test_throws DomainError RidgeCholeskySquareRoot(; step = Inf)
+    @test PO.safe_regime_cholesky(B, 1e-12, 2, 10) === nothing
+    @test !isnothing(PO.safe_regime_cholesky(B, 1e-12, 2, 100))
     # The ridge takes the type of the plain factor (#1442). A `Float64` ridge widened a `Float32`
     # matrix to a `Float64` factor, and `eps` of a `Rational` threw a MethodError.
     L = matrix_square_root(RidgeCholeskySquareRoot(), Float32.(sigma))
@@ -1487,8 +1495,8 @@ const PO = PortfolioOptimisers
     @test maximum(abs, L * L' - sigma - eps(Float32) * I) <= 2 * eps(Float32)
     @test matrix_square_root(RidgeCholeskySquareRoot(), Rational.(sigma)) ==
           matrix_square_root(RidgeCholeskySquareRoot(), sigma)
-    @test PO.safe_regime_cholesky(Float32.(sigma), 0.0f0) isa Cholesky{Float32}
-    @test RidgeCholeskySquareRoot(; ridge = 0) == RidgeCholeskySquareRoot(0, 3)
+    @test PO.safe_regime_cholesky(Float32.(sigma), 0.0f0, 3, 10) isa Cholesky{Float32}
+    @test RidgeCholeskySquareRoot(; ridge = 0) == RidgeCholeskySquareRoot(0, 3, 10)
     @test_throws DomainError RidgeCholeskySquareRoot(; ridge = -1e-12)
     @test_throws DomainError RidgeCholeskySquareRoot(; ridge = Inf)
     @test_throws DomainError RidgeCholeskySquareRoot(; tries = 0)
@@ -1509,15 +1517,15 @@ end
     @test_throws PO.SingularFitError PO.chol_sigma_selector(model, nothing,
                                                             StandardDeviation(; sigma = S1,
                                                                               mtx_sqrt = nothing))
-    @test PO.safe_regime_cholesky(S1, 1e-12).L ==
+    @test PO.safe_regime_cholesky(S1, 1e-12, 3, 10).L ==
           matrix_square_root(RidgeCholeskySquareRoot(), S1)
     # A negative scale gives the ridge of a zero one.
-    @test PO.safe_regime_cholesky(S1, -1.0).L ==
+    @test PO.safe_regime_cholesky(S1, -1.0, 3, 10).L ==
           matrix_square_root(RidgeCholeskySquareRoot(; ridge = 0), S1)
     # The floor of the ridge is `eps s`, so a small block factorises at every scale. It was
     # `eps(s) s`, about `eps s²`, which refused this block at the scales 1e-8 and 1e-4.
     for c in (1e-8, 1e-4, 1.0, 1e4)
-        chol = PO.safe_regime_cholesky(c .* S1, 0.0)
+        chol = PO.safe_regime_cholesky(c .* S1, 0.0, 3, 10)
         @test !isnothing(chol)
         @test maximum(abs, chol.L * chol.L' - c .* S1) <= 1e-14 * c
     end

@@ -1168,7 +1168,7 @@ refusal skips that observation's regime update, and the fit continues.
 
 # Algorithm
 
- 1. Build a [`RidgeCholeskySquareRoot`](@ref) with `ridge = max(min_val, 0)` and three tries. A
+ 1. Build a [`RidgeCholeskySquareRoot`](@ref) with `ridge = max(min_val, 0)`, `tries` and `step`. A
     negative `min_val` gives the ridge of a zero `min_val`, the floor `eps * scale`.
  2. Return [`ridge_cholesky`](@ref) of `C` under it: the plain factorisation, or the first ridge
     that makes `C` factorise, or `nothing`.
@@ -1177,6 +1177,8 @@ refusal skips that observation's regime update, and the fit continues.
 
   - `C::MatNum`: Covariance block of the assets that contribute to the statistic.
   - `min_val::Number`: Scale of the first ridge.
+  - `tries::Integer`: Count of the ridges. It is the field `tries` of [`MahalanobisTarget`](@ref).
+  - `step::Number`: Factor of each ridge over the one before. It is the field `step` of [`MahalanobisTarget`](@ref).
 
 # Returns
 
@@ -1191,9 +1193,10 @@ refusal skips that observation's regime update, and the fit continues.
   - [`MahalanobisTarget`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
-function safe_regime_cholesky(C::MatNum, min_val::Number)
+function safe_regime_cholesky(C::MatNum, min_val::Number, tries::Integer, step::Number)
     # A negative `min_val` gives the floor `eps * scale`, as a zero one does.
-    return ridge_cholesky(RidgeCholeskySquareRoot(max(min_val, zero(min_val)), 3), C)
+    return ridge_cholesky(RidgeCholeskySquareRoot(max(min_val, zero(min_val)), tries, step),
+                          C)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1259,8 +1262,14 @@ function regime_target_statistic(target::MahalanobisTarget,
     if isnothing(b)
         return nothing
     end
-    stats = regime_statistic(target, X[idx], regime_covariance_block(cache, ce, idx), idx,
-                             ce.min_val)
+    # The block is young while the gate under `ExactDebias()` is closed, as for the portfolio
+    # target.
+    young = !regime_bias_open(ExactDebias(), n, decay, K, ce.hac_lags)
+    C = indefinite_block(target.indefinite, regime_covariance_block(cache, ce, idx), young)
+    if isnothing(C)
+        return nothing
+    end
+    stats = regime_statistic(target, X[idx], C, idx, ce.min_val)
 
     return isnothing(stats) ? nothing : stats / b
 end
@@ -1639,7 +1648,7 @@ true
 function partial_fit!(ce::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
-                                                              <:Any, <:Any, <:Any,
+                                                              <:Any, <:Any, <:Any, <:Any,
                                                               <:Option{<:RegimeAdjustedCovarianceState}},
                       X::MatNum; dims::Int = 1,
                       estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
@@ -1705,7 +1714,7 @@ true
 function partial_fit!(ce::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
-                                                              <:Any, <:Any, <:Any,
+                                                              <:Any, <:Any, <:Any, <:Any,
                                                               <:Option{<:RegimeAdjustedCovarianceState}},
                       x::VecNum;
                       estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing,

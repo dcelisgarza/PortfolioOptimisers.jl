@@ -394,6 +394,72 @@ The `cobj` field of [`JuMPOptimiser`](@ref) accepts a value of this alias, `noth
 """
 const JuMPObj_VecJuMPObj = Union{CustomJuMPObjective, VecJuMPObj}
 """
+$(DocStringExtensions.TYPEDEF)
+
+The default big-M constant of the mixed-integer rows, from the weight bounds.
+
+[`get_mip_ss`](@ref) states the constant. When every weight bound is finite, the bounds give it, and the factor plays no part. An infinite bound holds nothing, so the constant falls back to `fac` times the largest finite magnitude of a bound.
+
+The data do not give that factor. A constant far above the gated terms loosens the relaxation, and a solver can then fail on a book that meets every constraint. A smaller `fac` can help a solver. A larger one keeps a book whose weights are far above the finite bounds.
+
+`ss = nothing` reads `BoundBigM()`, and a number states the constant itself.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    BoundBigM(; fac::Number = 1000) -> BoundBigM
+
+Keywords correspond to the struct's fields. The default is the factor before it was a field, so the default gives the same constant.
+
+## Validation
+
+  - `fac` is finite and `>= 1`.
+
+# Examples
+
+```jldoctest
+julia> BoundBigM(; fac = 100).fac
+100
+```
+
+# Related
+
+  - [`get_mip_ss`](@ref)
+  - [`mip_ss_of_bounds`](@ref)
+  - [`JuMPOptimiser`](@ref)
+  - [`ConstraintBlock`](@ref)
+"""
+@concrete struct BoundBigM <: AbstractAlgorithm
+    """
+    Factor of the largest finite magnitude of a weight bound that makes the constant when a bound is infinite.
+    """
+    fac
+    function BoundBigM(fac::Number)
+        assert_finite(fac, :fac)
+        @argcheck(fac >= one(fac), DomainError(fac, "fac must be >= 1"))
+        return new{typeof(fac)}(fac)
+    end
+end
+function BoundBigM(; fac::Number = 1000)::BoundBigM
+    return BoundBigM(fac)
+end
+"""
+    const Num_BoundBigM = Union{Number, BoundBigM}
+
+Alias for a big-M constant that a number states, or that a [`BoundBigM`](@ref) derives from the weight bounds.
+
+The `ss` field of [`JuMPOptimiser`](@ref) and of [`ConstraintBlock`](@ref) accepts a value of this alias, `nothing`, or a time-dependent schedule of either.
+
+# Related
+
+  - [`BoundBigM`](@ref)
+  - [`get_mip_ss`](@ref)
+"""
+const Num_BoundBigM = Union{Number, BoundBigM}
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return `false`, because a custom JuMP constraint never reads the previous portfolio weights.
@@ -669,6 +735,6 @@ The ceiling costs a pass over the assets and a sort of the returns. A ratio in i
     fac
 end
 
-export JuMPOptimisationSolution, JuMPOptimisationResult
-public CustomJuMPObjective, CustomJuMPConstraint, VecJuMPObj, VecJuMPConstr,
+export JuMPOptimisationSolution, JuMPOptimisationResult, BoundBigM
+public CustomJuMPObjective, CustomJuMPConstraint, VecJuMPObj, VecJuMPConstr, Num_BoundBigM,
        add_custom_objective_term!, add_custom_constraint!, add_to_objective_penalty!

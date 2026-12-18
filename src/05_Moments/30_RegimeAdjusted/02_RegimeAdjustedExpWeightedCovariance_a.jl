@@ -180,6 +180,19 @@ volatility before its update, and the tables at `cor_decay` read the kernel of
 `RootMeanSquaredAdjusted` reads 1.090 at `cor_decay` alone, and 1.026 with the rule after the
 update.
 
+A block of assets with different histories need not be positive definite, and `indefinite`
+states what the target does with one. The default passes it to the ridges, as the target did
+before the rule was a field.
+
+A simulation measured the clip of the report as the other option. It took 8 assets at a correlation of 0.5, a half-life of 20 and 600 rows, over 10 seeds. Three
+assets had a return of `NaN` at one row of each five. Under the default, the squared multiplier
+read a mean squared error of 0.0025 from one, and a largest value of 1.19. Under the clip it read
+0.22 and 11.6. The clip leaves the block singular, so its ridge is the first one, and a statistic
+on the null direction is large.
+
+A second simulation took a correlation that falls from 0.9 to zero while one asset is on a
+holiday for 60 rows. The default read 0.11 and 1.8, and the clip read ``10^{13}`` and ``10^{7}``.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -187,17 +200,28 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MahalanobisTarget(;
-        recursion::AbstractLevelRecursion = MeanLevelRecursion()
+        recursion::AbstractLevelRecursion = MeanLevelRecursion(),
+        indefinite::AbstractIndefiniteBlockRule = ScoreIndefiniteBlock(),
+        tries::Integer = 3,
+        step::Number = 10
     ) -> MahalanobisTarget
 
 Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `tries > 0`.
+  - `step` is finite and `> 1`.
 
 # Examples
 
 ```jldoctest
 julia> MahalanobisTarget()
 MahalanobisTarget
-  recursion ┴ MeanLevelRecursion()
+   recursion ┼ MeanLevelRecursion()
+  indefinite ┼ ScoreIndefiniteBlock()
+       tries ┼ Int64: 3
+        step ┴ Int64: 10
 ```
 
 # Related
@@ -219,13 +243,34 @@ MahalanobisTarget
     $(field_dict[:ra_recursion])
     """
     recursion
-    function MahalanobisTarget(recursion::AbstractLevelRecursion)
-        return new{typeof(recursion)}(recursion)
+    """
+    $(field_dict[:ra_mahalanobis_indefinite])
+    """
+    indefinite
+    """
+    $(field_dict[:ra_ridge_tries])
+    """
+    tries
+    """
+    $(field_dict[:ra_ridge_step])
+    """
+    step
+    function MahalanobisTarget(recursion::AbstractLevelRecursion,
+                               indefinite::AbstractIndefiniteBlockRule, tries::Integer,
+                               step::Number)
+        assert_gt0(tries, :tries)
+        assert_finite(step, :step)
+        @argcheck(step > one(step), DomainError(step, "step must be > 1"))
+        return new{typeof(recursion), typeof(indefinite), typeof(tries), typeof(step)}(recursion,
+                                                                                       indefinite,
+                                                                                       tries,
+                                                                                       step)
     end
 end
-function MahalanobisTarget(;
-                           recursion::AbstractLevelRecursion = MeanLevelRecursion())::MahalanobisTarget
-    return MahalanobisTarget(recursion)
+function MahalanobisTarget(; recursion::AbstractLevelRecursion = MeanLevelRecursion(),
+                           indefinite::AbstractIndefiniteBlockRule = ScoreIndefiniteBlock(),
+                           tries::Integer = 3, step::Number = 10)::MahalanobisTarget
+    return MahalanobisTarget(recursion, indefinite, tries, step)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -592,6 +637,7 @@ $(DocStringExtensions.FIELDS)
         min_val::Number                                       = 1e-12,
         centring::AbstractCentring                            = EstimatedCentring(),
         debias::Option{<:AbstractRegimeDebias}                = ExactDebias(),
+        holiday::Option{<:AbstractHolidayPairRule}            = nothing,
         cache::Option{<:AbstractPartialFitState}              = nothing
     ) -> RegimeAdjustedExpWeightedCovariance
 
@@ -700,6 +746,10 @@ true
     """
     debias
     """
+    $(field_dict[:ew_holiday])
+    """
+    holiday
+    """
     Running state of an incremental fit, or `nothing` before the first call to [`partial_fit!`](@ref). It is the one Result this estimator holds, and its type bound is the enforcement of that exception. [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance)`](@ref) reads it, and a fit over a matrix ignores it.
     """
     cache
@@ -718,6 +768,7 @@ true
                                                  min_val::Number,
                                                  centring::AbstractCentring,
                                                  debias::Option{<:AbstractRegimeDebias},
+                                                 holiday::Option{<:AbstractHolidayPairRule},
                                                  cache::Option{<:AbstractPartialFitState})
         assert_unit_interval(decay, :decay)
         if !isnothing(cor_decay)
@@ -739,17 +790,23 @@ true
                    typeof(hac_floor), typeof(hac_vol_before), typeof(cor_vol),
                    typeof(regime_method), typeof(regime_decay), typeof(regime_min_obs),
                    typeof(regime_target), typeof(regime_lohi_mult), typeof(min_val),
-                   typeof(centring), typeof(debias), typeof(cache)}(decay, cor_decay,
-                                                                    min_obs, hac_lags,
-                                                                    hac_floor,
-                                                                    hac_vol_before, cor_vol,
-                                                                    regime_method,
-                                                                    regime_decay,
-                                                                    regime_min_obs,
-                                                                    regime_target,
-                                                                    regime_lohi_mult,
-                                                                    min_val, centring,
-                                                                    debias, cache)
+                   typeof(centring), typeof(debias), typeof(holiday), typeof(cache)}(decay,
+                                                                                     cor_decay,
+                                                                                     min_obs,
+                                                                                     hac_lags,
+                                                                                     hac_floor,
+                                                                                     hac_vol_before,
+                                                                                     cor_vol,
+                                                                                     regime_method,
+                                                                                     regime_decay,
+                                                                                     regime_min_obs,
+                                                                                     regime_target,
+                                                                                     regime_lohi_mult,
+                                                                                     min_val,
+                                                                                     centring,
+                                                                                     debias,
+                                                                                     holiday,
+                                                                                     cache)
     end
 end
 # The pair bound reads `Tuple{Number, Number}` for the reason that the keyword constructor of
@@ -783,12 +840,13 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              min_val::Number = 1e-12,
                                              centring::AbstractCentring = EstimatedCentring(),
                                              debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
+                                             holiday::Option{<:AbstractHolidayPairRule} = nothing,
                                              cache::Option{<:AbstractPartialFitState} = nothing)::RegimeAdjustedExpWeightedCovariance
     return RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags,
                                                hac_floor, hac_vol_before, cor_vol,
                                                regime_method, regime_decay, regime_min_obs,
                                                regime_target, regime_lohi_mult, min_val,
-                                               centring, debias, cache)
+                                               centring, debias, holiday, cache)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1128,9 +1186,9 @@ structure. It needs two active assets, which [`min_active_assets`](@ref) states.
   - [`safe_regime_cholesky`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
-function regime_statistic(::MahalanobisTarget, X::VecNum, C::MatNum,
+function regime_statistic(target::MahalanobisTarget, X::VecNum, C::MatNum,
                           ::AbstractVector{<:Integer}, min_val::Number)
-    chol = safe_regime_cholesky(C, min_val)
+    chol = safe_regime_cholesky(C, min_val, target.tries, target.step)
     if isnothing(chol)
         return nothing
     end
@@ -1230,62 +1288,6 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Returns the correlation of the separate path on a block of assets, each pair normalised by the
-weight it holds.
-
-The correlation state ``Q`` and the weight state ``W`` step only on the pairs of which both
-assets are valid, ``W`` on a unit product, so ``Q_{ij} / W_{ij}`` is the weighted mean of the
-standardised product over the common observations of the pair. The correlation divides it by the
-root of the two weighted means of the squares, each over the observations of its own asset. An
-asset that lists late, or that has a holiday, holds fewer observations than an asset that did
-not, so its pairs hold less weight than the product of the two diagonal weights. A normalisation of
-``Q`` alone divides by that product, and it shrinks the correlation towards zero. Where every
-pair shares one history, ``W`` is one scalar on every entry, and the two normalisations agree.
-
-The update keeps ``Q`` and ``W`` exactly symmetric, see [`update_var_cor!`](@ref). Each entry
-multiplies ``Q_{ij} / W_{ij}`` by the product of the two inverse roots, so the block is exactly
-symmetric, and the function does not symmetrise it.
-
-A matrix of pairs, each normalised by its own weight, need not be positive semidefinite. The
-function makes no repair: [`regime_adjusted_covariance`](@ref) restores the report with
-[`restore_psd!`](@ref), and the regime statistic reads the block as it is.
-
-An asset whose diagonal mean is not above `min_val` has no scale to normalise by, so its
-correlation with every other asset is zero. A floor at `min_val` in place of the zero divides an
-off-diagonal mean by a root near zero. Under HAC, or on pairs with uneven histories, that mean
-need not be near zero, and the clamp then reports a correlation of one.
-
-# Arguments
-
-  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
-  - `idx::AbstractVector{<:Integer}`: Index of the assets of the block.
-  - `min_val::Number`: The diagonal mean at or below which an asset has a zero correlation.
-
-# Returns
-
-  - `rho::MatNum`: The correlation block, with a unit diagonal.
-
-# Related
-
-  - [`RegimeAdjustedCovarianceState`](@ref)
-  - [`pair_weighted_block`](@ref)
-  - [`restore_psd!`](@ref)
-  - [`update_var_cor!`](@ref)
-  - [`bias_corrected_covariance`](@ref)
-"""
-function pair_weighted_correlation(cache::RegimeAdjustedCovarianceState,
-                                   idx::AbstractVector{<:Integer}, min_val::Number)
-    C = pair_weighted_block(cache.cor_state, cache.cor_weight, idx)
-    T = eltype(C)
-    d = LinearAlgebra.diag(C)
-    inv_d = ifelse.(d .> min_val, inv.(sqrt.(abs.(d))), zero(T))
-    rho = clamp.(C .* (inv_d .* transpose(inv_d)), -one(T), one(T))
-    rho[LinearAlgebra.diagind(rho)] .= one(T)
-    return rho
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
 Advances the separate variance and correlation recursions, and writes from them the block that
 the regime statistic reads.
 
@@ -1309,7 +1311,8 @@ regime statistic reads.
  3. On the pairs of which both assets are valid, advance the correlation state by the step
     ``Q_{ij} \\leftarrow \\lambda_c Q_{ij} + (1 - \\lambda_c) \\Delta_{ij}``, where ``\\Delta`` is
     the standardised outer product, and the weight state by the same step with ``\\Delta_{ij}``
-    one. Every other entry holds, so a holiday holds every entry of its asset.
+    one. Every other entry holds, so a holiday holds every entry of its asset. Repair the
+    correlation state under the rule of `ce.holiday` at `cor_decay` with [`holiday_step!`](@ref).
  4. Find the built assets: the active assets with a positive variance whose diagonal of the
     correlation state is above `min_val`. Set to zero the row and the column of `cache.covariance`
     of every other active asset with a positive variance, so that
@@ -1361,6 +1364,7 @@ function update_var_cor!(cache::RegimeAdjustedCovarianceState,
                                cache.cor_state)
     cache.cor_weight .= ifelse.(pair_valid, ce.cor_decay .* cache.cor_weight .+ step,
                                 cache.cor_weight)
+    holiday_step!(ce.holiday, cache.cor_state, valid, ce.cor_decay)
 
     # An asset whose correlation state has no diagonal above `min_val` is not built. Its row is
     # zeroed, so `regime_block_built` reads it so, and the other assets take this row (#631).
@@ -1578,6 +1582,7 @@ state, so a later listing starts from zero.
     Else, on the pairs of which both assets have a deviation, take the step
     ``S_{ij} \\leftarrow \\lambda S_{ij} + (1 - \\lambda) \\Delta_{ij}`` on the covariance state
     and the same step with ``\\Delta_{ij} = 1`` on the weight state. Every other entry holds.
+    Repair the covariance state under the rule of `ce.holiday` with [`holiday_step!`](@ref).
  6. Where `hac_lags` is not `nothing`, push the deviations into the return buffer, with `NaN`
     for an asset with no deviation, and push the record of the lag.
  7. Advance the overlap of the locations, add one to the count of each valid asset, and apply
@@ -1636,6 +1641,7 @@ function process_observation!(cache::RegimeAdjustedCovarianceState,
                                     ce.decay .* cache.covariance .+ step .* cache.XXt,
                                     cache.covariance)
         cache.weight .= ifelse.(pair_valid, ce.decay .* cache.weight .+ step, cache.weight)
+        holiday_step!(ce.holiday, cache.covariance, dvalid, ce.decay)
     end
 
     if !isnothing(cache.ret_buffer)
@@ -1954,40 +1960,6 @@ function regime_adjusted_covariance(cache::RegimeAdjustedCovarianceState,
     end
 
     return sigma * factor^2
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Rescales a regime-adjusted covariance matrix to a unit diagonal.
-
-An asset that the covariance blanks has a `NaN` variance, so its row, its column and its
-diagonal entry stay `NaN`. An asset with a zero variance, a constant return, gets the same `NaN`
-row: its correlation with every asset, itself included, is `0 / 0`. `Statistics.cor` writes one
-on that diagonal entry, and the library writes `NaN`, see [`cov2cor_nan!`](@ref). A finite entry
-outside `[-1, 1]` is round-off, and the function clamps it.
-
-# Arguments
-
-  - `sigma::MatNum`: Regime-adjusted covariance matrix.
-
-# Returns
-
-  - `rho::MatNum`: The correlation matrix of `sigma`.
-
-# Related
-
-  - [`regime_adjusted_covariance`](@ref)
-  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
-  - [`cov2cor_nan!`](@ref)
-"""
-function regime_adjusted_correlation(sigma::MatNum)
-    T = eltype(sigma)
-    d = LinearAlgebra.diag(sigma)
-    inv_vol = inv.(sqrt.(d))
-    rho = clamp.(sigma .* (inv_vol .* transpose(inv_vol)), -one(T), one(T))
-    rho[LinearAlgebra.diagind(rho)] .= ifelse.(isfinite.(d) .& .!iszero.(d), one(T), d ./ d)
-
-    return rho
 end
 
 export RegimeAdjustedTarget, MahalanobisTarget, DiagonalTarget, PortfolioTarget,
