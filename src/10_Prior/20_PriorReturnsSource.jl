@@ -1321,7 +1321,7 @@ end
 
 Refusal of [`prior`](@ref) on a prior estimator, when the call holds no asset returns.
 
-A prior estimator fits on the asset returns `rd.X`. A prior result needs no returns data, so a solve with no returns data reads a prior result, see [`prior`](@ref)`(pr::AbstractPriorResult, args...)`.
+A prior estimator fits on the asset returns `rd.X`. A prior result needs no returns data, so a solve with no returns data reads a prior result, see [`prior`](@ref)`(pr::AbstractPriorResult, args...)`. The method of `prior` on a prior estimator and `nothing` follows this function, and throws this error. The method on a `ReturnsResult` whose `X` is `nothing` throws it too.
 
 # Arguments
 
@@ -1338,4 +1338,7 @@ A prior estimator fits on the asset returns `rd.X`. A prior result needs no retu
 """
 function no_prior_returns_refusal(pe::AbstractPriorEstimator)
     return IsNothingError("the prior estimator `$(nameof(typeof(pe)))` fits on the asset returns `rd.X`, and the call holds none (`rd = nothing`, or `rd.X = nothing`). Pass the returns data, or give the prior as a prior result, `pe = prior(pe, rd)`, which needs no returns data.")
+end
+function prior(pe::AbstractPriorEstimator, ::Nothing; kwargs...)
+    return throw(no_prior_returns_refusal(pe))
 end
