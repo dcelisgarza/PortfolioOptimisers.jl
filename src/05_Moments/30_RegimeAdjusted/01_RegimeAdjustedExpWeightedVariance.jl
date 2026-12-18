@@ -574,20 +574,28 @@ $(DocStringExtensions.FIELDS)
 
     RegimeAdjustedExpWeightedVariance(;
         decay::Number             = exp2(-inv(40.0)),
-        min_obs::Integer          = round(Int, max(1, decay_half_life(decay))),
+        min_obs::Option{<:Integer} = nothing,
         hac_lags::Option{<:Integer} = nothing,
         hac_floor::Option{<:AbstractHacFloor} = nothing,
         regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
         regime_decay::Number      = exp2(-2 / decay_half_life(decay)),
-        regime_min_obs::Integer   = round(Int, max(1, decay_half_life(decay) / 2)),
+        regime_min_obs::Option{<:Integer} = nothing,
         regime_lohi_mult::Option{<:Tuple{Number, Number}} = (0.7, 1.6),
         min_val::Number           = 1e-12,
         centring::AbstractCentring = EstimatedCentring(),
         debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
-        cache::Option{<:AbstractPartialFitState} = nothing
+        cache::Option{<:AbstractPartialFitState} = nothing,
+        rounding::RoundingMode    = RoundNearestTiesUp
     ) -> RegimeAdjustedExpWeightedVariance
 
-Keywords correspond to the struct's fields.
+    RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, hac_floor, regime_method,
+                                      regime_decay, regime_min_obs, regime_lohi_mult, min_val,
+                                      centring, debias, cache,
+                                      rounding::RoundingMode = RoundNearestTiesUp)
+
+Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` and `regime_min_obs = nothing` take the default warm-ups, which the constructor rounds by `rounding`.
+
+The default `min_obs` is the half-life of `decay`, and the default `regime_min_obs` is half of it. Each rounds to an integer by `rounding`, and is at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` or `regime_min_obs` does not read `rounding`.
 
 ## Validation
 
@@ -676,20 +684,27 @@ julia> ce.min_obs
     Running state of an incremental fit, or `nothing` before the first call to [`partial_fit!`](@ref). It is the one Result this estimator holds, and its type bound is the enforcement of that exception. [`Statistics.var(ce::RegimeAdjustedExpWeightedVariance)`](@ref) reads it, and a fit over a matrix ignores it.
     """
     cache
-    function RegimeAdjustedExpWeightedVariance(decay::Number, min_obs::Integer,
+    function RegimeAdjustedExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
                                                hac_lags::Option{<:Integer},
                                                hac_floor::Option{<:AbstractHacFloor},
                                                regime_method::Option{<:RegimeAdjustedMethod},
                                                regime_decay::Number,
-                                               regime_min_obs::Integer,
+                                               regime_min_obs::Option{<:Integer},
                                                regime_lohi_mult::Option{<:Tuple{Number,
                                                                                 Number}},
                                                min_val::Number, centring::AbstractCentring,
                                                debias::Option{<:AbstractRegimeDebias},
-                                               cache::Option{<:AbstractPartialFitState})
+                                               cache::Option{<:AbstractPartialFitState},
+                                               rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
         assert_unit_interval(regime_decay, :regime_decay)
         assert_regime_debias(regime_method, debias, :RegimeAdjustedExpWeightedVariance)
+        if isnothing(min_obs)
+            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+        end
+        if isnothing(regime_min_obs)
+            regime_min_obs = round(Int, max(1, decay_half_life(decay) / 2), rounding)
+        end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         assert_nonempty_gt0_finite_val(regime_min_obs, :regime_min_obs)
         if !isnothing(regime_lohi_mult)
@@ -713,28 +728,24 @@ end
 # `<:` bound on each parameter makes each keyword call build its type again, and an online step
 # rebuilds the estimator through this constructor (`rebuild_struct`).
 function RegimeAdjustedExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
-                                           min_obs::Integer = round(Int,
-                                                                    max(1,
-                                                                        decay_half_life(decay))),
+                                           min_obs::Option{<:Integer} = nothing,
                                            hac_lags::Option{<:Integer} = nothing,
                                            hac_floor::Option{<:AbstractHacFloor} = nothing,
                                            regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
                                            regime_decay::Number = exp2(-2 /
                                                                        decay_half_life(decay)),
-                                           regime_min_obs::Integer = round(Int,
-                                                                           max(1,
-                                                                               decay_half_life(decay) /
-                                                                               2)),
+                                           regime_min_obs::Option{<:Integer} = nothing,
                                            regime_lohi_mult::Option{<:Tuple{Number, Number}} = (0.7,
                                                                                                 1.6),
                                            min_val::Number = 1e-12,
                                            centring::AbstractCentring = EstimatedCentring(),
                                            debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
-                                           cache::Option{<:AbstractPartialFitState} = nothing)::RegimeAdjustedExpWeightedVariance
+                                           cache::Option{<:AbstractPartialFitState} = nothing,
+                                           rounding::RoundingMode = RoundNearestTiesUp)::RegimeAdjustedExpWeightedVariance
     return RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, hac_floor,
                                              regime_method, regime_decay, regime_min_obs,
                                              regime_lohi_mult, min_val, centring, debias,
-                                             cache)
+                                             cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)

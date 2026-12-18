@@ -624,25 +624,34 @@ $(DocStringExtensions.FIELDS)
     RegimeAdjustedExpWeightedCovariance(;
         decay::Number                                         = exp2(-inv(40.0)),
         cor_decay::Option{<:Number}                           = nothing,
-        min_obs::Integer                                      = round(Int, max(1, decay_half_life(decay), isnothing(cor_decay) ? 1 : decay_half_life(cor_decay, :cor_decay))),
+        min_obs::Option{<:Integer}                            = nothing,
         hac_lags::Option{<:Integer}                           = nothing,
         hac_floor::Option{<:AbstractHacFloor}                 = nothing,
         hac_vol_before::AbstractHacVolatilityTiming           = VolatilityBeforeUpdate(),
         cor_vol::Option{<:AbstractCorrelationVolatility}      = BiasCorrectedVolatility(),
         regime_method::Option{<:RegimeAdjustedMethod}         = FirstMomentRegimeAdjusted(),
         regime_decay::Number                                  = exp2(-2 / decay_half_life(decay)),
-        regime_min_obs::Integer                               = round(Int, max(1, decay_half_life(decay) / 2)),
+        regime_min_obs::Option{<:Integer}                     = nothing,
         regime_target::RegimeAdjustedTarget                   = PortfolioTarget(),
         regime_lohi_mult::Option{<:Tuple{Number, Number}}     = (0.7, 1.6),
         min_val::Number                                       = 1e-12,
         centring::AbstractCentring                            = EstimatedCentring(),
         debias::Option{<:AbstractRegimeDebias}                = ExactDebias(),
         holiday::Option{<:AbstractHolidayPairRule}            = nothing,
-        cache::Option{<:AbstractPartialFitState}              = nothing
+        cache::Option{<:AbstractPartialFitState}              = nothing,
+        rounding::RoundingMode                                = RoundNearestTiesUp
     ) -> RegimeAdjustedExpWeightedCovariance
 
-Keywords correspond to the struct's fields. Where `cor_decay` is not `nothing`, the default
-`min_obs` reads the slower of the two decays.
+    RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_floor,
+                                        hac_vol_before, cor_vol, regime_method, regime_decay,
+                                        regime_min_obs, regime_target, regime_lohi_mult,
+                                        min_val, centring, debias, holiday, cache,
+                                        rounding::RoundingMode = RoundNearestTiesUp)
+
+Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` and `regime_min_obs = nothing` take the default warm-ups, which the constructor rounds by `rounding`.
+
+The default `min_obs` is the half-life of `decay`. Where `cor_decay` is not `nothing`, the default
+`min_obs` is the half-life of the slower of the two decays. The default `regime_min_obs` is half of the half-life of `decay`. Each rounds to an integer by `rounding`, and is at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` or `regime_min_obs` does not read `rounding`.
 
 ## Validation
 
@@ -754,14 +763,14 @@ true
     """
     cache
     function RegimeAdjustedExpWeightedCovariance(decay::Number, cor_decay::Option{<:Number},
-                                                 min_obs::Integer,
+                                                 min_obs::Option{<:Integer},
                                                  hac_lags::Option{<:Integer},
                                                  hac_floor::Option{<:AbstractHacFloor},
                                                  hac_vol_before::AbstractHacVolatilityTiming,
                                                  cor_vol::Option{<:AbstractCorrelationVolatility},
                                                  regime_method::Option{<:RegimeAdjustedMethod},
                                                  regime_decay::Number,
-                                                 regime_min_obs::Integer,
+                                                 regime_min_obs::Option{<:Integer},
                                                  regime_target::RegimeAdjustedTarget,
                                                  regime_lohi_mult::Option{<:Tuple{Number,
                                                                                   Number}},
@@ -769,13 +778,22 @@ true
                                                  centring::AbstractCentring,
                                                  debias::Option{<:AbstractRegimeDebias},
                                                  holiday::Option{<:AbstractHolidayPairRule},
-                                                 cache::Option{<:AbstractPartialFitState})
+                                                 cache::Option{<:AbstractPartialFitState},
+                                                 rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
         if !isnothing(cor_decay)
             assert_unit_interval(cor_decay, :cor_decay)
         end
         assert_unit_interval(regime_decay, :regime_decay)
         assert_regime_debias(regime_method, debias, :RegimeAdjustedExpWeightedCovariance)
+        if isnothing(min_obs)
+            # The slower of the two decays sets the warm-up.
+            slow = isnothing(cor_decay) ? 1 : decay_half_life(cor_decay, :cor_decay)
+            min_obs = round(Int, max(1, decay_half_life(decay), slow), rounding)
+        end
+        if isnothing(regime_min_obs)
+            regime_min_obs = round(Int, max(1, decay_half_life(decay) / 2), rounding)
+        end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         assert_nonempty_gt0_finite_val(regime_min_obs, :regime_min_obs)
         if !isnothing(regime_lohi_mult)
@@ -813,15 +831,7 @@ end
 # `RegimeAdjustedExpWeightedVariance` states.
 function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              cor_decay::Option{<:Number} = nothing,
-                                             min_obs::Integer = round(Int,
-                                                                      max(1,
-                                                                          decay_half_life(decay),
-                                                                          if isnothing(cor_decay)
-                                                                              1
-                                                                          else
-                                                                              decay_half_life(cor_decay,
-                                                                                              :cor_decay)
-                                                                          end)),
+                                             min_obs::Option{<:Integer} = nothing,
                                              hac_lags::Option{<:Integer} = nothing,
                                              hac_floor::Option{<:AbstractHacFloor} = nothing,
                                              hac_vol_before::AbstractHacVolatilityTiming = VolatilityBeforeUpdate(),
@@ -829,10 +839,7 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
                                              regime_decay::Number = exp2(-2 /
                                                                          decay_half_life(decay)),
-                                             regime_min_obs::Integer = round(Int,
-                                                                             max(1,
-                                                                                 decay_half_life(decay) /
-                                                                                 2)),
+                                             regime_min_obs::Option{<:Integer} = nothing,
                                              regime_target::RegimeAdjustedTarget = PortfolioTarget(),
                                              regime_lohi_mult::Option{<:Tuple{Number,
                                                                               Number}} = (0.7,
@@ -841,12 +848,13 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              centring::AbstractCentring = EstimatedCentring(),
                                              debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
                                              holiday::Option{<:AbstractHolidayPairRule} = nothing,
-                                             cache::Option{<:AbstractPartialFitState} = nothing)::RegimeAdjustedExpWeightedCovariance
+                                             cache::Option{<:AbstractPartialFitState} = nothing,
+                                             rounding::RoundingMode = RoundNearestTiesUp)::RegimeAdjustedExpWeightedCovariance
     return RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags,
                                                hac_floor, hac_vol_before, cor_vol,
                                                regime_method, regime_decay, regime_min_obs,
                                                regime_target, regime_lohi_mult, min_val,
-                                               centring, debias, holiday, cache)
+                                               centring, debias, holiday, cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)

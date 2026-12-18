@@ -1323,11 +1323,18 @@
         @test all(giqw(a, b, full) ≈ giqw(b, a, full)
                   for a in range(-4, 4; length = 31), b in range(-4, 4; length = 31))
     end
-    # Subtypes of the three Gerber IQ rule families with no method of their own (#1878).
-    struct NoMethodGerberIQScaler <: PortfolioOptimisers.GerberIQScalerEstimator end
-    struct NoMethodGerberIQEps <: PortfolioOptimisers.GerberIQEpsilonEstimator end
-    struct NoMethodGerberIQGamma <: PortfolioOptimisers.GerberIQGammaEstimator end
-    @testset "Gerber IQ: `nothing` is the pair-mean scaler, and a subtype with no method raises (#1878, #1867)" begin
+    # A subtype of each of the three Gerber IQ rule families is a callable struct, as a
+    # function is (#1878, #2876). One with no call raises a `MethodError`.
+    struct NoCallGerberIQScaler <: PortfolioOptimisers.GerberIQScalerEstimator end
+    struct NoCallGerberIQEps <: PortfolioOptimisers.GerberIQEpsilonEstimator end
+    struct NoCallGerberIQGamma <: PortfolioOptimisers.GerberIQGammaEstimator end
+    struct PairMeanScaler2876 <: PortfolioOptimisers.GerberIQScalerEstimator end
+    (::PairMeanScaler2876)(sdi, sdj) = ((sdi + sdj) / 2, (sdi + sdj) / 2)
+    struct FixedEps2876 <: PortfolioOptimisers.GerberIQEpsilonEstimator end
+    (::FixedEps2876)(X) = size(X, 1) - size(X, 1) / size(X, 2)
+    struct FixedGamma2876 <: PortfolioOptimisers.GerberIQGammaEstimator end
+    (::FixedGamma2876)(X) = log(2) / size(X, 2)
+    @testset "Gerber IQ: `nothing` is the pair-mean scaler, and a subtype is a callable struct (#1878, #1867, #2876)" begin
         # `nothing` gives both assets of the pair the mean of their volatilities.
         @test PortfolioOptimisers.gerber_iq_scaling(nothing, 1.0, 3.0) == (2.0, 2.0)
         Xg = randn(StableRNG(1878), 60, 4)
@@ -1335,18 +1342,36 @@
         pair_mean = (sdi, sdj) -> ((sdi + sdj) / 2, (sdi + sdj) / 2)
         @test cov(GerberIQCovariance(; sc = pair_mean, ex = seq), Xg) ==
               cov(GerberIQCovariance(; ex = seq), Xg)
-        # `nothing` keeps the default delay and the default rate.
-        @test PortfolioOptimisers.gerber_iq_eps(nothing, Xg) == 45
-        @test PortfolioOptimisers.gerber_iq_gamma(nothing, Xg) == log(2) / 4
-        # A subtype with no method of its own raises. It got the default in silence before.
-        @test_throws ArgumentError PortfolioOptimisers.gerber_iq_scaling(NoMethodGerberIQScaler(),
-                                                                         1.0, 3.0)
-        @test_throws ArgumentError cov(GerberIQCovariance(; sc = NoMethodGerberIQScaler(),
-                                                          ex = seq), Xg)
-        @test_throws ArgumentError PortfolioOptimisers.gerber_iq_eps(NoMethodGerberIQEps(),
+        # The default rules give the default delay and the default rate.
+        @test ExpGerberIQDecay().e === SampleShapeGerberIQDelay()
+        @test ExpGerberIQDecay().y === AssetHalfLifeGerberIQRate()
+        @test SampleShapeGerberIQDelay()(Xg) == 45
+        @test AssetHalfLifeGerberIQRate()(Xg) == log(2) / 4
+        # A callable subtype of each family runs through the estimator, and equals the
+        # function or the default that it states.
+        @test PortfolioOptimisers.gerber_iq_scaling(PairMeanScaler2876(), 1.0, 3.0) ==
+              (2.0, 2.0)
+        @test PortfolioOptimisers.gerber_iq_eps(FixedEps2876(), Xg) == 45
+        @test PortfolioOptimisers.gerber_iq_gamma(FixedGamma2876(), Xg) == log(2) / 4
+        @test cov(GerberIQCovariance(; sc = PairMeanScaler2876(), ex = seq), Xg) ==
+              cov(GerberIQCovariance(; ex = seq), Xg)
+        dc = PortfolioOptimisers.regenerate_decay(ExpGerberIQDecay(; e = FixedEps2876(),
+                                                                   y = FixedGamma2876()),
+                                                  Xg)
+        @test dc.e == 45 && dc.y == log(2) / 4
+        @test cov(GerberIQCovariance(;
+                                     decay = ExpGerberIQDecay(; e = FixedEps2876(),
+                                                              y = FixedGamma2876()),
+                                     ex = seq), Xg) ==
+              cov(GerberIQCovariance(; decay = ExpGerberIQDecay(), ex = seq), Xg)
+        # A subtype with no call has no method. It got the default in silence before #1878.
+        @test_throws MethodError PortfolioOptimisers.gerber_iq_scaling(NoCallGerberIQScaler(),
+                                                                       1.0, 3.0)
+        @test_throws MethodError cov(GerberIQCovariance(; sc = NoCallGerberIQScaler(),
+                                                        ex = seq), Xg)
+        @test_throws MethodError PortfolioOptimisers.gerber_iq_eps(NoCallGerberIQEps(), Xg)
+        @test_throws MethodError PortfolioOptimisers.gerber_iq_gamma(NoCallGerberIQGamma(),
                                                                      Xg)
-        @test_throws ArgumentError PortfolioOptimisers.gerber_iq_gamma(NoMethodGerberIQGamma(),
-                                                                       Xg)
     end
     @testset "Regression" begin
         res = [StepwiseRegression(; alg = ForwardSelection()),
@@ -2437,6 +2462,41 @@
         # An `Integer` is returned unchanged and reads no other argument.
         @test PO.calc_num_bins(11, xh, yh, 1, 2, Th) == 11
         @test PO.calc_num_bins(11) == 11
+        #=
+        A bin count rounds by the `rounding` of its rule, and an exact half rounds up by
+        default (#2876). The range of `xf` over its Freedman-Diaconis width is exactly 2.5.
+        Knuth's quotient is a whole number up to the last bit, so it rounds to the nearest.
+        =#
+        xf = [1.0, 5.0, 3.0, 7.0, 6.0, 7.0, 11.0, 3.0]
+        @test (maximum(xf) - minimum(xf)) / PO.bin_width(FreedmanDiaconis(), xf) == 2.5
+        @test PO.calc_num_bins(FreedmanDiaconis(), xf, xf, 1, 1) == 3
+        @test PO.calc_num_bins(FreedmanDiaconis(; rounding = RoundNearest), xf, xf, 1, 1) ==
+              2
+        @test PO.bin_rounding(Knuth()) === RoundNearestTiesUp
+        @test PO.bin_rounding(Scott(; rounding = RoundUp)) === RoundUp
+        ksc = (maximum(xh) - minimum(xh)) / PO.bin_width(Scott(), xh)
+        @test PO.calc_num_bins(Scott(; rounding = RoundDown), xh, xh, 1, 1) ==
+              floor(Int, ksc)
+        @test PO.calc_num_bins(Scott(; rounding = RoundUp), xh, xh, 1, 1) == ceil(Int, ksc)
+        khg = sqrt(1 + sqrt(1 + 24 * Th / (1 - ch^2))) / sqrt(2)
+        @test PO.calc_num_bins(HacineGharbiRavier(; rounding = RoundDown), xh, yh, 1, 2,
+                               Th) == floor(Int, khg)
+        @test PO.calc_num_bins(HacineGharbiRavier(; rounding = RoundUp), xh, yh, 1, 2,
+                               Th) == ceil(Int, khg)
+        #=
+        A range of less than one width is one bin under `RoundDown` too. The range of `xz`
+        over its Freedman-Diaconis width is `cbrt(4) / 2`, below one, and over its Scott
+        width it is below one too. The mutual information then reads one bin, and raised
+        on an empty range before (review of #2893).
+        =#
+        xz = [0.0, 0.0, 1.0, 1.0]
+        @test 1 / PO.bin_width(FreedmanDiaconis(), xz) < 1
+        @test 1 / PO.bin_width(Scott(), xz) < 1
+        @test PO.calc_num_bins(FreedmanDiaconis(; rounding = RoundDown), xz, xz, 1, 1) == 1
+        @test PO.calc_num_bins(Scott(; rounding = RoundDown), xz, xz, 1, 1) == 1
+        Xz = [xz [1.0, 0.5, 0.2, 0.9]]
+        @test size(PO.mutual_info(Xz, FreedmanDiaconis(; rounding = RoundDown))) == (2, 2)
+        @test size(PO.mutual_info(Xz, Scott(; rounding = RoundDown))) == (2, 2)
         @test 11 isa PO.Int_Bin
         @test HacineGharbiRavier() isa PO.Int_Bin
         #=

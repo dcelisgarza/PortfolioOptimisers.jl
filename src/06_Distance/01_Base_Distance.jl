@@ -283,7 +283,8 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> VariationOfInformationDistance()
 VariationOfInformationDistance
-       bins ┼ HacineGharbiRavier()
+       bins ┼ HacineGharbiRavier
+            │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
   normalise ┴ Bool: true
 ```
 
