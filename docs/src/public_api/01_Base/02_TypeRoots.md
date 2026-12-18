@@ -16,6 +16,7 @@ AbstractHacFloor
 AbstractHacVolatilityTiming
 AbstractCorrelationVolatility
 AbstractIndefiniteBlockRule
+AbstractHolidayPairRule
 AbstractLevelRecursion
 AbstractUnpricedAssetAlgorithm
 Base.iterate(obj::Union{AbstractEstimator, AbstractAlgorithm, AbstractResult}, state)

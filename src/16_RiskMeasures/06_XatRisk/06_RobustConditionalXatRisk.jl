@@ -474,7 +474,7 @@ function convex_line_minimum(f, lo::Number, glo::Number, slo::Number, hi::Number
             break
         elseif i == maxiter
             @warn("The cutting plane took $maxiter steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
-                  maxlog = 1)
+                  maxlog = log_limit(:warn), _id = @log_id())
         elseif sx < 0
             lo, glo, slo = x, gx, sx
         else

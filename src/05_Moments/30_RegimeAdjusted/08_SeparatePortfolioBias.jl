@@ -326,9 +326,9 @@ root of the two weighted means of the squares, each over the observations of its
 asset that lists late, or that has a holiday, holds fewer observations than an asset that did
 not. Its pairs thus hold less weight than the product of the two diagonal weights.
 
-A normalisation of
-``Q`` alone divides by that product, and it shrinks the correlation towards zero. Where every
-pair shares one history, ``W`` is one scalar on every entry, and the two normalisations agree.
+A normalisation of ``Q`` alone divides by that product, and it shrinks the correlation towards
+zero. Where every pair shares one history, ``W`` is one scalar on every entry, and the two
+normalisations agree.
 
 The update keeps ``Q`` and ``W`` exactly symmetric, see [`update_var_cor!`](@ref). Each entry
 multiplies ``Q_{ij} / W_{ij}`` by the product of the two inverse roots, so the block is exactly

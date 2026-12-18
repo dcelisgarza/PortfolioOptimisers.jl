@@ -1,5 +1,5 @@
 ```@meta
-Description = "Exp weighted covariance, public API of PortfolioOptimisers.jl: ExpWeightedCovariance, cov, cor, var, std, partial_fit!, merge_states."
+Description = "Exp weighted covariance, public API of PortfolioOptimisers.jl: ExpWeightedCovariance, ScaleHolidayPairs, cov, cor, var, std, partial_fit!, merge_states."
 ```
 
 # Exp weighted covariance
@@ -8,6 +8,7 @@ Description = "Exp weighted covariance, public API of PortfolioOptimisers.jl: Ex
 
 ```@docs
 ExpWeightedCovariance
+ScaleHolidayPairs
 ```
 
 ## Functions
