@@ -9,9 +9,9 @@ BaseGerberIQCovariance
 GerberIQCovarianceAlgorithm
 clamp_gerber_iq_n
 GerberIQEpsilonEstimator
-SampleShapeGerberIQEpsilon
+SampleShapeGerberIQDelay
 GerberIQGammaEstimator
-AssetHalfLifeGerberIQGamma
+AssetHalfLifeGerberIQRate
 GerberIQScalerEstimator
 GerberIQDecayEstimator
 AssetVolatilityGerberIQScaler

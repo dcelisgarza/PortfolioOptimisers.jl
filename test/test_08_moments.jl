@@ -1343,17 +1343,16 @@
         @test cov(GerberIQCovariance(; sc = pair_mean, ex = seq), Xg) ==
               cov(GerberIQCovariance(; ex = seq), Xg)
         # The default rules give the default delay and the default rate.
-        @test ExpGerberIQDecay().e === SampleShapeGerberIQEpsilon()
-        @test ExpGerberIQDecay().y === AssetHalfLifeGerberIQGamma()
-        @test SampleShapeGerberIQEpsilon()(Xg) == 45
-        @test AssetHalfLifeGerberIQGamma()(Xg) == log(2) / 4
+        @test ExpGerberIQDecay().e === SampleShapeGerberIQDelay()
+        @test ExpGerberIQDecay().y === AssetHalfLifeGerberIQRate()
+        @test SampleShapeGerberIQDelay()(Xg) == 45
+        @test AssetHalfLifeGerberIQRate()(Xg) == log(2) / 4
         # A callable subtype of each family runs through the estimator, and equals the
         # function or the default that it states.
         @test PortfolioOptimisers.gerber_iq_scaling(PairMeanScaler2876(), 1.0, 3.0) ==
               (2.0, 2.0)
-        @test PortfolioOptimisers.resolve_decay_parameter(FixedEps2876(), Xg) == 45
-        @test PortfolioOptimisers.resolve_decay_parameter(FixedGamma2876(), Xg) ==
-              log(2) / 4
+        @test PortfolioOptimisers.gerber_iq_eps(FixedEps2876(), Xg) == 45
+        @test PortfolioOptimisers.gerber_iq_gamma(FixedGamma2876(), Xg) == log(2) / 4
         @test cov(GerberIQCovariance(; sc = PairMeanScaler2876(), ex = seq), Xg) ==
               cov(GerberIQCovariance(; ex = seq), Xg)
         dc = PortfolioOptimisers.regenerate_decay(ExpGerberIQDecay(; e = FixedEps2876(),
@@ -1370,10 +1369,9 @@
                                                                        1.0, 3.0)
         @test_throws MethodError cov(GerberIQCovariance(; sc = NoCallGerberIQScaler(),
                                                         ex = seq), Xg)
-        @test_throws MethodError PortfolioOptimisers.resolve_decay_parameter(NoCallGerberIQEps(),
-                                                                             Xg)
-        @test_throws MethodError PortfolioOptimisers.resolve_decay_parameter(NoCallGerberIQGamma(),
-                                                                             Xg)
+        @test_throws MethodError PortfolioOptimisers.gerber_iq_eps(NoCallGerberIQEps(), Xg)
+        @test_throws MethodError PortfolioOptimisers.gerber_iq_gamma(NoCallGerberIQGamma(),
+                                                                     Xg)
     end
     @testset "Regression" begin
         res = [StepwiseRegression(; alg = ForwardSelection()),

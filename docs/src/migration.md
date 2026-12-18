@@ -2588,7 +2588,7 @@ Now each of these readers takes a `rounding` field, a `RoundingMode`, with the d
 | `MultipleRandomised` | a `FractionOf` in `subset_size` or `window_size` |
 | `SubsetResampling` | a `FractionOf` in `subset_size` |
 | `PowerSubsetSize` | the power ``N^{p}`` |
-| `SampleShapeGerberIQEpsilon` | the default delay ``T - T/N`` of `ExpGerberIQDecay` |
+| `SampleShapeGerberIQDelay` | the default delay ``T - T/N`` of `ExpGerberIQDecay` |
 | `FreedmanDiaconis`, `Scott`, `HacineGharbiRavier` | the bin count of a pair |
 | `RankRule` | a `FractionOf` in `best` or `worst` |
 
@@ -2627,8 +2627,8 @@ The changes that a call can meet:
   (::MaxVolatilityScaler)(sdi, sdj) = (max(sdi, sdj), max(sdi, sdj))
   ```
 
-  A delay estimator owns its mode, as `SampleShapeGerberIQEpsilon` does.
-- **The default delay and rate of `ExpGerberIQDecay` are callable structs, and its fields no longer take `nothing`.** The default `e` is `SampleShapeGerberIQEpsilon()`, which owns a `rounding` field, and the default `y` is `AssetHalfLifeGerberIQGamma()`. They compute what the `nothing` defaults computed: the delay `round(Int, T - T / N, RoundNearestTiesUp)` and the rate `log(2) / N`. A stated number, a function and a callable struct keep working. Before:
+  A delay estimator owns its mode, as `SampleShapeGerberIQDelay` does.
+- **The default delay and rate of `ExpGerberIQDecay` are callable structs, and its fields no longer take `nothing`.** The default `e` is `SampleShapeGerberIQDelay()`, which owns a `rounding` field, and the default `y` is `AssetHalfLifeGerberIQRate()`. They compute what the `nothing` defaults computed: the delay `round(Int, T - T / N, RoundNearestTiesUp)` and the rate `log(2) / N`. A stated number, a function and a callable struct keep working. Before:
 
   ```julia
   ExpGerberIQDecay(; e = nothing, y = nothing)
@@ -2638,10 +2638,10 @@ The changes that a call can meet:
 
   ```julia
   ExpGerberIQDecay()
-  ExpGerberIQDecay(; e = SampleShapeGerberIQEpsilon(), y = AssetHalfLifeGerberIQGamma())
+  ExpGerberIQDecay(; e = SampleShapeGerberIQDelay(), y = AssetHalfLifeGerberIQRate())
   ```
 
-  `ExpGerberIQDecay(; e = nothing)` raises a `TypeError`. The positional constructor keeps its two arguments, `ExpGerberIQDecay(e, y)`, and the decay has no `rounding` field. To round the default delay down, give the mode to the rule: `ExpGerberIQDecay(; e = SampleShapeGerberIQEpsilon(; rounding = RoundDown))`.
+  `ExpGerberIQDecay(; e = nothing)` raises a `TypeError`. The positional constructor keeps its two arguments, `ExpGerberIQDecay(e, y)`, and the decay has no `rounding` field. To round the default delay down, give the mode to the rule: `ExpGerberIQDecay(; e = SampleShapeGerberIQDelay(; rounding = RoundDown))`.
 - **A Gerber IQ decay of your own implements `regenerate_decay`.** Before, a subtype of `GerberIQDecayEstimator` with no method of `regenerate_decay` got an `ExpGerberIQDecay` with the default delay and rate in its place, so the statistic did not call its functor. Now it raises a `MethodError`, as the interface of `GerberIQDecayEstimator` states. A subtype whose parameters are numbers returns itself:
 
   ```julia

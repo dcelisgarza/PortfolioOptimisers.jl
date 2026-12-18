@@ -132,7 +132,7 @@ Abstract supertype for all estimators of the delay of the Gerber IQ decay.
 
 Every concrete or abstract type that implements an estimator of the Gerber IQ delay must subtype `GerberIQEpsilonEstimator`.
 
-A subtype computes the delay of the temporal vector of the source. The delay is the number of periods before the last observation in which a co-movement keeps its full weight. The source names it ``\\varepsilon``, and it leaves the value to expert judgement or to an outer optimisation. The library adds a default formula, [`SampleShapeGerberIQEpsilon`](@ref), the default `e` of [`ExpGerberIQDecay`](@ref).
+A subtype computes the delay of the temporal vector of the source. The delay is the number of periods before the last observation in which a co-movement keeps its full weight. The source names it ``\\varepsilon``, and it leaves the value to expert judgement or to an outer optimisation. The library adds a default formula, [`SampleShapeGerberIQDelay`](@ref), the default `e` of [`ExpGerberIQDecay`](@ref).
 
 # Interfaces
 
@@ -151,7 +151,7 @@ To add a delay estimator, subtype `GerberIQEpsilonEstimator` and make an instanc
 
   - `eps::Number`: The delay.
 
-A subtype that rounds its delay owns its mode, as [`SampleShapeGerberIQEpsilon`](@ref) does.
+A subtype that rounds its delay owns its mode, as [`SampleShapeGerberIQDelay`](@ref) does.
 
 # Examples
 
@@ -170,7 +170,7 @@ HalfDelay()
 
   - [`GerberIQCovariance`](@ref)
   - [`GerberIQEps`](@ref)
-  - [`SampleShapeGerberIQEpsilon`](@ref)
+  - [`SampleShapeGerberIQDelay`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
 # References
@@ -183,13 +183,13 @@ abstract type GerberIQEpsilonEstimator <: AbstractEstimator end
 
 A type alias for the union of `Number`, `Function` and `GerberIQEpsilonEstimator`, the types that give the delay of the Gerber IQ decay.
 
-Each arm is one way to give the delay. A `Number` is the delay. A `Function` or a [`GerberIQEpsilonEstimator`](@ref) is a rule, and [`resolve_decay_parameter`](@ref) calls it on the returns matrix. The default is [`SampleShapeGerberIQEpsilon`](@ref).
+Each arm is one way to give the delay. A `Number` is the delay. A `Function` or a [`GerberIQEpsilonEstimator`](@ref) is a rule, and [`gerber_iq_eps`](@ref) calls it on the returns matrix. The default is [`SampleShapeGerberIQDelay`](@ref).
 
 # Related
 
   - [`GerberIQCovariance`](@ref)
   - [`GerberIQEpsilonEstimator`](@ref)
-  - [`SampleShapeGerberIQEpsilon`](@ref)
+  - [`SampleShapeGerberIQDelay`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
 # References
@@ -230,22 +230,22 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    SampleShapeGerberIQEpsilon(; rounding::RoundingMode = RoundNearestTiesUp) -> SampleShapeGerberIQEpsilon
-    SampleShapeGerberIQEpsilon(rounding::RoundingMode) -> SampleShapeGerberIQEpsilon
+    SampleShapeGerberIQDelay(; rounding::RoundingMode = RoundNearestTiesUp) -> SampleShapeGerberIQDelay
+    SampleShapeGerberIQDelay(rounding::RoundingMode) -> SampleShapeGerberIQDelay
 
 Keywords correspond to the struct's fields.
 
 # Examples
 
 ```jldoctest
-julia> SampleShapeGerberIQEpsilon()
-SampleShapeGerberIQEpsilon
+julia> SampleShapeGerberIQDelay()
+SampleShapeGerberIQDelay
   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 
-julia> SampleShapeGerberIQEpsilon()(ones(6, 4))
+julia> SampleShapeGerberIQDelay()(ones(6, 4))
 5
 
-julia> SampleShapeGerberIQEpsilon(; rounding = RoundDown)(ones(6, 4))
+julia> SampleShapeGerberIQDelay(; rounding = RoundDown)(ones(6, 4))
 4
 ```
 
@@ -253,29 +253,69 @@ julia> SampleShapeGerberIQEpsilon(; rounding = RoundDown)(ones(6, 4))
 
   - [`GerberIQEpsilonEstimator`](@ref)
   - [`GerberIQEps`](@ref)
-  - [`AssetHalfLifeGerberIQGamma`](@ref)
+  - [`AssetHalfLifeGerberIQRate`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
 # References
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.2, Equation 5.
 """
-@concrete struct SampleShapeGerberIQEpsilon <: GerberIQEpsilonEstimator
+@concrete struct SampleShapeGerberIQDelay <: GerberIQEpsilonEstimator
     """
     $(field_dict[:rounding]) It rounds ``T - T/N`` to a whole number of periods.
     """
     rounding
-    function SampleShapeGerberIQEpsilon(rounding::RoundingMode)
+    function SampleShapeGerberIQDelay(rounding::RoundingMode)
         return new{typeof(rounding)}(rounding)
     end
 end
-function SampleShapeGerberIQEpsilon(;
-                                    rounding::RoundingMode = RoundNearestTiesUp)::SampleShapeGerberIQEpsilon
-    return SampleShapeGerberIQEpsilon(rounding)
+function SampleShapeGerberIQDelay(;
+                                  rounding::RoundingMode = RoundNearestTiesUp)::SampleShapeGerberIQDelay
+    return SampleShapeGerberIQDelay(rounding)
 end
-function (e::SampleShapeGerberIQEpsilon)(X::MatNum)
+function (e::SampleShapeGerberIQDelay)(X::MatNum)
     T, N = size(X)
     return round(Int, T - T / N, e.rounding)
+end
+"""
+    gerber_iq_eps(e::Number, ::MatNum) -> Number
+    gerber_iq_eps(e::Union{Function, GerberIQEpsilonEstimator}, X::MatNum) -> Number
+
+Returns the delay `e` of the Gerber IQ decay. A rule in `e` computes the delay from `X`.
+
+# Algorithm
+
+ 1. Return `e` unchanged when it is a `Number`.
+ 2. Call `e(X)` when `e` is a `Function` or a [`GerberIQEpsilonEstimator`](@ref), and return its result.
+
+# Arguments
+
+  - `e`: The delay, or the rule that computes it.
+      + `::Number`: The method returns the number unchanged.
+      + `::Union{Function, GerberIQEpsilonEstimator}`: A rule that takes the data matrix `X` and returns a `Number`. [`SampleShapeGerberIQDelay`](@ref) is the default.
+  - $(arg_dict[:X])
+
+# Returns
+
+  - `e::Number`: The delay of the decay. The decay does not discount an observation that is no older than `e` periods.
+
+# Related
+
+  - [`GerberIQEps`](@ref)
+  - [`SampleShapeGerberIQDelay`](@ref)
+  - [`gerber_iq_gamma`](@ref)
+  - [`ExpGerberIQDecay`](@ref)
+  - [`regenerate_decay`](@ref)
+
+# References
+
+  - $(ref_dict[:gerber2025squeezing]) Section 3.4.2, Equation 5.
+"""
+function gerber_iq_eps(e::Number, ::MatNum)
+    return e
+end
+function gerber_iq_eps(e::Union{Function, GerberIQEpsilonEstimator}, X::MatNum)
+    return e(X)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -284,7 +324,7 @@ Abstract supertype for all estimators of the rate of the Gerber IQ decay.
 
 Every concrete or abstract type that implements an estimator of the Gerber IQ decay rate must subtype `GerberIQGammaEstimator`.
 
-A subtype computes the decay rate of the temporal vector of the source. The decay applies this rate to a co-movement that is older than the delay. The source names the rate ``\\gamma`` and requires it to be positive. It leaves the value to expert judgement or to an outer optimisation. The library adds a default formula, [`AssetHalfLifeGerberIQGamma`](@ref), the default `y` of [`ExpGerberIQDecay`](@ref).
+A subtype computes the decay rate of the temporal vector of the source. The decay applies this rate to a co-movement that is older than the delay. The source names the rate ``\\gamma`` and requires it to be positive. It leaves the value to expert judgement or to an outer optimisation. The library adds a default formula, [`AssetHalfLifeGerberIQRate`](@ref), the default `y` of [`ExpGerberIQDecay`](@ref).
 
 # Interfaces
 
@@ -320,7 +360,7 @@ TenPeriodRate()
 
   - [`GerberIQCovariance`](@ref)
   - [`GerberIQGamma`](@ref)
-  - [`AssetHalfLifeGerberIQGamma`](@ref)
+  - [`AssetHalfLifeGerberIQRate`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
 # References
@@ -333,13 +373,13 @@ abstract type GerberIQGammaEstimator <: AbstractEstimator end
 
 A type alias for the union of `Number`, `Function` and `GerberIQGammaEstimator`, the types that give the rate of the Gerber IQ decay.
 
-Each arm is one way to give the decay rate. A `Number` is the rate. A `Function` or a [`GerberIQGammaEstimator`](@ref) is a rule, and [`resolve_decay_parameter`](@ref) calls it on the returns matrix. The default is [`AssetHalfLifeGerberIQGamma`](@ref).
+Each arm is one way to give the decay rate. A `Number` is the rate. A `Function` or a [`GerberIQGammaEstimator`](@ref) is a rule, and [`gerber_iq_gamma`](@ref) calls it on the returns matrix. The default is [`AssetHalfLifeGerberIQRate`](@ref).
 
 # Related
 
   - [`GerberIQCovariance`](@ref)
   - [`GerberIQGammaEstimator`](@ref)
-  - [`AssetHalfLifeGerberIQGamma`](@ref)
+  - [`AssetHalfLifeGerberIQRate`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
 # References
@@ -371,15 +411,15 @@ The default is a half-life of ``N`` periods. After the delay, the weight of a co
 
 # Constructors
 
-    AssetHalfLifeGerberIQGamma() -> AssetHalfLifeGerberIQGamma
+    AssetHalfLifeGerberIQRate() -> AssetHalfLifeGerberIQRate
 
 # Examples
 
 ```jldoctest
-julia> AssetHalfLifeGerberIQGamma()
-AssetHalfLifeGerberIQGamma()
+julia> AssetHalfLifeGerberIQRate()
+AssetHalfLifeGerberIQRate()
 
-julia> AssetHalfLifeGerberIQGamma()(ones(6, 4)) == log(2) / 4
+julia> AssetHalfLifeGerberIQRate()(ones(6, 4)) == log(2) / 4
 true
 ```
 
@@ -387,59 +427,56 @@ true
 
   - [`GerberIQGammaEstimator`](@ref)
   - [`GerberIQGamma`](@ref)
-  - [`SampleShapeGerberIQEpsilon`](@ref)
+  - [`SampleShapeGerberIQDelay`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
 # References
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.3, Equation 5, and Table 2.
 """
-struct AssetHalfLifeGerberIQGamma <: GerberIQGammaEstimator end
-function (::AssetHalfLifeGerberIQGamma)(X::MatNum)
+struct AssetHalfLifeGerberIQRate <: GerberIQGammaEstimator end
+function (::AssetHalfLifeGerberIQRate)(X::MatNum)
     return log(2) / size(X, 2)
 end
 """
-    resolve_decay_parameter(p::Number, ::MatNum) -> Number
-    resolve_decay_parameter(p::Union{Function, GerberIQEpsilonEstimator, GerberIQGammaEstimator},
-                            X::MatNum) -> Number
+    gerber_iq_gamma(y::Number, ::MatNum) -> Number
+    gerber_iq_gamma(y::Union{Function, GerberIQGammaEstimator}, X::MatNum) -> Number
 
-Returns the value of one parameter of the Gerber IQ decay, the delay `e` or the rate `y` of an [`ExpGerberIQDecay`](@ref).
-
-A parameter is a value or a rule. A value is returned unchanged. A rule computes the value from `X`.
+Returns the rate `y` of the Gerber IQ decay. A rule in `y` computes the rate from `X`.
 
 # Algorithm
 
- 1. Return `p` unchanged when it is a `Number`.
- 2. Call `p(X)` when `p` is a `Function`, a [`GerberIQEpsilonEstimator`](@ref) or a [`GerberIQGammaEstimator`](@ref), and return its result.
+ 1. Return `y` unchanged when it is a `Number`.
+ 2. Call `y(X)` when `y` is a `Function` or a [`GerberIQGammaEstimator`](@ref), and return its result.
 
 # Arguments
 
-  - `p`: The parameter, or the rule that computes it.
+  - `y`: The decay rate, or the rule that computes it.
       + `::Number`: The method returns the number unchanged.
-      + `::Union{Function, GerberIQEpsilonEstimator, GerberIQGammaEstimator}`: A rule that takes the data matrix `X` and returns a `Number`. [`SampleShapeGerberIQEpsilon`](@ref) and [`AssetHalfLifeGerberIQGamma`](@ref) are the defaults.
+      + `::Union{Function, GerberIQGammaEstimator}`: A rule that takes the data matrix `X` and returns a `Number`. [`AssetHalfLifeGerberIQRate`](@ref) is the default.
   - $(arg_dict[:X])
 
 # Returns
 
-  - `p::Number`: The value of the parameter.
+  - `gamma::Number`: The rate of the decay.
 
 # Related
 
-  - [`GerberIQEps`](@ref)
   - [`GerberIQGamma`](@ref)
+  - [`AssetHalfLifeGerberIQRate`](@ref)
+  - [`gerber_iq_eps`](@ref)
   - [`ExpGerberIQDecay`](@ref)
   - [`regenerate_decay`](@ref)
 
 # References
 
-  - $(ref_dict[:gerber2025squeezing]) Section 3.4.2, Section 3.4.3, and Equation 5.
+  - $(ref_dict[:gerber2025squeezing]) Section 3.4.3, Equation 5.
 """
-function resolve_decay_parameter(p::Number, ::MatNum)
-    return p
+function gerber_iq_gamma(y::Number, ::MatNum)
+    return y
 end
-function resolve_decay_parameter(p::Union{Function, GerberIQEpsilonEstimator,
-                                          GerberIQGammaEstimator}, X::MatNum)
-    return p(X)
+function gerber_iq_gamma(y::Union{Function, GerberIQGammaEstimator}, X::MatNum)
+    return y(X)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -737,7 +774,7 @@ Exponential Gerber IQ temporal decay.
 
 This decay is the age penalty of the source, Equation 5 of [gerber2025squeezing](@cite). The age ``m = T - k`` starts at the most recent observation. A co-movement that is no older than `e` periods keeps its full weight. The decay discounts an older co-movement at the rate `y` for each more period.
 
-Each field is a value or a rule. A rule is a function or a callable struct that computes the value from the returns matrix, and [`regenerate_decay`](@ref) calls it before the statistic runs. The default rules are [`SampleShapeGerberIQEpsilon`](@ref) and [`AssetHalfLifeGerberIQGamma`](@ref). A rule that rounds owns its mode, so to round the default delay down, write `ExpGerberIQDecay(; e = SampleShapeGerberIQEpsilon(; rounding = RoundDown))`.
+Each field is a value or a rule. A rule is a function or a callable struct that computes the value from the returns matrix, and [`regenerate_decay`](@ref) calls it before the statistic runs. The default rules are [`SampleShapeGerberIQDelay`](@ref) and [`AssetHalfLifeGerberIQRate`](@ref). A rule that rounds owns its mode, so to round the default delay down, write `ExpGerberIQDecay(; e = SampleShapeGerberIQDelay(; rounding = RoundDown))`.
 
 # Fields
 
@@ -745,8 +782,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ExpGerberIQDecay(; e::GerberIQEps = SampleShapeGerberIQEpsilon(),
-                     y::GerberIQGamma = AssetHalfLifeGerberIQGamma())
+    ExpGerberIQDecay(; e::GerberIQEps = SampleShapeGerberIQDelay(),
+                     y::GerberIQGamma = AssetHalfLifeGerberIQRate())
 
 Keywords correspond to the struct's fields.
 
@@ -797,9 +834,9 @@ Where:
 ```jldoctest
 julia> ExpGerberIQDecay()
 ExpGerberIQDecay
-  e ┼ SampleShapeGerberIQEpsilon
+  e ┼ SampleShapeGerberIQDelay
     │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
-  y ┴ AssetHalfLifeGerberIQGamma()
+  y ┴ AssetHalfLifeGerberIQRate()
 ```
 
 # Related
@@ -831,8 +868,8 @@ ExpGerberIQDecay
         return new{typeof(e), typeof(y)}(e, y)
     end
 end
-function ExpGerberIQDecay(; e::GerberIQEps = SampleShapeGerberIQEpsilon(),
-                          y::GerberIQGamma = AssetHalfLifeGerberIQGamma())::ExpGerberIQDecay
+function ExpGerberIQDecay(; e::GerberIQEps = SampleShapeGerberIQDelay(),
+                          y::GerberIQGamma = AssetHalfLifeGerberIQRate())::ExpGerberIQDecay
     return ExpGerberIQDecay(e, y)
 end
 """
@@ -901,7 +938,7 @@ A subtype of [`GerberIQDecayEstimator`](@ref) implements its own method, as the 
 # Algorithm
 
  1. Return `decay` unchanged when its `e` and `y` are both a `Number`.
- 2. Otherwise resolve the delay `e` and the decay rate `y` with [`resolve_decay_parameter`](@ref). A number stays, and a rule is called on `X`.
+ 2. Otherwise resolve the delay `e` with [`gerber_iq_eps`](@ref) and the decay rate `y` with [`gerber_iq_gamma`](@ref). A number stays, and a rule is called on `X`.
  3. Return a new [`ExpGerberIQDecay`](@ref) with the resolved `e` and `y`.
 
 # Arguments
@@ -918,9 +955,10 @@ A subtype of [`GerberIQDecayEstimator`](@ref) implements its own method, as the 
   - [`GerberIQDecayEstimator`](@ref)
   - [`ExpGerberIQDecay`](@ref)
   - [`GerberIQCovariance`](@ref)
-  - [`resolve_decay_parameter`](@ref)
-  - [`SampleShapeGerberIQEpsilon`](@ref)
-  - [`AssetHalfLifeGerberIQGamma`](@ref)
+  - [`gerber_iq_eps`](@ref)
+  - [`gerber_iq_gamma`](@ref)
+  - [`SampleShapeGerberIQDelay`](@ref)
+  - [`AssetHalfLifeGerberIQRate`](@ref)
 
 # References
 
@@ -930,8 +968,7 @@ function regenerate_decay(decay::ExpGerberIQDecay{<:Number, <:Number}, ::Abstrac
     return decay
 end
 function regenerate_decay(decay::ExpGerberIQDecay, X::AbstractMatrix)
-    return ExpGerberIQDecay(resolve_decay_parameter(decay.e, X),
-                            resolve_decay_parameter(decay.y, X))
+    return ExpGerberIQDecay(gerber_iq_eps(decay.e, X), gerber_iq_gamma(decay.y, X))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -2143,9 +2180,9 @@ GerberIQCovariance
         │   kwargs ┴ @NamedTuple{}: NamedTuple()
       c ┼ Float64: 0.5
   decay ┼ ExpGerberIQDecay
-        │   e ┼ SampleShapeGerberIQEpsilon
+        │   e ┼ SampleShapeGerberIQDelay
         │     │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
-        │   y ┴ AssetHalfLifeGerberIQGamma()
+        │   y ┴ AssetHalfLifeGerberIQRate()
      oc ┼ nothing
      sc ┼ nothing
    kind ┼ BasicGerberIQ
@@ -2249,9 +2286,8 @@ function GerberIQCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance
     return GerberIQCovariance(ve, me, pdm, c, decay, oc, sc, kind, alg, ex, cache)
 end
 
-export AssetVolatilityGerberIQScaler, SampleShapeGerberIQEpsilon,
-       AssetHalfLifeGerberIQGamma, BasicGerberIQ, PartialGerberIQ, FullGerberIQ,
-       ExpGerberIQDecay, GerberIQCovariance
+export AssetVolatilityGerberIQScaler, SampleShapeGerberIQDelay, AssetHalfLifeGerberIQRate,
+       BasicGerberIQ, PartialGerberIQ, FullGerberIQ, ExpGerberIQDecay, GerberIQCovariance
 public BaseGerberIQCovariance, GerberIQCovarianceAlgorithm, GerberIQEpsilonEstimator,
        GerberIQGammaEstimator, GerberIQScalerEstimator, GerberIQDecayEstimator,
        regenerate_decay, clamp_gerber_iq_n, gerber_iq_assert_c_d, gerber_iq_weight

@@ -87,7 +87,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/04_SimpleVariance.jl" = { long_sentence = 5, private_word = 3, summary_long = 2, words = 3949 }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { long_sentence = 1, private_word = 1, bold_label = 1, words = 2333 }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { long_sentence = 7, private_word = 1, summary_link = 2, summary_long = 7, words = 6332 }
-"src/05_Moments/05_Gerber/03_GerberIQCovariance_a.jl" = { long_sentence = 2, long_paragraph = 3, so_opener = 23, unknown_section = 1, field_prose_repeat = 20, words = 7620 }
+"src/05_Moments/05_Gerber/03_GerberIQCovariance_a.jl" = { long_sentence = 2, long_paragraph = 3, so_opener = 23, unknown_section = 1, field_prose_repeat = 20, words = 7698 }
 "src/05_Moments/05_Gerber/03_GerberIQCovariance_b.jl" = { so_opener = 5, private_word = 1, summary_link = 2, summary_long = 1, words = 2155 }
 "src/05_Moments/06_DistanceCovariance.jl" = { so_opener = 1, private_word = 1, words = 1882 }
 "src/05_Moments/07_LowerTailDependenceCovariance.jl" = { long_sentence = 4, so_opener = 3, private_word = 1, notjust = 2, summary_long = 1, words = 1251 }

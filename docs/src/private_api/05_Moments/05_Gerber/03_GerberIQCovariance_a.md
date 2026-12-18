@@ -1,5 +1,5 @@
 ```@meta
-Description = "Gerber IQ covariance (a), private API of PortfolioOptimisers.jl: GerberIQEps, GerberIQGamma, GerberIQScaler, resolve_decay_parameter, gerber_iq_scaling."
+Description = "Gerber IQ covariance (a), private API of PortfolioOptimisers.jl: GerberIQEps, GerberIQGamma, GerberIQScaler, gerber_iq_eps, gerber_iq_gamma, …"
 ```
 
 # Gerber IQ covariance (a): private API
@@ -8,7 +8,8 @@ Description = "Gerber IQ covariance (a), private API of PortfolioOptimisers.jl: 
 GerberIQEps
 GerberIQGamma
 GerberIQScaler
-resolve_decay_parameter
+gerber_iq_eps
+gerber_iq_gamma
 gerber_iq_scaling
 ```
 
