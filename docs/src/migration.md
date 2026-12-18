@@ -2588,7 +2588,7 @@ Now each of these readers takes a `rounding` field, a `RoundingMode`, with the d
 | `MultipleRandomised` | a `FractionOf` in `subset_size` or `window_size` |
 | `SubsetResampling` | a `FractionOf` in `subset_size` |
 | `PowerSubsetSize` | the power ``N^{p}`` |
-| `ExpGerberIQDecay` | the default delay of `e = nothing` |
+| `SampleShapeGerberIQEpsilon` | the default delay ``T - T/N`` of `ExpGerberIQDecay` |
 | `FreedmanDiaconis`, `Scott`, `HacineGharbiRavier` | the bin count of a pair |
 | `RankRule` | a `FractionOf` in `best` or `worst` |
 
@@ -2598,7 +2598,7 @@ Now each of these readers takes a `rounding` field, a `RoundingMode`, with the d
 
 The changes that a call can meet:
 
-- **A positional constructor takes one more argument.** `ActiveAssetsUncertaintyAlgorithm(active)` is now `ActiveAssetsUncertaintyAlgorithm(active, rounding)`, `ExpGerberIQDecay(e, y)` is now `ExpGerberIQDecay(e, y, rounding)`, `RankRule(best, worst, action)` is now `RankRule(best, worst, action, rounding)`, and `PowerSubsetSize(p)` is now `PowerSubsetSize(p, rounding)`. The positional `MultipleRandomised` and `SubsetResampling` take `rounding` after `seed`. The keyword constructors take `rounding` with its default, so a keyword call does not change. `HopCount(n)` keeps its form, and takes `rounding` as an optional second argument.
+- **A positional constructor takes one more argument.** `ActiveAssetsUncertaintyAlgorithm(active)` is now `ActiveAssetsUncertaintyAlgorithm(active, rounding)`, `RankRule(best, worst, action)` is now `RankRule(best, worst, action, rounding)`, and `PowerSubsetSize(p)` is now `PowerSubsetSize(p, rounding)`. The positional `MultipleRandomised` and `SubsetResampling` take `rounding` after `seed`. The keyword constructors take `rounding` with its default, so a keyword call does not change. `HopCount(n)` keeps its form, and takes `rounding` as an optional second argument.
 - **A custom Gerber IQ estimator is a callable struct, and the three verbs are private.** The three families follow the rule of every slot that takes an estimator or a function: the library calls the instance. `gerber_iq_eps`, `gerber_iq_gamma` and `gerber_iq_scaling` are no longer public, and the library does not dispatch a custom type through them. A v0.64 estimator that added a method of a verb now raises a `MethodError`. The three fallbacks that raised an `ArgumentError` for a subtype with no method are gone too. Before, a method of the verb:
 
   ```julia
@@ -2627,8 +2627,28 @@ The changes that a call can meet:
   (::MaxVolatilityScaler)(sdi, sdj) = (max(sdi, sdj), max(sdi, sdj))
   ```
 
-  The `rounding` of an `ExpGerberIQDecay` rounds the default delay of `e = nothing` alone, and a delay estimator owns its mode.
+  A delay estimator owns its mode, as `SampleShapeGerberIQEpsilon` does.
+- **The default delay and rate of `ExpGerberIQDecay` are callable structs, and its fields no longer take `nothing`.** The default `e` is `SampleShapeGerberIQEpsilon()`, which owns a `rounding` field, and the default `y` is `AssetHalfLifeGerberIQGamma()`. They compute what the `nothing` defaults computed: the delay `round(Int, T - T / N, RoundNearestTiesUp)` and the rate `log(2) / N`. A stated number, a function and a callable struct keep working. Before:
+
+  ```julia
+  ExpGerberIQDecay(; e = nothing, y = nothing)
+  ```
+
+  After, leave the keyword out, or state the rule:
+
+  ```julia
+  ExpGerberIQDecay()
+  ExpGerberIQDecay(; e = SampleShapeGerberIQEpsilon(), y = AssetHalfLifeGerberIQGamma())
+  ```
+
+  `ExpGerberIQDecay(; e = nothing)` raises a `TypeError`. The positional constructor keeps its two arguments, `ExpGerberIQDecay(e, y)`, and the decay has no `rounding` field. To round the default delay down, give the mode to the rule: `ExpGerberIQDecay(; e = SampleShapeGerberIQEpsilon(; rounding = RoundDown))`.
+- **A Gerber IQ decay of your own implements `regenerate_decay`.** Before, a subtype of `GerberIQDecayEstimator` with no method of `regenerate_decay` got an `ExpGerberIQDecay` with the default delay and rate in its place, so the statistic did not call its functor. Now it raises a `MethodError`, as the interface of `GerberIQDecayEstimator` states. A subtype whose parameters are numbers returns itself:
+
+  ```julia
+  PortfolioOptimisers.regenerate_decay(decay::MyDecay, ::AbstractMatrix) = decay
+  ```
+
 - **A `SubsetSizeEstimator` and a `WindowSizeEstimator` keep the call `(s)(rd)` and `(w)(rd)`.** The `rounding` of the owner does not reach them. A subtype that rounds owns its mode, as `PowerSubsetSize` does.
 - **A `BinWidthBins` rule can state its mode.** `calc_num_bins` rounds the quotient of the range and the width by `bin_rounding(bins)`, whose fallback is `RoundNearestTiesUp`. A rule of your own with a `rounding` field adds `bin_rounding(bins::MyWidth) = bins.rounding`. `FreedmanDiaconis()`, `Scott()` and `HacineGharbiRavier()` keep their form, and a positional call takes the mode: `Scott(RoundDown)`.
 - **The positional warm-up estimators take `nothing`.** `ExpWeightedVariance(decay, nothing, centring, cache)` takes the default warm-up, where it raised before. A positional call that states the count does not change.
-- **A printed estimator shows the field.** The REPL form of each type in the table has one more line, `rounding`.
+- **A printed estimator shows the field.** The REPL form of each type in the table has one more line, `rounding`. A printed `ExpGerberIQDecay` shows its two rules in place of `nothing`.
