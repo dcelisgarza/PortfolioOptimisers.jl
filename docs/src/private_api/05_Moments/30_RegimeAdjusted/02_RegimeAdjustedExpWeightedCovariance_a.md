@@ -1,5 +1,5 @@
 ```@meta
-Description = "Regime adjusted exp weighted covariance (a), private API of PortfolioOptimisers.jl: RegimeAdjustedCovarianceState, pair_weighted_correlation, …"
+Description = "Regime adjusted exp weighted covariance (a), private API of PortfolioOptimisers.jl: RegimeAdjustedCovarianceState, update_var_cor!, …"
 ```
 
 # Regime adjusted exp weighted covariance (a): private API
@@ -13,7 +13,6 @@ RegimeAdjustedCovarianceState
 ## Functions
 
 ```@docs
-pair_weighted_correlation
 update_var_cor!
 bias_corrected_covariance
 update_regime!
@@ -22,5 +21,4 @@ apply_active_mask!
 assert_regime_target
 regime_adjusted_covariance_pass!
 regime_adjusted_covariance
-regime_adjusted_correlation
 ```

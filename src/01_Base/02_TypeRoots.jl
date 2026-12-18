@@ -550,6 +550,25 @@ abstract type AbstractLevelRecursion <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the repair of an exponentially weighted covariance state after a holiday.
+
+A holiday is a step on which an asset with a history has no return. The step moves the block of the assets that have a deviation and holds every other entry. The pairs of an asset on a holiday thus hold their values while the variances of the other assets decay. The state can then fail to be positive semidefinite.
+
+[`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref) hold the rule in their `holiday` field. `nothing`, the default, repairs nothing, and the read of each estimator repairs its report. This file declares the root with the other roots, because the estimators bind their field to it before the members load.
+
+# Interfaces
+
+A rule needs a method of [`holiday_step!`](@ref).
+
+# Related
+
+  - [`ScaleHolidayPairs`](@ref)
+  - [`holiday_step!`](@ref)
+"""
+abstract type AbstractHolidayPairRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Abstract supertype of the Unpriced Asset Rules of an online head.
 
 A rule of this family decides what a step does when a reader of the step cannot price an active asset. The readers of a step are the loss of a first-order rule, the forecaster of a rule and the held estimator of a leader. The prior, the graph readers and the exposure rows of a [`ProgrammeAllocationSet`](@ref) are readers too.
@@ -634,4 +653,5 @@ public AbstractPartialFitState, DynamicAbstractWeights, AbstractOptimisationEsti
        OptimisationEstimator, NonFiniteAllocationOptimisationEstimator, AbstractCentring,
        AbstractRegimeDebias, AbstractZeroStartDebias, AbstractHacFloor,
        AbstractHacVolatilityTiming, AbstractCorrelationVolatility,
-       AbstractIndefiniteBlockRule, AbstractLevelRecursion, AbstractUnpricedAssetAlgorithm
+       AbstractIndefiniteBlockRule, AbstractLevelRecursion, AbstractHolidayPairRule,
+       AbstractUnpricedAssetAlgorithm

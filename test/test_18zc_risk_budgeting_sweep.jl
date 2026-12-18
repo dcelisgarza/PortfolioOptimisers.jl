@@ -418,24 +418,43 @@ end
     @test isapprox(value(res.model[:k]), k; rtol = 1e-3)
     @test res.model[:ss] ≈ 10 * k
     @test isapprox(res.w, inv.(sd) / sum(inv, sd); rtol = 1e-3)
+    # The factors of the ceiling are the fields of a `RiskBudgetingScaleEstimate`, and the
+    # default keeps the ceiling of the factors before they were fields.
+    res20 = optimise(RiskBudgeting(; r = StandardDeviation(),
+                                   opt = JuMPOptimiser(; slv = RBS_MIP, so = 1e4,
+                                                       lt = Threshold(; val = 1e-5)),
+                                   rba = AssetRiskBudgeting(;
+                                                            alg = MixedIntegerRiskBudgeting()),
+                                   kest = RiskBudgetingScaleEstimate(; margin = 20)), rdv)
+    @test isa(res20.retcode, OptimisationSuccess)
+    @test res20.model[:ss] ≈ 20 * k
+    @test isapprox(res20.w, res.w; rtol = 1e-3)
+    @test RiskBudgetingScaleEstimate() === RiskBudgetingScaleEstimate(10, 1000)
+    @test_throws DomainError RiskBudgetingScaleEstimate(; margin = 0)
+    @test_throws DomainError RiskBudgetingScaleEstimate(; margin = Inf)
+    @test_throws DomainError RiskBudgetingScaleEstimate(; cap = 0.5)
+    @test_throws DomainError RiskBudgetingScaleEstimate(; cap = Inf)
     # The estimate reads the budget, leaves out an asset with no budget or no variance, and
     # stays between `N` and 1000 times `N`.
-    est(b, s2) = PO.unscaled_book_estimate(PO.ResolvedAssetRiskBudgeting(;
-                                                                         rkb = RiskBudget(;
-                                                                                          val = b)),
-                                           PO.LowOrderPrior(;
-                                                            X = randn(StableRNG(2), 4,
-                                                                      length(s2)),
-                                                            mu = zeros(length(s2)),
-                                                            sigma = Diagonal(s2) +
-                                                                    zeros(length(s2),
-                                                                          length(s2))))
+    est(b, s2, cap = 1000) = PO.unscaled_book_estimate(PO.ResolvedAssetRiskBudgeting(;
+                                                                                     rkb = RiskBudget(;
+                                                                                                      val = b)),
+                                                       PO.LowOrderPrior(;
+                                                                        X = randn(StableRNG(2),
+                                                                                  4,
+                                                                                  length(s2)),
+                                                                        mu = zeros(length(s2)),
+                                                                        sigma = Diagonal(s2) +
+                                                                                zeros(length(s2),
+                                                                                      length(s2))),
+                                                       cap)
     @test est([0.5, 0.5], [0.04, 0.04]) ≈ 2
     x = sqrt.([0.9, 0.1]) ./ [0.05, 1e-4]
     @test est([0.9, 0.1], [0.05, 1e-4] .^ 2) ≈ sum(x) / (x[1]^0.9 * x[2]^0.1) > 10
     @test est([0.5, 0.5, 0.0], [0.04, 0.04, 1e-12]) ≈ 3
     @test est([0.2, 0.4, 0.4], [0.0, 1.0, 1.0]) ≈ 3
     @test est([0.5, 0.5], [1.0, 1e-16]) == 2000
+    @test est([0.5, 0.5], [1.0, 1e-16], 10) == 20
     @test est([0.5, 0.5], [0.0, 0.0]) == 2
     # The logarithms keep the quotient of a budget and a small variance finite.
     @test PO.unscaled_weights(Float32[0.5, 0.5], Float32[1.0f-40, 1.0f-40]) ≈ ones(2)
@@ -443,7 +462,7 @@ end
     @test iszero(PO.unscaled_weights([0.0, 0.5], [0.04, 0.0]))
     @test eltype(PO.unscaled_weights(Float32[0.5], Float32[0.04])) === Float32
     # A type of budget that the library does not have gives `N`.
-    @test PO.unscaled_book_estimate(RBSOtherBudget(), RBS_PR) == 5
+    @test PO.unscaled_book_estimate(RBSOtherBudget(), RBS_PR, 1000) == 5
 end
 
 @testset "RiskBudgeting sweep: the default big-M reads the factor basis (#2758)" begin

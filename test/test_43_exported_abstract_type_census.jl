@@ -245,6 +245,7 @@
         :AbstractHacVolatilityTiming,
         :AbstractHighOrderPriorEstimator,
         :AbstractHighOrderPriorEstimator_Factor,
+        :AbstractHolidayPairRule,
         :AbstractIndefiniteBlockRule,
         :AbstractJointFitRule,
         :AbstractLearningRateSchedule,

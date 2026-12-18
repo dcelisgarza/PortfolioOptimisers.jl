@@ -528,8 +528,8 @@ end
         @test ExpWeightedExpectedReturns(d162, nothing, zsd, nothing).min_obs == 163
         @test ExpWeightedExpectedReturns(d162, nothing, zsd, nothing, dn).min_obs == 162
         @test ExpWeightedVariance(d162, nothing, ctr, nothing, dn).min_obs == 162
-        @test ExpWeightedCovariance(d162, nothing, ctr, nothing, dn).min_obs == 162
-        @test ExpWeightedCovariance(d162, 9, ctr, nothing, dn).min_obs == 9
+        @test ExpWeightedCovariance(d162, nothing, ctr, nothing, nothing, dn).min_obs == 162
+        @test ExpWeightedCovariance(d162, 9, ctr, nothing, nothing, dn).min_obs == 9
         rv = RegimeAdjustedExpWeightedVariance(; decay = d5)
         rvd = RegimeAdjustedExpWeightedVariance(rv.decay, nothing, rv.hac_lags,
                                                 rv.hac_floor, rv.regime_method,
@@ -544,7 +544,8 @@ end
                                                   rc.regime_method, rc.regime_decay,
                                                   nothing, rc.regime_target,
                                                   rc.regime_lohi_mult, rc.min_val,
-                                                  rc.centring, rc.debias, rc.cache, dn)
+                                                  rc.centring, rc.debias, rc.holiday,
+                                                  rc.cache, dn)
         @test (rcd.min_obs, rcd.regime_min_obs) == (5, 2)
         @test (rc.min_obs, rc.regime_min_obs) == (5, 3)
     end
@@ -1284,4 +1285,76 @@ end
         end
         @test isequal(v(folded), v(whole))
     end
+end
+
+@testset "A holiday pair rule keeps the state positive semidefinite (#2916)" begin
+    psdmin(S) = minimum(eigvals(Symmetric(S))) / maximum(abs, S)
+    # Asset 1 steps at a zero deviation while asset 2 is on a holiday. The step halves the
+    # variance of asset 1 and holds the covariance, so the default state is not positive
+    # semidefinite. The rule scales the held pair by the root of the decay.
+    X = [1.0 0.9; -1.0 -0.7; 0.0 NaN]
+    ce0 = ExpWeightedCovariance(; decay = 0.5, centring = PreCentred())
+    ce1 = ExpWeightedCovariance(; decay = 0.5, centring = PreCentred(),
+                                holiday = ScaleHolidayPairs())
+    @test isnothing(ExpWeightedCovariance().holiday)
+    s0 = partial_fit!(ce0, X).cache.covariance
+    s1 = partial_fit!(ce1, X).cache.covariance
+    @test psdmin(s0) < -0.1
+    @test psdmin(s1) >= -1e-12
+    @test s1[1, 1] == s0[1, 1] && s1[2, 2] == s0[2, 2]
+    @test s1[1, 2] == s1[2, 1] ≈ sqrt(0.5) * s0[1, 2]
+    # The batch fit and the online fit take the same steps.
+    st = nothing
+    for t in axes(X, 1)
+        st = partial_fit!(PortfolioOptimisers.rebuild_struct(ce1, (; cache = st)), X[t, :]).cache
+    end
+    @test st.covariance == s1
+    # The unit: no repair where no asset or every asset stepped, where the pairs are zero,
+    # and where the state passes the test.
+    S = [0.5 0.9; 0.9 1.0]
+    for m in ([false, false], [true, true])
+        @test PortfolioOptimisers.holiday_step!(ScaleHolidayPairs(), copy(S), m, 0.5) == S
+    end
+    @test PortfolioOptimisers.holiday_step!(ScaleHolidayPairs(), [0.5 0.0; 0.0 1.0],
+                                            [true, false], 0.5) == [0.5 0.0; 0.0 1.0]
+    @test PortfolioOptimisers.holiday_step!(ScaleHolidayPairs(), [1.0 0.5; 0.5 1.0],
+                                            [true, false], 0.5) == [1.0 0.5; 0.5 1.0]
+    @test PortfolioOptimisers.holiday_step!(nothing, copy(S), [true, false], 0.5) == S
+    # The regime estimator takes the rule on the covariance state of one decay, and on the
+    # correlation state of the separate path.
+    rng = StableRNG(3)
+    C = fill(0.9, 4, 4)
+    C[diagind(C)] .= 1
+    Xh = randn(rng, 400, 4) * cholesky(C).U
+    Xh[rand(rng, 400, 4) .< 0.3] .= NaN
+    for kw in ((;), (; cor_decay = 0.8))
+        rd = partial_fit!(RegimeAdjustedExpWeightedCovariance(; decay = 0.9,
+                                                              centring = PreCentred(),
+                                                              kw...), Xh).cache
+        rs = partial_fit!(RegimeAdjustedExpWeightedCovariance(; decay = 0.9,
+                                                              centring = PreCentred(),
+                                                              holiday = ScaleHolidayPairs(),
+                                                              kw...), Xh).cache
+        S0, S1 = isempty(kw) ? (rd.covariance, rs.covariance) : (rd.cor_state, rs.cor_state)
+        @test S1 != S0
+        @test psdmin(S1) >= -1e-12
+    end
+end
+
+@testset "A singular correlation with a Cholesky factor after a shift keeps its block (#2909)" begin
+    # A rank-one correlation fails the plain Cholesky factor, and passes it after a shift of
+    # `n eps`. The block is returned as it is, with no eigen decomposition.
+    v = [0.04, 0.09, 0.01]
+    B = sqrt.(v) * transpose(sqrt.(v))
+    Bc = copy(B)
+    @test !issuccess(cholesky(Symmetric(B); check = false))
+    @test PortfolioOptimisers.restore_psd!(Bc) === Bc && Bc == B
+    # An indefinite block is still clipped, and keeps its variances.
+    R = [1.0 0.9 -0.9; 0.9 1.0 0.9; -0.9 0.9 1.0]
+    D = Diagonal(sqrt.(v))
+    Ri = D * R * D
+    Rc = PortfolioOptimisers.restore_psd!(copy(Ri))
+    @test diag(Rc) ≈ v
+    @test minimum(eigvals(Symmetric(Rc))) >= -1e-12
+    @test Rc != Ri
 end

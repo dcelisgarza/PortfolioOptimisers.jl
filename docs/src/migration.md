@@ -2575,6 +2575,23 @@ The changes that a call can meet:
 
 ## From v0.64.4 to v0.65.0
 
+### [Six estimators take a field for a fixed factor](@id migration-next-tunable-thresholds)
+
+Before, a fixed factor set the ceiling of the scale ``k``, the default big-M constant, the ridges of the Mahalanobis regime target and the repair of an exponentially weighted covariance after a holiday. Now a field holds each factor, and its default is the old value, so a keyword call gives the same result as before.
+
+A positional call of these constructors takes one more argument, or three for `MahalanobisTarget`. Pass the defaults in their place:
+
+- `ExpWeightedCovariance(decay, min_obs, centring, holiday, cache)`: pass `nothing` as `holiday`.
+- `RegimeAdjustedExpWeightedCovariance` takes `holiday` after `debias` and before `cache`: pass `nothing`.
+- `MahalanobisTarget(recursion, indefinite, tries, step)`: pass `ScoreIndefiniteBlock(), 3, 10` after `recursion`.
+- `RidgeCholeskySquareRoot(ridge, tries, step)`: pass `10`.
+- `MaximumRatio(rf, ohf, kmin, rtol, kest)`: pass `ScaleCeilingEstimate()`.
+- `RiskBudgeting(opt, r, rba, wi, kmin, kest, fb)`: pass `RiskBudgetingScaleEstimate()` before `fb`.
+
+The entry `:k_cert` of the JuMP model of a ratio in its return form holds the pair of the floor of the certificate and its margin, the field `rtol` of the `MaximumRatio`, where it held the floor alone. Read the floor as `model[:k_cert][1]`.
+
+## From v0.65.0 to v0.66.0
+
 ### [A count rounds by a rounding field](@id migration-next-rounding-mode-of-a-count)
 
 Before, each reader that turned a fraction, a quantile or a real number into a count rounded by a fixed rule. The tails of a `RankRule` rounded to the nearest count, and an exact half rounded up. Every other reader rounded the product or the real number with `round`, which sends an exact half to the even count: a fraction of a set, a quantile of hops, the default delay of the Gerber IQ decay, the default warm-up counts of the exponentially weighted estimators, the power ``N^{p}`` of `PowerSubsetSize` and the bin count of `FreedmanDiaconis`, `Scott` and `HacineGharbiRavier`. A product that lands just below a half, such as `0.575 * 100 = 57.49999999999999`, rounded down.
