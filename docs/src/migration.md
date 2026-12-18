@@ -2572,3 +2572,20 @@ The changes that a call can meet:
 - **A stated `ss` of a later block or of a custom gate holds.** Under a variable `k`, as in a `MaximumRatio` or a `RiskBudgeting`, the rows of a gate keep `k` at or below the constant. A small `ss` that was dropped before can now cut the book or make the solve fail. State a larger number, or `nothing`.
 - **The default constant of each block reads the bounds of every block.** With bounds of `±0.5` on the head and `±1.0` on a later block, both blocks read `0.5`. Before, the later block read the `0.5` of the head too. With `±1.0` on the head and `±0.5` on the later block, both read `0.5` as well. Before, both read the `1.0` of the head. So the constant of a block, the head included, is smaller when another block has tighter bounds. Under a variable `k`, the constant is the ceiling of `k` times the largest bound, when that bound is above one, so it moves only then. The books that meet the rows do not change. The relaxation is tighter, so a solve that stops at a gap can return another book.
 - `model[:ss]` holds the constant of the head, and that of the bits of the weights, which the first block that declares them registers. Read `model[:blk_2_ss]`, for example, for the constant of the rows of the second block.
+
+## From v0.64.4 to v0.65.0
+
+### [Six estimators take a field for a fixed factor](@id migration-next-tunable-thresholds)
+
+Before, a fixed factor set the ceiling of the scale ``k``, the default big-M constant, the ridges of the Mahalanobis regime target and the repair of an exponentially weighted covariance after a holiday. Now a field holds each factor, and its default is the old value, so a keyword call gives the same result as before.
+
+A positional call of these constructors takes one more argument, or three for `MahalanobisTarget`. Pass the defaults in their place:
+
+- `ExpWeightedCovariance(decay, min_obs, centring, holiday, cache)`: pass `nothing` as `holiday`.
+- `RegimeAdjustedExpWeightedCovariance` takes `holiday` after `debias` and before `cache`: pass `nothing`.
+- `MahalanobisTarget(recursion, indefinite, tries, step)`: pass `ScoreIndefiniteBlock(), 3, 10` after `recursion`.
+- `RidgeCholeskySquareRoot(ridge, tries, step)`: pass `10`.
+- `MaximumRatio(rf, ohf, kmin, rtol, kest)`: pass `ScaleCeilingEstimate()`.
+- `RiskBudgeting(opt, r, rba, wi, kmin, kest, fb)`: pass `RiskBudgetingScaleEstimate()` before `fb`.
+
+The entry `:k_cert` of the JuMP model of a ratio in its return form holds the pair of the floor of the certificate and its margin, the field `rtol` of the `MaximumRatio`, where it held the floor alone. Read the floor as `model[:k_cert][1]`.
