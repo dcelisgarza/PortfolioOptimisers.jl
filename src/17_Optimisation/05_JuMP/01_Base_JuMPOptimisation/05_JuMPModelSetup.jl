@@ -141,8 +141,7 @@ A solution is acceptable when JuMP reports it solved and feasible under the `che
   - [`OptimisationFailure`](@ref)
   - [`process_model`](@ref)
 """
-function optimise_JuMP_model!(model::JuMP.Model, opt::JuMPOptimisationEstimator,
-                              datatype::DataType = Float64)
+function optimise_JuMP_model!(model::JuMP.Model, opt::JuMPOptimisationEstimator)
     assert_no_waiting_big_m_rows(model)
     # A solver has a `Sym_Str` name, and each trial is a dictionary of its stages (#1979). The
     # entries `:gate_leak` and `:scale_ceiling` of the checks after the solve are records of
