@@ -220,15 +220,17 @@ end
 
   `nothing` spells a skipped procedure or a trivial default, never a data-less singleton type. [ADR 0222](../../docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md) owns that rule, and the rule that keeps every other type by default.
 
-- **Absent data is `nothing`, not an empty object.** A slot that holds no data takes `nothing`, not a result or a carrier whose every field is `nothing`. A solve on a precomputed prior holds no returns data, so it passes `rd = nothing`, and its Resolved Constraint Block holds `rd = nothing` (#2823). A reader of the slot takes a method on `Nothing`, or the `Option` bound where it only passes the slot on. A reader that tests the slot and a field of it in one condition, such as `isnothing(rd) || isnothing(rd.nx)`, keeps the inline check under the `Option` bound: § *A branch that a type decides is a method* keeps such a mix of type tests (#2823).
+- **Absent data is `nothing`, not an empty object.** A slot that holds no data takes `nothing`, not a result or a carrier whose every field is `nothing`. A solve on a precomputed prior holds no returns data, so it passes `rd = nothing`, and its Resolved Constraint Block holds `rd = nothing` (#2823). A reader of the slot takes a method on `Nothing`, or the `Option` bound where it only passes the slot on. A reader of a field of the slot reads it through an accessor with a method on `Nothing`, such as `returns_matrix(rd)` or `returns_asset_names(rd)`, so it tests one value and not the slot and its field in one condition (#2888).
+
+  A guard that comes before reads of other fields of the slot, such as `@argcheck(!isnothing(rd) && !isnothing(rd.X), …)`, keeps the two tests: inference narrows `rd` only through `!isnothing(rd)`, and the accessor form gave JET a `MethodError` on each later read.
+
+  The data slot of `factory` of a risk measure fitted from a prior result alone takes `nothing` too, so each reader below it sees one spelling of "no data" on every route (#2921). An attribution not asked for its standard errors holds `nothing` in place of an `AttributionErrorsResult`, and one helper with a method on `Nothing` reads it (#2921).
 
   **An empty object stays where it keeps the code downstream branchless.** A tuple or a struct whose every field is `nothing` stays in place of `nothing` when its readers read its fields with no branch and no dispatch, and `nothing` would add a branch or a method at each reader. The maintainer ruled this on 2026-12-15 (#2823), and the ruling is the precedent for each choice with the same consequence. The `eoc` field of `LowOrderPrior` is the case: it holds one count for each moment, `(nothing, nothing)` by default, so each reader takes the count of its moment with no branch. The cases that #2823 kept by this rule:
 
   | Empty object | The readers that it keeps branchless |
   | --- | --- |
   | `eoc = (nothing, nothing)` of `LowOrderPrior` | each reader of the count of a moment |
-  | `AttributionErrorsResult()` of an attribution that was not asked for its standard errors | the four reads of `sys`, `factor` and `family` that build the components and the axes |
-  | `ReturnsResult()` in the data slot of `factory` of a risk measure, from `resolve_ucs_measure` with `rd = nothing` | each composite measure that gives the slot to the measures that it holds. `nothing` in that slot names no uncertainty set |
   | The seed of a Partial Fit State, such as `SampleBufferState()` | each fold, which writes into the state. The seed is an empty state, not absent data |
 
 - **Common type aliases.** `src/01_Base/08_TypeAliases.jl` defines them. Always prefer an alias to the full union or abstract type that it names:

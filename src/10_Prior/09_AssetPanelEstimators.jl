@@ -353,6 +353,70 @@ function returns_asset_names(rd::AbstractReturnsResult)
     return rd.nx
 end
 """
+    returns_factor_names(rd::Nothing) -> nothing
+    returns_factor_names(rd::AbstractReturnsResult) -> Option{<:VecStr}
+
+Read the factor names of the returns data, or `nothing` when the call holds no returns data.
+
+It is the twin of [`returns_asset_names`](@ref) for the factor axis. A reader that labels the factors takes the names that it is given, then these, then the column numbers. It does not branch on the type of `rd`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+# Arguments
+
+  - `rd`: The returns data, or `nothing`.
+
+# Returns
+
+  - `nf::Option{<:VecStr}`: The factor names, or `nothing`.
+
+# Related
+
+  - [`returns_asset_names`](@ref)
+  - [`returns_matrix`](@ref)
+  - [`ReturnsResult`](@ref)
+"""
+function returns_factor_names(::Nothing)
+    return nothing
+end
+function returns_factor_names(rd::AbstractReturnsResult)
+    return rd.nf
+end
+"""
+    returns_matrix(rd::Nothing) -> nothing
+    returns_matrix(rd::AbstractReturnsResult) -> Option{<:MatNum}
+
+Read the returns matrix `X` of the returns data, or `nothing` when the call holds no returns data.
+
+A call on a prior result alone holds no returns data, so its `rd` is `nothing`, and a `ReturnsResult` can hold no matrix either. A reader that needs the matrix tests the value that this function returns. A reader that falls back on the prior takes `something(returns_matrix(rd), pr.X)`. Neither branches on the type of `rd`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+# Arguments
+
+  - `rd`: The returns data, or `nothing`.
+
+# Returns
+
+  - `X::Option{<:MatNum}`: The returns matrix, or `nothing`.
+
+# Related
+
+  - [`returns_asset_names`](@ref)
+  - [`returns_factor_names`](@ref)
+  - [`ReturnsResult`](@ref)
+"""
+function returns_matrix(::Nothing)
+    return nothing
+end
+function returns_matrix(rd::AbstractReturnsResult)
+    return rd.X
+end
+"""
     regression_factor_names(rr::Regression{<:Any, Nothing, <:Any, <:Any},
                             rd::AbstractReturnsResult) -> Option{<:VecStr}
     regression_factor_names(rr::CrossSectionalFactorModel, rd) -> Option{<:VecStr}
