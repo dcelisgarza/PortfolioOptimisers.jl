@@ -85,6 +85,45 @@ direct fit of the target on the rows of the asset.
         @test iszero(rb.M) && rb.b ≈ vec(mean(X, w; dims = 1))
     end
 
+    @testset "A factor of zeros gets a loading of zero" begin
+        # The column has a squared norm of zero, which is the denominator of its coordinate
+        # update at theta = 1.
+        Fz = [F zeros(T)]
+        # The factor starts late, so it is zero on the rows of asset 2 alone.
+        Fs = [F [zeros(T - 60); 0.01 .* randn(rng, 60)]]
+        Xs = copy(X)
+        Xs[(T - 59):T, 2] .= NaN
+        keep = 1:(T - 60)
+        for ve in (nothing, SimpleVariance()), wt in (nothing, w)
+            tgt = isnothing(wt) ? Lasso(; ve = ve) : factory(Lasso(; ve = ve), wt)
+            re = TargetRegression(; tgt = tgt)
+            r0 = @test_logs regression(re, X, F)
+            rz = @test_logs regression(re, X, Fz)
+            @test rz.M == [r0.M zeros(N)] && rz.b == r0.b && rz.edof ≈ r0.edof
+            rs = @test_logs regression(re, Xs, Fs)
+            tk = isnothing(wt) ? tgt : factory(tgt, aweights(w[keep]))
+            rk = regression(TargetRegression(; tgt = tk), X[keep, 2:2], F[keep, :])
+            @test all(isfinite, rs.M) && rs.M[2, end] == 0
+            @test rs.M[2, 1:K] ≈ rk.M[1, :] && rs.b[2] ≈ rk.b[1]
+            # The prior reads the loadings, and it raised on the `NaN` of the column.
+            pe = FactorPrior(; re = re)
+            pz = prior(pe, ReturnsResult(; nx = nx, X = X, nf = [nf; "zero"], F = Fz))
+            p0 = prior(pe, rd)
+            @test pz.mu ≈ p0.mu && pz.sigma ≈ p0.sigma
+        end
+    end
+
+    @testset "A constant factor gets a loading of zero" begin
+        # It is a multiple of the column of ones, which the penalty leaves out.
+        re = TargetRegression(; tgt = Lasso())
+        r0 = regression(re, X, F)
+        for c in (0.003, 0.1, 0.7)
+            rc = @test_logs regression(re, X, [F fill(c, T)])
+            @test all(iszero, rc.M[:, end]) && rc.M[:, 1:K] ≈ r0.M
+            @test rc.b ≈ r0.b && rc.edof ≈ r0.edof
+        end
+    end
+
     @testset "The variance that a penalised fit misses" begin
         # var(y) - var(fit) - var(residual) = 2γ/T Σ(ϑ|z| + (1-ϑ)z²), and zero for a
         # projection. The error is a rounding error of var(y), here near 1e-4.
