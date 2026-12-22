@@ -146,13 +146,12 @@ commit = "391be5e"
 "src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { lines = 249, misses = 0 }
 "src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_b.jl" = { lines = 299, misses = 0 }
 "src/05_Moments/30_RegimeAdjusted/03_MahalanobisRegimeBias.jl" = { lines = 375, misses = 0 }
-"src/05_Moments/30_RegimeAdjusted/04_HacRowKernel.jl" = { lines = 110, misses = 0 }
+"src/05_Moments/30_RegimeAdjusted/04_HacState.jl" = { lines = 66, misses = 0 }
 "src/05_Moments/30_RegimeAdjusted/05_RegimeSwitches.jl" = { lines = 65, misses = 0 }
 "src/05_Moments/30_RegimeAdjusted/06_EstimatedRegimeBias.jl" = { lines = 162, misses = 3 }
 "src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { lines = 174, misses = 2 }
 "src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { lines = 84, misses = 0 }
 "src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { lines = 244, misses = 0 }
-"src/05_Moments/30_RegimeAdjusted/10_HacLogDeterminant.jl" = { lines = 86, misses = 0 }
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { lines = 113, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { lines = 262, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { lines = 18, misses = 0 }

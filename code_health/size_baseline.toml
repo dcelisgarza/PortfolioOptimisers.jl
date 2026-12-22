@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "482d253ef0"
+commit = "6d4945c1fa"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -27,7 +27,7 @@ commit = "482d253ef0"
 "ext/PortfolioOptimisersPlotsExt/15_ExogenousGraphPlots.jl" = { code = 191 }
 "ext/PortfolioOptimisersPlotsExt/PortfolioOptimisersPlotsExt.jl" = { code = 44 }
 "src/01_Base/01_DocstringDictionaries/01_Tables.jl" = { code = 17 }
-"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { code = 276 }
+"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { code = 302 }
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 141 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { code = 171 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 121 }
@@ -39,7 +39,7 @@ commit = "482d253ef0"
 "src/01_Base/01_DocstringDictionaries/11_MathRiskAndOptimisation.jl" = { code = 230 }
 "src/01_Base/01_DocstringDictionaries/12_MathOnlineSelection.jl" = { code = 91 }
 "src/01_Base/01_DocstringDictionaries/13_References.jl" = { code = 331 }
-"src/01_Base/02_TypeRoots.jl" = { code = 33 }
+"src/01_Base/02_TypeRoots.jl" = { code = 34 }
 "src/01_Base/03_PrettyShow.jl" = { code = 121 }
 "src/01_Base/04_ScopedConfig.jl" = { code = 213 }
 "src/01_Base/05_Preferences.jl" = { code = 152 }
@@ -143,18 +143,17 @@ commit = "482d253ef0"
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { code = 156 }
 "src/05_Moments/29_ExpWeighted/02_ExpWeightedVariance.jl" = { code = 198 }
 "src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { code = 266 }
-"src/05_Moments/29_ExpWeighted/04_ExpWeightedCentring.jl" = { code = 191 }
-"src/05_Moments/30_RegimeAdjusted/01_RegimeAdjustedExpWeightedVariance.jl" = { code = 495 }
-"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { code = 493 }
-"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_b.jl" = { code = 487 }
-"src/05_Moments/30_RegimeAdjusted/03_MahalanobisRegimeBias.jl" = { code = 430 }
-"src/05_Moments/30_RegimeAdjusted/04_HacRowKernel.jl" = { code = 133 }
-"src/05_Moments/30_RegimeAdjusted/05_RegimeSwitches.jl" = { code = 109 }
-"src/05_Moments/30_RegimeAdjusted/06_EstimatedRegimeBias.jl" = { code = 249 }
-"src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { code = 232 }
-"src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { code = 119 }
-"src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { code = 317 }
-"src/05_Moments/30_RegimeAdjusted/10_HacLogDeterminant.jl" = { code = 105 }
+"src/05_Moments/29_ExpWeighted/04_ExpWeightedCentring.jl" = { code = 180 }
+"src/05_Moments/30_RegimeAdjusted/01_RegimeAdjustedExpWeightedVariance.jl" = { code = 458 }
+"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { code = 485 }
+"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_b.jl" = { code = 413 }
+"src/05_Moments/30_RegimeAdjusted/03_MahalanobisRegimeBias.jl" = { code = 345 }
+"src/05_Moments/30_RegimeAdjusted/04_HacState.jl" = { code = 120 }
+"src/05_Moments/30_RegimeAdjusted/05_RegimeSwitches.jl" = { code = 78 }
+"src/05_Moments/30_RegimeAdjusted/06_EstimatedRegimeBias.jl" = { code = 160 }
+"src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { code = 168 }
+"src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { code = 124 }
+"src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { code = 301 }
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { code = 207 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { code = 493 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { code = 24 }

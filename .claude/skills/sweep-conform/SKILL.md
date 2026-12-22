@@ -176,9 +176,8 @@ of cost, the fast ones first, and the slow ones once, on the tree you will push:
    string, such as `read-out`, `test_46` holds the names that a standards file cites, and `test_75`
    holds a new concrete struct. Run them even when your targeted tests leave them out, and run the
    censuses that `gate_stamp.sh reach` names on a change to any `.md` page too. The push guard
-   refuses a push without a green run of each census that reads a changed text. Each one once reached
-   `dev` red because a branch did not run it. `test_72` was red on 55 runs, because commits that
-   added a row to the migration guide raised its glossary count.
+   refuses a push without a green run of each census that reads a changed text. A new row in the
+   migration guide can raise the glossary count that `test_72` checks.
 5. Run the targeted tests bare, with `run_in_background`, through the driver. It wakes you when
    it ends, and `--done` leaves the verdict in a file:
    `julia -t 1 --project=test test/run_files.jl --done=<path> test_X.jl test_Y.jl`.

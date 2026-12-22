@@ -18,14 +18,11 @@ regime_law_shape
 regime_law_weights
 regime_law_correction
 exp_weight_cross_sum
-hac_ldl_row!
 inverse_volatility_bias
 regime_bias_state
 safe_regime_cholesky
 mahalanobis_bias
 mahalanobis_bias_sums
-taylor_mul
-taylor_div
 gap_fill_value(::RegimeAdjustedExpWeightedCovariance)
 Base.copy(x::PortfolioOptimisers.RegimeAdjustedCovarianceState)
 PortfolioOptimisers.observation_count(state::PortfolioOptimisers.RegimeAdjustedCovarianceState)

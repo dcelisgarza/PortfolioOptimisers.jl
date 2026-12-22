@@ -78,7 +78,7 @@ LowOrderPrior = { 1 = ["eoc"] }
 MinimumCovarianceDeterminant = { 1 = ["me"] }
 MinimumCovarianceDeterminantShrinkage = { 1 = ["tgt"] }
 MMCovariance = { 1 = ["s"] }
-MahalanobisBiasNodes = { 1 = ["sigma"], 2 = ["bw"], 3 = ["ratio"], 4 = ["exact"], 5 = ["start"] }
+MahalanobisBiasNodes = { 1 = ["sigma"], 2 = ["bw"], 3 = ["ratio"] }
 MaximumEntropy = { 1 = ["alg"] }
 MeanRisk = { 3 = ["obj"] }
 MeanValue = { 1 = ["w"] }
@@ -117,8 +117,8 @@ PredictionReturnsResult = { 2 = ["X"] }
 PreviousWeights = { 3 = ["fb"] }
 PriceLevelExpectedReturns = { 2 = ["cache"] }
 RadialityCentrality = { 1 = ["ov"] }
-RegimeAdjustedExpWeightedCovariance = { 8 = ["regime_method"], 17 = ["cache"] }
-RegimeAdjustedExpWeightedVariance = { 12 = ["cache"] }
+RegimeAdjustedExpWeightedCovariance = { 7 = ["regime_method"], 16 = ["cache"] }
+RegimeAdjustedExpWeightedVariance = { 11 = ["cache"] }
 RegimeTermMoments = { 1 = ["method"] }
 Regression = { 2 = ["L"] }
 RelaxedRiskBudgeting = { 2 = ["rba"] }

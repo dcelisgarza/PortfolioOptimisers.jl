@@ -226,3 +226,10 @@ above. `ZeroStartCentring` is the location of the oracle, a rule with content of
   the type, or adds a kept entry with its reason.
 - Related: ADR 0044 prefers a named type over a flag. ADR 0154 states when an abstract type is
   `public`.
+
+## Amendment (2026-12-22)
+
+**`hac_floor` is removed (#2929).** The row of `hac_floor` in the table above names a field that is
+gone, with `PerTermHacFloor`. The floor restored a rule that made the variance too large, and the
+state with lags cannot give a negative variance now (ADR 0190, amendment of 2026-12-22). The rule of
+this ADR does not change.

@@ -179,15 +179,15 @@ end
     # The circular buffer is rebuilt at the same capacity, and each observation it holds is
     # copied into it, so a fold on the copy pushes into a buffer of its own.
     ce = partial_fit!(RegimeAdjustedExpWeightedVariance(; hac_lags = 3), X)
-    b0 = ce.cache.ret_buffer
-    b1 = copy(ce.cache).ret_buffer
+    b0 = ce.cache.hac.buffer
+    b1 = copy(ce.cache).hac.buffer
     @test b1 !== b0
     @test length(b1) == length(b0)
     @test PO.DataStructures.capacity(b1) == PO.DataStructures.capacity(b0)
     @test all(isequal(x, y) for (x, y) in zip(b0, b1))
     @test !any(x === y for (x, y) in zip(b0, b1))
     # The estimator that runs no HAC correction carries no buffer, and the copy carries none.
-    @test isnothing(copy(partial_fit!(RegimeAdjustedExpWeightedVariance(), X).cache).ret_buffer)
+    @test isnothing(copy(partial_fit!(RegimeAdjustedExpWeightedVariance(), X).cache).hac)
 
     # The value form folds a copy, so the estimator handed over reads what it read before.
     warm = partial_fit!(RegimeAdjustedExpWeightedVariance(), view(X, 1:20, :))

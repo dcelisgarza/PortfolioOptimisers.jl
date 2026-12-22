@@ -1000,6 +1000,10 @@ const RULED_NOTHING_PAIRS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
                                                                                 :worst_case_risk) =>
                                                                                    ("keep (b)",
                                                                                     "case 3: `linearised_risk` and `difference_linearised_risk` reject `nothing`, because `worst_case_risk` reads the series alone and a measure of kind `WeightsInput` reads the weights (#2077, #2111)"),
+                                                                               (:reported_variance,
+                                                                                :hac_moment) =>
+                                                                                   ("keep (b)",
+                                                                                    "$POLICY: the `Nothing` arm reports the plain variance from `variance` and `correction`, which the callee does not take, and `hac_standardised_row` calls `hac_moment` on a state that must exist (#2929)"),
                                                                                (:systematic_processing!,
                                                                                 :sample_matrix_processing!) =>
                                                                                    ("keep (interface)",

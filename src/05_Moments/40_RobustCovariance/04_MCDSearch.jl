@@ -246,6 +246,10 @@ Keeps the exact fit of the search of a `MinimumCovarianceDeterminant`, a diagnos
 
 The exact fit is the minimum covariance determinant: its determinant is zero, the least that a subset can have. The rule gives a start that reaches one the objective `-Inf`, so the search returns the exact fit, see [`exact_fit_objective`](@ref). The fit then returns its covariance, which is singular, with a warning, see [`exact_fit_result`](@ref). The field `hyperplane` of the [`RobustCovarianceResult`](@ref) holds the hyperplanes on which its observations lie, see [`ExactFitHyperplane`](@ref). The squared distance of an observation on them is its distance in the pseudo-inverse of the covariance. The distance of every other observation is `Inf`, see [`exact_fit_hyperplane`](@ref).
 
+The consistency factor of the raw covariance reads the rank `p - k` on `k` hyperplanes. It also reads the share of the observations on them that the subset holds, see [`exact_fit_share`](@ref).
+
+The small-sample factor `ssc` reads `p` and `n`, as for a regular fit. It is fitted to regular data, so it is too large for the raw covariance of an exact fit. Take 100 observations of 4 assets, 76 of them normal on a hyperplane. The mean raw covariance on the hyperplane is 1.11 times the true one with `ssc`, and 1.00 times with `ssc = nothing`. After the reweighting, it is 0.98 times with `ssc`, and 0.95 times without. State `ssc = nothing` to read the raw exact fit, with `rw = nothing`.
+
 [`MinimumCovarianceDeterminantReweighting`](@ref) keeps the observations on the hyperplanes. Their covariance is singular too, so the step returns their exact fit. [`BisquareReweighting`](@ref) returns the raw exact fit, because its M-step scales a scatter to the determinant one, and the determinant of an exact fit is zero. From a regular fit, a step whose weighted observations lie on a hyperplane keeps the last iterate, as for [`DropExactFit`](@ref).
 
 !!! warning
@@ -893,8 +897,9 @@ function squared_distances(Z::MatNum, m::VecNum, C::LinearAlgebra.Cholesky)
     return vec(sum(abs2, R; dims = 2))
 end
 """
-    exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, o::VecNum, m::VecNum, S::MatNum,
-                         D::MatNum, sigma::MatNum) -> Tuple{ExactFitHyperplane, VecNum}
+    exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, idx::AbstractVector{<:Integer},
+                         o::VecNum, m::VecNum, S::MatNum, D::MatNum, sigma::MatNum)
+        -> Tuple{ExactFitHyperplane, VecNum}
 
 Returns the hyperplanes of an exact fit, and the squared distance of each observation of `X` in the pseudo-inverse of its covariance.
 
@@ -922,13 +927,14 @@ Where:
  1. Divide `S` and `sigma` by the outer product of the standard deviations of the columns of `X`. Divide each column of `D` by its standard deviation. Take the eigenvalues ``\\lambda_1 \\le \\dots \\le \\lambda_p``, the eigenvectors and the tolerance ``\\tau`` of the scaled `S` with [`exact_fit_spectrum`](@ref).
  2. Take the first `k` eigenvectors as the null space: each eigenvector whose eigenvalue is at most ``\\tau``, and one at least.
  3. The normals are an orthonormal basis of these eigenvectors in the units of the data, and the offsets are their products with the location `o + m`.
- 4. An observation is on the hyperplanes when its scaled residual along each eigenvector of the null space is at most ``\\sqrt{n \\tau}``. The squared residuals of the ``h`` observations of the fit sum to at most ``h \\tau``. Each of them is then on the hyperplanes.
+ 4. Find the observations on the hyperplanes with [`on_hyperplanes`](@ref). Each observation of the fit is on them.
  5. Take the squared distance of an observation on the hyperplanes in the Moore-Penrose pseudo-inverse of the scaled `sigma`, over its last ``p - k`` eigenvalues. It does not depend on the units. The distance of every other observation is `Inf`, the limit of its distance in a metric whose variance along a normal falls to zero.
 
 # Arguments
 
   - `test`: The test of an exact fit.
   - `X`: The data matrix, `observations × assets`.
+  - `idx`: The positions of the observations of the exact fit.
   - `o`: The origin of the deviations `D`.
   - `m`: The location of the exact fit, less `o`.
   - `S`: The scatter of the observations of the exact fit about `o + m`.
@@ -942,10 +948,12 @@ Where:
 # Related
 
   - [`exact_fit_result`](@ref)
+  - [`on_hyperplanes`](@ref)
   - [`KeepExactFit`](@ref)
   - [`squared_distances`](@ref)
 """
-function exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, o::VecNum, m::VecNum,
+function exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum,
+                              idx::AbstractVector{<:Integer}, o::VecNum, m::VecNum,
                               S::MatNum, D::MatNum, sigma::MatNum)
     n, p = size(X)
     s = vec(Statistics.std(X; dims = 1))
@@ -953,13 +961,87 @@ function exact_fit_hyperplane(test::AbstractExactFitTest, X::MatNum, o::VecNum, 
     lambda, V, tau = exact_fit_spectrum(test, S ./ ss, D ./ transpose(s))
     k = max(count(<=(tau), lambda), 1)
     Y = ((X .- transpose(o)) .- transpose(m)) ./ transpose(s)
-    on = vec(maximum(abs, Y * view(V, :, 1:k); dims = 2)) .<= sqrt(n * tau)
+    on = on_hyperplanes(X, idx, o, s, Y, V, k)
     F = LinearAlgebra.eigen(LinearAlgebra.Symmetric(sigma ./ ss))
     d2 = fill(typemax(eltype(Y)), n)
     R = view(Y, on, :) * view(F.vectors, :, (k + 1):p)
     d2[on] = vec(sum(abs2.(R) ./ transpose(view(F.values, (k + 1):p)); dims = 2))
     normal = Matrix(LinearAlgebra.qr(view(V, :, 1:k) ./ s).Q)
     return ExactFitHyperplane(normal, vec(transpose(normal) * (o .+ m))), d2
+end
+"""
+    on_hyperplanes(X::MatNum, idx::AbstractVector{<:Integer}, o::VecNum, s::VecNum, Y::MatNum,
+                   V::MatNum, k::Integer) -> BitVector
+
+Returns whether each observation of `X` lies on the `k` hyperplanes of an exact fit.
+
+The residual of an observation is the norm of its scaled deviation along the normals. An observation on the hyperplanes has a residual of the size of the rounding. The function compares each residual with a bound of three parts, and the data give each part:
+
+  - The largest residual of the observations of the fit. The test of the exact fit reads them on the hyperplanes, so each of them is on them.
+  - The error of the normals. The observations of the fit measure it: their residuals are what the normals leave. It grows with the distance of an observation inside the hyperplanes, by the root of its leverage. The Cauchy-Schwarz inequality gives this bound for an observation that is exactly on the hyperplanes of the observations of the fit.
+  - The rounding of the observation itself. It holds the rounding of its values, of its deviation and of the product with the normals. An asset that is computed from others, such as `x1 + x2 + 1000`, carries the rounding of its values.
+
+The bound does not grow with the number of observations. The element type of `X` states the rounding of the data. An array of `Float64` that holds values computed in `Float32` has a larger rounding than its type states. A few of its observations on the hyperplanes can then read as off them. Compute the returns in the wider type.
+
+!!! note
+
+    The observations of the fit are the ones that the test reads as an exact fit. The tolerance of [`PivotShareTest`](@ref) is large in a data type of few digits, such as `Float32`. A subset with a few observations near the hyperplanes, and not on them, can then read as an exact fit. These observations count as on the hyperplanes too, and the largest residual is theirs. A fit in `Float64` separates them. [`DeviationRankTest`](@ref) admits fewer of them.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+r_t &= \\lVert \\mathbf{V}_0^\\intercal \\boldsymbol{y}_t \\rVert\\,, \\\\
+r_t &\\le \\max_{i \\in H} r_i + \\sqrt{\\ell_t \\sum_{i \\in H} r_i^2} + u_t\\,, \\\\
+\\ell_t &= \\sum_{j = k + 1}^{p} \\frac{(\\boldsymbol{v}_j^\\intercal \\boldsymbol{y}_t)^2}{\\sum_{i \\in H} (\\boldsymbol{v}_j^\\intercal \\boldsymbol{y}_i)^2}\\,, \\\\
+u_t &= \\epsilon \\sum_{a = 1}^{p} w_a \\left(\\frac{\\lvert x_{ta} \\rvert + \\lvert o_a \\rvert}{s_a} + (p + 1) \\lvert y_{ta} \\rvert\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{y}_t``: The scaled deviation of the observation ``t`` from the location of the fit.
+  - ``\\boldsymbol{v}_j``: The eigenvector ``j`` of the scaled scatter. The matrix ``\\mathbf{V}_0`` holds the first ``k``, the null space.
+  - ``H``: The observations of the fit.
+  - ``r_t``, ``\\ell_t``, ``u_t``: The residual, the leverage and the rounding of the observation.
+  - ``w_a``: The norm of the row ``a`` of ``\\mathbf{V}_0``.
+  - ``x_{ta}``, ``o_a``, ``s_a``: The value, the origin and the standard deviation of the asset ``a``.
+  - ``\\epsilon``: The machine epsilon of the data type of `X`.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `idx`: The positions of the observations of the exact fit.
+  - `o`: The origin of the deviations.
+  - `s`: The standard deviation of each column of `X`.
+  - `Y`: The scaled deviations of the observations from the location of the fit.
+  - `V`: The eigenvectors of the scaled scatter, in the order of increasing eigenvalues.
+  - `k`: The number of hyperplanes.
+
+# Returns
+
+  - `on::BitVector`: Whether each observation is on the hyperplanes.
+
+# Related
+
+  - [`exact_fit_hyperplane`](@ref)
+  - [`exact_fit_spectrum`](@ref)
+  - [`AbstractExactFitTest`](@ref)
+"""
+function on_hyperplanes(X::MatNum, idx::AbstractVector{<:Integer}, o::VecNum, s::VecNum,
+                        Y::MatNum, V::MatNum, k::Integer)
+    p = size(X, 2)
+    V0 = view(V, :, 1:k)
+    r = LinearAlgebra.norm.(eachrow(Y * V0))
+    A = abs2.(Y * view(V, :, (k + 1):p))
+    leverage = vec(sum(A ./ sum(view(A, idx, :); dims = 1); dims = 2))
+    w = LinearAlgebra.norm.(eachrow(V0))
+    # The rounding of each observation, in units of the machine epsilon.
+    u = ((abs.(X) .+ abs.(transpose(o))) ./ transpose(s) .+ (p + 1) .* abs.(Y)) * w
+    rh = view(r, idx)
+    return r .<=
+           maximum(rh) .+ LinearAlgebra.norm(rh) .* sqrt.(leverage) .+
+           eps(real(eltype(X))) .* u
 end
 """
     nearest_positions(d::VecNum, h::Integer) -> Vector{Int}

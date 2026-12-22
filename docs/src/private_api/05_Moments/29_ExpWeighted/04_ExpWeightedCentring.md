@@ -19,6 +19,5 @@ centring_overlap!
 centring_reset!
 centring_pair_factor
 centring_lag_push!
-hac_buffer_reset!
 centring_lag_reset!
 ```
