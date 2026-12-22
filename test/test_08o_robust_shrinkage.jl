@@ -1232,9 +1232,14 @@ end
         @test !isnothing(joint(X53, tn, pilot(X53, tn)))
         # FixPilotCentre keeps the intensity of the pilot centre. Where the joint fit fails
         # there, the estimate is the fit at the fixed pilot centre, the coordinatewise
-        # median, which `me = MedianExpectedReturns()` gives too.
+        # median, which `me = MedianExpectedReturns()` gives too. The fit logs that the rule
+        # acted (#2890). The default raises the intensity of its joint fit, and logs nothing.
         for (X, alg, w) in failing
-            res = @test_logs StatsAPI.fit(tyler(alg, FixPilotCentre(); w), X)
+            res = @test_logs (:info, r"`FixPilotCentre` of `joint_fit`") StatsAPI.fit(tyler(alg,
+                                                                                            FixPilotCentre();
+                                                                                            w),
+                                                                                      X)
+            @test_logs StatsAPI.fit(tyler(alg, ClimbJointFit(); w), X)
             fixed = StatsAPI.fit(tyler(alg, ClimbJointFit(); w,
                                        me = MedianExpectedReturns(; w)), X)
             @test res.intensity == pilot(X, alg, w) == fixed.intensity
@@ -1254,7 +1259,7 @@ end
         @test climb.intensity == pilot(X45, tn)
         @test climb.mu != vec(median(X45; dims = 1))
         for joint_fit in (FixPilotCentre(), nothing)
-            res = StatsAPI.fit(tyler(tn, joint_fit), X45)
+            res = @test_logs StatsAPI.fit(tyler(tn, joint_fit), X45)
             @test res.intensity == climb.intensity
             @test res.mu == climb.mu
             @test res.sigma == climb.sigma
@@ -1727,9 +1732,12 @@ end
         cause = r"`OracleIntensity` gives the intensity 0\.\d+ on this sample, at or below the bound"
         @test_throws cause StatsAPI.fit(pen(OracleIntensity(); me = med), X60)
         # The pilot takes the middle of the interval above the bound, 0.795. The fit then
-        # solves the shape there with no warning.
-        res = @test_nowarn StatsAPI.fit(pen(OracleIntensity(; fixed_fit = pilot); me = med),
-                                        X60)
+        # solves the shape there with no warning. It logs the intensity of the oracle, the
+        # bound, the rule and its intensity (#2890).
+        note = r"intensity 0\.4994\d*, at or below the bound 0\.5901\d*.*`TakePilotIntensity` of `fixed_fit` gives the intensity 0\.7950"
+        res = @test_logs (:info, note) StatsAPI.fit(pen(OracleIntensity(;
+                                                                        fixed_fit = pilot);
+                                                        me = med), X60)
         @test res.intensity ≈ (1 + lo60) / 2 rtol = 1e-12
         @test res.intensity ≈ 0.79508 atol = 1e-5
         @test res.sigma ≈ StatsAPI.fit(pen(res.intensity; me = med), X60).sigma rtol = 1e-12
@@ -1738,23 +1746,27 @@ end
               (1 + lo60) / 2
         # Above the bound, a rule gives the fit of the default, bit for bit.
         r0 = StatsAPI.fit(pen(OracleIntensity(); me = med), X)
-        r1 = StatsAPI.fit(pen(OracleIntensity(; fixed_fit = pilot); me = med), X)
+        r1 = @test_logs StatsAPI.fit(pen(OracleIntensity(; fixed_fit = pilot); me = med), X)
         @test r1.intensity === r0.intensity
         @test r1.sigma == r0.sigma
         # The joint location and `TraceNormalisedShrinkage` do not read the rule.
         rj = StatsAPI.fit(pen(OracleIntensity()), X60)
-        rjc = StatsAPI.fit(pen(OracleIntensity(; fixed_fit = pilot)), X60)
+        rjc = @test_logs StatsAPI.fit(pen(OracleIntensity(; fixed_fit = pilot)), X60)
         @test rjc.intensity === rj.intensity
         @test rj.intensity ≈ 0.73212 atol = 1e-5
         @test rjc.sigma == rj.sigma
         trn(r) = TylerCovariance(; me = med, shr = TylerShrinkage(; intensity = r))
         @test StatsAPI.fit(trn(OracleIntensity(; fixed_fit = pilot)), X60).sigma ==
               StatsAPI.fit(trn(OracleIntensity()), X60).sigma
-        # A prior with a rule prices each asset, with no warning.
+        # A prior with a rule prices each asset, and logs the note alone. The cap of the
+        # level applies to it.
         rd = ReturnsResult(; nx = string.(1:10), X = X60)
         ce = pen(OracleIntensity(; fixed_fit = pilot); me = med)
-        pr = @test_nowarn prior(EmpiricalPrior(; ce), rd)
+        pr = @test_logs (:info, note) prior(EmpiricalPrior(; ce), rd)
         @test !POR.prices_no_asset(pr)
+        POR.with_log_limits(; max_info = 1) do
+            @test_logs (:info, note) foreach(_ -> StatsAPI.fit(ce, X60), 1:3)
+        end
     end
     @testset "A rule of the user reads the centre of the fit (#2619)" begin
         X = randn(StableRNG(3), 30, 4)
@@ -1890,8 +1902,9 @@ end
                 @test_throws "A small `iters`" cov(one_iter(jf), X)
             end
             @test_throws "does not converge at the intensity" cov(one_iter(nothing), X)
-            @test_logs (:warn, r"did not converge in 1 iterations") cov(one_iter(FixPilotCentre()),
-                                                                        X)
+            @test_logs (:warn, r"did not converge in 1 iterations") (:info,
+                                                                     r"`FixPilotCentre`") cov(one_iter(FixPilotCentre()),
+                                                                                              X)
             @test_logs (:warn, r"did not converge in 1 iterations") cov(one_iter(ClimbJointFit();
                                                                                  me = med),
                                                                         X)

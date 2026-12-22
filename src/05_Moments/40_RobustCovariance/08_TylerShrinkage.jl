@@ -587,7 +587,7 @@ Returns the intensity of [`ConditionNumberIntensity`](@ref) with no fixed centre
 [`joint_fit_floor`](@ref) calls the function from [`tyler_fit`](@ref). When the fit is `nothing`, [`tyler_fit`](@ref) solves the joint location and the shape at the intensity. Each method but the one of [`BisectJointFit`](@ref) starts from the intensity at the pilot centre, the intensity of [`tyler_intensity`](@ref) with no fixed centre.
 
   - [`ClimbJointFit`](@ref): with [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit, see [`bounded_fit`](@ref). It keeps the joint fit at its intensity, which [`joint_fit_intensity`](@ref) takes when it converged. The method returns the result of [`joint_fit_intensity`](@ref).
-  - [`FixPilotCentre`](@ref): returns the intensity at the pilot centre, and the joint fit when it converges there, see [`converged_joint_fit`](@ref). Otherwise, it returns the fit at the fixed pilot centre. That fit is the one that the search of [`joint_fit_floor`](@ref) keeps when it converged, or else the fit of [`tyler_fixed_point`](@ref).
+  - [`FixPilotCentre`](@ref): returns the intensity at the pilot centre, and the joint fit when it converges there, see [`converged_joint_fit`](@ref). Otherwise, it returns the fit at the fixed pilot centre. That fit is the one that the search of [`joint_fit_floor`](@ref) keeps when it converged, or else the fit of [`tyler_fixed_point`](@ref). The method then logs one `@info`, because the location of the result is not the joint location. The other rules return the joint fit, and log nothing.
   - [`BisectJointFit`](@ref): returns an intensity above the bound of the joint fit at which the joint fit meets `max_cond` and converges. It is the smallest such intensity when the test turns `true` once, see [`bisect_unit_interval`](@ref). It returns the joint fit there too. The search is the one of [`search_unit_interval`](@ref) from [`search_start`](@ref), as at the pilot centre. It reads the fits of [`bounded_joint_fit`](@ref), and keeps the fit at its intensity. With a negative bound, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound.
   - `nothing`: returns the intensity at the pilot centre and the joint fit, when that fit converges there.
 
@@ -653,6 +653,8 @@ function joint_rule_fit(::FixPilotCentre, cn::ConditionNumberIntensity,
     if isnothing(pilot)
         pilot = tyler_fixed_point(W, w, z, ShapeShrinkage(alg, rho), counts.iters)
     end
+    @info("The Tyler fit with the joint location does not exist or does not converge at the intensity $rho that `ConditionNumberIntensity` finds at the pilot centre. The rule `FixPilotCentre` of `joint_fit` gives the fit at the pilot centre, so the location is the coordinatewise median.",
+          maxlog = log_limit(:info), _id = @log_id())
     return rho, pilot
 end
 function joint_rule_fit(::BisectJointFit, cn::ConditionNumberIntensity,
@@ -1043,7 +1045,7 @@ With no fixed centre, [`ConditionNumberIntensity`](@ref) takes the intensity and
 
 With a fixed centre, [`ConditionNumberIntensity`](@ref) takes the search of [`tyler_intensity`](@ref), [`search_unit_interval`](@ref) from [`search_start`](@ref), over the fits of [`bounded_fit`](@ref) at that centre. The search keeps the fit at the intensity that it returns, and the function returns that fit when it converged, see [`converged_fit`](@ref).
 
-With a fixed centre and [`PenalisedShrinkage`](@ref), [`OracleIntensity`](@ref) takes the intensity and the bound of [`penalised_oracle`](@ref). Above the bound, the function returns that intensity and no fit. At or below it, the function returns the result of [`fixed_rule_fit`](@ref), under the rule of the field `fixed_fit`.
+With a fixed centre and [`PenalisedShrinkage`](@ref), [`OracleIntensity`](@ref) takes the intensity and the bound of [`penalised_oracle`](@ref). Above the bound, the function returns that intensity and no fit. At or below it, the function returns the result of [`fixed_rule_fit`](@ref), under the rule of the field `fixed_fit`. It then logs one `@info` that names the intensity, the bound, the rule and the intensity of the rule. [`log_limit`](@ref) limits the message. The estimate is regular, so the message is not a warning.
 
 # Arguments
 
@@ -1099,7 +1101,12 @@ function joint_fit_floor(rule::OracleIntensity, alg::PenalisedShrinkage, W::MatN
     if rho > lo
         return rho, nothing
     end
-    return fixed_rule_fit(rule.fixed_fit, alg, W, w, rho, lo, counts)
+    # With no rule, `fixed_rule_fit` raises, so the message always names a rule.
+    r, fit = fixed_rule_fit(rule.fixed_fit, alg, W, w, rho, lo, counts)
+    name = nameof(typeof(rule.fixed_fit))
+    @info("`OracleIntensity` gives the intensity $rho, at or below the bound $lo above which the shape of `PenalisedShrinkage` exists at the fixed centre. The rule `$name` of `fixed_fit` gives the intensity $r.",
+          maxlog = log_limit(:info), _id = @log_id(name))
+    return r, fit
 end
 function tyler_intensity(::SphericityIntensity, ::TraceNormalisedShrinkage, W::MatNum,
                          w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum},

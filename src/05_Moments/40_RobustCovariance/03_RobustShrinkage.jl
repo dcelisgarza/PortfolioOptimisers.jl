@@ -95,7 +95,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits the shape at the pilot centre when the Tyler fit with the joint location fails at the intensity.
 
-The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The shape of that fit exists at the intensity, and its condition number meets `max_cond`.
+The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The fit then logs one `@info`. The shape of that fit exists at the intensity, and its condition number meets `max_cond`.
 
 # Examples
 
@@ -139,7 +139,7 @@ The rules act on [`OracleIntensity`](@ref). With [`PenalisedShrinkage`](@ref) an
 
 The field `fixed_fit` of [`OracleIntensity`](@ref) holds the rule for this case. `fixed_fit = nothing`, the default, skips the rule: the fit raises a [`SingularFitError`](@ref) that names the bound. [`TakePilotIntensity`](@ref), the one rule, takes the intensity of the pilot of the rule.
 
-A rule acts only at or below the bound, and then gives an intensity that is not the oracle. The fit does not warn. The field `intensity` of the [`RobustCovarianceResult`](@ref) holds the intensity that the rule gives. The joint location, [`TraceNormalisedShrinkage`](@ref) and [`MinimumCovarianceDeterminantShrinkage`](@ref) do not read the rule.
+A rule acts only at or below the bound, and then gives an intensity that is not the oracle. The fit then logs one `@info` that names the intensity of the oracle, the bound, the rule and its intensity. It does not warn, because the estimate is regular. Above the bound, it logs nothing. The field `intensity` of the [`RobustCovarianceResult`](@ref) holds the intensity that the rule gives. The joint location, [`TraceNormalisedShrinkage`](@ref) and [`MinimumCovarianceDeterminantShrinkage`](@ref) do not read the rule.
 
 # Interfaces
 
