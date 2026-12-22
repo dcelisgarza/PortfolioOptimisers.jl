@@ -49,7 +49,7 @@ The variance of the minimum variance portfolio over the smallest possible one, o
 | 98 | 172.26 | 1.72 | 2.44 | 1.62 |
 | 100 | 2.37 | 1.72 | 2.37 | 1.63 |
 
-At 99 assets with a known mean and 60 draws, the kernel of Ledoit and Wolf gave a mean of 63.8, and
+At 99 assets and 60 draws, the kernel of Ledoit and Wolf gave a mean of 63.8, and
 decision 5 gave 1.73. With 1000 observations and 100 assets, the two agree to 0.2 %.
 
 A matrix of 500 assets takes about 90 ms, of which about 30 ms is the eigendecomposition.
@@ -60,12 +60,12 @@ A matrix of 500 assets takes about 90 ms, of which about 30 ms is the eigendecom
   fit, and two places would state the weights. An exponentially weighted estimator has a decay and no
   weight vector, so the field would not reach it, and an online fold has no step that writes it.
 - **The weights as a keyword of `denoise!`.** The keyword would pass through each step, and a
-  denoiser that ignores it would hide a missing one.
+  denoiser that ignores it gives no sign when a caller omits it.
 - **`observation_law` as the one primitive, with the count derived from it.** Each covariance would
   make a vector to give one number, and the rule of a statistic that is not a weighted covariance
   (`KishObservationCount` and its siblings) has no vector.
 - **The quadratic-inverse shrinkage at the count of the weights.** It is an approximation for
-  weights that are not equal. With 100 assets, 99 observations of equal weight and a known mean, it
+  weights that are not equal. With 99 assets, 100 observations of equal weight and a fitted mean, it
   gave a mean of 67 on the measure above.
 
 ## Consequences
