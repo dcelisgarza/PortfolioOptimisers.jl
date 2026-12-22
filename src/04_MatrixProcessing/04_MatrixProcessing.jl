@@ -688,7 +688,7 @@ end
     matrix_processing_reads_law(mp::MatrixProcessing) -> Bool
     matrix_processing_reads_law(mp::AbstractMatrixProcessingEstimator) -> Bool
 
-Tells whether the denoising step of a matrix processing estimator reads the weights of the observations, and not only their count.
+Tells whether the denoising step of a matrix processing estimator reads the weights of the observations.
 
 A caller then computes the weights with [`observation_law`](@ref). Otherwise it computes the count with [`effective_observation_count`](@ref), and makes no vector of weights.
 

@@ -1399,7 +1399,7 @@ Where:
   - $(math_dict[:lambda_ew])
   - ``\\epsilon``: Precision of the number type of the decay.
 
-A row with a smaller weight than ``\\epsilon`` changes no digit of the matrix. So the vector has a bounded length in a fold that never ends. The weights cover every row, also with a centring that has a lag, because the reader of an Observation Law takes the row that the centre uses.
+A row with a smaller weight than ``\\epsilon`` changes no digit of the matrix. The vector then has a bounded length in a fold that never ends. The weights cover every row, also with a centring that has a lag. The reader of an Observation Law takes the row that the centre uses.
 
 # Arguments
 

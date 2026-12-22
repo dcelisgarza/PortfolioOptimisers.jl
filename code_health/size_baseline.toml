@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6d4945c1fa"
+commit = "3f2c41800d"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -102,6 +102,7 @@ commit = "6d4945c1fa"
 "src/04_MatrixProcessing/03_Detone.jl" = { code = 59 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { code = 227 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { code = 81 }
+"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { code = 198 }
 "src/05_Moments/01_Base_Moments.jl" = { code = 456 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { code = 202 }
 "src/05_Moments/03_Covariance.jl" = { code = 498 }
@@ -217,6 +218,7 @@ commit = "6d4945c1fa"
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 183 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 335 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 123 }
+"src/05_Moments/42_ObservationLaw.jl" = { code = 51 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
 "src/06_Distance/02_Distance.jl" = { code = 168 }
 "src/06_Distance/03_DistanceDistance.jl" = { code = 42 }

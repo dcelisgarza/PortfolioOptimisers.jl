@@ -6,13 +6,13 @@
 
 Return the Observation Law of the covariance of `ce`: the weights of its observations, or their number when the weights are equal.
 
-[`effective_observation_count`](@ref) gives one number for the weights. Two samples with the same count and different weights have different spectra, so a denoiser that reads the spectrum of a weighted sample, such as [`NonlinearShrinkage`](@ref), reads the weights. [`PortfolioOptimisersCovariance`](@ref) calls this function only for such a denoiser, as [`reads_observation_law`](@ref) states.
+[`effective_observation_count`](@ref) gives one number for the weights. Two samples with the same count and different weights have different spectra. A denoiser that reads the spectrum of a weighted sample, such as [`NonlinearShrinkage`](@ref), reads the weights. [`PortfolioOptimisersCovariance`](@ref) calls this function only for such a denoiser, as [`reads_observation_law`](@ref) states.
 
 The scale of the weights and their order have no effect.
 
 # Interfaces
 
-An estimator that weights its observations adds a method of the batch form, and a method of the state form when it folds into a state that holds no observations. Each one takes `kwargs...`, as the methods of [`effective_observation_count`](@ref) do. An estimator with no method gives its effective number of observations. Its reader then takes the sample as that number of observations with equal weights, which is an approximation for an estimator that weights them.
+An estimator that weights its observations adds a method of the batch form. It adds a method of the state form when it folds into a state that holds no observations. Each one takes `kwargs...`, as the methods of [`effective_observation_count`](@ref) do. An estimator with no method gives its effective number of observations. Its reader then takes the sample as that number of observations with equal weights, which is an approximation for an estimator that weights them.
 
 # Algorithm
 
@@ -21,7 +21,7 @@ The method that Julia selects is the algorithm.
  1. On a covariance estimator with no method of its own, return its [`effective_observation_count`](@ref). An estimator whose statistic is not a weighted covariance, such as a rank correlation or a co-movement statistic, takes this step.
  2. On [`Covariance`](@ref) and [`GeneralCovariance`](@ref), return the observation weights, through [`observation_weight_law`](@ref). A [`Covariance`](@ref) with no weights reads its inner estimator.
  3. On [`ExpWeightedCovariance`](@ref), return the weights of [`exp_weighted_observation_law`](@ref) over the rows of `X`. On [`RegimeAdjustedExpWeightedCovariance`](@ref), do the same with the decay of its correlation.
- 4. On [`WindowedCovariance`](@ref), apply the window and the weights of the wrapper, and return the law of the inner estimator over the rows that the window keeps.
+ 4. On [`WindowedCovariance`](@ref), apply the window and the weights of the wrapper. Return the law of the inner estimator over the rows that the window keeps.
  5. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the law of the inner estimator.
  6. With no data, read the state of `ce`. The exponentially weighted states return the weights of step 3 over the folded rows. A buffer reads the batch form over its rows. Every other state gives its count.
 
@@ -83,7 +83,7 @@ Return the Observation Law of a sample of `T` rows under the weights `w`.
 The method that Julia selects is the algorithm.
 
  1. With no weights, return `T`.
- 2. Frequency weights count replicated observations, and each replica has the same weight. So return their sum.
+ 2. Frequency weights count replicated observations, and each replica has the same weight. Return their sum.
  3. Return every other vector without change.
 
 # Arguments

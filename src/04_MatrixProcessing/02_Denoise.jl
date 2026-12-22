@@ -12,7 +12,7 @@ To add a denoising estimator, subtype `AbstractDenoiseEstimator`, keep its param
   - `denoise!(dn::AbstractDenoiseEstimator, X::MatNum, q::Number) -> MatNum`: Denoises `X` in place.
   - `denoise(dn::AbstractDenoiseEstimator, X::MatNum, q::Number) -> MatNum`: Optional. Returns the denoised `X` in a new matrix. A fallback method copies `X` and calls `denoise!`, so add this method only when it avoids the copy.
 
-A denoiser that reads the weights of the observations, and not only their ratio, adds two methods more:
+A denoiser that reads the weights of the observations adds two methods more:
 
   - `denoise!(dn::AbstractDenoiseEstimator, X::MatNum, T::Num_VecNum, N::Integer) -> MatNum`: Denoises `X` in place, from the Observation Law `T` of the sample and the number of assets `N`. `T` is the number of observations with equal weights, or the vector of the weights. A fallback method calls the first method with the ratio of the count of `T` to `N`.
   - `reads_observation_law(dn::AbstractDenoiseEstimator) -> Bool`: Returns `true`. The default is `false`, and the covariance estimator then computes no weights.
@@ -1161,7 +1161,7 @@ end
     reads_observation_law(dn::AbstractDenoiseEstimator) -> Bool
     reads_observation_law(dn::Nothing) -> Bool
 
-Tells whether a denoiser reads the weights of the observations, and not only their effective number.
+Tells whether a denoiser reads the weights of the observations.
 
 The default is `false`. The covariance estimator then passes the effective number of observations, and computes no vector of weights.
 
