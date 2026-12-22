@@ -36,7 +36,7 @@ julia> function PortfolioOptimisers.matrix_processing!(est::MyMatrixProcessingEs
                                                        sigma::PortfolioOptimisers.MatNum,
                                                        X::PortfolioOptimisers.MatNum)
            # Implement your in-place matrix processing logic here.
-           println("Processing matrix in-place...")
+           println(\"Processing matrix in-place...\")
            return sigma
        end
 
@@ -44,7 +44,7 @@ julia> function PortfolioOptimisers.matrix_processing(est::MyMatrixProcessingEst
                                                       sigma::PortfolioOptimisers.MatNum,
                                                       X::PortfolioOptimisers.MatNum)
            sigma = copy(sigma)
-           println("Copy sigma...")
+           println(\"Copy sigma...\")
            matrix_processing!(est, sigma, X)
            return sigma
        end
@@ -114,7 +114,7 @@ julia> function PortfolioOptimisers.matrix_processing_algorithm!(alg::MyMatrixPr
                                                                  X::PortfolioOptimisers.MatNum;
                                                                  kwargs...)
            # Implement your in-place matrix processing algorithm logic here.
-           println("Applying custom matrix processing algorithm in-place...")
+           println(\"Applying custom matrix processing algorithm in-place...\")
            return sigma
        end
 
@@ -123,7 +123,7 @@ julia> function PortfolioOptimisers.matrix_processing_algorithm(alg::MyMatrixPro
                                                                 X::PortfolioOptimisers.MatNum;
                                                                 kwargs...)
            sigma = copy(sigma)
-           println("Copy sigma...")
+           println(\"Copy sigma...\")
            return PortfolioOptimisers.matrix_processing_algorithm!(alg, sigma, X; kwargs...)
        end
 
@@ -457,10 +457,10 @@ function matrix_processing!(mp::MatrixProcessing, sigma::MatNum, X::MatNum, args
     return sample_matrix_processing!(mp, sigma, X, size(X, 1); kwargs...)
 end
 """
-    sample_matrix_processing!(mp::MatrixProcessing, sigma::MatNum, X::MatNum, T::Real;
-                              kwargs...) -> MatNum
+    sample_matrix_processing!(mp::MatrixProcessing, sigma::MatNum, X::MatNum,
+                              T::Num_VecNum; kwargs...) -> MatNum
     sample_matrix_processing!(mp::Option{<:AbstractMatrixProcessingEstimator}, sigma::MatNum,
-                              X::MatNum, T::Real; kwargs...) -> MatNum
+                              X::MatNum, T::Num_VecNum; kwargs...) -> MatNum
 
 Runs the steps of a matrix processing estimator on `sigma` in place, from the sample `X` and the effective number of observations `T`.
 
@@ -480,7 +480,7 @@ The method that Julia selects is the algorithm.
   - $(arg_dict[:omp])
   - $(arg_dict[:sigrho])
   - $(arg_dict[:X])
-  - `T`: The effective number of observations of the moment.
+  - `T`: The Observation Law of the moment: its effective number of observations, or the weights of its observations when [`matrix_processing_reads_law`](@ref) answers `true`.
   - `kwargs...`: The keyword arguments for a custom algorithm.
 
 # Returns
@@ -493,20 +493,20 @@ The method that Julia selects is the algorithm.
   - [`effective_observation_count`](@ref)
   - [`matrix_processing_step!`](@ref)
 """
-function sample_matrix_processing!(mp::MatrixProcessing, sigma::MatNum, X::MatNum, T::Real;
-                                   kwargs...)
+function sample_matrix_processing!(mp::MatrixProcessing, sigma::MatNum, X::MatNum,
+                                   T::Num_VecNum; kwargs...)
     for step in mp.order
         matrix_processing_step!(Val(step), mp, sigma, X, T; kwargs...)
     end
     return sigma
 end
 function sample_matrix_processing!(mp::Option{<:AbstractMatrixProcessingEstimator},
-                                   sigma::MatNum, X::MatNum, ::Real; kwargs...)
+                                   sigma::MatNum, X::MatNum, ::Num_VecNum; kwargs...)
     return matrix_processing!(mp, sigma, X; kwargs...)
 end
 """
     matrix_processing_step!(::Val{step}, mp::MatrixProcessing, sigma::MatNum, X::MatNum,
-                            T::Real; kwargs...) -> MatNum
+                            T::Num_VecNum; kwargs...) -> MatNum
 
 Applies one named matrix processing step to `sigma` in place. The symbol `step` selects the method.
 
@@ -517,7 +517,7 @@ Applies one named matrix processing step to `sigma` in place. The symbol `step` 
 The method that Julia selects is the algorithm. Each step is one method, and each method calls the function of its field.
 
  1. `Val{:pdm}`: apply [`posdef!`](@ref) to `sigma`, under `mp.pdm`. `X` and `T` are not read.
- 2. `Val{:dn}`: read `N = size(X, 2)`, then apply [`denoise!`](@ref) to `sigma`, under `mp.dn` and the effective sample ratio `T / N`. This is the one step that reads `T`, and it reads only the number of columns of `X`.
+ 2. `Val{:dn}`: read `N = size(X, 2)`, then apply [`denoise!`](@ref) to `sigma`, under `mp.dn`, `T` and `N`. A denoiser that reads no Observation Law reads the effective sample ratio `T / N`. This is the one step that reads `T`, and it reads only the number of columns of `X`.
  3. `Val{:dt}`: apply [`detone!`](@ref) to `sigma`, under `mp.dt`. `X` and `T` are not read.
  4. `Val{:alg}`: apply [`matrix_processing_algorithm!`](@ref) to `sigma`, under `mp.alg`, and pass `X` and `kwargs` to it. This is the step that a caller extends.
 
@@ -539,7 +539,7 @@ No method exists for any other symbol, so another symbol raises a `MethodError`.
 
   - $(arg_dict[:X])
 
-  - `T`: The effective number of observations of the moment. It is `size(X, 1)` for an unweighted moment.
+  - `T`: The Observation Law of the moment: its effective number of observations, or the weights of its observations when [`matrix_processing_reads_law`](@ref) answers `true`. It is `size(X, 1)` for an unweighted moment.
 
   - `kwargs...`: The keyword arguments for a custom algorithm.
 
@@ -554,19 +554,19 @@ No method exists for any other symbol, so another symbol raises a `MethodError`.
   - [`MatrixProcessing`](@ref)
 """
 function matrix_processing_step!(::Val{:pdm}, mp::MatrixProcessing, sigma::MatNum, ::MatNum,
-                                 ::Real; kwargs...)
+                                 ::Num_VecNum; kwargs...)
     return posdef!(mp.pdm, sigma)
 end
 function matrix_processing_step!(::Val{:dn}, mp::MatrixProcessing, sigma::MatNum, X::MatNum,
-                                 T::Real; kwargs...)
-    return denoise!(mp.dn, sigma, T / size(X, 2))
+                                 T::Num_VecNum; kwargs...)
+    return denoise!(mp.dn, sigma, T, size(X, 2))
 end
 function matrix_processing_step!(::Val{:dt}, mp::MatrixProcessing, sigma::MatNum, ::MatNum,
-                                 ::Real; kwargs...)
+                                 ::Num_VecNum; kwargs...)
     return detone!(mp.dt, sigma)
 end
 function matrix_processing_step!(::Val{:alg}, mp::MatrixProcessing, sigma::MatNum,
-                                 X::MatNum, ::Real; kwargs...)
+                                 X::MatNum, ::Num_VecNum; kwargs...)
     return matrix_processing_algorithm!(mp.alg, sigma, X; kwargs...)
 end
 """
@@ -685,6 +685,41 @@ function matrix_processing_reads_count(::AbstractMatrixProcessingEstimator)
     return true
 end
 """
+    matrix_processing_reads_law(mp::MatrixProcessing) -> Bool
+    matrix_processing_reads_law(mp::AbstractMatrixProcessingEstimator) -> Bool
+
+Tells whether the denoising step of a matrix processing estimator reads the weights of the observations, and not only their count.
+
+A caller then computes the weights with [`observation_law`](@ref). Otherwise it computes the count with [`effective_observation_count`](@ref), and makes no vector of weights.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A [`MatrixProcessing`](@ref) returns the answer of [`reads_observation_law`](@ref) on `mp.dn`.
+ 2. Every other subtype of [`AbstractMatrixProcessingEstimator`](@ref) answers `false`, because it gets the sample and no `T`.
+
+# Arguments
+
+  - `mp`: The matrix processing estimator.
+
+# Returns
+
+  - `flag::Bool`: `true` when the denoising step of `mp` reads the weights.
+
+# Related
+
+  - [`matrix_processing_reads_count`](@ref)
+  - [`observation_law`](@ref)
+  - [`reads_observation_law`](@ref)
+"""
+function matrix_processing_reads_law(mp::MatrixProcessing)
+    return reads_observation_law(mp.dn)
+end
+function matrix_processing_reads_law(::AbstractMatrixProcessingEstimator)
+    return false
+end
+"""
     matrix_processing_posdef(mp::MatrixProcessing) -> Option{<:AbstractPositiveDefiniteEstimator}
     matrix_processing_posdef(mp::AbstractMatrixProcessingEstimator) -> Option{<:AbstractPositiveDefiniteEstimator}
     matrix_processing_posdef(mp::Nothing) -> Nothing
@@ -778,10 +813,10 @@ function assert_matrix_processing_posdef(mp::Option{<:AbstractMatrixProcessingEs
     return nothing
 end
 """
-    matrix_processing!(mp::MatrixProcessing, sigma::MatNum, T::Option{<:Real},
+    matrix_processing!(mp::MatrixProcessing, sigma::MatNum, T::Option{<:Num_VecNum},
                        N::Integer; kwargs...) -> MatNum
     matrix_processing!(mp::AbstractMatrixProcessingEstimator, sigma::MatNum,
-                       T::Option{<:Real}, N::Integer; kwargs...) -> MatNum
+                       T::Option{<:Num_VecNum}, N::Integer; kwargs...) -> MatNum
 
 Applies matrix processing to `sigma` in place, from the shape of the sample and not from the sample.
 
@@ -800,7 +835,7 @@ A caller passes `T = nothing` when [`matrix_processing_reads_count`](@ref) answe
 
   - $(arg_dict[:mp])
   - $(arg_dict[:sigrho])
-  - `T`: The effective number of observations of the fit, with the `NaN` rows, or `nothing` when no step reads it.
+  - `T`: The Observation Law of the fit, with the `NaN` rows, or `nothing` when no step reads it. It is the effective number of observations, or the weights of the observations when [`matrix_processing_reads_law`](@ref) answers `true`.
   - `N`: The number of assets.
   - `kwargs...`: The keyword arguments for the steps.
 
@@ -821,7 +856,7 @@ A caller passes `T = nothing` when [`matrix_processing_reads_count`](@ref) answe
   - [`matrix_processing_reads_count`](@ref)
   - [`matrix_processing_step!`](@ref)
 """
-function matrix_processing!(mp::MatrixProcessing, sigma::MatNum, T::Option{<:Real},
+function matrix_processing!(mp::MatrixProcessing, sigma::MatNum, T::Option{<:Num_VecNum},
                             N::Integer; kwargs...)
     assert_shape_only_matrix_processing(mp)
     for step in mp.order
@@ -830,17 +865,17 @@ function matrix_processing!(mp::MatrixProcessing, sigma::MatNum, T::Option{<:Rea
     return sigma
 end
 function matrix_processing!(mp::AbstractMatrixProcessingEstimator, sigma::MatNum,
-                            T::Option{<:Real}, N::Integer; kwargs...)
+                            T::Option{<:Num_VecNum}, N::Integer; kwargs...)
     assert_shape_only_matrix_processing(mp)
     return sigma
 end
 """
     matrix_processing_step!(::Val{step}, mp::MatrixProcessing, sigma::MatNum,
-                            T::Option{<:Real}, N::Integer; kwargs...) -> MatNum
+                            T::Option{<:Num_VecNum}, N::Integer; kwargs...) -> MatNum
 
 Applies one named matrix processing step to `sigma` in place, from the shape of the sample.
 
-These methods are the shape forms of the matrix methods of [`matrix_processing_step!`](@ref), one method for each step. Only the shape method of [`matrix_processing!`](@ref) calls them. The steps `pdm` and `dt` read `sigma` alone, so they are the same as the matrix methods. The step `dn` takes the ratio `T / N` from the arguments and not from `size(X)`. The step `alg` calls `matrix_processing_algorithm!(mp.alg, sigma)` with no sample. The caller refuses an `alg` that reads the values of the sample before the loop starts, so the step gets an `alg` that reads only `sigma`.
+These methods are the shape forms of the matrix methods of [`matrix_processing_step!`](@ref), one method for each step. Only the shape method of [`matrix_processing!`](@ref) calls them. The steps `pdm` and `dt` read `sigma` alone, so they are the same as the matrix methods. The step `dn` takes `T` and `N` from the arguments and not from `X`. The step `alg` calls `matrix_processing_algorithm!(mp.alg, sigma)` with no sample. The caller refuses an `alg` that reads the values of the sample before the loop starts, so the step gets an `alg` that reads only `sigma`.
 
 A `T` of `nothing` states that the caller read no count, because [`matrix_processing_reads_count`](@ref) answered `false`. The step `dn` then refuses a denoiser that is not `nothing`, because the ratio `T / N` has no value.
 
@@ -849,7 +884,7 @@ A `T` of `nothing` states that the caller read no count, because [`matrix_proces
   - `::Val{step}`: The processing step to apply, named by a symbol, as in the matrix methods.
   - $(arg_dict[:mp])
   - $(arg_dict[:sigrho])
-  - `T`: The effective number of observations of the fit, or `nothing` when the caller read no count.
+  - `T`: The Observation Law of the fit, or `nothing` when the caller read no count.
   - `N`: The number of assets.
   - `kwargs...`: The keyword arguments, which these methods ignore.
 
@@ -868,12 +903,12 @@ A `T` of `nothing` states that the caller read no count, because [`matrix_proces
   - [`assert_shape_only_matrix_processing`](@ref)
 """
 function matrix_processing_step!(::Val{:pdm}, mp::MatrixProcessing, sigma::MatNum,
-                                 ::Option{<:Real}, ::Integer; kwargs...)
+                                 ::Option{<:Num_VecNum}, ::Integer; kwargs...)
     return posdef!(mp.pdm, sigma)
 end
-function matrix_processing_step!(::Val{:dn}, mp::MatrixProcessing, sigma::MatNum, T::Real,
-                                 N::Integer; kwargs...)
-    return denoise!(mp.dn, sigma, T / N)
+function matrix_processing_step!(::Val{:dn}, mp::MatrixProcessing, sigma::MatNum,
+                                 T::Num_VecNum, N::Integer; kwargs...)
+    return denoise!(mp.dn, sigma, T, N)
 end
 function matrix_processing_step!(::Val{:dn}, mp::MatrixProcessing, sigma::MatNum, ::Nothing,
                                  ::Integer; kwargs...)
@@ -882,11 +917,11 @@ function matrix_processing_step!(::Val{:dn}, mp::MatrixProcessing, sigma::MatNum
     return sigma
 end
 function matrix_processing_step!(::Val{:dt}, mp::MatrixProcessing, sigma::MatNum,
-                                 ::Option{<:Real}, ::Integer; kwargs...)
+                                 ::Option{<:Num_VecNum}, ::Integer; kwargs...)
     return detone!(mp.dt, sigma)
 end
 function matrix_processing_step!(::Val{:alg}, mp::MatrixProcessing, sigma::MatNum,
-                                 ::Option{<:Real}, ::Integer; kwargs...)
+                                 ::Option{<:Num_VecNum}, ::Integer; kwargs...)
     return matrix_processing_algorithm!(mp.alg, sigma)
 end
 """
@@ -949,7 +984,7 @@ A state whose window covers no asset, or holds one row, gives a matrix with no f
 
   - $(arg_dict[:omp])
   - $(arg_dict[:sigrho])
-  - `T`: The effective number of observations of the fit, or `nothing` when no step reads it.
+  - `T`: The Observation Law of the fit, or `nothing` when no step reads it, as in [`matrix_processing!`](@ref).
   - `N`: The number of assets of the sample. It is the side of `sigma` for a matrix on the asset axis, and not for a cokurtosis matrix, whose side is `N^2`.
   - `kwargs...`: The keyword arguments for the steps.
 
@@ -965,7 +1000,8 @@ A state whose window covers no asset, or holds one row, gives a matrix with no f
   - [`zero_variance_rows!`](@ref)
 """
 function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator},
-                                  sigma::MatNum, T::Option{<:Real}, N::Integer; kwargs...)
+                                  sigma::MatNum, T::Option{<:Num_VecNum}, N::Integer;
+                                  kwargs...)
     fin = isfinite.(LinearAlgebra.diag(sigma))
     # A state whose window covers no asset has an empty block, and nothing to repair (#2513).
     if !any(fin)
@@ -1055,7 +1091,7 @@ end
 
 """
     matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator},
-                             sigma::MatNum, X::MatNum, T::Real = size(X, 1);
+                             sigma::MatNum, X::MatNum, T::Num_VecNum = size(X, 1);
                              nx::Option{<:VecStr} = nothing, kwargs...) -> MatNum
 
 Repair the finite block of a covariance-like frame in place, and leave the frame around it alone.
@@ -1087,7 +1123,7 @@ The plain [`matrix_processing!`](@ref) and [`posdef!`](@ref) do not change, so t
   - $(arg_dict[:mp])
   - $(arg_dict[:sigrho])
   - $(arg_dict[:X])
-  - `T`: The effective number of observations of the moment. It is `size(X, 1)` by default, the count of an unweighted moment. The block keeps it, because the block cuts assets and not observations.
+  - `T`: The Observation Law of the moment, as in [`sample_matrix_processing!`](@ref). It is `size(X, 1)` by default, the count of an unweighted moment. The block keeps it, because the block cuts assets and not observations.
   - `nx`: The names of the assets of `X`, or `nothing`. A prior gives them, and the block passes on the names of its assets.
   - `kwargs...`: The keyword arguments for [`matrix_processing!`](@ref).
 
@@ -1108,7 +1144,7 @@ The plain [`matrix_processing!`](@ref) and [`posdef!`](@ref) do not change, so t
   - [`zero_variance_rows!`](@ref)
 """
 function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator},
-                                  sigma::MatNum, X::MatNum, T::Real = size(X, 1);
+                                  sigma::MatNum, X::MatNum, T::Num_VecNum = size(X, 1);
                                   nx::Option{<:VecStr} = nothing, kwargs...)
     fin = isfinite.(LinearAlgebra.diag(sigma))
     # A matrix with no finite diagonal has an empty block and nothing to repair, so the
