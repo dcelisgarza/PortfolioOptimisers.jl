@@ -320,7 +320,7 @@ the worked step the paper prints for five assets at its defaults.
         # The rounding term of the limit is one unit, and not one for each row, so a fit off
         # the optimum by less than one unit for each row warns too.
         near = factory(ElasticNet(; theta = 0.99, strength = fx,
-                                  alg = Shifted2931(cd, Float32[0, 2e-3, 0, 0, 0])), ic1)
+                                  alg = Shifted2931(cd, Float32[0, 7e-5, 0, 0, 0])), ic1)
         m = @test_logs((:warn, r"did not reach the optimum"), S.fit(near, X32, y32))
         @test 2 * eps(Float32) * yy32 < m.gap < n * eps(Float32) * yy32
         # A constant column is a multiple of the intercept column, so its best coefficient is

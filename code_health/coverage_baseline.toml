@@ -203,7 +203,7 @@ commit = "391be5e"
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { lines = 127, misses = 0 }
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { lines = 25, misses = 0 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { lines = 139, misses = 0 }
-"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { lines = 46, misses = 0 }
+"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { lines = 51, misses = 0 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { lines = 120, misses = 0 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { lines = 19, misses = 0 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { lines = 63, misses = 0 }
