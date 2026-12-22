@@ -940,20 +940,23 @@ function stepwise_search(re::StepwiseRegression, x::VecNum, F::MatNum, i::Intege
     return _regression(rebuild_struct(re, (; alg = ForwardSelection())), x, F)
 end
 """
-    stepwise_factor_set(re::StepwiseRegression, x::VecNum, F::MatNum, i::Integer)
+    stepwise_factor_set(re::StepwiseRegression, tgt::AbstractRegressionTarget, x::VecNum,
+                        F::MatNum, i::Integer)
 
 Returns the factor set of one asset, which `re.included` fixes or the stepwise search selects.
 
 # Algorithm
 
  1. Take entry `i` of `re.included`. Return it when it is not `nothing`.
- 2. Otherwise run the stepwise search of `re` on `x` with [`stepwise_search`](@ref), and call the result `included`. The method also takes this step when `re.included` is `nothing`.
- 3. Warn, and name the asset, when `included` is empty. The asset then gets an intercept-only model, and its row of the loadings matrix is all zeros.
- 4. Return `included`.
+ 2. Otherwise return an empty set when [`constant_response_row`](@ref) finds that `x` is constant. The intercept fits a constant asset exactly, so no factor can improve the fit, and the function does not warn. The method also takes this step when `re.included` is `nothing`.
+ 3. Otherwise run the stepwise search of `re` on `x` with [`stepwise_search`](@ref), and call the result `included`.
+ 4. Warn, and name the asset, when `included` is empty. The asset then gets an intercept-only model, and its row of the loadings matrix is all zeros.
+ 5. Return `included`.
 
 # Arguments
 
   - `re`: Stepwise regression estimator.
+  - `tgt`: The target of `re`, with its first column named by `factory(re.tgt, InterceptColumn(1))`.
   - `x`: Returns of asset `i`, `observations × 1`.
   - $(arg_dict[:F])
   - `i`: Index of the asset, which names it in the warning.
@@ -965,12 +968,17 @@ Returns the factor set of one asset, which `re.included` fixes or the stepwise s
 # Related
 
   - [`StepwiseRegression`](@ref)
+  - [`constant_response_row`](@ref)
   - [`regression`](@ref)
 """
-function stepwise_factor_set(re::StepwiseRegression, x::VecNum, F::MatNum, i::Integer)
+function stepwise_factor_set(re::StepwiseRegression, tgt::AbstractRegressionTarget,
+                             x::VecNum, F::MatNum, i::Integer)
     pinned = isnothing(re.included) ? nothing : re.included[i]
     if !isnothing(pinned)
         return pinned
+    end
+    if !isnothing(constant_response_row(tgt, x))
+        return Int[]
     end
     included = stepwise_search(re, x, F, i)
     if isempty(included)
@@ -1018,7 +1026,7 @@ An asset fits on the observations where its return is finite and `active_mask` i
   - `reg::Regression`: Regression result that holds:
 
       + `b`: Intercept of each asset, a view of the first column of `rr`.
-      + `M`: Coefficient of each asset and factor, a view of the remaining columns of `rr`. A factor that the asset does not use has an exact zero. A whole row is zero when the asset uses no factor. An empty entry of `re.included` gives such a row with no warning. A search that selects no factor gives it too, and [`stepwise_factor_set`](@ref) warns. [`BackwardElimination`](@ref) under a [`MinMaxValStepwiseRegressionCriterion`](@ref) can select no factor, a [`ForwardSelection`](@ref) search selects none when every model of one factor is a Saturated Fit, as on an asset with two observations, and a [`PValue`](@ref) search selects none when no factor has a p-value. A Saturated Fit gives a row of zeros too, and [`asset_fit_coefficients`](@ref) warns.
+      + `M`: Coefficient of each asset and factor, a view of the remaining columns of `rr`. A factor that the asset does not use has an exact zero. A whole row is zero when the asset uses no factor. An empty entry of `re.included` gives such a row with no warning. A constant asset gives it under a target that is [`is_constant_preserving`](@ref), with the constant in `b` and no warning. A search that selects no factor gives it too, and [`stepwise_factor_set`](@ref) warns. [`BackwardElimination`](@ref) under a [`MinMaxValStepwiseRegressionCriterion`](@ref) can select no factor, a [`ForwardSelection`](@ref) search selects none when every model of one factor is a Saturated Fit, as on an asset with two observations, and a [`PValue`](@ref) search selects none when no factor has a p-value. A Saturated Fit gives a row of zeros too, and [`asset_fit_coefficients`](@ref) warns.
       + `L`: Not set. The regression runs in the original factor basis, so `reg.L` returns `reg.M` through the `swap(L, M)` property rule of the result, and `size(reg.L, 2)` is the number of columns of `F`.
       + `edof`: Degrees of freedom of the residuals of each asset, which [`residual_count`](@ref) reads off the fit of the asset. Under an unpenalised target it is the number of observations of the fit of the asset less the intercept and the factors that the search selected for that asset, an integer. Under a penalised target it is the real count that [`ElasticNetFit`](@ref) states. The count reads the selected factors alone, and not the search that selected them. It is at least one for every asset, because the search admits only a factor set that leaves a residual, and a Saturated Fit keeps the intercept alone.
 
@@ -1097,7 +1105,7 @@ function stepwise_asset_fit!(rr::MatNum, re::StepwiseRegression,
                              tgt::AbstractRegressionTarget, x::VecNum, F::MatNum,
                              i::Integer, ::Nothing = nothing)
     ovec = range(one(eltype(F)), one(eltype(F)); length = length(x))
-    included = stepwise_factor_set(re, x, F, i)
+    included = stepwise_factor_set(re, tgt, x, F, i)
     x1 = !isempty(included) ? [ovec view(F, :, included)] : reshape(ovec, :, 1)
     params, nu = asset_fit_coefficients(tgt, x1, x, i)
     rr[i, 1] = params[1]
@@ -1110,13 +1118,13 @@ end
 
 Writes the factor set of the first fit of each asset into `included` of a stepwise regression under a [`PinnedChoice`](@ref).
 
-The online step of a prior calls it after the fold, over the rows of the buffer of the prior. The search of one asset reads only the column of that asset and `F`. So the factor set that it writes is the set that the fit over the same rows takes, whichever other assets the prior gives to that fit. A prior that refits the regression under observation weights, as [`OpinionPoolingPrior`](@ref) refits `pe2`, gives those weights as `w`, and the search reads them as that fit does. The fit does not cover an asset whose column holds a value that is not finite. That asset keeps `nothing`, and a later step writes its set at the first fit that covers it. Under [`BatchChoice`](@ref) the generic method returns `re` unchanged.
+The online step of a prior calls it after the fold, over the rows of the buffer of the prior. The search of one asset reads only the column of that asset and `F`. So the factor set that it writes is the set that the fit over the same rows takes, whichever other assets the prior gives to that fit. A prior that refits the regression under observation weights, as [`OpinionPoolingPrior`](@ref) refits `pe2`, gives those weights as `w`, and the search reads them as that fit does. The fit does not cover an asset whose column holds a value that is not finite. That asset keeps `nothing`, and a later step writes its set at the first fit that covers it. An asset whose returns are constant so far, as [`constant_response_row`](@ref) finds, gives the search nothing to rank. It keeps `nothing` too, and the first step after it moves writes its set. Under [`BatchChoice`](@ref) the generic method returns `re` unchanged.
 
 # Algorithm
 
  1. Return `re` when `F` holds fewer than two rows. The regression refuses one row, so no fit happens yet.
  2. Check `re.included` with [`assert_stepwise_included`](@ref). Copy it into a vector with one entry per column of `X`, and call it `included`. A field of `nothing` gives a vector of `nothing`.
- 3. For each asset `j` whose entry is `nothing` and whose column of `X` is finite, run the stepwise search of `re` on that column with [`stepwise_search`](@ref), and write the result into entry `j`. When `w` is not `nothing`, the search is the search of `factory(re, w)`.
+ 3. For each asset `j` whose entry is `nothing` and whose column of `X` is finite and not constant, run the stepwise search of `re` on that column with [`stepwise_search`](@ref), and write the result into entry `j`. When `w` is not `nothing`, the search is the search of `factory(re, w)`.
  4. Return `re` rebuilt with `included`.
 
 # Arguments
@@ -1132,7 +1140,7 @@ The online step of a prior calls it after the fold, over the rows of the buffer 
 
 # Returns
 
-  - `re::StepwiseRegression`: The regression with the factor set of each covered asset in `included`.
+  - `re::StepwiseRegression`: The regression with the factor set of each covered asset that moves in `included`.
 
 # Related
 
@@ -1147,13 +1155,16 @@ function pin_regression_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:Pin
     end
     assert_stepwise_included(re.included, X, F)
     rw = isnothing(w) ? re : factory(re, w)
+    tgt = factory(rw.tgt, InterceptColumn(1))
     included = Vector{Union{Nothing, Vector{Int}}}(nothing, size(X, 2))
     if !isnothing(re.included)
         included .= re.included
     end
     for j in axes(X, 2)
         x = view(X, :, j)
-        if isnothing(included[j]) && all(isfinite, x)
+        if isnothing(included[j]) &&
+           all(isfinite, x) &&
+           isnothing(constant_response_row(tgt, x))
             included[j] = stepwise_search(rw, x, F, j)
         end
     end

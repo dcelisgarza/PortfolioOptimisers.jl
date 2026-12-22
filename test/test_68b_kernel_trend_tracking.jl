@@ -357,7 +357,7 @@ the worked step the paper prints for five assets at its defaults.
             r = regression(re, Xs, F)
             @test eltype(r.edof) == Float64
             for i in 1:2
-                inc = po.stepwise_factor_set(re, Xs[:, i], F, i)
+                inc = po.stepwise_factor_set(re, re.tgt, Xs[:, i], F, i)
                 m = S.fit(factory(ElasticNet(), InterceptColumn(1)), [ones(n) F[:, inc]],
                           Xs[:, i])
                 @test r.edof[i] ≈ m.rdof &&

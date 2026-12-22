@@ -19,6 +19,88 @@ function cash_fixture(; T = 250, N = 11, c = 0.0003)
             keep = setdiff(1:(N + 1), 5))
 end
 
+@testset "A regression fits a constant asset exactly (#2975)" begin
+    (; F, X, Xc, c, T, N, keep) = cash_fixture()
+    w = AnalyticWeights(collect(eweights(1:T, 0.02; scale = true)))
+    offset = GeneralisedLinearModel(; kwargs = (; offset = fill(0.1, T)))
+    @testset "The trait and the test of the response" begin
+        ice = factory(ElasticNet(), InterceptColumn(1))
+        for (tgt, flag) in ((LinearModel(), true), (GeneralisedLinearModel(), true),
+                            (GeneralisedLinearModel(; args = (Gamma(), IdentityLink())), true),
+                            (GeneralisedLinearModel(; args = (Gamma(), LogLink())), false),
+                            (GeneralisedLinearModel(; args = (Gamma(),)), false),
+                            (GeneralisedLinearModel(; args = ()), false), (offset, false),
+                            (ElasticNet(), false), (ice, true))
+            @test CAR.is_constant_preserving(tgt) === flag
+            @test CAR.constant_response_row(tgt, Xc[:, 5]) === (flag ? 1 : nothing)
+            @test isnothing(CAR.constant_response_row(tgt, Xc[:, 1]))
+        end
+        # An observation of weight zero does not count.
+        w0 = AnalyticWeights([0.0; ones(T - 1)])
+        x = [9.0; fill(c, T - 1)]
+        @test CAR.constant_response_row(factory(LinearModel(), w0), x) == 2
+        @test isnothing(CAR.constant_response_row(LinearModel(), x))
+        params, nu = CAR.asset_fit_coefficients(factory(LinearModel(), w0), [ones(T) F], x,
+                                                1)
+        @test params == [c, 0, 0, 0] && nu == T - 1
+    end
+    enet = StepwiseRegression(; crit = :aic, tgt = ElasticNet())
+    glm = GeneralisedLinearModel(; args = (Normal(), IdentityLink()))
+    res = (StepwiseRegression(), StepwiseRegression(; alg = BackwardElimination()),
+           StepwiseRegression(; crit = :aic), StepwiseRegression(; crit = :r2),
+           StepwiseRegression(; crit = :bic, alg = BackwardElimination()), enet,
+           StepwiseRegression(; crit = :aic, tgt = glm), DimensionReductionRegression(),
+           DimensionReductionRegression(; retgt = ElasticNet()),
+           DimensionReductionRegression(; retgt = glm))
+    @testset "$(nameof(typeof(re))) $k, weights $(!isnothing(wt))" for (k, re) in
+                                                                       pairs(res),
+                                                                       wt in (nothing, w)
+
+        re = isnothing(wt) ? re : factory(re, wt)
+        r, rk = regression(re, Xc, F), regression(re, X, F)
+        @test r.b[5] === c
+        @test iszero(r.M[5, :]) && iszero(r.L[5, :])
+        @test r.edof[5] == T - 1
+        # No other asset moves.
+        @test r.M[keep, :] == rk.M && r.b[keep] == rk.b && r.edof[keep] == rk.edof
+        # The fit of a constant asset has nothing to warn about.
+        @test_logs min_level = Logging.Warn regression(re, Xc[:, 5:5], F)
+        # A listing: the constant holds on the observations of the asset alone.
+        Xg = copy(Xc)
+        Xg[1:50, 5] .= NaN
+        rg = regression(re, Xg, F)
+        @test rg.b[5] === c && iszero(rg.M[5, :]) && rg.edof[5] == T - 51
+    end
+    @testset "The factor prior gives a variance of zero" begin
+        for re in (StepwiseRegression(), DimensionReductionRegression())
+            pr = prior(FactorPrior(; re = re), Xc, F)
+            prk = prior(FactorPrior(; re = re), X, F)
+            @test pr.mu[5] === c
+            @test iszero(pr.sigma[5, :]) && iszero(pr.sigma[:, 5])
+            @test isapprox(pr.sigma[keep, keep], prk.sigma; rtol = 1e-10)
+        end
+    end
+    @testset "A target that cannot give the constant back keeps its fit" begin
+        # The answer of a link that is not the identity is the logarithm of the constant.
+        tgt = GeneralisedLinearModel(; args = (Gamma(), LogLink()))
+        params, _ = CAR.asset_fit_coefficients(tgt, [ones(T) F], Xc[:, 5], 5)
+        @test isapprox(params[1], log(c); rtol = 1e-6)
+        @test params == CAR.StatsAPI.coef(CAR.StatsAPI.fit(tgt, [ones(T) F], Xc[:, 5]))
+    end
+    @testset "A pinned choice waits for the asset to move" begin
+        re = StepwiseRegression(; crit = :aic, choice = PinnedChoice())
+        Xm = copy(Xc)
+        Xm[101:end, 5] .+= F[101:end, 1]
+        p1 = CAR.pin_regression_choice(re, Xm[1:100, :], F[1:100, :])
+        @test isnothing(p1.included[5]) && !any(isnothing, p1.included[keep])
+        @test iszero(regression(p1, Xm[1:100, :], F[1:100, :]).M[5, :])
+        @test CAR.pending_choice(p1)
+        p2 = CAR.pin_regression_choice(p1, Xm, F)
+        @test 1 in p2.included[5] && p2.included[keep] == p1.included[keep]
+        @test !CAR.pending_choice(p2)
+    end
+end
+
 #=
 The mean and the covariance term of the master equations in `BigFloat`, with each variance of
 zero replaced by `t`. The limit as `t` goes to zero is the posterior that the readers state.

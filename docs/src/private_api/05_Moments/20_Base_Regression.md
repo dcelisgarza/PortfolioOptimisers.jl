@@ -36,6 +36,8 @@ pin_regression_choice(re::AbstractTimeSeriesRegressionEstimator, ::MatNum, ::Mat
 glm_weights
 glm_fit_kwargs
 PortfolioOptimisers.assert_finite_factor_rows
+constant_response_row
+intercept_fit_coefficients
 asset_fit_coefficients
 is_saturated_fit
 ```
