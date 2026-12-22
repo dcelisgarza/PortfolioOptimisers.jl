@@ -916,7 +916,7 @@ const JOINT_SEARCH_FAILURE = "`ConditionNumberIntensity` finds no intensity belo
 
 Logs one `@info` when [`ClimbJointFit`](@ref) raises the intensity, and returns `res`.
 
-The intensity of `res` is larger than `pilot` only when the Tyler fit with the joint location does not exist or does not converge at `pilot`. The message names both intensities and the rule. [`log_limit`](@ref) limits the message. When the two intensities are equal, the function logs nothing.
+The intensity of `res` is larger than `pilot` only when the joint fit at `pilot` does not exist or does not converge. The message names both intensities and the rule. [`log_limit`](@ref) limits the message. When the two intensities are equal, the function logs nothing.
 
 # Arguments
 
