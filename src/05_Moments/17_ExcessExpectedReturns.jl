@@ -129,5 +129,9 @@ end
 function effective_observation_count(me::ExcessExpectedReturns, X::MatNum; kwargs...)
     return effective_observation_count(me.me, X; kwargs...)
 end
+function widened_sample_mean(me::ExcessExpectedReturns, X::MatNum; kwargs...)
+    m = widened_sample_mean(me.me, X; kwargs...)
+    return isnothing(m) ? nothing : m .- me.rf
+end
 
 export ExcessExpectedReturns

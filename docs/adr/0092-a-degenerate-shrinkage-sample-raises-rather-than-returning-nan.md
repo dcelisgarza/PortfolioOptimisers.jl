@@ -228,6 +228,30 @@ several assets under `MeanSquaredError`, and the digits that the difference lose
 at means that differ by about `1e-6` around `0.05`, the largest relative error of the estimate fell
 from `4e-6` to `3e-11`.
 
+**Equal means that round apart get one value first.** The checks stay exact. But the computed means
+of several assets can differ in the last digits when the means are equal in exact arithmetic.
+Each column sum rounds on its own. The residual is then that rounding, and the estimate is
+its reciprocal. Over 200 samples of three permuted columns of 40 rows, 185 returned a value, up to
+`2e14`. So `settle_equal_means` gives one value to means that differ by no more than their rounding,
+before the checks of the three algorithms read them. `JamesStein` with a rule that keeps an infinite
+limit had the same defect.
+
+The bound is measured, and not chosen. The rounding is the distance between the computed mean and
+the mean of the same data in the next wider type (`widened_sample_mean`), and the means get one
+value when the wide means differ by no more than the largest such distance. The other bound, the worst
+case `T u mean(abs, x)` with the unit roundoff `u`, holds for every order of a sum, but the rounding
+of a real mean is 1 to 5 of `u mean(abs, x)`. That bound thus raised on 200 of 200 samples whose means
+differ by 100 of them at 500 rows, where the estimate has a relative error of 0.4 %. The wide mean
+costs a second fit of the mean, so a first test on the norm of the data skips it when the means
+differ by more than three times the worst case. That test changes no result.
+
+The library measures the rounding of a mean that `SimpleExpectedReturns` takes from the data, also
+inside `ExcessExpectedReturns` and `WindowedExpectedReturns`. A stated mean is exact as it is. The
+other estimators go through steps that have no wide form, and their means must be equal bit for bit.
+
+**A non-finite sample mean gives `NaN` at every asset** in the three algorithms, as a non-finite
+covariance does. The targets that read the mean raised a bare `ArgumentError` there.
+
 **Results move at the last bits.** On a sample that is not near a multiple, the largest relative
 difference between the two forms is of the order of `1e-15`, and the new form is the nearer to the
 exact value. The change of the formula is the cause.

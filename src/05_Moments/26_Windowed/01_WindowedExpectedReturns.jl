@@ -16,3 +16,8 @@ function effective_observation_count(me::WindowedExpectedReturns, X::MatNum; kwa
     inner, Xw, iv, kw = windowed_preamble(me.me, me.w, me.window, X; kwargs...)
     return effective_observation_count(inner, Xw; iv = iv, kw...)
 end
+function widened_sample_mean(me::WindowedExpectedReturns, X::MatNum; dims::Int = 1,
+                             kwargs...)
+    inner, Xw, iv, kw = windowed_preamble(me.me, me.w, me.window, X; dims = dims, kwargs...)
+    return widened_sample_mean(inner, Xw; dims = dims, iv = iv, kw...)
+end

@@ -768,6 +768,130 @@ function target_mean(::MeanSquaredError, mu::ArrNum, sigma::MatNum, args...; T::
     return range(val, val; length = length(mu))
 end
 """
+    widened_sample_mean(me::SimpleExpectedReturns, X::MatNum; dims::Int = 1, kwargs...) -> ArrNum
+    widened_sample_mean(me::ExcessExpectedReturns, X::MatNum; kwargs...) -> Option{<:ArrNum}
+    widened_sample_mean(me::WindowedExpectedReturns, X::MatNum; kwargs...) -> Option{<:ArrNum}
+    widened_sample_mean(me::AbstractExpectedReturnsEstimator, X::MatNum; kwargs...) -> Nothing
+
+Compute the sample mean of `me` in an arithmetic of more digits than the type of the data.
+
+The difference from the mean that `me` computes is the rounding of that mean. [`settle_equal_means`](@ref) reads it. Each entry of `X` goes to its `widen` type, which holds it exactly: a `Float64` goes to a `BigFloat`, and a `Float32` to a `Float64`.
+
+[`SimpleExpectedReturns`](@ref) takes the same mean of the wide entries, with the observation weights that the fit reads. [`ExcessExpectedReturns`](@ref) and [`WindowedExpectedReturns`](@ref) hand the call to their inner estimator. Every other estimator returns `nothing`. Its mean is a stated value, or it goes through a step, such as a matrix factorisation, that has no method for a wide type. The library then states no rounding of that mean.
+
+# Arguments
+
+  - `me`: The expected returns estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:dims])
+  - `kwargs...`: The keyword arguments of the fit of `me`.
+
+# Returns
+
+  - `mu::Option{<:ArrNum}`: The sample mean in the wide type, or `nothing`.
+
+# Related
+
+  - [`settle_equal_means`](@ref)
+  - [`SimpleExpectedReturns`](@ref)
+  - [`ExcessExpectedReturns`](@ref)
+  - [`WindowedExpectedReturns`](@ref)
+"""
+function widened_sample_mean(::AbstractExpectedReturnsEstimator, X::MatNum; kwargs...)
+    return nothing
+end
+function widened_sample_mean(me::SimpleExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
+    # The weights of the fit come from `X` itself, so both means read the same weights.
+    w = fit_observation_weights(me.w, X; dims = dims, kwargs...)
+    return Statistics.mean(SimpleExpectedReturns(; w = w, cvg = me.cvg), widen.(X);
+                           dims = dims, kwargs...)
+end
+"""
+    settle_equal_means(
+        me::AbstractExpectedReturnsEstimator,
+        mu::ArrNum,
+        X::MatNum;
+        dims::Int = 1,
+        kwargs...
+    ) -> ArrNum
+
+Give one value to sample means that differ by no more than their rounding.
+
+The computed means of two assets can differ in the last digits when the means are equal in exact arithmetic. The sum of each column rounds on its own. The shrinkage algorithms divide by a distance between the sample mean and the target. That distance is then the rounding alone, and the estimate is of the order of its reciprocal. After this function, the means are exactly equal, and the exact checks of the algorithms see the case.
+
+The bound is the rounding that the means have, and not a tolerance. The function measures it against the mean of [`widened_sample_mean`](@ref). Means that differ by more than their rounding stay as they are.
+
+# Mathematical definition
+
+The means get one value when:
+
+```math
+\\begin{align}
+\\max_j m_j - \\min_j m_j &\\leq \\max_j \\lvert \\hat{\\mu}_j - m_j \\rvert\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:mu_hat_j])
+  - ``m_j``: Sample mean of asset ``j`` in the wide arithmetic.
+
+# Algorithm
+
+ 1. Return `mu` when its entries are equal.
+
+ 2. Take `s`, the larger of the Euclidean norm of `X` and of the largest entry of `mu` in magnitude. Return `mu` when its entries differ by more than `3 * (T + 2) * eps(s)`. This step saves the work of step 3, and it changes no result.
+
+      + An entry of `X` goes through at most `T + 2` roundings in the mean of `T` observations. They are one product with its weight, `T - 1` additions, one division and one subtraction of a rate.
+      + No entry of `X` is larger than `s`, so `(T + 2) * eps(s)` bounds the rounding of one mean. The rule above allows the computed means to differ by at most three times that bound.
+
+ 3. Compute the wide mean `m` with [`widened_sample_mean`](@ref). Return `mu` when it is `nothing`, or when the entries of `m` differ by more than the largest distance between `mu` and `m`.
+
+ 4. Otherwise, return the middle of the range of `m` at every asset, in the type and the shape of `mu`.
+
+# Arguments
+
+  - $(arg_dict[:me])
+  - `mu`: The sample mean that `me` computed. Every entry is finite.
+  - $(arg_dict[:X])
+  - $(arg_dict[:dims])
+  - `kwargs...`: The keyword arguments of the fit of `me`.
+
+# Returns
+
+  - `mu::ArrNum`: The sample mean, whose entries are equal when their difference is rounding.
+
+# Related
+
+  - [`widened_sample_mean`](@ref)
+  - [`JamesStein`](@ref)
+  - [`BayesStein`](@ref)
+  - [`BodnarOkhrinParolya`](@ref)
+"""
+function settle_equal_means(me::AbstractExpectedReturnsEstimator, mu::ArrNum, X::MatNum;
+                            dims::Int = 1, kwargs...)
+    lo, hi = extrema(mu)
+    if lo == hi
+        return mu
+    end
+    # A gap of a Coverage Policy makes `s` `NaN`. The comparison is then false, and the wide
+    # mean decides.
+    s = max(sqrt(sum(abs2, X)), -lo, hi)
+    if hi - lo > 3 * (size(X, dims) + 2) * eps(float(s))
+        return mu
+    end
+    m = widened_sample_mean(me, X; dims = dims, kwargs...)
+    if isnothing(m)
+        return mu
+    end
+    lo, hi = extrema(m)
+    return if hi - lo > maximum(abs(x - y) for (x, y) in zip(mu, m))
+        mu
+    else
+        fill!(similar(mu), (lo + hi) / 2)
+    end
+end
+"""
     Statistics.mean(me::ShrunkExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
 
 Compute the shrunk expected returns of the estimator `me`.
@@ -804,6 +928,7 @@ The form has these limits.
   - ``N \\bar{\\lambda}`` is the trace of the covariance matrix. Thus ``N \\bar{\\lambda} \\leq 2 \\lambda_{\\max}`` when ``N \\leq 2``. For any ``N``, it also holds when the largest eigenvalue is at least half of the trace, as with one dominant factor. The intensity ``\\alpha`` is then not positive.
   - Under that condition, [`UnitIntervalIntensity`](@ref) and [`NonNegativeIntensity`](@ref) return the sample mean. Under `intensity = nothing`, the blend moves away from the target. Theorem 1 of [bock1975](@cite) gives the same condition, ``\\mathrm{tr}(\\mathbf{D}) \\leq 2 d_L``. Under it, the only minimax estimator of its class is the sample mean.
   - The denominator is zero when the target is equal to the sample mean. [`GrandMean`](@ref) and [`VolatilityWeighted`](@ref) are both equal to the sample mean at ``N = 1``. [`MeanSquaredError`](@ref) does not read the sample mean. The blend is then the sample mean for every finite ``\\alpha^{\\prime}``. The method takes the limit of ``\\alpha`` as the distance tends to zero. It is ``\\operatorname{sign}(N \\bar{\\lambda} - 2 \\lambda_{\\max}) \\infty``, or zero when the numerator is zero. It returns the sample mean when the member in `intensity` maps that limit to a finite value. [`UnitIntervalIntensity`](@ref) always does. [`NonNegativeIntensity`](@ref) does when the numerator is not positive, as at one asset. `intensity = nothing` does when the numerator is zero. Otherwise the blend has no limit, because its distance from the sample mean grows without a bound as the target nears it. The method then raises a `DomainError`.
+  - The computed means of several assets can round apart when the means are equal in exact arithmetic. [`settle_equal_means`](@ref) gives such means one value, so the two targets above are then equal to the sample mean too.
   - An exactly zero covariance matrix gives the intensity the limit zero, so the method returns the sample mean. A constant series gives such a matrix when the mean of each column is exact. When the mean of a column rounds, the matrix holds entries of the order of the square of that rounding. It is then not zero, the method does not take this exit, and the solve of the [`VolatilityWeighted`](@ref) target can raise a `LinearAlgebra.SingularException`.
 
 Equation 6 of [james1961](@cite) shrinks a normal mean with an identity covariance matrix toward the origin by the factor ``1 - (N - 2) / \\lVert \\boldsymbol{x} \\rVert_2^2``. It does not clamp the factor. Theorem 2 of [bock1975](@cite) extends the minimax property to a known covariance matrix ``\\mathbf{D}`` that is not the identity, for ``N > 2`` and ``\\mathrm{tr}(\\mathbf{D}) \\geq 2 d_L``. The factor is ``1 - c / (\\boldsymbol{x}^\\intercal \\mathbf{D}^{-1} \\boldsymbol{x})``, with ``0 \\leq c \\leq 2 (\\mathrm{tr}(\\mathbf{D}) / d_L - 2)``, where ``d_L`` is the largest eigenvalue of ``\\mathbf{D}``.
@@ -821,7 +946,7 @@ The theorem prints the upper bound ``2 \\mathrm{tr}(\\mathbf{\\Sigma}) / \\lambd
 # Algorithm
 
  1. Compute the sample expected returns `mu` with `me.me`.
- 2. Compute the covariance matrix `sigma` with `me.ce`. When `mu` or `sigma` holds a non-finite entry, return `NaN` at every asset. The intensity reads every entry of both, and the covariance of one row is `NaN`. When `sigma` is zero, return `mu`.
+ 2. Compute the covariance matrix `sigma` with `me.ce`. When `mu` or `sigma` holds a non-finite entry, return `NaN` at every asset. The intensity reads every entry of both, and the covariance of one row is `NaN`. When `sigma` is zero, return `mu`. Otherwise, give one value to means that differ by their rounding alone, with [`settle_equal_means`](@ref).
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
  4. Compute the shrinkage target `b` with [`target_mean`](@ref). Transpose it into a row when `dims` is `1`.
  5. Compute the eigenvalues `evals` of `sigma`.
@@ -886,6 +1011,8 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:JamesStein}, 
     if iszero(sigma)
         return convert.(promote_type(eltype(mu), eltype(sigma)), mu)
     end
+    # Equal means that round apart would leave their rounding as the distance (#2870).
+    mu = settle_equal_means(me.me, mu, X; dims = dims, kwargs...)
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
     Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
@@ -952,7 +1079,7 @@ Equation 17 of [jorion1986](@cite) is this intensity. Equation 14 of that work g
 # Algorithm
 
  1. Compute the sample expected returns `mu` with `me.me`.
- 2. Compute the covariance matrix `sigma` with `me.ce`. When `mu` or `sigma` holds a non-finite entry, return `NaN` at every asset, as the James-Stein form does. When `sigma` is zero, return `mu`, as the James-Stein form does.
+ 2. Compute the covariance matrix `sigma` with `me.ce`. When `mu` or `sigma` holds a non-finite entry, return `NaN` at every asset, as the James-Stein form does. When `sigma` is zero, return `mu`, as the James-Stein form does. Otherwise, give one value to means that differ by their rounding alone, with [`settle_equal_means`](@ref).
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
  5. Compute the shrinkage target `b`. Transpose it into a row when `dims` is `1`.
@@ -986,6 +1113,8 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BayesStein}, 
     if iszero(sigma)
         return convert.(promote_type(eltype(mu), eltype(sigma)), mu)
     end
+    # Equal means that round apart would leave their rounding as the distance (#2870).
+    mu = settle_equal_means(me.me, mu, X; dims = dims, kwargs...)
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
     Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
@@ -1066,6 +1195,8 @@ Where:
 
 When the sample mean is near a multiple of the target, the difference of ``uv`` and ``w^2`` loses its digits. At a multiple it can miss the zero. The residual is exactly zero there.
 
+Means that are equal in exact arithmetic can also round apart, and the residual is then that rounding. [`settle_equal_means`](@ref) gives one value to means that differ by no more than their rounding, so the residual is exactly zero there too. It can measure the rounding of a sample mean of the data alone. The means of another estimator must be equal bit for bit. Otherwise, the method returns the exact estimate for the means as computed, which is very large near equal means.
+
 A target of zero has an answer of its own. The [`GrandMean`](@ref) target is zero when the sample means sum to zero. Then ``v = w = 0``, and the closed form is ``0/0``. The term ``\\beta \\boldsymbol{b}`` is zero for every ``\\beta``, so the loss reads ``\\alpha`` alone, and its only minimiser is ``\\alpha = 1 - \\frac{N}{T-N} \\frac{1}{u}``. That is the form above with ``\\boldsymbol{r} = \\hat{\\boldsymbol{\\mu}}``.
 
 No source states this case. The estimate is not continuous there. The coefficient near a target of zero depends on the direction of the target, and not on its size. The test of a target of zero is exact.
@@ -1082,7 +1213,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
 
  1. Compute the sample expected returns `mu` with `me.me`.
  2. Compute the covariance matrix `sigma` with `me.ce`.
- 3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`. After the check of `T > N`, a non-finite entry of `mu` or of `sigma` gives `NaN` at every asset.
+ 3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`. After the check of `T > N`, a non-finite entry of `mu` or of `sigma` gives `NaN` at every asset. Otherwise, [`settle_equal_means`](@ref) gives one value to means that differ by their rounding alone.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
  5. Compute the value `b` that the shrinkage target holds at every asset.
  6. Take the projection `p` of the sample mean onto the line of the target. It is the value of the [`VolatilityWeighted`](@ref) target when `b` is not zero, and zero when `b` is zero.
@@ -1092,7 +1223,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
 # Validation
 
   - `T > N`. This is the condition that [bodnar2019](@cite) publishes for the estimator. The term ``N/(T-N)`` is undefined at ``T = N`` and negative below it.
-  - `!iszero(q)`. Both coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is `q * v`. The residual `r` is exactly zero when every asset has the same sample mean, as at ``N = 1``, or when the sample mean is zero. The coefficient of the sample mean then has no lower bound, and the estimate grows without a bound near such a sample. Raises a `DomainError`.
+  - `!iszero(q)`. Both coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is `q * v`. The residual `r` is exactly zero when every asset has the same sample mean, as at ``N = 1``, or when the sample mean is zero. Sample means that differ by their rounding alone count as the same, see [`settle_equal_means`](@ref). The coefficient of the sample mean then has no lower bound, and the estimate grows without a bound near such a sample. Raises a `DomainError`.
 
 # Related
 
@@ -1123,6 +1254,8 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     if !all(isfinite, sigma) || !all(isfinite, mu)
         return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
     end
+    # Equal means that round apart would leave their rounding as the residual (#2870).
+    mu = settle_equal_means(me.me, mu, X; dims = dims, kwargs...)
     isigma = sigma \ LinearAlgebra.I
     vm = vec(mu)
     b = first(target_mean(me.alg.tgt, vm, sigma, isigma; T = T))
@@ -1136,7 +1269,7 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     q = LinearAlgebra.dot(r, isigma, r)
     @argcheck(!iszero(q),
               DomainError(q,
-                          "the Bodnar-Okhrin-Parolya coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is exactly zero because the sample mean lies on the line of the $(nameof(typeof(me.alg.tgt))) target: every asset has the same sample mean, or the sample mean is zero. The estimate has no limit there. At N == 1 every sample is such a case, got N = $N"))
+                          "the Bodnar-Okhrin-Parolya coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is exactly zero because the sample mean lies on the line of the $(nameof(typeof(me.alg.tgt))) target: every asset has the same sample mean, up to its rounding, or the sample mean is zero. The estimate has no limit there. At N == 1 every sample is such a case, got N = $N"))
     # The counts take the type of the data, so a `Float32` sample keeps its type (#2397).
     Tf = promote_type(typeof(q), typeof(T))
     s = Tf(N) / Tf(T - N) / q

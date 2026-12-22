@@ -3861,6 +3861,97 @@ end
             end
         end
 
+        @testset "equal sample means that round apart have one value (#2870)" begin
+            # Each column permutes one draw, so the means are equal in exact arithmetic, and
+            # each sum rounds on its own. The distance to the target was that rounding, and
+            # the estimate its reciprocal, up to 6e14.
+            PO = PortfolioOptimisers
+            function permuted(rng, T, N; F = Float64)
+                v = F.(randn(rng, T) ./ 100 .+ 0.001)
+                return reduce(hcat, [v[randperm(rng, T)] for _ in 1:N])
+            end
+            function raises(f)
+                return try
+                    f()
+                    false
+                catch e
+                    e isa DomainError
+                end
+            end
+            rng = StableRNG(7)
+            for F in (Float64, Float32), (T, N) in ((20, 2), (40, 3), (40, 10), (500, 50))
+                Xs = [permuted(rng, T, N; F = F) for _ in 1:20]
+                # The computed means differ on some sample, or the test shows nothing.
+                @test any(X -> !allequal(mean(X; dims = 1)), Xs)
+                for tgt in tgts460
+                    me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt))
+                    @test all(X -> raises(() -> mean(me, X)), Xs)
+                end
+                for X in Xs
+                    mu = mean(X; dims = 1)
+                    r = PO.settle_equal_means(SimpleExpectedReturns(), mu, X)
+                    @test typeof(r) === typeof(mu) && size(r) == size(mu)
+                    @test allequal(r)
+                    @test r ≈ mu rtol = T * eps(F) * sum(abs, X[:, 1]) / abs(sum(X[:, 1]))
+                end
+            end
+            # The means that the library takes from the data each measure their rounding. A
+            # gap of a Coverage Policy, here one row of all assets, takes no part in it.
+            Xs = [permuted(rng, 40, 3) for _ in 1:20]
+            w = StatsBase.Weights(fill(0.1, 40))
+            mes = (SimpleExpectedReturns(; w = w),
+                   SimpleExpectedReturns(; cvg = CoveragePolicy()),
+                   ExcessExpectedReturns(; rf = 0.0003), WindowedExpectedReturns(; w = w),
+                   WindowedExpectedReturns(; me = ExcessExpectedReturns(; rf = 0.0003),
+                                           window = 40))
+            for me in mes
+                @test any(X -> !allequal(mean(me, X)), Xs)
+                @test all(X -> allequal(PO.settle_equal_means(me, mean(me, X), X)), Xs)
+                @test all(Xs) do X
+                    Xt = permutedims(X)
+                    return allequal(PO.settle_equal_means(me, mean(me, Xt; dims = 2), Xt;
+                                                          dims = 2))
+                end
+            end
+            @test all(Xs) do X
+                Xg = vcat(fill(NaN, 1, 3), X)
+                me = SimpleExpectedReturns(; cvg = CoveragePolicy())
+                return allequal(PO.settle_equal_means(me, mean(me, Xg), Xg))
+            end
+            # A James-Stein rule that keeps an infinite limit returned about 1e13.
+            for tgt in (GrandMean(), VolatilityWeighted())
+                me = ShrunkExpectedReturns(;
+                                           alg = JamesStein(; tgt = tgt,
+                                                            intensity = nothing))
+                @test all(X -> raises(() -> mean(me, X)), Xs)
+            end
+            # Means whose distance is above their rounding stay as they are. One entry moves,
+            # so the exact means differ by 1000 units of rounding of the data, where the
+            # rounding of a mean of 40 entries is at most 40 of them on any machine.
+            for F in (Float64, Float32)
+                X = permuted(StableRNG(11), 40, 3; F = F)
+                X[argmax(abs.(X[:, 2])), 2] += 40 * 1000 * eps(F) / 2 * mean(abs, X)
+                mu = mean(X; dims = 1)
+                @test PO.settle_equal_means(SimpleExpectedReturns(), mu, X) === mu
+                m = vec(mean(big.(X); dims = 1))
+                iS = inv(big.(cov(me460.ce, X; dims = 1)))
+                rb = m .- sum(iS * m) / sum(iS)
+                ref = m .- (big(3) / 37) / dot(rb, iS, rb) .* rb
+                for tgt in tgts460
+                    me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt))
+                    @test vec(mean(me, X)) ≈ ref rtol = 0.05
+                end
+            end
+            # A stated mean has no rounding that the library can measure, so it stays, also
+            # where its entries differ by one unit in the last place.
+            val = [0.1 nextfloat(0.1) 0.1]
+            me = CustomValueExpectedReturns(; val = vec(val))
+            @test isnothing(PO.widened_sample_mean(me, first(Xs)))
+            @test PO.settle_equal_means(me, val, first(Xs)) === val
+            @test isnothing(PO.widened_sample_mean(ExcessExpectedReturns(; me = me),
+                                                   first(Xs)))
+        end
+
         @testset "a target equal to the sample mean gives the sample mean (#2853)" begin
             # When the target equals the sample mean, every finite intensity gives the sample
             # mean. The James-Stein intensity divides by `dot(mu - b, mu - b)`, so it is the
