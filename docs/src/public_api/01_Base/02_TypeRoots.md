@@ -12,8 +12,7 @@ DynamicAbstractWeights
 AbstractCentring
 AbstractRegimeDebias
 AbstractZeroStartDebias
-AbstractHacFloor
-AbstractHacVolatilityTiming
+AbstractHacVolatility
 AbstractCorrelationVolatility
 AbstractIndefiniteBlockRule
 AbstractHolidayPairRule

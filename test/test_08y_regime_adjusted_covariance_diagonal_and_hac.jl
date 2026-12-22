@@ -59,10 +59,10 @@ const ORACLE_MAHALANOBIS_LOG = [0.001306761378765317 0.00018825868085891418 -0.0
                                 0.00018825868085891418 0.001760619211155158 0.00011942149044630743;
                                 -0.00017982446032970844 0.00011942149044630743 0.00031625419389343155]
 
-# Regime multiplier 1.6, clamped at the upper bound.
-const ORACLE_DIAGONAL_RMS_HAC = [0.0011021927661016959 0.00052240520185323 0.00020430938799968898;
-                                 0.00052240520185323 0.002344356715749304 0.00013186063811999454;
-                                 0.00020430938799968898 0.00013186063811999454 0.00039051388831200663]
+# Regime multiplier 1.3987183096485487, inside the clamp.
+const ORACLE_DIAGONAL_RMS_HAC = [0.0008438918293077341 0.0003828363302475186 0.00014001860000328257;
+                                 0.0003828363302475186 0.0017820486339804973 0.00010212233277476012;
+                                 0.00014001860000328257 0.00010212233277476012 0.0002920779009959671]
 
 # Regime multiplier 1.0183628958663742, inside the clamp.
 const ORACLE_SEPARATE_CORR = [0.0005293726014233321 0.00011202774816653493 8.601801777603576e-05;
@@ -221,7 +221,7 @@ law, on the estimated spectrum shrunk until its dispersion is unbiased (ADR 0190
         raw = RegimeAdjustedExpWeightedCovariance(; decay = lambda, min_obs = 5, extra...,
                                                   regime_target = PO.DiagonalTarget(),
                                                   regime_method = FM, debias = nothing)
-        m = [PO.regime_bias!(cache.bias.moments, PO.RegimeTermMoments(FM), lambda, k)
+        m = [PO.regime_bias!(cache.bias, PO.RegimeTermMoments(FM), lambda, k)
              for k in cache.obs_count[idx]]
         @test PO.diagonal_law_factor(PO.RootMeanSquaredAdjusted(), cache, ce, C, idx, m) ===
               1.0
@@ -261,9 +261,8 @@ every term carries the same noise (ADR 0190).
     # Under an estimated centring, the triple of the root mean square is its factor, with the
     # scale one and no variance.
     RM = PO.RootMeanSquaredAdjusted()
-    tre = PO.regime_bias_table(PO.RegimeTermMoments(RM), 0.9, 10, nothing,
-                               EstimatedCentring())
-    fre = PO.regime_bias_table(RM, 0.9, 10, nothing, EstimatedCentring())
+    tre = PO.regime_bias_table(PO.RegimeTermMoments(RM), 0.9, 10, EstimatedCentring())
+    fre = PO.regime_bias_table(RM, 0.9, 10, EstimatedCentring())
     @test all(t -> t[2:3] == (1.0, 0.0), tre) && first.(tre) == fre
     # A diagonal state holds the triples, and grows them as a table of factors grows.
     bias = NTuple{3, Float64}[]
@@ -348,90 +347,22 @@ every term carries the same noise (ADR 0190).
 end
 
 #=
-Issue #1433. A HAC estimate over `K` observations is the quadratic form `z' A z` in the returns,
-with the banded weight matrix `A`, so it has the law of a plain estimate whose weights are the
-eigenvalues of `A`. Every bias factor reads that spectrum, without an eigen-decomposition: the
-tables and the Mahalanobis fixed point from a banded LDLᵀ factorisation of `I + s A`, and the
-effective count from `tr(A²)`. `A` is indefinite, so the gate also needs `1 / tr(A²) > n + 1`.
-The per-term floor at zero made the variance 16 % too large at two lags, so it is off by default,
-and `hac_floor = PerTermHacFloor()` keeps it (ADR 0190).
+Issue #1433. The sum of the squared normalised weights of a pair is a function of its weight. The
+variance with lags is the diagonal of the covariance with lags, and its state holds no floor: the
+report floors the variance alone. On returns with no autocorrelation the squared multiplier is one,
+with lags as without them, because the statistic reads the state with no lags (ADR 0190).
 =#
-@testset "a HAC estimate reads the spectrum of its weight matrix" begin
-    function hac_A(lam, L, K)
-        B = diagm(lam .^ (0:(K - 1)))
-        for i in 1:L, j in 0:(K - i - 1)
-            B[j + 1, j + i + 1] = B[j + i + 1, j + 1] = lam^j * (1 - i / (L + 1))
-        end
-        return (1 - lam) / (1 - lam^K) * B
-    end
-    # The table, against the eigenvalues on a grid twenty times finer. Where `A` is positive
-    # definite the two agree to 6e-13; where it is not, to 5e-7 (measured 5.4e-7).
-    function eigen_factor(method, lam, L, K)
-        A = hac_A(lam, L, K)
-        mu = eigvals(Symmetric(A)) ./ ((1 - lam) / (1 - lam^K))
-        s = exp.(range(-75, 60; step = 1 / 200))
-        lG = map(x -> (v = 1 .+ x .* mu; any(<=(0), v) ? -Inf : -sum(log, v) / 2), s)
-        return PO.regime_bias_factor(method, s, PO.hac_laplace!(similar(s), lG),
-                                     (1 - lam) / (1 - lam^K), 1 / 200)
-    end
-    for (hl, L) in ((10, 1), (10, 2), (40, 5)),
-        method in (PO.RootMeanSquaredAdjusted(), PO.FirstMomentRegimeAdjusted(),
-                   PO.LogRegimeAdjusted())
-
-        lam = 2.0^(-1 / hl)
-        table = PO.regime_bias_table(method, lam, 200, L)
-        for K in (5, 20, 200)
-            definite = minimum(eigvals(Symmetric(hac_A(lam, L, K)))) > 0
-            @test isapprox(table[K], eigen_factor(method, lam, L, K);
-                           rtol = definite ? 1e-11 : 1e-6)
-        end
-    end
-    # At two lags and a half-life of 10 the steady-state factor is 1.148, twice the excess of the
-    # plain weights' 1.071, which a Monte Carlo of 400 000 draws reads as 1.146.
+@testset "with HAC lags the variance is the diagonal, and the multiplier is one" begin
     lam = 2.0^(-1 / 10)
-    @test isapprox(PO.regime_bias_table(PO.RootMeanSquaredAdjusted(), lam, 200, 2)[200],
-                   1.1476; atol = 1e-4)
-    # The state grows the HAC table where the estimator has HAC lags.
-    bias = Float64[]
-    @test PO.regime_bias!(bias, PO.RootMeanSquaredAdjusted(), lam, 30, 2) ==
-          PO.regime_bias_table(PO.RootMeanSquaredAdjusted(), lam, 64, 2)[30]
-
-    # The traces of the products of the weight matrices, and of the square of a pair's, against
-    # the matrices written out.
-    for L in (1, 2, 5), K in (3, 17, 300)
-        @test isapprox(PO.exp_weight_cross_sum(0.9, 0.95, K, L),
-                       tr(hac_A(0.9, L, K) * hac_A(0.95, L, K)); rtol = 1e-12)
-        @test isapprox(PO.pair_weight_square_sum(0.9, 1 - 0.9^K, L),
-                       sum(abs2, hac_A(0.9, L, K)); rtol = 1e-12)
-    end
-    @test PO.exp_weight_cross_sum(0.9, 0.95, 17, nothing) ==
-          PO.exp_weight_cross_sum(0.9, 0.95, 17)
-
-    # The slope of `ln det(I + t A)`, against the eigenvalues.
-    for K in (20, 600), L in (1, 5), t in (1.0, 30.0)
-        mu = eigvals(Symmetric(hac_A(lam, L, K)))
-        @test isapprox(PO.hac_log_det_slope(lam, K, t, L), sum(mu ./ (1 .+ t .* mu));
+    for K in (3, 17, 300)
+        w = [(1 - 0.9) * 0.9^j / (1 - 0.9^K) for j in 0:(K - 1)]
+        @test isapprox(PO.pair_weight_square_sum(0.9, 1 - 0.9^K), sum(abs2, w);
                        rtol = 1e-12)
+        @test isapprox(PO.pair_weight_square_sum(0.9, 1 - 0.9^K),
+                       PO.exp_weight_cross_sum(0.9, 0.9, K); rtol = 1e-12)
     end
+    @test PO.pair_weight_square_sum(0.9f0, 0.7f0) isa Float32
 
-    # The gate: 12 assets at a half-life of 10 and two lags first score at 54 observations;
-    # at a half-life of 5 the steady state has 6.8 effective observations, and never scores.
-    first_open(n, d, L) = findfirst(K -> PO.regime_bias_open(ExactDebias(), n, d, K, L),
-                                    1:2000)
-    @test first_open(12, lam, 2) == 54
-    @test first_open(1, lam, 2) == 5
-    @test isnothing(first_open(12, 2.0^(-1 / 5), 2))
-    @test first_open(12, lam, nothing) == 16
-
-    # `nothing` turns the floor off, as it turns `regime_method` off, and it is the default (#1867).
-    @test isnothing(RegimeAdjustedExpWeightedVariance().hac_floor)
-    @test isnothing(RegimeAdjustedExpWeightedCovariance().hac_floor)
-    @test PO.hac_floor!(nothing, [-1.0, 2.0], [true, true]) == [-1.0, 2.0]
-    @test PO.hac_floor!(PerTermHacFloor(), [-1.0, 2.0, -3.0], [true, true, false]) ==
-          [0.0, 2.0, -3.0]
-
-    # Without the floor the scalar HAC variance is the diagonal of the HAC covariance of one
-    # decay, as the plain variance is. The floor breaks that identity.
     rng = StableRNG(1433)
     na, nr = 12, 12000
     A = randn(rng, na, na)
@@ -439,53 +370,26 @@ and `hac_floor = PerTermHacFloor()` keeps it (ADR 0190).
     R = randn(rng, nr, na) * U .* 0.01
     plain = (; decay = lam, min_obs = 5, regime_method = nothing, centring = PreCentred(),
              hac_lags = 2)
-    @test isapprox(var(RegimeAdjustedExpWeightedVariance(; plain...), R),
-                   diag(cov(RegimeAdjustedExpWeightedCovariance(; plain...), R));
+    v = var(RegimeAdjustedExpWeightedVariance(; plain...), R)
+    @test isapprox(v, diag(cov(RegimeAdjustedExpWeightedCovariance(; plain...), R));
                    rtol = 1e-12)
-    @test !isapprox(var(RegimeAdjustedExpWeightedVariance(; plain...,
-                                                          hac_floor = PerTermHacFloor()),
-                        R), diag(cov(RegimeAdjustedExpWeightedCovariance(; plain...), R));
-                    rtol = 1e-3)
-    # The separate path floors its variance only under `hac_floor = PerTermHacFloor()` too.
-    sep = (; plain..., cor_decay = 2.0^(-1 / 20))
-    @test cov(RegimeAdjustedExpWeightedCovariance(; sep...), R) !=
-          cov(RegimeAdjustedExpWeightedCovariance(; sep..., hac_floor = PerTermHacFloor()),
-              R)
+    # The separate path runs its variances at `decay`, so its diagonal is the same.
+    sep = RegimeAdjustedExpWeightedCovariance(; plain..., cor_decay = 2.0^(-1 / 20))
+    @test isapprox(v, diag(cov(sep, R)); rtol = 1e-12)
 
     # On iid Normal returns the squared multiplier is one when the statistic is correct.
     base = (; decay = lam, min_obs = 5, regime_lohi_mult = nothing, hac_lags = 2,
             regime_decay = 2.0^(-1 / 500), regime_min_obs = 1, centring = PreCentred())
-    function covariance_multiplier(target, method; extra...)
-        on = RegimeAdjustedExpWeightedCovariance(; base..., extra...,
-                                                 regime_target = target,
-                                                 regime_method = method)
-        off = RegimeAdjustedExpWeightedCovariance(; base..., extra...,
-                                                  regime_method = nothing)
-        return mean(cov(on, R) ./ cov(off, R))
+    RMS = PO.RootMeanSquaredAdjusted()
+    on = var(RegimeAdjustedExpWeightedVariance(; base..., regime_method = RMS), R)
+    @test 0.97 < mean(on ./ v) < 1.03
+    for target in (PO.PortfolioTarget(; w = fill(1 / na, na)), PO.MahalanobisTarget())
+        ce = RegimeAdjustedExpWeightedCovariance(; base..., regime_target = target,
+                                                 regime_method = RMS)
+        @test 0.97 <
+              mean(cov(ce, R) ./ cov(RegimeAdjustedExpWeightedCovariance(; plain...), R)) <
+              1.03
     end
-    function variance_multiplier(method; extra...)
-        on = RegimeAdjustedExpWeightedVariance(; base..., extra..., regime_method = method)
-        off = RegimeAdjustedExpWeightedVariance(; base..., extra...,
-                                                regime_method = nothing)
-        return mean(var(on, R) ./ var(off, R))
-    end
-    fixed = PO.PortfolioTarget(; w = fill(1 / na, na))
-    # Measured on this seed: scalar 1.000 (RMS) and 0.987 (first moment), 1.147 raw, and 0.837
-    # with the floor, which the factor then over-corrects; the equal-weight direction 1.013, from
-    # 1.162 raw; Mahalanobis 1.007, from 2.49 raw, since #1438 gave it the recursion on the
-    # spectrum of `A` (0.988 with the mean's fixed point). Over 8 seeds: 1.002, 1.003, 1.015 and
-    # 1.000 (0.981 before #1438).
-    RMS, FM = PO.RootMeanSquaredAdjusted(), PO.FirstMomentRegimeAdjusted()
-    for method in (RMS, FM)
-        @test 0.97 < variance_multiplier(method) < 1.03
-    end
-    @test variance_multiplier(RMS; debias = nothing) > 1.1
-    @test variance_multiplier(RMS; hac_floor = PerTermHacFloor()) < 0.9
-    @test 0.97 < covariance_multiplier(fixed, RMS) < 1.03
-    @test covariance_multiplier(fixed, RMS; debias = nothing) > 1.1
-    @test 0.97 < covariance_multiplier(PO.MahalanobisTarget(), RMS; min_obs = 17) < 1.03
-    @test covariance_multiplier(PO.MahalanobisTarget(), RMS; min_obs = 17,
-                                debias = nothing) > 2
 end
 
 #=
@@ -508,7 +412,7 @@ apart, and its variance left the diagonal of the covariance, which kept the row.
     online = partial_fit!(online, X[2:2, :])
     # The holiday holds every estimate and every count, and enters the buffer as one lag.
     @test online.cache.variance == v1 && online.cache.obs_count == [1]
-    @test all(isnan, only(online.cache.ret_buffer))
+    @test all(iszero, last(online.cache.hac.buffer))
     online = partial_fit!(online, X[3:3, :])
     @test isapprox(var(online)[1], expected; rtol = 1e-14)
 
@@ -615,12 +519,11 @@ end
                            PO.FirstMomentRegimeAdjusted(; x = sqrt(2 / pi))),
                           (PO.LogRegimeAdjusted(; x = big(0.5), y = big(2.0)),
                            PO.LogRegimeAdjusted(; x = 0.5, y = 2.0)))
-            fb = PO.mahalanobis_level_bias(mb, big(0.9), [20], 4, nothing,
-                                           EstimatedCentring())
+            fb = PO.mahalanobis_level_bias(mb, big(0.9), [20], 4, EstimatedCentring())
             @test eltype(fb) == BigFloat
             @test all(isfinite, fb)
             @test isapprox(Float64.(fb),
-                           PO.mahalanobis_level_bias(m64, 0.9, [20], 4, nothing,
+                           PO.mahalanobis_level_bias(m64, 0.9, [20], 4,
                                                      EstimatedCentring()); rtol = 1e-12)
         end
     end

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Estimated Mahalanobis bias, private API of PortfolioOptimisers.jl: estimated_log_det_chain, estimated_mahalanobis_columns!, mahalanobis_level_sum!, …"
+Description = "Estimated Mahalanobis bias, private API of PortfolioOptimisers.jl: estimated_mahalanobis_columns!, mahalanobis_level_sum!, estimated_mahalanobis_level_bias, …"
 ```
 
 # [Estimated Mahalanobis bias: private API](@id private-api-estimated-mahalanobis-bias)
@@ -7,7 +7,6 @@ Description = "Estimated Mahalanobis bias, private API of PortfolioOptimisers.jl
 ## Functions
 
 ```@docs
-estimated_log_det_chain
 estimated_mahalanobis_columns!
 mahalanobis_level_sum!
 estimated_mahalanobis_level_bias

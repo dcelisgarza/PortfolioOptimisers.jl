@@ -365,23 +365,8 @@ exact at one asset and at equal weights, where the spectrum is not random, and o
 weights at 12 assets and a half-life of 10 the three factors are 5e-4 to 7e-4 below a Monte Carlo
 of a million draws, against 0.55 %, 2.5 % and 4.5 % above it for the factor of the mean alone.
 
-A HAC estimate is ``Z^{\\top} A Z`` with the banded weight matrix ``A`` of
-[`regime_bias_table`](@ref), so it has the law of a plain estimate whose weights are the
-eigenvalues ``\\mu`` of ``A``, and the recursion starts from ``D_{0}(s) = \\ln \\det(I + s A)``.
-``A`` has negative eigenvalues, so ``D_{0}`` is real only below the first zero of the
-determinant, and no moment of ``R`` is finite: the Schur complement has a positive density at
-zero. The transform is cut at the maximum ``s^{*}`` of ``D_{0}``, where ``\\rho_{0} = 0``, as the
-table of one direction is. For the recursion, [`mahalanobis_cut!`](@ref) continues ``D_{0}`` as
-the transform of its saturated weights, so the recursion runs as on the plain weights, and
-[`mahalanobis_transform`](@ref) cuts the last transform at ``s^{*}``. The factor is then exact at
-one asset on that cut and where ``A`` is positive definite. At 12 assets, a half-life of 10 and
-two lags the three factors are 1.2e-3, 8e-4 and 3e-4 below a Monte Carlo of 4 million draws of the
-HAC estimate itself, against 1.8 %, 5.3 % and 8.9 % above it for the factor of the mean. Where the
-effective count of observations is near the gate the recursion is 0.2 % to 0.7 % below the Monte
-Carlo, with or without HAC: at 3.6 effective observations and three assets the plain weights give
-0.9 % and 0.6 %, and the HAC weights 0.7 % and 0.3 %. The first scored rows of five assets at a
-half-life of 5 and one lag, where 4e-4 of draws are not positive definite, read 0.3 % and 0.03 %
-below it.
+Near the gate the recursion is 0.2 % to 0.7 % below the Monte Carlo: at 3.6 effective observations
+and three assets it is 0.9 % and 0.6 % below it.
 
 # Mathematical definition
 
@@ -391,31 +376,26 @@ D_{0}(s) &= \\sum_{j} \\ln(1 + s w_{j})\\,, \\qquad \\rho_{k} = D_{k}'\\,, \\qqu
 \\rho_{k+1}(s) &= \\rho_{k}(s) + \\frac{1}{2} \\int_{0}^{\\infty}
 e^{-(D_{k}(s + u) - D_{k}(s)) / 2}\\, \\bigl(\\rho_{k}(s + u) - \\rho_{k}(s)\\bigr)\\,
 \\frac{\\mathrm{d}u}{u}\\,, \\\\
-\\mathbb{E}\\bigl[e^{-t S}\\bigr] &\\approx e^{-D_{n-1}(2 t) / 2}\\,, \\qquad 2 t \\leq s^{*}\\,.
+\\mathbb{E}\\bigl[e^{-t S}\\bigr] &\\approx e^{-D_{n-1}(2 t) / 2}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``w_{j}``: Normalised weight of the observation ``j`` steps before the newest, or the
-    eigenvalue ``\\mu_{j}`` of ``A`` with a HAC adjustment.
+  - ``w_{j}``: Normalised weight of the observation ``j`` steps before the newest.
   - ``D_{k}``: Log-determinant of the Laplace transform after ``k`` directions are removed.
-  - ``s^{*}``: The cut, ``\\infty`` without a HAC adjustment or where ``A`` is positive definite.
-    The recursion reads ``D_{0}`` with the continuation of [`mahalanobis_cut!`](@ref).
 
 # Algorithm
 
- 1. Tabulate ``D_{0}`` and its derivative on the lattice for the weights ``\\lambda^{j}``, or for
-    the banded matrix ``A / c``, with [`mahalanobis_lattice`](@ref), and keep a copy at each count
-    of `Ks`.
+ 1. Tabulate ``D_{0}`` and its derivative on the lattice for the weights ``\\lambda^{j}`` with
+    [`mahalanobis_lattice`](@ref), and keep a copy at each count of `Ks`.
  2. For each count, round the normalisation ``c = (1 - \\lambda) / (1 - \\lambda^{K})`` to the
     lattice, ``\\tilde{c} = e^{m h_{f}}``, so the weights ``\\tilde{c} \\lambda^{j}`` read the
     lattice without interpolation.
- 3. Where the count has a cut, continue the lattice with [`mahalanobis_cut!`](@ref).
- 4. Run the recursion for ``n - 1`` levels on the removed part ``q_{k} = \\rho_{0} - \\rho_{k}``,
+ 3. Run the recursion for ``n - 1`` levels on the removed part ``q_{k} = \\rho_{0} - \\rho_{k}``,
     with the trapezoid rule on ``\\ln u``. The result at ``s`` reads ``q_{k}`` only on
     ``[s, \\infty)``, so an error moves only toward smaller ``s``.
- 5. Read the factor of the method off the transform of [`mahalanobis_transform`](@ref) with
+ 4. Read the factor of the method off the transform of [`mahalanobis_transform`](@ref) with
     [`regime_bias_factor`](@ref), and scale it by ``\\tilde{c} / c``.
 
 # Arguments
@@ -424,8 +404,6 @@ Where:
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations, each above `n + 1`.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
   - `::PreCentred`: The law of a pre-centred estimate, which the recursion reads. A centring
     whose law is [`PreCentred`](@ref) reaches this method through
     [`centring_law`](@ref).
@@ -441,19 +419,17 @@ Where:
   - [`mahalanobis_bias_nodes`](@ref)
   - [`mahalanobis_bias_grid`](@ref)
   - [`mahalanobis_lattice`](@ref)
-  - [`mahalanobis_cut!`](@ref)
   - [`mahalanobis_transform`](@ref)
   - [`regime_bias_factor`](@ref)
   - [`MahalanobisTarget`](@ref)
 """
 function mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
                                 Ks::AbstractVector{<:Integer}, n::Integer,
-                                hac_lags::Option{<:Union{Integer, VecNum}} = nothing,
                                 ::PreCentred = PreCentred(),
                                 ::Option{<:AbstractRegimeDebias} = ExactDebias())
     grid = mahalanobis_bias_grid(decay)
     hf = step(grid.xf)
-    G, Rh, peaks = mahalanobis_lattice(decay, Ks, grid.xf, hac_lags)
+    G, Rh = mahalanobis_lattice(decay, Ks, grid.xf)
     T = eltype(G)
     NN = length(grid.nodes)
     dg = Matrix{T}(undef, NN, length(grid.su))
@@ -467,15 +443,14 @@ function mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
         shift = (m, exp(m * hf))
         gh = view(G, :, i)
         rh = view(Rh, :, i)
-        cut = mahalanobis_cut!(gh, rh, grid.xf, shift[2], peaks[i])
         mahalanobis_pair_differences!(dg, dr, grid, gh, rh, shift)
         fill!(v, zero(T))
         for _ in 1:(n - 1)
             mahalanobis_level_step!(v, e, bufs, dg, dr, grid)
         end
         mahalanobis_q_integral!(e, v, grid)
-        so, L = mahalanobis_transform(grid, cut, gh, e, m)
-        return regime_bias_factor(method, so, L, one(c), grid.ho) * shift[2] / c
+        L = mahalanobis_transform(grid, gh, e, m)
+        return regime_bias_factor(method, grid.so, L, one(c), grid.ho) * shift[2] / c
     end
 end
 """
@@ -485,35 +460,27 @@ Tabulates the log-determinant ``g`` of the Laplace transform of one direction an
 ``\\rho_{0}`` on the lattice of [`mahalanobis_bias_grid`](@ref), at each count of `Ks`, before the
 normalisation of the weights.
 
-Without a HAC adjustment the weights are ``\\lambda^{j}``, so ``g(s) = \\sum_{j} \\ln(1 + s \\lambda^{j})``
-and ``\\rho_{0}(s) = \\sum_{j} \\lambda^{j} / (1 + s \\lambda^{j})``, and the table adds one
-observation at a time. The weights are positive, so no count has a cut.
-
-With one, [`hac_log_det_path!`](@ref) gives ``g(s) = \\ln \\det(I + s B)`` for the banded matrix
-``B = A / c`` at every count, one lattice point at a time, and [`hac_log_det_peak`](@ref) finds
-the cut of each count. A point past the first zero of the determinant holds ``g = \\infty``.
+The weights are ``\\lambda^{j}``. Thus ``g(s) = \\sum_{j} \\ln(1 + s \\lambda^{j})`` and
+``\\rho_{0}(s) = \\sum_{j} \\lambda^{j} / (1 + s \\lambda^{j})``, and the table adds one observation
+at a time.
 
 # Arguments
 
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations.
   - `xf::AbstractRange`: Lattice of ``\\ln s``.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
 
 # Returns
 
-  - `(G, Rh, peaks)::Tuple`: ``g`` and ``\\rho_{0}`` with one column for each count, and for each
-    count the peak of [`hac_log_det_peak`](@ref), or `nothing` where the transform takes no cut.
+  - `G::MatNum`: ``g`` with one column for each count.
+  - `Rh::MatNum`: ``\\rho_{0}`` with one column for each count.
 
 # Related
 
   - [`mahalanobis_level_bias`](@ref)
-  - [`hac_log_det_path!`](@ref)
-  - [`hac_log_det_peak`](@ref)
 """
 function mahalanobis_lattice(decay::Number, Ks::AbstractVector{<:Integer},
-                             xf::AbstractRange, ::Nothing)
+                             xf::AbstractRange)
     ef = exp.(xf)
     ghat = zero(ef)
     rhat = zero(ef)
@@ -532,129 +499,7 @@ function mahalanobis_lattice(decay::Number, Ks::AbstractVector{<:Integer},
         Rh[:, i] .= rhat
     end
 
-    return G, Rh, fill(nothing, length(Ks))
-end
-function mahalanobis_lattice(decay::Number, Ks::AbstractVector{<:Integer},
-                             xf::AbstractRange, hac_lags::Union{Integer, VecNum})
-    ef = exp.(xf)
-    G = Matrix{eltype(ef)}(undef, length(ef), length(Ks))
-    Rh = similar(G)
-    g = Vector{eltype(ef)}(undef, maximum(Ks))
-    r = similar(g)
-    for p in eachindex(ef)
-        hac_log_det_path!(g, r, ef[p], decay, hac_lags)
-        for i in eachindex(Ks)
-            G[p, i] = g[Ks[i]]
-            Rh[p, i] = r[Ks[i]]
-        end
-    end
-    peaks = map(i -> hac_log_det_peak(view(G, :, i), view(Rh, :, i), xf, decay, Ks[i],
-                                      hac_lags), eachindex(Ks))
-
-    return G, Rh, peaks
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Holds the cut of the Laplace transform of one count of a HAC estimate, and the true ``g`` that
-the last transform reads below it.
-
-This type is an implementation detail and is not intended for direct use.
-[`mahalanobis_cut!`](@ref) makes it, and [`mahalanobis_transform`](@ref) dispatches on it.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Related
-
-  - [`mahalanobis_cut!`](@ref)
-  - [`mahalanobis_transform`](@ref)
-"""
-@concrete struct MahalanobisCut
-    """
-    `sstar`: The cut ``s^{*}`` of the transform, after the normalisation.
-    """
-    sstar
-    """
-    `gt`: The true ``g`` on the lattice up to ``\\sigma^{*}``, with ``g(\\sigma^{*})`` past it. A point that the lattice marks dead takes ``g(\\sigma^{*})`` too. The lattice can mark a point dead by round-off where the exact slope of [`hac_log_det_peak`](@ref) is still positive, and the peak then falls on that point.
-    """
-    gt
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Continues the lattice of one count past the peak of its saturated count, and returns the cut and
-the lattice that the last transform reads.
-
-A Laplace transform of a positive variable is log-convex, so ``\\rho_{0}`` falls and stays
-positive. With negative eigenvalues ``\\rho_{0}`` falls to zero at the cut ``\\sigma^{*}`` and to
-``-\\infty`` at the first zero of the determinant, so no continuation from ``\\sigma^{*}`` is the
-transform of a law, and the level recursion is not stable on one. The saturated count
-``\\sigma \\rho_{0}(\\sigma)`` counts the weights with ``\\sigma \\mu \\gg 1``: it rises to ``K`` for a
-positive spectrum, and the negative eigenvalues pull it down before ``\\sigma^{*}``. Past its
-maximum ``N_{m}`` at ``\\sigma_{m}`` the lattice takes ``\\rho_{0} = N_{m} / \\sigma``, the transform of
-``N_{m}`` saturated weights. The value and the slope of the count agree at ``\\sigma_{m}``, so the
-join is smooth, ``\\rho_{0}`` falls and stays positive, and the recursion runs on the whole grid, as
-it does on the plain weights. The last transform reads the true ``g`` up to ``\\sigma^{*}``, so the
-factor stays exact at one asset. A hard cut, where the transform is zero past ``\\sigma^{*}``, puts
-a pole ``k / (s^{*} - s)`` into the level ``k``, and a continuation from ``\\sigma^{*}`` makes
-``\\rho_{0}`` rise: the grid holds neither, and both give factors that are not finite near the
-gate.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-N_{m} &= \\max_{\\sigma \\leq \\sigma^{*}} \\sigma \\rho_{0}(\\sigma)\\,, \\qquad g(\\sigma) = g(\\sigma_{m}) + N_{m} \\ln\\frac{\\sigma}{\\sigma_{m}}\\,, \\qquad \\rho_{0}(\\sigma) = \\frac{N_{m}}{\\sigma}\\,, \\qquad \\sigma > \\sigma_{m}\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``\\sigma``: Point of the lattice, before the normalisation.
-  - ``\\sigma_{m}``: The point of the lattice where the saturated count is largest.
-  - ``\\sigma^{*}``: The peak of [`hac_log_det_peak`](@ref), and ``s^{*} = \\sigma^{*} / \\tilde{c}``.
-
-# Arguments
-
-  - `gh::VecNum`: ``g`` on the lattice (mutated past ``\\sigma_{m}``).
-  - `rh::VecNum`: ``\\rho_{0}`` on the lattice (mutated past ``\\sigma_{m}``).
-  - `xf::AbstractRange`: Lattice of ``\\ln \\sigma``.
-  - `ct::Number`: The normalisation ``\\tilde{c}`` of the lattice.
-  - `peak::Option{<:Tuple{Number, Number}}`: The peak of [`hac_log_det_peak`](@ref), or
-    `nothing`.
-
-# Returns
-
-  - `cut::Option{<:MahalanobisCut}`: `nothing` where `peak` is `nothing`, else the cut.
-
-# Related
-
-  - [`MahalanobisCut`](@ref)
-  - [`mahalanobis_level_bias`](@ref)
-  - [`hac_log_det_peak`](@ref)
-  - [`mahalanobis_transform`](@ref)
-"""
-function mahalanobis_cut!(::VecNum, ::VecNum, ::AbstractRange, ::Number, ::Nothing)
-    return nothing
-end
-function mahalanobis_cut!(gh::VecNum, rh::VecNum, xf::AbstractRange, ct::Number,
-                          peak::Tuple)
-    sigma, gs = peak
-    # Where the exact slope is still positive at the first point that the lattice marks dead, the
-    # peak falls on that point, so the true g stops at the last point that is not dead.
-    p = min(searchsortedlast(xf, log(sigma)), findlast(isfinite, gh))
-    gt = copy(gh)
-    gt[(p + 1):end] .= gs
-    pm = argmax(q -> exp(xf[q]) * real(rh[q]), firstindex(xf):p)
-    nm = exp(xf[pm]) * rh[pm]
-    for q in (pm + 1):lastindex(xf)
-        gh[q] = gh[pm] + nm * (xf[q] - xf[pm])
-        rh[q] = nm / exp(xf[q])
-    end
-
-    return MahalanobisCut(sigma / ct, gt)
+    return G, Rh
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -696,60 +541,30 @@ function mahalanobis_pair_differences!(dg::MatNum, dr::MatNum, grid::Mahalanobis
     return dg, dr
 end
 """
-    mahalanobis_transform(grid::MahalanobisBiasGrid, ::Nothing, gh::VecNum, e::VecNum,
-                          m::Integer)
-    mahalanobis_transform(grid::MahalanobisBiasGrid, cut::MahalanobisCut, gh::VecNum,
-                          e::VecNum, m::Integer)
+$(DocStringExtensions.TYPEDSIGNATURES)
 
 Evaluates the Laplace transform ``e^{-D_{n-1}(s) / 2}`` of the last level on the output grid of
 [`mahalanobis_bias_grid`](@ref).
 
-The cut of the count selects the grid. Without a cut the grid is the output grid. With one, the
-grid moves by less than half a step so that one point falls on ``s^{*}``. That point takes the
-weight one half of a closed trapezoid, and every point past it takes zero, so the cut adds no
-error of the first order in the step. Below the cut the transform reads the true ``g`` of the
-cut, not the continuation that the recursion read.
-
 # Arguments
 
   - `grid::MahalanobisBiasGrid`: Grids of [`mahalanobis_bias_grid`](@ref).
-  - `cut::Option{<:MahalanobisCut}`: The cut of the count, from [`mahalanobis_cut!`](@ref), or
-    `nothing`.
-  - `gh::VecNum`: ``g`` on the lattice, which the transform reads without a cut.
+  - `gh::VecNum`: ``g`` on the lattice.
   - `e::VecNum`: Integral of the removed part, from [`mahalanobis_q_integral!`](@ref).
   - `m::Integer`: Shift of the lattice.
 
 # Returns
 
-  - `(so, L)::Tuple{VecNum, VecNum}`: The grid and the transform on it.
+  - `L::VecNum`: The transform on the output grid.
 
 # Related
 
-  - [`MahalanobisCut`](@ref)
   - [`mahalanobis_level_bias`](@ref)
   - [`regime_bias_factor`](@ref)
 """
-function mahalanobis_transform(grid::MahalanobisBiasGrid, ::Nothing, gh::VecNum, e::VecNum,
-                               m::Integer)
-    return grid.so,
-           [exp(-(stencil_dot(grid.fout[a], gh, m) - stencil_dot(grid.Qout[a], e)) / 2)
+function mahalanobis_transform(grid::MahalanobisBiasGrid, gh::VecNum, e::VecNum, m::Integer)
+    return [exp(-(stencil_dot(grid.fout[a], gh, m) - stencil_dot(grid.Qout[a], e)) / 2)
             for a in eachindex(grid.so)]
-end
-function mahalanobis_transform(grid::MahalanobisBiasGrid, cut::MahalanobisCut, gh::VecNum,
-                               e::VecNum, m::Integer)
-    xf = grid.xf
-    ls = log(cut.sstar)
-    k = clamp(round(Int, (ls - log(first(grid.so))) / grid.ho), 0, length(grid.so) - 1)
-    so = grid.so .* exp(ls - log(grid.so[k + 1]))
-    L = zeros(promote_type(eltype(so), eltype(gh), eltype(e)), length(so))
-    for a in 1:(k + 1)
-        st = lagrange_stencil(first(xf), step(xf), length(xf), log(so[a]))
-        L[a] = exp(-(stencil_dot(st, cut.gt, m) -
-                     stencil_dot(mahalanobis_integral_stencil(so[a], grid.geo), e)) / 2)
-    end
-    L[k + 1] /= 2
-
-    return so, L
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -819,11 +634,35 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Returns the nodes and weights of the 4-point Gauss-Legendre rule on ``[-1, 1]``, in the number
+type of `o`.
+
+# Arguments
+
+  - `o::Number`: One, in the number type of the rule.
+
+# Returns
+
+  - `rule::NTuple{4, <:Tuple{Number, Number}}`: The pair of node and weight of each point.
+
+# Related
+
+  - [`mahalanobis_q_integral!`](@ref)
+"""
+function gauss_legendre_rule(o::Number)
+    a = sqrt(3 * o / 7 - 2 * o / 7 * sqrt(6 * o / 5))
+    b = sqrt(3 * o / 7 + 2 * o / 7 * sqrt(6 * o / 5))
+    return ((-b, (18 - sqrt(30 * o)) / 36), (-a, (18 + sqrt(30 * o)) / 36),
+            (a, (18 + sqrt(30 * o)) / 36), (b, (18 - sqrt(30 * o)) / 36))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Fills the vector that the integral stencils of [`mahalanobis_bias_grid`](@ref) read, from the
 values of the removed part ``q``.
 
 The integral ``Q(s) = \\int_{0}^{s} q`` is the Chebyshev integral on the first five grid points,
-and then a 4-point Gauss–Legendre rule on each step of the grid, with ``q`` interpolated on the
+and then a 4-point Gauss-Legendre rule on each step of the grid, with ``q`` interpolated on the
 grid.
 
 # Arguments
@@ -928,45 +767,6 @@ function mahalanobis_bias_saturation(decay::Number, n::Integer)
     return max(ceil(Int, log(eps(one(decay))) / log(decay)), n + 4)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Returns the first count of observations that the Mahalanobis statistic scores, where the
-interpolation of [`mahalanobis_bias_nodes`](@ref) starts.
-
-Without a HAC adjustment that is `n + 4`. With one, [`regime_bias_open`](@ref) also asks that the
-effective count ``1 / \\operatorname{tr}(A^{2})`` pass `n + 1`, which the banded weight matrix
-reaches later: at 12 assets, a half-life of 10 and two lags, at 54 observations. The search stops
-at [`mahalanobis_bias_saturation`](@ref).
-
-# Arguments
-
-  - `decay::Number`: Decay of the weights.
-  - `n::Integer`: Count of assets that contribute to the statistic.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
-
-# Returns
-
-  - `K1::Int`: The count.
-
-# Related
-
-  - [`mahalanobis_bias_nodes`](@ref)
-  - [`regime_bias_open`](@ref)
-"""
-function mahalanobis_bias_start(::Number, n::Integer, ::Nothing)
-    return n + 4
-end
-function mahalanobis_bias_start(decay::Number, n::Integer, hac_lags::Union{Integer, VecNum})
-    K = n + 4
-    Ksat = mahalanobis_bias_saturation(decay, n)
-    while K < Ksat && !regime_bias_open(ExactDebias(), n, decay, K, hac_lags)
-        K += 1
-    end
-
-    return K
-end
-"""
 $(DocStringExtensions.TYPEDEF)
 
 Holds the nodes of the interpolation of the Mahalanobis bias factor over the count of
@@ -999,14 +799,6 @@ $(DocStringExtensions.FIELDS)
     `ratio`: The ratio of the factor to the factor of [`inverse_wishart_bias`](@ref) at each node.
     """
     ratio
-    """
-    `exact`: The factor at each count from `start` that the interpolation does not serve, empty without HAC.
-    """
-    exact
-    """
-    `start`: The first count of the interpolation, from [`mahalanobis_bias_start`](@ref).
-    """
-    start
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1021,23 +813,11 @@ count where ``\\lambda^{K}`` falls below the machine epsilon. Sixteen Chebyshev�
 half-lives from 2 to 250 and from 5 to 30 assets. The nodes cost about 0.3 s at 12 assets and
 0.65 s at 30 assets, once for each count of assets that a fit meets.
 
-With a HAC adjustment the first count, [`mahalanobis_bias_start`](@ref), is where the gate opens,
-and there the factor is steep: a HAC estimate has about half the effective observations of a plain
-one. The ratio to the law of the plain fixed point, whose pole at ``K = n + 1`` is the pole of the
-factor, then varies too fast near the gate for a polynomial in ``\\lambda^{K}`` at a long
-half-life: sixteen points left ``7 \\times 10^{-3}`` at a half-life of 250. So the first 32
-counts take the factor of the recursion itself, and sixteen points interpolate the rest. Over one to
-five lags and 2 to 12 assets that is within ``10^{-9}`` at half-lives of 5, 10 and 40, and within
-``5 \\times 10^{-6}`` at a half-life of 250. The nodes cost 0.3 s to 1.5 s at half-lives up to 40,
-and up to 3.7 s at a half-life of 250, five lags and 12 assets.
-
 # Arguments
 
   - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `decay::Number`: Decay of the weights.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
   - `centring::AbstractCentring`: The centring of the estimator, [`PreCentred`](@ref) by default.
   - `debias::Option{<:AbstractRegimeDebias}`: The debias rule, [`ExactDebias`](@ref) by default.
   - `recursion::AbstractLevelRecursion`: The rule of the level recursion,
@@ -1046,44 +826,38 @@ and up to 3.7 s at a half-life of 250, five lags and 12 assets.
 
 # Returns
 
-  - `nodes::MahalanobisBiasNodes`: The nodes, their weights and ratios, the exact factors and the
-    first count.
+  - `nodes::MahalanobisBiasNodes`: The nodes, their weights and ratios.
 
 # Related
 
   - [`MahalanobisBiasNodes`](@ref)
   - [`mahalanobis_regime_bias!`](@ref)
   - [`mahalanobis_level_bias`](@ref)
-  - [`mahalanobis_bias_start`](@ref)
   - [`inverse_wishart_bias`](@ref)
 """
 function mahalanobis_bias_nodes(method::RegimeAdjustedMethod, decay::Number, n::Integer,
-                                hac_lags::Option{<:Union{Integer, VecNum}} = nothing,
                                 centring::AbstractCentring = PreCentred(),
                                 debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
                                 recursion::AbstractLevelRecursion = MeanLevelRecursion())
-    start = mahalanobis_bias_start(decay, n, hac_lags)
-    Ksat = max(mahalanobis_bias_saturation(decay, n), start)
-    K1 = min(start + (isnothing(hac_lags) ? 0 : 32), Ksat)
-    Ks = unique([if t <= decay^(Ksat - K1)
+    start = n + 4
+    Ksat = mahalanobis_bias_saturation(decay, n)
+    Ks = unique([if t <= decay^(Ksat - start)
                      Ksat
                  else
-                     clamp(round(Int, K1 + log(t) / log(decay)), K1, Ksat)
+                     clamp(round(Int, start + log(t) / log(decay)), start, Ksat)
                  end
                  for t in (1 .- cos.(pi .* (0:15) ./ 15 .* one(decay))) ./ 2])
-    Kall = vcat(Ks, start:(K1 - 1))
-    f = mahalanobis_level_bias(method, decay, Kall, n, hac_lags, centring, debias)
-    ratio = mahalanobis_recursion_ratio(recursion, method, decay, Kall, n, hac_lags, start,
-                                        Ksat)
-    if !isnothing(ratio)
-        f = f .* ratio
+    f = mahalanobis_level_bias(method, decay, Ks, n, centring, debias)
+    level = mahalanobis_recursion_ratio(recursion, method, decay, Ks, n, start, Ksat)
+    if !isnothing(level)
+        f = f .* level
     end
     sigma = decay .^ (Ks .- (n + 4))
-    ratio = view(f, eachindex(Ks)) ./
+    ratio = f ./
             [inverse_wishart_bias(method, mahalanobis_bias(decay, K, n), n) for K in Ks]
     bw = [inv(prod(sigma[a] - sigma[b] for b in eachindex(sigma) if b != a;
                    init = one(decay))) for a in eachindex(sigma)]
-    return MahalanobisBiasNodes(sigma, bw, ratio, f[(length(Ks) + 1):end], start)
+    return MahalanobisBiasNodes(sigma, bw, ratio)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1098,8 +872,6 @@ interpolation the first time the state meets a count of assets.
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Count of observations in the estimate, that [`regime_bias_open`](@ref) scores.
   - `n::Integer`: Count of assets that contribute to the statistic.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
   - `centring::AbstractCentring`: The centring of the estimator, [`PreCentred`](@ref) by default.
   - `debias::Option{<:AbstractRegimeDebias}`: The debias rule, [`ExactDebias`](@ref) by default.
   - `recursion::AbstractLevelRecursion`: The rule of the level recursion,
@@ -1107,8 +879,7 @@ interpolation the first time the state meets a count of assets.
 
 # Returns
 
-  - `factor::Number`: The factor of the recursion where the nodes hold it. Else
-    [`inverse_wishart_bias`](@ref) at `K`, times the interpolated ratio. A count past
+  - `factor::Number`: [`inverse_wishart_bias`](@ref) at `K`, times the interpolated ratio. A count past
     [`mahalanobis_bias_saturation`](@ref) reads the saturation count.
 
 # Related
@@ -1119,16 +890,11 @@ interpolation the first time the state meets a count of assets.
 """
 function mahalanobis_regime_bias!(store::AbstractDict, method::RegimeAdjustedMethod,
                                   decay::Number, K::Integer, n::Integer,
-                                  hac_lags::Option{<:Union{Integer, VecNum}} = nothing,
                                   centring::AbstractCentring = PreCentred(),
                                   debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
                                   recursion::AbstractLevelRecursion = MeanLevelRecursion())
-    nodes = get!(() -> mahalanobis_bias_nodes(method, decay, n, hac_lags, centring, debias,
-                                              recursion), store, n)
-    i = K - nodes.start + 1
-    if i in eachindex(nodes.exact)
-        return nodes.exact[i]
-    end
+    nodes = get!(() -> mahalanobis_bias_nodes(method, decay, n, centring, debias, recursion),
+                 store, n)
     K = min(K, mahalanobis_bias_saturation(decay, n))
     x = decay^(K - n - 4)
     a = findfirst(==(x), nodes.sigma)
@@ -1163,34 +929,6 @@ direction.
 """
 function regime_bias_store(::RegimeAdjustedTarget, ::Number, ::Type{T}) where {T}
     return T[]
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Holds the store of the bias factors of the diagonal target in a partial-fit state.
-
-This type is an implementation detail and is not intended for direct use.
-[`regime_bias_store`](@ref) makes it empty, and the fold fills its tables.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Related
-
-  - [`regime_bias_store`](@ref)
-  - [`RegimeTermMoments`](@ref)
-  - [`correlation_hac_lags!`](@ref)
-"""
-@concrete struct DiagonalBiasStore
-    """
-    `moments`: The moments of one term of [`RegimeTermMoments`](@ref), a triple for each count of observations.
-    """
-    moments
-    """
-    `kernel`: The HAC kernel of the correlation of [`correlation_hac_lags!`](@ref), which only the separate path under HAC fills.
-    """
-    kernel
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1230,7 +968,7 @@ Holds the store of the Mahalanobis bias factor in a partial-fit state.
 
 This type is an implementation detail and is not intended for direct use.
 [`regime_bias_store`](@ref) makes it empty, [`mahalanobis_regime_bias!`](@ref) fills its nodes,
-and [`variance_noise_bias!`](@ref) and [`correlation_hac_lags!`](@ref) fill its tables.
+and [`variance_noise_bias!`](@ref) fills its tables.
 
 # Fields
 
@@ -1241,7 +979,6 @@ $(DocStringExtensions.FIELDS)
   - [`regime_bias_store`](@ref)
   - [`MahalanobisBiasNodes`](@ref)
   - [`variance_noise_bias!`](@ref)
-  - [`correlation_hac_lags!`](@ref)
 """
 @concrete struct MahalanobisBiasStore
     """
@@ -1256,39 +993,31 @@ $(DocStringExtensions.FIELDS)
     `spread`: The table of the spread of [`variance_noise_bias!`](@ref), which only the separate path fills.
     """
     spread
-    """
-    `kernel`: The HAC kernel of the correlation of [`correlation_hac_lags!`](@ref), which only the separate path under HAC fills.
-    """
-    kernel
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Makes the empty store of the diagonal target: the moments of one term of
-[`RegimeTermMoments`](@ref), a triple for each count of observations, and the HAC kernel of its
-correlation.
+Makes the empty table of the diagonal target: the moments of one term of
+[`RegimeTermMoments`](@ref), a triple for each count of observations.
 
 # Arguments
 
   - `::DiagonalTarget`: Diagonal regime-adjustment target.
-  - `decay::Number`: Decay of the weights, whose type is the type of the kernel.
+  - `::Number`: Ignored decay.
   - `::Type{T}`: Element type of the state.
 
 # Returns
 
-  - `bias::DiagonalBiasStore`: The empty store: `moments` is an empty vector of `NTuple{3, T}`,
-    and `kernel` an empty vector of the type of `decay`.
+  - `bias::Vector{NTuple{3, T}}`: An empty vector.
 
 # Related
 
-  - [`DiagonalBiasStore`](@ref)
   - [`regime_bias_state`](@ref)
   - [`RegimeTermMoments`](@ref)
-  - [`correlation_hac_lags!`](@ref)
   - [`diagonal_law_correlation`](@ref)
 """
-function regime_bias_store(::DiagonalTarget, decay::Number, ::Type{T}) where {T}
-    return DiagonalBiasStore(NTuple{3, T}[], typeof(decay)[])
+function regime_bias_store(::DiagonalTarget, ::Number, ::Type{T}) where {T}
+    return NTuple{3, T}[]
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1320,8 +1049,7 @@ end
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Makes the empty store of the Mahalanobis bias factor: its interpolation nodes, keyed by the count
-of assets, the two tables of the variance factor of the separate correlation path, and the HAC
-kernel of its correlation.
+of assets, and the two tables of the variance factor of the separate correlation path.
 
 # Arguments
 
@@ -1332,20 +1060,19 @@ kernel of its correlation.
 # Returns
 
   - `bias::MahalanobisBiasStore`: The empty store: `nodes` is an empty dictionary from a count
-    of assets to a [`MahalanobisBiasNodes`](@ref), and `kappa`, `spread` and `kernel` are empty
-    vectors of the type of `decay`.
+    of assets to a [`MahalanobisBiasNodes`](@ref), and `kappa` and `spread` are empty vectors
+    of the type of `decay`.
 
 # Related
 
   - [`MahalanobisBiasStore`](@ref)
   - [`mahalanobis_regime_bias!`](@ref)
   - [`variance_noise_bias!`](@ref)
-  - [`correlation_hac_lags!`](@ref)
 """
 function regime_bias_store(::MahalanobisTarget, decay::Number, ::Type)
     D = Vector{typeof(decay)}
-    return MahalanobisBiasStore(Dict{Int, MahalanobisBiasNodes{D, D, D, D, Int}}(),
-                                typeof(decay)[], typeof(decay)[], typeof(decay)[])
+    return MahalanobisBiasStore(Dict{Int, MahalanobisBiasNodes{D, D, D}}(), typeof(decay)[],
+                                typeof(decay)[])
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1360,8 +1087,7 @@ of [`mahalanobis_regime_bias!`](@ref) at `cor_decay` is the bias of an estimate 
 carries the noise of `cor_decay`. At ``R = I`` the statistic is
 ``\\sum_{i} (\\hat{R}^{-1})_{ii} / \\hat{V}_{i}``, and at equal weights ``\\hat{R}`` is independent of
 the variances, so the diagonal enters the mean through ``\\mathbb{E}[1/Q]`` alone: ``\\kappa`` is the
-ratio of that moment at the two decays, from the exact tables of [`regime_bias_table`](@ref), plain
-or HAC.
+ratio of that moment at the two decays, from the exact tables of [`regime_bias_table`](@ref).
 
 The noisier variance also spreads the statistic, which lowers the root and the log that
 `FirstMomentRegimeAdjusted` and `LogRegimeAdjusted` read. The spread is the sum over the assets of
@@ -1391,28 +1117,17 @@ Where:
   - ``n``: Count of assets that contribute to the statistic.
 
 At 12 assets, a half-life of 10 and a correlation half-life of 20, ``\\kappa = 1.0347``, and the
-power of the ratio is 0.9981 for `FirstMomentRegimeAdjusted` and 0.9963 for `LogRegimeAdjusted`;
-at two HAC lags, where the tables at `cor_decay` read the kernel of
-[`correlation_hac_lags!`](@ref), 1.0762, 0.9960 and 0.9921. Against the true factor of the
+power of the ratio is 0.9981 for `FirstMomentRegimeAdjusted` and 0.9963 for `LogRegimeAdjusted`.
+Against the true factor of the
 separate path, measured
 in the steady state over 64 seeds, the three methods then read 1.0018, 1.0018 and 1.0017 at
 ``R = I``, where the spread had put them at 1.0018, 0.9999 and 0.9980. At 4 assets and half-lives
 of 5 and 40 the power leaves 0.02 % and 0.06 % of a gap of 1.5 % and 3.0 %. It holds the noise of
 the variances with the correlation fixed. The noise of ``\\hat{R}`` amplifies the spread, the data
 that the two estimates share reduces it, and the rule that divides each correlation row by a
-volatility moves it. Without HAC the three cancel at ``R = I``. The spread grows with the
+volatility moves it. The three cancel at ``R = I``. The spread grows with the
 correlation of the assets, which the power does not read: at an equicorrelation of 0.8 it carries
 42 % of it, so the methods read 0.9969, 0.9943 and 0.9917.
-
-Under HAC each row divides by the volatility before its update, which damps the lagged terms of
-the row, and the tables at `cor_decay` read the kernel of [`hac_row_kernel`](@ref) that holds the
-damping. At two lags the methods then read 1.0076, 1.0078 and 1.0077 at ``R = I``, and 1.0049,
-0.9993 and 0.9931 at an equicorrelation of 0.8. Over 4 to 24 assets, half-lives of 5 to 20,
-correlation half-lives of 20 and 40 and one to four lags the mean reads 0.2 % to 2.2 % high at
-``R = I``, where the Bartlett kernel read 0.8 % to 9.5 % low, and −2.6 % to +3.4 % over every
-correlation of the same grid; the rest grows with the count of assets and of lags. Where each row divides by the volatility after its update
-(`hac_vol_before = VolatilityAfterUpdate()`), the tables keep the Bartlett kernel, and the mean reads 1.1 % to
-3.0 % high at two lags.
 
 The factor does not read the correlation of the assets. With ``h_{i} = \\sqrt{Q_{ii} / \\hat{V}_{i}}``
 the statistic splits exactly as
@@ -1421,8 +1136,8 @@ Where the correlation rows are not standardised, the mean of the first sum does 
 The standardisation moves both sums with ``R``, by amounts that nearly cancel: at an
 equicorrelation of 0.8 the first falls by 1.66 % and the second rises by 1.17 %. The coupling of the
 noise of ``Q^{-1}`` with the noise of ``h`` carries most of each change, and no expansion in the
-noise of the variances holds it to the accuracy that the small difference needs. Without HAC the
-three methods read 0.9897 to 1.0018 of the truth over equicorrelations from 0 to 0.9 and a
+noise of the variances holds it to the accuracy that the small difference needs. The three
+methods read 0.9897 to 1.0018 of the truth over equicorrelations from 0 to 0.9 and a
 three-factor model, which reads 0.9947 for the mean.
 
 # Arguments
@@ -1442,7 +1157,6 @@ three-factor model, which reads 0.9947 for the mean.
   - [`regime_bias_store`](@ref)
   - [`regime_bias_table`](@ref)
   - [`mahalanobis_regime_bias!`](@ref)
-  - [`correlation_hac_lags!`](@ref)
   - [`regime_target_statistic`](@ref)
 """
 function variance_noise_bias!(store::MahalanobisBiasStore,
@@ -1455,14 +1169,9 @@ function variance_noise_bias!(store::MahalanobisBiasStore,
     Ksat = ceil(Int, log(eps(eltype(kappa))) / log(max(ce.decay, ce.cor_decay)))
     if K > length(kappa) && length(kappa) < Ksat
         len = min(max(2 * K, 64), Ksat)
-        hacs = (ce.hac_lags, correlation_hac_lags!(store, ce))
-        (tv, mv), (tc, mc) = map((ce.decay, ce.cor_decay), hacs) do decay, hac
+        (tv, mv), (tc, mc) = map((ce.decay, ce.cor_decay)) do decay
             map((RootMeanSquaredAdjusted(), ce.regime_method)) do method
-                if isnothing(hac)
-                    regime_bias_table(method, decay, len)
-                else
-                    regime_bias_table(method, decay, len, hac)
-                end
+                return regime_bias_table(method, decay, len)
             end
         end
         resize!(kappa, len)

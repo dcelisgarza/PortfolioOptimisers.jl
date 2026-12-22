@@ -47,20 +47,17 @@ covariance of the two log-ratios of quadratic forms in one Gaussian direction, i
 through ``D``, ``\\rho`` and ``\\rho'`` at the two roots of a quadratic. The last transform reads
 ``e^{-D/2 + C/8}``.
 
-Against a Monte Carlo of 2 million draws of the law of the statistic, at half-lives of 2 to 40,
-no lag to two lags and two to 12 assets, the factors near the gate read within about two standard
+Against a Monte Carlo of 2 million draws of the law of the statistic, at half-lives of 2 to 40
+and two to 12 assets, the factors near the gate read within about two standard
 errors, where [`MeanLevelRecursion`](@ref) read 0.2 % to 1.3 % low: at 12 assets, a half-life of 5
 and 16 observations, −0.06 %, −0.01 % and +0.02 % against −0.43 %, −0.26 % and −0.12 %, each with a
-standard error of 0.03 % to 0.06 %. The rest is largest at two assets under HAC at the first count,
-−0.33 % for the root mean square against −1.2 %, where the law is furthest from a Gaussian.
+standard error of 0.03 % to 0.06 %.
 
 The closure costs 0.2 s to 0.7 s for each count at 5 to 12 assets, so
 [`mahalanobis_recursion_ratio`](@ref) runs it at eight counts and interpolates its ratio to the
 recursion. The nodes of one count of assets then cost 2 s to 5.4 s, where the recursion alone
 costs 0.3 s to 0.9 s. Under [`EstimatedCentring`](@ref) the factor takes the ratio of the
-pre-centred law. Against a Monte Carlo of a million draws of the statistic, that removes most of
-the gap of the root mean square and the log under HAC, but the first moment, which reads 0.1 % to
-0.2 % high under HAC at 8 and 12 assets, then reads 0.26 % to 0.40 % high. The two rules are under comparison on the forecasts of the
+pre-centred law. The two rules are under comparison on the forecasts of the
 estimator, and the closure may be removed if it does not pay its cost.
 
 !!! warning
@@ -87,15 +84,15 @@ GaussianLevelRecursion()
 """
 struct GaussianLevelRecursion <: AbstractLevelRecursion end
 """
-    mahalanobis_recursion_ratio(::MeanLevelRecursion, method, decay, Ks, n, hac_lags, start, Ksat)
-    mahalanobis_recursion_ratio(::GaussianLevelRecursion, method, decay, Ks, n, hac_lags, start, Ksat)
+    mahalanobis_recursion_ratio(::MeanLevelRecursion, method, decay, Ks, n, start, Ksat)
+    mahalanobis_recursion_ratio(::GaussianLevelRecursion, method, decay, Ks, n, start, Ksat)
 
 The ratio of the Mahalanobis bias factor of a level recursion to the factor of
 [`MeanLevelRecursion`](@ref), at each count of `Ks`.
 
 The ratio of [`GaussianLevelRecursion`](@ref) is smooth in ``\\lambda^{K}``, and it tends to a
-constant past the saturation: at five assets, a half-life of 10 and two lags it falls from
-1.0066 at the gate to 1.0008, and at 12 assets and a half-life of 5 from 1.0037 to 1.0015. Eight
+constant past the saturation: at 12 assets and a half-life of 5 it falls from 1.0037 at the gate
+to 1.0015. Eight
 Chebyshev–Lobatto points in ``\\lambda^{K - K_{0}}`` from the gate ``K_{0}`` to the saturation hold
 it, and a barycentric interpolant reads it at each count.
 
@@ -105,9 +102,7 @@ it, and a barycentric interpolant reads it at each count.
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
-  - `start::Integer`: The first count, [`mahalanobis_bias_start`](@ref).
+  - `start::Integer`: The first count that the statistic scores.
   - `Ksat::Integer`: The count of saturation, [`mahalanobis_bias_saturation`](@ref).
 
 # Returns
@@ -122,14 +117,13 @@ it, and a barycentric interpolant reads it at each count.
   - [`level_closure_factors`](@ref)
 """
 function mahalanobis_recursion_ratio(::MeanLevelRecursion, ::RegimeAdjustedMethod, ::Number,
-                                     ::AbstractVector{<:Integer}, ::Integer, ::Any,
-                                     ::Integer, ::Integer)
+                                     ::AbstractVector{<:Integer}, ::Integer, ::Integer,
+                                     ::Integer)
     return nothing
 end
 function mahalanobis_recursion_ratio(::GaussianLevelRecursion, method::RegimeAdjustedMethod,
                                      decay::Number, Ks::AbstractVector{<:Integer},
-                                     n::Integer, hac_lags::Option{<:Union{Integer, VecNum}},
-                                     start::Integer, Ksat::Integer)
+                                     n::Integer, start::Integer, Ksat::Integer)
     # The kernel of the closure is a difference of two near-equal terms, which a type narrower
     # than Float64 loses to round-off (#1827). The maintainer ruled that the closure runs in
     # Float64 at least, and the docstring of `GaussianLevelRecursion` states it.
@@ -142,8 +136,8 @@ function mahalanobis_recursion_ratio(::GaussianLevelRecursion, method::RegimeAdj
                      clamp(round(Int, start + log(t[i]) / log(lam)), start, Ksat)
                  end
                  for i in eachindex(t)])
-    closure = [level_closure_factors((method,), lam, K, n, hac_lags)[1] for K in Kr]
-    lr = log.(closure ./ mahalanobis_level_bias(method, lam, Kr, n, hac_lags))
+    closure = [level_closure_factors((method,), lam, K, n)[1] for K in Kr]
+    lr = log.(closure ./ mahalanobis_level_bias(method, lam, Kr, n))
     sigma = lam .^ (Kr .- start)
     bw = [inv(prod(sigma[a] - sigma[b] for b in eachindex(sigma) if b != a; init = o))
           for a in eachindex(sigma)]
@@ -772,7 +766,7 @@ end
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Evaluates the last transform of the closure, ``e^{-D/2 + \\operatorname{Var}[Q]/8}``, on the output
-grid, with the cut of [`mahalanobis_transform`](@ref) where the count has one.
+grid.
 
 # Arguments
 
@@ -782,35 +776,22 @@ grid, with the cut of [`mahalanobis_transform`](@ref) where the count has one.
 
 # Returns
 
-  - `(so, L)::Tuple{VecNum, VecNum}`: The grid and the transform on it.
+  - `L::VecNum`: The transform on the output grid.
 
 # Related
 
   - [`level_closure_factors`](@ref)
 """
 function level_closure_transform(ctx::NamedTuple, y::VecNum, Y::MatNum)
-    (; grid, gh, m, cut, NV) = ctx
-    so = grid.so
-    k = length(so) - 1
-    gt = gh
-    if !isnothing(cut)
-        ls = log(cut.sstar)
-        k = clamp(round(Int, (ls - log(first(so))) / grid.ho), 0, length(so) - 1)
-        so = so .* exp(ls - log(so[k + 1]))
-        gt = cut.gt
+    (; grid, gh, m, NV) = ctx
+    (; xf, so) = grid
+    e = view(y, (NV + 1):length(y))
+    return map(so) do s
+        st = lagrange_stencil(first(xf), step(xf), length(xf), log(s))
+        Qs = mahalanobis_integral_stencil(s, grid.geo)
+        return exp(-(stencil_dot(st, gh, m) - stencil_dot(Qs, e)) / 2 +
+                   level_closure_form(Y, NV + Qs[1], Qs[2]) / 8)
     end
-    xf = grid.xf
-    L = zeros(eltype(y), length(so))
-    for a in 1:(k + 1)
-        st = lagrange_stencil(first(xf), step(xf), length(xf), log(so[a]))
-        Qs = mahalanobis_integral_stencil(so[a], grid.geo)
-        L[a] = exp(-(stencil_dot(st, gt, m) - stencil_dot(Qs, view(y, (NV + 1):length(y)))) /
-                   2 + level_closure_form(Y, NV + Qs[1], Qs[2]) / 8)
-    end
-    if !isnothing(cut)
-        L[k + 1] /= 2
-    end
-    return so, L
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -821,8 +802,7 @@ of [`GaussianLevelRecursion`](@ref).
 # Algorithm
 
  1. Tabulate the lattice of the count with [`mahalanobis_lattice`](@ref), round the normalisation
-    to it, continue it past the cut with [`mahalanobis_cut!`](@ref), and fill the differences of
-    [`mahalanobis_pair_differences!`](@ref), as [`mahalanobis_level_bias`](@ref) does.
+    to it, and fill the differences of [`mahalanobis_pair_differences!`](@ref), as [`mahalanobis_level_bias`](@ref) does.
  2. Run ``n - 1`` levels of [`level_closure_step`](@ref) from a removed part of zero with no
     variance.
  3. Read each factor off [`level_closure_transform`](@ref) with [`regime_bias_factor`](@ref).
@@ -833,8 +813,6 @@ of [`GaussianLevelRecursion`](@ref).
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Count of observations.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
 
 # Returns
 
@@ -845,29 +823,27 @@ of [`GaussianLevelRecursion`](@ref).
   - [`GaussianLevelRecursion`](@ref)
   - [`mahalanobis_recursion_ratio`](@ref)
 """
-function level_closure_factors(methods::Tuple, decay::Number, K::Integer, n::Integer,
-                               hac_lags::Option{<:Union{Integer, VecNum}})
+function level_closure_factors(methods::Tuple, decay::Number, K::Integer, n::Integer)
     grid = mahalanobis_bias_grid(decay)
-    G, Rh, peaks = mahalanobis_lattice(decay, [K], grid.xf, hac_lags)
+    G, Rh = mahalanobis_lattice(decay, [K], grid.xf)
     c = (one(decay) - decay) / (one(decay) - decay^K)
     m = round(Int, log(c) / step(grid.xf))
     ct = exp(m * step(grid.xf))
     gh = G[:, 1]
     rh = Rh[:, 1]
-    cut = mahalanobis_cut!(gh, rh, grid.xf, ct, peaks[1])
     NN = length(grid.nodes)
     dg = zeros(eltype(G), NN, length(grid.su))
     dr = similar(dg)
     mahalanobis_pair_differences!(dg, dr, grid, gh, rh, (m, ct))
     (; By, NV) = level_closure_maps(grid)
-    ctx = (; grid, gh, rh, m, ct, cut, dg, dr, By, NV)
+    ctx = (; grid, gh, rh, m, ct, dg, dr, By, NV)
     nq = zeros(eltype(G), NN)
     Kq = zeros(eltype(G), NN, NN)
     for _ in 1:(n - 1)
         nq, Kq = level_closure_step(ctx, nq, Kq)
     end
-    so, L = level_closure_transform(ctx, ctx.By * nq, ctx.By * Kq * transpose(ctx.By))
-    return [regime_bias_factor(method, so, L, one(c), grid.ho) * ct / c
+    L = level_closure_transform(ctx, ctx.By * nq, ctx.By * Kq * transpose(ctx.By))
+    return [regime_bias_factor(method, grid.so, L, one(c), grid.ho) * ct / c
             for method in methods]
 end
 export MeanLevelRecursion, GaussianLevelRecursion

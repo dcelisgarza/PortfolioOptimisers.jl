@@ -532,15 +532,13 @@ end
         @test ExpWeightedCovariance(d162, 9, ctr, nothing, nothing, dn).min_obs == 9
         rv = RegimeAdjustedExpWeightedVariance(; decay = d5)
         rvd = RegimeAdjustedExpWeightedVariance(rv.decay, nothing, rv.hac_lags,
-                                                rv.hac_floor, rv.regime_method,
-                                                rv.regime_decay, nothing,
+                                                rv.regime_method, rv.regime_decay, nothing,
                                                 rv.regime_lohi_mult, rv.min_val,
                                                 rv.centring, rv.debias, rv.cache, dn)
         @test (rvd.min_obs, rvd.regime_min_obs) == (5, 2)
         rc = RegimeAdjustedExpWeightedCovariance(; decay = d5)
         rcd = RegimeAdjustedExpWeightedCovariance(rc.decay, rc.cor_decay, nothing,
-                                                  rc.hac_lags, rc.hac_floor,
-                                                  rc.hac_vol_before, rc.cor_vol,
+                                                  rc.hac_lags, rc.hac_vol, rc.cor_vol,
                                                   rc.regime_method, rc.regime_decay,
                                                   nothing, rc.regime_target,
                                                   rc.regime_lohi_mult, rc.min_val,
@@ -1225,10 +1223,9 @@ end
 
 @testset "The HAC variance is unbiased under the estimated location" begin
     # Under HAC each term adds the lagged products of the deviations, and a lagged product of
-    # two estimated deviations has a non-zero mean. The factor reads it, so the recursion is
-    # unbiased for returns independent in time, at one, two and five lags, with holidays. The
-    # test reads the raw state: the report floors a negative HAC variance at zero, which is the
-    # floor of `hac_floor = nothing` and adds a positive bias to a young estimate.
+    # two estimated deviations has a non-zero mean. The weight of the state reads it, so the
+    # report is unbiased for returns independent in time, at one, two and five lags, with
+    # holidays.
     rng = StableRNG(1509)
     μ, M, T = 0.3, 20_000, 30
     λ = 2.0^(-1 / 10)
@@ -1244,7 +1241,7 @@ end
         PortfolioOptimisers.regime_adjusted_variance_pass!(rv, X, 1, nothing, nothing
                                                            ) do t, c
             K = c.obs_count .- lag
-            raw[t, :] = ifelse.(K .>= 1, c.variance ./ (1 .- λ .^ K), NaN)
+            raw[t, :] = ifelse.(K .>= 1, PortfolioOptimisers.hac_moment(c.hac), NaN)
             return nothing
         end
         z = map(2:T) do t

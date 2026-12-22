@@ -464,37 +464,21 @@ abstract type AbstractZeroStartDebias <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the floor of a HAC term. The rule selects whether the estimator floors each HAC-adjusted product at zero before the product enters the variance recursion.
+Abstract supertype for the volatility that standardises the deviations of the separate correlation path under HAC.
 
-The two regime-adjusted estimators hold a floor rule, or `nothing` for no floor, in their `hac_floor` field: [`RegimeAdjustedExpWeightedVariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref). The rule acts only where `hac_lags` is not `nothing`. On the covariance estimator it acts only on the variance of the separate correlation path, because the covariance of one decay floors no term. This file declares the root with the other roots, because the estimators bind their field to it before the members load.
-
-# Interfaces
-
-A floor rule is a marker for dispatch, and it holds no data. A new rule needs a method of [`hac_floor!`](@ref).
-
-# Related
-
-  - [`PerTermHacFloor`](@ref)
-  - [`hac_floor!`](@ref)
-"""
-abstract type AbstractHacFloor <: AbstractAlgorithm end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Abstract supertype for the volatility that standardises a row of the separate correlation path under HAC. The rule selects whether the estimator divides the row by the volatility before or after the volatility updates on that row.
-
-[`RegimeAdjustedExpWeightedCovariance`](@ref) holds the rule in its `hac_vol_before` field. The rule acts only where `hac_lags` is not `nothing` and `cor_decay` differs from `decay`. This file declares the root with the other roots, because the estimator binds its field to it before the members load.
+[`RegimeAdjustedExpWeightedCovariance`](@ref) holds the rule in its `hac_vol` field. The rule acts only where `hac_lags` is not `nothing` and `cor_decay` differs from `decay`. This file declares the root with the other roots, because the estimator binds its field to it before the members load.
 
 # Interfaces
 
-A rule is a marker for dispatch, and it holds no data. A new rule needs a method of [`volatility_before_update`](@ref).
+A rule is a marker for dispatch, and it holds no data. A new rule needs a method of [`hac_standardised_row`](@ref).
 
 # Related
 
+  - [`OwnVolatility`](@ref)
   - [`VolatilityBeforeUpdate`](@ref)
-  - [`VolatilityAfterUpdate`](@ref)
+  - [`hac_standardised_row`](@ref)
 """
-abstract type AbstractHacVolatilityTiming <: AbstractAlgorithm end
+abstract type AbstractHacVolatility <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -651,7 +635,6 @@ julia> PortfolioOptimisers.unpriced_asset_mask(SilentDrop(), BitVector([1, 0, 1]
 abstract type AbstractUnpricedAssetAlgorithm <: AbstractAlgorithm end
 public AbstractPartialFitState, DynamicAbstractWeights, AbstractOptimisationEstimator,
        OptimisationEstimator, NonFiniteAllocationOptimisationEstimator, AbstractCentring,
-       AbstractRegimeDebias, AbstractZeroStartDebias, AbstractHacFloor,
-       AbstractHacVolatilityTiming, AbstractCorrelationVolatility,
-       AbstractIndefiniteBlockRule, AbstractLevelRecursion, AbstractHolidayPairRule,
-       AbstractUnpricedAssetAlgorithm
+       AbstractRegimeDebias, AbstractZeroStartDebias, AbstractHacVolatility,
+       AbstractCorrelationVolatility, AbstractIndefiniteBlockRule, AbstractLevelRecursion,
+       AbstractHolidayPairRule, AbstractUnpricedAssetAlgorithm
