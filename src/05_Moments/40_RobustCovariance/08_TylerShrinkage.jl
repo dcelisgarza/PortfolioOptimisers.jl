@@ -586,10 +586,10 @@ Returns the intensity of [`ConditionNumberIntensity`](@ref) with no fixed centre
 
 [`joint_fit_floor`](@ref) calls the function from [`tyler_fit`](@ref). When the fit is `nothing`, [`tyler_fit`](@ref) solves the joint location and the shape at the intensity. Each method but the one of [`BisectJointFit`](@ref) starts from the intensity at the pilot centre, the intensity of [`tyler_intensity`](@ref) with no fixed centre.
 
-  - [`ClimbJointFit`](@ref): with [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit, see [`bounded_fit`](@ref). It keeps the joint fit at its intensity, which [`joint_fit_intensity`](@ref) takes when it converged. The method returns the result of [`joint_fit_intensity`](@ref).
-  - [`FixPilotCentre`](@ref): returns the intensity at the pilot centre, and the joint fit when it converges there, see [`converged_joint_fit`](@ref). Otherwise, it returns the fit at the fixed pilot centre. That fit is the one that the search of [`joint_fit_floor`](@ref) keeps when it converged, or else the fit of [`tyler_fixed_point`](@ref). The method then logs one `@info`, because the location of the result is not the joint location. The other rules return the joint fit, and log nothing.
-  - [`BisectJointFit`](@ref): returns an intensity above the bound of the joint fit at which the joint fit meets `max_cond` and converges. It is the smallest such intensity when the test turns `true` once, see [`bisect_unit_interval`](@ref). It returns the joint fit there too. The search is the one of [`search_unit_interval`](@ref) from [`search_start`](@ref), as at the pilot centre. It reads the fits of [`bounded_joint_fit`](@ref), and keeps the fit at its intensity. With a negative bound, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound.
-  - `nothing`: returns the intensity at the pilot centre and the joint fit, when that fit converges there.
+  - [`ClimbJointFit`](@ref): with [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit, see [`bounded_fit`](@ref). It keeps the joint fit at its intensity, which [`joint_fit_intensity`](@ref) takes when it converged. The method returns the result of [`joint_fit_intensity`](@ref). When that intensity is larger than the one of the pilot centre, the method logs one `@info`, see [`log_climbed_intensity`](@ref).
+  - [`FixPilotCentre`](@ref): returns the intensity at the pilot centre, and the joint fit when it converges there, see [`converged_joint_fit`](@ref). Otherwise, it returns the fit at the fixed pilot centre. That fit is the one that the search of [`joint_fit_floor`](@ref) keeps when it converged, or else the fit of [`tyler_fixed_point`](@ref). The method then logs one `@info`, because the location of the result is not the joint location.
+  - [`BisectJointFit`](@ref): returns an intensity above the bound of the joint fit at which the joint fit meets `max_cond` and converges. It is the smallest such intensity when the test turns `true` once, see [`bisect_unit_interval`](@ref). It returns the joint fit there too. The search is the one of [`search_unit_interval`](@ref) from [`search_start`](@ref), as at the pilot centre. It reads the fits of [`bounded_joint_fit`](@ref), and keeps the fit at its intensity. With a negative bound, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound. The method logs nothing.
+  - `nothing`: returns the intensity at the pilot centre and the joint fit, when that fit converges there. The method logs nothing.
 
 # Arguments
 
@@ -621,15 +621,16 @@ function joint_rule_fit(::ClimbJointFit, cn::ConditionNumberIntensity,
                         alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
                         w::Option{<:StatsBase.AbstractWeights}, counts::TylerCounts)
     rho = tyler_intensity(cn, alg, W, w, nothing, counts)
-    return joint_fit_intensity(cn, alg, W, w, rho, counts)
+    return log_climbed_intensity(rho, joint_fit_intensity(cn, alg, W, w, rho, counts))
 end
 function joint_rule_fit(::ClimbJointFit, cn::ConditionNumberIntensity,
                         alg::PenalisedShrinkage, W::MatNum,
                         w::Option{<:StatsBase.AbstractWeights}, counts::TylerCounts)
-    rho = tyler_intensity(cn, alg, W, w, nothing, counts)
+    pilot = tyler_intensity(cn, alg, W, w, nothing, counts)
     lo = tyler_intensity_bound(W, observation_weight_vector(W, w), nothing)
-    if rho > lo
-        return joint_fit_intensity(cn, alg, W, w, rho, counts)
+    if pilot > lo
+        return log_climbed_intensity(pilot,
+                                     joint_fit_intensity(cn, alg, W, w, pilot, counts))
     end
     step(r) = bounded_fit(cn, alg, W, w, nothing, r, counts.iters)
     rho, fit = bisect_unit_interval(step, lo, counts.n_steps)
@@ -639,7 +640,8 @@ function joint_rule_fit(::ClimbJointFit, cn::ConditionNumberIntensity,
     else
         converged_fit(fit)
     end
-    return joint_fit_intensity(cn, alg, W, w, rho, counts, kept)
+    return log_climbed_intensity(pilot,
+                                 joint_fit_intensity(cn, alg, W, w, rho, counts, kept))
 end
 function joint_rule_fit(::FixPilotCentre, cn::ConditionNumberIntensity,
                         alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
@@ -909,6 +911,35 @@ The search raises it when the fit converges and meets `max_cond` at no intensity
   - [`joint_rule_fit`](@ref)
 """
 const JOINT_SEARCH_FAILURE = "`ConditionNumberIntensity` finds no intensity below one at which the Tyler fit with the joint location converges and meets `max_cond`. The location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, use `joint_fit = FixPilotCentre()`, or use a larger `max_cond` or a longer window. A small `iters` of `TylerCovariance`, or a small `n_steps` of `TylerShrinkage`, can give it too"
+"""
+    log_climbed_intensity(pilot::Number, res::Tuple) -> Tuple
+
+Logs one `@info` when [`ClimbJointFit`](@ref) raises the intensity, and returns `res`.
+
+The intensity of `res` is larger than `pilot` only when the Tyler fit with the joint location does not exist or does not converge at `pilot`. The message names both intensities and the rule. [`log_limit`](@ref) limits the message. When the two intensities are equal, the function logs nothing.
+
+# Arguments
+
+  - `pilot`: The intensity at the pilot centre.
+  - `res`: The intensity of the fit, and the fit at that intensity, see [`joint_fit_intensity`](@ref).
+
+# Returns
+
+  - `res::Tuple`: The argument `res`.
+
+# Related
+
+  - [`joint_rule_fit`](@ref)
+  - [`ClimbJointFit`](@ref)
+"""
+function log_climbed_intensity(pilot::Number, res::Tuple)
+    rho = first(res)
+    if rho > pilot
+        @info("The Tyler fit with the joint location does not exist or does not converge at the intensity $pilot that `ConditionNumberIntensity` finds at the pilot centre. The rule `ClimbJointFit` of `joint_fit` gives the intensity $rho.",
+              maxlog = log_limit(:info), _id = @log_id())
+    end
+    return res
+end
 """
     converged_joint_fit(alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
                         w::Option{<:StatsBase.AbstractWeights}, rho::Number, iters::Integer)

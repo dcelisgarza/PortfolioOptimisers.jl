@@ -131,7 +131,7 @@ function scenario_fill_msg(labels::FactorFillLabels, X::MatNum,
     return "the factor prior of a CrossSectionalFactorPrior estimated a factor from the observations it had, and the factor returns still carry the gap. The factors $(repr(unique(nf[last.(filled)]))) carry a non-finite return at $(length(filled)) (observation, factor) pair(s), the first at observation $(first(filled)[1]).$(cause) The worst factor is $(repr(nf[wi])), $(worst) of whose own observations are invented, measured $(against); the whole matrix is $(frac) invented, which is context and trips nothing. Those entries are filled with zero, and the scenarios of every asset that loads on the factor at the latest observation read that zero, so a scenario-based measure reads no move of the factor over the filled rows. `mu` and `sigma` are untouched, because the factor prior computed them from the rows it saw. Pass `ufmask = UnmaskedUnfittedReturn()` to read the stated returns as observations of the factor, accept a share of a factor in silence with the `fill_limit` of the factor prior `pe`, pass `strict = true` to refuse any fill, or fit over a window on which every factor has data."
 end
 """
-    prior_row_count(pr::Union{<:AbstractPriorResult, <:FactorPriorMoments}) -> Real
+    prior_row_count(pr::Union{AbstractPriorResult, FactorPriorMoments}) -> Real
 
 Return the number of rows of `pr.X`, in the numeric type that every count of the result takes.
 
@@ -152,7 +152,7 @@ The constructor of [`LowOrderPrior`](@ref) converts each count of `eoc` to the e
   - [`LowOrderPrior`](@ref)
   - [`FactorPriorMoments`](@ref)
 """
-function prior_row_count(pr::Union{<:AbstractPriorResult, <:FactorPriorMoments})
+function prior_row_count(pr::Union{AbstractPriorResult, FactorPriorMoments})
     T = size(pr.X, 1)
     return convert(promote_type(eltype(pr.mu), eltype(pr.sigma), typeof(T)), T)
 end

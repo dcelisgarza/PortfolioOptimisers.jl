@@ -1233,13 +1233,19 @@ end
         # FixPilotCentre keeps the intensity of the pilot centre. Where the joint fit fails
         # there, the estimate is the fit at the fixed pilot centre, the coordinatewise
         # median, which `me = MedianExpectedReturns()` gives too. The fit logs that the rule
-        # acted (#2890). The default raises the intensity of its joint fit, and logs nothing.
+        # acted (#2890). The default raises the intensity of its joint fit, and logs that with
+        # the intensity at the pilot centre and its own.
         for (X, alg, w) in failing
             res = @test_logs (:info, r"`FixPilotCentre` of `joint_fit`") StatsAPI.fit(tyler(alg,
                                                                                             FixPilotCentre();
                                                                                             w),
                                                                                       X)
-            @test_logs StatsAPI.fit(tyler(alg, ClimbJointFit(); w), X)
+            raising = tyler(alg, ClimbJointFit(); w)
+            climbed = @test_logs (:info, r"`ClimbJointFit` of `joint_fit`") StatsAPI.fit(raising,
+                                                                                         X)
+            notice = Regex("at the intensity $(pilot(X, alg, w)) .*gives the intensity " *
+                           "$(climbed.intensity)\\.")
+            @test_logs (:info, notice) StatsAPI.fit(raising, X)
             fixed = StatsAPI.fit(tyler(alg, ClimbJointFit(); w,
                                        me = MedianExpectedReturns(; w)), X)
             @test res.intensity == pilot(X, alg, w) == fixed.intensity
@@ -1250,12 +1256,26 @@ end
                                  [median(x, w) for x in eachcol(X)]
                              end)
             @test res.sigma ≈ fixed.sigma
-            @test res.intensity < StatsAPI.fit(tyler(alg, ClimbJointFit(); w), X).intensity
+            @test res.intensity < climbed.intensity
+        end
+        # The failing windows hold both methods of `ClimbJointFit`, and `PenalisedShrinkage`
+        # at or below the bound of the joint fit and above it. The cap of the level applies to
+        # the notice.
+        X, alg, w = first(failing)
+        POR.with_log_limits(; max_info = 1) do
+            @test_logs (:info, r"`ClimbJointFit`") foreach(_ -> cov(tyler(alg,
+                                                                          ClimbJointFit();
+                                                                          w), X), 1:3)
         end
         # Where the joint fit converges at the intensity of the pilot centre, FixPilotCentre,
         # ClimbJointFit and `nothing` give the joint fit there, and FixPilotCentre returns
         # that fit for the fit to reuse.
-        climb = StatsAPI.fit(tyler(tn, ClimbJointFit()), X45)
+        climb = @test_logs StatsAPI.fit(tyler(tn, ClimbJointFit()), X45)
+        # With more observations than assets, `PenalisedShrinkage` keeps the intensity of the
+        # pilot centre, and logs nothing.
+        X304 = randn(StableRNG(3), 30, 4) ./ 100
+        stands = @test_logs StatsAPI.fit(tyler(pn, ClimbJointFit()), X304)
+        @test stands.intensity == pilot(X304, pn)
         @test climb.intensity == pilot(X45, tn)
         @test climb.mu != vec(median(X45; dims = 1))
         for joint_fit in (FixPilotCentre(), nothing)

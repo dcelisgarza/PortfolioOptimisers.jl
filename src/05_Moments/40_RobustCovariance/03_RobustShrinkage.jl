@@ -75,7 +75,7 @@ Searches upward for an intensity at which the Tyler fit with the joint location 
 
 With [`PenalisedShrinkage`](@ref), the intensity at the pilot centre can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit.
 
-The rule then checks the joint fit at the intensity. When that fit does not converge, it takes the smallest larger intensity at which the fit converges and its shape meets `max_cond`, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the fit raises a [`SingularFitError`](@ref). A joint fit that converges at the intensity of the pilot centre keeps that intensity. This is the default of [`ConditionNumberIntensity`](@ref).
+The rule then checks the joint fit at the intensity. When that fit does not converge, it takes the smallest larger intensity at which the fit converges and its shape meets `max_cond`, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the fit raises a [`SingularFitError`](@ref). A joint fit that converges at the intensity of the pilot centre keeps that intensity, and the fit logs nothing. When the rule raises the intensity, the fit logs one `@info` that names the two intensities and the rule. This is the default of [`ConditionNumberIntensity`](@ref).
 
 # Examples
 
