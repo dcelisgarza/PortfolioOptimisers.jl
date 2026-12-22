@@ -55,7 +55,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> FactorFamilyBasis(; fnm = [\"industry\"], fi = [[1, 2]], di = [2],
+julia> FactorFamilyBasis(; fnm = ["industry"], fi = [[1, 2]], di = [2],
                          ratios = reshape([0.5, 0.4], 2, 1), K = 3)
 FactorFamilyBasis
      fnm ┼ Vector{String}: ["industry"]
@@ -158,7 +158,7 @@ Return the raw-axis index of the factor each constrained family drops.
 # Examples
 
 ```jldoctest
-julia> fcb = FactorFamilyBasis(; fnm = [\"industry\"], fi = [[1, 3]], di = [2],
+julia> fcb = FactorFamilyBasis(; fnm = ["industry"], fi = [[1, 3]], di = [2],
                                ratios = reshape([0.5], 1, 1), K = 4);
 
 julia> PortfolioOptimisers.dropped_factor_indices(fcb)
@@ -192,7 +192,7 @@ The reduced axis is the raw axis with the dropped factor of every constrained fa
 # Examples
 
 ```jldoctest
-julia> fcb = FactorFamilyBasis(; fnm = [\"industry\"], fi = [[1, 3]], di = [2],
+julia> fcb = FactorFamilyBasis(; fnm = ["industry"], fi = [[1, 3]], di = [2],
                                ratios = reshape([0.5], 1, 1), K = 4);
 
 julia> PortfolioOptimisers.retained_factor_indices(fcb)
@@ -231,7 +231,7 @@ Return the number of factors on the reduced axis.
 # Examples
 
 ```jldoctest
-julia> fcb = FactorFamilyBasis(; fnm = [\"industry\"], fi = [[1, 3]], di = [2],
+julia> fcb = FactorFamilyBasis(; fnm = ["industry"], fi = [[1, 3]], di = [2],
                                ratios = reshape([0.5], 1, 1), K = 4);
 
 julia> PortfolioOptimisers.reduced_factor_count(fcb)
@@ -336,7 +336,7 @@ The ratios keep the rows that `i` selects, and every other field is copied. So a
 # Examples
 
 ```jldoctest
-julia> fcb = FactorFamilyBasis(; fnm = [\"industry\"], fi = [[1, 2]], di = [2],
+julia> fcb = FactorFamilyBasis(; fnm = ["industry"], fi = [[1, 2]], di = [2],
                                ratios = reshape([0.5, 0.4, 0.3], 3, 1), K = 3);
 
 julia> PortfolioOptimisers.factor_basis_slice(fcb, 2:3).ratios
@@ -389,7 +389,7 @@ A prior that constrains no Factor Family has no basis, and the method over `Noth
 # Examples
 
 ```jldoctest
-julia> fcb = FactorFamilyBasis(; fnm = [\"industry\"], fi = [[2, 3]], di = [2],
+julia> fcb = FactorFamilyBasis(; fnm = ["industry"], fi = [[2, 3]], di = [2],
                                ratios = reshape([0.5], 1, 1), K = 3);
 
 julia> fcb2 = PortfolioOptimisers.append_passthrough_factors(fcb, 2);
@@ -574,8 +574,8 @@ Where:
 ```jldoctest
 julia> Ms = reshape([1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0], 2, 2, 2);
 
-julia> factor_family_basis([\"ind\" => nothing], Ms, [0.5 0.5; 0.5 0.5], [\"ind=a\", \"ind=b\"],
-                           [\"ind\", \"ind\"])
+julia> factor_family_basis(["ind" => nothing], Ms, [0.5 0.5; 0.5 0.5], ["ind=a", "ind=b"],
+                           ["ind", "ind"])
 FactorFamilyBasis
      fnm ┼ Vector{String}: ["ind"]
       fi ┼ 1-element Vector{Vector{Int64}}

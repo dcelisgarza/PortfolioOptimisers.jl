@@ -93,7 +93,7 @@ The rule is a rule of [`GridSearchCrossValidation`](@ref) and [`RandomisedSearch
 # Examples
 
 ```jldoctest
-julia> GridSearchCrossValidation([\"opt.l1\" => [0.0, 0.01]];
+julia> GridSearchCrossValidation(["opt.l1" => [0.0, 0.01]];
                                  r = [ConditionalValueatRisk(), MeanReturn()], r_sca = EachValue()).r_sca
 EachValue()
 ```
@@ -173,7 +173,7 @@ julia> PerCandidate(MaximumScalariser())
 PerCandidate
   sca ┴ MaximumScalariser()
 
-julia> GridSearchCrossValidation([\"opt.l1\" => [0.0, 0.01]];
+julia> GridSearchCrossValidation(["opt.l1" => [0.0, 0.01]];
                                  r = [ConditionalValueatRisk(), MeanReturn()],
                                  r_sca = PerCandidate(MaximumScalariser())).r_sca.sca
 MaximumScalariser()

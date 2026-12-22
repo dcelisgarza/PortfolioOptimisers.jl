@@ -1213,6 +1213,33 @@ end
     @test rule(:beta, PR60, nothing, nothing, CalibrationContext()) == a60
 end
 
+@testset "Calibration rules: a frequency weight counts observations (#2953)" begin
+    # The sample with frequency weights holds the sum of the weights, as the sample that
+    # repeats each row does. The rules read the number of rows, or the Kish count.
+    ctx = CalibrationContext(; alpha = 0.05)
+    f70 = fweights([fill(2, 10); fill(1, 50)])
+    f120 = fweights([fill(3, 30); fill(1, 30)])
+    @test PO.replicated_observation_count(f70, 60) == 70
+    @test PO.replicated_observation_count(nothing, 60) == 60
+    @test PO.replicated_observation_count(pweights(fill(2.0, 60)), 60) == 60
+    # The rule states the coefficient that the model of the measure pays.
+    budget = EntropyBudget(; target = -1.3)
+    @test budget(:kappa, PR60, f70, nothing, ctx) ==
+          budget(:kappa, PR70, nothing, nothing, ctx)
+    @test budget(:kappa, PR60, f70, nothing, ctx) !=
+          budget(:kappa, PR60, nothing, nothing, ctx)
+    for count in (PO.effective_sample_size, PO.scenario_sample_size)
+        @test count(PR60, f120) == 120
+        @test count(PR60, pweights(collect(f120))) ≈ 120^2 / 300
+    end
+    @test_throws PO.SingularFitError PO.effective_sample_size(PR60,
+                                                              fweights(zeros(Int, 60)))
+    @test PO.resolve_calibration_slot(CountOf(6), :alpha, PR60, f120, nothing,
+                                      CalibrationContext()) == 6 / 120
+    @test RateSignificance()(:alpha, PR60, f120, nothing, CalibrationContext()) ==
+          inv(sqrt(120))
+end
+
 @testset "Calibration rules: `EntropyBudget` inverts the Kaniadakis logarithm" begin
     target = -1.3
     rule = EntropyBudget(; target = target)

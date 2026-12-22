@@ -937,10 +937,10 @@ The field `cbr` of [`ResolvedJuMPOptimiser`](@ref) holds one block Result, or on
 
 ```jldoctest
 julia> pr = prior(EmpiricalPrior(),
-                  ReturnsResult(; nx = [\"a\", \"b\"], X = [0.1 -0.2; -0.1 0.2; 0.05 0.1]));
+                  ReturnsResult(; nx = ["a", "b"], X = [0.1 -0.2; -0.1 0.2; 0.05 0.1]));
 
 julia> cbr = PortfolioOptimisers.resolve_constraint_block(ConstraintBlock(), pr,
-                                                          ReturnsResult(; nx = [\"a\", \"b\"],
+                                                          ReturnsResult(; nx = ["a", "b"],
                                                                         X = pr.X); slv = nothing);
 
 julia> PortfolioOptimisers.owner_block([cbr, cbr]) === PortfolioOptimisers.owner_block(cbr)

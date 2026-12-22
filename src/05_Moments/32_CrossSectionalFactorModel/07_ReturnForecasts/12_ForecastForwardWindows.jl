@@ -569,7 +569,7 @@ julia> fe = forecast_evaluation(alpha, PortfolioOptimisers.forward_mean_returns(
 
 julia> df = DataFrame(forecast_holding_period(fe, alpha; n = 2));
 
-julia> (size(df), names(df)[1:3], metadata(df, \"dates\"))
+julia> (size(df), names(df)[1:3], metadata(df, "dates"))
 ((2, 20), ["period", "horizon", "lag"], [1, 2, 3])
 ```
 

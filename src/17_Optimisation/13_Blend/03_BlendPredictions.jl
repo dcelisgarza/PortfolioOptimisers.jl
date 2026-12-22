@@ -397,7 +397,7 @@ A nested `Blend` of prediction `Blend`s blends by recursion. Predictions of seve
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"],
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.01 0.02 -0.01; -0.02 0.01 0.03; 0.03 -0.01 0.02;
                                0.01 0.0 -0.02; -0.01 0.02 0.01; 0.02 0.01 0.0;
                                0.0 0.01 0.02; -0.01 0.0 0.01]);

@@ -135,7 +135,7 @@ The method that Julia selects is the algorithm, and one method handles each shap
 # Examples
 
 ```jldoctest
-julia> parse_equation(\"w_A + 2w_B <= 1\")
+julia> parse_equation("w_A + 2w_B <= 1")
 ParsingResult
   vars ┼ Vector{String}: ["w_A", "w_B"]
   coef ┼ Vector{Float64}: [1.0, 2.0]
@@ -353,10 +353,10 @@ Two further guards hold the shape of a correlation view.
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; xkey = \"nx\",
-                           dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"], \"group1\" => [\"A\", \"B\"]));
+julia> sets = UniverseSets(; xkey = "nx",
+                           dict = Dict("nx" => ["A", "B", "C"], "group1" => ["A", "B"]));
 
-julia> res = parse_equation(\"group1 + 2C == 1\")
+julia> res = parse_equation("group1 + 2C == 1")
 ParsingResult
   vars ┼ Vector{String}: ["group1", "C"]
   coef ┼ Vector{Float64}: [1.0, 2.0]
@@ -845,9 +845,9 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> lce = LinearConstraintEstimator(; val = [\"w_A + w_B == 1\", \"w_A >= 0.1\"]);
+julia> lce = LinearConstraintEstimator(; val = ["w_A + w_B == 1", "w_A >= 0.1"]);
 
-julia> sets = UniverseSets(; xkey = \"nx\", dict = Dict(\"nx\" => [\"w_A\", \"w_B\"]));
+julia> sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["w_A", "w_B"]));
 
 julia> linear_constraints(lce, sets)
 LinearConstraint
@@ -1135,9 +1135,9 @@ This method is the whole pipeline, and each step names the stage that owns it.
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; xkey = \"nx\", dict = Dict(\"nx\" => [\"w_A\", \"w_B\", \"w_C\"]));
+julia> sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["w_A", "w_B", "w_C"]));
 
-julia> linear_constraints([\"w_A + w_B == 1\", \"w_A >= 0.1\"], sets)
+julia> linear_constraints(["w_A + w_B == 1", "w_A >= 0.1"], sets)
 LinearConstraint
   ineq ┼ PartialLinearConstraint
        │   A ┼ 1×3 LinearAlgebra.Transpose{Float64, Matrix{Float64}}
