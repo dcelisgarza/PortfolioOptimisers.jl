@@ -17,6 +17,11 @@ MinimumSquaredDistance
 MinimumSumSquares
 NormalisedConstantRelativeRiskAversion
 LinearMoment
+AbstractFractionalCountRule
+NeighbourMeanCount
+RoundedCount
+PolynomialCount
+PortfolioOptimisers.fractional_count_distortion
 OrderedWeightsArrayConditionalValueatRisk
 OrderedWeightsArrayTailGini
 ExactOrderedWeightsArray

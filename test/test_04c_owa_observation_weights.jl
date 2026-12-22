@@ -138,6 +138,81 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
                   OrderedWeightsArray(; owa = lm)(reduce(vcat, fill.(y, f)))
         end
     end
+    @testset "Rules for a count that is not whole" begin
+        mean_rule, rounded, polynomial = NeighbourMeanCount(), RoundedCount(),
+                                         PolynomialCount()
+        rules = (mean_rule, rounded, polynomial)
+        lm(k, rule; kw...) = LinearMoment(; k = k, fractional_count = rule, kw...)
+        risk(k, rule, w, y) = OWA_LMoment(; k = k, fractional_count = rule, w = w)(y)
+        @test LinearMoment().fractional_count === mean_rule
+        # The mass of each return at k = 3 and the count 3.5, by exact fractions from the
+        # definition of the L-moments. The running maximum acts on the last one.
+        y = [-0.03, 0.01, 0.02]
+        f(e) = FrequencyWeights([1.5 + e, 1, 1])
+        below = dot([-17, 12, 12] .// 63, y)
+        above = dot([-58, 32, 40] .// 252, y)
+        @test risk(3, rounded, f(-1e-9), y) ≈ below atol = 1e-9
+        @test risk(3, rounded, f(1e-9), y) ≈ above atol = 1e-9
+        @test abs(below - above) > 1e-4
+        @test risk(3, mean_rule, f(0), y) ≈ (below + above) / 2
+        @test risk(3, polynomial, f(0), y) ≈ dot([-28, 18, 18] .// 105, y)
+        # The other two have no jump where the rounded count has one, and none at a whole
+        # count.
+        for k in (3, 4, 5), rule in (mean_rule, polynomial), c in (7.5, 8)
+            v = [0.03, -0.01, 0.0, 0.02, -0.02]
+            g(e) = risk(k, rule, FrequencyWeights([c - 6 + e, 1, 2, 1, 2]), v)
+            @test g(-1e-8) ≈ g(1e-8) atol = 1e-7
+            @test g(0) ≈ g(1e-8) atol = 1e-7
+        end
+        # Whole counts give the same bits, and so do no weights and order two.
+        n = zeros(Int, T)
+        n[1:8] .= [3, 1, 2, 1, 1, 4, 1, 2]
+        half = AnalyticWeights(float.(eachindex(x) .<= 20))
+        for k in (2, 3, 4, 6), w in (FrequencyWeights(n), half, nothing)
+            @test risk(k, mean_rule, w, x) ===
+                  risk(k, rounded, w, x) ===
+                  risk(k, polynomial, w, x)
+        end
+        @test allequal(risk(2, rule, aw, x) for rule in rules)
+        @test allunique(risk(3, rule, aw, x) for rule in rules)
+        # The polynomial takes the value of the interpolant at each whole place.
+        for k in 3:8, m in (k, k + 1, 25)
+            b = lm(k, polynomial)
+            d = PO.owa_moment_polynomial(PO.owa_moment_coefficients(b.method, m, k),
+                                         float(m))
+            @test [d.g(i / m) for i in 1:m] ≈ cumsum(b(m))
+        end
+        # A range takes the difference of its tails in each pair of forms.
+        p4 = lm(4, polynomial)
+        for (lo, hi) in
+            ((p4, reverse ∘ p4), (p4, reverse ∘ OrderedWeightsArrayTailGini(; alpha = 0.3)),
+             (owa_wr, reverse ∘ p4), (owa_gmd(T), reverse ∘ p4), (p4, reverse(owa_gmd(T)))),
+            w in (aw, FrequencyWeights(fill(0.5, T)))
+
+            @test OrderedWeightsArrayRange(; owa_lo = lo, owa_hi = hi, w = w)(x) ≈
+                  OrderedWeightsArray(; owa = lo, w = w)(x) -
+                  OrderedWeightsArray(; owa = hi, w = w)(x)
+        end
+        # The coefficients of a programme are the mean of those of the two neighbours.
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     settings = Dict("verbose" => false),
+                     check_sol = (; allow_local = true, allow_almost = true))
+        for alg in (MaximumEntropy(), MinimumSumSquares(), MinimumSquaredDistance())
+            jm = OWAJuMP(; slv = slv, alg = alg)
+            a, b = PO.owa_moment_coefficients(jm, 9, 5),
+                   PO.owa_moment_coefficients(jm, 10, 5)
+            @test sum(a) ≈ 1 rtol = 1e-6
+            @test PO.owa_l_moment_matrix(9, 5) * a ≈ owa_l_moment_crm(9, jm; k = 5) rtol = 1e-4
+            @test PO.owa_moment_coefficients(jm, 9.25, 5) ≈ 0.75 * a + 0.25 * b rtol = 1e-4
+            @test PO.owa_moment_coefficients(jm, 9.0, 5) ≈ a rtol = 1e-4
+        end
+        # The programme of order three is infeasible.
+        @test (@test_logs (:warn, r"Reverting to ncrra_coefficients") match_mode = :any PO.owa_moment_coefficients(OWAJuMP(;
+                                                                                                                           slv = slv),
+                                                                                                                   30,
+                                                                                                                   3)) ≈
+              PO.ncrra_coefficients(Float64, 2, 0.5)
+    end
     @testset "No weights and equal weights" begin
         for f in builders
             ref = OrderedWeightsArray(; owa = f)(x)
@@ -325,6 +400,32 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         # The exact optimum of the CVaR is that of the measure with its own programme.
         @test solve(OWA_CVaR(; alpha = 0.13, alg = exact), opt).w ≈
               solve(ConditionalValueatRisk(; alpha = 0.13), opt).w rtol = 1e-3
+        @testset "The rules for a count that is not whole" begin
+            lm(rule, alg; k = 3, kw...) = OWA_LMoment(; k = k, fractional_count = rule,
+                                                      alg = alg, kw...)
+            for rule in (NeighbourMeanCount(), RoundedCount())
+                r = lm(rule, exact)
+                s = solve(r, opt)
+                @test objective_value(s.model) ≈ expected_risk(r, s.w, opt.pe) rtol = 1e-4
+            end
+            net = SortingNetworkOrderedWeightsArray()
+            apx = ApproximateOrderedWeightsArray()
+            bad = "Use `NeighbourMeanCount()`"
+            hw = FrequencyWeights(fill(0.5, TX))
+            pl = LinearMoment(; k = 3, fractional_count = PolynomialCount())
+            for alg in (exact, apx, net)
+                @test_throws bad solve(lm(PolynomialCount(), alg), opt)
+                @test_throws bad solve(lm(PolynomialCount(), alg; w = hw), opt0)
+                @test_throws bad solve(OrderedWeightsArrayRange(; owa_lo = pl, alg = alg),
+                                       opt)
+            end
+            # Order two and whole counts have the programme of the other rules.
+            cw = FrequencyWeights([isodd(t) ? 2 : 1 for t in 1:TX])
+            for alg in (exact, apx), (k, w) in ((2, nothing), (3, cw))
+                @test solve(lm(PolynomialCount(), alg; k = k, w = w), opt).w ==
+                      solve(lm(NeighbourMeanCount(), alg; k = k, w = w), opt).w
+            end
+        end
         @testset "Equal weights give the unweighted model" begin
             for e in (AnalyticWeights(fill(0.5, TX)), FrequencyWeights(ones(Int, TX))),
                 alg in (exact, ApproximateOrderedWeightsArray(),

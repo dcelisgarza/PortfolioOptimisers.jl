@@ -580,18 +580,22 @@ end
     OWA_LMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
                   k::Integer = 2,
+                  fractional_count::AbstractFractionalCountRule = NeighbourMeanCount(),
                   w::Option{<:ObsWeights} = nothing,
                   alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
-Alias for the L-Moment [`OrderedWeightsArray`](@ref) risk measure with [`LinearMoment`](@ref) weights of order `k`.
+Alias for the L-Moment [`OrderedWeightsArray`](@ref) risk measure with [`LinearMoment`](@ref) weights of order `k`. `fractional_count` is the rule for a count of observations that is not whole.
 """
 function OWA_LMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                      method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
-                     k::Integer = 2, w::Option{<:ObsWeights} = nothing,
+                     k::Integer = 2,
+                     fractional_count::AbstractFractionalCountRule = NeighbourMeanCount(),
+                     w::Option{<:ObsWeights} = nothing,
                      alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
-                               owa = LinearMoment(; method = method, k = k), w = w,
-                               alg = alg)
+                               owa = LinearMoment(; method = method, k = k,
+                                                  fractional_count = fractional_count),
+                               w = w, alg = alg)
 end
 
 # ── Risk measures — Drawdown family ──────────────────────────────────────

@@ -335,7 +335,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     T = get_T(model)
     owa = set_owa_constraints!(model, X; prefix = prefix)
     w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), X)
-    owa_w = owa_form(r.owa, w, T, :owa)
+    owa_w = owa_model_form(r.owa, w, T, :owa)
     # The gain tail reads the negated returns, whose sorted vector is the negated reversal.
     owa_w = loss ? owa_w : -reverse(owa_w)
     keys = (; a = :owa_a_, b = :owa_b_, risk = :owa_risk_, rows = :cowa_, d = :owa_d_,
@@ -423,8 +423,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     T = get_T(model)
     owa = set_owa_constraints!(model, X; prefix = prefix)
     w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), X)
-    owa_lo = owa_form(r.owa_lo, w, T, :owa_lo)
-    owa_hi = owa_form(r.owa_hi, w, T, :owa_hi)
+    owa_lo = owa_model_form(r.owa_lo, w, T, :owa_lo)
+    owa_hi = owa_model_form(r.owa_hi, w, T, :owa_hi)
     owa_w = loss ? owa_lo - owa_hi : reverse(owa_hi - owa_lo)
     keys = (; a = :owa_range_a_, b = :owa_range_b_, risk = :owa_range_risk_,
             rows = :cowa_range_, d = :owa_range_d_, delta = :owa_range_delta_,
@@ -740,7 +740,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     X = pr.X
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
     w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), X)
-    owa_w = owa_form(r.owa, w, get_T(model), :owa)
+    owa_w = owa_model_form(r.owa, w, get_T(model), :owa)
     aowa_risk = set_approximate_owa!(model, i, net_X, owa_w, w, r.alg.p; loss = loss,
                                      prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, aowa_risk, r.settings, :aowa_risk_, i;
@@ -1005,7 +1005,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     T = get_T(model)
     w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), pr.X)
-    owa_w = owa_form(r.owa, w, T, :owa)
+    owa_w = owa_model_form(r.owa, w, T, :owa)
     # The negated reversal of a nondecreasing vector is nondecreasing, so the network is exact
     # on each side.
     owa_w = loss ? owa_w : -reverse(owa_w)
@@ -1087,8 +1087,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     T = get_T(model)
     w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), pr.X)
-    owa_lo = owa_form(r.owa_lo, w, T, :owa_lo)
-    owa_hi = owa_form(r.owa_hi, w, T, :owa_hi)
+    owa_lo = owa_model_form(r.owa_lo, w, T, :owa_lo)
+    owa_hi = owa_model_form(r.owa_hi, w, T, :owa_hi)
     owa_w = loss ? owa_lo - owa_hi : reverse(owa_hi - owa_lo)
     net = set_sorting_network_owa!(model, r.alg, pr.X, owa_w; prefix = prefix)
     state_set!(model, prefix, :sowa_range_z_, i, net.z)

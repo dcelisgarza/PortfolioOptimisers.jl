@@ -21,7 +21,10 @@ owa_constraint_scale
 owa_objective_scale
 owa_l_moment_crm_sumsq_obj
 tail_gini_levels
+ncrra_coefficients
 ncrra_weights
+owa_l_moment_matrix
+owa_l_moment_model
 owa_model_setup
 owa_model_solve
 owa_l_moment_crm_entropy

@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6f6cb3a3e1"
+commit = "008edfbf66"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -333,9 +333,9 @@ commit = "6f6cb3a3e1"
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { code = 312 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { code = 234 }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { code = 139 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 452 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 468 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { code = 172 }
-"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 229 }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 347 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { code = 41 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { code = 41 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { code = 31 }
@@ -491,7 +491,7 @@ commit = "6f6cb3a3e1"
 "src/21_Pipeline/11_WeightsToShares.jl" = { code = 239 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { code = 242 }
 "src/22_Plotting.jl" = { code = 193 }
-"src/23_Aliases.jl" = { code = 315 }
+"src/23_Aliases.jl" = { code = 318 }
 "src/24_Report/01_PredictionWeights.jl" = { code = 37 }
 "src/24_Report/02_ReportModel.jl" = { code = 123 }
 "src/24_Report/03_ReportWriters.jl" = { code = 322 }

@@ -171,12 +171,25 @@ for each amount of probability. A distortion `G` gives it: the sorted return `k`
   depend on the count. Order two is half the Gini mean difference, whose factor `n / (n - 1)`
   already states a count: the sum of frequency weights, the Kish count of analytic weights and the
   number of positive probability weights. The orders above two take the same `n` and the piecewise
-  linear distortion of `owa(n)`. A polynomial distortion exists for each order, but its density is
-  not a step function, so the exact programme has no linear form of it, and the step that makes the
-  weights nondecreasing has none.
-- **A count that is not whole takes the mean of the two neighbours**, weighted by its distance to
-  each. The risk then has no jump when the observation weights move. A rounded count is one weight
-  vector in place of two, but it jumps where the count crosses a half.
+  linear distortion of `owa(n)`.
+- **A rule states the distortion at a count that is not whole**, in the field `fractional_count` of
+  `LinearMoment`. The three forms trade one advantage for another, so the maintainer ruled that each
+  is a type under `AbstractFractionalCountRule`, and not one fixed choice.
+  - `NeighbourMeanCount`, the default, takes the mean of the two neighbours, weighted by its
+    distance to each. The risk has no jump when the observation weights move, and it stays convex.
+    An `OWAJuMP` solves two programmes.
+  - `RoundedCount` takes the nearest whole number. An `OWAJuMP` solves one programme, but the risk
+    jumps where the count crosses a half.
+  - `PolynomialCount` takes the weights of the L-moments at the count itself, which are ratios of
+    polynomials in it. It moves with no jump and needs no neighbour for the weights. The running
+    maximum that makes the weights nondecreasing acts on places one step apart, so that the rule
+    keeps the values at a whole count, and the distortion is then not always convex. Its density is
+    not a step function, so it has no linear programme, and an optimisation refuses it.
+
+  The three agree with no observation weights, at `k = 2`, and where each weight is worth a whole
+  number of observations. `PolynomialCount` returns the interpolant there, so an optimisation takes
+  it. The rule is a field of the builder and not of the risk measure, because it states a part of
+  the weights of an L-moment, and no other builder reads such a count.
 - **A function that the library does not know takes the sum of frequency weights as its number of
   observations**, and the number of rows under every other type. The library cannot know if such a
   function holds a bias correction, and frequency weights alone state a number of observations.

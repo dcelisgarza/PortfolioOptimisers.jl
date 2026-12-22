@@ -63,16 +63,51 @@ $(DocStringExtensions.FIELDS)
     hi
 end
 """
-    const OWA_Form = Union{VecNum, OrderedWeightsArrayDistortion}
+$(DocStringExtensions.TYPEDEF)
 
-The two forms of the weights of an OWA risk: one weight for each sorted return, or a distortion of the observation weights.
+A distortion that the library knows by its values alone.
+
+This type is an implementation detail and is not intended for direct use. [`fractional_count_distortion`](@ref) makes it for [`PolynomialCount`](@ref). It has no segments and need not be convex, so it has no linear programme, and [`owa_model_form`](@ref) refuses it.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`OrderedWeightsArrayDistortion`](@ref)
+  - [`PolynomialCount`](@ref)
+  - [`owa_moment_polynomial`](@ref)
+  - [`owa_risk`](@ref)
+"""
+@concrete struct OrderedWeightsArrayDistortionFunction
+    """
+    `g`: Function of the cumulative weight, the distortion without its two jumps.
+    """
+    g
+    """
+    `lo`: Jump at zero, as in [`OrderedWeightsArrayDistortion`](@ref).
+    """
+    lo
+    """
+    `hi`: Jump at one, as in [`OrderedWeightsArrayDistortion`](@ref).
+    """
+    hi
+end
+"""
+    const OWA_Form = Union{VecNum, OrderedWeightsArrayDistortion,
+                           OrderedWeightsArrayDistortionFunction}
+
+The forms of the weights of an OWA risk: one weight for each sorted return, or a distortion of the observation weights.
 
 # Related
 
   - [`owa_form`](@ref)
   - [`OrderedWeightsArrayDistortion`](@ref)
+  - [`OrderedWeightsArrayDistortionFunction`](@ref)
 """
-const OWA_Form = Union{VecNum, OrderedWeightsArrayDistortion}
+const OWA_Form = Union{VecNum, OrderedWeightsArrayDistortion,
+                       OrderedWeightsArrayDistortionFunction}
 """
     const OWA_HalfGini = Union{typeof(owa_l_moment), typeof(owa_l_moment_crm)}
 
@@ -106,6 +141,31 @@ function Base.:-(a::OrderedWeightsArrayDistortion, b::OrderedWeightsArrayDistort
         return a.s[searchsortedfirst(a.u, mid)] - b.s[searchsortedfirst(b.u, mid)]
     end
     return OrderedWeightsArrayDistortion(a.q - b.q, u, s, a.lo - b.lo, a.hi - b.hi)
+end
+function Base.reverse(d::OrderedWeightsArrayDistortionFunction)
+    g1 = d.g(one(d.lo))
+    return OrderedWeightsArrayDistortionFunction(v -> g1 - d.g(one(v) - v), d.hi, d.lo)
+end
+# The two tails of a range can hold different forms, so each pair with a function has a
+# difference. A weight vector enters as its interpolant.
+function Base.:-(a::OrderedWeightsArrayDistortionFunction,
+                 b::OrderedWeightsArrayDistortionFunction)
+    return OrderedWeightsArrayDistortionFunction(v -> a.g(v) - b.g(v), a.lo - b.lo,
+                                                 a.hi - b.hi)
+end
+function Base.:-(a::OrderedWeightsArrayDistortionFunction, b::OrderedWeightsArrayDistortion)
+    return a -
+           OrderedWeightsArrayDistortionFunction(v -> distortion_value(b, v), b.lo, b.hi)
+end
+function Base.:-(a::OrderedWeightsArrayDistortion, b::OrderedWeightsArrayDistortionFunction)
+    return OrderedWeightsArrayDistortionFunction(v -> distortion_value(a, v), a.lo, a.hi) -
+           b
+end
+function Base.:-(a::OrderedWeightsArrayDistortionFunction, b::VecNum)
+    return a - owa_interpolant(b)
+end
+function Base.:-(a::VecNum, b::OrderedWeightsArrayDistortionFunction)
+    return owa_interpolant(a) - b
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -269,6 +329,179 @@ function owa_count_distortion(owa::Union{Function, AbstractOrderedWeightsArrayFu
            owa_interpolant(-t * owa_weights(owa, m + 1, sym))
 end
 """
+    owa_moment_coefficients(method::NormalisedConstantRelativeRiskAversion, n::Number, k::Integer)
+    owa_moment_coefficients(method::OWAJuMP, T::Integer, k::Integer)
+    owa_moment_coefficients(method::OWAJuMP, n::Number, k::Integer)
+
+Return the risk aversion coefficients that `method` finds for the L-moments of the orders `2` to `k`.
+
+[`NormalisedConstantRelativeRiskAversion`](@ref) states the coefficients for every count. The programme of [`OWAJuMP`](@ref) exists at a whole count alone. Another count takes the mean of the coefficients of its two neighbours, weighted as in [`owa_count_distortion`](@ref). [`PolynomialCount`](@ref) reads the function, so an estimator of your own needs a method for a number `n` there.
+
+# Arguments
+
+  - `method`: Estimator of the risk aversion coefficients.
+  - `T`, `n`: Number of observations.
+  - `k`: Highest L-moment order.
+
+# Returns
+
+  - `phi::VecNum`: The coefficients, one for each order. When the solve of [`OWAJuMP`](@ref) fails, the function warns, and returns those of `NormalisedConstantRelativeRiskAversion(; g = 0.5)`, as [`owa_model_solve`](@ref) does.
+
+# Related
+
+  - [`owa_moment_polynomial`](@ref)
+  - [`owa_l_moment_model`](@ref)
+  - [`ncrra_coefficients`](@ref)
+  - [`owa_l_moment_matrix`](@ref)
+"""
+function owa_moment_coefficients(method::NormalisedConstantRelativeRiskAversion, n::Number,
+                                 k::Integer)
+    return ncrra_coefficients(typeof(float(n)), k - 1, method.g)
+end
+function owa_moment_coefficients(method::OWAJuMP, T::Integer, k::Integer)
+    weights = owa_l_moment_matrix(T, k)
+    model = owa_l_moment_model(method, weights)
+    if optimise_JuMP_model!(model, method.slv).success
+        return JuMP.value.(model[:phi])
+    end
+    @warn("Type: $method\nReverting to ncrra_coefficients.", maxlog = log_limit(:warn),
+          _id = @log_id(typeof(method)))
+    return ncrra_coefficients(eltype(weights), k - 1, 0.5)
+end
+function owa_moment_coefficients(method::OWAJuMP, n::Number, k::Integer)
+    m = round(Int, n)
+    if isapprox(n, m)
+        return owa_moment_coefficients(method, m, k)
+    end
+    m = floor(Int, n)
+    t = n - m
+    return (1 - t) * owa_moment_coefficients(method, m, k) +
+           t * owa_moment_coefficients(method, m + 1, k)
+end
+"""
+    owa_moment_polynomial(phi::VecNum, n::Number)
+
+Return the distortion of the L-moment convex risk measure at a count `n` that need not be whole.
+
+# Mathematical definition
+
+The weight of the ``i``-th smallest of ``n`` observations is a polynomial in ``i``, and its coefficients are ratios of polynomials in ``n``:
+
+```math
+\\begin{align}
+\\eta(s) &= \\dfrac{1}{n} \\sum\\limits_{j=0}^{K-1} a_{j} \\prod\\limits_{i=1}^{j} \\dfrac{s - i}{n - i}\\,,\\quad a_{j} = \\left(-1\\right)^{j+1} \\sum\\limits_{k=\\max(2,\\, j+1)}^{K} \\phi_{k} \\binom{k-1}{j} \\binom{k-1+j}{j}\\\\
+H(s) &= \\sum\\limits_{j=0}^{K-1} \\dfrac{a_{j}}{j + 1} \\prod\\limits_{i=0}^{j} \\dfrac{s - i}{n - i}\\\\
+G(u) &= H(s_{0}) + \\sum\\limits_{m=1}^{\\lfloor n u \\rfloor} \\max\\limits_{0 \\leq i \\leq m} \\eta(s_{0} + i)\\,,\\quad s_{0} = n u - \\lfloor n u \\rfloor\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\eta(s)``: The weight of place ``s``. At whole ``s`` and ``n`` it is entry ``s`` of the signed L-moment weights of [`owa_l_moment_crm`](@ref), before a running maximum.
+  - ``H``: The sum of the weights up to place ``s``, with ``H(s) - H(s - 1) = \\eta(s)`` and ``H(0) = 0``.
+  - ``G``: The distortion. The maximum is the running maximum of [`ncrra_weights`](@ref), on the places that lie a whole number of steps from ``s_{0}``.
+  - $(math_dict[:phi_k_lmom])
+  - $(math_dict[:K_lmom])
+  - ``n``: The number of observations.
+
+Let ``n`` and ``n u`` be whole. ``G(u)`` is then the sum of the first ``n u`` entries of the weight vector of ``n`` observations, to rounding. ``G`` moves with no jump in ``u`` and in ``n``. Where the running maximum acts, ``G`` need not be convex.
+
+One value of the distortion costs ``O(n K)`` operations.
+
+# Arguments
+
+  - `phi`: Risk aversion coefficients of the orders `2` to `K`.
+  - `n`: Number of observations, `K` or more.
+
+# Returns
+
+  - `d::OrderedWeightsArrayDistortionFunction`: The distortion.
+
+# Related
+
+  - [`PolynomialCount`](@ref)
+  - [`owa_moment_coefficients`](@ref)
+  - [`fractional_count_distortion`](@ref)
+
+# References
+
+  - $(ref_dict[:owa2]) Equations 3 and 11.
+"""
+function owa_moment_polynomial(phi::VecNum, n::Number)
+    K = length(phi) + 1
+    a = map(0:(K - 1)) do j
+        return (-1)^(j + 1) * sum(phi[k - 1] * (binomial(k - 1, j) * binomial(k - 1 + j, j))
+                                  for k in max(2, j + 1):K)
+    end
+    # Each factor is a ratio near one or below it, so no power of `n` overflows.
+    place(s) = (a[1] + foldr((j, r) -> (s - j) / (n - j) * (a[j + 1] + r), 1:(K - 1);
+                             init = zero(s))) / n
+    total(s) = foldr((j, r) -> (s - j) / (n - j) * (a[j + 1] / (j + 1) + r), 0:(K - 1);
+                     init = zero(s))
+    function g(u)
+        s = n * u
+        m = floor(Int, s)
+        s0 = s - m
+        top = place(s0)
+        acc = total(s0)
+        for i in 1:m
+            top = max(top, place(s0 + i))
+            acc += top
+        end
+        return acc
+    end
+    o = zero(eltype(a))
+    return OrderedWeightsArrayDistortionFunction(g, o, o)
+end
+"""
+    fractional_count_distortion(::NeighbourMeanCount, owa::LinearMoment,
+                                w::StatsBase.AbstractWeights, n::Number, sym::Symbol)
+    fractional_count_distortion(::RoundedCount, owa::LinearMoment,
+                                w::StatsBase.AbstractWeights, n::Number, sym::Symbol)
+    fractional_count_distortion(::PolynomialCount, owa::LinearMoment,
+                                w::StatsBase.AbstractWeights, n::Number, sym::Symbol)
+
+Return the distortion of the L-moment builder `owa` at the count `n` of the weights `w`.
+
+The first argument is the rule for a count that is not whole.
+
+[`NeighbourMeanCount`](@ref) takes [`owa_count_distortion`](@ref). [`RoundedCount`](@ref) takes the [`owa_interpolant`](@ref) at the nearest whole number. [`PolynomialCount`](@ref) takes [`owa_moment_polynomial`](@ref). When each weight is worth a whole number of observations, the polynomial and the interpolant have one value at each cumulative weight. [`PolynomialCount`](@ref) then takes the interpolant, which has a linear programme.
+
+# Arguments
+
+  - The rule, the `fractional_count` of `owa`.
+  - `owa`: L-moment weight builder.
+  - `w`: Observation weights.
+  - `n`: Number of observations that `w` is worth, `owa.k` or more.
+  - `sym`: The name of the slot, for the message of a check.
+
+# Returns
+
+  - `d::OWA_Form`: The distortion.
+
+# Related
+
+  - [`AbstractFractionalCountRule`](@ref)
+  - [`owa_distortion`](@ref)
+  - [`owa_moment_count`](@ref)
+"""
+function fractional_count_distortion(::NeighbourMeanCount, owa::LinearMoment,
+                                     ::StatsBase.AbstractWeights, n::Number, sym::Symbol)
+    return owa_count_distortion(owa, n, sym)
+end
+function fractional_count_distortion(::RoundedCount, owa::LinearMoment,
+                                     ::StatsBase.AbstractWeights, n::Number, sym::Symbol)
+    return owa_interpolant(owa_weights(owa, round(Int, n), sym))
+end
+function fractional_count_distortion(::PolynomialCount, owa::LinearMoment,
+                                     w::StatsBase.AbstractWeights, n::Number, sym::Symbol)
+    c = n / sum(w)
+    if all(v -> isapprox(c * v, round(c * v)), w)
+        return owa_interpolant(owa_weights(owa, round(Int, n), sym))
+    end
+    return owa_moment_polynomial(owa_moment_coefficients(owa.method, n, owa.k), n)
+end
+"""
     owa_distortion(owa::VecNum, w::StatsBase.AbstractWeights, T::Integer, sym::Symbol)
     owa_distortion(owa::Union{Function, AbstractOrderedWeightsArrayFunction},
                    w::StatsBase.AbstractWeights, T::Integer, sym::Symbol)
@@ -288,7 +521,7 @@ The weights of a function depend on the number of observations. A function that 
 | [`owa_wr`](@ref)                                                                        | ``-1`` for ``u > 0``                                                                  |
 | [`owa_rg`](@ref), [`owa_cvarrg`](@ref), [`owa_tgrg`](@ref)                              | The distortion of the loss tail less that of the reversed gain tail                   |
 | `reverse ∘ f`                                                                           | The reversal of the distortion of `f`                                                 |
-| [`LinearMoment`](@ref) with `k > 2`                                                     | [`owa_count_distortion`](@ref) at the count of [`owa_moment_count`](@ref)             |
+| [`LinearMoment`](@ref) with `k > 2`                                                     | [`fractional_count_distortion`](@ref) at the count of [`owa_moment_count`](@ref)      |
 | Another function or builder                                                             | [`owa_count_distortion`](@ref) at the count of [`replicated_observation_count`](@ref) |
 | A vector                                                                                | [`owa_interpolant`](@ref)                                                             |
 
@@ -308,7 +541,7 @@ At equal weights each distortion gives the vector of [`owa_equal_weights`](@ref)
 
 # Returns
 
-  - `d::OrderedWeightsArrayDistortion`: The distortion.
+  - `d::OrderedWeightsArrayDistortion`: The distortion. A [`LinearMoment`](@ref) that holds [`PolynomialCount`](@ref) can give an [`OrderedWeightsArrayDistortionFunction`](@ref).
 
 # Related
 
@@ -346,7 +579,7 @@ function owa_distortion(owa::LinearMoment, w::StatsBase.AbstractWeights, T::Inte
     n = owa_moment_count(w)
     @argcheck(n > owa.k || isapprox(n, owa.k),
               SingularFitError("the observation weights hold $n observations over the window, and `LinearMoment.k` is $(owa.k). The L-moment of order `k` weighs `k` observations at a time, so it has no value on fewer. Lower `k`, or give weights that hold more observations in each window."))
-    return owa_count_distortion(owa, n, sym)
+    return fractional_count_distortion(owa.fractional_count, owa, w, n, sym)
 end
 function owa_distortion(owa::OrderedWeightsArrayConditionalValueatRisk,
                         ::StatsBase.AbstractWeights, ::Integer, ::Symbol)
@@ -441,6 +674,7 @@ With no observation weights the form is the weight vector of [`owa_weights`](@re
 
   - [`owa_distortion`](@ref)
   - [`owa_equal_weights`](@ref)
+  - [`owa_model_form`](@ref)
   - [`OWA_Form`](@ref)
 """
 function owa_form(owa::OWA_Func_VecNum, ::Nothing, T::Integer, sym::Symbol)
@@ -453,6 +687,41 @@ function owa_form(owa::OWA_Func_VecNum, w::StatsBase.AbstractWeights, T::Integer
     else
         owa_distortion(owa, w, T, sym)
     end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the weights of the slot `owa` in a form that an optimisation can state.
+
+It is the [`owa_form`](@ref) that the functor of the measure reads, with a check that the form has a linear programme.
+
+# Arguments
+
+  - `owa`: The weights of the slot: a vector, a function or a weight builder.
+  - `w`: Observation weights, `T × 1`, or `nothing`.
+  - `T`: Number of observations.
+  - `sym`: The name of the slot, for the message of the check.
+
+# Validation
+
+  - The form is not an [`OrderedWeightsArrayDistortionFunction`](@ref), which [`PolynomialCount`](@ref) gives. Raises an `ArgumentError`.
+
+# Returns
+
+  - `form::OWA_Form`: The weight vector or the distortion.
+
+# Related
+
+  - [`owa_form`](@ref)
+  - [`PolynomialCount`](@ref)
+  - [`set_risk_constraints!`](@ref)
+"""
+function owa_model_form(owa::OWA_Func_VecNum, w::Option{<:StatsBase.AbstractWeights},
+                        T::Integer, sym::Symbol)
+    form = owa_form(owa, w, T, sym)
+    @argcheck(!isa(form, OrderedWeightsArrayDistortionFunction),
+              ArgumentError("`$sym` holds a `LinearMoment` with `fractional_count = PolynomialCount()` and `k > 2`, and the observation weights are not worth a whole number of observations each. The risk then has no linear programme, so an optimisation cannot hold it. Use `NeighbourMeanCount()`, which moves with no jump, or `RoundedCount()`, which needs one solve of an `OWAJuMP`. `PolynomialCount()` serves `expected_risk` and the other functions that evaluate the risk."))
+    return form
 end
 """
     owa_equal_weights(owa::OWA_Func_VecNum, w::StatsBase.AbstractWeights, T::Integer, sym::Symbol)
@@ -472,7 +741,7 @@ They are the unweighted weights of [`owa_weights`](@ref). A count ``c`` of each 
 
 # Returns
 
-  - `ow::VecNum`: The weight vector, `T × 1`. A count that is not one takes [`owa_even_weights`](@ref).
+  - `ow::VecNum`: The weight vector, `T × 1`. A count that is not one takes [`owa_even_weights`](@ref). Under [`PolynomialCount`](@ref), a count that is not whole gives the distortion.
 
 # Related
 
@@ -493,9 +762,12 @@ function owa_equal_weights(owa::Union{Function, AbstractOrderedWeightsArrayFunct
     return owa_even_weights(owa_distortion(owa, w, T, sym), T)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    owa_even_weights(d::OrderedWeightsArrayDistortion, T::Integer)
+    owa_even_weights(d::OrderedWeightsArrayDistortionFunction, T::Integer)
 
 Return the weight that a distortion gives to each of `T` sorted returns with equal observation weights.
+
+An [`OrderedWeightsArrayDistortionFunction`](@ref) need not be convex. Its weights then decrease at some place, and the programme of a weight vector is not exact for them. It comes back unchanged, so an optimisation refuses it at each set of observation weights.
 
 # Mathematical definition
 
@@ -545,6 +817,7 @@ function owa_even_weights(d::OrderedWeightsArrayDistortion, T::Integer)
     ow[end] += d.hi
     return ow
 end
+owa_even_weights(d::OrderedWeightsArrayDistortionFunction, ::Integer) = d
 function assert_owa_formulation_weights(::SortingNetworkOrderedWeightsArray,
                                         ::OrderedWeightsArrayDistortion)
     return throw(ArgumentError("SortingNetworkOrderedWeightsArray takes no observation weights that differ. The place of a return in the sorted sample does not give its weight, so a sorting network has no exact form of the weighted risk. Use ExactOrderedWeightsArray for the exact risk, or ApproximateOrderedWeightsArray for an upper bound on it."))
@@ -552,6 +825,8 @@ end
 """
     owa_risk(owa::VecNum, x::VecNum, w)
     owa_risk(d::OrderedWeightsArrayDistortion, x::VecNum, w::StatsBase.AbstractWeights)
+    owa_risk(d::OrderedWeightsArrayDistortionFunction, x::VecNum,
+             w::StatsBase.AbstractWeights)
 
 Compute the OWA risk of the portfolio returns `x`.
 
@@ -593,6 +868,22 @@ function owa_risk(d::OrderedWeightsArrayDistortion, x::VecNum, w::StatsBase.Abst
         end
         risk += x[i] * (mass + d.s[m] * (b - a))
         a = b
+    end
+    return risk
+end
+function owa_risk(d::OrderedWeightsArrayDistortionFunction, x::VecNum,
+                  w::StatsBase.AbstractWeights)
+    W = sum(w)
+    o = filter!(i -> !iszero(w[i]), sortperm(x))
+    risk = d.lo * x[first(o)] + d.hi * x[last(o)]
+    c = zero(W)
+    ga = zero(risk)
+    for i in o
+        c += w[i]
+        # Rounding does not put a cumulative weight above one.
+        gb = d.g(min(c / W, one(c / W)))
+        risk += x[i] * (gb - ga)
+        ga = gb
     end
     return risk
 end
@@ -728,3 +1019,5 @@ function owa_density_norm(d::OrderedWeightsArrayDistortion, k::Number, T::Intege
     end
     return M * acc^inv(k) * oftype(M, T)^(inv(k) - 1)
 end
+
+public fractional_count_distortion

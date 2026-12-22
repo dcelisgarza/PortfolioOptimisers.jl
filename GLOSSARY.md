@@ -1473,6 +1473,10 @@ The field `owa` of `OrderedWeightsArray` holds the weights of the sorted returns
 The function `G` on `[0, 1]` that turns observation weights into the weight of each sorted return: a return takes the difference of `G` between the cumulative weight below it and the one that includes it. Each OWA weight builder of the library has the distortion of its measure, and a weight vector or a plain function takes the piecewise linear one through its cumulative sums. A `LinearMoment` takes its weights at the number of observations that the observation weights state, which is the sum of frequency weights and the Kish count of analytic weights. The risk is convex when `G` is convex. Observation weights that are all equal need no distortion, and `SortingNetworkOrderedWeightsArray` refuses the others.
 *Avoid*: OWA weights for the observation weights, and probability weighting function.
 
+**Fractional Count Rule**
+The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFractionalCountRule`. It gives the distortion of an L-moment at a count of observations that is not whole, such as a Kish count. `NeighbourMeanCount`, the default, takes the mean of the two whole neighbours. `RoundedCount` takes the nearest whole number, so the risk has a jump. `PolynomialCount` takes the L-moments at the count itself, and an optimisation refuses it at `k > 2`. The rules agree where each weight is worth a whole number of observations.
+*Avoid*: rounding rule, because one rule of the three rounds.
+
 ### Drawdown measures
 
 - **AverageDrawdown**, **UlcerIndex** (RMS drawdown), **MaximumDrawdown**. Each has a `Relative…` hierarchical form.
