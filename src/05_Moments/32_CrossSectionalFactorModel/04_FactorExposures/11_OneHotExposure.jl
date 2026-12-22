@@ -24,7 +24,7 @@ Keywords correspond to the struct's fields. `family` takes no default, because a
 # Examples
 
 ```jldoctest
-julia> OneHotExposure(; field = \"industry\", family = \"industry\")
+julia> OneHotExposure(; field = "industry", family = "industry")
 OneHotExposure
    field ┼ String: \"industry\"
   family ┴ String: \"industry\"
@@ -119,14 +119,14 @@ The names are the column labels the Panel Field contributes to the feature axis,
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([CategoricalPanelInput(; name = \"sector\",
-                                                vals = [\"tech\" \"banks\"; \"tech\" \"tech\"])];
+julia> pnl = asset_panel([CategoricalPanelInput(; name = "sector",
+                                                vals = ["tech" "banks"; "tech" "tech"])];
                          amsk = trues(2, 2), emsk = trues(2, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
-julia> PortfolioOptimisers.one_hot_exposure_names(OneHotExposure(; field = \"sector\",
-                                                                 family = \"sector\"), rd)
+julia> PortfolioOptimisers.one_hot_exposure_names(OneHotExposure(; field = "sector",
+                                                                 family = "sector"), rd)
 2-element Vector{String}:
  \"sector=banks\"
  \"sector=tech\"
@@ -207,13 +207,13 @@ Compute the Factor Exposure of a categorical Panel Field, one factor per level.
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([CategoricalPanelInput(; name = \"sector\",
-                                                vals = [\"tech\" \"banks\"; \"tech\" \"tech\"])];
+julia> pnl = asset_panel([CategoricalPanelInput(; name = "sector",
+                                                vals = ["tech" "banks"; "tech" "tech"])];
                          amsk = [true true; true false], emsk = [true true; true false]);
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
-julia> factor_exposure(OneHotExposure(; field = \"sector\", family = \"sector\"), rd)
+julia> factor_exposure(OneHotExposure(; field = "sector", family = "sector"), rd)
 2×2×2 Array{Float64, 3}:
 [:, :, 1] =
  0.0  1.0

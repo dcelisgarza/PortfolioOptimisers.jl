@@ -65,7 +65,7 @@ Keywords correspond to the struct's fields. A plain number in `length` becomes a
 # Examples
 
 ```jldoctest
-julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 10), collect(100.0:109.0), [\"A\"]);
+julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 10), collect(100.0:109.0), ["A"]);
 
 julia> pr = PricesResult(; X = X);
 

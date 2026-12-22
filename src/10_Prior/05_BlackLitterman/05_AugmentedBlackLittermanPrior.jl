@@ -176,14 +176,14 @@ The constructor does not check the **length** of `w`. The length is a property o
 ```jldoctest
 julia> AugmentedBlackLittermanPrior(;
                                     sets = UniverseSets(;
-                                                        dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"],
-                                                                    \"nf\" => [\"F1\", \"F2\"])),
+                                                        dict = Dict("nx" => ["A", "B", "C"],
+                                                                    "nf" => ["F1", "F2"])),
                                     a_views = LinearConstraintEstimator(;
-                                                                        val = [\"A == 0.03\",
-                                                                               \"B + C == 0.04\"]),
+                                                                        val = ["A == 0.03",
+                                                                               "B + C == 0.04"]),
                                     f_views = LinearConstraintEstimator(;
-                                                                        val = [\"F1 == 0.01\",
-                                                                               \"F2 == 0.02\"]))
+                                                                        val = ["F1 == 0.01",
+                                                                               "F2 == 0.02"]))
 AugmentedBlackLittermanPrior
           a_pe ┼ EmpiricalPrior
                │           ce ┼ PortfolioOptimisersCovariance

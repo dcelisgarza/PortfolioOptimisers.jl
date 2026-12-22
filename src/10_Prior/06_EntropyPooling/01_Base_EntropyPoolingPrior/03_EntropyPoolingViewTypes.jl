@@ -44,7 +44,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> ValueatRiskView(; alpha = 0.01, views = LinearConstraintEstimator(; val = \"A >= 0.05\"))
+julia> ValueatRiskView(; alpha = 0.01, views = LinearConstraintEstimator(; val = "A >= 0.05"))
 ValueatRiskView
   views ┼ LinearConstraintEstimator
         │   val ┼ String: "A >= 0.05"
@@ -1033,7 +1033,7 @@ Keywords correspond to the struct's fields.
 
 ```jldoctest
 julia> ConditionalValueatRiskView(; alpha = 0.01,
-                                  views = LinearConstraintEstimator(; val = \"A >= 0.07\"))
+                                  views = LinearConstraintEstimator(; val = "A >= 0.07"))
 ConditionalValueatRiskView
   views ┼ LinearConstraintEstimator
         │   val ┼ String: "A >= 0.07"
@@ -1119,7 +1119,7 @@ Keywords correspond to the struct's fields.
 
 ```jldoctest
 julia> EntropicValueatRiskView(; alpha = 0.01,
-                               views = LinearConstraintEstimator(; val = \"A <= 0.09\"),
+                               views = LinearConstraintEstimator(; val = "A <= 0.09"),
                                alg = GridTailView(; pct = 0.8, K = 21))
 EntropicValueatRiskView
      views ┼ LinearConstraintEstimator
@@ -1237,7 +1237,7 @@ Keywords correspond to the struct's fields.
 
 ```jldoctest
 julia> RelativisticValueatRiskView(; alpha = 0.01, kappa = 0.5,
-                                   views = LinearConstraintEstimator(; val = \"A >= 0.09\"))
+                                   views = LinearConstraintEstimator(; val = "A >= 0.09"))
 RelativisticValueatRiskView
     views ┼ LinearConstraintEstimator
           │   val ┼ String: "A >= 0.09"
