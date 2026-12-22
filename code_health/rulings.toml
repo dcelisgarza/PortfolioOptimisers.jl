@@ -918,6 +918,13 @@ definition = "PortfolioOptimisers.plot_portfolio_dashboard"
 metric = "arg"
 rationale = "a-definition-a-file-split-moved-unchanged"
 
+# The cut of `03_Covariance.jl` into letter parts (#2982).
+[[exemption]]
+path = "src/05_Moments/03_Covariance_a.jl"
+definition = "compat_cor"
+metric = "cog"
+rationale = "a-definition-a-file-split-moved-unchanged"
+
 # --- coverage exemptions ---------------------------------------------------
 #
 # ADR 0082. One row per definition that holds an uncovered line no test can reach, keyed

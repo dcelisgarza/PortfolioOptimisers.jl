@@ -5,9 +5,10 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "2696170bb7"
+commit = "ab4810bb93"
 
 [file]
+"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 8, cog = 7, arg = 5, macros = [] }
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { cyc = 5, cog = 7, arg = 9, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { cyc = 10, cog = 11, arg = 9, macros = [] }
@@ -103,7 +104,8 @@ commit = "2696170bb7"
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { cyc = 6, cog = 7, arg = 3, macros = [] }
 "src/05_Moments/01_Base_Moments.jl" = { cyc = 20, cog = 27, arg = 9, macros = ["@define_pretty_show"] }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { cyc = 5, cog = 6, arg = 6, macros = ["@propagatable"] }
-"src/05_Moments/03_Covariance.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
+"src/05_Moments/03_Covariance_a.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
+"src/05_Moments/03_Covariance_b.jl" = { cyc = 5, cog = 6, arg = 4, macros = [] }
 "src/05_Moments/04_SimpleVariance.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { cyc = 2, cog = 2, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { cyc = 13, cog = 10, arg = 10, macros = ["@propagatable"] }
@@ -216,6 +218,7 @@ commit = "2696170bb7"
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { cyc = 6, cog = 7, arg = 10, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { cyc = 5, cog = 6, arg = 8, macros = ["@propagatable"] }
+"src/05_Moments/41_FittedCentre.jl" = { cyc = 3, cog = 4, arg = 3, macros = [] }
 "src/06_Distance/01_Base_Distance.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
 "src/06_Distance/02_Distance.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/06_Distance/03_DistanceDistance.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }

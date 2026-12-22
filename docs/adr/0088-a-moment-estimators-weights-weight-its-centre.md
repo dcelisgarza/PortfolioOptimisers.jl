@@ -46,7 +46,7 @@ The vector method passed `mean` through to `Statistics`, which centres a weighte
 `Statistics.mean(me, X)` method of the library takes a `MatNum`. The vector path therefore had no
 `me` to read, and the split was a property of the estimator rather than of the data.
 
-[`Covariance`](../../src/05_Moments/03_Covariance.jl),
+[`Covariance`](../../src/05_Moments/03_Covariance_a.jl),
 [`Coskewness`](../../src/05_Moments/18_Coskewness.jl) and
 [`Cokurtosis`](../../src/05_Moments/19_Cokurtosis.jl) resolve `mu` from their own `me` in that same
 one line, so each carried the same split.
@@ -107,7 +107,7 @@ argument on.
 
 **A moment estimator's observation weights weight its centre.** The rule holds for
 [`SimpleVariance`](../../src/05_Moments/04_SimpleVariance.jl),
-[`Covariance`](../../src/05_Moments/03_Covariance.jl),
+[`Covariance`](../../src/05_Moments/03_Covariance_a.jl),
 [`Coskewness`](../../src/05_Moments/18_Coskewness.jl) and
 [`Cokurtosis`](../../src/05_Moments/19_Cokurtosis.jl).
 
