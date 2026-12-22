@@ -152,6 +152,8 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
             @test OrderedWeightsArray(; owa = f, w = FrequencyWeights(ones(Int, T)))(x) ≈
                   ref
         end
+        # A count of one is the sample itself, so the weights keep their bits and their type.
+        @test PO.owa_form(owa_gmd, FrequencyWeights(ones(Int, T)), T, :owa) === owa_gmd(T)
         # Equal frequencies above one give the pairs of the repeated sample.
         w2 = FrequencyWeights(fill(2, T))
         for f in (owa_gmd, owa_l_moment, LinearMoment(), owa_wr, LinearMoment(; k = 4),

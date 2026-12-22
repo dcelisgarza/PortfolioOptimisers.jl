@@ -521,6 +521,9 @@ function owa_equal_weights(owa::Union{Function, AbstractOrderedWeightsArrayFunct
         return owa_even_weights(owa_distortion(owa, w, T, sym), T)
     end
     ow = owa_weights(owa, Int(c) * T, sym)
+    if isone(c)
+        return ow
+    end
     # The copies of one return are neighbours. The sums of a nondecreasing vector are
     # nondecreasing too, also after rounding, so the sorting network takes them.
     return vec(sum(reshape(ow, Int(c), T); dims = 1))
