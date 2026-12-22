@@ -492,6 +492,75 @@ function ep_mu_views!(mu_views::LinearConstraintEstimator, epc::AbstractDict,
     return nothing
 end
 """
+    ep_add_mean_loss_view!(epc::AbstractDict, X::MatNum, idx::VecInt, coef::VecNum,
+                           op::Symbol, rhs::Number, eqn::AbstractString, w::VecNum)
+
+Add a tail view at the level one to the entropy pooling constraint dictionary, as one row on the posterior mean loss.
+
+At `alpha = 1` the tail holds the whole sample, so the conditional, the entropic and the relativistic value at risk are all the mean loss. The mean loss is linear in the posterior probabilities. One row states the view exactly, for every operator and for coefficients of both signs. It needs no auxiliary variable. [`ep_tail_views!`](@ref) calls this function for each view of a group at that level, and reads no formulation.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\sum_{i} c_{i} R_{1}(X_{i}) = \\sum_{t=1}^{T} p_{t} \\sum_{i} c_{i} \\left(-x_{t,\\,i}\\right) &\\lessgtr b\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``R_{1}``: Conditional, entropic or relativistic value at risk at the level one, the mean loss.
+  - ``c_{i}``: Coefficient of asset ``i`` in the view.
+  - ``b``: Target of the view.
+  - $(math_dict[:ep_post_probs])
+  - $(math_dict[:x_ti_ret])
+  - $(math_dict[:T])
+
+# Algorithm
+
+ 1. Calculate `loss`, the coefficient-weighted sum of the losses of the assets in each observation.
+ 2. Refuse a target that no reweighting of the sample on the support of `w` reaches, with [`ep_assert_reachable_view`](@ref). The whole left-hand side is one series, so its band is exact for several assets too. Return when `loss` is constant on the support, because every posterior then meets the view.
+ 3. Multiply `loss` and `rhs` by minus one when `op` is `:geq`, because an `:ineq` row is `<=`.
+ 4. Add the row under `:eq` or `:ineq` with [`add_ep_constraint!`](@ref).
+
+# Arguments
+
+  - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
+  - `X`: Asset returns matrix.
+  - `idx`: Indices of the assets that the view names.
+  - `coef`: Coefficient of each named asset.
+  - `op`: Operator of the view, `:eq`, `:geq` or `:leq`.
+  - `rhs`: Target of the view.
+  - `eqn`: Equation of the view, for the error messages.
+  - `w`: Prior probability weights.
+
+# Returns
+
+  - `nothing`: The function mutates `epc` in place.
+
+# Related
+
+  - [`ep_tail_views!`](@ref)
+  - [`ep_mu_views!`](@ref): the same row with the opposite sign.
+  - [`add_ep_constraint!`](@ref)
+  - [`ep_assert_reachable_view`](@ref)
+  - [`ConditionalValueatRiskView`](@ref)
+  - [`EntropicValueatRiskView`](@ref)
+  - [`RelativisticValueatRiskView`](@ref)
+"""
+function ep_add_mean_loss_view!(epc::AbstractDict, X::MatNum, idx::VecInt, coef::VecNum,
+                                op::Symbol, rhs::Number, eqn::AbstractString, w::VecNum)
+    loss = -(view(X, :, idx) * coef)
+    # A constant series binds no posterior, and a zero one has no norm to divide its row by.
+    if !ep_assert_reachable_view(op, rhs, [loss], [one(eltype(loss))], w, eqn, "mean loss")
+        return nothing
+    end
+    s = ifelse(op == :geq, -one(rhs), one(rhs))
+    add_ep_constraint!(epc, reshape(s * loss, 1, :), [s * rhs],
+                       ifelse(op == :eq, :eq, :ineq))
+    return nothing
+end
+"""
     fix_mu!(epc::AbstractDict, fixed::AbstractVector, to_fix::BitVector,
             pr::AbstractPriorResult)
 

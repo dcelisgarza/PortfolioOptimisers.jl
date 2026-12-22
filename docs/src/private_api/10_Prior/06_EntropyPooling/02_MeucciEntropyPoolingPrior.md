@@ -1,5 +1,5 @@
 ```@meta
-Description = "Meucci entropy pooling Prior, private API of PortfolioOptimisers.jl: VecMeucciEP, ConditionalValueatRiskViewSearch, ep_cvar_views_setup, …"
+Description = "Meucci entropy pooling Prior, private API of PortfolioOptimisers.jl: VecMeucciEP, ConditionalValueatRiskViewSearch, ep_mean_loss_groups, …"
 ```
 
 # Meucci entropy pooling Prior: private API
@@ -14,6 +14,7 @@ ConditionalValueatRiskViewSearch
 ## Functions
 
 ```@docs
+ep_mean_loss_groups
 ep_cvar_views_setup
 ep_cvar_views_solve!
 ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel} = nothing; strict::Bool = false, kwargs...)
