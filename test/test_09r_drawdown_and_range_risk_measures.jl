@@ -127,9 +127,9 @@ const _w606 = pweights([1.0, 1.0, 1.0, 1.0, 4.0])
         @test owa_rg(4) == [-1.0, 0.0, 0.0, 1.0]
         for x in (_x606, [-0.1], [0.3, -0.2], [0.05, 0.05, 0.05], 0.01 .* sin.(1:40))
             T = length(x)
-            @test OrderedWeightsArray(; w = owa_rg(T))(x) ≈ Range()(x) atol = 1e-15
+            @test OrderedWeightsArray(; owa = owa_rg(T))(x) ≈ Range()(x) atol = 1e-15
             @test OWA_RG()(x) ≈ Range()(x) atol = 1e-15
-            @test OrderedWeightsArray(; w = owa_wr(T))(x) ≈ WorstRealisation()(x)
+            @test OrderedWeightsArray(; owa = owa_wr(T))(x) ≈ WorstRealisation()(x)
             @test OWA_WR()(x) ≈ WorstRealisation()(x)
         end
     end

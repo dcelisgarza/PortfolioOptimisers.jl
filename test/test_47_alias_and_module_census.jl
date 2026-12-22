@@ -308,56 +308,56 @@ end
         # a weight ESTIMATOR in its `w` slot. The three range aliases build an
         # `OrderedWeightsArrayRange` with one per tail, the gain tail reversed.
         @test alias_equal(OWA_GMD(; settings = st, alg = ex),
-                          OrderedWeightsArray(; settings = st, w = PO.owa_gmd, alg = ex))
+                          OrderedWeightsArray(; settings = st, owa = PO.owa_gmd, alg = ex))
         @test alias_equal(OWA_WR(; settings = st, alg = ex),
-                          OrderedWeightsArray(; settings = st, w = PO.owa_wr, alg = ex))
+                          OrderedWeightsArray(; settings = st, owa = PO.owa_wr, alg = ex))
         @test alias_equal(OWA_RG(; settings = st, alg = ex),
-                          OrderedWeightsArrayRange(; settings = st, w1 = PO.owa_wr,
-                                                   w2 = reverse ∘ PO.owa_wr, alg = ex))
+                          OrderedWeightsArrayRange(; settings = st, owa_lo = PO.owa_wr,
+                                                   owa_hi = reverse ∘ PO.owa_wr, alg = ex))
         @test alias_equal(OWA_CVaR(; settings = st, alpha = 0.1, alg = ex),
                           OrderedWeightsArray(; settings = st,
-                                              w = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                            alpha = 0.1),
+                                              owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                              alpha = 0.1),
                                               alg = ex))
         @test alias_equal(OWA_CVaR_RG(; settings = st, alpha = 0.1, beta = 0.2, alg = ex),
                           OrderedWeightsArrayRange(; settings = st,
-                                                   w1 = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                                  alpha = 0.1),
-                                                   w2 = reverse ∘
-                                                        OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                                  alpha = 0.2),
+                                                   owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                      alpha = 0.1),
+                                                   owa_hi = reverse ∘
+                                                            OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                      alpha = 0.2),
                                                    alg = ex))
         @test alias_equal(OWA_TG(; settings = st, alpha_i = 1e-3, alpha = 0.1, a_sim = 50,
                                  alg = ex),
                           OrderedWeightsArray(; settings = st,
-                                              w = OrderedWeightsArrayTailGini(;
-                                                                              alpha_i = 1e-3,
-                                                                              alpha = 0.1,
-                                                                              a_sim = 50),
+                                              owa = OrderedWeightsArrayTailGini(;
+                                                                                alpha_i = 1e-3,
+                                                                                alpha = 0.1,
+                                                                                a_sim = 50),
                                               alg = ex))
         @test alias_equal(OWA_TG_RG(; settings = st, alpha_i = 1e-3, alpha = 0.1,
                                     a_sim = 50, beta_i = 2e-3, beta = 0.2, b_sim = 40,
                                     alg = ex),
                           OrderedWeightsArrayRange(; settings = st,
-                                                   w1 = OrderedWeightsArrayTailGini(;
-                                                                                    alpha_i = 1e-3,
-                                                                                    alpha = 0.1,
-                                                                                    a_sim = 50),
-                                                   w2 = reverse ∘
-                                                        OrderedWeightsArrayTailGini(;
-                                                                                    alpha_i = 2e-3,
-                                                                                    alpha = 0.2,
-                                                                                    a_sim = 40),
+                                                   owa_lo = OrderedWeightsArrayTailGini(;
+                                                                                        alpha_i = 1e-3,
+                                                                                        alpha = 0.1,
+                                                                                        a_sim = 50),
+                                                   owa_hi = reverse ∘
+                                                            OrderedWeightsArrayTailGini(;
+                                                                                        alpha_i = 2e-3,
+                                                                                        alpha = 0.2,
+                                                                                        a_sim = 40),
                                                    alg = ex))
         @test alias_equal(OWA_LMoment(; settings = st,
                                       method = NormalisedConstantRelativeRiskAversion(;
                                                                                       g = 0.4),
                                       k = 4, alg = ex),
                           OrderedWeightsArray(; settings = st,
-                                              w = LinearMoment(;
-                                                               method = NormalisedConstantRelativeRiskAversion(;
-                                                                                                               g = 0.4),
-                                                               k = 4), alg = ex))
+                                              owa = LinearMoment(;
+                                                                 method = NormalisedConstantRelativeRiskAversion(;
+                                                                                                                 g = 0.4),
+                                                                 k = 4), alg = ex))
 
         # The 21st. Its `score` is `SCM()` and not `Variance`, which its docstring explains
         # and `test_30_pipeline_base.jl` proves by raising on `Variance`.

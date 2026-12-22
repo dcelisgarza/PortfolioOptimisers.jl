@@ -292,7 +292,7 @@ end
                             for s in p.series_list if occursin("Tail Gini", s[:label]))
         for alpha in (0.05, 0.1, 0.25)
             @test tail_gini(plot_histogram(ret; alpha = alpha)) ≈
-                  -OrderedWeightsArray(; w = owa_tg(T; alpha = alpha))(ret)
+                  -OrderedWeightsArray(; owa = owa_tg(T; alpha = alpha))(ret)
         end
         @test tail_gini(plot_histogram(ret; alpha = 0.1)) >
               tail_gini(plot_histogram(ret; alpha = 0.05))
@@ -301,10 +301,11 @@ end
         @test_throws DomainError plot_histogram(ret; alpha = 1e-4)
         @test_throws DomainError OrderedWeightsArrayTailGini(; alpha = 1e-4)
         @test tail_gini(plot_histogram(ret; alpha = 1e-4, alpha_i = 1e-6)) ≈
-              -OrderedWeightsArray(; w = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
+              -OrderedWeightsArray(; owa = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
         # Each method passes the two keywords of the line, and the line reads both.
-        tg = -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)
-        @test !(tg ≈ -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25))(ret))
+        tg = -OrderedWeightsArray(;
+                                  owa = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)
+        @test !(tg ≈ -OrderedWeightsArray(; owa = owa_tg(T; alpha = 0.25))(ret))
         kw = (; alpha = 0.25, alpha_i = 0.1, a_sim = 7)
         @test tail_gini(plot_histogram(ret; kw...)) ≈ tg
         @test tail_gini(plot_histogram(w, X; kw...)) ≈ tg

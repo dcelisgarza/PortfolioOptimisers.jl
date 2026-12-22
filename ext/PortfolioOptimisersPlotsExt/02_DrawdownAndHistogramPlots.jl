@@ -201,7 +201,7 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
 
     losses = [ValueatRisk(; w = rw, alpha = alpha)(ret),
               ConditionalValueatRisk(; w = rw, alpha = alpha)(ret),
-              OrderedWeightsArray(; w = tg)(ret),
+              OrderedWeightsArray(; owa = tg)(ret),
               EntropicValueatRisk(; w = rw, alpha = alpha)(ret),
               RelativisticValueatRisk(; w = rw, alpha = alpha, kappa = kappa)(ret)]
     tail_rets = PortfolioOptimisers.zero_safe_neg.(losses)

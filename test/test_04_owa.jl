@@ -204,40 +204,40 @@
             w2 = owa_wcvarrg(100, alphas, w)
             @test isapprox(w1, w2)
 
-            # No `w2` mirrors `w1`. A given `w2` is stored as given, so the caller reverses it.
+            # No `owa_hi` mirrors `owa_lo`. A given `owa_hi` is stored as given, so the caller reverses it.
             w = owa_tg(100)
-            r = OrderedWeightsArrayRange(; w1 = w)
-            @test r.w2 == reverse(r.w1)
+            r = OrderedWeightsArrayRange(; owa_lo = w)
+            @test r.owa_hi == reverse(r.owa_lo)
             @test !hasfield(typeof(r), :rev)
-            r = OrderedWeightsArrayRange(; w1 = w, w2 = w)
-            @test r.w2 === w
+            r = OrderedWeightsArrayRange(; owa_lo = w, owa_hi = w)
+            @test r.owa_hi === w
             # The mirror and a caller's reversal give the same measure.
             x = randn(StableRNG(1896), 100) / 50
-            @test OrderedWeightsArrayRange(; w1 = w)(x) ==
-                  OrderedWeightsArrayRange(; w1 = w, w2 = reverse(w))(x)
-            @test OrderedWeightsArrayRange(; w1 = owa_tg)(x) ≈
-                  OrderedWeightsArrayRange(; w1 = owa_tg, w2 = reverse ∘ owa_tg)(x)
+            @test OrderedWeightsArrayRange(; owa_lo = w)(x) ==
+                  OrderedWeightsArrayRange(; owa_lo = w, owa_hi = reverse(w))(x)
+            @test OrderedWeightsArrayRange(; owa_lo = owa_tg)(x) ≈
+                  OrderedWeightsArrayRange(; owa_lo = owa_tg, owa_hi = reverse ∘ owa_tg)(x)
             # A positional rebuild from the stored fields reverses nothing a second time.
-            rb = OrderedWeightsArrayRange(r.settings, r.w1, r.w2, r.alg)
-            @test rb.w2 === r.w2
+            rb = OrderedWeightsArrayRange(r.settings, r.owa_lo, r.owa_hi, r.alg)
+            @test rb.owa_hi === r.owa_hi
 
             # The constructor must not reverse the caller's vector in place, and building a
             # second measure from the same vector must give the same measure.
             w1 = owa_tg(8)
             w1_before = copy(w1)
-            r1 = OrderedWeightsArrayRange(; w1 = w1)
+            r1 = OrderedWeightsArrayRange(; owa_lo = w1)
             @test w1 == w1_before
-            @test r1.w2 == reverse(w1_before)
-            r2 = OrderedWeightsArrayRange(; w1 = w1)
-            @test r1.w2 == r2.w2
+            @test r1.owa_hi == reverse(w1_before)
+            r2 = OrderedWeightsArrayRange(; owa_lo = w1)
+            @test r1.owa_hi == r2.owa_hi
 
             # The builder branch must not reverse a cached vector underneath the caller.
             cached = owa_cvar(8, 0.05)
             cached_before = copy(cached)
-            r3 = OrderedWeightsArrayRange(; w1 = _ -> cached)
-            @test r3.w2(8) == reverse(cached_before)
+            r3 = OrderedWeightsArrayRange(; owa_lo = _ -> cached)
+            @test r3.owa_hi(8) == reverse(cached_before)
             @test cached == cached_before
-            @test r3.w2(8) == reverse(cached_before)
+            @test r3.owa_hi(8) == reverse(cached_before)
         end
         @testset "OWA weight builders: closed forms and edge cases" begin
             x = [0.02, -0.01, 0.03, -0.04, 0.01, 0.005, -0.02]
@@ -465,14 +465,14 @@
                 ((owa_wr, -1e-7, 1e-7), (owa_cvar, -1e-7, 1e-7), (owa_gmd, 2e-4, 2e-3),
                  (T -> owa_l_moment_crm(T; k = 4), 0.02, 0.1))
                 re = optimise(MeanRisk(;
-                                       r = OrderedWeightsArray(; w = w,
+                                       r = OrderedWeightsArray(; owa = w,
                                                                alg = ExactOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 ra = optimise(MeanRisk(;
-                                       r = OrderedWeightsArray(; w = w,
+                                       r = OrderedWeightsArray(; owa = w,
                                                                alg = ApproximateOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
-                f = OrderedWeightsArray(; w = w)
+                f = OrderedWeightsArray(; owa = w)
                 exact = JuMP.value(re.model[:owa_risk_1])
                 approx = JuMP.value(ra.model[:aowa_risk_1])
                 @test isapprox(exact, f(X * re.w); rtol = 1e-6)
@@ -502,11 +502,13 @@
                 w1 = OrderedWeightsArrayConditionalValueatRisk(; alpha = a)
                 w2 = reverse ∘ OrderedWeightsArrayConditionalValueatRisk(; alpha = b)
                 ra = optimise(MeanRisk(;
-                                       r = OrderedWeightsArrayRange(; w1 = w1, w2 = w2,
+                                       r = OrderedWeightsArrayRange(; owa_lo = w1,
+                                                                    owa_hi = w2,
                                                                     alg = ApproximateOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 re = optimise(MeanRisk(;
-                                       r = OrderedWeightsArrayRange(; w1 = w1, w2 = w2,
+                                       r = OrderedWeightsArrayRange(; owa_lo = w1,
+                                                                    owa_hi = w2,
                                                                     alg = ExactOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 @test isa(ra.retcode, OptimisationSuccess)
@@ -517,7 +519,7 @@
             end
             # A vector with many inner entries keeps one cone block for each order of `p`.
             ra = optimise(MeanRisk(;
-                                   r = OrderedWeightsArray(; w = owa_gmd,
+                                   r = OrderedWeightsArray(; owa = owa_gmd,
                                                            alg = ApproximateOrderedWeightsArray()),
                                    obj = MinimumRisk(), opt = opt))
             @test size(ra.model[:owa_epsilon_1]) == (T, 5)
@@ -535,8 +537,8 @@
             fn_rule(::Symbol, ::PortfolioOptimisers.AbstractPriorResult, ::Any, ::Any, ::PortfolioOptimisers.CalibrationContext) = 0.1
             # `CountOf(6)` is a rule with alpha = 6 / 60 = 0.1.
             cv(a) = OrderedWeightsArray(;
-                                        w = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                      alpha = a))
+                                        owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                        alpha = a))
             resn = optimise(MeanRisk(; r = cv(0.1), obj = MinimumRisk(), opt = opt))
             ref = optimise(MeanRisk(; r = cv(0.05), obj = MinimumRisk(), opt = opt))
             @test !isapprox(resn.w, ref.w; rtol = 1e-3)
@@ -548,11 +550,11 @@
             # The reversal of a builder in the Range container is no rule either, and its
             # tail takes the rule of its own slot.
             rg(a) = OrderedWeightsArrayRange(;
-                                             w1 = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                            alpha = a),
-                                             w2 = reverse ∘
-                                                  OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                            alpha = a))
+                                             owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                alpha = a),
+                                             owa_hi = reverse ∘
+                                                      OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                alpha = a))
             resr = optimise(MeanRisk(; r = rg(CountOf(6)), obj = MinimumRisk(), opt = opt))
             resn = optimise(MeanRisk(; r = rg(0.1), obj = MinimumRisk(), opt = opt))
             @test isapprox(resr.w, resn.w; rtol = 1e-6)
@@ -570,30 +572,33 @@
             for alg in (ApproximateOrderedWeightsArray(), ExactOrderedWeightsArray(),
                         SortingNetworkOrderedWeightsArray()), n in (T - 1, T + 5)
 
-                owa = OrderedWeightsArray(; w = owa_cvar(n), alg = alg)
-                @test_throws "length(w) == $T must hold" optimise(MeanRisk(; r = owa,
-                                                                           opt = opt), rd)
-                rg = OrderedWeightsArrayRange(; w1 = owa_tg(n), alg = alg)
-                @test_throws "length(w1) == $T must hold" optimise(MeanRisk(; r = rg,
-                                                                            opt = opt), rd)
+                owa = OrderedWeightsArray(; owa = owa_cvar(n), alg = alg)
+                @test_throws "length(owa) == $T must hold" optimise(MeanRisk(; r = owa,
+                                                                             opt = opt), rd)
+                rg = OrderedWeightsArrayRange(; owa_lo = owa_tg(n), alg = alg)
+                @test_throws "length(owa_lo) == $T must hold" optimise(MeanRisk(; r = rg,
+                                                                                opt = opt),
+                                                                       rd)
                 # The second tail is checked under its own name.
-                rg2 = OrderedWeightsArrayRange(; w1 = owa_tg, w2 = reverse(owa_tg(n)),
-                                               alg = alg)
-                @test_throws "length(w2) == $T must hold" optimise(MeanRisk(; r = rg2,
-                                                                            opt = opt), rd)
+                rg2 = OrderedWeightsArrayRange(; owa_lo = owa_tg,
+                                               owa_hi = reverse(owa_tg(n)), alg = alg)
+                @test_throws "length(owa_hi) == $T must hold" optimise(MeanRisk(; r = rg2,
+                                                                                opt = opt),
+                                                                       rd)
             end
             # A vector of the right length solves as the builder does.
-            vec = optimise(MeanRisk(; r = OrderedWeightsArray(; w = owa_cvar(T)),
+            vec = optimise(MeanRisk(; r = OrderedWeightsArray(; owa = owa_cvar(T)),
                                     opt = opt), rd)
-            bld = optimise(MeanRisk(; r = OrderedWeightsArray(; w = owa_cvar), opt = opt),
+            bld = optimise(MeanRisk(; r = OrderedWeightsArray(; owa = owa_cvar), opt = opt),
                            rd)
             @test isapprox(vec.w, bld.w; rtol = 1e-6)
             # The value refuses the same vector with the same error.
             x = randn(StableRNG(19631), T)
-            @test_throws DimensionMismatch OrderedWeightsArray(; w = owa_cvar(T + 5))(x)
-            @test_throws DimensionMismatch OrderedWeightsArrayRange(; w1 = owa_tg(T - 1))(x)
-            @test OrderedWeightsArray(; w = owa_cvar(T))(x) ≈
-                  OrderedWeightsArray(; w = owa_cvar)(x)
+            @test_throws DimensionMismatch OrderedWeightsArray(; owa = owa_cvar(T + 5))(x)
+            @test_throws DimensionMismatch OrderedWeightsArrayRange(;
+                                                                    owa_lo = owa_tg(T - 1))(x)
+            @test OrderedWeightsArray(; owa = owa_cvar(T))(x) ≈
+                  OrderedWeightsArray(; owa = owa_cvar)(x)
             # A plain function of the caller is checked too.
             @test_throws DimensionMismatch PortfolioOptimisers.owa_weights(n -> owa_gmd(n +
                                                                                         1),

@@ -67,7 +67,7 @@ such a vector.
 Where:
 
   - ``\\mathrm{OWA}(\\boldsymbol{w})``: Is the ordered weighted average risk of the portfolio.
-  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.w` if it is a vector, `r.w(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.owa` if it is a vector, `r.owa(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, which ``\\mathrm{sort}`` places in ascending order.
   - ``\\boldsymbol{x}_{t}``: Is the `N × 1` vector of asset returns at time ``t``.
   - ``\\boldsymbol{w}``: Is the `N × 1` vector of portfolio weights.
@@ -119,7 +119,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     owa_b = state_set!(model, prefix, :owa_b_, i, JuMP.@variable(model, [1:T]))
     owa_risk = state_set!(model, prefix, :owa_risk_, i,
                           JuMP.@expression(model, sum(owa_a + owa_b)))
-    owa_w = owa_weights(r.w, T, :w)
+    owa_w = owa_weights(r.owa, T, :owa)
     # The gain tail reads the negated returns, whose sorted vector is the negated reversal.
     owa_w = loss ? owa_w : -reverse(owa_w)
     state_set!(model, prefix, :cowa_, i,
@@ -137,9 +137,9 @@ Add JuMP risk constraints for `OrderedWeightsArrayRange` using the exact OWA for
 to `model`.
 
 The exact formulation fuses the two tails rather than duplicating them. It forms the single
-weight vector ``\\boldsymbol{\\omega}_{1} - \\boldsymbol{\\omega}_{2}`` and builds one assignment dual
+weight vector ``\\boldsymbol{\\omega}_{\\mathrm{lo}} - \\boldsymbol{\\omega}_{\\mathrm{hi}}`` and builds one assignment dual
 over it, so the range costs the same `T × T` block as a single tail. [`OrderedWeightsArrayRange`](@ref)
-holds `r.w2` reversed, so the difference is the
+holds `r.owa_hi` reversed, so the difference is the
 range weight vector.
 
 # Mathematical definition
@@ -147,7 +147,7 @@ range weight vector.
 ```math
 \\begin{align}
 \\hat{r}_{t} &= \\boldsymbol{x}_{t}^{\\intercal} \\boldsymbol{w}\\\\
-\\boldsymbol{\\omega} &= \\boldsymbol{\\omega}_{1} - \\boldsymbol{\\omega}_{2}\\\\
+\\boldsymbol{\\omega} &= \\boldsymbol{\\omega}_{\\mathrm{lo}} - \\boldsymbol{\\omega}_{\\mathrm{hi}}\\\\
 \\mathrm{OWA}_{\\mathrm{rg}}(\\boldsymbol{w}) &= \\boldsymbol{\\omega}^{\\intercal} \\mathrm{sort}\\left(\\hat{\\boldsymbol{r}}\\right)\\\\
 &= \\begin{cases}
 \\underset{\\boldsymbol{a},\\, \\boldsymbol{b}}{\\min} & \\sum\\limits_{t=1}^{T} \\left(a_{t} + b_{t}\\right)\\\\
@@ -159,8 +159,8 @@ range weight vector.
 Where:
 
   - ``\\mathrm{OWA}_{\\mathrm{rg}}(\\boldsymbol{w})``: Is the ordered weighted average range risk of the portfolio.
-  - ``\\boldsymbol{\\omega}_{1}``: Is the loss-tail OWA weight vector, `r.w1` if it is a vector, `r.w1(T)` if it is a callable.
-  - ``\\boldsymbol{\\omega}_{2}``: Is the reversed gain-tail OWA weight vector, `r.w2` if it is a vector, `r.w2(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}_{\\mathrm{lo}}``: Is the loss-tail OWA weight vector, `r.owa_lo` if it is a vector, `r.owa_lo(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}_{\\mathrm{hi}}``: Is the reversed gain-tail OWA weight vector, `r.owa_hi` if it is a vector, `r.owa_hi(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, which ``\\mathrm{sort}`` places in ascending order.
   - ``\\boldsymbol{a},\\, \\boldsymbol{b}``: Are the two `T × 1` auxiliary variables of the assignment dual.
   - ``T``: Is the total number of observations.
@@ -210,9 +210,9 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     owa_b = state_set!(model, prefix, :owa_range_b_, i, JuMP.@variable(model, [1:T]))
     owa_range_risk = state_set!(model, prefix, :owa_range_risk_, i,
                                 JuMP.@expression(model, sum(owa_a + owa_b)))
-    owa_w1 = owa_weights(r.w1, T, :w1)
-    owa_w2 = owa_weights(r.w2, T, :w2)
-    owa_w = loss ? owa_w1 - owa_w2 : reverse(owa_w2 - owa_w1)
+    owa_lo = owa_weights(r.owa_lo, T, :owa_lo)
+    owa_hi = owa_weights(r.owa_hi, T, :owa_hi)
+    owa_w = loss ? owa_lo - owa_hi : reverse(owa_hi - owa_lo)
     state_set!(model, prefix, :cowa_range_, i,
                JuMP.@constraint(model,
                                 sc * (owa * transpose(owa_w) - ovec * transpose(owa_a) -
@@ -269,7 +269,7 @@ d_{k} &= \\lVert -\\boldsymbol{\\omega} \\rVert_{k} \\quad \\forall k \\in S\\\\
 
 Where:
 
-  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.w` if it is a vector, `r.w(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.owa` if it is a vector, `r.owa(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, negated when `loss` is `false`.
   - ``S``: Is the set of p-norm orders, `r.alg.p`, or the empty set when at most one entry of ``\\boldsymbol{\\omega}`` lies strictly between its minimum and its maximum. `## Relaxation` gives the reason.
   - ``t``: Is the scalar auxiliary variable, `owa_t`.
@@ -358,7 +358,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     X = pr.X
     T = get_T(model)
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
-    owa_w = -owa_weights(r.w, T, :w)
+    owa_w = -owa_weights(r.owa, T, :owa)
     owa_s = sum(owa_w)
     owa_l, owa_h = extrema(owa_w)
     # With at most one entry strictly inside the box, the box and the sum describe the convex
@@ -419,11 +419,11 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Add JuMP risk constraints for `OrderedWeightsArrayRange` using the approximate OWA
 formulation to `model`.
 
-[`range_tails`](@ref) gives the loss tail from `w1` on the net portfolio returns and the gain tail from `w2` on their negation. Each tail brings its own power cone block.
+[`range_tails`](@ref) gives the loss tail from `owa_lo` on the net portfolio returns and the gain tail from `owa_hi` on their negation. Each tail brings its own power cone block.
 
 # Algorithm
 
- 1. Check `w1` and `w2` with [`owa_weights`](@ref), under their own names. Each tail checks its weights again, but under the name `w` of the tail.
+ 1. Check `owa_lo` and `owa_hi` with [`owa_weights`](@ref), under their own names. Each tail checks its weights again, but under the name `owa` of the tail.
  2. Build the two tails, register their sum under `aowa_range_risk_` and bound it, as steps 1 to 5 of the method of `set_risk_constraints!` for a [`RangeRiskMeasure`](@ref) do. This copy of the steps agrees with that method, but it records no owner of a frontier entry, because the tails hold no bound.
 
 # Arguments
@@ -437,7 +437,7 @@ formulation to `model`.
 
 # Validation
 
-  - Each tail weight vector has one entry for each observation, through [`owa_weights`](@ref). Raises a `DimensionMismatch` that names `w1` or `w2`.
+  - Each tail weight vector has one entry for each observation, through [`owa_weights`](@ref). Raises a `DimensionMismatch` that names `owa_lo` or `owa_hi`.
 
 # Keyword arguments
 
@@ -461,11 +461,11 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                            <:ApproximateOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    # Each tail checks its own weights, but under the name `w` of the tail. Check them here
+    # Each tail checks its own weights, but under the name `owa` of the tail. Check them here
     # under the names that the caller gave.
     T = get_T(model)
-    owa_weights(r.w1, T, :w1)
-    owa_weights(r.w2, T, :w2)
+    owa_weights(r.owa_lo, T, :owa_lo)
+    owa_weights(r.owa_hi, T, :owa_hi)
     tails = range_tails(r)
     name = range_risk_key(r)
     loss_risk = set_risk_constraints!(model, nested_index(:loss_, i), tails.loss, opt, pr,
@@ -619,7 +619,7 @@ The formulation is exact for a nondecreasing weight vector, as [`ExactOrderedWei
 
 Where:
 
-  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.w` if it is a vector, `r.w(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.owa` if it is a vector, `r.owa(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns.
   - ``s``: Is the largest absolute asset return.
   - ``K``: Is the number of comparators of `r.alg.merge` for `T` values.
@@ -669,7 +669,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     T = get_T(model)
-    owa_w = owa_weights(r.w, T, :w)
+    owa_w = owa_weights(r.owa, T, :owa)
     # The negated reversal of a nondecreasing vector is nondecreasing, so the network is exact
     # on each side.
     owa_w = loss ? owa_w : -reverse(owa_w)
@@ -688,13 +688,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add JuMP risk constraints for `OrderedWeightsArrayRange` using the sorting-network formulation to `model`.
 
-The formulation fuses the two tails, as [`ExactOrderedWeightsArray`](@ref) does. It forms the single weight vector ``\\boldsymbol{\\omega}_{1} - \\boldsymbol{\\omega}_{2}`` and builds one network over it. [`OrderedWeightsArrayRange`](@ref) holds `r.w2` reversed, so the difference is the range weight vector, and it is nondecreasing when both tails are.
+The formulation fuses the two tails, as [`ExactOrderedWeightsArray`](@ref) does. It forms the single weight vector ``\\boldsymbol{\\omega}_{\\mathrm{lo}} - \\boldsymbol{\\omega}_{\\mathrm{hi}}`` and builds one network over it. [`OrderedWeightsArrayRange`](@ref) holds `r.owa_hi` reversed, so the difference is the range weight vector, and it is nondecreasing when both tails are.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\boldsymbol{\\omega} &= \\boldsymbol{\\omega}_{1} - \\boldsymbol{\\omega}_{2}\\\\
+\\boldsymbol{\\omega} &= \\boldsymbol{\\omega}_{\\mathrm{lo}} - \\boldsymbol{\\omega}_{\\mathrm{hi}}\\\\
 \\mathrm{OWA}_{\\mathrm{rg}}(\\boldsymbol{w}) &= \\boldsymbol{\\omega}^{\\intercal} \\mathrm{sort}\\left(\\hat{\\boldsymbol{r}}\\right)\\,.
 \\end{align}
 ```
@@ -704,8 +704,8 @@ The formulation fuses the two tails, as [`ExactOrderedWeightsArray`](@ref) does.
 Where:
 
   - ``\\mathrm{OWA}_{\\mathrm{rg}}(\\boldsymbol{w})``: Is the ordered weighted average range risk of the portfolio.
-  - ``\\boldsymbol{\\omega}_{1}``: Is the loss-tail OWA weight vector, `r.w1` if it is a vector, `r.w1(T)` if it is a callable.
-  - ``\\boldsymbol{\\omega}_{2}``: Is the reversed gain-tail OWA weight vector, `r.w2` if it is a vector, `r.w2(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}_{\\mathrm{lo}}``: Is the loss-tail OWA weight vector, `r.owa_lo` if it is a vector, `r.owa_lo(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}_{\\mathrm{hi}}``: Is the reversed gain-tail OWA weight vector, `r.owa_hi` if it is a vector, `r.owa_hi(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, which ``\\mathrm{sort}`` places in ascending order.
 
 # Arguments
@@ -750,9 +750,9 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     T = get_T(model)
-    owa_w1 = owa_weights(r.w1, T, :w1)
-    owa_w2 = owa_weights(r.w2, T, :w2)
-    owa_w = loss ? owa_w1 - owa_w2 : reverse(owa_w2 - owa_w1)
+    owa_lo = owa_weights(r.owa_lo, T, :owa_lo)
+    owa_hi = owa_weights(r.owa_hi, T, :owa_hi)
+    owa_w = loss ? owa_lo - owa_hi : reverse(owa_hi - owa_lo)
     net = set_sorting_network_owa!(model, r.alg, pr.X, owa_w; prefix = prefix)
     state_set!(model, prefix, :sowa_range_z_, i, net.z)
     state_set!(model, prefix, :csowa_range_eq_, i, net.c_eq)

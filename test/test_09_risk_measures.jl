@@ -3742,7 +3742,7 @@ end
         @test sum(w) ≈ -1
         @test issorted(w)
         @test OrderedWeightsArrayTailGini(; alpha = 1)(10) == w
-        @test isapprox(OrderedWeightsArray(; w = owa_cvar(150, 1))(x), -mean(x);
+        @test isapprox(OrderedWeightsArray(; owa = owa_cvar(150, 1))(x), -mean(x);
                        rtol = 1e-12)
     end
     @testset "The performance summary takes the levels of its measure" begin
@@ -3796,8 +3796,8 @@ end
         res, = solved(EntropicValueatRisk(; alpha = 1))
         @test !haskey(res.model, :z_evar_1) && !haskey(res.model, :cevar_exp_cone_1)
         res, model_risk = solved(OrderedWeightsArray(;
-                                                     w = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                                   alpha = 1)))
+                                                     owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                     alpha = 1)))
         @test isapprox(model_risk, -mean(X * res.w); rtol = 1e-6)
     end
 end

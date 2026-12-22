@@ -282,9 +282,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :r_wass => "`r`: Radius of the type-1 Wasserstein ambiguity ball. It multiplies a decision variable, so it is not a constant offset.",#
                  :g_rm => "`g`: Risk aversion parameter.",#
                  :max_phi => "`max_phi`: Maximum allowed value for any OWA weight.",#
-                 :w1_owa => "`w1`: Optional first OWA weight vector.",#
-                 :w2_owa => "`w2`: Second OWA weight vector, held reversed. The constructor stores the reversal of `w1` when it receives `nothing`, and stores a given `w2` as given.",#
-                 :owa_w => "`w`: Optional OWA weight vector.",#
+                 :owa_lo => "`owa_lo`: OWA weights of the loss tail, a vector or a callable of the number of observations. They weigh the smallest returns.",#
+                 :owa_hi => "`owa_hi`: OWA weights of the gain tail, held reversed, so that they weigh the largest returns. The constructor stores the reversal of `owa_lo` when it receives `nothing`, and stores a given `owa_hi` as given.",#
+                 :owa_w => "`owa`: OWA weights, a vector or a callable of the number of observations.",#
                  :owa_method => "`method`: OWA weight estimation method.",#
                  :lm_k => "`k`: L-moment order.",#
                  :alpha_i => "`alpha_i`: Lower integration bound for the tail Gini approximation.",#

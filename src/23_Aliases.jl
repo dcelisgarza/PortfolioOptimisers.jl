@@ -461,7 +461,7 @@ Alias for the Gini Mean Difference (GMD) [`OrderedWeightsArray`](@ref) risk meas
 """
 function OWA_GMD(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                  alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArray(; settings = settings, w = owa_gmd, alg = alg)
+    return OrderedWeightsArray(; settings = settings, owa = owa_gmd, alg = alg)
 end
 """
     OWA_CVaR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -474,8 +474,8 @@ function OWA_CVaR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   alpha::Number = 0.05,
                   alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
-                               w = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                             alpha = alpha),
+                               owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                               alpha = alpha),
                                alg = alg)
 end
 """
@@ -491,9 +491,9 @@ function OWA_TG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                 alpha_i::Number = 1e-4, alpha::Number = 0.05, a_sim::Integer = 100,
                 alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
-                               w = OrderedWeightsArrayTailGini(; alpha_i = alpha_i,
-                                                               alpha = alpha,
-                                                               a_sim = a_sim), alg = alg)
+                               owa = OrderedWeightsArrayTailGini(; alpha_i = alpha_i,
+                                                                 alpha = alpha,
+                                                                 a_sim = a_sim), alg = alg)
 end
 """
     OWA_WR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -503,7 +503,7 @@ Alias for the Worst Realisation (WR) [`OrderedWeightsArray`](@ref) risk measure 
 """
 function OWA_WR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                 alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArray(; settings = settings, w = owa_wr, alg = alg)
+    return OrderedWeightsArray(; settings = settings, owa = owa_wr, alg = alg)
 end
 """
     OWA_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -513,7 +513,7 @@ Alias for the Range (RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [
 """
 function OWA_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                 alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArrayRange(; settings = settings, w1 = owa_wr, alg = alg)
+    return OrderedWeightsArrayRange(; settings = settings, owa_lo = owa_wr, alg = alg)
 end
 """
     OWA_CVaR_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -527,11 +527,11 @@ function OWA_CVaR_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                      alpha::Number = 0.05, beta::Number = alpha,
                      alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(; settings = settings,
-                                    w1 = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                   alpha = alpha),
-                                    w2 = reverse ∘
-                                         OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                   alpha = beta),
+                                    owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                       alpha = alpha),
+                                    owa_hi = reverse ∘
+                                             OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                       alpha = beta),
                                     alg = alg)
 end
 """
@@ -551,13 +551,14 @@ function OWA_TG_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                    beta_i::Number = alpha_i, beta::Number = alpha, b_sim::Integer = a_sim,
                    alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(; settings = settings,
-                                    w1 = OrderedWeightsArrayTailGini(; alpha_i = alpha_i,
-                                                                     alpha = alpha,
-                                                                     a_sim = a_sim),
-                                    w2 = reverse ∘
-                                         OrderedWeightsArrayTailGini(; alpha_i = beta_i,
-                                                                     alpha = beta,
-                                                                     a_sim = b_sim),
+                                    owa_lo = OrderedWeightsArrayTailGini(;
+                                                                         alpha_i = alpha_i,
+                                                                         alpha = alpha,
+                                                                         a_sim = a_sim),
+                                    owa_hi = reverse ∘
+                                             OrderedWeightsArrayTailGini(; alpha_i = beta_i,
+                                                                         alpha = beta,
+                                                                         a_sim = b_sim),
                                     alg = alg)
 end
 """
@@ -573,7 +574,7 @@ function OWA_LMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                      k::Integer = 2,
                      alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
-                               w = LinearMoment(; method = method, k = k), alg = alg)
+                               owa = LinearMoment(; method = method, k = k), alg = alg)
 end
 
 # ── Risk measures — Drawdown family ──────────────────────────────────────

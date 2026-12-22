@@ -410,13 +410,13 @@ Every Range measure that has a `beta` defaults it to `alpha`. The rule states th
 slot states the end, so one rule serves both ends, and `beta` is the same object as `alpha`.
 
 An [`OrderedWeightsArrayRange`](@ref) has no `beta`. It mirrors its loss tail when you give no
-`w2`, so the gain tail is the reversal of the same builder and holds the same rule.
+`owa_hi`, so the gain tail is the reversal of the same builder and holds the same rule.
 =#
 
 owa_range = OrderedWeightsArrayRange(;
-                                     w1 = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                    alpha = count_rule.alpha))
-println("w2 is a $(typeof(owa_range.w2).name.name), same rule = $(owa_range.w2.inner.alpha === count_rule.alpha)")
+                                     owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                        alpha = count_rule.alpha))
+println("owa_hi is a $(typeof(owa_range.owa_hi).name.name), same rule = $(owa_range.owa_hi.inner.alpha === count_rule.alpha)")
 
 #=
 ## 8. The slot bounds refuse a rule of the wrong family

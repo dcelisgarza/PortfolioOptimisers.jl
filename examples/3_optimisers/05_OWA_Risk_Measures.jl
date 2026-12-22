@@ -13,7 +13,7 @@ weights spread over the whole distribution give a measure of dispersion.
 This page covers three points about OWA measures.
 
   1. CVaR, the Gini mean difference, the tail Gini, the worst realisation and the range each
-     have a closed-form weight vector. You can also pass your own `w` to
+     have a closed-form weight vector. You can also pass your own `owa` to
      [`OrderedWeightsArray`](@ref).
   2. One family of OWA weights gives the *L-moments* of the return distribution. They describe
      the spread and the tails of the distribution without a model of its shape.
@@ -92,7 +92,7 @@ opt = JuMPOptimiser(; pe = pr, slv = slv)
 ## 2. Closed-form OWA weight vectors
 
 The library has one function for the OWA weights of each classical case. Each function takes
-`T`, the number of observations, and returns a vector of length `T`. We pass each vector as `w`
+`T`, the number of observations, and returns a vector of length `T`. We pass each vector as `owa`
 to [`OrderedWeightsArray`](@ref) to build a risk measure.
 
 | Function | Measure | What it measures |
@@ -107,14 +107,14 @@ to [`OrderedWeightsArray`](@ref) to build a risk measure.
 | `owa_l_moment_crm(T)` | L-moment CRM | A convex risk measure built from the L-moments of order 2 to `k`, with `k = 2` by default |
 =#
 
-r_gmd = OrderedWeightsArray(; w = owa_gmd(T))
-r_cvar = OrderedWeightsArray(; w = owa_cvar(T))
-r_tg = OrderedWeightsArray(; w = owa_tg(T))
-r_tgrg = OrderedWeightsArray(; w = owa_tgrg(T))
-r_wr = OrderedWeightsArray(; w = owa_wr(T))
-r_rg = OrderedWeightsArray(; w = owa_rg(T))
-r_cvarrg = OrderedWeightsArray(; w = owa_cvarrg(T))
-r_lcrm = OrderedWeightsArray(; w = owa_l_moment_crm(T; k = 5))
+r_gmd = OrderedWeightsArray(; owa = owa_gmd(T))
+r_cvar = OrderedWeightsArray(; owa = owa_cvar(T))
+r_tg = OrderedWeightsArray(; owa = owa_tg(T))
+r_tgrg = OrderedWeightsArray(; owa = owa_tgrg(T))
+r_wr = OrderedWeightsArray(; owa = owa_wr(T))
+r_rg = OrderedWeightsArray(; owa = owa_rg(T))
+r_cvarrg = OrderedWeightsArray(; owa = owa_cvarrg(T))
+r_lcrm = OrderedWeightsArray(; owa = owa_l_moment_crm(T; k = 5))
 
 #=
 ## 3. Minimising each OWA risk measure
@@ -176,14 +176,14 @@ println("Largest weight difference from the GMD column: ",
 #=
 ## 5. OWA range measures for both tails
 
-[`OrderedWeightsArrayRange`](@ref) builds a *range* measure from two OWA weight vectors, `w1`
-for the worst returns and `w2` for the best returns. The measure weights the sorted returns by
-`w1 - w2`, which covers the worst returns through `w1` and the best through `w2`. This is the
+[`OrderedWeightsArrayRange`](@ref) builds a *range* measure from two OWA weight vectors, `owa_lo`
+for the worst returns and `owa_hi` for the best returns. The measure weights the sorted returns by
+`owa_lo - owa_hi`, which covers the worst returns through `owa_lo` and the best through `owa_hi`. This is the
 OWA form of a risk measure for both tails.
 
-`w2` is held reversed. If you give no `w2`, the constructor reverses `w1` and uses it for the
-best returns. If you give `w2`, you must give it reversed, with `reverse(v)` for a vector or
-`reverse ∘ f` for a function. An unreversed `w2` cancels the worst returns of `w1` instead of
+`owa_hi` is held reversed. If you give no `owa_hi`, the constructor reverses `owa_lo` and uses it for the
+best returns. If you give `owa_hi`, you must give it reversed, with `reverse(v)` for a vector or
+`reverse ∘ f` for a function. An unreversed `owa_hi` cancels the worst returns of `owa_lo` instead of
 adding the best returns.
 
 The default range takes `owa_tg` for both tails, which gives the same weights as `owa_tgrg`.
@@ -198,8 +198,8 @@ and `owa_wr`, the CVaR of the losses plus the largest return.
 r_range_default = OrderedWeightsArrayRange()
 
 T_obs = T
-r_range_custom = OrderedWeightsArrayRange(; w1 = owa_cvar(T_obs),
-                                          w2 = reverse(owa_wr(T_obs)))
+r_range_custom = OrderedWeightsArrayRange(; owa_lo = owa_cvar(T_obs),
+                                          owa_hi = reverse(owa_wr(T_obs)))
 
 res_range_d = optimise(MeanRisk(; r = r_range_default, opt = opt))
 res_range_c = optimise(MeanRisk(; r = r_range_custom, opt = opt))
@@ -235,7 +235,7 @@ is the `L-moment` measure of section 3, so the `g=0.5` column repeats that colum
 gs = [0.25, 0.5, 0.75]
 lcrm_results = map(gs) do g
     w_lcrm = owa_l_moment_crm(T, NormalisedConstantRelativeRiskAversion(; g = g); k = 5)
-    r_lcrm_g = OrderedWeightsArray(; w = w_lcrm)
+    r_lcrm_g = OrderedWeightsArray(; owa = w_lcrm)
     return optimise(MeanRisk(; r = r_lcrm_g, opt = opt))
 end
 
