@@ -1,15 +1,32 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
-Denoises a matrix by nonlinear shrinkage, which moves each eigenvalue by its own amount.
+Abstract supertype for the forms of nonlinear shrinkage.
 
-It shrinks the eigenvalues of the correlation matrix and keeps the eigenvectors.
+A form sits in the field `alg` of [`NonlinearShrinkage`](@ref). It gives the shrunk value of each eigenvalue of a correlation matrix.
 
-The shrunk value of an eigenvalue estimates the variance of the returns along its eigenvector. No other matrix with the same eigenvectors is closer to the true correlation matrix, in the limit of many assets and many observations. The estimator reads the weight of each observation. It is exact in that limit for unequal weights too, such as exponential ones.
+# Interfaces
 
-[`denoise!`](@ref) states the equations and the steps.
+A subtype implements one method:
 
-The equation of the weighted sample comes from the two limit equations of Oriol. The kernel does not. It is a derivation of this library with no published source, and it cures the kernel of Ledoit and Wolf for a number of assets close to the number of observations. [`shrinkage_bandwidths`](@ref) and [`shrink_eigenvalues`](@ref) state it, and its evidence is simulation.
+  - `PortfolioOptimisers.shrink_eigenvalues(alg, vals::VecNum, law::ShrinkageLaw) -> VecNum`: Returns the shrunk values of the eigenvalues `vals`, which are in ascending order. Each shrunk value is positive. `law.v` holds the weights of the observations, with a sum of one, and `law.k` holds the number of observations of each weight. [`denoise!`](@ref) rescales the matrix to a diagonal of ones, so a common factor of the shrunk values has no effect.
+
+# Related
+
+  - [`ObservationLawShrinkage`](@ref)
+  - [`QuadraticInverseShrinkage`](@ref)
+  - [`NonlinearShrinkage`](@ref)
+  - [`shrink_eigenvalues`](@ref)
+"""
+abstract type AbstractNonlinearShrinkageAlgorithm <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Shrinks each eigenvalue with the limit equation of a sample with the given weights.
+
+This is the default form of [`NonlinearShrinkage`](@ref). It reads the weight of each observation, and it is exact for unequal weights in the limit of many assets and many observations. [`shrink_eigenvalues`](@ref) states the equation.
+
+The equation of the weighted sample comes from the two limit equations of Oriol. The kernel does not. It is a derivation of this library with no published source. It cures the kernel of Ledoit and Wolf for a number of assets close to the number of observations. [`shrinkage_bandwidths`](@ref) and [`shrink_eigenvalues`](@ref) state it, and its evidence is simulation.
 
 # Fields
 
@@ -17,9 +34,9 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    NonlinearShrinkage(; neighbours::Number = 1) -> NonlinearShrinkage
+    ObservationLawShrinkage(; neighbours::Number = 1) -> ObservationLawShrinkage
 
-Keywords correspond to the struct's fields. The weights come from the covariance estimator, and the bandwidth of the kernel from the weights.
+Keywords correspond to the struct's fields. The bandwidth of the kernel comes from the weights.
 
 ## Validation
 
@@ -27,25 +44,152 @@ Keywords correspond to the struct's fields. The weights come from the covariance
 
 # Details
 
-  - The shrunk values are sensitive to the estimate of the density when few observations hold the weight. That is a Kish count of less than about a fifth of the number of assets. On Normal returns of 100 assets, a half-life of 5 observations gave a minimum variance portfolio of 2.7 times the smallest possible variance. A half-life of 40 gave 1.5 times. The true eigenvalues with the same eigenvectors gave 2.0 and 1.5 times. A quadratic-inverse shrinkage at the Kish count gave 2.3 and 1.6 times. On a spectrum with a few large eigenvalues, it was better up to a Kish count of about a third of the number of assets.
-  - The equations are a limit of many assets. With as few as three assets and three observations, the shrunk values can leave the order of the eigenvalues, and a correlation can change its sign.
-  - The equations hold for observations that differ in their weights alone. A shock that scales all the assets of one observation, as in a multivariate Student distribution, acts as one more weight, and the estimator does not know it. With 4 degrees of freedom the estimator kept the gain in the variance of the minimum variance portfolio. On a spectrum of three levels it gave about half of the possible gain in the squared error of the eigenvalues, against more than nine tenths for Normal returns.
-  - The covariance counts each row of the sample, also a row with a gap. A matrix that is estimated pair by pair can be indefinite. The result is then positive definite, because each eigenvalue that is not positive takes the value of the null space. It is not more accurate, because no eigenvalue shows the size of the error. Fit such a sample over the rows that the assets share.
-  - The equations read a sample that is centred on its own weighted mean. Each covariance estimator of the library centres it so by default. A sample with a known centre, such as a zero mean, holds one observation more than the equations count. On Normal returns of 30 to 200 assets over 100 observations, the count of one observation less changed the variance of the minimum variance portfolio by less than 1 %. It cost up to 4 % with a Kish count of less than a fifth of the number of assets.
-  - The equations hold for the covariance of a weighted sample. A rank correlation, a co-movement statistic and a matrix that a prior assembles are not one. The estimator reads their effective number of observations as a number of equal weights.
+  - The shrunk values are sensitive to the estimate of the density when few observations hold the weight. That is a Kish count of less than about a fifth of the number of assets. [`QuadraticInverseShrinkage`](@ref) is better there, and its docstring compares the two.
+  - The equation reads a sample that is centred on its own weighted mean. Each covariance estimator of the library centres it so by default. A sample with a known centre, such as a zero mean, holds one observation more than the equation counts. The simulations are of Normal returns of 30 to 200 assets over 100 observations. The count of one observation less changed the variance of the minimum variance portfolio by less than 1 %. It cost up to 4 % with a Kish count of less than a fifth of the number of assets.
   - An eigenvalue below the precision of the largest one is noise, and it takes the value of the null space. With `Float32` and weights that decay fast, that removes eigenvalues that `Float64` keeps, and the result is worse. Use `Float64` there.
+
+# Examples
+
+```jldoctest
+julia> ObservationLawShrinkage()
+ObservationLawShrinkage
+  neighbours ┴ Int64: 1
+```
+
+# Related
+
+  - [`AbstractNonlinearShrinkageAlgorithm`](@ref)
+  - [`QuadraticInverseShrinkage`](@ref)
+  - [`NonlinearShrinkage`](@ref)
+  - [`observation_law`](@ref)
+
+# References
+
+  - $(ref_dict[:oriol2024]) Theorems 2.1 to 2.4.
+  - $(ref_dict[:ledoitwolf2020]) Sections 3 and 4.
+"""
+@concrete struct ObservationLawShrinkage <: AbstractNonlinearShrinkageAlgorithm
+    """
+    Number of neighbours that the bandwidth of the smallest eigenvalues reaches when the number of assets is close to the number of observations, `neighbours > 0`. The data do not give it. One is the smallest whole number that keeps the kernel from an eigenvalue alone. A larger number smooths more eigenvalues near zero.
+    """
+    neighbours
+    function ObservationLawShrinkage(neighbours::Number)
+        assert_nonempty_gt0_finite_val(neighbours, :neighbours)
+        return new{typeof(neighbours)}(neighbours)
+    end
+end
+function ObservationLawShrinkage(; neighbours::Number = 1)::ObservationLawShrinkage
+    return ObservationLawShrinkage(neighbours)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Shrinks the inverse of each eigenvalue with the quadratic formula of Ledoit and Wolf, at the Kish count of the weights.
+
+The formula is derived for a sample of equal weights. This form reads the sample as one of equal weights, whose number is the Kish count of the centred sample. With no weights the count is the number of observations less one, and the shrunk values are those of the publication. With unequal weights the form is an approximation. [`shrink_eigenvalues`](@ref) states the formula.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    QuadraticInverseShrinkage(; bandwidth_exponent::Number = 0.35) -> QuadraticInverseShrinkage
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `0 < bandwidth_exponent < 2 / 5`. The theorem of the publication needs a bandwidth that goes to zero with many assets, and that is slower than this power.
+
+# Details
+
+  - This form is better than [`ObservationLawShrinkage`](@ref) when the Kish count is less than about a fifth of the number of assets. The measure is the variance of the minimum variance portfolio over the smallest possible variance. The simulations are of Normal returns of 100 assets with eigenvalues of three levels. With a half-life of 5 observations, a Kish count of 14, it gave 2.4 against 3.0. The true eigenvalues with the same eigenvectors gave 2.1. With a half-life of 10, a count of 28, it gave 2.3 against 2.0. On a spectrum with a few large eigenvalues, the two were equal at a count of 28.
+  - The formula loses its accuracy when the number of assets is close to the count. With 98 assets and 100 observations of equal weight, the same measure gave 13 against 1.7 for [`ObservationLawShrinkage`](@ref). The smoothed spectrum of the formula then goes to zero with the smallest eigenvalue.
+  - The formula takes as many positive eigenvalues as a sample of that count can have. With a weighted sample of more observations, the smaller eigenvalues take the value of the null space.
+  - An asset that is an exact combination of others gives a zero eigenvalue also with many observations. The publication has no such case. Its shrunk value is that of an eigenvalue one bandwidth above zero, so it is positive and small.
+
+# Examples
+
+```jldoctest
+julia> QuadraticInverseShrinkage()
+QuadraticInverseShrinkage
+  bandwidth_exponent ┴ Float64: 0.35
+```
+
+# Related
+
+  - [`AbstractNonlinearShrinkageAlgorithm`](@ref)
+  - [`ObservationLawShrinkage`](@ref)
+  - [`NonlinearShrinkage`](@ref)
+  - [`law_kish`](@ref)
+
+# References
+
+  - $(ref_dict[:ledoitwolf2022]) Sections 4.5, 5 and 6.3.
+"""
+@concrete struct QuadraticInverseShrinkage <: AbstractNonlinearShrinkageAlgorithm
+    """
+    Exponent of the bandwidth, `0 < bandwidth_exponent < 2 / 5`. The data do not give it. The default is the value that the publication found by simulation. A smaller value smooths more.
+    """
+    bandwidth_exponent
+    function QuadraticInverseShrinkage(bandwidth_exponent::Number)
+        @argcheck(zero(bandwidth_exponent) < bandwidth_exponent < 2 // 5,
+                  DomainError(bandwidth_exponent,
+                              "`bandwidth_exponent` must be in the open interval (0, 2 / 5)"))
+        return new{typeof(bandwidth_exponent)}(bandwidth_exponent)
+    end
+end
+function QuadraticInverseShrinkage(;
+                                   bandwidth_exponent::Number = 0.35)::QuadraticInverseShrinkage
+    return QuadraticInverseShrinkage(bandwidth_exponent)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Denoises a matrix by nonlinear shrinkage, which moves each eigenvalue by its own amount.
+
+It shrinks the eigenvalues of the correlation matrix and keeps the eigenvectors.
+
+The shrunk value of an eigenvalue estimates the variance of the returns along its eigenvector. No other matrix with the same eigenvectors is closer to the true correlation matrix, in the limit of many assets and many observations. The field `alg` selects the formula:
+
+  - [`ObservationLawShrinkage`](@ref), the default, reads the weight of each observation. It is exact in the limit for unequal weights too, such as exponential ones.
+  - [`QuadraticInverseShrinkage`](@ref) reads the Kish count of the weights. It is better when that count is less than about a fifth of the number of assets.
+
+[`denoise!`](@ref) states the steps.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    NonlinearShrinkage(;
+        alg::AbstractNonlinearShrinkageAlgorithm = ObservationLawShrinkage(),
+    ) -> NonlinearShrinkage
+
+Keywords correspond to the struct's fields. The weights come from the covariance estimator.
+
+# Details
+
+  - The formulas are a limit of many assets. With as few as three assets and three observations, the shrunk values can leave the order of the eigenvalues. A correlation can then change its sign.
+  - The formulas hold for observations that differ in their weights alone. A shock that scales all the assets of one observation acts as one more weight, and the estimator does not know it. A multivariate Student distribution has such a shock. With 4 degrees of freedom the estimator kept the gain in the variance of the minimum variance portfolio. On a spectrum of three levels it gave about half of the possible gain in the squared error of the eigenvalues. For Normal returns it gave more than nine tenths.
+  - The covariance counts each row of the sample, also a row with a gap. A matrix that is estimated pair by pair can be indefinite. The result is then positive definite, because each eigenvalue that is not positive takes the value of the null space. It is not more accurate, because no eigenvalue shows the size of the error. Fit such a sample over the rows that the assets share.
+  - The formulas hold for the covariance of a weighted sample. A rank correlation, a co-movement statistic and a matrix that a prior assembles are not one. The estimator reads their effective number of observations as a number of equal weights.
 
 # Examples
 
 ```jldoctest
 julia> NonlinearShrinkage()
 NonlinearShrinkage
-  neighbours ┴ Int64: 1
+  alg ┼ ObservationLawShrinkage
+      │   neighbours ┴ Int64: 1
 ```
 
 # Related
 
   - [`AbstractDenoiseEstimator`](@ref)
+  - [`AbstractNonlinearShrinkageAlgorithm`](@ref)
   - [`Denoise`](@ref)
   - [`denoise!`](@ref)
   - [`observation_law`](@ref)
@@ -55,31 +199,31 @@ NonlinearShrinkage
 
   - $(ref_dict[:oriol2024]) Theorems 2.1 to 2.4.
   - $(ref_dict[:ledoitwolf2020]) Sections 3 and 4.
+  - $(ref_dict[:ledoitwolf2022]) Sections 4.5, 5 and 6.3.
 """
 @concrete struct NonlinearShrinkage <: AbstractDenoiseEstimator
     """
-    Number of neighbours that the bandwidth of the smallest eigenvalues reaches when the number of assets is close to the number of observations, `neighbours > 0`. The data do not give it. One is the smallest whole number that keeps the kernel from an eigenvalue alone. A larger number smooths more eigenvalues near zero.
+    Form of the shrinkage, a subtype of [`AbstractNonlinearShrinkageAlgorithm`](@ref).
     """
-    neighbours
-    function NonlinearShrinkage(neighbours::Number)
-        assert_nonempty_gt0_finite_val(neighbours, :neighbours)
-        return new{typeof(neighbours)}(neighbours)
+    alg
+    function NonlinearShrinkage(alg::AbstractNonlinearShrinkageAlgorithm)
+        return new{typeof(alg)}(alg)
     end
 end
-function NonlinearShrinkage(; neighbours::Number = 1)::NonlinearShrinkage
-    return NonlinearShrinkage(neighbours)
+function NonlinearShrinkage(;
+                            alg::AbstractNonlinearShrinkageAlgorithm = ObservationLawShrinkage())::NonlinearShrinkage
+    return NonlinearShrinkage(alg)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Holds each weight of a sample one time, with the number of observations that hold it.
 
-[`NonlinearShrinkage`](@ref) reads the weights in this form.
-
-This type is an implementation detail and is not intended for direct use. [`shrinkage_law`](@ref) makes it.
+Each form of [`NonlinearShrinkage`](@ref) gets the weights in this type. [`shrinkage_law`](@ref) makes it, so a user reads its fields and does not build it.
 
 # Related
 
+  - [`AbstractNonlinearShrinkageAlgorithm`](@ref)
   - [`shrinkage_law`](@ref)
   - [`law_transform`](@ref)
   - [`law_rows`](@ref)
@@ -180,7 +324,7 @@ s_{r} &= \\sum_{t} v_{t}^{r}\\,.
 
 Where:
 
-  - $(math_dict[:cal_T_e])
+  - ``T_{e}``: Kish count of the centred sample.
   - ``v_{t}``: Weight of observation ``t``, with a sum of one.
 
 It is the Kish count of the eigenvalues of ``\\mathrm{diag}(\\boldsymbol{v}) - \\boldsymbol{v} \\boldsymbol{v}^\\intercal``, the weights of a centred sample. It is ``T - 1`` for ``T`` equal weights.
@@ -334,7 +478,7 @@ On the positive axis ``F`` increases from zero to [`law_rows`](@ref) and is conc
 
  1. Take a Newton step from `u`. A step of more than half of `u` towards zero halves `u` in its place.
  2. Repeat until the step is less than the square root of the precision, relative to `u`. The error of the last step is then at the precision, because the convergence is quadratic.
- 3. A Newton step on a concave increasing function stops below the root, so each later step increases `u`. A later step that decreases it is the rounding of ``F``, and it ends the iteration too. Without this rule, the iteration could cycle in `Float32`.
+ 3. A Newton step on a concave increasing function stops below the root, so each later step increases `u`. A later step that decreases it is the rounding of ``F``, and it ends the iteration too. Without this rule, the iteration can cycle in `Float32`.
 
 # Arguments
 
@@ -371,7 +515,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the root of ``F(u) = q`` for a complex `q`, on the branch that starts at a real root.
 
-With weights that differ, each root of the equation is in the upper half plane, and there are as many roots as different weights. Only one of them is the limit of the sample. The root is unique on the positive axis. The limit moves from there without a jump, when the point of the spectrum moves through the upper half plane to the eigenvalue. The function moves `q` along the segment from `q0` to `q` in its place, which needs no value of the spectrum between the two. The two paths gave the same root in each simulation with a Kish count of more than a fifth of the number of assets. With a smaller count they gave a different root for some of the eigenvalues, and the accuracy of the shrunk matrix was about the same. A Newton iteration from another start, such as the root of the next eigenvalue, can stop at a different root when the weights decay fast.
+With weights that differ, each root of the equation is in the upper half plane, and there are as many roots as different weights. Only one of them is the limit of the sample. The root is unique on the positive axis. The limit moves from there without a jump, when the point of the spectrum moves through the upper half plane to the eigenvalue.
+
+The function moves `q` along the segment from `q0` to `q` in its place, which needs no value of the spectrum between the two. The two paths gave the same root in each simulation with a Kish count of more than a fifth of the number of assets. With a smaller count they gave a different root for some of the eigenvalues, and the accuracy of the shrunk matrix was about the same. A Newton iteration from another start, such as the root of the next eigenvalue, can stop at a different root when the weights decay fast.
 
 # Algorithm
 
@@ -543,12 +689,12 @@ Where:
 
   - ``s_{j}``: Square root of the positive eigenvalue ``j``, in ascending order.
   - ``r``: Number of positive eigenvalues.
-  - ``k``: Number of neighbours that the bandwidth reaches, the field `neighbours` of [`NonlinearShrinkage`](@ref).
-  - $(math_dict[:cal_T_e]) It is the count of [`law_kish`](@ref).
+  - ``k``: Number of neighbours that the bandwidth reaches, the field `neighbours` of [`ObservationLawShrinkage`](@ref).
+  - ``T_{e}``: Kish count of the centred sample, from [`law_kish`](@ref).
 
 Ledoit and Wolf give each eigenvalue the bandwidth ``h \\lambda_{j}``, which is ``h s_{j} / 2`` on the square root. With about as many assets as observations, the smallest square roots are at about equal distances from each other. Then ``s_{j}`` is about ``j`` of those distances. The bandwidth is then less than ``k`` distances for each ``j < 2 k / h``. For a small ``j`` the kernel holds no neighbour. The shrunk value of the smallest eigenvalue is then proportional to that eigenvalue, which can be very near to zero.
 
-Each eigenvalue below the rank ``J`` takes the bandwidth of the rank ``J``, the first one that reaches ``k`` neighbours. On Normal returns of 98 assets over 100 observations, the variance of the minimum variance portfolio over the smallest possible one was 1.91, 1.79, 1.75 and 1.74 for ``k`` of 0.5, 1, 2 and 4, and 6.3 with no bound. With many more observations than assets, the smallest square roots are close to each other, and the bound changes little.
+Each eigenvalue below the rank ``J`` takes the bandwidth of the rank ``J``, the first one that reaches ``k`` neighbours. The simulations are of Normal returns of 98 assets over 100 observations. The variance of the minimum variance portfolio over the smallest possible one was 1.91, 1.79, 1.75 and 1.74 for ``k`` of 0.5, 1, 2 and 4. It was 6.3 with no bound. With many more observations than assets, the smallest square roots are close to each other, and the bound changes little.
 
 # Arguments
 
@@ -577,9 +723,40 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Return the number of eigenvalues that a sample of rank `n` shows as positive.
+
+An eigenvalue is positive above `k * eps * maximum(vals)`. The two forms take a different `k`:
+
+  - [`ObservationLawShrinkage`](@ref) takes one, the precision of the largest eigenvalue. The usual bound for a rank removes true eigenvalues in `Float32` when the number of assets is close to the number of observations. An eigenvalue that is noise and passes this bound does no harm, because the form reads its equation no nearer to zero than one bandwidth.
+  - [`QuadraticInverseShrinkage`](@ref) takes `length(vals)`, the usual bound for a rank. Its value for a very small eigenvalue is about that eigenvalue, so an eigenvalue that is noise must not pass.
+
+# Arguments
+
+  - `vals`: The eigenvalues of the matrix, in ascending order.
+  - `n`: The largest rank that the sample can have.
+  - `k`: The factor of the bound.
+
+# Returns
+
+  - `r::Integer`: The number of positive eigenvalues. They are the last `r` entries of `vals`.
+
+# Related
+
+  - [`shrink_eigenvalues`](@ref)
+"""
+function positive_eigenvalue_count(vals::VecNum, n::Integer, k::Integer)
+    tol = k * eps(eltype(vals)) * last(vals)
+    return min(count(>(tol), vals), n)
+end
+"""
+    shrink_eigenvalues(alg::ObservationLawShrinkage, vals::VecNum, law::ShrinkageLaw) -> VecNum
+    shrink_eigenvalues(alg::QuadraticInverseShrinkage, vals::VecNum, law::ShrinkageLaw) -> VecNum
+
 Return the shrunk eigenvalues of the covariance or correlation matrix of a weighted sample.
 
 # Mathematical definition
+
+For [`ObservationLawShrinkage`](@ref):
 
 ```math
 \\begin{align}
@@ -611,18 +788,55 @@ The point ``x_{i}`` is the square root of the eigenvalue, unless the eigenvalue 
 
 The equation for ``u_{0}`` has no kernel. It holds at each negative point, where the sum of ``\\hat{\\lambda}_{j} / (\\lambda_{j} + b^{2})`` over all the eigenvalues is the root ``u_{0}``. The null space gives almost the whole of the sum at a point near zero. The point is ``-b_{1}^{2}`` and not zero, because at zero the smallest positive eigenvalue sets the result.
 
+For [`QuadraticInverseShrinkage`](@ref):
+
+```math
+\\begin{align}
+\\hat{\\lambda}\\left(\\lambda\\right) &= \\dfrac{\\lambda}{\\left(1 - \\frac{r}{n} + \\frac{r}{n} \\theta\\left(\\lambda\\right)\\right)^{2} + \\left(\\frac{r}{n} \\eta\\left(\\lambda\\right)\\right)^{2}}\\,, \\\\
+\\theta\\left(\\lambda\\right) &= \\dfrac{1}{r} \\sum_{j} \\dfrac{1 - \\lambda_{j} / \\lambda}{\\left(1 - \\lambda_{j} / \\lambda\\right)^{2} + h^{2}}\\,, \\\\
+\\eta\\left(\\lambda\\right) &= \\dfrac{1}{r} \\sum_{j} \\dfrac{h}{\\left(1 - \\lambda_{j} / \\lambda\\right)^{2} + h^{2}}\\,, \\\\
+h &= \\left(\\dfrac{1}{N} \\min\\left(\\dfrac{N}{n}, \\dfrac{n}{N}\\right)^{2}\\right)^{a}\\,, \\\\
+\\hat{\\lambda}_{0} &= \\begin{cases} \\dfrac{n^{2}}{\\left(N - r\\right) \\sum_{j} \\lambda_{j}^{-1}} & r = n \\\\ \\hat{\\lambda}\\left(h \\lambda_{1}\\right) & r < n \\end{cases}\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:N])
+  - ``\\lambda_{j}``: Positive eigenvalue ``j`` of the sample, in ascending order.
+  - ``r``: Number of positive eigenvalues.
+  - ``n``: Kish count of the centred sample, from [`law_kish`](@ref). When it is less than ``N``, it is the whole number below it, because it is then the rank of the sample.
+  - ``\\hat{\\lambda}\\left(\\lambda\\right)``: Shrunk value of the eigenvalue ``\\lambda``.
+  - ``\\hat{\\lambda}_{0}``: Shrunk value of each zero eigenvalue.
+  - ``h``: Bandwidth.
+  - ``a``: Field `bandwidth_exponent` of [`QuadraticInverseShrinkage`](@ref).
+
+Ledoit and Wolf state the formula on the inverse eigenvalues. With ``r = N`` its square is their Equation 4.13, and with ``r = n`` it is their Equation 5.1. The ratios of the eigenvalues give the same numbers, and no power of an eigenvalue leaves the range of the number type.
+
+The square holds for each other ``r`` too. The zero eigenvalues add nothing to the sums, so a sample of rank ``r`` has the formula of its ``r`` directions with ``n`` observations. The publication gives no value for a zero eigenvalue with ``r < n``. There the variance of the population is zero, and the value ``\\hat{\\lambda}(h \\lambda_{1})`` is a choice of this library that keeps the matrix positive definite.
+
+The publication scales the result to the trace of the sample. The function does not, because [`denoise!`](@ref) scales the matrix to a diagonal of ones.
+
 # Algorithm
 
- 1. Take as positive the eigenvalues above the precision of the largest one, `eps * maximum(vals)`. The usual bound for a rank, which is `length(vals)` times larger, removes true eigenvalues in `Float32` when the number of assets is close to the number of observations. The sample has no more of them than [`law_rows`](@ref), so keep the largest ones up to that number.
- 2. Compute the bandwidths, with the count of [`law_kish`](@ref).
+[`positive_eigenvalue_count`](@ref) gives the positive eigenvalues. For [`ObservationLawShrinkage`](@ref):
+
+ 1. Keep as many positive eigenvalues as [`law_rows`](@ref) at most.
+ 2. Compute the bandwidths with [`shrinkage_bandwidths`](@ref) and the count of [`law_kish`](@ref).
  3. For each positive eigenvalue, compute the right side of the equation. Find the real root of the sum with no kernel at the point ``-x_{i}^{2}`` with [`law_real_root`](@ref). Follow it to the right side with [`law_branch_root`](@ref).
  4. Give each other eigenvalue the value of the null space.
 
+For [`QuadraticInverseShrinkage`](@ref):
+
+ 1. Compute ``n``. A count that is a whole number to the precision of the number type is that number. Keep as many positive eigenvalues as ``n`` at most.
+ 2. Compute the bandwidth, and the shrunk value of each positive eigenvalue with [`quadratic_inverse_value`](@ref).
+ 3. Give each other eigenvalue the value of the null space.
+
 # Arguments
 
+  - `alg`: The form of the shrinkage.
   - `vals`: The eigenvalues of the matrix, in ascending order.
   - `law`: The weights of the sample.
-  - `k`: The number of neighbours that the bandwidth reaches.
 
 # Returns
 
@@ -630,6 +844,7 @@ The equation for ``u_{0}`` has no kernel. It holds at each negative point, where
 
 # Related
 
+  - [`AbstractNonlinearShrinkageAlgorithm`](@ref)
   - [`NonlinearShrinkage`](@ref)
   - [`denoise!`](@ref)
 
@@ -637,14 +852,14 @@ The equation for ``u_{0}`` has no kernel. It holds at each negative point, where
 
   - $(ref_dict[:oriol2024]) Theorems 2.1 to 2.4.
   - $(ref_dict[:ledoitwolf2020]) Sections 3 and 4.
+  - $(ref_dict[:ledoitwolf2022]) Sections 4.5, 5 and 6.3.
 """
-function shrink_eigenvalues(vals::VecNum, law::ShrinkageLaw, k::Number)
+function shrink_eigenvalues(alg::ObservationLawShrinkage, vals::VecNum, law::ShrinkageLaw)
     N = length(vals)
-    tol = eps(eltype(vals)) * last(vals)
-    r = min(count(>(tol), vals), floor(Int, law_rows(law)))
+    r = positive_eigenvalue_count(vals, floor(Int, law_rows(law)), 1)
     lam = view(vals, (N - r + 1):N)
     s = sqrt.(lam)
-    b = shrinkage_bandwidths(s, law_kish(law), k)
+    b = shrinkage_bandwidths(s, law_kish(law), alg.neighbours)
     d = similar(vals)
     u = one(eltype(vals))
     for i in r:-1:1
@@ -661,6 +876,62 @@ function shrink_eigenvalues(vals::VecNum, law::ShrinkageLaw, k::Number)
         d[1:(N - r)] .= z * u / (N - r)
     end
     return d
+end
+function shrink_eigenvalues(alg::QuadraticInverseShrinkage, vals::VecNum, law::ShrinkageLaw)
+    N = length(vals)
+    T = law_kish(law)
+    # A count of equal weights is a whole number, and its rounding must not remove an eigenvalue.
+    k = round(Int, T)
+    m = T ≈ k ? k : floor(Int, T)
+    r = positive_eigenvalue_count(vals, m, N)
+    n = N <= m ? T : oftype(T, m)
+    lam = view(vals, (N - r + 1):N)
+    h = (min(N / n, n / N)^2 / N)^convert(eltype(vals), alg.bandwidth_exponent)
+    c = r / n
+    d = similar(vals)
+    for i in 1:r
+        d[N - r + i] = quadratic_inverse_value(lam, lam[i], c, h)
+    end
+    if r < N
+        d[1:(N - r)] .= if r == m
+            n^2 / ((N - r) * sum(inv, lam))
+        else
+            quadratic_inverse_value(lam, h * first(lam), c, h)
+        end
+    end
+    return d
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the quadratic-inverse shrinkage of one eigenvalue. [`shrink_eigenvalues`](@ref) states the formula.
+
+# Arguments
+
+  - `lam`: The positive eigenvalues of the sample.
+  - `x`: The eigenvalue to shrink. It does not need to be an entry of `lam`.
+  - `c`: The number of positive eigenvalues over the count of the sample.
+  - `h`: The bandwidth.
+
+# Returns
+
+  - `d::Number`: The shrunk value, which is positive.
+
+# Related
+
+  - [`QuadraticInverseShrinkage`](@ref)
+  - [`shrink_eigenvalues`](@ref)
+"""
+function quadratic_inverse_value(lam::VecNum, x::Number, c::Number, h::Number)
+    a = b = zero(x)
+    @inbounds @simd for l in lam
+        t = one(x) - l / x
+        w = inv(t^2 + h^2)
+        a += t * w
+        b += h * w
+    end
+    r = length(lam)
+    return x / ((one(c) - c + c * a / r)^2 + (c * b / r)^2)
 end
 """
     denoise!(dn::NonlinearShrinkage, X::MatNum, T::Num_VecNum, N::Integer) -> MatNum
@@ -683,7 +954,7 @@ The method with `q` reads `q * size(X, 1)` observations with equal weights.
 
 # Arguments
 
-  - `dn`: The nonlinear shrinkage. Its field `neighbours` sets the smallest bandwidth.
+  - `dn`: The nonlinear shrinkage. Its field `alg` selects the formula.
   - $(arg_dict[:sigrhoX])
   - `T`: The Observation Law of the sample: the weights of its observations, or their number when the weights are equal.
   - `N`: The number of assets. The method does not read it.
@@ -731,7 +1002,7 @@ function denoise!(dn::NonlinearShrinkage, X::MatNum, T::Num_VecNum, N::Integer)
         StatsBase.cov2cor!(X, s)
     end
     vals, vecs = LinearAlgebra.eigen(LinearAlgebra.Symmetric(X))
-    vecs .*= transpose(sqrt.(shrink_eigenvalues(vals, law, dn.neighbours)))
+    vecs .*= transpose(sqrt.(shrink_eigenvalues(dn.alg, vals, law)))
     LinearAlgebra.mul!(X, vecs, transpose(vecs))
     StatsBase.cov2cor!(X, sqrt.(LinearAlgebra.diag(X)))
     if iscov
@@ -747,4 +1018,5 @@ function reads_observation_law(::NonlinearShrinkage)
     return true
 end
 
-export NonlinearShrinkage
+export NonlinearShrinkage, ObservationLawShrinkage, QuadraticInverseShrinkage
+public AbstractNonlinearShrinkageAlgorithm, ShrinkageLaw, shrink_eigenvalues

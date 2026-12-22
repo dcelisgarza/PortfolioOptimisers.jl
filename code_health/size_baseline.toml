@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "3f2c41800d"
+commit = "a06e80d671"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -102,7 +102,7 @@ commit = "3f2c41800d"
 "src/04_MatrixProcessing/03_Detone.jl" = { code = 59 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { code = 227 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { code = 81 }
-"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { code = 198 }
+"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { code = 278 }
 "src/05_Moments/01_Base_Moments.jl" = { code = 456 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { code = 202 }
 "src/05_Moments/03_Covariance.jl" = { code = 498 }

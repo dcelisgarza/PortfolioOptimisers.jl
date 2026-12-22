@@ -47,6 +47,19 @@ the two limit equations. #2983 adds `NonlinearShrinkage`, which solves them.
 6. **The zero eigenvalues take the value of the equation with no kernel**, on the negative axis at
    one bandwidth from zero.
 
+7. **Two forms, each behind a type, in the field `alg` of `NonlinearShrinkage`** (maintainer,
+   2026-12-22). `ObservationLawShrinkage`, the default, holds decisions 4 to 7 and the field
+   `neighbours`. `QuadraticInverseShrinkage` is the formula of Ledoit and Wolf (2022) at the Kish
+   count of the centred sample. It wins when that count is under about a fifth of the number of
+   assets. With equal weights it is the published formula for the number of observations less one.
+   A count under the number of assets is cut to a whole number, because it is then the rank of the
+   sample. The formula with every positive eigenvalue at that count gave 17.8 on the measure below at
+   a half-life of 5, against 2.4. The exponent of the bandwidth comes from simulations of the
+   publication and not from the data, so it is a field.
+8. **The publication gives no value for a zero eigenvalue of a sample with more observations than
+   its rank.** Duplicated assets give one. The value there is the formula at one bandwidth above
+   zero, which keeps the matrix positive definite. It is a choice of this library.
+
 ## Measurements
 
 The variance of the minimum variance portfolio over the smallest possible one, on Normal returns of
@@ -80,7 +93,22 @@ The same measure over other covariances and returns, 98 assets, 100 observations
 
 An eigenvalue counts as positive above `eps` times the largest one. The usual bound for a rank,
 `N * eps`, removed true eigenvalues in `Float32`. With 600 assets and 600 observations it gave 8.4 on
-this measure, against 1.7.
+this measure, against 1.7. The quadratic-inverse form keeps `N * eps`: its value for an eigenvalue
+that is noise is about that eigenvalue, and with duplicated assets the result was singular.
+
+The two forms over 60 draws on Normal returns of 100 assets, 1000 observations, for each half-life,
+and of 98 assets, 100 observations of equal weight:
+
+| Covariance, half-life, Kish count | Quadratic-inverse | Observation Law | True eigenvalues |
+| --- | --- | --- | --- |
+| Three levels, 5, 14 | 2.39 | 3.02 | 2.07 |
+| Three levels, 10, 28 | 2.25 | 2.01 | 1.87 |
+| Three levels, 40, 115 | 1.62 | 1.52 | 1.50 |
+| Three levels, none, 99 | 13.0 | 1.74 | 1.67 |
+| One factor, 5, 14 | 3.02 | 2.94 | 2.30 |
+| One factor, 10, 28 | 1.81 | 1.87 | 1.69 |
+| Three spikes, 5, 14 | 1.47 | 1.87 | 1.38 |
+| Three spikes, 10, 28 | 1.27 | 1.28 | 1.21 |
 
 ## Considered options
 
@@ -92,8 +120,8 @@ this measure, against 1.7.
 - **`observation_law` as the one primitive, with the count derived from it.** Each covariance would
   make a vector to give one number, and the rule of a statistic that is not a weighted covariance
   (`KishObservationCount` and its siblings) has no vector.
-- **The quadratic-inverse shrinkage at the count of the weights.** It is an approximation for
-  weights that are not equal. With 99 assets, 100 observations of equal weight and a fitted mean, it
+- **The quadratic-inverse shrinkage at the count of the weights, as the only form.** It is an
+  approximation for weights that are not equal. With 99 assets, 100 observations of equal weight and a fitted mean, it
   gave a mean of 67 on the measure above.
 
 ## Consequences
@@ -101,7 +129,8 @@ this measure, against 1.7.
 - Under a very short half-life, with a count of the weights under about a fifth of the number of
   assets, the exact equation is sensitive to the estimate of the density, and the quadratic-inverse
   form at the count did better: 2.3 against 2.7 at 100 assets and a half-life of 5. On a spectrum of
-  three spikes it did better up to about a third (1.27 against 1.32). The docstring states the limit.
+  three spikes it did better up to about a third (1.27 against 1.32). `QuadraticInverseShrinkage` is
+  the form for that case, and the docstring of each form states the limit.
 - A shock that scales a whole observation acts as a weight that no estimator states. With the Student
   returns above, the gain in the squared error of the eigenvalues fell from more than 90 % to about
   half on three levels, for each of the three forms.
