@@ -17,12 +17,18 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedVariance(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Integer = round(Int, max(1, decay_half_life(decay))),
+        min_obs::Option{<:Integer} = nothing,
         centring::AbstractCentring = EstimatedCentring(),
-        cache::Option{<:AbstractPartialFitState} = nothing
+        cache::Option{<:AbstractPartialFitState} = nothing,
+        rounding::RoundingMode = RoundNearestTiesUp
     ) -> ExpWeightedVariance
 
-Keywords correspond to the struct's fields.
+    ExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
+                        centring::AbstractCentring,
+                        cache::Option{<:AbstractPartialFitState},
+                        rounding::RoundingMode = RoundNearestTiesUp)
+
+Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up: the half-life of `decay`, which the constructor rounds to an integer by `rounding`, and at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` does not read `rounding`.
 
 ## Validation
 
@@ -112,10 +118,14 @@ julia> pe.ve.window
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedVariance(decay::Number, min_obs::Integer,
+    function ExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
                                  centring::AbstractCentring,
-                                 cache::Option{<:AbstractPartialFitState})
+                                 cache::Option{<:AbstractPartialFitState},
+                                 rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
+        if isnothing(min_obs)
+            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+        end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(cache)}(decay,
                                                                                     min_obs,
@@ -124,10 +134,11 @@ julia> pe.ve.window
     end
 end
 function ExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
-                             min_obs::Integer = round(Int, max(1, decay_half_life(decay))),
+                             min_obs::Option{<:Integer} = nothing,
                              centring::AbstractCentring = EstimatedCentring(),
-                             cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedVariance
-    return ExpWeightedVariance(decay, min_obs, centring, cache)
+                             cache::Option{<:AbstractPartialFitState} = nothing,
+                             rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedVariance
+    return ExpWeightedVariance(decay, min_obs, centring, cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)

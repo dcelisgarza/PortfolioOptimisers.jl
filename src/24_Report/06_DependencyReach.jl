@@ -80,7 +80,7 @@ end
 
 Resolve the hop budget of the reach of a [`DependencyExposure`](@ref) over one snapshot.
 
-A count is the budget. A fraction takes its quantile over the hops of the pairs of a held asset and another node that the direction reaches, and rounds it to the nearest `Int`. So `FractionOf(1.0)` is the largest hop count of those pairs, and the budget reaches every node that a path reaches.
+A count is the budget. A fraction takes its quantile over the hops of the pairs of a held asset and another node that the direction reaches, and rounds it to an `Int` by the `rounding` field of the [`HopCount`](@ref). The default rounds to the nearest `Int`, and an exact half rounds up. So `FractionOf(1.0)` is the largest hop count of those pairs, and the budget reaches every node that a path reaches.
 
 # Algorithm
 
@@ -116,7 +116,8 @@ function resolve_separation(sep::HopCount{<:FractionOf}, ::AbstractDependencyRea
     v = [h for h in view(H, :, held) if 0 < h < typemax(h)]
     @argcheck(!isempty(v),
               ArgumentError("a FractionOf hop budget of a dependency exposure takes a quantile of the hops from each held asset to each node that the direction reaches, and the held assets reach no other node"))
-    return HopCount(round(Int, Statistics.quantile(v, sep.n.val)))
+    return HopCount(round(Int, Statistics.quantile(v, sep.n.val), sep.rounding),
+                    sep.rounding)
 end
 """
     reach_scores(reach::AbstractDependencyReach, H::AbstractMatrix{<:Integer}, held::AbstractVector{Bool}) -> Vector

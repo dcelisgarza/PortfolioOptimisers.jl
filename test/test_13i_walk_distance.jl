@@ -342,6 +342,20 @@ end
     # A CountOf builds no graph, and returns the budget as it is.
     @test PortfolioOptimisers.resolve_separation(HopCount(3), ape, rd.X, M, collect(1:8)) ==
           HopCount(3)
+    # The `rounding` field of the budget rounds the quantile, and the resolved budget keeps
+    # it. On a path of five nodes the hops from the first node are 1:4, with the median 2.5.
+    let g5 = PortfolioOptimisers.Graphs.path_graph(5), X5 = zeros(2, 5)
+        half(r) = HopCount(; n = FractionOf(0.5), rounding = r)
+        @test PortfolioOptimisers.resolve_separation(half(RoundNearestTiesUp), ape, X5, g5,
+                                                     [1]) == HopCount(3)
+        rdn = PortfolioOptimisers.resolve_separation(half(RoundDown), ape, X5, g5, [1])
+        @test rdn == HopCount(2, RoundDown)
+        @test PortfolioOptimisers.resolve_separation(half(RoundNearest), ape, X5, g5,
+                                                     [1]).n.val == 2
+        rr = HopCount(; n = (ape, X, g; dims = 1) -> 2, rounding = RoundDown)
+        @test PortfolioOptimisers.resolve_separation(rr, ape, X5, g5, [1]) ==
+              HopCount(2, RoundDown)
+    end
     # A rule receives the producer and the graph of the steps.
     rule = (ape, X, g; dims = 1) -> PortfolioOptimisers.Graphs.nv(g) > 5 ? 3 : 1
     @test last(walk_measure(WalkDistance(; sep = HopCount(; n = rule)), rd)) ==

@@ -21,13 +21,20 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedCovariance(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Integer = round(Int, max(1, decay_half_life(decay))),
+        min_obs::Option{<:Integer} = nothing,
         centring::AbstractCentring = EstimatedCentring(),
         holiday::Option{<:AbstractHolidayPairRule} = nothing,
-        cache::Option{<:AbstractPartialFitState} = nothing
+        cache::Option{<:AbstractPartialFitState} = nothing,
+        rounding::RoundingMode = RoundNearestTiesUp
     ) -> ExpWeightedCovariance
 
-Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, the count of observations after which a weight halves.
+    ExpWeightedCovariance(decay::Number, min_obs::Option{<:Integer},
+                          centring::AbstractCentring,
+                          holiday::Option{<:AbstractHolidayPairRule},
+                          cache::Option{<:AbstractPartialFitState},
+                          rounding::RoundingMode = RoundNearestTiesUp)
+
+Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up: the half-life of `decay`, the count of observations after which a weight halves. The constructor rounds it to an integer by `rounding`, and it is at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` does not read `rounding`.
 
 ## Validation
 
@@ -119,23 +126,27 @@ julia> pe.ce.window
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedCovariance(decay::Number, min_obs::Integer,
+    function ExpWeightedCovariance(decay::Number, min_obs::Option{<:Integer},
                                    centring::AbstractCentring,
                                    holiday::Option{<:AbstractHolidayPairRule},
-                                   cache::Option{<:AbstractPartialFitState})
+                                   cache::Option{<:AbstractPartialFitState},
+                                   rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
+        if isnothing(min_obs)
+            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+        end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(holiday),
                    typeof(cache)}(decay, min_obs, centring, holiday, cache)
     end
 end
 function ExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
-                               min_obs::Integer = round(Int,
-                                                        max(1, decay_half_life(decay))),
+                               min_obs::Option{<:Integer} = nothing,
                                centring::AbstractCentring = EstimatedCentring(),
                                holiday::Option{<:AbstractHolidayPairRule} = nothing,
-                               cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedCovariance
-    return ExpWeightedCovariance(decay, min_obs, centring, holiday, cache)
+                               cache::Option{<:AbstractPartialFitState} = nothing,
+                               rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedCovariance
+    return ExpWeightedCovariance(decay, min_obs, centring, holiday, cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)

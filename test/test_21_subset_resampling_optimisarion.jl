@@ -203,19 +203,49 @@ end
     @testset "the subset size" begin
         pr5 = prior(EmpiricalPrior(), ReturnsResult(; nx = rd.nx[1:5], X = X[:, 1:5]))
         pr6 = prior(EmpiricalPrior(), rd6)
-        # `round` takes the even integer at a tie: `0.5 * 5 = 2.5` gives 2.
-        @test PO.get_subset_size(FractionOf(0.5), pr5) == 2
-        @test PO.get_subset_size(FractionOf(eps()), pr6) == 1
-        @test PO.get_subset_size(pr -> 3, pr6) == 3
-        @test PO.get_subset_size(FractionOf(1 // 2), pr6) == 3
-        @test PO.get_subset_size(CountOf(4), pr6) == 4
-        @test_throws ArgumentError PO.get_subset_size(CountOf(7), pr6)
+        tu = RoundNearestTiesUp
+        # Issue #2876: an exact half rounds up, as `rule_tail_count` does. `round` would take
+        # the even integer: `0.5 * 5 = 2.5` gives 2.
+        @test PO.get_subset_size(FractionOf(0.5), pr5, tu) == 3
+        @test PO.get_subset_size(FractionOf(0.3), pr5, tu) == 2
+        @test PO.get_subset_size(FractionOf(0.575),
+                                 ReturnsResult(; nx = string.(1:100), X = ones(5, 100)),
+                                 tu) == 58
+        rd101 = ReturnsResult(; nx = ["a", "b"], X = ones(101, 2))
+        @test PO.get_window_size(FractionOf(0.5), rd101, tu) == 51
+        @test PO.get_window_size(FractionOf(0.5),
+                                 ReturnsResult(; nx = ["a", "b"], X = ones(103, 2)), tu) ==
+              52
+        # The `rounding` field picks the mode, and a count or a callable does not read it.
+        @test PO.get_subset_size(FractionOf(0.5), pr5, RoundDown) == 2
+        @test PO.get_subset_size(FractionOf(0.5), pr5, RoundNearest) == 2
+        @test PO.get_subset_size(FractionOf(0.5), pr5, RoundUp) == 3
+        @test PO.get_subset_size(FractionOf(0.1), pr5, RoundDown) == 1
+        @test PO.get_window_size(FractionOf(0.5), rd101, RoundDown) == 50
+        @test PO.get_window_size(FractionOf(0.5), rd101, RoundNearest) == 50
+        @test PO.get_window_size(FractionOf(0.01), rd101, RoundDown) == 2
+        @test PO.get_subset_size(CountOf(4), pr6, RoundDown) == 4
+        @test PO.get_window_size(CountOf(30), rd6, RoundDown) == 30
+        @test isnothing(PO.get_window_size(nothing, rd6, RoundDown))
+        @test @inferred(PO.get_subset_size(FractionOf(0.5), pr5, RoundDown)) == 2
+        @test PO.get_subset_size(FractionOf(eps()), pr6, tu) == 1
+        @test PO.get_subset_size(pr -> 3, pr6, tu) == 3
+        @test PO.get_subset_size(FractionOf(1 // 2), pr6, tu) == 3
+        @test PO.get_subset_size(CountOf(4), pr6, tu) == 4
+        @test_throws ArgumentError PO.get_subset_size(CountOf(7), pr6, tu)
         # A `Rational` size is a fraction of the assets, as a float is.
         rq = optimise(SubsetResampling(; opt = InverseVolatility(), subset_size = 1 // 2,
                                        ex = seq, seed = 2), rd6)
         rf = optimise(SubsetResampling(; opt = InverseVolatility(), subset_size = 0.5,
                                        ex = seq, seed = 2), rd6)
         @test rq.w == rf.w && size(rq.idx, 1) == 3
+        @test SubsetResampling(; opt = InverseVolatility()).rounding === RoundNearestTiesUp
+        rd5 = ReturnsResult(; nx = rd.nx[1:5], X = X[:, 1:5])
+        rdn = optimise(SubsetResampling(; opt = InverseVolatility(), subset_size = 0.5,
+                                        rounding = RoundDown, ex = seq, seed = 2), rd5)
+        rup = optimise(SubsetResampling(; opt = InverseVolatility(), subset_size = 0.5,
+                                        ex = seq, seed = 2), rd5)
+        @test size(rdn.idx, 1) == 2 && size(rup.idx, 1) == 3
         @test_throws DomainError SubsetResampling(; opt = InverseVolatility(),
                                                   subset_size = 3 // 2)
         @test_throws TypeError SubsetResampling(; opt = InverseVolatility(),
@@ -225,11 +255,48 @@ end
               FractionOf(1 // 2)
         @test_throws DomainError MultipleRandomised(wf; subset_size = 3 // 2)
         @test_throws DomainError MultipleRandomised(wf; window_size = 3 // 2)
-        @test PO.get_window_size(FractionOf(1 // 2), rd6) == 40
+        @test MultipleRandomised(wf).rounding === RoundNearestTiesUp
+        let rd5 = ReturnsResult(; nx = rd.nx[1:5], X = X[:, 1:5]),
+            kw = (; subset_size = 0.5, n_subsets = 2, window_size = 0.5, seed = 3)
+
+            sdn = split(MultipleRandomised(IndexWalkForward(10, 5); rounding = RoundDown,
+                                           kw...), rd5)
+            sup = split(MultipleRandomised(IndexWalkForward(10, 5); kw...), rd5)
+            @test all(length(a) == 2 for a in sdn.asset_idx)
+            @test all(length(a) == 3 for a in sup.asset_idx)
+        end
+        @test PO.get_window_size(FractionOf(1 // 2), rd6, tu) == 40
+        #=
+        A window size estimator and a subset size estimator take the data alone, and a struct
+        that rounds owns its mode: the `rounding` of the owner reaches neither (#2893).
+        `rd101` has 101 rows, so half of them is 50.5.
+        =#
+        @eval struct HalfWindow2893 <: PortfolioOptimisers.WindowSizeEstimator end
+        @eval (::HalfWindow2893)(rd) = round(Int, size(rd.X, 1) / 2, RoundNearestTiesUp)
+        @eval struct HalfSubset2893 <: PortfolioOptimisers.SubsetSizeEstimator end
+        @eval (::HalfSubset2893)(rd) = round(Int, size(rd.X, 2) / 2, RoundNearestTiesUp)
+        @test PO.get_window_size(HalfWindow2893(), rd101, tu) == 51
+        @test PO.get_window_size(HalfWindow2893(), rd101, RoundDown) == 51
+        @test PO.get_window_size(pr -> 30, rd6, RoundDown) == 30
+        @test_throws ArgumentError PO.get_window_size(pr -> 81, rd6, tu)
+        @test_throws DomainError PO.get_window_size(pr -> 1, rd6, tu)
+        @test PO.get_subset_size(HalfSubset2893(), pr5, tu) == 3
+        @test PO.get_subset_size(HalfSubset2893(), pr5, RoundDown) == 3
+        @test_throws ArgumentError PO.get_subset_size(pr -> 7, pr6, tu)
+        @test_throws DomainError PO.get_subset_size(pr -> 0, pr6, tu)
+        let rd5 = ReturnsResult(; nx = rd.nx[1:5], X = X[:, 1:5]),
+            kw = (; subset_size = HalfSubset2893(), n_subsets = 2, seed = 3)
+
+            sdn = split(MultipleRandomised(IndexWalkForward(10, 5); rounding = RoundDown,
+                                           kw...), rd5)
+            sup = split(MultipleRandomised(IndexWalkForward(10, 5); kw...), rd5)
+            @test all(length(a) == 3 for a in sdn.asset_idx)
+            @test all(length(a) == 3 for a in sup.asset_idx)
+        end
         # Issue #2013: the plain form is read by its type, and the wrapper keeps its own.
         @test MultipleRandomised(wf; subset_size = 2, window_size = 30).window_size ===
               CountOf(30)
-        @test PO.get_window_size(CountOf(30), rd6) == 30
+        @test PO.get_window_size(CountOf(30), rd6, tu) == 30
         @test_throws DomainError MultipleRandomised(wf; window_size = CountOf(1))
         @test SubsetResampling(; opt = InverseVolatility(), subset_size = 3).subset_size ===
               CountOf(3)
@@ -250,8 +317,9 @@ end
         @test eltype(grid) == Pair{String, Vector}
         glenses, gvals = PO.lens_val_grid(grid)
         @test first.(gvals) == [CountOf(2), FractionOf(0.5), CountOf(2), FractionOf(0.5)]
-        @test [PO.get_subset_size(PO.search_candidate(sr0, l, v).subset_size, rd6)
-               for (l, v) in zip(glenses, gvals)] == [2, 3, 2, 3]
+        @test [PO.get_subset_size(PO.search_candidate(sr0, l, v).subset_size, rd6,
+                                  RoundNearestTiesUp) for (l, v) in zip(glenses, gvals)] ==
+              [2, 3, 2, 3]
         gscv = GridSearchCrossValidation(grid; cv = KFold(; n = 3),
                                          r = ConditionalValueatRisk())
         res = search_cross_validation(SubsetResampling(; opt = InverseVolatility(),
@@ -269,7 +337,35 @@ end
         @test PowerSubsetSize(; p = 0.7)(rd100) == 25
         @test PowerSubsetSize(; p = 1)(rd100) == 100
         @test PowerSubsetSize(; p = 1 // 2)(rd6) == 2
-        @test PO.get_subset_size(PowerSubsetSize(), rd6) == 4
+        @test PO.get_subset_size(PowerSubsetSize(), rd6, RoundNearestTiesUp) == 4
+        @test PowerSubsetSize().rounding === RoundNearestTiesUp
+        # `4^p` is exactly 2.5 in floating point at this `p`: the default rounds the half up,
+        # and the field `rounding` of the power rounds it by another mode. The `rounding` of
+        # the owner does not reach the power.
+        p25 = 0.6609640474436812
+        rd4 = ReturnsResult(; nx = ["A", "B", "C", "D"], X = X100[:, 1:4])
+        @test size(rd4.X, 2)^p25 == 2.5
+        @test PowerSubsetSize(; p = p25)(rd4) == 3
+        @test PowerSubsetSize(; p = p25, rounding = RoundNearest)(rd4) == 2
+        @test PowerSubsetSize(; p = p25, rounding = RoundDown)(rd4) == 2
+        @test PowerSubsetSize(; rounding = RoundDown) === PowerSubsetSize(0.8, RoundDown)
+        @test PO.get_subset_size(PowerSubsetSize(; p = p25), rd4, RoundNearestTiesUp) == 3
+        @test PO.get_subset_size(PowerSubsetSize(; p = p25), rd4, RoundDown) == 3
+        @test PO.get_subset_size(PowerSubsetSize(; p = p25, rounding = RoundDown), rd4,
+                                 RoundNearestTiesUp) == 2
+        sr4 = SubsetResampling(; opt = InverseVolatility(),
+                               subset_size = PowerSubsetSize(; p = p25), ex = seq, seed = 1)
+        @test size(optimise(sr4, rd4).idx, 1) == 3
+        sr4d = SubsetResampling(; opt = InverseVolatility(),
+                                subset_size = PowerSubsetSize(; p = p25,
+                                                              rounding = RoundDown),
+                                ex = seq, seed = 1)
+        @test size(optimise(sr4d, rd4).idx, 1) == 2
+        # A mode set on the owner does not reach the power.
+        sr4o = SubsetResampling(; opt = InverseVolatility(),
+                                subset_size = PowerSubsetSize(; p = p25), ex = seq,
+                                seed = 1, rounding = RoundDown)
+        @test size(optimise(sr4o, rd4).idx, 1) == 3
         @test_throws DomainError PowerSubsetSize(; p = 0)
         @test_throws DomainError PowerSubsetSize(; p = 1.5)
         sr = SubsetResampling(; opt = InverseVolatility(), ex = seq, seed = 1)

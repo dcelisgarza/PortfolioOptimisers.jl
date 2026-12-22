@@ -12,10 +12,11 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ActiveAssetsUncertaintyAlgorithm(;
-        active::Real_CountFraction = FractionOf(0.2)
+        active::Real_CountFraction = FractionOf(0.2),
+        rounding::RoundingMode = RoundNearestTiesUp
     ) -> ActiveAssetsUncertaintyAlgorithm
 
-Keywords correspond to the struct's fields. `active` is a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe. A plain number is read through [`count_or_fraction`](@ref).
+Keywords correspond to the struct's fields. `active` is a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe. A plain number is read through [`count_or_fraction`](@ref). `rounding` turns a fraction into a count of assets, or of long and short pairs.
 
 ## Validation
 
@@ -28,8 +29,9 @@ $(val_dict[:count_fraction_grid])
 ```jldoctest
 julia> ActiveAssetsUncertaintyAlgorithm()
 ActiveAssetsUncertaintyAlgorithm
-  active ┼ FractionOf
-         │   val ┴ Float64: 0.2
+    active ┼ FractionOf
+           │   val ┴ Float64: 0.2
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 
 julia> ActiveAssetsUncertaintyAlgorithm(; active = CountOf(3)).active
 CountOf
@@ -54,14 +56,19 @@ CountOf
     $(field_dict[:active_ucs])
     """
     active
-    function ActiveAssetsUncertaintyAlgorithm(active::Real_CountFraction)
+    """
+    $(field_dict[:rounding])
+    """
+    rounding
+    function ActiveAssetsUncertaintyAlgorithm(active::Real_CountFraction,
+                                              rounding::RoundingMode)
         active = count_or_fraction(active)
-        return new{typeof(active)}(active)
+        return new{typeof(active), typeof(rounding)}(active, rounding)
     end
 end
-function ActiveAssetsUncertaintyAlgorithm(;
-                                          active::Real_CountFraction = FractionOf(0.2))::ActiveAssetsUncertaintyAlgorithm
-    return ActiveAssetsUncertaintyAlgorithm(active)
+function ActiveAssetsUncertaintyAlgorithm(; active::Real_CountFraction = FractionOf(0.2),
+                                          rounding::RoundingMode = RoundNearestTiesUp)::ActiveAssetsUncertaintyAlgorithm
+    return ActiveAssetsUncertaintyAlgorithm(active, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -498,8 +505,9 @@ Keywords correspond to the struct's fields.
 julia> L1UncertaintySetAlgorithm()
 L1UncertaintySetAlgorithm
   method ┼ ActiveAssetsUncertaintyAlgorithm
-         │   active ┼ FractionOf
-         │          │   val ┴ Float64: 0.2
+         │     active ┼ FractionOf
+         │            │   val ┴ Float64: 0.2
+         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
   scaled ┼ Bool: false
   paired ┴ Bool: false
 ```
@@ -576,11 +584,13 @@ Keywords correspond to the struct's fields.
 julia> SignedL1UncertaintySetAlgorithm()
 SignedL1UncertaintySetAlgorithm
       mp ┼ ActiveAssetsUncertaintyAlgorithm
-         │   active ┼ FractionOf
-         │          │   val ┴ Float64: 0.2
+         │     active ┼ FractionOf
+         │            │   val ┴ Float64: 0.2
+         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
       mm ┼ ActiveAssetsUncertaintyAlgorithm
-         │   active ┼ FractionOf
-         │          │   val ┴ Float64: 0.2
+         │     active ┼ FractionOf
+         │            │   val ┴ Float64: 0.2
+         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
   scaled ┴ Bool: true
 ```
 
@@ -786,8 +796,8 @@ function l1_activation_ladder(mu::VecNum, sd::Option{<:VecNum})
             for k in 1:N]
 end
 """
-    l1_active_count(active::CountOf, N::Integer)
-    l1_active_count(active::FractionOf, N::Integer)
+    l1_active_count(active::CountOf, N::Integer, ::RoundingMode)
+    l1_active_count(active::FractionOf, N::Integer, rounding::RoundingMode)
 
 Convert an `active` target, a count or a fraction of the universe, to a number of assets in `1:N`.
 
@@ -796,13 +806,14 @@ The member of [`AbstractCountOrFraction`](@ref) selects the rule. The function c
 # Algorithm
 
  1. For a [`CountOf`](@ref), use `active.val` as the count `q`.
- 2. For a [`FractionOf`](@ref), take `q = round(Int, active.val * N)`, the fraction of the universe rounded to the nearest asset.
+ 2. For a [`FractionOf`](@ref), take `q = `[`fraction_round`](@ref)`(active.val, N, rounding)`, the fraction of the universe rounded to a count of assets by `rounding`.
  3. Return `clamp(q, 1, N)`, a count that the ranking can give.
 
 # Arguments
 
   - `active`: Target number of active assets, as a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe.
   - `N`: Number of assets in the universe.
+  - $(arg_dict[:rounding]) A [`CountOf`](@ref) does not read it.
 
 # Returns
 
@@ -811,13 +822,16 @@ The member of [`AbstractCountOrFraction`](@ref) selects the rule. The function c
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.l1_active_count(CountOf(3), 10)
+julia> PortfolioOptimisers.l1_active_count(CountOf(3), 10, RoundNearestTiesUp)
 3
 
-julia> PortfolioOptimisers.l1_active_count(FractionOf(0.2), 10)
+julia> PortfolioOptimisers.l1_active_count(FractionOf(0.25), 10, RoundNearestTiesUp)
+3
+
+julia> PortfolioOptimisers.l1_active_count(FractionOf(0.25), 10, RoundDown)
 2
 
-julia> PortfolioOptimisers.l1_active_count(CountOf(20), 10)
+julia> PortfolioOptimisers.l1_active_count(CountOf(20), 10, RoundNearestTiesUp)
 10
 ```
 
@@ -830,29 +844,30 @@ julia> PortfolioOptimisers.l1_active_count(CountOf(20), 10)
 
   - $(ref_dict[:quintile])
 """
-function l1_active_count(active::CountOf, N::Integer)
+function l1_active_count(active::CountOf, N::Integer, ::RoundingMode)
     return clamp(Int(active.val), 1, N)
 end
-function l1_active_count(active::FractionOf, N::Integer)
-    return clamp(round(Int, active.val * N), 1, N)
+function l1_active_count(active::FractionOf, N::Integer, rounding::RoundingMode)
+    return clamp(fraction_round(active.val, N, rounding), 1, N)
 end
 """
-    l1_active_pairs(active::CountOf, N::Integer)
-    l1_active_pairs(active::FractionOf, N::Integer)
+    l1_active_pairs(active::CountOf, N::Integer, ::RoundingMode)
+    l1_active_pairs(active::FractionOf, N::Integer, rounding::RoundingMode)
 
 Convert an `active` target, a count or a fraction of the universe, to a number of long and short pairs for the paired ladder of [`l1_resolve_eps`](@ref).
 
-`active` counts assets, and each entry of the paired ladder activates a pair of one long asset and one short asset. A count and the equal fraction give the same number of pairs when the count is even. For an odd count, the integer division rounds down and the fraction rounds to the nearest integer, so the two can differ by one pair. For example, with `N = 10`, `CountOf(7)` gives three pairs, and `FractionOf(0.7)` gives four.
+`active` counts assets, and each entry of the paired ladder activates a pair of one long asset and one short asset. A count and the equal fraction give the same number of pairs when the count is even. For an odd count, the integer division rounds down and the fraction rounds by `rounding`. Under the default `RoundNearestTiesUp`, the two can differ by one pair. For example, with `N = 10`, `CountOf(7)` gives three pairs, and `FractionOf(0.7)` gives four.
 
 # Algorithm
 
  1. For a [`CountOf`](@ref), return `max(active.val ÷ 2, 1)`.
- 2. For a [`FractionOf`](@ref), return `clamp(round(Int, active.val * N / 2), 1, N ÷ 2)`.
+ 2. For a [`FractionOf`](@ref), return `clamp(`[`fraction_round`](@ref)`(active.val, N / 2, rounding), 1, N ÷ 2)`, the number of pairs `active.val * N / 2` rounded by `rounding`.
 
 # Arguments
 
   - `active`: Target number of active assets, as a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe.
   - `N`: Number of assets in the universe.
+  - $(arg_dict[:rounding]) A [`CountOf`](@ref) does not read it.
 
 # Returns
 
@@ -861,11 +876,14 @@ Convert an `active` target, a count or a fraction of the universe, to a number o
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.l1_active_pairs(CountOf(7), 10)
+julia> PortfolioOptimisers.l1_active_pairs(CountOf(7), 10, RoundNearestTiesUp)
 3
 
-julia> PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10)
+julia> PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10, RoundNearestTiesUp)
 4
+
+julia> PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10, RoundDown)
+3
 ```
 
 # Related
@@ -878,11 +896,11 @@ julia> PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10)
 
   - $(ref_dict[:quintile]) Corollary 7.
 """
-function l1_active_pairs(active::CountOf, ::Integer)
+function l1_active_pairs(active::CountOf, ::Integer, ::RoundingMode)
     return max(Int(active.val) ÷ 2, 1)
 end
-function l1_active_pairs(active::FractionOf, N::Integer)
-    return clamp(round(Int, active.val * N / 2), 1, N ÷ 2)
+function l1_active_pairs(active::FractionOf, N::Integer, rounding::RoundingMode)
+    return clamp(fraction_round(active.val, N / 2, rounding), 1, N ÷ 2)
 end
 """
     l1_eps_from_ladder(method, ladder::VecNum, q::Int)
@@ -1060,7 +1078,7 @@ function l1_resolve_eps(method::ActiveAssetsUncertaintyAlgorithm, mus::VecNum,
     N = length(mus)
     if !paired
         return l1_eps_from_ladder(method, l1_activation_ladder(mus, sds),
-                                  l1_active_count(method.active, N))
+                                  l1_active_count(method.active, N, method.rounding))
     end
     half = N ÷ 2
     @argcheck(half >= 1,
@@ -1071,7 +1089,8 @@ function l1_resolve_eps(method::ActiveAssetsUncertaintyAlgorithm, mus::VecNum,
                                                                   else
                                                                       reverse(sds)
                                                                   end))[1:half]
-    return l1_eps_from_ladder(method, ladder, l1_active_pairs(method.active, N))
+    return l1_eps_from_ladder(method, ladder,
+                              l1_active_pairs(method.active, N, method.rounding))
 end
 """
     mu_ucs(ue::CharacteristicUncertaintySet, X::MatNum,

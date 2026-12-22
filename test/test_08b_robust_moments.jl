@@ -2563,7 +2563,7 @@ FIVE FACTS SHAPE THE PROBES.
 
 4. THE DECAY IS CONFIGURATION AND IS NEVER WRITTEN INTO. `regenerate_decay` returns the SAME
    object when both parameters are already numbers, and a NEW one otherwise. Its argument
-   still reads `nothing` afterwards.
+   still holds its rules afterwards.
 
 5. THE `Gerber2` BOUND IS A GEOMETRIC-MEAN CONDITION ON THE TEMPLATE, and it is the WHOLE
    condition. Under `Gerber2` the pair entry is the net `pos - neg`, divided by the geometric
@@ -2617,9 +2617,17 @@ function raised_message(f)
     end
 end
 
-# A decay that implements no `regenerate_decay` of its own. It reaches the fallback that the
-# `GerberIQDecayEstimator` interface documents for an extension author.
+# A decay that implements no `regenerate_decay` of its own. The interface of
+# `GerberIQDecayEstimator` asks for the method, and the library puts no other decay in its
+# place (#2876).
 struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
+(::UnresolvedDecay)(T::Number, k::Number) = 1.0
+# A delay estimator that owns its rounding mode: the mode of the decay does not reach it
+# (#2876).
+struct HalfDelay2876 <: PO.GerberIQEpsilonEstimator end
+function (::HalfDelay2876)(X::PO.MatNum)
+    return round(Int, size(X, 1) / 2 - 0.5, RoundNearestTiesUp)
+end
 
 @testset "GerberIQCovariance" begin
     rng = StableRNG(987654321)
@@ -2724,7 +2732,8 @@ struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
         @test PO.regenerate_decay(decay, X) === decay
         unset = ExpGerberIQDecay()
         resolved = PO.regenerate_decay(unset, X)
-        @test isnothing(unset.e) && isnothing(unset.y)
+        @test unset.e === SampleShapeGerberIQDelay() &&
+              unset.y === AssetHalfLifeGerberIQRate()
         @test resolved.e == round(Int, T - T / size(X, 2))
         @test resolved.y == log(2) / size(X, 2)
 
@@ -2740,27 +2749,74 @@ struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
         d1c = PO.regenerate_decay(ExpGerberIQDecay(), reshape([0.01], 1, 1))
         @test isfinite(d1c.e) && isfinite(d1c.y)
 
-        # A subtype that implements no `regenerate_decay` reaches the fallback of the
-        # abstract type, which reads both parameters off `X` with the source's own defaults.
-        dfb = PO.regenerate_decay(UnresolvedDecay(), X)
-        @test dfb isa ExpGerberIQDecay
-        @test dfb.e == PO.gerber_iq_eps(nothing, X)
-        @test dfb.y == PO.gerber_iq_gamma(nothing, X)
+        # A subtype that implements no `regenerate_decay` raises. Before #2876 a fallback put
+        # an `ExpGerberIQDecay` in its place, so the statistic never called its functor.
+        @test_throws MethodError PO.regenerate_decay(UnresolvedDecay(), X)
+        @test_throws MethodError cov(GerberIQCovariance(; decay = UnresolvedDecay()), X)
+
+        # The default delay owns its `rounding`, and the decay has no mode of its own.
+        @test SampleShapeGerberIQDelay().rounding === RoundNearestTiesUp
+        @test !hasfield(ExpGerberIQDecay, :rounding)
+        X64 = ones(6, 4)
+        @test PO.regenerate_decay(ExpGerberIQDecay(), X64).e == 5
+        ddn = PO.regenerate_decay(ExpGerberIQDecay(;
+                                                   e = SampleShapeGerberIQDelay(;
+                                                                                rounding = RoundDown)),
+                                  X64)
+        @test ddn.e == 4
+        @test PO.regenerate_decay(ExpGerberIQDecay(;
+                                                   e = SampleShapeGerberIQDelay(;
+                                                                                rounding = RoundNearest)),
+                                  X64).e == 4
+        @test PO.regenerate_decay(ExpGerberIQDecay(; e = 2.0), X64).e == 2.0
+        # `nothing` is no longer a default form of either parameter.
+        @test_throws TypeError ExpGerberIQDecay(; e = nothing)
+        @test_throws TypeError ExpGerberIQDecay(; y = nothing)
     end
 
-    @testset "gerber_iq_eps and gerber_iq_gamma" begin
+    @testset "The rules of the decay parameters (#2876)" begin
         T, N = size(X)
-        # A number passes through, a function is called on `X`, and `nothing` takes the
-        # source's own default. The three routes reach the same number when they are asked
-        # for it.
-        @test PO.gerber_iq_eps(3.0, X) == 3.0
+        # The default delay is `round(Int, T - T / N, RoundNearestTiesUp)`, and the default
+        # rate is `log(2) / N`, the values of the `nothing` defaults that they replace.
+        @test SampleShapeGerberIQDelay()(X) === round(Int, T - T / N, RoundNearestTiesUp)
+        @test AssetHalfLifeGerberIQRate()(X) === log(2) / N
+        @test @inferred(SampleShapeGerberIQDelay(RoundDown)(X)) == floor(Int, T - T / N)
+        # An exact half rounds up. `T = 6, N = 4` gives `4.5`.
+        @test SampleShapeGerberIQDelay()(ones(6, 4)) == 5
+        @test SampleShapeGerberIQDelay()(ones(10, 4)) == 8
+        @test SampleShapeGerberIQDelay(; rounding = RoundDown)(ones(6, 4)) == 4
+        @test SampleShapeGerberIQDelay(; rounding = RoundNearest)(ones(10, 4)) == 8
+        # A value passes through each verb, and a rule is called on `X`: a function, a
+        # default rule and a callable struct of the user. `nothing` has no arm.
+        @test_throws MethodError PO.gerber_iq_eps(nothing, X)
+        @test_throws MethodError PO.gerber_iq_gamma(nothing, X)
+        @test PO.gerber_iq_eps(3.0, X) === 3.0
+        @test PO.gerber_iq_eps(3, X) === 3
         @test PO.gerber_iq_eps(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X) ==
-              PO.gerber_iq_eps(nothing, X) ==
+              PO.gerber_iq_eps(SampleShapeGerberIQDelay(), X) ==
               round(Int, T - T / N)
+        @test PO.gerber_iq_eps(x -> 2.5, X) == 2.5
+        @test PO.gerber_iq_eps(HalfDelay2876(), ones(6, 4)) == 3
         @test PO.gerber_iq_gamma(0.1, X) == 0.1
         @test PO.gerber_iq_gamma(x -> log(2) / size(x, 2), X) ==
-              PO.gerber_iq_gamma(nothing, X) ==
+              PO.gerber_iq_gamma(AssetHalfLifeGerberIQRate(), X) ==
               log(2) / N
+        # Each form reaches `regenerate_decay`: a stated number, a function and a callable.
+        @test PO.regenerate_decay(ExpGerberIQDecay(; e = 5, y = 0.1), X) ===
+              ExpGerberIQDecay(; e = 5, y = 0.1)
+        dfn = PO.regenerate_decay(ExpGerberIQDecay(; e = x -> 7, y = x -> 0.2), X)
+        @test dfn.e == 7 && dfn.y == 0.2
+        @test PO.regenerate_decay(ExpGerberIQDecay(; e = HalfDelay2876()), ones(6, 4)).e ==
+              3
+        # A mixed decay resolves only its rule.
+        dmx = PO.regenerate_decay(ExpGerberIQDecay(; e = 4), X)
+        @test dmx.e === 4 && dmx.y == log(2) / N
+        # The statistic of the default rules equals the one of the numbers they give.
+        @test cov(GerberIQCovariance(), X) == cov(GerberIQCovariance(;
+                                                                     decay = ExpGerberIQDecay(;
+                                                                                              e = round(Int, T - T / N,
+                                                                                                        RoundNearestTiesUp),
+                                                                                              y = log(2) / N)), X)
     end
 
     @testset "The clamp guard" begin

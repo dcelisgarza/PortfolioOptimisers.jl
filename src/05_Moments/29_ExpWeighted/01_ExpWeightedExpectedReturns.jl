@@ -147,14 +147,20 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedExpectedReturns(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Integer = round(Int, max(1, decay_half_life(decay))),
+        min_obs::Option{<:Integer} = nothing,
         debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
-        cache::Option{<:AbstractPartialFitState} = nothing
+        cache::Option{<:AbstractPartialFitState} = nothing,
+        rounding::RoundingMode = RoundNearestTiesUp
     ) -> ExpWeightedExpectedReturns
 
-Keywords correspond to the struct's fields.
+    ExpWeightedExpectedReturns(decay::Number, min_obs::Option{<:Integer},
+                               debias::Option{<:AbstractZeroStartDebias},
+                               cache::Option{<:AbstractPartialFitState},
+                               rounding::RoundingMode = RoundNearestTiesUp)
 
-The default `min_obs` is the half-life ``h = -1 / \\log_2 \\lambda`` of [`decay_half_life`](@ref) rounded to the nearest integer, and at least one. The half-life is the count of observations over which a weight falls to one half, so after ``h`` valid observations the weight ``\\lambda^{n_i}`` that the cold start removes is one half. The default `decay` is ``2^{-1/40}``, a half-life of 40. The rule rounds, and does not truncate, because ``-1 / \\log_2 \\lambda`` of ``\\lambda = 2^{-1/h}`` often comes back a small amount below the integer ``h``.
+Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up below, which the constructor rounds by `rounding`. A stated `min_obs` does not read `rounding`.
+
+The default `min_obs` is the half-life ``h = -1 / \\log_2 \\lambda`` of [`decay_half_life`](@ref) rounded to an integer by `rounding`, and at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. The half-life is the count of observations over which a weight falls to one half, so after ``h`` valid observations the weight ``\\lambda^{n_i}`` that the cold start removes is one half. The default `decay` is ``2^{-1/40}``, a half-life of 40. The rule rounds, and does not truncate, because ``-1 / \\log_2 \\lambda`` of ``\\lambda = 2^{-1/h}`` often comes back a small amount below the integer ``h``.
 
 ## Validation
 
@@ -207,10 +213,14 @@ julia> pe.me.window
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedExpectedReturns(decay::Number, min_obs::Integer,
+    function ExpWeightedExpectedReturns(decay::Number, min_obs::Option{<:Integer},
                                         debias::Option{<:AbstractZeroStartDebias},
-                                        cache::Option{<:AbstractPartialFitState})
+                                        cache::Option{<:AbstractPartialFitState},
+                                        rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
+        if isnothing(min_obs)
+            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+        end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         return new{typeof(decay), typeof(min_obs), typeof(debias), typeof(cache)}(decay,
                                                                                   min_obs,
@@ -219,11 +229,11 @@ julia> pe.me.window
     end
 end
 function ExpWeightedExpectedReturns(; decay::Number = exp2(-inv(40.0)),
-                                    min_obs::Integer = round(Int,
-                                                             max(1, decay_half_life(decay))),
+                                    min_obs::Option{<:Integer} = nothing,
                                     debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
-                                    cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedExpectedReturns
-    return ExpWeightedExpectedReturns(decay, min_obs, debias, cache)
+                                    cache::Option{<:AbstractPartialFitState} = nothing,
+                                    rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedExpectedReturns
+    return ExpWeightedExpectedReturns(decay, min_obs, debias, cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

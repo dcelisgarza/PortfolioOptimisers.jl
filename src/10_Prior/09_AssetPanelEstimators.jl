@@ -572,8 +572,9 @@ PhylogenyPanel
        │         │     args ┼ Tuple{}: ()
        │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
        │     sep ┼ HopCount
-       │         │   n ┼ CountOf
-       │         │     │   val ┴ Int64: 1
+       │         │          n ┼ CountOf
+       │         │            │   val ┴ Int64: 1
+       │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
        │   x_src ┴ nothing
    alg ┼ Proximity
        │   decay ┴ LinearDecay()
@@ -891,7 +892,9 @@ The weights are non-negative, so each profile is in the non-negative orthant and
 
 # The budget
 
-`sep` is a [`HopCount`](@ref), because a matrix power counts edges and a walk has no radius. A [`PathLength`](@ref) fails at dispatch. A [`CountOf`](@ref) is the budget. A [`FractionOf`](@ref) takes its quantile over the hop separations of the pairs of an asset and a node that the walk direction reaches, and rounds it to the nearest `Int`. A rule is called as `n(ape, X, g; dims = 1)`, with this producer in place of a network estimator and the directed graph of the walk as `g`. [`resolve_separation`](@ref) resolves each graph and each single direction on its own.
+`sep` is a [`HopCount`](@ref), because a matrix power counts edges and a walk has no radius. A [`PathLength`](@ref) fails at dispatch. A [`CountOf`](@ref) is the budget. A [`FractionOf`](@ref) takes its quantile over the hop separations of the pairs of an asset and a node that the walk direction reaches, and rounds it to an `Int` by the `rounding` field of the [`HopCount`](@ref). The default rounds to the nearest `Int`, and an exact half rounds up.
+
+A rule is called as `n(ape, X, g; dims = 1)`, with this producer in place of a network estimator and the directed graph of the walk as `g`. [`resolve_separation`](@ref) resolves each graph and each single direction on its own.
 
 # The scale of the weights
 
@@ -937,8 +940,9 @@ julia> WalkProfilePanel(; ng = \"supply\", dir = BothEdges())
 WalkProfilePanel
       ng ┼ String: "supply"
      sep ┼ HopCount
-         │   n ┼ CountOf
-         │     │   val ┴ Int64: 2
+         │          n ┼ CountOf
+         │            │   val ┴ Int64: 2
+         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
    decay ┼ ExponentialDecay
          │   rate ┴ Float64: 0.6931471805599453
      dir ┼ BothEdges()
@@ -1255,14 +1259,15 @@ function resolve_separation(sep::HopCount{<:FractionOf}, ::WalkProfilePanel, ::M
     end
     @argcheck(!isempty(v),
               ArgumentError("a FractionOf hop budget of a WalkProfilePanel takes a quantile of the hops from each asset to each node that the walk reaches, and the walk from the $(length(ia)) assets of this graph reaches no other node."))
-    return HopCount(round(Int, Statistics.quantile(v, sep.n.val)))
+    return HopCount(round(Int, Statistics.quantile(v, sep.n.val), sep.rounding),
+                    sep.rounding)
 end
 function resolve_separation(sep::HopCount{<:HopCountRule}, ape::WalkProfilePanel, X::MatNum,
                             g::Graphs.AbstractGraph, ::VecInt)::HopCount
     n = sep.n(ape, X, g; dims = 1)
     @argcheck(isa(n, Integer),
               ArgumentError("a hop count rule must return an Integer, because the walk sums the matrix powers 1:n.\nGot $(n)::$(typeof(n)) from $(typeof(sep.n))."))
-    return HopCount(n)
+    return HopCount(n, sep.rounding)
 end
 """
     walk_profiles(nrm::WeightShare, M::MatNum, ia::VecInt, ws::AbstractVector, self::Bool, T::Type) -> Matrix
