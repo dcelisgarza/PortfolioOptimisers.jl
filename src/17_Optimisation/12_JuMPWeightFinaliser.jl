@@ -787,7 +787,7 @@ Where:
   - ``t``: The scale that restores the budget.
   - ``\\mathrm{clip}(x, l, u) = \\min(\\max(x, l), u)``: The clip of ``x`` to the interval ``[l, u]``.
 
-The L1 norm, the Tsallis divergence and the log-barrier divergence fill the assets one after the other to their upper bounds, the largest ``c_{i}`` first. Under the L1 norm two assets with equal ``c_{i}`` can share in any ratio. Under the L-infinity norm the minimiser is not unique when a lower bound sets the norm, and the vector above is one of the minimisers.
+The L1 norm, the Tsallis divergence and the log-barrier divergence fill the assets one after the other to their upper bounds, the largest ``c_{i}`` first. The programme reads targets that are small and not zero, so these two divergences miss that book by more when two ``c_{i}`` are close: by about ``10^{-5}`` for a [`TsallisProjection`](@ref) with `alpha = 0.5` and a difference of 10 %. Under the L1 norm two assets with equal ``c_{i}`` can share in any ratio. Under the L-infinity norm the minimiser is not unique when a lower bound sets the norm, and the vector above is one of the minimisers.
 
 # Arguments
 
@@ -817,7 +817,12 @@ function finaliser_moves_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::V
     return holds_block_slot(wf.cbe) || weights_break_bounds(wb, w)
 end
 function level_weights(wf::JuMPWeightFinaliser, ::WeightBounds, w::VecNum, wl::WeightLevels)
-    return divides_by_target(wf.alg) ? tail_level_weights(w, wl) : w
+    if !divides_by_target(wf.alg)
+        return w
+    end
+    # The smallest target sets the largest coefficient of the programme, which is `Float64`.
+    d = max(eps(float(eltype(w))), eps(Float64)^inv(max(maximum(wl.k), 2)))
+    return tail_level_weights(w, wl, d)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

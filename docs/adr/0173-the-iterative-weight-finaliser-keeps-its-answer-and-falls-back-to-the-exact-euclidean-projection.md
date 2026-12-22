@@ -110,7 +110,9 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    entropic projection start from the exact limit of the book that keeps the ratios
    (`active_level_weights`). `ThresholdWeightFinaliser`, and a `JuMPWeightFinaliser` whose objective
    divides by the input weights, start from a very small weight in place of each zero
-   (`tail_level_weights`). A finaliser that is continuous in the weights, such as
+   (`tail_level_weights`). The threshold rule reads ratios alone, so its levels are the machine
+   epsilon apart. The programme takes a larger ratio, about `1.5e-8` for one level, because a
+   solver refuses a coefficient near `1 / eps`. A finaliser that is continuous in the weights, such as
    `EuclideanWeightFinaliser`, keeps its input, because its answer there is its limit.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit

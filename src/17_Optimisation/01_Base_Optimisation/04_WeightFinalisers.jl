@@ -782,7 +782,7 @@ function active_level_weights(wb::WeightBounds, w::VecNum, wl::WeightLevels)
     return p
 end
 """
-    tail_level_weights(w::VecNum, wl::WeightLevels) -> VecNum
+    tail_level_weights(w::VecNum, wl::WeightLevels, d::Number) -> VecNum
 
 Gives the limit book with a very small weight, in place of zero, at each asset of a level above zero.
 
@@ -792,7 +792,6 @@ A finaliser that divides by the weights then sees the ratios of these assets. A 
 
 ```math
 \\begin{align}
-\\delta &= \\epsilon^{1 / K}\\,, \\qquad K = \\max_{i} k_{i}\\,, \\\\
 v_{i} &= \\begin{cases}
 w_{i} & k_{i} = 0\\,,\\\\
 \\delta^{k_{i}}\\, \\dfrac{c_{i}}{\\max_{k_{j} = k_{i}} c_{j}} & k_{i} > 0,\\, c_{i} > 0\\,,\\\\
@@ -807,16 +806,18 @@ Where:
 
   - ``w_{i}``: Weight of asset ``i`` in the limit book.
   - ``c_{i}``, ``k_{i}``: The coefficient and the level of asset ``i``.
-  - ``\\epsilon``: The machine epsilon of the weights.
-  - ``K``: The greatest level.
-  - ``\\delta``: The ratio of two neighbouring levels. The greatest weight of the last level is ``\\epsilon``, for any number of levels.
+  - ``\\delta``: The ratio of two neighbouring levels, a small positive number.
 
-The answer of the finaliser differs from its limit by a term of the order of ``\\delta``. That is a rounding error for one level above zero, and about ``10^{-8}`` for two levels in `Float64`. A wider type of the returns makes it smaller.
+The answer of the finaliser differs from its limit by a term of the order of ``\\delta``, so the finaliser picks the ratio:
+
+  - [`ThresholdWeightFinaliser`](@ref) moves mass by ratios alone, so it takes the machine epsilon of the weights. With many levels it takes a larger ratio, so that the last level does not underflow. An asset that gets no mass keeps a weight of at most this order, and not an exact zero, when it has no threshold.
+  - [`JuMPWeightFinaliser`](@ref) gives the solver coefficients of up to the inverse of the smallest weight. The solver works in `Float64`, and a solver such as HiGHS refuses a coefficient of ``10^{15}`` or more. With ``K`` levels above zero the ratio is ``\\epsilon_{64}^{1 / \\max(K, 2)}``, with ``\\epsilon_{64}`` the machine epsilon of `Float64`. It is about ``1.5 \\cdot 10^{-8}`` for one or two levels. When the machine epsilon of the weights is larger, the ratio is that number.
 
 # Arguments
 
   - `w`: The limit book, before the bounds.
   - `wl`: The coefficient and the level of each weight.
+  - `d`: The ratio of two neighbouring levels.
 
 # Returns
 
@@ -827,13 +828,13 @@ The answer of the finaliser differs from its limit by a term of the order of ``\
   - [`level_weights`](@ref)
   - [`WeightLevels`](@ref)
 """
-function tail_level_weights(w::VecNum, wl::WeightLevels)
+function tail_level_weights(w::VecNum, wl::WeightLevels, d::Number)
     (; c, k) = wl
     K = maximum(k)
     if iszero(K)
         return w
     end
-    d = eps(float(eltype(w)))^(one(eltype(w)) / K)
+    d = convert(float(eltype(w)), d)
     v = w .* one(d)
     for j in 1:K
         a = findall((k .== j) .& (c .> zero(eltype(c))))

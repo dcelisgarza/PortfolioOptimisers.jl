@@ -114,6 +114,13 @@ end
                                                                         2 => 0.6, 3 => 0.6))))
         @test solved(res)
         @test res.w ≈ shares(set(c0, 1 => 0, 2 => 0), 3 => 0) atol = 1e-12
+        # Under the threshold finaliser the levels are far apart, so three levels keep the
+        # shares to a rounding error. The last asset has no threshold that removes it.
+        wl3 = PO.WeightLevels([1.0, 1, 3, 5], [0, 1, 1, 2])
+        th3 = ThresholdWeightFinaliser(; lt = Threshold(; val = [0.1, 0.1, 0.1, 0]))
+        wb3 = WeightBounds(; lb = zeros(4), ub = [0.2, 1, 1, 1])
+        w3 = PO.opt_weight_bounds(th3, wb3, PO.level_weights(th3, wb3, [1.0, 0, 0, 0], wl3))
+        @test w3 ≈ [0.2, 0.2, 0.6, 0] atol = 1e-14
         # A finaliser with no method gets the limit book of today.
         seen = zeros(N)
         iv(V0, wb; wf = KeepsInput2946(seen))
@@ -124,11 +131,13 @@ end
         wb = bounds(; ub = (3 => 0.2,))
         jw(alg; kwargs...) = JuMPWeightFinaliser(; slv = slv, alg = alg, kwargs...)
         rel(n) = jw(ErrorWeightFinaliser(; alg = n))
+        # A failed solve warns, and the fallback also gives `row1`. So a solve must not warn.
+        quiet(f) = @test_logs min_level = Base.CoreLogging.Warn f()
         # The norm `p` of `x ./ c`, which the programme minimises on the active level.
         for (n, p, w) in ((L2Norm(), 2, shares(c0 .^ 2, 3 => 0.2)),
                           (SquaredL2Norm(), 2, shares(c0 .^ 2, 3 => 0.2)), (LInfNorm(), Inf, row1),
                           (LpNorm(; p = 3), 3, shares(c0 .^ 1.5, 3 => 0.2)))
-            res = iv(V0, wb; wf = rel(n))
+            res = quiet(() -> iv(V0, wb; wf = rel(n)))
             @test solved(res)
             @test res.w ≈ w atol = 1e-4
         end
@@ -138,7 +147,7 @@ end
         for V in (V0, set(V0, 4 => 1.4))
             c = ifelse.(iszero.(V), 0.0, inv.(sqrt.(V)))
             cap = WeightBounds(; lb = zeros(N), ub = set(fill(0.3, N), 3 => 0.2))
-            res = iv(V, cap; wf = rel(L1Norm()))
+            res = quiet(() -> iv(V, cap; wf = rel(L1Norm())))
             @test solved(res)
             w = set(zeros(N), 3 => 0.2, 4 => 0.3, 6 => 0.3, 1 => 0.2)
             @test sum(res.w[r] ./ c[r]) ≈ sum(w[r] ./ c[r]) rtol = 1e-4
@@ -147,7 +156,7 @@ end
         wa = jw(ErrorWeightFinaliser(; alg = L2Norm(), dev = AbsoluteWeightDeviation()))
         @test iv(V0, wb; wf = wa).w ≈ set(fill(0.8 / 7, N), 3 => 0.2) atol = 1e-4
         # The entropic geometry fixed each zero, and the programme had no feasible vector.
-        @test iv(V0, wb; wf = jw(EntropicProjection())).w ≈ row1 atol = 1e-4
+        @test quiet(() -> iv(V0, wb; wf = jw(EntropicProjection()))).w ≈ row1 atol = 1e-4
         for proj in (TsallisProjection(), LogBarrierProjection())
             @test PO.divides_by_target(proj)
         end
@@ -247,14 +256,27 @@ end
         @test PO.active_level_weights(wb, w, WL([1.0, 1, -1, 3], [0, 1, 2, 2])) ≈
               [0.2, 0.3, 0, 0.5]
 
-        v = PO.tail_level_weights(w, wl)
         d = sqrt(eps())
+        v = PO.tail_level_weights(w, wl, d)
         @test v ≈ [1, d, d^2 / 3, d^2] rtol = 1e-6
         @test sum(v) ≈ 1 atol = 1e-15
-        @test PO.tail_level_weights(w, WL(w, zeros(Int, 4))) === w
-        @test PO.tail_level_weights(w, WL([1.0, -1, -1, -1], [0, 1, 1, 1])) == w
-        @test eltype(PO.tail_level_weights(Float32.(w), WL(ones(Float32, 4), [0, 1, 1, 1]))) ===
-              Float32
+        @test PO.tail_level_weights(w, WL(w, zeros(Int, 4)), d) === w
+        @test PO.tail_level_weights(w, WL([1.0, -1, -1, -1], [0, 1, 1, 1]), d) == w
+        @test eltype(PO.tail_level_weights(Float32.(w), WL(ones(Float32, 4), [0, 1, 1, 1]),
+                                           d)) === Float32
+        # Each finaliser picks the ratio of the levels. No target of the programme is under
+        # `1e-15` for equal coefficients on one level above zero, and the ratio of the
+        # threshold finaliser keeps the last level above an underflow.
+        flat(T, K) = (T[1; zeros(T, K)], WL(ones(T, K + 1), collect(0:K)))
+        jf = JuMPWeightFinaliser(; slv = slv)
+        tf = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1))
+        least(wf, T, K) = minimum(PO.level_weights(wf, wb, flat(T, K)...))
+        @test least(jf, Float64, 1) ≈ sqrt(eps()) rtol = 1e-6
+        @test least(jf, Float64, 2) ≈ eps() rtol = 1e-6
+        @test least(jf, Float32, 1) ≈ eps(Float32) rtol = 1e-5
+        @test least(tf, Float64, 1) ≈ eps() rtol = 1e-6
+        @test least(tf, Float64, 2) ≈ eps()^2 rtol = 1e-6
+        @test least(tf, Float32, 8) >= floatmin(Float32)
 
         @test PO.branch_level(0.0, 0.0) == (0.5, 0)
         @test PO.branch_level(0.0, 2.0) == (1, 0)
