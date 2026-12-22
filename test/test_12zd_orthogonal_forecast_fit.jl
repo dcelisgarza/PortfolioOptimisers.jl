@@ -243,6 +243,13 @@ end
         Qs = po.target_forecast_orthogonal_rows(cre, [P, 2 .* P], p.csfm, 0)
         @test isequal(Qs[1], Q)
         @test isequal(Qs[2], po.target_forecast_orthogonal_rows(cre, 2 .* P, p.csfm, 0))
+        # The mean rule splits the cross-section of the means. The counts are equal here, so
+        # neither of its slopes is smaller than the pooled one.
+        mf = TargetReturnForecast(; scores = scores(), cv = ccv,
+                                  paths = MeanPathCalibration())
+        fm = ofit_split(OrthogonalPartCalibration(), mf, q).rf
+        @test abs(fm.calib) >= abs(fc.calib) && abs(fm.ocalib) >= abs(fc.ocalib)
+        @test fm.ocalib / fm.calib > 1
         # A ratio that is not finite is a warm-up, and gives the zero split.
         warm = TargetReturnForecastResult(; mu = [1.0, 2.0], calib = NaN, ocalib = NaN)
         z = po.orthogonal_forecast_rescale(OrthogonalPartCalibration(), warm, [1.0],

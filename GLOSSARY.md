@@ -326,7 +326,7 @@ The rule by which a fitted Return Forecast reads the predictions that put it int
 *Avoid*: an out-of-fold calibration, which a cross-validation estimator in the same field gives, and whose early folds train on later observations. Also Forecast Calibration (below), which measures the scale of a forecast after the fact, and walk-forward, which refits on a schedule of the caller.
 
 **Path Calibration**
-The rule by which the calibration of a fitted Return Forecast reads a sample that a cross-validation scheme tests in more than one split (`AbstractPathCalibration`, the field `paths` of `TargetReturnForecast`). The default pools the test paths (`PooledPathCalibration()`). Each prediction of a sample enters the regression once, by the sum of the normal equations over the paths. The rule does not act under a scheme that tests each sample at most once.
+The rule by which the calibration of a fitted Return Forecast reads a sample that a cross-validation scheme tests in more than one split (`AbstractPathCalibration`, the field `paths` of `TargetReturnForecast`). The default pools the test paths (`PooledPathCalibration()`). Each prediction of a sample enters the regression once, by the sum of the normal equations over the paths. `MeanPathCalibration()` reads the mean of the predictions of each sample once. The pooled rule suits a target whose fit changes much with its sample, and the mean suits a stable target such as least squares. The rule does not act under a scheme that tests each sample at most once.
 *Avoid*: Prequential Calibration (above), which chooses the predictions. This rule states how several predictions of one sample enter.
 
 **Spanned Shrinkage**

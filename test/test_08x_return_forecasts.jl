@@ -1624,12 +1624,68 @@ end
             rf = return_forecast(TargetReturnForecast(; kw..., cv = cv), rdp, blk)
             @test rf.calib ≈ pooled_slope(q) rtol = 1e-8
             @test rf.mu ≈ rf.calib .* ([A[T, :] B[T, :]] * (S \ y)) rtol = 1e-8
+            # The mean rule reads each tested sample once.
+            rm = return_forecast(TargetReturnForecast(; kw..., cv = cv,
+                                                      paths = MeanPathCalibration()), rdp,
+                                 blk)
+            qm = [isempty(x) ? x : [mean(x)] for x in q]
+            @test rm.calib ≈ pooled_slope(qm) rtol = 1e-8
+            @test !isapprox(rm.calib, rf.calib; rtol = 1e-6)
         end
         q = sample_predictions(ccv)
         @test all(==(3), length.(q))
-        # The mean of the predictions of a sample has a slope of a larger absolute value, so
-        # the pooled rule and the mean are two estimates.
-        @test abs(pooled_slope([[mean(x)] for x in q])) > abs(pooled_slope(q)) * (1 + 1e-6)
+
+        @testset "Both rules on a scheme worked by hand" begin
+            # One score `x`, two assets, three matured observations, and one fold for each
+            # observation. Observation t has the target `t x`, so a model that trains on fold
+            # t alone has the slope t. Each split trains on one fold and tests the other two:
+            # observation 1 reads the slopes 3 and 2, observation 2 reads 3 and 1, and
+            # observation 3 reads 2 and 1. The sums of `x^2` are 5, 5 and 2, and the decay of
+            # one half weighs the observations 1 : 2 : 4.
+            #   pooled: a = 5 * 13 + 2 * 5 * 10 + 4 * 2 * 5 = 205
+            #           c = 5 * 1 * 5 + 2 * 5 * 2 * 4 + 4 * 2 * 3 * 3 = 177
+            #   mean:   a = 5 * 2.5^2 + 2 * 5 * 2^2 + 4 * 2 * 1.5^2 = 89.25, c = 177 / 2
+            x = [1.0 2.0; 2.0 1.0; 1.0 1.0; 1.0 1.0]
+            e = [0.0 0.0; 1.0 2.0; 4.0 2.0; 3.0 3.0]
+            rdh, bh, _ = forecast_fit_panel(x, x, e, ones(4, 2))
+            dh = DescriptorScores(; descriptors = [Passthrough(; field = "a")],
+                                  outlier = nothing, scoring = nothing)
+            kh = (; scores = dh, target_outlier = nothing, decay = 0.5, min_obs = 1,
+                  cv = CombinatorialCrossValidation(; n_folds = 3, n_test_folds = 2))
+            for (rule, k) in ((PooledPathCalibration(), 177 / 205),
+                              (MeanPathCalibration(), 88.5 / 89.25))
+                rf = return_forecast(TargetReturnForecast(; kh..., paths = rule), rdh, bh)
+                @test rf.calib ≈ k / (1 + 1e-6) rtol = 1e-10
+                # The fit on every sample has the slope 21 / 12.
+                @test rf.mu ≈ fill(rf.calib * 1.75, 2) rtol = 1e-10
+            end
+        end
+
+        @testset "The slope on the mean is never the smaller one under equal counts" begin
+            # The two rules share the cross product, and the square of a mean is at most the
+            # mean of the squares. The slope of either sign keeps the order.
+            for s in 1:20, sgn in (-1, 1)
+                r = StableRNG(s)
+                Ps = [randn(r, nt, N) for _ in 1:3]
+                F = sgn .* sum(Ps) .+ randn(r, nt, N)
+                flat = [vec(permutedims(P)) for P in Ps]
+                k = [PO.target_forecast_calibration(PO.target_forecast_paths(rule, flat, nt,
+                                                                             N), F, V,
+                                                    ones(nt, N), 0.8, 1)
+                     for rule in (PooledPathCalibration(), MeanPathCalibration())]
+                @test sign(k[1]) == sign(k[2])
+                @test abs(k[2]) >= abs(k[1])
+            end
+        end
+
+        @testset "The mean reads the finite predictions of a sample alone" begin
+            pa, pb = [1.0, NaN, NaN, Inf], [3.0, 2.0, NaN, 1.0]
+            @test isequal(PO.target_forecast_paths(MeanPathCalibration(), [pa, pb], 2, 2),
+                          [2.0 2.0; NaN 1.0])
+            p32 = PO.target_forecast_paths(MeanPathCalibration(),
+                                           [Float32[1, 2], Float32[2, 4]], 1, 2)
+            @test p32 == Float32[1.5 3] && eltype(p32) == Float32
+        end
 
         @testset "The Sharpe unit converts each path" begin
             g = sqrt.(V)
@@ -1658,8 +1714,11 @@ end
                 p = fit_uncalibrated(cv)
                 @test isa(p, Vector{Float64})
                 @test isequal(p, one_path(cv))
-                @test isequal(PO.target_forecast_paths(PooledPathCalibration(), p, nt, N),
-                              PO.target_forecast_scatter(p, nt, N))
+                fits = [return_forecast(TargetReturnForecast(; kw..., cv = cv,
+                                                             paths = rule), rdp, blk)
+                        for rule in (PooledPathCalibration(), MeanPathCalibration())]
+                @test isequal(fits[1].calib, fits[2].calib)
+                @test isequal(fits[1].mu, fits[2].mu)
             end
             # One test fold for each split is a K-fold.
             c1 = CombinatorialCrossValidation(; n_folds = 5, n_test_folds = 1)

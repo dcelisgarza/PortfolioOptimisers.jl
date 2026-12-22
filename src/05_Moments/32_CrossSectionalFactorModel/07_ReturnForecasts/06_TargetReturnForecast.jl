@@ -84,54 +84,11 @@ A rule subtypes `AbstractPathCalibration`. A new rule needs a method of [`target
 # Related
 
   - [`PooledPathCalibration`](@ref)
+  - [`MeanPathCalibration`](@ref)
   - [`TargetReturnForecast`](@ref)
   - [`target_forecast_paths`](@ref)
 """
 abstract type AbstractPathCalibration <: AbstractAlgorithm end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Pools the test paths. Each prediction of a sample enters the calibration regression once, by the sum of the normal equations over the paths. This is the default rule.
-
-The published forecast comes from one model, and so does each prediction that the regression reads. The model of a split trains on fewer samples than the published model, so its predictions carry the noise of a smaller fit. That noise lowers the slope. More folds and fewer test folds for each split make that difference smaller.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-a_{t} &= \\sum_{(i, j) \\in \\mathcal{A}_{t}} \\omega_{tij} \\, p_{tij}^{2}\\,, \\\\
-c_{t} &= \\sum_{(i, j) \\in \\mathcal{A}_{t}} \\omega_{tij} \\, p_{tij} \\, \\bar{\\varepsilon}_{ti}\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``p_{tij}``: Prediction of asset ``i`` at observation ``t`` on path ``j``.
-  - ``\\mathcal{A}_{t}``: The pairs of asset and path that enter the calibration at observation ``t``, each under the conditions that [`TargetReturnForecast`](@ref) states for an asset. The observation advances the calibration when the pairs hold at least two assets.
-  - ``\\omega_{tij}``: Calibration weight of the pair, ``u_{ti} / v_{ti}`` divided by its mean over ``\\mathcal{A}_{t}``.
-  - ``\\bar{\\varepsilon}_{ti}``: Forward mean idiosyncratic return of asset ``i`` at observation ``t``.
-  - ``a_{t}``, ``c_{t}``: The two products of observation ``t`` that the accumulators of [`TargetReturnForecast`](@ref) read.
-
-# Constructors
-
-    PooledPathCalibration() -> PooledPathCalibration
-
-# Examples
-
-```jldoctest
-julia> TargetReturnForecast(;
-                            scores = DescriptorScores(;
-                                                      descriptors = [Passthrough(; field = \"a\")])).paths
-PooledPathCalibration()
-```
-
-# Related
-
-  - [`AbstractPathCalibration`](@ref)
-  - [`CombinatorialCrossValidation`](@ref)
-  - [`MultipleRandomised`](@ref)
-"""
-struct PooledPathCalibration <: AbstractPathCalibration end
 """
     target_forecast_warmup(warmup::NaNWarmup, rfe::TargetReturnForecast, model,
                            Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool}) -> VecNum
@@ -560,7 +517,7 @@ TargetReturnForecast
     """
     warmup
     """
-    The rule by which the calibration reads a sample that the scheme in `cv` tests in more than one split. [`PooledPathCalibration`](@ref), the default, reads each of its predictions once. The field acts only under a scheme with more than one test path, such as [`CombinatorialCrossValidation`](@ref).
+    The rule by which the calibration reads a sample that the scheme in `cv` tests in more than one split. [`PooledPathCalibration`](@ref), the default, reads each of its predictions once, and [`MeanPathCalibration`](@ref) reads their mean once. The field acts only under a scheme with more than one test path, such as [`CombinatorialCrossValidation`](@ref).
     """
     paths
     """
@@ -835,92 +792,6 @@ function target_forecast_fit(rfe::TargetReturnForecast, Sf::MatNum, yf::VecNum,
     return StatsAPI.fit(target_forecast_target(rfe, Sf), Sf[idx, :], yf[idx])
 end
 """
-    calibration_fold_count(cv::CrossValidationEstimator, rd::ReturnsResult) -> Integer
-    calibration_fold_count(cv::CombinatorialCrossValidation, rd::ReturnsResult) -> Integer
-    calibration_fold_count(cv::MultipleRandomised, rd::ReturnsResult) -> Integer
-
-Count the test folds on one test path of the scheme that calibrates a [`TargetReturnForecast`](@ref).
-
-A scheme with one path has one test fold for each split. A scheme with more than one path has more splits than a path has folds. Its split count therefore does not state how many samples a fold holds.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. Any scheme: the split count that [`n_splits`](@ref) reports.
- 2. [`CombinatorialCrossValidation`](@ref): `cv.n_folds`, because each path covers every fold once.
- 3. [`MultipleRandomised`](@ref): the split count divided by the number of subsets, because each subset is one path.
-
-# Arguments
-
-  - `cv`: The cross-validation estimator, `rfe.cv`.
-  - `rd`: Returns data with one row for each valid sample.
-
-# Returns
-
-  - `n::Integer`: The number of test folds on one path.
-
-# Related
-
-  - [`n_splits`](@ref)
-  - [`target_forecast_uncalibrated`](@ref)
-  - [`AbstractCalibrationWarmup`](@ref)
-"""
-function calibration_fold_count(cv::CrossValidationEstimator, rd::ReturnsResult)::Integer
-    return n_splits(cv, rd)
-end
-"""
-    target_forecast_predict!(ps::VecVecNum, model, Sv::MatNum, idx::VecInt,
-                          te::VecInt) -> Nothing
-    target_forecast_predict!(ps::VecVecNum, model, Sv::MatNum, idx::VecInt,
-                          te::VecVecInt) -> Nothing
-
-Predict the test samples of one split of a [`TargetReturnForecast`](@ref), and write them to the first test path that has no prediction of them.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. One block of samples: predict the block with `model`. Take the first path of `ps` that holds `NaN` at every sample of the block. When there is none, add a path of `NaN` to `ps`. Write the predictions there. A scheme that tests each sample once therefore fills one path.
- 2. A vector of blocks, as [`CombinatorialCrossValidation`](@ref) gives: run method 1 on each block.
-
-# Arguments
-
-  - `ps`: The predictions of each path, one vector of every sample for each. The function changes it.
-  - `model`: The model fitted on the training samples of the split.
-  - `Sv`: The design of the valid samples.
-  - `idx`: The index of each valid sample among all samples.
-  - `te`: The test samples of the split, as positions in `idx`.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`target_forecast_uncalibrated`](@ref)
-  - [`AbstractPathCalibration`](@ref)
-"""
-function target_forecast_predict!(ps::VecVecNum, model, Sv::MatNum, idx::VecInt,
-                                  te::VecInt)::Nothing
-    js = view(idx, te)
-    l = findfirst(p -> all(isnan, view(p, js)), ps)
-    if isnothing(l)
-        p = first(ps)
-        push!(ps, fill!(similar(p), eltype(p)(NaN)))
-        l = lastindex(ps)
-    end
-    ps[l][js] = StatsAPI.predict(model, Sv[te, :])
-    return nothing
-end
-function target_forecast_predict!(ps::VecVecNum, model, Sv::MatNum, idx::VecInt,
-                                  te::VecVecInt)::Nothing
-    for b in te
-        target_forecast_predict!(ps, model, Sv, idx, b)
-    end
-    return nothing
-end
-"""
     target_forecast_uncalibrated(cv::Nothing, rfe::TargetReturnForecast, model,
                                  Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool},
                                  N::Integer) -> VecNum
@@ -1160,47 +1031,6 @@ function target_forecast_scatter(p::VecNum, nt::Integer, N::Integer)::Matrix{<:R
         P[t, i] = p[j]
     end
     return P
-end
-"""
-    target_forecast_paths(paths::AbstractPathCalibration, p::VecNum, nt::Integer,
-                          N::Integer) -> MatNum
-    target_forecast_paths(paths::PooledPathCalibration, ps::VecVecNum, nt::Integer,
-                          N::Integer) -> VecMatNum
-
-Return the predictions that the calibration of a [`TargetReturnForecast`](@ref) reads, from the prediction of every sample on each test path.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. One prediction for each sample: read the vector back as a matrix through [`target_forecast_scatter`](@ref). No rule acts.
- 2. [`PooledPathCalibration`](@ref) over more than one path: read each path back as a matrix, so that the calibration reads every prediction once.
-
-# Arguments
-
-  - `paths`: The rule of the test paths, `rfe.paths`.
-  - `p`: The flat prediction of every sample, of length `nt · N`.
-  - `ps`: The flat prediction of every sample on each test path, `NaN` where the path does not test the sample.
-  - `nt`: Number of observations whose target has matured.
-  - `N`: Number of assets.
-
-# Returns
-
-  - `P::MatNum_VecMatNum`: The predictions, one `nt × N` matrix, or one for each path.
-
-# Related
-
-  - [`AbstractPathCalibration`](@ref)
-  - [`target_forecast_uncalibrated`](@ref)
-  - [`target_forecast_calibration`](@ref)
-"""
-function target_forecast_paths(::AbstractPathCalibration, p::VecNum, nt::Integer,
-                               N::Integer)::MatNum
-    return target_forecast_scatter(p, nt, N)
-end
-function target_forecast_paths(::PooledPathCalibration, ps::VecVecNum, nt::Integer,
-                               N::Integer)::VecMatNum
-    return [target_forecast_scatter(p, nt, N) for p in ps]
 end
 """
     target_forecast_entering(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
@@ -1800,6 +1630,5 @@ function orthogonal_forecast_rescale(::OrthogonalPartCalibration,
 end
 
 export TargetReturnForecast, TargetReturnForecastResult, NaNWarmup, InSampleWarmup,
-       PrequentialCalibration, NormalEquationsFit, PooledPathCalibration
-public AbstractCalibrationWarmup, target_forecast_warmup, AbstractPathCalibration,
-       target_forecast_paths
+       PrequentialCalibration, NormalEquationsFit
+public AbstractCalibrationWarmup, target_forecast_warmup, AbstractPathCalibration

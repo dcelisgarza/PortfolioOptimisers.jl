@@ -14,7 +14,6 @@ NaNWarmup
 InSampleWarmup
 PrequentialCalibration
 AbstractPathCalibration
-PooledPathCalibration
 NormalEquationsFit
 ```
 
@@ -23,5 +22,4 @@ NormalEquationsFit
 ```@docs
 return_forecast(rfe::TargetReturnForecast, rd::ReturnsResult, csfm::CrossSectionalFactorModel)
 target_forecast_warmup
-target_forecast_paths
 ```

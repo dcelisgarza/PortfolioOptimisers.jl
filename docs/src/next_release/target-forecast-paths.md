@@ -4,7 +4,7 @@ Description = "Migration: TargetReturnForecast has a field paths, and it calibra
 
 # [The test paths of a `TargetReturnForecast`](@id migration-next-target-forecast-paths)
 
-**`TargetReturnForecast` has a field `paths` after `warmup`, so its positional constructor takes one more argument.** The keyword constructor does not change. The default, `PooledPathCalibration()`, reads each out-of-fold prediction of a sample once.
+**`TargetReturnForecast` has a field `paths` after `warmup`, so its positional constructor takes one more argument.** The keyword constructor does not change. The default, `PooledPathCalibration()`, reads each out-of-fold prediction of a sample once. `MeanPathCalibration()` reads the mean of the predictions of a sample once, and its slope is often nearer to the right one for a least squares target.
 
 **`cv = CombinatorialCrossValidation(...)` now gives a calibrated forecast.** Before, it raised an `ArgumentError: invalid index`, or gave `NaN` on a small sample.
 

@@ -118,16 +118,19 @@ the last split for the second
 
 **The field `paths` states how these predictions enter the calibration, and its default is
 `PooledPathCalibration()`.** Each prediction enters the regression once, by the sum of the normal
-equations over the paths. The maintainer ruled this. The published forecast comes from one model,
-and so does each prediction that the regression reads.
+equations over the paths. The published forecast comes from one model, and so does each prediction
+that the regression reads.
 
-The mean of the predictions of a sample is the other rule of the ruling, and it is not built. When
+**`MeanPathCalibration()` is the second rule.** Each sample enters the regression once, with the mean
+of its finite predictions. A path that does not test a sample is out of its mean, and a sample with
+no finite prediction does not enter. A sample weighs the same whatever its count of predictions is,
+where the pooled rule weighs it by that count. The maintainer ruled both members and the default. When
 every sample has the same number of predictions, both rules have the same cross product, and the
 square of a mean is at most the mean of the squares. So the slope on the mean is never smaller in
 absolute value than the pooled slope. A new rule subtypes `AbstractPathCalibration` and adds a
 method of `target_forecast_paths`.
 
-Neither rule is nearer to the published forecast on every target. The table gives medians over
+Neither rule is nearer to the published forecast on every target, so both are offered. The table gives medians over
 simulated samples with 6 folds and 2 test folds for each split. *Needed* is the slope of the true
 signal on the forecast of the model fitted on every sample, out of sample. *Noise* is the mean
 squared error against the true signal.
@@ -141,7 +144,8 @@ A split trains on fewer samples than the published model. On a least squares tar
 noise, so both slopes are low and the pooled slope is lower. On a target that changes much with its
 sample, the mean removes noise that the published model has, so its slope is too high.
 
-`κ⊥` pools the same predictions. The orthogonal split runs on each path by itself.
+`κ⊥` reads the same predictions. Under the pooled rule the orthogonal split runs on each path by
+itself, and under the mean it runs once, on the cross-section of the means.
 
 The warm-up counts two valid samples for each test fold of one path, through
 `calibration_fold_count`. The split count of a scheme with more than one path is larger than the
