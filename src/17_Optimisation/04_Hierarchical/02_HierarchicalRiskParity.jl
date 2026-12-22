@@ -48,6 +48,8 @@ Where:
   - ``W(C)``: Weight of part ``C``, with ``W = 1`` for the root part.
   - $(math_dict[:w_i_asset])
 
+Two ratios have no value when a risk is exactly zero, and each one takes its limit there. A constant asset has such a variance, and an asset that never falls below the target has such a lower partial moment. The assets of zero risk share ``\\tilde{\\boldsymbol{w}}(C)`` equally, see [`normalise_inverse_risks!`](@ref), and two halves of zero risk split at ``\\alpha = 1/2``, see [`risk_split_factor`](@ref).
+
 The weights of the two halves sum to the weight of their part, so ``\\sum_i w_i = 1``. When the weight bounds admit a portfolio, every asset holds its bounds, see [`split_factor_weight_constraints`](@ref).
 
 # Fields
@@ -69,7 +71,7 @@ Keywords correspond to the struct's fields. Fields typed [`TD`](@ref) or [`TDO_O
 ## Validation
 
   - If `r` is a vector: `!isempty(r)`. The constructor throws an `IsEmptyError` otherwise.
-  - `r` holds no [`NoRisk`](@ref), alone or in a vector. The constructor throws an `ArgumentError` otherwise, through [`assert_risk_measure_required`](@ref), because a zero risk leaves the split factor undefined.
+  - `r` holds no [`NoRisk`](@ref), alone or in a vector. The constructor throws an `ArgumentError` otherwise, through [`assert_risk_measure_required`](@ref), because a measure that is zero for every asset adds no risk to the split.
   - `fb` schedules: `bind !== :nearest`. The constructor throws an `ArgumentError` otherwise.
   - If `r` holds a [`DataBenchmarkTracking`](@ref): `opt.pe` must not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
   - A reader that states no source and reads the raw returns data, beside a reader that states `x_src = ExcessSource()`, logs one warning that names its path, see [`warn_raw_readers`](@ref). The head then builds as configured.
@@ -411,8 +413,8 @@ Recursive bisection splits the leaf order of the dendrogram, so that order is an
  9. Resolve the weight bounds `wb` from `opt.wb` and `opt.sets`. Expand a side that resolves to a scalar or to `nothing` to one bound per asset, because [`split_factor_weight_constraints`](@ref) sums the bounds of each half.
 10. Set every entry of `w` to one, and set `items` to the one part `ser.order`.
 11. Replace each part in `items` that holds more than one asset by its two halves. Stop when `items` is empty.
-12. For each pair of halves `lc` and `rc`, write their naive risk parity weights into the two columns of `wu`, and compute their risks `lrisk` and `rrisk` with [`expected_risk`](@ref).
-13. Form the split factor `alpha`, and clamp it with [`split_factor_weight_constraints`](@ref).
+12. For each pair of halves `lc` and `rc`, write their naive risk parity weights into the two columns of `wu` with [`normalise_inverse_risks!`](@ref). Compute their risks `lrisk` and `rrisk` with [`expected_risk`](@ref).
+13. Form the split factor `alpha` with [`risk_split_factor`](@ref), and clamp it with [`split_factor_weight_constraints`](@ref).
 14. Multiply `w[lc]` by `alpha` and `w[rc]` by `1 - alpha`, then go back to step 12.
 15. Divide `w` by its sum, and apply the weight finaliser `opt.wf` with [`finalise_weight_bounds`](@ref), giving `retcode` and the final `w`.
 16. Return a [`HierarchicalRiskParityResult`](@ref). Its [`HierarchicalResult`](@ref) expands `w` back onto the full asset universe through `imsk`.
@@ -502,14 +504,14 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
             fill!(wu, zero(T))
             lc = items[i]
             rc = items[i + 1]
-            wu[lc, 1] .= inv.(view(rku, lc))
-            wu[lc, 1] ./= sum(view(wu, lc, 1))
-            wu[rc, 2] .= inv.(view(rku, rc))
-            wu[rc, 2] ./= sum(view(wu, rc, 2))
+            lrk = view(rku, lc)
+            rrk = view(rku, rc)
+            normalise_inverse_risks!(map!(inv, view(wu, lc, 1), lrk), lrk)
+            normalise_inverse_risks!(map!(inv, view(wu, rc, 2), rrk), rrk)
             lrisk = expected_risk(r, view(wu, :, 1), X, cfees)
             rrisk = expected_risk(r, view(wu, :, 2), X, cfees)
             # Allocate weight to clusters.
-            alpha = one(lrisk) - lrisk / (lrisk + rrisk)
+            alpha = risk_split_factor(lrisk, rrisk)
             alpha = split_factor_weight_constraints(alpha, wb, w, lc, rc)
             # Weight constraints.
             w[lc] .*= alpha
@@ -559,6 +561,8 @@ Where:
   - $(math_dict[:C_halves_hier])
   - $(math_dict[:gamma_lse]) The logarithm and the exponential act on each entry of the pair.
 
+When a half holds an asset of zero unitary risk under ``\\rho_k``, ``\\tilde{\\boldsymbol{w}}^{(k)}(C)`` takes the limit that [`normalise_inverse_risks!`](@ref) states.
+
 The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref) and [`LogSumExpScalariser`](@ref). A maximum or a minimum selects one measure by the total of its pair and returns that measure's own pair. It does not take the maximum or the minimum of each entry.
 
 # Arguments
@@ -588,10 +592,10 @@ function hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rkus::VecVec
                              fees::Option{<:Fees})
     return scalarise(sca, zip(rs, rkus); by = sum) do (r, rku)
         fill!(wu, zero(eltype(wu)))
-        wu[lc, 1] .= inv.(view(rku, lc))
-        wu[lc, 1] ./= sum(view(wu, lc, 1))
-        wu[rc, 2] .= inv.(view(rku, rc))
-        wu[rc, 2] ./= sum(view(wu, rc, 2))
+        lrk = view(rku, lc)
+        rrk = view(rku, rc)
+        normalise_inverse_risks!(map!(inv, view(wu, lc, 1), lrk), lrk)
+        normalise_inverse_risks!(map!(inv, view(wu, rc, 2), rrk), rrk)
         scale = r.settings.scale
         return (expected_risk(r, view(wu, :, 1), X, fees) * scale,
                 expected_risk(r, view(wu, :, 2), X, fees) * scale)
@@ -697,7 +701,7 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
             rc = items[i + 1]
             lrisk, rrisk = hrp_scalarised_risk(hrp.sca, wu, rkus, lc, rc, r, X, cfees)
             # Allocate weight to clusters.
-            alpha = one(lrisk) - lrisk / (lrisk + rrisk)
+            alpha = risk_split_factor(lrisk, rrisk)
             alpha = split_factor_weight_constraints(alpha, wb, w, lc, rc)
             # Weight constraints.
             w[lc] .*= alpha

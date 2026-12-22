@@ -880,6 +880,115 @@ function unitary_expected_risks!(wk::VecNum, rk::VecNum, r::OptimisationRiskMeas
     end
     return nothing
 end
+"""
+    normalise_inverse_risks!(v::VecNum, rk::VecNum) -> VecNum
+
+Divide the inverses `v` of the risks `rk` by their sum, in place.
+
+The result is the naive risk parity weights of a group of assets.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+Z &= \\left\\{ i : \\rho_i = 0 \\right\\}\\,,\\\\
+w_i &= \\begin{cases}
+\\dfrac{\\rho_i^{-1}}{\\sum_{j} \\rho_j^{-1}} & Z = \\varnothing\\,,\\\\
+\\dfrac{1}{\\lvert Z \\rvert} & Z \\neq \\varnothing,\\, i \\in Z\\,,\\\\
+0 & Z \\neq \\varnothing,\\, i \\notin Z\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``\\rho_i``: Risk of asset ``i`` of the group held alone, the entry ``i`` of `rk`.
+  - ``Z``: Assets of the group with a risk of exactly zero, and ``\\lvert Z \\rvert`` their number.
+  - ``w_i``: Weight of asset ``i`` in the group.
+
+The two cases of ``Z \\neq \\varnothing`` are the limit of the first case when the risks of ``Z`` go to zero together at an equal rate. The test of ``Z`` is exact and takes no tolerance. A risk that is zero only up to rounding, such as a variance of `1e-34`, is positive. It takes the first case, which gives almost all of the weight to the asset.
+
+# Algorithm
+
+ 1. Sum `v`, giving `s`. When `s` is finite, divide `v` by it and return. A group whose positive and negative risks have inverses that cancel has a sum of zero, and its weights are not finite.
+ 2. Otherwise find the smallest magnitude `m` of `rk`.
+ 3. Write one into `v` at each risk of zero, and `m / rk[i]` at each other asset. When `m` is zero, the other assets get zero. When `m` is not zero, these are the inverses times a common factor, and the weights do not change. The inverse of a very small risk then does not overflow. A risk of `NaN` makes every weight `NaN`.
+ 4. Divide `v` by its sum.
+
+# Arguments
+
+  - `v`: The inverses of `rk`, `inv.(rk)`. The function overwrites it with the weights.
+  - `rk`: Risk of each asset of the group held alone, in the order of `v`.
+
+# Returns
+
+  - `v::VecNum`: The weights of the group. They sum to one.
+
+# Related
+
+  - [`risk_split_factor`](@ref)
+  - [`unitary_expected_risks`](@ref)
+  - [`hrp_scalarised_risk`](@ref)
+  - [`herc_intra_cluster_weights`](@ref)
+  - [`naive_portfolio_risk`](@ref)
+  - [`InverseVolatility`](@ref)
+"""
+function normalise_inverse_risks!(v::VecNum, rk::VecNum)
+    s = sum(v)
+    if isfinite(s)
+        return v ./= s
+    end
+    m = minimum(abs, rk)
+    v .= ifelse.(iszero.(rk), one(m), m ./ rk)
+    return v ./= sum(v)
+end
+"""
+    risk_split_factor(lrisk::Number, rrisk::Number) -> Number
+
+Return the fraction of the weight of a part that goes to its left half, from the risks of its two halves.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\alpha &= \\begin{cases}
+\\dfrac{1}{2} & \\tilde{\\rho}(C_1) = \\tilde{\\rho}(C_2) = 0\\,,\\\\
+1 - \\dfrac{\\tilde{\\rho}(C_1)}{\\tilde{\\rho}(C_1) + \\tilde{\\rho}(C_2)} & \\text{otherwise}\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:alpha_split_hier])
+  - $(math_dict[:C_halves_hier])
+  - ``\\tilde{\\rho}(C)``: Risk of the part ``C``.
+
+The first case is the limit of the second when the two risks go to zero together at an equal rate. The test is exact and takes no tolerance. When one risk alone is zero, the half of zero risk takes all of the weight. Two risks of opposite signs that cancel are not the first case, and their factor is not finite. A risk of `NaN` gives `NaN`.
+
+# Arguments
+
+  - `lrisk`: Risk of the left half.
+  - `rrisk`: Risk of the right half.
+
+# Returns
+
+  - `alpha::Number`: The split factor, in the type of the ratio of the two risks. [`split_factor_weight_constraints`](@ref) clamps it to the weight bounds.
+
+# Related
+
+  - [`normalise_inverse_risks!`](@ref)
+  - [`split_factor_weight_constraints`](@ref)
+  - [`HierarchicalRiskParity`](@ref)
+  - [`SchurComplementHierarchicalRiskParity`](@ref)
+  - [`HierarchicalEqualRiskContribution`](@ref)
+"""
+function risk_split_factor(lrisk::Number, rrisk::Number)
+    if iszero(lrisk) && iszero(rrisk)
+        return one(lrisk + rrisk) / 2
+    end
+    return one(lrisk) - lrisk / (lrisk + rrisk)
+end
 
 export HierarchicalResult, HierarchicalRiskParityResult,
        HierarchicalEqualRiskContributionResult, HierarchicalOptimiser

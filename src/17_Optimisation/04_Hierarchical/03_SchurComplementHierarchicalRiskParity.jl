@@ -525,6 +525,8 @@ Where:
 
 The weights are the inverse variances of the augmented block for both measures. So at ``\\gamma = 0`` a [`Variance`](@ref) measure gives the allocation of [`HierarchicalRiskParity`](@ref) under a [`Variance`](@ref) measure. A [`StandardDeviation`](@ref) measure gives a different allocation from [`HierarchicalRiskParity`](@ref) under a [`StandardDeviation`](@ref) measure, because that optimiser takes inverse volatility weights.
 
+An asset of zero variance has a zero row in ``\\mathbf{\\Sigma}``, so ``\\mathbf{\\Sigma}_{22}`` can be singular and a ratio can have no value. At each split they take their limit when that variance goes to zero and the covariances of the asset stay at zero. The asset then adds no information to the other half. Its row stays out of the inverse of ``\\mathbf{\\Sigma}_{22}``, see [`positive_variance_solve`](@ref). The assets of zero variance share ``\\tilde{\\boldsymbol{w}}`` equally, see [`normalise_inverse_risks!`](@ref), and two halves of zero risk split at ``\\alpha = 1/2``, see [`risk_split_factor`](@ref).
+
 A part of two or three leaves has a half ``C_1`` of one leaf, and the recursion augments neither of its halves. The resolved weight bounds clamp ``\\alpha``, as in [`HierarchicalRiskParity`](@ref). ``C_1`` and ``C_2`` receive ``\\alpha`` and ``1 - \\alpha`` of the weight of the part in every case, so the weights sum to one.
 
 # Algorithm
@@ -859,6 +861,68 @@ function symmetric_step_up_matrix(n1::Integer, n2::Integer)
     return m
 end
 """
+    positive_variance_solve(sigma::MatNum, M::MatNum, D::MatNum) -> MatNum
+
+Solve `M \\ D` on the assets of the covariance block `sigma` that have a positive variance.
+
+A block of a positive semidefinite matrix with a zero variance has a zero row and a zero column there, so it is singular. The row of the solution at that asset is zero. It is the limit of the solution when the variance goes to zero and the covariances of the asset stay at zero. The test of a zero variance is exact and takes no tolerance.
+
+# Arguments
+
+  - `sigma`: Covariance block whose diagonal states the variances.
+  - `M`: Square matrix of the system, of the size of `sigma`.
+  - `D`: Right-hand side, with one row per asset of `sigma`.
+
+# Returns
+
+  - `X::MatNum`: The solution, of the size of `D`. It is `M \\ D` when every variance is positive.
+
+# Related
+
+  - [`schur_augmentation`](@ref)
+  - [`positive_variance_isposdef`](@ref)
+  - [`zero_variance_rows!`](@ref)
+"""
+function positive_variance_solve(sigma::MatNum, M::MatNum, D::MatNum)
+    if !any(i -> iszero(sigma[i, i]), axes(sigma, 1))
+        return M \ D
+    end
+    p = .!iszero.(LinearAlgebra.diag(sigma))
+    X = zeros(promote_type(eltype(M), eltype(D)), size(D))
+    X[p, :] = M[p, p] \ D[p, :]
+    return X
+end
+"""
+    positive_variance_isposdef(sigma::MatNum) -> Bool
+
+Test whether a covariance block is positive definite on its assets of positive variance.
+
+A constant asset has a variance of exactly zero, and no block that holds it is positive definite. The block is still the limit of positive definite blocks in one case. The row and the column of the asset are zero, and the rest of the block is positive definite.
+
+# Arguments
+
+  - `sigma`: Covariance block, usually the result of [`schur_augmentation`](@ref).
+
+# Returns
+
+  - `flag::Bool`: `true` when `sigma` is positive definite. `true` also when each asset of zero variance has a zero row, and the block of the other assets is positive definite.
+
+# Related
+
+  - [`positive_variance_solve`](@ref)
+  - [`schur_complement_weights`](@ref)
+  - [`posdef!`](@ref)
+"""
+function positive_variance_isposdef(sigma::MatNum)::Bool
+    if LinearAlgebra.isposdef(sigma)
+        return true
+    end
+    p = .!iszero.(LinearAlgebra.diag(sigma))
+    return !all(p) &&
+           all(iszero, view(sigma, .!p, :)) &&
+           LinearAlgebra.isposdef(sigma[p, p])
+end
+"""
     schur_augmentation(A::MatNum, B::MatNum, C::MatNum, gamma::Number) -> MatNum
 
 Augment the covariance block of one half with the information of the cross block.
@@ -888,7 +952,7 @@ Where:
 # Algorithm
 
  1. When `gamma` is zero, or when `A` or `C` has one row, return `A` unchanged.
- 2. Compute `A_aug`, the matrix ``\\mathbf{A}``, with a linear solve against `C`.
+ 2. Compute `A_aug`, the matrix ``\\mathbf{A}``, with a linear solve against `C`. Each solve goes through [`positive_variance_solve`](@ref), which leaves out the assets of zero variance.
  3. Build `m`, the [`symmetric_step_up_matrix`](@ref) of the sizes of `A` and `C`.
  4. Compute `r`, the matrix ``\\mathbf{R}``, with a linear solve against the transpose of `C`.
  5. Solve `r \\ A_aug`, and return the mean of the solution and its transpose.
@@ -917,10 +981,13 @@ function schur_augmentation(A::MatNum, B::MatNum, C::MatNum, gamma::Number)
     if iszero(gamma) || isone(Na) || isone(Nc)
         return A
     end
-    A_aug = A - gamma * B * (C \ transpose(B))
+    A_aug = A - gamma * B * positive_variance_solve(C, C, transpose(B))
     m = symmetric_step_up_matrix(Na, Nc)
-    r = LinearAlgebra.I - gamma * transpose(transpose(C) \ transpose(B)) * transpose(m)
-    A_aug = r \ A_aug
+    r = LinearAlgebra.I -
+        gamma *
+        transpose(positive_variance_solve(C, transpose(C), transpose(B))) *
+        transpose(m)
+    A_aug = positive_variance_solve(A, r, A_aug)
     return (A_aug + transpose(A_aug)) / 2
 end
 """
@@ -928,7 +995,7 @@ end
 
 Compute the risk of the naive risk parity portfolio of a covariance block.
 
-The weights are the inverse variances of the block for both measures, and the measure changes only what the function does with the quadratic form. So the weights match the naive weights of [`HierarchicalRiskParity`](@ref) under a [`Variance`](@ref) measure, and differ from its inverse volatility weights under a [`StandardDeviation`](@ref) measure. `sigma` is usually an augmented block, so its diagonal is not a plain asset variance.
+The weights are the inverse variances of the block for both measures, and the measure changes only what the function does with the quadratic form. So the weights match the naive weights of [`HierarchicalRiskParity`](@ref) under a [`Variance`](@ref) measure, and differ from its inverse volatility weights under a [`StandardDeviation`](@ref) measure. `sigma` is usually an augmented block, so its diagonal is not a plain asset variance. When the diagonal holds a zero, the weights take the limit that [`normalise_inverse_risks!`](@ref) states.
 
 # Mathematical definition
 
@@ -963,13 +1030,13 @@ Where:
   - [`schur_complement_weights`](@ref)
 """
 function naive_portfolio_risk(::Variance, sigma::MatNum)
-    w = inv.(LinearAlgebra.diag(sigma))
-    w ./= sum(w)
+    rk = LinearAlgebra.diag(sigma)
+    w = normalise_inverse_risks!(inv.(rk), rk)
     return checked_quadratic_form(w, sigma)
 end
 function naive_portfolio_risk(::StandardDeviation, sigma::MatNum)
-    w = inv.(LinearAlgebra.diag(sigma))
-    w ./= sum(w)
+    rk = LinearAlgebra.diag(sigma)
+    w = normalise_inverse_risks!(inv.(rk), rk)
     return sqrt(checked_quadratic_form(w, sigma))
 end
 """
@@ -988,9 +1055,9 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
  3. Set every entry of the weights `w` to one.
  4. Split each entry of `items` of more than one leaf into its halves, giving the new `items`. Stop when no entry has more than one leaf.
  5. For each pair of halves `lc` and `rc`, read the blocks `A` and `C` of `sigma`. When `lc` holds more than one leaf, augment both blocks with [`schur_augmentation`](@ref). The results are `A_aug` and `C_aug`. Otherwise `A_aug` and `C_aug` are `A` and `C`.
- 6. When `params.flag` is `true`, repair `A_aug` and `C_aug` with `params.pdm` through [`repair_augmented_blocks!`](@ref). When `params.flag` is `false` and either block is not positive definite, return `nothing` as the weights.
+ 6. When `params.flag` is `true`, repair `A_aug` and `C_aug` with `params.pdm` through [`repair_augmented_blocks!`](@ref). When `params.flag` is `false` and either block fails [`positive_variance_isposdef`](@ref), return `nothing` as the weights.
  7. Write `A_aug` and `C_aug` back into `sigma`. A later split then reads the augmented and repaired blocks.
- 8. Compute the risks `lrisk` and `rrisk` of the two blocks with [`naive_portfolio_risk`](@ref), and the split factor `alpha` from them.
+ 8. Compute the risks `lrisk` and `rrisk` of the two blocks with [`naive_portfolio_risk`](@ref), and the split factor `alpha` from them with [`risk_split_factor`](@ref).
  9. Clamp `alpha` to `wb` with [`split_factor_weight_constraints`](@ref). Multiply the weights of `lc` by `alpha`, and the weights of `rc` by `1 - alpha`.
 10. Go back to step 4.
 
@@ -1054,7 +1121,7 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
             end
             if flag
                 repair_augmented_blocks!(pdm, A_aug, C_aug, gamma)
-            elseif !LinearAlgebra.isposdef(A_aug) || !LinearAlgebra.isposdef(C_aug)
+            elseif !positive_variance_isposdef(A_aug) || !positive_variance_isposdef(C_aug)
                 # Three values, like every other return of this method, and the real
                 # `gamma` so a caller can name the value that failed. The monotonic
                 # search reads `[1]` and treats `nothing` as an infinite risk; a caller
@@ -1067,7 +1134,7 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
             lrisk = naive_portfolio_risk(r, A_aug)
             rrisk = naive_portfolio_risk(r, C_aug)
             # Allocate weight to clusters.
-            alpha = one(lrisk) - lrisk / (lrisk + rrisk)
+            alpha = risk_split_factor(lrisk, rrisk)
             alpha = split_factor_weight_constraints(alpha, wb, w, lc, rc)
             # Weight constraints.
             w[lc] .*= alpha
