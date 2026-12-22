@@ -1,5 +1,5 @@
 ```@meta
-Description = "Migration: more lines of plot_histogram and plot_drawdowns read rw and alpha, and plot_histogram raises for weights with no bias correction and for an alpha of 1e-4 or less."
+Description = "Migration: more lines of plot_histogram and plot_drawdowns read rw and alpha, and plot_histogram raises for eweights and for an alpha of 1e-4 or less."
 ```
 
 # [The lines of `plot_histogram` and `plot_drawdowns`](@id migration-next-histogram-figure)
