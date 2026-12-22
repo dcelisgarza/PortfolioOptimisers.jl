@@ -807,7 +807,7 @@ end
 
 Refuse an estimator that is not the configuration alone at the entry to a search, once, before any candidate is built.
 
-A search scores every candidate through the one fold loop, and a lens is applied before that loop's warm-up, so a cold estimator seeds one state per candidate and nothing is shared or reset. A warm one is refused here, with an error that names the field, rather than inside the candidate loop, where the workers of `gscv.ex` would raise it up to once per candidate. Under a plain scheme the walk is [`online_entry_state`](@ref), because a search tunes the configuration alone whatever the scheme does with it; under an Online Scheme it is the whole [`assert_online_entry`](@ref), so a schedule on a stateful field is refused at the entry too.
+A search scores every candidate through the one fold loop, and a lens is applied before that loop's warm-up, so a cold estimator seeds one state per candidate and nothing is shared or reset. A warm one is refused here, with an error that names the field, rather than inside the candidate loop, where the workers of `gscv.ex` would raise it up to once per candidate. Under a plain scheme the walk is [`online_entry_state`](@ref), because a search tunes the configuration alone whatever the scheme does with it; under an Online Scheme it is the whole [`assert_online_entry`](@ref), which also reads each entry of a schedule of priors or of optimisers.
 
 # Arguments
 

@@ -286,7 +286,7 @@ The keywords are the scheme's, minus `expand_train`, which is set `true`: a fold
 
 Under the Online Scheme the loop takes its online arm, [`online_folds`](@ref). It resolves every [`Online`](@ref) wrapper in the estimator through [`update_online_estimator`](@ref), folds the first training window in with [`partial_fit!`](@ref), and then, per fold, folds only the rows the training window has gained since the last fold and reads the estimator out through `optimise(opt)`. The estimator is threaded from fold to fold, so fold `i` never re-reads the rows fold `i - 1` read, and the run reaches the weights of the batch expanding-window scheme, `IndexWalkForward(train_size, test_size; purged_size, expand_train = true)`, fold for fold.
 
-The loop starts cold: an estimator carrying a partial-fit state at entry is refused with an error that names it, and a [`TimeDependent`](@ref) schedule on a field that carries a state — the prior, or the optimiser itself — is refused at warm-up, because a schedule replaces the value a state is threaded through. A schedule on any other field composes with no rule.
+The loop starts cold: an estimator carrying a partial-fit state at entry is refused with an error that names it. A [`TimeDependent`](@ref) schedule of the prior, or of the optimiser itself, replaces the value that carries the state. At a fold whose entry is the entry of the last fold, the loop steps it. At any other fold the loop fits the new entry again from every row that the fold trains on, see [`swap_step_schedules`](@ref). Each fold gives the weights of its batch fit. A schedule on any other field composes with no rule.
 
 # Examples
 

@@ -14,4 +14,5 @@ PortfolioOptimisers.copy_states
 PortfolioOptimisers.copy_state
 PortfolioOptimisers.data_timestamps
 is_time_dependent(r::Resume)
+is_time_dependent(::ScheduledOnlineEstimator)
 ```

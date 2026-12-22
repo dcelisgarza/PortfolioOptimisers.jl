@@ -225,14 +225,19 @@ Eight groups:
                                                       val = [fill(inv(N), N),
                                                              fill(inv(N), N)],
                                                       default = fill(inv(N), N)))
-        # A schedule of whole heads at the root is refused by name under an Online Scheme,
-        # because the loop threads one estimator and a schedule is a different one per
-        # fold. The batch arm refits every fold, so it takes the same schedule.
+        # A schedule of whole heads at the root runs under an Online Scheme. A head that the
+        # schedule swaps in folds the training window of its fold, as the batch arm does.
         sched = TimeDependent(; val = [OPS(; alg = BuyAndHold()) for _ in 1:K],
                               default = OPS(; alg = BuyAndHold()))
-        @test_throws ArgumentError cross_val_predict(sched, rd, cv)
-        @test isa(cross_val_predict(sched, rd, IndexWalkForward(20, 5)),
-                  MultiPeriodPredictionResult)
+        swap = TimeDependent([isodd(i) ? OPS(; alg = BuyAndHold()) : eg() for i in 1:K])
+        for s in (sched, swap)
+            o = cross_val_predict(s, rd, cv)
+            b = cross_val_predict(s, rd, IndexWalkForward(20, 5; expand_train = true))
+            @test length(o.pred) == length(b.pred) == K
+            for (a, c) in zip(o.pred, b.pred)
+                @test isapprox(a.res.w, c.res.w; atol = 1e-10)
+            end
+        end
     end
 
     @testset "5. The family's own time dependence is per period" begin

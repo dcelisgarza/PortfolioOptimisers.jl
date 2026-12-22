@@ -834,9 +834,8 @@ and every addition:
 
    #2109 rules the step function that returns a default in front of an owner:
    - **A walk owns its leaf answer.** A function that another of its methods calls walks a
-     tree, and its fallback is the leaf: the identity, or `nothing` for "not found"
-     (`seed_window_path(::Any) = nothing`) or for "pass"
-     (`assert_stateless_schedule(::Any) = nothing`). A function that the walk calls is not its
+     tree, and its fallback is the leaf: the identity (`resolve_step_schedules(::Any, est)`),
+     or `nothing` for "not found" (`seed_window_path(::Any) = nothing`). A function that the walk calls is not its
      owner.
    - **The step function goes when its owner owns the default.** A query or a refusal check
      takes `nothing`, as `coverage_policy(::Any) = nothing` does, and a value check takes it on

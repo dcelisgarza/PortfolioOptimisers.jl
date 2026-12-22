@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "f12c11da1a"
+commit = "76834fa6ae"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -441,7 +441,7 @@ commit = "f12c11da1a"
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { cyc = 6, cog = 9, arg = 11, macros = ["@propagatable"] }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { cyc = 9, cog = 14, arg = 7, macros = ["@propagatable"] }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
-"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { cyc = 5, cog = 5, arg = 6, macros = [] }
 "src/17_Optimisation/09_OnlineOptimisation_b.jl" = { cyc = 4, cog = 5, arg = 3, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { cyc = 7, cog = 7, arg = 9, macros = ["@propagatable"] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { cyc = 4, cog = 4, arg = 10, macros = [] }
@@ -478,7 +478,7 @@ commit = "f12c11da1a"
 "src/21_Pipeline/03_Pipeline.jl" = { cyc = 7, cog = 12, arg = 10, macros = ["@forward_properties"] }
 "src/21_Pipeline/04_PredictionCV.jl" = { cyc = 4, cog = 5, arg = 13, macros = [] }
 "src/21_Pipeline/05_SearchCrossValidation.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
-"src/21_Pipeline/06_OnlinePipeline.jl" = { cyc = 6, cog = 7, arg = 4, macros = [] }
+"src/21_Pipeline/06_OnlinePipeline.jl" = { cyc = 6, cog = 9, arg = 4, macros = [] }
 "src/21_Pipeline/07_AssetScorers.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { cyc = 4, cog = 5, arg = 3, macros = ["@propagatable"] }
 "src/21_Pipeline/09_ObservationWindow.jl" = { cyc = 6, cog = 6, arg = 4, macros = [] }

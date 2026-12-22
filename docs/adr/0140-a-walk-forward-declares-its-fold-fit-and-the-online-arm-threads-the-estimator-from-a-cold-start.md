@@ -226,3 +226,47 @@ steps. The two identities remain the contract, with `OnlineIndexWalkForward(w, t
 on the online side. The reasons given above for choosing the switch — the five existing switches,
 the `@concrete` inference argument, the window being the estimator's, the schedule rule and the
 cold start — all stand; only the home of the declaration moves.
+
+## Amendment (2026-12-22)
+
+[#2861](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2861) replaces the decision
+*A schedule reaches stateless fields only*. A schedule reaches every field that takes one, online as
+in batch.
+
+**A swap starts cold and folds the training window.** A `TimeDependent` in a slot that carries a
+state is a Step Schedule. The slots are the `pe` of the optimiser that steps, the place of an
+optimiser itself, the fallback of `PreviousWeights`, the members of a `Blend`, and the row owner of
+a `Pipeline`. At each fold the loop resolves the Step Schedules before the step. When the entries
+are the entries of the last fold, by `===`, the fold steps. Otherwise the loop starts the whole
+estimator cold and folds rows `1 : last(train_idx[i])`. The fold then has the state that a run of
+the new entry alone has there, so the two identities of this ADR hold with a schedule in any field.
+Fact 4 above stands: no state passes from one entry to another. What it does not give is a reason to
+refuse, because the rows of the fold are at hand and a refit is exact.
+
+**An entry can be an `Online`.** Each entry resolves its own wrapper at the fold that takes it.
+`TimeDependent(Online(pe))` gives the same declaration at every fold.
+
+**The carrier is `ScheduledOnlineEstimator`.** It holds the configuration `est`, the resolved
+`entries` and the stepped estimator `step`. The loop threads it, and the Result holds it in `opt`.
+So `Resume` compares the entry of the first new fold with the entry that the Result holds, and steps
+or fits again by the one rule.
+
+**`===` is the only test of sameness.** The question that this ADR left open, a definition of *the
+same estimator*, needs no answer of its own. A wrong answer *different* costs a refit and changes no
+weight, and `===` never gives a wrong answer *same* for a value that nothing mutates.
+
+A function schedule meets the entry checks at the fold that takes its value, because its values are
+not known before. A vector schedule meets them before the first fold. A step taken by hand still
+refuses a Step Schedule, because it has no fold.
+
+Considered and not taken:
+
+- **The state in the slot**, in the `cache` of the schedule or beside it. A swap must also build the
+  Fold Context again, with the cap of the new prior and the prior of the weight finaliser, and a
+  `Pipeline` transforms the rows before its owner folds them. A slot cannot do either.
+- **A field of the Result for the schedule**, with the bare stepped estimator in `opt`. Every run
+  with no schedule then carries a field that it does not use, and the two parts can be separated.
+- **A refit of the one member of a `Blend` that swaps.** The members share the Fold Context of the
+  `Blend`. A swap of one member folds the others again too, which costs time alone.
+- **A declared refusal of a swap**, in the manner of the Fold Only form of ADR 0193, for a caller
+  who wants no refit. No caller asked for it, and it can join later with no break.

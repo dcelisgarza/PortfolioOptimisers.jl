@@ -142,12 +142,23 @@
                     members = TimeDependent([[EqualWeighted()], [InverseVolatility()],
                                              [EqualWeighted(), InverseVolatility()],
                                              [InverseVolatility()]]), ex = seq)
-        @test_throws "Online(blend" cross_val_predict(btd, rd, owf)
+        @test maxdiff(cross_val_predict(btd, rd, owf), cross_val_predict(btd, rd, bwf)) <
+              1e-12
         be = Blend(;
                    members = [TimeDependent([InverseVolatility(), EqualWeighted(),
                                              InverseVolatility(), EqualWeighted()]),
                               EqualWeighted()])
-        @test_throws "Blend.members[1]" cross_val_predict(be, rd, owf)
+        @test maxdiff(cross_val_predict(be, rd, owf), cross_val_predict(be, rd, bwf)) <
+              1e-12
+        # A schedule of the prior of one member swaps that member too.
+        pes = TimeDependent([EmpiricalPrior(), Online(EmpiricalPrior(); max_history = 120),
+                             EmpiricalPrior(), EmpiricalPrior()])
+        bp = Blend(; members = [InverseVolatility(; pe = pes), EqualWeighted()], ex = seq)
+        cp = cross_val_predict(bp, rd, owf)
+        ivw(r) = optimise(InverseVolatility(), rows(r)).w
+        for (i, r) in enumerate((1:200, 131:250, 1:300, 1:350))
+            @test cp.pred[i].res.w ≈ (ivw(r) + fill(1 / N, N)) / 2
+        end
         @test_throws "Blend.members" partial_fit!(btd, rd)
         @test_throws "Blend.members[1]" partial_fit!(be, rd)
         # On the refit route the schedule passes, and the run is the rolling walk-forward.

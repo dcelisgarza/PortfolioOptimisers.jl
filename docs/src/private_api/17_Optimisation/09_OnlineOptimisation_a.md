@@ -18,7 +18,6 @@ PortfolioOptimisers.universe_map
 PortfolioOptimisers.fold_context_names
 PortfolioOptimisers.update_online_estimator(opt::PortfolioOptimisers.JuMPOptimisationEstimator)
 PortfolioOptimisers.online_unreached_path
-PortfolioOptimisers.assert_stateless_schedule
 PortfolioOptimisers.assert_online_entry(::TimeDependent)
 PortfolioOptimisers.assert_online_fee_source(::Any, ::Any)
 PortfolioOptimisers.assert_step_tracks_no_series

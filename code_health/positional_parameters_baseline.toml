@@ -134,6 +134,7 @@ ScaleCeiling = { 1 = ["head"] }
 SchurComplementHierarchicalRiskParity = { 2 = ["ser"], 3 = ["params"] }
 SchurComplementHierarchicalRiskParityResult = { 3 = ["ser"] }
 SchurComplementParameters = { 4 = ["alg"] }
+ScheduledOnlineEstimator = { 1 = ["est"] }
 ScopedConfiguration = { 1 = ["default", "scoped"] }
 SecondMoment = { 2 = ["alg1"], 3 = ["alg2"] }
 ShrunkExpectedReturns = { 3 = ["alg"] }

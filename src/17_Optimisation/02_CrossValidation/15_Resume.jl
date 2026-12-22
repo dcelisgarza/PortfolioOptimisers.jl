@@ -1,10 +1,13 @@
 """
     copy_states(est)
     copy_states(td::TimeDependent)
+    copy_states(est::ScheduledOnlineEstimator)
 
 Copies every partial-fit state that an estimator tree carries, and returns the tree rebuilt around the copies.
 
-The walk reads the fields of [`estimator_fields`](@ref), as [`online_wrapper_path`](@ref) does, with a rebuild where that verb makes a report. It does not enter a vector, because no fold writes a state into one, and [`online_entry_state`](@ref) refuses at the entry a state that a caller put there. An estimator whose subtree holds no state comes back as it is. A [`TimeDependent`](@ref) schedule comes back unchanged, because its entries are batch configuration that the fold loop resolves per fold and threads no state through. Any value that is not an estimator comes back unchanged too.
+The walk reads the fields of [`estimator_fields`](@ref), as [`online_wrapper_path`](@ref) does, with a rebuild where that verb makes a report. It does not enter a vector, because no fold writes a state into one, and [`online_entry_state`](@ref) refuses at the entry a state that a caller put there. An estimator whose subtree holds no state comes back as it is. A [`TimeDependent`](@ref) schedule comes back unchanged, because its entries are configuration, and no state is in them.
+
+A [`ScheduledOnlineEstimator`](@ref) copies the states of the estimator that it stepped. It keeps its configuration and its entries as they are, and a [`Resume`](@ref) finds each entry by `===`. Any value that is not an estimator comes back unchanged.
 
 Two callers use it. [`Resume`](@ref) calls it once at entry, so the Result it holds is never written. That copy is necessary because [`partial_fit!`](@ref) promises nothing about a kept estimator, and a buffer appends into its backing array. The generic method of [`partial_fit`](@ref) calls it before every fold. The value form therefore keeps its promise on an estimator that folds through the states of its members, such as a [`HighOrderPriorEstimator`](@ref) or a hierarchical optimiser, as well as on a leaf that carries its own `cache`. Every state type defines `Base.copy`, so one copy per state is enough.
 
@@ -49,6 +52,9 @@ function copy_states(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator
 end
 function copy_states(td::TimeDependent)
     return td
+end
+function copy_states(est::ScheduledOnlineEstimator)
+    return rebuild_struct(est, (; step = copy_states(est.step)))
 end
 function copy_states(x)
     return x
@@ -116,6 +122,10 @@ The weights agree to the tolerance of the moment layer and of the solver. The tr
   - The head is an [`OnlinePortfolioSelection`](@ref) whose fees carry a turnover term, and the scheme has no Previous-Weights Source. The one-shot online arm refuses the same head.
 
 The timestamp check reads the training ends of the scheme. It refuses a scheme with a different window, step or purge, because such a scheme moves the training ends. A change of the Weight Drift or of the Previous-Weights Source moves no training end, so the check does not see it. The new folds then run under the scheme handed, and the identity above does not hold. Under a cap the state holds its last rows only, and the check pins those rows and nothing before them.
+
+A run with a [`TimeDependent`](@ref) schedule of priors or of optimisers resumes from the entry of its last fold. The Result carries that entry, see [`ScheduledOnlineEstimator`](@ref). When the schedule gives the same entry at the first new fold, by `===`, the fold steps from the state that the Result holds. Otherwise it fits the new entry again from every row that it trains on, as a swap in a one-shot run does.
+
+A vector schedule has one entry for each fold. Its length fits either the old history or the longer one, so only a function schedule can resume. The deserialised copy of an entry that holds an array is another object. The first new fold after a deserialisation can fit such an entry again, which does not change the weights.
 
 The previous weights come from the Result alone. When no fold of `res` passes its weights on, for example because every fold of a short resumed Result failed, the first new fold gets no previous weights. The one-shot run hands it the last threadable fold of the earlier run instead. Resume `vcat(old, res)` in that case, because the stacked Result holds the earlier folds too.
 
@@ -194,6 +204,39 @@ needs_previous_weights(r::Resume) = needs_previous_weights(r.opt)
 function assert_time_dependent_fold_count(r::Resume, n::Integer,
                                           all_binds::Bool = true)::Nothing
     return assert_time_dependent_fold_count(r.opt, n, all_binds)
+end
+"""
+    is_time_dependent(est::ScheduledOnlineEstimator)
+    needs_previous_weights(est::ScheduledOnlineEstimator)
+    assert_time_dependent_fold_count(est::ScheduledOnlineEstimator, n::Integer, all_binds::Bool = true)
+    assert_online_fee_source(est::ScheduledOnlineEstimator, pws)
+    assert_internal_optimiser(est::ScheduledOnlineEstimator)
+    assert_external_optimiser(est::ScheduledOnlineEstimator)
+
+Answers the traits and the entry checks of the fold loop for the configuration that a [`ScheduledOnlineEstimator`](@ref) holds.
+
+A [`Resume`](@ref) hands this estimator back to the loop. Its configuration `est` holds the schedules, and `step` holds the entries of one fold alone, so the configuration answers. It holds a schedule by construction, so [`is_time_dependent`](@ref) is `true`.
+
+# Related
+
+  - [`Resume`](@ref)
+  - [`fold_loop`](@ref)
+  - [`ScheduledOnlineEstimator`](@ref)
+"""
+is_time_dependent(::ScheduledOnlineEstimator) = true
+needs_previous_weights(est::ScheduledOnlineEstimator) = needs_previous_weights(est.est)
+function assert_time_dependent_fold_count(est::ScheduledOnlineEstimator, n::Integer,
+                                          all_binds::Bool = true)::Nothing
+    return assert_time_dependent_fold_count(est.est, n, all_binds)
+end
+function assert_online_fee_source(est::ScheduledOnlineEstimator, pws)::Nothing
+    return assert_online_fee_source(est.est, pws)
+end
+function assert_internal_optimiser(est::ScheduledOnlineEstimator)::Nothing
+    return assert_internal_optimiser(est.est)
+end
+function assert_external_optimiser(est::ScheduledOnlineEstimator)::Nothing
+    return assert_external_optimiser(est.est)
 end
 """
     assert_resume_scheme(::Online{<:WalkForwardEstimator})
@@ -403,9 +446,9 @@ function online_folds(fit_fold, r::Resume, n::Integer, ::Type{ElT}, path_id = no
     return predictions, est
 end
 """
-    const OptimiserResume = Resume{<:Any, <:NonFiniteAllocationOptimisationEstimator}
+    const OptimiserResume = Resume{<:Any, <:Union{NonFiniteAllocationOptimisationEstimator, ScheduledOnlineEstimator{<:OptE_TD}}}
 
-Groups the [`Resume`](@ref) declarations whose Result carries an optimiser, so that the methods that take an optimiser can take them.
+Groups the [`Resume`](@ref) declarations whose Result carries an optimiser, bare or in a [`ScheduledOnlineEstimator`](@ref), so that the methods that take an optimiser can take them.
 
 The methods of [`cross_val_predict`](@ref) and [`fit_and_predict`](@ref) that take an optimiser dispatch on this alias. A `Resume` whose Result carries a [`Pipeline`](@ref) takes the methods for a `Pipeline` instead, through [`PipelineResume`](@ref). The second type parameter of `Resume` is the type of the estimator that the Result carries.
 
@@ -415,7 +458,9 @@ The methods of [`cross_val_predict`](@ref) and [`fit_and_predict`](@ref) that ta
   - [`PipelineResume`](@ref)
   - [`cross_val_predict`](@ref)
 """
-const OptimiserResume = Resume{<:Any, <:NonFiniteAllocationOptimisationEstimator}
+const OptimiserResume = Resume{<:Any,
+                               <:Union{NonFiniteAllocationOptimisationEstimator,
+                                       ScheduledOnlineEstimator{<:OptE_TD}}}
 """
     cross_val_predict(r::OptimiserResume, rd::ReturnsResult, cv::CVER; cols = :, ex = FLoops.ThreadedEx())
     fit_and_predict(r::OptimiserResume, rd::ReturnsResult, cv::CVER, cv_res = split(cv, rd); cols = :, ex = FLoops.ThreadedEx(), id = nothing)

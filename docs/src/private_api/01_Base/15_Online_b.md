@@ -33,4 +33,5 @@ PortfolioOptimisers.assert_time_dependent_substitution
 PortfolioOptimisers.substitute_time_dependent_entries
 PortfolioOptimisers.time_dependent_stand_in
 PortfolioOptimisers.schedule_entries
+PortfolioOptimisers.schedule_wrapper_path
 ```

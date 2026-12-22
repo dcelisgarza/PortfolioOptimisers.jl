@@ -439,3 +439,12 @@ of `TylerCovariance` take none either, because `factory` replaces them at each f
 `needs_previous_weights` and `schedule_reads_previous_weights` take a method for an estimator or
 an algorithm that walks its schedules, so a `PreviousWeightsFunction` in a nested field makes the
 fold loop run in sequence, and it reads the weights of the previous fold.
+
+## Amendment (2026-12-22, #2861)
+
+[#2861](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2861) removes `assert_stateless_schedule`.
+The online arm resolves a schedule on a field that carries a state before the step, and fits a new
+entry again. The amendment of
+that date to
+[ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md)
+holds the rule.

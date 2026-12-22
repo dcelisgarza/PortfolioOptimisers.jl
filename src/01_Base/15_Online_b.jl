@@ -19,7 +19,7 @@ Wrap an estimator in one of these cases:
 
 An estimator that folds exactly and carries nothing needs no wrapper. Unwrapped, it answers [`partial_fit!`](@ref) and seeds its own state at the first call, and it uses the memory of one state, not the memory of a buffer.
 
-A wrapper and a [`TimeDependent`](@ref) schedule do not wrap each other, because they resolve at different times. Neither `Online(TimeDependent(…))` nor a schedule whose entry or `default` is an `Online` is admissible. A wrapper inside a schedule entry would resolve at no fold, or it would seed again at each fold and discard the buffer that the step passes on. They compose the other way, in two ordinary forms. An estimator that an `Online` wraps can hold schedules of its own, which the seed does not change and which resolve at each fold after it. One outer estimator can hold a wrapper in one field and a schedule in another, and each resolves at its own time. The two field scans are disjoint by construction, because a field that holds one kind is not a candidate of the other scan. So neither resolution reaches the wrapper of the other.
+An entry of a [`TimeDependent`](@ref) schedule can be an `Online`, such as `pe = TimeDependent([Online(prior_1), Online(prior_2)])`, and so can its `default`. The online arm of the fold loop resolves the wrapper of an entry when the schedule selects the entry. It then seeds the buffer from the rows that the fold trains on, see [`swap_step_schedules`](@ref). A batch fit refuses such an entry, as it refuses every wrapper ([`assert_batch_entry`](@ref)). The other order, `Online(TimeDependent(…))`, is refused, because a schedule is not one estimator, and a buffer belongs to one estimator. An estimator that an `Online` wraps can hold schedules of its own, which the seed does not change and which resolve at each fold after it. One outer estimator can also hold a wrapper in one field and a schedule in another, and each resolves at its own time.
 
 On a scheme, the same word declares an Online Scheme. `Online{<:WalkForwardEstimator}` wraps a walk-forward whose folds the loop fits by the online step, not by a refit. The loop warms one estimator up on the first training window, folds the new observations of each fold into it, and reads it out where a refit would run. Only the function constructor of the scheme builds one, [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref) or [`OnlineHindsightSplit`](@ref). Each takes the keywords of its scheme except the window knob, and it sets that knob `true`, because a fold cannot remove an observation. `Online(cv)` written by hand is refused with an error that names it. On a scheme the wrapper is not transient. Nothing resolves it, the loop reads it at each fold, and each function that takes the scheme decides on its type. It carries no `max_history`, because the estimator declares a window through the wrapper on the prior.
 
@@ -141,7 +141,7 @@ A callable that returns the estimator that the wrapper would make does not solve
   - [`assert_sample_buffer`](@ref)
 """
 function assert_sample_buffer(::Online)
-    return throw(ArgumentError("an `Online` is a declaration, not an estimator that folds, and this one reached a fold unresolved. `update_online_estimator` resolves every wrapper it can reach at warm-up; a wrapper that survives to a fold came from a callable `TimeDependent`, whose value is computed per fold and so is never seeded. A schedule and a wrapper do not compose in that direction: a schedule replaces the field's value every fold, while the buffer is threaded through it, so a schedule that returns a captured estimator returns the buffer as it stood when the closure was built."))
+    return throw(ArgumentError("an `Online` is a declaration, not an estimator that folds, and this one reached a fold unresolved. `update_online_estimator` resolves every wrapper it can reach at warm-up; a wrapper that survives to a fold sits in a field that the online step does not forward observations to, or in an entry of a schedule on such a field. Hold the wrapper in the prior of the optimiser that steps, or hold the estimator it wraps."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -465,7 +465,9 @@ end
 
 Names the first field of an estimator tree that holds an [`Online`](@ref) declaration, or answers `nothing`.
 
-[`assert_batch_entry`](@ref) uses this walk. Only the warm-up of the online arm of the fold loop resolves a wrapper, with [`update_online_estimator`](@ref). Without the check, a batch fit that reaches a wrapper gets a `MethodError` at `prior(pe, X)`, not a refusal. The walk reads the fields of [`estimator_fields`](@ref), and the answer is the dotted path from the root. It is `"pe"` for a wrapped prior on a naive optimiser, and `"opt.pe"` for a wrapped prior under a JuMP head. The walk does not enter a field that holds a wrapper, because the warm-up resolves the wrappers below it. A wrapper at the root answers `""`, the empty path. An Online Scheme answers `nothing`. It is a scheme in the `cv` field of a meta-optimiser, such as [`Stacking`](@ref), and not the declaration of a sample buffer, so the fold loop that runs it resolves it. A [`TimeDependent`](@ref) schedule answers `nothing`, because its constructor refuses a wrapper among its entries. A value that is not an estimator also answers `nothing`.
+[`assert_batch_entry`](@ref) uses this walk. Only the warm-up of the online arm of the fold loop resolves a wrapper, with [`update_online_estimator`](@ref). Without the check, a batch fit that reaches a wrapper gets a `MethodError` at `prior(pe, X)`, not a refusal. The walk reads the fields of [`estimator_fields`](@ref), and the answer is the dotted path from the root. It is `"pe"` for a wrapped prior on a naive optimiser, and `"opt.pe"` for a wrapped prior under a JuMP head. The walk does not enter a field that holds a wrapper, because the warm-up resolves the wrappers below it. A wrapper at the root answers `""`, the empty path. An Online Scheme answers `nothing`. It is a scheme in the `cv` field of a meta-optimiser, such as [`Stacking`](@ref), and not the declaration of a sample buffer, so the fold loop that runs it resolves it.
+
+A [`TimeDependent`](@ref) schedule answers the path of the first wrapper that it states. The path is `"val[2]"` for entry 2 of a vector, `"val"` for the one value of a constant function `Returns`, and `"default"` for its `default`. The value of any other function does not exist before its fold, so the walk does not see a wrapper there. A value that is not an estimator also answers `nothing`.
 
 # Algorithm
 
@@ -473,6 +475,7 @@ Names the first field of an estimator tree that holds an [`Online`](@ref) declar
  2. Walk the fields of [`estimator_fields`](@ref) in order, and find the path in each field with this function.
  3. Answer the first path found, with the field name before it, as [`tree_path`](@ref) joins them.
  4. Answer `nothing` when no field gives a path.
+ 5. For a schedule, walk the entries of `val` in order, and then `default`.
 
 # Arguments
 
@@ -1051,7 +1054,7 @@ The fold loop finds a schedule in a field of an optimiser. It also finds one in 
 
 A field that admits no schedule, such as `ce`, `me` or `horizon` of an [`EmpiricalPrior`](@ref), changes by date through a schedule of the whole prior. Write `pe = TimeDependent([prior_1, prior_2, …])`. This form is exact in a batch fold loop, such as that of [`IndexWalkForward`](@ref), because each fold fits its own entry from its training window. The robust family is the case where a field takes a schedule itself. It is [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref), [`MMCovariance`](@ref), [`RobustExpectedReturns`](@ref) and the rules that they hold.
 
-The online arm of the fold loop refuses a schedule of the `pe` of the optimiser that it steps, with an `ArgumentError`. An Online Scheme, such as [`OnlineIndexWalkForward`](@ref), takes that arm. The step passes its partial-fit state on through `pe`, and a schedule replaces `pe`.
+An Online Scheme, such as [`OnlineIndexWalkForward`](@ref), takes a schedule of the `pe` of the optimiser that it steps, and a schedule of optimisers in the place of the optimiser itself. The step passes its partial-fit state on through these slots. At a fold whose entry is the entry of the last fold, by `===`, the loop steps as if there were no schedule. At any other fold it fits the new entry again from every row that the fold trains on, see [`swap_step_schedules`](@ref). Each fold gives the weights of its batch fit. A schedule that repeats an entry over consecutive folds pays one refit for all of them.
 
 The field `val` is a vector or a function. Entry `i` of a vector is the complete value of the field at fold `i`. A function is called at each fold with the [`TimeDependentContext`](@ref) of the fold. It is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or a [`TimeDependentCallable`](@ref).
 
@@ -1065,7 +1068,7 @@ A vector must have one entry for each fold of the scheme, and the fold loop chec
 
 The constructor stores a vector whose entries are all optimisers or precomputed results, [`OptE_Opt`](@ref), as a `Vector{OptE_Opt}`. So a mixed schedule, which optimises at some folds and predicts at others, is admitted in a field that holds an optimiser by its element type, see [`TD_OptE_Opt`](@ref). Else the vector is a `Vector{Any}`, which the field does not take.
 
-A schedule and an [`Online`](@ref) do not wrap each other, because they resolve at different times. An `Online` resolves once, at the warm-up, because the step passes its sample buffer on to the next step. A schedule resolves at each fold. So `val`, an entry of `val` and `default` must not be an `Online`. The other order works: an estimator in an `Online` can hold schedules, which resolve at each fold after the warm-up.
+An entry of `val`, `val` itself and `default` can be an [`Online`](@ref). `TimeDependent(Online(prior))` gives the declaration at every fold, and the constructor stores it as the function `Returns(Online(prior))`. An Online Scheme resolves the declaration of an entry when it takes the entry. The buffer then holds the rows that the fold trains on. A batch fit refuses an `Online` anywhere in the schedule. The other order works too: an estimator in an `Online` can hold schedules, which resolve at each fold after the warm-up.
 
 Schedules do not nest. So `val`, an entry of `val` and `default` must not be a `TimeDependent`. An estimator that a schedule puts into a field can hold schedules in its own fields. Those resolve against the same fold after the swap.
 
@@ -1082,14 +1085,14 @@ $(DocStringExtensions.FIELDS)
     TimeDependent(val, bind::Symbol = :outermost; default = NoDefault())
     TimeDependent(; val::Union{AbstractVector, Base.Callable,
                                PreviousWeightsFunction, TimeDependentCallable,
-                               TimeDependent}, bind::Symbol = :outermost,
+                               TimeDependent, Online}, bind::Symbol = :outermost,
                   default = NoDefault())
 
 ## Validation
 
-  - If `val` is a vector: `!isempty(val)`, and no entry is a `TimeDependent` or an [`Online`](@ref).
-  - `val` is not a `TimeDependent`, else an `ArgumentError` is thrown. The constructor has no method for a `val` that is not a vector, a function, a [`PreviousWeightsFunction`](@ref) or a [`TimeDependentCallable`](@ref), such as an `Online`.
-  - `default` is not a `TimeDependent` or an [`Online`](@ref).
+  - If `val` is a vector: `!isempty(val)`, and no entry is a `TimeDependent`.
+  - `val` is not a `TimeDependent`, else an `ArgumentError` is thrown. The constructor has no method for a `val` that is not a vector, a function, a [`PreviousWeightsFunction`](@ref), a [`TimeDependentCallable`](@ref) or an [`Online`](@ref).
+  - `default` is not a `TimeDependent`.
   - `bind in (:outermost, :nearest)`.
 
 # Examples
@@ -1162,24 +1165,25 @@ false
             @argcheck(!isempty(val), IsEmptyError("val cannot be empty"))
             @argcheck(!any(x -> isa(x, TimeDependent), val),
                       ArgumentError("no entry of val may be a TimeDependent: entry i is fold i's complete field value, so schedules do not nest. To vary parts of a vector-valued field, assemble the fold's vector in a callable: TimeDependent(ctx -> [dynamic(ctx), static])."))
-            @argcheck(!any(x -> isa(x, Online), val),
-                      ArgumentError("no entry of val may be an Online: a schedule resolves once per fold, and an `Online` resolves once at warm-up, before the fold loop runs. A wrapper reached through an entry would therefore either be resolved at no fold at all, or re-seeded at every one, throwing away the buffer the step threads. Wrap the estimator that holds the schedule instead, or wrap each entry's own inner estimator."))
             if !(eltype(val) <: OptE_Opt) && all(x -> isa(x, OptE_Opt), val)
                 val = convert(Vector{OptE_Opt}, val)
             end
         end
         @argcheck(!isa(default, TimeDependent),
                   ArgumentError("default cannot be a TimeDependent: it is the field's value outside every fold loop, where a schedule is undefined."))
-        @argcheck(!isa(default, Online),
-                  ArgumentError("default cannot be an Online: it is the field's value outside every fold loop, and an `Online` is resolved at warm-up rather than per fold, so a wrapper there is resolved at no fold at all. Wrap the estimator that holds the schedule instead."))
         @argcheck(bind in (:outermost, :nearest),
                   ArgumentError("bind must be :outermost or :nearest, got :$bind"))
         return new{typeof(val), typeof(default)}(val, bind, default)
     end
 end
+function TimeDependent(val::Online, bind::Symbol = :outermost; default = NoDefault())
+    # One declaration for every fold is a constant function of the context, so every reader
+    # of a schedule keeps its two forms, a vector and a function.
+    return TimeDependent(Returns(val), bind; default = default)
+end
 function TimeDependent(;
                        val::Union{AbstractVector, Base.Callable, PreviousWeightsFunction,
-                                  TimeDependentCallable, TimeDependent},
+                                  TimeDependentCallable, TimeDependent, Online},
                        bind::Symbol = :outermost, default = NoDefault())::TimeDependent
     return TimeDependent(val, bind; default = default)
 end
@@ -1533,6 +1537,51 @@ function schedule_entries(td::TimeDependent)
 end
 function schedule_entries(::Any)
     return ()
+end
+"""
+    schedule_wrapper_path(walk, td::TimeDependent)
+
+Names the first [`Online`](@ref) declaration in a [`TimeDependent`](@ref), or answers `nothing`.
+
+The answer starts with the field of the schedule, for example `"val[2]"` for the entry of fold 2.
+
+# Algorithm
+
+ 1. Walk the entries of a vector `val` in order with [`element_path`](@ref). Walk the value of a `Returns(x)`, which is the form of `TimeDependent(Online(prior))`. Any other function has no value before its fold, so it answers `nothing`. A path ends the walk.
+ 2. Walk the `default`, when the schedule states one.
+
+# Arguments
+
+  - `walk`: The walk of one entry, [`online_wrapper_path`](@ref), or [`blend_member_wrapper_path`](@ref) for an entry that is a vector of members.
+  - `td`: The schedule.
+
+# Returns
+
+  - `path::Option{<:String}`: The path of the first wrapper, or `nothing`.
+
+# Related
+
+  - [`online_wrapper_path`](@ref)
+  - [`element_path`](@ref)
+  - [`TimeDependent`](@ref)
+"""
+function schedule_wrapper_path(walk, td::TimeDependent)
+    (; val, default) = td
+    path = if isa(val, AbstractVector)
+        element_path(walk, val)
+    elseif isa(val, Base.Returns)
+        walk(val.value)
+    else
+        nothing
+    end
+    if !isnothing(path)
+        return tree_path(:val, path)
+    end
+    path = isa(default, NoDefault) ? nothing : walk(default)
+    return isnothing(path) ? nothing : tree_path(:default, path)
+end
+function online_wrapper_path(td::TimeDependent)
+    return schedule_wrapper_path(online_wrapper_path, td)
 end
 export Online, RollingWindow, SeedWindow, BatchChoice, PinnedChoice
 public AbstractWindowRule, AbstractChoiceRule

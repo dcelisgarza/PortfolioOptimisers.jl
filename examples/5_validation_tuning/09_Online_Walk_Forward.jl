@@ -239,9 +239,7 @@ maximum(maximum(abs, a - b) for (a, b) in zip(hand, weights(o_mr)))
 The loop keeps the state in the `cache` fields of the estimator, and it starts from an estimator
 with no state. An estimator that already has a state throws an error at the warm-up that names
 it, so the estimator you give the walk-forward is always a configuration and never a half-fitted
-run. A [`TimeDependent`](@ref) schedule on the prior, or on the optimiser itself, throws at the
-warm-up for the same reason, because the schedule would replace the estimator that holds the
-state. A schedule on any other field works as it does in batch, so the weight bounds below
+run. A [`TimeDependent`](@ref) schedule works as it does in batch, so the weight bounds below
 tighten as the folds advance, online as in batch.
 =#
 
@@ -249,6 +247,23 @@ n = length(train_idx)
 caps = TimeDependent([WeightBounds(; lb = 0.0, ub = ub) for ub in range(0.4, 0.25, n)])
 mr_caps = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv, wb = caps))
 gap(cross_val_predict(mr_caps, rd, online), cross_val_predict(mr_caps, rd, batch))
+
+#=
+A schedule of the prior, or of the optimiser itself, replaces the estimator that holds the state.
+The new entry never saw the earlier rows, so at a fold where the entry changes the loop fits it
+again from every row that the fold trains on. At every other fold it updates the state. The
+schedule below holds the prior above for the first half of the folds, and for the rest a prior that
+admits an asset only when it has a return on half of the rows. So the run refits one time after its
+warm-up.
+=#
+
+half = CoveragePolicy(; min_coverage = 0.5)
+pe_half = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = half),
+                         ce = PortfolioOptimisersCovariance(;
+                                                            ce = Covariance(; cvg = half)))
+pes = TimeDependent([i <= n ÷ 2 ? pe : pe_half for i in 1:n])
+mr_pes = MeanRisk(; opt = JuMPOptimiser(; pe = pes, slv = slv))
+gap(cross_val_predict(mr_pes, rd, online), cross_val_predict(mr_pes, rd, batch))
 
 #=
 ## 4. A prior with no update formula refits from its buffer

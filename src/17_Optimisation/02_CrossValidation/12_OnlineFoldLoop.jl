@@ -51,7 +51,11 @@ end
 
 Folds the rows that a fold gained into the estimator that the online arm threads. The step reads each of its schedules at the entry of that fold.
 
-The default is [`partial_fit!`](@ref), and every family except one takes it. [`assert_stateless_schedule`](@ref) lets a schedule reach only a field that carries no state. On every other family the step reads none of those fields. The call with no data that fits the fold reads them, and it resolves them itself. For example, the programme that this call solves reads a scheduled weight bound, and the buffer that the step fills never reads it. [`OnlinePortfolioSelection`](@ref) is the exception. Its step is the optimisation, because the step projects every row onto `set`, and a leader in its rule tree solves at every row. So the head has its own method, which resolves the schedules on `set` and in the rule tree.
+The default is [`partial_fit!`](@ref), and every family except one takes it. [`swap_step_schedules`](@ref) already put the entry of the fold in each slot that carries a state. Every schedule that is left sits in another field. On every other family the step reads none of those fields. The call with no data that fits the fold reads them, and it resolves them itself. The programme that this call solves reads a scheduled weight bound, and the buffer that the step fills never reads it.
+
+[`OnlinePortfolioSelection`](@ref) is the exception. Its step is the optimisation, because the step projects every row onto `set`, and a leader in its rule tree solves at every row. So the head has its own method, which resolves the schedules on `set` and in the rule tree.
+
+A [`ScheduledOnlineEstimator`](@ref) steps the estimator that it holds. A schedule of optimisers can give a precomputed result at a fold, which folds nothing and returns itself.
 
 `ctx` is `nothing` when the estimator carries no schedule, which is the usual case. The loop then builds no context.
 
@@ -73,7 +77,7 @@ The default is [`partial_fit!`](@ref), and every family except one takes it. [`a
 
   - [`thread_online_folds!`](@ref)
   - [`partial_fit!`](@ref)
-  - [`assert_stateless_schedule`](@ref)
+  - [`swap_step_schedules`](@ref)
   - [`TimeDependentContext`](@ref)
 """
 function online_step_fold(est, ::Option{<:TimeDependentContext}, rd::Prices_RR)
@@ -177,6 +181,242 @@ function step_context(td::Bool, i::Integer, n::Integer, rd, train_idx, test_idx,
     end
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Estimator that the online arm of the fold loop threads under a Step Schedule.
+
+[`thread_online_folds!`](@ref) threads it when a [`TimeDependent`](@ref) schedule sits in a slot that carries a partial-fit state. Two kinds of slot carry the state of an online walk-forward: the `pe` of the optimiser that steps, and the place of an optimiser itself. A schedule in such a slot is a **Step Schedule**. The step of a fold needs the entry of the fold in the slot, and the next fold needs the schedule again. This carrier holds the two apart. `est` is the configuration with its schedules. `step` is the same estimator with the entries of the last fold in place of the Step Schedules, and it carries the state.
+
+[`swap_step_schedules`](@ref) decides at each fold whether `step` goes on. It compares the entries of the fold with `entries` by `===`, which is the only test of sameness. Two priors that hold no array are the same when their types and their fields are the same. A function that builds such a prior again at each fold thus gives the same entry.
+
+Two priors that hold two arrays are not the same, also when the arrays hold equal numbers. The loop then fits the entry again. That costs time, and it does not change a weight.
+
+The Result of an online run with a Step Schedule carries this estimator in its field `opt`. [`Resume`](@ref) continues from it. `optimise(res.opt)`, `fit(res.opt)` for a [`Pipeline`](@ref) and `partial_fit(res.opt, rows)` read and step the entry of the last fold.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ScheduledOnlineEstimator(;
+        est,
+        entries = nothing,
+        step = nothing
+    ) -> ScheduledOnlineEstimator
+
+Keywords correspond to the struct's fields. The online arm builds it, see [`step_scheduled_estimator`](@ref).
+
+# Related
+
+  - [`step_scheduled_estimator`](@ref)
+  - [`swap_step_schedules`](@ref)
+  - [`resolve_step_schedules`](@ref)
+  - [`thread_online_folds!`](@ref)
+  - [`Resume`](@ref)
+"""
+@concrete struct ScheduledOnlineEstimator <: AbstractEstimator
+    """
+    The configuration, with its schedules and with no state.
+    """
+    est
+    """
+    The entries of the Step Schedules that `step` holds, in the order in which the step meets them, or `nothing` before the first fold.
+    """
+    entries
+    """
+    The estimator that folds, with `entries` in place of the Step Schedules, or `nothing` before the first fold.
+    """
+    step
+end
+function ScheduledOnlineEstimator(; est, entries = nothing,
+                                  step = nothing)::ScheduledOnlineEstimator
+    return ScheduledOnlineEstimator(est, entries, step)
+end
+"""
+    resolve_step_schedules(f, est) -> (est′, entries)
+    resolve_step_schedules(f, td::TD_OptE_Opt) -> (est′, entries)
+
+Replaces each Step Schedule of `est` with its value under `f`.
+
+A Step Schedule is a [`TimeDependent`](@ref) in a slot that carries a state from fold to fold. The walk visits the slots that the online step folds, and no other slot. A schedule in any other field stays as it is, because the loop resolves it on the copy that it fits at each fold.
+
+Each family of estimators whose step has a slot that takes a schedule gives its own method:
+
+  - An optimiser that holds a prior, in `pe`. A JuMP head and a hierarchical head pass the walk on to the optimiser in `opt`.
+  - A [`PreviousWeights`](@ref), in its fallback `fb`, which steps with it.
+  - A [`Blend`](@ref), in its field `members`, in one member, and in each slot of a member.
+  - A [`Pipeline`](@ref), in the step that owns the rows, see [`pipeline_row_owner`](@ref).
+  - A schedule of optimisers in the place of the estimator. Its value can hold a Step Schedule of its own, and the walk goes on in it.
+
+The generic method answers `est` and no entry. It takes every other estimator, `Online(pipe)` and `Online(blend)` among them. Under those two no member folds, so no schedule in them is a Step Schedule.
+
+# Arguments
+
+  - `f`: The function that gives the value of one schedule. The walk does not go on in a value that is itself a schedule, so `f = identity` lists the Step Schedules and changes nothing.
+  - `est`, `td`: The estimator.
+
+# Validation
+
+  - The value of a schedule of optimisers passes [`assert_time_dependent_optimiser`](@ref).
+  - Everything that the constructor of an estimator refuses for a value in its slot.
+
+# Returns
+
+  - `est′`: The estimator with the values in place, or `est` itself when it holds no Step Schedule.
+  - `entries::Tuple`: The values, in the order of the walk. It is empty when `est` holds no Step Schedule.
+
+# Related
+
+  - [`ScheduledOnlineEstimator`](@ref)
+  - [`swap_step_schedules`](@ref)
+  - [`assert_online_entry`](@ref)
+"""
+function resolve_step_schedules(::Any, est)
+    return est, ()
+end
+function resolve_step_schedules(f, td::TD_OptE_Opt)
+    est, entries = resolve_schedule_value(f, td)
+    if !isa(est, TimeDependent)
+        assert_time_dependent_optimiser(est)
+    end
+    return est, entries
+end
+"""
+    resolve_schedule_value(f, td::TimeDependent) -> (est, entries)
+
+Replaces one Step Schedule with its value under `f`, and goes on in that value.
+
+[`resolve_step_schedules`](@ref) calls it on a slot that holds a whole estimator, whose own prior can hold a schedule too. The value of `td` is the first of `entries`, and the entries that the walk finds in it follow. A value that is itself a schedule ends the walk.
+
+# Related
+
+  - [`resolve_step_schedules`](@ref)
+"""
+function resolve_schedule_value(f, td::TimeDependent)
+    val = f(td)
+    if isa(val, TimeDependent)
+        return val, (val,)
+    end
+    est, entries = resolve_step_schedules(f, val)
+    return est, (val, entries...)
+end
+"""
+    step_scheduled_estimator(est)
+
+Puts an estimator that holds a Step Schedule in a [`ScheduledOnlineEstimator`](@ref), and returns every other estimator unchanged.
+
+An estimator with no schedule, and one whose schedules are all in fields with no state, threads through the online arm as it is.
+
+# Related
+
+  - [`online_folds`](@ref)
+  - [`resolve_step_schedules`](@ref)
+"""
+function step_scheduled_estimator(est)
+    if !is_time_dependent(est)
+        return est
+    end
+    entries = last(resolve_step_schedules(identity, est))
+    return isempty(entries) ? est : ScheduledOnlineEstimator(; est = est)
+end
+"""
+    swap_step_schedules(est, ctx, last_end::Integer, pws)
+    swap_step_schedules(est::ScheduledOnlineEstimator, ctx::TimeDependentContext, last_end::Integer, pws)
+
+Puts the entries of a fold in place of the Step Schedules, before the fold steps.
+
+The generic method changes nothing. It takes every estimator with no Step Schedule, and it costs that estimator nothing.
+
+A state describes the rows that its own estimator folded. When a schedule swaps the estimator, the state of the old one says nothing about the new one. The new one starts cold and folds every row that the fold trains on. The fold then has the state of an online run of the new entry alone, and the weights of the batch fit. The refit is exact, and no other form is built. A buffer under `Online(pe; max_history)` keeps the last rows of that range, as it does in a run with one prior.
+
+The refit covers the whole estimator and not the one slot. The Fold Context of the optimiser and the prior of its weight finaliser take their cap and their columns from the prior in `pe`. In a [`Blend`](@ref) the swap of one member fits every member again.
+
+A swap also starts the fold memory of [`carry_fold_state`](@ref) cold.
+
+# Algorithm
+
+ 1. Resolve each Step Schedule of `est.est` at the fold of `ctx`, with [`resolve_step_schedules`](@ref), giving `step` and `entries`. Each schedule is called once in a fold.
+ 2. When `entries === est.entries`, return `est` and `last_end` unchanged.
+ 3. Refuse a `step` that is not configuration alone with [`assert_online_entry`](@ref), and a head whose fee has no source with [`assert_online_fee_source`](@ref). The entries of a function schedule meet these checks here for the first time.
+ 4. Resolve the [`Online`](@ref) wrappers of `step`, those of its entries among them, with [`update_online_estimator`](@ref).
+ 5. Return the carrier around the cold `step`, and the row before the first training row. The step of the fold then folds every row up to the end of the training window.
+
+# Arguments
+
+  - `est`: The threaded estimator.
+  - `ctx`: The context of the fold, or `nothing` when `est` holds no schedule.
+  - `last_end`: The last row that `est` has folded.
+  - `pws`: The Previous-Weights Source of the scheme, or `nothing`.
+
+# Validation
+
+  - Everything that [`resolve_step_schedules`](@ref), [`assert_online_entry`](@ref) and [`assert_online_fee_source`](@ref) refuse.
+
+# Returns
+
+  - `est`: The estimator that the fold steps.
+  - `last_end::Integer`: The last row that it has folded.
+
+# Related
+
+  - [`thread_online_folds!`](@ref)
+  - [`ScheduledOnlineEstimator`](@ref)
+  - [`TimeDependentContext`](@ref)
+"""
+function swap_step_schedules(est, ::Option{<:TimeDependentContext}, last_end::Integer,
+                             ::Any)
+    return est, last_end
+end
+function swap_step_schedules(est::ScheduledOnlineEstimator, ctx::TimeDependentContext,
+                             last_end::Integer, pws)
+    step, entries = resolve_step_schedules(td -> time_dependent_value(td, ctx), est.est)
+    if entries === est.entries
+        return est, last_end
+    end
+    assert_online_entry(step)
+    assert_online_fee_source(step, pws)
+    est = rebuild_struct(est, (; entries = entries, step = update_online_estimator(step)))
+    return est, first(ctx.train_idx[1]) - 1
+end
+"""
+    stepped_estimator(est)
+    stepped_estimator(est::ScheduledOnlineEstimator)
+
+Returns the estimator that holds the state of a fold, which the fold fits.
+
+It is `est` itself, except for a [`ScheduledOnlineEstimator`](@ref), whose `step` holds the state.
+
+# Related
+
+  - [`thread_online_folds!`](@ref)
+  - [`ScheduledOnlineEstimator`](@ref)
+"""
+function stepped_estimator(est)
+    return est
+end
+function stepped_estimator(est::ScheduledOnlineEstimator)
+    return est.step
+end
+function online_step_fold(est::ScheduledOnlineEstimator,
+                          ctx::Option{<:TimeDependentContext}, rd::Prices_RR)
+    return rebuild_struct(est, (; step = online_step_fold(est.step, ctx, rd)))
+end
+function online_step_fold(res::OptimisationResult, ::Option{<:TimeDependentContext},
+                          ::Prices_RR)
+    # A schedule of optimisers can predict from a precomputed result at a fold.
+    return res
+end
+function partial_fit!(est::ScheduledOnlineEstimator, rd::Prices_RR)
+    return online_step_fold(est, nothing, rd)
+end
+function optimise(est::ScheduledOnlineEstimator; kwargs...)
+    return optimise(est.step; kwargs...)
+end
+function carry_fold_state(est::ScheduledOnlineEstimator, pred::PredictionResult)
+    return rebuild_struct(est, (; step = carry_fold_state(est.step, pred)))
+end
+"""
     thread_online_folds!(predictions, fit_fold, est, folds, prev; rd, train_idx, test_idx, n, last_end, pws, path_id)
 
 Folds and reads out the folds `folds` of a walk-forward, and threads `est` from one fold to the next.
@@ -187,11 +427,12 @@ The online arm and the resumed arm of [`fold_loop`](@ref) share this body, so a 
 
  1. Read [`is_time_dependent`](@ref) on `est` once, giving `td_flag`.
  2. For each fold `i` in `folds`, take the last row of its training window, giving `stop`.
- 3. When `stop > last_end`, build the context of the step through [`step_context`](@ref), with the weights that [`previous_weights`](@ref) reads from `prev`, giving `ctx`. Fold the rows `(last_end + 1):stop` of `rd` into `est` through [`online_step_fold`](@ref), and set `last_end` to `stop`. Otherwise the fold gained no row, which is the case of fold 1 after the warm-up, and `est` does not change.
- 4. Call `fit_fold(i, prev, est, rd, nothing)`, which makes the per-fold copy as the batch arms make it, giving the prediction of fold `i`. Store it at `predictions[i - first(folds) + 1]`.
- 5. Write the memory of the fit into `est` through [`carry_fold_state`](@ref). An estimator with no memory of its fit does not change.
- 6. Advance `prev` past the prediction through [`advance_previous_fold`](@ref).
- 7. After the last fold, return `est`.
+ 3. Build the context of the fold through [`step_context`](@ref), with the weights that [`previous_weights`](@ref) reads from `prev`, giving `ctx`. Put the entries of the fold in place of the Step Schedules with [`swap_step_schedules`](@ref). A swap gives a cold `est`, and sets `last_end` to the row before the first training row.
+ 4. When `stop > last_end`, fold the rows `(last_end + 1):stop` of `rd` into `est` through [`online_step_fold`](@ref), and set `last_end` to `stop`. Otherwise the fold gained no row, which is the case of fold 1 after the warm-up, and `est` does not change.
+ 5. Call `fit_fold(i, prev, stepped_estimator(est), rd, nothing)`, which makes the per-fold copy as the batch arms make it, giving the prediction of fold `i`. Store it at `predictions[i - first(folds) + 1]`.
+ 6. Write the memory of the fit into `est` through [`carry_fold_state`](@ref). An estimator with no memory of its fit does not change.
+ 7. Advance `prev` past the prediction through [`advance_previous_fold`](@ref).
+ 8. After the last fold, return `est`.
 
 # Arguments
 
@@ -216,6 +457,7 @@ The online arm and the resumed arm of [`fold_loop`](@ref) share this body, so a 
 
   - [`online_folds`](@ref)
   - [`Resume`](@ref)
+  - [`swap_step_schedules`](@ref)
   - [`advance_previous_fold`](@ref)
 """
 function thread_online_folds!(predictions, fit_fold, est, folds::AbstractUnitRange, prev;
@@ -227,13 +469,14 @@ function thread_online_folds!(predictions, fit_fold, est, folds::AbstractUnitRan
     offset = first(folds) - 1
     for i in folds
         stop = last(train_idx[i])
+        ctx = step_context(td_flag, i, n, rd, train_idx, test_idx,
+                           previous_weights(pws, prev), path_id)
+        (est, last_end) = swap_step_schedules(est, ctx, last_end, pws)
         if stop > last_end
-            ctx = step_context(td_flag, i, n, rd, train_idx, test_idx,
-                               previous_weights(pws, prev), path_id)
             est = online_step_fold(est, ctx, port_opt_view(rd, (last_end + 1):stop, :))
             last_end = stop
         end
-        predictions[i - offset] = fit_fold(i, prev, est, rd, nothing)
+        predictions[i - offset] = fit_fold(i, prev, stepped_estimator(est), rd, nothing)
         est = carry_fold_state(est, predictions[i - offset])
         prev = advance_previous_fold(pws, prev, predictions[i - offset])
     end
@@ -250,12 +493,13 @@ Fold for fold, the run reaches the weights of the batch expanding walk-forward, 
 
 # Algorithm
 
- 1. Refuse, through [`assert_online_entry`](@ref), an estimator that is not the configuration alone. The check refuses a partial-fit state at entry, because the loop starts cold. It also refuses a [`TimeDependent`](@ref) schedule on a field that carries a state, because a schedule replaces the value through which the loop threads the state.
+ 1. Refuse, through [`assert_online_entry`](@ref), an estimator that is not the configuration alone. The check refuses a partial-fit state at entry, because the loop starts cold.
  2. Refuse, through [`assert_online_fee_source`](@ref), an [`OnlinePortfolioSelection`](@ref) head whose fees carry a turnover term when the scheme threads no Previous-Weights Source.
  3. Under a multiple-randomised path, take the asset view of the path through `fold_view(1)`, giving `est` and `rd`. A path is one asset subset crossed with the folds of the walk-forward, and a view slices a state by asset, so the arm threads the sliced estimator.
- 4. Resolve every [`Online`](@ref) wrapper through [`update_online_estimator`](@ref), giving `est`.
- 5. Build the context of fold 1 through [`step_context`](@ref), giving `ctx`. Fold the first training window `train_idx[1]` into `est` through [`online_step_fold`](@ref). This is the warm-up. The loop folds no more rows for fold 1, so the warm-up is the step that runs inside the schedule entries of fold 1.
- 6. Run the folds `1:n` through [`thread_online_folds!`](@ref) from `last_end = last(train_idx[1])`, giving `predictions` and the threaded `est`.
+ 4. When `est` holds a Step Schedule, put it in a [`ScheduledOnlineEstimator`](@ref) with [`step_scheduled_estimator`](@ref). Go to step 7 with `last_end` at the row before `train_idx[1]`. Fold 1 is then the first swap, and its step is the warm-up.
+ 5. Otherwise resolve every [`Online`](@ref) wrapper through [`update_online_estimator`](@ref), giving `est`.
+ 6. Build the context of fold 1 through [`step_context`](@ref), giving `ctx`. Fold the first training window `train_idx[1]` into `est` through [`online_step_fold`](@ref). This is the warm-up. The loop folds no more rows for fold 1, so the warm-up is the step that runs inside the schedule entries of fold 1.
+ 7. Run the folds `1:n` through [`thread_online_folds!`](@ref) from `last_end`, which is `last(train_idx[1])` after the warm-up of step 6, giving `predictions` and the threaded `est`.
 
 # Arguments
 
@@ -272,7 +516,7 @@ Fold for fold, the run reaches the weights of the batch expanding walk-forward, 
 
 # Validation
 
-  - Everything that [`assert_online_entry`](@ref) and [`assert_online_fee_source`](@ref) refuse.
+  - Everything that [`assert_online_entry`](@ref), [`assert_online_fee_source`](@ref) and [`swap_step_schedules`](@ref) refuse.
 
 # Returns
 
@@ -284,6 +528,7 @@ Fold for fold, the run reaches the weights of the batch expanding walk-forward, 
   - [`fold_loop`](@ref)
   - [`thread_online_folds!`](@ref)
   - [`online_step_fold`](@ref)
+  - [`step_scheduled_estimator`](@ref)
   - [`run_folds`](@ref)
   - [`parallel_folds`](@ref)
   - [`assert_online_entry`](@ref)
@@ -299,15 +544,20 @@ function online_folds(fit_fold, est, n::Integer, ::Type{ElT}, path_id = nothing;
     assert_online_entry(est)
     assert_online_fee_source(est, pws)
     (est, rd) = isnothing(fold_view) ? (est, rd) : fold_view(1)
-    est = update_online_estimator(est)
-    # The warm-up is fold 1's training window, and the loop below folds nothing more for
-    # fold 1, so the warm-up is the step that must run inside fold 1's own schedule entry.
-    ctx = step_context(is_time_dependent(est), 1, n, rd, train_idx, test_idx,
-                       previous_weights(pws, nothing), path_id)
-    est = online_step_fold(est, ctx, port_opt_view(rd, train_idx[1], :))
+    est = step_scheduled_estimator(est)
+    last_end = first(train_idx[1]) - 1
+    if !isa(est, ScheduledOnlineEstimator)
+        est = update_online_estimator(est)
+        # The warm-up is fold 1's training window, and the loop below folds nothing more for
+        # fold 1, so the warm-up is the step that must run inside fold 1's own schedule entry.
+        ctx = step_context(is_time_dependent(est), 1, n, rd, train_idx, test_idx,
+                           previous_weights(pws, nothing), path_id)
+        est = online_step_fold(est, ctx, port_opt_view(rd, train_idx[1], :))
+        last_end = last(train_idx[1])
+    end
     predictions = Vector{ElT}(undef, n)
     est = thread_online_folds!(predictions, fit_fold, est, 1:n, nothing; rd = rd,
                                train_idx = train_idx, test_idx = test_idx, n = n,
-                               last_end = last(train_idx[1]), pws = pws, path_id = path_id)
+                               last_end = last_end, pws = pws, path_id = path_id)
     return predictions, est
 end

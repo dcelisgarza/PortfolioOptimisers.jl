@@ -76,7 +76,7 @@ $(DocStringExtensions.FIELDS)
     msg
 end
 function Online(::TimeDependent, args...; kwargs...)
-    return throw(ArgumentError("est cannot be a TimeDependent: a schedule is not one estimator, so there is nothing for a buffer to belong to. The two wrappers resolve at different times and neither wraps the other — an `Online` resolves once at warm-up, because the buffer it seeds is threaded from step to step, and a schedule resolves once per fold, because its value is the fold's. They compose in the other order: an estimator an `Online` wraps may hold schedules of its own, which resolve per fold after the seeding, and one estimator may hold a wrapper in one field and a schedule in another."))
+    return throw(ArgumentError("est cannot be a TimeDependent: a schedule is not one estimator, so there is nothing for a buffer to belong to. Wrap the entries: `TimeDependent([Online(prior_1), Online(prior_2)])` declares one buffer for each entry, and the online arm of the fold loop seeds it when the schedule selects the entry. An estimator that an `Online` wraps may also hold schedules of its own, which resolve at each fold after the seeding."))
 end
 """
     const TD_OptE_Opt = Union{TimeDependent{<:AbstractVector{<:OptE_Opt}},
@@ -418,6 +418,8 @@ function port_opt_view(td::TimeDependent, i, args...)
     v = td.val
     if isa(v, AbstractVector)
         v = [port_opt_view(x, i, args...) for x in v]
+    elseif isa(v, Base.Returns)
+        v = Returns(port_opt_view(v.value, i, args...))
     end
     return TimeDependent(v, td.bind; default = port_opt_view(td.default, i, args...))
 end
@@ -426,11 +428,11 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Slices a [`TimeDependent`](@ref) schedule of scalar or array values, such as warm starts or initial weights, to the asset indices `i`.
 
-A function schedule is not sliced, because it reads the sliced universe from the field `rd` of its context.
+A function schedule is not sliced, because it reads the sliced universe from the field `rd` of its context. The constant function `Returns(x)` reads no context, so its value `x` is sliced.
 
 # Algorithm
 
- 1. When `td.val` is a vector, slice each entry with `nothing_scalar_array_view`.
+ 1. When `td.val` is a vector, slice each entry with `nothing_scalar_array_view`. When it is a constant function `Returns(x)`, slice `x`.
  2. When `td.default` is not [`NoDefault`](@ref), slice it too.
  3. Return a new schedule with the sliced values and the same `bind`.
 
@@ -443,6 +445,8 @@ function nothing_scalar_array_view(td::TimeDependent, i)
     v = td.val
     if isa(v, AbstractVector)
         v = [nothing_scalar_array_view(x, i) for x in v]
+    elseif isa(v, Base.Returns)
+        v = Returns(nothing_scalar_array_view(v.value, i))
     end
     d = td.default
     if !isa(d, NoDefault)
