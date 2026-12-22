@@ -937,7 +937,7 @@ end
     @test PO.resolve_deferred_quantities(owa, pr, slv).owa.alpha == 0.5
 
     # The rebuild runs the inner constructor, so a joint bound that construction could not
-    # check runs again on the calibrated number. `0 < alpha_i < alpha < 1` is that bound, and
+    # check runs again on the calibrated number. `0 <= alpha_i < alpha <= 1` is that bound, and
     # a rule that returns a value at or below the stated `alpha_i` is refused at fold time
     # rather than stored.
     @test_throws DomainError PO.resolve_deferred_quantities(OrderedWeightsArrayTailGini(;

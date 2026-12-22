@@ -1,5 +1,5 @@
 ```@meta
-Description = "Conditional X at Risk, private API of PortfolioOptimisers.jl: resolve_deferred_quantities, conditional_drawdown_at_risk."
+Description = "Conditional X at Risk, private API of PortfolioOptimisers.jl: resolve_deferred_quantities, conditional_tail_loss!."
 ```
 
 # Conditional X at Risk: private API
@@ -8,5 +8,5 @@ Description = "Conditional X at Risk, private API of PortfolioOptimisers.jl: res
 resolve_deferred_quantities(x::DistributionallyRobustConditionalValueatRisk, pr::AbstractPriorResult)
 resolve_deferred_quantities(x::DistributionallyRobustConditionalValueatRiskRange, pr::AbstractPriorResult)
 resolve_deferred_quantities(x::DistributionallyRobustConditionalDrawdownatRisk, pr::AbstractPriorResult)
-conditional_drawdown_at_risk
+conditional_tail_loss!
 ```

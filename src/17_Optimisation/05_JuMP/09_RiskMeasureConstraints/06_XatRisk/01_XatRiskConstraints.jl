@@ -96,10 +96,10 @@ At `alpha = 0` no observation is exempt, so the function writes the largest loss
 # Mathematical definition
 
 The binaries exempt observations of a total weight of at most ``(\\alpha + s) W_{T}``. When this
-bound reaches ``W_{T}`` less the smallest positive weight, the bound allows every set of
-observations but the whole sample, and at ``\\alpha = 1`` it allows the whole sample too, which
-leaves the risk with no bound but `b`. From that level up, the cardinality row counts the binaries
-of the observations with positive weight:
+bound reaches ``W_{T}`` less the smallest positive weight, it allows every set of observations but
+the whole sample. At ``\\alpha = 1`` it allows the whole sample too, and only `b` bounds the risk.
+The cardinality row then counts the binaries of the observations with positive weight, in place of
+their weight:
 
 ```math
 \\begin{align}

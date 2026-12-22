@@ -1402,7 +1402,7 @@ Where:
 # Arguments
 
   - `T`: Number of observations.
-  - `alphas`: Vector of significance levels, each in ``(0, 1]``.
+  - `alphas`: Vector of significance levels, each in ``[0, 1]``.
   - `weights`: Vector of the weight of each level.
 
 # Validation
@@ -1440,7 +1440,7 @@ Compute the OWA weight vector of the tail Gini, as a weighted sum of conditional
 
 Section 2.1 of [owa3](@cite) states the tail Gini weights as this weighted sum, over a grid of levels from zero to `alpha`. The library starts the grid at `alpha_i`, which is positive by default. An `alpha_i` of zero starts it at the largest loss, with the quadrature weight zero. The quadrature weights sum to one, so the vector sums to ``-1``.
 
-At `alpha = 0` the interval has no width. The tail Gini is then the largest loss, with the weights of [`owa_wr`](@ref), and the function does not read `alpha_i`. So an `alpha` between zero and `alpha_i` raises, and `alpha = 0` does not.
+At `alpha = 0` the interval has no width. The tail Gini is then the largest loss, with the weights of [`owa_wr`](@ref), and the function does not read `alpha_i`. An `alpha` above zero and not above `alpha_i` raises, and `alpha = 0` does not.
 
 # Mathematical definition
 
@@ -1853,7 +1853,7 @@ Where:
 # Validation
 
   - `length(alphas) == length(weights_a)` and `length(betas) == length(weights_b)`, through [`owa_wcvar`](@ref). Raises a `DimensionMismatch`.
-  - Each level is in ``(0, 1]``, through [`owa_cvar`](@ref).
+  - Each level is in ``[0, 1]``, through [`owa_cvar`](@ref).
 
 # Returns
 

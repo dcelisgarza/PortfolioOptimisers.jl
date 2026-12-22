@@ -289,7 +289,7 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/04_Kurtosis.jl" = { long_sentence = 6, unknown_section = 1, words = 943 }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { long_sentence = 6, long_paragraph = 1, modal = 1, so_opener = 1, unknown_section = 1, words = 861 }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { long_sentence = 12, long_paragraph = 2, modal = 1, so_opener = 6, notjust = 1, summary_long = 1, unknown_section = 4, words = 4606 }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { long_sentence = 14, rationale = 1, summary_long = 3, unknown_section = 7, words = 3849 }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { long_sentence = 13, rationale = 1, summary_long = 3, unknown_section = 7, words = 4685 }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { long_sentence = 5, so_opener = 5, summary_long = 3, unknown_section = 4, words = 1923 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { long_sentence = 11, so_opener = 2, private_word = 1, summary_long = 3, unknown_section = 4, words = 2941 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 2, summary_long = 3, unknown_section = 4, words = 2114 }

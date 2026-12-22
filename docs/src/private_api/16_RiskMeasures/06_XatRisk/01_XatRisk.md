@@ -15,5 +15,7 @@ resolve_deferred_quantities(x::ValueatRiskRange, pr::AbstractPriorResult)
 absolute_drawdown_vec
 relative_drawdown_vec(x::VecNum)
 mip_var_bounds
+assert_quantile_level
+best_positive_weight_loss
 empirical_value_at_risk
 ```

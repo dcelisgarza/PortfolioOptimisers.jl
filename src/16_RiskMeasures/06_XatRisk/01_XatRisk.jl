@@ -870,7 +870,9 @@ $(math_dict[:negated_upper_tail])
 
 The two tails select their order statistics with the same slack ``s``. The gain tail is the ``k``-th largest return, with ``k`` the index of [`ValueatRisk`](@ref) at ``\\beta``.
 
-Let ``k_{\\alpha}`` be the index of the loss tail and ``k_{\\beta}`` the index of the gain tail, so that the range is ``x_{(T + 1 - k_{\\beta})} - x_{(k_{\\alpha})}``. The range is not negative when ``k_{\\alpha} + k_{\\beta} \\leq T + 1``. Without observation weights this holds when ``\\lfloor (\\alpha + s) T \\rfloor + \\lfloor (\\beta + s) T \\rfloor \\leq T - 1``, which is about ``\\alpha + \\beta < 1``. When the two levels overlap past that point, the loss order statistic is above the gain order statistic, and the range is zero or negative. For example, at ``T = 10`` and ``\\alpha = \\beta = 0.5`` the range is ``x_{(5)} - x_{(6)}``. At ``\\alpha = \\beta = 0`` the range is the largest return less the smallest one, and at ``\\alpha = \\beta = 1`` it is the negative of that number, not zero. The constructor does not refuse such levels, and the model and the functor report the same number.
+Let ``k_{\\alpha}`` be the index of the loss tail and ``k_{\\beta}`` the index of the gain tail, so that the range is ``x_{(T + 1 - k_{\\beta})} - x_{(k_{\\alpha})}``. The range is not negative when ``k_{\\alpha} + k_{\\beta} \\leq T + 1``. Without observation weights this holds when ``\\lfloor (\\alpha + s) T \\rfloor + \\lfloor (\\beta + s) T \\rfloor \\leq T - 1``, which is about ``\\alpha + \\beta < 1``. When the two levels overlap past that point, the loss order statistic is above the gain order statistic, and the range is zero or negative. For example, at ``T = 10`` and ``\\alpha = \\beta = 0.5`` the range is ``x_{(5)} - x_{(6)}``.
+
+At ``\\alpha = \\beta = 0`` the range is the largest return less the smallest one, and at ``\\alpha = \\beta = 1`` it is the negative of that number, not zero. The constructor does not refuse such levels, and the model and the functor report the same number.
 
 Section 7.2.3 of [cajas2025](@cite) defines the ranges of the Conditional Value-at-Risk and of other tail measures, and names [owa1](@cite) as their source. No copy of that work was found. [cajas2025](@cite) defines no range of the Value-at-Risk, so this measure is the library's analogue of that family.
 
@@ -1312,6 +1314,34 @@ function absolute_drawdown_vec(x::VecNum)
         dd[idx] = cs - peak
     end
     return dd
+end
+"""
+    best_positive_weight_loss(x::VecNum, ::Nothing) -> Number
+    best_positive_weight_loss(x::VecNum, w::VecNum) -> Number
+
+Return the smallest loss of `x` among the observations with positive weight.
+
+This is the value of an empirical quantile at significance level one, where the quantile leaves no observation in the tail but the best one. [`empirical_value_at_risk`](@ref) reads it there. The weighted method of [`ConditionalValueatRiskRange`](@ref) reads it for the gain tail at level zero, whose value is minus the smallest loss. An observation with zero weight has no probability, so it cannot be the best outcome.
+
+# Arguments
+
+  - `x`: Return or drawdown series. A loss is a negative entry. Not modified.
+  - `w`: Resolved observation weights from [`checked_observation_weights`](@ref), or `nothing`. The weights have at least one positive entry.
+
+# Returns
+
+  - `Number`: The smallest loss, `-maximum(x[t] for t with w[t] > 0)`.
+
+# Related
+
+  - [`worst_positive_weight_loss`](@ref)
+  - [`checked_observation_weights`](@ref)
+"""
+function best_positive_weight_loss(x::VecNum, ::Nothing)
+    return zero_safe_neg(maximum(x))
+end
+function best_positive_weight_loss(x::VecNum, w::VecNum)
+    return zero_safe_neg(maximum(x[t] for t in axes(x, 1) if zero(w[t]) < w[t]))
 end
 """
     empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, ::Nothing) -> Number

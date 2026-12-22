@@ -259,7 +259,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the distortion of a weighted sum of conditional values at risk.
 
-The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\\alpha`` and zero above it. The value of the sum on a segment is the sum over the levels at or above its end. At level zero the CVaR is the largest loss, so its distortion is a jump of ``-1`` at zero, and the weights of the levels zero sum into the jump `lo`.
+The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\\alpha`` and zero above it. The value of the sum on a segment is the sum over the levels at or above its end. At level zero the CVaR is the largest loss, and its distortion is a jump of ``-1`` at zero. The jump `lo` thus takes the weights of the levels that are zero.
 
 # Arguments
 

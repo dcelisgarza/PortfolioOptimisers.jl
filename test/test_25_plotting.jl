@@ -56,9 +56,10 @@ end
 
     @testset "Keyword validation" begin
         # alpha validated in plot_drawdowns, plot_histogram, plot_performance_summary
-        @test_throws DomainError plot_drawdowns(w, X; alpha = 0.0)
-        @test_throws DomainError plot_drawdowns(w, X; alpha = 1.0)
-        @test_throws DomainError plot_histogram(w, X; alpha = 0.0)
+        @test_throws DomainError plot_drawdowns(w, X; alpha = -eps())
+        @test_throws DomainError plot_drawdowns(w, X; alpha = 1 + eps())
+        @test_throws DomainError plot_histogram(w, X; alpha = -eps())
+        @test_throws DomainError plot_histogram(w, X; alpha = 1 + eps())
         @test_throws DomainError plot_performance_summary(w, X; alpha = 1.1)
         # kappa validated in plot_drawdowns, plot_histogram
         @test_throws DomainError plot_drawdowns(w, X; kappa = 0.0)
@@ -302,6 +303,13 @@ end
         @test_throws DomainError OrderedWeightsArrayTailGini(; alpha = 1e-4)
         @test tail_gini(plot_histogram(ret; alpha = 1e-4, alpha_i = 1e-6)) ≈
               -OrderedWeightsArray(; owa = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
+        # At level zero the line is the worst return, and at level one each figure draws.
+        @test tail_gini(plot_histogram(ret; alpha = 0)) ≈ minimum(ret)
+        @test isa(plot_histogram(ret; alpha = 1), Plots.Plot)
+        for alpha in (0, 1), compound in (false, true)
+            @test isa(plot_drawdowns(ret; ts = 1:T, alpha = alpha, compound = compound),
+                      Plots.Plot)
+        end
         # Each method passes the two keywords of the line, and the line reads both.
         tg = -OrderedWeightsArray(;
                                   owa = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)

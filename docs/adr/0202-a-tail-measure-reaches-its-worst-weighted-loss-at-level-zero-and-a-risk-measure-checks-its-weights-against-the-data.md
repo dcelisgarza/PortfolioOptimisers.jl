@@ -177,3 +177,37 @@ quadratic density of the Gini mean difference, and one scalar bound for each jum
 formulation gives each observation a box of its own, in place of one box for the sample, which is
 tighter. At equal weights it is the box of the sample. `SortingNetworkOrderedWeightsArray` refuses
 weights that differ (ADR 0216).
+
+## Amendment (2026-12-22) — from [#2901](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2901) and [#2903](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2903)
+
+The maintainer ruled that every tail form that has a value at a level accepts the level. Level zero
+was open on six measures alone, so `RelativisticValueatRisk`, each range measure and the
+ordered weights refused a level that `ConditionalValueatRisk` accepted. The Value-at-Risk refused both
+ends.
+
+- **Every tail measure takes `0 <= alpha <= 1`**, with two exceptions. At level zero it is the
+  largest loss among the observations of positive weight, and its JuMP model is that of
+  `set_worst_loss_constraints!`. The model has no cone and no binary there.
+- **The Value-at-Risk at level one is the best case**: the smallest loss among the observations of
+  positive weight, `best_positive_weight_loss`. It is a quantile, so it does not reach the mean
+  loss of the other measures. Its range at `alpha = beta = 1` is minus the range of the sample.
+- **At level zero the slack `s` of `MIPValueatRisk` is not read.** A slack above zero would exempt
+  an observation, and the measure would not be the largest loss.
+- **The distributionally robust measures keep `0 < alpha <= 1`**, through
+  `assert_half_open_unit_interval`. Their programme divides by `alpha`, and no form at the limit is
+  derived.
+- **`DistributionValueatRisk` keeps `0 < alpha < 1`.** The quantile of a law on the whole line is
+  infinite at both ends. `assert_quantile_level` picks the check by the formulation, so a
+  formulation of a user keeps the open interval until it adds a method.
+- **The tail Gini takes `0 <= alpha_i < alpha <= 1`, or `alpha = 0`.** It does not read `alpha_i` at
+  `alpha = 0`, because the tail then holds one loss and has no inner level. The default `alpha_i`
+  is above zero, so a rule that compares the two there would refuse `OWA_TG(; alpha = 0)`.
+
+Two defects reached levels below one, when `alpha + s` leaves no observation but the best one. The
+weighted quantile clamped its index to the last sorted observation, also when that observation had
+weight zero. The mixed-integer programme let each binary switch on, so only its big-M bounded the
+risk. The kernel now returns `best_positive_weight_loss` past the last observation. The cardinality
+row of the programme counts the binaries of the observations of positive weight, and one of them
+stays off. The count row starts where `(alpha + s) W` reaches the total weight `W` less the smallest
+positive weight. A row that starts at `alpha + s >= 1` alone was rejected: just below one, the
+integrality tolerance of a solver can still switch each binary on.
