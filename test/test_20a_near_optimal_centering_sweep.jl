@@ -76,7 +76,9 @@ end
     res = optimise(NearOptimalCentering(; opt = opt))
     @test nocs_ok(res)
     # The default objective is MinimumRisk, so w_opt is w_min, and m = T / N = 60.
-    @test isapprox(res.w, nocs_oracle(w_min, w_min, w_max); atol = 1e-6)
+    # The centre is the flat maximum of a barrier sum, so a gap of 1e-11 bounds the weights to
+    # about its square root, 3e-6. A machine can then differ from the oracle by 1.4e-6.
+    @test isapprox(res.w, nocs_oracle(w_min, w_min, w_max); atol = 5e-6)
     # The user's objective sets w_opt, and `bins` sets m.
     w_tan = optimise(MeanRisk(; obj = MaximumRatio(), opt = opt)).w
     res_r = optimise(NearOptimalCentering(; opt = opt, obj = MaximumRatio()))
