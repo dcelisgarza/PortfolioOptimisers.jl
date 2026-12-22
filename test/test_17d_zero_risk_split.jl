@@ -17,6 +17,9 @@
     two = ClustersEstimator(; onc = OptimalNumberClusters(; alg = 2))
     scas = (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser(),
             LogSumExpScalariser(; gamma = 50.0))
+    # The largest measured distance to an exact limit is 1.4e-17. A weight is at most one and
+    # takes about ten roundings, so 1e-14 leaves room for another machine.
+    tol = 1e-14
     solved(res) = isa(res.retcode, OptimisationSuccess)
     schur(; kwargs...) = SchurComplementHierarchicalRiskParity(; ser = fixed,
                                                                params = SchurComplementParameters(;
@@ -55,7 +58,7 @@
                        ([2, 7], [0, 0.5, 0, 0, 0, 0, 0.5, 0]), (1:8, fill(0.125, 8)))
             res = hrp(z)
             @test solved(res)
-            @test res.w ≈ w atol = 1e-15
+            @test res.w ≈ w atol = tol
         end
         # The weight bounds clamp the split factor of one half.
         res = hrp(1:8;
@@ -63,7 +66,7 @@
                                               wb = WeightBounds(; lb = zeros(8),
                                                                 ub = [0.05; ones(7)])))
         @test solved(res)
-        @test res.w ≈ [0.05; 0.2; fill(0.125, 6)] atol = 1e-15
+        @test res.w ≈ [0.05; 0.2; fill(0.125, 6)] atol = tol
         # The type of the returns stays.
         r32 = optimise(HierarchicalRiskParity(; ser = fixed), constant([3, 6], Float32.(X)))
         @test solved(r32)
@@ -78,7 +81,7 @@
             res = optimise(HierarchicalEqualRiskContribution(; ri = lpm, cle = clr),
                            never(z))
             @test solved(res)
-            @test res.w ≈ w atol = 1e-15
+            @test res.w ≈ w atol = tol
         end
     end
 
@@ -130,7 +133,7 @@
 
             res = optimise(schur(; alg = alg, gamma = gamma, flag = flag, r = r), rdc)
             @test solved(res)
-            @test res.w ≈ [0, 0, 0.5, 0, 0, 0.5, 0, 0] atol = 1e-15
+            @test res.w ≈ [0, 0, 0.5, 0, 0, 0.5, 0, 0] atol = tol
         end
         # Upper bounds that the constant assets cannot fill give weight to the others.
         prc = prior(EmpiricalPrior(), rdc)
