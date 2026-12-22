@@ -828,26 +828,6 @@ function calibration_slots(r::OrderedWeightsArrayRange)
     return merge(isa(r.owa_lo, OWA_CalOccupant) ? (; owa_lo = r.owa_lo) : (;),
                  isa(r.owa_hi, OWA_CalOccupant) ? (; owa_hi = r.owa_hi) : (;))
 end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Resolve the weight builder inside the reversal that [`OrderedWeightsArrayRange`](@ref) wraps its `owa_hi` in.
-
-The Range constructor stores `owa_hi` as `reverse ∘ owa_lo` when the caller gives no `owa_hi`, and a caller who gives a reversed builder gives `reverse ∘ f`. So the `owa_hi` slot holds a composition, and the builder that holds a rule is the inner function of that composition. Without this method the recursion stops at the composition, and a rule in the gain-tail builder does not resolve, while the same rule in `owa_lo` does.
-
-The composition is rebuilt around the resolved half, so the reversal survives. The bound names `reverse` and an [`AbstractOrderedWeightsArrayFunction`](@ref), so no other composition reaches it.
-
-# Related
-
-  - [`OrderedWeightsArrayRange`](@ref)
-  - [`resolve_deferred_quantities`](@ref)
-  - [`calibration_slots`](@ref)
-"""
-function resolve_deferred_quantities(x::ComposedFunction{typeof(reverse),
-                                                         <:AbstractOrderedWeightsArrayFunction},
-                                     pr::AbstractPriorResult, slv = nothing)
-    return resolve_owa_builder(x, pr, pr.w, slv)
-end
 # A builder has no observation weights of its own, so the measure hands it those that it reads.
 # A Calibration Rule in the builder then counts its scenarios under them, as the rule of a
 # measure that holds its own level does (#2875).
@@ -865,7 +845,7 @@ end
 
 Resolve the calibration slots of the weight builder `owa` against the prior result `pr` and the observation weights `w` of the measure that holds it.
 
-The method of [`OWA_RevFunc`](@ref) resolves the builder inside the reversal. A weight vector, a plain function and a builder that holds numbers come back unchanged.
+The method of [`OWA_RevFunc`](@ref) resolves the builder inside the reversal, because the constructor of [`OrderedWeightsArrayRange`](@ref) stores `owa_hi` as `reverse ∘ owa_lo` when the caller gives none. A weight vector, a plain function and a builder that holds numbers come back unchanged.
 
 # Arguments
 
