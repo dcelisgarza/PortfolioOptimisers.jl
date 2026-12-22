@@ -505,11 +505,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     even_moment = state_set!(model, prefix, :even_moment_, i,
                              JuMP.@expression(model, net_X .- tgt))
     # Each name is assigned once, because the closure below captures it.
-    Td, wi = if isnothing(ow)
-        T - r.alg.ddof, nothing
-    else
-        (T - r.alg.ddof) / T * sum(ow), view(ow, rows)
-    end
+    Td = even_moment_divisor(ow, T, r.alg.ddof)
+    wi = isnothing(ow) ? nothing : view(ow, rows)
     ub = r.settings.ub
     level, exact = risk_bound_level(ub)
     # A level of zero gives the model of the bound no unit.
@@ -637,7 +634,7 @@ Where:
   - ``\\boldsymbol{u}``: `N × 1` auxiliary variable vector, with one entry for each observation in ``\\mathcal{I}``.
   - ``\\boldsymbol{s}``: `N × 1` auxiliary variable vector, with one entry for each observation in ``\\mathcal{I}``.
   - $(math_dict[:I_pos_obs])
-  - ``T_d = T - \\mathrm{ddof}``: Effective sample size.
+  - ``T_d``: Effective sample size, from [`even_moment_divisor`](@ref). Without observation weights it is ``T - \\mathrm{ddof}``.
   - $(math_dict[:T])
   - ``k``: Budget-scaling / homogenisation variable, the `k` argument. The objective reads ``1`` in its place under a unit budget, [`effective_k`](@ref), so the model minimises the moment of the unscaled weights. The target ``\\mu`` always scales with the variable.
   - ``p``: Order parameter; the moment order is ``2p``.

@@ -563,7 +563,7 @@ The docstring of each rule states its step. [`online_update!`](@ref) reduces the
 function forecast_step(alg::ForecastReversion, w::AbstractVector, ::AbstractVector,
                        xhat::AbstractVector, imsk::Option{BitVector}, x::AbstractVector,
                        rows, step::Option{<:ProjectionStep})
-    dev = xhat .- Statistics.mean(xhat)
+    dev = xhat .- sample_mean(xhat)
     denom = sum(abs2, dev)
     lam = if iszero(denom)
         zero(denom)
@@ -963,7 +963,7 @@ function ForecastTracking(;
 end
 function forecast_step(alg::ForecastTracking, w::AbstractVector, ::AbstractVector,
                        xhat::AbstractVector, ::Any, ::AbstractVector, ::Any, ::Any)
-    dev = xhat .- Statistics.mean(xhat)
+    dev = xhat .- sample_mean(xhat)
     nrm = LinearAlgebra.norm(dev)
     return iszero(nrm) ? w : w .+ alg.eps .* dev ./ nrm
 end
@@ -1243,7 +1243,7 @@ function KernelTrendTracking(;
 end
 function forecast_step(alg::KernelTrendTracking, w::AbstractVector, ::AbstractVector,
                        xhat::AbstractVector, ::Any, ::AbstractVector, ::Any, ::Any)
-    dev = xhat .- Statistics.mean(xhat)
+    dev = xhat .- sample_mean(xhat)
     if all(iszero, dev)
         return w
     end
@@ -1448,7 +1448,7 @@ function forecast_step(alg::TransactionCostOptimisation, ::AbstractVector,
                        what::AbstractVector, xhat::AbstractVector, ::Any, ::AbstractVector,
                        ::Any, ::Any)
     g = xhat ./ LinearAlgebra.dot(what, xhat)
-    v = alg.eta .* (g .- Statistics.mean(g))
+    v = alg.eta .* (g .- sample_mean(g))
     lam = 10 * alg.eta * alg.gamma
     return what .+ sign.(v) .* max.(abs.(v) .- lam, zero(lam))
 end

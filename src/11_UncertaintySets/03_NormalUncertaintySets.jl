@@ -705,21 +705,18 @@ The mean of a ``\\mathrm{Wishart}(T, \\mathbf{\\Sigma}_{\\boldsymbol{\\mu}})`` d
 
 !!! warning
 
-    The projections of step 5 do not keep the order of the two bounds, and they do not keep the point estimate in the box. [`NormalUncertaintySet`](@ref) states the failure that follows, and why `pdm = nothing` is the repair.
+    The projections of the two bounds do not keep the order of the two bounds. They also do not keep the point estimate in the box. [`NormalUncertaintySet`](@ref) states the failure that follows, and why `pdm = nothing` is the repair.
 
 # Algorithm
 
  1. Read the point estimate `sigma = pr.sigma`, the centre of the bounds.
- 2. Resolve the random number generator from `ue.rng` and `ue.seed` with [`resolve_rng`](@ref).
- 3. Draw `ue.n_sim` matrices `sigmas` from `Distributions.Wishart(T, sigma_mu)`.
- 4. Take the element-wise `q` and `1 - q` quantiles of `sigmas` with [`box_quantile_bounds`](@ref) to get `sigma_l` and `sigma_u`.
- 5. Repair `sigma_l` and `sigma_u` in place with `posdef!`. The quantiles are entry by entry, so neither bound is a Wishart draw, and neither bound is always positive definite. `posdef!` does not change a bound that is already positive definite.
- 6. Return a [`BoxUncertaintySet`](@ref) that holds `sigma_l`, `sigma_u` and `sigma`.
+ 2. Compute the bounds `sigma_l` and `sigma_u` with [`sigma_normal_box_bounds`](@ref), which draws the matrices, takes their quantiles and repairs them.
+ 3. Return a [`BoxUncertaintySet`](@ref) that holds `sigma_l`, `sigma_u` and `sigma`.
 
 # Arguments
 
   - `ue`: Normal uncertainty set estimator.
-  - `pr`: Prior Result. The function reads the point estimate `pr.sigma` and the asset count `size(pr.X, 2)`.
+  - `pr`: Prior Result. The function reads the point estimate `pr.sigma`.
   - `T`: Scaling parameter from [`choose_scaling_parameter`](@ref), the degrees of freedom of the Wishart law.
   - `sigma_mu`: Mean asymptotic covariance from [`mu_asymptotic_cov`](@ref), the scale of the Wishart law.
   - `q`: Half significance level.
@@ -734,18 +731,68 @@ The mean of a ``\\mathrm{Wishart}(T, \\mathbf{\\Sigma}_{\\boldsymbol{\\mu}})`` d
   - [`BoxUncertaintySet`](@ref)
   - [`normal_box_preamble`](@ref)
   - [`mu_normal_box_set`](@ref)
-  - [`box_quantile_bounds`](@ref)
+  - [`sigma_normal_box_bounds`](@ref)
 """
 function sigma_normal_box_set(ue::NormalUncertaintySet, pr::AbstractPriorResult, T::Number,
                               sigma_mu::MatNum, q::Number)
     sigma = pr.sigma
+    sigma_l, sigma_u = sigma_normal_box_bounds(ue, eltype(sigma), T, sigma_mu, q)
+    return BoxUncertaintySet(; lb = sigma_l, ub = sigma_u, val = sigma)
+end
+"""
+    sigma_normal_box_bounds(ue::NormalUncertaintySet, ::Type{TE}, T::Number, sigma_mu::MatNum,
+                            q::Number) where {TE} -> Tuple{Matrix{TE}, Matrix{TE}}
+
+Computes the two bounds of the covariance box of a [`NormalUncertaintySet`](@ref).
+
+A constant asset has a variance of exactly zero. The Wishart law of the other assets does not contain it, and its covariances are zero in each draw. The two bounds are then zero on its row and its column.
+
+# Algorithm
+
+ 1. When `sigma_mu` has a zero variance, run the steps below on the block of [`positive_variance_mask`](@ref). Write the two results into matrices of zeros, and return them.
+ 2. Resolve the random number generator from `ue.rng` and `ue.seed` with [`resolve_rng`](@ref).
+ 3. Draw `ue.n_sim` matrices `sigmas` from `Distributions.Wishart(T, sigma_mu)`.
+ 4. Take the element-wise `q` and `1 - q` quantiles of `sigmas` with [`box_quantile_bounds`](@ref) to get `sigma_l` and `sigma_u`.
+ 5. Repair `sigma_l` and `sigma_u` in place with `posdef!`. The quantiles are entry by entry, so neither bound is a Wishart draw, and neither bound is always positive definite. `posdef!` does not change a bound that is already positive definite.
+
+# Arguments
+
+  - `ue`: Normal uncertainty set estimator.
+  - `TE`: Element type of the bounds.
+  - `T`: Degrees of freedom of the Wishart law.
+  - `sigma_mu`: Scale of the Wishart law, `N × N`.
+  - `q`: Half significance level.
+
+# Returns
+
+  - `sigma_l::Matrix{TE}`: Lower bound of each entry of the covariance matrix.
+  - `sigma_u::Matrix{TE}`: Upper bound of each entry of the covariance matrix.
+
+# Related
+
+  - [`sigma_normal_box_set`](@ref)
+  - [`box_quantile_bounds`](@ref)
+  - [`positive_variance_mask`](@ref)
+"""
+function sigma_normal_box_bounds(ue::NormalUncertaintySet, ::Type{TE}, T::Number,
+                                 sigma_mu::MatNum, q::Number) where {TE}
+    N = size(sigma_mu, 1)
+    p = positive_variance_mask(sigma_mu)
+    if !isnothing(p)
+        sigma_l, sigma_u = zeros(TE, N, N), zeros(TE, N, N)
+        if any(p)
+            sigma_l[p, p], sigma_u[p, p] = sigma_normal_box_bounds(ue, TE, T,
+                                                                   sigma_mu[p, p], q)
+        end
+        return sigma_l, sigma_u
+    end
     rng = resolve_rng(ue.rng, ue.seed)
     sigmas = rand(rng, Distributions.Wishart(T, sigma_mu), ue.n_sim)
-    sigma_l, sigma_u = box_quantile_bounds(eltype(sigma), (i, j) -> getindex.(sigmas, i, j),
-                                           size(pr.X, 2), q, ue.kwargs)
+    sigma_l, sigma_u = box_quantile_bounds(TE, (i, j) -> getindex.(sigmas, i, j), N, q,
+                                           ue.kwargs)
     posdef!(ue.pdm, sigma_l)
     posdef!(ue.pdm, sigma_u)
-    return BoxUncertaintySet(; lb = sigma_l, ub = sigma_u, val = sigma)
+    return sigma_l, sigma_u
 end
 """
     normal_box_preamble(ue::NormalUncertaintySet, pr::AbstractPriorResult, k::Integer)
@@ -795,8 +842,9 @@ Each row of the sample is an estimation error, a draw minus `mu`. The draws come
 
 # Algorithm
 
- 1. Draw `ue.n_sim` vectors from `Distributions.MvNormal(mu, sigma_mu)`. The result has one column for each draw.
- 2. Subtract `mu` from each column. Transpose the result, so that each row holds one estimation error.
+ 1. When `sigma_mu` has a zero variance, as of a constant asset, draw the errors of the block of [`positive_variance_mask`](@ref) with the steps below. The error of a zero variance is zero in each draw.
+ 2. Draw `ue.n_sim` vectors from `Distributions.MvNormal(mu, sigma_mu)`. The result has one column for each draw.
+ 3. Subtract `mu` from each column. Transpose the result, so that each row holds one estimation error.
 
 # Arguments
 
@@ -819,6 +867,14 @@ Each row of the sample is an estimation error, a draw minus `mu`. The draws come
 """
 function normal_mu_error_sample(ue::NormalUncertaintySet, rng::Random.AbstractRNG,
                                 mu::VecNum, sigma_mu::MatNum)
+    p = positive_variance_mask(sigma_mu)
+    if !isnothing(p)
+        X_mu = zeros(eltype(sigma_mu), length(p), ue.n_sim)
+        if any(p)
+            X_mu[p, :] = transpose(normal_mu_error_sample(ue, rng, mu[p], sigma_mu[p, p]))
+        end
+        return transpose(X_mu)
+    end
     X_mu = rand(rng, Distributions.MvNormal(mu, sigma_mu), ue.n_sim)
     # In place: the estimation errors reuse the memory of the draws.
     X_mu .-= mu
@@ -834,9 +890,10 @@ Each row of the sample is an estimation error, a draw minus `sigma`. The varianc
 
 # Algorithm
 
- 1. Draw `ue.n_sim` matrices from `Distributions.Wishart(T, sigma_mu)`, one at a time into one buffer.
- 2. Subtract `sigma` from each draw into an `N` by `N` by `ue.n_sim` array. The function holds only this array and the buffer, and not all the draws.
- 3. Reshape the array to `N^2` rows, with one column for each draw. Transpose it, so that each row holds one vectorised estimation error.
+ 1. When `sigma_mu` has a zero variance, as of a constant asset, draw the errors of the block of [`positive_variance_mask`](@ref) with the steps below. The error of each entry on the row or the column of a zero variance is zero in each draw.
+ 2. Draw `ue.n_sim` matrices from `Distributions.Wishart(T, sigma_mu)`, one at a time into one buffer.
+ 3. Subtract `sigma` from each draw into an `N` by `N` by `ue.n_sim` array. The function holds only this array and the buffer, and not all the draws.
+ 4. Reshape the array to `N^2` rows, with one column for each draw. Transpose it, so that each row holds one vectorised estimation error.
 
 # Arguments
 
@@ -861,6 +918,16 @@ Each row of the sample is an estimation error, a draw minus `sigma`. The varianc
 """
 function normal_sigma_error_sample(ue::NormalUncertaintySet, rng::Random.AbstractRNG,
                                    sigma::MatNum, sigma_mu::MatNum, T::Number, N::Integer)
+    p = positive_variance_mask(sigma_mu)
+    if !isnothing(p)
+        X_sigma = zeros(eltype(sigma), N, N, ue.n_sim)
+        if any(p)
+            n = count(p)
+            Xp = normal_sigma_error_sample(ue, rng, sigma[p, p], sigma_mu[p, p], T, n)
+            X_sigma[p, p, :] = reshape(transpose(Xp), n, n, :)
+        end
+        return transpose(reshape(X_sigma, N^2, :))
+    end
     W = Distributions.Wishart(T, sigma_mu)
     X_sigma = Array{eltype(sigma)}(undef, N, N, ue.n_sim)
     # One draw at a time into one buffer. `rand(rng, W, n)` fills its `n` matrices in this

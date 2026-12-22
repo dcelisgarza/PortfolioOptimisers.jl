@@ -203,12 +203,13 @@ The matrix method, this one:
 The vector method, the `Nothing` method of the vector arm:
 
  1. Refuse a gapped series with [`assert_finite_sample`](@ref). Get the observation weights `w` from `ve.w` and `X`.
- 2. When `w` is `nothing`, call `f(X; corrected = ve.corrected, mean = mean)`.
- 3. Otherwise compute `Statistics.var(X, w; mean = mean)` with the divisor of [`weighted_moment`](@ref), which returns `NaN` when the divisor of `w` is not positive. Then change the variance to the result of `f` with [`coverage_moment_map`](@ref).
+ 2. Take `mean` as the centre `mu`, or the mean of [`sample_mean`](@ref) when `mean` is `nothing`.
+ 3. When `w` is `nothing`, call `f(X; corrected = ve.corrected, mean = mu)`.
+ 4. Otherwise compute `Statistics.var(X, w; mean = mu)` with the divisor of [`weighted_moment`](@ref), which returns `NaN` when the divisor of `w` is not positive. Then change the variance to the result of `f` with [`coverage_moment_map`](@ref).
 
 A corrected fit on one observation of positive weight has a divisor of zero. Its result is then `NaN`, as the unweighted fit on one observation is, and not the `Inf` that the rounding of the weighted mean gives. The guard reads the variance before the square root, because a divisor below zero gives a variance below zero. `StatsBase` takes the weighted standard deviation as the square root of the weighted variance, so a valid result does not change.
 
-The two methods get one centre by two routes. The matrix method gets a centre before it calls `f`. [`weighted_centre`](@ref) takes that centre from `me` after [`factory`](@ref) writes `ve.w` into `me`. The vector method passes `mean` to `f` without change, so a `mean` of `nothing` lets `f` centre on the weighted mean of `X`.
+The two methods get one centre by two routes. The matrix method gets a centre before it calls `f`. [`weighted_centre`](@ref) takes that centre from `me` after [`factory`](@ref) writes `ve.w` into `me`. The vector method takes the weighted mean of `X` itself. The two means are exact on a constant, so its variance is zero.
 
 One `SimpleVariance` gives the same number for a one-column matrix and for the matching vector. `ve.w` replaces the weights that `me` holds, as [`factory`](@ref) does on all other paths. Pass `mean` for any other centre.
 
@@ -321,11 +322,12 @@ function coverage_variance(f::F, ve::SimpleVariance, ::Nothing, X::VecNum;
                            mean = nothing) where {F}
     assert_finite_sample(X)
     w = fit_observation_weights(ve.w, X)
+    mu = isnothing(mean) ? sample_mean(X, w) : mean
     return if isnothing(w)
-        f(X; corrected = ve.corrected, mean = mean)
+        f(X; corrected = ve.corrected, mean = mu)
     else
         coverage_moment_map(f, weighted_moment(w, ve.corrected) do c
-                                return Statistics.var(X, w; corrected = c, mean = mean)
+                                return Statistics.var(X, w; corrected = c, mean = mu)
                             end)
     end
 end
@@ -350,7 +352,7 @@ function coverage_variance(f::F, ve::SimpleVariance, cvg::CoveragePolicy, X::Vec
               !admits(cvg.alg, length(Xf) / max(length(X), 1), true, 0, cvg.min_coverage)
         Tf(NaN)
     else
-        f(Xf; corrected = ve.corrected, mean = nothing)
+        f(Xf; corrected = ve.corrected, mean = sample_mean(Xf))
     end
 end
 """

@@ -735,7 +735,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> NumericPanelInput(; name = \"mcap\", vals = [1.0 2.0; 3.0 4.0])
+julia> NumericPanelInput(; name = "mcap", vals = [1.0 2.0; 3.0 4.0])
 NumericPanelInput
   name ┼ String: "mcap"
   vals ┼ 2×2 Matrix{Float64}
@@ -805,7 +805,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> CategoricalPanelInput(; name = \"sector\", vals = [\"T\" \"E\"; \"T\" \"E\"])
+julia> CategoricalPanelInput(; name = "sector", vals = ["T" "E"; "T" "E"])
 CategoricalPanelInput
     name ┼ String: "sector"
     vals ┼ 2×2 Matrix{String}
@@ -892,7 +892,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> TensorPanelInput(; name = \"beta\", vals = ones(2, 1, 2), axis = \"factor\", labels = [\"size\"])
+julia> TensorPanelInput(; name = "beta", vals = ones(2, 1, 2), axis = "factor", labels = ["size"])
 TensorPanelInput
     name ┼ String: "beta"
     vals ┼ Array{Float64, 3}: [1.0; 1.0;;; 1.0; 1.0]
@@ -1606,8 +1606,8 @@ A set of static inputs with no mask builds a static panel. A static input that m
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"mcap\", vals = [1.0, 2.0, 3.0]),
-                          CategoricalPanelInput(; name = \"sector\", vals = [\"Fin\", \"Tech\", \"Fin\"])]);
+julia> pnl = asset_panel([NumericPanelInput(; name = "mcap", vals = [1.0, 2.0, 3.0]),
+                          CategoricalPanelInput(; name = "sector", vals = ["Fin", "Tech", "Fin"])]);
 
 julia> panel_feature_matrix(pnl)[1]
 3-element Vector{String}:

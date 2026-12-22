@@ -2871,3 +2871,39 @@ An observation on the hyperplanes of the fit has a finite squared distance, and 
 - **The outlier flags and the distances** move for an observation near the hyperplanes and not on them. With 2000 observations of `Float32`, of which 1500 lie on a hyperplane, the fit read about 80 of the other 500 as on it. They are outliers now. With 2000 observations of `Float64`, only an observation less than about 2e-5 standard deviations from the hyperplanes moves.
 - **The raw and the reweighted covariance** move with them, because both read which observations are on the hyperplanes.
 - **`Float32` values in a `Float64` array** have a larger rounding than their type states. A few observations on the hyperplanes can then read as outliers. Compute the returns in `Float64` from the start.
+
+## From v0.68.1 to v0.68.2
+
+### [The variance of a constant asset is exactly zero](@id migration-next-constant-column-mean)
+
+The mean of a constant is that constant, but the sum of the observations divided by their count can miss it in the last digit. Before, a constant asset, such as cash at a return of `0.03`, then had a variance of about `1e-35` and not zero, and a covariance of the same order with each asset. An estimator that divides by the variance, or that solves with the covariance matrix, read that noise as risk. Now the mean is the constant, and the variance and the covariances are exactly zero. This holds with observation weights, for a column with gaps, and for an incremental fit. A column that is not constant keeps its mean and its covariances bit for bit.
+
+**These estimates now take the limit of a zero variance.** Before, they returned a value near it or raised a `SingularException`, by the rounding of the sample.
+
+- `BayesStein`, `BodnarOkhrinParolya`, and the `VolatilityWeighted` target. The constant assets hold all of the weight of the target, in equal shares.
+- The box and the sampled radius of a `NormalUncertaintySet`. The bounds of a constant asset are zero in the covariance, and it adds nothing to the radius.
+- `BayesianBlackLittermanPrior` with a constant factor. The factor keeps its mean, and the views update the other factors.
+- `LoGo`. The graph holds the other assets alone, and the row of the constant asset is zero.
+- `RadialTailDecay`. The distances are over the other assets. A drawdown series of zeros, which raised a `SingularFitError`, is left out too.
+- `GeodesicShrinkageCovariance` at an intensity below one, and at an intensity of one with a `DiagonalTarget` or a `ConstantCorrelationTarget`. The row of the constant asset is exactly zero, and `cor` gives it a `NaN` row, as the other estimators do. Before, its correlations were rounding noise of any size, such as `-0.86`, at every constant and at zero too. A clustering that reads this estimator now leaves the constant asset out.
+
+**These calls now raise on a constant asset, where they returned a value from noise before.** An asset at a constant return of exactly zero already raised.
+
+- A view of a Black-Litterman prior that reads constant assets or constant factors alone, such as `"cash == 0.001"`. The update raises a `SingularException`. Remove the view, because the return of a constant asset is known. A view that also reads another asset gives the same result as before.
+- `LoGo` with fewer than nine assets that are not constant raises a `DimensionMismatch`.
+- `DualNormRadius` over a universe where every asset is constant. The radius is exactly zero, and the slot that takes it raises a `DomainError`, because a radius must be positive. State a number for the radius there. The sampled radius of an ellipsoidal `NormalUncertaintySet` raises the same error there.
+
+**These numbers move on a constant series.** A standardised third moment is `NaN`, where it was a value such as `-0.99`. `StandardisedValue` divides by `sqrt(eps())`, where it divided by the noise. `HacineGharbiRavier` gives one bin to a pair with a constant. `CorrelationMatch` reads a correlation of zero for a constant window. A factor attribution gives a constant factor a volatility of zero and a correlation of `NaN`.
+
+## From v0.68.2 to v0.68.3
+
+### [The scale of a test portfolio in the covariance forecast evaluation](@id migration-next-forecast-gross-exposure)
+
+`covariance_forecast_evaluation`, `covariance_forecast_step` and `covariance_forecast_portfolio` divide each test portfolio `w` by its gross exposure over the active assets, `sum(abs, w)`. Before, they divided it by its net exposure, `sum(w)`.
+
+- **A long-only portfolio and the default inverse volatility portfolio** keep their values.
+- **A long-short portfolio with a positive net exposure** keeps its standardised return. Its portfolio QLIKE moves by `2 * log(net / gross)`. For example, the portfolio `[1.3, -0.3]` moves by `2 * log(1 / 1.6)`, which is `-0.94`. A comparison of two forecasts on one portfolio does not change, because the two losses move by the same number at each step at which the two forecasts have the same active assets. Do not compare the level with one that an earlier version gave.
+- **A net short portfolio** has a standardised return with the sign of the portfolio. Before, the sign was the opposite.
+- **A dollar-neutral portfolio** has finite values. Before, they were `NaN`, or a loss that a rounding error moved by about 74.
+
+A portfolio that holds no active asset at a step has `NaN` for its two values of the step, as before.

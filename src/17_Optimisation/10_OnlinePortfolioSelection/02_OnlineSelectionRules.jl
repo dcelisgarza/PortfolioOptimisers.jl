@@ -1293,7 +1293,7 @@ function online_update!(alg::PassiveAggressiveMeanReversion,
     imsk = relative_mask(x)
     wr, xr = investable_start(rule_iterate(st, w), imsk, step),
              investable_weights_view(imsk, x)
-    dev = xr .- Statistics.mean(xr)
+    dev = xr .- sample_mean(xr)
     denom = sum(abs2, dev)
     loss = max(zero(eltype(w)), LinearAlgebra.dot(wr, xr) - alg.eps)
     tau = iszero(denom) ? zero(loss) : passive_aggressive_step(alg.slack, loss, denom)

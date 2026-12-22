@@ -3945,8 +3945,8 @@ end
                                                  alg = JamesStein(; intensity = rule)),
                            Xe[:, 1:2]) == mue[:, 1:2]
             end
-            # A constant series with exact (here dyadic) column means has an exactly zero
-            # covariance. Every intensity of either algorithm then has the limit zero, so the
+            # A constant series has an exactly zero covariance (here at dyadic constants, and
+            # `test_08n` holds the constants whose sum rounds). Every intensity of either algorithm then has the limit zero, so the
             # estimate is the sample mean under every target.
             for Xc in (fill(1 / 4, 40, 1), repeat([1 / 4 1 / 2 1 / 8], 40))
                 muc = mean(Xc; dims = 1)

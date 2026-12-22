@@ -36,7 +36,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PrecomputedDistance(; D = [0.0 0.5; 0.5 0.0], nx = [\"A\", \"B\"])
+julia> PrecomputedDistance(; D = [0.0 0.5; 0.5 0.0], nx = ["A", "B"])
 PrecomputedDistance
    D ┼ 2×2 Matrix{Float64}
    S ┼ nothing

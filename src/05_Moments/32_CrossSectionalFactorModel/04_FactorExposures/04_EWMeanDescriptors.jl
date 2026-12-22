@@ -418,7 +418,7 @@ Keywords correspond to the struct's fields. `decay` and `min_obs` take no defaul
 # Examples
 
 ```jldoctest
-julia> ExpWeightedVolumeRatio(; num = \"adj_volume\", den = \"adj_shares_outstanding\", decay = 0.5,
+julia> ExpWeightedVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding", decay = 0.5,
                               min_obs = 2)
 ExpWeightedVolumeRatio
       num ┼ String: "adj_volume"
@@ -647,14 +647,14 @@ Every method then writes `NaN` into the inactive cells.
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"adj_volume\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "adj_volume",
                                             vals = [10.0 20.0; 30.0 40.0; 50.0 60.0]),
-                          NumericPanelInput(; name = \"adj_shares_outstanding\",
+                          NumericPanelInput(; name = "adj_shares_outstanding",
                                             vals = [100.0 100.0; 100.0 200.0;
                                                     100.0 200.0])]; amsk = trues(3, 2),
                          emsk = trues(3, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
 
 julia> descriptor(ExpWeightedMean(; decay = 0.5, min_obs = 1), rd)
 3×2 Matrix{Float64}:
@@ -662,7 +662,7 @@ julia> descriptor(ExpWeightedMean(; decay = 0.5, min_obs = 1), rd)
  -0.0384703  0.0607739
   0.0113928  0.053926
 
-julia> descriptor(ExpWeightedVolumeRatio(; num = \"adj_volume\", den = \"adj_shares_outstanding\",
+julia> descriptor(ExpWeightedVolumeRatio(; num = "adj_volume", den = "adj_shares_outstanding",
                                          decay = 0.5, min_obs = 1), rd)
 3×2 Matrix{Float64}:
  0.1       0.2

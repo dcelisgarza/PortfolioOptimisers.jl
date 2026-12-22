@@ -32,7 +32,7 @@ julia> struct HalfSubsetSize <: PortfolioOptimisers.SubsetSizeEstimator end
 
 julia> (::HalfSubsetSize)(rd) = cld(size(rd.X, 2), 2)
 
-julia> HalfSubsetSize()(ReturnsResult(; nx = [\"A\", \"B\", \"C\", \"D\", \"E\"], X = rand(10, 5)))
+julia> HalfSubsetSize()(ReturnsResult(; nx = ["A", "B", "C", "D", "E"], X = rand(10, 5)))
 3
 
 julia> SubsetResampling(; opt = InverseVolatility(), subset_size = HalfSubsetSize()).subset_size
@@ -129,7 +129,7 @@ julia> struct HalfWindowSize <: PortfolioOptimisers.WindowSizeEstimator end
 
 julia> (::HalfWindowSize)(rd) = max(2, fld(size(rd.X, 1), 2))
 
-julia> HalfWindowSize()(ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = rand(21, 3)))
+julia> HalfWindowSize()(ReturnsResult(; nx = ["A", "B", "C"], X = rand(21, 3)))
 10
 
 julia> MultipleRandomised(IndexWalkForward(4, 2); window_size = HalfWindowSize()).window_size

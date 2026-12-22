@@ -88,11 +88,11 @@ The inversion **raises no error** on such a matrix. It returns entries of the or
 ```jldoctest
 julia> BayesianBlackLittermanPrior(;
                                    sets = UniverseSets(;
-                                                       dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"],
-                                                                   \"nf\" => [\"F1\", \"F2\"])),
+                                                       dict = Dict("nx" => ["A", "B", "C"],
+                                                                   "nf" => ["F1", "F2"])),
                                    views = LinearConstraintEstimator(;
-                                                                     val = [\"F1 == 0.03\",
-                                                                            \"F2 == 0.04\"]))
+                                                                     val = ["F1 == 0.03",
+                                                                            "F2 == 0.04"]))
 BayesianBlackLittermanPrior
           pe ┼ FactorPrior
              │         pe ┼ EmpiricalPrior
@@ -393,12 +393,12 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
  5. Read `posterior_X`, `prior_sigma`, `fpr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref). Cut the factor moments of `fpr` and the loadings to the ready factors of [`ready_factor_mask`](@ref). A [`FactorPrior`](@ref) over a factor prior that states no moment for some factors gives `NaN` at each asset that loads on them. The investable assets thus load on the ready factors alone. [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
  6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
- 7. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
- 8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f``.
+ 7. Take the constant factors out of the update with [`moving_factor_view`](@ref). A factor of zero variance has no precision, and its mean is known. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
+ 8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f`` of the factors that step 7 keeps.
  9. Build the posterior asset covariance `posterior_sigma` from ``\\mathbf{H}``, the loadings and `prior_sigma`.
 10. Build the posterior asset mean from the same quantities, add `rr.b`, and add `pe.rf` with [`apply_rf`](@ref). This is the one site that adds the rate.
 11. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the prior from [`moment_observation_count`](@ref). This step comes after step 10, so `pe.mp` does not change the mean.
-12. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Process it in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
+12. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Put the constant factors back with [`restore_constant_factors`](@ref), with their prior mean and a zero variance. Process it in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 13. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 14. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
 15. Write both asset posteriors back onto the full asset universe with [`expand_moment`](@ref). A non-investable asset then carries `NaN` in `mu` and on the diagonal of `sigma`.
@@ -571,10 +571,13 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # stated, so there is no unadjusted answer for it to fall back to. See
     # [`bl_view_block`](@ref).
     P, Q, omega = bl_view_block(blp, size(f_sigma, 1), eltype(posterior_X))
-    b = rr.b
-    M = reduce_columns(rr.M, fmsk)
-    sigma_hat = f_sigma \ LinearAlgebra.I + transpose(P) * (omega \ P)
-    mu_hat = sigma_hat \ (f_sigma \ f_mu + transpose(P) * (omega \ Q))
+    # The update inverts the covariance of the factors, and a constant factor has none to
+    # invert (#2869). Its mean is known, so it moves to the constants of the two equations.
+    mv = positive_variance_mask(f_sigma)
+    v_mu, v_sigma, P, Q, M, b = moving_factor_view(mv, f_mu, f_sigma, P, Q,
+                                                   reduce_columns(rr.M, fmsk), rr.b)
+    sigma_hat = v_sigma \ LinearAlgebra.I + transpose(P) * (omega \ P)
+    mu_hat = sigma_hat \ (v_sigma \ v_mu + transpose(P) * (omega \ Q))
     v1 = prior_sigma \ M
     v2 = sigma_hat + transpose(M) * v1
     v3 = prior_sigma \ LinearAlgebra.I
@@ -598,7 +601,8 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # distributions.
     # `pe.f_mp` processes the factor block for the same reason `pe.mp` processes the asset one,
     # and is separate for the same reason `FactorBlackLittermanPrior` keeps the two apart.
-    f_posterior_sigma = sigma_hat \ LinearAlgebra.I
+    mu_hat, f_posterior_sigma = restore_constant_factors(mv, f_mu, mu_hat,
+                                                         sigma_hat \ LinearAlgebra.I)
     sample_matrix_processing!(pe.f_mp, f_posterior_sigma, reduce_columns(F, fmsk),
                               moment_observation_count(fpr, 2); kwargs...)
     # The posterior states no moment for a factor that the prior does not state, so the
@@ -628,7 +632,100 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     return forward_prior(prior_result; mu = posterior_mu, sigma = posterior_sigma,
                          chol = nothing, fpr = posterior_fpr)
 end
+"""
+    moving_factor_view(mv::Nothing, f_mu::VecNum, f_sigma::MatNum, P::MatNum, Q::VecNum,
+                       M::MatNum, b::VecNum)
+    moving_factor_view(mv::BitVector, f_mu::VecNum, f_sigma::MatNum, P::MatNum, Q::VecNum,
+                       M::MatNum, b::VecNum)
 
+Takes the constant factors out of the quantities of the update of a [`BayesianBlackLittermanPrior`](@ref).
+
+A constant factor has a variance of exactly zero, so the factor covariance has no inverse. The mean of such a factor is known, and no view on another factor changes it. Its part of each view goes to the value of the view. Its part of each asset goes to the intercept of the asset. The update of the other factors then has a covariance that it can invert.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{q}' &= \\boldsymbol{q} - \\mathbf{P}_Z \\boldsymbol{\\Pi}_{f, Z}\\,, \\\\
+\\boldsymbol{b}' &= \\boldsymbol{b} + \\mathbf{M}_Z \\boldsymbol{\\Pi}_{f, Z}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``Z``: Factors with a variance of zero. A subscript ``Z`` takes their columns or their entries.
+  - ``\\boldsymbol{q}``, ``\\boldsymbol{q}'``: Values of the views, before and after the change.
+  - ``\\mathbf{P}``: View matrix, one row for each view and one column for each factor.
+  - ``\\boldsymbol{\\Pi}_f``: Prior factor mean.
+  - ``\\boldsymbol{b}``, ``\\boldsymbol{b}'``: Intercepts of the assets, before and after the change.
+  - ``\\mathbf{M}``: Loadings, one row for each asset and one column for each factor.
+
+# Arguments
+
+  - `mv`: The mask of the factors of positive variance from [`positive_variance_mask`](@ref). `nothing` when no factor is constant, and the method then returns its arguments.
+  - `f_mu`: Prior factor mean.
+  - `f_sigma`: Prior factor covariance.
+  - `P`: View matrix.
+  - `Q`: Values of the views.
+  - `M`: Loadings of the assets.
+  - `b`: Intercepts of the assets.
+
+# Returns
+
+  - `(f_mu, f_sigma, P, Q, M, b)`: The same six quantities, over the factors of positive variance.
+
+# Related
+
+  - [`BayesianBlackLittermanPrior`](@ref)
+  - [`restore_constant_factors`](@ref)
+  - [`positive_variance_mask`](@ref)
+"""
+function moving_factor_view(::Nothing, f_mu::VecNum, f_sigma::MatNum, P::MatNum, Q::VecNum,
+                            M::MatNum, b::VecNum)
+    return f_mu, f_sigma, P, Q, M, b
+end
+function moving_factor_view(mv::BitVector, f_mu::VecNum, f_sigma::MatNum, P::MatNum,
+                            Q::VecNum, M::MatNum, b::VecNum)
+    z = .!mv
+    mu_z = f_mu[z]
+    return f_mu[mv], f_sigma[mv, mv], P[:, mv], Q - P[:, z] * mu_z, M[:, mv],
+           b + M[:, z] * mu_z
+end
+"""
+    restore_constant_factors(mv::Nothing, f_mu::VecNum, mu_hat::VecNum, sigma::MatNum)
+    restore_constant_factors(mv::BitVector, f_mu::VecNum, mu_hat::VecNum, sigma::MatNum)
+
+Puts the constant factors back into the posterior factor moments of a [`BayesianBlackLittermanPrior`](@ref).
+
+A constant factor keeps its prior mean and its zero variance. This function is the inverse of the cut of [`moving_factor_view`](@ref).
+
+# Arguments
+
+  - `mv`: The mask of the factors of positive variance, or `nothing` when no factor is constant. The method for `nothing` returns the two moments.
+  - `f_mu`: Prior mean of all the factors.
+  - `mu_hat`: Posterior mean of the factors of positive variance.
+  - `sigma`: Posterior covariance of the factors of positive variance.
+
+# Returns
+
+  - `(mu, sigma)`: The posterior mean and covariance of all the factors.
+
+# Related
+
+  - [`BayesianBlackLittermanPrior`](@ref)
+  - [`moving_factor_view`](@ref)
+"""
+function restore_constant_factors(::Nothing, ::VecNum, mu_hat::VecNum, sigma::MatNum)
+    return mu_hat, sigma
+end
+function restore_constant_factors(mv::BitVector, f_mu::VecNum, mu_hat::VecNum,
+                                  sigma::MatNum)
+    mu = Vector{eltype(mu_hat)}(f_mu)
+    mu[mv] = mu_hat
+    S = zeros(eltype(sigma), length(mv), length(mv))
+    S[mv, mv] = sigma
+    return mu, S
+end
 function factor_residual_config(pe::BayesianBlackLittermanPrior)
     return factor_residual_config(pe.pe)
 end

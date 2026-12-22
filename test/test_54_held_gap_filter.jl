@@ -1404,11 +1404,6 @@ end
                MutualInformationCovariance(), DistanceCovariance(),
                PortfolioOptimisersCovariance(), GeodesicShrinkageCovariance())
         S = cor(ce, Xc)
-        if ce isa GeodesicShrinkageCovariance
-            # The shrinkage gives the constant asset a defined correlation, so nothing is NaN.
-            @test all(isfinite, S)
-            continue
-        end
         @test all(isnan, S[4, :]) && all(isnan, S[:, 4])
         @test all(i -> isapprox(S[i, i], 1), keepc)
         @test all(isfinite, S[keepc, keepc])
@@ -1492,7 +1487,10 @@ end
     # A shrinkage defines the dependence of a constant, so it keeps its values.
     Xc[:, 4] .= 0.0005
     ls = LinearShrinkage(DiagonalUnitVariance(), :lw)
-    @test isequal(cor(Covariance(; ce = ls), Xc), PO.robust_cor(ls, Xc))
+    # The `Covariance` passes it the mean of its `me`, which is exact on a constant (#2869).
+    @test isequal(cor(Covariance(; ce = ls), Xc),
+                  PO.robust_cor(ls, Xc; mean = mean(SimpleExpectedReturns(), Xc)))
+    @test isone(cor(Covariance(; ce = ls), Xc)[4, 4])
     # Another estimator in a `GeneralCovariance` gets the NaN diagonal of a zero variance where
     # its matrix holds a NaN.
     Xc[:, 4] .= 0.0
