@@ -1031,7 +1031,7 @@ function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
         # The second call reads the whole schedule, and not the dates before `ts[1]` alone. An
         # adjuster can drop the dates after the last one that it gets.
         schedule = vcat(backward_schedule(ti, period, period_offset), schedule)
-        lead = (d + period_offset for d in adjuster(schedule))
+        lead = [d + period_offset for d in adjuster(schedule)]
         stop = Iterators.take(dates, 1)
         dates = vcat([d for d in lead if ti <= d && all(>(d), stop)], dates)
     end

@@ -509,12 +509,17 @@
         @test collect(PortfolioOptimisers.walk_forward_date_range(ts_end, Month(1),
                                                                   Day(-10), identity)) ==
               [Date(2020, 12, 22), Date(2021, 1, 22), Date(2021, 2, 19)]
-        # Under a fixed step and a fixed offset, the shift stays a range and moves each date.
+        # Under a fixed step and a fixed offset, the shift moves each date.
         r_fixed = PortfolioOptimisers.walk_forward_date_range(ts_end, Week(1), Day(-3),
                                                               identity)
-        @test r_fixed isa StepRange
-        @test collect(r_fixed) ==
-              [d - Day(3) for d in Date(2021, 1, 1):Week(1):Date(2021, 2, 28)]
+        @test r_fixed == [d - Day(3) for d in Date(2021, 1, 1):Week(1):Date(2021, 2, 28)]
+        # A compound offset keeps the element type when no date joins at the start.
+        ts_short = Date(2024, 3, 1):Day(1):Date(2024, 3, 10)
+        r_compound = PortfolioOptimisers.walk_forward_date_range(ts_short, Month(3),
+                                                                 Month(2) + Day(3),
+                                                                 identity)
+        @test r_compound isa Vector{Date}
+        @test r_compound == [Date(2024, 5, 4)]
         # So the anchor of 2021-02-19, row 50, opens a fold (R7 of #1817). Under `reduce_test`
         # it starts the last test window, which runs to the last row. Without it, the anchor
         # closes the one test window. A range that stops at 2021-01-22 gives the one window
