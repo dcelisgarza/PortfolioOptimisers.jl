@@ -443,7 +443,7 @@ To implement a new date adjuster, subtype `DateAdjusterEstimator` and make an in
 ### Arguments
 
   - `a`: The date adjuster.
-  - `dates`: The date range `ti:period:tf`, from the first to the last timestamp of the data, with the `period` of the [`DateWalkForward`](@ref). The caller `walk_forward_date_range` widens `ti` and `tf` by the `period_offset` before the call.
+  - `dates`: The dates of a schedule that steps by the `period` of the [`DateWalkForward`](@ref) from the first timestamp of the data. The caller `walk_forward_date_range` extends the schedule past the last timestamp when the `period_offset` is negative. When it is positive, the caller calls the adjuster a second time, with the dates of the schedule before the first timestamp.
 
 ### Returns
 
@@ -820,65 +820,235 @@ function OnlineDateWalkForward(train_size::IntPeriodDateRange, test_size::Intege
     return Online{typeof(cv), Nothing}(cv, nothing)
 end
 """
+    schedule_date(ti::Dates.TimeType, period::Dates.Period, k::Integer)
+    schedule_date(ti::Dates.TimeType, period::Dates.CompoundPeriod, k::Integer)
+
+Return the date `k` steps of `period` after `ti`, or before it when `k` is negative.
+
+The step counts from `ti` and not from the date before it, as the element of a date range does. A calendar step from the last day of a month does not drift: two steps of `Dates.Month(1)` after 2024-01-31 give 2024-03-31. A compound period adds `k` times each of its parts, in their order.
+
+# Arguments
+
+  - `ti`: Date from which the steps count.
+  - `period`: Step ([`DatesUnionPeriod`](@ref)).
+  - `k`: Number of steps, of either sign.
+
+# Returns
+
+  - The date.
+
+# Related
+
+  - [`forward_schedule`](@ref)
+  - [`backward_schedule`](@ref)
+"""
+function schedule_date(ti::Dates.TimeType, period::Dates.Period, k::Integer)
+    return ti + k * period
+end
+function schedule_date(ti::Dates.TimeType, period::Dates.CompoundPeriod, k::Integer)
+    return foldl((d, p) -> d + k * p, Dates.periods(period); init = ti)
+end
+"""
+    forward_schedule(ti::Dates.TimeType, period::Dates.Period, tf::Dates.TimeType)
+    forward_schedule(ti::Dates.TimeType, period::Dates.CompoundPeriod, tf::Dates.TimeType)
+
+Return the dates `ti`, `ti + period`, `ti + 2 * period` and so on, up to `tf`.
+
+A `Dates.Period` gives the range `ti:period:tf`. No date range takes a compound step, so a `Dates.CompoundPeriod` gives a vector.
+
+# Arguments
+
+  - `ti`: First date.
+  - `period`: Step ([`DatesUnionPeriod`](@ref)).
+  - `tf`: Last date that the schedule can hold.
+
+# Validation
+
+  - Each step of a compound period moves the date forward, else a `DomainError` is thrown. `Dates.Month(1) - Dates.Day(31)` moves back from a month of 30 days.
+
+# Returns
+
+  - The dates, in increasing order.
+
+# Related
+
+  - [`schedule_date`](@ref)
+  - [`backward_schedule`](@ref)
+  - [`walk_forward_date_range`](@ref)
+"""
+function forward_schedule(ti::Dates.TimeType, period::Dates.Period, tf::Dates.TimeType)
+    return ti:period:tf
+end
+function forward_schedule(ti::Dates.TimeType, period::Dates.CompoundPeriod,
+                          tf::Dates.TimeType)
+    dates = [ti]
+    date = schedule_date(ti, period, 1)
+    while date <= tf
+        @argcheck(date > last(dates),
+                  DomainError(period,
+                              "the period $period of the walk forward does not move the date $(last(dates)) forward"))
+        push!(dates, date)
+        date = schedule_date(ti, period, length(dates))
+    end
+    return dates
+end
+"""
+    backward_schedule(ti::Dates.TimeType, period::DatesUnionPeriod, bound::Dates.TimeType)
+
+Return the dates `ti - period`, `ti - 2 * period` and so on, down to the first date before `bound`.
+
+A positive offset can move a date before `ti` into the data. The dates before `ti` lie on the schedule of `ti`, so the offset moves each date of the schedule by the same amount. The result holds one date before `bound`, because an `adjuster` can move that date forward past `bound`.
+
+# Arguments
+
+  - `ti`: First date of the schedule. The result does not hold it.
+  - `period`: Step ([`DatesUnionPeriod`](@ref)).
+  - `bound`: Date at which the schedule stops.
+
+# Validation
+
+  - Each step moves the date back, else a `DomainError` is thrown.
+
+# Returns
+
+  - `Vector{<:Dates.TimeType}`: The dates, in increasing order.
+
+# Related
+
+  - [`schedule_date`](@ref)
+  - [`forward_schedule`](@ref)
+  - [`walk_forward_date_range`](@ref)
+"""
+function backward_schedule(ti::Dates.TimeType, period::DatesUnionPeriod,
+                           bound::Dates.TimeType)
+    dates = [ti]
+    while last(dates) >= bound
+        date = schedule_date(ti, period, -length(dates))
+        @argcheck(date < last(dates),
+                  DomainError(period,
+                              "the period $period of the walk forward does not move the date $(last(dates)) back"))
+        push!(dates, date)
+    end
+    return reverse!(dates)[1:(end - 1)]
+end
+"""
+    shift_dates(dates, period_offset::DatesUnionPeriod)
+
+Add `period_offset` to each date of `dates`.
+
+A range plus a period keeps its step from the shifted start. That shifts every date only when the step and the offset are fixed periods. A calendar step needs each date shifted: `(2020-12-22):Month(1):(2021-02-19)` loses 2021-02-19, the shift of 2021-03-01, and a start of 2020-12-22 puts it at 2021-02-22.
+
+# Arguments
+
+  - `dates`: Range or vector of dates.
+  - `period_offset`: Offset to add.
+
+# Returns
+
+  - The shifted dates. The result is a range when `dates` is a range and both periods are fixed, and a vector otherwise.
+
+# Related
+
+  - [`walk_forward_date_range`](@ref)
+"""
+function shift_dates(dates::StepRange{<:Dates.TimeType, <:Dates.FixedPeriod},
+                     period_offset::Dates.FixedPeriod)
+    return dates + period_offset
+end
+function shift_dates(dates, period_offset::DatesUnionPeriod)
+    return [d + period_offset for d in dates]
+end
+"""
     walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
-                            period_offset::Option{<:DatesUnionPeriod}, adjuster::DateAdjType)
+                            period_offset::Nothing, adjuster::DateAdjType)
+    walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
+                            period_offset::DatesUnionPeriod, adjuster::DateAdjType)
 
-Build the date range that a [`DateWalkForward`](@ref) estimator walks over the timestamps `ts`.
+Build the dates that a [`DateWalkForward`](@ref) estimator walks over the timestamps `ts`.
 
-The range runs from the first to the last timestamp with a step of `period`. If `period_offset` is
-not `nothing`, the start moves to `min(ts[1], ts[1] - period_offset)` and the end moves to
-`max(ts[end], ts[end] - period_offset)`. Then the `adjuster` is applied, and the offset is added to
-every date. This shifts each date by the offset and loses neither end of `ts`. A negative offset
-moves a date after `ts[end]` back into the data, so that date stays in the range. A sum of a date
-and a period is monotone in the date, so the offset keeps the order of the dates. The function
-checks the order last, because an `adjuster` of the caller can break it.
+The schedule starts at `ts[1]`, steps by `period` and ends at `ts[end]`. The `adjuster` then moves its dates. A `period_offset` moves each adjusted date by the same amount, so the dates under an offset are the dates with no offset, moved by it.
+
+A date outside the data can move into the data, and the schedule grows at one end for it:
+
+  - Under a negative offset, it ends at `ts[end] - period_offset`.
+  - Under a positive offset, it extends back before `ts[1]` on the same schedule. The `adjuster` moves these dates in a second call. A date that the offset leaves before `ts[1]`, or that does not come before the first date of the schedule from `ts[1]`, is dropped.
+
+A sum of a date and a period is monotone in the date, so the offset keeps the order of the dates. The function checks the order last, because an `adjuster` of the caller can break it.
 
 # Arguments
 
   - `ts`: Sorted timestamp vector ([`cv_timestamps`](@ref)).
-  - `period`: Step of the date range.
-  - `period_offset`: Offset applied to every date of the range, or `nothing`.
-  - `adjuster`: Function applied to the unshifted range, e.g. a business-day adjuster.
+  - `period`: Step of the schedule.
+  - `period_offset`: Offset applied to every adjusted date, or `nothing`.
+  - `adjuster`: Function applied to the dates before the offset, e.g. a business-day adjuster.
+
+# Validation
+
+  - The dates are sorted in increasing order, else an `ArgumentError` is thrown.
 
 # Returns
 
-  - The date range walked by [`Base.split`](@ref) and [`n_splits`](@ref).
+  - The dates walked by [`Base.split`](@ref) and [`n_splits`](@ref).
 
 # Related
 
   - [`DateWalkForward`](@ref)
+  - [`forward_schedule`](@ref)
+  - [`backward_schedule`](@ref)
+  - [`shift_dates`](@ref)
   - [`date_index_positions`](@ref)
 """
-function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
-                                 period_offset::Option{<:DatesUnionPeriod},
+function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod, ::Nothing,
                                  adjuster::DateAdjType)
+    dates = adjuster(forward_schedule(ts[1], period, ts[end]))
+    assert_sorted_dates(dates, adjuster)
+    return dates
+end
+function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
+                                 period_offset::DatesUnionPeriod, adjuster::DateAdjType)
     ti = ts[1]
-    tf = ts[end]
-    po_flag = !isnothing(period_offset)
-    if po_flag
-        ti = min(ti, ti - period_offset)
-        tf = max(tf, tf - period_offset)
+    tf = max(ts[end], ts[end] - period_offset)
+    dates = shift_dates(adjuster(forward_schedule(ti, period, tf)), period_offset)
+    bound = ti - period_offset
+    if bound < ti
+        # The first date of the schedule from `ts[1]` bounds the dates before it. A step back can
+        # land on that date, as a Sunday and a Monday do under a business-day adjuster.
+        lead = shift_dates(adjuster(backward_schedule(ti, period, bound)), period_offset)
+        stop = Iterators.take(dates, 1)
+        lead = [d for d in lead if ti <= d && all(>(d), stop)]
+        dates = vcat(lead, dates)
     end
-    date_range = adjuster(ti:period:tf)
-    if po_flag
-        # A range plus a period keeps its step from the shifted start. That shifts every date
-        # only when the step and the offset are fixed periods. A calendar step needs each date
-        # shifted: `(2020-12-22):Month(1):(2021-02-19)` loses 2021-02-19, the shift of
-        # 2021-03-01, and a start of 2020-12-22 puts it at 2021-02-22.
-        exact = isa(date_range, StepRange) &&
-                isa(step(date_range), Dates.FixedPeriod) &&
-                isa(period_offset, Dates.FixedPeriod)
-        date_range = if exact
-            date_range + period_offset
-        else
-            [d + period_offset for d in date_range]
-        end
-    end
-    # `date_index_positions` reads the dates in order and stops at the first one after the data,
-    # so a range out of order gives test windows out of order with no message.
-    @argcheck(issorted(date_range),
+    assert_sorted_dates(dates, adjuster)
+    return dates
+end
+"""
+    assert_sorted_dates(dates, adjuster::DateAdjType)
+
+Assert that the dates of a walk forward are sorted in increasing order.
+
+[`date_index_positions`](@ref) reads the dates in order and stops at the first one after the data. Dates out of order give test windows out of order with no message.
+
+# Arguments
+
+  - `dates`: The dates after the `adjuster` and the offset.
+  - `adjuster`: The adjuster that the message names.
+
+# Validation
+
+  - `issorted(dates)`, else an `ArgumentError` is thrown.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`walk_forward_date_range`](@ref)
+"""
+function assert_sorted_dates(dates, adjuster::DateAdjType)::Nothing
+    @argcheck(issorted(dates),
               ArgumentError("the date range of the walk forward must be sorted in increasing order after the adjuster and the period_offset. The adjuster $(adjuster) returned dates out of order."))
-    return date_range
+    return nothing
 end
 """
     date_index_positions(ts::AbstractVector, date_range, previous::Bool,

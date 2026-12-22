@@ -13,7 +13,12 @@ DatesUnionPeriod
 DateAdjType
 IntPeriodDateRange
 assert_positive_period
+schedule_date
+forward_schedule
+backward_schedule
+shift_dates
 walk_forward_date_range
+assert_sorted_dates
 date_index_positions
 date_walk_forward_train_starts
 date_walk_forward_bounds
