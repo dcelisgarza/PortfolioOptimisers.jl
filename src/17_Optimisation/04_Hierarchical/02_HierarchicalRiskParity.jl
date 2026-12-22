@@ -19,7 +19,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Allocates weights by recursively bisecting the dendrogram's leaf order and splitting each part's weight in inverse proportion to the risk of its two halves.
 
-This is the Hierarchical Risk Parity algorithm. It orders the assets with the seriation `ser`, then splits that order until every part holds one asset. The default seriation clusters the assets and orders the leaves of the dendrogram, as [lopezdeprado2016](@cite) does. A [`SpectralSeriation`](@ref) orders them with no tree, and a [`FixedSeriationResult`](@ref) states the order. The split is stage 3 of [lopezdeprado2016](@cite), recursive bisection, which measures the risk of a half as a variance. Section 12.1.3 of [cajas2025](@cite) extends it to any risk measure, and so does this type. It solves no optimisation problem, so it accepts a risk measure that is not convex. The resolved weight bounds clamp the split factor at every split, and the weight finaliser of `opt` acts on the result. [`_optimise`](@ref) states the steps.
+This is the Hierarchical Risk Parity algorithm. It orders the assets with the seriation `ser`, then splits that order until every part holds one asset. The default seriation clusters the assets and orders the leaves of the dendrogram, as [lopezdeprado2016](@cite) does. A [`SpectralSeriation`](@ref) orders them with no tree, and a [`FixedSeriationResult`](@ref) states the order. The split is stage 3 of [lopezdeprado2016](@cite), recursive bisection, which measures the risk of a half as a variance. Section 12.1.3 of [cajas2025](@cite) extends it to any risk measure, and so does this type. It solves no optimisation problem, so it accepts a risk measure that is not convex. The resolved weight bounds clamp the weights of the two halves at every split, and the weight finaliser of `opt` acts on the result. [`_optimise`](@ref) states the steps.
 
 # Mathematical definition
 
@@ -30,8 +30,8 @@ The order of the seriation is the root part. A part ``C`` of more than one asset
 \\tilde{w}_i(C) &= \\frac{\\rho(\\{i\\})^{-1}}{\\sum_{j \\in C} \\rho(\\{j\\})^{-1}} \\quad \\forall\\, i \\in C\\,,\\\\
 \\tilde{\\rho}(C) &= \\rho\\left(\\tilde{\\boldsymbol{w}}(C)\\right)\\,,\\\\
 \\alpha &= \\frac{\\tilde{\\rho}(C_2)}{\\tilde{\\rho}(C_1) + \\tilde{\\rho}(C_2)}\\,,\\\\
-W(C_1) &= \\hat{\\alpha} \\, W(C)\\,,\\\\
-W(C_2) &= (1 - \\hat{\\alpha}) \\, W(C)\\,,\\\\
+W(C_1) &= \\alpha \\, W(C)\\,,\\\\
+W(C_2) &= (1 - \\alpha) \\, W(C)\\,,\\\\
 w_i &= W(\\{i\\})\\,.
 \\end{align}
 ```
@@ -43,12 +43,13 @@ Where:
   - ``\\tilde{\\boldsymbol{w}}(C)``: Naive risk parity weights inside part ``C``, zero outside it.
   - ``\\tilde{\\rho}(C)``: Risk of that naive risk parity sub-portfolio.
   - $(math_dict[:alpha_split_hier])
-  - ``\\hat{\\alpha}``: The split factor ``\\alpha`` clamped to the weight bounds of the two halves, see [`split_factor_weight_constraints`](@ref). Under the default bounds, zero and one for every asset, ``\\hat{\\alpha} = \\alpha``.
   - $(math_dict[:C_halves_hier])
   - ``W(C)``: Weight of part ``C``, with ``W = 1`` for the root part.
   - $(math_dict[:w_i_asset])
 
-The weights of the two halves sum to the weight of their part, so ``\\sum_i w_i = 1``. When the weight bounds admit a portfolio, every asset holds its bounds, see [`split_factor_weight_constraints`](@ref).
+Two ratios have no value when a risk is exactly zero, and each one takes its limit there. A constant asset has such a variance, and an asset that never falls below the target has such a lower partial moment. The assets of zero risk share ``\\tilde{\\boldsymbol{w}}(C)`` equally, see [`normalise_inverse_risks!`](@ref), and two halves of zero risk split at ``\\alpha = 1/2``, see [`risk_split_factor`](@ref). The value ``1/2`` does not depend on how many assets of zero risk each half holds.
+
+These two weights hold when no weight bound of a half binds, as under the default bounds, zero and one for every asset. [`split_factor_weight_constraints`](@ref) states them under a bound that binds. The weights of the two halves sum to the weight of their part, so ``\\sum_i w_i = 1``. When the weight bounds admit a portfolio, every asset holds its bounds, see [`split_factor_weight_constraints`](@ref).
 
 # Fields
 
@@ -69,7 +70,7 @@ Keywords correspond to the struct's fields. Fields typed [`TD`](@ref) or [`TDO_O
 ## Validation
 
   - If `r` is a vector: `!isempty(r)`. The constructor throws an `IsEmptyError` otherwise.
-  - `r` holds no [`NoRisk`](@ref), alone or in a vector. The constructor throws an `ArgumentError` otherwise, through [`assert_risk_measure_required`](@ref), because a zero risk leaves the split factor undefined.
+  - `r` holds no [`NoRisk`](@ref), alone or in a vector. The constructor throws an `ArgumentError` otherwise, through [`assert_risk_measure_required`](@ref), because a measure that is zero for every asset adds no risk to the split.
   - `fb` schedules: `bind !== :nearest`. The constructor throws an `ArgumentError` otherwise.
   - If `r` holds a [`DataBenchmarkTracking`](@ref): `opt.pe` must not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
   - A reader that states no source and reads the raw returns data, beside a reader that states `x_src = ExcessSource()`, logs one warning that names its path, see [`warn_raw_readers`](@ref). The head then builds as configured.
@@ -322,11 +323,11 @@ function non_investable_universe(hrp::HierarchicalRiskParity,
 end
 """
     split_factor_weight_constraints(alpha::Number, wb::WeightBounds, w::VecNum,
-                                    lc::VecNum, rc::VecNum) -> Number
+                                    lc::VecNum, rc::VecNum) -> Tuple
 
-Clamp a bisection split factor so that neither half of the split leaves its weight bounds.
+Split the weight of a part between its two halves at a split factor, and clamp the two weights to the weight bounds.
 
-The recursion scales the left half by `alpha` and the right half by `1 - alpha`. Both halves carry the weight of their part before the split, so the bounds on each half's total are bounds on the factor. [`HierarchicalRiskParity`](@ref) and [`SchurComplementHierarchicalRiskParity`](@ref) both call it.
+The bounds of a half are the sums of the bounds of its assets. [`HierarchicalRiskParity`](@ref) and [`SchurComplementHierarchicalRiskParity`](@ref) both call it at every split.
 
 # Mathematical definition
 
@@ -334,8 +335,9 @@ The recursion scales the left half by `alpha` and the right half by `1 - alpha`.
 \\begin{align}
 L(C) &= \\sum_{i \\in C} l_i\\,,\\\\
 U(C) &= \\sum_{i \\in C} u_i\\,,\\\\
-\\alpha_1 &= \\min\\left(\\frac{U(C_1)}{W(C)}, \\max\\left(\\frac{L(C_1)}{W(C)}, \\alpha\\right)\\right)\\,,\\\\
-\\hat{\\alpha} &= 1 - \\min\\left(\\frac{U(C_2)}{W(C)}, \\max\\left(\\frac{L(C_2)}{W(C)}, 1 - \\alpha_1\\right)\\right)\\,.
+W_1 &= \\min\\left(U(C_1), \\max\\left(L(C_1), \\alpha \\, W(C)\\right)\\right)\\,,\\\\
+W(C_2) &= \\min\\left(U(C_2), \\max\\left(L(C_2), W(C) - W_1\\right)\\right)\\,,\\\\
+W(C_1) &= W(C) - W(C_2)\\,.
 \\end{align}
 ```
 
@@ -344,19 +346,21 @@ Where:
   - ``l_i``, ``u_i``: Lower and upper weight bounds of asset ``i``, with ``l_i \\leq u_i``.
   - ``L(C)``, ``U(C)``: Lower and upper bounds on the total weight of part ``C``.
   - $(math_dict[:C_halves_hier])
-  - ``W(C)``: Weight of the part ``C`` before the split, with ``W(C) > 0``.
+  - ``W(C)``: Weight of the part ``C`` before the split. It can be zero or negative.
   - $(math_dict[:alpha_split_hier])
-  - ``\\alpha_1``: The factor clamped to the bounds of ``C_1``.
-  - ``\\hat{\\alpha}``: The factor clamped to the bounds of ``C_1``, then to the bounds of ``C_2``.
+  - ``W_1``: The weight of ``C_1`` clamped to its own bounds.
+  - ``W(C_1)``, ``W(C_2)``: Weights of the two halves after the split.
 
-The clamp to the bounds of ``C_2`` comes last. When the bounds of the two halves cannot both hold, those of ``C_2`` hold and those of ``C_1`` do not. When ``L(C) \\leq W(C) \\leq U(C)``, the two intervals of the factor meet, and ``\\hat{\\alpha}`` lies in both. The root part has ``W = 1``, so when ``\\sum_i l_i \\leq 1 \\leq \\sum_i u_i`` every part keeps its total inside its bounds, and every asset holds its own bounds at the last split.
+The clamp to the bounds of ``C_2`` comes last. When the bounds of the two halves cannot both hold, those of ``C_2`` hold and those of ``C_1`` do not. When ``L(C) \\leq W(C) \\leq U(C)``, both halves hold their bounds. The root part has ``W = 1``. When ``\\sum_i l_i \\leq 1 \\leq \\sum_i u_i``, every part keeps its total inside its bounds. Every asset then holds its own bounds at the last split, up to rounding.
+
+The clamp acts on the weights and not on the factor. A bound on the factor is a bound on the weight divided by ``W(C)``. Rounding can leave a ``W(C)`` of about `1e-17` in place of zero. The division then makes a weight of order one from the rounding error. A negative ``W(C)`` also reverses the order of the two bounds of the factor.
 
 # Algorithm
 
- 1. Read the weight of the part, `c`, from the first member of the left half. The recursion scales every member of a part by the same factors, so each member carries the part's weight.
- 2. When `c` is zero, return `alpha` unchanged. The weights of the two halves are zero whatever the factor, and the bounds divided by `c` are not defined.
- 3. Clamp `alpha` to the bounds of the left half, ``\\alpha_1``.
- 4. Clamp `1 - alpha` to the bounds of the right half, and return its complement, ``\\hat{\\alpha}``.
+ 1. Read the weight of the part, `c`, from the first member of the left half. Every member of a part carries the weight of the part.
+ 2. Clamp `alpha * c` to the bounds of the left half, giving `l`.
+ 3. Clamp `(1 - alpha) * c` to the bounds of the right half, giving `r`. When the clamp of step 2 moves `l`, clamp `c - l` instead.
+ 4. Return `l` and `r` when the clamp of step 3 does not move `r`, or `c - r` and `r` when it does. The two weights sum to `c`, up to rounding. When no clamp moves a weight, each half gets the product of its share and `c`.
 
 # Arguments
 
@@ -368,26 +372,25 @@ The clamp to the bounds of ``C_2`` comes last. When the bounds of the two halves
 
 # Returns
 
-  - `alpha::Number`: The clamped split factor, a scalar.
+  - `(l, r)::Tuple`: The weight of the left half and the weight of the right half.
 
 # Related
 
   - [`HierarchicalRiskParity`](@ref)
   - [`SchurComplementHierarchicalRiskParity`](@ref)
+  - [`risk_split_factor`](@ref)
   - [`WeightBounds`](@ref)
   - [`weight_bounds_constraints`](@ref)
 """
 function split_factor_weight_constraints(alpha::Number, wb::WeightBounds, w::VecNum,
                                          lc::VecNum, rc::VecNum)
     c = w[lc[1]]
-    if iszero(c)
-        return alpha
-    end
-    lb = wb.lb
-    ub = wb.ub
-    alpha = min(sum(view(ub, lc)) / c, max(sum(view(lb, lc)) / c, alpha))
-    return one(alpha) -
-           min(sum(view(ub, rc)) / c, max(sum(view(lb, rc)) / c, one(alpha) - alpha))
+    (; lb, ub) = wb
+    l0 = alpha * c
+    l = clamp(l0, sum(view(lb, lc)), sum(view(ub, lc)))
+    r0 = l == l0 ? (one(alpha) - alpha) * c : c - l
+    r = clamp(r0, sum(view(lb, rc)), sum(view(ub, rc)))
+    return r == r0 ? l : c - r, r
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -411,9 +414,9 @@ Recursive bisection splits the leaf order of the dendrogram, so that order is an
  9. Resolve the weight bounds `wb` from `opt.wb` and `opt.sets`. Expand a side that resolves to a scalar or to `nothing` to one bound per asset, because [`split_factor_weight_constraints`](@ref) sums the bounds of each half.
 10. Set every entry of `w` to one, and set `items` to the one part `ser.order`.
 11. Replace each part in `items` that holds more than one asset by its two halves. Stop when `items` is empty.
-12. For each pair of halves `lc` and `rc`, write their naive risk parity weights into the two columns of `wu`, and compute their risks `lrisk` and `rrisk` with [`expected_risk`](@ref).
-13. Form the split factor `alpha`, and clamp it with [`split_factor_weight_constraints`](@ref).
-14. Multiply `w[lc]` by `alpha` and `w[rc]` by `1 - alpha`, then go back to step 12.
+12. For each pair of halves `lc` and `rc`, write their naive risk parity weights into the two columns of `wu` with [`normalise_inverse_risks!`](@ref). Compute their risks `lrisk` and `rrisk` with [`expected_risk`](@ref).
+13. Form the split factor `alpha` with [`risk_split_factor`](@ref). Split the weight of the part at it, and clamp the weights of the two halves to `wb`, with [`split_factor_weight_constraints`](@ref).
+14. Write the weight of the left half into `w[lc]` and the weight of the right half into `w[rc]`, then go back to step 12. An asset then carries the weight of its part, which is its own weight when the part holds one asset.
 15. Divide `w` by its sum, and apply the weight finaliser `opt.wf` with [`finalise_weight_bounds`](@ref), giving `retcode` and the final `w`.
 16. Return a [`HierarchicalRiskParityResult`](@ref). Its [`HierarchicalResult`](@ref) expands `w` back onto the full asset universe through `imsk`.
 
@@ -502,18 +505,17 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
             fill!(wu, zero(T))
             lc = items[i]
             rc = items[i + 1]
-            wu[lc, 1] .= inv.(view(rku, lc))
-            wu[lc, 1] ./= sum(view(wu, lc, 1))
-            wu[rc, 2] .= inv.(view(rku, rc))
-            wu[rc, 2] ./= sum(view(wu, rc, 2))
+            lrk = view(rku, lc)
+            rrk = view(rku, rc)
+            normalise_inverse_risks!(map!(inv, view(wu, lc, 1), lrk), lrk)
+            normalise_inverse_risks!(map!(inv, view(wu, rc, 2), rrk), rrk)
             lrisk = expected_risk(r, view(wu, :, 1), X, cfees)
             rrisk = expected_risk(r, view(wu, :, 2), X, cfees)
             # Allocate weight to clusters.
-            alpha = one(lrisk) - lrisk / (lrisk + rrisk)
-            alpha = split_factor_weight_constraints(alpha, wb, w, lc, rc)
-            # Weight constraints.
-            w[lc] .*= alpha
-            w[rc] .*= one(alpha) - alpha
+            alpha = risk_split_factor(lrisk, rrisk)
+            wl, wr = split_factor_weight_constraints(alpha, wb, w, lc, rc)
+            w[lc] .= wl
+            w[rc] .= wr
         end
     end
     retcode, w = finalise_weight_bounds(rwf, wb, w / sum(w), pr, rd, hrp.opt.sets, fees,
@@ -559,6 +561,8 @@ Where:
   - $(math_dict[:C_halves_hier])
   - $(math_dict[:gamma_lse]) The logarithm and the exponential act on each entry of the pair.
 
+When a half holds an asset of zero unitary risk under ``\\rho_k``, ``\\tilde{\\boldsymbol{w}}^{(k)}(C)`` takes the limit that [`normalise_inverse_risks!`](@ref) states.
+
 The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref) and [`LogSumExpScalariser`](@ref). A maximum or a minimum selects one measure by the total of its pair and returns that measure's own pair. It does not take the maximum or the minimum of each entry.
 
 # Arguments
@@ -588,10 +592,10 @@ function hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rkus::VecVec
                              fees::Option{<:Fees})
     return scalarise(sca, zip(rs, rkus); by = sum) do (r, rku)
         fill!(wu, zero(eltype(wu)))
-        wu[lc, 1] .= inv.(view(rku, lc))
-        wu[lc, 1] ./= sum(view(wu, lc, 1))
-        wu[rc, 2] .= inv.(view(rku, rc))
-        wu[rc, 2] ./= sum(view(wu, rc, 2))
+        lrk = view(rku, lc)
+        rrk = view(rku, rc)
+        normalise_inverse_risks!(map!(inv, view(wu, lc, 1), lrk), lrk)
+        normalise_inverse_risks!(map!(inv, view(wu, rc, 2), rrk), rrk)
         scale = r.settings.scale
         return (expected_risk(r, view(wu, :, 1), X, fees) * scale,
                 expected_risk(r, view(wu, :, 2), X, fees) * scale)
@@ -681,7 +685,7 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
     assert_seriation_universe(ser, size(X, 2))
     r = resolve_ucs_measure(hrp.r, pr, hrp.opt.slv, rd)
     wu = Matrix{T}(undef, size(X, 2), 2)
-    rkus = [unitary_expected_risks(ri, X, cfees) for ri in r]
+    rkus = unitary_expected_risks(r, X, cfees)
     wb = weight_bounds_constraints(hrp.opt.wb, hrp.opt.sets; rd = rd, N = size(X, 2),
                                    strict = hrp.opt.strict, datatype = T)
     # As in the single-measure method: one bound per asset on each side.
@@ -697,11 +701,10 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
             rc = items[i + 1]
             lrisk, rrisk = hrp_scalarised_risk(hrp.sca, wu, rkus, lc, rc, r, X, cfees)
             # Allocate weight to clusters.
-            alpha = one(lrisk) - lrisk / (lrisk + rrisk)
-            alpha = split_factor_weight_constraints(alpha, wb, w, lc, rc)
-            # Weight constraints.
-            w[lc] .*= alpha
-            w[rc] .*= one(alpha) - alpha
+            alpha = risk_split_factor(lrisk, rrisk)
+            wl, wr = split_factor_weight_constraints(alpha, wb, w, lc, rc)
+            w[lc] .= wl
+            w[rc] .= wr
         end
     end
     retcode, w = finalise_weight_bounds(rwf, wb, w / sum(w), pr, rd, hrp.opt.sets, fees,

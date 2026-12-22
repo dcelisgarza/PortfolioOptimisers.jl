@@ -53,6 +53,8 @@ Where:
 
 The split factor ``\\alpha_n`` is Step 2.4 of Section 12.2.2 of [cajas2025](@cite), where the risk of a branch is the sum of the risks of its clusters. The branch with the lower risk receives more weight. Step 3 of [raffinot2018](@cite) prints the factor of the first branch as ``\\mathcal{RC}_1 / (\\mathcal{RC}_1 + \\mathcal{RC}_2)``, which gives the first branch more weight when its risk is higher. This type does not follow that print. The shares ``v_i`` are the naive risk parity weights of Step 4 of [raffinot2018](@cite).
 
+Two ratios have no value when a risk is exactly zero, and each one takes its limit there. The assets of zero risk share a cluster equally in ``\\boldsymbol{v}`` and in ``\\tilde{\\boldsymbol{w}}(C_k)``, see [`normalise_inverse_risks!`](@ref). Two branches of zero risk split at ``\\alpha_n = 1/2``, whatever their numbers of clusters, see [`risk_split_factor`](@ref).
+
 When `ri` is a vector, [`herc_intra_cluster_weights`](@ref) states the shares ``v_i`` that the scalariser `scai` makes. When `ro` is a vector, [`herc_cluster_risk`](@ref) states the risk ``\\tilde{\\rho}_o(C_k)`` that the scalariser `scao` makes.
 
 The weights of the two branches of a node sum to the weight of the node, and the shares inside a cluster sum to one, so ``\\sum_k W(C_k) = 1`` and ``\\sum_i w_i = 1``. When ``K = 2`` the one split gives each cluster a weight in inverse proportion to its risk. When ``K > 2`` a cluster's weight is a product of split factors, and it is in general not the weight of a flat inverse-risk allocation over the ``K`` clusters. The weights depend on the merge tree and on the cut. They do not depend on the order of the leaves.
@@ -79,7 +81,7 @@ Keywords correspond to the struct's fields. Fields typed [`TD`](@ref) or [`TDO_O
 ## Validation
 
   - If `ri` is a vector: `!isempty(ri)`. If `ro` is a vector: `!isempty(ro)`. The constructor throws an `IsEmptyError` otherwise.
-  - `ri` and `ro` hold no [`NoRisk`](@ref), alone or in a vector. The constructor throws an `ArgumentError` otherwise, through [`assert_risk_measure_required`](@ref), because a zero risk leaves the split factor undefined.
+  - `ri` and `ro` hold no [`NoRisk`](@ref), alone or in a vector. The constructor throws an `ArgumentError` otherwise, through [`assert_risk_measure_required`](@ref), because a measure that is zero for every asset adds no risk to the split.
   - `fb` schedules: `bind !== :nearest`. The constructor throws an `ArgumentError` otherwise.
   - If `ri` holds a [`DataBenchmarkTracking`](@ref): `opt.pe` must not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
   - If `ro` holds a [`DataBenchmarkTracking`](@ref): `opt.pe` must not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
@@ -396,37 +398,6 @@ function non_investable_universe(hec::HierarchicalEqualRiskContribution, ni::Vec
     return rebuild_struct(hec, (; opt = non_investable_universe(hec.opt, ni)))
 end
 """
-    herc_unitary_risks(r::OptimisationRiskMeasure, X::MatNum, fees::Option{<:Fees}) -> VecNum
-    herc_unitary_risks(rs::VecOptRM, X::MatNum, fees::Option{<:Fees}) -> VecVecNum
-
-Return the risk of each asset held alone, once per measure.
-
-The unitary risks do not depend on the cluster, so [`herc_risk`](@ref) computes them once for the whole universe, and every cluster reads its own entries.
-
-# Arguments
-
-  - `r`, `rs`: A risk measure, or a vector of them, already resolved by [`factory`](@ref).
-  - `X`: Asset return matrix, observations by assets.
-  - `fees`: Fees, or `nothing`.
-
-# Returns
-
-  - `rku::VecNum`: For one measure, the unitary risks from [`unitary_expected_risks`](@ref).
-  - `rkus::VecVecNum`: For a vector of measures, one vector of unitary risks per measure, in the order of `rs`.
-
-# Related
-
-  - [`unitary_expected_risks`](@ref)
-  - [`herc_intra_cluster_weights`](@ref)
-  - [`herc_cluster_risk`](@ref)
-"""
-function herc_unitary_risks(r::OptimisationRiskMeasure, X::MatNum, fees::Option{<:Fees})
-    return unitary_expected_risks(r, X, fees)
-end
-function herc_unitary_risks(rs::VecOptRM, X::MatNum, fees::Option{<:Fees})
-    return [unitary_expected_risks(r, X, fees) for r in rs]
-end
-"""
     herc_intra_cluster_weights(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,
                                cl::VecInt) -> VecNum
     herc_intra_cluster_weights(sca::Option{<:Scalariser}, rs::VecOptRM, rkus::VecVecNum,
@@ -462,13 +433,13 @@ Where:
   - ``u_i``: The combined weight of asset ``i`` before the normalisation.
   - ``v_i``: Share of asset ``i`` in the weight of ``C``.
 
-The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref) and [`LogSumExpScalariser`](@ref). `nothing` takes the sum. Under a sum, ``\\boldsymbol{v}`` is the average of the ``\\boldsymbol{v}^{(k)}`` weighted by ``s_k``. A maximum or a minimum selects one measure by its total scaled unitary risk over ``C``, and ``\\boldsymbol{v}`` is that measure's ``\\boldsymbol{v}^{(k)}``. The shares sum to one under every scalariser, so the cluster keeps the weight that the split factors give it.
+The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref) and [`LogSumExpScalariser`](@ref). `nothing` takes the sum. Under a sum, ``\\boldsymbol{v}`` is the average of the ``\\boldsymbol{v}^{(k)}`` weighted by ``s_k``. A maximum or a minimum selects one measure by its total scaled unitary risk over ``C``, and ``\\boldsymbol{v}`` is that measure's ``\\boldsymbol{v}^{(k)}``. The shares sum to one under every scalariser, so the cluster keeps the weight that the split factors give it. When ``C`` holds an asset of zero risk under ``\\rho_k``, ``\\boldsymbol{v}^{(k)}`` takes the limit that [`normalise_inverse_risks!`](@ref) states.
 
 # Arguments
 
   - `sca`: Scalarisation strategy.
   - `r`, `rs`: A risk measure, or a vector of them, already resolved by [`factory`](@ref).
-  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`herc_unitary_risks`](@ref).
+  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`unitary_expected_risks`](@ref).
   - `cl`: Asset indices of the cluster.
 
 # Returns
@@ -479,13 +450,13 @@ The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`Minim
 
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`herc_cluster_risk`](@ref)
-  - [`herc_unitary_risks`](@ref)
+  - [`unitary_expected_risks`](@ref)
   - [`scalarise`](@ref)
 """
 function herc_intra_cluster_weights(::Option{<:Scalariser}, ::OptimisationRiskMeasure,
                                     rku::VecNum, cl::VecInt)
-    v = inv.(view(rku, cl))
-    return v ./= sum(v)
+    rk = view(rku, cl)
+    return normalise_inverse_risks!(inv.(rk), rk)
 end
 function herc_intra_cluster_weights(sca::Union{Nothing, SumScalariser, LogSumExpScalariser},
                                     rs::VecOptRM, rkus::VecVecNum, cl::VecInt)
@@ -537,13 +508,15 @@ Where:
   - $(math_dict[:gamma_lse])
   - ``\\tilde{\\rho}(C)``: The combined risk of the cluster.
 
+When ``C`` holds an asset of zero risk under ``\\rho_k``, ``\\tilde{\\boldsymbol{w}}^{(k)}(C)`` takes the limit that [`normalise_inverse_risks!`](@ref) states.
+
 The risk of one measure carries no scale. Every cluster would carry the same scale, and a split factor is a ratio of cluster risks, so the scale would cancel.
 
 # Arguments
 
   - `sca`: Scalarisation strategy.
   - `r`, `rs`: A risk measure, or a vector of them, already resolved by [`factory`](@ref).
-  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`herc_unitary_risks`](@ref).
+  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`unitary_expected_risks`](@ref).
   - `cl`: Asset indices of the cluster.
   - `X`: Asset return matrix, observations by assets.
   - `fees`: Fees, or `nothing`.
@@ -556,7 +529,7 @@ The risk of one measure carries no scale. Every cluster would carry the same sca
 
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`herc_intra_cluster_weights`](@ref)
-  - [`herc_unitary_risks`](@ref)
+  - [`unitary_expected_risks`](@ref)
   - [`scalarise`](@ref)
 """
 function herc_cluster_risk(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure,
@@ -580,7 +553,7 @@ Compute the shares inside each cluster and the risk of each cluster that HERC al
 # Algorithm
 
  1. Resolve the inner measure `ri` against `pr` and `hec.opt.slv`, with [`resolve_ucs_measure`](@ref). An [`UncertaintySetVariance`](@ref) fits the estimator of its set on `rd`.
- 2. Compute its unitary risks `riku`, with [`herc_unitary_risks`](@ref).
+ 2. Compute its unitary risks `riku`, with [`unitary_expected_risks`](@ref).
  3. When `hec.ro` is the same object as `hec.ri`, take `ro = ri` and `roku = riku`, so the two read one fitted set. Otherwise resolve `ro` and compute `roku` the same way.
  4. For each cluster `cl`, under the executor `hec.ex`, write the shares of [`herc_intra_cluster_weights`](@ref) into `w[cl]`, and the risk of [`herc_cluster_risk`](@ref) into the cluster's entry of `rkcl`.
 
@@ -601,15 +574,15 @@ Compute the shares inside each cluster and the risk of each cluster that HERC al
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`herc_intra_cluster_weights`](@ref)
   - [`herc_cluster_risk`](@ref)
-  - [`herc_unitary_risks`](@ref)
+  - [`unitary_expected_risks`](@ref)
 """
 function herc_risk(hec::HierarchicalEqualRiskContribution, pr::AbstractPriorResult,
                    cls::VecVecInt, fees::Option{<:Fees}, rd::Option{<:ReturnsResult})
     X = pr.X
     ri = resolve_ucs_measure(hec.ri, pr, hec.opt.slv, rd)
-    riku = herc_unitary_risks(ri, X, fees)
+    riku = unitary_expected_risks(ri, X, fees)
     ro = hec.ri === hec.ro ? ri : resolve_ucs_measure(hec.ro, pr, hec.opt.slv, rd)
-    roku = hec.ri === hec.ro ? riku : herc_unitary_risks(ro, X, fees)
+    roku = hec.ri === hec.ro ? riku : unitary_expected_risks(ro, X, fees)
     # A weight is a quotient of two risks, so it takes the type of the returns. A `Float32`
     # sample stays in `Float32`.
     T = eltype(X)
@@ -639,7 +612,7 @@ Run the Hierarchical Equal Risk Contribution optimisation.
  7. Compute the shares `w` and the cluster risks `rkcl` with [`herc_risk`](@ref).
  8. Build the nodes `nd` of the dendrogram with [`to_tree`](@ref). The cut does the first `N - clr.k` merges of [`cophenetic_order`](@ref), as [`cut_dendrogram`](@ref) does, so the other `clr.k - 1` merges are the nodes above the cut, also on a tree with an inversion.
  9. For each node above the cut, read the assets `ln` and `rn` of its two branches, and the clusters `lc` and `rc` inside them.
-10. Form the split factor `alpha` from the risks of `lc` and `rc`. Multiply `w[ln]` by `alpha` and `w[rn]` by `1 - alpha`.
+10. Form the split factor `alpha` from the risks of `lc` and `rc`, with [`risk_split_factor`](@ref). Multiply `w[ln]` by `alpha` and `w[rn]` by `1 - alpha`.
 11. Resolve the weight bounds `wb` from `opt.wb` and `opt.sets`. Divide `w` by its sum, and apply the weight finaliser `opt.wf` with [`finalise_weight_bounds`](@ref), giving `retcode` and the final `w`.
 12. Return a [`HierarchicalEqualRiskContributionResult`](@ref). Its [`HierarchicalResult`](@ref) expands `w` back onto the full asset universe through `imsk`.
 
@@ -732,7 +705,7 @@ function _optimise(hec::HierarchicalEqualRiskContribution,
         end
         lrisk = sum(view(rkcl, lc))
         rrisk = sum(view(rkcl, rc))
-        alpha = one(lrisk) - lrisk / (lrisk + rrisk)
+        alpha = risk_split_factor(lrisk, rrisk)
         w[ln] .*= alpha
         w[rn] .*= one(alpha) - alpha
         empty!(lc)

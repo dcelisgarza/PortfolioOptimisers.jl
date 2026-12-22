@@ -2747,3 +2747,23 @@ Every other estimate of `BodnarOkhrinParolya` moves in the last bits, and is nea
 #### The count of a prior result has the type of its moments
 
 Before, the number of observations of a prior result with no observation weights was an `Int`. It now has the type of the moments: a `Float32` for `Float32` moments, and a `Float64` for `Float64` moments. `effective_observation_count` of a `PriorExpectedReturns` thus gives `60.0` where it gave `60`. A rule that reads the count of a `Float32` prior, such as `RateRadius` or `DualNormRadius`, now computes in `Float32`, and its result moves by less than `1e-7` of its value. A result over a `Float64` prior does not move.
+
+## From v0.67.3 to v0.67.4
+
+### [The bounds of a split hold the weights of its halves](@id migration-next-split-weight-bounds)
+
+**A weight floor no longer moves the rest of the portfolio into one asset.** `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` split a part of the assets into two halves, and they apply the weight bounds at each split. When a floor took the whole weight of a part, a rounding error of the other half grew to a weight of order one. The weight finaliser then put the rest of the portfolio in one asset, and the return code was an `OptimisationSuccess`. With a floor of 0.45 on one of eight assets, one other asset could get the remaining 0.55. The rounding error now stays a rounding error, and the rest goes to the assets by their risks.
+
+A bound that forces a short position had a related defect. When the bounds gave a part a weight of zero or less, the split read its bounds in the wrong order or did not read them. The two halves now hold their bounds there too.
+
+A negative risk had the same defect. The risk of an asset can be negative, for example the conditional value at risk of an asset with a high mean return. When the bounds also permit a short position, a part can then get a negative weight. The split read the bounds of such a part in the wrong order, also when no bound binds.
+
+The weights of these two optimisers move in three cases: a lower bound above zero binds, a bound that forces a short position binds, or a part has a negative weight. Under other bounds that bind, they move by a rounding error. In each other case, they do not change.
+
+### [An asset of zero risk gets a weight](@id migration-next-zero-risk-split)
+
+**A risk of exactly zero gives finite weights.** `HierarchicalRiskParity`, `HierarchicalEqualRiskContribution`, `SchurComplementHierarchicalRiskParity` and `InverseVolatility` divide by the risk of an asset. Before, a risk of zero gave `NaN` weights and an `OptimisationFailure`, so the fallback `fb` replaced the result. `SchurComplementHierarchicalRiskParity` at a `gamma` above zero raised a `SingularException`. Now the weights take the limit of the rule. The assets of zero risk in a group share it equally, and the other assets of the group get zero. Two halves of zero risk get one half each. This share does not depend on how many assets of zero risk each half holds.
+
+The case occurs for a constant asset in `InverseVolatility`, and for an asset that never falls below the target of a `LowOrderMoment`. The default clustering of the hierarchical optimisers drops a constant asset. A `FixedSeriationResult` or a clustering over a `GerberCovariance` keeps it, and the case then occurs there too.
+
+**A whole portfolio can go to one constant asset.** To hold less of it, set the upper bounds `wb`, or remove the asset from the returns data. `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` apply the bounds at each split, so the rest stays in the smallest part of the seriation order that holds the asset, up to the bounds of that part. `InverseVolatility` and `HierarchicalEqualRiskContribution` apply the bounds after the split, when the weight of every other asset can be exactly zero. The default weight finaliser then shares the rest equally between these assets, whatever their risks. Remove the constant asset from the returns data to share the rest by the risks. A window that used the fallback before can now give the weights of the optimiser itself.
