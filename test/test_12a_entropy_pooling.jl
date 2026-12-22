@@ -2155,6 +2155,87 @@ end
     @test prior(EntropyPoolingPrior(; sets = sets, var_views = vv), rd) isa LowOrderPrior
 end
 
+@testset "A view row that is zero in every scenario adds no constraint (#2978)" begin
+    #=
+    `Z` has a zero return in every scenario, and `C` has the returns of `B`. Every posterior
+    meets `Z == 0` and `B - C == 0`. The row of such a view is zero, and the division of its
+    block by its norm gave a `NaN` row.
+    =#
+    PO = PortfolioOptimisers
+    lce(v) = LinearConstraintEstimator(; val = v)
+    X = 0.01 .* randn(StableRNG(2978), 60, 2)
+    nxz = ["A", "B", "C", "Z"]
+    rdz = ReturnsResult(; nx = nxz, X = [X X[:, 2] zeros(60)])
+    sz = UniverseSets(; dict = Dict("nx" => nxz))
+    prz = prior(EmpiricalPrior(), rdz)
+    newepc() = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+    fits = (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+    algs = (H0_EntropyPooling(), H1_EntropyPooling())
+    opts = (OptimEntropyPooling(), JuMPEntropyPooling(; slv = slv))
+    # Alone, the view states nothing, so the fit returns the prior and solves nothing. The
+    # partner `A` of the zero asset takes no fixing row, which would move the posterior.
+    for (fam, val) in
+        ((:mu_views, "Z == 0.0"), (:mu_views, "Z >= 0.0"), (:mu_views, "Z <= 0.01"),
+         (:mu_views, "B - C == 0.0"), (:mu_views, ["Z == 0.0", "B - C == 0.0"]),
+         (:sigma_views, "Z == 0.0"), (:sigma_views, "B - C == 0.0"),
+         (:cov_views, "(A, Z) == 0.0"), (:rho_views, "(A, Z) == 0.0"),
+         (:rho_views, "(A, Z) == 0.5")), EP in fits, alg in algs, opt in opts
+
+        pr = prior(EP(; sets = sz, alg = alg, opt = opt, fam => lce(val)), rdz)
+        @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
+        @test iszero(pr.kld)
+    end
+    # Beside a view that states a row, the fit equals the fit of that view alone.
+    mv, sv = "A == $(prz.mu[1] + 0.001)", "A == 1.1*prior(A)"
+    iv = "A <= $(prz.mu[1] - 0.001)"
+    for (alone, both) in (((; mu_views = lce(mv)), (; mu_views = lce([mv, "Z == 0.0"]))),
+                          ((; mu_views = lce(mv)), (; mu_views = lce([mv, "B - C == 0.0"]))),
+                          ((; mu_views = lce(iv)), (; mu_views = lce([iv, "Z <= 0.0"]))),
+                          ((; mu_views = lce(mv)), (; mu_views = lce(mv), sigma_views = lce("Z == 0.0"))),
+                          ((; sigma_views = lce(sv)),
+                           (; sigma_views = lce(sv), cov_views = lce("(B, Z) == 0.0"))),
+                          ((; sigma_views = lce(sv)),
+                           (; sigma_views = lce(sv), cov_views = lce("(A, Z) == 0.0")))),
+        EP in fits, alg in algs, opt in opts
+
+        a = prior(EP(; sets = sz, alg = alg, opt = opt, alone...), rdz)
+        b = prior(EP(; sets = sz, alg = alg, opt = opt, both...), rdz)
+        @test a.kld > 0
+        @test b.w ≈ a.w rtol = 1e-6
+    end
+    # A block keeps its other rows, and the scale of the block does not change.
+    e1, e2 = newepc(), newepc()
+    PO.ep_mu_views!(lce(mv), e1, prz, sz)
+    PO.ep_mu_views!(lce(["Z == 0.0", mv, "B - C == 0.0"]), e2, prz, sz)
+    @test size(e2[:eq][1]) == (1, 60)
+    @test e2[:eq][1] ≈ e1[:eq][1] rtol = 1e-14
+    @test e2[:eq][2] ≈ e1[:eq][2] rtol = 1e-14
+    # A fixing row of the zero asset holds nothing, under each of the two verbs.
+    for f! in (PO.fix_mu!, PO.fix_sigma!)
+        e, fixed = newepc(), falses(4)
+        f!(e, fixed, BitVector([false, false, false, true]), prz)
+        @test isempty(e)
+        @test fixed == [false, false, false, true]
+        f!(e, falses(4), BitVector([true, false, false, true]), prz)
+        @test size(e[:feq][1]) == (1, 60)
+        @test all(isfinite, e[:feq][1]) && all(isfinite, e[:feq][2])
+    end
+    # Only a row that is not zero marks its assets, for a block and for the pairs of groups.
+    to_fix = falses(4)
+    PO.ep_mark_fixed!(to_fix, [1.0 0 0 1; 0 1 -1 0], [ones(1, 60); zeros(1, 60)])
+    @test to_fix == [true, false, false, true]
+    to_fix = falses(4)
+    PO.ep_mark_fixed!(to_fix, [1, 2], [4, 3], [zeros(60) X[:, 2]])
+    @test to_fix == [false, true, true, false]
+    # A zero row whose target the prior misses has no posterior.
+    for (fam, val) in
+        ((:mu_views, "Z == 0.01"), (:mu_views, "Z >= 0.01"), (:mu_views, "B - C == 0.01"),
+         (:sigma_views, "Z == 0.1"), (:cov_views, "(A, Z) == 0.1")), EP in fits
+
+        @test_throws DomainError prior(EP(; sets = sz, fam => lce(val)), rdz)
+    end
+end
+
 @testset "An infeasible mean view over an augmented Black-Litterman prior names its band (#1920)" begin
     # The reproduction of #1920. The scenarios of the augmented prior are its reconstructed
     # returns, whose range is narrower than that of the raw returns.

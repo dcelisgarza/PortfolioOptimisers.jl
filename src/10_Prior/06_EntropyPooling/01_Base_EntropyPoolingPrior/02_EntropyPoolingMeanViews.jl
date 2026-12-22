@@ -27,10 +27,13 @@ Where:
 
 # Algorithm
 
- 1. Read the Frobenius norm of `lhs` into `sc`.
- 2. Divide `lhs` and `rhs` by `sc`. The result is the normalised block.
- 3. Store the pair under `key` when `epc` holds no such key.
- 4. Otherwise, stack the normalised `lhs` under the block that `epc` holds, and append `rhs` to the right-hand side of that block.
+ 1. Leave out each row of `lhs` that is zero in every scenario, and its entry of `rhs`. No posterior moves the left-hand side of such a row. When no row remains, return with no change of `epc`.
+ 2. Read the Frobenius norm of `lhs` into `sc`. It is positive, because no row is zero.
+ 3. Divide `lhs` and `rhs` by `sc`. The result is the normalised block.
+ 4. Store the pair under `key` when `epc` holds no such key.
+ 5. Otherwise, stack the normalised `lhs` under the block that `epc` holds, and append `rhs` to the right-hand side of that block.
+
+The function does not read the target of a row that it leaves out. The caller of an `:eq` or an `:ineq` block refuses a zero row whose target is not met, with [`ep_assert_attainable_rows`](@ref). The optimiser relaxes a `:feq` row, so a zero row under that key adds only a constant to the penalty. The rows of the tail views are never zero. The test for zero is exact, so a row that holds only rounding noise stays a constraint.
 
 # Arguments
 
@@ -46,9 +49,19 @@ Where:
 # Related
 
   - [`entropy_pooling`](@ref)
+  - [`ep_assert_attainable_rows`](@ref)
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
 function add_ep_constraint!(epc::AbstractDict, lhs::MatNum, rhs::VecNum, key::Symbol)
+    # A row that is zero in every scenario states `0 == b` or `0 <= b`, which no posterior
+    # moves. A block of such rows has a zero norm, and the division made it `NaN` (#2978).
+    if any(iszero, eachrow(lhs))
+        keep = findall(!iszero, eachrow(lhs))
+        if isempty(keep)
+            return nothing
+        end
+        return add_ep_constraint!(epc, lhs[keep, :], rhs[keep], key)
+    end
     sc = LinearAlgebra.norm(lhs)
     lhs /= sc
     rhs /= sc
@@ -551,7 +564,7 @@ Where:
 function ep_add_mean_loss_view!(epc::AbstractDict, X::MatNum, idx::VecInt, coef::VecNum,
                                 op::Symbol, rhs::Number, eqn::AbstractString, w::VecNum)
     loss = -(view(X, :, idx) * coef)
-    # A constant series binds no posterior, and a zero one has no norm to divide its row by.
+    # A constant series binds no posterior, so its view adds no row.
     if !ep_assert_reachable_view(op, rhs, [loss], [one(eltype(loss))], w, eqn, "mean loss")
         return nothing
     end
