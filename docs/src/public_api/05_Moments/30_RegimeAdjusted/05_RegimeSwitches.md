@@ -1,5 +1,5 @@
 ```@meta
-Description = "Regime switches, public API of PortfolioOptimisers.jl: ExactDebias, LawDebias, PerTermHacFloor, VolatilityBeforeUpdate, VolatilityAfterUpdate, …"
+Description = "Regime switches, public API of PortfolioOptimisers.jl: ExactDebias, LawDebias, OwnVolatility, VolatilityBeforeUpdate, BiasCorrectedVolatility, …"
 ```
 
 # Regime switches
@@ -9,9 +9,8 @@ Description = "Regime switches, public API of PortfolioOptimisers.jl: ExactDebia
 ```@docs
 ExactDebias
 LawDebias
-PerTermHacFloor
+OwnVolatility
 VolatilityBeforeUpdate
-VolatilityAfterUpdate
 BiasCorrectedVolatility
 RefuseIndefiniteWarmUp
 ClipIndefiniteBlock
@@ -23,8 +22,7 @@ ScoreIndefiniteBlock
 ```@docs
 debiases
 reads_dependence
-hac_floor!
-volatility_before_update
+hac_standardised_row
 correlation_variance
 indefinite_block
 ```

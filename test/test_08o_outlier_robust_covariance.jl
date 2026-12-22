@@ -883,11 +883,13 @@ end
             @test r.outlier[zero4] ==
                   (r.d2[zero4] .> quantile(POR.Distributions.Chisq(p - 1), 0.975))
             # The consistency factor reads the rank `p - 1` of the fit, in the raw fit and in
-            # the reweighting step (#2643).
+            # the reweighting step (#2643). The raw fit reads the share of the days on the
+            # hyperplane that its subset holds (#2889).
             r0 = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
                                                                     rw = nothing,
                                                                     ssc = nothing), X)
-            @test r0.sigma ≈ POR.mcd_consistency(p - 1, h / n) * cov(X[r0.w .> 0, :]) rtol = 1e-12
+            @test r0.sigma ≈
+                  POR.mcd_consistency(p - 1, h / count(zero4)) * cov(X[r0.w .> 0, :]) rtol = 1e-12
             @test r.sigma ≈ r0.sigma * POR.mcd_correction(keep().ssc, p, n, 0.5, :raw) rtol = 1e-12
             w0 = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg,
                                                                     ssc = nothing), X)
@@ -895,7 +897,6 @@ end
             # The reweighting step keeps the days on the hyperplane, whose fit is an exact fit
             # too.
             rw = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; alg = alg), X)
-            @test count(rw.w .> 0) > h
             @test all(zero4[rw.w .> 0])
             @test rank(rw.sigma) == p - 1
             @test on_planes(X, rw, rw.w .> 0) <= 1e-15
@@ -1006,6 +1007,115 @@ end
                                                               hyperplane = hp)
         @test isnothing(RobustCovarianceResult([0.0], ones(1, 1), [1.0], [1.0], falses(1),
                                                nothing).hyperplane)
+    end
+    @testset "The raw factor of an exact fit reads the share on its hyperplanes (#2889)" begin
+        # The subset is a share of the days on the hyperplanes, which hold it.
+        w = [1.0, 1.0, 0.0, 0.0, 0.0]
+        @test POR.exact_fit_share(nothing, 0.4, w, [1.0, 2.0, 3.0, Inf, 4.0]) == 2 / 4
+        @test POR.exact_fit_share(nothing, 0.4, w, [1.0, 2.0, Inf, Inf, Inf]) == 1
+        # The reweighting step passes its raw fit, and keeps its own fraction.
+        raw = RobustCovarianceResult([0.0], ones(1, 1), [1.0], [1.0], falses(1), nothing)
+        @test POR.exact_fit_share(raw, 0.975, w, [1.0, 2.0, 3.0, Inf, 4.0]) == 0.975
+        # 300 of 400 days are normal on the hyperplane x4 = 0, with the covariance `A` there.
+        # The mean of the raw covariance over 40 samples is 1.016 times the one of `A`. At the
+        # share `h / n` it was 1.36 times. The ratios of the samples have a standard deviation
+        # of 0.059, so their mean has one of 0.009, and 0.05 is above five of them.
+        A = [1.0 0.5 0.2; 0.5 2.0 0.3; 0.2 0.3 0.5]
+        n, m = 400, 300
+        ce = MinimumCovarianceDeterminant(; exact_fit = KeepExactFit(), rw = nothing,
+                                          ssc = nothing)
+        ratios = map(1:40) do seed
+            rng = StableRNG(seed)
+            X = hcat(randn(rng, n, 3) * cholesky(A).U, zeros(n))
+            X[(m + 1):n, 4] .= randn(rng, n - m)
+            r = @test_logs (:warn, r"exact fit") StatsAPI.fit(ce, X)
+            @test count(isfinite, r.d2) == m
+            return tr(A \ r.sigma[1:3, 1:3]) / 3
+        end
+        @test mean(ratios) ≈ 1 atol = 0.05
+        h = POR.mcd_subset_size(nothing, 0.5, n, 4)
+        # The reweighting step adds days on the hyperplane to the subset.
+        rng = StableRNG(1)
+        X = randn(rng, n, 4)
+        X[1:m, 4] .= 0
+        rw = @test_logs (:warn, r"exact fit") StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                        exact_fit = KeepExactFit()),
+                                                           X)
+        @test h < count(rw.w .> 0) <= m
+        @test all(iszero, X[rw.w .> 0, 4])
+        @test POR.mcd_consistency(3, h / n) / POR.mcd_consistency(3, h / m) > 1.3
+    end
+    @testset "The days on the hyperplanes of an exact fit (#2958)" begin
+        # 75 % of the days lie on the hyperplanes. The bound of the residual was the root of
+        # `n * tau`: 0.4 standard deviations for 2000 days of Float32 at the default test.
+        function plane_sample(kind, seed, n, T)
+            rng = StableRNG(seed)
+            X = randn(rng, n, 4)
+            on = falses(n)
+            on[randperm(rng, n)[1:(3 * n ÷ 4)]] .= true
+            if kind == :lever
+                # Three days on the hyperplane are far inside it.
+                X[findall(on)[1:3], 1:2] .*= 1000
+            end
+            X = T.(X)
+            z = X[:, 4]
+            a, b = X[:, 1], X[:, 2]
+            if kind == :zero
+                X[:, 4] .= 0
+            elseif kind == :far
+                X[:, 4] .= a .+ b .+ 1000
+            elseif kind == :two
+                X[on, 3] .= a[on] .- 1
+                X[:, 4] .= a .+ b
+            else
+                X[:, 4] .= T(0.3) .* a .- T(1.7) .* b .+ T(0.05)
+            end
+            # Each other day is at least 0.05 from the hyperplane, far above the rounding.
+            X[.!on, 4] .+= (z .+ T(0.05) .* sign.(z))[.!on]
+            return X, on
+        end
+        keep(test, rw = nothing) = MinimumCovarianceDeterminant(;
+                                                                exact_fit = KeepExactFit(),
+                                                                exact_fit_test = test,
+                                                                ssc = nothing, rw = rw)
+        fits(ce, X; kw...) = @test_logs (:warn, r"exact fit") match_mode = :any StatsAPI.fit(ce,
+                                                                                             X;
+                                                                                             kw...)
+        # The case of the defect: about 80 of the 500 days off the hyperplane were on it, and
+        # the reweighting step kept most of them.
+        Xz, onz = plane_sample(:zero, 1, 2000, Float32)
+        @test isfinite.(fits(keep(PivotShareTest()), Xz).d2) == onz
+        rz = fits(keep(PivotShareTest(), MinimumCovarianceDeterminantReweighting()), Xz)
+        @test all(onz[rz.w .> 0])
+        # A subset of days on the hyperplanes finds each of them, and no other day.
+        zero_centre = Dict(:zero => [0, 0, 0, 0], :lin => [0, 0, 0, 0.05],
+                           :lever => [0, 0, 0, 0.05], :far => [0, 0, 0, 1000],
+                           :two => [0, 0, -1, 0])
+        for kind in (:zero, :lin, :lever, :far, :two), n in (100, 2000),
+            T in (Float32, Float64), test in (PivotShareTest(), DeviationRankTest()),
+            centre in (nothing, T.(zero_centre[kind]))
+
+            X, on = plane_sample(kind, 3, n, T)
+            idx = findall(on)[1:(n ÷ 2 + 3)]
+            r = POR.exact_fit_result(KeepExactFit(), keep(test),
+                                     POR.mcd_sample(nothing, X, centre), idx, one(T),
+                                     T(0.5), nothing, nothing)
+            @test all(isfinite, r.d2[idx])
+            @test size(r.hyperplane.normal, 2) == 1 + (kind == :two)
+            @test isfinite.(r.d2) == on
+        end
+        # Days near the hyperplane of a fit whose own days are near it: the bound reads their
+        # spread, so the days outside the subset are on it too.
+        rng = StableRNG(4)
+        Xn, onn = plane_sample(:zero, 4, 500, Float64)
+        Xn[onn, 4] .= Xn[onn, 1] .+ 1e-9 .* randn(rng, count(onn))
+        @test isfinite.(fits(keep(PivotShareTest()), Xn).d2) == onn
+        # In Float64, the old bound was about 4e-6 standard deviations for 500 days. A day at
+        # 1e-6 is off the hyperplane, 1e9 times the rounding from it.
+        Xc, onc = plane_sample(:zero, 5, 500, Float64)
+        off = findfirst(!, onc)
+        Xc[off, 4] = 1e-6
+        @test isfinite.(fits(keep(PivotShareTest()), Xc).d2) == onc
     end
     @testset "The fit reads an exact fit as its search does (#2827)" begin
         # The last asset is 0.1 on 60 % of the days. The mean of `k` copies of 0.1 can differ

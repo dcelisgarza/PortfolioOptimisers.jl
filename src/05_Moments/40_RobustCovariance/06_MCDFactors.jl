@@ -105,7 +105,7 @@ end
 
 Returns the factor that makes the covariance of the `a` fraction of the observations nearest to the centre consistent at the normal model.
 
-The covariance of the observations inside the ellipsoid of probability ``a`` of a normal distribution is smaller than the covariance of the distribution, by the factor ``F_{\\chi^2_{p+2}}(\\chi^2_{p,a})/a``. [croux1999](@cite) gives the factor that corrects it. No copy of that work was found, so the formula follows from the moments of the truncated normal distribution, and it agrees with the code of the R package `robustbase`, version 0.99-7. [`MinimumCovarianceDeterminant`](@ref) applies it to the raw MCD with ``a = h/n``, and to the reweighted MCD with the probability of the cut-off of the reweighting.
+The covariance of the observations inside the ellipsoid of probability ``a`` of a normal distribution is smaller than the covariance of the distribution, by the factor ``F_{\\chi^2_{p+2}}(\\chi^2_{p,a})/a``. [croux1999](@cite) gives the factor that corrects it. No copy of that work was found, so the formula follows from the moments of the truncated normal distribution, and it agrees with the code of the R package `robustbase`, version 0.99-7. [`MinimumCovarianceDeterminant`](@ref) applies it to the raw MCD with ``a = h/n``. A raw exact fit reads the share of the observations on its hyperplanes, see [`exact_fit_share`](@ref). The estimator applies the factor to the reweighted MCD with the probability of the cut-off of the reweighting.
 
 # Mathematical definition
 

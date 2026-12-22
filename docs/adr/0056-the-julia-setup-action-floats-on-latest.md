@@ -82,8 +82,6 @@ through the action. The maintainer accepted this cost. Read a sudden red workflo
 last commit that changed code, and check the toolchain before you look for a defect in the
 source.
 
-## Amendment (2026-12-22)
+## Amendment (2026-12-22, the template workflow is gone)
 
-**`Copier.yml` is removed.** Its secret `COPIER_PAT` does not exist, so each weekly run was red, and
-the project went far from the template that the workflow applied. The rule of this ADR does not
-change: each `julia-actions/setup-julia` step that stays uses `@latest`.
+Issue #2962 removed `Copier.yml`. The workflow asked for the updates of the project template each week, and it was red. The maintainer ruled that the repository keeps no link to the template, because its workflows and hooks follow its own decisions. The two mentions of `Copier.yml` above are history. The secret `COPIER_PAT` has no reader now.

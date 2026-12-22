@@ -21,6 +21,17 @@ fit_observation_weights
 NO_POSITIVE_WEIGHT_MESSAGE
 ```
 
+## The mean of a constant sample
+
+The mean of a constant is that constant, and a rounded sum can miss it. These functions give the constant, so that the variance of a constant is exactly zero.
+
+```@docs
+sample_mean
+constant_row
+constant_column_means!
+column_weights
+```
+
 ## References
 
 ```@bibliography

@@ -181,7 +181,9 @@ plot_performance_summary(ps; size = (1000, 900))
 for each level of return.
 =#
 
-plot_efficient_frontier(frontier.w, pr; rt = frontier.ret)
+plot_efficient_frontier(frontier.w, pr; y = ExpectedReturn(; rt = frontier.ret),
+                        c = ExpectedReturnRiskRatio(; rt = frontier.ret, rk = Variance(),
+                                                    rf = rf))
 
 #=
 ## 7. The dashboard

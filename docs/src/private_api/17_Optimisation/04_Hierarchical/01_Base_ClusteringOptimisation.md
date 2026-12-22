@@ -15,5 +15,7 @@ is_time_dependent(opt::HierarchicalOptimiser)
 assert_internal_optimiser(opt::HierarchicalEqualRiskContribution)
 unitary_expected_risks(r::OptimisationRiskMeasure, X::MatNum, fees::Option{<:Fees})
 unitary_expected_risks!(wk::VecNum, rk::VecNum, r::OptimisationRiskMeasure, X::MatNum, fees::Option{<:Fees})
+normalise_inverse_risks!
+risk_split_factor
 PortfolioOptimisers.reader_frames(::PortfolioOptimisers.HierarchicalOptimiser, ::AbstractString, ::Bool)
 ```

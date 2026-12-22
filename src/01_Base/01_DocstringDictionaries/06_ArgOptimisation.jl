@@ -150,7 +150,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :train_size => "`train_size`: Training window size.",#
                  :test_size => "`test_size`: Test window size.",#
                  :period => "`period`: Time period for date-based walk-forward cross-validation.",#
-                 :period_offset => "`period_offset`: Offset applied to the walk-forward period.",#
+                 :period_offset => "`period_offset`: Offset added to each date of the walk forward, after the `adjuster`.",#
                  :adjuster => "`adjuster`: Function for adjusting walk-forward dates.",#
                  :previous => "`previous`: A date of the period grid that falls between two timestamps maps to the earlier timestamp if `true`, and to the later timestamp if `false`.",#
                  :expand_train => "`expand_train`: Whether to expand the training window over time. An Online Scheme sets it `true`, because a fold cannot un-fold an observation.",#

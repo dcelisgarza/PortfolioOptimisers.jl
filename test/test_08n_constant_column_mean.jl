@@ -1,0 +1,419 @@
+#=
+The sample mean of a constant column is the constant, bit for bit, so its variance and its
+covariances are exactly zero (#2869). The sum of a constant divided by the count can miss the
+constant by one unit in the last place. The variance was then about `1e-38`, and a reader that
+divides by it, or solves with it, read rounding noise as risk.
+
+The constant of each test is one that rounds at the size of the sample, which `rounding_constant`
+finds at run time. So each test reaches the case on every machine.
+=#
+using Test, PortfolioOptimisers, Statistics, StatsBase, StableRNGs, LinearAlgebra, Clarabel
+using CovarianceEstimation: LinearShrinkage, DiagonalUnequalVariance
+
+const CCM = PortfolioOptimisers
+
+# A covariance estimator that returns the matrix it holds.
+struct ConstantColumnMatrix{T} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    sigma::T
+end
+function Statistics.cov(ce::ConstantColumnMatrix, ::PortfolioOptimisers.MatNum; kwargs...)
+    return ce.sigma
+end
+
+# A value whose plain and weighted means miss it, over every count and weight of `cases`.
+function rounding_constant(T::Integer, ws...)
+    return first(c
+                 for c in (1:9999) .* 1e-5
+                 if mean(fill(c, T)) != c &&
+                        mean(fill(c, T, 1); dims = 1)[1] != c &&
+                        all(w -> mean(fill(c, T), w) != c &&
+                                 mean(fill(c, T, 1), w; dims = 1)[1] != c, ws))
+end
+function constant_fixture(; T = 250, N = 12)
+    rng = StableRNG(2869)
+    F = 0.008 .* randn(rng, T, 3)
+    X = F * (0.5 .+ 0.5 .* randn(rng, 3, N)) .+ 0.01 .* randn(rng, T, N) .+ 0.0004
+    w = AnalyticWeights(collect(eweights(1:T, 0.02; scale = true)))
+    c = rounding_constant(T, w)
+    return (; F, X, w, c, T, N, Xc = hcat(X[:, 1:4], fill(c, T), X[:, 5:end]),
+            keep = setdiff(1:(N + 1), 5))
+end
+
+@testset "The mean of a constant is the constant (#2869)" begin
+    (; X, Xc, w, c, T, keep) = constant_fixture()
+    @testset "The helpers" begin
+        @test CCM.constant_row([2.0, 2.0]) == 1
+        @test isnothing(CCM.constant_row([2.0, 3.0]))
+        @test isnothing(CCM.constant_row(Float64[]))
+        @test CCM.constant_row((2.0, 2.0)) == 1
+        # The weights of zero do not count, and with no positive weight no row counts.
+        @test CCM.constant_row([9.0, 2.0, 2.0, 7.0], [0, 1, 1, 0]) == 2
+        @test CCM.constant_row([9.0, 2.0, 7.0], [false, true, false]) == 2
+        @test isnothing(CCM.constant_row([9.0, 2.0, 3.0], [0, 1, 1]))
+        @test isnothing(CCM.constant_row([2.0, 2.0], [0, 0]))
+        # A negative weight counts, and weights that sum to zero give no mean.
+        @test CCM.constant_row([2.0, 2.0], [-1, 3]) == 1
+        @test isnothing(CCM.constant_row([2.0, 2.0], [1, -1]))
+        wn = StatsBase.weights([1.0, 1.0, -0.5])
+        @test CCM.sample_mean([1.0, 1.0, 2.0], wn) === mean([1.0, 1.0, 2.0], wn)
+        @test CCM.sample_mean([1.0 0.3; 1.0 0.3; 2.0 0.3], wn) ==
+              [mean([1.0, 1.0, 2.0], wn) 0.3]
+        @test isnan(CCM.sample_mean([0.3, 0.3], StatsBase.weights([1.0, -1.0])))
+        @test isnan(CCM.sample_mean(Float64[]))
+        @test CCM.sample_mean(fill(c, T)) === c
+        @test CCM.sample_mean(ntuple(_ -> 0.1, 3)) === 0.1
+        @test CCM.sample_mean(fill(c, T), w) === c
+        @test eltype(CCM.sample_mean(fill(0.1f0, T, 2))) === Float32
+        @test CCM.sample_mean([1, 1, 1]) === 1.0
+    end
+    @testset "Every other column keeps its bits" begin
+        for (M, d) in ((Xc, 1), (permutedims(Xc), 2))
+            for (mu, ref) in ((CCM.sample_mean(M; dims = d), mean(M; dims = d)),
+                              (CCM.sample_mean(M, w; dims = d), mean(M, w; dims = d)))
+                @test size(mu) == size(ref)
+                @test mu[keep] == ref[keep]
+                @test mu[5] === c && ref[5] != c
+            end
+        end
+        @test CCM.sample_mean(X[:, 1]) === mean(X[:, 1])
+        @test CCM.sample_mean(X[:, 1], w) === mean(X[:, 1], w)
+        @test cov(Covariance(), X) == cov(StatsBase.SimpleCovariance(; corrected = true), X)
+    end
+    # The series of the issue: three constant assets, one of which rounds.
+    for R in (repeat([0.01 0.02 0.03], 40), repeat([1 / 3 2 / 3 1.0], 40))
+        @test mean(SimpleExpectedReturns(), R) == R[1:1, :]
+        @test iszero(cov(Covariance(), R))
+        @test iszero(var(SimpleVariance(), R))
+    end
+end
+
+@testset "The variance of a constant column is exactly zero (#2869)" begin
+    (; X, Xc, w, c, T, N, keep) = constant_fixture()
+    zero_row(S) = iszero(S[5, :]) && iszero(S[:, 5])
+    @testset "$(nameof(typeof(ce))), $name" for (name, wi) in
+                                                ("no weights" => nothing, "weights" => w),
+                                                ce in (GeneralCovariance(; w = wi),
+                                                       Covariance(; w = wi),
+                                                       Covariance(; w = wi, alg = SemiMoment()),
+                                                       PortfolioOptimisersCovariance(;
+                                                                                     ce = Covariance(;
+                                                                                                     w = wi)))
+
+        for S in (cov(ce, Xc), cov(ce, permutedims(Xc); dims = 2))
+            @test zero_row(S)
+            @test isapprox(S[keep, keep], cov(ce, X); rtol = 1e-10)
+        end
+    end
+    @testset "The other columns keep their bits" begin
+        for wi in (nothing, w)
+            sc = StatsBase.SimpleCovariance(; corrected = true)
+            ref = isnothing(wi) ? cov(sc, Xc) : cov(sc, Xc, wi)
+            @test cov(Covariance(; w = wi), Xc)[keep, keep] == ref[keep, keep]
+            @test var(SimpleVariance(; w = wi), Xc)[:, keep] ==
+                  var(SimpleVariance(; w = wi), X)
+            @test mean(SimpleExpectedReturns(; w = wi), Xc)[:, keep] ==
+                  mean(SimpleExpectedReturns(; w = wi), X)
+        end
+    end
+    @testset "The variance estimator" begin
+        for wi in (nothing, w), ve in (SimpleVariance(; w = wi), Covariance(; w = wi))
+            @test iszero(var(ve, Xc)[5])
+            @test iszero(std(ve, Xc)[5])
+        end
+        for wi in (nothing, w)
+            @test iszero(var(SimpleVariance(; w = wi), fill(c, T)))
+            @test iszero(std(SimpleVariance(; w = wi), fill(c, T)))
+        end
+        # A centre of the caller stays.
+        @test var(SimpleVariance(), fill(c, T); mean = 2 * c) > 0
+        @test cov(Covariance(), Xc; mean = zeros(1, N + 1))[5, 5] > 0
+    end
+    @testset "Observations of zero weight do not count" begin
+        Xz = copy(Xc)
+        Xz[1:50, 5] .= 7.0
+        wz = AnalyticWeights([zeros(50); w[51:end]])
+        @test mean(SimpleExpectedReturns(; w = wz), Xz)[5] === c
+        @test zero_row(cov(Covariance(; w = wz), Xz))
+        # One observation of positive weight is its own mean.
+        w1 = AnalyticWeights([zeros(T - 1); 0.7])
+        @test vec(mean(SimpleExpectedReturns(; w = w1), X)) == X[end, :]
+    end
+    @testset "A gap" begin
+        Xg = copy(Xc)
+        Xg[1:20, 5] .= NaN
+        Xg[30:40, 1] .= NaN
+        cg = rounding_constant(T - 20, AnalyticWeights(w[21:end]))
+        Xg[21:end, 5] .= cg
+        for wi in (nothing, w)
+            ce = Covariance(; w = wi, cvg = CoveragePolicy())
+            me = SimpleExpectedReturns(; w = wi, cvg = CoveragePolicy())
+            @test mean(me, Xg)[5] === cg
+            @test zero_row(cov(ce, Xg))
+            @test iszero(var(SimpleVariance(; w = wi, cvg = CoveragePolicy()), Xg)[5])
+            @test iszero(var(SimpleVariance(; w = wi, cvg = CoveragePolicy()), Xg[:, 5]))
+        end
+    end
+    @testset "The online arm agrees" begin
+        ce, me, ve = Covariance(), SimpleExpectedReturns(), SimpleVariance()
+        for rows in (1:100, 101:T)
+            ce = partial_fit!(ce, Xc[rows, :])
+            me = partial_fit!(me, Xc[rows, :])
+            ve = partial_fit!(ve, Xc[rows, :])
+        end
+        @test vec(mean(me))[5] === c
+        @test zero_row(cov(ce))
+        @test iszero(vec(var(ve))[5])
+    end
+    @testset "The state of the co-moments" begin
+        _, mu, M2, M3, _ = CCM.comoment_block(Xc[:, 4:6])
+        @test mu[2] === c
+        @test iszero(M2[2, :]) && iszero(M3[2, :])
+    end
+    @testset "An estimator of another package keeps its centre" begin
+        ce = StatsBase.SimpleCovariance(; corrected = true)
+        ls = LinearShrinkage(DiagonalUnequalVariance())
+        @test isnothing(CCM.covariance_centre(ls, X, nothing, nothing))
+        @test CCM.covariance_centre(ce, X, nothing, 1.0) === 1.0
+        @test CCM.covariance_centre(ce, Xc, nothing, nothing)[5] === c
+    end
+end
+
+@testset "A reader of the covariance answers for a constant asset (#2869)" begin
+    (; F, X, Xc, w, c, T, N, keep) = constant_fixture()
+    pr = prior(EmpiricalPrior(), Xc)
+    @testset "The mask of the positive variances" begin
+        @test isnothing(CCM.positive_variance_mask(cov(X)))
+        @test CCM.positive_variance_mask(pr.sigma) == [i != 5 for i in 1:(N + 1)]
+        @test CCM.positive_variance_mask(Diagonal([1.0, 0.0])) == [true, false]
+        D = CCM.principal_block(Diagonal([1.0, 0.0, 2.0]), [1, 3])
+        @test D isa Diagonal && D == Diagonal([1.0, 2.0])
+    end
+    # The answer at a zero variance is the limit of the answers as the variance goes to zero.
+    near(v) = (S = copy(pr.sigma); S[5, 5] = v; S)
+    @testset "The shrunk expected returns, $(nameof(typeof(tgt)))" for tgt in (GrandMean(),
+                                                                               VolatilityWeighted(),
+                                                                               MeanSquaredError())
+        for alg in (JamesStein(; tgt = tgt), BayesStein(; tgt = tgt),
+                    BodnarOkhrinParolya(; tgt = tgt))
+            est(S) = vec(mean(ShrunkExpectedReturns(; ce = ConstantColumnMatrix(S),
+                                                    alg = alg), Xc))
+            @test isapprox(est(pr.sigma), est(near(1e-22)); rtol = 1e-6)
+            @test all(isfinite, vec(mean(ShrunkExpectedReturns(; alg = alg), Xc)))
+        end
+    end
+    @testset "Two constants share the weight of the volatility-weighted target" begin
+        Xt = hcat(Xc, fill(3 * c, T))
+        mu = mean(SimpleExpectedReturns(), Xt)
+        S = cov(Covariance(), Xt)
+        @test CCM.target_mean(VolatilityWeighted(), mu, S)[1] ≈ (mu[5] + mu[end]) / 2
+        # The two are not equal to the target, so the intensity has the limit zero.
+        for alg in (BayesStein(; tgt = VolatilityWeighted()), BodnarOkhrinParolya())
+            @test vec(mean(ShrunkExpectedReturns(; alg = alg), Xt)) == vec(mu)
+        end
+        # A sample of constants alone gives the sample mean.
+        R = repeat([0.01 0.02 0.03], 40)
+        for alg in (JamesStein(), BayesStein(), BodnarOkhrinParolya())
+            @test mean(ShrunkExpectedReturns(; alg = alg), R) == R[1:1, :]
+        end
+        # Equal constants have equal means, which leave that algorithm no estimate.
+        @test_throws DomainError mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya()),
+                                      fill(c, T, 3))
+    end
+    @testset "LoGo builds its graph on the other assets" begin
+        ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; alg = LoGo()))
+        S = cov(ce, Xc)
+        @test iszero(S[5, :]) && iszero(S[:, 5])
+        @test isapprox(S[keep, keep], cov(ce, X); rtol = 1e-10)
+        # A distance that reads the sample reads the columns of the other assets.
+        for dims in (1, 2)
+            je = LoGo(; de = Distance(; alg = VariationOfInformationDistance()))
+            S1, S2 = copy(pr.sigma), pr.sigma[keep, keep]
+            CCM.logo!(je, S1, dims == 1 ? Xc : permutedims(Xc); dims = dims)
+            CCM.logo!(je, S2, dims == 1 ? X : permutedims(X); dims = dims)
+            @test S1[keep, keep] == S2 && iszero(S1[5, :])
+        end
+        Z = zeros(3, 3)
+        CCM.logo!(LoGo(), Z)
+        @test iszero(Z)
+    end
+    @testset "Geodesic shrinkage keeps the zero row" begin
+        @test iszero(CCM.geodesic_point(DiagonalTarget(), zeros(2, 2), 0.3))
+        for tgt in (IdentityTarget(), ScaledIdentityTarget(), DiagonalTarget(),
+                    CommonCovarianceTarget(), ConstantCorrelationTarget(),
+                    Matrix(1e-4 * I, N + 1, N + 1))
+            ce = GeodesicShrinkageCovariance(; tgt = tgt, alpha = 0.3)
+            S = cov(ce, Xc)
+            @test iszero(S[5, :]) && iszero(S[:, 5])
+            @test isposdef(S[keep, keep])
+            @test all(isnan, cor(ce, Xc)[5, :])
+        end
+        for tgt in (DiagonalTarget(), ConstantCorrelationTarget()), alpha in (0.3, 1.0)
+            ce = GeodesicShrinkageCovariance(; tgt = tgt, alpha = alpha)
+            @test isapprox(cov(ce, Xc)[keep, keep], cov(ce, X); rtol = 1e-10)
+        end
+    end
+    @testset "RadialTailDecay reads the distances of the other assets" begin
+        rule = RadialTailDecay(; kmin = 5)
+        prk = prior(EmpiricalPrior(), X)
+        kappa(p, s) = rule(:kappa, p, nothing, nothing,
+                           CalibrationContext(; alpha = 0.1, series = s))
+        for s in (ReturnsSeries(), AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+            @test isapprox(kappa(pr, s), kappa(prk, s); rtol = 1e-8)
+        end
+        # The factor of the prior has a zero column for the constant.
+        Fk = zeros(N, N + 1)
+        Fk[:, keep] = cholesky(prk.sigma).U
+        prf = LowOrderPrior(; X = Xc, mu = pr.mu, sigma = pr.sigma, chol = Fk)
+        @test isapprox(kappa(prf, ReturnsSeries()), kappa(prk, ReturnsSeries());
+                       rtol = 1e-8)
+        # Constants alone have no distance.
+        p0 = prior(EmpiricalPrior(), repeat([0.01 0.02 0.03], T))
+        @test_throws CCM.SingularFitError kappa(p0, ReturnsSeries())
+    end
+    @testset "The Normal uncertainty sets" begin
+        rd = ReturnsResult(; nx = string.(1:(N + 1)), X = Xc)
+        rdk = ReturnsResult(; nx = string.(keep), X = X)
+        ue(alg) = NormalUncertaintySet(; pe = EmpiricalPrior(), alg = alg, n_sim = 200,
+                                       rng = StableRNG(1), seed = 7)
+        s, sk = sigma_ucs(ue(BoxUncertaintySetAlgorithm()), rd),
+                sigma_ucs(ue(BoxUncertaintySetAlgorithm()), rdk)
+        for f in (:lb, :ub)
+            B = getproperty(s, f)
+            @test iszero(B[5, :]) && iszero(B[:, 5])
+            @test isapprox(B[keep, keep], getproperty(sk, f); rtol = 1e-8)
+        end
+        for diagonal in (true, false)
+            alg = EllipsoidalUncertaintySetAlgorithm(;
+                                                     method = NormalKUncertaintyAlgorithm(),
+                                                     diagonal = diagonal)
+            # The constant adds nothing to a distance, so the radius is the one without it.
+            m, mk = mu_ucs(ue(alg), rd), mu_ucs(ue(alg), rdk)
+            @test iszero(m.sigma[5, :])
+            @test isapprox(m.k, mk.k; rtol = 1e-8)
+        end
+        alg = EllipsoidalUncertaintySetAlgorithm(; method = NormalKUncertaintyAlgorithm())
+        v, vk = sigma_ucs(ue(alg), rd), sigma_ucs(ue(alg), rdk)
+        @test isapprox(v.k, vk.k; rtol = 1e-8)
+        # A sample of constants alone has no error to draw.
+        Z = zeros(3, 3)
+        u0 = ue(BoxUncertaintySetAlgorithm())
+        @test all(iszero, CCM.sigma_normal_box_bounds(u0, Float64, 10, Z, 0.05))
+        @test iszero(CCM.normal_mu_error_sample(u0, StableRNG(1), ones(3), Z))
+        @test iszero(CCM.normal_sigma_error_sample(u0, StableRNG(1), Z, Z, 10, 3))
+    end
+    @testset "Bayesian Black-Litterman with a constant factor" begin
+        cf = c
+        Fc = hcat(F[:, 1], fill(cf, T), F[:, 3])
+        nf = ["f1", "f2", "f3"]
+        bbl(F, nf, v) = prior(BayesianBlackLittermanPrior(;
+                                                          pe = FactorPrior(;
+                                                                           pe = EmpiricalPrior()),
+                                                          sets = UniverseSets(;
+                                                                              tfkey = "nf",
+                                                                              dict = Dict("nx" =>
+                                                                                              string.(1:N),
+                                                                                          "nf" =>
+                                                                                              nf)),
+                                                          views = LinearConstraintEstimator(;
+                                                                                            val = [v])),
+                              ReturnsResult(; nx = string.(1:N), X = X, nf = nf, F = F))
+        p = bbl(Fc, nf, "f1 == 0.002")
+        pk = bbl(Fc[:, [1, 3]], nf[[1, 3]], "f1 == 0.002")
+        @test isapprox(p.mu, pk.mu; rtol = 1e-8)
+        @test isapprox(p.sigma, pk.sigma; rtol = 1e-8)
+        @test p.fpr.mu[2] === cf
+        @test iszero(p.fpr.sigma[2, :])
+        # A view that adds the constant to a factor states the value of the factor.
+        q = bbl(Fc, nf, "f1 + f2 == $(0.002 + cf)")
+        @test isapprox(q.mu, p.mu; rtol = 1e-8)
+        # The intercept of the assets takes the part of the constant factor.
+        z = CCM.moving_factor_view(BitVector([1, 0]), [1.0, 2.0], [3.0 0.0; 0.0 0.0],
+                                   [1.0 1.0], [5.0], [1.0 4.0], [0.5])
+        @test z == ([1.0], [3.0;;], [1.0;;], [3.0], [1.0;;], [8.5])
+    end
+    @testset "The bins of a pair" begin
+        for wi in (nothing, w)
+            for (a, b) in ((Xc[:, 5], X[:, 1]), (X[:, 1], Xc[:, 5]))
+                @test CCM.calc_num_bins(HacineGharbiRavier(), a, b, 5, 1, T, wi) == 1
+            end
+            @test CCM.calc_num_bins(HacineGharbiRavier(), X[:, 1], X[:, 2], 1, 2, T, wi) > 1
+        end
+    end
+end
+
+@testset "The other samples centred on their own mean (#2869)" begin
+    (; X, Xc, w, c, T, N, keep) = constant_fixture()
+    x = fill(c, T)
+    @testset "Vector measures" begin
+        for wi in (nothing, w)
+            @test CCM.vec_to_real_measure(MeanValue(; w = wi), x) === c
+            @test iszero(CCM.vec_to_real_measure(StandardDeviationValue(; w = wi), x))
+            @test iszero(CCM.vec_to_real_measure(VarianceValue(; w = wi), x))
+            # A centre of the caller stays.
+            @test CCM.vec_to_real_measure(VarianceValue(; w = wi), x; mean = 0.0) > 0
+            @test CCM.vec_to_real_measure(StandardDeviationValue(; w = wi), x; mean = 0.0) >
+                  0
+            @test CCM.vec_to_real_measure(StandardisedValue(; mv = MeanValue(; w = wi),
+                                                            sv = StandardDeviationValue(;
+                                                                                        w = wi)),
+                                          x) == c / sqrt(eps())
+        end
+        @test CCM.vec_to_real_measure(StandardDeviationValue(), X[:, 1]) === std(X[:, 1])
+        @test CCM.vec_to_real_measure(VarianceValue(), X[:, 1]) === var(X[:, 1])
+        @test CCM.vec_to_real_measure(VarianceValue(; w = w), X[:, 1]) ===
+              var(X[:, 1], w; corrected = true)
+        t = Tuple(X[1:5, 1])
+        @test CCM.vec_to_real_measure(StandardDeviationValue(), t) === std(t)
+        @test CCM.vec_to_real_measure(VarianceValue(), t) === var(t)
+        @test CCM.vec_to_real_measure(MeanValue(), t) === mean(t)
+    end
+    @testset "Risk measures of a constant series" begin
+        for wi in (nothing, w)
+            for r in (LowOrderMoment(; w = wi, alg = MeanAbsoluteDeviation()),
+                      LowOrderMoment(; w = wi), LowOrderMoment(; w = wi, alg = SecondMoment()),
+                      HighOrderMoment(; w = wi), ThirdCentralMoment(; w = wi),
+                      MedianAbsoluteDeviation(; w = wi, mu = MeanCentering()))
+                @test iszero(r(x))
+            end
+            @test MeanReturn(; w = wi)(x) === c
+        end
+    end
+    @testset "Rank-one covariance of a constant window" begin
+        @test iszero(cov(RankOneCovariance(), repeat([c 2 * c 3 * c], T)))
+    end
+    @testset "Uncertainty set factors" begin
+        E = hcat(X[:, 1:2], x)
+        for L in (CCM.norm_ball_deviation_factor(true, E),
+                  CCM.norm_ball_deviation_factor(false, E))
+            @test iszero(L[3, :])
+        end
+    end
+    @testset "Forecast moments" begin
+        m = CCM.forecast_pooled_moments(x)
+        @test m.mean === c && iszero(m.std)
+        Xn = copy(Xc)
+        Xn[1, 5] = NaN
+        cn = rounding_constant(T - 1)
+        Xn[2:end, 5] .= cn
+        @test CCM.finite_column_mean(Xn)[5] === cn
+        for wi in (nothing, w)
+            @test CCM.forecast_location(Covariance(; w = wi), Xc)[5] === c
+        end
+    end
+    @testset "Realised attribution" begin
+        yc = X[:, 1] .- mean(X[:, 1])
+        @test iszero(CCM.attribution_cov(x, yc))
+        @test iszero(CCM.attribution_weight_moments(hcat(x, x), 1, T).weight_std)
+        # The spread of a family whose exposure does not move.
+        @test CCM.attribution_family_spread(["a", "a"], hcat(x, -x ./ 2)) == [0.0]
+    end
+    @testset "Online selection" begin
+        rho, = CCM.lagged_window_correlation(Xc[1:125, :], Xc[126:250, :])
+        @test iszero(rho[5, :]) && iszero(rho[:, 5])
+        # A constant window has no correlation, so it reaches no positive threshold.
+        sel = CorrelationMatch(; window = 5, rho = 0.1)
+        ramp, flat = collect(1.0:5.0), fill(rounding_constant(5), 5)
+        @test CCM.matched_rows(sel, zeros(0, 0), [flat, ramp], ramp) == [2]
+        @test isempty(CCM.matched_rows(sel, zeros(0, 0), [flat, ramp], flat))
+    end
+end

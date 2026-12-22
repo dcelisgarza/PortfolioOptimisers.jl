@@ -823,7 +823,7 @@ end
     # scales, and a maximum or a minimum is the naive weights of the measure it selects.
     rs = factory([ConditionalValueatRisk(),
                   Variance(; settings = RiskMeasureSettings(; scale = 10))], prx)
-    rkus = PO.herc_unitary_risks(rs, prx.X, nothing)
+    rkus = PO.unitary_expected_risks(rs, prx.X, nothing)
     @test rkus == [PO.unitary_expected_risks(r, prx.X, nothing) for r in rs]
     naive(rku, cl) = inv.(rku[cl]) / sum(inv.(rku[cl]))
     cl = findall(==(1), assignments(clx))

@@ -4003,15 +4003,15 @@ tests pin numbers and refusals rather than types.
     end
 
     # -- #620. A sample of NO dispersion gives a ball of no width, which is the right
-    # answer for it: the empirical measure is the only measure such a sample supports. In
-    # floating point the number is many orders below the smallest one a caller would state
-    # rather than an exact zero, so the slot's `> 0` check passes and the model prices it.
+    # answer for it: the empirical measure is the only measure such a sample supports. The
+    # variance of a constant is exactly zero (#2869), so the radius is an exact zero, and the
+    # slot's `> 0` check refuses it at every constant. Before, it did so only at a constant
+    # whose mean did not round.
     Xflat = repeat([0.01 0.02 0.03], 60)
     PRFLAT = prior(EmpiricalPrior(), Xflat)
     vflat = DualNormRadius()(:r, PRFLAT, nothing, nothing, CalibrationContext())
-    @test vflat >= 0
-    @test vflat < 1e-12
-    @test isa(DistributionallyRobustConditionalValueatRisk(; r = vflat).r, Number)
+    @test iszero(vflat)
+    @test_throws DomainError DistributionallyRobustConditionalValueatRisk(; r = vflat)
 
     # -- #620. `confidence` is a per-coordinate level and the rule does not correct it for
     # the number of assets. The correction is a whole number of per cent rather than a
@@ -4101,6 +4101,39 @@ struct CalibrationNoWeights <: PortfolioOptimisers.DynamicAbstractWeights end
     @test PO.effective_sample_size(PR120_H, nothing) == 120
     @test PO.effective_sample_size(PR60_H, WTS) ≈ sum(WTS)^2 / sum(abs2, WTS)
     @test PO.effective_sample_size(PR60_H, WTS) < 60
+
+    # A count has one type, which no source of it changes (#2872). The entries of `eoc` have
+    # the element type of the moments, and the bare row count was an `Int`, so every fit with
+    # no weights inferred a `Union`.
+    X32 = Float32.(randn(StableRNG(2872), 40, 3))
+    sig32 = Matrix{Float32}(0.04I, 3, 3)
+    w32 = aweights(collect(Float32, 1:40))
+    for kw in
+        ((;), (; eoc = (30, nothing)), (; eoc = (nothing, 250)), (; eoc = (30.5, 20.25)),
+         (; w = w32))
+        pr32 = LowOrderPrior(; X = X32, mu = Float32[0.01, 0.02, -0.01], sigma = sig32,
+                             kw...)
+        eoc = get(kw, :eoc, (nothing, nothing))
+        counts = map(c -> something(c, 40), eoc)
+        @test @inferred(PO.effective_sample_size(pr32, nothing)) ===
+              Float32(minimum(counts))
+        @test @inferred(PO.effective_sample_size(pr32, w32)) isa Float32
+        for k in 1:2
+            @test @inferred(PO.moment_observation_count(pr32, k)) === Float32(counts[k])
+        end
+        # The rate of a rule keeps the type of the fit.
+        @test @inferred(RateRadius(; c = 1.0f0)(:r, pr32, nothing, nothing,
+                                                CalibrationContext())) isa Float32
+    end
+    hp32 = HighOrderPrior(;
+                          pr = LowOrderPrior(; X = X32, mu = Float32[0.01, 0.02, -0.01],
+                                             sigma = sig32))
+    for k in 1:4
+        @test @inferred(PO.moment_observation_count(hp32, k)) === 40.0f0
+    end
+    # Moments of a narrow integer type still hold the number of rows.
+    pr8 = LowOrderPrior(; X = ones(300, 2), mu = Int8[1, 2], sigma = Int8[1 0; 0 1])
+    @test @inferred(PO.effective_sample_size(pr8, nothing)) === 300
 
     # -- The four rules read the one definition, so each returns what it returned before.
     q = Distributions.cquantile(Distributions.Chisq(4), 0.05)

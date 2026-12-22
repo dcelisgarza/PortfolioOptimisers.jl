@@ -59,10 +59,10 @@ const ORACLE_MAHALANOBIS_LOG = [0.001306761378765317 0.00018825868085891418 -0.0
                                 0.00018825868085891418 0.001760619211155158 0.00011942149044630743;
                                 -0.00017982446032970844 0.00011942149044630743 0.00031625419389343155]
 
-# Regime multiplier 1.6, clamped at the upper bound.
-const ORACLE_DIAGONAL_RMS_HAC = [0.0011021927661016959 0.00052240520185323 0.00020430938799968898;
-                                 0.00052240520185323 0.002344356715749304 0.00013186063811999454;
-                                 0.00020430938799968898 0.00013186063811999454 0.00039051388831200663]
+# Regime multiplier 1.3987183096485487, inside the clamp.
+const ORACLE_DIAGONAL_RMS_HAC = [0.0008438918293077341 0.0003828363302475186 0.00014001860000328257;
+                                 0.0003828363302475186 0.0017820486339804973 0.00010212233277476012;
+                                 0.00014001860000328257 0.00010212233277476012 0.0002920779009959671]
 
 # Regime multiplier 1.0183628958663742, inside the clamp.
 const ORACLE_SEPARATE_CORR = [0.0005293726014233321 0.00011202774816653493 8.601801777603576e-05;
@@ -177,9 +177,9 @@ by that moment, from the exact table `regime_bias_table`. `DiagonalTarget` divid
     f_far = PO.regime_bias!(bias, PO.RootMeanSquaredAdjusted(), 0.9, 10^6)
     @test length(bias) == ceil(Int, log(eps()) / log(0.9)) && f_far == bias[end]
     @test PO.regime_bias!(nothing, PO.RootMeanSquaredAdjusted(), 0.9, 10) === one(0.9)
-    @test !PO.regime_bias_open(ExactDebias(), 1, 0.9, 4, nothing) &&
-          PO.regime_bias_open(ExactDebias(), 1, 0.9, 5, nothing) &&
-          PO.regime_bias_open(nothing, 1, 0.9, 1, nothing)
+    @test !PO.regime_bias_open(ExactDebias(), 1, 4) &&
+          PO.regime_bias_open(ExactDebias(), 1, 5) &&
+          PO.regime_bias_open(nothing, 1, 1)
 
     # On iid Normal returns the squared multiplier is the mean of the transformed statistic,
     # which is one when the statistic is correct. Measured on this seed, half-life 10:
@@ -332,7 +332,7 @@ PO.centring_law(c::LawOfItsOwn) = c
     own = RegimeAdjustedExpWeightedVariance(; centring = LawOfItsOwn())
     @test_throws MethodError var(own, X)
     @test_throws MethodError PO.mahalanobis_level_bias(PO.FirstMomentRegimeAdjusted(), 0.9,
-                                                       [20], 3, nothing, LawOfItsOwn())
+                                                       [20], 3, LawOfItsOwn())
     @test isequal(var(RegimeAdjustedExpWeightedVariance(; centring = LawOfItsOwn(),
                                                         debias = nothing), X),
                   var(RegimeAdjustedExpWeightedVariance(; centring = PreCentred(),
@@ -367,21 +367,16 @@ end
     # Equal decays give no spread between the tables, so the weight is zero.
     @test PO.separate_direction_moments([1.0 0.5; 0.5 1.0], [0.5, 0.5], 1e-12,
                                         PO.SeparatePathSums(0.0, 0.0, 0.0)) == (0.0, 0.0)
-    # The shift against a direct sum: under HAC a lag adds 2 k² to each squared convolution
-    # weight whose older observation is in the window, and without HAC it adds nothing.
+    # The shift against a direct sum. The sums read no lags.
     a, b = 2.0^(-1 / 10), 2.0^(-1 / 20)
     for L in (nothing, 2), K in (1, 2, 5, 40)
         ce = RegimeAdjustedExpWeightedCovariance(; decay = a, cor_decay = b, hac_lags = L)
-        k = isnothing(L) ? Float64[] : [1 - i / (L + 1) for i in 1:L]
         wc = [(1 - b) * b^l / (1 - b^K) for l in 0:(K - 1)]
         c = [sum(wc[l + 1] * (1 - a) * a^(m - l) for l in 0:m) for m in 0:(K - 1)]
-        Yh = sum(c[m + 1]^2 *
-                 (1 + 2 * sum(abs2, k[1:min(length(k), K - 1 - m)]; init = 0.0))
-                 for m in 0:(K - 1))
-        sv, svc, sc = (PO.exp_weight_cross_sum(x, y, K, L)
+        sv, svc, sc = (PO.exp_weight_cross_sum(x, y, K)
                        for (x, y) in ((a, a), (a, b), (b, b)))
         sums = PO.separate_path_sums!(Float64[], ce, K)
-        @test sums.shift ≈ svc - sv - (sc - Yh) / 2 &&
+        @test sums.shift ≈ svc - sv - (sc - sum(abs2, c)) / 2 &&
               sums.mix ≈ svc - sc &&
               sums.spread ≈ sv - 2 * svc + sc
     end

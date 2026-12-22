@@ -800,6 +800,152 @@ The text of the [`SingularFitError`](@ref) of observation weights with no entry 
   - [`has_positive_weight`](@ref)
 """
 const NO_POSITIVE_WEIGHT_MESSAGE = "the observation weights have no entry above zero over the window, so no observation carries weight, and the fit or the risk measure that reads them has no value. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."
+"""
+    constant_row(x::Union{AbstractVector, Tuple}, w::Nothing = nothing) -> Option{Int}
+    constant_row(x::AbstractVector, w::AbstractVector) -> Option{Int}
+
+Return the index of an observation that holds the value of a constant sample, or `nothing` when the sample is not constant.
+
+A sample is constant when all its observations of nonzero weight are equal. A weighted moment does not read an observation of weight zero, so its value does not count. Weights whose sum is zero give no mean, so no sample is constant under them. The test reads the values and not a variance, because the variance of a constant can hold rounding noise, see [`sample_mean`](@ref). The test stops at the first value that differs, so it usually costs one comparison on a sample that is not constant.
+
+# Arguments
+
+  - `x`: The sample of one series.
+  - `w`: The weight of each observation, or `nothing`. A Boolean mask is also a weight, and it marks the observations that count.
+
+# Returns
+
+  - `t::Option{Int}`: The first observation that counts, when the sample is constant. `nothing` when two values differ, when no observation counts, and when the weights sum to zero.
+
+# Related
+
+  - [`sample_mean`](@ref)
+  - [`constant_column_means!`](@ref)
+  - [`constant_column_correlation!`](@ref)
+"""
+function constant_row(x::Union{AbstractVector, Tuple}, ::Nothing = nothing)
+    return isempty(x) || !allequal(x) ? nothing : firstindex(x)
+end
+function constant_row(x::AbstractVector, w::AbstractVector)
+    s = findfirst(!iszero, w)
+    if isnothing(s) ||
+       any(t -> !iszero(w[t]) && !isequal(x[t], x[s]), s:lastindex(w)) ||
+       iszero(sum(w))
+        return nothing
+    end
+    return s
+end
+"""
+    constant_column_means!(mu::AbstractArray, X::MatNum,
+                           w::Option{<:AbstractVecOrMat} = nothing) -> AbstractArray
+
+Replace the mean of each constant column of `X` with the value of the column.
+
+The mean of every other column keeps its bits. [`sample_mean`](@ref) states why the sum of a constant can miss it. A caller that computes its means in its own way, such as an available-case fit, calls this function on them.
+
+# Arguments
+
+  - `mu`: The mean of each column of `X`, in the order of the columns. The function writes into it.
+  - `X`: The sample, `observations × assets`.
+  - `w`: The weight of each observation, the `observations × assets` mask of the cells that count, or `nothing`.
+
+# Returns
+
+  - `mu::AbstractArray`: The input array.
+
+# Related
+
+  - [`constant_row`](@ref)
+  - [`sample_mean`](@ref)
+"""
+function constant_column_means!(mu::AbstractArray, X::MatNum,
+                                w::Option{<:AbstractVecOrMat} = nothing)
+    for i in axes(X, 2)
+        t = constant_row(view(X, :, i), column_weights(w, i))
+        if !isnothing(t)
+            mu[i] = X[t, i]
+        end
+    end
+    return mu
+end
+"""
+    column_weights(w::Option{<:AbstractVector}, i::Integer) -> Option{<:AbstractVector}
+    column_weights(F::AbstractMatrix, i::Integer) -> AbstractVector
+
+Return the weights of the observations of column `i` of a sample.
+
+One weight vector, or `nothing`, holds for every column. A matrix holds one column of weights for each column of the sample.
+
+# Arguments
+
+  - `w`: The weights that every column shares, or `nothing`.
+  - `F`: The `observations × assets` weights, such as the mask of the cells that count.
+  - `i`: The column.
+
+# Returns
+
+  - `wi::Option{<:AbstractVector}`: The weights of column `i`.
+
+# Related
+
+  - [`constant_column_means!`](@ref)
+"""
+function column_weights(w::Option{<:AbstractVector}, ::Integer)
+    return w
+end
+function column_weights(F::AbstractMatrix, i::Integer)
+    return view(F, :, i)
+end
+"""
+    sample_mean(x::Union{VecNum, Tuple}, w::Nothing = nothing) -> Number
+    sample_mean(x::VecNum, w::StatsBase.AbstractWeights) -> Number
+    sample_mean(X::MatNum, w::Option{<:StatsBase.AbstractWeights} = nothing;
+                dims::Int = 1) -> MatNum
+
+Return the sample mean, which is exactly the constant when the sample is constant.
+
+The mean of a constant is that constant. The sum of the observations divided by their count can miss it by one unit in the last place. The mean of 40 copies of `0.03` is `0.030000000000000006`. A moment that centres the constant on such a mean leaves the same deviation in each row. Its variance is about `1e-35` and not zero. An estimator that divides by the standard deviation, or that solves with the covariance matrix, then reads rounding noise as risk.
+
+The function therefore gives a constant sample its own value. The mean of any other sample is the mean of `Statistics` or `StatsBase`, bit for bit. The weighted mean of one observation of nonzero weight is that observation.
+
+# Algorithm
+
+ 1. Compute the mean with `Statistics.mean`, with the weights when `w` is not `nothing`.
+ 2. Test each series with [`constant_row`](@ref). When a series is constant, replace its mean with its value.
+
+# Arguments
+
+  - `x`: The sample of one series.
+  - $(arg_dict[:X])
+  - $(arg_dict[:oow])
+  - $(arg_dict[:dims])
+
+# Returns
+
+  - `mu`: The mean of `x`, or the array of the mean of each series of `X`, with length one along `dims`.
+
+# Related
+
+  - [`constant_row`](@ref)
+  - [`constant_column_means!`](@ref)
+  - [`fit_observation_weights`](@ref)
+  - [`SimpleExpectedReturns`](@ref)
+"""
+function sample_mean(x::Union{VecNum, Tuple}, ::Nothing = nothing)
+    mu = Statistics.mean(x)
+    t = constant_row(x)
+    return isnothing(t) ? mu : oftype(mu, x[t])
+end
+function sample_mean(x::VecNum, w::StatsBase.AbstractWeights)
+    mu = Statistics.mean(x, w)
+    t = constant_row(x, w)
+    return isnothing(t) ? mu : oftype(mu, x[t])
+end
+function sample_mean(X::MatNum, w::Option{<:StatsBase.AbstractWeights} = nothing;
+                     dims::Int = 1)
+    mu = isnothing(w) ? Statistics.mean(X; dims = dims) : Statistics.mean(X, w; dims = dims)
+    return constant_column_means!(mu, dims_oriented(dims, X), w)
+end
 export KishObservationCount
 public AbstractObservationCountAlgorithm, weight_observation_count
 public get_observation_weights

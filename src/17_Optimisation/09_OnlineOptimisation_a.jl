@@ -1259,7 +1259,7 @@ function assert_stateless_schedule(::Any)
     return nothing
 end
 function assert_stateless_schedule(::TimeDependent, opt)
-    return throw(ArgumentError("`$(typeof(opt).name.name).pe` holds a `TimeDependent` schedule, and the online arm of the fold loop cannot step it: `pe` carries the partial-fit state the loop threads from fold to fold, and a schedule replaces that value every fold, so the prior a fold is handed never saw the rows folded before it. A schedule reaches stateless fields only. Hold one prior in `pe`, and schedule a field that carries no state, or refit every fold with `ff = nothing`."))
+    return throw(ArgumentError("`$(typeof(opt).name.name).pe` holds a `TimeDependent` schedule, and the online arm of the fold loop cannot step it: `pe` carries the partial-fit state the loop threads from fold to fold, and a schedule replaces that value every fold, so the prior a fold is handed never saw the rows folded before it. A schedule reaches stateless fields only. Hold one prior in `pe`, and schedule a field that carries no state, or refit every fold with a batch scheme, such as `IndexWalkForward`."))
 end
 function assert_stateless_schedule(::Any, ::Any)
     return nothing
@@ -1309,7 +1309,7 @@ The loop starts cold. It reads its argument as configuration, as the batch loop 
   - [`Resume`](@ref)
 """
 function assert_online_entry(::TimeDependent)
-    return throw(ArgumentError("the online arm of the fold loop takes one estimator and threads it from fold to fold, and a `TimeDependent` schedule of optimisers is a different one per fold, so it has no state to thread. A schedule reaches stateless fields only. Step one optimiser, and schedule a field that carries no state, or refit every fold with `ff = nothing`."))
+    return throw(ArgumentError("the online arm of the fold loop takes one estimator and threads it from fold to fold, and a `TimeDependent` schedule of optimisers is a different one per fold, so it has no state to thread. A schedule reaches stateless fields only. Step one optimiser, and schedule a field that carries no state, or refit every fold with a batch scheme, such as `IndexWalkForward`."))
 end
 """
     assert_online_fee_source(est, pws)

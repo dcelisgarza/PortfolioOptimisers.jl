@@ -148,9 +148,8 @@ using StatsPlots
 
 r = Variance()
 # Weights along the frontier with no regularisation.
-plot_stacked_area_composition(ress[1].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "No regularisation", legend = :outerright))
+plot_stacked_area_composition(ress[1].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "No regularisation", legend = :outerright)
 # Frontier with no regularisation.
 plot_measures(ress[1].w, pr; x = r, y = ExpectedReturn(; rt = ress[1].ret),
               c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
@@ -159,9 +158,8 @@ plot_measures(ress[1].w, pr; x = r, y = ExpectedReturn(; rt = ress[1].ret),
               right_margin = 6Plots.mm)
 
 # Weights with L1 regularisation. Fewer assets hold a weight than with no regularisation.
-plot_stacked_area_composition(ress[2].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "L1 regularisation", legend = :outerright))
+plot_stacked_area_composition(ress[2].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "L1 regularisation", legend = :outerright)
 # Frontier with L1 regularisation. It is not smooth, because assets enter and leave the portfolio along it.
 plot_measures(ress[2].w, pr; x = r, y = ExpectedReturn(; rt = ress[2].ret),
               c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
@@ -170,9 +168,8 @@ plot_measures(ress[2].w, pr; x = r, y = ExpectedReturn(; rt = ress[2].ret),
               right_margin = 6Plots.mm)
 
 # Weights with L2 regularisation. The budget fixes the sum of the weights, so the 2-norm is smallest when every weight equals the mean weight. The penalty pulls the weights toward it and spreads the portfolio over more assets.
-plot_stacked_area_composition(ress[3].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "L2 regularisation", legend = :outerright))
+plot_stacked_area_composition(ress[3].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "L2 regularisation", legend = :outerright)
 # Frontier with L2 regularisation.
 plot_measures(ress[3].w, pr; x = r, y = ExpectedReturn(; rt = ress[3].ret),
               c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
@@ -181,10 +178,8 @@ plot_measures(ress[3].w, pr; x = r, y = ExpectedReturn(; rt = ress[3].ret),
               right_margin = 6Plots.mm)
 
 # Weights with Lp regularisation, p = 5. As p grows, the p-norm comes closer to the largest absolute weight, which is the norm of the L-Inf penalty.
-plot_stacked_area_composition(ress[4].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "Lp (p = 5) regularisation",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[4].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "Lp (p = 5) regularisation", legend = :outerright)
 # Frontier with Lp regularisation, p = 5.
 plot_measures(ress[4].w, pr; x = r, y = ExpectedReturn(; rt = ress[4].ret),
               c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
@@ -193,10 +188,8 @@ plot_measures(ress[4].w, pr; x = r, y = ExpectedReturn(; rt = ress[4].ret),
               right_margin = 6Plots.mm)
 
 # Weights with L-Inf regularisation.
-plot_stacked_area_composition(ress[5].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "L-Inf regularisation",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[5].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "L-Inf regularisation", legend = :outerright)
 # Frontier with L-Inf regularisation.
 plot_measures(ress[5].w, pr; x = r, y = ExpectedReturn(; rt = ress[5].ret),
               c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),

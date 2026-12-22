@@ -140,11 +140,9 @@ and its message names the rule.
 **An exactly zero covariance gives the sample mean.** At an exactly zero covariance, the intensity
 of `JamesStein` and of `BayesStein` has the limit zero under every target and every rule. Both
 methods return the sample mean there, before the `VolatilityWeighted` target and the Bayes-Stein
-intensity solve against the singular matrix. Before, the solve raised a `SingularException`. A
-constant series gives an exactly zero covariance only when the mean of each column is exact, as for
-a dyadic value. When a column mean rounds, as it can for `0.03`, the covariance holds entries of the
-order of the square of that rounding, so it is not zero, and the solve still raises.
-[#2869](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2869) holds that case.
+intensity solve against the singular matrix. Before, the solve raised a `SingularException`. At the
+time of this amendment, a constant series gave an exactly zero covariance only when the mean of each
+column was exact, as for a dyadic value. The next amendment removes that limit.
 
 **The two targets that read the sample mean give it exactly when its entries are equal.** The test
 of a zero distance is exact, so the target must equal the sample mean exactly where it does so in
@@ -184,3 +182,88 @@ one or more, a spanned part of zero keeps its raise
 
 Every non-degenerate result stays the same, bit for bit. A sample whose means are all equal can
 move by a unit in the last place, to the exact value.
+
+## Amendment (2026-12-22)
+
+[#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865) and
+[#2870](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2870) change case 2.
+
+**A target of zero gives the minimiser of the loss.** The maintainer ruled this on #2865
+(2026-12-18). With `c = N / (T - N)`, the two coefficients of `BodnarOkhrinParolya` minimise the
+sample estimate of the quadratic loss, up to a positive factor and a constant term:
+
+```text
+L(alpha, beta) = alpha^2 u - 2 alpha (u - c) + 2 alpha beta w - 2 beta w + beta^2 v
+```
+
+At a target of zero, `v = w = 0`, so `beta` has no effect, and the loss in `alpha` alone has the
+one minimiser `alpha = 1 - c / u`. The `mean` returns `alpha * mu`. The method of `SteinShrinkage`
+returns `clamp(1 - (K / (T - K)) / u, 0, 1)`, which is the minimiser over `[0, 1]`, because the loss
+is convex. So a `CrossSectionalFactorPrior` with no Return Forecast Estimator, whose spanned part is
+zero, takes this rule, at every rank of one or more. No source states this case. The estimate is not
+continuous there: near a target of zero the coefficient depends on the direction of the target, and
+not on its size. The test of a target of zero is exact.
+
+**A sample mean of zero keeps the raise.** There `u = 0` too, and the loss `2 alpha c` has no lower
+bound, so there is no minimiser. Near it the correction `c mu / u` has the size `c / sqrt(u)`
+in the metric of `inv(sigma)`, which grows without a bound. This is the reason that keeps the raise of
+`JamesStein` with `intensity = nothing` at a zero distance. `SteinShrinkage` has a clip, so it
+returns the minimiser over `[0, 1]`, which is zero. When the factor mean is zero itself, it is equal
+to the target, and the weight is one, as at every target equal to the factor mean.
+
+**The gap is the square of a residual, and not a difference of products.** `u v` and `w^2` round
+apart at a target that is a multiple of the sample mean and not the mean itself. So at one asset
+under `MeanSquaredError`, 1228 of the 2000 samples of #2870 returned a value in place of the raise.
+Both methods now read the residual `r` of the projection of the sample mean onto the line of the target, and
+`q = r' inv(sigma) r`, which is `(u v - w^2) / v`. The estimate is `mu - (c / q) r`, and the weight
+of `SteinShrinkage` is `1 - (K / (T - K)) / q`. In the `mean`, every target holds one value at every
+asset. The projection is thus the `VolatilityWeighted` mean, which is exact when the entries of the
+sample mean are equal, so `r` and `q` are exactly zero there. At a target of zero, nothing is
+projected out, so the same expression gives the rule above.
+
+The other form, a raise at `N == 1` before the gap, was not taken. It leaves the equal means of
+several assets under `MeanSquaredError`, and the digits that the difference loses near a multiple:
+at means that differ by about `1e-6` around `0.05`, the largest relative error of the estimate fell
+from `4e-6` to `3e-11`.
+
+**The test of equal means stays exact.** The means of several assets can be equal in exact
+arithmetic and round apart, because each column sum rounds on its own. The residual is then that
+rounding, and the estimate is of the order of its reciprocal: up to `2e14` over 200 samples of three
+permuted columns of 40 rows, of which 15 raise. That estimate is the exact one for the computed
+means. The maintainer ruled (2026-12-22) that this is a fact of the type of the data. A user who
+needs the raise there passes the data in a wider type. In the wider type, `Float64` for `Float32` and
+`BigFloat` for `Float64`, the means of such columns were equal in 200 of 200 samples at 20, 40 and
+500 rows. A detection of the rounding in the estimator was built and taken out, because every other
+exact test of the library would need the same.
+
+**A non-finite sample mean gives `NaN` at every asset** in the three algorithms, as a non-finite
+covariance does. The targets that read the mean raised a bare `ArgumentError` there.
+
+**Results move at the last bits.** On a sample that is not near a multiple, the largest relative
+difference between the two forms is of the order of `1e-15`, and the new form is the nearer to the
+exact value. The change of the formula is the cause.
+
+## Amendment (2026-12-22, a zero variance)
+
+[#2869](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2869) makes the premise of the
+zero covariance hold for every constant, and extends the rule to a constant asset beside others.
+
+**The mean of a constant column is the constant.** The sum of a constant divided by the count can
+miss it by a unit in the last place. The variance was then of the order of `1e-38`, and
+`BayesStein`, or `JamesStein` with `VolatilityWeighted`, solved with it. The result was near the
+limit, or a `SingularException`, by the draw. `sample_mean` tests each column for a constant and
+returns its value. So a constant series gives an exactly zero covariance, with weights, with a gap
+and in the online fit too. The mean of any other column keeps its bits.
+
+**A zero variance beside positive ones takes the limit as the zero variances go to zero together.**
+Under `VolatilityWeighted`, the assets of zero variance hold all of the weight in equal shares, so
+the target is the mean of their sample means. The quadratic form of `BayesStein` grows without a
+bound when the sample mean of such an asset is not equal to the target, so the intensity is zero and
+the estimate is the sample mean. When the two are equal, as for one constant asset under
+`VolatilityWeighted`, the form reads the other assets alone. The other answer, a `SingularException`,
+refused every universe that holds cash, although the estimate has a limit there.
+
+`BodnarOkhrinParolya` takes the same limit. The projection of the sample mean onto the line of the
+target is the `VolatilityWeighted` mean, so the residual of one constant asset is zero, and `q` reads
+the other assets. With two constants that are not equal, or at a target of zero and a constant that
+is not zero, `q` grows without a bound, and the estimate is the sample mean.

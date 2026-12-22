@@ -59,10 +59,10 @@ const ORACLE_MAHALANOBIS_LOG = [0.001306761378765317 0.00018825868085891418 -0.0
                                 0.00018825868085891418 0.001760619211155158 0.00011942149044630743;
                                 -0.00017982446032970844 0.00011942149044630743 0.00031625419389343155]
 
-# Regime multiplier 1.6, clamped at the upper bound.
-const ORACLE_DIAGONAL_RMS_HAC = [0.0011021927661016959 0.00052240520185323 0.00020430938799968898;
-                                 0.00052240520185323 0.002344356715749304 0.00013186063811999454;
-                                 0.00020430938799968898 0.00013186063811999454 0.00039051388831200663]
+# Regime multiplier 1.3987183096485487, inside the clamp.
+const ORACLE_DIAGONAL_RMS_HAC = [0.0008438918293077341 0.0003828363302475186 0.00014001860000328257;
+                                 0.0003828363302475186 0.0017820486339804973 0.00010212233277476012;
+                                 0.00014001860000328257 0.00010212233277476012 0.0002920779009959671]
 
 # Regime multiplier 1.0183628958663742, inside the clamp.
 const ORACLE_SEPARATE_CORR = [0.0005293726014233321 0.00011202774816653493 8.601801777603576e-05;
@@ -492,7 +492,7 @@ end
     # A panel with every gap that the update meets: a late listing, a delisting, an inactive
     # spell with a return after it, holidays of one and of two assets on one row, and a zero
     # return. Entries `(i, j)` and `(j, i)` are one number after each row, under every centring,
-    # on both paths, with and without HAC, with its floor and with each timing of its volatility.
+    # on both paths, with and without HAC, and under each rule of its volatility.
     # So the reads are exactly symmetric, and none of them symmetrises a block.
     T, N = 80, 6
     X = 0.01 .* randn(StableRNG(2529), T, N) .+ 0.002
@@ -506,8 +506,8 @@ end
     X[60, 2:3] .= NaN
     X[44, 1] = 0.0
     symmetric(m) = !isa(m, AbstractMatrix) || isequal(m, permutedims(m))
-    hacs = ((; hac_lags = nothing), (; hac_lags = 2, hac_floor = PerTermHacFloor()),
-            (; hac_lags = 3, hac_vol_before = VolatilityAfterUpdate()))
+    hacs = ((; hac_lags = nothing), (; hac_lags = 2),
+            (; hac_lags = 3, hac_vol = VolatilityBeforeUpdate()))
     for centring in (PreCentred(), ZeroStartCentring(), EstimatedCentring()),
         cor_decay in (nothing, 0.95), hac in hacs
 
@@ -519,12 +519,17 @@ end
             ce = partial_fit!(ce, view(X, t, :); active_mask = view(A, t, :))
             c = ce.cache
             exact &= all(symmetric(getfield(c, f)) for f in fieldnames(typeof(c)))
+            for h in filter(!isnothing, (c.hac, c.hac_variance))
+                exact &= symmetric(h.total) && symmetric(h.weight)
+            end
             idx = findall(c.active)
             reads = Any[PO.regime_adjusted_covariance(c, ce; repair = false),
                         PO.regime_adjusted_covariance(c, ce),
                         PO.regime_covariance_block(c, ce, idx)]
             if PO.has_separate_cor_decay(ce) && !isempty(idx)
-                push!(reads, PO.pair_weighted_correlation(c, idx, ce.min_val))
+                push!(reads,
+                      PO.pair_weighted_correlation(c.cor_state, c.cor_weight, idx,
+                                                   ce.min_val))
             end
             exact &= all(symmetric, reads)
         end

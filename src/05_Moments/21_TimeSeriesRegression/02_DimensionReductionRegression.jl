@@ -645,7 +645,7 @@ function _regression(re::DimensionReductionRegression, y::VecNum, mu::VecNum, si
     # The weights resolve against the design, as the fit of the target resolves them, so a
     # `DynamicAbstractWeights` weights the mean too (#2725).
     w = fit_observation_weights(regression_target_weights(re.retgt), x1)
-    mean_y = isnothing(w) ? Statistics.mean(y) : Statistics.mean(y, w)
+    mean_y = sample_mean(y, w)
     params, nu = asset_fit_coefficients(factory(re.retgt, InterceptColumn(1)), x1, y, i)
     beta_pc = params[2:end]
     beta = Vp * beta_pc ./ sigma

@@ -2705,3 +2705,192 @@ r = UncertaintySetVariance(; ucs = DeltaUncertaintySet(; pe = nothing))
 factory(r, pr, slv)
 factory(r, pr, slv, nothing)
 ```
+
+## From v0.67.0 to v0.67.1
+
+### [A positive offset moves the dates of a walk forward](@id migration-next-date-walk-forward-offset)
+
+A positive `period_offset` of a [`DateWalkForward`](@ref) or an [`OnlineDateWalkForward`](@ref) did not move the dates by the offset when the `adjuster` was the default `identity`. With a `period` and an offset in weeks or days, the dates were the dates with no offset. With a `period` or an offset in months or years, some dates were a few days away from them. Now each date moves by the offset, as the docstring states, and as a negative offset did before.
+
+```julia
+DateWalkForward(2, 1; period = Dates.Day(3), period_offset = Dates.Day(2))
+```
+
+For data that hold each day from 2024-01-01 to 2024-01-20, the first dates change:
+
+| Before | Now |
+| --- | --- |
+| 2024-01-01 | 2024-01-03 |
+| 2024-01-04 | 2024-01-06 |
+| 2024-01-07 | 2024-01-09 |
+
+The folds of a backtest with a positive offset move. To keep the earlier folds under the default `adjuster`, remove the `period_offset`. This gives the same folds when the `period` and the offset are in weeks or days. Under an `adjuster` that moves each date to the last day of its month, the folds stay with a `period` of `Dates.Month(1)`. Another `adjuster` can gain or lose a date at the start or at the end of the data. The folds can all move when the `period` skips an anchor, as `Dates.Month(3)` does, because the schedule now steps from the first timestamp.
+
+A negative offset in months or years keeps each date that it moves into the data. Before, a schedule that ends near the end of a month could lose its last dates. For example, `Dates.Month(-1)` moves 2024-03-31 to 2024-02-29, and data that end on 2024-02-29 could lose that date.
+
+A positive offset calls the `adjuster` two times: with the schedule from the first timestamp, and with the same schedule after the dates before it. An `adjuster` that maps each date by itself needs no change.
+
+## From v0.67.2 to v0.67.3
+
+### [BodnarOkhrinParolya at a target of zero and at equal means](@id migration-next-bodnar-okhrin-parolya-exact-cases)
+
+Before, `ShrunkExpectedReturns` with `BodnarOkhrinParolya` raised a `DomainError` when the target was exactly zero, as for a `GrandMean` over sample means that sum to zero. It now returns the estimate that minimises the quadratic loss of the estimator there. `SteinShrinkage` with `BodnarOkhrinParolya` raised the same error when the part of the return forecast that the factors span was zero. It now returns the weight that minimises the same loss over `[0, 1]`. So a `CrossSectionalFactorPrior` with that rule and with no `rfe` now fits.
+
+A sample of one asset, and a sample of several assets with equal means, has no estimate under `BodnarOkhrinParolya`, and the docstring stated a `DomainError`. Before, some of those samples returned a value of rounding noise, most often with the `MeanSquaredError` target. Now, the error comes under each of the three targets when the computed means are equal. Take `BayesStein`, or `JamesStein` with its default `intensity`, for such a sample.
+
+The means of several assets can be equal in exact arithmetic and differ in the last digits, because each sum rounds in the type of the data. Before, such a sample raised the error on some draws and returned a value of noise on the others. Now, it returns the exact estimate for the computed means, which is very large. When you need the error there, pass the data in a wider type: `Float64` in place of `Float32`, or `BigFloat` in place of `Float64`.
+
+Before, a sample mean with an entry that is not finite could raise an `ArgumentError` under `GrandMean` and `VolatilityWeighted` when the covariance was finite. Now, `ShrunkExpectedReturns` gives `NaN` at every asset there, as it does for a covariance with such an entry.
+
+Every other estimate of `BodnarOkhrinParolya` moves in the last bits, and is nearer to the exact value.
+
+#### The count of a prior result has the type of its moments
+
+Before, the number of observations of a prior result with no observation weights was an `Int`. It now has the type of the moments: a `Float32` for `Float32` moments, and a `Float64` for `Float64` moments. `effective_observation_count` of a `PriorExpectedReturns` thus gives `60.0` where it gave `60`. A rule that reads the count of a `Float32` prior, such as `RateRadius` or `DualNormRadius`, now computes in `Float32`, and its result moves by less than `1e-7` of its value. A result over a `Float64` prior does not move.
+
+## From v0.67.3 to v0.67.4
+
+### [The bounds of a split hold the weights of its halves](@id migration-next-split-weight-bounds)
+
+**A weight floor no longer moves the rest of the portfolio into one asset.** `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` split a part of the assets into two halves, and they apply the weight bounds at each split. When a floor took the whole weight of a part, a rounding error of the other half grew to a weight of order one. The weight finaliser then put the rest of the portfolio in one asset, and the return code was an `OptimisationSuccess`. With a floor of 0.45 on one of eight assets, one other asset could get the remaining 0.55. The rounding error now stays a rounding error, and the rest goes to the assets by their risks.
+
+A bound that forces a short position had a related defect. When the bounds gave a part a weight of zero or less, the split read its bounds in the wrong order or did not read them. The two halves now hold their bounds there too.
+
+A negative risk had the same defect. The risk of an asset can be negative, for example the conditional value at risk of an asset with a high mean return. When the bounds also permit a short position, a part can then get a negative weight. The split read the bounds of such a part in the wrong order, also when no bound binds.
+
+The weights of these two optimisers move in three cases: a lower bound above zero binds, a bound that forces a short position binds, or a part has a negative weight. Under other bounds that bind, they move by a rounding error. In each other case, they do not change.
+
+### [An asset of zero risk gets a weight](@id migration-next-zero-risk-split)
+
+**A risk of exactly zero gives finite weights.** `HierarchicalRiskParity`, `HierarchicalEqualRiskContribution`, `SchurComplementHierarchicalRiskParity` and `InverseVolatility` divide by the risk of an asset. Before, a risk of zero gave `NaN` weights and an `OptimisationFailure`, so the fallback `fb` replaced the result. `SchurComplementHierarchicalRiskParity` at a `gamma` above zero raised a `SingularException`. Now the weights take the limit of the rule. The assets of zero risk in a group share it equally, and the other assets of the group get zero. Two halves of zero risk get one half each. This share does not depend on how many assets of zero risk each half holds.
+
+The case occurs for a constant asset in `InverseVolatility`, and for an asset that never falls below the target of a `LowOrderMoment`. The default clustering of the hierarchical optimisers drops a constant asset. A `FixedSeriationResult` or a clustering over a `GerberCovariance` keeps it, and the case then occurs there too.
+
+**A whole portfolio can go to one constant asset.** To hold less of it, set the upper bounds `wb`, or remove the asset from the returns data. `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` apply the bounds at each split, so the rest stays in the smallest part of the seriation order that holds the asset, up to the bounds of that part. `InverseVolatility` and `HierarchicalEqualRiskContribution` apply the bounds after the split, when the weight of every other asset can be exactly zero. The default weight finaliser then shares the rest equally between these assets, whatever their risks. Remove the constant asset from the returns data to share the rest by the risks. A window that used the fallback before can now give the weights of the optimiser itself.
+
+## From v0.67.4 to v0.67.5
+
+### [The lines of `plot_histogram` and `plot_drawdowns`](@id migration-next-histogram-figure)
+
+**The tail Gini line of `plot_histogram` reads `alpha`.** Before, the line was the tail Gini at 0.05, whatever `alpha` the call gave, and its label named the `alpha` of the call. The line moves at each other `alpha`.
+
+**`plot_histogram` raises a `DomainError` at an `alpha` of 1e-4 or less with the default `alpha_i`.** The tail Gini integrates the conditional value at risk from the inner level `alpha_i` to `alpha`, and it needs `0 < alpha_i < alpha`. `OrderedWeightsArrayTailGini` refuses the same pair. The figure now takes `alpha_i` and `a_sim`, so give a lower inner level, for example `plot_histogram(w, X; alpha = 1e-4, alpha_i = 1e-6)`.
+
+**More of `plot_histogram` reads `rw`.** The bins, the mean, the standard deviation and the fitted Normal law read the observation weights now. Before, only the mean absolute deviation and the four values at risk did.
+
+**Four more lines of `plot_drawdowns` read `rw`.** The drawdown at risk and its conditional, entropic and relativistic forms (DaR, CDaR, EDaR and RLDaR) read the observation weights now, so these lines move when you give `rw`. Before, only the average drawdown and the Ulcer index did.
+
+**`plot_histogram` raises an `ArgumentError` for a plain `StatsBase.Weights`.** The standard deviation line takes the bias correction of the type of the weights, as `SimpleVariance` does, and this type has none. `StatsBase.eweights` gives this type too. Wrap such weights in a type that has a correction:
+
+```julia
+plot_histogram(ret; rw = aweights(collect(eweights(length(ret), 0.05))))
+```
+
+A `DynamicAbstractWeights` rule of your own has no vector to wrap. Its `get_observation_weights` method must return `aweights` itself, in place of the `eweights` that the docstring of `DynamicAbstractWeights` shows.
+
+## From v0.67.5 to v0.67.6
+
+### [The raw covariance of an exact fit of the MCD](@id migration-next-exact-fit-raw-factor)
+
+This change affects `MinimumCovarianceDeterminant` with `exact_fit = KeepExactFit()` alone. The default, `DropExactFit()`, keeps its values.
+
+The raw fit of an exact fit reads the `h` observations of its subset. They are a share `h / m` of the `m` observations on the hyperplanes, because no observation off the hyperplanes enters the subset. The consistency factor of the raw covariance now reads `h / m`. Before, it read `h / n`, the share of every observation, and the covariance was too large.
+
+- **The raw covariance**, of a fit with `rw = nothing` or `rw = BisquareReweighting()`, is smaller. The change grows with the number of observations off the hyperplanes. With 4 assets and 100 observations, of which 70 lie on a hyperplane, the covariance falls by 31 %. With 20 assets and 250 observations, of which 230 lie on it, it falls by 2.6 %. The squared distances rise by the inverse factor, so the fit can flag more outliers.
+- **The covariance after `MinimumCovarianceDeterminantReweighting`**, the default step, keeps its own factor. It can move, because the raw distances choose the observations that the step keeps.
+- **A fit with every observation on the hyperplanes** keeps its values, because `m` is then `n`.
+
+## From v0.67.6 to v0.68.0
+
+### [The HAC lags of the regime-adjusted estimators](@id migration-next-hac-state)
+
+This section applies to `RegimeAdjustedExpWeightedVariance` and `RegimeAdjustedExpWeightedCovariance` with `hac_lags` set. With `hac_lags = nothing`, the default, no result changes.
+
+**The regime multiplier does not read the lags.** Before, the regime statistic divided a return of one period by a variance of many periods. It thus read an autocorrelation as a regime, and the multiplier removed the effect of the lags from the report. On returns with an autocorrelation of 0.3 and five lags, the true ratio of the two variances is 1.653, and the report gave 1.04. It now gives 1.61. The multiplier is the same with and without `hac_lags`.
+
+**Each lagged product is damped.** The weight of a lagged product is now the root of the product of the weights of its two observations. The estimate is thus positive semidefinite where the assets share one history. Before, a variance could be negative on returns with a negative autocorrelation. The estimate moves, most at a short half-life.
+
+#### Names that were removed or renamed
+
+| Before | Write instead |
+| --- | --- |
+| `hac_floor = nothing` | Remove the keyword. |
+| `hac_floor = PerTermHacFloor()` | Remove the keyword. The floor made the variance too large, by 16 % at two lags. |
+| `hac_vol_before = VolatilityBeforeUpdate()`, the old default | `hac_vol = VolatilityBeforeUpdate()`. The default is now `hac_vol = OwnVolatility()`. |
+| `hac_vol_before = VolatilityAfterUpdate()` | Remove the keyword. `OwnVolatility()` divides each deviation by its own volatility after its update. |
+| `AbstractHacVolatilityTiming` | `AbstractHacVolatility` |
+| `volatility_before_update(rule)` | `hac_standardised_row(rule, ce, cache, inv_sigma)`, the method that a rule of your own needs. It returns the row that the state stores and the factor of the row and of its lags. |
+| `AbstractHacFloor`, `hac_floor!` | Nothing replaces them. |
+
+For example, this call of the last release:
+
+```julia
+RegimeAdjustedExpWeightedCovariance(; cor_decay = 2^(-1 / 80), hac_lags = 5,
+                                    hac_vol_before = VolatilityBeforeUpdate())
+```
+
+is now:
+
+```julia
+RegimeAdjustedExpWeightedCovariance(; cor_decay = 2^(-1 / 80), hac_lags = 5,
+                                    hac_vol = VolatilityBeforeUpdate())
+```
+
+`VolatilityBeforeUpdate()` also takes the damping, so its result moves too. Under `holiday = ScaleHolidayPairs()`, the state with lags scales the pairs of an asset at each of its holidays, with no Cholesky test. The read thus shrinks more covariances.
+
+#### Positional arguments
+
+The positional constructors lose the arguments of the removed fields.
+
+| Before | After |
+| --- | --- |
+| `RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, hac_floor, regime_method, …)` | `RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, regime_method, …)` |
+| `RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_floor, hac_vol_before, cor_vol, …)` | `RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol, cor_vol, …)` |
+
+The bias tables no longer read lags, so three functions that a centring or a level recursion of your own extends lose the argument `hac_lags`. The factor of the lagged products takes the decay of the damping, `damp`, and the vector `k` of the Bartlett weights in place of a function of the lag:
+
+| Before | After |
+| --- | --- |
+| `regime_bias_table(method, decay, K, hac_lags, centring, debias)` | `regime_bias_table(method, decay, K, centring, debias)` |
+| `mahalanobis_level_bias(method, decay, Ks, n, hac_lags, centring, debias)` | `mahalanobis_level_bias(method, decay, Ks, n, centring, debias)` |
+| `mahalanobis_recursion_ratio(recursion, method, decay, Ks, n, hac_lags, start, Ksat)` | `mahalanobis_recursion_ratio(recursion, method, decay, Ks, n, start, Ksat)` |
+| `centring_lag_factor(centring, decay, n, dvalid, records, w, diagonal)` | `centring_lag_factor(centring, decay, damp, n, dvalid, records, k, diagonal)` |
+
+#### Saved states
+
+The partial-fit state of the two estimators holds the lagged deviations in a `HacState`, in the field `hac`, in place of the field `ret_buffer`. A state that an earlier release saved does not load. Fit the estimator again.
+
+## From v0.68.0 to v0.68.1
+
+### [The observations on the hyperplanes of an exact fit of the MCD](@id migration-next-exact-fit-observations-on-hyperplane)
+
+This change affects `MinimumCovarianceDeterminant` with `exact_fit = KeepExactFit()` alone, and there an exact fit alone. No call changes. The default, `DropExactFit()`, keeps its values.
+
+An observation on the hyperplanes of the fit has a finite squared distance, and every other one has the distance `Inf`. The bound that decides it now reads the residuals of the fit and the rounding of the observation. Before, it grew with the number of observations.
+
+- **The outlier flags and the distances** move for an observation near the hyperplanes and not on them. With 2000 observations of `Float32`, of which 1500 lie on a hyperplane, the fit read about 80 of the other 500 as on it. They are outliers now. With 2000 observations of `Float64`, only an observation less than about 2e-5 standard deviations from the hyperplanes moves.
+- **The raw and the reweighted covariance** move with them, because both read which observations are on the hyperplanes.
+- **`Float32` values in a `Float64` array** have a larger rounding than their type states. A few observations on the hyperplanes can then read as outliers. Compute the returns in `Float64` from the start.
+
+## From v0.68.1 to v0.68.2
+
+### [The variance of a constant asset is exactly zero](@id migration-next-constant-column-mean)
+
+The mean of a constant is that constant, but the sum of the observations divided by their count can miss it in the last digit. Before, a constant asset, such as cash at a return of `0.03`, then had a variance of about `1e-35` and not zero, and a covariance of the same order with each asset. An estimator that divides by the variance, or that solves with the covariance matrix, read that noise as risk. Now the mean is the constant, and the variance and the covariances are exactly zero. This holds with observation weights, for a column with gaps, and for an incremental fit. A column that is not constant keeps its mean and its covariances bit for bit.
+
+**These estimates now take the limit of a zero variance.** Before, they returned a value near it or raised a `SingularException`, by the rounding of the sample.
+
+- `BayesStein`, `BodnarOkhrinParolya`, and the `VolatilityWeighted` target. The constant assets hold all of the weight of the target, in equal shares.
+- The box and the sampled radius of a `NormalUncertaintySet`. The bounds of a constant asset are zero in the covariance, and it adds nothing to the radius.
+- `BayesianBlackLittermanPrior` with a constant factor. The factor keeps its mean, and the views update the other factors.
+- `LoGo`. The graph holds the other assets alone, and the row of the constant asset is zero.
+- `RadialTailDecay`. The distances are over the other assets. A drawdown series of zeros, which raised a `SingularFitError`, is left out too.
+- `GeodesicShrinkageCovariance` at an intensity below one, and at an intensity of one with a `DiagonalTarget` or a `ConstantCorrelationTarget`. The row of the constant asset is exactly zero, and `cor` gives it a `NaN` row, as the other estimators do. Before, its correlations were rounding noise of any size, such as `-0.86`, at every constant and at zero too. A clustering that reads this estimator now leaves the constant asset out.
+
+**These calls now raise on a constant asset, where they returned a value from noise before.** An asset at a constant return of exactly zero already raised.
+
+- A view of a Black-Litterman prior that reads constant assets or constant factors alone, such as `"cash == 0.001"`. The update raises a `SingularException`. Remove the view, because the return of a constant asset is known. A view that also reads another asset gives the same result as before.
+- `LoGo` with fewer than nine assets that are not constant raises a `DimensionMismatch`.
+- `DualNormRadius` over a universe where every asset is constant. The radius is exactly zero, and the slot that takes it raises a `DomainError`, because a radius must be positive. State a number for the radius there. The sampled radius of an ellipsoidal `NormalUncertaintySet` raises the same error there.
+
+**These numbers move on a constant series.** A standardised third moment is `NaN`, where it was a value such as `-0.99`. `StandardisedValue` divides by `sqrt(eps())`, where it divided by the noise. `HacineGharbiRavier` gives one bin to a pair with a constant. `CorrelationMatch` reads a correlation of zero for a constant window. A factor attribution gives a constant factor a volatility of zero and a correlation of `NaN`.

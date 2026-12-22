@@ -539,32 +539,6 @@ function centring_lag_push!(records::DataStructures.CircularBuffer,
     return push!(records, CentringLagRecord(obs_count, valid, P))
 end
 """
-    hac_buffer_reset!(::Nothing, idx::AbstractVector{<:Bool})
-    hac_buffer_reset!(buffer::DataStructures.CircularBuffer, idx::AbstractVector{<:Bool})
-
-Blanks the lagged deviations of the assets that reset.
-
-A reset discards the history of an asset, so a deviation from before it is no term of a later HAC product. The method sets the entries of each such asset to `NaN` in every lagged observation, which the HAC term reads as zero.
-
-# Returns
-
-  - `buffer`: The buffer, written in place, or `nothing`.
-
-# Related
-
-  - [`centring_lag_reset!`](@ref)
-"""
-function hac_buffer_reset!(::Nothing, ::AbstractVector{<:Bool})
-    return nothing
-end
-function hac_buffer_reset!(buffer::DataStructures.CircularBuffer,
-                           idx::AbstractVector{<:Bool})
-    for row in buffer
-        row[idx] .= convert(eltype(row), NaN)
-    end
-    return buffer
-end
-"""
     centring_lag_reset!(::Nothing, idx::AbstractVector{<:Bool})
     centring_lag_reset!(records, idx::AbstractVector{<:Bool})
 
@@ -592,10 +566,8 @@ function centring_lag_reset!(records::DataStructures.CircularBuffer,
     return records
 end
 """
-    centring_lag_factor(::PreCentred, decay::Number, n::AbstractVector{<:Integer},
-                        dvalid::AbstractVector{<:Bool}, records, w::Function, diagonal::Bool)
-    centring_lag_factor(::EstimatedCentring, decay::Number, n::AbstractVector{<:Integer},
-                        dvalid::AbstractVector{<:Bool}, records, w::Function, diagonal::Bool)
+    centring_lag_factor(::Union{PreCentred, ZeroStartCentring}, decay::Number, damp::Number, n::AbstractVector{<:Integer}, dvalid::AbstractVector{<:Bool}, records, k::VecNum, diagonal::Bool)
+    centring_lag_factor(::EstimatedCentring, decay::Number, damp::Number, n::AbstractVector{<:Integer}, dvalid::AbstractVector{<:Bool}, records, k::VecNum, diagonal::Bool)
 
 The part of the exact factor of a HAC term that its lagged products give, in units of the covariance of the pair.
 
@@ -604,7 +576,7 @@ For returns that are independent in time, a pre-centred lagged product has mean 
 ```math
 \\begin{align}
 \\frac{\\mathbb{E}\\left[e_{i,t}\\, e_{j,r}\\right]}{\\sigma_{ij}} &= -v_{i,r} \\frac{(1 - \\lambda) \\lambda^{d_i - 1}}{S_{1}(n_{i,t})} + \\frac{\\lambda^{d_i} P_{ij}(r)}{S_{1}(n_{i,t})\\, S_{1}(n_{j,r})}\\,, \\\\
-G_{ij} &= \\sum_{l = 1}^{L} \\omega_l \\left(\\frac{\\mathbb{E}\\left[e_{i,t}\\, e_{j,t-l}\\right] + \\mathbb{E}\\left[e_{j,t}\\, e_{i,t-l}\\right]}{\\sigma_{ij}}\\right)\\,.
+G_{ij} &= \\sum_{l = 1}^{L} \\omega_l\\, \\frac{\\delta^{d_j / 2}\\, \\mathbb{E}\\left[e_{i,t}\\, e_{j,t-l}\\right] + \\delta^{d_i / 2}\\, \\mathbb{E}\\left[e_{j,t}\\, e_{i,t-l}\\right]}{\\sigma_{ij}}\\,.
 \\end{align}
 ```
 
@@ -619,14 +591,16 @@ Where:
   - ``S_{1}(n) = 1 - \\lambda^{n}``: The sum of the weights of a location of ``n`` returns.
   - ``P_{ij}(r)``: The overlap of the locations before ``r``. On the diagonal it is ``S_{2}(n) = (1 - \\lambda)^2 (1 - \\lambda^{2n}) / (1 - \\lambda^2)``.
   - ``\\omega_l``: The Bartlett weight of lag ``l``.
+  - ``\\delta``: `damp`, the decay of the moment. The HAC state damps a lagged deviation by the root of it for each later deviation of its asset.
 
 # Arguments
 
   - `decay`: Decay of the locations.
+  - `damp`: Decay of the moment that holds the lagged products.
   - `n`: Count of the valid returns of each asset before the observation.
   - `dvalid`: Mask of the assets whose deviation at the observation exists.
   - `records`: The lagged records of [`CentringLagRecord`](@ref), oldest first.
-  - `w`: The Bartlett weight of a lag, as a function of the lag.
+  - `k`: The Bartlett weight of each lag, without the damping.
   - `diagonal`: Whether to give the diagonal alone, as a vector. Otherwise the method gives the `N × N` matrix and reads the overlap of each record.
 
 # Returns
@@ -639,20 +613,19 @@ Where:
   - [`centring_pair_factor`](@ref)
 """
 function centring_lag_factor(::Union{PreCentred, ZeroStartCentring}, decay::Number,
-                             ::AbstractVector{<:Integer}, ::AbstractVector{<:Bool}, ::Any,
-                             ::Function, ::Bool)
+                             ::Number, ::AbstractVector{<:Integer},
+                             ::AbstractVector{<:Bool}, ::Any, ::VecNum, ::Bool)
     return zero(decay)
 end
-function centring_lag_factor(::EstimatedCentring, decay::Number,
+function centring_lag_factor(::EstimatedCentring, decay::Number, damp::Number,
                              n::AbstractVector{<:Integer}, dvalid::AbstractVector{<:Bool},
-                             records::DataStructures.CircularBuffer, w::Function,
+                             records::DataStructures.CircularBuffer, k::VecNum,
                              diagonal::Bool)
     T = typeof(one(decay) - decay)
     N = length(n)
     G = diagonal ? zeros(T, N) : zeros(T, N, N)
     s1t = one(decay) .- decay .^ n
     for (l, r) in enumerate(Iterators.reverse(records))
-        wl = w(l)
         nr = r.obs_count
         # Asset `i` keeps the lagged observation in its location where it has not reset since.
         life = dvalid .& (nr .>= 0)
@@ -663,14 +636,15 @@ function centring_lag_factor(::EstimatedCentring, decay::Number,
         # The deviation of asset `j` at the lagged observation exists.
         jdev = r.valid .& (nr .>= 1)
         s1r = ifelse.(jdev, one(decay) .- decay .^ nr, one(T))
+        # The weight of the lag for each lagged asset, damped by its count of deviations since.
+        w = ifelse.(jdev, k[l] .* sqrt.(damp .^ d), zero(T))
         if diagonal
             s2r = (one(decay) - decay)^2 .* (one(decay) .- decay .^ (2 .* nr)) ./
                   (one(decay) - decay^2)
-            g = ifelse.(jdev, hold .* s2r ./ s1r .- own, zero(T))
-            G .+= 2 * wl .* g
+            G .+= 2 .* w .* (hold .* s2r ./ s1r .- own)
         else
-            g = ifelse.(transpose(jdev), hold .* r.P ./ transpose(s1r) .- own, zero(T))
-            G .+= wl .* (g .+ transpose(g))
+            g = transpose(w) .* (hold .* r.P ./ transpose(s1r) .- own)
+            G .+= g .+ transpose(g)
         end
     end
     return G

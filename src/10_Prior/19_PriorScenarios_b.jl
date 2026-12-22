@@ -130,3 +130,29 @@ function scenario_fill_msg(labels::FactorFillLabels, X::MatNum,
     end
     return "the factor prior of a CrossSectionalFactorPrior estimated a factor from the observations it had, and the factor returns still carry the gap. The factors $(repr(unique(nf[last.(filled)]))) carry a non-finite return at $(length(filled)) (observation, factor) pair(s), the first at observation $(first(filled)[1]).$(cause) The worst factor is $(repr(nf[wi])), $(worst) of whose own observations are invented, measured $(against); the whole matrix is $(frac) invented, which is context and trips nothing. Those entries are filled with zero, and the scenarios of every asset that loads on the factor at the latest observation read that zero, so a scenario-based measure reads no move of the factor over the filled rows. `mu` and `sigma` are untouched, because the factor prior computed them from the rows it saw. Pass `ufmask = UnmaskedUnfittedReturn()` to read the stated returns as observations of the factor, accept a share of a factor in silence with the `fill_limit` of the factor prior `pe`, pass `strict = true` to refuse any fill, or fit over a window on which every factor has data."
 end
+"""
+    prior_row_count(pr::Union{AbstractPriorResult, FactorPriorMoments}) -> Real
+
+Return the number of rows of `pr.X`, in the numeric type that every count of the result takes.
+
+The constructor of [`LowOrderPrior`](@ref) converts each count of `eoc` to the element type of the moments. An entry of `nothing` means the number of rows. A count thus has one type only when the number of rows takes that type too. The type is the promotion of the element types of `mu` and of `sigma` with `Int`. A `Float32` fit gives a `Float32` count. Integer moments of a narrow type give an `Int`, which holds every number of rows.
+
+# Arguments
+
+  - `pr`: Prior result, or the factor moments of a [`CrossSectionalFactorPrior`](@ref), which hold the same fields.
+
+# Returns
+
+  - `T::Real`: The number of rows of `pr.X`.
+
+# Related
+
+  - [`moment_observation_count`](@ref)
+  - [`stated_sample_size`](@ref)
+  - [`LowOrderPrior`](@ref)
+  - [`FactorPriorMoments`](@ref)
+"""
+function prior_row_count(pr::Union{AbstractPriorResult, FactorPriorMoments})
+    T = size(pr.X, 1)
+    return convert(promote_type(eltype(pr.mu), eltype(pr.sigma), typeof(T)), T)
+end

@@ -235,9 +235,10 @@ The library knows the divisor of the weighted `StatsBase.SimpleCovariance` alone
 
 # Algorithm
 
- 1. Without `w`, call [`compat_cov`](@ref) on `X` as the caller gave it. When that call raises a `MethodError`, call [`compat_cov`](@ref) once more on `Matrix(X)`. Any other error propagates to the caller.
- 2. With `w`, densify `X` with [`densify`](@ref), then call [`compat_cov`](@ref) once. The method does no retry, because [`densify`](@ref) already removes the only failure that the retry handles. A `StatsBase.SimpleCovariance` makes the call through [`weighted_moment`](@ref), with the bias correction that it asks for.
- 3. Return the matrix that [`compat_cov`](@ref) returned.
+ 1. Take the centre with [`covariance_centre`](@ref), over the densified sample in step 3.
+ 2. Without `w`, call [`compat_cov`](@ref) on `X` as the caller gave it. When that call raises a `MethodError`, call [`compat_cov`](@ref) once more on `Matrix(X)`. Any other error propagates to the caller.
+ 3. With `w`, densify `X` with [`densify`](@ref), then call [`compat_cov`](@ref) once. The method does no retry, because [`densify`](@ref) already removes the only failure that the retry handles. A `StatsBase.SimpleCovariance` makes the call through [`weighted_moment`](@ref), with the bias correction that it asks for.
+ 4. Return the matrix that [`compat_cov`](@ref) returned.
 
 # Arguments
 
@@ -267,13 +268,14 @@ The library knows the divisor of the weighted `StatsBase.SimpleCovariance` alone
 function robust_cov(ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1,
                     mean = nothing, kwargs...)
     assert_dims(dims)
+    mu = covariance_centre(ce, X, nothing, mean; dims = dims)
     return try
-        compat_cov(ce, X; dims = dims, mean = mean, kwargs...)
+        compat_cov(ce, X; dims = dims, mean = mu, kwargs...)
     catch err
         if !(err isa MethodError)
             rethrow()
         end
-        compat_cov(ce, Matrix(X); dims = dims, mean = mean, kwargs...)
+        compat_cov(ce, Matrix(X); dims = dims, mean = mu, kwargs...)
     end
 end
 function robust_cov(ce::StatsBase.CovarianceEstimator, X::MatNum,
@@ -285,9 +287,10 @@ function robust_cov(ce::StatsBase.SimpleCovariance, X::MatNum, w::StatsBase.Abst
                     dims::Int = 1, mean = nothing, kwargs...)
     assert_dims(dims)
     Xd = densify(X)
+    mu = covariance_centre(ce, Xd, w, mean; dims = dims)
     return weighted_moment(w, ce.corrected) do c
         return compat_cov(StatsBase.SimpleCovariance(; corrected = c), Xd, w; dims = dims,
-                          mean = mean, kwargs...)
+                          mean = mu, kwargs...)
     end
 end
 """
