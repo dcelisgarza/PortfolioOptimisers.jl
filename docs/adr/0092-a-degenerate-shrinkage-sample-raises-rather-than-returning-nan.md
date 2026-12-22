@@ -215,8 +215,8 @@ to the target, and the weight is one, as at every target equal to the factor mea
 
 **The gap is the square of a residual, and not a difference of products.** `u v` and `w^2` round
 apart at a target that is a multiple of the sample mean and not the mean itself. So at one asset
-under `MeanSquaredError`, 1228 of 2000 samples returned a value in place of the raise. Both methods
-now read the residual `r` of the projection of the sample mean onto the line of the target, and
+under `MeanSquaredError`, 1228 of the 2000 samples of #2870 returned a value in place of the raise.
+Both methods now read the residual `r` of the projection of the sample mean onto the line of the target, and
 `q = r' inv(sigma) r`, which is `(u v - w^2) / v`. The estimate is `mu - (c / q) r`, and the weight
 of `SteinShrinkage` is `1 - (K / (T - K)) / q`. In the `mean`, every target holds one value at every
 asset. The projection is thus the `VolatilityWeighted` mean, which is exact when the entries of the

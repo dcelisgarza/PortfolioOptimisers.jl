@@ -3829,7 +3829,7 @@ end
             @test_throws DomainError mean(mse, Xe)
             @test_throws DomainError mean(mse, permutedims(Xe); dims = 2)
             # Near equal means, the difference of the products lost the digits that the
-            # residual keeps: a relative error of about 1e-6 here against 1e-11.
+            # residual keeps: a relative error of about 5e-8 here against 2e-13.
             S = [0.04 0.01 0.0; 0.01 0.09 0.02; 0.0 0.02 0.16]
             m = 0.05 .+ 1e-6 .* [1.0, -2.0, 4.0]
             iS, bm = inv(big.(S)), big.(m)

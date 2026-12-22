@@ -1601,7 +1601,8 @@ PortfolioOptimisers.needs_factor_returns(::CountingPrior1913) = false
         @test Tm < T
         @test pe.effective_observation_count(me, X) ≈ Tm
         @test pe.effective_observation_count(ShrunkExpectedReturns(; me = me), X) ≈ Tm
-        @test pe.effective_observation_count(PriorExpectedReturns(), X) === T
+        # The number of rows takes the type of a stated count (#2872).
+        @test pe.effective_observation_count(PriorExpectedReturns(), X) === float(T)
         # The fold keeps every row it read, so the form with no data counts all of them.
         f = partial_fit!(partial_fit!(me, X[1:150, :]), X[151:end, :])
         @test pe.effective_observation_count(f) ≈ Tm
