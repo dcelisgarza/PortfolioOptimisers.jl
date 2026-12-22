@@ -772,10 +772,12 @@
                                   for d in dates])
         # `eom` drops a month end after the last of its dates, so it reads its input.
         eom(dates) = [d for d in ldm(dates) if d <= last(dates)]
-        # The dates under an offset are the dates of the schedule through `ts[1]`, adjusted
-        # in one call, moved by the offset, and cut to the data.
+        fdm(dates) = unique!([Dates.firstdayofmonth(d) for d in dates])
+        # In the data, the dates under an offset are the dates of the schedule through
+        # `ts[1]`, adjusted in one call and moved by the offset. No date of the walk with no
+        # offset is lost, also one that the adjuster moves before the data.
         for period in (Day(1), Day(3), Week(1), Month(1), Month(1) - Day(1)),
-            adjuster in (identity, ldm, eom, weekday),
+            adjuster in (identity, ldm, eom, fdm, weekday),
             offset in
             (Day(1), Day(2), Day(20), Week(3), Month(1), Month(2) + Day(3), Day(-20),
              Month(-1))
@@ -794,12 +796,14 @@
             ref = [d + offset for d in adjuster(steps)]
             in_data(ds) = [d for d in ds if ts[1] <= d <= ts[end]]
             @test in_data(dates) == in_data(ref)
-            @test !back || first(dates) >= ts[1]
+            @test issubset([d + offset for d in wfdr(ts, period, nothing, adjuster)], dates)
         end
         # The month end before the data moves into it, though the step back from `ts[1]`,
         # 2023-12-15, lies before `ts[1] - offset`.
         @test first(wfdr(ts, Month(1), Day(20), ldm)) == Date(2024, 1, 20)
         @test first(wfdr(ts, Month(1), Day(20), eom)) == Date(2024, 1, 20)
+        # The first day of the month before the data keeps its place at the start.
+        @test first(wfdr(ts, Month(1), Day(3), fdm)) == Date(2024, 1, 4)
         # The end of a month clamps a calendar offset, at the start and at the end of the data.
         march = Date(2024, 3, 1):Day(1):Date(2024, 6, 20)
         @test first(wfdr(march, Day(1), Month(2) + Day(3), identity)) == Date(2024, 3, 1)

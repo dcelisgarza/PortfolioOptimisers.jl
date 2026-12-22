@@ -443,7 +443,7 @@ To implement a new date adjuster, subtype `DateAdjusterEstimator` and make an in
 ### Arguments
 
   - `a`: The date adjuster.
-  - `dates`: The dates of a schedule that steps by the `period` of the [`DateWalkForward`](@ref) from the first timestamp of the data. The caller `walk_forward_date_range` extends the schedule past the last timestamp when the `period_offset` is negative, and before the first timestamp when it is positive.
+  - `dates`: The dates of a schedule that steps by the `period` of the [`DateWalkForward`](@ref) from the first timestamp of the data. The caller `walk_forward_date_range` extends the schedule past the last timestamp when the `period_offset` is negative. When it is positive, the caller calls the adjuster a second time, with the same schedule extended before the first timestamp.
 
 ### Returns
 
@@ -1008,14 +1008,12 @@ end
 
 Build the dates that a [`DateWalkForward`](@ref) estimator walks over the timestamps `ts`.
 
-The schedule starts at `ts[1]`, steps by `period` and ends at `ts[end]`. The `adjuster` then moves its dates. A `period_offset` moves each adjusted date by the same amount, so the dates under an offset are the dates with no offset, moved by it.
+The schedule starts at `ts[1]`, steps by `period` and ends at `ts[end]`. The `adjuster` then moves its dates. A `period_offset` moves each adjusted date by the same amount, so the dates with no offset, moved by it, are all in the result.
 
 A date outside the data can move into the data, and the schedule grows at one end for it:
 
   - Under a negative offset, it ends at the last date that the offset moves to `ts[end]` or before it ([`schedule_end`](@ref)).
-  - Under a positive offset, it extends back before `ts[1]` on the same schedule ([`backward_schedule`](@ref)). A date that the offset leaves before `ts[1]` is dropped.
-
-The `adjuster` receives the whole schedule in one call, so an `adjuster` that reads the first or the last of its dates reads the same dates as it does with no offset.
+  - Under a positive offset, it extends back before `ts[1]` on the same schedule ([`backward_schedule`](@ref)). The `adjuster` gets this longer schedule in a second call. Only a date in the data that comes before the first date of the first call joins the result, because an `adjuster` can move `ts[1]` back, as the first day of a month does, and that date stays.
 
 A sum of a date and a period is monotone in the date, so the offset keeps the order of the dates. The function checks the order last, because an `adjuster` of the caller can break it.
 
@@ -1054,11 +1052,14 @@ function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
     ti = ts[1]
     schedule = forward_schedule(ti, period,
                                 schedule_end(ti, period, period_offset, ts[end]))
-    dates = if ti + period_offset > ti
+    dates = shift_dates(adjuster(schedule), period_offset)
+    if ti + period_offset > ti
+        # The second call reads the whole schedule, and not the dates before `ts[1]` alone. An
+        # adjuster can drop the dates after the last one that it gets.
         schedule = vcat(backward_schedule(ti, period, period_offset), schedule)
-        filter(>=(ti), shift_dates(adjuster(schedule), period_offset))
-    else
-        shift_dates(adjuster(schedule), period_offset)
+        lead = shift_dates(adjuster(schedule), period_offset)
+        stop = Iterators.take(dates, 1)
+        dates = vcat([d for d in lead if ti <= d && all(>(d), stop)], dates)
     end
     assert_sorted_dates(dates, adjuster)
     return dates
