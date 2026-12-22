@@ -1349,10 +1349,10 @@ end
     Bc = copy(B)
     @test !issuccess(cholesky(Symmetric(B); check = false))
     @test PortfolioOptimisers.restore_psd!(Bc) === Bc && Bc == B
-    # A negative eigenvalue between `n eps` and `n eps` times the largest one fails the shifted
-    # factor too, and is round-off. The equal correlations of 100 assets put the smallest
-    # eigenvalue at `-1000 eps` and the largest at 100, so the margin on each side is a factor
-    # of ten on every machine. The block is kept.
+    # A negative eigenvalue between `-n eps` times the largest one and `-n eps` is round-off,
+    # and the shifted factor fails on it too. The equal correlations of 100 assets put the
+    # smallest eigenvalue at `-1000 eps`, a factor of ten inside each bound. The rounding of
+    # the decomposition moved it by at most 625 eps on four BLAS kernels. The block is kept.
     n, c = 100, 1 + 1000 * eps()
     B = [i == j ? 1.0 : c for i in 1:n, j in 1:n]
     Bc = copy(B)
