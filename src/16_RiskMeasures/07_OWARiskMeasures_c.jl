@@ -155,6 +155,10 @@ Frequency weights count the copies of each row, so the number is their sum. Ever
   - `w`: Observation weights, `T × 1`.
   - `T`: Number of rows.
 
+# Validation
+
+  - Frequency weights sum to one or more. Raises a [`SingularFitError`](@ref).
+
 # Returns
 
   - `n::Number`: The number of observations.
@@ -168,7 +172,10 @@ function owa_sample_size(::StatsBase.AbstractWeights, T::Integer)
     return T
 end
 function owa_sample_size(w::StatsBase.FrequencyWeights, ::Integer)
-    return sum(w)
+    n = sum(w)
+    @argcheck(n > one(n) || isapprox(n, one(n)),
+              SingularFitError("the frequency weights hold $n observations over the window, and an OWA weight function needs one or more. Give the number of copies of each observation, or `StatsBase.AnalyticWeights` for relative weights."))
+    return n
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -494,12 +501,13 @@ They are the unweighted weights of [`owa_weights`](@ref). A count ``c`` of each 
 
 # Returns
 
-  - `ow::VecNum`: The weight vector, `T × 1`. A count that is not whole takes the steps of [`owa_distortion`](@ref) between the places ``k / T``.
+  - `ow::VecNum`: The weight vector, `T × 1`. A count that is not whole takes [`owa_even_weights`](@ref).
 
 # Related
 
   - [`owa_form`](@ref)
   - [`owa_distortion`](@ref)
+  - [`owa_even_weights`](@ref)
   - [`owa_sample_size`](@ref)
 """
 function owa_equal_weights(owa::OWA_Func_VecNum, ::StatsBase.AbstractWeights, T::Integer,
@@ -510,17 +518,65 @@ function owa_equal_weights(owa::Union{Function, AbstractOrderedWeightsArrayFunct
                            w::StatsBase.FrequencyWeights, T::Integer, sym::Symbol)
     c = first(w)
     if !isinteger(c)
-        d = owa_distortion(owa, w, T, sym)
-        ow = diff([distortion_value(d, k / oftype(d.q, T)) for k in 0:T])
-        # The jumps at the two ends go to the smallest and the largest return.
-        ow[1] += d.lo
-        ow[end] += d.hi
-        return ow
+        return owa_even_weights(owa_distortion(owa, w, T, sym), T)
     end
     ow = owa_weights(owa, Int(c) * T, sym)
     # The copies of one return are neighbours. The sums of a nondecreasing vector are
     # nondecreasing too, also after rounding, so the sorting network takes them.
     return vec(sum(reshape(ow, Int(c), T); dims = 1))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the weight that a distortion gives to each of `T` sorted returns with equal observation weights.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\omega_{k} &= G\\left(\\tfrac{k}{T}\\right) - G\\left(\\tfrac{k - 1}{T}\\right) = \\frac{q \\left(2 k - 1 - T\\right)}{T^{2}} + \\frac{\\bar{s}_{k}}{T} + \\Delta_{0}\\, \\mathbb{1}\\left[k = 1\\right] + \\Delta_{1}\\, \\mathbb{1}\\left[k = T\\right]\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\omega_{k}``: The weight of the ``k``-th smallest return.
+  - ``G``, ``q``, ``\\Delta_{0},\\, \\Delta_{1}``: The distortion, its quadratic coefficient and its two jumps, as [`OrderedWeightsArrayDistortion`](@ref) states them.
+  - ``\\bar{s}_{k}``: The mean of the step function between ``(k - 1) / T`` and ``k / T``.
+  - $(math_dict[:T])
+
+The function reads the right side and not the difference of two values of ``G``. The difference rounds two equal weights to two numbers that differ by a last bit, at each width of the data type. The mean ``\\bar{s}_{k}`` lies between the values of the step function that it reads. The weights of a convex distortion are thus nondecreasing.
+
+# Arguments
+
+  - `d`: Distortion.
+  - `T`: Number of returns.
+
+# Returns
+
+  - `ow::VecNum`: The weight vector, `T × 1`.
+
+# Related
+
+  - [`owa_equal_weights`](@ref)
+  - [`OrderedWeightsArrayDistortion`](@ref)
+"""
+function owa_even_weights(d::OrderedWeightsArrayDistortion, T::Integer)
+    F = oftype(d.q, T)
+    starts = pushfirst!(d.u[1:(end - 1)], zero(eltype(d.u)))
+    ow = map(1:T) do k
+        a, b = (k - 1) / F, k / F
+        # The segments that the interval from `a` to `b` meets.
+        m = (searchsortedlast(d.u, a) + 1):searchsortedfirst(d.u, b)
+        s = sum(d.s[j] * (min(d.u[j], b) - max(starts[j], a)) for j in m) * F
+        # Rounding does not put a mean outside its values.
+        s = clamp(s, extrema(view(d.s, m))...)
+        return (d.q * (2 * k - 1 - T) / F + s) / F
+    end
+    # The jumps at the two ends go to the smallest and the largest return.
+    ow[1] += d.lo
+    ow[end] += d.hi
+    return ow
 end
 function assert_owa_formulation_weights(::SortingNetworkOrderedWeightsArray,
                                         ::OrderedWeightsArrayDistortion)

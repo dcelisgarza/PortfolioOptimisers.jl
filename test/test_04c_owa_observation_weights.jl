@@ -168,9 +168,26 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         # beside a builder.
         h = FrequencyWeights(fill(0.5, T))
         @test OWA_GMD(; w = h)(x) ≈ OWA_GMD()(x) * (T - 1) / T * (T / 2) / (T / 2 - 1)
-        for f in (owa_gmd, owa_rg, owa_cvar)
-            @test isa(PO.owa_form(f, h, T, :owa), Vector)
+        # The vector is sorted at each element type, so the sorting network takes it. Equal
+        # weights beside each other are one number, and not two that differ by a last bit.
+        for F in (Float32, Float64, BigFloat), TS in (24, T, 60),
+            f in (owa_gmd, owa_rg, owa_cvar, owa_tg, owa_tgrg, LinearMoment(; k = 3),
+                  LinearMoment(; k = 4), S -> owa_l_moment_crm(S; k = 3))
+
+            hs = FrequencyWeights(fill(F(0.5), TS))
+            v = PO.owa_form(f, hs, TS, :owa)
+            @test isa(v, Vector) && issorted(v)
+            # They are the steps of the distortion, with its two jumps.
+            d = PO.owa_distortion(f, hs, TS, :owa)
+            ref = diff([PO.distortion_value(d, k / eltype(v)(TS)) for k in 0:TS])
+            ref[1] += d.lo
+            ref[end] += d.hi
+            @test v ≈ ref
         end
+        # Frequencies that sum to less than one hold no observation.
+        @test_throws SingularFitError OrderedWeightsArray(; owa = S -> owa_cvar(S, 0.21),
+                                                          w = FrequencyWeights(wv ./
+                                                                               (2 * sum(wv))))(x)
         @test OrderedWeightsArrayRange(; owa_lo = owa_tg(T), owa_hi = owa_wr, w = h)(x) ≈
               OrderedWeightsArrayRange(; owa_lo = owa_tg(T), owa_hi = owa_wr)(x)
         @test OrderedWeightsArrayRange(; owa_lo = owa_gmd, w = w2)(x) ≈

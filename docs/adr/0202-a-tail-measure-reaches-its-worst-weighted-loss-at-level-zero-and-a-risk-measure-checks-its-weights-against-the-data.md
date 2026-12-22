@@ -181,9 +181,11 @@ for each amount of probability. A distortion `G` gives it: the sorted return `k`
   observations**, and the number of rows under every other type. The library cannot know if such a
   function holds a bias correction, and frequency weights alone state a number of observations.
 - **Equal weights take the path of no weights**, so the numbers, the model and the choice of the
-  formulation do not change. The one exception is frequency weights above one, which give the
-  repeated sample. Each return then takes the sum of the weights of its copies, a weight vector
-  that every formulation takes.
+  formulation do not change. The one exception is frequency weights that are not one, which give
+  the repeated sample. Each return then takes the sum of the weights of its copies, a weight vector
+  that every formulation takes. A count that is not whole gives a vector too, the integral of the
+  density over each of the `T` equal parts. The difference of two values of `G` was rejected there,
+  because its rounding unsorts equal weights, and the sorting network refuses such a vector.
 
 The exact formulation is the dual of a transport problem for a step density, the pair rows for the
 quadratic density of the Gini mean difference, and one scalar bound for each jump. The approximate
