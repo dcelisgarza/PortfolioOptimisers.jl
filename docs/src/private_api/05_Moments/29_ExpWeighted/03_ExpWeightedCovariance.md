@@ -1,5 +1,5 @@
 ```@meta
-Description = "Exp weighted covariance, private API of PortfolioOptimisers.jl: ExpWeightedCovarianceState, holiday_step!, process_observation!, exp_weighted_pass!, …"
+Description = "Exp weighted covariance, private API of PortfolioOptimisers.jl: ExpWeightedCovarianceState, process_observation!, exp_weighted_pass!, exp_weighted_moment, …"
 ```
 
 # Exp weighted covariance: private API
@@ -13,7 +13,6 @@ ExpWeightedCovarianceState
 ## Functions
 
 ```@docs
-holiday_step!
 process_observation!(cache::ExpWeightedCovarianceState, ce::ExpWeightedCovariance, X::VecNum, active_mask::Option{<:AbstractVector{<:Bool}})
 exp_weighted_pass!(f, est::ExpWeightedCovariance, X::MatNum, dims::Int, active_mask::Option{<:AbstractMatrix{<:Bool}}, state::Option{<:ExpWeightedCovarianceState} = nothing)
 exp_weighted_moment(cache::ExpWeightedCovarianceState, est::ExpWeightedCovariance)
