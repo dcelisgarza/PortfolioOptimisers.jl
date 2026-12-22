@@ -73,7 +73,6 @@ function observation_law(ce::GeneralCovariance, X::MatNum; mean = nothing, kwarg
 end
 """
     observation_weight_law(w::Nothing, T::Integer) -> Integer
-    observation_weight_law(w::StatsBase.FrequencyWeights, T::Integer) -> Number
     observation_weight_law(w::VecNum, T::Integer) -> VecNum
 
 Return the Observation Law of a sample of `T` rows under the weights `w`.
@@ -83,8 +82,7 @@ Return the Observation Law of a sample of `T` rows under the weights `w`.
 The method that Julia selects is the algorithm.
 
  1. With no weights, return `T`.
- 2. Frequency weights count replicated observations, and each replica has the same weight. Return their sum.
- 3. Return every other vector without change.
+ 2. Return a vector without change, also for frequency weights. The replicas of an observation are one row of the sample and not several independent rows, so they add no rank to the matrix. The spectrum is that of the rows with the weights `w`. [`observation_weight_count`](@ref) gives the sum of frequency weights, because it states a count and not a spectrum.
 
 # Arguments
 
@@ -102,9 +100,6 @@ The method that Julia selects is the algorithm.
 """
 function observation_weight_law(::Nothing, T::Integer)
     return T
-end
-function observation_weight_law(w::StatsBase.FrequencyWeights, ::Integer)
-    return sum(w)
 end
 function observation_weight_law(w::VecNum, ::Integer)
     return w

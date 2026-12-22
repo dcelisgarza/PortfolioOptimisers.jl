@@ -72,6 +72,44 @@ end
         b = PO.shrinkage_law(fill(3.0, 12), Float64)
         @test PO.law_transform(a, 2.0)[1] ≈ PO.law_transform(b, 2.0)[1] rtol = 1e-12
         @test PO.law_kish(a) ≈ 11 rtol = 1e-12
+        # No power of a weight leaves the range of `Float32`.
+        w = 0.5 .^ (0:80)
+        f32 = PO.law_transform(PO.shrinkage_law(w, Float32), 1.0f15)
+        f64 = PO.law_transform(PO.shrinkage_law(w, Float64), 1.0e15)
+        @test f32[1] ≈ f64[1] rtol = 1e-5
+        @test f32[2] ≈ f64[2] rtol = 1e-3
+    end
+    @testset "The real root ends when the rounding is larger than the tolerance" begin
+        # Close to the number of rows, the transform is flat, and `Float32` does not resolve it. An
+        # iteration that waits for a small step cycles here.
+        T = 20_000
+        law = PO.shrinkage_law(0.5 .^ ((0:(T - 1)) ./ (T / 3)), Float32)
+        for g in (0.2f0, 0.5f0)
+            u = PO.law_real_root(law, T - 1 - g, 1.0f0)
+            @test PO.law_transform(law, u)[1] ≈ T - 1 - g atol = 0.3
+        end
+    end
+    @testset "Float32 keeps the eigenvalues that it resolves" begin
+        # The smallest eigenvalues are below `N * eps` of the largest one, and above `eps`.
+        vals = [abs2.((1:299) ./ 299); 60.0]
+        d64 = PO.shrink_eigenvalues(vals, PO.shrinkage_law(301, Float64), 1)
+        d32 = PO.shrink_eigenvalues(Float32.(vals), PO.shrinkage_law(301, Float32), 1)
+        @test eltype(d32) === Float32
+        @test maximum(abs.(d32 ./ d64 .- 1)) < 0.05
+    end
+    @testset "The number of neighbours bounds the bandwidth from below" begin
+        s = collect(1.0:100.0)
+        for (k, J) in ((1, 20), (2, 40), (0.5, 10), (100, 100))
+            b = PO.shrinkage_bandwidths(s, 1000.0, k)
+            @test b ≈ max.(s, J) ./ 20 rtol = 1e-12
+        end
+        @test NonlinearShrinkage() === NonlinearShrinkage(; neighbours = 1)
+        for bad in (0, -1, Inf, NaN)
+            @test_throws DomainError NonlinearShrinkage(; neighbours = bad)
+        end
+        S = [1.0 0.8 0.1; 0.8 1.0 0.2; 0.1 0.2 1.0]
+        @test denoise(NonlinearShrinkage(; neighbours = 0.1), S, 20, 3) !=
+              denoise(NonlinearShrinkage(), S, 20, 3)
     end
     @testset "The root solves the equation on the branch of the positive axis" begin
         # A step from another start finds a different root when the weights decay fast, so the
@@ -100,9 +138,9 @@ end
         rng = StableRNG(2983)
         F = eigen(ticket2983_sample(rng, ticket2983_population(30), fill(1 / 90, 90)))
         law = PO.shrinkage_law(90, Float64)
-        d = PO.shrink_eigenvalues(F.values, law)
+        d = PO.shrink_eigenvalues(F.values, law, 1)
         s = sqrt.(F.values)
-        b = PO.shrinkage_bandwidths(s, PO.law_kish(law))
+        b = PO.shrinkage_bandwidths(s, PO.law_kish(law), 1)
         x = max.(s, b)
         M = [PO.spectrum_transform(s, b, xi) for xi in x]
         @test d ≈ (90 / 89) .* abs2.(x) ./ abs2.(1 .- (30 .+ M) ./ 89) rtol = 1e-8
@@ -122,7 +160,7 @@ end
             gmv = zeros(2)
             for _ in 1:40
                 F = eigen(ticket2983_sample(rng, tau, v))
-                d = PO.shrink_eigenvalues(F.values, law)
+                d = PO.shrink_eigenvalues(F.values, law, 1)
                 best = vec(sum(tau .* abs2.(F.vectors); dims = 1))
                 loss[1] += sum(abs2, d - best)
                 loss[2] += sum(abs2, F.values - best)
@@ -137,8 +175,8 @@ end
         # An eigenvalue that is near to zero by chance does not take its shrunk value there.
         F = eigen(ticket2983_sample(rng, ticket2983_population(38), fill(1 / 40, 40)))
         law = PO.shrinkage_law(40, Float64)
-        a = PO.shrink_eigenvalues(F.values, law)
-        b = PO.shrink_eigenvalues([1e-8 * F.values[1]; F.values[2:end]], law)
+        a = PO.shrink_eigenvalues(F.values, law, 1)
+        b = PO.shrink_eigenvalues([1e-8 * F.values[1]; F.values[2:end]], law, 1)
         @test b[1] > 0.2 * a[1]
     end
     @testset "The matrix form" begin
@@ -182,7 +220,9 @@ end
         @test ticket2983_seen(Covariance(), X) == 80
         @test ticket2983_seen(Covariance(; ce = GeneralCovariance(; w = w)), X) == w
         @test ticket2983_seen(Covariance(; w = w), X) == w
-        @test ticket2983_seen(Covariance(; w = f), X) == 120
+        # The replicas of a row are one row of the spectrum, so the weights go through as weights.
+        @test ticket2983_seen(Covariance(; w = f), X) == f
+        @test PO.effective_observation_count(Covariance(; w = f), X) == 120
         @test ticket2983_seen(GeneralCovariance(; w = w), X) == w
         ew = ExpWeightedCovariance(; decay = 0.9)
         @test ticket2983_seen(ew, X) ≈ 0.9 .^ (0:79)

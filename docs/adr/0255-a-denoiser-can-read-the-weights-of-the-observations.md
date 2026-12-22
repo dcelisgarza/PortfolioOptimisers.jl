@@ -15,7 +15,11 @@ the two limit equations. #2983 adds `NonlinearShrinkage`, which solves them.
 
 1. **The Observation Law has its own verb.** `observation_law(ce, X)` and its state forms return
    the weights, or a number for equal weights. The default is `effective_observation_count`, so an
-   estimator with no method works as a sample with equal weights.
+   estimator with no method works as a sample with equal weights. Frequency weights are returned as
+   weights and not as their sum. The replicas of a row add no rank to the matrix, so its spectrum is
+   that of the rows with those weights. Read as 150 equal rows, 100 Normal rows with the frequencies
+   1 and 2 gave 1.59 on the measure below with 50 assets, and 7.6 with 90. Read as weights they gave
+   1.43 and 1.78.
 2. **The slot `T` of the matrix processing holds a count or the weights.** `denoise!(dn, X, T, N)`
    is the new form of the interface. Its fallback reads the count of `T` and calls
    `denoise!(dn, X, q)`, so each denoiser that existed, one of a user too, needs no change.
@@ -27,14 +31,19 @@ the two limit equations. #2983 adds `NonlinearShrinkage`, which solves them.
    `diag(v) - v v'`. That matrix, and not `diag(v)`, is the weight matrix of a sample that is centred
    on its own mean. The equation has many roots in the upper half plane. The right one is the
    continuation of the positive root on the negative axis, so the solver follows that path. A Newton
-   step from the neighbour eigenvalue found a wrong root when few observations held the weight.
-5. **The kernel smooths the square roots of the eigenvalues, with their mirror image.** The
+   step from the neighbour eigenvalue found a wrong root when few observations held the weight. The
+   path is a segment of the right side, and not the image of a path of the spectrum. With a count of
+   the weights under about a fifth of the number of assets, the two gave a different root for some
+   eigenvalues, and the accuracy of the result was about the same.
+5. **The kernel is a derivation of this library. It has no published source, and its evidence is
+   simulation.** It smooths the square roots of the eigenvalues, with their mirror image. The
    bandwidth of Ledoit and Wolf (2020) is proportional to the eigenvalue. With as many assets as
    observations, the density has a singularity at zero, the bandwidth of the smallest eigenvalue
    covers no neighbour, and its shrunk value goes to zero. In the square root with the mirror image
    the density has no edge at zero. The bandwidth of an eigenvalue is at least the one that its rank
-   gives, and the equation is read no nearer to zero than one bandwidth. Each number follows from
-   the count of the weights and the number of eigenvalues, so the estimator has no parameter.
+   gives, and the equation is read no nearer to zero than one bandwidth. The rank is the first one
+   whose bandwidth reaches `neighbours` neighbours. The data do not give that number, so it is a
+   field. The default is one, the smallest whole number that leaves no eigenvalue alone.
 6. **The zero eigenvalues take the value of the equation with no kernel**, on the negative axis at
    one bandwidth from zero.
 
@@ -52,7 +61,26 @@ The variance of the minimum variance portfolio over the smallest possible one, o
 At 99 assets and 60 draws, the kernel of Ledoit and Wolf gave a mean of 63.8, and
 decision 5 gave 1.73. With 1000 observations and 100 assets, the two agree to 0.2 %.
 
-A matrix of 500 assets takes about 90 ms, of which about 30 ms is the eigendecomposition.
+A matrix of 500 assets takes about 100 ms, of which about 35 ms is the eigendecomposition.
+
+The variance on the same measure for each value of `neighbours`, 98 assets, 20 draws: 6.29 with no
+bound, 1.91 at 0.5, 1.79 at 1, 1.75 at 2 and 1.74 at 4. At 50 assets the five agree to 0.5 %.
+
+The same measure over other covariances and returns, 98 assets, 100 observations, 20 to 25 draws. A Student distribution has 4 degrees of freedom and one scale for each observation:
+
+| Covariance, returns | Kernel of Ledoit and Wolf | Decision 5 | True eigenvalues |
+| --- | --- | --- | --- |
+| Three levels, Student | 59.9 | 1.86 | 1.74 |
+| One factor, Normal | 5.6 | 1.27 | 1.22 |
+| One factor, Student | 8.9 | 1.48 | 1.40 |
+| Blocks, Student | 5.1 | 1.35 | 1.23 |
+| Three spikes, Student | 47.9 | 1.31 | 1.14 |
+| Eigenvalues over three decades, Normal | 35.7 | 3.55 | 3.29 |
+| Eigenvalues over three decades, Student | 68.3 | 3.56 | 3.38 |
+
+An eigenvalue counts as positive above `eps` times the largest one. The usual bound for a rank,
+`N * eps`, removed true eigenvalues in `Float32`. With 600 assets and 600 observations it gave 8.4 on
+this measure, against 1.7.
 
 ## Considered options
 
@@ -72,7 +100,11 @@ A matrix of 500 assets takes about 90 ms, of which about 30 ms is the eigendecom
 
 - Under a very short half-life, with a count of the weights under about a fifth of the number of
   assets, the exact equation is sensitive to the estimate of the density, and the quadratic-inverse
-  form at the count did better in one measurement (2.0 against 2.6). The docstring states the limit.
+  form at the count did better: 2.3 against 2.7 at 100 assets and a half-life of 5. On a spectrum of
+  three spikes it did better up to about a third (1.27 against 1.32). The docstring states the limit.
+- A shock that scales a whole observation acts as a weight that no estimator states. With the Student
+  returns above, the gain in the squared error of the eigenvalues fell from more than 90 % to about
+  half on three levels, for each of the three forms.
 - A covariance that is estimated pair by pair has no weight matrix of one sample. The estimator reads
   each row, and the docstring states it.
 - An exponential fold stores no weights. The law follows from the decay and the number of rows, and

@@ -573,7 +573,7 @@ The Observed Factor of one currency. Its return is the Currency Excess Return of
 
 **Denoising**
 Removal of statistical noise from a covariance or correlation matrix by spectral thresholding (Random Matrix Theory). The algorithms are `SpectralDenoise`, `FixedDenoise` and `ShrunkDenoise`. The **shrunk-denoise weight** `alpha` is the weight that `ShrunkDenoise` keeps on the off-diagonal part of the noise block, a number in `[0, 1]` or a rule of `AbstractShrunkDenoiseAlpha`. It is the weight kept, the reverse of a shrinkage intensity. `ConditionNumberAlpha` takes the largest weight at which the condition number of the denoised correlation matrix meets a bound. Its field `n_steps` is the number of bisection steps of its search.
-`NonlinearShrinkage` has no threshold. It moves each eigenvalue to an estimate of the variance of the returns along its eigenvector, and it reads the Observation Law of the covariance. ADR 0255.
+`NonlinearShrinkage` has no threshold. It moves each eigenvalue to an estimate of the variance of the returns along its eigenvector, and it reads the Observation Law of the covariance. Its kernel is a derivation of this library, with no published source. ADR 0255.
 
 **Detoning**
 Removal of the largest principal components (market modes) from a correlation matrix. What remains is the asset-specific correlation.
