@@ -186,16 +186,17 @@ ordered weights refused a level that `ConditionalValueatRisk` accepted. The Valu
 ends.
 
 - **Every tail measure takes `0 <= alpha <= 1`**, with two exceptions. At level zero it is the
-  largest loss among the observations of positive weight, and its JuMP model is that of
-  `set_worst_loss_constraints!`. The model has no cone and no binary there.
+  largest loss among the observations of positive weight. The builders of the empirical quantile, the
+  relativistic and the power norm programmes write `set_worst_loss_constraints!` there, with no cone
+  and no binary. The ordered weights keep their own formulations, on the weights of `owa_wr`.
 - **The Value-at-Risk at level one is the best case**: the smallest loss among the observations of
   positive weight, `best_positive_weight_loss`. It is a quantile, so it does not reach the mean
   loss of the other measures. Its range at `alpha = beta = 1` is minus the range of the sample.
 - **At level zero the slack `s` of `MIPValueatRisk` is not read.** A slack above zero would exempt
   an observation, and the measure would not be the largest loss.
 - **The distributionally robust measures keep `0 < alpha <= 1`**, through
-  `assert_half_open_unit_interval`. Their programme divides by `alpha`, and no form at the limit is
-  derived.
+  `assert_half_open_unit_interval`. Their programme divides by `alpha`. Their exact limit at level
+  zero is the work of [#2981](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2981).
 - **`DistributionValueatRisk` keeps `0 < alpha < 1`.** The quantile of a law on the whole line is
   infinite at both ends. `assert_quantile_level` picks the check by the formulation, so a
   formulation of a user keeps the open interval until it adds a method.

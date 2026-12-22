@@ -466,7 +466,9 @@ Where:
 
 With equal observation weights and ``\\alpha T \\leq 1``, the radius is not negative, so the ball holds every distribution on the sample, and the RLVaR is the largest loss ``\\max_{t} L_t``.
 
-At ``\\alpha = 0`` the RLVaR is the largest loss among the observations of positive weight, and at ``\\alpha = 1`` it is the expected loss. The measure does not read `kappa` at either end. A rule in the `kappa` slot runs all the same. [`EntropyBudget`](@ref), [`HillTailDecay`](@ref) and [`RadialTailDecay`](@ref) read the level of the tail and find no observation in it at ``\\alpha = 0``, so they raise, and a solve falls back. State `kappa` as a number there.
+At ``\\alpha = 0`` the RLVaR is the largest loss among the observations of positive weight, and at ``\\alpha = 1`` it is the expected loss. The measure does not read `kappa` at either end.
+
+A rule in the `kappa` slot runs all the same. At ``\\alpha = 0`` the rules [`EntropyBudget`](@ref), [`HillTailDecay`](@ref) and [`RadialTailDecay`](@ref) have no value. The last two need an observation outside the tail, so they have none at ``\\alpha = 1`` either. They raise, and a solve falls back. State `kappa` as a number there.
 
 # Fields
 

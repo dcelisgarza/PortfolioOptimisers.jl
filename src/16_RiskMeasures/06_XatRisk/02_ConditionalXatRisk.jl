@@ -603,7 +603,7 @@ With observation weights:
  2. Reverse `order`, and compute `gain` from the descending returns with the same weights. The method reverses the permutation and never a view, because a view writes through into `x` and into the stored weights.
  3. Return `loss - gain`.
 
-At level zero, the loss tail is [`worst_positive_weight_loss`](@ref), and `gain` is [`best_positive_weight_loss`](@ref).
+At level zero, each tail of the method without weights is [`worst_positive_weight_loss`](@ref) of its series. The method with weights reads `loss` from the same function, and `gain` from [`best_positive_weight_loss`](@ref), because it subtracts `gain`.
 
 # Fields
 

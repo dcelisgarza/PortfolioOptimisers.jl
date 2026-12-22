@@ -320,7 +320,7 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         @test DrawdownatRisk(; b = 10.0, s = 1e-3).s == 1e-3
         for M in (ValueatRisk, ValueatRiskRange, DrawdownatRisk, RelativeDrawdownatRisk)
             @test_throws DomainError M(; w = pweights([1.0, -1.0]))
-            @test_throws DomainError M(; alpha = 1.0)
+            @test_throws DomainError M(; alpha = 1 + eps())
         end
     end
     @testset "The models and the functors report one number" begin

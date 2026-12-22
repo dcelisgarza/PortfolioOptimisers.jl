@@ -1,6 +1,8 @@
 # The levels zero and one of the tail measures (#2901, #2903). Each expected value is computed by
 # hand from the definition of the measure on five observations.
 using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, Test
+# A formulation of a user, with no method of `assert_quantile_level`.
+struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
 @testset "The tail measures at the levels zero and one" begin
     PO = PortfolioOptimisers
     x = [0.02, -0.03, 0.01, 0.05, -0.01]     # drawdowns 0, -0.03, -0.02, 0, -0.01
@@ -72,12 +74,29 @@ using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, Test
         ConditionalValueatRiskRange(; alpha = 0.4, beta = 0.4)(z)
         @test z == x
     end
+    @testset "The Worst-Case Distribution at level zero" begin
+        # All the mass is on the worst return of positive weight, and in the gain tail on the best.
+        unit(t) = Float64.(1:5 .== t)
+        for (w, lo, hi) in ((nothing, 2, 4), (wb0, 2, 1), (w1, 5, 4))
+            for R in (RelativisticValueatRisk, PowerNormValueatRisk)
+                @test PO.worst_case_distribution(R(; alpha = 0, w = w), x) == unit(lo)
+            end
+            for R in (EntropicValueatRiskRange, RelativisticValueatRiskRange,
+                      PowerNormValueatRiskRange)
+                r = R(; alpha = 0, beta = 0, w = w)
+                @test PO.worst_case_distribution(r, x) == (unit(lo), unit(hi))
+            end
+        end
+    end
     @testset "The ordered weights at level zero" begin
         worst = [-1.0, 0, 0, 0, 0]
         @test owa_cvar(5, 0) == worst
         @test OrderedWeightsArrayConditionalValueatRisk(; alpha = 0)(5) == worst
         # The default `alpha_i` is above zero, and level zero does not read it.
         @test owa_tg(5; alpha = 0) == worst
+        # The grid keeps the type of a positive level.
+        @test typeof(PO.tail_gini_levels(1e-4, 0.0f0, 9)) ===
+              typeof(PO.tail_gini_levels(1e-4, 0.05f0, 9))
         @test OrderedWeightsArrayTailGini(; alpha = 0)(5) == worst
         # The levels are 0, 0.4 and 0.8, with the weights 0, 1/2 and 1/2.
         tg = OrderedWeightsArrayTailGini(; alpha_i = 0, alpha = 0.8, a_sim = 3)
@@ -103,6 +122,15 @@ using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, Test
         for a in (0, 1)
             @test_throws DomainError ValueatRisk(; alpha = a, alg = alg)
             @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a, alg = alg)
+        end
+        # A rule has no number to check until it resolves.
+        @test isnothing(PO.assert_quantile_level(alg, nothing, :alpha))
+        # A formulation of a user keeps the open interval until it adds a method.
+        user = OpenLevelFormulation()
+        @test ValueatRisk(; alpha = 0.05, alg = user).alg === user
+        for a in (0, 1)
+            @test_throws DomainError ValueatRisk(; alpha = a, alg = user)
+            @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a, alg = user)
         end
         # The distributionally robust programmes divide by the level.
         for R in (DistributionallyRobustConditionalValueatRisk,
@@ -137,10 +165,11 @@ using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, Test
             @test isapprox(risk, val; atol = 1e-6)
             @test isapprox(wa, a; atol = 1e-5)
         end
-        for (w, val, a) in ((nothing, -0.09, 0), (wb0, -0.07, 1), (v5, -0.07, 1))
+        # Both assets have the range 0.07 on the rows of `wb0`, so the weight is not unique there.
+        for (w, val, a) in ((nothing, -0.09, 0), (wb0, -0.07, nothing), (v5, -0.07, 1))
             risk, wa, _ = solved(ValueatRiskRange(; alpha = 1, beta = 1, w = w), highs)
             @test isapprox(risk, val; atol = 1e-6)
-            @test isapprox(wa, a; atol = 1e-5)
+            @test isnothing(a) || isapprox(wa, a; atol = 1e-5)
         end
         # The slack reaches the whole sample at a level below one, and the best case holds.
         risk, _, _ = solved(ValueatRisk(; alpha = 0.95, alg = MIPValueatRisk(; s = 0.1)),
@@ -159,6 +188,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, Test
             for (r, slv) in ((ValueatRisk(; alpha = 0, w = w), highs),
                              (RelativisticValueatRisk(; alpha = 0, w = w), clarabel),
                              (PowerNormValueatRisk(; alpha = 0, w = w), clarabel),
+                             (OWA_CVaR(; alpha = 0, w = w), clarabel),
                              (OWA_CVaR(; alpha = 0, w = w, alg = exact), clarabel),
                              (OWA_TG(; alpha = 0, w = w, alg = exact), clarabel))
                 risk, wa, _ = solved(r, slv)

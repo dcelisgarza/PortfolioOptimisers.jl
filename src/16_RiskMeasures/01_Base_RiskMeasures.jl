@@ -289,7 +289,7 @@ end
 
 Validate that `0 < val <= 1`.
 
-The significance level of a distributionally robust tail measure takes this interval. Its programme divides by the level, and it has no form at level zero. At `val = 1` the tail holds the whole sample, so the measure is the mean loss under the observation weights. Each other tail measure has a form at level zero, and takes [`assert_closed_unit_interval`](@ref) instead. A Calibration Rule is an [`UnresolvedValue`](@ref): it has no value until it resolves, so it selects the second method, and the rebuild after the resolution checks the number. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
+The significance level of a distributionally robust tail measure takes this interval. Its programme divides by the level, and the library has no form of it at level zero. At `val = 1` the tail holds the whole sample, so the measure is the mean loss under the observation weights. Each other tail measure has a form at level zero, and takes [`assert_closed_unit_interval`](@ref) instead. A Calibration Rule is an [`UnresolvedValue`](@ref): it has no value until it resolves, so it selects the second method, and the rebuild after the resolution checks the number. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
 
 # Arguments
 
