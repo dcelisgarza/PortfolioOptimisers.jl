@@ -858,6 +858,44 @@ function ep_cov_views!(cov_views::LinearConstraintEstimator, epc::AbstractDict,
     return to_fix
 end
 """
+    ep_assert_varying_assets(idx::VecInt, sigma::VecNum, sets::UniverseSets,
+                             name::AbstractString) -> Nothing
+
+Refuse a view on a standardised moment of an asset with no prior variance.
+
+The correlation, the skewness and the kurtosis divide a central moment by a power of the variance. A constant asset has none of them. No posterior meets a view that states one.
+
+The test for zero is exact. The variance of a constant series that is not zero can be rounding noise above zero, and the function then accepts the asset.
+
+# Arguments
+
+  - `idx`: Indices of the assets that the view names.
+  - `sigma`: Prior variance of each asset of the universe.
+  - `sets`: Universe sets that map the asset names to indices.
+  - `name`: Name of the statistic, for the error message.
+
+# Validation
+
+  - `sigma[i] > 0` for each `i` of `idx`. Raises a `DomainError` that names the assets.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`ep_rho_views!`](@ref)
+  - [`ep_standardised_assets`](@ref)
+"""
+function ep_assert_varying_assets(idx::VecInt, sigma::VecNum, sets::UniverseSets,
+                                  name::AbstractString)::Nothing
+    flat = filter(i -> !(sigma[i] > zero(sigma[i])), idx)
+    @argcheck(isempty(flat),
+              DomainError(sigma[flat],
+                          "A $(name) view names $(join(sets.dict[sets.xkey][flat], ", ")), whose scenarios have no prior variance. The $(name) divides by a power of the variance, so it is not defined for a constant asset. Remove the asset from the view."))
+    return nothing
+end
+"""
     ep_rho_views!(rho_views::LinearConstraintEstimator, epc::AbstractDict,
                   pr::AbstractPriorResult, sets::UniverseSets,
                   w::Option{<:ObsWeights} = nothing; strict::Bool = false,
@@ -904,7 +942,7 @@ Where:
 
 The identity holds only while the posterior means and variances of assets ``i`` and ``j`` equal the prior ones. So this method gives the assets that it names to [`fix_mu!`](@ref) and [`fix_sigma!`](@ref).
 
-A pair with a constant asset has no correlation, because ``\\sigma_{i} \\sigma_{j}`` is zero. Its row then reads no target, and each posterior that keeps the prior means meets it. Such a view states nothing about the correlation, and the method accepts it for each target in ``[-1, 1]``.
+A pair with a constant asset has no correlation, because ``\\sigma_{i} \\sigma_{j}`` is zero. The row does not read the target there, so the method refuses a view that names such an asset.
 
 # Algorithm
 
@@ -912,9 +950,9 @@ A pair with a constant asset has no correlation, because ``\\sigma_{i} \\sigma_{
  2. Replace every group name by the assets that it spans. A pair view stays a pair view.
  3. Replace every `prior(a, b)` reference by the prior correlation, through [`replace_coprior_views`](@ref). Each view is now a [`RhoParsingResult`](@ref) that holds its index pairs.
  4. Read the prior variances, the diagonal of `pr.sigma`, into `sigma`.
- 5. For each view in turn, drop it when step 3 left it with no pair, and raise unless it names exactly one. Drop it through [`strict_diagnostic`](@ref) when the coefficient of its pair is zero. Raise unless every target ``b / c`` lies in ``[-1, 1]``.
- 6. Read the sign `d` and the inequality flag from the operator with [`comparison_sign_ineq_flag`](@ref).
- 7. Read the index pair `(i, j)`, and build `sigma_ij`, the root of the product of the two prior variances.
+ 5. For each view in turn, drop it when step 3 left it with no pair, and raise unless it names exactly one. Drop it through [`strict_diagnostic`](@ref) when the coefficient of its pair is zero.
+ 6. Read the index pair `(i, j)`, and refuse an asset of it that has no prior variance, with [`ep_assert_varying_assets`](@ref). Raise unless every target ``b / c`` lies in ``[-1, 1]``.
+ 7. Read the sign `d` and the inequality flag from the operator with [`comparison_sign_ineq_flag`](@ref). Build `sigma_ij`, the root of the product of the two prior variances.
  8. Build `Ai`, the product of the two return columns scaled by `d` and the coefficient of the view.
  9. Build `Bi`, the target multiplied by `sigma_ij` and moved by the product of the prior means less the entry of the residual block `E` at the pair, scaled the same way. `E` is the diagonal matrix of [`scenario_residual_variances`](@ref). A single asset pair gives a scalar, which the method puts in a vector of one element. A group pair gives one entry for each spanned pair.
 10. Refuse a row of `Ai` against `Bi` that no reweighting of the scenarios meets, with [`ep_assert_attainable_rows`](@ref).
@@ -934,6 +972,7 @@ A pair with a constant asset has no correlation, because ``\\sigma_{i} \\sigma_{
 
   - $(val_dict[:ep_attainable_row])
   - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. If every pair of a view holds an asset that the universe does not hold, the view has no pair left. Under `strict = false`, [`replace_coprior_views`](@ref) already reported the unknown names, and the method drops such a view with no second report. Under `strict = true`, that function already raised an error.
+  - Each asset of the pair has a positive prior variance, because the correlation with a constant is not defined. [`ep_assert_varying_assets`](@ref) checks it.
   - Every target ``b / c`` lies in ``[-1, 1]``. The coefficient scales both sides, so `2*(A, B) == 1.5` targets `0.75` and `0.5*(A, B) == 0.9` targets `1.8`. A target outside that range raises an `ArgumentError`. The method compares ``|b|`` with ``|c|`` after the check of the coefficient, so it does no division.
   - The coefficient of the pair is not zero. A pair whose coefficients cancel, as in `(A, B) - (A, B) == 0.0`, gives a row that no probabilities can move. The method drops it, as [`get_linear_constraints`](@ref) drops a cancelled linear row: under `strict = false` it warns, and under `strict = true` it raises an [`IsZeroError`](@ref).
 
@@ -946,6 +985,7 @@ A pair with a constant asset has no correlation, because ``\\sigma_{i} \\sigma_{
   - [`add_ep_constraint!`](@ref)
   - [`replace_coprior_views`](@ref)
   - [`RhoParsingResult`](@ref)
+  - [`ep_assert_varying_assets`](@ref)
   - [`get_pr_value`](@ref): reads the prior correlation that a `prior(a, b)` reference resolves to.
   - [`fix_mu!`](@ref), [`fix_sigma!`](@ref): read the `to_fix` that this method returns.
   - [`ep_cov_views!`](@ref): the same rule on the covariance.
@@ -983,12 +1023,15 @@ function ep_rho_views!(rho_views::LinearConstraintEstimator, epc::AbstractDict,
                               exception = IsZeroError, consequence = "row dropped")
             continue
         end
+        i, j = rho_view.ij[1]
+        # The row multiplies the target by the two standard deviations, so the row of a
+        # constant asset would hold for every target.
+        ep_assert_varying_assets(union(i, j), sigma, sets, "correlation")
         # The view states `c * rho <= b`, so its target correlation is `b / c`.
         c = rho_view.coef[1]
         @argcheck(all(x -> abs(x) <= abs(c), rho_view.rhs),
                   "Correlation view `$(rho_view.eqn)` must target a correlation in [-1, 1]. The target is the right-hand side divided by the coefficient of the pair.")
         d, flag = comparison_sign_ineq_flag(rho_view.op)
-        i, j = rho_view.ij[1]
         sigma_ij = if !isa(i, AbstractVector)
             sqrt(sigma[i] * sigma[j])
         else
@@ -1020,7 +1063,7 @@ The two statistics divide a central moment by a power of the variance, so a cons
 # Algorithm
 
  1. Read into `idx` each asset with a nonzero coefficient in a row of `lcs`, of the `:ineq` block or of the `:eq` block.
- 2. Refuse each asset of `idx` whose entry of `sigma` is not positive.
+ 2. Refuse each asset of `idx` whose entry of `sigma` is not positive, with [`ep_assert_varying_assets`](@ref).
 
 # Arguments
 
@@ -1031,7 +1074,7 @@ The two statistics divide a central moment by a power of the variance, so a cons
 
 # Validation
 
-  - `sigma[i] > 0` for each asset `i` of `idx`. Raises a `DomainError` that names the assets.
+  - `sigma[i] > 0` for each asset `i` of `idx`. [`ep_assert_varying_assets`](@ref) raises a `DomainError` that names the assets.
 
 # Returns
 
@@ -1039,6 +1082,7 @@ The two statistics divide a central moment by a power of the variance, so a cons
 
 # Related
 
+  - [`ep_assert_varying_assets`](@ref)
   - [`ep_sk_views!`](@ref)
   - [`ep_kt_views!`](@ref)
   - [`scenario_residual_variances`](@ref)
@@ -1048,10 +1092,7 @@ function ep_standardised_assets(lcs::LinearConstraint, sigma::VecNum, sets::Univ
     idx = findall(eachindex(sigma)) do i
         return any(p -> !isnothing(p) && any(!iszero, view(p.A, :, i)), (lcs.ineq, lcs.eq))
     end
-    flat = filter(i -> !(sigma[i] > zero(sigma[i])), idx)
-    @argcheck(isempty(flat),
-              DomainError(sigma[flat],
-                          "A $(name) view names $(join(sets.dict[sets.xkey][flat], ", ")), whose scenarios have no prior variance. The $(name) divides by a power of the variance, so it is not defined for a constant asset. Remove the asset from the view."))
+    ep_assert_varying_assets(idx, sigma, sets, name)
     return idx
 end
 """

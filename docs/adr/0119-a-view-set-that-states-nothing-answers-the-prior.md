@@ -102,3 +102,8 @@ is zero, so the row was `NaN`.
 + The assets of a zero row take no fixing row, through `ep_mark_fixed!`. A fixing row on the partner
   of a zero asset would change the posterior of a fit whose view states nothing.
 + A zero row with a target that is not met stays a `DomainError` of `ep_assert_attainable_rows`.
++ A correlation view on a constant asset is not such a view. Its row multiplies the target by a
+  standard deviation of zero, so `(A, Z) == 0.5` gave a zero row that every posterior meets, while
+  no posterior has that correlation. `ep_rho_views!` refuses it through `ep_assert_varying_assets`,
+  as the skewness and kurtosis views refuse a constant asset
+  ([#2988](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2988)).

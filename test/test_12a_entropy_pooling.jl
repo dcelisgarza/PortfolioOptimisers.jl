@@ -2178,8 +2178,7 @@ end
         ((:mu_views, "Z == 0.0"), (:mu_views, "Z >= 0.0"), (:mu_views, "Z <= 0.01"),
          (:mu_views, "B - C == 0.0"), (:mu_views, ["Z == 0.0", "B - C == 0.0"]),
          (:sigma_views, "Z == 0.0"), (:sigma_views, "B - C == 0.0"),
-         (:cov_views, "(A, Z) == 0.0"), (:rho_views, "(A, Z) == 0.0"),
-         (:rho_views, "(A, Z) == 0.5")), EP in fits, alg in algs, opt in opts
+         (:cov_views, "(A, Z) == 0.0")), EP in fits, alg in algs, opt in opts
 
         pr = prior(EP(; sets = sz, alg = alg, opt = opt, fam => lce(val)), rdz)
         @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
@@ -2265,12 +2264,17 @@ end
         @test a.kld > 0
         @test b.w ≈ a.w rtol = 1e-8
     end
-    # A view that names a constant asset has no statistic to state, and the error names it.
-    for fam in (:sk_views, :kt_views),
-        (val, name) in
-        (("Z == 0.1", "names Z,"), ("C >= 0.1", "names C,"), ("A - C == 0.1", "names C,"),
-         ("Z == prior(Z)", "names Z,"), (["A >= 0.1", "C + Z == 0.1"], "names Z, C,")),
-        EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+    # A view that names a constant asset has no statistic to state, and the error names it. The
+    # row of a correlation view on one holds for every target, so the fit gave the prior.
+    moment = (("Z == 0.1", "names Z,"), ("C >= 0.1", "names C,"),
+              ("A - C == 0.1", "names C,"), ("Z == prior(Z)", "names Z,"),
+              (["A >= 0.1", "C + Z == 0.1"], "names Z, C,"))
+    pair = (("(A, Z) == 0.5", "names Z,"), ("(Z, A) >= 0.0", "names Z,"),
+            ("(A, C) <= 0.5", "names C,"), ("(A, Z) == prior(A, Z)", "names Z,"),
+            ("(g, h) == 0.1", "names Z,"))
+    sz = UniverseSets(; dict = Dict("nx" => nxz, "g" => ["A", "B"], "h" => ["B", "Z"]))
+    for (fam, cases) in ((:sk_views, moment), (:kt_views, moment), (:rho_views, pair)),
+        (val, name) in cases, EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
 
         err = try
             prior(EP(; sets = sz, fam => lce(val)), rdz)
