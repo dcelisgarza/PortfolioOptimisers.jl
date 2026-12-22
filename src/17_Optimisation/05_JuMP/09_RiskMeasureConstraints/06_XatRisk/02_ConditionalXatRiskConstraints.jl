@@ -76,7 +76,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Encode the largest loss of `series` among the observations with positive weight, and register it under the names in `keys`.
 
-This is the limit at significance level zero of the conditional and the entropic tail programmes, which [`set_conditional_risk_constraints!`](@ref) and [`set_entropic_risk_constraints!`](@ref) write for a positive level. At zero, the tail holds only the worst observation that has probability, so the programme is one variable above each such loss. The loss of observation `t` is `-series[t]`, as in both programmes. An observation with zero weight adds no row, so it cannot set the risk. [`worst_positive_weight_loss`](@ref) is the value-level twin.
+This is the value at significance level zero of every tail programme but the distributionally robust ones. The builders of the empirical quantile, the conditional, the entropic, the relativistic and the power norm programmes call it at that level. At zero, the tail holds only the worst observation that has probability, so the programme is one variable above each such loss. The loss of observation `t` is `-series[t]`, as in each programme. An observation with zero weight adds no row, so it cannot set the risk. [`worst_positive_weight_loss`](@ref) is the value-level twin.
 
 # Mathematical definition
 
@@ -113,8 +113,11 @@ Where:
 # Related
 
   - [`worst_positive_weight_loss`](@ref)
+  - [`set_mip_quantile_risk_constraints!`](@ref)
   - [`set_conditional_risk_constraints!`](@ref)
   - [`set_entropic_risk_constraints!`](@ref)
+  - [`set_relativistic_risk_constraints!`](@ref)
+  - [`set_power_norm_risk_constraints!`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_worst_loss_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,

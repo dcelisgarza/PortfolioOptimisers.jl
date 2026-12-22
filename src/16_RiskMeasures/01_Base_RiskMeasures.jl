@@ -289,7 +289,7 @@ end
 
 Validate that `0 < val <= 1`.
 
-The significance level of a tail measure takes this interval when the measure has no form at level zero. At `val = 1` the tail holds the whole sample, so the measure is the mean loss under the observation weights. A tail measure with a form at level zero, such as [`ConditionalValueatRisk`](@ref), takes [`assert_closed_unit_interval`](@ref) instead. A Calibration Rule is an [`UnresolvedValue`](@ref): it has no value until it resolves, so it selects the second method, and the rebuild after the resolution checks the number. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
+The significance level of a distributionally robust tail measure takes this interval, because its programme divides by the level and has no form at level zero. At `val = 1` the tail holds the whole sample, so the measure is the mean loss under the observation weights. Each other tail measure has a form at level zero, and takes [`assert_closed_unit_interval`](@ref) instead. A Calibration Rule is an [`UnresolvedValue`](@ref): it has no value until it resolves, so it selects the second method, and the rebuild after the resolution checks the number. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
 
 # Arguments
 
@@ -353,7 +353,7 @@ end
 
 Return the largest loss of `x` among the observations with positive weight.
 
-This is the value of a tail measure at significance level zero. [`ConditionalValueatRisk`](@ref) reads it on the returns, and [`ConditionalDrawdownatRisk`](@ref) reads it on the drawdowns. [`worst_loss_distribution`](@ref) reads it for the Worst-Case Distribution of the entropic, the relativistic and the power norm measures when they are the largest loss. An observation with zero weight has no probability, so it cannot be the worst outcome. [`WorstRealisation`](@ref) and [`MaximumDrawdown`](@ref) read every observation instead.
+This is the value of a tail measure at significance level zero. [`ValueatRisk`](@ref) and [`ConditionalValueatRisk`](@ref) read it on the returns, and [`DrawdownatRisk`](@ref) and [`ConditionalDrawdownatRisk`](@ref) read it on the drawdowns. [`worst_loss_distribution`](@ref) reads it for the Worst-Case Distribution of the entropic, the relativistic and the power norm measures when they are the largest loss. An observation with zero weight has no probability, so it cannot be the worst outcome. [`WorstRealisation`](@ref) and [`MaximumDrawdown`](@ref) read every observation instead.
 
 # Arguments
 
@@ -366,6 +366,7 @@ This is the value of a tail measure at significance level zero. [`ConditionalVal
 
 # Related
 
+  - [`best_positive_weight_loss`](@ref)
   - [`assert_closed_unit_interval`](@ref)
   - [`checked_observation_weights`](@ref)
 """
@@ -374,6 +375,34 @@ function worst_positive_weight_loss(x::VecNum, ::Nothing)
 end
 function worst_positive_weight_loss(x::VecNum, w::VecNum)
     return zero_safe_neg(minimum(x[t] for t in axes(x, 1) if zero(w[t]) < w[t]))
+end
+"""
+    best_positive_weight_loss(x::VecNum, ::Nothing) -> Number
+    best_positive_weight_loss(x::VecNum, w::VecNum) -> Number
+
+Return the smallest loss of `x` among the observations with positive weight.
+
+This is the value of an empirical quantile at significance level one, where the quantile leaves no observation in the tail but the best one. [`empirical_value_at_risk`](@ref) reads it there. The weighted method of [`ConditionalValueatRiskRange`](@ref) reads it for the gain tail at level zero, whose value is minus the smallest loss. An observation with zero weight has no probability, so it cannot be the best outcome.
+
+# Arguments
+
+  - `x`: Return or drawdown series. A loss is a negative entry. Not modified.
+  - `w`: Resolved observation weights from [`checked_observation_weights`](@ref), or `nothing`. The weights have at least one positive entry.
+
+# Returns
+
+  - `Number`: The smallest loss, `-maximum(x[t] for t with w[t] > 0)`.
+
+# Related
+
+  - [`worst_positive_weight_loss`](@ref)
+  - [`checked_observation_weights`](@ref)
+"""
+function best_positive_weight_loss(x::VecNum, ::Nothing)
+    return zero_safe_neg(maximum(x))
+end
+function best_positive_weight_loss(x::VecNum, w::VecNum)
+    return zero_safe_neg(maximum(x[t] for t in axes(x, 1) if zero(w[t]) < w[t]))
 end
 """
     positive_weight_rows(::Nothing, T::Integer) -> Base.OneTo

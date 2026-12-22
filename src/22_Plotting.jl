@@ -595,7 +595,7 @@ A gap in the returns does not make the figure `NaN`. A prediction arity is finit
 
 # Validation
 
-  - `0 < alpha < 1`, else a `DomainError` is raised.
+  - `0 <= alpha <= 1`, else a `DomainError` is raised.
   - `0 < kappa < 1`, else a `DomainError` is raised.
 
 # Returns
@@ -757,8 +757,8 @@ Where:
 
 # Validation
 
-  - `0 < alpha < 1`, else a `DomainError` is raised.
-  - `0 < alpha_i < alpha`, else a `DomainError` is raised. An `alpha` of 1e-4 or less needs an `alpha_i` below it.
+  - `0 <= alpha <= 1`, else a `DomainError` is raised.
+  - `0 <= alpha_i < alpha`, or `alpha = 0`, else a `DomainError` is raised. A positive `alpha` of 1e-4 or less needs an `alpha_i` below it.
   - `a_sim >= 2`, else a `DomainError` is raised.
   - `0 < kappa < 1`, else a `DomainError` is raised.
   - `points >= 0`, else a `DomainError` is raised.

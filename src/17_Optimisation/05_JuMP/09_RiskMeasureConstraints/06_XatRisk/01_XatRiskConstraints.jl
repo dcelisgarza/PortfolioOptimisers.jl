@@ -74,7 +74,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     series, T = risk_series(model, NetReturnsRiskSeries(), pr; loss = loss, prefix = prefix)
     return set_mip_quantile_risk_constraints!(model, i, r, opt, pr, series, T, b, s,
                                               (; risk = :var_risk_, z = :z_var_,
-                                               cardinality = :csvar_, exceedance = :cvar_);
+                                               cardinality = :csvar_, exceedance = :cvar_,
+                                               worst = :var_worst_);
                                               prefix = prefix)
 end
 """
@@ -88,6 +89,35 @@ function writes the indicator block once. The binaries join the check of a Gate 
 [`register_mip_gate!`](@ref), each as its own gate, with the scale `b` of the row that reads
 it.
 
+At `alpha = 0` no observation is exempt, so the function writes the largest loss with
+[`set_worst_loss_constraints!`](@ref). That model has no binary, and it reads neither `b` nor
+`s`.
+
+# Mathematical definition
+
+The binaries exempt observations of a total weight of at most ``(\\alpha + s) W_{T}``. When this
+bound reaches ``W_{T}`` less the smallest positive weight, the bound allows every set of
+observations but the whole sample, and at ``\\alpha = 1`` it allows the whole sample too, which
+leaves the risk with no bound but `b`. From that level up, the cardinality row counts the binaries
+of the observations with positive weight:
+
+```math
+\\begin{align}
+\\sum_{t \\,:\\, w_{t} > 0} z_{t} &\\leq N_{+} - 1\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``z_{t}``: Exceedance indicator of observation ``t``.
+  - $(math_dict[:w_t_obs]) Every ``w_{t}`` is one when the measure and the prior hold no weights.
+  - ``N_{+}``: Number of observations with positive weight.
+
+One observation of positive weight then holds, so the minimum is the smallest loss among them.
+While the bound on the weight is below ``W_{T}``, the count allows the same sets as that bound. It
+leaves a whole unit between its limit and the full set, so the integrality tolerance of a solver
+does not exempt the last observation.
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -99,7 +129,7 @@ it.
   - `T::Int`: The number of observations.
   - `b::Number`: Big-M constant, from [`mip_big_m`](@ref).
   - `s::Number`: Cardinality slack.
-  - `keys::NamedTuple`: Bare Model State entry names, one per entry this builder registers.
+  - `keys::NamedTuple`: Bare Model State entry names, one per entry this builder registers. `worst` names the variable of the model at `alpha = 0`.
 
 # Keyword arguments
 
@@ -119,6 +149,8 @@ the binaries and the cardinality constraint are written once.
 
   - [`risk_series`](@ref)
   - [`mip_big_m`](@ref)
+  - [`set_worst_loss_constraints!`](@ref)
+  - [`positive_weight_rows`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_mip_quantile_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
@@ -126,25 +158,37 @@ function set_mip_quantile_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMe
                                             pr::AbstractPriorResult, series, T::Int,
                                             b::Number, s::Number, keys::NamedTuple;
                                             prefix::Symbol = Symbol(""))
+    alpha = r.alpha
+    wi = nothing_scalar_array_selector(r.w, pr.w)
+    wi = checked_observation_weights(wi, pr.X)
+    if iszero(alpha)
+        return set_worst_loss_constraints!(model, i, r, opt, series, wi,
+                                           (; var = keys.worst, risk = keys.risk,
+                                            bound = keys.exceedance); prefix = prefix)
+    end
     sc = get_constraint_scale(model)
     risk = state_set!(model, prefix, keys.risk, i, JuMP.@variable(model))
     z = state_set!(model, prefix, keys.z, i, JuMP.@variable(model, [1:T], binary = true))
     # The check of a Gate Leak reads the binaries, which are not scaled by `k`. The row
     # `exceedance` reads each one with the big-M constant `b`.
     register_mip_gate!(model, state_key(prefix, keys.z, i), z, z, 0, b)
-    alpha = r.alpha
-    wi = nothing_scalar_array_selector(r.w, pr.w)
-    wi = checked_observation_weights(wi, pr.X)
-    if isnothing(wi)
-        state_set!(model, prefix, keys.cardinality, i,
-                   JuMP.@constraint(model, sc * (sum(z) - alpha * T - s * T) <= 0))
+    sw, smallest = if isnothing(wi)
+        T, 1
     else
-        sw = sum(wi)
-        state_set!(model, prefix, keys.cardinality, i,
-                   JuMP.@constraint(model,
-                                    sc * (LinearAlgebra.dot(wi, z) - alpha * sw - s * sw) <=
-                                    0))
+        sum(wi), minimum(v for v in wi if zero(v) < v)
     end
+    cardinality = if alpha * sw + s * sw >= sw - smallest
+        # The level leaves no observation but the best one, so one of positive weight holds.
+        rows = positive_weight_rows(wi, T)
+        n = length(rows) - 1
+        JuMP.@constraint(model, sc * (sum(view(z, rows)) - n) <= 0)
+    elseif isnothing(wi)
+        JuMP.@constraint(model, sc * (sum(z) - alpha * T - s * T) <= 0)
+    else
+        JuMP.@constraint(model,
+                         sc * (LinearAlgebra.dot(wi, z) - alpha * sw - s * sw) <= 0)
+    end
+    state_set!(model, prefix, keys.cardinality, i, cardinality)
     state_set!(model, prefix, keys.exceedance, i,
                JuMP.@constraint(model, sc * ((series + b * z) .+ risk) >= 0))
     set_risk_bounds_and_expression!(model, opt, risk, r.settings, keys.risk, i;
@@ -375,7 +419,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Add JuMP risk constraints for `DrawdownatRisk` to `model`.
 
 Introduces binary variables and big-M constraints applied to the drawdown series to encode
-the empirical drawdown quantile at confidence level `r.alpha`.
+the empirical drawdown quantile at significance level `r.alpha`.
 
 # Arguments
 
@@ -403,7 +447,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::DrawdownatRisk,
     series, T = risk_series(model, DrawdownRiskSeries(), pr; prefix = prefix)
     return set_mip_quantile_risk_constraints!(model, i, r, opt, pr, series, T, b, s,
                                               (; risk = :dar_risk_, z = :z_dar_,
-                                               cardinality = :csdar_, exceedance = :cdar_);
+                                               cardinality = :csdar_, exceedance = :cdar_,
+                                               worst = :dar_worst_);
                                               prefix = prefix)
 end
 """

@@ -94,7 +94,7 @@ The RLVaR and the RLDaR are one programme over two series. [`risk_series`](@ref)
 # Algorithm
 
  1. Read `wi`, the observation weights of `r`, else those of `pr`. Check them against `pr.X`.
- 2. At `alpha = 1`, the programme reaches the mean loss only as `z` goes to infinity. Write the mean loss with [`set_mean_loss_constraints!`](@ref), and return it.
+ 2. At `alpha = 0`, the logarithm of the programme has no value. Write the largest loss with [`set_worst_loss_constraints!`](@ref), and return it. At `alpha = 1`, the programme reaches the mean loss only as `z` goes to infinity. Write the mean loss with [`set_mean_loss_constraints!`](@ref), and return it.
  3. Read `sc`, the constraint scale.
  4. Compute `opk`, `omk`, `ik`, `ik2`, `iopk` and `iomk`, the constants of the cones, from `kappa`.
  5. Find `rows`, the indices of the observations of positive weight, and `N`, their number. Without `wi`, `rows` holds every observation.
@@ -192,6 +192,11 @@ function set_relativistic_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMe
                                             keys::NamedTuple; prefix::Symbol = Symbol(""))
     wi = nothing_scalar_array_selector(r.w, pr.w)
     wi = checked_observation_weights(wi, pr.X)
+    if iszero(r.alpha)
+        return set_worst_loss_constraints!(model, i, r, opt, series, wi,
+                                           (; var = keys.t, risk = keys.risk,
+                                            bound = keys.exceedance); prefix = prefix)
+    end
     if isone(r.alpha)
         return set_mean_loss_constraints!(model, i, r, opt, series, wi, keys;
                                           prefix = prefix)

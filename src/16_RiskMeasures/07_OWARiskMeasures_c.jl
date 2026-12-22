@@ -161,7 +161,7 @@ Each builder of the library has a distortion of its own, the one of the measure 
 | `reverse ∘ f`                                                                           | The reversal of the distortion of `f`                                              |
 | A vector, another function, [`LinearMoment`](@ref) with `k > 2`                         | The interpolant                                                                    |
 
-At equal weights each distortion gives the weights of its builder on `T` observations.
+At equal weights each distortion gives the weights of its builder on `T` observations. At `alpha = 0` the distortion of the CVaR and of the tail Gini is that of [`owa_wr`](@ref).
 
 # Arguments
 
@@ -259,7 +259,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the distortion of a weighted sum of conditional values at risk.
 
-The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\\alpha`` and zero above it. The value of the sum on a segment is the sum over the levels at or above its end.
+The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\\alpha`` and zero above it. The value of the sum on a segment is the sum over the levels at or above its end. At level zero the CVaR is the largest loss, so its distortion is a jump of ``-1`` at zero, and the weights of the levels zero sum into the jump `lo`.
 
 # Arguments
 
@@ -277,13 +277,16 @@ The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\
 """
 function owa_cvar_distortion(alphas::VecNum, weights::VecNum)
     u = collect(float(alphas))
-    s = reverse!(cumsum(reverse!(-weights ./ u)))
-    if u[end] < one(eltype(u))
+    # The levels ascend, so the levels zero come first.
+    n0 = searchsortedlast(u, zero(eltype(u)))
+    deleteat!(u, 1:n0)
+    s = reverse!(cumsum(reverse!(-view(weights, (n0 + 1):length(weights)) ./ u)))
+    lo = zero(eltype(s)) - sum(view(weights, 1:n0); init = zero(eltype(s)))
+    if isempty(u) || u[end] < one(eltype(u))
         push!(u, one(eltype(u)))
         push!(s, zero(eltype(s)))
     end
-    return OrderedWeightsArrayDistortion(zero(eltype(s)), u, s, zero(eltype(s)),
-                                         zero(eltype(s)))
+    return OrderedWeightsArrayDistortion(zero(eltype(s)), u, s, lo, zero(eltype(s)))
 end
 """
     owa_form(owa::OWA_Func_VecNum, ::Nothing, T::Integer, sym::Symbol)

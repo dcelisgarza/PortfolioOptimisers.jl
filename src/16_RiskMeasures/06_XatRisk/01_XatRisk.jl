@@ -236,6 +236,8 @@ Where:
 
 The minimum is the ``k``-th largest loss, the order statistic that [`ValueatRisk`](@ref) defines. The programme exempts the largest losses first, and it can exempt them while their cumulative weight stays within ``(\\alpha + s) W_{T}``. So the exempt weight reaches ``\\alpha W_{T}`` and does not pass it. The slack only absorbs the rounding error of ``\\alpha W_{T}``.
 
+At a level that lets the indicators exempt all but the lightest observation, the cardinality row counts the indicators instead. It keeps at least one observation of positive weight, so that the risk has a bound at ``\\alpha = 1``, where it is the smallest loss. At ``\\alpha = 0`` no observation is exempt, whatever ``s`` is, and the model holds no indicator. [`set_mip_quantile_risk_constraints!`](@ref) states both cases.
+
 The programme is exact when ``b`` is at least the largest loss minus the minimum, which the derived default is. The slack must stay small. When ``s W_{T}`` reaches the gap from ``\\alpha W_{T}`` up to the next cumulative weight, the programme exempts one more observation.
 
 The order statistic is the upper quantile of Definition 3.3 of [artzner1999](@cite). Equation 7.51 of [cajas2025](@cite) subtracts its slack, so when ``\\alpha W_{T}`` is an integer it selects the next larger loss, and not the order statistic of its own Equation 7.50. This programme adds the slack, so that it selects the order statistic of the definition. Section 7.2.2.3 of [cajas2025](@cite) builds its programme on an older mixed-integer formulation of the Value-at-Risk. No copy of the work that first states that formulation was found.
@@ -583,6 +585,54 @@ function port_opt_view(alg::DistributionValueatRisk, i, args...)::DistributionVa
                                    dist = alg.dist, mtx_sqrt = alg.mtx_sqrt)
 end
 """
+    assert_quantile_level(::ValueatRiskFormulation, val, sym::Sym_Str)
+    assert_quantile_level(::MIPValueatRisk, val, sym::Sym_Str)
+    assert_quantile_level(::DistributionValueatRisk, val::Number, sym::Sym_Str)
+    assert_quantile_level(::DistributionValueatRisk, ::Option{<:UnresolvedValue}, ::Sym_Str)
+
+Assert that the significance level `val` is one at which the Value-at-Risk formulation has a value.
+
+The sample has a value at both ends, its largest and its smallest loss, so [`MIPValueatRisk`](@ref) takes the closed interval. A parametric quantile has none, because a law on the whole line has an infinite quantile at zero and at one. A formulation with no method of its own takes the open interval.
+
+# Arguments
+
+  - `alg`: Value-at-Risk formulation. The method reads its type alone.
+  - `val`: Significance level. An [`UnresolvedValue`](@ref) has no number to check, so it passes, and the rebuild after the resolution checks the number.
+  - `sym`: Name of the level in the message.
+
+# Validation
+
+  - [`MIPValueatRisk`](@ref): `0 <= val <= 1`, through [`assert_closed_unit_interval`](@ref).
+  - Each other formulation: `0 < val < 1`. Otherwise a `DomainError` is raised.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`ValueatRisk`](@ref)
+  - [`ValueatRiskRange`](@ref)
+  - [`assert_unit_interval`](@ref)
+"""
+function assert_quantile_level(::ValueatRiskFormulation, val, sym::Sym_Str)::Nothing
+    return assert_unit_interval(val, sym)
+end
+function assert_quantile_level(::MIPValueatRisk, val, sym::Sym_Str)::Nothing
+    return assert_closed_unit_interval(val, sym)
+end
+function assert_quantile_level(::DistributionValueatRisk, val::Number,
+                               sym::Sym_Str)::Nothing
+    @argcheck(zero(val) < val < one(val),
+              DomainError(val,
+                          "0 < $sym < 1 must hold for `DistributionValueatRisk`. Got\n$sym => $val\nThe parametric formulation reads the quantile of a law, and a law on the whole line has an infinite quantile at 0 and at 1. Use `MIPValueatRisk` for the worst and the best case of the sample."))
+    return nothing
+end
+function assert_quantile_level(::DistributionValueatRisk, ::Option{<:UnresolvedValue},
+                               ::Sym_Str)::Nothing
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Measures the Value-at-Risk (VaR), the loss that the portfolio exceeds with probability `alpha`.
@@ -613,6 +663,8 @@ Where:
 
 ``-x_{(k)}`` is the definition ``-\\inf\\{x : F(x) > \\alpha\\}`` of Definition 3.3 of [artzner1999](@cite), with ``F`` the weighted distribution function of the returns. Equation 7.50 of [cajas2025](@cite) states it too. It is the smallest loss that the portfolio exceeds with a probability of ``\\alpha`` or less. Equation 7.51 of [cajas2025](@cite), the programme, subtracts its slack, and it selects ``\\lceil \\alpha T \\rceil``, which is one position higher when ``\\alpha T`` is an integer. At ``\\alpha T = 1`` that position is the largest loss.
 
+At ``\\alpha = 0`` the measure is the largest loss among the observations of positive weight, whatever the slack is. At ``\\alpha = 1`` no index satisfies the rule for ``k``, and the measure is the smallest loss among them, minus the best return. Minus a maximum is concave in the asset weights, so the model at level one stays a mixed-integer programme. The model at level zero is a linear programme. The parametric quantile is infinite at both ends for a law on the whole line, so [`DistributionValueatRisk`](@ref) refuses them.
+
 # Algorithm
 
 The functor of the empirical estimand:
@@ -638,7 +690,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - $(val_dict[:alpha_quantile])
+  - With [`DistributionValueatRisk`](@ref), an `alpha` that is a number obeys `0 < alpha < 1`, through [`assert_quantile_level`](@ref).
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -725,7 +778,7 @@ ValueatRisk
     @fprop @vprop alg
     function ValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                          w::Option{<:ObsWeights}, alg::ValueatRiskFormulation)
-        assert_unit_interval(alpha, :alpha)
+        assert_quantile_level(alg, alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w), typeof(alg)}(settings, alpha,
                                                                             w, alg)
@@ -741,7 +794,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Resolve the significance level `alpha` of a [`ValueatRisk`](@ref) against prior result `pr`, and resolve the formulation `alg` beside it.
 
-`alpha` can hold a Calibration Rule in place of a number, so it resolves here. The rebuild goes through [`rebuild_with_slots`](@ref), whose call to the inner constructor checks `0 < alpha < 1` again on the calibrated number. So the check that a number of the caller meets also refuses a rule that returns a value outside the slot.
+`alpha` can hold a Calibration Rule in place of a number, so it resolves here. The rebuild goes through [`rebuild_with_slots`](@ref), whose call to the inner constructor checks the level with [`assert_quantile_level`](@ref) again on the calibrated number. So the check that a number of the caller meets also refuses a rule that returns a value outside the slot.
 
 This method is more specific than the derived recursion, so it takes over the `alg` slot that [`deferred_slots`](@ref) declares. It resolves that slot through `resolve_deferred_quantities` itself, as the derived recursion resolves each slot.
 
@@ -810,14 +863,14 @@ Where:
   - ``\\mathrm{VaR}_{\\alpha}(\\boldsymbol{x})``: Value-at-Risk of the returns at level ``\\alpha``, the loss quantile that [`ValueatRisk`](@ref) defines.
   - ``\\mathrm{VaR}_{\\beta}(-\\boldsymbol{x})``: Value-at-Risk of the negated returns at level ``\\beta``, which is minus the gain quantile.
   - $(math_dict[:xret])
-  - ``\\alpha``: Significance level of the loss tail, ``\\alpha \\in (0, 1)``.
-  - ``\\beta``: Significance level of the gain tail, ``\\beta \\in (0, 1)``.
+  - ``\\alpha``: Significance level of the loss tail, ``\\alpha \\in [0, 1]``.
+  - ``\\beta``: Significance level of the gain tail, ``\\beta \\in [0, 1]``.
 
 $(math_dict[:negated_upper_tail])
 
 The two tails select their order statistics with the same slack ``s``. The gain tail is the ``k``-th largest return, with ``k`` the index of [`ValueatRisk`](@ref) at ``\\beta``.
 
-Let ``k_{\\alpha}`` be the index of the loss tail and ``k_{\\beta}`` the index of the gain tail, so that the range is ``x_{(T + 1 - k_{\\beta})} - x_{(k_{\\alpha})}``. The range is not negative when ``k_{\\alpha} + k_{\\beta} \\leq T + 1``. Without observation weights this holds when ``\\lfloor (\\alpha + s) T \\rfloor + \\lfloor (\\beta + s) T \\rfloor \\leq T - 1``, which is about ``\\alpha + \\beta < 1``. When the two levels overlap past that point, the loss order statistic is above the gain order statistic, and the range is zero or negative. For example, at ``T = 10`` and ``\\alpha = \\beta = 0.5`` the range is ``x_{(5)} - x_{(6)}``. The constructor does not refuse such levels, and the model and the functor report the same number.
+Let ``k_{\\alpha}`` be the index of the loss tail and ``k_{\\beta}`` the index of the gain tail, so that the range is ``x_{(T + 1 - k_{\\beta})} - x_{(k_{\\alpha})}``. The range is not negative when ``k_{\\alpha} + k_{\\beta} \\leq T + 1``. Without observation weights this holds when ``\\lfloor (\\alpha + s) T \\rfloor + \\lfloor (\\beta + s) T \\rfloor \\leq T - 1``, which is about ``\\alpha + \\beta < 1``. When the two levels overlap past that point, the loss order statistic is above the gain order statistic, and the range is zero or negative. For example, at ``T = 10`` and ``\\alpha = \\beta = 0.5`` the range is ``x_{(5)} - x_{(6)}``. At ``\\alpha = \\beta = 0`` the range is the largest return less the smallest one, and at ``\\alpha = \\beta = 1`` it is the negative of that number, not zero. The constructor does not refuse such levels, and the model and the functor report the same number.
 
 Section 7.2.3 of [cajas2025](@cite) defines the ranges of the Conditional Value-at-Risk and of other tail measures, and names [owa1](@cite) as their source. No copy of that work was found. [cajas2025](@cite) defines no range of the Value-at-Risk, so this measure is the library's analogue of that family.
 
@@ -849,8 +902,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
-  - If `beta` is a number: `0 < beta < 1`.
+  - If `alpha` is a number: `0 <= alpha <= 1`. If `beta` is a number: `0 <= beta <= 1`. Each tail obeys the rule of [`ValueatRisk`](@ref) at its own level.
+  - With [`DistributionValueatRisk`](@ref), each level that is a number is strictly between zero and one, through [`assert_quantile_level`](@ref).
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -942,8 +995,8 @@ ValueatRiskRange
     function ValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                               beta::Num_SigCal, w::Option{<:ObsWeights},
                               alg::ValueatRiskFormulation)
-        assert_unit_interval(alpha, :alpha)
-        assert_unit_interval(beta, :beta)
+        assert_quantile_level(alg, alpha, :alpha)
+        assert_quantile_level(alg, beta, :beta)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(beta), typeof(w), typeof(alg)}(settings,
                                                                                           alpha,
@@ -1093,7 +1146,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - $(val_dict[:alpha_quantile])
   - $(val_dict[:oow_rm])
   - If `b` is not `nothing`: `b > 0` and finite.
   - If `s` is not `nothing`: `s > 0` and finite.
@@ -1176,7 +1229,7 @@ DrawdownatRisk
     function DrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                             w::Option{<:ObsWeights}, b::Option{<:Number},
                             s::Option{<:Number})
-        assert_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         bflag = !isnothing(b)
         sflag = !isnothing(s)
@@ -1286,7 +1339,11 @@ Where:
   - $(math_dict[:alpha_rm])
   - $(math_dict[:T])
 
+At ``\\alpha = 0`` the value is the largest loss among the observations of positive weight, and the slack does not move it. When ``(\\alpha + s) W_{T}`` is ``W_{T}`` or more, no index satisfies the rule for ``k``, and the value is the smallest loss among them.
+
 # Algorithm
+
+At `alpha = 0`, both methods return [`worst_positive_weight_loss`](@ref) of `x`.
 
 Without observation weights:
 
@@ -1297,13 +1354,13 @@ Without observation weights:
 With observation weights:
 
  1. Sort `x` with `sortperm`, giving `order`, and accumulate the sorted weights, giving `cum_w`.
- 2. Set `k` to one plus the last position at which `cum_w` does not exceed `(alpha + s)` times the total weight, and cap it at ``T``.
- 3. Return minus the `k`-th smallest entry of `x`.
+ 2. Set `k` to one plus the last position at which `cum_w` does not exceed `(alpha + s)` times the total weight.
+ 3. Return minus the `k`-th smallest entry of `x`. When `k` is past the last position, return [`best_positive_weight_loss`](@ref) of `x`, because the last entry can have zero weight.
 
 # Arguments
 
   - `x::VecNum`: Series, for example the portfolio returns or a drawdown series. The method without weights reorders it.
-  - `alpha::Real`: Significance level, `0 < alpha < 1`.
+  - `alpha::Real`: Significance level, `0 <= alpha <= 1`.
   - `s::Real`: Cardinality slack, from [`mip_var_bounds`](@ref).
   - `w`: Observation weights from [`get_observation_weights`](@ref), or `nothing`.
 
@@ -1318,18 +1375,25 @@ With observation weights:
   - [`DrawdownatRisk`](@ref)
   - [`RelativeDrawdownatRisk`](@ref)
   - [`MIPValueatRisk`](@ref): the programme whose minimum this kernel computes.
-  - [`conditional_drawdown_at_risk`](@ref)
+  - [`conditional_tail_loss!`](@ref)
 """
 function empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, ::Nothing)
+    if iszero(alpha)
+        return worst_positive_weight_loss(x, nothing)
+    end
     T = length(x)
     k = clamp(floor(Int, (alpha + s) * T) + 1, 1, T)
     return zero_safe_neg(partialsort!(x, k))
 end
 function empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, w::VecNum)
+    if iszero(alpha)
+        return worst_positive_weight_loss(x, w)
+    end
     order = sortperm(x)
     cum_w = cumsum(view(w, order))
-    k = min(searchsortedlast(cum_w, (alpha + s) * cum_w[end])::Int + 1, length(x))
-    return zero_safe_neg(x[order[k]])
+    k = searchsortedlast(cum_w, (alpha + s) * cum_w[end])::Int + 1
+    # Past the last row the quantile is the best return, and the last row can have no weight.
+    return k > length(x) ? best_positive_weight_loss(x, w) : zero_safe_neg(x[order[k]])
 end
 function (r::DrawdownatRisk)(x::VecNum)
     _, s = mip_var_bounds(r.b, r.s)
@@ -1394,7 +1458,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - $(val_dict[:alpha_quantile])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -1459,7 +1523,7 @@ RelativeDrawdownatRisk
     @pprop @wprop w
     function RelativeDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
                                     alpha::Num_SigCal, w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w)}(settings, alpha, w)
     end
