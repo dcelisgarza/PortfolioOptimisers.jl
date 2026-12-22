@@ -246,6 +246,8 @@ Keeps the exact fit of the search of a `MinimumCovarianceDeterminant`, a diagnos
 
 The exact fit is the minimum covariance determinant: its determinant is zero, the least that a subset can have. The rule gives a start that reaches one the objective `-Inf`, so the search returns the exact fit, see [`exact_fit_objective`](@ref). The fit then returns its covariance, which is singular, with a warning, see [`exact_fit_result`](@ref). The field `hyperplane` of the [`RobustCovarianceResult`](@ref) holds the hyperplanes on which its observations lie, see [`ExactFitHyperplane`](@ref). The squared distance of an observation on them is its distance in the pseudo-inverse of the covariance. The distance of every other observation is `Inf`, see [`exact_fit_hyperplane`](@ref).
 
+The consistency factor of the raw covariance reads the rank `p - k` on `k` hyperplanes. It also reads the share of the observations on them that the subset holds, see [`exact_fit_share`](@ref).
+
 [`MinimumCovarianceDeterminantReweighting`](@ref) keeps the observations on the hyperplanes. Their covariance is singular too, so the step returns their exact fit. [`BisquareReweighting`](@ref) returns the raw exact fit, because its M-step scales a scatter to the determinant one, and the determinant of an exact fit is zero. From a regular fit, a step whose weighted observations lie on a hyperplane keeps the last iterate, as for [`DropExactFit`](@ref).
 
 !!! warning

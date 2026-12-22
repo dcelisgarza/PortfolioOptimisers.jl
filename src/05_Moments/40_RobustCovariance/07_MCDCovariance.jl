@@ -118,7 +118,7 @@ Estimates the location and the covariance of the returns from the subset of `h` 
 The minimum covariance determinant of [rousseeuw1999](@cite) reads only the `h` observations that are nearest to each other, so up to ``n - h`` bad observations cannot move it. At the default subset fraction of one half, ``h = \\lfloor (n + p + 1)/2 \\rfloor`` and the breakdown point is about one half. The estimate goes through these steps:
 
  1. The search `alg` finds the subset, see [`DetMCD`](@ref) and [`FastMCD`](@ref). A subset of `h` observations that lie on a hyperplane is an exact fit. The rule `exact_fit` states what the fit does with it, see [`AbstractExactFitRule`](@ref). The default, [`DropExactFit`](@ref), keeps the best subset that is not an exact fit. [`KeepExactFit`](@ref) returns the exact fit, whose covariance is singular, with its hyperplane, a diagnostic. The test `exact_fit_test` reads whether a subset is an exact fit, see [`AbstractExactFitTest`](@ref).
- 2. The raw location is the mean of the subset, and the raw scatter is its covariance. The scatter gets the consistency factor of [croux1999](@cite), see [`mcd_consistency`](@ref), at the rank of the fit, and the small-sample factor `ssc` of [pison2002](@cite), see [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref).
+ 2. The raw location is the mean of the subset, and the raw scatter is its covariance. The scatter gets the consistency factor of [croux1999](@cite), see [`mcd_consistency`](@ref). The factor reads the rank of the fit, and the share of its population that the subset holds. The scatter also gets the small-sample factor `ssc` of [pison2002](@cite), see [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref).
  3. The reweighting step `rw` fits the location and the scatter again over the observations that the raw fit does not flag, see [`MinimumCovarianceDeterminantReweighting`](@ref). [`BisquareReweighting`](@ref) gives soft weights in place of the hard ones. `rw = nothing` gives the raw MCD.
 
 `StatsAPI.fit` returns the location, the scatter, and the squared distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref). `cov` returns the scatter of that fit.
@@ -398,7 +398,7 @@ Fits the minimum covariance determinant of [`MinimumCovarianceDeterminant`](@ref
  3. Refuse a sample that is too small with the cause of [`mcd_fit_message`](@ref): the subset, then the small-sample factors. The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`. Compute the subset size `h` with [`mcd_subset_size`](@ref).
  4. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  5. Standardise the data with [`mcd_sample`](@ref), and find the subset and the shrinkage intensity with [`mcd_search`](@ref).
- 6. Fit the raw location and scatter of the subset with [`mcd_fit`](@ref), which reads an exact fit as the search does. The factor of the scatter is the product of [`mcd_consistency`](@ref) at `h / n` and of the raw factor of [`mcd_correction`](@ref). The rule `ce.exact_fit` gives the fit of a subset that is an exact fit, see [`exact_fit_result`](@ref).
+ 6. Fit the raw location and scatter of the subset with [`mcd_fit`](@ref), which reads an exact fit as the search does. The factor of the scatter is the product of [`mcd_consistency`](@ref) at `h / n` and of the raw factor of [`mcd_correction`](@ref). The rule `ce.exact_fit` gives the fit of a subset that is an exact fit, see [`exact_fit_result`](@ref). Its factor reads the share of [`exact_fit_share`](@ref).
  7. Reweight with [`mcd_reweight`](@ref). Warn when the fit is an exact fit of [`KeepExactFit`](@ref), whose `hyperplane` is not `nothing`.
 
 # Arguments
@@ -746,7 +746,7 @@ A scatter that is singular in one set of coordinates can be regular in another b
   - `smp`: The data of the fit.
   - `idx`: The positions of the observations.
   - `c`: The factor of the scatter.
-  - `a`: The fraction of the observations at which `c` reads [`mcd_consistency`](@ref), for the factor of an exact fit.
+  - `a`: The fraction at which `c` reads [`mcd_consistency`](@ref). An exact fit takes the factor at the rank and at the share of [`exact_fit_share`](@ref) in its place.
   - `rho`: The shrinkage intensity, or `nothing`.
   - `exact`: The rule for an exact fit, or `nothing`.
   - `raw`: The raw fit that a rule keeps, or `nothing` for the raw fit itself.
@@ -890,7 +890,7 @@ Under such a rule, the search keeps a subset that is not an exact fit, and [`mcd
 
 The [`KeepExactFit`](@ref) method returns the exact fit. `StatsAPI.fit` of [`MinimumCovarianceDeterminant`](@ref) warns once of it. Its covariance is singular.
 
-Its `hyperplane` holds the hyperplanes on which the observations lie, and its squared distances are the ones in the pseudo-inverse of the covariance, see [`exact_fit_hyperplane`](@ref). Its outliers have the cut-off of the rank of the covariance, ``p - k`` for `k` normals, see [`exact_fit_rank`](@ref). The distances on the hyperplanes have the degrees of freedom of that rank. The covariance thus takes the factor of [`mcd_consistency`](@ref) at the rank, not the factor at `p` of `reg`.
+Its `hyperplane` holds the hyperplanes on which the observations lie, and its squared distances are the ones in the pseudo-inverse of the covariance, see [`exact_fit_hyperplane`](@ref). Its outliers have the cut-off of the rank of the covariance, ``p - k`` for `k` normals, see [`exact_fit_rank`](@ref). The distances on the hyperplanes have the degrees of freedom of that rank. The covariance thus takes the factor of [`mcd_consistency`](@ref) at the rank, and at the share of [`exact_fit_share`](@ref). The factor of `reg` reads `p` and `a`.
 
 # Arguments
 
@@ -899,7 +899,7 @@ Its `hyperplane` holds the hyperplanes on which the observations lie, and its sq
   - `smp`: The data of the fit.
   - `idx`: The positions of the observations.
   - `reg`: The factor of the scatter, or its [`SubsetShrinkage`](@ref).
-  - `a`: The fraction of the observations at which the factor of the scatter reads [`mcd_consistency`](@ref).
+  - `a`: The fraction at which the factor of `reg` reads [`mcd_consistency`](@ref).
   - `rho`: The shrinkage intensity, or `nothing`.
   - `raw`: The raw fit that a rule keeps, or `nothing` for the raw fit itself.
 
@@ -929,7 +929,7 @@ function exact_fit_result(::KeepExactFit, ce::MinimumCovarianceDeterminant,
                           smp::MinimumCovarianceDeterminantSample,
                           idx::AbstractVector{<:Integer},
                           reg::Union{Number, SubsetShrinkage}, a::Number,
-                          rho::Option{<:Number}, ::Option{<:RobustCovarianceResult})
+                          rho::Option{<:Number}, raw::Option{<:RobustCovarianceResult})
     o, m, S, D = mcd_fit_frame(smp.X, idx, smp.centre)
     mu = o .+ m
     sigma = shrink_scatter!(copy(S), reg)
@@ -941,11 +941,11 @@ function exact_fit_result(::KeepExactFit, ce::MinimumCovarianceDeterminant,
     # intensity zero, so `sigma` is the factor times `S`, and the distances scale by its inverse.
     p = length(mu)
     r = exact_fit_rank(hp, p)
-    f = mcd_consistency(r, a) / mcd_consistency(p, a)
-    sigma .*= f
-    d2 ./= f
     w = zeros(eltype(sigma), size(smp.X, 1))
     w[idx] .= one(eltype(w))
+    f = mcd_consistency(r, exact_fit_share(raw, a, w, d2)) / mcd_consistency(p, a)
+    sigma .*= f
+    d2 ./= f
     out = robust_outliers(rho, d2, r, ce.q)
     return RobustCovarianceResult(mu, sigma, d2, w, out, rho, hp)
 end
@@ -977,6 +977,48 @@ function exact_fit_rank(::Nothing, p::Integer)
 end
 function exact_fit_rank(hp::ExactFitHyperplane, p::Integer)
     return max(p - size(hp.normal, 2), 1)
+end
+"""
+    exact_fit_share(raw::Nothing, a::Number, w::VecNum, d2::VecNum) -> Number
+    exact_fit_share(raw::RobustCovarianceResult, a::Number, w::VecNum, d2::VecNum) -> Number
+
+Returns the share of its population that an exact fit reads.
+
+The covariance of the fit takes the factor of [`mcd_consistency`](@ref) at that share.
+
+The method of `nothing` serves the raw fit, whose subset holds the `h` observations nearest to the centre. An observation off the hyperplanes has the distance `Inf`. The subset is thus a share `h / m` of the `m` observations on the hyperplanes, and not of all `n`. It is one when the subset holds each observation on the hyperplanes.
+
+The method of a raw fit serves the reweighting step, and returns `a`. The step keeps the observations inside a quantile of the distances. The share is thus the probability of that quantile, or one when the step keeps every observation.
+
+!!! note
+
+    A simulation of 60 samples gives the bias. Each sample has 2000 observations of 4 assets, and 1501 of them are normal on a hyperplane. The mean raw covariance on the hyperplane is 1.000 times the true one at `h / m`, and 1.335 times at `h / n`. When every observation lies on the hyperplanes, the two shares are equal. Far outliers off the hyperplanes shape the last regular subset of the search. The ratio at `h / m` is then 1.094.
+
+# Arguments
+
+  - `raw`: The raw fit that the reweighting step reads, or `nothing` for the raw fit itself.
+  - `a`: The fraction at which the factor of a regular fit reads [`mcd_consistency`](@ref).
+  - `w`: The weight of each observation, one in the subset of the fit and zero otherwise.
+  - `d2`: The squared distance of each observation, from [`exact_fit_hyperplane`](@ref).
+
+# Returns
+
+  - `share::Number`: The share, above zero and at most one.
+
+# Related
+
+  - [`exact_fit_result`](@ref)
+  - [`exact_fit_rank`](@ref)
+  - [`mcd_consistency`](@ref)
+"""
+function exact_fit_share(::Nothing, ::Number, w::VecNum, d2::VecNum)
+    # The rounding can put an observation of the subset off the hyperplanes. The population
+    # holds the subset too, so the share is at most one.
+    m = count(i -> !iszero(w[i]) || isfinite(d2[i]), eachindex(w, d2))
+    return count(!iszero, w) / m
+end
+function exact_fit_share(::RobustCovarianceResult, a::Number, ::VecNum, ::VecNum)
+    return a
 end
 """
     leave_one_out!(d2::VecNum, idx::AbstractVector{<:Integer}, c::Number, fixed::Bool) -> VecNum
