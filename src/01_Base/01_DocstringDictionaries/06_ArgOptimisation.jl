@@ -20,6 +20,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :settings => "`settings`: The solver attributes that [`set_solver_attributes`](@ref) sets with [`set_attribute`](https://jump.dev/JuMP.jl/stable/api/JuMP/#JuMP.set_attribute) after `JuMP.set_optimizer` attaches the solver. `nothing` sets no attribute.",#
                  :check_sol => "`check_sol`: The keyword arguments that [`assert_is_solved_and_feasible`](https://jump.dev/JuMP.jl/stable/api/JuMP/#JuMP.assert_is_solved_and_feasible) takes after each solve. They decide which solver statuses count as a solved model. The default `(;)` keeps the JuMP defaults, `allow_local = true` and `allow_almost = false`. The termination status must then be `OPTIMAL` or `LOCALLY_SOLVED`, and the primal status must be `FEASIBLE_POINT`. So the check refuses a solution that the solver itself reports as approximate, and [`optimise_JuMP_model!`](@ref) tries the next solver of the vector. `check_sol = (; allow_local = true, allow_almost = true)` also accepts `ALMOST_OPTIMAL`, `ALMOST_LOCALLY_SOLVED` and `NEARLY_FEASIBLE_POINT`. The examples, the user guide and the tests pass it, because a first-order solver that reaches its tolerance on a well-posed portfolio problem gives a usable solution. Set `allow_local = false` to refuse `LOCALLY_SOLVED`, and add `dual = true` to also require a feasible dual point.",#
                  :add_bridges => "`add_bridges`: The `add_bridges` keyword argument of [`set_optimizer`](https://jump.dev/JuMP.jl/stable/api/JuMP/#JuMP.set_optimizer). With `false`, JuMP adds no bridges, and a constraint that the solver does not support raises at `JuMP.optimize!`.",#
+                 :solver_name => "`solver`: The `name` of the solver that solved the model.",#
                  # RNG
                  :rng => "`rng`: Random number generator.",#
                  :seed => "`seed`: Optional seed. If set, the draws come from a copy of `rng` seeded with it, so `rng` does not advance and every call draws the same values. If `nothing`, the draws come from `rng` itself.",
@@ -149,7 +150,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :train_size => "`train_size`: Training window size.",#
                  :test_size => "`test_size`: Test window size.",#
                  :period => "`period`: Time period for date-based walk-forward cross-validation.",#
-                 :period_offset => "`period_offset`: Offset applied to the walk-forward period.",#
+                 :period_offset => "`period_offset`: Offset added to each date of the walk forward, after the `adjuster`.",#
                  :adjuster => "`adjuster`: Function for adjusting walk-forward dates.",#
                  :previous => "`previous`: A date of the period grid that falls between two timestamps maps to the earlier timestamp if `true`, and to the later timestamp if `false`.",#
                  :expand_train => "`expand_train`: Whether to expand the training window over time. An Online Scheme sets it `true`, because a fold cannot un-fold an observation.",#

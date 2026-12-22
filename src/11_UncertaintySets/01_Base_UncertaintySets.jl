@@ -475,7 +475,7 @@ The mask is the last positional slot, and its default reads it from the Prior Re
 
  1. Take the Investable Mask `imsk`. By default, [`investable_mask`](@ref) reads it from the Prior Result.
  2. If the mask is `nothing`, return `nothing` and the two arguments unchanged.
- 3. Else, take a [`port_opt_view`](@ref) of the Prior Result at `findall(imsk)`. Take the same view of the returns data when it is not `nothing`. Return the two views and the mask.
+ 3. Else, take a [`port_opt_view`](@ref) of the Prior Result at `findall(imsk)`. Take the same view of the returns data, which keeps `nothing` as it is. Return the two views and the mask.
 
 # Arguments
 
@@ -499,7 +499,7 @@ end
 function investable_ucs_reduction(pr::AbstractPriorResult, rd,
                                   imsk::BitVector = investable_mask(pr))
     idx = findall(imsk)
-    return imsk, port_opt_view(pr, idx), isnothing(rd) ? nothing : port_opt_view(rd, idx)
+    return imsk, port_opt_view(pr, idx), port_opt_view(rd, idx)
 end
 """
     expand_investable_ucs(set::AbstractUncertaintySetResult, ::Nothing, pr::AbstractPriorResult) -> set

@@ -577,7 +577,7 @@ function _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = no
             # After the last row, so the ceiling of a variable `k` reads every row.
             set_big_m_rows!(model, ScaleCeiling(frc, attrs, nothing, fac))
             set_portfolio_objective_function!(model, frc.obj)
-            local retcode, sol = optimise_JuMP_model!(model, frc, eltype(attrs.pr.X))
+            local retcode, sol = optimise_JuMP_model!(model, frc)
             return model, retcode, sol, rr, frc_plr
         end
     end

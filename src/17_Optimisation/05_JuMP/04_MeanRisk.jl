@@ -478,7 +478,7 @@ function solve_mean_risk!(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResu
                           ::Val{false}, ::Val{false}, ::Option{<:Fees},
                           attrs::ResolvedJuMPOptimiser)
     set_portfolio_objective_function!(model, mr.obj)
-    return optimise_JuMP_model!(model, mr, eltype(pr.X))
+    return optimise_JuMP_model!(model, mr)
 end
 """
     return_term(ret, i)
@@ -557,17 +557,16 @@ function compute_ret_lbs(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResul
     if isempty(idx)
         return ret_frontier
     end
-    X = pr.X
     ret_frontier = copy(ret_frontier)
     set_portfolio_objective_function!(model, MinimumRisk())
-    retcode, sol_min = optimise_JuMP_model!(model, mr, eltype(X))
+    retcode, sol_min = optimise_JuMP_model!(model, mr)
     @argcheck(isa(retcode, OptimisationSuccess),
               ArgumentError("minimum-risk solve failed with retcode $retcode"))
     JuMP.unregister(model, :obj_expr)
     for j in idx
         expr, front, i = ret_frontier[j].second
         set_portfolio_objective_function!(model, MaximumElementReturn(i))
-        retcode, sol_max = optimise_JuMP_model!(model, mr, eltype(X))
+        retcode, sol_max = optimise_JuMP_model!(model, mr)
         @argcheck(isa(retcode, OptimisationSuccess),
                   ArgumentError("maximum-return solve for return term $i failed with retcode $retcode"))
         JuMP.unregister(model, :obj_expr)
@@ -585,7 +584,7 @@ function solve_mean_risk!(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResu
     ret_frontier = compute_ret_lbs(model, mr, pr, fees, attrs)
     ret_axis = set_ret_frontier_parameters!(model, ret_frontier)
     set_portfolio_objective_function!(model, mr.obj)
-    return frontier_sweep!(model, mr, eltype(pr.X), frontier_sweep_axes(ret_axis, nothing))
+    return frontier_sweep!(model, mr, frontier_sweep_axes(ret_axis, nothing))
 end
 """
     _rebuild_risk_frontier(pr::AbstractPriorResult, fees::Option{<:Fees},
@@ -679,15 +678,14 @@ Two corner portfolios bound every span, and the method solves each of them once.
 function rebuild_risk_frontier(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResult,
                                fees::Option{<:Fees}, risk_frontier::VecPair, idx::VecInt,
                                attrs::ResolvedJuMPOptimiser)
-    X = pr.X
     risk_frontier = copy(risk_frontier)
     set_portfolio_objective_function!(model, MinimumRisk())
-    retcode, sol_min = optimise_JuMP_model!(model, mr, eltype(X))
+    retcode, sol_min = optimise_JuMP_model!(model, mr)
     @argcheck(isa(retcode, OptimisationSuccess),
               ArgumentError("minimum-risk solve failed with retcode $retcode"))
     JuMP.unregister(model, :obj_expr)
     set_portfolio_objective_function!(model, MaximumReturn())
-    retcode, sol_max = optimise_JuMP_model!(model, mr, eltype(X))
+    retcode, sol_max = optimise_JuMP_model!(model, mr)
     @argcheck(isa(retcode, OptimisationSuccess),
               ArgumentError("maximum-return solve failed with retcode $retcode"))
     JuMP.unregister(model, :obj_expr)
@@ -776,7 +774,7 @@ function solve_mean_risk!(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResu
     risk_frontier = compute_risk_ubs(model, mr, pr, fees, attrs)
     risk_axis = set_risk_frontier_parameters!(model, risk_frontier)
     set_portfolio_objective_function!(model, mr.obj)
-    return frontier_sweep!(model, mr, eltype(pr.X), frontier_sweep_axes(nothing, risk_axis))
+    return frontier_sweep!(model, mr, frontier_sweep_axes(nothing, risk_axis))
 end
 function solve_mean_risk!(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResult,
                           ::Val{true}, ::Val{true}, fees::Option{<:Fees},
@@ -786,8 +784,7 @@ function solve_mean_risk!(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResu
     risk_axis = set_risk_frontier_parameters!(model, risk_frontier)
     ret_axis = set_ret_frontier_parameters!(model, ret_frontier)
     set_portfolio_objective_function!(model, mr.obj)
-    return frontier_sweep!(model, mr, eltype(pr.X),
-                           frontier_sweep_axes(ret_axis, risk_axis))
+    return frontier_sweep!(model, mr, frontier_sweep_axes(ret_axis, risk_axis))
 end
 """
     build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,

@@ -168,10 +168,12 @@ function space_nodes(rd::ReturnsResult, ng::Option{<:Union{AbstractString, Graph
 end
 # The methods below are the interface of the family. Their docstrings are on the functions of
 # `src/09_ConstraintGeneration/08_ExposureConstraintGeneration.jl`.
+function constraint_space_basis(::DependencySpace, ::UniverseSets, ::Any,
+                                ::Nothing = nothing)
+    return throw(IsNothingError("a constraint over a `DependencySpace` is written in the nodes of an Exogenous Graph, and the graph is in the returns data. This route carries no returns data. Pass it, `linear_constraints(ece, sets; rd = rd)`, or generate the constraint through a `JuMPOptimiser` or a `Pipeline` step"))
+end
 function constraint_space_basis(space::DependencySpace, sets::UniverseSets, ::Any,
-                                rd::Option{<:ReturnsResult} = nothing)
-    @argcheck(!isnothing(rd),
-              IsNothingError("a constraint over a `DependencySpace` is written in the nodes of an Exogenous Graph, and the graph is in the returns data. This route carries no returns data. Pass it, `linear_constraints(ece, sets; rd = rd)`, or generate the constraint through a `JuMPOptimiser` or a `Pipeline` step"))
+                                rd::ReturnsResult)
     gs, gname = consumer_graphs(space, rd, space.ng, space.dir)
     nodes = space_nodes(rd, space.ng)
     nx = sets.dict[sets.xkey]

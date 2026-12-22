@@ -354,17 +354,22 @@ Return the frames of the uncertainty set of `rt`, at `"path.ucs"`, for the frame
 function reader_frames(rt::ArithmeticReturn, path::AbstractString, refit::Bool)
     return @something(slot_frames(rt.ucs, path, :ucs, refit), ReturnsFrames())
 end
-function factory(rt::ArithmeticReturn, pr::AbstractPriorResult, ::Any,
-                 ucs::Option{<:UcSE_UcS} = nothing, args...; kwargs...)
+function factory(rt::ArithmeticReturn, pr::AbstractPriorResult, ::Any, ucs::UcSE_UcS,
+                 args...; kwargs...)
     rt = resolve_deferred_quantities(rt, pr)
     return rebuild_struct(rt,
                           (; ucs = ucs_selector(rt.ucs, ucs),
                            mu = nothing_scalar_array_selector(rt.mu, pr.mu)))
 end
-function factory(rt::ArithmeticReturn, pr::AbstractPriorResult, ::Any, rd::ReturnsResult,
-                 args...; kwargs...)
+function factory(rt::ArithmeticReturn, pr::AbstractPriorResult, ::Any; kwargs...)
+    rt = resolve_deferred_quantities(rt, pr)
+    return rebuild_struct(rt, (; mu = nothing_scalar_array_selector(rt.mu, pr.mu)))
+end
+function factory(rt::ArithmeticReturn, pr::AbstractPriorResult, ::Any,
+                 rd::Option{<:ReturnsResult}, args...; kwargs...)
     # The returns data in the place of a set fits the estimator of the set, as `factory` of
-    # an `UncertaintySetVariance` does.
+    # an `UncertaintySetVariance` does. `nothing` is the returns data of a call that holds
+    # none, so a set that reads the prior fits on `pr` (#2921).
     return ucs_returns_estimator(factory(rt, pr), rd, pr)
 end
 function factory(rt::ArithmeticReturn, pr::AbstractPriorResult,

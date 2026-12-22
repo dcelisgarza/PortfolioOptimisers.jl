@@ -681,6 +681,8 @@ A calibration rule that prices the sample size of the moments divides by this co
  2. With no weights, it is the count that the result **states** in `eoc`, when the result has no weights of its own. It is the smaller of the counts of the mean and of the covariance, because a rule does not know which moment it prices, and the sample is worth no more than its less informed moment. A Scenario Cap states there the number of observations over which it fitted the moments, and a weighted estimator of an [`EmpiricalPrior`](@ref) states the count of its weights. An entry of `nothing` is the row count of `pr.X`.
  3. Otherwise, it is the row count of `pr.X`, which is then the sample.
 
+With no weights, the count has the type of [`prior_row_count`](@ref), so its type does not depend on which source gives it. With weights, it has the type of the sum of the weights.
+
 This function does not read an `eoc` that is next to a `w`. The weights `w` bind that `eoc`, because a pooling prior refits its moments under them. So a rule that reads no weights reads no count of them either. The function never reads `ens`, which is a diagnostic of `w`.
 
 A rule that prices a property of the scenarios of the measure does not read this count. A [`CountOf`](@ref) in a significance slot, [`RateSignificance`](@ref) and [`EntropyBudget`](@ref) read the rows that the measure holds when no weights are stated. A distributionally robust measure states the count of its rows, from [`scenario_sample_size`](@ref), in the `n` of its [`CalibrationContext`](@ref), and a radius rule reads that count in place of this one.
@@ -708,7 +710,7 @@ Where:
 
  1. Resolve `w` against the first column of `pr.X` through [`fit_observation_weights`](@ref), which gives `ws`.
  2. When `ws` is not `nothing`, return the count of Kish for it, through [`weight_observation_count`](@ref).
- 3. Otherwise, return [`stated_sample_size`](@ref) of the `w`, the `eoc` and the `X` of the result. That is the smaller of the counts of the mean and of the covariance when the result has no `pr.w`, and `size(pr.X, 1)` otherwise.
+ 3. Otherwise, return [`stated_sample_size`](@ref) of the `w` and the `eoc` of the result, and of its [`prior_row_count`](@ref). That is the smaller of the counts of the mean and of the covariance when the result has no `pr.w`, and the row count of `pr.X` otherwise.
 
 # Arguments
 
@@ -743,41 +745,43 @@ Where:
 function effective_sample_size(pr::AbstractPriorResult, w::Option{<:ObsWeights})
     ws = fit_observation_weights(w, view(pr.X, :, 1))
     return if isnothing(ws)
-        stated_sample_size(pr.w, pr.eoc, pr.X)
+        stated_sample_size(pr.w, pr.eoc, prior_row_count(pr))
     else
         weight_observation_count(KishObservationCount(), ws)
     end
 end
 """
-    stated_sample_size(::Nothing, eoc::Tuple, X::MatNum)
-    stated_sample_size(w, eoc, X::MatNum)
+    stated_sample_size(::Nothing, eoc::Tuple, T::Real)
+    stated_sample_size(w, eoc, T::Real)
 
-Returns the count that a Prior Result states in `eoc` next to no weights, and the row count of `X` otherwise.
+Returns the count that a Prior Result states in `eoc` next to no weights, and its row count `T` otherwise.
 
-It is the branch of [`effective_sample_size`](@ref) for no weights, and it dispatches on the `w` of the result. With no `w`, the count is the smaller of the counts of the mean and of the covariance, `eoc[1]` and `eoc[2]`, and an entry of `nothing` is `size(X, 1)`. A Scenario Cap writes there the number of observations behind its moments, and a weighted estimator the count of its weights. The weights `w` bind an `eoc` next to them, and a read with no weights does not take it. A result that states no count holds its sample in `X`.
+It is the branch of [`effective_sample_size`](@ref) for no weights, and it dispatches on the `w` of the result. With no `w`, the count is the smaller of the counts of the mean and of the covariance, `eoc[1]` and `eoc[2]`. An entry of `nothing` is `T`. Each method returns the type of `T`.
+
+A Scenario Cap writes in `eoc` the number of observations behind its moments, and a weighted estimator the count of its weights. The weights `w` bind an `eoc` next to them, and a read with no weights does not take it. A result that states no count holds its sample in its rows.
 
 # Arguments
 
   - `w`: The observation weights of the result, or `nothing`.
   - `eoc`: The counts that the result states. A [`HighOrderPrior`](@ref) states four, and the function reads the first two.
-  - `X`: The returns matrix of the result, `observations × assets`.
+  - `T`: The number of rows of the result, from [`prior_row_count`](@ref).
 
 # Returns
 
-  - `T::Number`: The smaller count of the mean and the covariance when the result has no `w`, and `size(X, 1)` otherwise.
+  - `T::Number`: The smaller count of the mean and the covariance when the result has no `w`, and `T` otherwise.
 
 # Related
 
   - [`effective_sample_size`](@ref)
   - [`moment_observation_count`](@ref)
+  - [`prior_row_count`](@ref)
   - [`LowOrderPrior`](@ref)
 """
-function stated_sample_size(::Nothing, eoc::Tuple, X::MatNum)
-    T = size(X, 1)
-    return min(something(eoc[1], T), something(eoc[2], T))
+function stated_sample_size(::Nothing, eoc::Tuple, T::Real)
+    return oftype(T, min(something(eoc[1], T), something(eoc[2], T)))
 end
-function stated_sample_size(::Any, ::Any, X::MatNum)
-    return size(X, 1)
+function stated_sample_size(::Any, ::Any, T::Real)
+    return T
 end
 """
     scenario_sample_size(pr::AbstractPriorResult, w::Option{<:ObsWeights})

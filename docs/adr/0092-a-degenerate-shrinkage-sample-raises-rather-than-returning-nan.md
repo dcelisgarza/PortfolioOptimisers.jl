@@ -184,3 +184,63 @@ one or more, a spanned part of zero keeps its raise
 
 Every non-degenerate result stays the same, bit for bit. A sample whose means are all equal can
 move by a unit in the last place, to the exact value.
+
+## Amendment (2026-12-22)
+
+[#2865](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2865) and
+[#2870](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2870) change case 2.
+
+**A target of zero gives the minimiser of the loss.** The maintainer ruled this on #2865
+(2026-12-18). With `c = N / (T - N)`, the two coefficients of `BodnarOkhrinParolya` minimise the
+sample estimate of the quadratic loss, up to a positive factor and a constant term:
+
+```text
+L(alpha, beta) = alpha^2 u - 2 alpha (u - c) + 2 alpha beta w - 2 beta w + beta^2 v
+```
+
+At a target of zero, `v = w = 0`, so `beta` has no effect, and the loss in `alpha` alone has the
+one minimiser `alpha = 1 - c / u`. The `mean` returns `alpha * mu`. The method of `SteinShrinkage`
+returns `clamp(1 - (K / (T - K)) / u, 0, 1)`, which is the minimiser over `[0, 1]`, because the loss
+is convex. So a `CrossSectionalFactorPrior` with no Return Forecast Estimator, whose spanned part is
+zero, takes this rule, at every rank of one or more. No source states this case. The estimate is not
+continuous there: near a target of zero the coefficient depends on the direction of the target, and
+not on its size. The test of a target of zero is exact.
+
+**A sample mean of zero keeps the raise.** There `u = 0` too, and the loss `2 alpha c` has no lower
+bound, so there is no minimiser. Near it the correction `c mu / u` has the size `c / sqrt(u)`
+in the metric of `inv(sigma)`, which grows without a bound. This is the reason that keeps the raise of
+`JamesStein` with `intensity = nothing` at a zero distance. `SteinShrinkage` has a clip, so it
+returns the minimiser over `[0, 1]`, which is zero. When the factor mean is zero itself, it is equal
+to the target, and the weight is one, as at every target equal to the factor mean.
+
+**The gap is the square of a residual, and not a difference of products.** `u v` and `w^2` round
+apart at a target that is a multiple of the sample mean and not the mean itself. So at one asset
+under `MeanSquaredError`, 1228 of the 2000 samples of #2870 returned a value in place of the raise.
+Both methods now read the residual `r` of the projection of the sample mean onto the line of the target, and
+`q = r' inv(sigma) r`, which is `(u v - w^2) / v`. The estimate is `mu - (c / q) r`, and the weight
+of `SteinShrinkage` is `1 - (K / (T - K)) / q`. In the `mean`, every target holds one value at every
+asset. The projection is thus the `VolatilityWeighted` mean, which is exact when the entries of the
+sample mean are equal, so `r` and `q` are exactly zero there. At a target of zero, nothing is
+projected out, so the same expression gives the rule above.
+
+The other form, a raise at `N == 1` before the gap, was not taken. It leaves the equal means of
+several assets under `MeanSquaredError`, and the digits that the difference loses near a multiple:
+at means that differ by about `1e-6` around `0.05`, the largest relative error of the estimate fell
+from `4e-6` to `3e-11`.
+
+**The test of equal means stays exact.** The means of several assets can be equal in exact
+arithmetic and round apart, because each column sum rounds on its own. The residual is then that
+rounding, and the estimate is of the order of its reciprocal: up to `2e14` over 200 samples of three
+permuted columns of 40 rows, of which 15 raise. That estimate is the exact one for the computed
+means. The maintainer ruled (2026-12-22) that this is a fact of the type of the data. A user who
+needs the raise there passes the data in a wider type. In the wider type, `Float64` for `Float32` and
+`BigFloat` for `Float64`, the means of such columns were equal in 200 of 200 samples at 20, 40 and
+500 rows. A detection of the rounding in the estimator was built and taken out, because every other
+exact test of the library would need the same.
+
+**A non-finite sample mean gives `NaN` at every asset** in the three algorithms, as a non-finite
+covariance does. The targets that read the mean raised a bare `ArgumentError` there.
+
+**Results move at the last bits.** On a sample that is not near a multiple, the largest relative
+difference between the two forms is of the order of `1e-15`, and the new form is the nearer to the
+exact value. The change of the formula is the cause.
