@@ -275,6 +275,8 @@ end
                                                         (:rebase_linear_constraints, :project_linear_constraint) => "(interface) `project_linear_constraint` walks a `LinearConstraint` by its fields `ineq` and `eq`, so its composite method calls it: it is a function of its own, and its body does not move into `rebase_linear_constraints` (#2116, #2096)",
                                                         # src/11_UncertaintySets (#2098).
                                                         (:ucs_prior, :prior) => "(b) the `Nothing` arm throws a refusal of the uncertainty sets, and `prior(pe)` in `21_Pipeline/06_OnlinePipeline.jl` and the calls of a user keep the `MethodError` of `prior(nothing, X)` (case 3, #2111)",
+                                                        # src/05_Moments.
+                                                        (:reported_variance, :hac_moment) => "(b) the `Nothing` arm reports the plain variance from `variance` and `correction`, which `hac_moment` does not take, and `hac_standardised_row` calls `hac_moment` on a state that must exist (#2929)",
                                                         # The portfolio quantities, src/13_Fees.jl to src/15_Tracking.jl (#2099).
                                                         (:override_fee_amortisation, :rebuild_struct) => "(b) a constructor owns no default, so the `Nothing` arms stay in front of `Fees` (#2109, #2111). The value arm copies every field but `fa`, so it calls `rebuild_struct` (rule 6), and the `Nothing` arms hold the policy of the fold: no fees, or no amortisation to override (#2111, #2099)",
                                                         # src/16_RiskMeasures (#2100).

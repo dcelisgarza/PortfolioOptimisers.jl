@@ -548,7 +548,7 @@ function (r::ConditionalValueatRisk{<:Any, <:Any, <:ObsWeights})(x::VecNum)
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * r.alpha
-    idx = searchsortedlast(cum_w, alpha) + 1
+    idx = searchsortedlast(cum_w, alpha)::Int + 1
     return if idx == 1
         zero_safe_neg(sorted_x[1])
     else
@@ -1019,7 +1019,7 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * r.alpha
-    idx = searchsortedlast(cum_w, alpha) + 1
+    idx = searchsortedlast(cum_w, alpha)::Int + 1
     loss = if idx == 1
         zero_safe_neg(sorted_x[1])
     else
@@ -1040,7 +1040,7 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     beta = sw * r.beta
-    idx = searchsortedlast(cum_w, beta) + 1
+    idx = searchsortedlast(cum_w, beta)::Int + 1
     gain = if idx == 1
         zero_safe_neg(sorted_x[1])
     else
@@ -1503,7 +1503,7 @@ function conditional_drawdown_at_risk(dd::VecNum, alpha::Real, w::VecNum)
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * alpha
-    idx = searchsortedlast(cum_w, alpha) + 1
+    idx = searchsortedlast(cum_w, alpha)::Int + 1
     return if idx == 1
         zero_safe_neg(sorted_dd[1])
     else

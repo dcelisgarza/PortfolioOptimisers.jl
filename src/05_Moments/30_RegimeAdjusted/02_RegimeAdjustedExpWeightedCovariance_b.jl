@@ -72,10 +72,9 @@ term from the table of [`RegimeTermMoments`](@ref).
 function regime_target_statistic(::DiagonalTarget, cache::RegimeAdjustedCovarianceState,
                                  ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
                                  idx::AbstractVector{<:Integer})
-    moments = isnothing(cache.bias) ? nothing : cache.bias.moments
-    m = regime_bias!.(Ref(moments), Ref(RegimeTermMoments(ce.regime_method)), ce.decay,
+    m = regime_bias!.(Ref(cache.bias), Ref(RegimeTermMoments(ce.regime_method)), ce.decay,
                       centring_terms.(Ref(ce.centring), view(cache.obs_count, idx)),
-                      ce.hac_lags, Ref(ce.centring), Ref(ce.debias))
+                      Ref(ce.centring), Ref(ce.debias))
     C = regime_covariance_block(cache, ce, idx)
     return regime_statistic(DiagonalTarget(), X[idx] ./ sqrt.(first.(m)), C, idx,
                             ce.min_val) ./
@@ -198,17 +197,6 @@ intensity at which the dispersion of ``\\tilde{R}`` is the unbiased estimate of 
 ``R``. It is exact at the identity and at a correlation of one, where ``\\hat{r}^{2}`` has no
 variance.
 
-On the separate path under HAC, where each row divides by the volatility before its update, the
-damped rows carry less noise than the Bartlett weights say: at two lags and half-lives of 10 and
-20 the Bartlett weights put the mean of ``\\hat{r}^{2}`` at ``R = I`` 14 % too high, and the
-kernel of [`hac_row_kernel`](@ref) 4 % too high. With the kernel the unbiased dispersion reads
-4.9 % low on a three-factor correlation of 12 assets, where the Bartlett weights read 6.7 % low,
-and 6.9 % low at four lags, where they read 12.7 % low. The factor of
-[`diagonal_law_factor`](@ref) then moves towards its truth by up to 0.3 % for the first moment
-and 0.7 % for the log, measured without return noise. At ``R = I`` the
-Bartlett weights over-shrink to the identity, which is the truth there, and the kernel moves
-the factor up by 0.05 % to 0.26 %, within 0.22 % of it.
-
 # Mathematical definition
 
 ```math
@@ -223,12 +211,7 @@ the factor up by 0.05 % to 0.26 %, within 0.22 % of it.
 Where:
 
   - ``K_{ij}``: Effective count of the observations of the pair, the inverse of the sum of its
-    squared normalised weights, from [`pair_weight_square_sum`](@ref). A HAC estimate has the
-    law of a plain one on the eigenvalues of its weight matrix, so its count is the inverse of
-    ``\\operatorname{tr}(A^{2})``, about half as large at two lags. On the separate path under
-    HAC, where each row divides by the volatility before its update, the lagged terms of a row
-    are damped, and the weights are the kernel of [`hac_row_kernel`](@ref), from
-    [`correlation_hac_lags!`](@ref).
+    squared normalised weights, from [`pair_weight_square_sum`](@ref).
   - ``\\lambda``: Decay of the correlation, `cor_decay` on the separate path and `decay` else.
   - ``W_{ij}``: Weight that the pair holds, ``1 - \\lambda^{k}`` after ``k`` joint observations.
   - ``\\hat{r}_{ij}``: Entry of the estimated correlation.
@@ -264,11 +247,10 @@ function diagonal_law_correlation(cache::RegimeAdjustedCovarianceState,
     else
         ce.decay, view(cache.weight, idx, idx)
     end
-    hac = correlation_hac_lags!(cache.bias, ce)
     pairs = Iterators.filter(p -> p[1] != p[2] && W[p] > 0, CartesianIndices(rho))
     q = sum(p -> rho[p]^2, pairs; init = zero(T))
     q_unbiased = sum(p -> rho[p]^2 -
-                          (one(T) - rho[p]^2)^2 * pair_weight_square_sum(lambda, W[p], hac),
+                          (one(T) - rho[p]^2)^2 * pair_weight_square_sum(lambda, W[p]),
                      pairs; init = zero(T))
     alpha = sqrt(clamp(q_unbiased / max(q, eps(T)), zero(T), one(T)))
     R = alpha .* rho
@@ -283,31 +265,20 @@ Computes the sum of the squared normalised weights of a pair's estimate from the
 holds, the variance of a sample correlation of the pair relative to ``(1 - r^{2})^{2}``.
 
 A pair of ``k`` joint observations holds ``W = 1 - \\lambda^{k}``, so the sum is a function of
-``W`` alone. With HAC lags the weights are the eigenvalues of the banded weight matrix ``A`` of
-[`regime_bias_table`](@ref), and the sum is ``\\operatorname{tr}(A^{2})``, which adds the squared
-weight of each lag that reaches a joint observation.
+``W`` alone.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\operatorname{tr}(A^{2}) &= \\frac{v}{W^{2}} \\left(W (2 - W) + 2 \\sum_{i=1}^{L} k_{i}^{2} \\max\\left(1 - \\frac{(1 - W)^{2}}{\\lambda^{2 i}}, 0\\right)\\right)\\,, \\quad v = \\frac{1 - \\lambda}{1 + \\lambda}\\,.
+s &= v\\, \\frac{2 - W}{W}\\,, \\quad v = \\frac{1 - \\lambda}{1 + \\lambda}\\,.
 \\end{align}
 ```
-
-Where:
-
-  - ``k_{i}``: Weight of lag ``i``, the Bartlett weight ``1 - i / (L + 1)``.
-  - ``L``: `hac_lags`, and the sum is empty where it is `nothing`. Where `hac_lags` is a vector,
-    ``L`` is its length and ``k_{i}`` its entries, such as the kernel of
-    [`hac_row_kernel`](@ref).
 
 # Arguments
 
   - `lambda::Number`: Decay of the pair's estimate.
   - `W::Number`: Weight that the pair holds.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag,
-    or `nothing`.
 
 # Returns
 
@@ -317,17 +288,10 @@ Where:
 
   - [`diagonal_law_correlation`](@ref)
   - [`exp_weight_cross_sum`](@ref)
-  - [`hac_lag_weights`](@ref)
 """
-function pair_weight_square_sum(lambda::Number, W::Number,
-                                hac_lags::Option{<:Union{Integer, VecNum}})
+function pair_weight_square_sum(lambda::Number, W::Number)
     v = (one(lambda) - lambda) / (one(lambda) + lambda)
-    t = v * (2 - W) / W
-    k = hac_lag_weights(hac_lags, one(lambda))
-    for i in eachindex(k)
-        t += 2 * k[i]^2 * v * max(one(W) - (one(W) - W)^2 / lambda^(2 * i), zero(W)) / W^2
-    end
-    return t
+    return v * (2 - W) / W
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -750,10 +714,7 @@ the factor of [`regime_bias_table`](@ref) that the method reads, at ``K``, the s
 observations among the contributing assets. That factor is exact for a fixed direction on one
 shared history. On the separate correlation path the variance of a direction mixes the variances
 at `decay` with the correlations at `cor_decay`, so no one table holds it, and
-[`portfolio_regime_bias`](@ref) gives each direction its own factor from the two tables. A HAC estimate reads the table of its banded weight matrix, which has
-about twice the excess of the plain weights: at two lags the squared multiplier of an
-equal-weight direction is 1.015 over 8 seeds, within its standard error of 0.013, from 1.165
-raw.
+[`portfolio_regime_bias`](@ref) gives each direction its own factor from the two tables.
 
 The default inverse-volatility direction (`w = nothing`) is built from the same estimate, so the
 direction and the error of the estimate are correlated. Its statistic is also divided by
@@ -768,8 +729,7 @@ the half-life, where the rest is 1.006 at a half-life of 40.
 
 The block passes through [`indefinite_block`](@ref) with the rule of `target.indefinite` first,
 and a row whose block the rule refuses is not scored. The block is young while
-[`regime_bias_open`](@ref) is false for the count of contributing assets, at ``K``, on the decay
-of the correlation structure and with the HAC lags of the estimator: the gate of
+[`regime_bias_open`](@ref) is false for the count of contributing assets at ``K``: the gate of
 [`MahalanobisTarget`](@ref) for the same assets.
 
 # Arguments
@@ -801,9 +761,7 @@ function regime_target_statistic(target::PortfolioTarget,
     K = centring_terms(ce.centring, minimum(view(cache.obs_count, idx)))
     # The block is young while the gate of the Mahalanobis target under `ExactDebias()` is closed
     # for the same assets, under every `debias`.
-    young = !regime_bias_open(ExactDebias(), length(idx),
-                              has_separate_cor_decay(ce) ? ce.cor_decay : ce.decay, K,
-                              ce.hac_lags)
+    young = !regime_bias_open(ExactDebias(), length(idx), K)
     C = indefinite_block(target.indefinite, regime_covariance_block(cache, ce, idx), young)
     if isnothing(C)
         return nothing
@@ -815,9 +773,9 @@ function regime_target_statistic(target::PortfolioTarget,
 
     f = portfolio_regime_bias(cache.bias, ce, target, C, idx, K)
     if isnothing(target.w) && !isnothing(cache.bias)
-        sv = exp_weight_cross_sum(ce.decay, ce.decay, K, ce.hac_lags)
+        sv = exp_weight_cross_sum(ce.decay, ce.decay, K)
         svc = if has_separate_cor_decay(ce)
-            exp_weight_cross_sum(ce.decay, ce.cor_decay, K, ce.hac_lags)
+            exp_weight_cross_sum(ce.decay, ce.cor_decay, K)
         else
             sv
         end
@@ -838,20 +796,13 @@ observations.
 ```
 
 At ``a = b`` it is the sum of the squared weights, the variance of an estimate of ``K``
-observations relative to the variance of one. With HAC lags the sum is
-``\\operatorname{tr}(A_{a} A_{b})`` over the banded weight matrices of
-[`regime_bias_table`](@ref), whose law has the eigenvalues of ``A`` as its weights, so each lag
-``i`` that reaches an observation adds ``2 k_{i}^{2} (1 - (ab)^{K - i})`` to the factor
-``1 - (ab)^{K}`` of the numerator. At ``a = b`` its inverse is the effective count of
-observations that [`regime_bias_open`](@ref) reads.
+observations relative to the variance of one.
 
 # Arguments
 
   - `a::Number`: Decay of the first set of weights.
   - `b::Number`: Decay of the second set of weights.
   - `K::Integer`: Count of observations that the weights span.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight ``k_{i}`` of
-    each lag, or `nothing`.
 
 # Returns
 
@@ -860,168 +811,11 @@ observations that [`regime_bias_open`](@ref) reads.
 # Related
 
   - [`inverse_volatility_bias`](@ref)
-  - [`hac_lag_weights`](@ref)
 """
-function exp_weight_cross_sum(a::Number, b::Number, K::Integer,
-                              hac_lags::Option{<:Union{Integer, VecNum}} = nothing)
+function exp_weight_cross_sum(a::Number, b::Number, K::Integer)
     ab = a * b
-    t = one(ab) - ab^K
-    k = hac_lag_weights(hac_lags, ab)
-    for i in 1:min(length(k), K - 1)
-        t += 2 * k[i]^2 * (one(ab) - ab^(K - i))
-    end
-    return (one(a) - a) * (one(b) - b) * t /
+    return (one(a) - a) * (one(b) - b) * (one(ab) - ab^K) /
            ((one(ab) - ab) * (one(a) - a^K) * (one(b) - b^K))
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Computes the bias factor of a regime statistic that reads one HAC-adjusted variance estimate, for
-every count of observations from one to `K`.
-
-A HAC estimate of ``K`` observations is ``\\hat{v} = \\sigma^{2} Q`` with ``Q = z^{\\top} A z``, a
-quadratic form in the correctly calibrated returns. ``A = c B`` is banded: the weight of each
-square on its diagonal, and the Bartlett weight ``k_{i}`` times the weight of the newer return
-at lag ``i``. Diagonalised, ``Q`` has the law of a plain estimate whose weights are the
-eigenvalues ``\\mu`` of ``A``, so its Laplace transform is ``G(s) = \\det(I + s B)^{-1/2}`` on the
-scale ``s = 2 c t``, and [`regime_bias_factor`](@ref) reads it as it reads the transform of
-[`regime_bias_table`](@ref). The exponential weights break the identity that makes the Bartlett
-estimate a sum of squares, so ``A`` has negative eigenvalues from a count of 5 to 50, by the
-half-life, and ``Q`` can fall below zero. There the moment of ``Q^{-1}`` is not finite, and the
-table reads the moment of the positive part: past the minimum of ``G`` the negative eigenvalues
-rule the transform, so the integral stops there.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-B_{jj} &= \\lambda^{j}\\,, \\quad B_{j, j+i} = B_{j+i, j} = \\lambda^{j} k_{i}\\,, \\quad k_{i} = 1 - \\frac{i}{L + 1}\\,, \\quad i = 1, \\ldots, L\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``j``: Index of an observation, from zero for the newest.
-  - ``\\lambda``: `decay`.
-  - ``L``: `hac_lags`. Where `hac_lags` is a vector, ``L`` is its length and ``k_{i}`` its
-    entries, such as the kernel of [`hac_row_kernel`](@ref).
-
-# Algorithm
-
- 1. Lay the grid of [`regime_bias_table`](@ref).
- 2. For each ``K``, add one row of the banded LDLᵀ factorisation of ``I + s B`` at every point of
-    the grid with [`hac_ldl_row!`](@ref), so ``\\ln G`` takes the log of the new pivot and the
-    whole table costs one pass. A pivot that is not positive marks the point: past it, the
-    determinant has crossed zero.
- 3. Cut the transform at its minimum with [`hac_laplace!`](@ref), and evaluate the factor of the
-    method with [`regime_bias_factor`](@ref).
-
-Where the estimate is positive definite, the table agrees with the eigenvalues of ``B`` on a grid
-of step ``1/200`` on ``[-75, 60]`` to ``10^{-10}``, and with a Monte Carlo of 400 000 draws to its
-noise. Where it is not, the grid agrees with the finer one to ``5 \\times 10^{-7}``, and to
-``4 \\times 10^{-4}`` at a half-life of 5 and five lags, where the estimate is negative in
-``6 \\times 10^{-5}`` of draws.
-
-# Arguments
-
-  - `method::Union{RegimeAdjustedMethod, RegimeTermMoments}`: Regime adjustment method,
-    which names the moment, or the table of the moments of one term.
-  - `decay::Number`: Decay of the weights.
-  - `K::Integer`: Largest count of observations in the table.
-  - `hac_lags::Union{Integer, VecNum}`: Count of HAC lags, or the weight of each lag.
-  - `::PreCentred`: The law of a pre-centred estimate, which this table holds. A pre-centred
-    deviation is the return itself, so the terms do not share a location, and the table on the
-    banded weight matrix is exact.
-  - `::Option{<:AbstractRegimeDebias}`: Ignored debias rule: a pre-centred deviation does not
-    depend on the estimate.
-
-# Returns
-
-  - `table::AbstractVector`: The factor for each count from one to `K`, or the moments of
-    [`RegimeTermMoments`](@ref).
-
-# Related
-
-  - [`hac_ldl_row!`](@ref)
-  - [`hac_laplace!`](@ref)
-  - [`regime_bias_table`](@ref)
-  - [`regime_bias!`](@ref)
-"""
-function regime_bias_table(method::Union{RegimeAdjustedMethod, RegimeTermMoments},
-                           decay::Number, K::Integer, hac_lags::Union{Integer, VecNum},
-                           ::PreCentred = PreCentred(),
-                           ::Option{<:AbstractRegimeDebias} = ExactDebias())
-    h = one(decay) / 10
-    s = exp.(range(-60 * one(h), 50 * one(h); step = h))
-    T = eltype(s)
-    k = hac_lag_weights(hac_lags, one(T))
-    L = length(k)
-    buf = (; l = zeros(T, length(s), L, L), d = ones(T, length(s), L),
-           row = zeros(T, length(s), L), num = zeros(T, length(s)),
-           lG = zeros(T, length(s)), k)
-    G = similar(s)
-    # The weight of the newest count is `decay^(k - 1)`, computed for each `k`, so the closure
-    # reassigns no captured variable and nothing is boxed (#2871).
-    return map(1:K) do k
-        hac_ldl_row!(buf, s, decay, decay^(k - 1), k - 1)
-        return regime_bias_factor(method, s, hac_laplace!(G, buf.lG),
-                                  (one(decay) - decay) / (one(decay) - decay^k), h)
-    end
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Adds the row of observation `m` to the banded LDLᵀ factorisation of ``I + s B`` at every point
-of the grid, and adds the log of its pivot to ``\\ln G``.
-
-The matrix is banded with `L` lags, so a new row reads only the last `L` rows of the factor and
-their pivots. The buffers hold them, the last row first.
-
-# Arguments
-
-  - `buf::NamedTuple`: Buffers of the factorisation (mutated): `l[g, r, i]`, the entry of row
-    ``m - r`` at column ``m - r - i``; `d[g, r]`, the pivot of row ``m - r``; `row` and `num`,
-    scratch; `lG`, ``\\ln G`` at each point, ``-\\infty`` at a point whose pivot was not
-    positive; and `k`, the weight ``k_{i}`` of each lag, from [`hac_lag_weights`](@ref).
-  - `s::VecNum`: Grid of ``s``.
-  - `decay::Number`: Decay of the weights.
-  - `lam::Number`: ``\\lambda^{m}``.
-  - `m::Integer`: Index of the new row, from zero for the newest observation.
-
-# Returns
-
-  - `buf::NamedTuple`: The buffers after the row.
-
-# Related
-
-  - [`regime_bias_table`](@ref)
-"""
-function hac_ldl_row!(buf::NamedTuple, s::VecNum, decay::Number, lam::Number, m::Integer)
-    (; l, d, row, num, lG, k) = buf
-    L = size(d, 2)
-    p = min(L, m)
-    for i in p:-1:1
-        num .= s .* (lam / decay^i * k[i])
-        for j in (i + 1):p
-            num .-= view(row, :, j) .* view(l, :, i, j - i) .* view(d, :, j)
-        end
-        row[:, i] .= num ./ view(d, :, i)
-    end
-    num .= one(lam) .+ s .* lam
-    for i in 1:p
-        num .-= view(row, :, i) .^ 2 .* view(d, :, i)
-    end
-    # A dead point keeps -Inf whatever its pivots hold, and `max` keeps the log defined there.
-    lG .= ifelse.(num .> 0, lG .- log.(max.(num, floatmin(eltype(num)))) ./ 2,
-                  -convert(eltype(lG), Inf))
-    for r in L:-1:2
-        d[:, r] .= view(d, :, r - 1)
-        l[:, r, :] .= view(l, :, r - 1, :)
-    end
-    d[:, 1] .= num
-    l[:, 1, :] .= row
-
-    return buf
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1125,7 +919,7 @@ Makes the empty store of bias factors for a new state of a regime-adjusted covar
 
 The regime target names the store with [`regime_bias_store`](@ref): the store of a
 [`DiagonalTarget`](@ref) holds the moments of one term of [`RegimeTermMoments`](@ref), a triple
-for each count, and the HAC kernel of its correlation; the store of a [`MahalanobisTarget`](@ref)
+for each count; the store of a [`MahalanobisTarget`](@ref)
 holds the interpolation nodes of its factor for each count of assets; the table of any other
 target holds one factor for each count.
 
@@ -1136,7 +930,7 @@ target holds one factor for each count.
 
 # Returns
 
-  - `bias::Option{<:Union{AbstractVector, DiagonalBiasStore, PortfolioBiasStore, MahalanobisBiasStore}}`: The empty store where
+  - `bias::Option{<:Union{AbstractVector, PortfolioBiasStore, MahalanobisBiasStore}}`: The empty store where
     [`debiases`](@ref) holds for `ce.debias` and a regime method is set, else `nothing`.
 
 # Related
@@ -1211,8 +1005,7 @@ estimated block that the regime method reads, where `ce.debias` is `ExactDebias(
     observations among the contributing assets, and return `nothing` where
     [`regime_bias_open`](@ref) refuses it. Else read the decay of the correlation structure:
     `cor_decay` on the separate path, else `decay`. Find the factor of `ce.regime_method` with
-    [`mahalanobis_regime_bias!`](@ref), on the plain weights or, with a HAC adjustment, on the
-    banded weight matrix of the weights of [`correlation_hac_lags!`](@ref), times the factor of
+    [`mahalanobis_regime_bias!`](@ref), times the factor of
     [`variance_noise_bias!`](@ref), which carries the noise of the variance at `decay` on the
     separate path and is one elsewhere.
  2. Compute the squared distance with [`regime_statistic`](@ref), and return `nothing` where the
@@ -1236,7 +1029,6 @@ estimated block that the regime method reads, where `ce.debias` is `ExactDebias(
 
   - [`MahalanobisTarget`](@ref)
   - [`mahalanobis_regime_bias!`](@ref)
-  - [`correlation_hac_lags!`](@ref)
   - [`variance_noise_bias!`](@ref)
   - [`update_regime!`](@ref)
 """
@@ -1249,12 +1041,11 @@ function regime_target_statistic(target::MahalanobisTarget,
     decay = has_separate_cor_decay(ce) ? ce.cor_decay : ce.decay
     b = if !debiases(ce.debias)
         one(ce.decay)
-    elseif !regime_bias_open(ce.debias, n, decay, K, ce.hac_lags)
+    elseif !regime_bias_open(ce.debias, n, K)
         nothing
     else
         # The separate path reads the pre-centred law at `cor_decay`.
         mahalanobis_regime_bias!(cache.bias.nodes, ce.regime_method, decay, K, n,
-                                 correlation_hac_lags!(cache.bias, ce),
                                  has_separate_cor_decay(ce) ? PreCentred() : ce.centring,
                                  ce.debias, target.recursion) *
         variance_noise_bias!(cache.bias, ce, K, n)
@@ -1264,7 +1055,7 @@ function regime_target_statistic(target::MahalanobisTarget,
     end
     # The block is young while the gate under `ExactDebias()` is closed, as for the portfolio
     # target.
-    young = !regime_bias_open(ExactDebias(), n, decay, K, ce.hac_lags)
+    young = !regime_bias_open(ExactDebias(), n, K)
     C = indefinite_block(target.indefinite, regime_covariance_block(cache, ce, idx), young)
     if isnothing(C)
         return nothing
@@ -1376,51 +1167,6 @@ function mahalanobis_bias_sums(decay::Number, K::Integer, c::Integer, w0::Number
     tail = one(w0) - used
 
     return g + tail, dh + tail
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Multiplies two values carried with their first derivatives.
-
-# Arguments
-
-  - `x::NTuple{2, <:Number}`: ``(x, x')``.
-  - `y::NTuple{2, <:Number}`: ``(y, y')``.
-
-# Returns
-
-  - `xy::NTuple{2, <:Number}`: ``(x y, x' y + x y')``.
-
-# Related
-
-  - [`taylor_div`](@ref)
-  - [`hac_ldl_taylor_row!`](@ref)
-"""
-function taylor_mul(x::NTuple{2, <:Number}, y::NTuple{2, <:Number})
-    return (x[1] * y[1], x[2] * y[1] + x[1] * y[2])
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Divides two values carried with their first derivatives.
-
-# Arguments
-
-  - `x::NTuple{2, <:Number}`: ``(x, x')``.
-  - `y::NTuple{2, <:Number}`: ``(y, y')``, with ``y \\neq 0``.
-
-# Returns
-
-  - `q::NTuple{2, <:Number}`: ``(q, q')`` of ``q = x / y``, with ``q' = (x' - q y') / y``.
-
-# Related
-
-  - [`taylor_mul`](@ref)
-  - [`hac_ldl_taylor_row!`](@ref)
-"""
-function taylor_div(x::NTuple{2, <:Number}, y::NTuple{2, <:Number})
-    q = x[1] / y[1]
-    return (q, (x[2] - q * y[2]) / y[1])
 end
 """
     Statistics.cov(
@@ -1648,7 +1394,7 @@ true
 function partial_fit!(ce::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
-                                                              <:Any, <:Any, <:Any, <:Any,
+                                                              <:Any, <:Any, <:Any,
                                                               <:Option{<:RegimeAdjustedCovarianceState}},
                       X::MatNum; dims::Int = 1,
                       estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
@@ -1714,7 +1460,7 @@ true
 function partial_fit!(ce::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
-                                                              <:Any, <:Any, <:Any, <:Any,
+                                                              <:Any, <:Any, <:Any,
                                                               <:Option{<:RegimeAdjustedCovarianceState}},
                       x::VecNum;
                       estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing,
@@ -1971,8 +1717,7 @@ Copies a [`RegimeAdjustedCovarianceState`](@ref), so the copy shares no array wi
 The `copy` method of the [`AbstractPartialFitState`](@ref) interface, which [`partial_fit`](@ref)
 calls before it folds. Every array field is copied, and the two scalar fields pass through. The row count goes into a
 new `Ref`, so a fold of the copy does not count in the original. The
-circular buffer of recent centred returns is rebuilt at the same capacity, and each observation
-it holds is copied into it, so a fold on the copy pushes into a buffer of its own. The two
+HAC states are copied with their buffers, so a fold on the copy pushes into a buffer of its own. The two
 fields of the separate correlation recursion pass through as `nothing` where they are `nothing`.
 The store of bias factors is `nothing`, an array or a dictionary, and `deepcopy` copies an array
 or a dictionary and returns `nothing` unchanged.
@@ -1992,28 +1737,18 @@ or a dictionary and returns `nothing` unchanged.
   - [`AbstractPartialFitState`](@ref)
 """
 function Base.copy(x::RegimeAdjustedCovarianceState)
-    ret_buffer = if isnothing(x.ret_buffer)
-        nothing
-    else
-        buffer = DataStructures.CircularBuffer{eltype(x.ret_buffer)}(DataStructures.capacity(x.ret_buffer))
-        for X_old in x.ret_buffer
-            push!(buffer, copy(X_old))
-        end
-        buffer
-    end
-
     weight = isnothing(x.weight) ? nothing : copy(x.weight)
     variance = isnothing(x.variance) ? nothing : copy(x.variance)
     cor_state = isnothing(x.cor_state) ? nothing : copy(x.cor_state)
     cor_weight = isnothing(x.cor_weight) ? nothing : copy(x.cor_weight)
 
-    return RegimeAdjustedCovarianceState(ret_buffer, copy(x.covariance), weight, variance,
-                                         cor_state, cor_weight, copy(x.XXt), copy(x.Xi),
-                                         copy(x.X_old_i), copy(x.location),
-                                         copy(x.obs_count), copy(x.active), x.regime_state,
-                                         x.n_regime_obs, deepcopy(x.bias),
-                                         deepcopy(x.overlap), deepcopy(x.lag_records),
-                                         Ref(x.rows[]))
+    return RegimeAdjustedCovarianceState(copy(x.covariance), weight, variance, cor_state,
+                                         cor_weight, copy(x.XXt), copy(x.Xi),
+                                         copy(x.location), copy(x.obs_count),
+                                         copy(x.active), x.regime_state, x.n_regime_obs,
+                                         deepcopy(x.bias), deepcopy(x.overlap),
+                                         deepcopy(x.hac), deepcopy(x.hac_variance),
+                                         deepcopy(x.lag_records), Ref(x.rows[]))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -2,7 +2,7 @@
 
 A Julia portfolio-optimisation library. Estimators are configuration, Results are data, and the
 domain vocabulary is normative. Search `GLOSSARY.md` for the term before you touch anything that you
-cannot already name. Do not read the whole file. It holds about 250k characters.
+cannot already name. Do not read the whole file. It holds about 316k characters.
 
 ## Orientation
 

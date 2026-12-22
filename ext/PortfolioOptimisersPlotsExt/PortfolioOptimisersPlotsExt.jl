@@ -19,7 +19,7 @@ import PortfolioOptimisers: ArrNum, VecNum, MatNum, Arr3Num, Option, VecNum_VecV
                             PredRes_MultiPredRes, regret_series, member_vector,
                             prediction_weights, DocStringExtensions, @concrete, @argcheck,
                             Graphs, VecInt, GraphUnion, OutEdges, consumer_graph,
-                            graph_entry_label, stored_entries
+                            graph_entry_label, stored_entries, ObsWeights
 
 # A result carries its weights on the caller's universe and its prior and fee on the one
 # the fit solved (ADR 0115), so every result arity below reads the three through

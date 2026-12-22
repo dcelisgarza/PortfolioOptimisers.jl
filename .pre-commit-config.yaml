@@ -7,12 +7,6 @@ default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: local
     hooks:
-      # Prevent committing .rej files
-      - id: forbidden-files
-        name: forbidden files
-        entry: found Copier update rejection files; review them and remove them
-        language: fail
-        files: "\\.rej$"
       # Refuse a push to a feature branch, dev-*, when main moved under a gate after it measured
       # the tree. A checkout opts out by its path in the git config. See code_health/gate_stamp.sh.
       - id: gate-stamps
