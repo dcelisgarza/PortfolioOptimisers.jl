@@ -544,6 +544,33 @@ nothing raises `@error "File exists but no references were collected"` in
     end
 
     #=
+    Documenter looks an entry with a signature up among the docstrings of its binding, and
+    takes one whose signature is equal or wider. With none, the build fails with "no docs
+    found". A method put between a docstring and its method moved the docstring of
+    `_optimise` for a `BudgetedHindsightPath` onto the method on `Nothing` (#2917). The
+    testset above skips a binding with a bare entry, so it did not see it.
+    =#
+    @testset "every entry with a signature has a docstring on that signature" begin
+        unmatched = String[]
+        for p in reduce(vcat, files_under.(API, ".md")),
+            name in docs_block_names(read(p, String))
+
+            ex = Meta.parse(name; raise = false)
+            (isa(ex, Expr) && ex.head === :call) || continue
+            sym = leaf_name(ex.args[1])
+            (isa(sym, Symbol) && isdefined(PO, sym)) || continue
+            md = get(Base.Docs.meta(PO), Base.Docs.Binding(PO, sym), nothing)
+            sig = try
+                Core.eval(PO, Base.Docs.signature(ex))
+            catch
+                continue
+            end
+            (!isnothing(md) && any(s -> sig <: s, keys(md.docs))) || push!(unmatched, name)
+        end
+        @test sort!(unmatched) == String[]
+    end
+
+    #=
     The same check fails the build on a docstring that no `@docs` block lists at all. The
     testset above reads only the bindings that a page lists, so it is blind to that case.
     Seven bindings were in it until #1475, and the Docs build failed on the fifteen links to

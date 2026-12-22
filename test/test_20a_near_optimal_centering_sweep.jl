@@ -192,22 +192,25 @@ end
         @test isapprox(st.w, res.w[j]; atol = 1e-5)
     end
     # A return frontier and a risk frontier: the grid runs over the return levels, and the
-    # risk levels inside each, so it has 2 x 2 points. A sweep at one floor alone reads other
-    # levels of risk, and on this host it fails its point at the lowest level, so the test
-    # reads each point of the grid by its floor: each one is solved and holds its floor.
-    rf = StandardDeviation(; settings = RiskMeasureSettings(; ub = Frontier(; N = 2)))
-    lbs = [0.0, 0.0005]
+    # risk levels inside each, so it has 2 x 2 points. The risk levels are stated inside the
+    # range of risk, because at the minimum risk the region is one point and the solve there
+    # turns on the last bit of the data. One of the floors binds. Each point holds its floor
+    # and its level.
+    ub = [0.0067, 0.0075]
+    rf = StandardDeviation(; settings = RiskMeasureSettings(; ub = ub))
+    lbs = [0.0, 0.0018]
     ret_floor(lb) = ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = lb))
     cnoc = ConstrainedNearOptimalCentering()
     res = optimise(NearOptimalCentering(; r = rf, opt = nocs_opt(; ret = ret_floor(lbs)),
                                         alg = cnoc))
     @test nocs_ok(res)
     @test length(res.w) == 4
-    for (j, lb) in enumerate(lbs), i in 1:2
+    for (j, lb) in enumerate(lbs), i in eachindex(ub)
         w = res.w[2 * (j - 1) + i]
         @test all(isfinite, w)
         @test isapprox(sum(w), 1; atol = 1e-6)
         @test dot(NOCS_PR.mu, w) >= lb - 1e-9
+        @test sqrt(dot(w, NOCS_PR.sigma, w)) <= ub[i] + 1e-9
     end
 end
 

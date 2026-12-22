@@ -731,6 +731,8 @@ Solve `model` with each solver of `slv` in turn. Return the `name` of the solver
 
 A solver solves the model when `JuMP.assert_is_solved_and_feasible` accepts the solve under its `check_sol` keywords. A solve whose weights are not finite, or are all zero, also fails, as in [`optimise_JuMP_model!`](@ref). A solver that fails is skipped, and the record holds its failure under its `name`. The record has the form of a failure in the `res` of [`optimise_JuMP_model!`](@ref): a `Dict` from each stage to what went wrong. A raise names its stage, `:set_optimizer`, `:set_solver_attributes` or `:optimize!`. A solve that the check refuses holds `:settings`, `:assert_is_solved_and_feasible`, `:termination_status` and `:err`.
 
+A solve that the check accepts and whose weights are unusable has no `:assert_is_solved_and_feasible` key.
+
 A custom [`GateLeakAction`](@ref) calls it to solve a model again, and writes the record into its entry with [`gate_leak_entry`](@ref).
 
 # Arguments
@@ -766,7 +768,9 @@ function solve_with_any!(model::JuMP.Model, slv::Slv_VecSlv)::Tuple
         trial = Dict{Symbol, Any}(:settings => solver.settings)
         try
             JuMP.assert_is_solved_and_feasible(model; solver.check_sol...)
-            usable_weights(model) && return solver.name, retrials
+            if usable_weights(model)
+                return solver.name, retrials
+            end
         catch err
             trial[:assert_is_solved_and_feasible] = err
         end
