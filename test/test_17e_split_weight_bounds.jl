@@ -117,6 +117,10 @@
         short = WeightBounds(; lb = [-1.0, 0.1], ub = [1.0, 1.0])
         @test sf(0.4, short, zeros(2), [1], [2]) == (-0.1, 0.1)
         @test sf(0.4, free, zeros(4), [1, 2], [3, 4]) == (0, 0)
+        # A part of negative weight, as a negative risk gives it, whose bounds do not bind.
+        wide = WeightBounds(; lb = fill(-1.0, 2), ub = ones(2))
+        l, r = sf(0.4, wide, fill(-0.5, 2), [1], [2])
+        @test l ≈ -0.2 && r ≈ -0.3
         # A factor of `NaN` is a different fault, and it stays.
         @test all(isnan, sf(NaN, free, ones(4), [1, 2], [3, 4]))
     end

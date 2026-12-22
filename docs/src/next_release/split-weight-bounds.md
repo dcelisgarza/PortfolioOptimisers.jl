@@ -8,4 +8,6 @@ Description = "Migration: HierarchicalRiskParity and SchurComplementHierarchical
 
 A bound that forces a short position had a related defect. When the bounds gave a part a weight of zero or less, the split read its bounds in the wrong order or did not read them. The two halves now hold their bounds there too.
 
-The weights move only when a lower bound above zero, or a bound that forces a short position, binds in one of these two optimisers. Under other bounds that bind, they move by a rounding error. When no weight bound binds, they do not change.
+A negative risk had the same defect. The risk of an asset can be negative, for example the conditional value at risk of an asset with a high mean return. When the bounds also permit a short position, a part can then get a negative weight. The split read the bounds of such a part in the wrong order, also when no bound binds.
+
+The weights of these two optimisers move in three cases: a lower bound above zero binds, a bound that forces a short position binds, or a part has a negative weight. Under other bounds that bind, they move by a rounding error. In each other case, they do not change.
