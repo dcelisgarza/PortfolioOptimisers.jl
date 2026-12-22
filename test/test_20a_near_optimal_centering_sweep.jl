@@ -196,8 +196,9 @@ end
     # A return frontier and a risk frontier: the grid runs over the return levels, and the
     # risk levels inside each, so it has 2 x 2 points. The risk levels are stated inside the
     # range of risk, because at the minimum risk the region is one point and the solve there
-    # turns on the last bit of the data. One of the floors binds. Each point holds its floor
-    # and its level.
+    # turns on the last bit of the data. Each point holds its floor and its level. The floor
+    # of 0.0018 is above the return of the minimum-risk portfolio, so it moves the anchor and
+    # each point.
     ub = [0.0067, 0.0075]
     rf = StandardDeviation(; settings = RiskMeasureSettings(; ub = ub))
     lbs = [0.0, 0.0018]
@@ -214,6 +215,7 @@ end
         @test dot(NOCS_PR.mu, w) >= lb - 1e-9
         @test sqrt(dot(w, NOCS_PR.sigma, w)) <= ub[i] + 1e-9
     end
+    @test all(i -> norm(res.w[i] - res.w[2 + i]) > 1e-3, eachindex(ub))
 end
 
 @testset "NearOptimalCentering sweep: a point that fails fails alone" begin
