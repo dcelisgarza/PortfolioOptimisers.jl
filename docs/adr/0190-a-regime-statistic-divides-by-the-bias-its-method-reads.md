@@ -590,3 +590,48 @@ only to interpolate the ratio between its nodes. The internal method and its tes
 recursion now carries `ℓ'(t)` alone, because `ℓ''(t)` served only the Newton step of the removed
 method: the cut of a HAC transform bisects on `ℓ'`, and `hac_log_det_slopes` is
 `hac_log_det_slope`. The numbers do not move.
+
+## Amendment (2026-12-22)
+
+**The regime statistic reads the state with no lags, and the HAC products run in a state of their
+own (#2928, #2929).** This replaces every part of the decision that reads a HAC estimate: the
+spectrum of its weight matrix (#1433), the recursion on that spectrum (#1438), the rule of the
+volatility before the update (#1444), the kernel of the damped rows (#1445, #1461), the effective
+count of the gate, and `hac_floor`.
+
+1. **The statistic is a statement on the return of one period.** Its expectation against a HAC
+   variance is the ratio of the variance of one period to the variance of many. So the multiplier
+   took the ratio out of the report again. On AR(1) returns with `φ = 0.3` and five lags the true
+   ratio is 1.653, and the report read 1.042 for `DiagonalTarget`, 1.078 for `PortfolioTarget` and
+   1.242 for `MahalanobisTarget`. On the state with no lags it reads 1.607, 1.616 and 1.690. The
+   multiplier is now the same with and without `hac_lags`, bit for bit, on each target, each method
+   and both paths. The factors of this ADR hold as they stand without HAC, and the tables, the cut
+   transform, the continuation, the damped kernel and the exact counts after the gate are gone.
+2. **Each lagged product is damped by the root of the decay.** `HacState` steps
+   `S ← λ S + (1 − λ)(u u' + Σ_l k_l (u ũ_l' + ũ_l u'))`, with `ũ_l` the lagged deviations, each one
+   times `λ^{d/2}`, and `d` the count of the deviations of its asset since. The weight of a product
+   is then the root of the product of the weights of its two observations, and
+   `S = (1 − λ) Y'BY`, with `Y` the deviations scaled by the roots of their weights and `B` the
+   Bartlett matrix. `B` is positive semidefinite, so `S` is too. Without the damping the smallest
+   eigenvalue of the weight matrix is −1.3e-2, and a variance can be negative.
+3. **The state is undivided, and one weight divides the report.** A division of each term by its
+   own factor breaks the form under `EstimatedCentring()`: the smallest eigenvalue is −9.7e-3 at a
+   half-life of 5. So `W ← λ W + (1 − λ)(F + G)` holds the expected weight, with `F` the factor of
+   the pair and `G` the factor of the damped lagged products, and the report reads `S / W`. On
+   returns with no autocorrelation it is unbiased from the first term, as before.
+4. **`hac_vol` names the volatility that standardises the correlation state with lags.**
+   `OwnVolatility()`, the default, divides each deviation by its own plain volatility after its
+   update, so one standardised value serves the square and each lagged product, and point 2 holds.
+   A plain variance holds no lagged product, so the cause of #1444 is gone.
+   `VolatilityBeforeUpdate()` divides a row and its lags by the HAC volatility before the row. On
+   normal returns of 12 assets, at two and five lags and after 10 to 20 half-lives of the
+   correlation, its mean squared error is 4 % to 15 % smaller at a correlation of 0.3, 0 % to 8 %
+   smaller at 0.6, and 1.3 to 3.2 times larger at 0.9. In rows two to six half-lives old it is 4 to
+   11 times larger at 0.9, and a few samples carry that error. Of its states in rows 20 to 40, 7 %
+   to 64 % were indefinite, and none of the states of `OwnVolatility()` was. So it stays behind the
+   type and is not the default.
+5. **`hac_floor`, `PerTermHacFloor`, `hac_floor!`, `VolatilityAfterUpdate` and
+   `volatility_before_update` are removed.** The floor and the rule after the update restored a rule
+   of an earlier oracle that is wrong, and the oracle does not hold them now.
+
+A path with no lags holds no HAC state, and its numbers do not move.

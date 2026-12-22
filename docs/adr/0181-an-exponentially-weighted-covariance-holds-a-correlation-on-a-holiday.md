@@ -197,3 +197,15 @@ W[D, D] <- λ W[D, D] + (1 - λ)
   of the amendment above binds as before.
 - A simulation on the holiday fixture of `test_08z` confirmed the factor against the Monte Carlo
   mean of each product before the build: the z-scores had an RMS of 0.97 over 245 cells.
+
+## Amendment (2026-12-22)
+
+**A covariance with HAC lags follows the same rules on a state of its own (#2929).** `HacState`
+holds a sum and an expected weight for each pair, and the report divides one by the other, so a
+pair ages on its common observations and holds on a holiday. Where every pair shares one history,
+the sum is positive semidefinite with lags too, because each lagged product is damped (ADR 0190,
+amendment of 2026-12-22), and the repair does not bind. A holiday adds no damping to its asset, and
+its row still counts as one lag. Under `ScaleHolidayPairs()` the step of the state with lags is the
+full congruence at each holiday, with no Cholesky test: the pair of a stepped asset and a held asset
+is scaled by the root of the decay, and it takes the product of the new deviation with the earlier
+deviations of the held asset. Its weight holds, as in the state with no lags.

@@ -30,6 +30,7 @@ THE MEASURE. Every case below agreed on the `NaN` pattern.
 | `RegimeAdjustedExpWeightedVariance` | Parity, with and without the holiday | 8.9e-16 |
 | `RegimeAdjustedExpWeightedCovariance` on "Full" | Parity, report, multiplier and series | 3.3e-16 by cell |
 | the same on a late listing | Better, amendment of 2026-09-29 to ADR 0181 | the raw state is the oracle's to 1.9e-16; the separate path's report is the oracle's; the multiplier moves by up to 1.9% |
+| both regime estimators with HAC lags | Parity on "Full": the regime statistic reads the state with no lags, and each lagged product is damped (#2928, #2929); the outputs were stored again after the oracle took the same rules | within 1e-14 by cell |
 | both regime estimators in small units | Defect found and fixed: the floor | parity at the new default floor |
 | the clamp of a warm-up multiplier | Defect found and fixed | parity |
 | the first moment of the diagonal target on the raw statistic | Defect found and fixed: the constant `√n` became the expected root of a χ²(n) variate, which is exact at independent returns | 4.2e-16 by cell on "Full" |
@@ -94,10 +95,7 @@ const P1383_RV = ["RVDefault" => () -> p1383_rv(; hl = 40, min_obs = 40),
                   "RVLog" => () -> p1383_rv(; regime_method = P1383.LogRegimeAdjusted()),
                   "RVRms" =>
                       () -> p1383_rv(; regime_method = P1383.RootMeanSquaredAdjusted()),
-                  # The oracle floors each HAC square at zero, which makes the variance 16 % too
-                  # large on returns with no autocorrelation; `hac_floor = PerTermHacFloor()` keeps its rule
-                  # (#1433).
-                  "RVHac2" => () -> p1383_rv(; hac_lags = 2, hac_floor = PerTermHacFloor()),
+                  "RVHac2" => () -> p1383_rv(; hac_lags = 2),
                   "RVRegimeHL3" => () -> p1383_rv(; rhl = 3, rmin = 4),
                   "RVNoClip" => () -> p1383_rv(; regime_lohi_mult = nothing),
                   "RVClipAboveOne" => () -> p1383_rv(; regime_lohi_mult = (1.1, 2.0)),
@@ -148,7 +146,7 @@ const P1383_RC_SERIES = ["RCDefault", "RCDiagonalLog", "RCMahalanobisFirstFull",
 const P1383_SMALL_MULT = [0.7562660923140582, 0.8580233539546605, 0.8211425463273536,
                           0.8970151341030335, 0.7728297271335702, 0.7, 0.8437780453120634,
                           1.1643502876725171, 1.1697258124619465, 1.1611765971360257,
-                          0.7593340649003162, 0.9212423935074233, 0.7208906150115325,
+                          0.7593340649003162, 0.7728297271335702, 0.7208906150115325,
                           0.7728297271335702, 1.1, 0.7867814999193841, 0.7]
 
 # The "Uncentred" cases are the oracle's estimated location, which starts at zero and is not
@@ -296,10 +294,14 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
             else
                 st = partial_fit!(make(N), X; active_mask = am, estimation_mask = em).cache
                 f = findall(isfinite, LinearAlgebra.diag(O))
-                w = sqrt.(LinearAlgebra.diag(st.weight))
-                @test parity_compare(st.covariance[f, f],
-                                     (O ./ Om[1, k]^2 .* (w * transpose(w)))[f, f];
-                                     rtol = 1e-14, name = "Small $name raw").ok
+                # The report reads the state of the lagged products where the case has lags.
+                S, W = P1383.reported_pairs(st.hac, st.covariance, st.weight)
+                w = sqrt.(LinearAlgebra.diag(W))
+                # A sum of lagged products cancels in a small cell, so its round-off is measured
+                # against the largest entry (2.3e-15).
+                @test parity_compare(S[f, f], (O ./ Om[1, k]^2 .* (w * transpose(w)))[f, f];
+                                     rtol = 1e-14, name = "Small $name raw",
+                                     scale = isnothing(st.hac) ? :cell : :array).ok
             end
             @test isapprox(m, P1383_SMALL_MULT[k]; rtol = 1e-12)
         end

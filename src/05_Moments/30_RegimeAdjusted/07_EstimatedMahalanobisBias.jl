@@ -1,90 +1,17 @@
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Computes ``\\ln \\det(I + \\sigma M_{K})`` of an estimate of `K` terms under
-[`EstimatedCentring`](@ref), its derivative in ``\\sigma``, and the tilted variance of the location,
-at one point ``\\sigma``.
-
-The chain of [`estimated_bias_count!`](@ref) for the point ``\\sigma`` after `K` terms reads the
-points ``\\sigma \\lambda^{K - j}`` at the count ``j``. This function runs that chain alone, at the
-complex point ``\\sigma (1 + i \\varepsilon)``, so each derivative is exact to the round-off. A count
-whose point is below the seed ``\\ln s_{0} = \\ln \\epsilon + \\ln(1 - \\lambda)`` reads the state at
-``s = 0``, as the lattice does.
-
-# Arguments
-
-  - `decay::Number`: Decay of the weights.
-  - `K::Integer`: Count of the terms of the estimate.
-  - `sigma::Number`: The point ``\\sigma``.
-  - `k::VecNum`: Weight of each lag, from [`hac_lag_weights`](@ref).
-
-# Returns
-
-  - `(alive, rho, g, vg, dvg)::Tuple`: Whether the determinant is positive along the chain, the
-    derivative ``\\rho_{0} = \\mathrm{d} g / \\mathrm{d} \\sigma``, ``g``, the tilted variance
-    ``P_{11}`` of the location, and its derivative in ``\\ln \\sigma``.
-
-# Related
-
-  - [`estimated_bias_count!`](@ref)
-  - [`hac_log_det_peak`](@ref)
-  - [`estimated_mahalanobis_columns!`](@ref)
-"""
-function estimated_log_det_chain(decay::Number, K::Integer, sigma::Number, k::VecNum)
-    T = typeof(log(decay))
-    d = length(k) + 1
-    ep = eps(T)^2
-    x0 = log(eps(T)) + log1p(-decay)
-    P0 = zeros(T, d, d)
-    P0[1, 1] = one(T)
-    P = zeros(Complex{T}, d, d)
-    Pt = similar(P)
-    P0t = similar(P0)
-    pb = zeros(Complex{T}, d)
-    pb0 = zeros(T, d)
-    started = false
-    lz, sz, dz = zero(T), one(T), zero(T)
-    for j in 1:K
-        F = estimated_term_factor(decay, j, k)
-        c = (one(decay) - decay) / (one(decay) - decay^(j + 1))
-        sj = sigma * decay^(K - j)
-        if !started && log(sj) >= x0
-            lz = dz = decay * sj * (one(decay) - decay^(j - 1)) / (one(decay) - decay)
-            P .= P0
-            started = true
-        end
-        if started
-            Pt .= P
-            l, sg, dl = lattice_det_step(estimated_bias_point!(P, Pt, pb,
-                                                               sj * (1 + im * ep), k, F, c),
-                                         ep)
-            lz, sz, dz = lz + l, sz * sg, dz + dl
-        end
-        P0t .= P0
-        estimated_bias_point!(P0, P0t, pb0, zero(T), k, F, c)
-    end
-    if !started
-        k1 = (one(decay) - decay^K) / (one(decay) - decay)
-        return true, k1, sigma * k1, P0[1, 1], zero(T)
-    end
-    return sz > 0, dz / sigma, lz, real(P[1, 1]), imag(P[1, 1]) / ep
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
 Fills the columns of the Mahalanobis level recursion at one count from the lattice of
 [`estimated_bias_lattice`](@ref), on the lattice `xf` of [`mahalanobis_bias_grid`](@ref) that
 shares its points.
 
 The columns are ``g = \\ln \\det(I + \\sigma M_{K})`` and ``\\rho_{0} = g'``, which the law reads, and
 ``\\sigma V_{g}(\\sigma)`` and its derivative, which the dependence of the deviation reads: with
-``V_{g} = g^{\\top} (I + \\sigma M_{K})^{-1} g = P_{11}``, the location moves ``g`` by
+``V_{g} = g^{\\top} (I + \\sigma M_{K})^{-1} g = P``, the location moves ``g`` by
 ``t\\, \\sigma V_{g}`` to the first order where ``M_{K}`` takes ``t\\, g g^{\\top}``.
 
   - Below the seed: ``g = \\sigma \\kappa_{1}``, ``\\rho_{0} = \\kappa_{1}``, and ``V_{g}`` at ``s = 0``.
-  - From the first point whose determinant is not positive: ``g = \\infty`` and zero elsewhere, as
-    [`hac_log_det_path!`](@ref) marks such a point.
-  - Above the top of the lattice: the continuation of [`mahalanobis_cut!`](@ref),
+  - Above the top of the lattice: the continuation at the slope of the top,
     ``g = g_{t} + N_{t} \\ln(\\sigma / \\sigma_{t})`` with ``N_{t} = \\sigma_{t} \\rho_{0}(\\sigma_{t})``, and
     ``\\sigma V_{g}`` held. There ``e^{-g / 2} < \\epsilon^{3}``.
 
@@ -110,32 +37,23 @@ function estimated_mahalanobis_columns!(cols::NamedTuple, lat::EstimatedBiasLatt
                                         xf::AbstractRange, j0::Integer, decay::Number,
                                         K::Integer)
     (; g, r, vt, rt) = cols
-    (; s, P, P0, lZ, sZ, dZ, ep, top) = lat
+    (; s, P, P0, lZ, dZ, ep, top) = lat
     k1 = (one(decay) - decay^K) / (one(decay) - decay)
-    v0 = real(P0[1, 1])
+    v0 = real(P0[])
     for j in 1:j0
         sig = exp(xf[j])
         g[j], r[j], vt[j], rt[j] = sig * k1, k1, sig * v0, v0
     end
-    dead = false
-    it = j0
-    for i in 1:min(top[], length(xf) - j0)
-        dead |= !(sZ[i] > 0)
-        p = P[1, 1, i]
-        g[j0 + i], r[j0 + i], vt[j0 + i], rt[j0 + i] = if dead
-            (convert(eltype(g), Inf), zero(eltype(r)), zero(eltype(vt)), zero(eltype(rt)))
-        else
-            (lZ[i], dZ[i] / s[i], s[i] * real(p), real(p) + imag(p) / ep)
-        end
-        it = j0 + i
+    it = j0 + min(top[], length(xf) - j0)
+    for i in 1:(it - j0)
+        p = P[i]
+        g[j0 + i], r[j0 + i], vt[j0 + i], rt[j0 + i] = (lZ[i], dZ[i] / s[i], s[i] * real(p),
+                                                        real(p) + imag(p) / ep)
     end
     nt = exp(xf[it]) * r[it]
     for j in (it + 1):length(xf)
-        g[j], r[j], vt[j], rt[j] = if dead
-            (convert(eltype(g), Inf), zero(eltype(r)), zero(eltype(vt)), zero(eltype(rt)))
-        else
-            (g[it] + nt * (xf[j] - xf[it]), nt / exp(xf[j]), vt[it], zero(eltype(rt)))
-        end
+        g[j], r[j], vt[j], rt[j] = (g[it] + nt * (xf[j] - xf[it]), nt / exp(xf[j]), vt[it],
+                                    zero(eltype(rt)))
     end
     return cols
 end
@@ -150,16 +68,13 @@ Each level ``k`` of the recursion gives the Laplace transform ``L_{k}`` of the S
 of the ``S_{k}``, so ``\\mathbb{E}[\\ln \\det W] = \\sum_{k} \\mathbb{E}[\\ln S_{k}]``, and each term is
 ``\\int_{0}^{\\infty} (e^{-s} - L_{k}(s))\\, s^{-1}\\, \\mathrm{d}s`` up to a constant. The function returns
 ``J = \\sum_{k = 0}^{n - 1} \\int L_{k}(s)\\, s^{-1}\\, \\mathrm{d}s`` on the output grid, so a change of
-the columns moves ``\\mathbb{E}[\\ln \\det W]`` by minus the change of ``J``. With a cut, each level
-reads the transform of [`mahalanobis_transform`](@ref) at the cut.
+the columns moves ``\\mathbb{E}[\\ln \\det W]`` by minus the change of ``J``.
 
 # Arguments
 
   - `grid::MahalanobisBiasGrid`: Grids of [`mahalanobis_bias_grid`](@ref).
-  - `gh::VecNum`: ``g`` on the lattice (mutated by [`mahalanobis_cut!`](@ref)).
-  - `rh::VecNum`: ``\\rho_{0}`` on the lattice (mutated by [`mahalanobis_cut!`](@ref)).
-  - `peak::Option{<:Tuple{Number, Number}}`: The peak of [`hac_log_det_peak`](@ref), or
-    `nothing`.
+  - `gh::VecNum`: ``g`` on the lattice.
+  - `rh::VecNum`: ``\\rho_{0}`` on the lattice.
   - `shift::Tuple{Integer, Number}`: The shift ``m`` of the lattice and the normalisation
     ``\\tilde{c}``.
   - `n::Integer`: Count of assets that contribute to the statistic.
@@ -167,7 +82,8 @@ reads the transform of [`mahalanobis_transform`](@ref) at the cut.
 
 # Returns
 
-  - `(so, L, J)::Tuple`: The output grid and the transform of the last level, and ``J``.
+  - `L::VecNum`: The transform of the last level on the output grid.
+  - `J::Number`: The sum ``J``.
 
 # Related
 
@@ -176,23 +92,21 @@ reads the transform of [`mahalanobis_transform`](@ref) at the cut.
   - [`mahalanobis_transform`](@ref)
 """
 function mahalanobis_level_sum!(grid::MahalanobisBiasGrid, gh::VecNum, rh::VecNum,
-                                peak::Option{<:Tuple}, shift::Tuple, n::Integer,
-                                bufs::NamedTuple)
+                                shift::Tuple, n::Integer, bufs::NamedTuple)
     (; dg, dr, v, e, lv) = bufs
     m = shift[1]
-    cut = mahalanobis_cut!(gh, rh, grid.xf, shift[2], peak)
     mahalanobis_pair_differences!(dg, dr, grid, gh, rh, shift)
     fill!(v, zero(eltype(v)))
     mahalanobis_q_integral!(e, v, grid)
-    so, L = mahalanobis_transform(grid, cut, gh, e, m)
+    L = mahalanobis_transform(grid, gh, e, m)
     J = grid.ho * sum(L)
     for _ in 1:(n - 1)
         mahalanobis_level_step!(v, e, lv, dg, dr, grid)
         mahalanobis_q_integral!(e, v, grid)
-        so, L = mahalanobis_transform(grid, cut, gh, e, m)
+        L = mahalanobis_transform(grid, gh, e, m)
         J += grid.ho * sum(L)
     end
-    return so, L, J
+    return L, J
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -203,21 +117,16 @@ it, the dependence of the deviation on the estimate.
 
 The terms share their location, so the estimate of a pair with one shared history is
 ``W = Z^{\\top} M_{K} Z`` with the dense ``M_{K}`` of [`regime_bias_table`](@ref), and the recursion
-starts from ``g = \\ln \\det(I + \\sigma M_{K})`` in place of the banded form. The lattice of
+starts from ``g = \\ln \\det(I + \\sigma M_{K})`` in place of the pre-centred form. The lattice of
 [`estimated_bias_lattice`](@ref) gives ``g`` and its derivative on the points of the grid, at the
-step ``|\\ln \\lambda| / m`` in place of ``1/8``, and the peak of a HAC estimate takes the exact
-slope of [`estimated_log_det_chain`](@ref). The deviation ``u = z - Z^{\\top} g`` reads the same
+step ``|\\ln \\lambda| / m`` in place of ``1/8``. The deviation ``u = z - Z^{\\top} g`` reads the same
 returns as ``W``, and [`estimated_mahalanobis_dependence`](@ref) gives the part of each method that
 this dependence moves.
 
 The columns agree with the eigenvalues of a dense ``M_{K}`` to ``10^{-11}``. Against a Monte Carlo
-of a million draws of the statistic at half-lives of 5, 10 and 40, no lag to four lags and two to
-12 assets, the three factors of [`ExactDebias`](@ref) are within 0.3 % at the steady state, and
-without HAC at the first scored count. Near the gate under HAC they read 0.3 % to 1.7 % low, and
-4.6 % low for the root mean square at five assets and a half-life of 10, the error of the level
-recursion. The factors of the law alone,
-[`LawDebias`](@ref), are 0.2 % to 1.4 % high. The pre-centred factors are 1.3 % to 3.1 % high
-under HAC, and 7.5 % at the first scored count of a half-life of 40.
+of a million draws of the statistic at half-lives of 5, 10 and 40 and two to 12 assets, the three
+factors of [`ExactDebias`](@ref) are within 0.3 % at the steady state and at the first scored
+count. The factors of the law alone, [`LawDebias`](@ref), are 0.2 % to 1.4 % high.
 
 # Algorithm
 
@@ -233,7 +142,6 @@ under HAC, and 7.5 % at the first scored count of a half-life of 40.
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations, each above `n + 1`.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
-  - `hac_lags::Option{<:Integer}`: Count of HAC lags, or `nothing`.
   - `debias::Option{<:AbstractRegimeDebias}`: The debias rule, read by [`reads_dependence`](@ref).
 
 # Returns
@@ -249,12 +157,11 @@ under HAC, and 7.5 % at the first scored count of a half-life of 40.
 """
 function estimated_mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
                                           Ks::AbstractVector{<:Integer}, n::Integer,
-                                          hac_lags::Option{<:Integer},
                                           debias::Option{<:AbstractRegimeDebias})
     T = typeof(log(decay))
     x0 = log(eps(T)) + log1p(-decay)
     # The output grid reaches 50 at a normalisation of one, so `xf` does too, with one stencil.
-    lat = estimated_bias_lattice(decay, hac_lags, x0, 51 * one(T), Complex{T})
+    lat = estimated_bias_lattice(decay, x0, 51 * one(T), Complex{T})
     hf = lat.h
     # `xf` starts at the seed when the seed is below its usual start, as it is for a type whose
     # epsilon is below e^-61, such as a BigFloat. Otherwise `j0` is negative.
@@ -266,7 +173,7 @@ function estimated_mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::N
     bufs = (; dg = Matrix{T}(undef, NN, length(grid.su)),
             dr = Matrix{T}(undef, NN, length(grid.su)), v = zeros(T, 8 + grid.NG),
             e = zeros(T, 10 + grid.NG), lv = (zeros(T, NN), zeros(T, NN), zeros(T, NN)))
-    ctx = (; grid, cols, bufs, j0, n, k = lat.k, debias)
+    ctx = (; grid, cols, bufs, n, debias)
     out = zeros(T, length(Ks))
     K = 0
     for i in sortperm(Ks)
@@ -289,18 +196,16 @@ columns of [`estimated_mahalanobis_columns!`](@ref).
 # Algorithm
 
  1. Round the normalisation ``c`` to the lattice, ``\\tilde{c} = e^{m h_{f}}``.
- 2. Find the peak with [`hac_log_det_peak`](@ref) on the slope of
-    [`estimated_log_det_chain`](@ref), and take the value of ``g`` there from the chain too.
- 3. Run [`mahalanobis_level_sum!`](@ref), read the factor of the law with
+ 2. Run [`mahalanobis_level_sum!`](@ref), read the factor of the law with
     [`regime_bias_factor`](@ref), and scale it by ``\\tilde{c} / c``.
- 4. Where [`reads_dependence`](@ref) holds for the debias rule, replace it with the factor of
+ 3. Where [`reads_dependence`](@ref) holds for the debias rule, replace it with the factor of
     [`estimated_mahalanobis_dependence`](@ref).
 
 # Arguments
 
   - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
-  - `ctx::NamedTuple`: The grid, the columns, the buffers of the recursion, `j0`, the count of
-    assets `n`, the weight `k` of each lag, and the debias rule.
+  - `ctx::NamedTuple`: The grid, the columns, the buffers of the recursion, the count of assets
+    `n`, and the debias rule.
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Count of the terms of the estimate.
 
@@ -315,25 +220,17 @@ columns of [`estimated_mahalanobis_columns!`](@ref).
 """
 function estimated_mahalanobis_factor(method::RegimeAdjustedMethod, ctx::NamedTuple,
                                       decay::Number, K::Integer)
-    (; grid, cols, bufs, n, k) = ctx
+    (; grid, cols, bufs, n) = ctx
     hf = step(grid.xf)
     c = (one(decay) - decay) / (one(decay) - decay^K)
     m = round(Int, log(c) / hf)
     shift = (m, exp(m * hf))
-    chain = sigma -> estimated_log_det_chain(decay, K, sigma, k)
-    peak = hac_log_det_peak(cols.g, cols.r, grid.xf, function (sigma)
-                                ch = chain(sigma)
-                                return ch[1] ? ch[2] : -one(sigma)
-                            end)
-    peak = isnothing(peak) ? nothing : (peak[1], chain(peak[1])...)
-    law = mahalanobis_level_sum!(grid, copy(cols.g), copy(cols.r),
-                                 isnothing(peak) ? nothing : (peak[1], peak[4]), shift, n,
-                                 bufs)
-    b = regime_bias_factor(method, law[1], law[2], one(c), grid.ho) * shift[2] / c
+    law = mahalanobis_level_sum!(grid, cols.g, cols.r, shift, n, bufs)
+    b = regime_bias_factor(method, grid.so, law[1], one(c), grid.ho) * shift[2] / c
     if !reads_dependence(ctx.debias)
         return b
     end
-    return estimated_mahalanobis_dependence(method, b, ctx, law, peak, shift, decay, K)
+    return estimated_mahalanobis_dependence(method, b, ctx, law, shift, decay, K)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -362,34 +259,31 @@ V(\\sigma) = 1 + \\frac{\\sigma V_{g}(\\sigma)}{\\sigma}\\,.
 # Arguments
 
   - `ctx::NamedTuple`: The context of [`estimated_mahalanobis_factor`](@ref).
-  - `peak::Option{<:Tuple}`: The peak and the values of [`estimated_log_det_chain`](@ref) there,
-    or `nothing`. The cut stays at the peak of ``g``.
   - `shift::Tuple{Integer, Number}`: The shift ``m`` of the lattice and ``\\tilde{c}``.
   - `f::Number`: ``f = 1 + g^{\\top} g``, [`centring_factor`](@ref) of the deviation.
 
 # Returns
 
-  - `(so, L, J)::Tuple`: The run of [`mahalanobis_level_sum!`](@ref) over ``n`` levels.
+  - `(L, J)::Tuple`: The run of [`mahalanobis_level_sum!`](@ref) over ``n`` levels.
 
 # Related
 
   - [`estimated_mahalanobis_dependence`](@ref)
   - [`mahalanobis_level_sum!`](@ref)
 """
-function estimated_perp_run(ctx::NamedTuple, peak::Option{<:Tuple}, shift::Tuple, f::Number)
+function estimated_perp_run(ctx::NamedTuple, shift::Tuple, f::Number)
     (; grid, cols, bufs, n) = ctx
     sig = exp.(grid.xf)
     V = one(f) .+ cols.vt ./ sig
     gp = cols.g .+ log.(V ./ f)
     rp = cols.r .+ (cols.rt ./ sig .- cols.vt ./ sig .^ 2) ./ V
-    pk = isnothing(peak) ? nothing : (peak[1], peak[4] + log((1 + peak[5]) / f))
-    return mahalanobis_level_sum!(grid, gp, rp, pk, shift, n, bufs)
+    return mahalanobis_level_sum!(grid, gp, rp, shift, n, bufs)
 end
 """
-    estimated_mahalanobis_dependence(::RegimeAdjustedMethod, b::Number, ctx, law, peak, shift, decay, K)
-    estimated_mahalanobis_dependence(::RootMeanSquaredAdjusted, b::Number, ctx, law, peak, shift, decay, K)
-    estimated_mahalanobis_dependence(::FirstMomentRegimeAdjusted, b::Number, ctx, law, peak, shift, decay, K)
-    estimated_mahalanobis_dependence(::LogRegimeAdjusted, b::Number, ctx, law, peak, shift, decay, K)
+    estimated_mahalanobis_dependence(::RegimeAdjustedMethod, b::Number, ctx, law, shift, decay, K)
+    estimated_mahalanobis_dependence(::RootMeanSquaredAdjusted, b::Number, ctx, law, shift, decay, K)
+    estimated_mahalanobis_dependence(::FirstMomentRegimeAdjusted, b::Number, ctx, law, shift, decay, K)
+    estimated_mahalanobis_dependence(::LogRegimeAdjusted, b::Number, ctx, law, shift, decay, K)
 
 Computes the Mahalanobis factor of a method with the dependence of the deviation on the estimate,
 from the factor of the law.
@@ -401,7 +295,7 @@ complement of that direction, and ``\\|u\\|^{2} / f`` is a ``\\chi^{2}_{n}``.
   - The root mean square reads ``\\mathbb{E}[u^{\\top} W^{-1} u] = \\mathbb{E}[\\operatorname{tr} W^{-1}] + \\mathbb{E}[y^{\\top} W^{-1} y]``,
     ``y = Z^{\\top} g``, and the second term is the derivative in ``t`` of
     ``\\mathbb{E}[\\ln \\det Z^{\\top}(M_{K} + t\\, g g^{\\top}) Z]``: the columns move by ``t\\, \\sigma V_{g}``,
-    and a complex step of ``J`` in ``t`` gives it, at a fixed cut. A finite step does not: ``t\\, \\sigma V_{g}``
+    and a complex step of ``J`` in ``t`` gives it. A finite step does not: ``t\\, \\sigma V_{g}``
     grows with ``\\sigma`` past the range where the moved columns hold, so the step is
     ``\\sqrt{\\epsilon}`` over the largest ``\\sigma V_{g}``, and the derivative has no cancellation.
   - The log reads ``\\mathbb{E}[\\ln d^{2}]``, and
@@ -434,10 +328,8 @@ sums run over the output grid of the last level.
   - `method::RegimeAdjustedMethod`: Regime adjustment method.
   - `b::Number`: The factor of the law.
   - `ctx::NamedTuple`: The context of [`estimated_mahalanobis_factor`](@ref).
-  - `law::Tuple`: The run of [`mahalanobis_level_sum!`](@ref) of the law: the output grid, the
-    transform of the last level and ``J``.
-  - `peak::Option{<:Tuple}`: The peak and the values of [`estimated_log_det_chain`](@ref) there,
-    or `nothing`.
+  - `law::Tuple`: The run of [`mahalanobis_level_sum!`](@ref) of the law: the transform of the
+    last level and ``J``.
   - `shift::Tuple{Integer, Number}`: The shift ``m`` of the lattice and ``\\tilde{c}``.
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Count of the terms of the estimate.
@@ -453,47 +345,45 @@ sums run over the output grid of the last level.
   - [`mahalanobis_level_sum!`](@ref)
 """
 function estimated_mahalanobis_dependence(::RegimeAdjustedMethod, b::Number, ::NamedTuple,
-                                          ::Tuple, ::Any, ::Tuple, ::Number, ::Integer)
+                                          ::Tuple, ::Tuple, ::Number, ::Integer)
     return b
 end
 function estimated_mahalanobis_dependence(::RootMeanSquaredAdjusted, b::Number,
-                                          ctx::NamedTuple, ::Tuple, peak::Option{<:Tuple},
-                                          shift::Tuple, decay::Number, K::Integer)
+                                          ctx::NamedTuple, ::Tuple, shift::Tuple,
+                                          decay::Number, K::Integer)
     (; grid, cols, bufs, n) = ctx
     T = typeof(b)
     # `vt` reaches 1e21 at the top of the lattice of a small block, so the step is scaled to it.
-    sc = maximum(x -> isfinite(x) ? abs(x) : zero(x), cols.vt; init = one(T))
-    sc = max(sc, maximum(x -> isfinite(x) ? abs(x) : zero(x), cols.rt; init = one(T)))
+    sc = max(maximum(abs, cols.vt; init = one(T)), maximum(abs, cols.rt; init = one(T)))
     ep = sqrt(eps(T)) / sc
     C = Complex{T}
     cbufs = (; dg = zeros(C, size(bufs.dg)), dr = zeros(C, size(bufs.dr)),
              v = zeros(C, length(bufs.v)), e = zeros(C, length(bufs.e)),
              lv = map(x -> zeros(C, length(x)), bufs.lv))
-    pk = isnothing(peak) ? nothing : (peak[1], complex(peak[4], ep * peak[1] * peak[5]))
     J = mahalanobis_level_sum!(grid, complex.(cols.g, ep .* cols.vt),
-                               complex.(cols.r, ep .* cols.rt), pk, shift, n, cbufs)[3]
+                               complex.(cols.r, ep .* cols.rt), shift, n, cbufs)[2]
     c = (one(decay) - decay) / (one(decay) - decay^K)
     return (b - imag(J) / ep / (n * c)) / centring_factor(EstimatedCentring(), decay, K + 1)
 end
 function estimated_mahalanobis_dependence(::LogRegimeAdjusted, ::Number, ctx::NamedTuple,
-                                          law::Tuple, peak::Option{<:Tuple}, shift::Tuple,
-                                          decay::Number, K::Integer)
-    so, _, J = law
-    _, Lp, Jp = estimated_perp_run(ctx, peak, shift,
-                                   centring_factor(EstimatedCentring(), decay, K + 1))
+                                          law::Tuple, shift::Tuple, decay::Number,
+                                          K::Integer)
+    J = law[2]
+    Lp, Jp = estimated_perp_run(ctx, shift,
+                                centring_factor(EstimatedCentring(), decay, K + 1))
     ho = ctx.grid.ho
     # W⊥ has n - 1 directions: drop the last level of the run.
     Jp -= ho * sum(Lp)
     c = (one(decay) - decay) / (one(decay) - decay^K)
-    return shift[2] / c * exp(J - Jp - ho * sum(s -> exp(-s / 2), so))
+    return shift[2] / c * exp(J - Jp - ho * sum(s -> exp(-s / 2), ctx.grid.so))
 end
 function estimated_mahalanobis_dependence(::FirstMomentRegimeAdjusted, ::Number,
-                                          ctx::NamedTuple, law::Tuple,
-                                          peak::Option{<:Tuple}, shift::Tuple,
+                                          ctx::NamedTuple, law::Tuple, shift::Tuple,
                                           decay::Number, K::Integer)
-    so, L, _ = law
-    _, Lp, _ = estimated_perp_run(ctx, peak, shift,
-                                  centring_factor(EstimatedCentring(), decay, K + 1))
+    so = ctx.grid.so
+    L = law[1]
+    Lp, _ = estimated_perp_run(ctx, shift,
+                               centring_factor(EstimatedCentring(), decay, K + 1))
     n = ctx.n
     acc = zero(eltype(L))
     for a in eachindex(so, L, Lp)
@@ -505,8 +395,7 @@ function estimated_mahalanobis_dependence(::FirstMomentRegimeAdjusted, ::Number,
     return shift[2] / c * (ctx.grid.ho * acc)^2 / (2 * pi)
 end
 """
-    mahalanobis_level_bias(method, decay::Number, Ks, n::Integer, hac_lags,
-                           centring::AbstractCentring, debias)
+    mahalanobis_level_bias(method, decay::Number, Ks, n::Integer, centring::AbstractCentring, debias)
 
 Computes the Mahalanobis bias factor at each count of `Ks` on the law of `centring`.
 
@@ -525,8 +414,6 @@ this verb with `centring` bound to its own type. Without that method this method
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations, each above `n + 1`.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
   - `centring::AbstractCentring`: The centring of the estimator.
   - `debias::Option{<:AbstractRegimeDebias}`: The debias rule, [`ExactDebias`](@ref) by default.
 
@@ -541,18 +428,17 @@ this verb with `centring` bound to its own type. Without that method this method
   - [`regime_bias_table`](@ref)
 """
 function mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
-                                Ks::AbstractVector{<:Integer}, n::Integer, hac_lags,
+                                Ks::AbstractVector{<:Integer}, n::Integer,
                                 centring::AbstractCentring,
                                 debias::Option{<:AbstractRegimeDebias} = ExactDebias())
     law = centring_law(centring)
     if law === centring
-        throw(MethodError(mahalanobis_level_bias,
-                          (method, decay, Ks, n, hac_lags, centring, debias)))
+        throw(MethodError(mahalanobis_level_bias, (method, decay, Ks, n, centring, debias)))
     end
-    return mahalanobis_level_bias(method, decay, Ks, n, hac_lags, law, debias)
+    return mahalanobis_level_bias(method, decay, Ks, n, law, debias)
 end
 """
-    mahalanobis_level_bias(method, decay::Number, Ks, n::Integer, hac_lags, ::EstimatedCentring, debias)
+    mahalanobis_level_bias(method, decay::Number, Ks, n::Integer, ::EstimatedCentring, debias)
 
 Computes the Mahalanobis bias factor at each count of `Ks` on the law of an estimate whose
 deviations are taken from an estimated location.
@@ -570,7 +456,6 @@ so a count takes the pre-centred factor times the ratio of the two at ``K_{h}``,
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations, each above `n + 1`.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
-  - `hac_lags::Option{<:Integer}`: Count of HAC lags, or `nothing`.
   - `::EstimatedCentring`: The centring of the estimator.
   - `debias::Option{<:AbstractRegimeDebias}`: The debias rule, [`ExactDebias`](@ref) by default.
 
@@ -586,7 +471,7 @@ so a count takes the pre-centred factor times the ratio of the two at ``K_{h}``,
 """
 function mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
                                 Ks::AbstractVector{<:Integer}, n::Integer,
-                                hac_lags::Option{<:Integer}, ::EstimatedCentring,
+                                ::EstimatedCentring,
                                 debias::Option{<:AbstractRegimeDebias} = ExactDebias())
     Kh = ceil(Int, log(sqrt(eps(typeof(log(decay))))) / log(decay))
     lo = findall(<=(Kh), Ks)
@@ -594,10 +479,10 @@ function mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
     out = similar(Ks, typeof(log(decay)))
     fe = estimated_mahalanobis_level_bias(method, decay,
                                           vcat(Ks[lo], isempty(hi) ? Int[] : [Kh]), n,
-                                          hac_lags, debias)
+                                          debias)
     out[lo] .= view(fe, eachindex(lo))
     if !isempty(hi)
-        fp = mahalanobis_level_bias(method, decay, vcat(Ks[hi], Kh), n, hac_lags)
+        fp = mahalanobis_level_bias(method, decay, vcat(Ks[hi], Kh), n)
         out[hi] .= view(fp, eachindex(hi)) .* (fe[end] / fp[end])
     end
     return out

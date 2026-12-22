@@ -143,12 +143,11 @@ Where:
   - ``u``: Returns of the ``n`` contributing assets at the observation.
   - ``\\hat{C}``: Bias-corrected covariance block of those assets, from the observations before it.
   - ``K``: Smallest count of observations among the contributing assets. The target skips the
-    update while ``K \\le n + 3``. With a HAC adjustment, it skips the update while the effective
-    count of the banded weight matrix is ``n + 1`` or less.
+    update while ``K \\le n + 3``.
   - ``\\lambda``: `cor_decay` where the separate correlation path runs, else `decay`.
   - ``S``: Schur complement of one direction in ``W = \\sum_{j} w_{j} z_{j} z_{j}^{\\top}``,
     ``z_{j} \\sim N(0, I_{n})``. ``R`` is independent of the ``\\chi^{2}_{n}`` factor.
-  - ``\\beta``: Bias factor of the regime method without a HAC adjustment, from
+  - ``\\beta``: Bias factor of the regime method, from
     [`mahalanobis_regime_bias!`](@ref), times the variance factor of
     [`variance_noise_bias!`](@ref) on the separate correlation path:
     ``\\mathbb{E}[R]`` for `RootMeanSquaredAdjusted`, ``\\mathbb{E}[\\sqrt{R}]^{2}`` for
@@ -166,19 +165,10 @@ The factor assumes one shared history of returns, and the weights of the recursi
 Normal returns at 12 assets and a half-life of 10, the squared multiplier of each of the three
 methods is then 1.000 within 0.002.
 
-A HAC estimate reads the same recursion on the spectrum of its banded weight matrix, and it
-skips a block with too few effective observations. At two lags, 12 assets and a half-life of 10,
-the three methods read 1.0035, 1.0031 and 1.0023 within 0.004 over 8 seeds. With the fixed point
-of the mean they read 0.984, 0.952 and 0.920.
-
 On the separate correlation path the factor reads `cor_decay`. [`variance_noise_bias!`](@ref)
 adds the noise of the variance at `decay`, to the mean and to the spread of each method. At a
 correlation half-life of 20, the three methods read 0.998, 0.997 and 0.996 over 8 seeds, and
-1.032, 1.030 and 1.027 at `cor_decay` alone. At two HAC lags, each correlation row divides by the
-volatility before its update, and the tables at `cor_decay` read the kernel of
-[`hac_row_kernel`](@ref). The three methods then read 1.001, 1.001 and 1.000 over 8 seeds.
-`RootMeanSquaredAdjusted` reads 1.090 at `cor_decay` alone, and 1.026 with the rule after the
-update.
+1.032, 1.030 and 1.027 at `cor_decay` alone.
 
 A block of assets with different histories need not be positive definite, and `indefinite`
 states what the target does with one. The default passes it to the ridges, as the target did
@@ -361,12 +351,9 @@ direction by the bias that the regime method reads. The factor is exact for fixe
 inverse-volatility direction of `w = nothing` is built from the same estimate, so a smaller bias
 remains, which that function states.
 
-A direction reads the block as a covariance. A HAC block in the warm-up, and a block of assets
-with different histories, need not be positive definite. A direction with a small positive
-variance on such a block scores a large statistic. At 8 assets, a half-life of 10 and two lags,
-one row of a block with the smallest eigenvalue ``-0.31`` had ``r^{2} = 0.51`` against a
-direction variance of 0.0057, and it scored 51. The `indefinite` field names
-what the statistic does with such a block.
+A direction reads the block as a covariance. A block of assets with different histories need not
+be positive definite. A direction with a small positive variance on such a block scores a large
+statistic. The `indefinite` field names what the statistic does with such a block.
 
 # Mathematical definition
 
@@ -474,8 +461,16 @@ The regime adjustment is the Volatility Regime Adjustment of factor risk of
 not change a correlation. The log and the first-moment methods, and the Mahalanobis and the
 portfolio targets, are the Short-Term Volatility Updating of [paleologo2025](@cite). The separate
 correlation path is the exponential smoother of
-[engle2002](@cite). The HAC adjustment is the estimator of [neweywest1987](@cite), applied to each
-term of the recursion.
+[engle2002](@cite). The HAC adjustment is the estimator of [neweywest1987](@cite), with
+exponential weights on the products.
+
+Where `hac_lags` is set, the estimator runs a second recursion beside the first, the
+[`HacState`](@ref), which adds the lagged products of the deviations. The report reads that state,
+and the regime statistic of every target reads the state with no lags. The multiplier is thus the
+same with and without lags: a regime is a change of the one-period volatility, and a score of a
+one-period return against a multi-period covariance reads the autocorrelation as a regime. The
+lagged products are damped, so the state with lags is positive semidefinite where the assets share
+one history.
 
 The estimator reads the masks of the data. A prior fitted with it keeps a young asset
 investable, and [`scenario_fill`](@ref) puts a zero return in the rows where the asset had none.
@@ -498,7 +493,7 @@ statistic.
 
 With `centring = EstimatedCentring()`, the default, each deviation is taken from the normalised
 location of the returns of its asset before it. Each product is divided by its exact factor,
-[`centring_pair_factor`](@ref), plus [`centring_lag_factor`](@ref) under HAC. The covariance is
+[`centring_pair_factor`](@ref). The covariance is
 then unbiased from the second valid return of each asset, whatever the mean. The regime statistic
 reads each deviation divided by the root of its own factor. This is exact on the diagonal, and
 where the assets share one history. `centring = PreCentred()` takes the returns as deviations
@@ -525,8 +520,8 @@ Where:
   - ``W_{ij,t}``: Weight that the pair holds in ``S``, seeded at zero. It is
     ``1 - \\lambda^{n_{ij}}``, with ``n_{ij}`` the count of the common valid observations of the
     pair.
-  - ``u_{i,t} u_{j,t}``: The product of the deviations of observation ``t``, HAC-adjusted where
-    `hac_lags` is not `nothing`, and divided by its exact factor. Under
+  - ``u_{i,t} u_{j,t}``: The product of the deviations of observation ``t``, divided by its exact
+    factor. Under
     [`EstimatedCentring`](@ref) a pair steps only where both assets have a valid return before
     ``t``.
 
@@ -547,9 +542,7 @@ Where:
   - ``v_{i,t}``: Raw exponentially weighted variance of asset ``i``.
   - ``Q_{ij,t}``: Raw exponentially weighted correlation state. Like ``S``, it steps only on
     the pairs of which both assets are valid, so a holiday of asset ``i`` holds every entry of
-    ``i``. Where `hac_lags` is not `nothing` and `hac_vol_before` is `VolatilityBeforeUpdate()`, the product
-    divides by ``\\sqrt{v_{i,t-1} v_{j,t-1}}``, the variances before the step, because the
-    diagonal of a HAC product can be negative and a variance that holds it amplifies it. Under
+    ``i``. Under
     `cor_vol = BiasCorrectedVolatility()`, the default, each variance is first divided by its
     weight ``1 - \\lambda^{K_i}``, so the first products weigh no more than the later ones.
   - ``W_{ij,t}``: Weight that the pair holds in ``Q``, with the step of ``Q`` on a unit
@@ -606,6 +599,11 @@ Where:
     `regime_min_obs` observations have been scored, and where `regime_method` is `nothing`.
   - $(math_dict[:mult_regime])
 
+Where `hac_lags` is set, the report reads the sum and the weight of [`HacState`](@ref) in place of
+``S`` and ``W``. On the separate path it reads one such state for the variances, at ``\\lambda``,
+and one for the correlation, at ``\\lambda_c``. The deviations of the correlation state are
+standardised by the rule of `hac_vol`. No other quantity changes.
+
 Each entry reads its own common observations, so where the assets do not share one history, a
 holiday or a late listing, the matrix need not be positive semidefinite. Where the smallest
 eigenvalue of its correlation is below ``-n\\,\\varepsilon`` times its largest, the report clips
@@ -626,8 +624,7 @@ $(DocStringExtensions.FIELDS)
         cor_decay::Option{<:Number}                           = nothing,
         min_obs::Option{<:Integer}                            = nothing,
         hac_lags::Option{<:Integer}                           = nothing,
-        hac_floor::Option{<:AbstractHacFloor}                 = nothing,
-        hac_vol_before::AbstractHacVolatilityTiming           = VolatilityBeforeUpdate(),
+        hac_vol::AbstractHacVolatility                        = OwnVolatility(),
         cor_vol::Option{<:AbstractCorrelationVolatility}      = BiasCorrectedVolatility(),
         regime_method::Option{<:RegimeAdjustedMethod}         = FirstMomentRegimeAdjusted(),
         regime_decay::Number                                  = exp2(-2 / decay_half_life(decay)),
@@ -642,8 +639,8 @@ $(DocStringExtensions.FIELDS)
         rounding::RoundingMode                                = RoundNearestTiesUp
     ) -> RegimeAdjustedExpWeightedCovariance
 
-    RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_floor,
-                                        hac_vol_before, cor_vol, regime_method, regime_decay,
+    RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol,
+                                        cor_vol, regime_method, regime_decay,
                                         regime_min_obs, regime_target, regime_lohi_mult,
                                         min_val, centring, debias, holiday, cache,
                                         rounding::RoundingMode = RoundNearestTiesUp)
@@ -711,13 +708,9 @@ true
     """
     hac_lags
     """
-    $(field_dict[:hac_floor])
+    $(field_dict[:hac_vol])
     """
-    hac_floor
-    """
-    $(field_dict[:hac_vol_before])
-    """
-    hac_vol_before
+    hac_vol
     """
     $(field_dict[:cor_vol])
     """
@@ -765,8 +758,7 @@ true
     function RegimeAdjustedExpWeightedCovariance(decay::Number, cor_decay::Option{<:Number},
                                                  min_obs::Option{<:Integer},
                                                  hac_lags::Option{<:Integer},
-                                                 hac_floor::Option{<:AbstractHacFloor},
-                                                 hac_vol_before::AbstractHacVolatilityTiming,
+                                                 hac_vol::AbstractHacVolatility,
                                                  cor_vol::Option{<:AbstractCorrelationVolatility},
                                                  regime_method::Option{<:RegimeAdjustedMethod},
                                                  regime_decay::Number,
@@ -805,26 +797,19 @@ true
             assert_nonempty_gt0_finite_val(hac_lags, :hac_lags)
         end
         return new{typeof(decay), typeof(cor_decay), typeof(min_obs), typeof(hac_lags),
-                   typeof(hac_floor), typeof(hac_vol_before), typeof(cor_vol),
-                   typeof(regime_method), typeof(regime_decay), typeof(regime_min_obs),
-                   typeof(regime_target), typeof(regime_lohi_mult), typeof(min_val),
-                   typeof(centring), typeof(debias), typeof(holiday), typeof(cache)}(decay,
-                                                                                     cor_decay,
-                                                                                     min_obs,
-                                                                                     hac_lags,
-                                                                                     hac_floor,
-                                                                                     hac_vol_before,
-                                                                                     cor_vol,
-                                                                                     regime_method,
-                                                                                     regime_decay,
-                                                                                     regime_min_obs,
-                                                                                     regime_target,
-                                                                                     regime_lohi_mult,
-                                                                                     min_val,
-                                                                                     centring,
-                                                                                     debias,
-                                                                                     holiday,
-                                                                                     cache)
+                   typeof(hac_vol), typeof(cor_vol), typeof(regime_method),
+                   typeof(regime_decay), typeof(regime_min_obs), typeof(regime_target),
+                   typeof(regime_lohi_mult), typeof(min_val), typeof(centring),
+                   typeof(debias), typeof(holiday), typeof(cache)}(decay, cor_decay,
+                                                                   min_obs, hac_lags,
+                                                                   hac_vol, cor_vol,
+                                                                   regime_method,
+                                                                   regime_decay,
+                                                                   regime_min_obs,
+                                                                   regime_target,
+                                                                   regime_lohi_mult,
+                                                                   min_val, centring,
+                                                                   debias, holiday, cache)
     end
 end
 # The pair bound reads `Tuple{Number, Number}` for the reason that the keyword constructor of
@@ -833,8 +818,7 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              cor_decay::Option{<:Number} = nothing,
                                              min_obs::Option{<:Integer} = nothing,
                                              hac_lags::Option{<:Integer} = nothing,
-                                             hac_floor::Option{<:AbstractHacFloor} = nothing,
-                                             hac_vol_before::AbstractHacVolatilityTiming = VolatilityBeforeUpdate(),
+                                             hac_vol::AbstractHacVolatility = OwnVolatility(),
                                              cor_vol::Option{<:AbstractCorrelationVolatility} = BiasCorrectedVolatility(),
                                              regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
                                              regime_decay::Number = exp2(-2 /
@@ -850,11 +834,11 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              holiday::Option{<:AbstractHolidayPairRule} = nothing,
                                              cache::Option{<:AbstractPartialFitState} = nothing,
                                              rounding::RoundingMode = RoundNearestTiesUp)::RegimeAdjustedExpWeightedCovariance
-    return RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags,
-                                               hac_floor, hac_vol_before, cor_vol,
-                                               regime_method, regime_decay, regime_min_obs,
-                                               regime_target, regime_lohi_mult, min_val,
-                                               centring, debias, holiday, cache, rounding)
+    return RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol,
+                                               cor_vol, regime_method, regime_decay,
+                                               regime_min_obs, regime_target,
+                                               regime_lohi_mult, min_val, centring, debias,
+                                               holiday, cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -884,10 +868,6 @@ $(DocStringExtensions.FIELDS)
 """
 @concrete struct RegimeAdjustedCovarianceState <: AbstractPartialFitState
     """
-    $(field_dict[:ret_buffer])
-    """
-    ret_buffer
-    """
     $(field_dict[:ra_covariance])
     """
     covariance
@@ -916,10 +896,6 @@ $(DocStringExtensions.FIELDS)
     """
     Xi
     """
-    $(field_dict[:ra_X_old_i])
-    """
-    X_old_i
-    """
     $(field_dict[:ra_location])
     """
     location
@@ -947,6 +923,14 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:ew_overlap])
     """
     overlap
+    """
+    $(field_dict[:ra_cov_hac])
+    """
+    hac
+    """
+    $(field_dict[:ra_hac_variance])
+    """
+    hac_variance
     """
     $(field_dict[:ra_lag_records])
     """
@@ -1249,9 +1233,9 @@ the transformed values.
 
  1. Build the directions over the contributing assets with [`portfolio_directions`](@ref).
     Return `nothing` where no row keeps a positive weight.
- 2. Return `nothing` where the variance of a direction is not above `min_val`. A HAC block in
-    the warm-up need not be positive definite, and a floor at `min_val` scores the row at about
-    ``r^{2} / 10^{-12}``.
+ 2. Return `nothing` where the variance of a direction is not above `min_val`. A block of
+    assets with different histories need not be positive definite, and a floor at `min_val`
+    scores the row at about ``r^{2} / 10^{-12}``.
  3. Return the count of contributing assets times the squared portfolio return, divided by the
     portfolio variance, for each row.
 
@@ -1284,7 +1268,7 @@ function regime_statistic(target::PortfolioTarget, X::VecNum, C::MatNum,
     end
     r = W * X
     v = vec(sum((W * C) .* W; dims = 2))
-    # A HAC block in the warm-up need not be positive definite, and a floor at `min_val` turns a
+    # A block of uneven histories need not be positive definite, and a floor at `min_val` turns a
     # variance at or below zero into a statistic of 1e12. The row is refused, as the Mahalanobis
     # target refuses a block that does not factorise (#1730).
     if any(<=(min_val), v)
@@ -1306,16 +1290,10 @@ regime statistic reads.
 
 # Algorithm
 
- 1. Advance the variance with the diagonal of the outer product. Each term is floored at zero
-    only under `hac_floor = PerTermHacFloor()`.
- 2. Standardise the outer product by the running volatilities, after the step of 1. Where
-    `hac_lags` is not `nothing` and `hac_vol_before` is `VolatilityBeforeUpdate()`, use the
-    volatilities before the step. The diagonal of a HAC row can be negative, and a volatility
-    that holds the row makes a negative row larger, which moves the diagonal of the correlation
-    state down. Under `cor_vol = BiasCorrectedVolatility()`, first divide the variance by its
+ 1. Advance the variance with the diagonal of the outer product.
+ 2. Standardise the outer product by the running volatilities, after the step of 1. Under `cor_vol = BiasCorrectedVolatility()`, first divide the variance by its
     weight ``1 - \\lambda^{K}`` with [`correlation_variance`](@ref). An asset whose variance is
-    not above `min_val` contributes zero. So under the rule before the step, an asset
-    contributes nothing on its first row.
+    not above `min_val` contributes zero.
  3. On the pairs of which both assets are valid, advance the correlation state by the step
     ``Q_{ij} \\leftarrow \\lambda_c Q_{ij} + (1 - \\lambda_c) \\Delta_{ij}``, where ``\\Delta`` is
     the standardised outer product, and the weight state by the same step with ``\\Delta_{ij}``
@@ -1340,30 +1318,27 @@ regime statistic reads.
 
 # Returns
 
-  - `nothing`: The cache is mutated in place.
+  - `inv_sigma::VecNum`: The inverse volatility of each asset that standardised the row, which
+    [`hac_covariance_step!`](@ref) reads.
 
 # Related
 
   - [`RegimeAdjustedCovarianceState`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
   - [`has_separate_cor_decay`](@ref)
+  - [`inverse_volatility`](@ref)
 """
 function update_var_cor!(cache::RegimeAdjustedCovarianceState,
                          ce::RegimeAdjustedExpWeightedCovariance,
                          valid::AbstractVector{<:Bool}, pair_valid::AbstractMatrix{<:Bool})
     T = eltype(cache.variance)
-    hac_var = hac_floor!(ce.hac_floor, LinearAlgebra.diag(cache.XXt), valid)
-    # Under HAC a row divides by the variance before the step, a copy; else `v` aliases the state
-    # and reads it after the step (ADR 0190).
-    before = volatility_before_update(ce.hac_vol_before) && !isnothing(ce.hac_lags)
-    v = before ? copy(cache.variance) : cache.variance
-    cache.variance[valid] .= ce.decay * view(cache.variance, valid) +
-                             (one(ce.decay) - ce.decay) * view(hac_var, valid)
+    v = cache.variance
+    v[valid] .= ce.decay * view(v, valid) +
+                (one(ce.decay) - ce.decay) * view(LinearAlgebra.diag(cache.XXt), valid)
     # The count of the steps that `v` holds: the count is advanced after this row (#1729).
-    K = centring_terms.(Ref(ce.centring), cache.obs_count) .+ (before ? 0 : 1)
-    v = correlation_variance(ce.cor_vol, v, ce.decay, K)
-    positive = valid .& (v .> ce.min_val)
-    inv_sigma = ifelse.(positive, inv.(sqrt.(ifelse.(positive, v, one(T)))), zero(T))
+    K = centring_terms.(Ref(ce.centring), cache.obs_count) .+ 1
+    inv_sigma = inverse_volatility(correlation_variance(ce.cor_vol, v, ce.decay, K),
+                                   ce.min_val)
     outer_std = cache.XXt .* (inv_sigma .* transpose(inv_sigma))
     # Each pair ages on its common observations, and a holiday holds it (ADR 0181).
     step = one(ce.cor_decay) - ce.cor_decay
@@ -1382,15 +1357,15 @@ function update_var_cor!(cache::RegimeAdjustedCovarianceState,
     cache.covariance[:, unbuilt] .= zero(T)
     idx = findall(active .& .!unbuilt)
     if isempty(idx)
-        return nothing
+        return inv_sigma
     end
     # The regime statistic reads this block at every observation, and its Cholesky factor
     # refuses a block that is not positive definite, so the block takes no repair.
-    rho = pair_weighted_correlation(cache, idx, ce.min_val)
+    rho = pair_weighted_correlation(cache.cor_state, cache.cor_weight, idx, ce.min_val)
     sigma = sqrt.(view(cache.variance, idx))
     cache.covariance[idx, idx] = rho .* (sigma .* transpose(sigma))
 
-    return nothing
+    return inv_sigma
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1403,6 +1378,9 @@ A holiday or a late listing leaves a pair less weight than a congruence assumes.
 the weight of each pair is then exact, where a congruence shrinks the correlation. The division
 can break positive semidefiniteness. [`regime_adjusted_covariance`](@ref) restores it on the
 block of the ready assets, so an asset in its warm-up moves nothing.
+
+Where `ce.hac_lags` is set, each step reads the sums and the weights of the HAC states, from
+[`reported_pairs`](@ref) and [`reported_variance`](@ref), in place of the plain ones.
 
 # Algorithm
 
@@ -1442,7 +1420,9 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
         sigma = fill(T(NaN), N, N)
         act = findall(cache.active)
         if !isempty(act)
-            sigma[act, act] = pair_weighted_block(cache.covariance, cache.weight, act)
+            sigma[act, act] = pair_weighted_block(reported_pairs(cache.hac,
+                                                                 cache.covariance,
+                                                                 cache.weight)..., act)
         end
         return sigma
     end
@@ -1456,11 +1436,12 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
     # The report divides by no volatility, so a variance of zero stays zero; only round-off
     # below zero is removed. An asset whose variance is not above `min_val` has no correlation
     # to report, so its off-diagonals are zero and its diagonal is its variance.
-    var_bc = max.(view(cache.variance, idx) .*
-                  inv.(max.(one(ce.decay) .- ce.decay .^ view(K, idx), eps(ce.decay))),
+    correction = inv.(max.(one(ce.decay) .- ce.decay .^ K, eps(ce.decay)))
+    var_bc = max.(reported_variance(cache.hac_variance, cache.variance, correction)[idx],
                   zero(T))
     vol = sqrt.(var_bc) .* (var_bc .> ce.min_val)
-    rho = pair_weighted_correlation(cache, idx, ce.min_val)
+    rho = pair_weighted_correlation(reported_pairs(cache.hac, cache.cor_state,
+                                                   cache.cor_weight)..., idx, ce.min_val)
     sigma[idx, idx] = rho .* (vol .* transpose(vol))
     sigma[CartesianIndex.(idx, idx)] .= var_bc
 
@@ -1532,10 +1513,9 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
     raw_var = has_separate_cor_decay(ce) ? cache.variance : view(cache.covariance, dg)
     regime_mask = valid .& cache.active .&
                   centring_ready.(Ref(ce.centring), cache.obs_count, ce.min_obs) .&
-                  regime_bias_open.(Ref(ce.debias), 1, ce.decay,
-                                    centring_terms.(Ref(ce.centring), cache.obs_count),
-                                    ce.hac_lags) .& regime_block_built(cache, ce) .&
-                  (raw_var .>= ce.min_val)
+                  regime_bias_open.(Ref(ce.debias), 1,
+                                    centring_terms.(Ref(ce.centring), cache.obs_count)) .&
+                  regime_block_built(cache, ce) .& (raw_var .>= ce.min_val)
     if !isnothing(estimation_mask)
         regime_mask .&= estimation_mask
     end
@@ -1552,15 +1532,15 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
                                                    stats, n, ce.min_val))
     c = cache
     rs = blend_regime_state(c.regime_state, transformed, ce.regime_decay)
-    return RegimeAdjustedCovarianceState(c.ret_buffer, c.covariance, c.weight, c.variance,
-                                         c.cor_state, c.cor_weight, c.XXt, c.Xi, c.X_old_i,
-                                         c.location, c.obs_count, c.active, rs,
-                                         c.n_regime_obs + 1, c.bias, c.overlap,
-                                         c.lag_records, c.rows)
+    return RegimeAdjustedCovarianceState(c.covariance, c.weight, c.variance, c.cor_state,
+                                         c.cor_weight, c.XXt, c.Xi, c.location, c.obs_count,
+                                         c.active, rs, c.n_regime_obs + 1, c.bias,
+                                         c.overlap, c.hac, c.hac_variance, c.lag_records,
+                                         c.rows)
 end
 function update_regime!(cache::RegimeAdjustedCovarianceState,
                         ::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
-                                                              <:Any, <:Any, <:Any, Nothing},
+                                                              <:Any, <:Any, Nothing},
                         ::VecNum, ::AbstractVector{<:Bool},
                         ::Option{<:AbstractVector{<:Bool}})
     return cache
@@ -1584,15 +1564,15 @@ state, so a later listing starts from zero.
     with no deviation.
  3. Divide each deviation by the root of its centring factor, and advance the regime state with
     [`update_regime!`](@ref).
- 4. Make the outer product ``\\Delta`` of the deviations with [`hac_outer_product!`](@ref), with
-    the HAC terms where `hac_lags` is not `nothing`, each product divided by its exact factor.
+ 4. Make the outer product ``\\Delta`` of the deviations, each product divided by its exact
+    factor from [`centring_pair_factor`](@ref).
  5. On the separate path, advance the variance and the correlation with [`update_var_cor!`](@ref).
     Else, on the pairs of which both assets have a deviation, take the step
     ``S_{ij} \\leftarrow \\lambda S_{ij} + (1 - \\lambda) \\Delta_{ij}`` on the covariance state
     and the same step with ``\\Delta_{ij} = 1`` on the weight state. Every other entry holds.
     Repair the covariance state under the rule of `ce.holiday` with [`holiday_step!`](@ref).
- 6. Where `hac_lags` is not `nothing`, push the deviations into the return buffer, with `NaN`
-    for an asset with no deviation, and push the record of the lag.
+ 6. Where `hac_lags` is not `nothing`, step the HAC states with [`hac_covariance_step!`](@ref),
+    and push the record of the lag.
  7. Advance the overlap of the locations, add one to the count of each valid asset, and apply
     the active mask with [`apply_active_mask!`](@ref).
 
@@ -1638,9 +1618,11 @@ function process_observation!(cache::RegimeAdjustedCovarianceState,
     Xs .= cache.Xi ./ sqrt.(f)
     cache = update_regime!(cache, ce, Xs, dvalid, estimation_mask)
 
-    hac_outer_product!(cache, ce, cache.Xi, dvalid)
+    # The factor reads the overlap and the counts before this row.
+    F = centring_pair_factor(cache.overlap, cache.obs_count, ce.decay, axes(cache.XXt, 1))
+    cache.XXt .= cache.Xi .* transpose(cache.Xi) ./ F
     pair_valid = dvalid .& transpose(dvalid)
-    if has_separate_cor_decay(ce)
+    inv_sigma = if has_separate_cor_decay(ce)
         update_var_cor!(cache, ce, dvalid, pair_valid)
     else
         # Each pair ages on its common observations, and a holiday holds it (ADR 0181).
@@ -1650,14 +1632,11 @@ function process_observation!(cache::RegimeAdjustedCovarianceState,
                                     cache.covariance)
         cache.weight .= ifelse.(pair_valid, ce.decay .* cache.weight .+ step, cache.weight)
         holiday_step!(ce.holiday, cache.covariance, dvalid, ce.decay)
+        nothing
     end
+    hac_covariance_step!(cache.hac, cache, ce, inv_sigma, dvalid, f, F)
 
-    if !isnothing(cache.ret_buffer)
-        X_new = copy(cache.Xi)
-        X_new[.!dvalid] .= T(NaN)
-        push!(cache.ret_buffer, X_new)
-        centring_lag_push!(cache.lag_records, cache.obs_count, valid, cache.overlap)
-    end
+    centring_lag_push!(cache.lag_records, cache.obs_count, valid, cache.overlap)
     centring_overlap!(cache.overlap, valid, ce.decay)
     cache.obs_count[valid] .+= 1
 
@@ -1674,7 +1653,7 @@ The type of `active_mask` selects the method. Without a mask every asset is acti
 # Algorithm
 
  1. `active_mask` is `nothing`: mark every asset active, and return `cache`.
- 2. Otherwise find the assets that were active and are now inactive. For each one, set its rows and columns of the covariance to zero, and of the weights and the correlation state when the state holds them. Set its count to zero and its location to `NaN`, and reset its overlap, its return buffer and its lag records.
+ 2. Otherwise find the assets that were active and are now inactive. For each one, set its rows and columns of the covariance to zero, and of the weights and the correlation state when the state holds them. Set its count to zero and its location to `NaN`, and reset its overlap, its HAC states and its lag records.
  3. Store `active_mask` as the active assets, and return `cache`.
 
 # Arguments
@@ -1713,7 +1692,8 @@ function apply_active_mask!(cache, ce, active_mask::AbstractVector{<:Bool})
         end
         cache.location[newly_inactive] .= T(NaN)
         centring_reset!(cache.overlap, newly_inactive)
-        hac_buffer_reset!(cache.ret_buffer, newly_inactive)
+        hac_reset!(cache.hac, newly_inactive)
+        hac_reset!(cache.hac_variance, newly_inactive)
         centring_lag_reset!(cache.lag_records, newly_inactive)
     end
     cache.active .= active_mask
@@ -1864,18 +1844,14 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
     cache = if isnothing(state)
         separate = has_separate_cor_decay(ce)
         overlap = centring_overlap(ce.centring, Tf, N)
-        RegimeAdjustedCovarianceState(if isnothing(ce.hac_lags)
-                                          nothing
-                                      else
-                                          DataStructures.CircularBuffer{Vector{Tf}}(ce.hac_lags)
-                                      end, zeros(Tf, N, N),
-                                      separate ? nothing : zeros(Tf, N, N),
+        RegimeAdjustedCovarianceState(zeros(Tf, N, N), separate ? nothing : zeros(Tf, N, N),
                                       separate ? zeros(Tf, N) : nothing,
                                       separate ? zeros(Tf, N, N) : nothing,
                                       separate ? zeros(Tf, N, N) : nothing, zeros(Tf, N, N),
-                                      zeros(Tf, N), zeros(Tf, N), location, zeros(Int, N),
-                                      trues(N), nothing, 0, regime_bias_state(ce, Tf),
-                                      overlap,
+                                      zeros(Tf, N), location, zeros(Int, N), trues(N),
+                                      nothing, 0, regime_bias_state(ce, Tf), overlap,
+                                      hac_state(ce.hac_lags, Tf, N, N, N),
+                                      hac_state(separate ? ce.hac_lags : nothing, Tf, N, N),
                                       centring_lag_records(ce.centring, ce.hac_lags,
                                                            overlap), Ref(0))
     else
