@@ -66,6 +66,8 @@ A correlation that all the trials share changes the expected maximum and the dis
 
     The draws take the observations as independent in time. Serial dependence in the returns does not enter the count.
 
+    Julia can change the numbers that its default generator draws from a `seed` between two versions. For one count on every version, give a portable generator as `rng`, such as `StableRNGs.StableRNG`.
+
 # Mathematical definition
 
 ```math
@@ -98,7 +100,7 @@ The law of ``\\boldsymbol{z}`` is symmetric about zero, and ``\\mathbb{E}[\\max_
  1. Compute the matrix of the trials with [`trial_null_loadings`](@ref). When it holds one trial, the count is one.
  2. When the matrix has more rows than columns, replace it with the triangular factor of its QR factorisation. The draws keep their law, and each one costs less.
  3. Take `n_sim` draws with [`null_maximum_and_dispersion`](@ref), to get `a`, the expected maximum, and `s`, the expected dispersion.
- 4. When `a` is not above the rounding error of the draws, all the trials are the same trial, and the count is one.
+ 4. When `a` is not above the rounding error of the draws, every trial has the same draws, and the count is one. This is the case for equal trials, and for trials whose returns differ by a constant.
  5. Find the count whose expected maximum is `a / s` with [`matched_trials`](@ref).
 
 # Fields
@@ -200,6 +202,8 @@ Counts the trials on a line between one trial and all of them, by the mean corre
 
 The count is the estimate of [bailey2014deflated](@cite), and [`implied_independent_trials`](@ref) states its closed form. One number describes every pair, and the count cannot see that the trials form groups.
 
+The least mean correlation of ``M`` trials is ``-1 / (M - 1)``, and the count there is ``M + 1``. Two trials with opposite returns reach it. The source takes a correlation matrix that is positive definite, and [`implied_independent_trials`](@ref) refuses this bound. Rounding puts such trials on either side of the bound, so this count takes the value of the closed form there.
+
 !!! warning
 
     The dispersion across the trials already holds a common correlation. With that dispersion, this count corrects for the common correlation two times, and the benchmark of [`deflated_sharpe_ratio`](@ref) is too low. Use [`MatchedMaximumTrials`](@ref) there.
@@ -234,7 +238,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Counts the trials on a line between one trial and all of them, by the variance of the eigenvalues.
 
-The count of Nyholt is a line between two limits, as Equation 1 of [liji2005](@cite) states it. The eigenvalues of the correlation matrix are all one when no pair is correlated. One of them holds the whole sum when every pair is perfectly correlated. The source of the count adjusts a test of many genetic markers, and not a maximum of Sharpe ratios.
+The count of Nyholt is a line between two limits, as Equation 1 of [liji2005](@cite) states it. The eigenvalues of the correlation matrix are all one when no pair is correlated. One of them holds the whole sum when every pair is perfectly correlated. The source of the count adjusts a test of many genetic markers, and not a maximum of Sharpe ratios. It first removes every marker that equals another one, as Section 4.2 of [halle2016](@cite) states. This count keeps equal trials.
 
 !!! warning
 
@@ -281,6 +285,7 @@ julia> round(number_effective_trials(NyholtTrials(), R); digits = 4)
 # References
 
   - $(ref_dict[:liji2005]) Equation 1. $(ref_dict[:no_original_source])
+  - $(ref_dict[:halle2016]) Section 4.2, the count of Nyholt.
 """
 struct NyholtTrials <: AbstractEffectiveTrialsEstimator end
 """
@@ -637,6 +642,8 @@ end
 
 Return the square of the sum of the roots of the eigenvalues over their sum, the closed form of [`GalweyTrials`](@ref).
 
+The ratio is at least one. For one positive eigenvalue it is one, and rounding can put it just below, where [`expected_max_sharpe_ratio`](@ref) refuses it. The function therefore bounds it from below by one.
+
 # Arguments
 
   - `l`: Eigenvalues. None is negative, and one or more is positive.
@@ -652,7 +659,8 @@ Return the square of the sum of the roots of the eigenvalues over their sum, the
   - [`trial_spectrum`](@ref)
 """
 function galwey_count(l::VecNum)
-    return sum(sqrt, l)^2 / sum(l)
+    n = sum(sqrt, l)^2 / sum(l)
+    return max(n, one(n))
 end
 """
     number_effective_trials(est::AbstractEffectiveTrialsEstimator, R::MatNum) -> Number
@@ -672,7 +680,6 @@ Count the trials of a search from their returns, as the estimator `est` counts t
 
   - $(val_dict[:R_trials_finite])
   - $(val_dict[:R_trials_one])
-  - Under [`MeanCorrelationTrials`](@ref), the checks of [`implied_independent_trials`](@ref). Two trials with opposite returns raise a `DomainError`.
   - The method on a number checks nothing.
 
 # Returns
@@ -705,7 +712,11 @@ function number_effective_trials(::AllTrials, R::MatNum)
     return size(trial_null_loadings(R), 2)
 end
 function number_effective_trials(::MeanCorrelationTrials, R::MatNum)
-    return implied_independent_trials(trial_correlation(R))
+    C = trial_correlation(R)
+    M = size(C, 1)
+    # `rho + (1 - rho) M`, with the mean `rho` of the entries off the unit diagonal. The sum of
+    # the entries is not negative, so the count needs no check at `rho = -1 / (M - 1)`.
+    return 1 + M - sum(C) / M
 end
 function number_effective_trials(::NyholtTrials, R::MatNum)
     C = trial_correlation(R)

@@ -372,8 +372,22 @@ end
     end
     # A number is its own count.
     @test number_effective_trials(7.5, R) === 7.5
-    # Two trials with opposite returns reach the bound that the source of the mean refuses.
-    @test_throws DomainError number_effective_trials(MeanCorrelationTrials(), [x -x])
+    # Two trials with opposite returns reach the least mean correlation, on either side of it
+    # in rounding. The closed form there is `M + 1`.
+    rng = StableRNG(7)
+    for _ in 1:50
+        y = randn(rng, 60)
+        @test isapprox(number_effective_trials(MeanCorrelationTrials(), [y -y]), 3)
+    end
+    # Rounding puts no count below one, which the benchmark refuses. One positive eigenvalue
+    # is the case of equal trials for `GalweyTrials`, and of each pair for the centred form.
+    for _ in 1:50
+        X = randn(rng, 60, 2)
+        @test number_effective_trials(GalweyTrials(), repeat(X[:, 1], 1, 6)) >= 1
+        @test number_effective_trials(CentredGalweyTrials(), X) >= 1
+        @test isapprox(deflated_sharpe_ratio(X[:, 1], X; ntrials = CentredGalweyTrials()),
+                       probabilistic_sharpe_ratio(X[:, 1]))
+    end
 end
 
 @testset "MatchedMaximumTrials" begin

@@ -517,7 +517,7 @@ julia> implied_independent_trials(10, 0.25)
 
 # Related
 
-  - [`MeanCorrelationTrials`](@ref): The same count, from the returns of the trials.
+  - [`MeanCorrelationTrials`](@ref): The same count, from the returns of the trials. It takes a singular correlation matrix too.
   - [`number_effective_trials`](@ref)
   - [`expected_max_sharpe_ratio`](@ref)
 

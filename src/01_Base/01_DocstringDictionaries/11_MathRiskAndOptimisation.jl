@@ -312,7 +312,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :gamma4_hat => "``\\hat{\\gamma}_{4}``: Sample kurtosis of ``\\boldsymbol{x}``, its fourth central moment divided by the square of its biased sample variance. It is ``3`` for a normal distribution.",#
                  :Phi_normal => "``\\Phi``: Distribution function of the standard normal distribution, and ``\\Phi^{-1}`` its quantile function.",#
                  :n_trials => "``N``: Number of independent trials of the search.",#
-                 :M_trials => "``M``: Number of trials of the search that have a Sharpe ratio.",#
+                 :M_trials => "``M``: Number of trials of the search. A trial that has no Sharpe ratio, such as a constant series, does not count.",#
                  :N_hat_trials => "``\\hat{N}``: Estimated number of independent trials.",#
                  :C_trials => "``\\mathbf{C}``: Correlation matrix of the trials, ``M \\times M``.",#
                  :rho_ij_trials => "``\\rho_{ij}``: Correlation of trials ``i`` and ``j``, entry ``(i, j)`` of ``\\mathbf{C}``.",#
