@@ -48,7 +48,7 @@ the two limit equations. #2983 adds `NonlinearShrinkage`, which solves them.
    one bandwidth from zero.
 
 7. **Two forms, each behind a type, in the field `alg` of `NonlinearShrinkage`** (maintainer,
-   2026-12-22). `ObservationLawShrinkage`, the default, holds decisions 4 to 7 and the field
+   2026-12-22). `ObservationLawShrinkage`, the default, holds decisions 4 to 6 and the field
    `neighbours`. `QuadraticInverseShrinkage` is the formula of Ledoit and Wolf (2022) at the Kish
    count of the centred sample. It wins when that count is under about a fifth of the number of
    assets. With equal weights it is the published formula for the number of observations less one.

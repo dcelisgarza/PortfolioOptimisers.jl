@@ -20,7 +20,7 @@ const PO = PortfolioOptimisers
 struct Ticket2983Ratio <: PO.AbstractDenoiseEstimator
     q::Base.RefValue{Any}
 end
-function PO.denoise!(dn::Ticket2983Ratio, X::AbstractMatrix, q::Number)
+function PO.denoise!(dn::Ticket2983Ratio, X::PO.MatNum, q::Number)
     dn.q[] = q
     return X
 end
@@ -28,14 +28,14 @@ end
 struct Ticket2983Law <: PO.AbstractDenoiseEstimator
     T::Base.RefValue{Any}
 end
-function PO.denoise!(dn::Ticket2983Law, X::AbstractMatrix, T::PO.Num_VecNum, ::Integer)
+function PO.denoise!(dn::Ticket2983Law, X::PO.MatNum, T::PO.Num_VecNum, ::Integer)
     dn.T[] = T
     return X
 end
 PO.reads_observation_law(::Ticket2983Law) = true
 # A form of a user that gives each eigenvector the same variance.
 struct Ticket2983Flat <: PO.AbstractNonlinearShrinkageAlgorithm end
-function PO.shrink_eigenvalues(::Ticket2983Flat, vals::AbstractVector, law::PO.ShrinkageLaw)
+function PO.shrink_eigenvalues(::Ticket2983Flat, vals::PO.VecNum, law::PO.ShrinkageLaw)
     return fill(oftype(first(vals), sum(law.k .* law.v) + 1), length(vals))
 end
 # The names in the scope of a file last for the suite, so each one carries the ticket.
@@ -56,7 +56,8 @@ end
 # to 4.15 for `p <= n`, 5.1 to 5.3 for `p > n`, and 6.3. It leaves out the scale of Equation 4.16.
 function ticket2983_quadratic_inverse(lam, n)
     p = length(lam)
-    r = min(p, n)
+    # Above the number of assets, `n` can be a count that is not a whole number.
+    r = p <= n ? p : Int(n)
     c = p / n
     h = min(c^2, inv(c)^2)^0.35 * p^(-0.35)
     y = inv.(lam[(p - r + 1):p])
@@ -329,7 +330,7 @@ end
     @testset "The law of each covariance estimator" begin
         rng = StableRNG(29833)
         X = randn(rng, 80, 6) ./ 100
-        w = eweights(1:80, 0.05; scale = true)
+        w = pweights(0.95 .^ (79:-1:0))
         f = fweights(repeat([1, 2], 40))
         @test ticket2983_seen(Covariance(), X) == 80
         @test ticket2983_seen(Covariance(; ce = GeneralCovariance(; w = w)), X) == w
@@ -347,8 +348,24 @@ end
         gc = GerberCovariance()
         @test ticket2983_seen(gc, X) == PO.effective_observation_count(gc, X)
         for wrap in
-            (CorrelationCovariance(; ce = ew), GeodesicShrinkageCovariance(; ce = ew))
-            @test ticket2983_seen(wrap, X) ≈ 0.9 .^ (0:79)
+            (CorrelationCovariance(; ce = ew), GeodesicShrinkageCovariance(; ce = ew),
+             PortfolioOptimisersCovariance(; ce = ew),
+             ImpliedVolatility(; ce = ew, ppy = 252))
+            @test PO.observation_law(wrap, X) ≈ 0.9 .^ (0:79)
+        end
+        # The matrix that is denoised is the correlation, so its decay gives the weights.
+        @test PO.observation_law(RegimeAdjustedExpWeightedCovariance(; decay = 0.9,
+                                                                     cor_decay = 0.95), X) ≈
+              0.95 .^ (0:79)
+        # A fold gives the law of the batch fit: by its decay, through a wrapper, over the rows
+        # of a buffer, and as a count.
+        for ce in (ew, GeodesicShrinkageCovariance(; ce = ew),
+                   PortfolioOptimisersCovariance(; ce = ew),
+                   WindowedCovariance(; ce = ew, window = 50, rule = SeedWindow()),
+                   PO.update_online_estimator(Online(WindowedCovariance(; ce = ew, window = 50))),
+                   RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.95),
+                   Covariance())
+            @test PO.observation_law(partial_fit!(ce, X)) ≈ PO.observation_law(ce, X)
         end
     end
     @testset "A fold gives the batch fit" begin
@@ -369,7 +386,7 @@ end
     @testset "Every other denoiser reads the ratio" begin
         rng = StableRNG(29835)
         X = randn(rng, 80, 6) ./ 100
-        w = eweights(1:80, 0.05; scale = true)
+        w = pweights(0.95 .^ (79:-1:0))
         ce = Covariance(; w = w)
         kish = sum(w)^2 / sum(abs2, w)
         dn = Ticket2983Ratio(Ref{Any}(nothing))
@@ -388,7 +405,7 @@ end
     @testset "The weighted cokurtosis passes its weights" begin
         rng = StableRNG(29836)
         X = randn(rng, 80, 3) ./ 100
-        w = eweights(1:80, 0.05; scale = true)
+        w = pweights(0.95 .^ (79:-1:0))
         dn = Ticket2983Law(Ref{Any}(nothing))
         mp = MatrixProcessing(; pdm = nothing, dn = dn)
         cokurtosis(Cokurtosis(; mp = mp, w = w), X)
