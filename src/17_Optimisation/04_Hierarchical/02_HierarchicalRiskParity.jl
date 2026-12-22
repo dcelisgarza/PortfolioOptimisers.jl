@@ -351,15 +351,15 @@ Where:
   - ``W_1``: The weight of ``C_1`` clamped to its own bounds.
   - ``W(C_1)``, ``W(C_2)``: Weights of the two halves after the split.
 
-The clamp to the bounds of ``C_2`` comes last. When the bounds of the two halves cannot both hold, those of ``C_2`` hold and those of ``C_1`` do not. When ``L(C) \\leq W(C) \\leq U(C)``, both halves hold their bounds. The root part has ``W = 1``, so when ``\\sum_i l_i \\leq 1 \\leq \\sum_i u_i`` every part keeps its total inside its bounds, and every asset holds its own bounds at the last split, up to rounding.
+The clamp to the bounds of ``C_2`` comes last. When the bounds of the two halves cannot both hold, those of ``C_2`` hold and those of ``C_1`` do not. When ``L(C) \\leq W(C) \\leq U(C)``, both halves hold their bounds. The root part has ``W = 1``. When ``\\sum_i l_i \\leq 1 \\leq \\sum_i u_i``, every part keeps its total inside its bounds. Every asset then holds its own bounds at the last split, up to rounding.
 
-The clamp acts on the weights and not on the factor. A bound on the factor is a bound on the weight divided by ``W(C)``. Rounding can leave a ``W(C)`` of about `1e-17` in place of zero, and the division then makes a weight of order one from the rounding error. A negative ``W(C)`` also reverses the order of the two bounds of the factor.
+The clamp acts on the weights and not on the factor. A bound on the factor is a bound on the weight divided by ``W(C)``. Rounding can leave a ``W(C)`` of about `1e-17` in place of zero. The division then makes a weight of order one from the rounding error. A negative ``W(C)`` also reverses the order of the two bounds of the factor.
 
 # Algorithm
 
  1. Read the weight of the part, `c`, from the first member of the left half. Every member of a part carries the weight of the part.
  2. Clamp `alpha * c` to the bounds of the left half, giving `l`.
- 3. Take `(1 - alpha) * c` as the weight of the right half when the clamp of step 2 does not move `l`, or `c - l` when it does. Clamp this weight to the bounds of the right half, giving `r`.
+ 3. Clamp `(1 - alpha) * c` to the bounds of the right half, giving `r`. When the clamp of step 2 moves `l`, clamp `c - l` instead.
  4. Return `l` and `r` when the clamp of step 3 does not move `r`, or `c - r` and `r` when it does. The two weights sum to `c`, up to rounding. When no clamp moves a weight, each half gets the product of its share and `c`.
 
 # Arguments
@@ -685,7 +685,7 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
     assert_seriation_universe(ser, size(X, 2))
     r = resolve_ucs_measure(hrp.r, pr, hrp.opt.slv, rd)
     wu = Matrix{T}(undef, size(X, 2), 2)
-    rkus = [unitary_expected_risks(ri, X, cfees) for ri in r]
+    rkus = unitary_expected_risks(r, X, cfees)
     wb = weight_bounds_constraints(hrp.opt.wb, hrp.opt.sets; rd = rd, N = size(X, 2),
                                    strict = hrp.opt.strict, datatype = T)
     # As in the single-measure method: one bound per asset on each side.

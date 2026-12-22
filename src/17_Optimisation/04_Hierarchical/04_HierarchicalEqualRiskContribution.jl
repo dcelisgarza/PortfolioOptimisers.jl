@@ -398,37 +398,6 @@ function non_investable_universe(hec::HierarchicalEqualRiskContribution, ni::Vec
     return rebuild_struct(hec, (; opt = non_investable_universe(hec.opt, ni)))
 end
 """
-    herc_unitary_risks(r::OptimisationRiskMeasure, X::MatNum, fees::Option{<:Fees}) -> VecNum
-    herc_unitary_risks(rs::VecOptRM, X::MatNum, fees::Option{<:Fees}) -> VecVecNum
-
-Return the risk of each asset held alone, once per measure.
-
-The unitary risks do not depend on the cluster, so [`herc_risk`](@ref) computes them once for the whole universe, and every cluster reads its own entries.
-
-# Arguments
-
-  - `r`, `rs`: A risk measure, or a vector of them, already resolved by [`factory`](@ref).
-  - `X`: Asset return matrix, observations by assets.
-  - `fees`: Fees, or `nothing`.
-
-# Returns
-
-  - `rku::VecNum`: For one measure, the unitary risks from [`unitary_expected_risks`](@ref).
-  - `rkus::VecVecNum`: For a vector of measures, one vector of unitary risks per measure, in the order of `rs`.
-
-# Related
-
-  - [`unitary_expected_risks`](@ref)
-  - [`herc_intra_cluster_weights`](@ref)
-  - [`herc_cluster_risk`](@ref)
-"""
-function herc_unitary_risks(r::OptimisationRiskMeasure, X::MatNum, fees::Option{<:Fees})
-    return unitary_expected_risks(r, X, fees)
-end
-function herc_unitary_risks(rs::VecOptRM, X::MatNum, fees::Option{<:Fees})
-    return [unitary_expected_risks(r, X, fees) for r in rs]
-end
-"""
     herc_intra_cluster_weights(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,
                                cl::VecInt) -> VecNum
     herc_intra_cluster_weights(sca::Option{<:Scalariser}, rs::VecOptRM, rkus::VecVecNum,
@@ -470,7 +439,7 @@ The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`Minim
 
   - `sca`: Scalarisation strategy.
   - `r`, `rs`: A risk measure, or a vector of them, already resolved by [`factory`](@ref).
-  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`herc_unitary_risks`](@ref).
+  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`unitary_expected_risks`](@ref).
   - `cl`: Asset indices of the cluster.
 
 # Returns
@@ -481,7 +450,7 @@ The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`Minim
 
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`herc_cluster_risk`](@ref)
-  - [`herc_unitary_risks`](@ref)
+  - [`unitary_expected_risks`](@ref)
   - [`scalarise`](@ref)
 """
 function herc_intra_cluster_weights(::Option{<:Scalariser}, ::OptimisationRiskMeasure,
@@ -547,7 +516,7 @@ The risk of one measure carries no scale. Every cluster would carry the same sca
 
   - `sca`: Scalarisation strategy.
   - `r`, `rs`: A risk measure, or a vector of them, already resolved by [`factory`](@ref).
-  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`herc_unitary_risks`](@ref).
+  - `rku`, `rkus`: The unitary risks of `r`, or of each measure of `rs`, from [`unitary_expected_risks`](@ref).
   - `cl`: Asset indices of the cluster.
   - `X`: Asset return matrix, observations by assets.
   - `fees`: Fees, or `nothing`.
@@ -560,7 +529,7 @@ The risk of one measure carries no scale. Every cluster would carry the same sca
 
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`herc_intra_cluster_weights`](@ref)
-  - [`herc_unitary_risks`](@ref)
+  - [`unitary_expected_risks`](@ref)
   - [`scalarise`](@ref)
 """
 function herc_cluster_risk(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure,
@@ -584,7 +553,7 @@ Compute the shares inside each cluster and the risk of each cluster that HERC al
 # Algorithm
 
  1. Resolve the inner measure `ri` against `pr` and `hec.opt.slv`, with [`resolve_ucs_measure`](@ref). An [`UncertaintySetVariance`](@ref) fits the estimator of its set on `rd`.
- 2. Compute its unitary risks `riku`, with [`herc_unitary_risks`](@ref).
+ 2. Compute its unitary risks `riku`, with [`unitary_expected_risks`](@ref).
  3. When `hec.ro` is the same object as `hec.ri`, take `ro = ri` and `roku = riku`, so the two read one fitted set. Otherwise resolve `ro` and compute `roku` the same way.
  4. For each cluster `cl`, under the executor `hec.ex`, write the shares of [`herc_intra_cluster_weights`](@ref) into `w[cl]`, and the risk of [`herc_cluster_risk`](@ref) into the cluster's entry of `rkcl`.
 
@@ -605,15 +574,15 @@ Compute the shares inside each cluster and the risk of each cluster that HERC al
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`herc_intra_cluster_weights`](@ref)
   - [`herc_cluster_risk`](@ref)
-  - [`herc_unitary_risks`](@ref)
+  - [`unitary_expected_risks`](@ref)
 """
 function herc_risk(hec::HierarchicalEqualRiskContribution, pr::AbstractPriorResult,
                    cls::VecVecInt, fees::Option{<:Fees}, rd::Option{<:ReturnsResult})
     X = pr.X
     ri = resolve_ucs_measure(hec.ri, pr, hec.opt.slv, rd)
-    riku = herc_unitary_risks(ri, X, fees)
+    riku = unitary_expected_risks(ri, X, fees)
     ro = hec.ri === hec.ro ? ri : resolve_ucs_measure(hec.ro, pr, hec.opt.slv, rd)
-    roku = hec.ri === hec.ro ? riku : herc_unitary_risks(ro, X, fees)
+    roku = hec.ri === hec.ro ? riku : unitary_expected_risks(ro, X, fees)
     # A weight is a quotient of two risks, so it takes the type of the returns. A `Float32`
     # sample stays in `Float32`.
     T = eltype(X)

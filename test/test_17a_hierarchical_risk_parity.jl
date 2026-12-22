@@ -364,3 +364,38 @@ one bound per asset. Each estimator gives the weights of the same bounds stated 
     # The bound of `B` binds.
     @test optimise(heads(cases[2][1])[1], rdb).w[3] <= 0.2 + sqrt(eps())
 end
+@testset "A vector of measures over Float32 returns (#2937)" begin
+    using StableRNGs
+    PO = PortfolioOptimisers
+    N = 8
+    X = Float32.(0.01 .* randn(StableRNG(2867), 200, N))
+    returns(X) = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X)
+    rd32, rd64 = returns(X), returns(Float64.(X))
+    # One order and one set of clusters for the two element types.
+    order = FixedSeriationResult(; order = collect(1:N))
+    clr = clusterise(ClustersEstimator(), rd64.X)
+    scas = (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser(),
+            LogSumExpScalariser())
+    # The first measure of each vector holds a `Float64` parameter, so its risks are
+    # `Float64` numbers, and a variance over `Float32` returns gives `Float32` numbers.
+    for rs in
+        ([ConditionalValueatRisk(), Variance()], [LowOrderMoment(; mu = 0.0), Variance()],
+         [Variance(), ConditionalValueatRisk(), StandardDeviation()]), sca in scas
+
+        for head in (HierarchicalRiskParity(; r = rs, sca = sca, ser = order),
+                     HierarchicalEqualRiskContribution(; ri = rs, scai = sca, scao = sca, cle = clr))
+            res = optimise(head, rd32)
+            @test isa(res.retcode, OptimisationSuccess)
+            @test eltype(res.w) == Float32
+            # The largest measured relative distance is 3.2e-7, about three `eps(Float32)`.
+            @test res.w ≈ optimise(head, rd64).w rtol = 1e-5
+        end
+    end
+    # The widening is exact, and a vector whose risks have one type stays as it is.
+    pr = prior(EmpiricalPrior(), rd32)
+    rs = factory([ConditionalValueatRisk(), Variance()], pr)
+    rks = PO.unitary_expected_risks(rs, pr.X)
+    @test rks isa Vector{Vector{Float64}}
+    @test rks == [PO.unitary_expected_risks(r, pr.X) for r in rs]
+    @test PO.unitary_expected_risks(rs[2:2], pr.X) isa Vector{Vector{Float32}}
+end

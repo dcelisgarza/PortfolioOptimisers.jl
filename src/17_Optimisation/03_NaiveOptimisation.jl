@@ -265,7 +265,7 @@ The variances are the diagonal of the covariance matrix that the prior estimator
 
 The weight finaliser `wf` then imposes the weight bounds, so the weights of the result equal the closed form below only when no bound binds.
 
-A constant asset has a volatility of exactly zero, and the closed form has no value there. The weights take the limit of [`normalise_inverse_risks!`](@ref): the assets of zero volatility share the portfolio equally, and the other assets get zero. When an upper bound cuts an asset of zero volatility, the finaliser sees no difference between the other assets, because each of their weights is zero. The default [`IterativeWeightFinaliser`](@ref) then shares the rest equally between them, whatever their volatilities.
+A constant asset has a volatility of exactly zero, and the closed form has no value there. The weights take the limit of [`normalise_inverse_risks!`](@ref): the assets of zero volatility share the portfolio equally, and the other assets get zero. An upper bound can cut an asset of zero volatility. The finaliser then sees no difference between the other assets, because each of their weights is zero. The default [`IterativeWeightFinaliser`](@ref) shares the rest equally between them, whatever their volatilities.
 
 # Mathematical definition
 

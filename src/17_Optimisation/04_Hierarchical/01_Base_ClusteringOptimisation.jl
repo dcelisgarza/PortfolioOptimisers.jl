@@ -782,8 +782,10 @@ end
 """
     unitary_expected_risks(r::OptimisationRiskMeasure, X::MatNum,
                            fees::Option{<:Fees} = nothing) -> Vector
+    unitary_expected_risks(rs::VecOptRM, X::MatNum,
+                           fees::Option{<:Fees} = nothing) -> Vector{<:Vector}
 
-Compute the expected risk of each asset held alone.
+Compute the expected risk of each asset held alone, once per measure.
 
 The result has one entry per asset, not per cluster. [`HierarchicalRiskParity`](@ref) and [`HierarchicalEqualRiskContribution`](@ref) weight the assets of a cluster in proportion to the inverse of these risks, which is the naive risk parity allocation inside the cluster.
 
@@ -811,15 +813,18 @@ Where:
  2. For each asset `i`, set `wk[i]` to one, evaluate `expected_risk(r, wk, X, fees)` as the `i`-th risk, and set `wk[i]` back to zero.
  3. Collect the risks into `rk`, whose element type is the type that `expected_risk` returns.
 
+A vector of measures runs these steps for each measure. It then widens the vectors to one element type, the promoted type of all the risks. Over `Float32` returns a [`Variance`](@ref) gives `Float32` risks, and a measure with a `Float64` parameter gives `Float64` risks. The widening is exact.
+
 # Arguments
 
-  - `r`: Risk measure, already resolved by [`factory`](@ref).
+  - `r`, `rs`: A risk measure, or a vector of them, already resolved by [`factory`](@ref).
   - `X`: Asset return matrix, observations by assets.
   - `fees`: Fees to charge against each unit portfolio, or `nothing`.
 
 # Returns
 
   - `rk::Vector`: Expected risk of each asset held alone, of length `size(X, 2)`. Its element type is the type of the risk, not the element type of `X`.
+  - `rks::Vector{<:Vector}`: For a vector of measures, one vector of risks per measure, in the order of `rs`. All of them have one element type.
 
 # Related
 
@@ -838,6 +843,11 @@ function unitary_expected_risks(r::OptimisationRiskMeasure, X::MatNum,
         wk[i] = zero(eltype(wk))
         return rki
     end
+end
+function unitary_expected_risks(rs::VecOptRM, X::MatNum, fees::Option{<:Fees} = nothing)
+    rks = [unitary_expected_risks(r, X, fees) for r in rs]
+    T = mapreduce(eltype, promote_type, rks)
+    return convert(Vector{Vector{T}}, rks)
 end
 """
     unitary_expected_risks!(wk::VecNum, rk::VecNum, r::OptimisationRiskMeasure,
