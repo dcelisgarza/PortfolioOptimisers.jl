@@ -95,3 +95,29 @@ not monotone in `Z`. A zero weight cannot take mass under any `Z`, so the stall 
   projection when the loop fails.
 - The `opt_weight_bounds` method of `IterativeWeightFinaliser` moved to
   `src/17_Optimisation/11_ProjectionWeightFinalisers.jl`, beside the two projections.
+
+## Amendment (2026-12-22): the start of a finaliser at a risk of exactly zero (#2946)
+
+`InverseVolatility` and HERC take their limit at a risk of exactly zero, so each asset of positive
+risk has a raw weight of exactly zero. When an upper bound cut the asset of zero risk, the loop had
+no ratio to keep. It fell back to the Euclidean projection, which gives equal shares. With a floor
+on one of the other assets it did not reach the fallback: that asset took the whole rest.
+
+1. **The two heads state the raw book as Weight Levels**, a coefficient and a power of one common
+   small risk (`WeightLevels`). They compute the levels only when a raw weight is zero and the
+   finaliser can change the book (`finaliser_moves_weights`). Each other fit keeps its bits.
+2. **Each finaliser gives the limit of its own answer** (`level_weights`). The loop and the
+   entropic projection start from the exact limit of the book that keeps the ratios
+   (`active_level_weights`). `ThresholdWeightFinaliser`, and a `JuMPWeightFinaliser` whose objective
+   divides by the input weights, start from a very small weight in place of each zero
+   (`tail_level_weights`). A finaliser that is continuous in the weights, such as
+   `EuclideanWeightFinaliser`, keeps its input, because its answer there is its limit.
+3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
+   at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
+   gives the asset its share.
+4. **Each risk that is exactly zero is the same small number, at each ratio that reads it.** This is
+   the rule of #2867, by which two branches of zero risk split at one half.
+
+Refused: a second vector in the call of the finaliser, which breaks each method of a user and holds
+two levels only. A filled vector from the head, which gives the Euclidean finaliser a book that is
+not its limit. A very small weight for every finaliser, which leaves the loop with no sharp limit.

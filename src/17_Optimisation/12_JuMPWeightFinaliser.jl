@@ -30,7 +30,7 @@ The prior `pe` takes what the `pe` of a head takes. The fold loop treats it as i
 
 # The objective
 
-  - A [`JuMPWeightFinaliserFormulation`](@ref), such as [`ErrorWeightFinaliser`](@ref), minimises a norm of the deviation from the input. A [`RelativeWeightDeviation`](@ref), the default, divides by the input weights, so an input weight at or near zero gives a coefficient of up to `1 / eps`, and some solvers refuse it. Give a sparse book an [`AbsoluteWeightDeviation`](@ref) or a geometry.
+  - A [`JuMPWeightFinaliserFormulation`](@ref), such as [`ErrorWeightFinaliser`](@ref), minimises a norm of the deviation from the input. A [`RelativeWeightDeviation`](@ref), the default, divides by the input weights, so an input weight at or near zero gives a coefficient of up to `1 / eps`, and some solvers refuse it. Give a sparse book an [`AbsoluteWeightDeviation`](@ref) or a geometry. An asset of zero risk makes the other weights of [`InverseVolatility`](@ref) and of [`HierarchicalEqualRiskContribution`](@ref) exactly zero. Each one then gets a very small target by its inverse risk, see [`divides_by_target`](@ref).
   - An [`AbstractProjectionGeometry`](@ref) minimises the divergence of [`set_projection_objective!`](@ref). [`EntropicProjection`](@ref) keeps the ratios of the free weights of a long-only book, and it refuses a negative input weight and a negative lower bound. [`GramProjection`](@ref) with `A` the covariance matrix gives the book that is nearest to the input in tracking variance. It needs its `A`, and it solves on its own `slv` and not on the solver of the finaliser.
 
 # A failed solve
@@ -757,6 +757,69 @@ function set_clustering_weight_finaliser_alg!(model::JuMP.Model,
     return set_projection_objective!(model, proj, wi)
 end
 """
+    divides_by_target(alg::Any) -> Bool
+    divides_by_target(alg::ErrorWeightFinaliser) -> Bool
+    divides_by_target(alg::Union{RelativeWeightDeviation, EntropicProjection,
+                                 TsallisProjection, LogBarrierProjection}) -> Bool
+
+Tells whether an objective of a [`JuMPWeightFinaliser`](@ref) divides by the input weights.
+
+Such an objective has no value at an input weight of zero, and it is not continuous there. A risk of exactly zero makes such zeros, and [`level_weights`](@ref) then gives the programme a very small target in place of each one. A formulation or a deviation of your own that divides by the input weights adds a method.
+
+# Mathematical definition
+
+The targets of the assets with a positive risk go to zero together, in proportion to the inverse risks ``c_{i}``. When the active level of [`active_level_weights`](@ref) is above zero, the minimiser of the programme with no slots goes to this vector on that level:
+
+```math
+\\begin{align}
+w_{i} &= \\mathrm{clip}\\left(t\\, c_{i}^{2},\\, o_{i},\\, u_{i}\\right) & \\textrm{L2}\\,,\\\\
+w_{i} &= \\mathrm{clip}\\left(t\\, c_{i}^{p / (p - 1)},\\, o_{i},\\, u_{i}\\right) & \\textrm{Lp}\\,,\\\\
+w_{i} &= \\mathrm{clip}\\left(t\\, c_{i},\\, o_{i},\\, u_{i}\\right) & \\textrm{L-infinity, entropic}\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:w_i_asset])
+  - ``c_{i}``: The coefficient of asset ``i``, its inverse risk.
+  - ``o_{i}``, ``u_{i}``: The weight of asset ``i`` when its level gets no weight, and its upper bound.
+  - ``p``: The order of the norm.
+  - ``t``: The scale that restores the budget.
+  - ``\\mathrm{clip}(x, l, u) = \\min(\\max(x, l), u)``: The clip of ``x`` to the interval ``[l, u]``.
+
+The L1 norm, the Tsallis divergence and the log-barrier divergence fill the assets one after the other to their upper bounds, the largest ``c_{i}`` first. Under the L1 norm two assets with equal ``c_{i}`` can share in any ratio. Under the L-infinity norm the minimiser is not unique when a lower bound sets the norm, and the vector above is one of the minimisers.
+
+# Arguments
+
+  - `alg`: The objective of the finaliser, or the deviation of an [`ErrorWeightFinaliser`](@ref).
+
+# Returns
+
+  - `flag::Bool`: `true` when the objective divides by the input weights.
+
+# Related
+
+  - [`JuMPWeightFinaliser`](@ref)
+  - [`level_weights`](@ref)
+  - [`tail_level_weights`](@ref)
+"""
+function divides_by_target(::Any)
+    return false
+end
+function divides_by_target(alg::ErrorWeightFinaliser)
+    return divides_by_target(alg.dev)
+end
+function divides_by_target(::Union{RelativeWeightDeviation, EntropicProjection,
+                                   TsallisProjection, LogBarrierProjection})
+    return true
+end
+function finaliser_moves_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum)::Bool
+    return holds_block_slot(wf.cbe) || weights_break_bounds(wb, w)
+end
+function level_weights(wf::JuMPWeightFinaliser, ::WeightBounds, w::VecNum, wl::WeightLevels)
+    return divides_by_target(wf.alg) ? tail_level_weights(w, wl) : w
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Gives the net budget of the programme of a [`JuMPWeightFinaliser`](@ref), the sum of the input weights.
@@ -1078,4 +1141,4 @@ function finalise_weight_bounds(wf::JuMPWeightFinaliser, wb::WeightBounds, wi::V
 end
 
 export JuMPWeightFinaliser
-public set_clustering_weight_finaliser_alg!
+public set_clustering_weight_finaliser_alg!, divides_by_target

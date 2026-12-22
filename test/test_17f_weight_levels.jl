@@ -1,0 +1,290 @@
+# A finaliser with no method of `level_weights`, which records the weights that it gets.
+struct KeepsInput2946{T} <: PortfolioOptimisers.WeightFinaliser
+    seen::T
+end
+function PortfolioOptimisers.opt_weight_bounds(wf::KeepsInput2946, wb::WeightBounds, w,
+                                               ctx...)
+    return copyto!(wf.seen, w)
+end
+@testset "A bound on an asset of zero risk leaves the rest by inverse risk (#2946)" begin
+    using PortfolioOptimisers, Test, StableRNGs, LinearAlgebra, Clarabel, Statistics
+    PO = PortfolioOptimisers
+    N = 8
+    V0 = [2, 3, 0, 1.7, 4, 1.4, 5, 2.4]
+    X = randn(StableRNG(2946), 60, N)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    solved(res) = isa(res.retcode, OptimisationSuccess)
+    set(x, prs...) = (x = float.(collect(x)); foreach(p -> x[first(p)] = last(p), prs); x)
+    bounds(; lb = (), ub = ()) = WeightBounds(; lb = set(zeros(N), lb...),
+                                              ub = set(ones(N), ub...))
+    prior_of(S, Y = X) = LowOrderPrior(; X = Y, mu = zeros(eltype(Y), N), sigma = S)
+    small(V, e) = ifelse.(iszero.(V), e, V)
+    # The inverse volatility head on the variances `V`.
+    iv(V, wb; Y = X, kwargs...) = optimise(InverseVolatility(;
+                                                             pe = prior_of(diagm(eltype(Y).(V)),
+                                                                           Y), wb = wb,
+                                                             kwargs...))
+    # The limit of the book that keeps the ratios, by hand: assets at `fixed`, and the rest
+    # of the budget by the inverse risks `c`.
+    function shares(c, fixed...)
+        w = zeros(N)
+        foreach(p -> w[first(p)] = last(p), fixed)
+        r = setdiff(1:N, first.(fixed))
+        w[r] = (1 - sum(w)) .* c[r] ./ sum(c[r])
+        return w
+    end
+    c0 = ifelse.(iszero.(V0), 0.0, inv.(sqrt.(V0)))
+    row1 = shares(c0, 3 => 0.2)
+
+    @testset "InverseVolatility gives the limit" begin
+        V5 = set(V0, 5 => 0)
+        cases = ((V0, bounds(; ub = (3 => 0.2,)), row1, 1e-8),
+                 (V0, bounds(; lb = (7 => 0.15,), ub = (3 => 0.2,)),
+                  shares(c0, 3 => 0.2, 7 => 0.15), 1e-8),
+                 (V0, bounds(; ub = (3 => 0.2, 6 => 0.15)), shares(c0, 3 => 0.2, 6 => 0.15),
+                  1e-8), (V0, bounds(; lb = (3 => 0.1,), ub = (3 => 0.2,)), row1, 1e-8),
+                 (V0, WeightBounds(; lb = fill(-0.1, N), ub = set(ones(N), 3 => 0.2)), row1,
+                  1e-8),
+                 (V0, bounds(; lb = (1 => -0.2,), ub = (3 => 0.2, 1 => -0.05)),
+                  shares(c0, 3 => 0.2, 1 => -0.05), 1e-8),
+                 (V0, WeightBounds(; lb = zeros(N), ub = fill(0.2, N)), row1, 1e-8),
+                 (V5, bounds(; ub = (3 => 0.2, 5 => 0.3)), shares(c0, 3 => 0.2, 5 => 0.3),
+                  1e-8),
+                 (V5, bounds(; ub = (3 => 0.2,)), set(zeros(N), 3 => 0.2, 5 => 0.8), 1e-4),
+                 (V0, bounds(; lb = (1 => 0.1,), ub = (3 => 0.95,)),
+                  set(zeros(N), 1 => 0.1, 3 => 0.9), 1e-4),
+                 (V0, bounds(; lb = (1 => 0.5, 2 => 0.4), ub = (3 => 0.2,)),
+                  set(zeros(N), 1 => 0.5, 2 => 0.4, 3 => 0.1), 1e-4),
+                 (zeros(N), bounds(; ub = (3 => 0.05,)), set(fill(0.95 / 7, N), 3 => 0.05),
+                  1e-8))
+        for (V, wb, w, tol) in cases
+            res = iv(V, wb)
+            @test solved(res)
+            @test res.w ≈ w atol = 1e-12
+            @test iv(small(V, 1e-12), wb).w ≈ w atol = tol
+        end
+        # A floor under the share of its asset: the loop pins the asset at a small risk, and
+        # the entropic projection gives the limit.
+        wb = bounds(; lb = (7 => 0.05,), ub = (3 => 0.2,))
+        res = iv(V0, wb)
+        @test solved(res)
+        @test res.w ≈ row1 atol = 1e-12
+        @test iv(small(V0, 1e-12), wb; wf = EntropicWeightFinaliser()).w ≈ row1 atol = 1e-8
+        # The variance in place of the volatility, and the type of the returns.
+        wb = bounds(; ub = (3 => 0.2,))
+        c2 = c0 .^ 2
+        @test iv(V0, wb; sq = true).w ≈ shares(c2, 3 => 0.2) atol = 1e-12
+        r32 = iv(V0, WeightBounds(; lb = 0.0f0, ub = Float32.(wb.ub)); Y = Float32.(X))
+        @test solved(r32)
+        @test r32.w isa Vector{Float32}
+        @test r32.w ≈ row1 atol = 1e-6
+    end
+
+    @testset "Each finaliser gives the limit of its own answer" begin
+        wb = bounds(; ub = (3 => 0.2,))
+        equal = set(fill(0.8 / 7, N), 3 => 0.2)
+        @test iv(V0, wb; wf = EntropicWeightFinaliser()).w ≈ row1 atol = 1e-12
+        # A negative lower bound sends the entropic finaliser to the Euclidean projection.
+        nb = WeightBounds(; lb = fill(-0.1, N), ub = wb.ub)
+        @test iv(V0, nb; wf = EntropicWeightFinaliser()).w ≈ equal atol = 1e-12
+        @test iv(V0, wb; wf = EuclideanWeightFinaliser()).w ≈ equal atol = 1e-12
+        # The rule of the threshold finaliser shares the rest, and `nothing` leaves cash.
+        th(; kwargs...) = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1), kwargs...)
+        for (wf, w) in ((th(), shares(set(c0, 5 => 0, 7 => 0), 3 => 0.2)),
+                        (th(; wr = EvenRedistribution()), equal),
+                        (th(; wr = AssetRedistribution(; idx = 7)), set(zeros(N), 3 => 0.2, 7 => 0.8)))
+            res = iv(V0, wb; wf = wf)
+            @test solved(res)
+            @test res.w ≈ w atol = 1e-12
+            @test iv(small(V0, 1e-24), wb; wf = wf).w ≈ w atol = 1e-8
+        end
+        res = @test_logs (:warn,) match_mode = :any iv(V0, wb; wf = th(; wr = nothing))
+        @test solved(res)
+        @test res.w == set(zeros(N), 3 => 0.2)
+        # Each asset of zero risk is inside its bounds and under its threshold, and its cap
+        # excludes it. The rest then needs the assets of positive risk.
+        V3 = set(V0, 1 => 0, 2 => 0)
+        cap = bounds(; ub = (1 => 0.5, 2 => 0.5, 3 => 0.5))
+        res = iv(V3, cap;
+                 wf = ThresholdWeightFinaliser(;
+                                               lt = Threshold(;
+                                                              val = set(zeros(N), 1 => 0.6,
+                                                                        2 => 0.6, 3 => 0.6))))
+        @test solved(res)
+        @test res.w ≈ shares(set(c0, 1 => 0, 2 => 0), 3 => 0) atol = 1e-12
+        # A finaliser with no method gets the limit book of today.
+        seen = zeros(N)
+        iv(V0, wb; wf = KeepsInput2946(seen))
+        @test seen == set(zeros(N), 3 => 1)
+    end
+
+    @testset "A JuMP finaliser that divides by the weights gives its own limit" begin
+        wb = bounds(; ub = (3 => 0.2,))
+        jw(alg; kwargs...) = JuMPWeightFinaliser(; slv = slv, alg = alg, kwargs...)
+        rel(n) = jw(ErrorWeightFinaliser(; alg = n))
+        # The norm `p` of `x ./ c`, which the programme minimises on the active level.
+        for (n, p, w) in ((L2Norm(), 2, shares(c0 .^ 2, 3 => 0.2)),
+                          (SquaredL2Norm(), 2, shares(c0 .^ 2, 3 => 0.2)), (LInfNorm(), Inf, row1),
+                          (LpNorm(; p = 3), 3, shares(c0 .^ 1.5, 3 => 0.2)))
+            res = iv(V0, wb; wf = rel(n))
+            @test solved(res)
+            @test res.w ≈ w atol = 1e-4
+        end
+        # The L1 norm fills the largest inverse risk first. Equal inverse risks share in any
+        # ratio, so the test reads the objective and not the weights.
+        r = setdiff(1:N, 3)
+        for V in (V0, set(V0, 4 => 1.4))
+            c = ifelse.(iszero.(V), 0.0, inv.(sqrt.(V)))
+            cap = WeightBounds(; lb = zeros(N), ub = set(fill(0.3, N), 3 => 0.2))
+            res = iv(V, cap; wf = rel(L1Norm()))
+            @test solved(res)
+            w = set(zeros(N), 3 => 0.2, 4 => 0.3, 6 => 0.3, 1 => 0.2)
+            @test sum(res.w[r] ./ c[r]) ≈ sum(w[r] ./ c[r]) rtol = 1e-4
+        end
+        # An absolute deviation is continuous in the weights.
+        wa = jw(ErrorWeightFinaliser(; alg = L2Norm(), dev = AbsoluteWeightDeviation()))
+        @test iv(V0, wb; wf = wa).w ≈ set(fill(0.8 / 7, N), 3 => 0.2) atol = 1e-4
+        # The entropic geometry fixed each zero, and the programme had no feasible vector.
+        @test iv(V0, wb; wf = jw(EntropicProjection())).w ≈ row1 atol = 1e-4
+        for proj in (TsallisProjection(), LogBarrierProjection())
+            @test PO.divides_by_target(proj)
+        end
+        # A slot can cut the asset of zero risk inside its bounds.
+        sets = UniverseSets(; dict = Dict("nx" => ["a$i" for i in 1:N]))
+        lcse = LinearConstraintEstimator(; val = "a3 <= 0.2")
+        res = iv(V0, bounds(); sets = sets, wf = jw(EntropicProjection(); lcse = lcse))
+        @test solved(res)
+        @test res.w ≈ row1 atol = 1e-4
+    end
+
+    @testset "HierarchicalEqualRiskContribution gives the limit" begin
+        # The covariance of `V`, with one correlation inside a cluster and one between.
+        function sigma(V, cls)
+            k = [findfirst(c -> i in c, cls) for i in 1:N]
+            R = [i == j ? 1.0 : (k[i] == k[j] ? 0.5 : 0.1) for i in 1:N, j in 1:N]
+            return R .* sqrt.(V) .* sqrt.(V)'
+        end
+        ct0 = clusterise(ClustersEstimator(), X)
+        tree(m, h, k) = PO.Clusters(;
+                                    res = PO.Clustering.Hclust(m, float.(h), collect(1:N),
+                                                               :single), S = ct0.S,
+                                    D = ct0.D, k = k)
+        two = tree([-1 -2; 1 -3; 2 -4; -5 -6; 4 -7; 5 -8; 3 6], [1, 2, 3, 4, 5, 6, 9], 2)
+        three = tree([-1 -2; 1 -3; -4 -5; -6 -7; 4 -8; 2 3; 6 5], [1, 2, 3, 4, 5, 8, 9], 3)
+        c2, c3 = [1:4, 5:8], [1:3, 4:5, 6:8]
+        @test [findall(==(i), assignments(two)) for i in 1:2] == collect.(c2)
+        @test [findall(==(i), assignments(three)) for i in 1:3] == collect.(c3)
+        # The zero risks of the inner and of the outer measure are one small number `e`, at
+        # each ratio that reads it, so the levels need no covariance of the small risk.
+        function herc(V, clr, cls, wb; r = Variance(), kwargs...)
+            pe = prior_of(sigma(V, cls))
+            return optimise(HierarchicalEqualRiskContribution(; ri = r, cle = clr,
+                                                              opt = HierarchicalOptimiser(;
+                                                                                          pe = pe,
+                                                                                          wb = wb),
+                                                              kwargs...))
+        end
+        A = [0.191760, 0.127840, 0.2, 0.225600, 0.040292, 0.115120, 0.032234, 0.067154]
+        ub3 = bounds(; ub = (3 => 0.2,))
+        cases = ((V0, two, c2, ub3, A),
+                 (V0, three, c3, ub3, [0, 0, 0.2, 0, 0, 0.429338, 0.120215, 0.250447]),
+                 (set(V0, 7 => 0), three, c3, bounds(; ub = (3 => 0.2, 7 => 0.3)),
+                  [0, 0, 0.2, 0, 0, 0.315789, 0.3, 0.184211]),
+                 (set(V0, 7 => 0), three, c3, bounds(; ub = (7 => 0.3,)),
+                  [0, 0, 0.235972, 0, 0, 0.293070, 0.3, 0.170958]),
+                 (set(V0, 1 => 0, 2 => 0), three, c3,
+                  bounds(; ub = (1 => 0.1, 2 => 0.1, 3 => 0.1)),
+                  [0.1, 0.1, 0.1, 0, 0, 0.375671, 0.105188, 0.219141]),
+                 (set(V0, 2 => 0), three, c3, bounds(; ub = (2 => 0.2, 3 => 0.2)),
+                  [0, 0.2, 0.2, 0, 0, 0.322004, 0.090161, 0.187835]))
+        for (V, clr, cls, wb, w) in cases
+            res = herc(V, clr, cls, wb)
+            @test solved(res)
+            @test res.w ≈ w atol = 1e-6
+        end
+        # A small risk of an asset with no correlation, where the limit needs no rate.
+        S = sigma(V0, c2)
+        S[3, 3] = 1e-10
+        res = optimise(HierarchicalEqualRiskContribution(; cle = two,
+                                                         opt = HierarchicalOptimiser(;
+                                                                                     pe = prior_of(S),
+                                                                                     wb = ub3)))
+        @test res.w ≈ herc(V0, two, c2, ub3).w atol = 1e-8
+        res = herc(V0, two, c2, ub3; r = StandardDeviation())
+        @test res.w ≈
+              [0.200431, 0.163651, 0.2, 0.217398, 0.044818, 0.075756, 0.040086, 0.057859] atol = 1e-6
+        # One measure given two times is that measure under a sum, a maximum and a minimum.
+        # One measure in a vector is that measure under a log-sum-exp.
+        for sca in (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser())
+            @test herc(V0, two, c2, ub3; r = [Variance(), Variance()], scai = sca).w ≈ A atol = 1e-6
+        end
+        lse = LogSumExpScalariser(; gamma = 50.0)
+        @test herc(V0, two, c2, ub3; r = [Variance()], scai = lse, scao = nothing).w ≈ A atol = 1e-6
+        # A log-sum-exp of two measures gives no share of zero.
+        res = herc(V0, two, c2, ub3; r = [Variance(), Variance()], scai = lse,
+                   scao = nothing)
+        @test solved(res)
+        @test all(>(0), res.w)
+    end
+
+    @testset "The helpers" begin
+        WL = PO.WeightLevels
+        # Three levels: the first two are at their caps, and the third shares the rest.
+        wl = WL([1.0, 1, 1, 3], [0, 1, 2, 2])
+        w = [1.0, 0, 0, 0]
+        wb = WeightBounds(; lb = zeros(4), ub = [0.2, 0.3, 1, 1])
+        @test PO.active_level_weights(wb, w, wl) ≈ [0.2, 0.3, 0.125, 0.375]
+        @test PO.active_level_weights(WeightBounds(; lb = nothing, ub = wb.ub), w, wl) ≈
+              [0.2, 0.3, 0.125, 0.375]
+        # Level zero holds the budget, or no level does: the limit book itself.
+        @test PO.active_level_weights(WeightBounds(; lb = zeros(4), ub = nothing), w,
+                                      wl) === w
+        tight = WeightBounds(; lb = zeros(4), ub = fill(0.2, 4))
+        @test PO.active_level_weights(tight, w, wl) === w
+        # A coefficient that is not positive gets no weight above the least one.
+        @test PO.active_level_weights(wb, w, WL([1.0, 1, -1, 3], [0, 1, 2, 2])) ≈
+              [0.2, 0.3, 0, 0.5]
+
+        v = PO.tail_level_weights(w, wl)
+        d = sqrt(eps())
+        @test v ≈ [1, d, d^2 / 3, d^2] rtol = 1e-6
+        @test sum(v) ≈ 1 atol = 1e-15
+        @test PO.tail_level_weights(w, WL(w, zeros(Int, 4))) === w
+        @test PO.tail_level_weights(w, WL([1.0, -1, -1, -1], [0, 1, 1, 1])) == w
+        @test eltype(PO.tail_level_weights(Float32.(w), WL(ones(Float32, 4), [0, 1, 1, 1]))) ===
+              Float32
+
+        @test PO.branch_level(0.0, 0.0) == (0.5, 0)
+        @test PO.branch_level(0.0, 2.0) == (1, 0)
+        @test PO.branch_level(2.0, 0.0) == (0.5, 1)
+        @test PO.branch_level(1.0, 3.0) == (0.75, 0)
+
+        wl = PO.inverse_risk_levels([0.0, 2, 0, 4])
+        @test wl.c == [0.5, 0.25, 0.5, 0.125]
+        @test wl.k == [0, 1, 0, 1]
+        wl = PO.inverse_risk_levels([1.0, 3])
+        @test wl.c == [0.75, 0.25]
+        @test wl.k == [0, 0]
+    end
+
+    @testset "Bounds that cannot hold the budget fail as before" begin
+        res = iv(V0, WeightBounds(; lb = zeros(N), ub = fill(0.1, N)))
+        @test isa(res.retcode, OptimisationFailure)
+    end
+
+    @testset "No other book computes levels" begin
+        never(args...) = error("no levels")
+        wb = bounds(; ub = (3 => 0.2,))
+        wf = IterativeWeightFinaliser()
+        p = fill(1 / N, N)
+        z = set(zeros(N), 3 => 1)
+        # No weight is zero. Then a weight is zero, and the book is inside its bounds.
+        @test PO.levelled_weights(wf, wb, p, never) === p
+        @test PO.levelled_weights(wf, bounds(), z, never) === z
+        @test_throws ErrorException PO.levelled_weights(wf, wb, z, never)
+        PO.finaliser_moves_weights(wf, wb, p)
+        @test iszero(@allocated PO.finaliser_moves_weights(wf, wb, p))
+    end
+end
