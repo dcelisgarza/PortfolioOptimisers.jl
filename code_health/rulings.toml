@@ -1037,6 +1037,16 @@ definition = "pipe_writes"
 misses = 1
 rationale = "a-method-whose-body-is-a-symbol-literal"
 
+# Run 51123938168 (f92e1182f1): the `function` line of the `SteinShrinkage` functor reads 0 while
+# the lines of its body carry 5 and 9 hits. The line has read 0 on each run since b4e4300ab7
+# (#2955), which does not change the method. It changed `stein_spanned_shrinkage`, which the body
+# calls. The file held no miss before it.
+[[coverage_exemption]]
+path = "src/10_Prior/17_CrossSectionalCalibrationRules.jl"
+definition = "SteinShrinkage"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
 # --- JET dismissals --------------------------------------------------------
 #
 # Keyed (file, kind, message), ADR 0071. A Dismissal matches every report of its fingerprint in

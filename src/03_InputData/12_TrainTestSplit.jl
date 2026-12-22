@@ -135,7 +135,7 @@ This is the function form of [`TrainTestSplit`](@ref). [`port_opt_view`](@ref) m
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\"], X = reshape(collect(0.1:0.1:1.0), 10, 1));
+julia> rd = ReturnsResult(; nx = ["A"], X = reshape(collect(0.1:0.1:1.0), 10, 1));
 
 julia> train, test = train_test_split(rd; test_size = 0.2);
 

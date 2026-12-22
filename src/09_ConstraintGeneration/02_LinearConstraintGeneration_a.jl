@@ -348,8 +348,8 @@ Arguments correspond to the struct's fields. [`parse_equation`](@ref) is the pro
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.ParsingResult([\"w_A\", \"w_B\"], [1.0, 2.0], \"<=\", 1.0,
-                                         \"w_A + 2.0*w_B <= 1.0\")
+julia> PortfolioOptimisers.ParsingResult(["w_A", "w_B"], [1.0, 2.0], "<=", 1.0,
+                                         "w_A + 2.0*w_B <= 1.0")
 ParsingResult
   vars ┼ Vector{String}: [\"w_A\", \"w_B\"]
   coef ┼ Vector{Float64}: [1.0, 2.0]
@@ -637,7 +637,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> UniverseSets(; xkey = \"nx\", dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"], \"group1\" => [\"A\", \"B\"]))
+julia> UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A", "B", "C"], "group1" => ["A", "B"]))
 UniverseSets
     xkey ┼ String: "nx"
    uxkey ┼ String: "ux"
@@ -1561,7 +1561,7 @@ The entries sum to one, so the vector is the equal-weight portfolio whenever the
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
 julia> PortfolioOptimisers.estimator_to_val(UniformValues(), sets)
 StepRangeLen(0.3333333333333333, 0.0, 3)

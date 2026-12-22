@@ -298,7 +298,7 @@ commit = "391be5e"
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { lines = 216, misses = 2 }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { lines = 15, misses = 0 }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { lines = 139, misses = 0 }
-"src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { lines = 183, misses = 0 }
+"src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { lines = 206, misses = 1 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { lines = 156, misses = 3 }
 "src/10_Prior/19_PriorScenarios_a.jl" = { lines = 256, misses = 0 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { lines = 24, misses = 0 }

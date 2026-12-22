@@ -33,7 +33,7 @@ Positional arguments correspond to the struct's fields. The type has no keyword 
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.RhoParsingResult([\"(A, B)\"], [1.0], \"==\", 0.5, \"1.0*(A, B) == 0.5\",
+julia> PortfolioOptimisers.RhoParsingResult(["(A, B)"], [1.0], "==", 0.5, "1.0*(A, B) == 0.5",
                                             [(1, 2)])
 RhoParsingResult
   vars ┼ Vector{String}: [\"(A, B)\"]

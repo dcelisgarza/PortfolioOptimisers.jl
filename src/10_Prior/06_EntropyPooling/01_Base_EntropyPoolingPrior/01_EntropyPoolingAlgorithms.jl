@@ -369,8 +369,8 @@ The primal problem has one variable for each observation, and it writes the dive
     using Clarabel
 
     slv = [Solver(; name = Symbol(:clarabel, i), solver = Clarabel.Optimizer,
-                  settings = Dict(\"verbose\" => false, \"max_step_fraction\" => f,
-                                  \"min_switch_step_length\" => 1e-3))
+                  settings = Dict("verbose" => false, "max_step_fraction" => f,
+                                  "min_switch_step_length" => 1e-3))
            for (i, f) in enumerate((0.99, 0.95, 0.9, 0.85))]
     JuMPEntropyPooling(; slv = slv)
     ```

@@ -35,9 +35,9 @@ Keywords correspond to the struct's fields. A vector `lce` can mix the shapes th
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"], \"tech\" => [\"A\", \"B\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "tech" => ["A", "B"]));
 
-julia> pce = PositionConstraintEstimator(; lce = LinearConstraintEstimator(; val = \"tech <= 0.4\"))
+julia> pce = PositionConstraintEstimator(; lce = LinearConstraintEstimator(; val = "tech <= 0.4"))
 PositionConstraintEstimator
   lce ┼ LinearConstraintEstimator
       │   val ┼ String: \"tech <= 0.4\"

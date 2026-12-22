@@ -697,7 +697,7 @@ julia> DataBenchmarkTracking()
 DataBenchmarkTracking
   B ┴ nothing
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.01 0.03; 0.02 -0.01], nb = [\"BM\"],
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.01 0.03; 0.02 -0.01], nb = ["BM"],
                           B = [0.02, 0.0]);
 
 julia> PortfolioOptimisers.bind_data_benchmark(DataBenchmarkTracking(), rd)
@@ -1125,7 +1125,7 @@ The function rebuilds an object through its keyword constructor only when a part
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.01 0.03; 0.02 -0.01], nb = [\"BM\"],
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.01 0.03; 0.02 -0.01], nb = ["BM"],
                           B = [0.02, 0.0]);
 
 julia> te = TrackingError(; tr = DataBenchmarkTracking(), err = 0.01);
