@@ -68,7 +68,7 @@ function report_cumulative_returns(preds::AbstractVector{<:AbstractPredictionRes
                ylabel = "Simple Cumulative Returns", legend = :outertopright)
     for k in eachindex(preds, names)
         for (i, (ret, ts)) in enumerate(report_series_list(preds[k]))
-            plot!(plt, ts, cumulative_returns(ret, false); seriescolor = k,
+            plot!(plt, ts, observed_cumulative_returns(ret, false); seriescolor = k,
                   label = i == 1 ? names[k] : "", linealpha = i == 1 ? 1.0 : 0.4)
         end
     end
