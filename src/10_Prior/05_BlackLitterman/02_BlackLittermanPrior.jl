@@ -1,6 +1,226 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype of the rules for a view that reads several constants.
+
+A constant, such as cash at a fixed return, has a variance of zero. A Black-Litterman view that reads constants alone, such as `cash1 - cash2 == 0.001`, moves their means. The posterior is the limit as the variances of the constants go to zero. With several constants in one view, the limit depends on the ratio of their variances, and the data do not give that ratio. A rule of this family states it.
+
+A view on one constant alone has one limit, so it reads no rule. A view that also reads a variable that moves reads no rule either.
+
+# Interfaces
+
+To implement a new rule, subtype `AbstractConstantViewRule` with a struct that holds its parameters. Then implement the method below. A rule that holds one value for each asset also needs a method of [`port_opt_view`](@ref), so that a subset of the assets keeps its values.
+
+  - `constant_variance_ratios(rule::AbstractConstantViewRule, sets::Option{<:UniverseSets}, axis::Symbol, n::Integer; datatype::DataType = Float64, strict::Bool = false) -> VecNum`: Gives one number for each variable of the axis, constant or not. The numbers of the constants must be positive and finite.
+
+## Arguments
+
+  - `rule`: A concrete subtype of `AbstractConstantViewRule`.
+  - `sets`: The [`UniverseSets`](@ref) of the estimator, or `nothing`. A rule that names no asset does not read it.
+  - $(arg_dict[:bl_axis])
+  - `n`: The number of variables of the axis.
+  - $(arg_dict[:datatype])
+  - $(arg_dict[:strict])
+
+## Returns
+
+  - `ratios::VecNum`: The relative variances, `n` entries. Only their ratios count, because the scale cancels from the limit.
+
+# Examples
+
+A rule that gives each constant twice the variance of the constant before it:
+
+```jldoctest
+julia> struct DoublingConstants <: PortfolioOptimisers.AbstractConstantViewRule end
+
+julia> function PortfolioOptimisers.constant_variance_ratios(::DoublingConstants, sets,
+                                                             axis::Symbol, n::Integer;
+                                                             datatype::DataType = Float64,
+                                                             strict::Bool = false)
+           return datatype[2^i for i in 0:(n - 1)]
+       end
+
+julia> PortfolioOptimisers.constant_variance_ratios(DoublingConstants(), nothing, :xkey, 3)
+3-element Vector{Float64}:
+ 1.0
+ 2.0
+ 4.0
+```
+
+# Related
+
+  - [`EqualVarianceConstants`](@ref)
+  - [`VarianceRatioConstants`](@ref)
+  - [`constant_variance_ratios`](@ref)
+  - [`constant_view_update`](@ref)
+"""
+abstract type AbstractConstantViewRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Gives each constant of a Black-Litterman view the same variance.
+
+A view splits its change over its constants by the squares of their coefficients. With prior means of `0.0003` and `0.0001`, no confidence and the view `cash1 - cash2 == 0.001`, the posterior means are `0.0005` and `-0.0001`.
+
+# Constructors
+
+    EqualVarianceConstants() -> EqualVarianceConstants
+
+# Examples
+
+```jldoctest
+julia> EqualVarianceConstants()
+EqualVarianceConstants()
+```
+
+# Related
+
+  - [`AbstractConstantViewRule`](@ref)
+  - [`VarianceRatioConstants`](@ref)
+  - [`BlackLittermanPrior`](@ref)
+"""
+struct EqualVarianceConstants <: AbstractConstantViewRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Gives the constants of a Black-Litterman view the relative variances that you state.
+
+A constant with a larger ratio takes a larger part of the change that a view asks for. Only the ratios count, so `1` and `9` give the same posterior as `2` and `18`. With prior means of `0.0003` and `0.0001`, no confidence, the view `cash1 - cash2 == 0.001` and the ratios `1` and `9`, the posterior means are `0.00034` and `-0.00026`.
+
+A pair, a dictionary and a vector of pairs use names or group names as keys. The names are those of the axis that the views update, the assets or the factors. A vector holds one ratio for each variable of that axis, in its order. The rule reads the ratios of the constants alone, so a name can also be that of a variable that moves in the window.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    VarianceRatioConstants(;
+        val::VectorEstValType,
+        dval::Number = 1
+    ) -> VarianceRatioConstants
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `val`, through [`assert_nonempty_gt0_finite_val`](@ref): not empty, and each ratio is finite and positive.
+  - `dval`, through [`assert_nonempty_gt0_finite_val`](@ref): `isfinite(dval)` and `dval > 0`.
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `val`: Sliced to the selected indices through [`port_opt_view`](@ref).
+
+# Examples
+
+```jldoctest
+julia> VarianceRatioConstants(; val = ["cash1" => 1, "cash2" => 9])
+VarianceRatioConstants
+   val ┼ Vector{Pair{String, Int64}}: ["cash1" => 1, "cash2" => 9]
+  dval ┴ Int64: 1
+```
+
+# Related
+
+  - [`AbstractConstantViewRule`](@ref)
+  - [`EqualVarianceConstants`](@ref)
+  - [`BlackLittermanPrior`](@ref)
+  - [`VectorEstValType`](@ref)
+  - [`estimator_to_val`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+@propagatable @concrete struct VarianceRatioConstants <: AbstractConstantViewRule
+    """
+    $(field_dict[:cvr_val])
+    """
+    @vprop val
+    """
+    $(field_dict[:cvr_dval])
+    """
+    dval
+    function VarianceRatioConstants(val::VectorEstValType, dval::Number)
+        assert_nonempty_gt0_finite_val(val, :val)
+        assert_nonempty_gt0_finite_val(dval, :dval)
+        return new{typeof(val), typeof(dval)}(val, dval)
+    end
+end
+function VarianceRatioConstants(; val::VectorEstValType,
+                                dval::Number = 1)::VarianceRatioConstants
+    return VarianceRatioConstants(val, dval)
+end
+"""
+    constant_variance_ratios(rule::EqualVarianceConstants, sets::Option{<:UniverseSets},
+                             axis::Symbol, n::Integer; datatype::DataType = Float64,
+                             strict::Bool = false) -> VecNum
+    constant_variance_ratios(rule::VarianceRatioConstants, sets::Option{<:UniverseSets},
+                             axis::Symbol, n::Integer; datatype::DataType = Float64,
+                             strict::Bool = false) -> VecNum
+
+Gives the relative variance of each variable of an axis, under a rule for a view that reads several constants.
+
+[`constant_view_update`](@ref) reads the entries of the constants, and only when a view reads two or more of them. A fit with no such view does not report a name that does not resolve.
+
+# Algorithm
+
+ 1. Under [`EqualVarianceConstants`](@ref), return a vector of ones.
+ 2. Under [`VarianceRatioConstants`](@ref) with a number or a vector in `val`, take `val`. A number gives each variable the same ratio.
+ 3. Under [`VarianceRatioConstants`](@ref) with any other `val`, resolve it over the names of the axis with [`estimator_to_val`](@ref). A variable that `val` does not name takes `dval`.
+
+# Arguments
+
+  - `rule`: The rule of the estimator.
+  - `sets`: The [`UniverseSets`](@ref) of the estimator, or `nothing`.
+  - $(arg_dict[:bl_axis])
+  - `n`: The number of variables of the axis.
+  - $(arg_dict[:datatype])
+  - $(arg_dict[:strict])
+
+# Validation
+
+  - The ratios have `n` entries. Raises a `DimensionMismatch`.
+  - When `val` holds names, the axis of `sets` holds `n` names. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `ratios::VecNum`: The relative variances, `n` entries.
+
+# Related
+
+  - [`AbstractConstantViewRule`](@ref)
+  - [`EqualVarianceConstants`](@ref)
+  - [`VarianceRatioConstants`](@ref)
+  - [`constant_view_update`](@ref)
+  - [`estimator_to_val`](@ref)
+"""
+function constant_variance_ratios(::EqualVarianceConstants, ::Option{<:UniverseSets},
+                                  ::Symbol, n::Integer; datatype::DataType = Float64,
+                                  strict::Bool = false)
+    return ones(datatype, n)
+end
+function constant_variance_ratios(rule::VarianceRatioConstants,
+                                  sets::Option{<:UniverseSets}, axis::Symbol, n::Integer;
+                                  datatype::DataType = Float64, strict::Bool = false)
+    (; val, dval) = rule
+    # A number or a vector names nothing, so it reads no universe. The views of such an
+    # estimator can be precomputed, and its sets can then lack the axis.
+    if isa(val, Number)
+        return fill(val, n)
+    elseif isa(val, VecNum)
+        @argcheck(length(val) == n,
+                  DimensionMismatch("the ratios of a VarianceRatioConstants must have one entry for each variable that the views update. Got\nlength(val) => $(length(val))\nvariables => $n"))
+        return val
+    end
+    key = getproperty(sets, axis)
+    K = length(get(sets.dict, key, ()))
+    @argcheck(K == n,
+              DimensionMismatch("the ratios of a VarianceRatioConstants resolve against `sets.dict[\"$key\"]`, which must name each variable that the views update. Got\nnames => $K\nvariables => $n"))
+    return estimator_to_val(val, sets, dval, key; datatype = datatype, strict = strict)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Black-Litterman prior estimator for asset returns.
 
 `BlackLittermanPrior` is a low order prior estimator. It fits the wrapped prior `pe`, and it updates the asset mean and covariance of that prior with views on the assets. The views are view equations in a [`LinearConstraintEstimator`](@ref), or a precomputed [`BlackLittermanViews`](@ref). `views_conf` sets the confidence of the views, `tau` scales the uncertainty of the prior mean, and `rf` shifts the posterior mean. `mp` processes the posterior covariance.
@@ -21,6 +241,7 @@ $(DocStringExtensions.FIELDS)
         views::Lc_BLV,
         sets::Option{<:UniverseSets} = nothing,
         views_conf::Option{<:Num_VecNum} = nothing,
+        constant::AbstractConstantViewRule = EqualVarianceConstants(),
         rf::Number = 0.0,
         tau::Option{<:Number} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
@@ -46,6 +267,7 @@ The views update the **assets**. The estimator forwards the full result of the w
 
   - If `views` is a [`LinearConstraintEstimator`](@ref), `!isnothing(sets)`.
   - If `views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks it.
+  - If `constant` names its ratios, `!isnothing(sets)`.
   - If `tau` is not `nothing`, `tau > 0`.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
@@ -62,6 +284,7 @@ The views update the **assets**. The estimator forwards the full result of the w
 
   - `pe`: Recursively viewed through [`port_opt_view`](@ref).
   - `sets`: Sliced to the selected indices through [`port_opt_view`](@ref).
+  - `constant`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -134,6 +357,7 @@ BlackLittermanPrior
              │    nikey ┼ String: "ni"
              │     dict ┴ Dict{String, Vector{String}}: Dict("nx" => ["A", "B", "C"])
   views_conf ┼ nothing
+    constant ┼ EqualVarianceConstants()
           rf ┼ Float64: 0.0
          tau ┼ nothing
        x_src ┴ nothing
@@ -144,6 +368,7 @@ BlackLittermanPrior
   - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`BlackLittermanViews`](@ref)
+  - [`AbstractConstantViewRule`](@ref)
   - [`UniverseSets`](@ref)
   - [`LowOrderPrior`](@ref)
   - [`prior`](@ref)
@@ -181,6 +406,10 @@ BlackLittermanPrior
     """
     views_conf
     """
+    $(field_dict[:bl_constant])
+    """
+    @vprop constant
+    """
     $(field_dict[:bl_rf])
     """
     rf
@@ -195,15 +424,19 @@ BlackLittermanPrior
     function BlackLittermanPrior(pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
                                  mp::AbstractMatrixProcessingEstimator, views::Lc_BLV,
                                  sets::Option{<:UniverseSets},
-                                 views_conf::Option{<:Num_VecNum}, rf::Number,
+                                 views_conf::Option{<:Num_VecNum},
+                                 constant::AbstractConstantViewRule, rf::Number,
                                  tau::Option{<:Number},
                                  x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :BlackLittermanPrior)
         assert_inner_reader(pe, :pe, :BlackLittermanPrior)
-        assert_bl(views, sets, views_conf, tau)
+        assert_bl(views, sets, views_conf, constant, tau)
         return new{typeof(pe), typeof(mp), typeof(views), typeof(sets), typeof(views_conf),
-                   typeof(rf), typeof(tau), typeof(x_src)}(pe, mp, views, sets, views_conf,
-                                                           rf, tau, x_src)
+                   typeof(constant), typeof(rf), typeof(tau), typeof(x_src)}(pe, mp, views,
+                                                                             sets,
+                                                                             views_conf,
+                                                                             constant, rf,
+                                                                             tau, x_src)
     end
 end
 function BlackLittermanPrior(;
@@ -211,10 +444,11 @@ function BlackLittermanPrior(;
                                                                                                                  me = EquilibriumExpectedReturns()),
                              mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                              views::Lc_BLV, sets::Option{<:UniverseSets} = nothing,
-                             views_conf::Option{<:Num_VecNum} = nothing, rf::Number = 0.0,
-                             tau::Option{<:Number} = nothing,
+                             views_conf::Option{<:Num_VecNum} = nothing,
+                             constant::AbstractConstantViewRule = EqualVarianceConstants(),
+                             rf::Number = 0.0, tau::Option{<:Number} = nothing,
                              x_src::Option{<:AbstractReturnsSource} = nothing)::BlackLittermanPrior
-    return BlackLittermanPrior(pe, mp, views, sets, views_conf, rf, tau, x_src)
+    return BlackLittermanPrior(pe, mp, views, sets, views_conf, constant, rf, tau, x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -224,7 +458,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Check the views, the sets, the view confidences and `tau` of a Black-Litterman prior estimator.
+Check the views, the sets, the view confidences, the rule of the constants and `tau` of a Black-Litterman prior estimator.
 
 Each Black-Litterman constructor calls this guard, so the four members refuse the same input. The guard does not read the returns matrix, because the constructor does not have it. [`assert_bl_views_axis`](@ref) checks the universe against `X` in [`prior`](@ref), and [`bl_preroll`](@ref) checks the width of `P` against the covariance.
 
@@ -232,6 +466,7 @@ Each Black-Litterman constructor calls this guard, so the four members refuse th
 
   - When `views` is a [`LinearConstraintEstimator`](@ref), `!isnothing(sets)`, because the names of such a view resolve against a universe. Raises an [`IsNothingError`](@ref).
   - [`assert_bl_views_conf`](@ref) checks `views_conf` against the shape of `views`.
+  - When `constant` is a [`VarianceRatioConstants`](@ref) whose `val` is not a number or a vector of numbers, `!isnothing(sets)`, because its names resolve against a universe. Raises an [`IsNothingError`](@ref).
   - When `tau` is not `nothing`, `tau > 0`. Raises a `DomainError`. The guard accepts `nothing`, and [`bl_preroll`](@ref) changes it to `1/T`.
 
 # Related
@@ -241,12 +476,17 @@ Each Black-Litterman constructor calls this guard, so the four members refuse th
   - [`bl_preroll`](@ref)
 """
 function assert_bl(views::Lc_BLV, sets::Option{<:UniverseSets},
-                   views_conf::Option{<:Num_VecNum}, tau::Option{<:Number})
+                   views_conf::Option{<:Num_VecNum}, constant::AbstractConstantViewRule,
+                   tau::Option{<:Number})
     if isa(views, LinearConstraintEstimator)
         @argcheck(!isnothing(sets),
                   IsNothingError("sets cannot be nothing when views is a LinearConstraintEstimator"))
     end
     assert_bl_views_conf(views_conf, views)
+    if isa(constant, VarianceRatioConstants) && !isa(constant.val, Num_VecNum)
+        @argcheck(!isnothing(sets),
+                  IsNothingError("sets cannot be nothing when a VarianceRatioConstants names its ratios"))
+    end
     if !isnothing(tau)
         @argcheck(tau > zero(tau), DomainError(tau, "tau must be > 0"))
     end
@@ -534,21 +774,24 @@ function bl_ready_preroll(views, sets, views_conf, prior_sigma::MatNum, pe_tau, 
 end
 """
     constant_view_update(mv::Option{<:BitVector}, blp::Option{<:BlackLittermanViewSystem},
-                         mu::VecNum, scale::Option{<:Number} = nothing) -> Tuple
+                         mu::VecNum, rule::AbstractConstantViewRule,
+                         sets::Option{<:UniverseSets}, axis::Symbol = :xkey;
+                         msk::Option{<:BitVector} = nothing,
+                         scale::Option{<:Number} = nothing, strict::Bool = false) -> Tuple
 
 Apply the views that read constants alone to the prior mean, and remove them from the view system.
 
-A constant, such as cash at a fixed return, has a variance of exactly zero. A view that reads constants alone then has an uncertainty of zero and a variance of zero. Its row of the master equations is zero, and the solve is singular. The posterior mean of a constant is still defined. It is the limit of the master equations as the variance of the constant goes to zero. The variance cancels from that limit, so the function takes it at one.
+A constant, such as cash at a fixed return, has a variance of exactly zero. A view that reads constants alone then has an uncertainty of zero and a variance of zero. Its row of the master equations is zero, and the solve is singular. The posterior mean of a constant is still defined. It is the limit of the master equations as the variance of the constant goes to zero. The scale of the variances cancels from that limit.
 
 The posterior covariance of a constant stays zero, because the limit of its variance is zero. A view that reads a constant and a variable that moves stays in the system. It tells nothing about the constant, and it reads the mean of the constant that this function returns.
 
-The limit needs a rule for a view that reads more than one constant, because it depends on the ratio of their variances. The function gives each constant the same variance and no correlation. For a view on one constant, each variance gives the same limit.
+For a view that reads more than one constant, the limit depends on the ratio of their variances. The data do not give that ratio, so `rule` states it, and the constants have no correlation. For a view on one constant, each variance gives the same limit, and the function does not read `rule`.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\boldsymbol{\\Pi}'_{Z} &= \\boldsymbol{\\Pi}_{Z} + h \\mathbf{P}_{C}^\\intercal \\left(h \\mathbf{P}_{C} \\mathbf{P}_{C}^\\intercal + \\tau \\mathbf{\\Omega}_{C}\\right)^{-1} \\left(\\boldsymbol{q}_{C} - \\mathbf{P}_{C} \\boldsymbol{\\Pi}_{Z}\\right)\\,.
+\\boldsymbol{\\Pi}'_{Z} &= \\boldsymbol{\\Pi}_{Z} + h \\mathbf{D} \\mathbf{P}_{C}^\\intercal \\left(h \\mathbf{P}_{C} \\mathbf{D} \\mathbf{P}_{C}^\\intercal + \\tau \\mathbf{\\Omega}_{C}\\right)^{-1} \\left(\\boldsymbol{q}_{C} - \\mathbf{P}_{C} \\boldsymbol{\\Pi}_{Z}\\right)\\,.
 \\end{align}
 ```
 
@@ -556,7 +799,8 @@ Where:
 
   - ``\\boldsymbol{\\Pi}_{Z}``, ``\\boldsymbol{\\Pi}'_{Z}``: Mean of the constants, before and after their views.
   - ``\\mathbf{P}_{C}``, ``\\boldsymbol{q}_{C}``: Rows of the views that read constants alone, over the columns of the constants, and their values.
-  - ``\\mathbf{\\Omega}_{C}``: Uncertainty that [`calc_omega`](@ref) gives those views over a covariance of one on the diagonal, with their confidences.
+  - ``\\mathbf{\\Omega}_{C}``: Uncertainty that [`calc_omega`](@ref) gives those views over ``\\mathbf{D}``, with their confidences.
+  - ``\\mathbf{D}``: Diagonal matrix of the relative variances of the constants. It is the identity when each view reads one constant.
   - ``\\tau``: Scaling parameter of the system.
   - ``h``: Scale of the prior covariance of the mean, `scale`. It is ``\\tau`` for the members that run [`vanilla_posteriors`](@ref).
 
@@ -566,15 +810,25 @@ For one view ``q`` on one constant and ``h = \\tau``, the mean is ``(\\Pi + q) /
 
  1. When no variance is zero or no view is left, return `blp` and `mu` with no change.
  2. Find the rows of `P` that read a constant and no variable that moves. When there is none, return `blp` and `mu` with no change. A row of zeros reads no constant, so it stays in the system.
- 3. Run [`vanilla_posteriors`](@ref) over the constants and the rows of step 2, with the identity as the covariance and `scale` as its `tau`. Write the mean into a copy of `mu`.
- 4. Return the system of the other rows, and the new mean. The system can hold no row. It is not `nothing`, because the fit did use a view, so its covariance keeps the term of estimation error.
+ 3. Set ``\\mathbf{D}`` to the identity. When a row of step 2 reads two or more constants, take the diagonal from [`constant_variance_ratios`](@ref) under `rule`, at the constants.
+ 4. Run [`vanilla_posteriors`](@ref) over the constants and the rows of step 2, with ``\\mathbf{D}`` as the covariance and `scale` as its `tau`. Write the mean into a copy of `mu`.
+ 5. Return the system of the other rows, and the new mean. The system can hold no row. It is not `nothing`, because the fit did use a view, so its covariance keeps the term of estimation error.
 
 # Arguments
 
   - `mv`: The mask of the variables of positive variance from [`positive_variance_mask`](@ref), or `nothing` when no variable is constant.
   - `blp`: The result of [`bl_preroll`](@ref) or [`bl_ready_preroll`](@ref), or `nothing`.
   - `mu`: The prior mean of the distribution that the views update.
+  - `rule`: The rule for a view that reads several constants.
+  - `sets`: The universe sets of the estimator over its whole axis, or `nothing`.
+  - $(arg_dict[:bl_axis])
+  - `msk`: `true` at each variable of the whole axis that `mu` holds, or `nothing` when `mu` holds them all.
+  - $(arg_dict[:strict])
   - `scale`: The factor that multiplies the prior covariance in the update of the mean. When it is `nothing`, the function uses the `tau` of the system. [`BayesianBlackLittermanPrior`](@ref) passes one, because its update reads the prior covariance with no `tau`.
+
+# Validation
+
+  - The relative variances of the constants are finite and positive. Raises a `DomainError`.
 
 # Returns
 
@@ -583,6 +837,8 @@ For one view ``q`` on one constant and ``h = \\tau``, the mean is ``(\\Pi + q) /
 # Related
 
   - [`BlackLittermanViewSystem`](@ref)
+  - [`AbstractConstantViewRule`](@ref)
+  - [`constant_variance_ratios`](@ref)
   - [`positive_variance_mask`](@ref)
   - [`vanilla_posteriors`](@ref)
   - [`calc_omega`](@ref)
@@ -590,7 +846,9 @@ For one view ``q`` on one constant and ``h = \\tau``, the mean is ``(\\Pi + q) /
 """
 function constant_view_update(mv::Option{<:BitVector},
                               blp::Option{<:BlackLittermanViewSystem}, mu::VecNum,
-                              scale::Option{<:Number} = nothing)
+                              rule::AbstractConstantViewRule, sets::Option{<:UniverseSets},
+                              axis::Symbol = :xkey; msk::Option{<:BitVector} = nothing,
+                              scale::Option{<:Number} = nothing, strict::Bool = false)
     if isnothing(mv) || isnothing(blp)
         return blp, mu
     end
@@ -601,10 +859,20 @@ function constant_view_update(mv::Option{<:BitVector},
         return blp, mu
     end
     Pc = P[rows, cst]
-    unit = LinearAlgebra.Diagonal(ones(eltype(Pc), size(Pc, 2)))
-    omega_c = tau * calc_omega(nothing_scalar_array_view(views_conf, rows), Pc, unit)
+    # Only a view across several constants depends on the ratio of their variances, so a view
+    # on one constant never asks the rule.
+    ratios = if any(p -> count(!iszero, p) > 1, eachrow(Pc))
+        whole = isnothing(msk) ? trues(length(mv)) : msk
+        constant_variance_ratios(rule, sets, axis, length(whole); datatype = eltype(Pc),
+                                 strict = strict)[findall(whole)[cst]]
+    else
+        ones(eltype(Pc), size(Pc, 2))
+    end
+    assert_nonempty_gt0_finite_val(ratios, :ratios)
+    D = LinearAlgebra.Diagonal(ratios)
+    omega_c = tau * calc_omega(nothing_scalar_array_view(views_conf, rows), Pc, D)
     h = isnothing(scale) ? tau : scale
-    mu_c, _ = vanilla_posteriors(h, mu[cst], unit, omega_c, Pc, Q[rows])
+    mu_c, _ = vanilla_posteriors(h, mu[cst], D, omega_c, Pc, Q[rows])
     new_mu = Vector{promote_type(eltype(mu), eltype(mu_c))}(mu)
     new_mu[cst] = mu_c
     keep = .!rows
@@ -1244,7 +1512,7 @@ This function holds each step of the estimator after the wrapped prior gives its
  2. Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
  3. View the prior result at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from it.
  4. Assemble `P`, `Q`, `tau` and `omega` with [`bl_preroll`](@ref). Its `T` is the number of rows of `prior_model.X`.
- 5. Move the views on constants alone into the prior mean with [`constant_view_update`](@ref). Run the update of the other views with [`vanilla_posteriors`](@ref), and add `pe.rf` once with [`apply_rf`](@ref).
+ 5. Move the views on constants alone into the prior mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the update of the other views with [`vanilla_posteriors`](@ref), and add `pe.rf` once with [`apply_rf`](@ref).
  6. Process the reduced covariance with [`sample_matrix_processing!`](@ref), at the count of the covariance of the wrapped prior, before the expansion, because a frame with `NaN` entries has no factorisation.
  7. Report the departures once with [`announce_bl_departures`](@ref).
  8. Expand both moments to the universe of the caller with [`expand_moment`](@ref).
@@ -1292,7 +1560,8 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
                      ledger = ledger)
     # A view on constants alone has no variance to solve against, so it moves the prior mean
     # before the update (#2973).
-    blp, prior_mu = constant_view_update(positive_variance_mask(prior_sigma), blp, prior_mu)
+    blp, prior_mu = constant_view_update(positive_variance_mask(prior_sigma), blp, prior_mu,
+                                         pe.constant, pe.sets; msk = imsk, strict = strict)
     # `nothing` is a view set with no row left, whatever emptied it, and the pair is then the
     # prior's own.
     posterior_mu, posterior_sigma = vanilla_posteriors(blp, prior_mu, prior_sigma)
@@ -1364,4 +1633,5 @@ function fold_prior_step(pe::BlackLittermanPrior, rd::ReturnsResult,
     return rebuild_struct(pe, (; pe = fold_prior_step(pe.pe, rd, gaps)))
 end
 
-export BlackLittermanPrior
+public AbstractConstantViewRule, constant_variance_ratios
+export BlackLittermanPrior, EqualVarianceConstants, VarianceRatioConstants

@@ -98,6 +98,8 @@ $(DocStringExtensions.FIELDS)
         sets::Option{<:UniverseSets} = nothing,
         a_views_conf::Option{<:Num_VecNum} = nothing,
         f_views_conf::Option{<:Num_VecNum} = nothing,
+        a_constant::AbstractConstantViewRule = EqualVarianceConstants(),
+        f_constant::AbstractConstantViewRule = EqualVarianceConstants(),
         w::Option{<:VecNum} = nothing,
         rf::Number = 0.0,
         l::Option{<:Number} = nothing,
@@ -146,6 +148,7 @@ The views that resolve names against an axis are the only views that need that a
   - If either `a_views` or `f_views` is a [`LinearConstraintEstimator`](@ref), `!isnothing(sets)`.
   - If `a_views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks it.
   - If `f_views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks it.
+  - If `a_constant` or `f_constant` names its ratios, `!isnothing(sets)`.
   - If `tau` is not `nothing`, `tau > 0`.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `a_pe`, `f_pe`, `re` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
@@ -168,6 +171,7 @@ The constructor does not check the **length** of `w`. The length is a property o
   - `a_pe`: Recursively viewed through [`port_opt_view`](@ref).
   - `re`: Recursively viewed through [`port_opt_view`](@ref).
   - `sets`: Sliced to the selected indices through [`port_opt_view`](@ref).
+  - `a_constant`: Recursively viewed through [`port_opt_view`](@ref).
   - `w`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `cache`: Sliced to the selected assets through [`port_opt_view`](@ref).
 
@@ -265,6 +269,8 @@ AugmentedBlackLittermanPrior
                │     dict ┴ Dict{String, Vector{String}}: Dict("nf" => ["F1", "F2"], "nx" => ["A", "B", "C"])
   a_views_conf ┼ nothing
   f_views_conf ┼ nothing
+    a_constant ┼ EqualVarianceConstants()
+    f_constant ┼ EqualVarianceConstants()
              w ┼ nothing
             rf ┼ Float64: 0.0
              l ┼ nothing
@@ -333,6 +339,14 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     f_views_conf
     """
+    $(field_dict[:a_constant])
+    """
+    @vprop a_constant
+    """
+    $(field_dict[:f_constant])
+    """
+    f_constant
+    """
     $(field_dict[:eqw])
     """
     @vprop w
@@ -364,6 +378,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                           sets::Option{<:UniverseSets},
                                           a_views_conf::Option{<:Num_VecNum},
                                           f_views_conf::Option{<:Num_VecNum},
+                                          a_constant::AbstractConstantViewRule,
+                                          f_constant::AbstractConstantViewRule,
                                           w::Option{<:VecNum}, rf::Number,
                                           l::Option{<:Number}, tau::Option{<:Number},
                                           cache::Option{<:AbstractPartialFitState},
@@ -378,14 +394,25 @@ This prior has no exact incremental recursion, and it takes the online step by a
         # One sets now serves both view sets, so the shared helper takes it twice and differs
         # only in which views it is validating — the axis each resolves against is a property
         # of the *read*, checked in `prior` where the matrices are in hand, not of the field.
-        assert_bl(a_views, sets, a_views_conf, tau)
-        assert_bl(f_views, sets, f_views_conf, tau)
+        assert_bl(a_views, sets, a_views_conf, a_constant, tau)
+        assert_bl(f_views, sets, f_views_conf, f_constant, tau)
         return new{typeof(a_pe), typeof(f_pe), typeof(mp), typeof(re), typeof(a_views),
                    typeof(f_views), typeof(sets), typeof(a_views_conf),
-                   typeof(f_views_conf), typeof(w), typeof(rf), typeof(l), typeof(tau),
-                   typeof(cache), typeof(x_src)}(a_pe, f_pe, mp, re, a_views, f_views, sets,
-                                                 a_views_conf, f_views_conf, w, rf, l, tau,
-                                                 cache, x_src)
+                   typeof(f_views_conf), typeof(a_constant), typeof(f_constant), typeof(w),
+                   typeof(rf), typeof(l), typeof(tau), typeof(cache), typeof(x_src)}(a_pe,
+                                                                                     f_pe,
+                                                                                     mp, re,
+                                                                                     a_views,
+                                                                                     f_views,
+                                                                                     sets,
+                                                                                     a_views_conf,
+                                                                                     f_views_conf,
+                                                                                     a_constant,
+                                                                                     f_constant,
+                                                                                     w, rf,
+                                                                                     l, tau,
+                                                                                     cache,
+                                                                                     x_src)
     end
 end
 function AugmentedBlackLittermanPrior(;
@@ -397,14 +424,16 @@ function AugmentedBlackLittermanPrior(;
                                       sets::Option{<:UniverseSets} = nothing,
                                       a_views_conf::Option{<:Num_VecNum} = nothing,
                                       f_views_conf::Option{<:Num_VecNum} = nothing,
+                                      a_constant::AbstractConstantViewRule = EqualVarianceConstants(),
+                                      f_constant::AbstractConstantViewRule = EqualVarianceConstants(),
                                       w::Option{<:VecNum} = nothing, rf::Number = 0.0,
                                       l::Option{<:Number} = nothing,
                                       tau::Option{<:Number} = nothing,
                                       cache::Option{<:AbstractPartialFitState} = nothing,
                                       x_src::Option{<:AbstractReturnsSource} = nothing)::AugmentedBlackLittermanPrior
     return AugmentedBlackLittermanPrior(a_pe, f_pe, mp, re, a_views, f_views, sets,
-                                        a_views_conf, f_views_conf, w, rf, l, tau, cache,
-                                        x_src)
+                                        a_views_conf, f_views_conf, a_constant, f_constant,
+                                        w, rf, l, tau, cache, x_src)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -419,7 +448,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:a_pe, :f_pe, :mp, :re, :a_views, :f_views, :sets, :a_views_conf, :f_views_conf, :w, :rf, :l, :tau, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:a_pe, :f_pe, :mp, :re, :a_views, :f_views, :sets, :a_views_conf, :f_views_conf, :a_constant, :f_constant, :w, :rf, :l, :tau, :x_src)`.
 
 # Related
 
@@ -429,7 +458,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 """
 function show_fields(::AugmentedBlackLittermanPrior)
     return (:a_pe, :f_pe, :mp, :re, :a_views, :f_views, :sets, :a_views_conf, :f_views_conf,
-            :w, :rf, :l, :tau, :x_src)
+            :a_constant, :f_constant, :w, :rf, :l, :tau, :x_src)
 end
 # Expose `:me`, `:ce` from the asset prior `a_pe` and (renamed) `:f_me`, `:f_ce` from the
 # factor prior `f_pe` for transparent access (see [`@forward_properties`](@ref)).
@@ -439,13 +468,17 @@ end
     alias(f_ce, f_pe.ce)
 end
 """
-    joint_constant_view_update(a_blp::Option{<:BlackLittermanViewSystem},
+    joint_constant_view_update(pe::AugmentedBlackLittermanPrior,
+                               a_blp::Option{<:BlackLittermanViewSystem},
                                f_blp::Option{<:BlackLittermanViewSystem}, mu::VecNum,
-                               a_sigma::MatNum, f_sigma::MatNum, M::MatNum) -> Tuple
+                               a_sigma::MatNum, f_sigma::MatNum, M::MatNum;
+                               a_msk::Option{<:BitVector} = nothing,
+                               f_msk::Option{<:BitVector} = nothing, strict::Bool = false)
+        -> Tuple
 
 Apply the views of an [`AugmentedBlackLittermanPrior`](@ref) that read constants alone to the joint prior mean, and remove them from the two view systems.
 
-An asset or a factor that is constant has a variance of zero. [`constant_view_update`](@ref) states the posterior mean of such a variable, and this function calls it for each half of the stack. The cross-covariance of an asset and a factor is ``\\mathbf{M}\\boldsymbol{\\Sigma}_f``, so it goes to zero with the variance of the factor, at the same rate. The change of the mean of a constant factor thus reaches an asset through its loading on that factor.
+An asset or a factor that is constant has a variance of zero. [`constant_view_update`](@ref) states the posterior mean of such a variable. This function calls it for each half of the stack, with the rule and the axis of that half. The cross-covariance of an asset and a factor is ``\\mathbf{M}\\boldsymbol{\\Sigma}_f``, so it goes to zero with the variance of the factor, at the same rate. The change of the mean of a constant factor thus reaches an asset through its loading on that factor.
 
 # Mathematical definition
 
@@ -463,12 +496,16 @@ Where:
 
 # Arguments
 
+  - `pe`: The estimator, which gives the rules `a_constant` and `f_constant` and the universe sets.
   - `a_blp`: The system of the asset views, or `nothing`.
   - `f_blp`: The system of the factor views, or `nothing`.
   - `mu`: The joint prior mean, the assets above the factors.
   - `a_sigma`: The prior covariance of the assets.
   - `f_sigma`: The prior covariance of the factors.
   - `M`: The loadings of the assets on the factors.
+  - `a_msk`: `true` at each asset of the whole axis that `mu` holds, or `nothing` when `mu` holds them all.
+  - `f_msk`: The same mask over the factors.
+  - $(arg_dict[:strict])
 
 # Returns
 
@@ -480,17 +517,23 @@ Where:
   - [`constant_view_update`](@ref)
   - [`positive_variance_mask`](@ref)
 """
-function joint_constant_view_update(a_blp::Option{<:BlackLittermanViewSystem},
+function joint_constant_view_update(pe::AugmentedBlackLittermanPrior,
+                                    a_blp::Option{<:BlackLittermanViewSystem},
                                     f_blp::Option{<:BlackLittermanViewSystem}, mu::VecNum,
-                                    a_sigma::MatNum, f_sigma::MatNum, M::MatNum)
+                                    a_sigma::MatNum, f_sigma::MatNum, M::MatNum;
+                                    a_msk::Option{<:BitVector} = nothing,
+                                    f_msk::Option{<:BitVector} = nothing,
+                                    strict::Bool = false)
     a_mv, f_mv = positive_variance_mask(a_sigma), positive_variance_mask(f_sigma)
     if isnothing(a_mv) && isnothing(f_mv)
         return a_blp, f_blp, mu
     end
     N = size(a_sigma, 1)
     f_mu = mu[(N + 1):end]
-    f_blp, new_f_mu = constant_view_update(f_mv, f_blp, f_mu)
-    a_blp, a_mu = constant_view_update(a_mv, a_blp, view(mu, 1:N) + M * (new_f_mu - f_mu))
+    f_blp, new_f_mu = constant_view_update(f_mv, f_blp, f_mu, pe.f_constant, pe.sets,
+                                           :tfkey; msk = f_msk, strict = strict)
+    a_blp, a_mu = constant_view_update(a_mv, a_blp, view(mu, 1:N) + M * (new_f_mu - f_mu),
+                                       pe.a_constant, pe.sets; msk = a_msk, strict = strict)
     return a_blp, f_blp, vcat(a_mu, new_f_mu)
 end
 """
@@ -698,9 +741,10 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     end
     # A view on constants alone has no variance to solve against, so it moves the joint prior
     # mean before the stack of the other views (#2973).
-    a_blp, f_blp, aug_prior_mu = joint_constant_view_update(a_result, f_result,
+    a_blp, f_blp, aug_prior_mu = joint_constant_view_update(pe, a_result, f_result,
                                                             aug_prior_mu, a_prior_sigma,
-                                                            f_prior_sigma, M)
+                                                            f_prior_sigma, M; a_msk = imsk,
+                                                            f_msk = rdy, strict = strict)
     P, Q, a_omega = bl_view_block(a_blp, N, dt)
     f_P, f_Q, f_omega = bl_view_block(f_blp, size(f_prior_sigma, 1), dt)
     aug_P = hcat(vcat(P, zeros(size(f_P, 1), size(P, 2))),

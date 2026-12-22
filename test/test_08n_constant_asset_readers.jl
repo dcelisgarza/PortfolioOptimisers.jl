@@ -10,6 +10,9 @@ using PortfolioOptimisers.GLM: Gamma, LogLink, IdentityLink, Normal
 
 const CAR = PortfolioOptimisers
 
+# A rule with no method, so a step that reads it raises.
+struct UnreadRule <: CAR.AbstractConstantViewRule end
+
 # Returns with three factors, and the same returns with cash as asset 5.
 function cash_fixture(; T = 250, N = 11, c = 0.0003)
     rng = StableRNG(2973)
@@ -140,6 +143,9 @@ end
            for (name, m) in ((:clarabel1, 0.95), (:clarabel2, 0.8))]
     pr, w0 = prior(EmpiricalPrior(), X), fill(inv(N), N)
     ow = pweights(collect(range(0.5, 1.5; length = 120)))
+    # Two models of one optimum give weights that differ by up to 9.2e-5 at the default
+    # tolerances of the solver, because the objective is flat there. A check of weights takes
+    # 5e-4, five times that.
     has(res, k) = haskey(res.model, k)
     solve(r; pe = pr, obj = MinimumRisk(), kw...) = optimise(MeanRisk(; r = r, obj = obj,
                                                                       opt = JuMPOptimiser(;
@@ -183,12 +189,12 @@ end
             rs = solve(DRC(; alpha = 0.1, l = l, r = 1e-7, w = wi))
             @test has(rs, :lb_drcvar_1)
             @test isapprox(value(res.model[:risk]), value(rs.model[:risk]); atol = 5e-6)
-            @test isapprox(res.w, rs.w; atol = 1e-3)
+            @test isapprox(res.w, rs.w; atol = 5e-4)
         end
         # The utility of the mean less the conditional risk has the same optimum.
         ru = solve(ConditionalValueatRisk(; alpha = 0.1); obj = MaximumUtility(; l = 1))
         rz = solve(DRC(; alpha = 0.1, r = 0))
-        @test isapprox(rz.w, ru.w; atol = 1e-3)
+        @test isapprox(rz.w, ru.w; atol = 5e-4)
     end
     @testset "The range, the drawdown and a sample outside the support" begin
         rr = DRR(; alpha = 0.1, beta = 0.2, r_a = 0, r_b = 0)
@@ -285,18 +291,19 @@ end
         end
         a = solve(UncertaintySetVariance(; ucs = us))
         @test !any(k -> has(a, k), (:t_eucs1, :t_eucs_1, :E, :WpE))
-        @test isapprox(a.w, solve(Variance()).w; atol = 1e-3)
+        @test isapprox(a.w, solve(Variance()).w; atol = 5e-4)
     end
 end
 
 #=
 The mean and the covariance term of the master equations in `BigFloat`, with each variance of
-zero replaced by `t`. The limit as `t` goes to zero is the posterior that the readers state.
+zero replaced by `t`, times its ratio in `r`. The limit as `t` goes to zero is the posterior
+that the readers state.
 =#
-function view_limit(mu, S, P, Q, tau, conf, h = tau; t = big"1e-40")
+function view_limit(mu, S, P, Q, tau, conf, h = tau; t = big"1e-40", r = ones(length(mu)))
     S = Matrix{BigFloat}(S)
     for i in axes(S, 1)
-        S[i, i] = iszero(S[i, i]) ? t : S[i, i]
+        S[i, i] = iszero(S[i, i]) ? t * r[i] : S[i, i]
     end
     s = isnothing(conf) ? 1 : inv.(big.(conf)) .- 1
     V = P * S * transpose(P)
@@ -395,6 +402,20 @@ end
         @test isapprox(bb.fpr.sigma, S; rtol = 1e-8)
         @test isapprox(bb.mu, bb.rr.M * bb.fpr.mu + bb.rr.b; rtol = 1e-8)
     end
+    @testset "The Bayesian posterior is the one of the inverse of the asset covariance" begin
+        pe = BayesianBlackLittermanPrior(; pe = FactorPrior(; pe = EmpiricalPrior()),
+                                         mp = MatrixProcessing(; pdm = nothing), tau = tau,
+                                         views = views([1.0 0 0; 0 1 -1], [q, q]))
+        fr, pr = prior(pe.pe, X, F), prior(pe, X, F)
+        S, M, Sf = big.(fr.sigma), big.(fr.rr.M), big.(fr.fpr.sigma)
+        P, Om = pe.views.P, Diagonal(tau * diag(pe.views.P * Sf * pe.views.P'))
+        H = inv(Sf) + P' * inv(Om) * P
+        V = inv(H + M' * inv(S) * M)
+        Sp = inv(inv(S) - inv(S) * M * V * M' * inv(S))
+        theta = H \ (Sf \ fr.fpr.mu + P' * (Om \ [q, q]))
+        @test isapprox(pr.sigma, Sp; rtol = 1e-10)
+        @test isapprox(pr.mu, Sp * (S \ M) * V * H * theta + fr.rr.b; rtol = 1e-10)
+    end
     @testset "The equilibrium mean of a constant factor is the rate" begin
         fb = prior(FactorBlackLittermanPrior(; pe = EmpiricalPrior(), l = 2, rf = 0.0002,
                                              tau = tau,
@@ -432,16 +453,17 @@ end
         # With no constant, no view, or no view on a constant alone, nothing changes.
         for (a, b) in ((nothing, blp), (mv, nothing),
                        (mv, system(cases(n, 5).mixed..., ap.sigma, nothing)))
-            s, mu = CAR.constant_view_update(a, b, ap.mu)
+            s, mu = CAR.constant_view_update(a, b, ap.mu, UnreadRule(), nothing)
             @test s === b && mu === ap.mu
         end
         mu0 = copy(ap.mu)
-        s, mu = CAR.constant_view_update(mv, blp, ap.mu)
+        s, mu = CAR.constant_view_update(mv, blp, ap.mu, UnreadRule(), nothing)
         @test ap.mu == mu0 && mu[5] != mu0[5]
         @test s.P == P[2:3, :] && s.Q == Q[2:3] && s.views_conf == [0.4, 0.6]
         @test s.omega == blp.omega[2:3, 2:3]
         # A row of zeros is not a view on a constant, and it still has no answer.
-        z, _ = CAR.constant_view_update(mv, system(row(n), [q], ap.sigma, nothing), ap.mu)
+        z, _ = CAR.constant_view_update(mv, system(row(n), [q], ap.sigma, nothing), ap.mu,
+                                        UnreadRule(), nothing)
         @test size(z.P, 1) == 1
         @test_throws SingularException prior(bl(row(n), [q]), Xc)
         # A factor with no moment drops its view, and the confidence of the view with it.
@@ -453,12 +475,149 @@ end
         # A loading on a constant factor takes the change of its mean to the asset.
         Sa, Sf, M = [4.0 1.0; 1.0 3.0], [2.0 0.0; 0.0 0.0], [0.5 1.5; -1.0 0.7]
         fs = system([0.0 1.0], [3.0], Sf, 0.75)
-        a, f, mu = CAR.joint_constant_view_update(nothing, fs, [1.0, 2.0, 0.5, 1.0], Sa, Sf,
-                                                  M)
+        pe = AugmentedBlackLittermanPrior(; a_views = views([1.0 0.0], [q]),
+                                          f_views = views([0.0 1.0], [3.0]),
+                                          a_constant = UnreadRule(),
+                                          f_constant = UnreadRule())
+        a, f, mu = CAR.joint_constant_view_update(pe, nothing, fs, [1.0, 2.0, 0.5, 1.0], Sa,
+                                                  Sf, M)
         St = big.(Sf) + Diagonal([0, big"1e-40"])
         m, _ = view_limit([1.0, 2.0, 0.5, 1.0], [Sa M*St; St*M' St], [0.0 0.0 0.0 1.0],
                           [3.0], tau, 0.75)
         @test isapprox(mu, m; rtol = 1e-12)
         @test isnothing(a) && isempty(f.Q)
+    end
+end
+
+@testset "A view across several constants reads a rule (#2973)" begin
+    (; F, X, T) = cash_fixture(; T = 120, N = 6)
+    c1, c2, q, tau = 0.0003, 0.0001, 0.001, 0.05
+    Xc = hcat(X[:, 1:2], fill(c1, T), X[:, 3:6], fill(c2, T))
+    n = size(Xc, 2)
+    ap = prior(EmpiricalPrior(), Xc)
+    nx, nf = ["a$i" for i in 1:n], ["f$i" for i in 1:4]
+    sets = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf, "cash" => ["a3", "a8"]))
+    lce(v) = LinearConstraintEstimator(; val = v)
+    bl(v = "a3 - a8 == $q"; kw...) = BlackLittermanPrior(; pe = EmpiricalPrior(), tau = tau,
+                                                         views = lce(v), sets = sets, kw...)
+    ratios(v; kw...) = VarianceRatioConstants(; val = v, kw...)
+    r19 = [j == 8 ? 9 : 1 for j in 1:n]
+    @testset "The numbers of the two forms" begin
+        for kw in ((;), (; constant = EqualVarianceConstants()), (; constant = ratios(3)),
+                   (; constant = ratios("cash" => 7)), (; constant = ratios(UniformValues())))
+            mu = prior(bl(; kw...), Xc).mu
+            @test isapprox(mu[[3, 8]], [0.0005, -0.0001]; rtol = 1e-10)
+            @test mu[setdiff(1:n, [3, 8])] == ap.mu[setdiff(1:n, [3, 8])]
+        end
+        # Each form of a value for each asset gives the same ratio of one to nine.
+        for r in (ratios(Dict("a3" => 1, "a8" => 9)), ratios(["a3" => 0.5, "a8" => 4.5]),
+                  ratios("a8" => 9), ratios(["a3" => 2, "a1" => 50]; dval = 18), ratios(r19))
+            mu = prior(bl(; constant = r), Xc).mu
+            @test isapprox(mu[[3, 8]], [0.00034, -0.00026]; rtol = 1e-10)
+            @test mu[setdiff(1:n, [3, 8])] == ap.mu[setdiff(1:n, [3, 8])]
+        end
+    end
+    @testset "Black-Litterman, the limit at confidence $conf" for conf in (nothing, 0.75,
+                                                                           [0.3, 0.9, 0.6])
+        v = ["a3 - a8 == $q", "a3 + 2 * a8 == 0.002", "a1 - a8 == $q"]
+        P, Q = zeros(3, n), [q, 0.002, q]
+        P[1, [3, 8]], P[2, [3, 8]], P[3, [1, 8]] = [1, -1], [1, 2], [1, -1]
+        for (rule, r) in ((EqualVarianceConstants(), ones(n)), (ratios(r19), r19))
+            pr = prior(bl(v; views_conf = conf, constant = rule), Xc)
+            m, S = view_limit(ap.mu, ap.sigma, P, Q, tau, conf; r = r)
+            @test isapprox(pr.mu, m; rtol = 1e-10)
+            @test isapprox(pr.sigma, ap.sigma + S; rtol = 1e-10)
+        end
+    end
+    @testset "A view on one constant reads no rule" begin
+        for v in ("a3 == $q", ["a3 == $q", "a8 == $q"], "a1 - a3 == $q", "a1 == $q")
+            @test prior(bl(v; constant = UnreadRule()), Xc).mu == prior(bl(v), Xc).mu
+        end
+        @test_throws MethodError prior(bl(; constant = UnreadRule()), Xc)
+    end
+    @testset "The checks" begin
+        for v in (0, -1.0, Inf, [1.0, 0.0], Dict("a3" => -1), "a3" => NaN)
+            @test_throws DomainError ratios(v)
+        end
+        @test_throws CAR.IsEmptyError ratios(Float64[])
+        @test_throws DomainError ratios(1; dval = 0)
+        P = BlackLittermanViews(; P = [1.0 -1.0], Q = [q])
+        for r in ("a3" => 2, UniformValues())
+            @test_throws CAR.IsNothingError BlackLittermanPrior(; views = P,
+                                                                constant = ratios(r))
+        end
+        @test BlackLittermanPrior(; views = P, constant = ratios([1, 2])).constant.val ==
+              [1, 2]
+        @test_throws DimensionMismatch prior(bl(; constant = ratios([1, 2])), Xc)
+        # A name that does not resolve is reported as in every other value of an asset.
+        bad = bl(; constant = ratios(["zz" => 2, "a8" => 9]))
+        @test_throws ArgumentError prior(bad, Xc; strict = true)
+        @test_logs (:warn, r"zz") match_mode = :any prior(bad, Xc)
+        # The names need the axis that the views update.
+        none = UniverseSets(; dict = Dict("nx" => nx))
+        @test_throws DimensionMismatch CAR.constant_variance_ratios(ratios("f1" => 2), none,
+                                                                    :tfkey, 4)
+        @test CAR.constant_variance_ratios(ratios([1, 2]), none, :tfkey, 2) == [1, 2]
+    end
+    @testset "A subset of the assets keeps its ratios" begin
+        i = [1, 3, 8]
+        for r in (ratios(r19), ratios("a8" => 9))
+            pv = CAR.port_opt_view(bl(; constant = r), i)
+            @test isapprox(prior(pv, Xc[:, i]).mu[2:3], [0.00034, -0.00026]; rtol = 1e-10)
+        end
+        # An asset with no moment leaves the update, and each constant keeps its own ratio.
+        Xg = copy(Xc)
+        Xg[:, 2] .= NaN
+        for r in (ratios(r19), ratios(["a2" => 5, "a8" => 9]))
+            mu = prior(bl(; constant = r), Xg).mu
+            @test isnan(mu[2])
+            @test isapprox(mu[[3, 8]], [0.00034, -0.00026]; rtol = 1e-10)
+        end
+    end
+    Fc = hcat(fill(c1, T), F[:, 1:2], fill(c2, T))
+    fp = prior(EmpiricalPrior(), Fc)
+    fr = [1, 1, 1, 9]
+    Pf = [1.0 0 0 -1]
+    @testset "The factor priors, $rule" for (rule, r) in
+                                            ((EqualVarianceConstants(), ones(4)),
+                                             (ratios(fr), fr), (ratios("f4" => 9), fr))
+        kw = (; views = lce("f1 - f4 == $q"), sets = sets, tau = tau, constant = rule)
+        for (pe, h) in ((FactorBlackLittermanPrior(; pe = EmpiricalPrior(), kw...), tau),
+                        (BayesianBlackLittermanPrior(; pe = FactorPrior(; pe = EmpiricalPrior()), kw...), 1))
+            pr = prior(pe, Xc, Fc)
+            m, _ = view_limit(fp.mu, fp.sigma, Pf, [q], tau, nothing, h; r = r)
+            @test isapprox(pr.fpr.mu, m; rtol = 1e-8)
+            @test isapprox(pr.mu, pr.rr.M * pr.fpr.mu + pr.rr.b; rtol = 1e-8)
+            # A constant asset loads on no factor, so its variance stays zero.
+            @test iszero(pr.sigma[[3, 8], :]) && pr.mu[[3, 8]] == [c1, c2]
+            # The ratios are those of the factors, so a view over the assets keeps them.
+            @test CAR.port_opt_view(pe, 1:3).constant === rule
+        end
+    end
+    @testset "The joint system reads one rule for each half" begin
+        pe = AugmentedBlackLittermanPrior(; a_pe = EmpiricalPrior(),
+                                          f_pe = EmpiricalPrior(),
+                                          a_views = lce("a3 - a8 == $q"),
+                                          f_views = lce("f1 - f4 == $q"), sets = sets,
+                                          tau = tau, a_constant = ratios(r19),
+                                          f_constant = ratios("f1" => 4))
+        pr = prior(pe, Xc, Fc)
+        @test isapprox(pr.mu[[3, 8]], [0.00034, -0.00026]; rtol = 1e-10)
+        @test isapprox(pr.fpr.mu[[1, 4]], [0.0003 + 0.0004 * 0.8, 0.0001 - 0.0004 * 0.2];
+                       rtol = 1e-10)
+        pv = CAR.port_opt_view(pe, [1, 3, 8])
+        @test pv.a_constant.val == [1, 1, 9] && pv.f_constant === pe.f_constant
+    end
+    @testset "A factor with no moment leaves its ratio out" begin
+        S, mu = copy(fp.sigma), copy(fp.mu)
+        S[2, :] .= S[:, 2] .= mu[2] = NaN
+        rdy = BitVector([1, 0, 1, 1])
+        blp = CAR.bl_ready_preroll(lce("f1 - f4 == $q"), sets, nothing, S, tau, T, Float64,
+                                   false, rdy)
+        mv = CAR.positive_variance_mask(S[rdy, rdy])
+        for r in (ratios(fr), ratios("f4" => 9))
+            _, m = CAR.constant_view_update(mv, blp, mu[rdy], r, sets, :tfkey; msk = rdy)
+            @test isapprox(m[[1, 3]], [0.00034, -0.00026]; rtol = 1e-10)
+        end
     end
 end

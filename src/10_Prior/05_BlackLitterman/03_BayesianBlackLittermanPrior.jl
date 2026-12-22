@@ -24,6 +24,7 @@ $(DocStringExtensions.FIELDS)
         views::Lc_BLV,
         sets::Option{<:UniverseSets} = nothing,
         views_conf::Option{<:Num_VecNum} = nothing,
+        constant::AbstractConstantViewRule = EqualVarianceConstants(),
         rf::Number = 0.0,
         tau::Option{<:Number} = nothing,
         cache::Option{<:AbstractPartialFitState} = nothing,
@@ -64,6 +65,7 @@ The inversion **raises no error** on such a matrix. It returns entries of the or
 
   - If `views` is a [`LinearConstraintEstimator`](@ref), `!isnothing(sets)`.
   - If `views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks `views_conf`.
+  - If `constant` names its ratios, `!isnothing(sets)`.
   - If `tau` is not `nothing`, `tau > 0`.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
@@ -190,6 +192,7 @@ BayesianBlackLittermanPrior
              │    nikey ┼ String: "ni"
              │     dict ┴ Dict{String, Vector{String}}: Dict("nf" => ["F1", "F2"], "nx" => ["A", "B", "C"])
   views_conf ┼ nothing
+    constant ┼ EqualVarianceConstants()
           rf ┼ Float64: 0.0
          tau ┼ nothing
        x_src ┴ nothing
@@ -244,6 +247,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     views_conf
     """
+    $(field_dict[:bl_constant_f])
+    """
+    constant
+    """
     $(field_dict[:bl_rf])
     """
     rf
@@ -263,17 +270,18 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                          f_mp::AbstractMatrixProcessingEstimator,
                                          mp::AbstractMatrixProcessingEstimator,
                                          views::Lc_BLV, sets::Option{<:UniverseSets},
-                                         views_conf::Option{<:Num_VecNum}, rf::Number,
+                                         views_conf::Option{<:Num_VecNum},
+                                         constant::AbstractConstantViewRule, rf::Number,
                                          tau::Option{<:Number},
                                          cache::Option{<:AbstractPartialFitState},
                                          x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :BayesianBlackLittermanPrior)
         assert_inner_reader(pe, :pe, :BayesianBlackLittermanPrior)
-        assert_bl(views, sets, views_conf, tau)
+        assert_bl(views, sets, views_conf, constant, tau)
         return new{typeof(pe), typeof(f_mp), typeof(mp), typeof(views), typeof(sets),
-                   typeof(views_conf), typeof(rf), typeof(tau), typeof(cache),
-                   typeof(x_src)}(pe, f_mp, mp, views, sets, views_conf, rf, tau, cache,
-                                  x_src)
+                   typeof(views_conf), typeof(constant), typeof(rf), typeof(tau),
+                   typeof(cache), typeof(x_src)}(pe, f_mp, mp, views, sets, views_conf,
+                                                 constant, rf, tau, cache, x_src)
     end
 end
 function BayesianBlackLittermanPrior(;
@@ -284,11 +292,12 @@ function BayesianBlackLittermanPrior(;
                                      mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                      views::Lc_BLV, sets::Option{<:UniverseSets} = nothing,
                                      views_conf::Option{<:Num_VecNum} = nothing,
+                                     constant::AbstractConstantViewRule = EqualVarianceConstants(),
                                      rf::Number = 0.0, tau::Option{<:Number} = nothing,
                                      cache::Option{<:AbstractPartialFitState} = nothing,
                                      x_src::Option{<:AbstractReturnsSource} = nothing)::BayesianBlackLittermanPrior
-    return BayesianBlackLittermanPrior(pe, f_mp, mp, views, sets, views_conf, rf, tau,
-                                       cache, x_src)
+    return BayesianBlackLittermanPrior(pe, f_mp, mp, views, sets, views_conf, constant, rf,
+                                       tau, cache, x_src)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -303,7 +312,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :views, :sets, :views_conf, :rf, :tau, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau, :x_src)`.
 
 # Related
 
@@ -312,7 +321,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(::BayesianBlackLittermanPrior)
-    return (:pe, :f_mp, :mp, :views, :sets, :views_conf, :rf, :tau, :x_src)
+    return (:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau, :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -361,6 +370,17 @@ With ``\\mathbf{V} = \\left(\\mathbf{H} + \\mathbf{M}^\\intercal \\mathbf{\\Sigm
 \\end{align}
 ```
 
+By the Woodbury identity, the two are equal to a form with no inverse of ``\\mathbf{\\Sigma}``:
+
+```math
+\\begin{align}
+\\hat{\\mathbf{\\Sigma}}_{BBL} &= \\mathbf{\\Sigma} + \\mathbf{M}\\,\\bar{\\mathbf{\\Sigma}}_f\\,\\mathbf{M}^\\intercal\\,, \\\\
+\\hat{\\boldsymbol{\\mu}}_{BBL} &= \\mathbf{M}\\,\\bar{\\boldsymbol{\\Pi}}_f + \\boldsymbol{b} + r_{f}\\,.
+\\end{align}
+```
+
+The function computes this form. It also holds for an asset covariance that is singular, such as that of a universe with a constant asset.
+
 Where:
 
   - ``N``, ``K``, ``K_v``, ``T``: The number of assets, of factors, of views, and of observations.
@@ -381,7 +401,7 @@ Where:
   - ``\\tau``: Scaling parameter, `1/T` by default.
   - ``r_{f}``: Risk-free rate, added once by [`apply_rf`](@ref).
 
-Two facts change what a caller can do. First, ``\\mathbf{P}`` is over the factor axis, so it has ``K`` columns and not ``N``. The quantities of this estimator cannot give the classic master equation on the asset axis. Second, ``\\hat{\\boldsymbol{\\mu}}_{BBL}`` equals ``\\mathbf{M}\\bar{\\boldsymbol{\\Pi}}_f + \\boldsymbol{b} + r_{f}``. This is the identity of the *Composition* section above.
+Two facts change what a caller can do. First, ``\\mathbf{P}`` is over the factor axis, so it has ``K`` columns and not ``N``. The quantities of this estimator cannot give the classic master equation on the asset axis. Second, the closed form of ``\\hat{\\boldsymbol{\\mu}}_{BBL}`` is the identity of the *Composition* section above.
 
 The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLittermanViews`](@ref) with a `P` of five columns, against a prior of three factors, raises a `DimensionMismatch` from [`bl_preroll`](@ref). The error gives `size(P, 2) => 5` and `size(prior_sigma, 1) => 3`. Views in asset names raise an `IsNothingError`, because no name resolves against the factor universe.
 
@@ -393,12 +413,12 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
  5. Read `posterior_X`, `prior_sigma`, `fpr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref). Cut the factor moments of `fpr` and the loadings to the ready factors of [`ready_factor_mask`](@ref). A [`FactorPrior`](@ref) over a factor prior that states no moment for some factors gives `NaN` at each asset that loads on them. The investable assets thus load on the ready factors alone. [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
  6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
- 7. Move the views on constant factors alone into the factor mean with [`constant_view_update`](@ref), and take the constant factors out of the update with [`moving_factor_view`](@ref). A factor of zero variance has no precision, and its mean is known. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
+ 7. Move the views on constant factors alone into the factor mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Take the constant factors out of the update with [`moving_factor_view`](@ref). A factor of zero variance has no precision, and its mean is known. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
  8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f`` of the factors that step 7 keeps.
- 9. Build the posterior asset covariance `posterior_sigma` from ``\\mathbf{H}``, the loadings and `prior_sigma`.
-10. Build the posterior asset mean from the same quantities, add `rr.b`, and add `pe.rf` with [`apply_rf`](@ref). This is the one site that adds the rate.
+ 9. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Build the posterior asset covariance `posterior_sigma` from it, the loadings and `prior_sigma`, in the form with no inverse of `prior_sigma`.
+10. Build the posterior asset mean from the loadings and `mu_hat`, add `rr.b`, and add `pe.rf` with [`apply_rf`](@ref). This is the one site that adds the rate.
 11. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the prior from [`moment_observation_count`](@ref). This step comes after step 10, so `pe.mp` does not change the mean.
-12. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Put the constant factors back with [`restore_constant_factors`](@ref), with the mean of step 7 and a zero variance. Process it in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
+12. Put the constant factors back into the pair of steps 8 and 9 with [`restore_constant_factors`](@ref), with the mean of step 7 and a zero variance. Process the covariance in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 13. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 14. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
 15. Write both asset posteriors back onto the full asset universe with [`expand_moment`](@ref). A non-investable asset then carries `NaN` in `mu` and on the diagonal of `sigma`.
@@ -573,7 +593,9 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # A view on constant factors alone moves their mean before the update (#2973). The
     # precision sum reads the covariance of the factors with no `tau`, so the scale is one.
     mv = positive_variance_mask(f_sigma)
-    vblp, f_mu = constant_view_update(mv, blp, f_mu, one(eltype(f_sigma)))
+    vblp, f_mu = constant_view_update(mv, blp, f_mu, pe.constant, pe.sets, :tfkey;
+                                      msk = rdy, scale = one(eltype(f_sigma)),
+                                      strict = strict)
     P, Q, omega = bl_view_block(vblp, size(f_sigma, 1), eltype(posterior_X))
     # The update inverts the covariance of the factors, and a constant factor has none to
     # invert (#2869). Its mean is known, so it moves to the constants of the two equations.
@@ -581,14 +603,14 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
                                                    reduce_columns(rr.M, fmsk), rr.b)
     sigma_hat = v_sigma \ LinearAlgebra.I + transpose(P) * (omega \ P)
     mu_hat = sigma_hat \ (v_sigma \ v_mu + transpose(P) * (omega \ Q))
-    v1 = prior_sigma \ M
-    v2 = sigma_hat + transpose(M) * v1
-    v3 = prior_sigma \ LinearAlgebra.I
-    posterior_sigma = (v3 - v1 * (v2 \ transpose(M)) * v3) \ LinearAlgebra.I
+    f_posterior_sigma = sigma_hat \ LinearAlgebra.I
+    # The closed form of the predictive moments inverts no asset covariance, which has no
+    # inverse over a constant asset (#2975).
+    posterior_sigma = prior_sigma + M * f_posterior_sigma * transpose(M)
     # `pe.rf` is applied here and only here (see [`apply_rf`](@ref)): once, on the asset
     # expected returns this estimator returns. The wrapped prior's moments are used as they
     # stand, so a rate that prior applied internally is left alone.
-    posterior_mu = apply_rf(pe.rf, posterior_sigma * v1 * (v2 \ sigma_hat) * mu_hat + b)
+    posterior_mu = apply_rf(pe.rf, M * mu_hat + b)
     # The mean reads the unprocessed covariance, as in the other three members, so `pe.mp`
     # changes the covariance alone and `mu == rr.M * fpr.mu + rr.b + rf` holds under it.
     # The posterior is assembled from the moments of the prior, so the denoiser reads the
@@ -605,7 +627,7 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # `pe.f_mp` processes the factor block for the same reason `pe.mp` processes the asset one,
     # and is separate for the same reason `FactorBlackLittermanPrior` keeps the two apart.
     mu_hat, f_posterior_sigma = restore_constant_factors(mv, f_mu, mu_hat,
-                                                         sigma_hat \ LinearAlgebra.I)
+                                                         f_posterior_sigma)
     sample_matrix_processing!(pe.f_mp, f_posterior_sigma, reduce_columns(F, fmsk),
                               moment_observation_count(fpr, 2); kwargs...)
     # The posterior states no moment for a factor that the prior does not state, so the
