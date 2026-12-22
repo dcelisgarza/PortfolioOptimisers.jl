@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "51f0ba5b35"
+commit = "bb3439c2bc"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -45,7 +45,7 @@ commit = "51f0ba5b35"
 "src/01_Base/06_Messages.jl" = { cyc = 5, cog = 9, arg = 6, macros = [] }
 "src/01_Base/07_Errors.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
 "src/01_Base/08_TypeAliases.jl" = { cyc = 0, cog = 0, arg = 0, macros = [] }
-"src/01_Base/09_ObservationWeights.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
+"src/01_Base/09_ObservationWeights.jl" = { cyc = 5, cog = 4, arg = 5, macros = [] }
 "src/01_Base/10_Assertions.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
 "src/01_Base/11_VecScalar.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
 "src/01_Base/12_NormError.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }

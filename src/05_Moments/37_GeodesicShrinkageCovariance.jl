@@ -207,6 +207,8 @@ Where:
 
 The correlation matrix of the target has the eigenvalue ``1 - \\bar{r}`` with multiplicity ``N - 1`` and the eigenvalue ``1 + (N - 1) \\bar{r}`` once. So the target is positive definite when every variance is positive and ``-1 / (N - 1) < \\bar{r} < 1``. A positive definite ``\\hat{\\mathbf{\\Sigma}}`` meets both conditions.
 
+A constant asset has no correlation. [`GeodesicShrinkageCovariance`](@ref) builds the target on the other assets and leaves the row of the constant asset zero.
+
 [ledoitwolf2004honey](@citet) define this target as the constant correlation model, with the sample variances and the average sample correlation (Section 3.2 and Equation 3). Table 2 of [schaferstrimmer2005](@cite) lists it as target F.
 
 # Examples
@@ -623,11 +625,12 @@ function geodesic_power(vals::VecNum, p::Number)
 end
 """
     geodesic_block_mask(tgt::CovarianceShrinkageTarget, sigma::MatNum) -> Nothing
-    geodesic_block_mask(tgt::DiagonalTarget, sigma::MatNum) -> Option{BitVector}
+    geodesic_block_mask(tgt::Union{ConstantCorrelationTarget, DiagonalTarget},
+                        sigma::MatNum) -> Option{BitVector}
 
 Return the mask of the assets that the geodesic towards `tgt` moves, or `nothing` when it moves every asset.
 
-The target of [`DiagonalTarget`](@ref) holds the variance of each asset. For a constant asset, the start and the target are both zero on its row and its column. The point on the geodesic is then zero there too, and the other assets move as they do without it. Every other target takes the whole of `sigma`.
+The targets of [`ConstantCorrelationTarget`](@ref) and [`DiagonalTarget`](@ref) hold the variance of each asset. For a constant asset, the start and the target are both zero on its row and its column. The point on the geodesic is then zero there too, and the other assets move as they do without it. A constant asset has no correlation, so the average of [`ConstantCorrelationTarget`](@ref) is over the pairs of the other assets. Every other target takes the whole of `sigma`.
 
 # Arguments
 
@@ -646,8 +649,38 @@ The target of [`DiagonalTarget`](@ref) holds the variance of each asset. For a c
 function geodesic_block_mask(::CovarianceShrinkageTarget, ::MatNum)
     return nothing
 end
-function geodesic_block_mask(::DiagonalTarget, sigma::MatNum)
+function geodesic_block_mask(::Union{ConstantCorrelationTarget, DiagonalTarget},
+                             sigma::MatNum)
     return positive_variance_mask(sigma)
+end
+"""
+    clear_zero_variances!(sigma_alpha::MatNum, sigma::MatNum) -> MatNum
+
+Set the row and the column of each zero variance of `sigma` to zero in `sigma_alpha`, a point on a geodesic from `sigma`.
+
+A constant asset, such as cash at a constant return, has a zero row in `sigma`. The product of `sigma` with its unit vector is zero, and the product of every point before the target with that vector is zero too. The eigensolver rounds the row to about `1e-20`, from which `cor` reads a correlation of any size.
+
+# Arguments
+
+  - `sigma_alpha`: The point. The function writes into it.
+  - $(arg_dict[:sigrho])
+
+# Returns
+
+  - `sigma_alpha::MatNum`: The input matrix.
+
+# Related
+
+  - [`geodesic_point`](@ref)
+  - [`positive_variance_mask`](@ref)
+"""
+function clear_zero_variances!(sigma_alpha::MatNum, sigma::MatNum)
+    p = positive_variance_mask(sigma)
+    if !isnothing(p)
+        sigma_alpha[.!p, :] .= zero(eltype(sigma_alpha))
+        sigma_alpha[:, .!p] .= zero(eltype(sigma_alpha))
+    end
+    return sigma_alpha
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -663,16 +696,17 @@ For [`IdentityTarget`](@ref) and [`ScaledIdentityTarget`](@ref):
  3. Eigendecompose `sigma`, giving `vals` and `vecs`.
  4. Raise `vals` to `1 - alpha` with [`geodesic_power`](@ref) and multiply them by `v ^ alpha`.
  5. Rebuild the matrix from `vecs` and the new eigenvalues, and take its symmetric part.
- 6. Set the row and the column of each zero variance of `sigma` to zero. Such an asset, as cash at a constant return, is an eigenvector of `sigma` with a zero eigenvalue, and the power keeps the zero. The eigensolver rounds it to about `1e-20`, from which `cor` reads a correlation of any size.
+ 6. Set the row and the column of each zero variance of `sigma` to zero with [`clear_zero_variances!`](@ref).
 
 For every other target:
 
- 1. Build the target matrix `tgt_mat` with [`shrinkage_target`](@ref).
- 2. At `alpha = 1`, return a copy of `tgt_mat`.
- 3. When [`geodesic_block_mask`](@ref) gives a mask, as for a constant asset under [`DiagonalTarget`](@ref), run the steps on the block of the mask. Write the result into a matrix of zeros, and return it.
+ 1. When [`geodesic_block_mask`](@ref) gives a mask, as for a constant asset under [`DiagonalTarget`](@ref), run the steps on the block of the mask. Write the result into a matrix of zeros, and return it.
+ 2. Build the target matrix `tgt_mat` with [`shrinkage_target`](@ref).
+ 3. At `alpha = 1`, return a copy of `tgt_mat`.
  4. Factor `tgt_mat` by Cholesky into `chol`, with lower factor `L`. Refuse a `tgt_mat` that is not finite, or whose factorisation fails. A `Diagonal` target factors into `Diagonal` factors, so its whitening only rescales the rows and columns of `sigma`.
  5. Eigendecompose the whitened matrix `L \\ sigma / L'`, giving `vals` and `vecs`.
- 6. Take the basis `basis = L * vecs`, raise `vals` to `1 - alpha` with [`geodesic_power`](@ref), rebuild the matrix from `basis` and the new eigenvalues, and return its symmetric part.
+ 6. Take the basis `basis = L * vecs`, raise `vals` to `1 - alpha` with [`geodesic_power`](@ref), rebuild the matrix from `basis` and the new eigenvalues, and take its symmetric part.
+ 7. Set the row and the column of each zero variance of `sigma` to zero with [`clear_zero_variances!`](@ref).
 
 # Arguments
 
@@ -683,7 +717,7 @@ For every other target:
 # Validation
 
   - Every check of [`shrinkage_target`](@ref) applies.
-  - The target matrix is finite and positive definite. The function throws a `DomainError` otherwise. A zero variance in `sigma` makes the target of [`ConstantCorrelationTarget`](@ref) not finite.
+  - The target matrix is finite and positive definite. The function throws a `DomainError` otherwise.
   - `sigma` is positive semidefinite, as [`geodesic_power`](@ref) states.
 
 # Returns
@@ -705,19 +739,9 @@ function geodesic_point(tgt::Union{IdentityTarget, ScaledIdentityTarget}, sigma:
     vals, vecs = LinearAlgebra.eigen(LinearAlgebra.Symmetric(sigma))
     vals = geodesic_power(vals, 1 - alpha) * v^alpha
     sigma_alpha = vecs * LinearAlgebra.Diagonal(vals) * transpose(vecs)
-    sigma_alpha = (sigma_alpha + transpose(sigma_alpha)) / 2
-    p = positive_variance_mask(sigma)
-    if !isnothing(p)
-        sigma_alpha[.!p, :] .= zero(eltype(sigma_alpha))
-        sigma_alpha[:, .!p] .= zero(eltype(sigma_alpha))
-    end
-    return sigma_alpha
+    return clear_zero_variances!((sigma_alpha + transpose(sigma_alpha)) / 2, sigma)
 end
 function geodesic_point(tgt::CovarianceShrinkageTarget, sigma::MatNum, alpha::Number)
-    tgt_mat = shrinkage_target(tgt, sigma)
-    if isone(alpha)
-        return copy(tgt_mat)
-    end
     p = geodesic_block_mask(tgt, sigma)
     if !isnothing(p)
         sigma_alpha = zeros(eltype(sigma), size(sigma))
@@ -726,16 +750,20 @@ function geodesic_point(tgt::CovarianceShrinkageTarget, sigma::MatNum, alpha::Nu
         end
         return sigma_alpha
     end
+    tgt_mat = shrinkage_target(tgt, sigma)
+    if isone(alpha)
+        return copy(tgt_mat)
+    end
     chol = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(tgt_mat); check = false)
     @argcheck(all(isfinite, tgt_mat) && LinearAlgebra.issuccess(chol),
               DomainError(LinearAlgebra.diag(tgt_mat),
-                          "the shrinkage target is not a finite positive definite matrix, so no geodesic reaches it. A target rule built from a matrix with a zero variance is the usual cause. An asset whose returns are constant has a zero variance, and `ConstantCorrelationTarget` divides by its standard deviation. Remove the asset, or use `ScaledIdentityTarget`, whose scale is the average variance."))
+                          "the shrinkage target is not a finite positive definite matrix, so no geodesic reaches it. A target rule built from a matrix that is not positive semidefinite can cause it. Repair the matrix with the `pdm` field of `GeodesicShrinkageCovariance`, or use `ScaledIdentityTarget`, whose scale is the average variance."))
     vals, vecs = LinearAlgebra.eigen(LinearAlgebra.Symmetric(chol.L \ sigma / chol.U))
     basis = chol.L * vecs
     sigma_alpha = basis *
                   LinearAlgebra.Diagonal(geodesic_power(vals, 1 - alpha)) *
                   transpose(basis)
-    return (sigma_alpha + transpose(sigma_alpha)) / 2
+    return clear_zero_variances!((sigma_alpha + transpose(sigma_alpha)) / 2, sigma)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

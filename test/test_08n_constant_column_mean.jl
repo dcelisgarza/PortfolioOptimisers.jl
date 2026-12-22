@@ -51,6 +51,14 @@ end
         @test CCM.constant_row([9.0, 2.0, 7.0], [false, true, false]) == 2
         @test isnothing(CCM.constant_row([9.0, 2.0, 3.0], [0, 1, 1]))
         @test isnothing(CCM.constant_row([2.0, 2.0], [0, 0]))
+        # A negative weight counts, and weights that sum to zero give no mean.
+        @test CCM.constant_row([2.0, 2.0], [-1, 3]) == 1
+        @test isnothing(CCM.constant_row([2.0, 2.0], [1, -1]))
+        wn = StatsBase.weights([1.0, 1.0, -0.5])
+        @test CCM.sample_mean([1.0, 1.0, 2.0], wn) === mean([1.0, 1.0, 2.0], wn)
+        @test CCM.sample_mean([1.0 0.3; 1.0 0.3; 2.0 0.3], wn) ==
+              [mean([1.0, 1.0, 2.0], wn) 0.3]
+        @test isnan(CCM.sample_mean([0.3, 0.3], StatsBase.weights([1.0, -1.0])))
         @test isnan(CCM.sample_mean(Float64[]))
         @test CCM.sample_mean(fill(c, T)) === c
         @test CCM.sample_mean(ntuple(_ -> 0.1, 3)) === 0.1
@@ -230,15 +238,37 @@ end
     end
     @testset "Geodesic shrinkage keeps the zero row" begin
         @test iszero(CCM.geodesic_point(DiagonalTarget(), zeros(2, 2), 0.3))
-        for tgt in (IdentityTarget(), ScaledIdentityTarget(), DiagonalTarget())
+        for tgt in (IdentityTarget(), ScaledIdentityTarget(), DiagonalTarget(),
+                    CommonCovarianceTarget(), ConstantCorrelationTarget(),
+                    Matrix(1e-4 * I, N + 1, N + 1))
             ce = GeodesicShrinkageCovariance(; tgt = tgt, alpha = 0.3)
             S = cov(ce, Xc)
             @test iszero(S[5, :]) && iszero(S[:, 5])
             @test isposdef(S[keep, keep])
             @test all(isnan, cor(ce, Xc)[5, :])
         end
-        ce = GeodesicShrinkageCovariance(; tgt = DiagonalTarget(), alpha = 0.3)
-        @test isapprox(cov(ce, Xc)[keep, keep], cov(ce, X); rtol = 1e-10)
+        for tgt in (DiagonalTarget(), ConstantCorrelationTarget()), alpha in (0.3, 1.0)
+            ce = GeodesicShrinkageCovariance(; tgt = tgt, alpha = alpha)
+            @test isapprox(cov(ce, Xc)[keep, keep], cov(ce, X); rtol = 1e-10)
+        end
+    end
+    @testset "RadialTailDecay reads the distances of the other assets" begin
+        rule = RadialTailDecay(; kmin = 5)
+        prk = prior(EmpiricalPrior(), X)
+        kappa(p, s) = rule(:kappa, p, nothing, nothing,
+                           CalibrationContext(; alpha = 0.1, series = s))
+        for s in (ReturnsSeries(), AbsoluteDrawdownSeries(), RelativeDrawdownSeries())
+            @test isapprox(kappa(pr, s), kappa(prk, s); rtol = 1e-8)
+        end
+        # The factor of the prior has a zero column for the constant.
+        Fk = zeros(N, N + 1)
+        Fk[:, keep] = cholesky(prk.sigma).U
+        prf = LowOrderPrior(; X = Xc, mu = pr.mu, sigma = pr.sigma, chol = Fk)
+        @test isapprox(kappa(prf, ReturnsSeries()), kappa(prk, ReturnsSeries());
+                       rtol = 1e-8)
+        # Constants alone have no distance.
+        p0 = prior(EmpiricalPrior(), repeat([0.01 0.02 0.03], T))
+        @test_throws CCM.SingularFitError kappa(p0, ReturnsSeries())
     end
     @testset "The Normal uncertainty sets" begin
         rd = ReturnsResult(; nx = string.(1:(N + 1)), X = Xc)

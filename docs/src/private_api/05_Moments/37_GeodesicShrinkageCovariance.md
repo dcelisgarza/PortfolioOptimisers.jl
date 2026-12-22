@@ -12,6 +12,7 @@ PortfolioOptimisers.assert_shrinkage_target
 PortfolioOptimisers.geodesic_power
 PortfolioOptimisers.geodesic_point
 PortfolioOptimisers.geodesic_block_mask
+PortfolioOptimisers.clear_zero_variances!
 PortfolioOptimisers.geodesic_shrinkage!
 gap_fill_value(::GeodesicShrinkageCovariance)
 PortfolioOptimisers.variance_series(ce::GeodesicShrinkageCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)

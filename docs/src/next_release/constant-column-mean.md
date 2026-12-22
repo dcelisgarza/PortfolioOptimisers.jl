@@ -12,14 +12,13 @@ The mean of a constant is that constant, but the sum of the observations divided
 - The box and the sampled radius of a `NormalUncertaintySet`. The bounds of a constant asset are zero in the covariance, and it adds nothing to the radius.
 - `BayesianBlackLittermanPrior` with a constant factor. The factor keeps its mean, and the views update the other factors.
 - `LoGo`. The graph holds the other assets alone, and the row of the constant asset is zero.
-- `GeodesicShrinkageCovariance` with an `IdentityTarget`, a `ScaledIdentityTarget` or a `DiagonalTarget`. The row of the constant asset is exactly zero, and `cor` gives it a `NaN` row, as the other estimators do. Before, its correlations were rounding noise of any size, such as `-0.86`, at every constant and at zero too. A clustering that reads this estimator now leaves the constant asset out.
+- `RadialTailDecay`. The distances are over the other assets. A drawdown series of zeros, which raised a `SingularFitError`, is left out too.
+- `GeodesicShrinkageCovariance` at an intensity below one, and at an intensity of one with a `DiagonalTarget` or a `ConstantCorrelationTarget`. The row of the constant asset is exactly zero, and `cor` gives it a `NaN` row, as the other estimators do. Before, its correlations were rounding noise of any size, such as `-0.86`, at every constant and at zero too. A clustering that reads this estimator now leaves the constant asset out.
 
 **These calls now raise on a constant asset, where they returned a value from noise before.** An asset at a constant return of exactly zero already raised.
 
 - A view of a Black-Litterman prior that reads constant assets or constant factors alone, such as `"cash == 0.001"`. The update raises a `SingularException`. Remove the view, because the return of a constant asset is known. A view that also reads another asset gives the same result as before.
 - `LoGo` with fewer than nine assets that are not constant raises a `DimensionMismatch`.
-- `GeodesicShrinkageCovariance` with a `ConstantCorrelationTarget` raises a `DomainError`. Remove the asset, or take a `ScaledIdentityTarget`.
 - `DualNormRadius` over a universe where every asset is constant. The radius is exactly zero, and the slot that takes it raises a `DomainError`, because a radius must be positive. State a number for the radius there. The sampled radius of an ellipsoidal `NormalUncertaintySet` raises the same error there.
-- `RadialTailDecay` over a universe with a constant asset raises a `SingularFitError`.
 
 **These numbers move on a constant series.** A standardised third moment is `NaN`, where it was a value such as `-0.99`. `StandardisedValue` divides by `sqrt(eps())`, where it divided by the noise. `HacineGharbiRavier` gives one bin to a pair with a constant. `CorrelationMatch` reads a correlation of zero for a constant window. A factor attribution gives a constant factor a volatility of zero and a correlation of `NaN`.

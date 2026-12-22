@@ -806,7 +806,7 @@ const NO_POSITIVE_WEIGHT_MESSAGE = "the observation weights have no entry above 
 
 Return the index of an observation that holds the value of a constant sample, or `nothing` when the sample is not constant.
 
-A sample is constant when all its observations of positive weight are equal. A weighted moment does not read the other observations, so their values do not count. The test reads the values and not a variance, because the variance of a constant can hold rounding noise, see [`sample_mean`](@ref). The test stops at the first value that differs, so it usually costs one comparison on a sample that is not constant.
+A sample is constant when all its observations of nonzero weight are equal. A weighted moment does not read an observation of weight zero, so its value does not count. Weights whose sum is zero give no mean, so no sample is constant under them. The test reads the values and not a variance, because the variance of a constant can hold rounding noise, see [`sample_mean`](@ref). The test stops at the first value that differs, so it usually costs one comparison on a sample that is not constant.
 
 # Arguments
 
@@ -815,7 +815,7 @@ A sample is constant when all its observations of positive weight are equal. A w
 
 # Returns
 
-  - `t::Option{Int}`: The first observation that counts, when the sample is constant. `nothing` when two values differ, and when no observation counts.
+  - `t::Option{Int}`: The first observation that counts, when the sample is constant. `nothing` when two values differ, when no observation counts, and when the weights sum to zero.
 
 # Related
 
@@ -827,8 +827,10 @@ function constant_row(x::Union{AbstractVector, Tuple}, ::Nothing = nothing)
     return isempty(x) || !allequal(x) ? nothing : firstindex(x)
 end
 function constant_row(x::AbstractVector, w::AbstractVector)
-    s = findfirst(>(zero(eltype(w))), w)
-    if isnothing(s) || any(t -> w[t] > zero(w[t]) && !isequal(x[t], x[s]), s:lastindex(w))
+    s = findfirst(!iszero, w)
+    if isnothing(s) ||
+       any(t -> !iszero(w[t]) && !isequal(x[t], x[s]), s:lastindex(w)) ||
+       iszero(sum(w))
         return nothing
     end
     return s
@@ -904,7 +906,7 @@ Return the sample mean, which is exactly the constant when the sample is constan
 
 The mean of a constant is that constant. The sum of the observations divided by their count can miss it by one unit in the last place. The mean of 40 copies of `0.03` is `0.030000000000000006`. A moment that centres the constant on such a mean leaves the same deviation in each row. Its variance is about `1e-35` and not zero. An estimator that divides by the standard deviation, or that solves with the covariance matrix, then reads rounding noise as risk.
 
-The function therefore gives a constant sample its own value. The mean of any other sample is the mean of `Statistics` or `StatsBase`, bit for bit. The weighted mean of one observation of positive weight is that observation.
+The function therefore gives a constant sample its own value. The mean of any other sample is the mean of `Statistics` or `StatsBase`, bit for bit. The weighted mean of one observation of nonzero weight is that observation.
 
 # Algorithm
 
