@@ -1437,7 +1437,7 @@ function _optimise(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
     # After the last row, so the ceiling of a variable `k` reads every row.
     set_big_m_rows!(model, ScaleCeiling(rb, attrs, rbr, one(eltype(attrs.pr.X))))
     set_portfolio_objective_function!(model, MinimumRisk())
-    retcode, sol = optimise_JuMP_model!(model, rb, eltype(attrs.pr.X))
+    retcode, sol = optimise_JuMP_model!(model, rb)
     return RiskBudgetingResult(;
                                jr = JuMPOptimisationResult(; jor = attrs, retcode = retcode,
                                                            sol = sol,

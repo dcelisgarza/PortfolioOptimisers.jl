@@ -297,7 +297,7 @@ The weights of the `opt` slot are on the assets of the `returns` slot, which a u
   - [`WeightsToShares`](@ref)
 """
 function allocation_prices(pr::AbstractPricesResult, rd::Option{<:AbstractReturnsResult})
-    nx = isnothing(rd) ? nothing : rd.nx
+    nx = returns_asset_names(rd)
     @argcheck(!isnothing(nx),
               ArgumentError("a WeightsToShares step reads the prices of the assets of the :returns slot by name, and the slot names no asset. Fit the Pipeline on a PricesResult with a PricesToReturns step."))
     names = string.(TimeSeries.colnames(pr.X))

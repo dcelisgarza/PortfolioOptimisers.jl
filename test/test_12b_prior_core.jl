@@ -3992,3 +3992,19 @@ end
     @test isnothing(v.o_X)
     @test v.mu == [0.02, 0.04]
 end
+@testset "prior with no returns data refuses by dispatch, with one text" begin
+    # `prior(pe, nothing)` and `prior(pe, rd)` with `rd.X = nothing` give the same refusal: one
+    # method on `Nothing` and one check of the field in the method on `ReturnsResult`.
+    pe = EmpiricalPrior()
+    text = sprint(showerror, PortfolioOptimisers.no_prior_returns_refusal(pe))
+    for rd in (nothing, ReturnsResult())
+        err = try
+            prior(pe, rd)
+            nothing
+        catch e
+            e
+        end
+        @test err isa PortfolioOptimisers.IsNothingError
+        @test sprint(showerror, err) == text
+    end
+end

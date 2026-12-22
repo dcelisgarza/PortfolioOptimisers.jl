@@ -1708,7 +1708,7 @@ function _optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; k
     (retcode, w) = if isnothing(pw.w)
         (OptimisationFailure(;
                              res = "`PreviousWeights` holds no weights: `w` is `nothing`. The fold loop threads the previous fold's weights into it from fold 2 on, so fold 1 of a walk-forward, and a fold-less `optimise`, must set `w` themselves."),
-         failed_hold_weights(isnothing(rd) ? nothing : rd.X))
+         failed_hold_weights(returns_matrix(rd)))
     else
         (OptimisationSuccess(), pw.w)
     end
