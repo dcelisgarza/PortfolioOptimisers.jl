@@ -750,7 +750,8 @@ end
         smp = POR.mcd_sample(nothing, X, nothing)
         zidx = findall(iszero, X[:, 4])
         @test_throws "hyperplane" POR.mcd_fit(drop, smp, zidx, 1.0, 1.0, nothing)
-        @test POR.mcd_fit(drop, smp, zidx, 1.0, 1.0, nothing, DropExactFit(), raw) === raw
+        @test POR.mcd_fit(drop, smp, zidx, 1.0, 1.0, nothing, DropExactFit(), raw) ===
+              (raw, nothing)
         # A shrinkage makes the scatter of such kept observations regular, so the step fits
         # them.
         tiny = MinimumCovarianceDeterminantShrinkage(; intensity = 1e-4)
@@ -765,8 +766,8 @@ end
         bq = MinimumCovarianceDeterminant(; exact_fit = DropExactFit(),
                                           rw = BisquareReweighting())
         @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
-                                                     raw.sigma, false, 0.975, nothing,
-                                                     PivotShareTest())
+                                                     raw.sigma, cholesky(raw.sigma), false,
+                                                     0.975, nothing, PivotShareTest())
         # The stop is no failure to converge, so the fit does not warn.
         rb = @test_logs StatsAPI.fit(bq, X)
         @test isposdef(rb.sigma)
@@ -944,8 +945,9 @@ end
         rs = @test_logs (:warn, r"exact fit") StatsAPI.fit(keep(; rw = nothing), X2)
         @test count((rs.w .> 0) .& .!zero4) == 1
         @test size(rs.hyperplane.normal) == (p, 1)
-        r2 = POR.mcd_fit(keep(; rw = nothing), POR.mcd_sample(nothing, X2, nothing),
-                         findall(zero4), 1.0, 1.0, nothing, KeepExactFit())
+        r2, C2 = POR.mcd_fit(keep(; rw = nothing), POR.mcd_sample(nothing, X2, nothing),
+                             findall(zero4), 1.0, 1.0, nothing, KeepExactFit())
+        @test isnothing(C2)
         @test size(r2.hyperplane.normal) == (p, 2)
         @test r2.hyperplane.normal' * r2.hyperplane.normal ≈ I atol = 1e-12
         @test norm(r2.hyperplane.normal[1:2, :]) <= 1e-12
@@ -1155,7 +1157,8 @@ end
         idx, = POR.mcd_search(ce5.alg, smp, h, c, ce5.iters, DropExactFit(),
                               PivotShareTest())
         @test !isnothing(POR.scatter_cholesky(POR.mcd_subset_fit(smp.Z, idx, false)[2], h))
-        @test POR.mcd_fit(ce5, smp, idx, c, h / 120, nothing).w == float.(in(idx).(1:120))
+        @test first(POR.mcd_fit(ce5, smp, idx, c, h / 120, nothing)).w ==
+              float.(in(idx).(1:120))
         @test all(isfinite, StatsAPI.fit(ce5, X5).sigma)
         # A value past the bound of the search enters the fit with its own value.
         Xo = randn(StableRNG(9), 80, 3)
@@ -1167,7 +1170,9 @@ end
             so = POR.mcd_sample(shr, Xo, nothing)
             @test so.Y !== so.Z
             @test so.Y[setdiff(1:80, 5), :] ≈ so.Z[setdiff(1:80, 5), :]
-            ro = POR.mcd_fit(MinimumCovarianceDeterminant(), so, sub, 1.0, 1.0, rho)
+            ro, Co = POR.mcd_fit(MinimumCovarianceDeterminant(), so, sub, 1.0, 1.0, rho)
+            # The factor is the one of the scatter in the coordinates of the search.
+            @test (Co.U * so.scl)' * (Co.U * so.scl) ≈ ro.sigma rtol = 1e-10
             @test ro.mu ≈ vec(mean(Xo[sub, :]; dims = 1)) rtol = 1e-12
             ref = isnothing(rho) ? cov(Xo[sub, :]) : 0.7 * cov(Xo[sub, :]) + 0.3 * so.tgt
             @test ro.sigma ≈ ref rtol = 1e-10
@@ -1317,6 +1322,30 @@ end
         @test_throws SingularFitError StatsAPI.fit(MinimumCovarianceDeterminant(;
                                                                                 rw = BisquareReweighting()),
                                                    Xb)
+        # An asset within 1e-8 of another. The least pivot share, about 1e-16, is below the
+        # rounding of the raw covariance, and the factor of the raw fit keeps it. The M-step
+        # factorised the raw covariance, and raised (#2860).
+        Xc = randn(StableRNG(9), 400, 3)
+        g = randn(StableRNG(1009), 400)
+        Xc[:, 3] .= Xc[:, 1] .+ 1e-8 .* g
+        rc = StatsAPI.fit(ce, Xc)
+        @test isnothing(rc.hyperplane)
+        @test all(isfinite, rc.d2)
+        @test count(>(0), rc.w) > 350
+        # The distances do not depend on the coordinates. The M-step with the difference in
+        # place of the asset has no small pivot, and gives the same ones from the same subset.
+        raw = StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                        exact_fit_test = DeviationRankTest(),
+                                                        rw = nothing), Xc)
+        Xg = [Xc[:, 1:2] (Xc[:, 3] .- Xc[:, 1]) ./ 1e-8]
+        sub = Xg[raw.w .> 0, :]
+        Sg = cov(sub) .* (raw.sigma[1, 1] / var(sub[:, 1]))
+        rg = POR.bisquare_mstep(BisquareReweighting(), Xg, vec(mean(sub; dims = 1)), Sg,
+                                cholesky(Sg), false, 0.975, nothing, PivotShareTest())
+        @test rc.outlier == rg.outlier
+        @test rc.d2 ≈ rg.d2 rtol = 1e-5
+        # A fixed centre stays at its value.
+        @test StatsAPI.fit(ce, Xc; mean = [0.1 0.2 0.1]).mu == [0.1, 0.2, 0.1]
     end
     @testset "The hyperplanes of an exact fit far from zero" begin
         # Two hyperplanes, x3 = x1 + 1000 and x4 = x2 + 1000, of exact data near 1000 and

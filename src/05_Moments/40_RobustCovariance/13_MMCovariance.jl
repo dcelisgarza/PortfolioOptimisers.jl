@@ -116,14 +116,15 @@ function mm_constant(rw::BisquareReweighting, p::Integer)
 end
 """
     bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                   fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule},
+                   F::LinearAlgebra.Cholesky, fixed::Bool, q::Number,
+                   exact::Option{<:AbstractExactFitRule},
                    test::AbstractExactFitTest) -> RobustCovarianceResult
 
 Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the covariance `sigma` of a raw fit.
 
 # Algorithm
 
- 1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape. The test of the raw fit read the covariance as regular, so its Cholesky factor takes no second test.
+ 1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape. The factor `F` gives the determinant and the metric of the first step. The test of the raw fit read the covariance as regular, so `F` takes no second test.
  2. Repeat at most `rw.iters` times:
      1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`.
      2. Take the weighted mean and the weighted scatter with [`weighted_scatter`](@ref). Factorise the scatter with [`scatter_factor`](@ref) at the test `test`. With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`exact_fit_stop`](@ref), and keep the last iterate. Otherwise, scale the scatter to the determinant one with [`unit_determinant!`](@ref). The factor of the scatter, scaled, is the factor of the metric of the next step. The step thus reads each scatter at the test `test` alone.
@@ -134,9 +135,10 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 # Arguments
 
   - `rw`: The reweighting step.
-  - `X`: The data matrix, `observations × assets`.
+  - `X`: The data matrix, `observations × assets`. [`mcd_reweight`](@ref) passes the data in the coordinates of the search of the MCD.
   - `mu`: The location of the raw fit.
   - `sigma`: The covariance of the raw fit.
+  - `F`: The Cholesky factorisation of `sigma`. [`mcd_reweight`](@ref) passes the factor of the raw fit, which keeps a pivot share that the rounding of `sigma` loses.
   - `fixed`: Whether the centre is fixed at `mu`.
   - `q`: The probability of the cut-off of the outliers.
   - `exact`: The rule for an exact fit of a [`MinimumCovarianceDeterminant`](@ref), see [`AbstractExactFitRule`](@ref), or `nothing`. [`MMCovariance`](@ref) passes `nothing`.
@@ -144,8 +146,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 
 # Validation
 
-  - `sigma` has a Cholesky factorisation, and the test `test` reads the weighted scatter of each step as regular. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that the test reads as an exact fit stops the steps instead.
-  - `sigma` is a matrix in the units of the data. A pivot share below the rounding of its entries is lost, and its factorisation then fails. The raw fit of an MCD with no shrinkage scales the scatter of its `h` observations, whose rounding is about ``\\sqrt{h} \\epsilon`` and at most ``(h + p) \\epsilon``. With a shrinkage, it forms `sigma` from the factor of the scatter, whose rounding is about ``p \\epsilon``. A raw fit of [`DeviationRankTest`](@ref) can keep a share below these lines.
+  - `F` is a factorisation that did not fail, and the test `test` reads the weighted scatter of each step as regular. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that the test reads as an exact fit stops the steps instead.
 
 # Returns
 
@@ -162,12 +163,11 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - $(ref_dict[:tatsuoka2000]) Not read. The fixed point agrees with the R package `rrcov`, version 1.7-7.
 """
 function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                        fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule},
-                        test::AbstractExactFitTest)
+                        F::LinearAlgebra.Cholesky, fixed::Bool, q::Number,
+                        exact::Option{<:AbstractExactFitRule}, test::AbstractExactFitTest)
     p = size(X, 2)
     c2 = mm_constant(rw, p)
-    # The test of the raw fit read `sigma` as regular, so its factor takes no second test.
-    F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(sigma); check = false)
+    # The test of the raw fit read `sigma` as regular, so its factor `F` takes no second test.
     V = unit_determinant!(copy(sigma), F)
     s = sigma[1, 1] / V[1, 1]
     # The factor of the shape `V`, so each scatter is factorised once, at the test `test`.
@@ -201,17 +201,17 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
 end
 """
     mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,
-                 raw::RobustCovarianceResult) -> RobustCovarianceResult
+                 raw::RobustCovarianceResult, C::LinearAlgebra.Cholesky) -> RobustCovarianceResult
     mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,
-                 raw::RobustCovarianceResult, hp::Nothing) -> RobustCovarianceResult
-    mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,
-                 raw::RobustCovarianceResult, hp::ExactFitHyperplane) -> RobustCovarianceResult
+                 raw::RobustCovarianceResult, C::Nothing) -> RobustCovarianceResult
 
 Applies the M-step of [`BisquareReweighting`](@ref) to the raw fit of a [`MinimumCovarianceDeterminant`](@ref), with [`bisquare_mstep`](@ref).
 
 The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`. The step reads the rule `ce.exact_fit` and the test `ce.exact_fit_test`, see [`AbstractExactFitRule`](@ref).
 
-The method of four arguments passes the field `hyperplane` of the raw fit. A raw fit that is an exact fit, whose `hyperplane` is an [`ExactFitHyperplane`](@ref), is the fit of [`KeepExactFit`](@ref). The step returns it, because the M-step scales the scatter to the determinant one, and the determinant of an exact fit is zero.
+The step reads the data in the coordinates of the search, `smp.Y`, and starts from the factor `C` of the raw fit in them. It thus reads each subset as the search and the raw fit do. A covariance in the units of the data loses a pivot share near `eps`. With [`DeviationRankTest`](@ref), the raw fit can keep such a share, for two assets that are almost equal. [`mcd_units`](@ref) takes the location and the scatter of the last step to the units of the data. The returned covariance can then lose the share by its rounding, and the squared distances of the fit do not.
+
+An exact fit of [`KeepExactFit`](@ref) has no factor. The method of `nothing` returns the raw fit. The M-step scales the scatter to the determinant one, and the determinant of an exact fit is zero.
 
 # Arguments
 
@@ -219,7 +219,7 @@ The method of four arguments passes the field `hyperplane` of the raw fit. A raw
   - `ce`: The estimator, for its `q`, its rule for an exact fit and its test of one.
   - `smp`: The data of the fit.
   - `raw`: The raw fit.
-  - `hp`: The field `hyperplane` of `raw`.
+  - `C`: The factor of the raw scatter in the coordinates of `smp.Y`, or `nothing` at an exact fit, see [`mcd_fit`](@ref).
 
 # Returns
 
@@ -229,20 +229,26 @@ The method of four arguments passes the field `hyperplane` of the raw fit. A raw
 
   - [`BisquareReweighting`](@ref)
   - [`MinimumCovarianceDeterminant`](@ref)
+  - [`mcd_units`](@ref)
 """
 function mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant,
-                      smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult)
-    return mcd_reweight(rw, ce, smp, raw, raw.hyperplane)
-end
-function mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant,
                       smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
-                      ::Nothing)
-    return bisquare_mstep(rw, smp.X, raw.mu, raw.sigma, !isnothing(smp.centre), ce.q,
-                          ce.exact_fit, ce.exact_fit_test)
+                      C::LinearAlgebra.Cholesky)
+    # The estimator refuses this step with a shrinkage, so `smp.scl` is diagonal.
+    s = smp.scl.diag
+    m = (raw.mu .- smp.loc) ./ s
+    # The raw covariance is `f` times the scatter that `C` factorises.
+    f = raw.sigma[1, 1] / abs2(s[1] * C.U[1, 1])
+    F = LinearAlgebra.Cholesky(C.U * sqrt(f))
+    res = bisquare_mstep(rw, smp.Y, m, transpose(F.U) * F.U, F, !isnothing(smp.centre),
+                         ce.q, ce.exact_fit, ce.exact_fit_test)
+    T = promote_type(eltype(smp.X), eltype(smp.loc))
+    mu, sigma = mcd_units(smp.scl, smp.loc, res.mu, res.sigma, F, one(f), T)
+    return RobustCovarianceResult(mu, sigma, res.d2, res.w, res.outlier, nothing)
 end
 function mcd_reweight(::BisquareReweighting, ::MinimumCovarianceDeterminant,
                       ::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
-                      ::ExactFitHyperplane)
+                      ::Nothing)
     return raw
 end
 """
@@ -465,7 +471,8 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
     ce = reset_time_dependent_fit(ce)
     raw = StatsAPI.fit(ce.s, X; dims = dims, mean = mean, kwargs...)
     fixed = !(isnothing(mean) && isnothing(ce.s.me))
-    return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, fixed, ce.q,
+    F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(raw.sigma); check = false)
+    return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, F, fixed, ce.q,
                           nothing, PivotShareTest())
 end
 # The limit of the fit reads the estimator that the fit reads, so a schedule takes its value

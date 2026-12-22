@@ -207,9 +207,11 @@ end
         ce = MinimumCovarianceDeterminant(; rw = BisquareReweighting())
         raw = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing), X)
         r = StatsAPI.fit(ce, X)
-        ref = POS.bisquare_mstep(BisquareReweighting(), X, raw.mu, raw.sigma, false, 0.975,
-                                 nothing, PivotShareTest())
-        @test r.sigma ≈ ref.sigma
+        ref = POS.bisquare_mstep(BisquareReweighting(), X, raw.mu, raw.sigma,
+                                 cholesky(raw.sigma), false, 0.975, nothing,
+                                 PivotShareTest())
+        # The steps of the fit stop in the coordinates of the search, at `sqrt(eps)`.
+        @test r.sigma ≈ ref.sigma rtol = 1e-6
         @test det(r.sigma) ≈ det(raw.sigma)
         med = vec(median(X; dims = 1))
         @test StatsAPI.fit(ce, X; mean = med).mu ≈ med
@@ -224,7 +226,8 @@ end
         s = StatsAPI.fit(SCovariance(), X)
         @test_logs (:warn, r"did not converge") POS.bisquare_mstep(BisquareReweighting(;
                                                                                        iters = 1),
-                                                                   X, s.mu, s.sigma, false,
+                                                                   X, s.mu, s.sigma,
+                                                                   cholesky(s.sigma), false,
                                                                    0.975, nothing,
                                                                    PivotShareTest())
         _, _, _, done = POS.s_isteps(BisquareRho(), X, vec(mean(X; dims = 1)), cov(X),

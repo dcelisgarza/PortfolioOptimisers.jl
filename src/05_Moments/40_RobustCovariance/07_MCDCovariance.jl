@@ -9,7 +9,7 @@ The raw MCD reads only `h` of the observations, so its efficiency is low. A rewe
 
 To implement a new reweighting step, subtype `AbstractRobustReweighting`, keep each parameter in a field, and implement one method:
 
-  - `PortfolioOptimisers.mcd_reweight(rw, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult) -> RobustCovarianceResult`: Returns the fit of the step from the raw fit.
+  - `PortfolioOptimisers.mcd_reweight(rw, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult, C::Option{<:LinearAlgebra.Cholesky}) -> RobustCovarianceResult`: Returns the fit of the step from the raw fit. `C` is the factor of the raw scatter in the coordinates of `smp.Y`, or `nothing` at an exact fit, see [`mcd_fit`](@ref).
 
 # Related
 
@@ -444,9 +444,9 @@ function StatsAPI.fit(ce::MinimumCovarianceDeterminant, X::MatNum; dims::Int = 1
     smp = mcd_sample(ce.shr, X, robust_centre(ce.me, X; mean = mean, kwargs...))
     c = mcd_consistency(p, h / n)
     idx, rho = mcd_search(ce.alg, smp, h, c, ce.iters, ce.exact_fit, ce.exact_fit_test)
-    raw = mcd_fit(ce, smp, idx, c * mcd_correction(ce.ssc, p, n, ce.alpha, :raw), h / n,
-                  rho, ce.exact_fit)
-    res = mcd_reweight(ce.rw, ce, smp, raw)
+    raw, C = mcd_fit(ce, smp, idx, c * mcd_correction(ce.ssc, p, n, ce.alpha, :raw), h / n,
+                     rho, ce.exact_fit)
+    res = mcd_reweight(ce.rw, ce, smp, raw, C)
     if !isnothing(res.hyperplane)
         k = size(res.hyperplane.normal, 2)
         @warn("The fit of the MCD is an exact fit: $(count(isfinite, res.d2)) of the $n observations lie on $k hyperplane(s), so its covariance matrix is singular, with the rank $(p - k). The field `hyperplane` of the fit holds their normals and offsets. A singular covariance gives a variance of zero to a combination of the assets. Use `exact_fit = DropExactFit()` for an estimate.",
@@ -721,9 +721,12 @@ end
 """
     mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, idx::AbstractVector{<:Integer}, c::Number,
             a::Number, rho::Option{<:Number}, exact::Option{<:AbstractExactFitRule} = nothing,
-            raw::Option{<:RobustCovarianceResult} = nothing) -> RobustCovarianceResult
+            raw::Option{<:RobustCovarianceResult} = nothing)
+        -> Tuple{RobustCovarianceResult, Option{LinearAlgebra.Cholesky}}
 
 Fits the location and the scatter of the observations `idx`, and returns them in the units of the data.
+
+The function also returns the factor of the scatter in the coordinates of the search.
 
 The observations can lie on a hyperplane, an exact fit. The raw subset is one under [`KeepExactFit`](@ref). The observations that a reweighting step keeps can be one too. An asset whose return is zero on most days gives this. The raw fit then flags each day of a return that is not zero. A rule `exact` then gives the fit of [`exact_fit_result`](@ref), see [`exact_fit_stop`](@ref).
 
@@ -758,7 +761,9 @@ A scatter that is singular in one set of coordinates can be regular in another b
 
 # Returns
 
-  - `fit::RobustCovarianceResult`: The fit, or the fit of [`exact_fit_result`](@ref) at an exact fit under a rule. The weight of an observation is one when it is in `idx`, and zero otherwise.
+  - `(fit, C)`: The fit and the factor of its scatter.
+      + `fit::RobustCovarianceResult`: The fit, or the fit of [`exact_fit_result`](@ref) at an exact fit under a rule. The weight of an observation is one when it is in `idx`, and zero otherwise.
+      + `C::Option{<:LinearAlgebra.Cholesky}`: The Cholesky factorisation of step 3, in the coordinates of `smp.Y`. It is `nothing` at an exact fit under a rule. The covariance of `fit` rounds a pivot share near `eps` away, and this factor keeps it.
 
 # Related
 
@@ -779,7 +784,7 @@ function mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDetermi
                        reg)
     f, ureg = mcd_fit_scale(rho, c, smp.tgt)
     if exact_fit_stop(exact, C)
-        return exact_fit_result(exact, ce, smp, idx, ureg, a, rho, raw)
+        return exact_fit_result(exact, ce, smp, idx, ureg, a, rho, raw), nothing
     end
     d2 = squared_distances(smp.Y, m, S, C)
     d2 ./= f
@@ -790,7 +795,7 @@ function mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDetermi
     w = zeros(eltype(sigma), size(smp.X, 1))
     w[idx] .= one(eltype(w))
     return RobustCovarianceResult(mu, sigma, d2, w,
-                                  robust_outliers(rho, d2, length(mu), ce.q), rho)
+                                  robust_outliers(rho, d2, length(mu), ce.q), rho), C
 end
 """
     mcd_fit_scale(rho::Nothing, c::Number, tgt::Option{<:MatNum}) -> Tuple{Number, Number}
@@ -1139,8 +1144,10 @@ function mcd_fit_frame(X::MatNum, idx::AbstractVector{<:Integer}, centre::VecNum
     return centre, m, S, D
 end
 """
-    mcd_reweight(rw::Nothing, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult) -> RobustCovarianceResult
-    mcd_reweight(rw::MinimumCovarianceDeterminantReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult) -> RobustCovarianceResult
+    mcd_reweight(rw::Nothing, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
+                 C::Option{<:LinearAlgebra.Cholesky}) -> RobustCovarianceResult
+    mcd_reweight(rw::MinimumCovarianceDeterminantReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
+                 C::Option{<:LinearAlgebra.Cholesky}) -> RobustCovarianceResult
 
 Applies the reweighting step of a [`MinimumCovarianceDeterminant`](@ref) to the raw fit.
 
@@ -1154,6 +1161,7 @@ When it does not keep every observation, it multiplies the scatter by [`mcd_cons
   - `ce`: The estimator, for its subset fraction, its small-sample correction and its rule for an exact fit.
   - `smp`: The data of the fit.
   - `raw`: The raw fit.
+  - `C`: The factor of the raw scatter in the coordinates of `smp.Y`, or `nothing` at an exact fit, see [`mcd_fit`](@ref). These two methods do not read it.
 
 # Returns
 
@@ -1169,12 +1177,14 @@ When it does not keep every observation, it multiplies the scatter by [`mcd_cons
   - $(ref_dict[:rousseeuw1999]) Section 4, step 7.
 """
 function mcd_reweight(::Nothing, ::MinimumCovarianceDeterminant,
-                      ::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult)
+                      ::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
+                      ::Option{<:LinearAlgebra.Cholesky})
     return raw
 end
 function mcd_reweight(rw::MinimumCovarianceDeterminantReweighting,
                       ce::MinimumCovarianceDeterminant,
-                      smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult)
+                      smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult,
+                      ::Option{<:LinearAlgebra.Cholesky})
     n, p = size(smp.X)
     # The factor depends on the shape of the sample alone, so a sample that is too small for it
     # raises whether or not every observation is kept.
@@ -1185,7 +1195,7 @@ function mcd_reweight(rw::MinimumCovarianceDeterminantReweighting,
     idx = findall(.!out)
     rho = mcd_intensity(smp.intensity, smp.Y, idx, c, !isnothing(smp.centre))
     # The kept observations can be an exact fit. The rule then gives the fit.
-    return mcd_fit(ce, smp, idx, c, a, rho, ce.exact_fit, raw)
+    return first(mcd_fit(ce, smp, idx, c, a, rho, ce.exact_fit, raw))
 end
 """
     mcd_reweight_message(rw, ce::MinimumCovarianceDeterminant, n::Integer, p::Integer) -> Option{String}

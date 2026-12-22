@@ -128,7 +128,9 @@ end
     # factorisation, the log of its negative pivot raised a `DomainError`.
     @test_throws SingularFitError PO.bisquare_mstep(BisquareReweighting(),
                                                     randn(StableRNG(1), 20, 2), zeros(2),
-                                                    [1.0 2.0; 2.0 1.0], false, 0.975,
+                                                    [1.0 2.0; 2.0 1.0],
+                                                    cholesky(Symmetric([1.0 2.0; 2.0 1.0]);
+                                                             check = false), false, 0.975,
                                                     nothing, PivotShareTest())
     # A limit on the rows, which a prior reads before its fit, keeps its `DomainError`. So
     # does a fixed intensity at which the shape of the window does not exist.
