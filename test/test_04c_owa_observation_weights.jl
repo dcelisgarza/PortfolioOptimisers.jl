@@ -38,7 +38,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         @test OWA_GMD(; w = FrequencyWeights([2, 1, 1]))(y) ≈
               OWA_GMD()([0.03, 0.03, -0.01, 0.02])
         # One observation has no pair, and a plain `Weights` has no correction.
-        @test_throws DomainError OWA_GMD(; w = AnalyticWeights([0, 1, 0]))(y)
+        @test_throws SingularFitError OWA_GMD(; w = AnalyticWeights([0, 1, 0]))(y)
         @test_throws ArgumentError OWA_GMD(; w = Weights(p))(y)
     end
     @testset "Builders with an exact distortion" begin
@@ -87,6 +87,10 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         for f in (om, S -> owa_l_moment_crm(S; k = 4), LinearMoment(; k = 4))
             @test OrderedWeightsArray(; owa = f, w = aw)(x) ≈ ref
         end
+        # A vector of `Float32` keeps its type, as it does with no weights.
+        @test isa(OrderedWeightsArray(; owa = Float32.(om),
+                                      w = AnalyticWeights(Float32.(wv)))(Float32.(x)),
+                  Float32)
         # The range of a function and that of its vector hold the same breakpoints.
         @test OrderedWeightsArrayRange(; owa_lo = S -> owa_tg(S; alpha = 0.5), w = aw)(x) ≈
               OrderedWeightsArrayRange(; owa_lo = owa_tg(T; alpha = 0.5), w = aw)(x)
@@ -141,6 +145,22 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
             @test !(expected_risk(r, wp, pr) ≈ expected_risk(r, wp, pr0))
         end
         @test PO.factory(OWA_GMD(; w = own), pr).w === own
+        # A rule in a builder counts its scenarios under the weights of the measure, as the
+        # rule of a measure that holds its own level does.
+        rule = CountOf(4)
+        for (r, ref) in ((OrderedWeightsArray(;
+                                              owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                              alpha = rule),
+                                              w = own),
+                          ConditionalValueatRisk(; alpha = rule, w = own)),
+                         (OrderedWeightsArrayRange(;
+                                                   owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                      alpha = rule),
+                                                   w = own),
+                          ConditionalValueatRiskRange(; alpha = rule, beta = rule, w = own)))
+            wp = fill(1 / 3, 3)
+            @test expected_risk(r, wp, pr) ≈ expected_risk(ref, wp, pr)
+        end
         tails = PO.range_tails(OWA_TG_RG(; w = own))
         @test tails.loss.w === tails.gain.w === own
     end

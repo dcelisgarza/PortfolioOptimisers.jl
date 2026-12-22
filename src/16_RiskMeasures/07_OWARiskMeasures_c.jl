@@ -120,7 +120,8 @@ The Gini mean difference is the mean absolute difference over the pairs of disti
 
 # Validation
 
-  - The factor is finite and positive. Raises a `DomainError`. One observation with a positive weight has no pair.
+  - The factor is finite and positive. Raises a [`SingularFitError`](@ref). One observation with a positive weight has no pair. A view that cuts fixed weights to a window can give such weights, so a solve catches the error and runs its fallback chain.
+  - The type of the weights has a bias correction. A plain `StatsBase.Weights`, which `StatsBase.eweights` also gives, has none, and `StatsBase` throws an `ArgumentError`.
 
 # Returns
 
@@ -138,8 +139,7 @@ The Gini mean difference is the mean absolute difference over the pairs of disti
 function owa_gmd_correction(w::StatsBase.AbstractWeights)
     c = sum(w) * weighted_moment_correction(w, true)
     @argcheck(isfinite(c) && c > zero(c),
-              DomainError(c,
-                          "The Gini mean difference averages over the pairs of distinct observations, so the observation weights must hold at least two observations."))
+              SingularFitError("the observation weights hold fewer than two observations over the window, so the Gini mean difference, which averages over the pairs of distinct observations, has no value. Give weights with two or more entries above zero in each window."))
     return c
 end
 """
@@ -193,8 +193,8 @@ function owa_distortion(owa::OWA_Func_VecNum, ::StatsBase.AbstractWeights, T::In
     ow = owa_weights(owa, T, sym)
     # Equal neighbours share one segment, which keeps the model of a tail measure small.
     k = [t for t in 1:T if t == T || ow[t] != ow[t + 1]]
-    return OrderedWeightsArrayDistortion(zero(eltype(ow)), k / T, T * ow[k],
-                                         zero(eltype(ow)), zero(eltype(ow)))
+    F = float(eltype(ow))
+    return OrderedWeightsArrayDistortion(zero(F), k / F(T), T * ow[k], zero(F), zero(F))
 end
 function owa_distortion(::typeof(owa_gmd), w::StatsBase.AbstractWeights, ::Integer,
                         ::Symbol)

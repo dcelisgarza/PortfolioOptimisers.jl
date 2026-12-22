@@ -2327,6 +2327,18 @@ Keywords correspond to the struct's fields.
   - $(val_dict[:oow_rm])
   - If `owa` is a `VecNum` and `alg` is a [`SortingNetworkOrderedWeightsArray`](@ref): `issorted(owa)`. Raises a `DomainError`. A callable `owa` is checked when the model is built.
 
+## Propagated parameters
+
+[`factory`](@ref) passes its arguments on to these `@fprop` fields:
+
+  - `w`: Replaced with the incoming [`ObsWeights`](@ref).
+
+## Observation weight parameters
+
+[`obs_weights_view`](@ref) indexes these fields to the selected observations:
+
+  - `w`: Indexed to the selected observations through [`obs_weights_view`](@ref).
+
 # Functor
 
     (r::OrderedWeightsArray)(x::VecNum)

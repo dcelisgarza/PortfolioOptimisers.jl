@@ -45,6 +45,8 @@ The positional constructors take the observation weights before the formulation.
 
 **The measures read the observation weights of the prior.** Before, a prior with observation weights did not change these measures. The risk and the optimal weights now move when the prior has weights that are not all equal. With no weights, no result changes.
 
+**The Gini mean difference needs a weight type with a bias correction.** The measure averages over the pairs of distinct observations, and the type of the weights states what a pair is. `OWA_GMD`, and the L-moment of order two, raise an `ArgumentError` for weights of the plain type `StatsBase.Weights` that are not all equal. `StatsBase.eweights` gives that type. Use `StatsBase.aweights(collect(w))`. Weights that hold fewer than two observations raise a `SingularFitError`. In a solve, the fallback chain then runs.
+
 **A sorting network refuses weights that are not all equal.** `SortingNetworkOrderedWeightsArray` raises an `ArgumentError` when the model is built. Use `ExactOrderedWeightsArray`, or the default `ApproximateOrderedWeightsArray`. To keep the unweighted risk of the last release, give the measure equal weights of its own, for example `w = StatsBase.AnalyticWeights(ones(T))` for a sample of `T` observations.
 
-**The figure of `plot_histogram` reads `rw` in two more lines.** The Gini mean difference and the tail Gini read the weights, and their labels no longer say `unweighted`.
+**The figure of `plot_histogram` reads `rw` in two more lines.** The Gini mean difference and the tail Gini read the weights, and their labels no longer say `unweighted`. An `rw` with fewer than two returns of positive weight raises a `SingularFitError`, because the Gini mean difference has no value there.
