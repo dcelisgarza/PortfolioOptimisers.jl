@@ -257,7 +257,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The views of a Black-Litterman system, `tau` and the view uncertainty.
 
-This type is an implementation detail and is not intended for direct use. [`bl_preroll`](@ref) makes it. [`vanilla_posteriors`](@ref) and [`bl_view_block`](@ref) read it.
+This type is an implementation detail and is not intended for direct use. [`bl_preroll`](@ref) makes it. [`vanilla_posteriors`](@ref), [`bl_view_block`](@ref) and [`constant_view_update`](@ref) read it.
 
 # Fields
 
@@ -268,6 +268,7 @@ $(DocStringExtensions.FIELDS)
   - [`bl_preroll`](@ref)
   - [`vanilla_posteriors`](@ref)
   - [`bl_view_block`](@ref)
+  - [`constant_view_update`](@ref)
 """
 @concrete struct BlackLittermanViewSystem
     """
@@ -286,6 +287,10 @@ $(DocStringExtensions.FIELDS)
     `omega`: The view uncertainty matrix, multiplied by `tau`.
     """
     omega
+    """
+    `views_conf`: The confidences that `omega` comes from: `nothing`, one confidence for all the views, or one for each view. A view on constants alone has an entry of zero in `omega`, so `omega` does not hold its confidence.
+    """
+    views_conf
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -322,7 +327,7 @@ The returned `omega` includes ``\\tau``, so a caller passes it to [`vanilla_post
  6. Check that the number of columns of `P` is equal to the number of rows of `prior_sigma`.
  7. Set `tau` to `pe_tau` when it is not `nothing`, and to `1/T` otherwise.
  8. Remove the confidences of the views that step 3 dropped, with [`remove_excl_views`](@ref).
- 9. Make the view uncertainty matrix from the remaining confidences with [`calc_omega`](@ref), and multiply it by `tau`. Return it as `omega`, with `P`, `Q` and `tau`.
+ 9. Make the view uncertainty matrix from the remaining confidences with [`calc_omega`](@ref), and multiply it by `tau`. Return it as `omega`, with `P`, `Q`, `tau` and the remaining confidences.
 
 # Validation
 
@@ -350,6 +355,7 @@ The returned `omega` includes ``\\tau``, so a caller passes it to [`vanilla_post
       + `Q::VecNum`: The view returns, `views × 1`.
       + `tau::Number`: The value of `tau` that the function used.
       + `omega::LinearAlgebra.Diagonal`: The view uncertainty matrix, multiplied by `tau`.
+      + `views_conf::Option{<:Num_VecNum}`: The confidences of the views that are left.
 
   - `nothing`: The function dropped every view, so the fit continues with no view.
 
@@ -402,7 +408,7 @@ function bl_preroll(views, sets, views_conf, prior_sigma, pe_tau, T, datatype, s
     tau = isnothing(pe_tau) ? inv(T) : pe_tau
     views_conf = remove_excl_views(views_conf, excl)
     omega = tau * calc_omega(views_conf, P, prior_sigma)
-    return BlackLittermanViewSystem(P, Q, tau, omega)
+    return BlackLittermanViewSystem(P, Q, tau, omega, views_conf)
 end
 """
     record_factor_drops!(fdrops::Option{<:AbstractVector}, sets, P::MatNum, keep::AbstractVector{Bool},
@@ -523,7 +529,87 @@ function bl_ready_preroll(views, sets, views_conf, prior_sigma::MatNum, pe_tau, 
         return nothing
     end
     return BlackLittermanViewSystem(blp.P[keep, rdy], blp.Q[keep], blp.tau,
-                                    blp.omega[keep, keep])
+                                    blp.omega[keep, keep],
+                                    nothing_scalar_array_view(blp.views_conf, keep))
+end
+"""
+    constant_view_update(mv::Option{<:BitVector}, blp::Option{<:BlackLittermanViewSystem},
+                         mu::VecNum, scale::Option{<:Number} = nothing) -> Tuple
+
+Apply the views that read constants alone to the prior mean, and remove them from the view system.
+
+A constant, such as cash at a fixed return, has a variance of exactly zero. A view that reads constants alone then has an uncertainty of zero and a variance of zero. Its row of the master equations is zero, and the solve is singular. The posterior mean of a constant is still defined. It is the limit of the master equations as the variance of the constant goes to zero. The variance cancels from that limit, so the function takes it at one.
+
+The posterior covariance of a constant stays zero, because the limit of its variance is zero. A view that reads a constant and a variable that moves stays in the system. It tells nothing about the constant, and it reads the mean of the constant that this function returns.
+
+The limit needs a rule for a view that reads more than one constant, because it depends on the ratio of their variances. The function gives each constant the same variance and no correlation. For a view on one constant, each variance gives the same limit.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{\\Pi}'_{Z} &= \\boldsymbol{\\Pi}_{Z} + h \\mathbf{P}_{C}^\\intercal \\left(h \\mathbf{P}_{C} \\mathbf{P}_{C}^\\intercal + \\tau \\mathbf{\\Omega}_{C}\\right)^{-1} \\left(\\boldsymbol{q}_{C} - \\mathbf{P}_{C} \\boldsymbol{\\Pi}_{Z}\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{\\Pi}_{Z}``, ``\\boldsymbol{\\Pi}'_{Z}``: Mean of the constants, before and after their views.
+  - ``\\mathbf{P}_{C}``, ``\\boldsymbol{q}_{C}``: Rows of the views that read constants alone, over the columns of the constants, and their values.
+  - ``\\mathbf{\\Omega}_{C}``: Uncertainty that [`calc_omega`](@ref) gives those views over a covariance of one on the diagonal, with their confidences.
+  - ``\\tau``: Scaling parameter of the system.
+  - ``h``: Scale of the prior covariance of the mean, `scale`. It is ``\\tau`` for the members that run [`vanilla_posteriors`](@ref).
+
+For one view ``q`` on one constant and ``h = \\tau``, the mean is ``(\\Pi + q) / 2`` with no confidence. With the confidence ``v``, it is ``(1 - v) \\Pi + v q``. A variable that moves gives the same two values.
+
+# Algorithm
+
+ 1. When no variance is zero or no view is left, return `blp` and `mu` with no change.
+ 2. Find the rows of `P` that read a constant and no variable that moves. When there is none, return `blp` and `mu` with no change. A row of zeros reads no constant, so it stays in the system.
+ 3. Run [`vanilla_posteriors`](@ref) over the constants and the rows of step 2, with the identity as the covariance and `scale` as its `tau`. Write the mean into a copy of `mu`.
+ 4. Return the system of the other rows, and the new mean. The system can hold no row. It is not `nothing`, because the fit did use a view, so its covariance keeps the term of estimation error.
+
+# Arguments
+
+  - `mv`: The mask of the variables of positive variance from [`positive_variance_mask`](@ref), or `nothing` when no variable is constant.
+  - `blp`: The result of [`bl_preroll`](@ref) or [`bl_ready_preroll`](@ref), or `nothing`.
+  - `mu`: The prior mean of the distribution that the views update.
+  - `scale`: The factor that multiplies the prior covariance in the update of the mean. When it is `nothing`, the function uses the `tau` of the system. [`BayesianBlackLittermanPrior`](@ref) passes one, because its update reads the prior covariance with no `tau`.
+
+# Returns
+
+  - `(blp, mu)::Tuple`: The view system with no view on constants alone, and the prior mean that holds those views.
+
+# Related
+
+  - [`BlackLittermanViewSystem`](@ref)
+  - [`positive_variance_mask`](@ref)
+  - [`vanilla_posteriors`](@ref)
+  - [`calc_omega`](@ref)
+  - [`moving_factor_view`](@ref)
+"""
+function constant_view_update(mv::Option{<:BitVector},
+                              blp::Option{<:BlackLittermanViewSystem}, mu::VecNum,
+                              scale::Option{<:Number} = nothing)
+    if isnothing(mv) || isnothing(blp)
+        return blp, mu
+    end
+    (; P, Q, tau, omega, views_conf) = blp
+    cst = .!mv
+    rows = [any(!iszero, view(p, cst)) && all(iszero, view(p, mv)) for p in eachrow(P)]
+    if !any(rows)
+        return blp, mu
+    end
+    Pc = P[rows, cst]
+    unit = LinearAlgebra.Diagonal(ones(eltype(Pc), size(Pc, 2)))
+    omega_c = tau * calc_omega(nothing_scalar_array_view(views_conf, rows), Pc, unit)
+    h = isnothing(scale) ? tau : scale
+    mu_c, _ = vanilla_posteriors(h, mu[cst], unit, omega_c, Pc, Q[rows])
+    new_mu = Vector{promote_type(eltype(mu), eltype(mu_c))}(mu)
+    new_mu[cst] = mu_c
+    keep = .!rows
+    return BlackLittermanViewSystem(P[keep, :], Q[keep], tau, omega[keep, keep],
+                                    nothing_scalar_array_view(views_conf, keep)), new_mu
 end
 """
     announce_bl_departures(ni::VecStr, ledger::VecStr, fdrops::VecStr, viewless::Bool)
@@ -1066,7 +1152,7 @@ Where:
  4. When `prior_model` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_model` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
  5. View the fitted prior at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from *that* result.
  6. Assemble the views and their uncertainty with [`bl_preroll`](@ref), over the reduced `prior_sigma`, with `T` equal to the number of rows of `prior_model.X`. The result is `P`, `Q`, `tau` and `omega`, or `nothing` when no view is left. The axis keeps its default, `:xkey`, because these views update the assets.
- 7. Run the master equations with [`vanilla_posteriors`](@ref). The result is `posterior_mu` and `posterior_sigma` over the investable assets.
+ 7. Move the views on constants alone into `prior_mu` with [`constant_view_update`](@ref), and run the master equations over the other views with [`vanilla_posteriors`](@ref). The result is `posterior_mu` and `posterior_sigma` over the investable assets.
  8. Add `pe.rf` to `posterior_mu` with [`apply_rf`](@ref). This is the one site that adds it.
  9. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the wrapped prior from [`moment_observation_count`](@ref). Do this before the expansion, because a factorisation exists only for the reduced block.
 10. Report the departures once with [`announce_bl_departures`](@ref).
@@ -1158,7 +1244,7 @@ This function holds each step of the estimator after the wrapped prior gives its
  2. Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
  3. View the prior result at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from it.
  4. Assemble `P`, `Q`, `tau` and `omega` with [`bl_preroll`](@ref). Its `T` is the number of rows of `prior_model.X`.
- 5. Run the update with [`vanilla_posteriors`](@ref), and add `pe.rf` once with [`apply_rf`](@ref).
+ 5. Move the views on constants alone into the prior mean with [`constant_view_update`](@ref). Run the update of the other views with [`vanilla_posteriors`](@ref), and add `pe.rf` once with [`apply_rf`](@ref).
  6. Process the reduced covariance with [`sample_matrix_processing!`](@ref), at the count of the covariance of the wrapped prior, before the expansion, because a frame with `NaN` entries has no factorisation.
  7. Report the departures once with [`announce_bl_departures`](@ref).
  8. Expand both moments to the universe of the caller with [`expand_moment`](@ref).
@@ -1204,6 +1290,9 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     blp = bl_preroll(pe.views, vsets, pe.views_conf, prior_sigma, pe.tau,
                      moment_observation_count(prior_model, 1), eltype(posterior_X), strict;
                      ledger = ledger)
+    # A view on constants alone has no variance to solve against, so it moves the prior mean
+    # before the update (#2973).
+    blp, prior_mu = constant_view_update(positive_variance_mask(prior_sigma), blp, prior_mu)
     # `nothing` is a view set with no row left, whatever emptied it, and the pair is then the
     # prior's own.
     posterior_mu, posterior_sigma = vanilla_posteriors(blp, prior_mu, prior_sigma)

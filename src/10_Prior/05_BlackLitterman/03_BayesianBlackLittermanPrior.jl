@@ -393,12 +393,12 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
  5. Read `posterior_X`, `prior_sigma`, `fpr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref). Cut the factor moments of `fpr` and the loadings to the ready factors of [`ready_factor_mask`](@ref). A [`FactorPrior`](@ref) over a factor prior that states no moment for some factors gives `NaN` at each asset that loads on them. The investable assets thus load on the ready factors alone. [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
  6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
- 7. Take the constant factors out of the update with [`moving_factor_view`](@ref). A factor of zero variance has no precision, and its mean is known. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
+ 7. Move the views on constant factors alone into the factor mean with [`constant_view_update`](@ref), and take the constant factors out of the update with [`moving_factor_view`](@ref). A factor of zero variance has no precision, and its mean is known. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
  8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f`` of the factors that step 7 keeps.
  9. Build the posterior asset covariance `posterior_sigma` from ``\\mathbf{H}``, the loadings and `prior_sigma`.
 10. Build the posterior asset mean from the same quantities, add `rr.b`, and add `pe.rf` with [`apply_rf`](@ref). This is the one site that adds the rate.
 11. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the prior from [`moment_observation_count`](@ref). This step comes after step 10, so `pe.mp` does not change the mean.
-12. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Put the constant factors back with [`restore_constant_factors`](@ref), with their prior mean and a zero variance. Process it in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
+12. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Put the constant factors back with [`restore_constant_factors`](@ref), with the mean of step 7 and a zero variance. Process it in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 13. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 14. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
 15. Write both asset posteriors back onto the full asset universe with [`expand_moment`](@ref). A non-investable asset then carries `NaN` in `mu` and on the diagonal of `sigma`.
@@ -570,10 +570,13 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # and it cannot be — this member transforms the prior it wraps whether or not a view is
     # stated, so there is no unadjusted answer for it to fall back to. See
     # [`bl_view_block`](@ref).
-    P, Q, omega = bl_view_block(blp, size(f_sigma, 1), eltype(posterior_X))
+    # A view on constant factors alone moves their mean before the update (#2973). The
+    # precision sum reads the covariance of the factors with no `tau`, so the scale is one.
+    mv = positive_variance_mask(f_sigma)
+    vblp, f_mu = constant_view_update(mv, blp, f_mu, one(eltype(f_sigma)))
+    P, Q, omega = bl_view_block(vblp, size(f_sigma, 1), eltype(posterior_X))
     # The update inverts the covariance of the factors, and a constant factor has none to
     # invert (#2869). Its mean is known, so it moves to the constants of the two equations.
-    mv = positive_variance_mask(f_sigma)
     v_mu, v_sigma, P, Q, M, b = moving_factor_view(mv, f_mu, f_sigma, P, Q,
                                                    reduce_columns(rr.M, fmsk), rr.b)
     sigma_hat = v_sigma \ LinearAlgebra.I + transpose(P) * (omega \ P)
@@ -697,12 +700,12 @@ end
 
 Puts the constant factors back into the posterior factor moments of a [`BayesianBlackLittermanPrior`](@ref).
 
-A constant factor keeps its prior mean and its zero variance. This function is the inverse of the cut of [`moving_factor_view`](@ref).
+A constant factor keeps its mean in `f_mu` and its zero variance. This function is the inverse of the cut of [`moving_factor_view`](@ref).
 
 # Arguments
 
   - `mv`: The mask of the factors of positive variance, or `nothing` when no factor is constant. The method for `nothing` returns the two moments.
-  - `f_mu`: Prior mean of all the factors.
+  - `f_mu`: Mean of all the factors before the update, which holds the views on constant factors alone.
   - `mu_hat`: Posterior mean of the factors of positive variance.
   - `sigma`: Posterior covariance of the factors of positive variance.
 

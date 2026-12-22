@@ -439,6 +439,61 @@ end
     alias(f_ce, f_pe.ce)
 end
 """
+    joint_constant_view_update(a_blp::Option{<:BlackLittermanViewSystem},
+                               f_blp::Option{<:BlackLittermanViewSystem}, mu::VecNum,
+                               a_sigma::MatNum, f_sigma::MatNum, M::MatNum) -> Tuple
+
+Apply the views of an [`AugmentedBlackLittermanPrior`](@ref) that read constants alone to the joint prior mean, and remove them from the two view systems.
+
+An asset or a factor that is constant has a variance of zero. [`constant_view_update`](@ref) states the posterior mean of such a variable, and this function calls it for each half of the stack. The cross-covariance of an asset and a factor is ``\\mathbf{M}\\boldsymbol{\\Sigma}_f``, so it goes to zero with the variance of the factor, at the same rate. The change of the mean of a constant factor thus reaches an asset through its loading on that factor.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{\\Pi}'_{a} &= \\boldsymbol{\\Pi}_{a} + \\mathbf{M} \\left(\\boldsymbol{\\Pi}'_{f} - \\boldsymbol{\\Pi}_{f}\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{\\Pi}_{f}``, ``\\boldsymbol{\\Pi}'_{f}``: Factor half of the joint prior mean, before and after the views on constant factors.
+  - ``\\boldsymbol{\\Pi}_{a}``, ``\\boldsymbol{\\Pi}'_{a}``: Asset half of the joint prior mean, before and after the same views. The views on constant assets then change ``\\boldsymbol{\\Pi}'_{a}``.
+  - ``\\mathbf{M}``: Loadings, one row for each asset and one column for each factor.
+
+# Arguments
+
+  - `a_blp`: The system of the asset views, or `nothing`.
+  - `f_blp`: The system of the factor views, or `nothing`.
+  - `mu`: The joint prior mean, the assets above the factors.
+  - `a_sigma`: The prior covariance of the assets.
+  - `f_sigma`: The prior covariance of the factors.
+  - `M`: The loadings of the assets on the factors.
+
+# Returns
+
+  - `(a_blp, f_blp, mu)::Tuple`: The two systems with no view on constants alone, and the joint prior mean that holds those views. When no variance is zero, the three are the arguments.
+
+# Related
+
+  - [`AugmentedBlackLittermanPrior`](@ref)
+  - [`constant_view_update`](@ref)
+  - [`positive_variance_mask`](@ref)
+"""
+function joint_constant_view_update(a_blp::Option{<:BlackLittermanViewSystem},
+                                    f_blp::Option{<:BlackLittermanViewSystem}, mu::VecNum,
+                                    a_sigma::MatNum, f_sigma::MatNum, M::MatNum)
+    a_mv, f_mv = positive_variance_mask(a_sigma), positive_variance_mask(f_sigma)
+    if isnothing(a_mv) && isnothing(f_mv)
+        return a_blp, f_blp, mu
+    end
+    N = size(a_sigma, 1)
+    f_mu = mu[(N + 1):end]
+    f_blp, new_f_mu = constant_view_update(f_mv, f_blp, f_mu)
+    a_blp, a_mu = constant_view_update(a_mv, a_blp, view(mu, 1:N) + M * (new_f_mu - f_mu))
+    return a_blp, f_blp, vcat(a_mu, new_f_mu)
+end
+"""
     prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
           pnl::Option{<:AssetPanel} = nothing; dims::Int = 1,
           strict::Bool = false, cache_reg::Bool = false, kwargs...)
@@ -483,11 +538,11 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
  7. Find the Investable Mask and the reduced universe of the asset views with [`investable_views`](@ref). A view that names an asset of step 6 is dropped. Refuse a precomputed asset view matrix over a universe with gaps, with [`assert_bl_precomputed_universe`](@ref). View `a_prior` at the mask with [`investable_prior`](@ref). From this step on, `N` is the reduced count of assets. Cut the factor moments of `f_prior`, the loadings and the columns of `F` to the ready factors of [`ready_factor_mask`](@ref), and let `K` be their count.
  8. Make the asset views with [`bl_preroll`](@ref) at the default `:xkey`, over the reduced asset prior covariance. Make the factor views at `:tfkey` with [`bl_ready_preroll`](@ref), over the factor prior covariance. It drops a view that reads a factor that is not ready. It records the drop in the list of the factor drops, and not in the Departure Ledger of the asset views. Either half can lose all its rows. [`bl_view_block`](@ref) then gives that half no row, and the stack stays, because the other half still conditions the joint posterior. A *departure* can empty only the asset half, because a factor axis holds no asset name. When **both** halves are empty, no view is left, and step 12 takes the joint prior.
  9. Build ``\\boldsymbol{\\Sigma}_{aug}``. Its off-diagonal blocks are the cross-covariance ``\\mathbf{M}\\boldsymbol{\\Sigma}_f`` of the factor model and its transpose.
-10. Stack ``\\mathbf{P}_{aug}`` block-diagonally, and stack ``\\boldsymbol{q}_{aug}`` and ``\\boldsymbol{\\Omega}_{aug}`` to match. The asset rows are above the factor rows.
-11. Put the stacked prior mean on the total-return scale of the views. The result is `aug_prior_mu`. When `pe.l` is `nothing`, it stacks the wrapped means, which are on that scale already. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref), plus `pe.rf` from [`apply_rf`](@ref), plus `rr.b` on the asset half. The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref).
+10. Put the stacked prior mean on the total-return scale of the views. The result is `aug_prior_mu`. When `pe.l` is `nothing`, it stacks the wrapped means, which are on that scale already. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref), plus `pe.rf` from [`apply_rf`](@ref), plus `rr.b` on the asset half. The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref).
+11. Move the views on constants alone into `aug_prior_mu` with [`joint_constant_view_update`](@ref). Stack ``\\mathbf{P}_{aug}`` of the other views block-diagonally, and stack ``\\boldsymbol{q}_{aug}`` and ``\\boldsymbol{\\Omega}_{aug}`` to match. The asset rows are above the factor rows.
 12. Run the master equations with [`vanilla_posteriors`](@ref) over the augmented space. The result is the augmented posterior pair. When **neither** half has a view row left, [`vanilla_posteriors`](@ref) gives back the joint prior. The master equations with an empty ``\\mathbf{P}_{aug}`` add ``\\tau\\boldsymbol{\\Sigma}_{aug}``, and that makes the joint covariance wider with no view to cause it.
 13. Process the augmented posterior covariance in place with [`sample_matrix_processing!`](@ref) under `pe.mp`. It reads `posterior_X` beside the columns of `F` at the ready factors, and the smaller of the counts of the two prior covariances.
-14. Truncate the asset half from `1:N`. Add nothing to it. The intercept and the rate went into the prior mean at step 11, and the update is affine in that mean.
+14. Truncate the asset half from `1:N`. Add nothing to it. The intercept and the rate went into the prior mean at step 10, and the update is affine in that mean.
 15. Let `n` be the smaller of the row counts of `a_prior.X` and `f_prior.X`. A Scenario Cap in one nested prior keeps only the last rows of its own returns. The two blocks of the result must describe the same observations, so the result keeps the last `n` rows. Cut the nested prior with more rows with [`scenario_tail`](@ref). It refuses to cut a prior that carries weights, and it gives the count of the moments in `eoc`. With no cap, `n` is the count of all observations, and the step cuts nothing. The fit of the moments used every observation, so the cut changes no moment.
 16. Truncate the factor half from `N+1:N+K`. Forward the factor block with [`forward_prior`](@ref), and drop `chol`. The factor half gets no intercept, because the intercept belongs to the regression and to the asset axis alone. It gets no rate, because the stack had the rate before the update. It gets no second processing pass, because it is a principal submatrix of the matrix that step 13 processed. Write the block back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 17. Announce the departures once with [`announce_bl_departures`](@ref).
@@ -596,11 +651,9 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # conditioned by the factor views the departure never touched. See [`bl_view_block`](@ref).
     a_result = bl_preroll(pe.a_views, vsets, pe.a_views_conf, a_prior_sigma, pe.tau, T, dt,
                           strict; ledger = ledger)
-    P, Q, a_omega = bl_view_block(a_result, N, dt)
     fdrops = String[]
     f_result = bl_ready_preroll(pe.f_views, vsets, pe.f_views_conf, f_prior.sigma, pe.tau,
                                 T, dt, strict, rdy; fdrops = fdrops)
-    f_P, f_Q, f_omega = bl_view_block(f_result, size(f_prior_sigma, 1), dt)
     # Neither half kept a row, which is the one case the stack has nothing to condition on.
     # It is read twice below -- once by the master equations and once by the announcement --
     # and stating it once keeps the two readings from drifting apart.
@@ -613,11 +666,6 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     tau = isnothing(pe.tau) ? inv(T) : pe.tau
     aug_prior_sigma = hcat(vcat(a_prior_sigma, f_prior_sigma * transpose(M)),
                            vcat(M * f_prior_sigma, f_prior_sigma))
-    aug_P = hcat(vcat(P, zeros(size(f_P, 1), size(P, 2))),
-                 vcat(zeros(size(P, 1), size(f_P, 2)), f_P))
-    aug_Q = vcat(Q, f_Q)
-    aug_omega = hcat(vcat(a_omega, zeros(size(f_omega, 1), size(a_omega, 1))),
-                     vcat(zeros(size(a_omega, 1), size(f_omega, 1)), f_omega))
     # `pe.l` replaces the two priors' own means with one equilibrium mean implied by the asset
     # weights `pe.w`. The expression and its equal-weight fallback belong to
     # [`equilibrium_mu`](@ref).
@@ -648,6 +696,18 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     else
         vcat(a_prior_mu, f_prior_mu)
     end
+    # A view on constants alone has no variance to solve against, so it moves the joint prior
+    # mean before the stack of the other views (#2973).
+    a_blp, f_blp, aug_prior_mu = joint_constant_view_update(a_result, f_result,
+                                                            aug_prior_mu, a_prior_sigma,
+                                                            f_prior_sigma, M)
+    P, Q, a_omega = bl_view_block(a_blp, N, dt)
+    f_P, f_Q, f_omega = bl_view_block(f_blp, size(f_prior_sigma, 1), dt)
+    aug_P = hcat(vcat(P, zeros(size(f_P, 1), size(P, 2))),
+                 vcat(zeros(size(P, 1), size(f_P, 2)), f_P))
+    aug_Q = vcat(Q, f_Q)
+    aug_omega = hcat(vcat(a_omega, zeros(size(f_omega, 1), size(a_omega, 1))),
+                     vcat(zeros(size(a_omega, 1), size(f_omega, 1)), f_omega))
     # An empty half contributes no row and the stack is still conditioned by the other one,
     # which is why each half takes an empty block rather than collapsing to its prior. Both
     # halves empty is the case that has nothing left: `aug_P` is then `0 × (N + K)`, and
