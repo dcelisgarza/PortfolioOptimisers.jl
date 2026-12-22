@@ -49,11 +49,13 @@ jobs:
         shell: julia --color=yes {0}
         run: |
           using Pkg
-          # The version is the one that the pre-commit hook pins, so a commit that passes the hook
-          # passes this check. A new release of the formatter otherwise turns each branch red, as
-          # v2.15.0 did on 2026-12-22. `PreCommitUpdate.yml` moves the pin, with the reformat.
+          # The version is the `rev` of JuliaFormatter in `.pre-commit-config.yaml`. The newest
+          # version otherwise turns each branch red at its release, as v2.15.0 did on 2026-12-22.
+          # `PreCommitUpdate.yml` moves the `rev` and does not format, so the pull request that
+          # moves it must also hold the reformat of the tree. The hook runs the formatter that the
+          # machine has installed, so install this version there.
           config = read(".pre-commit-config.yaml", String)
-          pin = String(match(r"JuliaFormatter\.jl\s+rev: v([0-9.]+)", config)[1])
+          pin = String(match(r"JuliaFormatter\.jl\s+rev: v([0-9.]+)\s", config)[1])
           # A failed download of the registry (a TLS error, 2026-10-20) turned this check red with
           # no formatting fault, so the download is tried three times.
           for attempt in 1:3

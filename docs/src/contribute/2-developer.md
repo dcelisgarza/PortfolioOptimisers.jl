@@ -36,12 +36,13 @@ Install a plugin on your editor to use [EditorConfig](https://editorconfig.org).
 This will ensure that your editor is configured with important formatting settings.
 
 We use [https://pre-commit.com](https://pre-commit.com) to run the linters and formatters.
-In particular, the Julia code is formatted using [JuliaFormatter.jl](https://docs.juliahub.com/General/JuliaFormatter/stable/), so please install it globally first. The hook and the check `Format check` use the version that `.pre-commit-config.yaml` pins, and another version can format a file in another way. For example, for the pin `v2.14.12`:
+In particular, the Julia code is formatted using [JuliaFormatter.jl](https://docs.juliahub.com/General/JuliaFormatter/stable/), so please install it globally first. The check `Format check` uses the version that `.pre-commit-config.yaml` pins as `rev`. The hook uses the version that you have installed, and another version can format a file in another way. Install the pinned version. For example, for the pin `v2.14.12`:
 
 ```julia-repl
 julia> # Press ]
 pkg> activate
 pkg> add JuliaFormatter@2.14.12
+pkg> pin JuliaFormatter
 ```
 
 To install `pre-commit`, we recommend using [pipx](https://pipx.pypa.io) as follows:
