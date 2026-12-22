@@ -13,6 +13,8 @@ const POR = PortfolioOptimisers
 const StatsAPI = PortfolioOptimisers.StatsAPI
 # The counts of a fit under the defaults of `TylerCovariance` and `TylerShrinkage`.
 const TYC = POR.TylerCounts(1000, 10)
+# The notice of a fit whose intensity the rule `ClimbJointFit` raises.
+const CLIMBS = (:info, r"`ClimbJointFit` of `joint_fit`")
 
 # One factor and idiosyncratic noise, with assets of different volatility.
 function shrinkage_test_sample(rng, n, p, nbad; shift = 8)
@@ -644,7 +646,7 @@ end
         # at which the joint fit converges.
         for (n, p) in ((4, 5), (7, 10), (9, 20))
             Xs = randn(StableRNG(2), n, p) ./ 100
-            res = @test_logs StatsAPI.fit(pen(ConditionNumberIntensity()), Xs)
+            res = @test_logs CLIMBS StatsAPI.fit(pen(ConditionNumberIntensity()), Xs)
             @test res.intensity > 1 - (n - 1) / p
             @test isposdef(res.sigma)
             # At the centre zero, the rule finds an intensity at or below the bound. The
@@ -690,7 +692,7 @@ end
         # `max_cond`.
         for (seed, n, p) in ((1, 5, 3), (2, 8, 5))
             X = randn(StableRNG(seed), n, p) ./ 100
-            @test isposdef(@test_logs cov(shrunk(pn), X))
+            @test isposdef(@test_logs CLIMBS cov(shrunk(pn), X))
             W = X .- median(X; dims = 1)
             r0 = POR.tyler_intensity(cn, pn, W, nothing, zeros(p), TYC)
             @test isnothing(POR.tyler_steps(W, nothing, nothing, POR.ShapeShrinkage(pn, r0),
@@ -711,7 +713,7 @@ end
         X = randn(StableRNG(3051), 5, 3) ./ 100
         zero_tn = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
         @test_throws "the location approaches an observation" cov(zero_tn, X)
-        @test (@test_logs StatsAPI.fit(shrunk(tn), X)).intensity > 0
+        @test (@test_logs CLIMBS StatsAPI.fit(shrunk(tn), X)).intensity > 0
         # With observation weights and n <= p, the joint fit can be singular a little above
         # the bound of the fit. With a fixed centre, a step of the bisection can be singular.
         # The search reads either as an intensity that does not reach the bound.
@@ -719,7 +721,7 @@ end
         # alone: StatsBase warns that `eweights` will change its default.
         Y = randn(StableRNG(12), 5, 10) ./ 100
         w5 = eweights(1:5, 0.1)
-        res = @test_logs StatsAPI.fit(shrunk(pn; w = w5), Y)
+        res = @test_logs CLIMBS StatsAPI.fit(shrunk(pn; w = w5), Y)
         @test res.intensity > tib(Y, w5, false)
         Z = randn(StableRNG(2041), 4, 2) ./ 100
         w4 = eweights(1:4, 0.1)
@@ -758,7 +760,7 @@ end
             @test cond(V) <= 50
             @test fit == (mu, V)
             ce = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = cn))
-            @test isposdef(@test_logs cov(ce, X))
+            @test isposdef(@test_logs CLIMBS cov(ce, X))
         end
     end
     @testset "The bound of the joint fit with weights, and fits on one observation (#2632)" begin
@@ -820,10 +822,11 @@ end
             @test rho >= exact - 1e-3
             d2 = sqdist(W, mu, V)
             @test minimum(d2) > sqrt(eps()) * median(d2)
-            res = @test_logs StatsAPI.fit(TylerCovariance(; w,
-                                                          shr = TylerShrinkage(; alg = pn,
-                                                                               intensity = cn)),
-                                          X)
+            res = @test_logs CLIMBS StatsAPI.fit(TylerCovariance(; w,
+                                                                 shr = TylerShrinkage(;
+                                                                                      alg = pn,
+                                                                                      intensity = cn)),
+                                                 X)
             @test res.intensity == rho
         end
         # A fixed intensity at which the joint location converges on one observation raises.
@@ -936,10 +939,11 @@ end
         # rule of the condition number climbs above the exact intensity of the joint fit,
         # 0.7889 by a root solve. Below it, the location converged on the observation of the
         # largest weight, which the others do not hold in balance in the metric of its shape.
-        res = @test_logs StatsAPI.fit(TylerCovariance(; w = w12,
-                                                      shr = TylerShrinkage(; alg = pn,
-                                                                           intensity = cn)),
-                                      X12)
+        res = @test_logs CLIMBS StatsAPI.fit(TylerCovariance(; w = w12,
+                                                             shr = TylerShrinkage(;
+                                                                                  alg = pn,
+                                                                                  intensity = cn)),
+                                             X12)
         @test res.intensity >= 0.788
         @test minimum(res.d2) > sqrt(eps()) * median(res.d2)
         # Iterations that reach an observation can stall: its distance stays near `eps` times
@@ -1012,11 +1016,15 @@ end
             @test !reaches(rho - 2.0^-10)
             # The penalised form keeps its search above its bound.
             @test POR.tyler_intensity(cn, pn, W, w, zeros(p), TYC) > lo
-            # The fits with a fixed and a free centre take an intensity below the bound.
-            for ce in (TylerCovariance(; w, me = MedianExpectedReturns(),
-                                       shr = TylerShrinkage(; alg = tn, intensity = cn)),
-                       TylerCovariance(; w, shr = TylerShrinkage(; alg = tn, intensity = cn)))
-                res = @test_logs StatsAPI.fit(ce, X)
+            # The fits with a fixed and a free centre take an intensity below the bound. With
+            # the heavy weights, the joint fit does not converge at the intensity of the pilot
+            # centre, so the default rule raises it and logs that.
+            shr = TylerShrinkage(; alg = tn, intensity = cn)
+            climbs = isnothing(w) ? () : (CLIMBS,)
+            for (ce, logs) in
+                ((TylerCovariance(; w, me = MedianExpectedReturns(), shr), ()),
+                 (TylerCovariance(; w, shr), climbs))
+                res = @test_logs logs... StatsAPI.fit(ce, X)
                 @test 0 < res.intensity < lo
                 @test isposdef(res.sigma)
             end
@@ -1078,10 +1086,13 @@ end
         tight = ConditionNumberIntensity(; max_cond = 1 + 1e-9)
         @test_throws "finds no intensity below one" POR.joint_fit_intensity(tight, tn, WY,
                                                                             wY, rY, TYC)
-        # The fit that reuses the joint fit of the floor equals the fit at that intensity.
-        for (Z, alg, w) in ((X, tn, nothing), (X, pn, nothing), (Y, tn, wY))
+        # The fit that reuses the joint fit of the floor equals the fit at that intensity. The
+        # rule logs where it raises the intensity, as the checks above found.
+        climbs = (CLIMBS,)
+        for (Z, alg, w, logs) in
+            ((X, tn, nothing, ()), (X, pn, nothing, climbs), (Y, tn, wY, climbs))
             shr = TylerShrinkage(; alg, intensity = cn)
-            res = @test_logs StatsAPI.fit(TylerCovariance(; w, shr), Z)
+            res = @test_logs logs... StatsAPI.fit(TylerCovariance(; w, shr), Z)
             shr = TylerShrinkage(; alg, intensity = res.intensity)
             ref = StatsAPI.fit(TylerCovariance(; w, shr), Z)
             @test res.mu == ref.mu
