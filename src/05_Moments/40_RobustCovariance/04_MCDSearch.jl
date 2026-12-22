@@ -977,11 +977,11 @@ Returns whether each observation of `X` lies on the `k` hyperplanes of an exact 
 
 The residual of an observation is the norm of its scaled deviation along the normals. An observation on the hyperplanes has a residual of the size of the rounding. The function compares each residual with a bound of three parts, and the data give each part:
 
-  - The largest residual of the observations of the fit. The test of the exact fit reads them on the hyperplanes, so each of them is on them. The rounding of the data grows with their values. An observation whose rounding is above the mean one of the fit thus takes this part in proportion. Data of `Float32` in an array of `Float64` have such a rounding, which the type does not show.
+  - The largest residual of the observations of the fit. The test of the exact fit reads them on the hyperplanes, so each of them is on them.
   - The error of the normals. The observations of the fit measure it: their residuals are what the normals leave. It grows with the distance of an observation inside the hyperplanes, by the root of its leverage. The Cauchy-Schwarz inequality gives this bound for an observation that is exactly on the hyperplanes of the observations of the fit.
   - The rounding of the observation itself. It holds the rounding of its values, of its deviation and of the product with the normals. An asset that is computed from others, such as `x1 + x2 + 1000`, carries the rounding of its values.
 
-The bound does not grow with the number of observations.
+The bound does not grow with the number of observations. The element type of `X` states the rounding of the data. An array of `Float64` that holds values computed in `Float32` has a larger rounding than its type states, and a few of its observations on the hyperplanes can then read as off them. Compute the returns in the wider type.
 
 !!! note
 
@@ -992,7 +992,7 @@ The bound does not grow with the number of observations.
 ```math
 \\begin{align}
 r_t &= \\lVert \\mathbf{V}_0^\\intercal \\boldsymbol{y}_t \\rVert\\,, \\\\
-r_t &\\le \\max\\left(1, \\frac{u_t}{\\bar{u}_H}\\right) \\max_{i \\in H} r_i + \\sqrt{\\ell_t \\sum_{i \\in H} r_i^2} + u_t\\,, \\\\
+r_t &\\le \\max_{i \\in H} r_i + \\sqrt{\\ell_t \\sum_{i \\in H} r_i^2} + u_t\\,, \\\\
 \\ell_t &= \\sum_{j = k + 1}^{p} \\frac{(\\boldsymbol{v}_j^\\intercal \\boldsymbol{y}_t)^2}{\\sum_{i \\in H} (\\boldsymbol{v}_j^\\intercal \\boldsymbol{y}_i)^2}\\,, \\\\
 u_t &= \\epsilon \\sum_{a = 1}^{p} w_a \\left(\\frac{\\lvert x_{ta} \\rvert + \\lvert o_a \\rvert}{s_a} + (p + 1) \\lvert y_{ta} \\rvert\\right)\\,.
 \\end{align}
@@ -1004,7 +1004,6 @@ Where:
   - ``\\boldsymbol{v}_j``: The eigenvector ``j`` of the scaled scatter. The matrix ``\\mathbf{V}_0`` holds the first ``k``, the null space.
   - ``H``: The observations of the fit.
   - ``r_t``, ``\\ell_t``, ``u_t``: The residual, the leverage and the rounding of the observation.
-  - ``\\bar{u}_H``: The mean rounding of the observations of the fit.
   - ``w_a``: The norm of the row ``a`` of ``\\mathbf{V}_0``.
   - ``x_{ta}``, ``o_a``, ``s_a``: The value, the origin and the standard deviation of the asset ``a``.
   - ``\\epsilon``: The machine epsilon of the data type of `X`.
@@ -1039,12 +1038,9 @@ function on_hyperplanes(X::MatNum, idx::AbstractVector{<:Integer}, o::VecNum, s:
     w = LinearAlgebra.norm.(eachrow(V0))
     # The rounding of each observation, in units of the machine epsilon.
     u = ((abs.(X) .+ abs.(transpose(o))) ./ transpose(s) .+ (p + 1) .* abs.(Y)) * w
-    rh, uh = view(r, idx), Statistics.mean(view(u, idx))
-    R = maximum(rh)
-    # An asset of zero returns has no rounding, and then the residuals are zero too.
-    g = R / max(uh, floatmin(uh))
+    rh = view(r, idx)
     return r .<=
-           max.(R, g .* u) .+ LinearAlgebra.norm(rh) .* sqrt.(leverage) .+
+           maximum(rh) .+ LinearAlgebra.norm(rh) .* sqrt.(leverage) .+
            eps(real(eltype(X))) .* u
 end
 """

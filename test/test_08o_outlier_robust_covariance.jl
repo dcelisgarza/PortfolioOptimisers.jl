@@ -1093,22 +1093,16 @@ end
                            :two => [0, 0, -1, 0])
         for kind in (:zero, :lin, :lever, :far, :two), n in (100, 2000),
             T in (Float32, Float64), test in (PivotShareTest(), DeviationRankTest()),
-            centre in (nothing, T.(zero_centre[kind])), wide in (false, true)
+            centre in (nothing, T.(zero_centre[kind]))
 
             X, on = plane_sample(kind, 3, n, T)
-            # Data of Float32 in an array of Float64 keep the rounding of Float32.
-            Y = wide ? Float64.(X) : X
-            c = isnothing(centre) ? nothing : eltype(Y).(centre)
             idx = findall(on)[1:(n ÷ 2 + 3)]
             r = POR.exact_fit_result(KeepExactFit(), keep(test),
-                                     POR.mcd_sample(nothing, Y, c), idx, one(T), T(0.5),
-                                     nothing, nothing)
+                                     POR.mcd_sample(nothing, X, centre), idx, one(T),
+                                     T(0.5), nothing, nothing)
             @test all(isfinite, r.d2[idx])
-            # The rank test reads the rounding of Float32 as regular in Float64, and then the
-            # fit has no second hyperplane.
-            if size(r.hyperplane.normal, 2) == 1 + (kind == :two)
-                @test isfinite.(r.d2) == on
-            end
+            @test size(r.hyperplane.normal, 2) == 1 + (kind == :two)
+            @test isfinite.(r.d2) == on
         end
         # Days near the hyperplane of a fit whose own days are near it: the bound reads their
         # spread, so the days outside the subset are on it too.
