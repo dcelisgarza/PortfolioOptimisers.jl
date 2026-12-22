@@ -581,6 +581,48 @@
         @test is_plot(plot_efficient_frontier([res1, res2], rd))
     end
 
+    @testset "#2940: a star of the frontier marks a portfolio with a finite measure" begin
+        # The weights are fixed, so no solve decides which portfolio is the best one. A
+        # portfolio that holds nothing is cash, whose ratio is `0 / 0`, and a portfolio that
+        # failed to solve has `NaN` weights. `argmin` and `argmax` return the position of a
+        # `NaN`, so each of the two took a star.
+        prf = prior(EmpiricalPrior(), ReturnsResult(; nx = nx, X = X))
+        cash = zeros(N)
+        failed = fill(NaN, N)
+        held = [collect(w), fill(1 / N, N)]
+        score = [expected_risk(ExpectedReturn(), v, prf) /
+                 expected_risk(PortfolioOptimisers.factory(Variance(), prf), v, prf)
+                 for v in held]
+        best = held[argmax(score)]
+        point(v) = (expected_risk(PortfolioOptimisers.factory(Variance(), prf), v, prf),
+                    expected_risk(ExpectedReturn(), v, prf))
+        stars(p) = Dict(s[:label] => (only(s[:x]), only(s[:y]))
+                        for s in p.series_list if s[:markershape] === :star5)
+        max_label(p) = only(k for k in keys(stars(p)) if startswith(k, "Max "))
+        same_point(a, b) = isapprox(collect(a), collect(b); rtol = 1e-10, atol = 1e-15)
+        least = held[argmin([first(point(v)) for v in held])]
+        # Cash has the least risk, a finite zero, and no score.
+        p = plot_efficient_frontier([cash, held...], prf)
+        @test length(stars(p)) == 2
+        @test same_point(stars(p)["Min Risk"], (0.0, 0.0))
+        @test same_point(stars(p)[max_label(p)], point(best))
+        # A failed point takes neither star.
+        p = plot_efficient_frontier([held..., failed], prf)
+        @test length(stars(p)) == 2
+        @test same_point(stars(p)["Min Risk"], point(least))
+        @test same_point(stars(p)[max_label(p)], point(best))
+        # With no finite score there is no best score, and with no finite point no star at all,
+        # so the legend names none.
+        @test collect(keys(stars(plot_efficient_frontier([cash, cash], prf)))) ==
+              ["Min Risk"]
+        @test isempty(stars(plot_efficient_frontier([failed, failed], prf)))
+        # The measure of an axis can be the one with no value: a star has no place there.
+        ext = Base.get_extension(PortfolioOptimisers, :PortfolioOptimisersPlotsExt)
+        p = ext.efficient_frontier_plot([1.0, 2.0, 3.0], [NaN, 5.0, 6.0], [9.0, 7.0, Inf],
+                                        "x", "y", "c")
+        @test stars(p) == Dict("Min Risk" => (2.0, 5.0), "Max c" => (2.0, 5.0))
+    end
+
     @testset "plot_performance_summary" begin
         @test is_plot(plot_performance_summary(w, X))
         @test is_plot(plot_performance_summary(w_rd, rd))
@@ -1863,6 +1905,10 @@
         @test Matrix(p_sw.series_list[1][:z].surf) ≈ C_sw
         @test p_sw[1][:clims] == (-1.0, 1.0)
         @test plot_correlation(C_sw)[1][:clims] == extrema(C_sw)
+        # A pair with no correlation is a blank cell, and the finite cells set the limits.
+        C_gap = copy(C_sw)
+        C_gap[1, 2] = C_gap[2, 1] = NaN
+        @test plot_correlation(C_gap)[1][:clims] == extrema(filter(isfinite, C_gap))
         # `plot_sigma` reads `N` as a count and draws every asset without one.
         @test length(bars_sw(plot_sigma(S_sw))) == N_sw
         @test length(bars_sw(plot_sigma(S_sw; N = 0.5))) == 1

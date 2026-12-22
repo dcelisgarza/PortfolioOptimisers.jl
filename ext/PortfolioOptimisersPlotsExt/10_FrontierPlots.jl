@@ -69,6 +69,21 @@ function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:O
                                    measure_label(c); min_risk = min_risk,
                                    max_score = max_score, kwargs...)
 end
+# Mark the best portfolio by `score` with a star, among the portfolios that the figure draws and
+# that have a finite score: `argmin` and `argmax` return the position of a `NaN`, and a number
+# that is not finite is not a best, as `sort_by_measure` states. With no such portfolio there is
+# no best one, and the figure takes no star.
+function frontier_star!(plt, best::F, score::VecNum, x::VecNum, y::VecNum;
+                        kwargs...) where {F}
+    fin = findall(i -> isfinite(score[i]) && isfinite(x[i]) && isfinite(y[i]),
+                  eachindex(score, x, y))
+    if isempty(fin)
+        return plt
+    end
+    i = fin[best(view(score, fin))]
+    return scatter!(plt, [x[i]], [y[i]]; markershape = :star5, markersize = 12,
+                    legend = true, kwargs...)
+end
 function efficient_frontier_plot(xr::VecNum, yr::VecNum, cr::VecNum, xname::AbstractString,
                                  yname::AbstractString, cname::AbstractString;
                                  min_risk::Bool = true, max_score::Bool = true, kwargs...)
@@ -80,14 +95,10 @@ function efficient_frontier_plot(xr::VecNum, yr::VecNum, cr::VecNum, xname::Abst
                xlabel = xname, ylabel = yname, colorbar_title = cname, label = nothing,
                linewidth = 2, markershape = :circle, markersize = 4, kwargs...)
     if min_risk
-        i = argmin(xr_s)
-        scatter!(plt, [xr_s[i]], [yr_s[i]]; label = "Min Risk", markershape = :star5,
-                 markersize = 12, color = :blue, legend = true)
+        frontier_star!(plt, argmin, xr_s, xr_s, yr_s; label = "Min Risk", color = :blue)
     end
     if max_score
-        i = argmax(cr_s)
-        scatter!(plt, [xr_s[i]], [yr_s[i]]; label = "Max $(cname)", markershape = :star5,
-                 markersize = 12, color = :red, legend = true)
+        frontier_star!(plt, argmax, cr_s, xr_s, yr_s; label = "Max $(cname)", color = :red)
     end
     return plt
 end

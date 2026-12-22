@@ -915,7 +915,7 @@ function plot_centrality end
 
 Plot a correlation matrix as a heatmap, with no clustering and no dendrogram.
 
-When a diagonal entry of the matrix is not one, the figure takes it for a covariance and rescales a copy of it to a correlation, whose colour limits are `(-1, 1)`. A matrix whose diagonal is all ones is drawn unchanged, between its smallest and its largest entry. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+When a diagonal entry of the matrix is not one, the figure takes it for a covariance and rescales a copy of it to a correlation, whose colour limits are `(-1, 1)`. A matrix whose diagonal is all ones is drawn unchanged, between its smallest and its largest finite entry. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 A non-investable asset of a prior that the caller gives is drawn rather than removed. It carries `NaN` down its row and its column of `sigma`, so those cells are blank, and the blank shows the gap. Its diagonal entry is `NaN` and not one, so the figure rescales and the colour limits stay `(-1, 1)`, so one gap does not flatten the scale. A result arity draws the prior that the result was fitted on, which is already reduced to its investable universe, under the names of those assets.
 
@@ -1819,11 +1819,13 @@ function plot_cv_dashboard end
 
 Plot a collection of portfolios as a line ordered by risk, coloured by a score, to trace an efficient frontier.
 
-Each point is [`expected_risk`](@ref) of `x` and `y` for one portfolio, and its colour is [`expected_risk`](@ref) of `c`. The default colour is the ratio of the arithmetic return to the risk of `x`. Under the default `Variance()` that is the return over the variance, not a Sharpe ratio. The line joins the points in ascending order of `x`. A blue star marks the portfolio of least `x`, and a red star the portfolio of largest `c`. When `factory` is `true`, [`factory`](@ref) binds each measure to the prior and to `slv` first. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+Each point is [`expected_risk`](@ref) of `x` and `y` for one portfolio, and its colour is [`expected_risk`](@ref) of `c`. The default colour is the ratio of the arithmetic return to the risk of `x`. Under the default `Variance()` that is the return over the variance, not a Sharpe ratio. The line joins the points in ascending order of `x`. A blue star marks the portfolio of least `x`, and a red star the portfolio of largest `c`, each among the portfolios with a finite measure. When `factory` is `true`, [`factory`](@ref) binds each measure to the prior and to `slv` first. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 A [`ReturnsResult`](@ref) in the second position is a tag and not data. Each result is scored against the prior it was fitted on, on its own investable universe, as [`plot_measures`](@ref) scores a vector of results. A prior in that position scores every portfolio against that one prior. The method that takes weights reads a [`ReturnsResult`](@ref) as data. The figure reduces the prior or the returns data once, before it binds and scores the measures, as [`plot_measures`](@ref) does, so one message names a held asset or a Held Gap for all the axes.
 
 Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. As in [`plot_measures`](@ref) the figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a ratio wrapper, so the figure cannot apply a [`MaximumScalariser`](@ref) to a plain vector of risks. The order of the line and the two stars read the scalarised number, so a vector `x` orders the frontier by the aggregate and not by one measure. The axis label joins the element measures with `+`, whichever scalariser formed the number.
+
+A measure of a portfolio can be `NaN` or infinite. A portfolio that failed to solve has `NaN` weights, and a ratio at zero risk is `NaN` or infinite. A number that is not finite is not a best, as [`sort_by_measure`](@ref) states, so such a portfolio takes no star. When no portfolio has the finite measures that a star reads, the figure draws no star and gives it no legend entry.
 
 # Arguments
 
@@ -1837,8 +1839,8 @@ Each axis takes one measure or a **vector** of them, and a vector becomes the on
   - `c`: Measure of the colour, or a vector of them.
   - `slv`: Solver that [`factory`](@ref) binds to each measure.
   - `fees`: Transaction fees, or `nothing`.
-  - `min_risk`: Mark the portfolio of least `x` when `true`.
-  - `max_score`: Mark the portfolio of largest `c` when `true`.
+  - `min_risk`: Mark the portfolio of least `x` when `true`. A portfolio with an `x` or a `y` that is not finite takes no star.
+  - `max_score`: Mark the portfolio of largest `c` when `true`. A portfolio with a `c`, an `x` or a `y` that is not finite takes no star.
   - `factory`: Bind each measure through [`factory`](@ref) before the figure scores it.
   - `strict`: Whether a held non-investable asset of a prior, or a Held Gap of a returns result, raises an `ArgumentError`. With `false`, each gives a warning. The methods that take a tag do not read it.
 
@@ -1849,13 +1851,14 @@ Each axis takes one measure or a **vector** of them, and a vector becomes the on
 
 # Returns
 
-  - `plt::Plots.Plot`: A line plot with markers, and the stars that `min_risk` and `max_score` ask for.
+  - `plt::Plots.Plot`: A line plot with markers, and the stars that `min_risk` and `max_score` ask for, where a portfolio can take them.
 
 # Related
 
   - [`plot_measures`](@ref)
   - [`expected_risk`](@ref)
   - [`investable_reduction`](@ref)
+  - [`sort_by_measure`](@ref)
   - [`Scalariser`](@ref)
 """
 function plot_efficient_frontier end
