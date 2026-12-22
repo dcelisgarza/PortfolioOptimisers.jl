@@ -473,9 +473,15 @@ estimate of four terms or fewer. Under `debias = nothing` it scores the raw `z²
 
 Under `centring = EstimatedCentring()`, the default, the estimator takes each deviation from the
 normalised location of the returns before it. It divides each square by its exact factor, so the
-variance is unbiased from the second valid return whatever the mean. Under HAC the factor also
-reads the mean of each lagged product. Under `centring = PreCentred()` each return is its own
-deviation.
+variance is unbiased from the second valid return whatever the mean. Under `centring = PreCentred()`
+each return is its own deviation.
+
+Where `hac_lags` is set, the estimator runs a second recursion beside the variance, the
+[`HacState`](@ref), which adds the lagged products of the deviations. The report reads that state,
+and the regime statistic reads the variance with no lags. The multiplier is thus the same with and
+without lags: a regime is a change of the one-period volatility, and a score of a one-period return
+against a multi-period variance reads the autocorrelation as a regime. The lagged products are
+damped, and the reported variance is not negative.
 
 The estimator is mask-aware. A prior fitted with it keeps a young asset investable, and
 [`scenario_fill`](@ref) writes a zero in each row that the asset was missing. Every consumer of a
@@ -491,7 +497,7 @@ fit warns about every fill.
 The estimator is the Volatility Regime Adjustment of specific risk of [menchero2011](@cite), on
 an exponentially weighted variance. The log and the first-moment methods are the Short-Term
 Volatility Updating of [paleologo2025](@cite). The HAC adjustment is the estimator of
-[neweywest1987](@cite), applied to each term of the recursion.
+[neweywest1987](@cite), with exponential weights on the products.
 
 # Mathematical definition
 
@@ -499,8 +505,7 @@ The variance of each asset steps on the observations where its return is valid:
 
 ```math
 \\begin{align}
-q_{i,t} &= u_{i,t}^{2} + 2 \\sum_{j=1}^{L} \\left(1 - \\frac{j}{L + 1}\\right) u_{i,t}\\, u_{i,t-j}\\,, \\\\
-v_{i,t} &= \\lambda v_{i,t-1} + (1 - \\lambda)\\, q_{i,t}\\,.
+v_{i,t} &= \\lambda v_{i,t-1} + (1 - \\lambda)\\, u_{i,t}^{2}\\,.
 \\end{align}
 ```
 
@@ -519,21 +524,21 @@ square of the multiplier:
 
 ```math
 \\begin{align}
-\\hat{\\sigma}_{i}^{2} &= m^{2}\\, \\frac{\\max(v_{i,T}, 0)}{1 - \\lambda^{K_{i,T}}}\\,, \\quad
+\\hat{\\sigma}_{i}^{2} &= m^{2}\\, \\frac{v_{i,T}}{1 - \\lambda^{K_{i,T}}}\\,, \\quad
 m = \\mathrm{clamp}(\\mathrm{mult}(s_{T}), l, h)\\,.
 \\end{align}
 ```
+
+Where `hac_lags` is set, the report reads ``S_{i} / W_{i}`` of [`HacState`](@ref) in place of
+``v_{i,T} / (1 - \\lambda^{K_{i,T}})``. No other quantity changes.
 
 Where:
 
   - ``u_{i,t}``: Deviation of the return of asset ``i`` at observation ``t``. Under
     [`EstimatedCentring`](@ref) it is taken from the location of the returns before ``t``, the
-    first return gives no term, and each square, in ``q_{i,t}`` and in ``z_{i,t}^{2}``, is divided
+    first return gives no term, and each square, in ``v_{i,t}`` and in ``z_{i,t}^{2}``, is divided
     by its exact factor, as [`ExpWeightedVariance`](@ref) states. Under [`PreCentred`](@ref) it is
     the return.
-  - ``q_{i,t}``: Term of the recursion. Where `hac_lags` is `nothing`, ``L = 0`` and the term is
-    ``u_{i,t}^{2}``. A lag that reaches before the first observation of the asset gives no term.
-  - ``L``: `hac_lags`.
   - ``v_{i,t}``: Raw exponentially weighted variance of asset ``i``, seeded at zero.
   - ``\\lambda``: `decay`.
   - $(math_dict[:A_t_regime]) An asset is scored where its return is valid, where it is in the
@@ -546,12 +551,7 @@ Where:
     on average (Jensen's inequality). Without the factor, the mean of ``z_{i,t}^{2}`` is 1.07 at a
     half-life of 10 and 1.017 at a half-life of 40. The factor is exact for this statistic. Under
     [`ExactDebias`](@ref) the estimator does not score an estimate of four terms or fewer, because
-    the variance of ``z_{i,t}^{2}`` is not finite there. A HAC estimate is a quadratic form with a
-    banded weight matrix, and the table reads the spectrum of that matrix, so the factor is exact
-    for it too. The estimator does not score an estimate with too few effective observations. On
-    10 independent normal assets over 4000 rows, at two lags and a half-life of 10, the mean
-    squared multiplier of `RootMeanSquaredAdjusted` over 8 seeds is 0.999 with the factor and
-    1.140 without it.
+    the variance of ``z_{i,t}^{2}`` is not finite there.
   - $(math_dict[:g_t_regime]) The [`RegimeAdjustedMethod`](@ref) states it from the
     ``z_{i,t}^{2}`` of ``\\mathcal{A}_{t}``. An observation that scores no asset leaves the
     state as it is.
@@ -576,7 +576,6 @@ $(DocStringExtensions.FIELDS)
         decay::Number             = exp2(-inv(40.0)),
         min_obs::Option{<:Integer} = nothing,
         hac_lags::Option{<:Integer} = nothing,
-        hac_floor::Option{<:AbstractHacFloor} = nothing,
         regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
         regime_decay::Number      = exp2(-2 / decay_half_life(decay)),
         regime_min_obs::Option{<:Integer} = nothing,
@@ -588,7 +587,7 @@ $(DocStringExtensions.FIELDS)
         rounding::RoundingMode    = RoundNearestTiesUp
     ) -> RegimeAdjustedExpWeightedVariance
 
-    RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, hac_floor, regime_method,
+    RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, regime_method,
                                       regime_decay, regime_min_obs, regime_lohi_mult, min_val,
                                       centring, debias, cache,
                                       rounding::RoundingMode = RoundNearestTiesUp)
@@ -649,10 +648,6 @@ julia> ce.min_obs
     """
     hac_lags
     """
-    $(field_dict[:hac_floor])
-    """
-    hac_floor
-    """
     $(field_dict[:regime_method])
     """
     regime_method
@@ -686,7 +681,6 @@ julia> ce.min_obs
     cache
     function RegimeAdjustedExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
                                                hac_lags::Option{<:Integer},
-                                               hac_floor::Option{<:AbstractHacFloor},
                                                regime_method::Option{<:RegimeAdjustedMethod},
                                                regime_decay::Number,
                                                regime_min_obs::Option{<:Integer},
@@ -715,13 +709,19 @@ julia> ce.min_obs
         if !isnothing(hac_lags)
             assert_nonempty_gt0_finite_val(hac_lags, :hac_lags)
         end
-        return new{typeof(decay), typeof(min_obs), typeof(hac_lags), typeof(hac_floor),
-                   typeof(regime_method), typeof(regime_decay), typeof(regime_min_obs),
-                   typeof(regime_lohi_mult), typeof(min_val), typeof(centring),
-                   typeof(debias), typeof(cache)}(decay, min_obs, hac_lags, hac_floor,
-                                                  regime_method, regime_decay,
-                                                  regime_min_obs, regime_lohi_mult, min_val,
-                                                  centring, debias, cache)
+        return new{typeof(decay), typeof(min_obs), typeof(hac_lags), typeof(regime_method),
+                   typeof(regime_decay), typeof(regime_min_obs), typeof(regime_lohi_mult),
+                   typeof(min_val), typeof(centring), typeof(debias), typeof(cache)}(decay,
+                                                                                     min_obs,
+                                                                                     hac_lags,
+                                                                                     regime_method,
+                                                                                     regime_decay,
+                                                                                     regime_min_obs,
+                                                                                     regime_lohi_mult,
+                                                                                     min_val,
+                                                                                     centring,
+                                                                                     debias,
+                                                                                     cache)
     end
 end
 # `Tuple` is covariant, so `Tuple{Number, Number}` admits every pair of numbers. A form with a
@@ -730,7 +730,6 @@ end
 function RegimeAdjustedExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
                                            min_obs::Option{<:Integer} = nothing,
                                            hac_lags::Option{<:Integer} = nothing,
-                                           hac_floor::Option{<:AbstractHacFloor} = nothing,
                                            regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
                                            regime_decay::Number = exp2(-2 /
                                                                        decay_half_life(decay)),
@@ -742,10 +741,9 @@ function RegimeAdjustedExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
                                            debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
                                            cache::Option{<:AbstractPartialFitState} = nothing,
                                            rounding::RoundingMode = RoundNearestTiesUp)::RegimeAdjustedExpWeightedVariance
-    return RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, hac_floor,
-                                             regime_method, regime_decay, regime_min_obs,
-                                             regime_lohi_mult, min_val, centring, debias,
-                                             cache, rounding)
+    return RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, regime_method,
+                                             regime_decay, regime_min_obs, regime_lohi_mult,
+                                             min_val, centring, debias, cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -768,10 +766,6 @@ $(DocStringExtensions.FIELDS)
 """
 @concrete struct RegimeAdjustedVarianceState <: AbstractPartialFitState
     """
-    $(field_dict[:ret_buffer])
-    """
-    ret_buffer
-    """
     $(field_dict[:ra_variance])
     """
     variance
@@ -779,10 +773,6 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:ra_X2])
     """
     X2
-    """
-    $(field_dict[:ra_X_old_i])
-    """
-    X_old_i
     """
     $(field_dict[:ra_z2])
     """
@@ -815,6 +805,10 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:ra_bias])
     """
     bias
+    """
+    $(field_dict[:ra_hac])
+    """
+    hac
     """
     $(field_dict[:ra_lag_records])
     """
@@ -1217,7 +1211,6 @@ does not read an entry at ``K \\le 4``.
     which names the moment, or the table of the moments of one term.
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Largest count of observations in the table.
-  - `::Nothing`: No HAC lags. The slot lets a caller pass the `hac_lags` of an estimator.
   - `::PreCentred`: The law of a pre-centred estimate, which this table holds. A pre-centred
     deviation is the return itself, so the terms do not share a location, and the table is exact.
   - `::Option{<:AbstractRegimeDebias}`: Ignored debias rule: a pre-centred deviation does not
@@ -1236,8 +1229,7 @@ does not read an entry at ``K \\le 4``.
   - [`RegimeAdjustedExpWeightedVariance`](@ref)
 """
 function regime_bias_table(method::Union{RegimeAdjustedMethod, RegimeTermMoments},
-                           decay::Number, K::Integer, ::Nothing = nothing,
-                           ::PreCentred = PreCentred(),
+                           decay::Number, K::Integer, ::PreCentred = PreCentred(),
                            ::Option{<:AbstractRegimeDebias} = ExactDebias())
     h = one(decay) / 10
     s = exp.(range(-60 * one(h), 50 * one(h); step = h))
@@ -1272,9 +1264,6 @@ rows thus makes the table once or a few times, and the table holds no more than
     which names the moment, or the table of the moments of one term.
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Count of observations in the estimate.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags of the estimate, or the
-    weight of each lag, whose table [`regime_bias_table`](@ref) computes from its banded weight
-    matrix, or `nothing`.
   - `centring::AbstractCentring`: The centring of the estimate. Under [`EstimatedCentring`](@ref)
     the table reads the exact law of the estimated deviations. The default, [`PreCentred`](@ref),
     reads the law of pre-centred terms.
@@ -1292,13 +1281,12 @@ rows thus makes the table once or a few times, and the table holds no more than
 """
 function regime_bias!(bias::AbstractVector,
                       method::Union{RegimeAdjustedMethod, RegimeTermMoments}, decay::Number,
-                      K::Integer, hac_lags::Option{<:Union{Integer, VecNum}} = nothing,
-                      centring::AbstractCentring = PreCentred(),
+                      K::Integer, centring::AbstractCentring = PreCentred(),
                       debias::Option{<:AbstractRegimeDebias} = ExactDebias())
     Ksat = ceil(Int, log(eps(eltype(eltype(bias)))) / log(decay))
     if K > length(bias) && length(bias) < Ksat
-        table = regime_bias_table(method, decay, min(max(2 * K, 64), Ksat), hac_lags,
-                                  centring, debias)
+        table = regime_bias_table(method, decay, min(max(2 * K, 64), Ksat), centring,
+                                  debias)
         resize!(bias, length(table))
         copyto!(bias, table)
     end
@@ -1316,7 +1304,6 @@ Returns one, the factor of a state that takes no bias correction.
   - `::Any`: Ignored regime adjustment method.
   - `decay::Number`: Decay of the weights.
   - `::Integer`: Ignored count of observations.
-  - `::Any`: Ignored count of HAC lags.
   - `::Any`: Ignored centring.
   - `::Any`: Ignored debias rule.
 
@@ -1329,7 +1316,7 @@ Returns one, the factor of a state that takes no bias correction.
   - [`regime_bias!`](@ref)
 """
 function regime_bias!(::Nothing, ::Any, decay::Number, ::Integer, ::Any = nothing,
-                      ::Any = nothing, ::Any = nothing)
+                      ::Any = nothing)
     return one(decay)
 end
 """
@@ -1340,29 +1327,14 @@ scored.
 
 The statistic of `n` directions reads the inverse of an estimate, and the variance of that inverse
 is finite from ``K > n + 3``. Before that count, one observation can dominate the smoothed regime
-state for many half-lives. A HAC estimate has a weight matrix with negative eigenvalues, so it can
-fail to be positive definite at any count, and no moment of its inverse is finite. Its effective
-count of observations, ``1 / \\operatorname{tr}(A^{2})`` from [`exp_weight_cross_sum`](@ref), must
-also pass ``n + 1``. That is the count at which the mean of the inverse of a plain estimate is
-finite.
-
-On pre-centred normal returns at 12 assets, a half-life of 10 and two lags, `K > n + 3` alone
-scores the estimate at ``K = 16``, where 19 % of draws are not positive definite. With the effective count the first scored row is ``K = 54``, and no draw of 20000 fails
-there. Over half-lives of 5, 10 and 40, one to five lags and one to 12 assets, the first scored
-row is not positive definite in at most ``1.3 \\times 10^{-3}`` of draws at a half-life of 5. The
-share is at most ``4 \\times 10^{-4}`` at 10, and no draw of 5000 fails at 40. The gate never
-scores an estimate whose steady state has too few effective observations, such as 12 assets at a
-half-life of 5. Without the correction this gate opens for every estimate, and `min_obs` alone
-gates it.
+state for many half-lives. Without the correction this gate opens for every estimate, and
+`min_obs` alone gates it.
 
 # Arguments
 
   - `debias::Option{<:AbstractRegimeDebias}`: Whether the estimator corrects the bias of its statistic.
   - `n::Integer`: Count of directions that the statistic reads.
-  - `decay::Number`: Decay of the weights.
   - `K::Integer`: Count of the terms in the estimate.
-  - `hac_lags::Option{<:Union{Integer, VecNum}}`: Count of HAC lags, the weight of each lag, or
-    `nothing`.
 
 # Returns
 
@@ -1371,67 +1343,11 @@ gates it.
 # Related
 
   - [`regime_bias_table`](@ref)
-  - [`exp_weight_cross_sum`](@ref)
   - [`RegimeAdjustedExpWeightedVariance`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
-function regime_bias_open(debias::Option{<:AbstractRegimeDebias}, n::Integer, decay::Number,
-                          K::Integer, hac_lags::Option{<:Union{Integer, VecNum}})
-    return !debiases(debias) ||
-           K > n + 3 && (isnothing(hac_lags) ||
-                         exp_weight_cross_sum(decay, decay, K, hac_lags) * (n + 1) < one(decay))
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Computes the terms of the current observation, and stores them in `cache.X2`.
-
-A term is the squared deviation, plus the HAC products where `hac_lags` is set, over its exact
-factor.
-
-The factor is the mean of the term in units of the variance, for returns that are independent in
-time: [`centring_factor`](@ref) of the square plus [`centring_lag_factor`](@ref) of the lagged
-products. Both are one and zero under [`PreCentred`](@ref). The floor rule of `ce.hac_floor`, if
-it is not `nothing`, then acts on the terms of the valid assets.
-
-# Arguments
-
-  - `cache::RegimeAdjustedVarianceState`: Online variance computation cache.
-  - `ce::RegimeAdjustedExpWeightedVariance`: Variance estimator configuration.
-  - `X::VecNum`: The deviations of the current observation.
-  - `valid::AbstractVector{<:Bool}`: Mask of the valid assets.
-  - `dvalid::AbstractVector{<:Bool}`: Mask of the assets whose deviation exists.
-  - `f::VecNum`: The factor of each squared deviation.
-
-# Returns
-
-  - `X2::VecNum`: The terms, stored in `cache.X2`.
-
-# Related
-
-  - [`RegimeAdjustedVarianceState`](@ref)
-  - [`RegimeAdjustedExpWeightedVariance`](@ref)
-"""
-function hac_squared_returns!(cache::RegimeAdjustedVarianceState,
-                              ce::RegimeAdjustedExpWeightedVariance, X::VecNum,
-                              valid::AbstractVector{<:Bool}, dvalid::AbstractVector{<:Bool},
-                              f::VecNum)
-    copyto!(cache.X2, X .^ 2)
-    if isnothing(cache.ret_buffer) || isempty(cache.ret_buffer)
-        cache.X2 ./= f
-        return cache.X2
-    end
-
-    w = l -> one(eltype(X)) - l / (ce.hac_lags + 1)
-    for (i, X_old) in enumerate(Iterators.reverse(cache.ret_buffer))
-        cache.X_old_i .= replace(X_old, NaN => zero(eltype(X_old)))
-        cache.X2 .+= 2 * w(i) * X .* cache.X_old_i
-    end
-    cache.X2 ./= f .+
-                 centring_lag_factor(ce.centring, ce.decay, cache.old_obs_count, dvalid,
-                                     cache.lag_records, w, true)
-
-    return hac_floor!(ce.hac_floor, cache.X2, valid)
+function regime_bias_open(debias::Option{<:AbstractRegimeDebias}, n::Integer, K::Integer)
+    return !debiases(debias) || K > n + 3
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1441,14 +1357,14 @@ Folds one observation into the online variance cache.
 The function steps the location, the variance and the standardised squared returns in `cache`,
 and then it advances the smoothed regime state. A `regime_method` of `nothing` advances no regime
 state, so the variance stays the plain exponentially weighted recursion. A row with no valid asset
-changes no estimate and no count. Under HAC it still enters the buffer as one lag, so a lag counts
-observations whatever the assets hold.
+changes no estimate and no count. Where `hac_lags` is set it still enters the buffer as one lag, so
+a lag counts observations whatever the assets hold.
 
 # Algorithm
 
  1. Mark the assets whose return is finite, and that `active_mask` holds where it is set, giving
     `valid`.
- 2. Reset the variance, the count, the location, the HAC buffer and the lagged records of each
+ 2. Reset the variance, the count, the location, the HAC state and the lagged records of each
     asset that becomes inactive, and store the mask in `cache.active`.
  3. Copy `cache.obs_count` to `cache.old_obs_count`. Step the location with
     [`centring_location!`](@ref), giving the deviations `Xi` and the mask `dvalid` of the assets
@@ -1459,10 +1375,11 @@ observations whatever the assets hold.
     [`regime_bias_open`](@ref) scores. The mask is empty where `regime_method` is `nothing`.
  6. Write ``z^{2}`` to `cache.z2` for each asset of `regime_mask` whose variance is at least
     `min_val`, with the weight of the zero seed and the factor of [`regime_bias!`](@ref).
- 7. Compute the terms `X2` with [`hac_squared_returns!`](@ref). Step the variance of each asset of
-    `dvalid`, and add one to the count of each asset of `valid`.
- 8. Under HAC, push the deviations to the buffer, with `NaN` where no deviation exists, and push
-    the lagged record.
+ 7. Compute the terms `X2`, the squared deviations over their factors. Step the variance of each
+    asset of `dvalid`.
+ 8. Where `hac_lags` is set, step the HAC state with [`hac_step!`](@ref). The expected weight of a
+    term is `f` plus the part of the lagged products from [`centring_lag_factor`](@ref). Then add
+    one to the count of each asset of `valid`, and push the lagged record.
  9. Keep the assets of `regime_mask` that `estimation_mask` holds. Return the cache where no
     asset is left.
 10. Compute the statistic with [`get_regime_state`](@ref), and blend it into the regime state
@@ -1504,7 +1421,7 @@ function process_observation!(cache::RegimeAdjustedVarianceState,
             cache.variance[newly_inactive] .= zero(eltype(cache.variance))
             cache.obs_count[newly_inactive] .= 0
             cache.location[newly_inactive] .= NaN
-            hac_buffer_reset!(cache.ret_buffer, newly_inactive)
+            hac_reset!(cache.hac, newly_inactive)
             centring_lag_reset!(cache.lag_records, newly_inactive)
         end
         cache.active .= active_mask
@@ -1525,8 +1442,7 @@ function process_observation!(cache::RegimeAdjustedVarianceState,
     # skips an estimate too young for its statistic to have a finite variance.
     regime_mask = dvalid .&
                   centring_ready.(Ref(ce.centring), cache.old_obs_count, ce.min_obs) .&
-                  regime_bias_open.(Ref(ce.debias), 1, ce.decay, K, ce.hac_lags) .&
-                  !isnothing(ce.regime_method)
+                  regime_bias_open.(Ref(ce.debias), 1, K) .& !isnothing(ce.regime_method)
     fill!(cache.z2, NaN)
     var_idx = regime_mask .& (cache.variance .>= ce.min_val)
     if any(var_idx)
@@ -1534,21 +1450,21 @@ function process_observation!(cache::RegimeAdjustedVarianceState,
         factor = inv.(max.(one(ce.decay) .- ce.decay .^ Kv, eps(ce.decay)))
         var_corrected = view(cache.variance, var_idx) .* factor .*
                         regime_bias!.(Ref(cache.bias), Ref(ce.regime_method), ce.decay, Kv,
-                                      ce.hac_lags, Ref(ce.centring), Ref(ce.debias))
+                                      Ref(ce.centring), Ref(ce.debias))
         cache.z2[var_idx] = view(Xi, var_idx) .^ 2 ./ view(f, var_idx) ./ var_corrected
     end
 
-    X2 = hac_squared_returns!(cache, ce, Xi, valid, dvalid, f)
+    cache.X2 .= Xi .^ 2 ./ f
     cache.variance[dvalid] .= ce.decay * view(cache.variance, dvalid) +
-                              (one(ce.decay) - ce.decay) * view(X2, dvalid)
-    cache.obs_count[valid] .+= 1
-
-    if !isnothing(cache.ret_buffer)
-        X_new = copyto!(similar(cache.X2), Xi)
-        X_new[.!dvalid] .= NaN
-        push!(cache.ret_buffer, X_new)
+                              (one(ce.decay) - ce.decay) * view(cache.X2, dvalid)
+    if !isnothing(cache.hac)
+        g = f .+ centring_lag_factor(ce.centring, ce.decay, ce.decay, cache.old_obs_count,
+                                     dvalid, cache.lag_records, cache.hac.k, true)
+        hac_step!(cache.hac, nothing, ce.decay, ifelse.(dvalid, Xi, zero(eltype(Xi))),
+                  one(ce.decay), dvalid, g)
         centring_lag_push!(cache.lag_records, cache.old_obs_count, valid, nothing)
     end
+    cache.obs_count[valid] .+= 1
 
     if !isnothing(estimation_mask)
         regime_mask .&= estimation_mask
@@ -1566,9 +1482,9 @@ function process_observation!(cache::RegimeAdjustedVarianceState,
     c = cache
     regime_state = get_regime_state(ce.regime_method, z2_valid, ce.min_val)
     rs = blend_regime_state(c.regime_state, regime_state, ce.regime_decay)
-    return RegimeAdjustedVarianceState(c.ret_buffer, c.variance, c.X2, c.X_old_i, c.z2,
-                                       c.location, c.obs_count, c.old_obs_count, c.active,
-                                       rs, c.n_regime_obs + 1, c.bias, c.lag_records)
+    return RegimeAdjustedVarianceState(c.variance, c.X2, c.z2, c.location, c.obs_count,
+                                       c.old_obs_count, c.active, rs, c.n_regime_obs + 1,
+                                       c.bias, c.hac, c.lag_records)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1640,14 +1556,10 @@ function regime_adjusted_variance_pass!(f, ce::RegimeAdjustedExpWeightedVariance
     Tf = eltype(X)
     # The location starts as `NaN`, which marks an asset with no valid observation.
     cache = if isnothing(state)
-        RegimeAdjustedVarianceState(if isnothing(ce.hac_lags)
-                                        nothing
-                                    else
-                                        DataStructures.CircularBuffer{Vector{Tf}}(ce.hac_lags)
-                                    end, zeros(Tf, N), zeros(Tf, N), zeros(Tf, N),
-                                    fill(convert(Tf, NaN), N), fill(convert(Tf, NaN), N),
-                                    zeros(Int, N), zeros(Int, N), trues(N), nothing,
-                                    zero(Tf), regime_bias_state(ce, Tf),
+        RegimeAdjustedVarianceState(zeros(Tf, N), zeros(Tf, N), fill(convert(Tf, NaN), N),
+                                    fill(convert(Tf, NaN), N), zeros(Int, N), zeros(Int, N),
+                                    trues(N), nothing, zero(Tf), regime_bias_state(ce, Tf),
+                                    hac_state(ce.hac_lags, Tf, N, N),
                                     centring_lag_records(ce.centring, ce.hac_lags, nothing))
     else
         @argcheck(length(state.variance) == N,
@@ -1668,10 +1580,10 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Read the regime-adjusted variance out of a cache, as it stands.
 
-A HAC state is a quadratic form with an indefinite weight matrix, so it can fall below zero. The
-function floors the variance at zero here, and not in the recursion, so the recursion stays
-unbiased. The function reads the cache and never writes it, so the same cache answers this call
-after every observation of a forward pass.
+Where `ce.hac_lags` is set, the variance is the moment of the HAC state, and otherwise it is the
+plain variance, as [`reported_variance`](@ref) states. The rounding of a HAC sum near zero can give
+a small negative number, so the function floors the variance at zero. The function reads the cache
+and never writes it, so the same cache answers this call after every observation of a forward pass.
 
 Where `ce.regime_method` is `nothing`, [`process_observation!`](@ref) advances no regime state, so
 `cache.n_regime_obs` stays at zero, which is below every admissible `regime_min_obs`. The
@@ -1683,9 +1595,9 @@ estimate, so the multiplier of one before `regime_min_obs` holds even where `lo 
 
 # Algorithm
 
- 1. Floor the raw variance of each asset at zero, giving `variance`.
- 2. Divide the variance of each asset that holds a term by `1 - decay^K`, the weight that the
+ 1. Compute the inverse of `1 - decay^K` for each asset that holds a term, the weight that the
     zero seed leaves.
+ 2. Take the variance of [`reported_variance`](@ref), floored at zero, giving `variance`.
  3. Set the variance to `NaN` for each asset that is not active, or that `min_obs` does not admit.
  4. Compute the multiplier `factor`. It is one before `regime_min_obs` regime observations, and
     otherwise [`regime_multiplier`](@ref) of the regime state, clamped where `regime_lohi_mult`
@@ -1709,13 +1621,13 @@ estimate, so the multiplier of one before `regime_min_obs` holds even where `lo 
 """
 function regime_adjusted_variance(cache::RegimeAdjustedVarianceState,
                                   ce::RegimeAdjustedExpWeightedVariance)
-    variance = max.(cache.variance, zero(eltype(cache.variance)))
-    correction = ones(eltype(variance), length(variance))
+    correction = ones(eltype(cache.variance), length(cache.variance))
     K = centring_terms.(Ref(ce.centring), cache.obs_count)
     counted = K .> zero(eltype(K))
     correction[counted] .= inv.(max.(one(ce.decay) .- ce.decay .^ view(K, counted),
-                                     eps(eltype(variance))))
-    variance .*= correction
+                                     eps(eltype(correction))))
+    variance = max.(reported_variance(cache.hac, cache.variance, correction),
+                    zero(eltype(correction)))
     not_ready = .!cache.active .| .!centring_ready.(Ref(ce.centring), cache.obs_count, ce.min_obs)
 
     if any(not_ready)
@@ -1909,7 +1821,7 @@ true
 """
 function partial_fit!(ce::RegimeAdjustedExpWeightedVariance{<:Any, <:Any, <:Any, <:Any,
                                                             <:Any, <:Any, <:Any, <:Any,
-                                                            <:Any, <:Any, <:Any,
+                                                            <:Any, <:Any,
                                                             <:Option{<:RegimeAdjustedVarianceState}},
                       X::MatNum; dims::Int = 1,
                       estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
@@ -1973,7 +1885,7 @@ true
 """
 function partial_fit!(ce::RegimeAdjustedExpWeightedVariance{<:Any, <:Any, <:Any, <:Any,
                                                             <:Any, <:Any, <:Any, <:Any,
-                                                            <:Any, <:Any, <:Any,
+                                                            <:Any, <:Any,
                                                             <:Option{<:RegimeAdjustedVarianceState}},
                       x::VecNum;
                       estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing,
@@ -2245,7 +2157,7 @@ end
 
 Refuses a pair of regime-adjusted states, because this family does not merge.
 
-A merge needs the state of a block to be a sufficient statistic for what that block contributes, and this state is not one. The regime state reads the standardised squared return of each observation. That score divides by the running variance, and the running observation count gates it. So a block fitted from a cold start weighs its first observations differently from the same block fitted after another block. The exponentially weighted accumulator folds as ``\\lambda^{n_B} v_A + v_B``, but the regime state that scales it does not fold. A fit under [`EstimatedCentring`](@ref) also holds its running location, and a HAC fit holds its buffer of recent returns.
+A merge needs the state of a block to be a sufficient statistic for what that block contributes, and this state is not one. The regime state reads the standardised squared return of each observation. That score divides by the running variance, and the running observation count gates it. So a block fitted from a cold start weighs its first observations differently from the same block fitted after another block. The exponentially weighted accumulator folds as ``\\lambda^{n_B} v_A + v_B``, but the regime state that scales it does not fold. A fit under [`EstimatedCentring`](@ref) also holds its running location, and a fit with lags holds its buffer of recent deviations.
 
 Fold the second block into the first with [`partial_fit!`](@ref). A sequential fit is exact.
 
@@ -2295,14 +2207,14 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Copies a [`RegimeAdjustedVarianceState`](@ref), so the copy shares no array with the original.
 
-This is the `copy` method of the [`AbstractPartialFitState`](@ref) interface, and [`partial_fit`](@ref) calls it before it folds. The method copies every array field, and it passes the two scalar fields through. It rebuilds the circular buffer of recent centred returns at the same capacity, and it copies each observation that the buffer holds. So a fold on the copy pushes into a buffer of its own.
+This is the `copy` method of the [`AbstractPartialFitState`](@ref) interface, and [`partial_fit`](@ref) calls it before it folds. The method copies every array field, and it passes the two scalar fields through. It copies the HAC state with its buffer. So a fold on the copy pushes into a buffer of its own.
 
 This family answers `copy` and refuses `merge_states`. The two methods are independent. The merge asks whether two blocks fold into one. The copy asks only that a fold on one estimator leaves another estimator as it is.
 
 # Algorithm
 
- 1. Rebuild the circular buffer at the capacity of `x.ret_buffer`, and push a copy of each observation it holds. Take `nothing` when `x.ret_buffer` is `nothing`, which is the estimator that runs no HAC correction.
- 2. Name the constructor, and pass a copy of each array field and the two scalar fields unchanged. The table of bias factors and the buffer of lagged records are each `nothing` or a container, and `deepcopy` copies a container and returns `nothing` unchanged.
+ 1. Copy each array field, and pass the two scalar fields unchanged.
+ 2. Take the table of bias factors, the HAC state and the buffer of lagged records through `deepcopy`, which copies a container and returns `nothing` unchanged.
 
 # Arguments
 
@@ -2319,20 +2231,11 @@ This family answers `copy` and refuses `merge_states`. The two methods are indep
   - [`AbstractPartialFitState`](@ref)
 """
 function Base.copy(x::RegimeAdjustedVarianceState)
-    ret_buffer = if isnothing(x.ret_buffer)
-        nothing
-    else
-        buffer = DataStructures.CircularBuffer{eltype(x.ret_buffer)}(DataStructures.capacity(x.ret_buffer))
-        for X_old in x.ret_buffer
-            push!(buffer, copy(X_old))
-        end
-        buffer
-    end
-    return RegimeAdjustedVarianceState(ret_buffer, copy(x.variance), copy(x.X2),
-                                       copy(x.X_old_i), copy(x.z2), copy(x.location),
-                                       copy(x.obs_count), copy(x.old_obs_count),
-                                       copy(x.active), x.regime_state, x.n_regime_obs,
-                                       deepcopy(x.bias), deepcopy(x.lag_records))
+    return RegimeAdjustedVarianceState(copy(x.variance), copy(x.X2), copy(x.z2),
+                                       copy(x.location), copy(x.obs_count),
+                                       copy(x.old_obs_count), copy(x.active),
+                                       x.regime_state, x.n_regime_obs, deepcopy(x.bias),
+                                       deepcopy(x.hac), deepcopy(x.lag_records))
 end
 """
     Statistics.var(ce::RegimeAdjustedExpWeightedVariance, X::MatNum,

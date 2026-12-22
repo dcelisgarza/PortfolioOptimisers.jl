@@ -192,3 +192,16 @@ returns `v` unchanged. The default `BiasCorrectedVolatility()` and the numbers d
 the decision above names `cor_vol = RawVolatility()` or `debias = RawStatistic()`, read
 `cor_vol = nothing` or `debias = nothing`. The removal is a clean break with no deprecation, as ADR
 0044 and ADR 0213 set.
+
+## Amendment (2026-12-22)
+
+**The regime statistic reads no lags, so the HAC cases of this decision are gone (#2928).** The
+block of the statistic comes from the plain variance and the plain correlation (ADR 0190, amendment
+of 2026-12-22). A row of it has no negative diagonal, and an asset is built from its first
+deviation. The two guards stay, because each one is still reachable. An asset whose returns become
+constant loses its diagonal of the correlation state at `cor_decay` while its variance decays at
+`decay`, so `regime_block_built` leaves it out. A block of assets with different histories can be
+indefinite, so `PortfolioTarget` still refuses a direction with a variance at or below `min_val`, and
+`indefinite` still names the rule for the block. The gate that marks a block as young is
+`K > n + 3`, with no lags. `hac_vol_before` is now `hac_vol`, and only the reported correlation with
+lags reads it.

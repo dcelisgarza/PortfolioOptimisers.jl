@@ -70,11 +70,7 @@ the factor holds no second order of the estimated correlation. Under the default
 and 20 and 20 observations, the ratio is 1.0172, and 1.0095 at 40. At ``R = I`` it is within
 0.05 % at 20 observations. Under `cor_vol = nothing` the correlation state weights its first
 products by ``1 / (1 - \\lambda^{t})``, which the factor does not hold, and the same ratios read
-1.0802 and 1.0448. Under HAC the three tables and the weight sums read the Bartlett weights of
-`hac_lags`. At two lags and equal weights, on the same data, the separate path reads 0.06 % to
-0.89 % below one decay for the root mean square, 0.07 % to 0.61 % for the first moment and 0.05 %
-to 0.35 % for the log, where the factor at `cor_decay` alone read 3.1 % to 5.1 % above it. That
-measure left out the first scored row of a zero block, which the statistic now skips.
+1.0802 and 1.0448.
 
 # Arguments
 
@@ -108,11 +104,11 @@ function portfolio_regime_bias(bias::PortfolioBiasStore,
                                target::PortfolioTarget, C::MatNum,
                                idx::AbstractVector{<:Integer}, K::Integer)
     if !has_separate_cor_decay(ce)
-        return regime_bias!(bias.table, ce.regime_method, ce.decay, K, ce.hac_lags,
-                            ce.centring, ce.debias)
+        return regime_bias!(bias.table, ce.regime_method, ce.decay, K, ce.centring,
+                            ce.debias)
     end
-    fc = regime_bias!(bias.table, ce.regime_method, ce.cor_decay, K, ce.hac_lags)
-    fv = regime_bias!(bias.variance, ce.regime_method, ce.decay, K, ce.hac_lags)
+    fc = regime_bias!(bias.table, ce.regime_method, ce.cor_decay, K)
+    fv = regime_bias!(bias.variance, ce.regime_method, ce.decay, K)
     sums = separate_path_sums!(bias.convolution, ce, K)
     W = portfolio_directions(target, C, idx, ce.min_val)
     return map(eachrow(W)) do p
@@ -200,10 +196,7 @@ sums of the products of their weights, ``s_{\\lambda\\lambda}``, ``s_{\\lambda\\
 ``s_{\\lambda_{c}\\lambda_{c}}``, from [`exp_weight_cross_sum`](@ref). The correlation state divides
 each product by the running volatility, whose noise reaches the correlation through the
 convolution of the two sets of weights, ``Y`` of [`exp_weight_convolution_table`](@ref). The table
-grows as the tables of [`regime_bias!`](@ref) do. Under HAC each sum reads the weights ``k_{i}``
-of `hac_lags`: a lag ``i`` adds ``2 k_{i}^{2}`` times the part of the sum whose older observation
-is in the window, as [`exp_weight_cross_sum`](@ref) does, and the convolution weights depend on
-``K`` only through their normalisation.
+grows as the tables of [`regime_bias!`](@ref) do.
 
 # Mathematical definition
 
@@ -211,15 +204,13 @@ is in the window, as [`exp_weight_cross_sum`](@ref) does, and the convolution we
 \\begin{align}
 A &= s_{\\lambda\\lambda_{c}} - s_{\\lambda_{c}\\lambda_{c}}\\,, \\quad
 B = s_{\\lambda\\lambda} - 2 s_{\\lambda\\lambda_{c}} + s_{\\lambda_{c}\\lambda_{c}}\\,, \\quad
-S = s_{\\lambda\\lambda_{c}} - s_{\\lambda\\lambda} - \\frac{s_{\\lambda_{c}\\lambda_{c}} - Y^{h}_{K}}{2}\\,, \\\\
-Y^{h}_{K} &= Y_{K} + 2 \\sum_{i=1}^{\\min(L, K - 1)} k_{i}^{2} Y_{K-i} \\left(\\frac{1 - \\lambda_{c}^{K-i}}{1 - \\lambda_{c}^{K}}\\right)^{2}\\,.
+S = s_{\\lambda\\lambda_{c}} - s_{\\lambda\\lambda} - \\frac{s_{\\lambda_{c}\\lambda_{c}} - Y_{K}}{2}\\,.
 \\end{align}
 ```
 
 Where:
 
   - ``Y_{K}``: The table of [`exp_weight_convolution_table`](@ref) at ``K`` observations.
-  - ``L``: The count of lags, zero without a HAC adjustment.
 
 # Arguments
 
@@ -248,16 +239,10 @@ function separate_path_sums!(conv::VecNum, ce::RegimeAdjustedExpWeightedCovarian
         resize!(conv, len)
         copyto!(conv, exp_weight_convolution_table(lv, lc, len))
     end
-    Kt = min(K, length(conv))
-    Y = conv[Kt]
-    # A lag reaches the products whose older observation is in the window (#1726).
-    k = hac_lag_weights(ce.hac_lags, Y)
-    for i in 1:min(length(k), Kt - 1)
-        Y += 2 * k[i]^2 * conv[Kt - i] * ((one(lc) - lc^(Kt - i)) / (one(lc) - lc^Kt))^2
-    end
-    sv = exp_weight_cross_sum(lv, lv, K, ce.hac_lags)
-    svc = exp_weight_cross_sum(lv, lc, K, ce.hac_lags)
-    sc = exp_weight_cross_sum(lc, lc, K, ce.hac_lags)
+    Y = conv[min(K, length(conv))]
+    sv = exp_weight_cross_sum(lv, lv, K)
+    svc = exp_weight_cross_sum(lv, lc, K)
+    sc = exp_weight_cross_sum(lc, lc, K)
     return SeparatePathSums(svc - sc, sv - 2 * svc + sc, svc - sv - (sc - Y) / 2)
 end
 """
@@ -340,12 +325,13 @@ function makes no repair: [`regime_adjusted_covariance`](@ref) restores the repo
 
 An asset whose diagonal mean is not above `min_val` has no scale to normalise by, so its
 correlation with every other asset is zero. A floor at `min_val` in place of the zero divides an
-off-diagonal mean by a root near zero. Under HAC, or on pairs with uneven histories, that mean
+off-diagonal mean by a root near zero. With lags, or on pairs with uneven histories, that mean
 need not be near zero, and the clamp then reports a correlation of one.
 
 # Arguments
 
-  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
+  - `S::MatNum`: Correlation state, plain or of a HAC moment.
+  - `W::MatNum`: Weight of each pair in `S`.
   - `idx::AbstractVector{<:Integer}`: Index of the assets of the block.
   - `min_val::Number`: The diagonal mean at or below which an asset has a zero correlation.
 
@@ -361,9 +347,9 @@ need not be near zero, and the clamp then reports a correlation of one.
   - [`update_var_cor!`](@ref)
   - [`bias_corrected_covariance`](@ref)
 """
-function pair_weighted_correlation(cache::RegimeAdjustedCovarianceState,
-                                   idx::AbstractVector{<:Integer}, min_val::Number)
-    C = pair_weighted_block(cache.cor_state, cache.cor_weight, idx)
+function pair_weighted_correlation(S::MatNum, W::MatNum, idx::AbstractVector{<:Integer},
+                                   min_val::Number)
+    C = pair_weighted_block(S, W, idx)
     T = eltype(C)
     d = LinearAlgebra.diag(C)
     inv_d = ifelse.(d .> min_val, inv.(sqrt.(abs.(d))), zero(T))
@@ -421,8 +407,7 @@ Mask of the assets whose row of the covariance state the regime statistic can re
 Where `cor_decay` is `nothing`, the state steps at every observation, so every asset is built.
 On the separate path, [`update_var_cor!`](@ref) writes the row of an asset only when its
 diagonal of the correlation state is above `min_val`, and it sets the row of every other asset
-with a positive variance to zero. Under HAC an asset contributes nothing on its first row, so its
-row can stay at zero for the first rows. A written asset has a diagonal equal to its variance
+with a positive variance to zero. A written asset has a diagonal equal to its variance
 state, so an asset with a positive variance and a zero diagonal is not built.
 A constant asset has a variance of zero, and it stays built: its row is zero by design.
 

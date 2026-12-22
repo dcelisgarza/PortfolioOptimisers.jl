@@ -138,7 +138,7 @@ Three kinds of short form stay:
   norms `L1`, `L2`, `Lp` and `LInf`, the `JuMP` names, `PValue`, `KMeansAlgorithm`, the `MIP`
   names and `NaNWarmup`.
 - **A name of the literature or of the mathematics that the maintainer ruled on.** `DetMCD`,
-  `FastMCD`, `GerberIQ` (Informational Quality), the HAC names such as `PerTermHacFloor`,
+  `FastMCD`, `GerberIQ` (Informational Quality), the HAC names such as `HacState`,
   `OptimEntropyPooling`, `ExpEntropyPooling`, `H0_EntropyPooling` and its siblings, the `K`,
   `Eps` and `Mu` symbols of the uncertainty algorithms, `ROrder`, `PreorderTreeByID` and `TopK`.
 - **The prefix `Exp` of `ExpWeightedMean` and its siblings**, the long form that the library

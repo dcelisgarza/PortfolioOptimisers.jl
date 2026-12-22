@@ -101,61 +101,36 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Floors each HAC-adjusted square at zero before it enters the variance recursion.
+Divides each deviation of the HAC correlation by its own plain volatility. This is the default rule.
 
-The floor removes the negative part of each term, so the mean of a term is above the variance. Under returns with no autocorrelation the variance is 6.7 %, 16 % and 41 % too large at one, two and five lags. The default `hac_floor = nothing` puts no floor on a term.
+The volatility is the plain variance state after it takes the deviation, under the rule of `cor_vol`. It is the volatility that the plain correlation state reads. Each deviation keeps one standardised value in its square and in each lagged product. The correlation state is thus positive semidefinite where every asset has the same observations. The plain variance holds no lagged product, and it is never negative.
 
 # Constructors
 
-    PerTermHacFloor() -> PerTermHacFloor
+    OwnVolatility() -> OwnVolatility
 
 # Examples
 
 ```jldoctest
-julia> RegimeAdjustedExpWeightedVariance(; hac_floor = PerTermHacFloor()).hac_floor
-PerTermHacFloor()
+julia> RegimeAdjustedExpWeightedCovariance().hac_vol
+OwnVolatility()
 ```
 
 # Related
 
-  - [`AbstractHacFloor`](@ref)
-  - [`hac_floor!`](@ref)
+  - [`AbstractHacVolatility`](@ref)
+  - [`VolatilityBeforeUpdate`](@ref)
+  - [`hac_standardised_row`](@ref)
 """
-struct PerTermHacFloor <: AbstractHacFloor end
-"""
-    hac_floor!(::Nothing, X2::VecNum, valid::AbstractVector{<:Bool})
-    hac_floor!(::PerTermHacFloor, X2::VecNum, valid::AbstractVector{<:Bool})
-
-Applies the floor rule to the HAC-adjusted squares of the valid assets.
-
-With no rule, each HAC-adjusted product enters the variance recursion as it is, negative or not. Under returns with no autocorrelation each term then has the mean of the variance, and the recursion is an unbiased quadratic form. Only the variance that the estimator returns is floored at zero.
-
-# Arguments
-
-  - `X2`: The HAC-adjusted squares. The method writes it in place.
-  - `valid`: Mask of the valid assets.
-
-# Returns
-
-  - `X2`: The squares, unchanged under `nothing`, and floored at zero on the valid assets under [`PerTermHacFloor`](@ref).
-
-# Related
-
-  - [`AbstractHacFloor`](@ref)
-"""
-function hac_floor!(::Nothing, X2::VecNum, ::AbstractVector{<:Bool})
-    return X2
-end
-function hac_floor!(::PerTermHacFloor, X2::VecNum, valid::AbstractVector{<:Bool})
-    X2[valid] .= max.(view(X2, valid), zero(eltype(X2)))
-    return X2
-end
+struct OwnVolatility <: AbstractHacVolatility end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Divides each row of the separate correlation path under HAC by the volatility before the variance takes the row. This is the default rule.
+Divides a row of the HAC correlation and its lagged rows by the HAC volatility before the row.
 
-Under HAC the diagonal of a row can be negative. A volatility that already holds the row damps a positive row and amplifies a negative one, so the diagonal of the correlation state is skewed down and can fall to zero. The volatility before the step is independent of the row. At two lags the rule after the step has 9 % to 19 % more mean square error.
+The rule is an approximation. A deviation divides by one volatility on its own row and by another as a lag. The state thus need not be positive semidefinite, also where every asset has the same observations. The report repairs such a state. On normal returns of 12 assets, 7 % to 64 % of the states of rows 20 to 40 were indefinite.
+
+The mean square error of the correlation, against that of [`OwnVolatility`](@ref), depends on the correlation and on the count of the rows. On the same returns, at two and five lags and after 10 to 20 half-lives of the correlation, it is 4 % to 15 % smaller at a correlation of 0.3 and 0 % to 8 % smaller at 0.6, and 1.3 to 3.2 times larger at 0.9. In rows two to six half-lives old it is 4 to 11 times larger at 0.9. A few samples carry that error: the ratio of the medians at 0.9 is 1.0 to 1.1 after 10 half-lives. Prefer the default where the assets are strongly correlated or where the history is short.
 
 # Constructors
 
@@ -164,59 +139,55 @@ Under HAC the diagonal of a row can be negative. A volatility that already holds
 # Examples
 
 ```jldoctest
-julia> RegimeAdjustedExpWeightedCovariance().hac_vol_before
+julia> RegimeAdjustedExpWeightedCovariance(; hac_vol = VolatilityBeforeUpdate()).hac_vol
 VolatilityBeforeUpdate()
 ```
 
 # Related
 
-  - [`AbstractHacVolatilityTiming`](@ref)
-  - [`VolatilityAfterUpdate`](@ref)
+  - [`AbstractHacVolatility`](@ref)
+  - [`OwnVolatility`](@ref)
+  - [`hac_standardised_row`](@ref)
 """
-struct VolatilityBeforeUpdate <: AbstractHacVolatilityTiming end
+struct VolatilityBeforeUpdate <: AbstractHacVolatility end
 """
-$(DocStringExtensions.TYPEDEF)
+    hac_standardised_row(::OwnVolatility, ce::RegimeAdjustedExpWeightedCovariance, cache::RegimeAdjustedCovarianceState, inv_sigma::VecNum)
+    hac_standardised_row(::VolatilityBeforeUpdate, ce::RegimeAdjustedExpWeightedCovariance, cache::RegimeAdjustedCovarianceState, inv_sigma::VecNum)
 
-Divides each row of the separate correlation path under HAC by the volatility after the variance takes the row.
+The row that the HAC correlation of the separate path stores, and the factor of the row and of its lags.
 
-This is the rule of the path without HAC, where it is the better one. Under HAC it skews the diagonal of the correlation state down.
+Under [`OwnVolatility`](@ref) the row holds each deviation times `inv_sigma`, the inverse of its own plain volatility, and the factor is one. Each deviation thus keeps one standardised value in each of its products. Under [`VolatilityBeforeUpdate`](@ref) the row holds the deviations as they are. The factor is the inverse of the HAC volatility before the row. A deviation thus divides by one volatility on its own row and by another as a lag.
 
-# Constructors
+# Arguments
 
-    VolatilityAfterUpdate() -> VolatilityAfterUpdate
-
-# Examples
-
-```jldoctest
-julia> RegimeAdjustedExpWeightedCovariance(; hac_vol_before = VolatilityAfterUpdate()).hac_vol_before
-VolatilityAfterUpdate()
-```
-
-# Related
-
-  - [`AbstractHacVolatilityTiming`](@ref)
-  - [`VolatilityBeforeUpdate`](@ref)
-"""
-struct VolatilityAfterUpdate <: AbstractHacVolatilityTiming end
-"""
-    volatility_before_update(::VolatilityBeforeUpdate) -> Bool
-    volatility_before_update(::VolatilityAfterUpdate) -> Bool
-
-Whether a row of the separate correlation path under HAC is divided by the volatility before the variance takes the row.
+  - `rule`: The rule of the `hac_vol` field.
+  - `ce`: Covariance estimator configuration.
+  - `cache`: State of the fit, before the HAC variance and the counts take the row.
+  - `inv_sigma`: Inverse plain volatility of each asset after the row, from [`update_var_cor!`](@ref).
 
 # Returns
 
-  - `flag::Bool`: `true` for [`VolatilityBeforeUpdate`](@ref), `false` for [`VolatilityAfterUpdate`](@ref).
+  - `y::VecNum`: The row that the buffer stores.
+  - `scale::Union{Number, VecNum}`: The factor of the row and of each lagged row.
 
 # Related
 
-  - [`AbstractHacVolatilityTiming`](@ref)
+  - [`AbstractHacVolatility`](@ref)
+  - [`hac_covariance_step!`](@ref)
+  - [`hac_step!`](@ref)
 """
-function volatility_before_update(::VolatilityBeforeUpdate)
-    return true
+function hac_standardised_row(::OwnVolatility, ::RegimeAdjustedExpWeightedCovariance,
+                              cache::RegimeAdjustedCovarianceState, inv_sigma::VecNum)
+    return cache.Xi .* inv_sigma, one(eltype(inv_sigma))
 end
-function volatility_before_update(::VolatilityAfterUpdate)
-    return false
+function hac_standardised_row(::VolatilityBeforeUpdate,
+                              ce::RegimeAdjustedExpWeightedCovariance,
+                              cache::RegimeAdjustedCovarianceState, ::VecNum)
+    K = centring_terms.(Ref(ce.centring), cache.obs_count)
+    # The rule of `cor_vol` reads a state that is seeded at zero, so the estimate takes its weight.
+    v = hac_moment(cache.hac_variance) .* (one(ce.decay) .- ce.decay .^ K)
+    return cache.Xi,
+           inverse_volatility(correlation_variance(ce.cor_vol, v, ce.decay, K), ce.min_val)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -341,89 +312,13 @@ function effective_observation_count(ce::RegimeAdjustedExpWeightedCovariance,
     return regime_correlation_count(ce, observation_count(state))
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Computes the outer product of one observation, with the Newey-West HAC correction where `hac_lags` is not `nothing`, and divides each product by its exact factor.
-
-The correction adds each lagged cross-product and its transpose, weighted by the Bartlett kernel ``w_j = 1 - j/(L+1)``, so the update reads the serial correlation of the returns. An entry of a lagged observation that is not finite is read as zero, which freezes that pair's contribution. Each product is then divided by [`hac_pair_factor`](@ref), its mean in units of the covariance of the pair, which is one under [`PreCentred`](@ref).
-
-# Arguments
-
-  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache (mutated).
-  - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
-  - `X::VecNum`: The deviations of the current observation, zero where an asset gives none.
-  - `dvalid::AbstractVector{<:Bool}`: Mask of the assets whose deviation exists.
-
-# Returns
-
-  - `XXt::MatNum`: The HAC-adjusted outer product stored in `cache.XXt`.
-
-# Related
-
-  - [`RegimeAdjustedCovarianceState`](@ref)
-  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
-  - [`hac_squared_returns!`](@ref)
-  - [`hac_pair_factor`](@ref)
-"""
-function hac_outer_product!(cache::RegimeAdjustedCovarianceState,
-                            ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
-                            dvalid::AbstractVector{<:Bool})
-    cache.XXt .= X .* transpose(X)
-    if !(isnothing(cache.ret_buffer) || isempty(cache.ret_buffer))
-        for (i, X_old) in enumerate(Iterators.reverse(cache.ret_buffer))
-            wi = one(eltype(X)) - i / (ce.hac_lags + 1)
-            cache.X_old_i .= replace(X_old, NaN => zero(eltype(X_old)))
-            cross = X .* transpose(cache.X_old_i)
-            cache.XXt .+= wi * (cross + transpose(cross))
-        end
-    end
-    cache.XXt ./= hac_pair_factor(cache, ce, dvalid)
-
-    return cache.XXt
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Exact factor of each product of the regime covariance at the current observation, in units of the covariance of the pair.
-
-The product is the outer product of the deviations, with the HAC products where `hac_lags` is set. Its mean, for returns that are independent in time, is the covariance of the pair times [`centring_pair_factor`](@ref), plus [`centring_lag_factor`](@ref) once the buffer holds a lagged observation. Under [`PreCentred`](@ref) the factor is one.
-
-# Arguments
-
-  - `cache`: Online covariance computation cache, before the observation folds into its counts and overlap.
-  - `ce`: Covariance estimator configuration.
-  - `dvalid`: Mask of the assets whose deviation exists at the observation.
-
-# Returns
-
-  - `F::Union{Number, MatNum}`: The `N × N` matrix of the factors, or one.
-
-# Related
-
-  - [`hac_outer_product!`](@ref)
-  - [`centring_pair_factor`](@ref)
-  - [`centring_lag_factor`](@ref)
-"""
-function hac_pair_factor(cache::RegimeAdjustedCovarianceState,
-                         ce::RegimeAdjustedExpWeightedCovariance,
-                         dvalid::AbstractVector{<:Bool})
-    F = centring_pair_factor(cache.overlap, cache.obs_count, ce.decay,
-                             axes(cache.covariance, 1))
-    if isnothing(cache.ret_buffer) || isempty(cache.ret_buffer)
-        return F
-    end
-    w = l -> one(ce.decay) - l / (ce.hac_lags + 1)
-    return F .+ centring_lag_factor(ce.centring, ce.decay, cache.obs_count, dvalid,
-                                    cache.lag_records, w, false)
-end
-"""
 $(DocStringExtensions.TYPEDEF)
 
 Refuses a covariance block with a negative eigenvalue while the block is young, and scores it once the block is old. This is the default rule of [`PortfolioTarget`](@ref).
 
-The block is young while the gate that [`MahalanobisTarget`](@ref) reads under [`ExactDebias`](@ref) is closed for the same assets: [`regime_bias_open`](@ref) under `ExactDebias()` at the count of the youngest asset, under every `debias` of the estimator, on the decay of the correlation structure, with the HAC lags of the estimator. Under HAC that gate asks that the effective count of observations of the banded weight matrix pass ``n + 1``, and in the warm-up before it a HAC block need not be positive definite. A block of assets with different histories need not be positive definite at any count, and once the gate is open this rule scores it, so the steady state of a panel with a holiday or a late listing does not move. An estimate whose steady state never opens the gate, such as 12 assets at a half-life of 5 under HAC, is young at every count.
+The block is young while the gate that [`MahalanobisTarget`](@ref) reads under [`ExactDebias`](@ref) is closed for the same assets: [`regime_bias_open`](@ref) under `ExactDebias()` at the count of the youngest asset, under every `debias` of the estimator. The gate opens at ``n + 4`` terms for ``n`` assets. The block holds no lagged product, so it is positive semidefinite at every count where every asset has the same observations. A block of assets with different histories need not be positive definite at any count, and once the gate is open this rule scores it, so the steady state of a panel with a holiday or a late listing does not move.
 
-On a case of iid Normal returns at 8 assets, an equicorrelation of 0.5, a half-life of 10, two lags and 30 seeds of 8 rows, the largest regime state of the inverse-volatility direction was 51.4 on the separate path and 14.8 on one decay where the block was scored as it is. On one decay the young blocks of those rows are singular but have no negative eigenvalue, so this rule scores them, and the state stays at 14.8. The separate path refuses every one of those first rows, and it scores its first row at row 14 in the median and at row 21 at most, where its gate opens at 20.
+On a case of iid Normal returns at 8 assets, an equicorrelation of 0.9, a half-life of 10, `debias = nothing` and 30 seeds of 40 rows, with a holiday in a quarter of the cells, the largest root-mean-square regime state of the inverse-volatility direction was 9.3 where the block was scored as it is, and 7.2 under this rule. This rule scored 763 of 1043 rows. With no holiday the rules gave one result.
 
 # Constructors
 
@@ -449,7 +344,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Clips the eigenvalues of the correlation of a covariance block at zero, keeps the variances, and scores the direction on the clipped block, at every count.
 
-The clip is the one that [`regime_adjusted_covariance`](@ref) applies to the report, [`restore_psd!`](@ref). A block that has a Cholesky factor is kept as it is, so the rule costs one Cholesky factor per row, and one eigendecomposition only where the block is not positive definite. It moves the statistic of a panel with a holiday or a late listing in the steady state too, where the block need not be positive semidefinite. On the case of iid Normal returns above, the largest regime state of the inverse-volatility direction after 8 rows fell from 51.4 to 24.3 on the separate path, and on one decay it stayed at 14.8.
+The clip is the one that [`regime_adjusted_covariance`](@ref) applies to the report, [`restore_psd!`](@ref). A block that has a Cholesky factor is kept as it is, so the rule costs one Cholesky factor per row, and one eigendecomposition only where the block is not positive definite. It moves the statistic of a panel with a holiday or a late listing in the steady state too, where the block need not be positive semidefinite. On the case of iid Normal returns of [`RefuseIndefiniteWarmUp`](@ref), the largest regime state was 9.7, against 9.3 where the block was scored as it is.
 
 # Constructors
 
@@ -533,8 +428,8 @@ end
 function indefinite_block(::ScoreIndefiniteBlock, C::MatNum, ::Bool)
     return C
 end
-export ExactDebias, LawDebias, PerTermHacFloor, VolatilityBeforeUpdate,
-       VolatilityAfterUpdate, BiasCorrectedVolatility, RefuseIndefiniteWarmUp,
-       ClipIndefiniteBlock, ScoreIndefiniteBlock
-public debiases, reads_dependence, hac_floor!, volatility_before_update,
-       correlation_variance, indefinite_block
+export ExactDebias, LawDebias, OwnVolatility, VolatilityBeforeUpdate,
+       BiasCorrectedVolatility, RefuseIndefiniteWarmUp, ClipIndefiniteBlock,
+       ScoreIndefiniteBlock
+public debiases, reads_dependence, hac_standardised_row, correlation_variance,
+       indefinite_block
