@@ -356,6 +356,7 @@ assets is what keeps the JuMP families cheap.
             e
         end
         @test isa(err, ArgumentError) && occursin("`JuMPOptimiser.pe`", err.msg)
+        @test occursin("a batch scheme, such as `IndexWalkForward`", err.msg)
         @test_throws TypeError MeanRisk(; opt = TimeDependent([jopt]; default = jopt))
         # A schedule of optimisers at the root.
         sched_root = TimeDependent(fill(mr, n); default = mr)
@@ -366,6 +367,7 @@ assets is what keeps the JuMP families cheap.
             e
         end
         @test isa(err, ArgumentError) && occursin("stateless fields only", err.msg)
+        @test occursin("a batch scheme, such as `IndexWalkForward`", err.msg)
         # Both schedules run in batch, where a fold resolves them before it fits.
         @test length(cross_val_predict(sched_pe, rd, batch_cv).pred) == n
         @test length(cross_val_predict(sched_root, rd, batch_cv).pred) == n
