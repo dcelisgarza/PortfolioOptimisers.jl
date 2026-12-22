@@ -1392,11 +1392,12 @@ function (alg::HillTailDecay)(key::Symbol, pr::AbstractPriorResult, ::Any, ::Any
 end
 """
     whitening_factor(pr::AbstractPriorResult) -> AbstractMatrix
-    whitening_factor(sigma::MatNum, F::Option{<:MatNum}) -> AbstractMatrix
+    whitening_factor(sigma::MatNum, ::Nothing) -> AbstractMatrix
+    whitening_factor(sigma::MatNum, F::MatNum) -> AbstractMatrix
 
 Returns an upper triangular square factor of the covariance matrix of `pr`, so that the transpose of the factor whitens a centred observation.
 
-The second method takes the two fields that the first method reads from `pr`. [`radial_series_inputs`](@ref) passes it the two over the columns that move.
+The other two methods take the two fields that the first method reads from `pr`. One is for a prior with no factor, and one is for a prior with a factor. [`radial_series_inputs`](@ref) passes it the two over the columns that move.
 
 The factor ``\\mathbf{U}`` satisfies ``\\mathbf{U}^{\\top} \\mathbf{U} = \\hat{\\mathbf{\\Sigma}}``. That is the convention of the `chol` field of a prior result, and the variance constraint layer uses it too. **`chol` has precedence over `sigma`**, as the `chol` field states. So the function whitens a prior that has a factor with that factor, and never with a factorisation of `sigma`. `chol` is optional, so usually the function factorises `sigma`.
 
@@ -1410,10 +1411,18 @@ The library checks `chol` only against the length of `mu`, so it can be ``K \\ti
 
 # Algorithm
 
- 1. Read `pr.chol` into `F`.
- 2. When `F` is `nothing`, factorise `sigma` with a Cholesky factorisation that reports a failure and does not raise it, and return its upper factor.
- 3. Otherwise, refuse a wide `F`. Take `F` when it is an `UpperTriangular`, and the `R` factor of its QR factorisation otherwise.
- 4. Refuse a zero on the diagonal of that triangular factor, because it gives a singular covariance matrix, and return the factor.
+The method of `pr` reads `pr.sigma` and `pr.chol`, and the type of `pr.chol` selects the method that computes the factor.
+
+With no factor:
+
+ 1. Factorise `sigma` with a Cholesky factorisation that reports a failure and does not raise it.
+ 2. Refuse a failure, and return the upper factor.
+
+With a factor `F`:
+
+ 1. Refuse a wide `F`.
+ 2. Take `F` when it is an `UpperTriangular`, and the `R` factor of its QR factorisation otherwise.
+ 3. Refuse a zero on the diagonal of that triangular factor, because it gives a singular covariance matrix, and return the factor.
 
 # Arguments
 
@@ -1440,13 +1449,13 @@ The library checks `chol` only against the length of `mu`, so it can be ``K \\ti
 function whitening_factor(pr::AbstractPriorResult)
     return whitening_factor(pr.sigma, pr.chol)
 end
-function whitening_factor(sigma::MatNum, F::Option{<:MatNum})
-    if isnothing(F)
-        f = LinearAlgebra.cholesky(sigma; check = false)
-        @argcheck(LinearAlgebra.issuccess(f),
-                  SingularFitError("The Cholesky factorisation of `pr.sigma` failed at pivot $(f.info), so the covariance matrix the prior states is not positive definite and no whitening of the sample exists. A shrunk or a factor-model covariance matrix reaches this. Fit a prior whose covariance matrix is positive definite, or state the factor in `pr.chol`."))
-        return f.U
-    end
+function whitening_factor(sigma::MatNum, ::Nothing)
+    f = LinearAlgebra.cholesky(sigma; check = false)
+    @argcheck(LinearAlgebra.issuccess(f),
+              SingularFitError("The Cholesky factorisation of `pr.sigma` failed at pivot $(f.info), so the covariance matrix the prior states is not positive definite and no whitening of the sample exists. A shrunk or a factor-model covariance matrix reaches this. Fit a prior whose covariance matrix is positive definite, or state the factor in `pr.chol`."))
+    return f.U
+end
+function whitening_factor(sigma::MatNum, F::MatNum)
     @argcheck(size(F, 1) >= size(F, 2),
               DimensionMismatch("`pr.chol` is $(size(F, 1)) × $(size(F, 2)), so the covariance matrix `pr.chol' * pr.chol` it states has rank at most $(size(F, 1)) over $(size(F, 2)) assets and is singular. No whitening of the sample exists. `pr.chol` takes precedence over `pr.sigma` at every consumer, so dropping to `pr.sigma` here would state something the prior does not."))
     UT = LinearAlgebra.UpperTriangular
