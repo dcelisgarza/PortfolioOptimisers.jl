@@ -388,7 +388,7 @@ The answer is a `ForecastCalibrationResult`, and its curve is a `ForecastCalibra
 The calibration of a covariance forecast is a Covariance Forecast Evaluation. It asks whether the realised return has unit scale under the forecast, not whether the scale of a forecast is right.
 
 **Covariance Forecast Evaluation**
-The out-of-sample calibration of a covariance forecast. At each step of a walk-forward, the evaluation compares the forecast that the estimator makes before the step with the Realised Target of the observations in the step. The target is centred on the location that the forecast is about. The evaluation reads the comparison as three ratios whose target is one, and as two losses that only compare two forecasts. The three ratios are over every direction, per asset, and along a test portfolio. Its online form puts an Online Scheme in the place of the walk-forward. The scheme steps the estimator instead of a refit, and the evaluation reads the same numbers.
+The out-of-sample calibration of a covariance forecast. At each step of a walk-forward, the evaluation compares the forecast that the estimator makes before the step with the Realised Target of the observations in the step. The target is centred on the location that the forecast is about. The evaluation reads the comparison as three ratios whose target is one, and as two losses that only compare two forecasts. The three ratios are over every direction, per asset, and along a test portfolio, which each step divides by its gross exposure over the active assets. Its online form puts an Online Scheme in the place of the walk-forward. The scheme steps the estimator instead of a refit, and the evaluation reads the same numbers.
 *Avoid*: a forecast evaluation, which scores a Return Forecast against a forward return. Also Forecast Calibration, which is the scale of that evaluation, and the calibration of a fitted factor model, which is measured in sample.
 Each step answers a `CovarianceForecastStepResult`, and the score of the stored forecasts on a new test portfolio answers a `CovarianceForecastPortfolioResult`. Their constructors check their values, as the constructor of the summary (`CovarianceForecastSummaryResult`) does (#2103).
 The mean of a ratio over the steps weights each step by a step weighting. By default the weight is the degrees of freedom of the step, which gives the mean of least variance. The other weighting gives the same weight to every step, which gives the plain mean. A scored step is a step with at least one active asset, and only a scored step enters a summary.
@@ -468,16 +468,22 @@ Builds a factor model that maps factor returns to asset returns. Factor priors u
 
 - **StepwiseRegression**: greedy feature selection, `ForwardSelection` or `BackwardElimination`, under a criterion (`PValue`, or one of the symbols `:aic`, `:aicc`, `:bic`, `:r2`, `:adjr2`).
 - **DimensionReductionRegression**: regression on reduced factors, with the targets `PCA` and `PPCA`.
+- **TargetRegression**: one fit of a regression target per asset, on every factor. A factor leaves an asset only when the penalty of the target sets its loading to zero.
 - **Regression target** models: `LinearModel`, `GeneralisedLinearModel` (GLM), and the elastic net `ElasticNet`, a Penalised Regression Target (below). The unpenalised targets subtype `AbstractUnpenalisedRegressionTarget`, and a target that the user writes subtypes that branch or `AbstractPenalisedRegressionTarget`. `StepwiseRegression` accepts a penalised target under `:aic`, `:aicc` and `:bic` alone.
 
 **Penalised Regression Target**
 A regression target whose fit adds a penalty on the size of its coefficients, such as the elastic net. Its fit has no valid p-values, and it has fewer effective degrees of freedom than coefficients. The column of ones that an estimator adds for the intercept is not penalised. ADR 0223.
-In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the library member. An estimator names its column of ones with `factory(tgt, InterceptColumn(k))` before the fit, and an unpenalised target ignores the call.
+In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the library member. `Lasso` is a preset of `ElasticNet`, with the penalty on the absolute values alone. An algorithm of the target, `CoordinateDescent`, solves the fit. An estimator names its column of ones with `factory(tgt, InterceptColumn(k))` before the fit, and an unpenalised target ignores the call.
 *Avoid*: Objective Penalty and regularisation penalty, which penalise the portfolio weights, not the coefficients of a fit.
 
 **Penalty Strength**
 The weight of the penalty of a Penalised Regression Target. A rule chooses it: the middle of the regularisation path, or a value that the user gives. ADR 0223.
 In code the rule subtypes `AbstractPenaltyStrength`: `MiddleOfPath` reads the strength off the data, and `FixedStrength` takes it from the user.
+
+**Duality Gap**
+An upper bound on the distance between the objective of a Penalised Regression Target at the coefficients of a fit and its minimum. It reads the coefficients alone, so it holds for every algorithm. ADR 0223.
+In code the fit records it in `gap`, and warns when it is above the tolerance `gap_tol` of the target.
+*Avoid*: convergence tolerance, which names the rule that stops one algorithm.
 
 **Effective Degrees of Freedom**
 The number of parameters that a fit spends, measured as the sensitivity of its fitted values to the observations. A Penalised Regression Target spends fewer than its coefficients. Its residuals keep fewer degrees of freedom than the observations less that number, because a penalised fit is not a projection. ADR 0223.
@@ -486,7 +492,7 @@ A Penalty Strength that reads the data spends a little more, the Strength Diverg
 *Avoid*: effective count, which names the Effective Observation Count of a weighted moment.
 
 **Saturated Fit**
-A fit of one asset in a time-series regression that leaves less than one residual degree of freedom, because the asset has no more observations in the fit than its model has parameters. A penalised fit on more columns than rows states a real count, and a count between zero and one is saturated too (#2388). Its coefficients interpolate the returns and are not an estimate, and its residual variance is zero. The search of `StepwiseRegression` admits only a factor set that is not saturated (#2387). `StepwiseRegression` and `DimensionReductionRegression` refit a Saturated Fit on the intercept alone, with a warning, so each factor of the asset gets a loading of zero. An asset needs two observations in the fit, so that the intercept alone leaves a residual, and the regression refuses an asset with fewer (#2371).
+A fit of one asset in a time-series regression that leaves less than one residual degree of freedom, because the asset has no more observations in the fit than its model has parameters. A penalised fit on more columns than rows states a real count, and a count between zero and one is saturated too (#2388). Its coefficients interpolate the returns and are not an estimate, and its residual variance is zero. The search of `StepwiseRegression` admits only a factor set that is not saturated (#2387). `StepwiseRegression`, `DimensionReductionRegression` and `TargetRegression` refit a Saturated Fit on the intercept alone, with a warning, so each factor of the asset gets a loading of zero. An asset needs two observations in the fit, so that the intercept alone leaves a residual, and the regression refuses an asset with fewer (#2371).
 In code `asset_fit_coefficients` reads the residual count of the fit and refits, and `asset_fit_rows` refuses an asset with fewer than two observations.
 *Avoid*: exact fit, which also names a fit with a residual of zero on more observations than parameters.
 

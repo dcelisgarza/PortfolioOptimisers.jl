@@ -1020,7 +1020,7 @@ The levels are evenly spaced in the units of the **risk expression** the bound i
     import ParametricOptInterface as POI
     using Clarabel
     slv = Solver(; name = :clarabel, solver = () -> POI.Optimizer(Clarabel.Optimizer),
-                 settings = Dict(\"verbose\" => false))
+                 settings = Dict("verbose" => false))
     ```
 
     The span of a `Frontier` does not read the homogenised model. A minimum-risk solve on that model gives the maximum-ratio portfolio, and a maximum-return solve is unbounded. So the span comes from a second model that is not homogenised, with [`resolve_ratio_frontier!`](@ref), and it is the span of the same `Frontier` under [`MinimumRisk`](@ref). The second model costs one more model build. A risk ceiling above the risk of the maximum-ratio portfolio does not bind, so every level above that risk returns the maximum-ratio portfolio.

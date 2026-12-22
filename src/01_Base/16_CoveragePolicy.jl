@@ -978,6 +978,7 @@ function coverage_valid_block(X::MatNum, active_mask::Option{<:AbstractMatrix{<:
         s = sum(Xo[t, j] for t in axes(Xo, 1) if F[t, j]; init = zero(Tf))
         mu[j] = iszero(c) ? zero(Tf) : s / c
     end
+    constant_column_means!(mu, Xo, F)
     active = isnothing(amsk) ? trues(N) : BitVector(view(amsk, T, :))
     return Xo, F, mu, active, stale
 end

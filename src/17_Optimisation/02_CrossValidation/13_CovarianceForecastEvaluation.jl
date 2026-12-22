@@ -317,12 +317,7 @@ function forecast_location(ce::Covariance, cvg::CoveragePolicy, X::MatNum; dims:
 end
 function forecast_location(ce::GeneralCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
-    w = fit_observation_weights(ce.w, X; dims = 1, kwargs...)
-    return if isnothing(w)
-        vec(Statistics.mean(X; dims = 1))
-    else
-        vec(Statistics.mean(X, w; dims = 1))
-    end
+    return vec(sample_mean(X, fit_observation_weights(ce.w, X; dims = 1, kwargs...)))
 end
 function forecast_location(ce::Union{ExpWeightedCovariance,
                                      RegimeAdjustedExpWeightedCovariance}, X::MatNum;
@@ -672,7 +667,8 @@ Mean of each column of `X` over its finite entries, and `NaN` for a column that 
 function finite_column_mean(X::MatNum)
     fin = isfinite.(X)
     Xf = ifelse.(fin, X, zero(eltype(X)))
-    return vec(sum(Xf; dims = 1)) ./ vec(count(fin; dims = 1))
+    mu = vec(sum(Xf; dims = 1)) ./ vec(count(fin; dims = 1))
+    return constant_column_means!(mu, X, fin)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -732,11 +728,11 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     frobenius
     """
-    Standardised return of each test portfolio, one entry per portfolio.
+    Standardised return of each test portfolio, one entry per portfolio. `NaN` for a portfolio that holds no active asset.
     """
     standardised_return
     """
-    QLIKE loss of the variance of each test portfolio, one entry per portfolio.
+    QLIKE loss of the variance of each test portfolio at a gross exposure of one, one entry per portfolio. `NaN` for a portfolio that holds no active asset.
     """
     portfolio_qlike
     function CovarianceForecastStepResult(n_valid::Integer, mahalanobis_ratio::Number,
@@ -810,6 +806,8 @@ Under [`RealisedCovariance`](@ref), ``L^{\\mathrm{QLIKE}}_t`` is ``-2`` times th
 
 ``L^{\\mathrm{P}}_t`` is the univariate QLIKE of the variance of the portfolio. It reads the per-row portfolio returns, whichever target formed ``\\mathbf{S}_t``.
 
+The weights ``\\boldsymbol{w}`` are those of a test portfolio over the active assets, divided by their gross exposure ``\\sum_i \\lvert w_i \\rvert``. A positive scale ``s`` does not change ``b_t``, and it adds ``2 \\log s`` to ``L^{\\mathrm{P}}_t``. A test portfolio that holds no active asset has no scale, so its ``b_t`` and ``L^{\\mathrm{P}}_t`` are `NaN` at that step, and the step stays scored.
+
 A step with no active asset has nothing to score: no asset has both a forecast and a realised return. That is valid input, for example a test window on a market holiday or a forecast still in its warm-up, so the kernel does not refuse it. It returns the step unscored, with `n_valid = 0` and every diagnostic `NaN`. A forecast that is not positive definite has no factor, so it has no score either, and the step is unscored with a warning. The step keeps its place, so each step of an evaluation stays the step of its fold, and the summary and the comparison read the scored steps only.
 
 # Algorithm
@@ -830,7 +828,7 @@ A step with no active asset has nothing to score: no asset has both a forecast a
   - `sigma`: The forecast, `assets × assets`. A `NaN` diagonal marks an inactive asset.
   - `Z`: The test rows, `observations × assets`. A non-finite cell is an observation that the asset did not trade.
   - `c`: The location the forecast is about, `assets × 1`.
-  - `w`: The test portfolios on the full universe: `nothing` for inverse volatility over the active subset, a vector for one portfolio, a vector of vectors for several. Each is renormalised over the active subset.
+  - `w`: The test portfolios on the full universe: `nothing` for inverse volatility over the active subset, a vector for one portfolio, a vector of vectors for several. Each is divided by its gross exposure over the active subset.
   - `target`: The realised quantity.
 
 # Validation
@@ -981,7 +979,7 @@ end
 
 Resolve the test portfolios of a step over its active subset.
 
-`nothing` means inverse volatility, recomputed from the forecast of the step over the active assets, ``w_i \\propto 1 / \\sqrt{(\\hat{\\mathbf{\\Sigma}}_t)_{ii}}``. It keeps the most volatile asset from dominating the reading. A vector is one static portfolio, and a vector of vectors is several. The method cuts each portfolio to the active subset and rescales it to sum to one there. So the weight of a delisted asset moves to the remaining assets, in proportion to their weights. The method does not check a subset whose weights sum to zero. Such a portfolio has no scale, and its diagnostics are not finite.
+`nothing` means inverse volatility, recomputed from the forecast of the step over the active assets, ``w_i \\propto 1 / \\sqrt{(\\hat{\\mathbf{\\Sigma}}_t)_{ii}}``. It keeps the most volatile asset from dominating the reading. A vector is one static portfolio, and a vector of vectors is several. The method cuts each portfolio to the active subset and divides it by its gross exposure there, ``\\sum_i \\lvert w_i \\rvert``. So the weight of a delisted asset moves to the remaining assets, in proportion to their weights. The gross exposure is positive for each portfolio that is not all zeros. With it, a dollar-neutral portfolio has a scale, and a net short portfolio keeps its sign. A portfolio that holds no active asset has a gross exposure of zero. Its weights are then `NaN`, and so are its two diagnostics.
 
 # Arguments
 
@@ -996,7 +994,7 @@ Resolve the test portfolios of a step over its active subset.
 
 # Returns
 
-  - `ws::Vector{<:VecNum}`: One weights vector per portfolio, each over `a`.
+  - `ws::Vector{<:VecNum}`: One weights vector per portfolio, each over `a`, with a gross exposure of one.
 
 # Related
 
@@ -1010,7 +1008,7 @@ function resolve_forecast_weights(w::VecNum, a::VecInt, ::MatNum, N::Integer)
     @argcheck(length(w) == N,
               DimensionMismatch("the test portfolio has $(length(w)) weights and the universe $(N) assets; a portfolio is given on the full universe and cut to the active subset per step."))
     wa = w[a]
-    return [wa ./ sum(wa)]
+    return [wa ./ sum(abs, wa)]
 end
 function resolve_forecast_weights(w::VecVecNum, a::VecInt, sa::MatNum, N::Integer)
     return [only(resolve_forecast_weights(wk, a, sa, N)) for wk in w]
@@ -1361,7 +1359,7 @@ The verb reads a covariance estimator of another package as the [`GeneralCovaria
   - `est`: The covariance estimator, which can be one of another package, or the prior estimator whose `sigma` is the forecast. Under an Online Scheme either can be wrapped in [`Online`](@ref), to fold from a buffer and, with `max_history`, over a rolling window.
   - $(arg_dict[:rd])
   - `cv`: The walk-forward, in its index or date form, or its split.
-  - `w`: The test portfolios on the full universe. `nothing` means inverse volatility recomputed from the forecast of each step, a vector is one static portfolio, and a vector of vectors is several.
+  - `w`: The test portfolios on the full universe. `nothing` means inverse volatility recomputed from the forecast of each step, a vector is one static portfolio, and a vector of vectors is several. Each step divides a portfolio by its gross exposure over the active assets, so a portfolio can be long-short or dollar-neutral.
   - `target`: The realised quantity that the evaluation judges the forecasts against.
   - `store_forecasts`: Whether to keep the forecast and the location of every step in the Result, for [`covariance_forecast_portfolio`](@ref).
   - $(arg_dict[:x_src_cfe])

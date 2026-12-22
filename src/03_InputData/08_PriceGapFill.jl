@@ -155,7 +155,7 @@ A `PriceGapFill` with a [`CarriedPrice`](@ref) fill has an online step. [`partia
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 4),
-                     [100.0 1.0; NaN 3.0; NaN 5.0; 130.0 7.0], [\"A\", \"B\"]);
+                     [100.0 1.0; NaN 3.0; NaN 5.0; 130.0 7.0], ["A", "B"]);
 
 julia> res = fit_preprocessing(PriceGapFill(), PricesResult(; X = X));
 

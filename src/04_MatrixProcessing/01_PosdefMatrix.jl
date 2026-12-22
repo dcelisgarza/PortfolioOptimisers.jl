@@ -30,13 +30,13 @@ julia> struct MyPosdefEstimator <: PortfolioOptimisers.AbstractPositiveDefiniteE
 
 julia> function PortfolioOptimisers.posdef!(pdm::MyPosdefEstimator, X::PortfolioOptimisers.MatNum)
            # Implement your in-place PD projection logic here.
-           println(\"Projecting to positive definite matrix in-place...\")
+           println("Projecting to positive definite matrix in-place...")
            return X
        end
 
 julia> function PortfolioOptimisers.posdef(pdm::MyPosdefEstimator, X::PortfolioOptimisers.MatNum)
            X = copy(X)
-           println(\"Copy X...\")
+           println("Copy X...")
            posdef!(pdm, X)
            return X
        end
@@ -448,6 +448,30 @@ function zero_variance_rows!(X::MatNum, fin::AbstractVector{Bool})
         X[fin, z] .= zero(eltype(X))
     end
     return fin .& .!z
+end
+"""
+    positive_variance_mask(X::MatNum) -> Option{BitVector}
+
+Return the mask of the positive variances of the covariance matrix `X`, or `nothing` when no variance is zero.
+
+A constant series, such as cash at a constant return, has a variance of exactly zero, so `X` has no inverse and no Cholesky factor. A verb that needs one of the two runs on the block of the mask, and states what the zero variances give. `nothing` tells it to run on the whole of `X`. [`zero_variance_block!`](@ref) is the form of this step for a verb that changes `X` in place.
+
+# Arguments
+
+  - $(arg_dict[:sigrhoX])
+
+# Returns
+
+  - `p::Option{BitVector}`: `true` for each series whose variance is not zero. `nothing` when every entry is `true`.
+
+# Related
+
+  - [`zero_variance_rows!`](@ref)
+  - [`zero_variance_block!`](@ref)
+"""
+function positive_variance_mask(X::MatNum)
+    v = view(X, LinearAlgebra.diagind(X))
+    return any(iszero, v) ? .!iszero.(v) : nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

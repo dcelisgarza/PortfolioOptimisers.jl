@@ -935,7 +935,7 @@ function exact_fit_result(::KeepExactFit, ce::MinimumCovarianceDeterminant,
     sigma = shrink_scatter!(copy(S), reg)
     # The rows of `S`: the deviations over the root of the divisor of `mcd_subset_fit`.
     D ./= sqrt(oftype(real(one(eltype(S))), length(idx) - isnothing(smp.centre)))
-    hp, d2 = exact_fit_hyperplane(ce.exact_fit_test, smp.X, o, m, S, D, sigma)
+    hp, d2 = exact_fit_hyperplane(ce.exact_fit_test, smp.X, idx, o, m, S, D, sigma)
     leave_one_out!(d2, idx, reg, !isnothing(smp.centre))
     # The consistency factor of the rank `r` of the fit. An exact fit has no shrinkage or the
     # intensity zero, so `sigma` is the factor times `S`, and the distances scale by its inverse.
@@ -1014,10 +1014,8 @@ The method of a raw fit serves the reweighting step, and returns `a`. The step k
   - [`mcd_consistency`](@ref)
 """
 function exact_fit_share(::Nothing, ::Number, w::VecNum, d2::VecNum)
-    # The rounding can put an observation of the subset off the hyperplanes. The population
-    # holds the subset too, so the share is at most one.
-    m = count(i -> !iszero(w[i]) || isfinite(d2[i]), eachindex(w, d2))
-    return count(!iszero, w) / m
+    # Each observation of the subset is on the hyperplanes, so the share is at most one.
+    return count(!iszero, w) / count(isfinite, d2)
 end
 function exact_fit_share(::RobustCovarianceResult, a::Number, ::VecNum, ::VecNum)
     return a

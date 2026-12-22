@@ -2859,3 +2859,70 @@ The bias tables no longer read lags, so three functions that a centring or a lev
 #### Saved states
 
 The partial-fit state of the two estimators holds the lagged deviations in a `HacState`, in the field `hac`, in place of the field `ret_buffer`. A state that an earlier release saved does not load. Fit the estimator again.
+
+## From v0.68.0 to v0.68.1
+
+### [The observations on the hyperplanes of an exact fit of the MCD](@id migration-next-exact-fit-observations-on-hyperplane)
+
+This change affects `MinimumCovarianceDeterminant` with `exact_fit = KeepExactFit()` alone, and there an exact fit alone. No call changes. The default, `DropExactFit()`, keeps its values.
+
+An observation on the hyperplanes of the fit has a finite squared distance, and every other one has the distance `Inf`. The bound that decides it now reads the residuals of the fit and the rounding of the observation. Before, it grew with the number of observations.
+
+- **The outlier flags and the distances** move for an observation near the hyperplanes and not on them. With 2000 observations of `Float32`, of which 1500 lie on a hyperplane, the fit read about 80 of the other 500 as on it. They are outliers now. With 2000 observations of `Float64`, only an observation less than about 2e-5 standard deviations from the hyperplanes moves.
+- **The raw and the reweighted covariance** move with them, because both read which observations are on the hyperplanes.
+- **`Float32` values in a `Float64` array** have a larger rounding than their type states. A few observations on the hyperplanes can then read as outliers. Compute the returns in `Float64` from the start.
+
+## From v0.68.1 to v0.68.2
+
+### [The variance of a constant asset is exactly zero](@id migration-next-constant-column-mean)
+
+The mean of a constant is that constant, but the sum of the observations divided by their count can miss it in the last digit. Before, a constant asset, such as cash at a return of `0.03`, then had a variance of about `1e-35` and not zero, and a covariance of the same order with each asset. An estimator that divides by the variance, or that solves with the covariance matrix, read that noise as risk. Now the mean is the constant, and the variance and the covariances are exactly zero. This holds with observation weights, for a column with gaps, and for an incremental fit. A column that is not constant keeps its mean and its covariances bit for bit.
+
+**These estimates now take the limit of a zero variance.** Before, they returned a value near it or raised a `SingularException`, by the rounding of the sample.
+
+- `BayesStein`, `BodnarOkhrinParolya`, and the `VolatilityWeighted` target. The constant assets hold all of the weight of the target, in equal shares.
+- The box and the sampled radius of a `NormalUncertaintySet`. The bounds of a constant asset are zero in the covariance, and it adds nothing to the radius.
+- `BayesianBlackLittermanPrior` with a constant factor. The factor keeps its mean, and the views update the other factors.
+- `LoGo`. The graph holds the other assets alone, and the row of the constant asset is zero.
+- `RadialTailDecay`. The distances are over the other assets. A drawdown series of zeros, which raised a `SingularFitError`, is left out too.
+- `GeodesicShrinkageCovariance` at an intensity below one, and at an intensity of one with a `DiagonalTarget` or a `ConstantCorrelationTarget`. The row of the constant asset is exactly zero, and `cor` gives it a `NaN` row, as the other estimators do. Before, its correlations were rounding noise of any size, such as `-0.86`, at every constant and at zero too. A clustering that reads this estimator now leaves the constant asset out.
+
+**These calls now raise on a constant asset, where they returned a value from noise before.** An asset at a constant return of exactly zero already raised.
+
+- A view of a Black-Litterman prior that reads constant assets or constant factors alone, such as `"cash == 0.001"`. The update raises a `SingularException`. Remove the view, because the return of a constant asset is known. A view that also reads another asset gives the same result as before.
+- `LoGo` with fewer than nine assets that are not constant raises a `DimensionMismatch`.
+- `DualNormRadius` over a universe where every asset is constant. The radius is exactly zero, and the slot that takes it raises a `DomainError`, because a radius must be positive. State a number for the radius there. The sampled radius of an ellipsoidal `NormalUncertaintySet` raises the same error there.
+
+**These numbers move on a constant series.** A standardised third moment is `NaN`, where it was a value such as `-0.99`. `StandardisedValue` divides by `sqrt(eps())`, where it divided by the noise. `HacineGharbiRavier` gives one bin to a pair with a constant. `CorrelationMatch` reads a correlation of zero for a constant window. A factor attribution gives a constant factor a volatility of zero and a correlation of `NaN`.
+
+## From v0.68.2 to v0.68.3
+
+### [The scale of a test portfolio in the covariance forecast evaluation](@id migration-next-forecast-gross-exposure)
+
+`covariance_forecast_evaluation`, `covariance_forecast_step` and `covariance_forecast_portfolio` divide each test portfolio `w` by its gross exposure over the active assets, `sum(abs, w)`. Before, they divided it by its net exposure, `sum(w)`.
+
+- **A long-only portfolio and the default inverse volatility portfolio** keep their values.
+- **A long-short portfolio with a positive net exposure** keeps its standardised return. Its portfolio QLIKE moves by `2 * log(net / gross)`. For example, the portfolio `[1.3, -0.3]` moves by `2 * log(1 / 1.6)`, which is `-0.94`. A comparison of two forecasts on one portfolio does not change, because the two losses move by the same number at each step at which the two forecasts have the same active assets. Do not compare the level with one that an earlier version gave.
+- **A net short portfolio** has a standardised return with the sign of the portfolio. Before, the sign was the opposite.
+- **A dollar-neutral portfolio** has finite values. Before, they were `NaN`, or a loss that a rounding error moved by about 74.
+
+A portfolio that holds no active asset at a step has `NaN` for its two values of the step, as before.
+
+## From v0.68.4 to v0.69.0
+
+### [The algorithm of an `ElasticNet`](@id migration-next-target-regression-lasso)
+
+**`ElasticNet` takes `alg` in place of `iters` and `tol`.** The two keywords are now the fields `max_iters` and `tol` of the algorithm, `CoordinateDescent`. Each default keeps its value, `10_000` and `1e-10`, and each fit keeps its coefficients, but for the fits that the last paragraph names.
+
+| Before | Now |
+| --- | --- |
+| `ElasticNet(; iters = 1000, tol = 1e-8)` | `ElasticNet(; alg = CoordinateDescent(; max_iters = 1000, tol = 1e-8))` |
+| `tgt.iters`, `tgt.tol` | `tgt.alg.max_iters`, `tgt.alg.tol` |
+
+`KernelTrendPatternTracking` keeps its keywords `iters` and `tol`. The positional constructor of `ElasticNet` takes its arguments in the order of its fields, `theta`, `strength`, `alg`, `gap_tol`, `sdiv`, `ve`, `w` and `ic`.
+
+**The fit of an `ElasticNet` warns when it stops before the optimum.** The fit measures its duality gap, an upper bound on the distance between the objective and its minimum. The warning comes when the gap is above `gap_tol` times the sum of squares of the response around its intercept. Before, such a fit gave no message. The check does not change the coefficients. Give the algorithm more sweeps, or raise `gap_tol` when the gap that the warning states is small enough. The default of `1e-8` is for `Float64`. Over `Float32` at `theta = 1`, the rounding of the coefficients leaves a gap above it, and most fits warn at their optimum. Pass `Float64` data there, or a larger `gap_tol`.
+
+**The walk of the return frames sees each time-series regression.** An optimiser warns when one of its readers reads the raw returns, states no source, and stands beside a reader of the returns in excess of the risk-free rate. `reader_frames` now also finds a regression type of your own that subtypes `AbstractTimeSeriesRegressionEstimator`. The optimiser can therefore warn about that regression for the first time. The fit does not change. To state the source of your type, add a method of `returns_source` to it.
+
+**A factor of zeros and a constant factor get a loading of zero.** At `theta = 1`, a column of zeros gave `NaN` in each coefficient. Beside the intercept, a constant column gave a coefficient near `1e12`, and the intercept cancelled it. Both columns have the coefficient zero now, and the others are those of the fit without the column. When the constant is large beside the factors, the sweeps can stop before that, and the fit warns. The same defect gave coefficients of `1e6` to `1e14` in some fits with more columns than observations, and those fits now return the optimum.

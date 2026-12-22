@@ -296,11 +296,11 @@ Keywords correspond to the struct's fields.
 
 ```jldoctest
 julia> EntropyPoolingPrior(;
-                           sets = UniverseSets(; xkey = \"nx\",
-                                               dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"])),
+                           sets = UniverseSets(; xkey = "nx",
+                                               dict = Dict("nx" => ["A", "B", "C"])),
                            mu_views = LinearConstraintEstimator(;
-                                                                val = [\"A == 0.03\",
-                                                                       \"B + C == 0.04\"]))
+                                                                val = ["A == 0.03",
+                                                                       "B + C == 0.04"]))
 EntropyPoolingPrior
            pe ┼ EmpiricalPrior
               │           ce ┼ PortfolioOptimisersCovariance

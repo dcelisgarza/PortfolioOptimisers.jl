@@ -15,6 +15,7 @@ sigma_asymptotic_cov
 normal_sigma_shape
 mu_normal_box_set
 sigma_normal_box_set
+sigma_normal_box_bounds
 normal_box_preamble
 ```
 

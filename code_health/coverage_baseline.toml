@@ -125,6 +125,7 @@ commit = "391be5e"
 "src/05_Moments/20_Base_Regression.jl" = { lines = 121, misses = 2 }
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { lines = 214, misses = 0 }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { lines = 84, misses = 0 }
+"src/05_Moments/21_TimeSeriesRegression/03_TargetRegression.jl" = { lines = 22, misses = 0 }
 "src/05_Moments/22_ImpliedVolatility.jl" = { lines = 119, misses = 0 }
 "src/05_Moments/23_CorrelationCovariance.jl" = { lines = 14, misses = 0 }
 "src/05_Moments/24_AbstractCovarianceVariance.jl" = { lines = 40, misses = 0 }
@@ -200,7 +201,9 @@ commit = "391be5e"
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { lines = 162, misses = 0 }
 "src/05_Moments/36_RankOneCovariance.jl" = { lines = 26, misses = 0 }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { lines = 127, misses = 0 }
-"src/05_Moments/38_ElasticNet.jl" = { lines = 164, misses = 0 }
+"src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { lines = 25, misses = 0 }
+"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { lines = 139, misses = 0 }
+"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { lines = 51, misses = 0 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { lines = 120, misses = 0 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { lines = 19, misses = 0 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { lines = 63, misses = 0 }

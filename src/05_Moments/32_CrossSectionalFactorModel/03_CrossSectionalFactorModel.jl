@@ -606,7 +606,7 @@ Keywords correspond to the struct's fields.
 
 ```jldoctest
 julia> CrossSectionalFactorModel(; M = [1.0 2.0; 3.0 4.0; 5.0 6.0], b = [0.1, 0.2, 0.3],
-                                 esigma = [0.4, 0.5, 0.6], fam = [\"style\", \"style\"], lag = 1)
+                                 esigma = [0.4, 0.5, 0.6], fam = ["style", "style"], lag = 1)
 CrossSectionalFactorModel
        M ┼ 3×2 Matrix{Float64}
        L ┼ 3×2 Matrix{Float64}
@@ -981,7 +981,7 @@ julia> PortfolioOptimisers.has_family_rebasis(CrossSectionalFactorModel(; M = [1
                                                                         b = [0.1, 0.2]))
 false
 
-julia> fcb = FactorFamilyBasis(; fnm = [\"f\"], fi = [[1, 2]], di = [2],
+julia> fcb = FactorFamilyBasis(; fnm = ["f"], fi = [[1, 2]], di = [2],
                                ratios = reshape([1.0], 1, 1), K = 2);
 
 julia> PortfolioOptimisers.has_family_rebasis(CrossSectionalFactorModel(; M = [1.0 2.0; 3.0 4.0],
@@ -1141,15 +1141,15 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> r = FactorDiagnosticResult(; X = [1.0 2.0 3.0; 4.0 5.0 6.0], nf = [\"value\", \"size\", \"tech\"],
-                                  fam = [\"style\", \"style\", \"industry\"]);
+julia> r = FactorDiagnosticResult(; X = [1.0 2.0 3.0; 4.0 5.0 6.0], nf = ["value", "size", "tech"],
+                                  fam = ["style", "style", "industry"]);
 
-julia> PortfolioOptimisers.port_opt_view(r, LabelGroup(\"style\")).X
+julia> PortfolioOptimisers.port_opt_view(r, LabelGroup("style")).X
 2×2 view(::Matrix{Float64}, :, [1, 2]) with eltype Float64:
  1.0  2.0
  4.0  5.0
 
-julia> PortfolioOptimisers.port_opt_view(r, [\"tech\"]).nf
+julia> PortfolioOptimisers.port_opt_view(r, ["tech"]).nf
 1-element view(::Vector{String}, [3]) with eltype String:
  "tech"
 ```
@@ -1287,7 +1287,7 @@ Return a view of a [`FactorDiagnosticResult`](@ref) that keeps only the factors 
 # Examples
 
 ```jldoctest
-julia> r = FactorDiagnosticResult(; X = [1.0 0.5; 0.5 1.0], nf = [\"value\", \"size\"], dims = (1, 2));
+julia> r = FactorDiagnosticResult(; X = [1.0 0.5; 0.5 1.0], nf = ["value", "size"], dims = (1, 2));
 
 julia> PortfolioOptimisers.port_opt_view(r, 2).X
 1×1 view(::Matrix{Float64}, 2:2, 2:2) with eltype Float64:
@@ -1365,7 +1365,7 @@ A regression diagnostic that carries a factor axis answers on the design axis of
 
 ```jldoctest
 julia> csfm = CrossSectionalFactorModel(; M = [1.0 2.0; 3.0 4.0], b = [0.1, 0.2],
-                                        esigma = [0.4, 0.5], nf = [\"value\", \"size\"]);
+                                        esigma = [0.4, 0.5], nf = ["value", "size"]);
 
 julia> PortfolioOptimisers.cs_diagnostic_factor_names(csfm)
 2-element Vector{String}:
