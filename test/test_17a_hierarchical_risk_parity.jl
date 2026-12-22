@@ -42,8 +42,8 @@ end
     rdx = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X)
     E = Matrix{Float64}(I, N, N)
     # Recursive bisection written from the `# Mathematical definition`: halves of
-    # floor(n / 2) and the rest, inverse-risk weights inside a half, the split factor
-    # clamped to the half totals of the bounds, the bounds of the right half last.
+    # floor(n / 2) and the rest, inverse-risk weights inside a half, the weights of the
+    # halves clamped to the half totals of the bounds, the bounds of the right half last.
     function bisect(order, pair; lb = zeros(N), ub = ones(N))
         w = ones(N)
         parts = [order]
@@ -57,10 +57,10 @@ end
                 l, r = pair(L, R)
                 a = r / (l + r)
                 c = w[L[1]]
-                a = min(sum(ub[L]) / c, max(sum(lb[L]) / c, a))
-                a = 1 - min(sum(ub[R]) / c, max(sum(lb[R]) / c, 1 - a))
-                w[L] .*= a
-                w[R] .*= 1 - a
+                wl = min(sum(ub[L]), max(sum(lb[L]), a * c))
+                wr = min(sum(ub[R]), max(sum(lb[R]), c - wl))
+                w[L] .= c - wr
+                w[R] .= wr
                 push!(halves, L, R)
             end
             parts = halves
@@ -111,15 +111,6 @@ end
         worst = max(worst, maximum(w .- u), maximum(l .- w))
     end
     @test worst <= 1e-15
-    # The bounds of the right half hold when the two halves cannot both hold.
-    sf = PO.split_factor_weight_constraints
-    wb4 = WeightBounds(; lb = zeros(4), ub = [0.1, 0.1, 0.1, 0.1])
-    a = sf(0.5, wb4, fill(0.5, 4), [1, 2], [3, 4])
-    @test 0.5 * (1 - a) <= 0.2 + 1e-15
-    @test 0.5 * a > 0.2
-    # A part of zero weight returns the factor unchanged.
-    @test sf(0.4, WeightBounds(; lb = fill(0.01, 4), ub = ones(4)), zeros(4), [1, 2],
-             [3, 4]) == 0.4
     # End to end: a zero cap on the first two leaves gives their part zero weight, and
     # its own split meets a zero common weight.
     ubz = ones(N)

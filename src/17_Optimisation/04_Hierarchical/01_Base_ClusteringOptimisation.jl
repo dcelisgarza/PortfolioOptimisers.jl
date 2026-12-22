@@ -973,7 +973,7 @@ The first case is the limit of the second when the two risks go to zero together
 
 # Returns
 
-  - `alpha::Number`: The split factor, in the type of the ratio of the two risks. [`split_factor_weight_constraints`](@ref) clamps it to the weight bounds.
+  - `alpha::Number`: The split factor, in the type of the ratio of the two risks. [`split_factor_weight_constraints`](@ref) splits the weight of the part at it, under the weight bounds.
 
 # Related
 

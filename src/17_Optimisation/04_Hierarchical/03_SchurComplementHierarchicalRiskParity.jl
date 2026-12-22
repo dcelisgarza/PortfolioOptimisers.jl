@@ -527,7 +527,7 @@ The weights are the inverse variances of the augmented block for both measures. 
 
 An asset of zero variance has a zero row in ``\\mathbf{\\Sigma}``, so ``\\mathbf{\\Sigma}_{22}`` can be singular and a ratio can have no value. At each split they take their limit when that variance goes to zero and the covariances of the asset stay at zero. The asset then adds no information to the other half. Its row stays out of the inverse of ``\\mathbf{\\Sigma}_{22}``, see [`positive_variance_solve`](@ref). The assets of zero variance share ``\\tilde{\\boldsymbol{w}}`` equally, see [`normalise_inverse_risks!`](@ref), and two halves of zero risk split at ``\\alpha = 1/2``, see [`risk_split_factor`](@ref).
 
-A part of two or three leaves has a half ``C_1`` of one leaf, and the recursion augments neither of its halves. The resolved weight bounds clamp ``\\alpha``, as in [`HierarchicalRiskParity`](@ref). ``C_1`` and ``C_2`` receive ``\\alpha`` and ``1 - \\alpha`` of the weight of the part in every case, so the weights sum to one.
+A part of two or three leaves has a half ``C_1`` of one leaf, and the recursion augments neither of its halves. ``C_1`` and ``C_2`` receive ``\\alpha`` and ``1 - \\alpha`` of the weight of the part. The resolved weight bounds clamp these two weights, as in [`HierarchicalRiskParity`](@ref). The two sum to the weight of the part in every case, so the weights sum to one.
 
 # Algorithm
 
@@ -1058,14 +1058,14 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
  6. When `params.flag` is `true`, repair `A_aug` and `C_aug` with `params.pdm` through [`repair_augmented_blocks!`](@ref). When `params.flag` is `false` and either block fails [`positive_variance_isposdef`](@ref), return `nothing` as the weights.
  7. Write `A_aug` and `C_aug` back into `sigma`. A later split then reads the augmented and repaired blocks.
  8. Compute the risks `lrisk` and `rrisk` of the two blocks with [`naive_portfolio_risk`](@ref), and the split factor `alpha` from them with [`risk_split_factor`](@ref).
- 9. Clamp `alpha` to `wb` with [`split_factor_weight_constraints`](@ref). Multiply the weights of `lc` by `alpha`, and the weights of `rc` by `1 - alpha`.
+ 9. Split the weight of the part at `alpha`, and clamp the weights of the two halves to `wb`, with [`split_factor_weight_constraints`](@ref). Write the first into the weights of `lc`, and the second into the weights of `rc`.
 10. Go back to step 4.
 
 # Arguments
 
   - `pr`: Prior result. Its covariance matrix is the default of the measure, and its `X` gives the number of assets and the number type of the weights.
   - `items`: The leaf orders to split. The recursion starts from one entry, the whole leaf order of the dendrogram.
-  - `wb`: Resolved weight bounds, which clamp each split factor.
+  - `wb`: Resolved weight bounds, which clamp the weights of the two halves at each split.
   - `params`: The bundle. The method reads `r`, `gamma`, `pdm` and `flag`.
   - `gamma`: A value that overrides `params.gamma`, or `nothing` to use the field. The monotonic search passes each value it tries in this argument.
 
@@ -1135,10 +1135,9 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
             rrisk = naive_portfolio_risk(r, C_aug)
             # Allocate weight to clusters.
             alpha = risk_split_factor(lrisk, rrisk)
-            alpha = split_factor_weight_constraints(alpha, wb, w, lc, rc)
-            # Weight constraints.
-            w[lc] .*= alpha
-            w[rc] .*= one(alpha) - alpha
+            wl, wr = split_factor_weight_constraints(alpha, wb, w, lc, rc)
+            w[lc] .= wl
+            w[rc] .= wr
         end
     end
     # The resolved measure is threaded out beside `gamma`. It is computed here and was
