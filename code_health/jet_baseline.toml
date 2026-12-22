@@ -330,8 +330,8 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/16_RiskMeasures/03_MomentRiskMeasures.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/04_Kurtosis.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { raw = 0, reviewed = 0 }
-"src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { raw = 1, reviewed = 1 }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { raw = 4, reviewed = 4 }
+"src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { raw = 0, reviewed = 0 }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { raw = 0, reviewed = 0 }
