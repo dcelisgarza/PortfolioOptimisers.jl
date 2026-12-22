@@ -42,7 +42,7 @@ the parameters that a penalised fit spends.
    `AbstractRegressionTarget` that its estimators read: `StatsAPI.fit`, `StatsAPI.coef`,
    `StatsAPI.predict`, `factory` with observation weights, `factory` with an `InterceptColumn`,
    `regression_target_weights`, and `residual_count` of its fit. Its fields are `theta`,
-   `strength`, `alg` (item 12), `gtol` (item 13), `sdiv` (item 10) and `ve`, plus the observation
+   `strength`, `alg` (item 12), `gap_tol` (item 13), `sdiv` (item 10) and `ve`, plus the observation
    weights and the intercept column that `factory` sets.
 2. **The family has two branches.** `AbstractUnpenalisedRegressionTarget` holds `LinearModel` and
    `GeneralisedLinearModel`. `AbstractPenalisedRegressionTarget` holds `ElasticNet`. Both are
@@ -126,17 +126,29 @@ the parameters that a penalised fit spends.
     that the search selected, not the active set of the last fit. The row of `M` holds the zero,
     and the docstring of `StepwiseRegression` states it.
 12. **The algorithm is a nested part** (#2931). `alg` is bound to `AbstractElasticNetAlgorithm`, and
-    `CoordinateDescent(; iters, tol)` is the default and the library member. The two settings of
+    `CoordinateDescent(; max_iters, tol)` is the default and the library member. The two settings of
     the sweeps are fields of the algorithm, because another algorithm does not have them. A member
     adds one method, `elastic_net_solve`, which gets the design, the start point and the penalty of
     each column, and returns the coefficients. The coefficients of `CoordinateDescent` are the same
-    bits as before the change.
+    bits as before the change, but for two defects of the old kernel. At `theta = 1` a column of
+    zeros gave `NaN`, and its coefficient is zero now. The exact solve also took the solution of a
+    pattern that is singular but for rounding, which gave coefficients from `1e6` to `1e14`. A
+    constant column beside the intercept column makes such a pattern, and so does an active set with
+    more columns than observations. The solve now refuses a solution whose penalty is above
+    `z'P'Vy`, which no exact solution can have, and the sweeps go on.
 13. **The fit measures its duality gap, for every algorithm** (#2931). `ElasticNetFit` records it in
-    `gap`, and the fit warns when it is above `gtol` times the weighted sum of squares of the
-    response around its intercept. `gtol` is a field of the target and not of the algorithm,
+    `gap`, and the fit warns when it is above `gap_tol` times the weighted sum of squares of the
+    response around its intercept. `gap_tol` is a field of the target and not of the algorithm,
     because the gap bounds the error of the objective, and `tol` bounds the step of one algorithm.
     The default is `1e-8`. Over 2240 fits, each fit that reached the optimum had a relative gap
-    under `3e-15`, or `4e-9` in single precision. Each fit that stopped early had one above `1e-7`.
+    under `3e-15`. Each fit that stopped early had one above `1e-7`. The limit adds one rounding unit,
+    `eps(T)` times the weighted sum of squares of the response about zero. It was one unit for each
+    row, and over `Float32` that hid fits with an error of 1 % in the fitted values. Over `Float32`
+    the gap of a fit at its optimum can be above the limit, because its rounding error is larger than
+    one unit. The element type causes that and `Float64` cures it, so the docstring states it and the
+    limit estimates no larger error. A term that also reads the norms of the terms of the fit,
+    `eps(T) * (sqrt(yy) + S)^2`, still warned at the optimum over `Float32`, and gave the same answers
+    over `Float64`.
 14. **`Lasso(; kwargs...)` is `ElasticNet(; theta = 1, kwargs...)`** (#2931). It is a preset and not
     a type, so each reader of an `ElasticNet` serves it. It refuses `theta`.
 15. **`TargetRegression(; tgt, choice)` fits a target to each asset on every factor** (#2930). It
@@ -193,7 +205,7 @@ the parameters that a penalised fit spends.
 
 ## Consequences
 
-- #2931 moves the keywords `iters` and `tol` of `ElasticNet` to `alg = CoordinateDescent(; iters,
+- #2931 moves the keywords `iters` and `tol` of `ElasticNet` to `alg = CoordinateDescent(; max_iters,
   tol)`, with no deprecation.
 - A clean break with no deprecation, as ADR 0044 and ADR 0213 set. `ElasticNetPath(; theta, ratio,
   iters, tol)` becomes `ElasticNet(; theta, strength = MiddleOfPath(; ratio), iters, tol)`, and

@@ -481,7 +481,7 @@ In code the rule subtypes `AbstractPenaltyStrength`: `MiddleOfPath` reads the st
 
 **Duality Gap**
 An upper bound on the distance between the objective of a Penalised Regression Target at the coefficients of a fit and its minimum. It reads the coefficients alone, so it holds for every algorithm. ADR 0223.
-In code the fit records it in `gap`, and warns when it is above the tolerance `gtol` of the target.
+In code the fit records it in `gap`, and warns when it is above the tolerance `gap_tol` of the target.
 *Avoid*: convergence tolerance, which names the rule that stops one algorithm.
 
 **Effective Degrees of Freedom**

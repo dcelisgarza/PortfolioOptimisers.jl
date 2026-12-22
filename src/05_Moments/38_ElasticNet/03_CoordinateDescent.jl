@@ -7,7 +7,7 @@ It serves every `theta` of [`ElasticNet`](@ref), and it is the default of its `a
 
 When the columns are almost collinear, for example the levels of consecutive periods in [`KernelTrendPattern`](@ref), the coordinate sweeps converge slowly. Each sweep therefore ends with an exact solve on the sign pattern that it leaves, see [`elastic_net_polish`](@ref).
 
-The sweeps must still find the sign pattern of the optimum. On the 4 × 5 window of the test fixture of [`KernelTrendPattern`](@ref) they find it after between 2000 and 5000 sweeps. There a cap of 1000 stops more than 0.5 from the optimum in one coefficient. When the sweeps stop at `tol` or at `iters` before that, the result is the last sweep. The fit then warns when the duality gap of that sweep is above the `gtol` of the target.
+The sweeps must still find the sign pattern of the optimum. On the 4 × 5 window of the test fixture of [`KernelTrendPattern`](@ref) they find it after between 2000 and 5000 sweeps. There a cap of 1000 stops more than 0.5 from the optimum in one coefficient. When the sweeps stop at `tol` or at `max_iters` before that, the result is the last sweep. The fit then warns when the duality gap of that sweep is above the `gap_tol` of the target.
 
 # Fields
 
@@ -15,13 +15,13 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    CoordinateDescent(; iters::Integer = 10_000, tol::Real = 1e-10) -> CoordinateDescent
+    CoordinateDescent(; max_iters::Integer = 10_000, tol::Real = 1e-10) -> CoordinateDescent
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `iters >= 1`. A `DomainError` is thrown otherwise.
+  - `max_iters >= 1`. A `DomainError` is thrown otherwise.
   - `tol > 0`. A `DomainError` is thrown otherwise.
 
 # Examples
@@ -29,8 +29,8 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> CoordinateDescent()
 CoordinateDescent
-  iters ┼ Int64: 10000
-    tol ┴ Float64: 1.0e-10
+  max_iters ┼ Int64: 10000
+        tol ┴ Float64: 1.0e-10
 ```
 
 # Related
@@ -48,19 +48,20 @@ CoordinateDescent
     """
     Maximum number of coordinate-descent sweeps. Each sweep ends with the exact solve on its sign pattern.
     """
-    iters
+    max_iters
     """
     Tolerance on the largest change of a coefficient over one sweep. The sweeps stop below it when no exact solve has given the optimum.
     """
     tol
-    function CoordinateDescent(iters::Integer, tol::Real)
-        @argcheck(iters >= 1, DomainError(iters, "iters must be at least 1"))
+    function CoordinateDescent(max_iters::Integer, tol::Real)
+        @argcheck(max_iters >= 1, DomainError(max_iters, "max_iters must be at least 1"))
         @argcheck(tol > zero(tol), DomainError(tol, "tol must be positive"))
-        return new{typeof(iters), typeof(tol)}(iters, tol)
+        return new{typeof(max_iters), typeof(tol)}(max_iters, tol)
     end
 end
-function CoordinateDescent(; iters::Integer = 10_000, tol::Real = 1e-10)::CoordinateDescent
-    return CoordinateDescent(iters, tol)
+function CoordinateDescent(; max_iters::Integer = 10_000,
+                           tol::Real = 1e-10)::CoordinateDescent
+    return CoordinateDescent(max_iters, tol)
 end
 """
     elastic_net_solve(alg::CoordinateDescent, P::MatNum, Q::MatNum, y::VecNum, z::VecNum,
@@ -96,16 +97,18 @@ Where:
 
 At the intercept column the update is the least-squares coefficient of that column on the residual.
 
+A column that is zero on every row of nonzero weight has the denominator zero at ``\\vartheta = 1``. Its coefficient adds only a penalty to the objective, so zero is its best value, and the coefficient keeps the zero of the start point.
+
 # Algorithm
 
  1. Take `den`, the denominator of each coordinate update.
- 2. Sweep the columns in order. For each column `k`, compute `rho`, the product of the column of `Q` with the residual without its own term. Apply the coordinate update, which gives `znew`. Update `r`, and record `delta`, the largest change of a coefficient in the sweep.
+ 2. Sweep the columns in order, and pass over a column whose `den` is zero. For each other column `k`, compute `rho`, the product of the column of `Q` with the residual without its own term. Apply the coordinate update, which gives `znew`. Update `r`, and record `delta`, the largest change of a coefficient in the sweep.
  3. Try the exact solve of [`elastic_net_polish`](@ref) on the sign pattern of `z`. When it gives the optimum, return it.
- 4. Repeat steps 2 and 3 until `delta` is below `alg.tol` or `alg.iters` sweeps have run, and then return `z`.
+ 4. Repeat steps 2 and 3 until `delta` is below `alg.tol` or `alg.max_iters` sweeps have run, and then return `z`.
 
 # Arguments
 
-  - `alg`: The algorithm, which gives `iters` and `tol`.
+  - `alg`: The algorithm, which gives `max_iters` and `tol`.
   - `P`: The standardised design, `observations × columns`.
   - `Q`: The weighted design, ``\\mathbf{V} \\mathbf{P}``.
   - `y`: The response.
@@ -131,9 +134,14 @@ function elastic_net_solve(alg::CoordinateDescent, P::MatNum, Q::MatNum, y::VecN
                            z::VecNum, r::VecNum, nrm2::VecNum, a::VecNum, ridge::VecNum,
                            pen::AbstractVector{Bool})
     den = nrm2 .+ ridge
-    for _ in 1:(alg.iters)
+    for _ in 1:(alg.max_iters)
         delta = zero(eltype(z))
         for k in eachindex(z)
+            # A column of zeros has no coordinate update at `theta = 1`, because its denominator
+            # is zero. Its coefficient changes the penalty alone, so it keeps the zero of the start.
+            if iszero(den[k])
+                continue
+            end
             rho = LinearAlgebra.dot(view(Q, :, k), r) + nrm2[k] * z[k]
             znew = sign(rho) * max(abs(rho) - a[k], zero(a[k])) / den[k]
             if znew != z[k]
@@ -158,6 +166,8 @@ Returns the exact elastic-net optimum on the sign pattern of `z` when that patte
 
 A point that meets the optimality conditions below minimises the objective of [`ElasticNet`](@ref), because the objective is convex. For `theta < 1` the objective is strictly convex in the penalised coefficients, and the point is its only minimiser. At `theta = 1` the objective is the lasso, and it can have more than one minimiser. Then the equations of the active columns are singular when the pattern holds more columns than there are observations. The function returns `nothing` for such a pattern. The intercept column is always active, and its sign is free.
 
+A column that is constant is a multiple of the intercept column, and the equations of the two together are singular too. Rounding can leave a small pivot in place of the zero in each singular pattern, and the solution then has very large coefficients that cancel in the fitted values. The last condition below refuses it.
+
 # Mathematical definition
 
 With ``\\mathcal{A}`` the active columns, the optimum on the sign pattern ``\\boldsymbol{s}`` solves
@@ -174,6 +184,14 @@ and it is the optimum of the objective when
 \\begin{align}
 \\operatorname{sign}(z_k) &= s_k\\,,\\quad k \\in \\mathcal{A} \\cap \\mathcal{K}\\,,\\\\
 \\lvert \\mathbf{P}_k^\\intercal \\mathbf{V} (\\boldsymbol{y} - \\mathbf{P}_{\\mathcal{A}} \\boldsymbol{z}_{\\mathcal{A}}) \\rvert &\\leq \\gamma \\vartheta\\,,\\quad k \\notin \\mathcal{A}\\,.
+\\end{align}
+```
+
+The product of the equations with ``\\boldsymbol{z}_{\\mathcal{A}}`` gives a condition that each exact solution meets, because the squared norm of the fitted values is not negative:
+
+```math
+\\begin{align}
+\\boldsymbol{z}_{\\mathcal{A}}^\\intercal \\mathbf{P}_{\\mathcal{A}}^\\intercal \\mathbf{V} \\boldsymbol{y} &= \\lVert \\mathbf{V}^{1/2} \\mathbf{P}_{\\mathcal{A}} \\boldsymbol{z}_{\\mathcal{A}} \\rVert_{2}^{2} + \\gamma \\sum_{k \\in \\mathcal{A} \\cap \\mathcal{K}} \\left( \\vartheta \\lvert z_k \\rvert + (1 - \\vartheta) z_k^2 \\right) \\geq \\gamma \\sum_{k \\in \\mathcal{A} \\cap \\mathcal{K}} \\left( \\vartheta \\lvert z_k \\rvert + (1 - \\vartheta) z_k^2 \\right)\\,.
 \\end{align}
 ```
 
@@ -196,8 +214,9 @@ Where:
  1. Find `active`, the nonzero coefficients of `z` and the column that `pen` does not penalise, and their indices `A`. When `A` is empty, return `nothing`.
  2. Take `s`, the signs of the coefficients of `A`, zero at the intercept column. Factorise the matrix of the equations of the active columns, which gives `F`. When the matrix is singular, return `nothing`.
  3. Solve the equations with `F`, which gives `zA`. When a penalised coefficient of `zA` does not keep its sign in `s`, return `nothing`.
- 4. Write `zA` into `zp`, zero elsewhere, and compute `corr`, the product of each column of `Q` with the residual.
- 5. When an inactive column has `abs(corr[k]) > a[k]`, return `nothing`. Otherwise return `zp`.
+ 4. Compute `pnl`, the penalty side of the last condition. When the product of `zA` with `qy`, the product of the active columns with the response, is below it, the matrix is singular but for rounding, and the function returns `nothing`.
+ 5. Write `zA` into `zp`, zero elsewhere, and compute `corr`, the product of each column of `Q` with the residual.
+ 6. When an inactive column has `abs(corr[k]) > a[k]`, return `nothing`. Otherwise return `zp`.
 
 # Arguments
 
@@ -234,8 +253,16 @@ function elastic_net_polish(P::MatNum, Q::MatNum, y::VecNum, z::VecNum, a::VecNu
     if !LinearAlgebra.issuccess(F)
         return nothing
     end
-    zA = F \ (QA' * y .- view(a, A) .* s)
+    qy = QA' * y
+    zA = F \ (qy .- view(a, A) .* s)
     if any(j -> pen[A[j]] && zA[j] * s[j] <= zero(zA[j]), eachindex(zA))
+        return nothing
+    end
+    # Rounding can leave a small pivot in a singular matrix, for example that of a constant
+    # column beside the intercept column. The coefficients are then very large and cancel in the
+    # fitted values, but not in the penalty, which exceeds what an exact solution can have.
+    pnl = sum(j -> (a[A[j]] * s[j] + ridge[A[j]] * zA[j]) * zA[j], eachindex(zA))
+    if LinearAlgebra.dot(qy, zA) < pnl
         return nothing
     end
     zp = zero(z)

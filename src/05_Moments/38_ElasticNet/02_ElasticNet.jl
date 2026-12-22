@@ -23,7 +23,7 @@ To add an algorithm, subtype `AbstractElasticNetAlgorithm`, keep its settings in
   - `y`: The response. The method must not change it.
   - `z`: The coefficients of the start point, zero on each penalised column. The method can change them.
   - `r`: The residual of the start point. The method can change it.
-  - `nrm2`: The weighted squared norm of each column.
+  - `nrm2`: The weighted squared norm of each column. It is zero for a column of zeros, and the coefficient of that column is then zero.
   - `a`: The ``L_1`` threshold of each column, ``\\gamma \\vartheta``, or zero at the intercept column.
   - `ridge`: The ridge term of each column, ``\\gamma (1 - \\vartheta)``, or zero at the intercept column.
   - `pen`: Whether each column is penalised. It is `false` at the intercept column alone.
@@ -50,7 +50,9 @@ The target adds no intercept and does not standardise the columns by default, as
 
 The observation weights enter as the frequency weights of [`glm_weights`](@ref), the weights that [`LinearModel`](@ref) passes to `GLM`. Weights that are not `StatsBase.FrequencyWeights` then sum to their Kish effective sample size. Uniform weights give the unweighted fit at the same strength. The scale of the weights moves the fit under [`FixedStrength`](@ref) alone, because [`MiddleOfPath`](@ref) scales with them.
 
-`alg` solves the problem at that strength, and [`CoordinateDescent`](@ref) is the default. The fit then measures the duality gap of the coefficients, which bounds the distance of their objective from its minimum. The fit warns when the gap is above `gtol` times the weighted sum of squares of the response. That sum is about the intercept, or about zero when the design has no intercept column. A bound on the rounding error of the response is added to that limit. [`ElasticNetFit`](@ref) records the gap.
+`alg` solves the problem at that strength, and [`CoordinateDescent`](@ref) is the default. The fit then measures the duality gap of the coefficients, which bounds the distance of their objective from its minimum. The fit warns when the gap is above `gap_tol` times the weighted sum of squares of the response. That sum is about the intercept, or about zero when the design has no intercept column. The limit adds one rounding unit of the element type, at the weighted sum of squares of the response about zero. [`ElasticNetFit`](@ref) records the gap.
+
+The default `gap_tol` suits `Float64`. Over `Float32` it is below the rounding error of the gap, so a fit at its optimum can warn. Pass `Float64` data, or raise `gap_tol` to about `1e-4`.
 
 The penalty depends on the units of each column, so the fit is not invariant to the basis of the design, and [`is_basis_invariant`](@ref) returns `false`. [`StepwiseRegression`](@ref) accepts the target under `:aic`, `:aicc` and `:bic` alone, because these criteria read the effective degrees of freedom that [`ElasticNetFit`](@ref) states.
 
@@ -91,7 +93,7 @@ $(DocStringExtensions.FIELDS)
         theta::Real = 0.99,
         strength::AbstractPenaltyStrength = MiddleOfPath(),
         alg::AbstractElasticNetAlgorithm = CoordinateDescent(),
-        gtol::Real = 1e-8,
+        gap_tol::Real = 1e-8,
         sdiv::Option{<:AbstractStrengthDivergence} = nothing,
         ve::Option{<:StatsBase.CovarianceEstimator} = nothing,
         w::Option{<:ObsWeights} = nothing,
@@ -104,7 +106,7 @@ Keywords correspond to the struct's fields. The constructor passes `w` to `ve` t
 
   - `0 <= theta <= 1`. A `DomainError` is thrown otherwise.
   - `theta > 0` when `strength` is a [`MiddleOfPath`](@ref). A `DomainError` is thrown otherwise, because a ridge alone has no strength above which every coefficient is zero.
-  - `gtol >= 0`. A `DomainError` is thrown otherwise.
+  - `gap_tol >= 0`. A `DomainError` is thrown otherwise.
   - If `w` is a vector, `!isempty(w)`. An `IsEmptyError` is thrown otherwise.
   - If `ic` is not `nothing`, `ic >= 1`. A `DomainError` is thrown otherwise.
 
@@ -117,9 +119,9 @@ ElasticNet
   strength ┼ MiddleOfPath
            │   ratio ┴ Float64: 0.001
        alg ┼ CoordinateDescent
-           │   iters ┼ Int64: 10000
-           │     tol ┴ Float64: 1.0e-10
-      gtol ┼ Float64: 1.0e-8
+           │   max_iters ┼ Int64: 10000
+           │         tol ┴ Float64: 1.0e-10
+   gap_tol ┼ Float64: 1.0e-8
       sdiv ┼ nothing
         ve ┼ nothing
          w ┼ nothing
@@ -175,9 +177,9 @@ true
     """
     alg
     """
-    The relative tolerance on the duality gap of the fit. The fit warns above it.
+    The relative tolerance on the duality gap of the fit. The fit warns above it. The default is for `Float64`, and `Float32` data need a larger value.
     """
-    gtol
+    gap_tol
     """
     The rule that adds the Strength Divergence to the effective degrees of freedom of the fit, or `nothing` to leave it out.
     """
@@ -195,7 +197,7 @@ true
     """
     ic
     function ElasticNet(theta::Real, strength::AbstractPenaltyStrength,
-                        alg::AbstractElasticNetAlgorithm, gtol::Real,
+                        alg::AbstractElasticNetAlgorithm, gap_tol::Real,
                         sdiv::Option{<:AbstractStrengthDivergence},
                         ve::Option{<:StatsBase.CovarianceEstimator},
                         w::Option{<:ObsWeights}, ic::Option{<:Integer})
@@ -204,25 +206,27 @@ true
         @argcheck(!(iszero(theta) && isa(strength, MiddleOfPath)),
                   DomainError(theta,
                               "theta = 0 is a ridge alone, which has no strength above which every coefficient is zero, so MiddleOfPath has no path to read. State theta > 0, or a FixedStrength"))
-        @argcheck(gtol >= zero(gtol), DomainError(gtol, "gtol must not be negative"))
+        @argcheck(gap_tol >= zero(gap_tol),
+                  DomainError(gap_tol, "gap_tol must not be negative"))
         if isa(w, AbstractVector)
             @argcheck(!isempty(w), IsEmptyError)
         end
         if !isnothing(ic)
             @argcheck(ic >= 1, DomainError(ic, "ic must be at least 1"))
         end
-        fs = (theta, strength, alg, gtol, sdiv, ve, w, ic)
+        fs = (theta, strength, alg, gap_tol, sdiv, ve, w, ic)
         return new{map(typeof, fs)...}(fs...)
     end
 end
 function ElasticNet(; theta::Real = 0.99,
                     strength::AbstractPenaltyStrength = MiddleOfPath(),
                     alg::AbstractElasticNetAlgorithm = CoordinateDescent(),
-                    gtol::Real = 1e-8, sdiv::Option{<:AbstractStrengthDivergence} = nothing,
+                    gap_tol::Real = 1e-8,
+                    sdiv::Option{<:AbstractStrengthDivergence} = nothing,
                     ve::Option{<:StatsBase.CovarianceEstimator} = nothing,
                     w::Option{<:ObsWeights} = nothing,
                     ic::Option{<:Integer} = nothing)::ElasticNet
-    return ElasticNet(theta, strength, alg, gtol, sdiv, factory(ve, w), w, ic)
+    return ElasticNet(theta, strength, alg, gap_tol, sdiv, factory(ve, w), w, ic)
 end
 """
     Lasso(; kwargs...) -> ElasticNet
@@ -253,9 +257,9 @@ ElasticNet
   strength ┼ FixedStrength
            │   gamma ┴ Float64: 0.5
        alg ┼ CoordinateDescent
-           │   iters ┼ Int64: 10000
-           │     tol ┴ Float64: 1.0e-10
-      gtol ┼ Float64: 1.0e-8
+           │   max_iters ┼ Int64: 10000
+           │         tol ┴ Float64: 1.0e-10
+   gap_tol ┼ Float64: 1.0e-8
       sdiv ┼ nothing
         ve ┼ nothing
          w ┼ nothing
@@ -688,7 +692,7 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
  1. Build the standardised design `P`, the weighted design `Q`, the scale `s` and the weights `v` with [`elastic_net_design`](@ref).
  2. Mark the penalised columns in `pen`: every column but `tgt.ic`. Compute `nrm2`, the weighted squared norm of each column.
  3. Start from the coefficients `z` at zero and the residual `r` equal to `y`. With an intercept column, fit that column alone first, and take its residual as `r`.
- 4. Compute `lim`, the largest duality gap that raises no warning. It is `tgt.gtol` times the weighted sum of squares of `r`, plus a rounding error. That error is one unit for each row, at the weighted sum of squares of `y`.
+ 4. Compute `lim`, the largest duality gap that raises no warning. It is `tgt.gap_tol` times the weighted sum of squares of `r`, plus the rounding unit of the element type times the weighted sum of squares of `y`.
  5. Compute `g`, the product of each penalised column of `Q` with `r`, and the strength `lam` with [`penalty_strength`](@ref). Compute the ridge term `ridge` of each column, zero at the intercept column.
  6. When every entry of `g` is zero, the start point is the optimum. Otherwise compute the threshold `a` of each column, zero at the intercept column, and solve the problem from the start point with [`elastic_net_solve`](@ref).
  7. Compute the residual `res` of the fit, its counts with [`elastic_net_counts`](@ref), and its duality gap `gap` with [`elastic_net_gap!`](@ref).
@@ -730,7 +734,7 @@ function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
         z[tgt.ic] = LinearAlgebra.dot(view(Q, :, tgt.ic), y) / nrm2[tgt.ic]
         r .-= z[tgt.ic] .* view(P, :, tgt.ic)
     end
-    lim = tgt.gtol * LinearAlgebra.dot(r, V, r) + length(y) * eps(eltype(z)) * yy
+    lim = tgt.gap_tol * LinearAlgebra.dot(r, V, r) + eps(eltype(z)) * yy
     g = [LinearAlgebra.dot(view(Q, :, k), r) for k in findall(pen)]
     lam = penalty_strength(tgt.strength, g, tgt.theta)
     ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
@@ -751,7 +755,9 @@ end
 """
     warn_elastic_net_gap(alg::AbstractElasticNetAlgorithm, gap::Number, lim::Number) -> Nothing
 
-Warns when the duality gap of a fit of an elastic net is above its limit.
+Warns when the duality gap of a fit of an elastic net is not at or below its limit.
+
+A gap of `NaN` comes from coefficients that are not finite, and it warns too.
 
 [`StatsAPI.fit(::ElasticNet, ::MatNum, ::VecNum)`](@ref) calls it after each fit. [`log_limit`](@ref) caps the warnings.
 
@@ -773,8 +779,9 @@ Warns when the duality gap of a fit of an elastic net is above its limit.
 """
 function warn_elastic_net_gap(alg::AbstractElasticNetAlgorithm, gap::Number,
                               lim::Number)::Nothing
-    if gap > lim
-        @warn("The fit of an ElasticNet did not reach the optimum. Its duality gap is $gap, and the tolerance of the target allows $lim. The coefficients are the ones that $(nameof(typeof(alg))) returned. Give the algorithm more iterations, or raise gtol when this gap is small enough.",
+    # The negation also catches a gap of `NaN`, which compares below no limit.
+    if !(gap <= lim)
+        @warn("The fit of an ElasticNet did not reach the optimum. Its duality gap is $gap, and the tolerance of the target allows $lim. The coefficients are the ones that $(nameof(typeof(alg))) returned. Give the algorithm more iterations, or raise gap_tol when this gap is small enough.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return nothing
