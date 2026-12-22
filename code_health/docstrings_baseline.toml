@@ -178,11 +178,11 @@ commit = "b0bd54d7d67"
 "src/05_Moments/39_WeightedAvailableCase.jl" = { long_sentence = 9, long_paragraph = 1, so_opener = 2, words = 2437 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { long_sentence = 1, so_opener = 1, summary_long = 1, words = 607 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { long_sentence = 2, long_paragraph = 1, so_opener = 1, words = 1474 }
-"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { long_sentence = 10, so_opener = 1, summary_link = 2, summary_long = 4, words = 3000 }
-"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { long_sentence = 7, so_opener = 2, rationale = 1, summary_link = 2, words = 5762 }
+"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { long_sentence = 10, so_opener = 1, summary_link = 2, summary_long = 4, words = 3701 }
+"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { long_sentence = 7, so_opener = 2, rationale = 1, summary_link = 2, words = 6152 }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { long_sentence = 3, so_opener = 1, endash = 2, words = 595 }
-"src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { long_sentence = 2, summary_link = 1, words = 1144 }
-"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { long_sentence = 7, modal = 1, so_opener = 1, summary_long = 1, words = 4143 }
+"src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { long_sentence = 2, summary_link = 1, words = 1429 }
+"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { long_sentence = 7, modal = 1, so_opener = 1, summary_long = 1, words = 4784 }
 "src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { long_sentence = 7, long_paragraph = 1, so_opener = 1, words = 2435 }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { long_sentence = 13, long_paragraph = 1, modal = 1, so_opener = 4, summary_link = 3, summary_long = 3, words = 3038 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { long_sentence = 8, rationale = 1, summary_link = 1, words = 4575 }
