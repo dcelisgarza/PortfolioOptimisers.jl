@@ -6,10 +6,10 @@ project_hash = "bd75c57347e9dff59f83bd4aa51d7ce63fe25b4f"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
-git-tree-sha1 = "019c53d956dbcded3fd425d05f923dd126e41778"
+git-tree-sha1 = "638d5d2fa3d2daaf8c4fce91b728f488b8321ba0"
 registries = "General"
 uuid = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
-version = "1.25.0"
+version = "1.25.1"
 
     [deps.ADTypes.extensions]
     ADTypesChainRulesCoreExt = "ChainRulesCore"
@@ -213,10 +213,10 @@ version = "0.1.1"
 
 [[deps.Bzip2_jll]]
 deps = ["Artifacts", "LazyJLLWrappers", "Libdl"]
-git-tree-sha1 = "4d0b66ab0ba8ed6fccfd82631775b22fc1f6823a"
+git-tree-sha1 = "55ec717e96f2198bdc7b46a82cee80437526ae84"
 registries = "General"
 uuid = "6e34b625-4abd-537c-b88f-471c36dfa7a0"
-version = "1.0.10"
+version = "1.0.11"
 
 [[deps.CRC32c]]
 uuid = "8bf52ea8-c179-5cab-976a-9e18b702a9bc"
@@ -242,10 +242,10 @@ weakdeps = ["SparseArrays"]
 
 [[deps.Clustering]]
 deps = ["Distances", "LinearAlgebra", "NearestNeighbors", "Printf", "Random", "SparseArrays", "Statistics", "StatsBase"]
-git-tree-sha1 = "3e22db924e2945282e70c33b75d4dde8bfa44c94"
+git-tree-sha1 = "fbe15b2ef6c50fe5ddedbf69a1fc811c88da2124"
 registries = "General"
 uuid = "aaaa29a8-35af-508c-8bc3-b662a17a0fe5"
-version = "0.15.8"
+version = "0.15.9"
 
 [[deps.CodeComplexity]]
 deps = ["JuliaSyntax"]
@@ -361,10 +361,10 @@ weakdeps = ["InverseFunctions"]
 
 [[deps.ConcreteStructs]]
 deps = ["PrecompileTools"]
-git-tree-sha1 = "a72c3b5ce6d2a477f55b5c9b8756e91e695c67f6"
+git-tree-sha1 = "5bc429f92ce3cdd0c9b2ec6196857ebe85f668b5"
 registries = "General"
 uuid = "2569d6c7-a4a2-43d3-a901-331e8e4be471"
-version = "0.2.8"
+version = "0.2.9"
 
 [[deps.ConstructionBase]]
 git-tree-sha1 = "b1bc10667320dd5367aff450a992c951ea38fbbc"
@@ -648,11 +648,11 @@ weakdeps = ["PDMats", "SparseArrays", "StaticArrays", "Statistics"]
     FillArraysStatisticsExt = "Statistics"
 
 [[deps.FiniteDiff]]
-deps = ["ArrayInterface", "LinearAlgebra", "Setfield"]
-git-tree-sha1 = "5031f23e040bf17082e5b52422d77b5e844eefb1"
+deps = ["ArrayInterface", "LinearAlgebra"]
+git-tree-sha1 = "c3368ed29b180f7fa6afc6f3aac8f60d249ac1e4"
 registries = "General"
 uuid = "6a86dc24-6348-571c-b903-95158fe2bd41"
-version = "2.33.0"
+version = "2.33.1"
 
     [deps.FiniteDiff.extensions]
     FiniteDiffBandedMatricesExt = "BandedMatrices"
@@ -787,10 +787,10 @@ version = "10.8.0+0"
 
 [[deps.Glib_jll]]
 deps = ["Artifacts", "GettextRuntime_jll", "JLLWrappers", "Libdl", "Libffi_jll", "Libiconv_jll", "Libmount_jll", "PCRE2_jll", "Zlib_jll"]
-git-tree-sha1 = "1638fea231fe18a947dcbf007ce4975ffd2ef3aa"
+git-tree-sha1 = "7c974f765a6f6d013e22769fc39492625b4dc10d"
 registries = "General"
 uuid = "7746bdde-850d-59dc-9ae8-88ece973131d"
-version = "2.90.2+0"
+version = "2.90.3+0"
 
 [[deps.GraphRecipes]]
 deps = ["AbstractTrees", "GeometryTypes", "Graphs", "InteractiveUtils", "Interpolations", "LinearAlgebra", "NaNMath", "NetworkLayout", "PlotUtils", "RecipesBase", "SparseArrays", "Statistics"]
@@ -943,10 +943,10 @@ version = "1.8.0"
 
 [[deps.JSON]]
 deps = ["Dates", "Logging", "Parsers", "PrecompileTools", "StructUtils", "UUIDs", "Unicode"]
-git-tree-sha1 = "06d90f699285d055e34f0b014636a75a17ff2252"
+git-tree-sha1 = "4cd7f6d1d468bbc41941a25015962e4d6a7f0442"
 registries = "General"
 uuid = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
-version = "1.13.4"
+version = "1.14.0"
 
     [deps.JSON.extensions]
     JSONArrowExt = ["ArrowTypes"]
@@ -957,11 +957,11 @@ version = "1.13.4"
     Serialization = "9e88b42a-f829-5b0c-bbe9-9e923198166b"
 
 [[deps.JpegTurbo_jll]]
-deps = ["Artifacts", "JLLWrappers", "Libdl"]
-git-tree-sha1 = "e06b451acfb1c6fa5ea753b5042207226271f455"
+deps = ["Artifacts", "LazyJLLWrappers", "Libdl"]
+git-tree-sha1 = "0853ba3eb77ef3747a5d38f9e910ef8e6011bd88"
 registries = "General"
 uuid = "aacddb02-875f-59d6-b918-886e6ef4fbf8"
-version = "3.2.1+0"
+version = "3.2.2"
 
 [[deps.JuMP]]
 deps = ["LinearAlgebra", "MacroTools", "MathOptInterface", "MutableArithmetics", "OrderedCollections", "PrecompileTools", "Printf", "SparseArrays"]
@@ -1106,10 +1106,10 @@ version = "1.7.2+0"
 
 [[deps.Libiconv_jll]]
 deps = ["Artifacts", "LazyJLLWrappers", "Libdl"]
-git-tree-sha1 = "7b395350a0ba7cf31fd533af9f59ebc8eb144e08"
+git-tree-sha1 = "a31ee5d986bf94461853b5b06edffa2b3c1ac9a3"
 registries = "General"
 uuid = "94ce4f54-9a6c-5748-9c1c-f9c7231a4531"
-version = "1.18.1"
+version = "1.18.2"
 
 [[deps.Libmount_jll]]
 deps = ["Artifacts", "JLLWrappers", "Libdl"]
@@ -1241,10 +1241,10 @@ version = "2026.12.3"
 
 [[deps.MuladdMacro]]
 deps = ["PrecompileTools"]
-git-tree-sha1 = "283bf85d4a767481dd924dff0eee1735e95f449e"
+git-tree-sha1 = "81e6a9b435b0559b8ef7b817181c2a2abe1bb24a"
 registries = "General"
 uuid = "46d2c3a1-f734-5fdb-9937-b9b9aeba4221"
-version = "0.2.7"
+version = "0.2.8"
 
 [[deps.MultivariateStats]]
 deps = ["Arpack", "Distributions", "LinearAlgebra", "SparseArrays", "Statistics", "StatsAPI", "StatsBase"]
@@ -1298,10 +1298,10 @@ weakdeps = ["JuMP"]
 
 [[deps.NearestNeighbors]]
 deps = ["AbstractTrees", "Distances", "StaticArrays"]
-git-tree-sha1 = "576eb4656529c12e77a46b17c23103dfba9fa570"
+git-tree-sha1 = "9275214d1031c9f13822fae0ea60e2904f0c94fa"
 registries = "General"
 uuid = "b8a86587-4115-5ab1-83bc-aa920d37bbce"
-version = "0.4.29"
+version = "1.1.0"
 
 [[deps.NetworkLayout]]
 deps = ["GeometryBasics", "LinearAlgebra", "Random", "Requires", "StaticArrays"]
@@ -1479,7 +1479,7 @@ version = "1.4.3"
 deps = ["Accessors", "ArgCheck", "AverageShiftedHistograms", "Base64", "Clustering", "Combinatorics", "ConcreteStructs", "DataFrames", "DataStructures", "Dates", "Distances", "Distributions", "DocStringExtensions", "FLoops", "GLM", "Graphs", "InteractiveUtils", "JuMP", "LinearAlgebra", "LogExpFunctions", "MultivariateStats", "NearestCorrelationMatrix", "Optim", "Preferences", "Random", "Roots", "SimpleWeightedGraphs", "SparseArrays", "SpecialFunctions", "Statistics", "StatsAPI", "StatsBase", "StringDistances", "TimeSeries"]
 path = ".."
 uuid = "e0036ec9-05e5-505d-a6a9-07af41c94861"
-version = "0.59.1"
+version = "0.67.0"
 weakdeps = ["GraphRecipes", "StatsPlots"]
 
     [deps.PortfolioOptimisers.extensions]
@@ -1678,10 +1678,10 @@ version = "0.5.2+0"
 
 [[deps.Roots]]
 deps = ["Accessors", "CommonSolve", "Printf"]
-git-tree-sha1 = "527efb2e4173311676bf3b2d603ba88d9f0f19c0"
+git-tree-sha1 = "81bca0c354cad72c2f6ddf6c57ef7f968ee2e80f"
 registries = "General"
 uuid = "f2b01f46-fcfa-551c-844a-d8ac1e96c665"
-version = "3.0.16"
+version = "3.0.18"
 
     [deps.Roots.extensions]
     RootsChainRulesCoreExt = "ChainRulesCore"
@@ -2181,10 +2181,10 @@ version = "0.9.13+0"
 
 [[deps.Xorg_libpciaccess_jll]]
 deps = ["Artifacts", "JLLWrappers", "Libdl", "Zlib_jll"]
-git-tree-sha1 = "58972370b81423fc546c56a60ed1a009450177c3"
+git-tree-sha1 = "7d187cdd221c689cdac5021493600f0d4646a2bf"
 registries = "General"
 uuid = "a65dc6b1-eb27-53a1-bb3e-dea574b5389e"
-version = "0.19.0+0"
+version = "0.19.1+0"
 
 [[deps.Xorg_libxcb_jll]]
 deps = ["Artifacts", "JLLWrappers", "Libdl", "Xorg_libXau_jll", "Xorg_libXdmcp_jll"]

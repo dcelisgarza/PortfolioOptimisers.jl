@@ -81,3 +81,9 @@ release that arrived through a floating version selector. The same class of surp
 through the action. The maintainer accepted this cost. Read a sudden red workflow against the
 last commit that changed code, and check the toolchain before you look for a defect in the
 source.
+
+## Amendment (2026-12-22)
+
+**`Copier.yml` is removed.** Its secret `COPIER_PAT` does not exist, so each weekly run was red, and
+the project went far from the template that the workflow applied. The rule of this ADR does not
+change: each `julia-actions/setup-julia` step that stays uses `@latest`.
