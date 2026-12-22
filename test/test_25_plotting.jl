@@ -1,3 +1,18 @@
+using PortfolioOptimisers, StatsBase, Test
+# Two dynamic rules of the observation weights: one gives a type with no bias correction, and
+# the other a type that has one.
+struct PlainPlotWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct AnalyticPlotWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::PlainPlotWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return StatsBase.eweights(length(X), 0.05)
+end
+function PortfolioOptimisers.get_observation_weights(::AnalyticPlotWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return StatsBase.aweights(collect(StatsBase.eweights(length(X), 0.05)))
+end
 @testset "Plotting" begin
     using Test, PortfolioOptimisers, StatsPlots, GraphRecipes, Clarabel, CSV, TimeSeries,
           TOML, LinearAlgebra, Random, Statistics, StatsBase
@@ -255,6 +270,18 @@
         # A series with no finite return, such as a path whose every fold failed, draws the
         # axes alone.
         @test isempty(plot_histogram([NaN, Inf, -Inf]).series_list)
+        # The Gini mean difference needs a pair, so one finite return is refused by its count.
+        for one_return in ([NaN, 0.01], [0.01])
+            err = try
+                plot_histogram(one_return)
+            catch e
+                e
+            end
+            @test err isa DomainError
+            @test err.val == 1
+            @test occursin("1 finite return.", err.msg)
+        end
+        @test !isempty(plot_histogram([NaN, 0.01, 0.02]).series_list)
     end
 
     @testset "plot_histogram draws the tail Gini at the level of the caller" begin
@@ -318,6 +345,13 @@
         # raises, as every other moment of the library does (ADR 0087).
         @test_throws ArgumentError plot_histogram(ret; rw = eweights(T, 0.05))
         @test_throws ArgumentError std(SimpleVariance(; w = eweights(T, 0.05)), ret)
+        # A dynamic rule obeys the same rule, so its method gives a type with a correction.
+        @test_throws ArgumentError plot_histogram(ret; rw = PlainPlotWeights())
+        p = plot_histogram(ret; rw = AnalyticPlotWeights())
+        @test same(p, plot_histogram(ret; rw = aweights(collect(eweights(T, 0.05)))))
+        # The keyword takes observation weights alone, so a plain vector is refused by name.
+        @test_throws TypeError plot_histogram(ret; rw = collect(wv))
+        @test_throws TypeError plot_drawdowns(ret; ts = 1:T, rw = collect(wv))
         # The bins are weighted. Two bins of width 0.5 hold the weights 3 and 7 of 10.
         p = plot_histogram([0.0, 0.1, 0.2, 0.9]; rw = aweights([1.0, 1.0, 1.0, 7.0]),
                            bins = 2)

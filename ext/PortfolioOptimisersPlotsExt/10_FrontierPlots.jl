@@ -12,7 +12,8 @@ function PortfolioOptimisers.plot_portfolio_dashboard(res::OptimisationResult, r
                                                       marginal::Bool = false,
                                                       percentage::Bool = true,
                                                       alpha::Number = 0.05,
-                                                      kappa::Number = 0.3, rw = nothing,
+                                                      kappa::Number = 0.3,
+                                                      rw::Option{<:ObsWeights} = nothing,
                                                       sca::Option{<:Scalariser} = nothing,
                                                       strict::Bool = false, kwargs...)
     _, w, rd, fees, nx = result_investable_view(res, rd, nothing, nx)

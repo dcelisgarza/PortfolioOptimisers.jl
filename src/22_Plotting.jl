@@ -559,7 +559,7 @@ function plot_clusters end
         compound::Bool = false,
         alpha::Number = 0.05,
         kappa::Number = 0.3,
-        rw = nothing,
+        rw::Option{<:ObsWeights} = nothing,
         strict::Bool = false,
         kwargs...
     ) -> Plot
@@ -694,7 +694,7 @@ function plot_measures end
         fees::Option{<:Fees} = nothing;
         alpha::Number = 0.05,
         kappa::Number = 0.3,
-        rw = nothing,
+        rw::Option{<:ObsWeights} = nothing,
         points::Integer = 0,
         reference::Bool = true,
         strict::Bool = false,
@@ -758,6 +758,8 @@ Where:
   - `0 < kappa < 1`, else a `DomainError` is raised.
   - `points >= 0`, else a `DomainError` is raised.
   - `rw` needs a weight type that has a bias correction. A plain `StatsBase.Weights`, which `StatsBase.eweights` also gives, has none, and `StatsBase` throws an `ArgumentError`.
+  - A [`DynamicAbstractWeights`](@ref) in `rw` obeys the same rule. Its method of [`get_observation_weights`](@ref) must return `StatsBase.aweights`, or another type with a bias correction.
+  - The series has two or more finite returns, or none of positive weight. Otherwise a `DomainError` that gives their number is raised, because the Gini mean difference reads pairs of returns.
 
 # Returns
 
@@ -1708,7 +1710,7 @@ function plot_cokurtosis end
         percentage::Bool = true,
         alpha::Number = 0.05,
         kappa::Number = 0.3,
-        rw = nothing,
+        rw::Option{<:ObsWeights} = nothing,
         sca::Option{<:Scalariser} = nothing,
         strict::Bool = false,
         kwargs...

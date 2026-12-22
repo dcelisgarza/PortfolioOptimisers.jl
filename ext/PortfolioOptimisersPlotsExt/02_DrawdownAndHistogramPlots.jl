@@ -10,7 +10,8 @@ function PortfolioOptimisers.plot_drawdowns(w::ArrNum, rd::ReturnsResult,
 end
 function PortfolioOptimisers.plot_drawdowns(res::OptimisationResult, rd::ReturnsResult;
                                             compound::Bool = false, alpha::Number = 0.05,
-                                            kappa::Number = 0.3, rw = nothing, kwargs...)
+                                            kappa::Number = 0.3,
+                                            rw::Option{<:ObsWeights} = nothing, kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
     return PortfolioOptimisers.plot_drawdowns(w, rd, fees; compound = compound,
                                               alpha = alpha, kappa = kappa, rw = rw,
@@ -18,7 +19,7 @@ function PortfolioOptimisers.plot_drawdowns(res::OptimisationResult, rd::Returns
 end
 function PortfolioOptimisers.plot_drawdowns(pred::PredictionResult; compound::Bool = false,
                                             alpha::Number = 0.05, kappa::Number = 0.3,
-                                            rw = nothing, kwargs...)
+                                            rw::Option{<:ObsWeights} = nothing, kwargs...)
     rd = pred.rd
     ret = isa(rd.X, VecVecNum) ? first(rd.X) : rd.X
     ts = isnothing(rd.ts) ? (1:length(ret)) : rd.ts
@@ -35,15 +36,17 @@ function PortfolioOptimisers.plot_histogram(w::ArrNum, rd::ReturnsResult,
 end
 function PortfolioOptimisers.plot_histogram(res::OptimisationResult, rd::ReturnsResult;
                                             alpha::Number = 0.05, kappa::Number = 0.3,
-                                            rw = nothing, points::Integer = 0,
-                                            reference::Bool = true, kwargs...)
+                                            rw::Option{<:ObsWeights} = nothing,
+                                            points::Integer = 0, reference::Bool = true,
+                                            kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
     return PortfolioOptimisers.plot_histogram(w, rd, fees; alpha = alpha, kappa = kappa,
                                               rw = rw, points = points,
                                               reference = reference, kwargs...)
 end
 function PortfolioOptimisers.plot_histogram(pred::PredictionResult; alpha::Number = 0.05,
-                                            kappa::Number = 0.3, rw = nothing,
+                                            kappa::Number = 0.3,
+                                            rw::Option{<:ObsWeights} = nothing,
                                             points::Integer = 0, reference::Bool = true,
                                             kwargs...)
     rd = pred.rd
@@ -75,7 +78,8 @@ function gapped_series(v::VecNum, obs::AbstractVector{Bool})
 end
 function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
                                             compound::Bool = false, alpha::Number = 0.05,
-                                            kappa::Number = 0.3, rw = nothing, kwargs...)
+                                            kappa::Number = 0.3,
+                                            rw::Option{<:ObsWeights} = nothing, kwargs...)
     if !(zero(alpha) < alpha < one(alpha))
         throw(DomainError(alpha, "alpha must satisfy 0 < alpha < 1"))
     end
@@ -157,7 +161,8 @@ function histogram_moments(ret::VecNum, w::StatsBase.AbstractWeights)
            Normal(mu, std(ret, w; corrected = false, mean = mu))
 end
 function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
-                                            kappa::Number = 0.3, rw = nothing,
+                                            kappa::Number = 0.3,
+                                            rw::Option{<:ObsWeights} = nothing,
                                             points::Integer = 0, reference::Bool = true,
                                             kwargs...)
     if !(zero(alpha) < alpha < one(alpha))
@@ -182,6 +187,10 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
                     kwargs...)
     end
     T = length(ret)
+    if T < 2
+        throw(DomainError(T,
+                          "the series has $T finite return. The Gini mean difference line of the histogram averages over the pairs of distinct returns, so the figure needs 2 finite returns or more."))
+    end
     npts = points == 0 ? ceil(Int, 4 * sqrt(T)) : points
     mu_r, sigma_r, D = histogram_moments(ret, rw)
     mir, mar = extrema(ret)
@@ -238,7 +247,8 @@ end
 
 function PortfolioOptimisers.plot_drawdowns(pred::MultiPeriodPredictionResult;
                                             compound::Bool = false, alpha::Number = 0.05,
-                                            kappa::Number = 0.3, rw = nothing, kwargs...)
+                                            kappa::Number = 0.3,
+                                            rw::Option{<:ObsWeights} = nothing, kwargs...)
     mrd = pred.mrd
     ret = isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
     ts = isnothing(mrd.ts) ? (1:length(ret)) : mrd.ts
@@ -248,8 +258,9 @@ function PortfolioOptimisers.plot_drawdowns(pred::MultiPeriodPredictionResult;
 end
 function PortfolioOptimisers.plot_histogram(pred::MultiPeriodPredictionResult;
                                             alpha::Number = 0.05, kappa::Number = 0.3,
-                                            rw = nothing, points::Integer = 0,
-                                            reference::Bool = true, kwargs...)
+                                            rw::Option{<:ObsWeights} = nothing,
+                                            points::Integer = 0, reference::Bool = true,
+                                            kwargs...)
     mrd = pred.mrd
     ret = isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
     return PortfolioOptimisers.plot_histogram(ret; alpha = alpha, kappa = kappa, rw = rw,
@@ -262,7 +273,8 @@ end
 
 function PortfolioOptimisers.plot_drawdowns(ppred::PopulationPredictionResult;
                                             compound::Bool = false, alpha::Number = 0.05,
-                                            kappa::Number = 0.3, rw = nothing, kwargs...)
+                                            kappa::Number = 0.3,
+                                            rw::Option{<:ObsWeights} = nothing, kwargs...)
     members = ppred.pred
     rets = map(members) do m
         mrd = isa(m, PredictionResult) ? m.rd : m.mrd
@@ -277,8 +289,9 @@ function PortfolioOptimisers.plot_drawdowns(ppred::PopulationPredictionResult;
 end
 function PortfolioOptimisers.plot_histogram(ppred::PopulationPredictionResult;
                                             alpha::Number = 0.05, kappa::Number = 0.3,
-                                            rw = nothing, points::Integer = 0,
-                                            reference::Bool = true, kwargs...)
+                                            rw::Option{<:ObsWeights} = nothing,
+                                            points::Integer = 0, reference::Bool = true,
+                                            kwargs...)
     members = ppred.pred
     rets = map(members) do m
         mrd = isa(m, PredictionResult) ? m.rd : m.mrd
