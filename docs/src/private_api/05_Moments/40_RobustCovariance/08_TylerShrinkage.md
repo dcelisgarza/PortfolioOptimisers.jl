@@ -22,6 +22,7 @@ PortfolioOptimisers.condition_reached
 PortfolioOptimisers.bounded_fit
 PortfolioOptimisers.search_start
 PortfolioOptimisers.joint_fit_intensity
+PortfolioOptimisers.log_climbed_intensity
 PortfolioOptimisers.JOINT_SEARCH_FAILURE
 PortfolioOptimisers.converged_joint_fit
 PortfolioOptimisers.converged_fit
