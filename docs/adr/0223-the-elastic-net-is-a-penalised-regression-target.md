@@ -42,8 +42,8 @@ the parameters that a penalised fit spends.
    `AbstractRegressionTarget` that its estimators read: `StatsAPI.fit`, `StatsAPI.coef`,
    `StatsAPI.predict`, `factory` with observation weights, `factory` with an `InterceptColumn`,
    `regression_target_weights`, and `residual_count` of its fit. Its fields are `theta`,
-   `strength`, `sdiv` (item 10), `ve`, `iters` and `tol`, plus the observation weights and the
-   intercept column that `factory` sets.
+   `strength`, `alg` (item 12), `gtol` (item 13), `sdiv` (item 10) and `ve`, plus the observation
+   weights and the intercept column that `factory` sets.
 2. **The family has two branches.** `AbstractUnpenalisedRegressionTarget` holds `LinearModel` and
    `GeneralisedLinearModel`. `AbstractPenalisedRegressionTarget` holds `ElasticNet`. Both are
    `public`, and a user target subtypes one of them.
@@ -125,8 +125,25 @@ the parameters that a penalised fit spends.
 11. **A factor that the penalty sets to zero stays in `included`.** `included` records the factors
     that the search selected, not the active set of the last fit. The row of `M` holds the zero,
     and the docstring of `StepwiseRegression` states it.
+12. **The algorithm is a nested part** (#2931). `alg` is bound to `AbstractElasticNetAlgorithm`, and
+    `CoordinateDescent(; iters, tol)` is the default and the library member. The two settings of
+    the sweeps are fields of the algorithm, because another algorithm does not have them. A member
+    adds one method, `elastic_net_solve`, which gets the design, the start point and the penalty of
+    each column, and returns the coefficients. The coefficients of `CoordinateDescent` are the same
+    bits as before the change.
+13. **The fit measures its duality gap, for every algorithm** (#2931). `ElasticNetFit` records it in
+    `gap`, and the fit warns when it is above `gtol` times the weighted sum of squares of the
+    response around its intercept. `gtol` is a field of the target and not of the algorithm,
+    because the gap bounds the error of the objective, and `tol` bounds the step of one algorithm.
+    The default is `1e-8`. Over 2240 fits, each fit that reached the optimum had a relative gap
+    under `3e-15`, or `4e-9` in single precision. Each fit that stopped early had one above `1e-7`.
+14. **`Lasso(; kwargs...)` is `ElasticNet(; theta = 1, kwargs...)`** (#2931). It is a preset and not
+    a type, so each reader of an `ElasticNet` serves it. It refuses `theta`.
 
 ## Considered options
+
+- **The tolerance of the duality gap in `CoordinateDescent`.** Rejected. Each algorithm would then
+  carry a copy of one field, and the check would depend on the algorithm that it checks.
 
 - **Keep `ElasticNetPath` nested and concrete.** Rejected. The concrete bound lets no part replace
   it, so the nesting gives no extensibility, and all four checks of ADR 0222 fail.
@@ -171,6 +188,8 @@ the parameters that a penalised fit spends.
 
 ## Consequences
 
+- #2931 moves the keywords `iters` and `tol` of `ElasticNet` to `alg = CoordinateDescent(; iters,
+  tol)`, with no deprecation.
 - A clean break with no deprecation, as ADR 0044 and ADR 0213 set. `ElasticNetPath(; theta, ratio,
   iters, tol)` becomes `ElasticNet(; theta, strength = MiddleOfPath(; ratio), iters, tol)`, and
   `KernelTrendPattern(; path)` becomes `KernelTrendPattern(; tgt)`. A user target that subtyped

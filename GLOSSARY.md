@@ -471,12 +471,17 @@ Builds a factor model that maps factor returns to asset returns. Factor priors u
 
 **Penalised Regression Target**
 A regression target whose fit adds a penalty on the size of its coefficients, such as the elastic net. Its fit has no valid p-values, and it has fewer effective degrees of freedom than coefficients. The column of ones that an estimator adds for the intercept is not penalised. ADR 0223.
-In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the library member. An estimator names its column of ones with `factory(tgt, InterceptColumn(k))` before the fit, and an unpenalised target ignores the call.
+In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the library member. `Lasso` is a preset of `ElasticNet`, with the penalty on the absolute values alone. An algorithm of the target, `CoordinateDescent`, solves the fit. An estimator names its column of ones with `factory(tgt, InterceptColumn(k))` before the fit, and an unpenalised target ignores the call.
 *Avoid*: Objective Penalty and regularisation penalty, which penalise the portfolio weights, not the coefficients of a fit.
 
 **Penalty Strength**
 The weight of the penalty of a Penalised Regression Target. A rule chooses it: the middle of the regularisation path, or a value that the user gives. ADR 0223.
 In code the rule subtypes `AbstractPenaltyStrength`: `MiddleOfPath` reads the strength off the data, and `FixedStrength` takes it from the user.
+
+**Duality Gap**
+An upper bound on the distance between the objective of a Penalised Regression Target at the coefficients of a fit and its minimum. It reads the coefficients alone, so it holds for every algorithm. ADR 0223.
+In code the fit records it in `gap`, and warns when it is above the tolerance `gtol` of the target.
+*Avoid*: convergence tolerance, which names the rule that stops one algorithm.
 
 **Effective Degrees of Freedom**
 The number of parameters that a fit spends, measured as the sensitivity of its fitted values to the observations. A Penalised Regression Target spends fewer than its coefficients. Its residuals keep fewer degrees of freedom than the observations less that number, because a penalised fit is not a projection. ADR 0223.

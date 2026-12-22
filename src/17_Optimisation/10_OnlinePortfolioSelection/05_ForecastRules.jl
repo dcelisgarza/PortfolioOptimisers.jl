@@ -1182,10 +1182,12 @@ KernelTrendTracking
        │       │          │      theta ┼ Float64: 0.99
        │       │          │   strength ┼ MiddleOfPath
        │       │          │            │   ratio ┴ Float64: 0.001
+       │       │          │        alg ┼ CoordinateDescent
+       │       │          │            │   iters ┼ Int64: 10000
+       │       │          │            │     tol ┴ Float64: 1.0e-10
+       │       │          │       gtol ┼ Float64: 1.0e-8
        │       │          │       sdiv ┼ nothing
        │       │          │         ve ┼ nothing
-       │       │          │      iters ┼ Int64: 10000
-       │       │          │        tol ┼ Float64: 1.0e-10
        │       │          │          w ┼ nothing
        │       │          │         ic ┴ nothing
    eta ┼ Int64: 1000
@@ -1253,7 +1255,9 @@ end
 
 Builds the kernel-based trend pattern tracking, KTPT.
 
-It is the rule of [lai2018ktpt](@citet). It is a [`KernelTrendTracking`](@ref) whose forecast is the [`KernelTrendPattern`](@ref) over `window` levels. `nu` mixes its initial state. An [`ElasticNet`](@ref) at `theta` gives its intermediate state, at the [`MiddleOfPath`](@ref) with the floor `ratio`, with at most `iters` sweeps stopped at `tol`. The defaults `window = 5`, `nu = 0.5`, `theta = 0.99`, `q = 6` and `eta = 1000` are the values of [lai2018ktpt](@cite). A [`KernelTrendPattern`](@ref) with another regression target goes into [`KernelTrendTracking`](@ref) directly.
+It is the rule of [lai2018ktpt](@citet). It is a [`KernelTrendTracking`](@ref) whose forecast is the [`KernelTrendPattern`](@ref) over `window` levels. `nu` mixes its initial state. An [`ElasticNet`](@ref) at `theta` gives its intermediate state, at the [`MiddleOfPath`](@ref) with the floor `ratio`. [`CoordinateDescent`](@ref) solves it, with at most `iters` sweeps stopped at `tol`.
+
+The defaults `window = 5`, `nu = 0.5`, `theta = 0.99`, `q = 6` and `eta = 1000` are the values of [lai2018ktpt](@cite). A [`KernelTrendPattern`](@ref) with another regression target goes into [`KernelTrendTracking`](@ref) directly.
 
 [lai2018ktpt](@citet) report that the wealth is robust to `eta` from 800 to 1300 and stable for `q` near 6. The statistic folds with a memory, so the head holds only the current row for this rule.
 
@@ -1270,10 +1274,12 @@ KernelTrendTracking
        │       │          │      theta ┼ Float64: 0.99
        │       │          │   strength ┼ MiddleOfPath
        │       │          │            │   ratio ┴ Float64: 0.001
+       │       │          │        alg ┼ CoordinateDescent
+       │       │          │            │   iters ┼ Int64: 10000
+       │       │          │            │     tol ┴ Float64: 1.0e-10
+       │       │          │       gtol ┼ Float64: 1.0e-8
        │       │          │       sdiv ┼ nothing
        │       │          │         ve ┼ nothing
-       │       │          │      iters ┼ Int64: 10000
-       │       │          │        tol ┼ Float64: 1.0e-10
        │       │          │          w ┼ nothing
        │       │          │         ic ┴ nothing
    eta ┼ Int64: 1000
@@ -1301,7 +1307,8 @@ function KernelTrendPatternTracking(; window::Integer = 5, nu::Real = 0.5,
     alg = KernelTrendPattern(; window = window, nu = nu,
                              tgt = ElasticNet(; theta = theta,
                                               strength = MiddleOfPath(; ratio = ratio),
-                                              iters = iters, tol = tol))
+                                              alg = CoordinateDescent(; iters = iters,
+                                                                      tol = tol)))
     return KernelTrendTracking(; me = PriceLevelExpectedReturns(; alg = alg), eta = eta,
                                q = q, proj = proj)
 end
