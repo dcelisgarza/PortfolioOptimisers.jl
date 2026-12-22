@@ -293,8 +293,8 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { long_sentence = 5, so_opener = 5, summary_long = 3, unknown_section = 4, words = 1923 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { long_sentence = 11, so_opener = 2, private_word = 1, summary_long = 3, unknown_section = 4, words = 2941 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 2, summary_long = 3, unknown_section = 4, words = 2114 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { long_sentence = 24, long_paragraph = 2, so_opener = 5, rationale = 1, private_word = 3, summary_link = 8, summary_long = 1, unknown_section = 1, words = 5418 }
-"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { long_sentence = 11, so_opener = 4, private_word = 1, summary_link = 2, summary_long = 1, unknown_section = 1, words = 2365 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { long_sentence = 24, long_paragraph = 2, so_opener = 5, rationale = 1, private_word = 3, summary_link = 8, summary_long = 1, unknown_section = 1, words = 5715 }
+"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { long_sentence = 10, so_opener = 4, summary_link = 2, summary_long = 1, unknown_section = 1, words = 2331 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { long_sentence = 1, unknown_section = 2, words = 666 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { long_sentence = 2, unknown_section = 2, words = 649 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { long_sentence = 2, summary_long = 1, unknown_section = 2, words = 409 }
@@ -384,7 +384,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { long_sentence = 2, semicolon = 1, unknown_section = 1, words = 322 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { so_opener = 1, unknown_section = 3, words = 938 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { unknown_section = 1, words = 275 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { long_sentence = 9, modal = 1, semicolon = 5, emdash = 2, summary_long = 1, unknown_section = 8, words = 2282 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { long_sentence = 9, modal = 1, semicolon = 5, emdash = 2, summary_long = 1, unknown_section = 8, words = 3241 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { long_sentence = 2, so_opener = 3, unknown_section = 6, words = 1564 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/13_NoRiskConstraints.jl" = { emdash = 1, words = 85 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/15_TurnoverRiskMeasureConstraints.jl" = { long_sentence = 1, unknown_section = 1, words = 232 }
@@ -436,8 +436,8 @@ commit = "b0bd54d7d67"
 "src/21_Pipeline/06_OnlinePipeline.jl" = { long_sentence = 25, long_paragraph = 1, modal = 6, so_opener = 3, private_word = 24, summary_long = 1, words = 5206 }
 "src/21_Pipeline/07_AssetScorers.jl" = { long_sentence = 15, so_opener = 3, summary_link = 2, summary_long = 4, words = 4917 }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { long_sentence = 4, words = 1142 }
-"src/22_Plotting.jl" = { long_sentence = 122, long_paragraph = 8, modal = 3, semicolon = 7, so_opener = 9, rationale = 1, endash = 2, words = 23520 }
-"src/23_Aliases.jl" = { long_sentence = 3, words = 960 }
+"src/22_Plotting.jl" = { long_sentence = 122, long_paragraph = 8, modal = 3, semicolon = 7, so_opener = 9, rationale = 1, endash = 2, words = 23530 }
+"src/23_Aliases.jl" = { long_sentence = 3, words = 1020 }
 "src/24_Report/01_PredictionWeights.jl" = { long_sentence = 3, long_paragraph = 1, words = 515 }
 "src/24_Report/02_ReportModel.jl" = { long_sentence = 3, words = 861 }
 "src/24_Report/03_ReportWriters.jl" = { long_sentence = 5, summary_link = 1, words = 1426 }

@@ -352,11 +352,13 @@ end
             s2 = sum(v .* (fin .- mu_w) .^ 2) / sum(v)
             nl = line(p, "Normal")
             @test nl[:y] ≈ exp.(-(nl[:x] .- mu_w) .^ 2 ./ (2 * s2)) ./ sqrt(2 * pi * s2)
-            # The labels of the two measures with no observation weights say so.
-            @test at(p, "Mean - unweighted GMD") ≈ mu_w - OrderedWeightsArray()(fin)
-            @test count(s -> occursin("unweighted", s[:label]), p.series_list) == 2
+            # The two ordered weights arrays read the weights, as every other line does (#2875).
+            @test at(p, "Mean - GMD") ≈ mu_w - OrderedWeightsArray(; w = v)(fin)
+            @test !(at(p, "Mean - GMD") ≈ mu_w - OrderedWeightsArray()(fin))
+            @test at(p, "Tail Gini") ≈
+                  -OrderedWeightsArray(; owa = OrderedWeightsArrayTailGini(), w = v)(fin)
+            @test !any(s -> occursin("unweighted", s[:label]), p.series_list)
         end
-        @test !any(s -> occursin("unweighted", s[:label]), plot_histogram(ret).series_list)
         # A plain `Weights`, which `eweights` also gives, has no bias correction, so the figure
         # raises, as every other moment of the library does (ADR 0087).
         @test_throws ArgumentError plot_histogram(ret; rw = eweights(T, 0.05))

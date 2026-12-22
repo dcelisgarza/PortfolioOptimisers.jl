@@ -197,11 +197,11 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
     mir, mar = extrema(ret)
     x_range = range(mir, mar; length = npts)
     mad = LowOrderMoment(; w = rw, alg = MeanAbsoluteDeviation())(ret)
-    gmd = OrderedWeightsArray()(ret)
+    gmd = OrderedWeightsArray(; w = rw)(ret)
 
     losses = [ValueatRisk(; w = rw, alpha = alpha)(ret),
               ConditionalValueatRisk(; w = rw, alpha = alpha)(ret),
-              OrderedWeightsArray(; owa = tg)(ret),
+              OrderedWeightsArray(; owa = tg, w = rw)(ret),
               EntropicValueatRisk(; w = rw, alpha = alpha)(ret),
               RelativisticValueatRisk(; w = rw, alpha = alpha, kappa = kappa)(ret)]
     tail_rets = PortfolioOptimisers.zero_safe_neg.(losses)
@@ -209,16 +209,13 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
                   tail_rets[3]]
 
     conf = round((1 - alpha) * 100; digits = 2)
-    # An ordered weights array holds no observation weights, so the labels of its two lines say
-    # so beside the weighted lines.
-    owa = isnothing(rw) ? "" : "unweighted "
     base_labels = ["Mean: $(round(100*base_risks[1]; digits=2))%",
                    "Mean - Std ($(round(100*sigma_r; digits=2))%): $(round(100*base_risks[2]; digits=2))%",
                    "Mean - MAD ($(round(100*mad; digits=2))%): $(round(100*base_risks[3]; digits=2))%",
-                   "Mean - $(owa)GMD ($(round(100*gmd; digits=2))%): $(round(100*base_risks[4]; digits=2))%",
+                   "Mean - GMD ($(round(100*gmd; digits=2))%): $(round(100*base_risks[4]; digits=2))%",
                    "$(conf)% VaR: $(round(100*base_risks[5]; digits=2))%",
                    "$(conf)% CVaR: $(round(100*base_risks[6]; digits=2))%",
-                   "$(conf)% $(owa)Tail Gini: $(round(100*base_risks[7]; digits=2))%"]
+                   "$(conf)% Tail Gini: $(round(100*base_risks[7]; digits=2))%"]
 
     risks = copy(base_risks)
     risk_labels = copy(base_labels)

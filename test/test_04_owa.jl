@@ -218,7 +218,7 @@
             @test OrderedWeightsArrayRange(; owa_lo = owa_tg)(x) ≈
                   OrderedWeightsArrayRange(; owa_lo = owa_tg, owa_hi = reverse ∘ owa_tg)(x)
             # A positional rebuild from the stored fields reverses nothing a second time.
-            rb = OrderedWeightsArrayRange(r.settings, r.owa_lo, r.owa_hi, r.alg)
+            rb = OrderedWeightsArrayRange(r.settings, r.owa_lo, r.owa_hi, r.w, r.alg)
             @test rb.owa_hi === r.owa_hi
 
             # The constructor must not reverse the caller's vector in place, and building a

@@ -147,3 +147,33 @@ its range form refused.
   distribution, or the mean loss, at level one, with no search.
 - The distributionally robust programmes have a finite optimum at level one, and they keep their
   own form.
+
+## Amendment (2026-12-22) — from [#2875](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2875)
+
+`OrderedWeightsArray` and `OrderedWeightsArrayRange` had no field for observation weights. A prior
+with weights thus changed every tail measure but these two, and `OWA_CVaR` and
+`ConditionalValueatRisk` gave two different portfolios. Both types now have the field `w`, and the
+prior fills it, as on the other measures.
+
+An OWA states one weight for each place in the sorted sample, and observation weights need a weight
+for each amount of probability. A distortion `G` gives it: the sorted return `k` takes
+`G(P_k) - G(P_(k-1))`, where `P_k` is the cumulative weight.
+
+- **Each builder of the library takes the distortion of its own measure.** The CVaR builder thus
+  gives the value of `ConditionalValueatRisk`, and the Gini mean difference averages over the pairs
+  with the products of their weights. Its factor is the correction of the type of the weights, so
+  frequency weights give the sample that repeats each observation.
+- **A vector and a plain function take the piecewise linear distortion** through their cumulative
+  sums, because they state no other one. The interpolant for every builder was rejected: it is one
+  rule, but it moves the CVaR away from `ConditionalValueatRisk` when `alpha * T` is not an integer.
+- **`LinearMoment` with `k > 2` takes the interpolant too.** Its order two is half the Gini mean
+  difference and takes that distortion.
+- **Equal weights take the path of no weights**, so the numbers, the model and the choice of the
+  formulation do not change. The one exception is the Gini mean difference under frequency weights
+  above one, which is that of the repeated sample.
+
+The exact formulation is the dual of a transport problem for a step density, the pair rows for the
+quadratic density of the Gini mean difference, and one scalar bound for each jump. The approximate
+formulation gives each observation a box of its own, in place of one box for the sample, which is
+tighter. At equal weights it is the box of the sample. `SortingNetworkOrderedWeightsArray` refuses
+weights that differ (ADR 0216).

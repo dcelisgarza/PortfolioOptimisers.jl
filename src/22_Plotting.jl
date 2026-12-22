@@ -715,7 +715,7 @@ The histogram is normalised to a density. Vertical lines mark, in this order: th
 
 The figure reads only the finite returns, as [`plot_exposure_distribution`](@ref) does. A return that is `NaN` or infinite is absent: the bins, the mean, the moments, every vertical line and the fitted Normal law read the finite returns, and ``T`` counts them. The observation weight of an absent return goes with it. A walk-forward fold that failed to solve has `NaN` weights, so its returns are absent, and the figure of a [`portfolio_report`](@ref) still draws. A series with no finite return of positive weight draws the axes alone, with no bin and no line. A path whose every fold failed is such a series.
 
-The bins, the fitted Normal law and the lines read the observation weights `rw`, with three exceptions. The Gini mean difference and the tail Gini are measures of an [`OrderedWeightsArray`](@ref), which holds no observation weights. The labels of these two lines state that they are unweighted. The third exception is the worst return, which is an extreme of the sample.
+The bins, the fitted Normal law and the lines read the observation weights `rw`, with one exception. The worst return is an extreme of the sample. The Gini mean difference needs two returns of positive weight, and a figure with fewer raises a `DomainError`.
 
 A gap in the returns does not make the figure `NaN`. A prediction arity is finite at a gap, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`. So a gap drops no row.
 
@@ -747,7 +747,7 @@ Where:
   - `alpha_i`: Inner level of the tail Gini line, which integrates the conditional value at risk from `alpha_i` to `alpha`.
   - `a_sim`: Number of levels in the grid of the tail Gini line.
   - `kappa`: Deformation parameter of the relativistic line.
-  - `rw`: Observation weights of the figure, or `nothing`. The Gini mean difference, the tail Gini and the worst return read no weights.
+  - `rw`: Observation weights of the figure, or `nothing`. The worst return reads no weights.
   - `points`: Number of points of the density grid, or `0` for the default.
   - `reference`: Draw the fitted Normal density when `true`.
   - $(arg_dict[:strict_held_gap])

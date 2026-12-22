@@ -30,7 +30,7 @@ To implement a new weight builder, subtype `AbstractOrderedWeightsArrayFunction`
 
 ## Callable interface
 
-  - `(r::MyOWAFunction)(T::Integer) -> VecNum`: Computes the OWA weight vector for `T` observations. A nondecreasing vector gives a convex risk measure, and [`SortingNetworkOrderedWeightsArray`](@ref) refuses any other vector.
+  - `(r::MyOWAFunction)(T::Integer) -> VecNum`: Computes the OWA weight vector for `T` observations. A nondecreasing vector gives a convex risk measure, and [`SortingNetworkOrderedWeightsArray`](@ref) refuses any other vector. Under observation weights that differ, the piecewise linear function through the cumulative sums of the vector extends it to the weights.
 
 ### Arguments
 
@@ -1495,6 +1495,31 @@ function owa_tg(T::Integer; alpha_i::Number = 1e-4, alpha::Number = 0.05,
                           "`alpha_i` is $alpha_i and `alpha` is $alpha. The tail Gini integrates the CVaR from the inner level `alpha_i` to the outer level `alpha`, so `0 < alpha_i < alpha <= 1` must hold."))
     @argcheck(2 <= a_sim,
               DomainError(a_sim, "`a_sim` is $a_sim, and the grid needs `a_sim >= 2`."))
+    return owa_wcvar(T, tail_gini_levels(alpha_i, alpha, a_sim)...)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Compute the levels and the weights of the conditional values at risk whose sum is the tail Gini.
+
+# Arguments
+
+  - `alpha_i`: Inner level, where the grid starts.
+  - `alpha`: Outer level, where the grid ends.
+  - `a_sim`: Number of levels of the grid.
+
+# Returns
+
+  - `alphas::VecNum`: Levels, in ascending order.
+  - `w::VecNum`: Quadrature weight of each level. They sum to one.
+
+# Related
+
+  - [`owa_tg`](@ref)
+  - [`owa_wcvar`](@ref)
+  - [`owa_distortion`](@ref)
+"""
+function tail_gini_levels(alpha_i::Number, alpha::Number, a_sim::Integer)
     alphas = range(alpha_i, alpha; length = a_sim)
     n = length(alphas)
     w = Vector{eltype(alphas)}(undef, n)
@@ -1503,7 +1528,7 @@ function owa_tg(T::Integer; alpha_i::Number = 1e-4, alpha::Number = 0.05,
         w[i] = (alphas[i + 1] - alphas[i - 1]) * alphas[i] / alphas[n]^2
     end
     w[n] = (alphas[n] - alphas[n - 1]) / alphas[n]
-    return owa_wcvar(T, alphas, w)
+    return alphas, w
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -2147,6 +2172,8 @@ The programme is the dual of the assignment problem that pairs each weight with 
 
 The programme pairs the largest weight with the largest sorted return, so it attains ``\\mathrm{sort}(\\boldsymbol{\\omega})^{\\intercal} \\mathrm{sort}(\\hat{\\boldsymbol{r}})``. This is the OWA risk when, and only when, the weight vector is nondecreasing, which is also the condition for the risk measure to be convex. Every weight builder in this package returns such a vector. The programme sorts a weight vector that is out of order, so the model and the functor then disagree.
 
+Observation weights that differ keep the formulation exact. The programme is then the dual of a transport problem. Pair rows state the Gini mean difference, and a scalar bound states the worst or the best return. [`set_exact_owa!`](@ref) states it.
+
 # Related
 
   - [`OrderedWeightsArrayFormulation`](@ref)
@@ -2170,6 +2197,8 @@ Encodes an upper bound on the OWA risk with one power cone block for each p-norm
 It relaxes the dual representation of the OWA risk, and does not sort. It replaces the `T × T` block of [`ExactOrderedWeightsArray`](@ref) by one p-norm row for each entry of `p`. It keeps only the properties of the weight vector that a reordering leaves unchanged: the minimum, the maximum, the sum, and one p-norm for each entry of `p`. Every reordering of the weight vector meets those properties, so the model risk lies at or above the exact OWA risk of the same portfolio. The method of [`set_risk_constraints!`](@ref) for this formulation states the model and its `## Relaxation`.
 
 The bound is exact when at most one entry of the weight vector lies strictly between its minimum and its maximum, as the vectors of [`owa_wr`](@ref) and of [`owa_cvar`](@ref) at every ``\\alpha`` do. The box and the sum then describe the convex hull of the reorderings, so the model omits the p-norm cones and is a linear programme. There the cones are redundant, and they put the optimum at the apex of every cone, where an interior point solver can stall. For other vectors the gap closes as the weight vector approaches a line. [owa3](@citet) studies the linear case. For the Gini mean difference and the tail Gini over samples of 500 to 10,000 observations, [owa3](@cite) reports the same objective value as the exact formulation, to the printed precision. Measured against the functor at `T = 100`, `N = 8` with the default `p`, the Gini mean difference is 0.06 % high, the tail Gini is 1.7e-5 % high, and the tail Gini range is 0.37 % high. A fourth-order L-moment weight vector, which is not linear, is 4.5 % high. This formulation is the fastest of the three. For a weight vector that is far from a line, prefer an exact formulation: [`SortingNetworkOrderedWeightsArray`](@ref) for a long sample, and [`ExactOrderedWeightsArray`](@ref) for a short one.
+
+Under observation weights that differ, each observation has a box of its own, and the norms are those of the distortion. The risk stays at or above the exact one, as [`set_approximate_owa!`](@ref) states.
 
 # Fields
 
@@ -2253,11 +2282,16 @@ Measures risk as a weighted sum of the sorted portfolio returns, the ordered wei
 
 `owa` holds the OWA weights, as a vector, a function of the sample size or a weight builder. The weight builders of this library give the Gini mean difference, the conditional value at risk, the tail Gini, the worst realisation and the L-moment convex risk measure. A nondecreasing weight vector gives a convex risk measure. `alg` selects the JuMP encoding, and the functor does not read it.
 
+`w` holds the observation weights. With `w = nothing`, or with weights that are all equal, each sorted return takes its OWA weight. Other weights go through a distortion ``G``, a function on ``[0,\\, 1]``. A return takes the difference of ``G`` between the cumulative observation weight below it and the one that includes it.
+
+Each weight builder of the library has the distortion of the measure that it states. [`OrderedWeightsArrayConditionalValueatRisk`](@ref) thus gives the risk of [`ConditionalValueatRisk`](@ref) under the same `w`. A weight vector and a plain function state no distortion, and they take the piecewise linear function through their cumulative weights. [`owa_distortion`](@ref) lists them all.
+
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\mathrm{OWA}_{\\boldsymbol{\\omega}}(\\boldsymbol{x}) &= \\sum_{t=1}^{T} \\omega_{t} x_{(t)}\\,.
+\\mathrm{OWA}_{\\boldsymbol{\\omega}}(\\boldsymbol{x}) &= \\sum_{t=1}^{T} \\omega_{t} x_{(t)}\\,,\\\\
+\\mathrm{OWA}_{G}(\\boldsymbol{x}) &= \\sum_{t=1}^{T} \\left(G(P_{t}) - G(P_{t-1})\\right) x_{(t)}\\,.
 \\end{align}
 ```
 
@@ -2268,6 +2302,9 @@ Where:
   - $(math_dict[:T])
   - ``\\boldsymbol{\\omega}``: OWA weight vector ``T \\times 1``, the field `owa` or its value at ``T``.
   - $(math_dict[:x_t_asc])
+  - ``\\mathrm{OWA}_{G}(\\boldsymbol{x})``: Ordered weights array risk under observation weights that are not all equal.
+  - ``G``: Distortion of `owa`, from [`owa_distortion`](@ref).
+  - ``P_{t}``: Sum of the normalised observation weights of the ``t`` smallest returns, with ``P_{0} = 0``.
 
 # Fields
 
@@ -2278,6 +2315,7 @@ $(DocStringExtensions.FIELDS)
     OrderedWeightsArray(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         owa::OWA_Func_VecNum = owa_gmd,
+        w::Option{<:ObsWeights} = nothing,
         alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()
     ) -> OrderedWeightsArray
 
@@ -2286,13 +2324,14 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `owa` is a `VecNum`: `!isempty(owa)`. Raises an `IsEmptyError`.
+  - $(val_dict[:oow_rm])
   - If `owa` is a `VecNum` and `alg` is a [`SortingNetworkOrderedWeightsArray`](@ref): `issorted(owa)`. Raises a `DomainError`. A callable `owa` is checked when the model is built.
 
 # Functor
 
     (r::OrderedWeightsArray)(x::VecNum)
 
-Computes the OWA risk of a portfolio returns vector `x`. An `owa` that is a callable is evaluated at `length(x)` first, so the weight vector always matches the sample.
+Computes the OWA risk of a portfolio returns vector `x`. An `owa` that is a callable is evaluated at `length(x)` first, so the weight vector always matches the sample. Observation weights need one entry for each return.
 
 ## Arguments
 
@@ -2308,6 +2347,7 @@ OrderedWeightsArray
            │      ub ┼ nothing
            │     rke ┴ Bool: true
        owa ┼ typeof(owa_gmd): PortfolioOptimisers.owa_gmd
+         w ┼ nothing
        alg ┼ ApproximateOrderedWeightsArray
            │   p ┴ Vector{Float64}: [2.0, 3.0, 4.0, 10.0, 50.0]
 ```
@@ -2325,9 +2365,10 @@ OrderedWeightsArray
 
   - $(ref_dict[:owaog])
   - $(ref_dict[:owa1])
+  - $(ref_dict[:wowa])
   - $(ref_dict[:cajas2025]) Section 7.1.5.
 """
-@concrete struct OrderedWeightsArray <: RiskMeasure
+@propagatable @concrete struct OrderedWeightsArray <: RiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -2337,22 +2378,30 @@ OrderedWeightsArray
     """
     owa
     """
+    $(field_dict[:oow])
+    """
+    @pprop @wprop w
+    """
     $(field_dict[:alg])
     """
     alg
     function OrderedWeightsArray(settings::RiskMeasureSettings, owa::OWA_Func_VecNum,
+                                 w::Option{<:ObsWeights},
                                  alg::OrderedWeightsArrayFormulation)
         if isa(owa, VecNum)
             @argcheck(!isempty(owa), IsEmptyError("owa cannot be empty"))
             assert_owa_formulation_weights(alg, owa)
         end
-        return new{typeof(settings), typeof(owa), typeof(alg)}(settings, owa, alg)
+        assert_nonempty_nonneg_finite_val(w, :w)
+        return new{typeof(settings), typeof(owa), typeof(w), typeof(alg)}(settings, owa, w,
+                                                                          alg)
     end
 end
 function OrderedWeightsArray(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                              owa::OWA_Func_VecNum = owa_gmd,
+                             w::Option{<:ObsWeights} = nothing,
                              alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArray(settings, owa, alg)
+    return OrderedWeightsArray(settings, owa, w, alg)
 end
 # Deferrable slots — see `deferred_slots`. The weight builder carries them, so both the
 # check and the derived recursion in `resolve_deferred_quantities` reach a builder's own
@@ -2401,8 +2450,8 @@ function calibration_slots(r::OrderedWeightsArray)
     return isa(r.owa, OWA_CalOccupant) ? (; owa = r.owa) : (;)
 end
 function (r::OrderedWeightsArray)(x::VecNum)
-    owa = owa_weights(r.owa, length(x), :owa)
-    return LinearAlgebra.dot(owa, sort(x))
+    w = checked_observation_weights(r.w, x)
+    return owa_risk(owa_form(r.owa, w, length(x), :owa), x, w)
 end
 
 export MaximumEntropy, ExponentialConeEntropy, RelativeEntropy, MinimumSquaredDistance,

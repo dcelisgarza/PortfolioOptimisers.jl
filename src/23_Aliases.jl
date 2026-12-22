@@ -455,76 +455,89 @@ const OWA = OrderedWeightsArray
 
 """
     OWA_GMD(; settings::RiskMeasureSettings = RiskMeasureSettings(),
+              w::Option{<:ObsWeights} = nothing,
               alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the Gini Mean Difference (GMD) [`OrderedWeightsArray`](@ref) risk measure with [`owa_gmd`](@ref) weights.
 """
 function OWA_GMD(; settings::RiskMeasureSettings = RiskMeasureSettings(),
+                 w::Option{<:ObsWeights} = nothing,
                  alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArray(; settings = settings, owa = owa_gmd, alg = alg)
+    return OrderedWeightsArray(; settings = settings, owa = owa_gmd, w = w, alg = alg)
 end
 """
     OWA_CVaR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                alpha::Number = 0.05,
+               w::Option{<:ObsWeights} = nothing,
                alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the Conditional Value at Risk (CVaR) [`OrderedWeightsArray`](@ref) risk measure with [`OrderedWeightsArrayConditionalValueatRisk`](@ref) weights at significance level `alpha`.
 """
 function OWA_CVaR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                  alpha::Number = 0.05,
+                  alpha::Number = 0.05, w::Option{<:ObsWeights} = nothing,
                   alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
                                owa = OrderedWeightsArrayConditionalValueatRisk(;
                                                                                alpha = alpha),
-                               alg = alg)
+                               w = w, alg = alg)
 end
 """
     OWA_TG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              alpha_i::Number = 1e-4,
              alpha::Number = 0.05,
              a_sim::Integer = 100,
+             w::Option{<:ObsWeights} = nothing,
              alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the Tail Gini (TG) [`OrderedWeightsArray`](@ref) risk measure with [`OrderedWeightsArrayTailGini`](@ref) weights.
 """
 function OWA_TG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                 alpha_i::Number = 1e-4, alpha::Number = 0.05, a_sim::Integer = 100,
+                w::Option{<:ObsWeights} = nothing,
                 alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
                                owa = OrderedWeightsArrayTailGini(; alpha_i = alpha_i,
                                                                  alpha = alpha,
-                                                                 a_sim = a_sim), alg = alg)
+                                                                 a_sim = a_sim), w = w,
+                               alg = alg)
 end
 """
     OWA_WR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
+             w::Option{<:ObsWeights} = nothing,
              alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the Worst Realisation (WR) [`OrderedWeightsArray`](@ref) risk measure with [`owa_wr`](@ref) weights.
 """
 function OWA_WR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
+                w::Option{<:ObsWeights} = nothing,
                 alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArray(; settings = settings, owa = owa_wr, alg = alg)
+    return OrderedWeightsArray(; settings = settings, owa = owa_wr, w = w, alg = alg)
 end
 """
     OWA_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
+             w::Option{<:ObsWeights} = nothing,
              alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
 
 Alias for the Range (RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [`owa_wr`](@ref) weights in the loss tail and their reversal in the gain tail. Its value is that of [`owa_rg`](@ref).
 """
 function OWA_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
+                w::Option{<:ObsWeights} = nothing,
                 alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArrayRange(; settings = settings, owa_lo = owa_wr, alg = alg)
+    return OrderedWeightsArrayRange(; settings = settings, owa_lo = owa_wr, w = w,
+                                    alg = alg)
 end
 """
     OWA_CVaR_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   alpha::Number = 0.05,
                   beta::Number = alpha,
+                  w::Option{<:ObsWeights} = nothing,
                   alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
 
 Alias for the Conditional Value at Risk Range (CVaR RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [`OrderedWeightsArrayConditionalValueatRisk`](@ref) weights at `alpha` in the loss tail and the reversed weights at `beta` in the gain tail. Its value is that of [`owa_cvarrg`](@ref).
 """
 function OWA_CVaR_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                      alpha::Number = 0.05, beta::Number = alpha,
+                     w::Option{<:ObsWeights} = nothing,
                      alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(; settings = settings,
                                     owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
@@ -532,7 +545,7 @@ function OWA_CVaR_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                     owa_hi = reverse ∘
                                              OrderedWeightsArrayConditionalValueatRisk(;
                                                                                        alpha = beta),
-                                    alg = alg)
+                                    w = w, alg = alg)
 end
 """
     OWA_TG_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -542,6 +555,7 @@ end
                 beta_i::Number = alpha_i,
                 beta::Number = alpha,
                 b_sim::Integer = a_sim,
+                w::Option{<:ObsWeights} = nothing,
                 alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
 
 Alias for the Tail Gini Range (TG RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [`OrderedWeightsArrayTailGini`](@ref) weights at `alpha_i`, `alpha` and `a_sim` in the loss tail and the reversed weights at `beta_i`, `beta` and `b_sim` in the gain tail. Its value is that of [`owa_tgrg`](@ref).
@@ -549,6 +563,7 @@ Alias for the Tail Gini Range (TG RG) [`OrderedWeightsArrayRange`](@ref) risk me
 function OWA_TG_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                    alpha_i::Number = 1e-4, alpha::Number = 0.05, a_sim::Integer = 100,
                    beta_i::Number = alpha_i, beta::Number = alpha, b_sim::Integer = a_sim,
+                   w::Option{<:ObsWeights} = nothing,
                    alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(; settings = settings,
                                     owa_lo = OrderedWeightsArrayTailGini(;
@@ -559,22 +574,24 @@ function OWA_TG_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                              OrderedWeightsArrayTailGini(; alpha_i = beta_i,
                                                                          alpha = beta,
                                                                          a_sim = b_sim),
-                                    alg = alg)
+                                    w = w, alg = alg)
 end
 """
     OWA_LMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
                   k::Integer = 2,
+                  w::Option{<:ObsWeights} = nothing,
                   alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the L-Moment [`OrderedWeightsArray`](@ref) risk measure with [`LinearMoment`](@ref) weights of order `k`.
 """
 function OWA_LMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                      method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
-                     k::Integer = 2,
+                     k::Integer = 2, w::Option{<:ObsWeights} = nothing,
                      alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
-                               owa = LinearMoment(; method = method, k = k), alg = alg)
+                               owa = LinearMoment(; method = method, k = k), w = w,
+                               alg = alg)
 end
 
 # ── Risk measures — Drawdown family ──────────────────────────────────────

@@ -513,6 +513,8 @@ The formulation runs the net portfolio returns through a sorting network, and re
 
 The formulation needs a nondecreasing weight vector, which is also the condition for the risk measure to be convex. On any other vector the relaxation is not exact: the model has no minimum, or its minimum falls below the OWA risk. So the constructor of the risk measure refuses such a vector.
 
+The formulation takes no observation weights that differ. A network output holds the place of a return in the sorted sample, and the weight of the return is not known there. The model then raises an `ArgumentError`, and [`ExactOrderedWeightsArray`](@ref) and [`ApproximateOrderedWeightsArray`](@ref) take such weights.
+
 One interior-point iteration costs one factorisation of the KKT matrix, and the fill of that factorisation sets the time of the solve, not the row count. QDLDL, the default linear solver of Clarabel, factorises the matrix one column at a time. A supernodal factorisation of the same matrix cuts the time of the solve: MKL Pardiso by 83 to 85 % at ``T = 500`` and by 90 % at ``T = 1000``, and Tulip by 76 to 79 % and by 87 %. The iterations and the risk do not change.
 
 Two setups give a supernodal factorisation. The times below are for the minimum risk of the Gini mean difference weights, `owa_gmd`, on eight assets, with the default network, one thread and tolerances of `1e-9`.
@@ -644,6 +646,8 @@ When `owa_hi` is `nothing`, the constructor mirrors `owa_lo`: it stores `reverse
 
 Under [`ApproximateOrderedWeightsArray`](@ref) this type approximates each tail on its own, and the relaxation is tighter than one [`OrderedWeightsArray`](@ref) over a fused vector such as [`owa_cvarrg`](@ref). So a range of OWA tails is spelled with this type, and the aliases [`OWA_RG`](@ref), [`OWA_CVaR_RG`](@ref) and [`OWA_TG_RG`](@ref) build it.
 
+`w` holds the observation weights of both tails, on the terms that [`OrderedWeightsArray`](@ref) states. Each tail has its own distortion, and the risk is that of their difference.
+
 !!! warning
 
     An `owa_hi` that you give is stored as given, so you must give it already reversed: `reverse(v)` for a vector `v`, and `reverse ∘ f` for a callable `f`. The constructor does not check the orientation. An unreversed `owa_hi` weighs the same lower tail as `owa_lo`, so `owa_lo - owa_hi` cancels the two tails instead of adding them, and the measure is not a range. [`ApproximateOrderedWeightsArray`](@ref) builds each tail from properties of its weight vector that a reordering leaves unchanged, so its model still optimises the range. The functor and [`expected_risk`](@ref) read `owa_lo - owa_hi`, so the risk that they report then differs from the model.
@@ -675,6 +679,7 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         owa_lo::OWA_Func_VecNum = owa_tg,
         owa_hi::Option{<:OWA_Func_VecNum} = nothing,
+        w::Option{<:ObsWeights} = nothing,
         alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()
     ) -> OrderedWeightsArrayRange
 
@@ -685,6 +690,7 @@ Keywords correspond to the struct's fields. `owa_hi = nothing` stores the revers
   - If `owa_lo` is a `VecNum`: `!isempty(owa_lo)`. Raises an `IsEmptyError`.
   - If `owa_hi` is a `VecNum`: `!isempty(owa_hi)`. Raises an `IsEmptyError`.
   - If both `owa_lo` and `owa_hi` are `VecNum`: `length(owa_lo) == length(owa_hi)`. Raises a `DimensionMismatch`.
+  - $(val_dict[:oow_rm])
   - If both `owa_lo` and `owa_hi` are `VecNum` and `alg` is a [`SortingNetworkOrderedWeightsArray`](@ref): `issorted(owa_lo - owa_hi)`, with `owa_hi` as stored. Raises a `DomainError`. A callable is checked when the model is built.
 
 # Functor
@@ -708,6 +714,7 @@ OrderedWeightsArrayRange
            │     rke ┴ Bool: true
     owa_lo ┼ typeof(owa_tg): PortfolioOptimisers.owa_tg
     owa_hi ┼ ComposedFunction{typeof(reverse), typeof(owa_tg)}: reverse ∘ PortfolioOptimisers.owa_tg
+         w ┼ nothing
        alg ┼ ApproximateOrderedWeightsArray
            │   p ┴ Vector{Float64}: [2.0, 3.0, 4.0, 10.0, 50.0]
 ```
@@ -743,7 +750,7 @@ true
   - $(ref_dict[:owa1])
   - $(ref_dict[:cajas2025]) Section 7.2.3.
 """
-@concrete struct OrderedWeightsArrayRange <: RangeRiskMeasure
+@propagatable @concrete struct OrderedWeightsArrayRange <: RangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -757,12 +764,17 @@ true
     """
     owa_hi
     """
+    $(field_dict[:oow])
+    """
+    @pprop @wprop w
+    """
     $(field_dict[:alg])
     """
     alg
     function OrderedWeightsArrayRange(settings::RiskMeasureSettings,
                                       owa_lo::OWA_Func_VecNum,
                                       owa_hi::Option{<:OWA_Func_VecNum},
+                                      w::Option{<:ObsWeights},
                                       alg::OrderedWeightsArrayFormulation)
         lo_flag = isa(owa_lo, VecNum)
         if lo_flag
@@ -782,17 +794,17 @@ true
                       DimensionMismatch("owa_lo ($(length(owa_lo))) must match owa_hi ($(length(owa_hi)))"))
             assert_owa_formulation_weights(alg, owa_lo - owa_hi)
         end
-        return new{typeof(settings), typeof(owa_lo), typeof(owa_hi), typeof(alg)}(settings,
-                                                                                  owa_lo,
-                                                                                  owa_hi,
-                                                                                  alg)
+        assert_nonempty_nonneg_finite_val(w, :w)
+        return new{typeof(settings), typeof(owa_lo), typeof(owa_hi), typeof(w),
+                   typeof(alg)}(settings, owa_lo, owa_hi, w, alg)
     end
 end
 function OrderedWeightsArrayRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                   owa_lo::OWA_Func_VecNum = owa_tg,
                                   owa_hi::Option{<:OWA_Func_VecNum} = nothing,
+                                  w::Option{<:ObsWeights} = nothing,
                                   alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArrayRange(settings, owa_lo, owa_hi, alg)
+    return OrderedWeightsArrayRange(settings, owa_lo, owa_hi, w, alg)
 end
 # Deferrable slots — see `deferred_slots`. Both builders carry them. The stored `owa_hi` is never
 # `nothing`, so the positional rebuild of `rebuild_with_slots` stores it as given and
@@ -803,27 +815,6 @@ deferred_slots(r::OrderedWeightsArrayRange) = (; owa_lo = r.owa_lo, owa_hi = r.o
 function calibration_slots(r::OrderedWeightsArrayRange)
     return merge(isa(r.owa_lo, OWA_CalOccupant) ? (; owa_lo = r.owa_lo) : (;),
                  isa(r.owa_hi, OWA_CalOccupant) ? (; owa_hi = r.owa_hi) : (;))
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Resolve the weight builders of an [`OrderedWeightsArray`](@ref) or an [`OrderedWeightsArrayRange`](@ref) against prior result `pr`, and return the measure with builders that hold numbers.
-
-The measure carries no propagation tag, so it generates no prior [`factory`](@ref) method of its own and this is the channel the value-level entry points take. The `JuMP` route reaches the same recursion through [`set_risk_constraints!`](@ref), which calls [`resolve_deferred_quantities`](@ref) directly. The range reads its two builders on the same terms as the single measure reads its one.
-
-A builder holding numbers, a weight vector and a plain function are all carried through unchanged, so the common case allocates nothing.
-
-# Related
-
-  - [`OrderedWeightsArray`](@ref)
-  - [`OrderedWeightsArrayRange`](@ref)
-  - [`resolve_deferred_quantities`](@ref)
-  - [`deferred_slots`](@ref)
-  - [`expected_risk`](@ref)
-"""
-function factory(x::Union{OrderedWeightsArray, OrderedWeightsArrayRange},
-                 pr::AbstractPriorResult, args...; kwargs...)
-    return resolve_deferred_quantities(x, pr)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -853,18 +844,19 @@ calibration_slots(x::OWA_RevFunc) = (; inner = x.inner)
 # exact one collapses both tails into a single constraint on `owa_lo - owa_hi`, so it fuses rather
 # than duplicating. The stored `owa_hi` is the reversed gain tail, so each tail is an ordinary
 # `OrderedWeightsArray` over its own weight vector.
-function range_tails(r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any,
+function range_tails(r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any,
                                                  <:ApproximateOrderedWeightsArray})
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(OrderedWeightsArray(; settings = settings, owa = r.owa_lo,
+    return RangeTails(OrderedWeightsArray(; settings = settings, owa = r.owa_lo, w = r.w,
                                           alg = r.alg),
-                      OrderedWeightsArray(; settings = settings, owa = r.owa_hi,
+                      OrderedWeightsArray(; settings = settings, owa = r.owa_hi, w = r.w,
                                           alg = r.alg))
 end
 function (r::OrderedWeightsArrayRange)(x::VecNum)
-    owa_lo = owa_weights(r.owa_lo, length(x), :owa_lo)
-    owa_hi = owa_weights(r.owa_hi, length(x), :owa_hi)
-    return LinearAlgebra.dot(owa_lo - owa_hi, sort(x))
+    w = checked_observation_weights(r.w, x)
+    owa_lo = owa_form(r.owa_lo, w, length(x), :owa_lo)
+    owa_hi = owa_form(r.owa_hi, w, length(x), :owa_hi)
+    return owa_risk(owa_lo - owa_hi, x, w)
 end
 
 # Expected-risk input kind — see `risk_input_kind`.

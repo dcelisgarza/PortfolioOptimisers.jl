@@ -6,12 +6,12 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6d4945c1fa"
+commit = "511eec6793"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { code = 300 }
-"ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 311 }
+"ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 325 }
 "ext/PortfolioOptimisersPlotsExt/03_MeasurePlots.jl" = { code = 254 }
 "ext/PortfolioOptimisersPlotsExt/04_CompositionPlots.jl" = { code = 250 }
 "ext/PortfolioOptimisersPlotsExt/05_ClusteringPlots.jl" = { code = 175 }
@@ -31,14 +31,14 @@ commit = "6d4945c1fa"
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 141 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { code = 171 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 121 }
-"src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 282 }
+"src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 287 }
 "src/01_Base/01_DocstringDictionaries/07_FieldDict.jl" = { code = 3 }
 "src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { code = 94 }
 "src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { code = 221 }
 "src/01_Base/01_DocstringDictionaries/10_MathPriorsAndNetworks.jl" = { code = 58 }
 "src/01_Base/01_DocstringDictionaries/11_MathRiskAndOptimisation.jl" = { code = 230 }
 "src/01_Base/01_DocstringDictionaries/12_MathOnlineSelection.jl" = { code = 91 }
-"src/01_Base/01_DocstringDictionaries/13_References.jl" = { code = 331 }
+"src/01_Base/01_DocstringDictionaries/13_References.jl" = { code = 332 }
 "src/01_Base/02_TypeRoots.jl" = { code = 34 }
 "src/01_Base/03_PrettyShow.jl" = { code = 121 }
 "src/01_Base/04_ScopedConfig.jl" = { code = 213 }
@@ -319,7 +319,7 @@ commit = "6d4945c1fa"
 "src/13_Fees.jl" = { code = 422 }
 "src/14_NetReturnsDrawdowns.jl" = { code = 477 }
 "src/15_Tracking.jl" = { code = 177 }
-"src/16_RiskMeasures/01_Base_RiskMeasures.jl" = { code = 498 }
+"src/16_RiskMeasures/01_Base_RiskMeasures.jl" = { code = 497 }
 "src/16_RiskMeasures/02_Variance.jl" = { code = 311 }
 "src/16_RiskMeasures/03_MomentRiskMeasures.jl" = { code = 282 }
 "src/16_RiskMeasures/04_Kurtosis.jl" = { code = 63 }
@@ -330,8 +330,9 @@ commit = "6d4945c1fa"
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { code = 312 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { code = 234 }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { code = 139 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 437 }
-"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { code = 153 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 452 }
+"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { code = 156 }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 195 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { code = 41 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { code = 41 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { code = 31 }
@@ -347,7 +348,7 @@ commit = "6d4945c1fa"
 "src/16_RiskMeasures/20_EqualRiskMeasure.jl" = { code = 15 }
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { code = 104 }
 "src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { code = 145 }
-"src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { code = 250 }
+"src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { code = 258 }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { code = 474 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { code = 102 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { code = 228 }
@@ -422,7 +423,7 @@ commit = "6d4945c1fa"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { code = 57 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { code = 77 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { code = 61 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { code = 213 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { code = 333 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/08_AverageDrawdownConstraints.jl" = { code = 17 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/09_UlcerIndexConstraints.jl" = { code = 22 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/10_MaximumDrawdownConstraints.jl" = { code = 16 }
@@ -487,7 +488,7 @@ commit = "6d4945c1fa"
 "src/21_Pipeline/11_WeightsToShares.jl" = { code = 239 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { code = 242 }
 "src/22_Plotting.jl" = { code = 193 }
-"src/23_Aliases.jl" = { code = 279 }
+"src/23_Aliases.jl" = { code = 315 }
 "src/24_Report/01_PredictionWeights.jl" = { code = 37 }
 "src/24_Report/02_ReportModel.jl" = { code = 123 }
 "src/24_Report/03_ReportWriters.jl" = { code = 322 }

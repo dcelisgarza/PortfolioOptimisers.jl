@@ -20,6 +20,7 @@ OWA_CalOccupant
 owa_constraint_scale
 owa_objective_scale
 owa_l_moment_crm_sumsq_obj
+tail_gini_levels
 ncrra_weights
 owa_model_setup
 owa_model_solve
