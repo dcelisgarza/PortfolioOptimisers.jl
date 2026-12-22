@@ -1206,7 +1206,7 @@ end
 
 Return the effective number of observations of moment `k` of a prior result.
 
-The index follows `pr.eoc`: `1` is `mu`, `2` is `sigma`, `3` is the coskewness and `4` is the cokurtosis. An entry of `nothing` means `size(pr.X, 1)`, so a result that states no count gives the number of its rows. A consumer that needs the sample size of one moment reads this function, and not `size(pr.X, 1)`.
+The index follows `pr.eoc`: `1` is `mu`, `2` is `sigma`, `3` is the coskewness and `4` is the cokurtosis. An entry of `nothing` means `size(pr.X, 1)`, so a result that states no count gives the number of its rows. The count has the type of [`prior_row_count`](@ref) in both cases. A consumer that needs the sample size of one moment reads this function, and not `size(pr.X, 1)`.
 
 # Arguments
 
@@ -1221,10 +1221,12 @@ The index follows `pr.eoc`: `1` is `mu`, `2` is `sigma`, `3` is the coskewness a
 
   - [`LowOrderPrior`](@ref)
   - [`HighOrderPrior`](@ref)
+  - [`prior_row_count`](@ref)
   - [`effective_observation_count`](@ref)
 """
 function moment_observation_count(pr::AbstractPriorResult, k::Integer)
-    return something(pr.eoc[k], size(pr.X, 1))
+    # A stated entry and the number of rows take one type (#2872).
+    return oftype(prior_row_count(pr), something(pr.eoc[k], size(pr.X, 1)))
 end
 """
     moment_count_entry(T_e::Real, T::Integer) -> Option{<:Real}

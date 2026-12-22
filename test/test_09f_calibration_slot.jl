@@ -4102,6 +4102,39 @@ struct CalibrationNoWeights <: PortfolioOptimisers.DynamicAbstractWeights end
     @test PO.effective_sample_size(PR60_H, WTS) ≈ sum(WTS)^2 / sum(abs2, WTS)
     @test PO.effective_sample_size(PR60_H, WTS) < 60
 
+    # A count has one type, which no source of it changes (#2872). The entries of `eoc` have
+    # the element type of the moments, and the bare row count was an `Int`, so every fit with
+    # no weights inferred a `Union`.
+    X32 = Float32.(randn(StableRNG(2872), 40, 3))
+    sig32 = Matrix{Float32}(0.04I, 3, 3)
+    w32 = aweights(collect(Float32, 1:40))
+    for kw in
+        ((;), (; eoc = (30, nothing)), (; eoc = (nothing, 250)), (; eoc = (30.5, 20.25)),
+         (; w = w32))
+        pr32 = LowOrderPrior(; X = X32, mu = Float32[0.01, 0.02, -0.01], sigma = sig32,
+                             kw...)
+        eoc = get(kw, :eoc, (nothing, nothing))
+        counts = map(c -> something(c, 40), eoc)
+        @test @inferred(PO.effective_sample_size(pr32, nothing)) ===
+              Float32(minimum(counts))
+        @test @inferred(PO.effective_sample_size(pr32, w32)) isa Float32
+        for k in 1:2
+            @test @inferred(PO.moment_observation_count(pr32, k)) === Float32(counts[k])
+        end
+        # The rate of a rule keeps the type of the fit.
+        @test @inferred(RateRadius(; c = 1.0f0)(:r, pr32, nothing, nothing,
+                                                CalibrationContext())) isa Float32
+    end
+    hp32 = HighOrderPrior(;
+                          pr = LowOrderPrior(; X = X32, mu = Float32[0.01, 0.02, -0.01],
+                                             sigma = sig32))
+    for k in 1:4
+        @test @inferred(PO.moment_observation_count(hp32, k)) === 40.0f0
+    end
+    # Moments of a narrow integer type still hold the number of rows.
+    pr8 = LowOrderPrior(; X = ones(300, 2), mu = Int8[1, 2], sigma = Int8[1 0; 0 1])
+    @test @inferred(PO.effective_sample_size(pr8, nothing)) === 300
+
     # -- The four rules read the one definition, so each returns what it returned before.
     q = Distributions.cquantile(Distributions.Chisq(4), 0.05)
     kish = sum(WTS)^2 / sum(abs2, WTS)

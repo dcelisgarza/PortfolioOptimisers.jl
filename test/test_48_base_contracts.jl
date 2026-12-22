@@ -1479,7 +1479,8 @@ struct PlainCokurtosis1893 <: PortfolioOptimisers.CokurtosisEstimator end
         @test pr.eoc == (Tm, Ts)
         @test isnothing(pr.ens)
         @test pe.moment_observation_count(pr, 1) == Tm
-        @test pe.moment_observation_count(prior(EmpiricalPrior(), X), 2) === T
+        # The number of rows takes the type of a stated count (#2872).
+        @test pe.moment_observation_count(prior(EmpiricalPrior(), X), 2) === float(T)
         @test pe.port_opt_view(pr, 1:3).eoc == pr.eoc
         @test_throws DomainError LowOrderPrior(; X = X, mu = pr.mu, sigma = pr.sigma,
                                                eoc = (0.0, nothing))
