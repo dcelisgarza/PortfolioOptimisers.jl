@@ -509,6 +509,8 @@ Combines the sample expected returns and the target under two coefficients from 
 
 The method computes the two coefficients separately, and neither is a convex weight. The result is therefore not a blend of the sample mean and the target. The algorithm is for a universe whose number of assets is a large fraction of its number of observations. It needs more observations than assets.
 
+A sample whose computed means are all equal, as at one asset, has no estimate and raises a `DomainError`. Means that are equal in exact arithmetic but round apart in the type of the data give a very large estimate. Pass the data in a wider type to get the error there.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1066,6 +1068,8 @@ Where:
 
 When the sample mean is near a multiple of the target, the difference of ``uv`` and ``w^2`` loses its digits. At a multiple it can miss the zero. The residual is exactly zero there.
 
+The test of equal means reads the computed means, and it is exact. The means of several assets can be equal in exact arithmetic and round apart in the type of the data. The residual is then that rounding. The estimate is the one of the computed means, and it is very large. A wider type of the data that holds the column sums exactly keeps such means equal, and the method then raises. That type is `Float64` in place of `Float32`, or `BigFloat` in place of `Float64`.
+
 A target of zero has an answer of its own. The [`GrandMean`](@ref) target is zero when the sample means sum to zero. Then ``v = w = 0``, and the closed form is ``0/0``. The term ``\\beta \\boldsymbol{b}`` is zero for every ``\\beta``, so the loss reads ``\\alpha`` alone, and its only minimiser is ``\\alpha = 1 - \\frac{N}{T-N} \\frac{1}{u}``. That is the form above with ``\\boldsymbol{r} = \\hat{\\boldsymbol{\\mu}}``.
 
 No source states this case. The estimate is not continuous there. The coefficient near a target of zero depends on the direction of the target, and not on its size. The test of a target of zero is exact.
@@ -1092,7 +1096,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
 # Validation
 
   - `T > N`. This is the condition that [bodnar2019](@cite) publishes for the estimator. The term ``N/(T-N)`` is undefined at ``T = N`` and negative below it.
-  - `!iszero(q)`. Both coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is `q * v`. The residual `r` is exactly zero when every asset has the same sample mean, as at ``N = 1``, or when the sample mean is zero. The coefficient of the sample mean then has no lower bound, and the estimate grows without a bound near such a sample. Raises a `DomainError`.
+  - `!iszero(q)`. Both coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is `q * v`. The residual `r` is exactly zero when every asset has the same sample mean, as at ``N = 1``, or when the sample mean is zero. The coefficient of the sample mean then has no lower bound, and the estimate grows without a bound near such a sample. The check reads the computed means, so means that only round apart do not raise. Raises a `DomainError`.
 
 # Related
 

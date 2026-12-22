@@ -3843,6 +3843,31 @@ end
             end
         end
 
+        @testset "equal means that round apart raise in a wider type (#2870)" begin
+            # Each column permutes one draw, so the means are equal in exact arithmetic, and
+            # each sum rounds in the type of the data. The last bits depend on the machine,
+            # so the test takes the first seed whose means round apart on this one. The wider
+            # type holds the sums exactly.
+            for (F, W) in ((Float64, BigFloat), (Float32, Float64))
+                X = zeros(F, 40, 3)
+                for seed in 1:200
+                    rng = StableRNG(seed)
+                    v = F.(randn(rng, 40) ./ 100 .+ 0.001)
+                    X = reduce(hcat, [v[randperm(rng, 40)] for _ in 1:3])
+                    allequal(mean(X; dims = 1)) || break
+                end
+                @test !allequal(mean(X; dims = 1))
+                @test allequal(mean(W.(X); dims = 1))
+                for tgt in tgts460
+                    me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt))
+                    @test_throws DomainError mean(me, W.(X))
+                    # The estimate of the computed means is of the order of the reciprocal
+                    # of their rounding.
+                    @test 1000 < maximum(abs, mean(me, X)) < Inf
+                end
+            end
+        end
+
         @testset "a non-finite sample mean gives NaN at every asset (#2870)" begin
             # The covariance is finite here, so the exit reads the mean itself. The targets
             # that read the mean raised the bare `ArgumentError` of `range`, and the

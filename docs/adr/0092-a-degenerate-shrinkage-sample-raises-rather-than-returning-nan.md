@@ -228,6 +228,19 @@ several assets under `MeanSquaredError`, and the digits that the difference lose
 at means that differ by about `1e-6` around `0.05`, the largest relative error of the estimate fell
 from `4e-6` to `3e-11`.
 
+**The test of equal means stays exact.** The means of several assets can be equal in exact
+arithmetic and round apart, because each column sum rounds on its own. The residual is then that
+rounding, and the estimate is of the order of its reciprocal: up to `2e14` over 200 samples of three
+permuted columns of 40 rows, of which 15 raise. That estimate is the exact one for the computed
+means. The maintainer ruled (2026-12-22) that this is a fact of the type of the data. A user who
+needs the raise there passes the data in a wider type. In the wider type, `Float64` for `Float32` and
+`BigFloat` for `Float64`, the means of such columns were equal in 200 of 200 samples at 20, 40 and
+500 rows. A detection of the rounding in the estimator was built and taken out, because every other
+exact test of the library would need the same.
+
+**A non-finite sample mean gives `NaN` at every asset** in the three algorithms, as a non-finite
+covariance does. The targets that read the mean raised a bare `ArgumentError` there.
+
 **Results move at the last bits.** On a sample that is not near a multiple, the largest relative
 difference between the two forms is of the order of `1e-15`, and the new form is the nearer to the
 exact value. The change of the formula is the cause.
