@@ -1328,7 +1328,7 @@ end
 function empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, w::VecNum)
     order = sortperm(x)
     cum_w = cumsum(view(w, order))
-    k = min(searchsortedlast(cum_w, (alpha + s) * cum_w[end]) + 1, length(x))
+    k = min(searchsortedlast(cum_w, (alpha + s) * cum_w[end])::Int + 1, length(x))
     return zero_safe_neg(x[order[k]])
 end
 function (r::DrawdownatRisk)(x::VecNum)
