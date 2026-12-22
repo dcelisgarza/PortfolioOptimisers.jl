@@ -7,7 +7,7 @@ The published forecast comes from one model, and so does each prediction that th
 
 It gives too low a slope on a target whose noise comes from the size of its sample, such as least squares over many scores. The model of a split trains on fewer samples than the published model, so its predictions are noisier. [`MeanPathCalibration`](@ref) is nearer to the right slope there. More folds and fewer test folds for each split make the difference smaller.
 
-The rules differ in the noise of the prediction that they read, and noise in a prediction lowers its slope. The right slope is the one that the published forecast needs out of sample. The table gives the medians over simulated samples, under 6 folds with 2 test folds for each split.
+The rules differ in the noise of the prediction that they read, and noise in a prediction lowers its slope. The right slope is the one that the published forecast needs out of sample. The table gives the medians over simulated samples, under 6 folds with 2 test folds for each split. The variance of the signal is 0.1 of the variance of the noise for least squares, and 0.5 of it for the nearest neighbour.
 
 | Target                                   | Pooled slope | Slope on the mean | Needed slope |
 |:---------------------------------------- | ------------:| -----------------:| ------------:|
@@ -63,7 +63,7 @@ The mean carries less noise than one prediction. The rule therefore suits a stab
 
 It gives too high a slope on a target whose fit changes much with its sample, such as a nearest neighbour. The mean removes noise that the published model has. [`PooledPathCalibration`](@ref) is nearer to the right slope there.
 
-The rules differ in the noise of the prediction that they read, and noise in a prediction lowers its slope. The right slope is the one that the published forecast needs out of sample. The table gives the medians over simulated samples, under 6 folds with 2 test folds for each split.
+The rules differ in the noise of the prediction that they read, and noise in a prediction lowers its slope. The right slope is the one that the published forecast needs out of sample. The table gives the medians over simulated samples, under 6 folds with 2 test folds for each split. The variance of the signal is 0.1 of the variance of the noise for least squares, and 0.5 of it for the nearest neighbour.
 
 | Target                                   | Pooled slope | Slope on the mean | Needed slope |
 |:---------------------------------------- | ------------:| -----------------:| ------------:|
@@ -147,9 +147,9 @@ function calibration_fold_count(cv::CrossValidationEstimator, rd::ReturnsResult)
 end
 """
     target_forecast_predict!(ps::VecVecNum, model, Sv::MatNum, idx::VecInt,
-                          te::VecInt) -> Nothing
+                             te::VecInt) -> Nothing
     target_forecast_predict!(ps::VecVecNum, model, Sv::MatNum, idx::VecInt,
-                          te::VecVecInt) -> Nothing
+                             te::VecVecInt) -> Nothing
 
 Predict the test samples of one split of a [`TargetReturnForecast`](@ref), and write them to the first test path that has no prediction of them.
 

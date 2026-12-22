@@ -130,10 +130,11 @@ square of a mean is at most the mean of the squares. So the slope on the mean is
 absolute value than the pooled slope. A new rule subtypes `AbstractPathCalibration` and adds a
 method of `target_forecast_paths`.
 
-Neither rule is nearer to the published forecast on every target, so both are offered. The table gives medians over
-simulated samples with 6 folds and 2 test folds for each split. *Needed* is the slope of the true
-signal on the forecast of the model fitted on every sample, out of sample. *Noise* is the mean
-squared error against the true signal.
+Neither rule is nearer to the published forecast on every target, so both are offered. The table
+gives medians over simulated samples with 6 folds and 2 test folds for each split. The variance of
+the signal is 0.1 of the variance of the noise for least squares, and 0.5 of it for the nearest
+neighbour. *Needed* is the slope of the true signal on the forecast of the model fitted on every
+sample, out of sample. *Noise* is the mean squared error against the true signal.
 
 | Target | Pooled slope | Slope on the mean | Needed | Noise: pooled, mean, published |
 | --- | --- | --- | --- | --- |

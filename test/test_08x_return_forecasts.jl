@@ -1615,7 +1615,12 @@ end
         # Windows of 24 of the 40 samples overlap, so the count varies between the samples.
         mrc = MultipleRandomised(IndexWalkForward(8, 4); subset_size = 1, n_subsets = 5,
                                  window_size = 24, seed = 7)
-        @testset "$(nameof(typeof(cv)))" for cv in (ccv, mrc)
+        # The purge and the embargo take samples from the training folds alone.
+        pcv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2, purged_size = 1,
+                                           embargo_size = 1)
+        @test all(==(3), length.(sample_predictions(pcv)))
+        @test !isequal(fit_uncalibrated(pcv), fit_uncalibrated(ccv))
+        @testset "$(nameof(typeof(cv))) $i" for (i, cv) in enumerate((ccv, pcv, mrc))
             q = sample_predictions(cv)
             @test maximum(length, q) > 1
             ps = fit_uncalibrated(cv)
