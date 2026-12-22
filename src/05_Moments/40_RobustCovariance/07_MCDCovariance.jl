@@ -994,6 +994,8 @@ The method of a raw fit serves the reweighting step, and returns `a`. The step k
 
     A simulation of 60 samples gives the bias. Each sample has 2000 observations of 4 assets, and 1501 of them are normal on a hyperplane. The mean raw covariance on the hyperplane is 1.000 times the true one at `h / m`, and 1.335 times at `h / n`. When every observation lies on the hyperplanes, the two shares are equal. Far outliers off the hyperplanes shape the last regular subset of the search. The ratio at `h / m` is then 1.094.
 
+    These ratios are for [`DetMCD`](@ref). A start of [`FastMCD`](@ref) can reach an exact fit after few steps from a random draw. The metric of its last regular subset then follows that draw. With 100 observations and 76 or 90 of them on the hyperplane, the ratio at `h / m` is 1.10 or 1.14. It is 1.45 or 1.26 at `h / n`.
+
 # Arguments
 
   - `raw`: The raw fit that the reweighting step reads, or `nothing` for the raw fit itself.

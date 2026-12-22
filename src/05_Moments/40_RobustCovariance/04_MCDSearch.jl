@@ -248,6 +248,8 @@ The exact fit is the minimum covariance determinant: its determinant is zero, th
 
 The consistency factor of the raw covariance reads the rank `p - k` on `k` hyperplanes. It also reads the share of the observations on them that the subset holds, see [`exact_fit_share`](@ref).
 
+The small-sample factor `ssc` reads `p` and `n`, as for a regular fit. It is fitted to regular data, so it is too large for the raw covariance of an exact fit. Take 100 observations of 4 assets, 76 of them normal on a hyperplane. The mean raw covariance on the hyperplane is 1.11 times the true one with `ssc`, and 1.00 times with `ssc = nothing`. After the reweighting, it is 0.98 times with `ssc`, and 0.95 times without. State `ssc = nothing` to read the raw exact fit, with `rw = nothing`.
+
 [`MinimumCovarianceDeterminantReweighting`](@ref) keeps the observations on the hyperplanes. Their covariance is singular too, so the step returns their exact fit. [`BisquareReweighting`](@ref) returns the raw exact fit, because its M-step scales a scatter to the determinant one, and the determinant of an exact fit is zero. From a regular fit, a step whose weighted observations lie on a hyperplane keeps the last iterate, as for [`DropExactFit`](@ref).
 
 !!! warning
