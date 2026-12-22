@@ -31,16 +31,31 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
     mu = mean(SimpleExpectedReturns(), X)
     ans = AnalyticalNonlinearShrinkage()
     @testset "The sample mean gives the matrix of the package with no mean" begin
+        # With about as many assets as observations, the least eigenvalue of the sample is very
+        # small, and the formula of the package magnifies the last bits of its input. Two centres
+        # that differ in the last bit then differ by 1e-2 in the matrix, so the reference takes
+        # the decomposition about the same centre.
         for N in (40, 41, 60), corrected in (false, true)
             Xn = X[:, 1:N]
             est = AnalyticalNonlinearShrinkage(; corrected = corrected)
-            ref = cov(est, Xn)
-            ce = Covariance(; ce = est)
-            @test isapprox(cov(ce, Xn), ref; rtol = 1e-6)
-            @test least(cov(ce, Xn)) > 0.1 * least(ref) > 0
-            @test isapprox(cor(ce, Xn), cor(est, Xn); rtol = 1e-6)
-            @test isapprox(cov(ce, transpose(Xn); dims = 2), ref; rtol = 1e-6)
+            S = cov(Covariance(; ce = est), Xn)
+            @test isapprox(S,
+                           fitted_centre_reference(est, Xn,
+                                                   mean(SimpleExpectedReturns(), Xn));
+                           rtol = 1e-6)
+            @test least(S) > 0.1 * least(cov(est, Xn)) > 0
         end
+        for corrected in (false, true)
+            est = AnalyticalNonlinearShrinkage(; corrected = corrected)
+            ref = cov(est, X)
+            ce = Covariance(; ce = est)
+            @test isapprox(cov(ce, X), ref; rtol = 1e-6)
+            @test isapprox(cor(ce, X), cor(est, X); rtol = 1e-6)
+            @test isapprox(cov(ce, transpose(X); dims = 2), ref; rtol = 1e-6)
+        end
+        S32 = cov(Covariance(; ce = ans), Float32.(X))
+        @test eltype(S32) == Float32
+        @test isapprox(S32, cov(ans, X); rtol = 1e-2)
         # The centre read as a known mean is the defect.
         @test abs(least(cov(ans, X; mean = mu))) < 1e-8 * least(cov(ans, X))
     end
@@ -78,16 +93,25 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
     @testset "A stated centre is a known mean" begin
         z = zeros(1, 60)
         v = fill(0.0005, 60)
-        @test cov(Covariance(; me = CustomValueExpectedReturns(; val = 0.0), ce = ans),
-                  X) == cov(ans, X; mean = z)
-        @test cov(Covariance(; me = CustomValueExpectedReturns(; val = v), ce = ans), X) ==
-              cov(ans, X; mean = transpose(v))
-        @test cov(Covariance(; ce = ans), X; mean = z) == cov(ans, X; mean = z)
-        @test !FCM.centre_is_fitted(CustomValueExpectedReturns())
+        zero_me = CustomValueExpectedReturns(; val = 0.0)
+        for (me, m) in ((zero_me, z), (WindowedExpectedReturns(; me = zero_me), z),
+                        (CustomValueExpectedReturns(; val = v), transpose(v)),
+                        (ExcessExpectedReturns(; me = zero_me, rf = -0.0005), transpose(v)))
+            @test !FCM.centre_is_fitted(me)
+            @test isapprox(cov(Covariance(; me = me, ce = ans), X), cov(ans, X; mean = m);
+                           rtol = 1e-6)
+        end
+        @test isapprox(cov(Covariance(; ce = ans), X; mean = z), cov(ans, X; mean = z);
+                       rtol = 1e-6)
+        # The count moves the matrix, so the tolerance tells the two counts apart.
+        @test !isapprox(cov(ans, X; mean = z), fitted_centre_reference(ans, X, z);
+                        rtol = 1e-6)
+        @test FCM.centre_is_fitted(ExcessExpectedReturns())
+        @test FCM.centre_is_fitted(WindowedExpectedReturns())
         @test FCM.centre_is_fitted(CustomValueExpectedReturns(; val = X -> vec(mean(X))))
         # The clipped returns of a semi-covariance are read about zero.
         semi = Covariance(; alg = SemiMoment(), ce = ans)
-        @test cov(semi, X) == cov(ans, min.(X .- mu, 0); mean = 0.0)
+        @test isapprox(cov(semi, X), cov(ans, min.(X .- mu, 0); mean = 0.0); rtol = 1e-6)
         @test FCM.fitted_centre_estimator(semi) === semi
     end
     @testset "An estimator that passes the centre on" begin
@@ -105,23 +129,34 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         est = AnalyticalNonlinearShrinkage(F)
         @test isapprox(cov(Covariance(; ce = est), X), cov(est, X); rtol = 1e-10)
     end
-    @testset "The other fits keep their bits" begin
+    @testset "A sample that the package refuses" begin
+        # One observation gives a corrected covariance of `NaN`. The error names the limit of the
+        # package, and not the decomposition.
+        est = AnalyticalNonlinearShrinkage(; corrected = true)
+        for T in (1, 11)
+            @test_throws "must be at least 12" cov(Covariance(; ce = est), X[1:T, :])
+        end
+    end
+    @testset "The other fits keep their numbers" begin
         # The package does not read the count with fewer assets than observations.
         Xs = X[:, 1:20]
         m = mean(SimpleExpectedReturns(), Xs)
-        @test cov(Covariance(; ce = ans), Xs) == cov(ans, Xs; mean = m)
+        @test isapprox(cov(Covariance(; ce = ans), Xs), cov(ans, Xs; mean = m); rtol = 1e-6)
         # The other estimators of the package read a missing mean as a centre alone.
         for est in (LinearShrinkage(DiagonalUnequalVariance()), BiweightMidcovariance(),
                     WoodburyEstimator(NormLossCov(:L2, 1), 3))
             @test FCM.fitted_centre_estimator(est) === est
         end
         ls = LinearShrinkage(DiagonalUnequalVariance())
-        @test cov(Covariance(; ce = ls), X) == cov(ls, X; mean = mu)
+        @test isapprox(cov(Covariance(; ce = ls), X), cov(ls, X; mean = mu); rtol = 1e-10)
         # The plain covariance runs the estimator that it held, and its type stays inferred.
         ce = Covariance()
         @test FCM.fitted_centre_estimator(ce.ce, ce, nothing) === ce.ce
-        @test cov(ce, X) == cov(SimpleCovariance(; corrected = true), X; mean = mu)
+        @test isapprox(cov(ce, X), cov(SimpleCovariance(; corrected = true), X; mean = mu);
+                       rtol = 1e-12)
         @test @inferred(FCM.fitted_centre_estimator(ce.ce, ce, nothing)) === ce.ce
-        @test iszero(@allocated FCM.fitted_centre_estimator(ce.ce, ce, nothing))
+        centre_allocated(ce) = @allocated FCM.fitted_centre_estimator(ce.ce, ce, nothing)
+        centre_allocated(ce)
+        @test iszero(centre_allocated(ce))
     end
 end

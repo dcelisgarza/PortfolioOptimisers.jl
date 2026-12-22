@@ -36,8 +36,10 @@ function Statistics.cov(ce::FittedCentreShrinkage, X::AbstractMatrix,
                         w::StatsBase.FrequencyWeights...; dims::Int = 1, mean = nothing)
     est = ce.ce
     n = isempty(w) ? size(X, dims) : floor(Int, sum(only(w)))
-    # The package reads whether the mean is estimated only with at least `n` assets.
-    if isnothing(mean) || size(X, 3 - dims) < n
+    # The package reads whether the mean is estimated only with at least `n` assets. It refuses a
+    # short sample, and names the limit. Fewer than two observations can give `S` no finite entry,
+    # so the package gets that call before the decomposition reads `S`.
+    if isnothing(mean) || n < 2 || size(X, 3 - dims) < n
         return cov(est, X, w...; dims = dims, mean = mean)
     end
     # The decomposition holds the centre, so `mean = nothing` sets the count alone.

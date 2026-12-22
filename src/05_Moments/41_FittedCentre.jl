@@ -1,12 +1,13 @@
 """
     centre_is_fitted(me::CustomValueExpectedReturns) -> Bool
+    centre_is_fitted(me::Union{ExcessExpectedReturns, WindowedExpectedReturns}) -> Bool
     centre_is_fitted(me) -> Bool
 
 Answer whether `me` estimates its centre from the observations of the window.
 
 A fitted centre takes one degree of freedom from the sample, and a stated centre takes none. An estimator that reads the difference gets it through [`fitted_centre_estimator`](@ref).
 
-A wrapper such as [`ExcessExpectedReturns`](@ref) answers `true`, also over an estimator that states its value. A count that is one too low changes the matrix little. A count that is one too high can make it singular.
+An [`ExcessExpectedReturns`](@ref) and a [`WindowedExpectedReturns`](@ref) give the centre of their field `me`, moved by a stated rate or read on a window. They answer as that field does. Each other wrapper answers `true`, also over an estimator that states its value. A [`ShrunkExpectedReturns`](@ref) is one, because its target and its intensity read the observations. A count that is one too low changes the matrix little. A count that is one too high can make it singular.
 
 # Interfaces
 
@@ -16,8 +17,9 @@ An expected returns estimator of your own answers `true` with no method. One tha
 
 The method that Julia selects is the algorithm.
 
- 1. On a [`CustomValueExpectedReturns`](@ref) that holds a number or a vector, return `false`. A callable gets the observations, so it takes step 2.
- 2. On every other value, return `true`.
+ 1. On a [`CustomValueExpectedReturns`](@ref) that holds a number or a vector, return `false`. A callable gets the observations, so it takes step 3.
+ 2. On an [`ExcessExpectedReturns`](@ref) or a [`WindowedExpectedReturns`](@ref), return the answer of its field `me`.
+ 3. On every other value, return `true`.
 
 # Arguments
 
@@ -35,6 +37,9 @@ The method that Julia selects is the algorithm.
 """
 function centre_is_fitted(::CustomValueExpectedReturns{<:Num_VecNum})
     return false
+end
+function centre_is_fitted(me::Union{ExcessExpectedReturns, WindowedExpectedReturns})
+    return centre_is_fitted(me.me)
 end
 function centre_is_fitted(::Any)
     return true
