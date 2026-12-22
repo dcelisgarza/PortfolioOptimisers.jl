@@ -184,6 +184,7 @@ Where:
 # Related
 
   - [`effective_observation_count`](@ref)
+  - [`replicated_observation_count`](@ref)
   - [`get_observation_weights`](@ref)
 
 # References
@@ -201,6 +202,50 @@ function observation_weight_count(w::AbstractVector, ::Integer)
 end
 function observation_weight_count(w::Number, ::Integer)
     return w
+end
+"""
+    replicated_observation_count(w::Option{<:AbstractVector}, T::Integer) -> Integer
+    replicated_observation_count(w::StatsBase.FrequencyWeights, T::Integer) -> Number
+
+Return the number of observations that a sample of `T` rows under the weights `w` holds.
+
+A frequency weight states how many times its row was observed. A sample with frequency weights then holds as many observations as the sum of the weights. Every other weight vector states a probability or a precision, and each row is one observation. A statistic that reads the sample size itself reads this count. Two examples are the radius of the Kaniadakis ball of [`RRM`](@ref) and the divisor of an [`EvenMoment`](@ref). With frequency weights, it then has the value of the sample that repeats each row by its weight.
+
+The count is not the one of [`observation_weight_count`](@ref), which states how many equally weighted observations give the precision of the weighted sample. The two agree with no weights and with frequency weights. For every other type, this function counts the rows and that one gives the Kish count.
+
+# Arguments
+
+  - `w`: The resolved observation weights, or `nothing`. [`get_observation_weights`](@ref) resolves them.
+  - `T`: The number of rows of the sample, those of weight zero included.
+
+# Returns
+
+  - `n::Number`: The number of observations. It is `T` itself when `w` holds no frequency weights.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.replicated_observation_count(fweights([2, 1, 1]), 3)
+4
+
+julia> PortfolioOptimisers.replicated_observation_count(pweights([0.5, 0.25, 0.25]), 3)
+3
+```
+
+# Related
+
+  - [`observation_weight_count`](@ref)
+  - [`get_observation_weights`](@ref)
+  - [`RRM`](@ref)
+  - [`set_relativistic_risk_constraints!`](@ref)
+  - [`EntropyBudget`](@ref)
+  - [`even_moment_divisor`](@ref)
+"""
+function replicated_observation_count(::Option{<:AbstractVector}, T::Integer)
+    return T
+end
+function replicated_observation_count(w::StatsBase.FrequencyWeights, ::Integer)
+    return sum(w)
 end
 """
     observation_weight(::Nothing, k::Integer) -> Int
