@@ -34,7 +34,9 @@ in a fresh bare process, not in a kaimon REPL. The `run-doctests` skill owns the
   censuses that read what the commit touched. `bash code_health/gate_stamp.sh reach` names the
   prose censuses that read the changed texts, docstrings and `.md` pages included. A change of the
   code under `src/` or `ext/` also needs `test_91_positional_parameter_census.jl`, which checks
-  each method that reads a struct by the position of a type parameter. When it fails after a field
+  each method that reads a struct by the position of a type parameter, and
+  `test_93_boxed_capture_census.jl`, which refuses a closure that boxes a captured variable. Both
+  load the same packages, so put both in the one call. When `test_91` fails after a field
   or a parameter moved, follow `.github/instructions/julia-source-code.instructions.md`
   § *A bound on a type parameter by its position is guarded by a census*. The push guard
   refuses the push until a green run of each one records its stamp. A file that only names a changed type is not

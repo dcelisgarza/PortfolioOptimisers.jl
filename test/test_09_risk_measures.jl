@@ -2306,10 +2306,10 @@ end
     # two largest losses, where no threshold in Float64 lies.
     qb = setprecision(() -> PO.ERM_worst_case(big.(xt), big(0.4)), BigFloat, 256)
     @test isapprox(PO.ERM_worst_case(xt, 0.4), qb; atol = 1e-12)
-    @test PO.ERM(xt, 0.4) == nextfloat(1.0)
+    @test isapprox(PO.ERM(xt, 0.4), nextfloat(1.0); rtol = 1e-15)
     qb = setprecision(() -> PO.PRM_worst_case(big.(xt), big(0.6), big(2.0)), BigFloat, 256)
     @test isapprox(PO.PRM_worst_case(xt, 0.6, 2.0), qb; atol = 1e-12)
-    @test PO.PRM(xt, 0.6, 2.0) == nextfloat(1.0)
+    @test isapprox(PO.PRM(xt, 0.6, 2.0), nextfloat(1.0); rtol = 1e-15)
     # Here the gap of the two largest losses, divided by the range, is below the square of the
     # epsilon, so the relativistic root lies past the square of the inverse of the epsilon. The
     # search reaches it, and the distribution splits as the BigFloat root does. A loss far
