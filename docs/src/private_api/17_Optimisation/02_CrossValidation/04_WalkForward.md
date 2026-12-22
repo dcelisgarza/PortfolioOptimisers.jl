@@ -17,7 +17,6 @@ schedule_date
 forward_schedule
 backward_schedule
 schedule_end
-shift_dates
 walk_forward_date_range
 assert_sorted_dates
 date_index_positions

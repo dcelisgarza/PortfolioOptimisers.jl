@@ -974,33 +974,6 @@ function schedule_end(ti::Dates.TimeType, period::DatesUnionPeriod,
     return tf
 end
 """
-    shift_dates(dates, period_offset::DatesUnionPeriod)
-
-Add `period_offset` to each date of `dates`.
-
-A range plus a period keeps its step from the shifted start. That shifts every date only when the step and the offset are fixed periods. A calendar step needs each date shifted: `(2020-12-22):Month(1):(2021-02-19)` loses 2021-02-19, the shift of 2021-03-01, and a start of 2020-12-22 puts it at 2021-02-22.
-
-# Arguments
-
-  - `dates`: Range or vector of dates.
-  - `period_offset`: Offset to add.
-
-# Returns
-
-  - The shifted dates. The result is a range when `dates` is a range and both periods are fixed, and a vector otherwise.
-
-# Related
-
-  - [`walk_forward_date_range`](@ref)
-"""
-function shift_dates(dates::StepRange{<:Dates.TimeType, <:Dates.FixedPeriod},
-                     period_offset::Dates.FixedPeriod)
-    return dates + period_offset
-end
-function shift_dates(dates, period_offset::DatesUnionPeriod)
-    return [d + period_offset for d in dates]
-end
-"""
     walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
                             period_offset::Nothing, adjuster::DateAdjType)
     walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
@@ -1038,7 +1011,6 @@ A sum of a date and a period is monotone in the date, so the offset keeps the or
   - [`forward_schedule`](@ref)
   - [`backward_schedule`](@ref)
   - [`schedule_end`](@ref)
-  - [`shift_dates`](@ref)
   - [`date_index_positions`](@ref)
 """
 function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod, ::Nothing,
@@ -1052,12 +1024,14 @@ function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
     ti = ts[1]
     schedule = forward_schedule(ti, period,
                                 schedule_end(ti, period, period_offset, ts[end]))
-    dates = shift_dates(adjuster(schedule), period_offset)
+    # Each date takes the offset. A range plus a period keeps its step from the moved start, and a
+    # calendar step can then miss a date: `(2020-12-22):Month(1):(2021-02-19)` has no 2021-02-19.
+    dates = [d + period_offset for d in adjuster(schedule)]
     if ti + period_offset > ti
         # The second call reads the whole schedule, and not the dates before `ts[1]` alone. An
         # adjuster can drop the dates after the last one that it gets.
         schedule = vcat(backward_schedule(ti, period, period_offset), schedule)
-        lead = shift_dates(adjuster(schedule), period_offset)
+        lead = (d + period_offset for d in adjuster(schedule))
         stop = Iterators.take(dates, 1)
         dates = vcat([d for d in lead if ti <= d && all(>(d), stop)], dates)
     end

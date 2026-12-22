@@ -414,7 +414,7 @@
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_b.jl" = { map = 12, units = 18, algorithm = 9, swept = true, bindings = ["Fold", "FoldEvaluation", "advance_previous_fold", "assert_prediction_series", "assert_unshuffled_folds", "cv_sequential_info", "fit_and_predict", "fit_predict", "fold_evaluation", "fold_loop", "folds_are_stepped", "folds_are_time_ordered", "held_start_weights", "parallel_folds", "predict", "reconstruct_rd", "run_folds", "sort_predictions"] }
 "src/17_Optimisation/02_CrossValidation/02_KFold.jl" = { map = 12, units = 4, swept = false }
 "src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl" = { map = 12, units = 12, swept = false }
-"src/17_Optimisation/02_CrossValidation/04_WalkForward.jl" = { map = 12, units = 34, swept = false }
+"src/17_Optimisation/02_CrossValidation/04_WalkForward.jl" = { map = 12, units = 33, swept = false }
 "src/17_Optimisation/02_CrossValidation/05_MultipleRandomised.jl" = { map = 12, units = 23, swept = false }
 "src/17_Optimisation/02_CrossValidation/06_Validation.jl" = { map = 12, units = 2, swept = false }
 "src/17_Optimisation/02_CrossValidation/07_Scoring.jl" = { map = 12, units = 17, algorithm = 2, swept = true, bindings = ["AbstractCrossValidationScorer", "AbstractSearchReduction", "EachValue", "NearestQuantilePrediction", "PerCandidate", "PredictionCrossValScorer", "PredictionScorer", "assert_path_reduction", "lacks_id", "member_solved", "oriented_member_score", "oriented_score", "oriented_value", "population_ids", "prediction_returns", "successful_members", "with_position_id"] }
