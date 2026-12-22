@@ -52,7 +52,7 @@ The observation weights enter as the frequency weights of [`glm_weights`](@ref),
 
 `alg` solves the problem at that strength, and [`CoordinateDescent`](@ref) is the default. The fit then measures the duality gap of the coefficients, which bounds the distance of their objective from its minimum. The fit warns when the gap is above `gap_tol` times the weighted sum of squares of the response. That sum is about the intercept, or about zero when the design has no intercept column. The limit adds one rounding unit of the element type, at the weighted sum of squares of the response about zero. [`ElasticNetFit`](@ref) records the gap.
 
-The default `gap_tol` suits `Float64`. Over `Float32` it is below the rounding error of the gap, so a fit at its optimum can warn. Pass `Float64` data, or raise `gap_tol` to about `1e-4`.
+The default `gap_tol` suits `Float64`. Over `Float32` at `theta = 1`, the rounding of the coefficients alone leaves a gap above the limit. Most fits of a [`Lasso`](@ref) then warn at their optimum, and at `theta = 0.99` they do not. Pass `Float64` data. A `gap_tol` of about `1e-4` also stops these warnings, but it can hide a fit on nearly collinear columns that stopped early.
 
 The penalty depends on the units of each column, so the fit is not invariant to the basis of the design, and [`is_basis_invariant`](@ref) returns `false`. [`StepwiseRegression`](@ref) accepts the target under `:aic`, `:aicc` and `:bic` alone, because these criteria read the effective degrees of freedom that [`ElasticNetFit`](@ref) states.
 

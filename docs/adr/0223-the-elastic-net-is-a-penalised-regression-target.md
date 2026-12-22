@@ -144,9 +144,11 @@ the parameters that a penalised fit spends.
     under `3e-15`. Each fit that stopped early had one above `1e-7`. The limit adds one rounding unit,
     `eps(T)` times the weighted sum of squares of the response about zero. It was one unit for each
     row, and over `Float32` that hid fits with an error of 1 % in the fitted values. Over `Float32`
-    the gap of a fit at its optimum can be above the limit, because its rounding error is larger than
-    one unit. The element type causes that and `Float64` cures it, so the docstring states it and the
-    limit estimates no larger error. A term that also reads the norms of the terms of the fit,
+    the gap of a fit at its optimum can be above the limit at `theta = 1`. The gap of a lasso is of
+    the first order in the rounding of its coefficients, and the distance from the minimum is of the
+    second. For `theta < 1` the gap is of the second order too, and no fit at `theta = 0.99` warned.
+    The element type causes that and `Float64` cures it, so the docstring states it and the limit
+    estimates no larger error. A term that also reads the norms of the terms of the fit,
     `eps(T) * (sqrt(yy) + S)^2`, still warned at the optimum over `Float32`, and gave the same answers
     over `Float64`.
 14. **`Lasso(; kwargs...)` is `ElasticNet(; theta = 1, kwargs...)`** (#2931). It is a preset and not

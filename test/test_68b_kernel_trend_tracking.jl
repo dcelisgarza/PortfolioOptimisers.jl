@@ -243,8 +243,8 @@ the worked step the paper prints for five assets at its defaults.
         return po.elastic_net_solve(alg.alg, args...) .+ alg.step
     end
     # An algorithm that returns coefficients that are not finite.
-    struct NotFinite2966 <: po.AbstractElasticNetAlgorithm end
-    function po.elastic_net_solve(::NotFinite2966, P, Q, y, z, args...)
+    struct NotFinite2931 <: po.AbstractElasticNetAlgorithm end
+    function po.elastic_net_solve(::NotFinite2931, P, Q, y, z, args...)
         return fill(oftype(first(z), NaN), length(z))
     end
 
@@ -307,8 +307,8 @@ the worked step the paper prints for five assets at its defaults.
             @test m.gap <= n * eps() * sum(abs2, yc)
         end
         # A gap of `NaN` compares below no limit, and the fit warns all the same.
-        m = @test_logs((:warn, r"NotFinite2966"),
-                       S.fit(factory(ElasticNet(; strength = fx, alg = NotFinite2966()),
+        m = @test_logs((:warn, r"NotFinite2931"),
+                       S.fit(factory(ElasticNet(; strength = fx, alg = NotFinite2931()),
                                      ic1), Xd, yd))
         @test isnan(m.gap)
         # Single precision reaches its own rounding error, which can be above the default
