@@ -3843,6 +3843,24 @@ end
             end
         end
 
+        @testset "a non-finite sample mean gives NaN at every asset (#2870)" begin
+            # The covariance is finite here, so the exit reads the mean itself. The targets
+            # that read the mean raised the bare `ArgumentError` of `range`, and the
+            # projection of `BodnarOkhrinParolya` reads the mean under every target.
+            for bad in (NaN, Inf, -Inf), alg in algs460, tgt in tgts460
+                me = ShrunkExpectedReturns(;
+                                           me = CustomValueExpectedReturns(;
+                                                                           val = [0.1, bad,
+                                                                                  0.2]),
+                                           alg = alg(; tgt = tgt))
+                r = mean(me, X460[:, 1:3])
+                @test size(r) == (1, 3)
+                @test all(isnan, r)
+                @test size(mean(me, permutedims(X460[:, 1:3]); dims = 2)) == (3, 1)
+                @test all(isnan, prior(EmpiricalPrior(; me = me), X460[:, 1:3]).mu)
+            end
+        end
+
         @testset "a target equal to the sample mean gives the sample mean (#2853)" begin
             # When the target equals the sample mean, every finite intensity gives the sample
             # mean. The James-Stein intensity divides by `dot(mu - b, mu - b)`, so it is the
