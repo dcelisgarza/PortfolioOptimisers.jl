@@ -99,6 +99,16 @@ end
         q = _rlvar1836(x, 0.05, 0.3, p)
         @test isapprox(PO.RRM_worst_case(x, 0.05, 0.3, o), q; rtol = 1e-4)
     end
+    # Under frequency weights a row holds the mass of its copies in the repeated sample (#2953).
+    k = (1:120) .% 4
+    rows = reduce(vcat, [fill(t, k[t]) for t in 1:120])
+    xi = copy(x)
+    xi[2] = Inf
+    for y in (x, xi)
+        qr = PO.RRM_worst_case(y[rows], 0.05, 0.3)
+        q = PO.RRM_worst_case(y, 0.05, 0.3, fweights(k))
+        @test isapprox(q, [sum(qr[rows .== t]) for t in 1:120]; rtol = 1e-6)
+    end
     # The largest loss of positive weight takes the mass. The second observation has the
     # largest loss of all, but weight zero.
     @test PO.worst_loss_distribution([-0.2, -0.3, 0.1, -0.2], [1, 0, 2, 3]) ==
