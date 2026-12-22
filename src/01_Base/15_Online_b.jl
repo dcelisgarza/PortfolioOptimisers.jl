@@ -1049,6 +1049,10 @@ A `TimeDependent` goes directly into the optimiser field that it changes, for ex
 
 The fold loop finds a schedule in a field of an optimiser. It also finds one in a field of an estimator or an algorithm that the optimiser holds, see [`nested_schedule_fields`](@ref). A field of the robust covariance estimator in the prior is such a field. A field of a [`Fees`](@ref) or of a risk measure takes no schedule. The walk enters a vector of estimators, such as the priors of an [`OpinionPoolingPrior`](@ref), see [`schedule_reachable`](@ref). A [`PreviousWeightsFunction`](@ref) there reads the weights of the previous fold too, see [`needs_previous_weights`](@ref).
 
+A field that admits no schedule, such as `ce`, `me` or `horizon` of an [`EmpiricalPrior`](@ref), changes by date through a schedule of the whole prior. Write `pe = TimeDependent([prior_1, prior_2, …])`. This form is exact in a batch fold loop, such as that of [`IndexWalkForward`](@ref), because each fold fits its own entry from its training window. The robust family is the case where a field takes a schedule itself. It is [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref), [`MMCovariance`](@ref), [`RobustExpectedReturns`](@ref) and the rules that they hold.
+
+The online arm of the fold loop refuses a schedule of the `pe` of the optimiser that it steps, with an `ArgumentError`. An Online Scheme, such as [`OnlineIndexWalkForward`](@ref), takes that arm. The step passes its partial-fit state on through `pe`, and a schedule replaces `pe`.
+
 The field `val` is a vector or a function. Entry `i` of a vector is the complete value of the field at fold `i`. A function is called at each fold with the [`TimeDependentContext`](@ref) of the fold. It is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or a [`TimeDependentCallable`](@ref).
 
 A field that takes a vector of constraints takes the whole vector at each fold. So a schedule of constraint vectors is a vector of vectors, `TimeDependent([[c₁ᵃ, c₁ᵇ], [c₂ᵃ, c₂ᵇ], …])`. To change one constraint of a vector and keep the others, make the vector in a function, `TimeDependent(ctx -> [dynamic(ctx), static])`.
@@ -1098,6 +1102,30 @@ TimeDependent
           │ Fees ⋯
      bind ┼ Symbol: :outermost
   default ┴ NoDefault()
+```
+
+`alpha` of a [`MinimumCovarianceDeterminant`](@ref) takes a schedule itself. A schedule of the whole `pe` gives the same weights at each fold:
+
+```jldoctest
+julia> X = [sin(3t + 5j^2) + sin(7t * j) / 2 for t in 1:40, j in 1:3] ./ 100;
+
+julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = X);
+
+julia> mcd(alpha) = EmpiricalPrior(; ce = MinimumCovarianceDeterminant(; alpha = alpha));
+
+julia> function weights(pe)
+           return [p.res.w
+                   for p in cross_val_predict(InverseVolatility(; pe = pe), rd,
+                                     IndexWalkForward(20, 10)).pred]
+       end;
+
+julia> by_prior = weights(TimeDependent([mcd(0.5), mcd(0.9)]));
+
+julia> by_prior == weights(mcd(TimeDependent([0.5, 0.9])))
+true
+
+julia> by_prior == weights(mcd(0.5))
+false
 ```
 
 # Related
