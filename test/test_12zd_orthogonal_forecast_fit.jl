@@ -233,6 +233,16 @@ end
         fk = ofit_split(OrthogonalPartCalibration(), kf, q).rf
         @test isfinite(fk.calib) && isfinite(fk.ocalib)
         @test fk.ocalib / fk.calib > 1
+        # Under more than one test path, each path is split by itself, and `κ⊥` pools them
+        # as `κ` does (#2967).
+        ccv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
+        cf = TargetReturnForecast(; scores = scores(), cv = ccv)
+        fc = ofit_split(OrthogonalPartCalibration(), cf, q).rf
+        @test isfinite(fc.calib) && isfinite(fc.ocalib)
+        @test fc.ocalib / fc.calib > 1
+        Qs = po.target_forecast_orthogonal_rows(cre, [P, 2 .* P], p.csfm, 0)
+        @test isequal(Qs[1], Q)
+        @test isequal(Qs[2], po.target_forecast_orthogonal_rows(cre, 2 .* P, p.csfm, 0))
         # A ratio that is not finite is a warm-up, and gives the zero split.
         warm = TargetReturnForecastResult(; mu = [1.0, 2.0], calib = NaN, ocalib = NaN)
         z = po.orthogonal_forecast_rescale(OrthogonalPartCalibration(), warm, [1.0],

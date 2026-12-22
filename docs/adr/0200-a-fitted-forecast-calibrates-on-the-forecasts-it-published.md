@@ -107,3 +107,43 @@ values.
   states the warm-up under a cross-validation estimator, and
   [ADR 0194](0194-a-fitted-return-forecast-neutralises-its-scores-so-its-orthogonal-part-carries-the-scale-of-its-fit.md)
   reads `κ⊥` off the same predictions as `κ`, prequential by default.
+
+## Amendment (2026-12-22)
+
+A cross-validation estimator can test a sample in more than one split.
+`CombinatorialCrossValidation` tests each sample once on each of its paths, and the windows of a
+`MultipleRandomised` can overlap. The member raised for the first, and it kept the prediction of
+the last split for the second
+([#2967](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2967)).
+
+**The field `paths` states how these predictions enter the calibration, and its default is
+`PooledPathCalibration()`.** Each prediction enters the regression once, by the sum of the normal
+equations over the paths. The maintainer ruled this. The published forecast comes from one model,
+and so does each prediction that the regression reads.
+
+The mean of the predictions of a sample is the other rule of the ruling, and it is not built. When
+every sample has the same number of predictions, both rules have the same cross product, and the
+square of a mean is at most the mean of the squares. So the slope on the mean is never smaller in
+absolute value than the pooled slope. A new rule subtypes `AbstractPathCalibration` and adds a
+method of `target_forecast_paths`.
+
+Neither rule is nearer to the published forecast on every target. The table gives medians over
+simulated samples with 6 folds and 2 test folds for each split. *Needed* is the slope of the true
+signal on the forecast of the model fitted on every sample, out of sample. *Noise* is the mean
+squared error against the true signal.
+
+| Target | Pooled slope | Slope on the mean | Needed | Noise: pooled, mean, published |
+| --- | --- | --- | --- | --- |
+| least squares, 20 scores, 400 samples | 0.539 | 0.598 | 0.666 | 0.080, 0.062, 0.052 |
+| nearest neighbour, 2 scores, 300 samples | 0.325 | 0.421 | 0.331 | 1.01, 0.69, 0.99 |
+
+A split trains on fewer samples than the published model. On a least squares target that adds
+noise, so both slopes are low and the pooled slope is lower. On a target that changes much with its
+sample, the mean removes noise that the published model has, so its slope is too high.
+
+`κ⊥` pools the same predictions. The orthogonal split runs on each path by itself.
+
+The warm-up counts two valid samples for each test fold of one path, through
+`calibration_fold_count`. The split count of a scheme with more than one path is larger than the
+fold count of a path, so it asked for more samples than two for each fold. A scheme that tests each
+sample at most once keeps its values to the last bit.
