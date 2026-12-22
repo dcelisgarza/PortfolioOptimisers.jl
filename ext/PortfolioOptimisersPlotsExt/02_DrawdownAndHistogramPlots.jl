@@ -161,6 +161,7 @@ function histogram_moments(ret::VecNum, w::StatsBase.AbstractWeights)
            Normal(mu, std(ret, w; corrected = false, mean = mu))
 end
 function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
+                                            alpha_i::Number = 1e-4, a_sim::Integer = 100,
                                             kappa::Number = 0.3,
                                             rw::Option{<:ObsWeights} = nothing,
                                             points::Integer = 0, reference::Bool = true,
@@ -174,8 +175,8 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
     if !(points >= 0)
         throw(DomainError(points, "points must be >= 0"))
     end
-    # The constructor holds the rule of `alpha` against the inner level of the tail Gini.
-    tg = OrderedWeightsArrayTailGini(; alpha = alpha)
+    # The constructor checks the inner level of the tail Gini against `alpha`, and its grid.
+    tg = OrderedWeightsArrayTailGini(; alpha_i = alpha_i, alpha = alpha, a_sim = a_sim)
     # A return that is not finite, such as the return of a fold that failed to solve, is
     # absent for the figure: the bins, the moments and every line read the finite returns.
     # The weight of an absent return goes with it (ADR 0229). A series with no finite return of

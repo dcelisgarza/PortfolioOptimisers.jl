@@ -693,6 +693,8 @@ function plot_measures end
         X::MatNum,
         fees::Option{<:Fees} = nothing;
         alpha::Number = 0.05,
+        alpha_i::Number = 1e-4,
+        a_sim::Integer = 100,
         kappa::Number = 0.3,
         rw::Option{<:ObsWeights} = nothing,
         points::Integer = 0,
@@ -700,12 +702,12 @@ function plot_measures end
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_histogram(w, rd::ReturnsResult, fees = nothing; alpha, kappa, rw, points, reference, strict, kwargs...) -> Plot
-    plot_histogram(res::OptimisationResult, rd::ReturnsResult; alpha, kappa, rw, points, reference, strict, kwargs...) -> Plot
-    plot_histogram(pred::PredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(mpred::MultiPeriodPredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(ppred::PopulationPredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(ret::VecNum; alpha, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(w, rd::ReturnsResult, fees = nothing; alpha, alpha_i, a_sim, kappa, rw, points, reference, strict, kwargs...) -> Plot
+    plot_histogram(res::OptimisationResult, rd::ReturnsResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, strict, kwargs...) -> Plot
+    plot_histogram(pred::PredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(mpred::MultiPeriodPredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(ppred::PopulationPredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(ret::VecNum; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
 
 Plot the histogram of the returns of a portfolio, with a vertical line for each of several statistics and an optional fitted Normal density.
 
@@ -742,6 +744,8 @@ Where:
   - `X`: Asset returns matrix (observations × assets).
   - `fees`: Transaction fees, or `nothing`.
   - `alpha`: Significance level of the tail lines, the tail Gini line among them.
+  - `alpha_i`: Inner level of the tail Gini line, which integrates the conditional value at risk from `alpha_i` to `alpha`.
+  - `a_sim`: Number of levels in the grid of the tail Gini line.
   - `kappa`: Deformation parameter of the relativistic line.
   - `rw`: Observation weights of the figure, or `nothing`. The Gini mean difference, the tail Gini and the worst return read no weights.
   - `points`: Number of points of the density grid, or `0` for the default.
@@ -754,7 +758,8 @@ Where:
 # Validation
 
   - `0 < alpha < 1`, else a `DomainError` is raised.
-  - The rule of [`OrderedWeightsArrayTailGini`](@ref) for `alpha`, which must be above its default `alpha_i`. The tail Gini line reads both levels.
+  - `0 < alpha_i < alpha`, else a `DomainError` is raised. An `alpha` of 1e-4 or less needs an `alpha_i` below it.
+  - `a_sim >= 2`, else a `DomainError` is raised.
   - `0 < kappa < 1`, else a `DomainError` is raised.
   - `points >= 0`, else a `DomainError` is raised.
   - `rw` needs a weight type that has a bias correction. A plain `StatsBase.Weights`, which `StatsBase.eweights` also gives, has none, and `StatsBase` throws an `ArgumentError`.
