@@ -770,23 +770,41 @@
         ldm(dates) = unique!([Dates.lastdayofmonth(d) for d in dates])
         weekday(dates) = unique!([dayofweek(d) > 5 ? d + Day(8 - dayofweek(d)) : d
                                   for d in dates])
-        # The dates under an offset are the dates of the endless schedule through `ts[1]`,
-        # adjusted, moved by the offset, and cut to the data. The end of the schedule can
-        # pass the data by one step, where no window ends.
+        # `eom` drops a month end after the last of its dates, so it reads its input.
+        eom(dates) = [d for d in ldm(dates) if d <= last(dates)]
+        # The dates under an offset are the dates of the schedule through `ts[1]`, adjusted
+        # in one call, moved by the offset, and cut to the data.
         for period in (Day(1), Day(3), Week(1), Month(1), Month(1) - Day(1)),
-            adjuster in (identity, ldm, weekday),
-            offset in (Day(1), Day(2), Day(20), Week(3), Month(1), Month(2) + Day(3))
+            adjuster in (identity, ldm, eom, weekday),
+            offset in
+            (Day(1), Day(2), Day(20), Week(3), Month(1), Month(2) + Day(3), Day(-20),
+             Month(-1))
 
             dates = wfdr(ts, period, offset, adjuster)
-            steps = [PortfolioOptimisers.schedule_date(ts[1], period, k) for k in -100:400]
+            # The reference counts the steps by hand, and ends where the offset leaves the data.
+            step_date(k) = foldl((d, p) -> d + k * p, if period isa Dates.CompoundPeriod
+                                     Dates.periods(period)
+                                 else
+                                     (period,)
+                                 end; init = ts[1])
+            back = ts[1] + offset > ts[1]
+            steps = [d
+                     for d in step_date.((back ? -100 : 0):400)
+                     if d <= ts[end] || d + offset <= ts[end]]
             ref = [d + offset for d in adjuster(steps)]
             in_data(ds) = [d for d in ds if ts[1] <= d <= ts[end]]
             @test in_data(dates) == in_data(ref)
-            @test first(dates) >= ts[1]
+            @test !back || first(dates) >= ts[1]
         end
         # The month end before the data moves into it, though the step back from `ts[1]`,
         # 2023-12-15, lies before `ts[1] - offset`.
         @test first(wfdr(ts, Month(1), Day(20), ldm)) == Date(2024, 1, 20)
+        @test first(wfdr(ts, Month(1), Day(20), eom)) == Date(2024, 1, 20)
+        # The end of a month clamps a calendar offset, at the start and at the end of the data.
+        march = Date(2024, 3, 1):Day(1):Date(2024, 6, 20)
+        @test first(wfdr(march, Day(1), Month(2) + Day(3), identity)) == Date(2024, 3, 1)
+        leap = Date(2023, 12, 31):Day(1):Date(2024, 2, 29)
+        @test last(wfdr(leap, Week(1), Month(-1), identity)) == Date(2024, 2, 29)
         # A step back lands on the first date of the schedule: a Sunday moves to the Monday.
         monday = Date(2024, 1, 15):Day(1):Date(2024, 1, 26)
         @test wfdr(monday, Day(1), Day(3), weekday)[1:3] ==

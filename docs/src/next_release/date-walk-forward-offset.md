@@ -18,6 +18,6 @@ For data that hold each day from 2024-01-01 to 2024-01-20, the first dates chang
 | 2024-01-04 | 2024-01-06 |
 | 2024-01-07 | 2024-01-09 |
 
-The folds of a backtest with a positive offset move. To keep the earlier folds under the default `adjuster`, remove the `period_offset`. Under an `adjuster` that moves each date to an anchor of the calendar, such as the last day of the month, most folds stay. The schedule before the first timestamp now steps back from that timestamp, so its anchors can differ when a `period` skips an anchor.
+The folds of a backtest with a positive offset move. To keep the earlier folds under the default `adjuster`, remove the `period_offset`. Under an `adjuster` that moves each date to an anchor of the calendar, such as the last day of the month, the folds stay when each step reaches the next anchor, as `Dates.Month(1)` does. They can all move when the `period` skips an anchor, as `Dates.Month(3)` does, because the schedule now steps from the first timestamp.
 
-A positive offset calls the `adjuster` two times: with the dates from the first timestamp, and with the dates before it. An `adjuster` that maps each date by itself needs no change.
+A negative offset in months or years keeps each date that it moves into the data. Before, a schedule that ends near the end of a month could lose its last dates. For example, `Dates.Month(-1)` moves 2024-03-31 to 2024-02-29, and data that end on 2024-02-29 lost that date.

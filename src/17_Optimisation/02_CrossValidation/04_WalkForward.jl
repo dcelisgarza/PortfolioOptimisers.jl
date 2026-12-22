@@ -443,7 +443,7 @@ To implement a new date adjuster, subtype `DateAdjusterEstimator` and make an in
 ### Arguments
 
   - `a`: The date adjuster.
-  - `dates`: The dates of a schedule that steps by the `period` of the [`DateWalkForward`](@ref) from the first timestamp of the data. The caller `walk_forward_date_range` extends the schedule past the last timestamp when the `period_offset` is negative. When it is positive, the caller calls the adjuster a second time, with the dates of the schedule before the first timestamp.
+  - `dates`: The dates of a schedule that steps by the `period` of the [`DateWalkForward`](@ref) from the first timestamp of the data. The caller `walk_forward_date_range` extends the schedule past the last timestamp when the `period_offset` is negative, and before the first timestamp when it is positive.
 
 ### Returns
 
@@ -893,17 +893,20 @@ function forward_schedule(ti::Dates.TimeType, period::Dates.CompoundPeriod,
     return dates
 end
 """
-    backward_schedule(ti::Dates.TimeType, period::DatesUnionPeriod, bound::Dates.TimeType)
+    backward_schedule(ti::Dates.TimeType, period::DatesUnionPeriod,
+                      period_offset::DatesUnionPeriod)
 
-Return the dates `ti - period`, `ti - 2 * period` and so on, down to the first date before `bound`.
+Return the dates `ti - period`, `ti - 2 * period` and so on, down to the first date that `period_offset` leaves before `ti`.
 
-A positive offset can move a date before `ti` into the data. The dates before `ti` lie on the schedule of `ti`, so the offset moves each date of the schedule by the same amount. The result holds one date before `bound`, because an `adjuster` can move that date forward past `bound`.
+A positive offset can move a date before `ti` into the data. The dates before `ti` lie on the schedule of `ti`, so the offset moves each date of the schedule by the same amount. The result holds one date that the offset leaves before `ti`, because an `adjuster` can move that date forward.
+
+The stop compares the moved date with `ti`. The date `ti - period_offset` is not that bound for a calendar offset, because the end of a month clamps the day: 2024-03-01 less `Dates.Month(2) + Dates.Day(3)` is 2023-12-29, but the offset moves the earlier 2023-12-27 to 2024-03-01.
 
 # Arguments
 
   - `ti`: First date of the schedule. The result does not hold it.
   - `period`: Step ([`DatesUnionPeriod`](@ref)).
-  - `bound`: Date at which the schedule stops.
+  - `period_offset`: Positive offset that moves the dates.
 
 # Validation
 
@@ -920,9 +923,9 @@ A positive offset can move a date before `ti` into the data. The dates before `t
   - [`walk_forward_date_range`](@ref)
 """
 function backward_schedule(ti::Dates.TimeType, period::DatesUnionPeriod,
-                           bound::Dates.TimeType)
+                           period_offset::DatesUnionPeriod)
     dates = [ti]
-    while last(dates) >= bound
+    while last(dates) + period_offset >= ti
         date = schedule_date(ti, period, -length(dates))
         @argcheck(date < last(dates),
                   DomainError(period,
@@ -930,6 +933,45 @@ function backward_schedule(ti::Dates.TimeType, period::DatesUnionPeriod,
         push!(dates, date)
     end
     return reverse!(dates)[1:(end - 1)]
+end
+"""
+    schedule_end(ti::Dates.TimeType, period::DatesUnionPeriod,
+                 period_offset::DatesUnionPeriod, te::Dates.TimeType)
+
+Return the last date of the schedule from `ti` that lies in the data, or that `period_offset` moves into the data.
+
+A negative offset moves a date after `te` back into the data. The function steps past `te` while the moved date stays in the data. The date `te - period_offset` is not the end for a calendar offset, because the end of a month clamps the day: 2024-03-29, 2024-03-30 and 2024-03-31 minus `Dates.Month(1)` all give 2024-02-29.
+
+# Arguments
+
+  - `ti`: First date of the schedule.
+  - `period`: Step ([`DatesUnionPeriod`](@ref)).
+  - `period_offset`: Offset that moves the dates.
+  - `te`: Last timestamp of the data.
+
+# Returns
+
+  - The date.
+
+# Related
+
+  - [`schedule_date`](@ref)
+  - [`forward_schedule`](@ref)
+  - [`walk_forward_date_range`](@ref)
+"""
+function schedule_end(ti::Dates.TimeType, period::DatesUnionPeriod,
+                      period_offset::DatesUnionPeriod, te::Dates.TimeType)
+    schedule = forward_schedule(ti, period, te)
+    tf = last(schedule)
+    k = length(schedule)
+    date = schedule_date(ti, period, k)
+    # The first test ends the loop for a compound period that moves a date back.
+    while tf < date && date + period_offset <= te
+        tf = date
+        k += 1
+        date = schedule_date(ti, period, k)
+    end
+    return tf
 end
 """
     shift_dates(dates, period_offset::DatesUnionPeriod)
@@ -970,8 +1012,10 @@ The schedule starts at `ts[1]`, steps by `period` and ends at `ts[end]`. The `ad
 
 A date outside the data can move into the data, and the schedule grows at one end for it:
 
-  - Under a negative offset, it ends at `ts[end] - period_offset`.
-  - Under a positive offset, it extends back before `ts[1]` on the same schedule. The `adjuster` moves these dates in a second call. A date that the offset leaves before `ts[1]`, or that does not come before the first date of the schedule from `ts[1]`, is dropped.
+  - Under a negative offset, it ends at the last date that the offset moves to `ts[end]` or before it ([`schedule_end`](@ref)).
+  - Under a positive offset, it extends back before `ts[1]` on the same schedule ([`backward_schedule`](@ref)). A date that the offset leaves before `ts[1]` is dropped.
+
+The `adjuster` receives the whole schedule in one call, so an `adjuster` that reads the first or the last of its dates reads the same dates as it does with no offset.
 
 A sum of a date and a period is monotone in the date, so the offset keeps the order of the dates. The function checks the order last, because an `adjuster` of the caller can break it.
 
@@ -995,6 +1039,7 @@ A sum of a date and a period is monotone in the date, so the offset keeps the or
   - [`DateWalkForward`](@ref)
   - [`forward_schedule`](@ref)
   - [`backward_schedule`](@ref)
+  - [`schedule_end`](@ref)
   - [`shift_dates`](@ref)
   - [`date_index_positions`](@ref)
 """
@@ -1007,16 +1052,13 @@ end
 function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
                                  period_offset::DatesUnionPeriod, adjuster::DateAdjType)
     ti = ts[1]
-    tf = max(ts[end], ts[end] - period_offset)
-    dates = shift_dates(adjuster(forward_schedule(ti, period, tf)), period_offset)
-    bound = ti - period_offset
-    if bound < ti
-        # The first date of the schedule from `ts[1]` bounds the dates before it. A step back can
-        # land on that date, as a Sunday and a Monday do under a business-day adjuster.
-        lead = shift_dates(adjuster(backward_schedule(ti, period, bound)), period_offset)
-        stop = Iterators.take(dates, 1)
-        lead = [d for d in lead if ti <= d && all(>(d), stop)]
-        dates = vcat(lead, dates)
+    schedule = forward_schedule(ti, period,
+                                schedule_end(ti, period, period_offset, ts[end]))
+    dates = if ti + period_offset > ti
+        schedule = vcat(backward_schedule(ti, period, period_offset), schedule)
+        filter(>=(ti), shift_dates(adjuster(schedule), period_offset))
+    else
+        shift_dates(adjuster(schedule), period_offset)
     end
     assert_sorted_dates(dates, adjuster)
     return dates
