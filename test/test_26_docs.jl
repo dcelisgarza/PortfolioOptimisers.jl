@@ -563,6 +563,7 @@ nothing raises `@error "File exists but no references were collected"` in
             sig = try
                 Core.eval(PO, Base.Docs.signature(ex))
             catch
+                push!(unmatched, name)
                 continue
             end
             (!isnothing(md) && any(s -> sig <: s, keys(md.docs))) || push!(unmatched, name)
