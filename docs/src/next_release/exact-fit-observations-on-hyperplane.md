@@ -1,8 +1,8 @@
 ```@meta
-Description = "KeepExactFit reads an observation as on the hyperplanes of an exact fit by the residuals of the fit and the rounding of the observation, so outlier flags can move."
+Description = "KeepExactFit places an observation on the hyperplanes of an exact fit by the residuals of the fit, so its outlier flags can move."
 ```
 
-# [The observations on the hyperplanes of an exact fit of the MCD](@id migration-next-exact-fit-observations)
+# [The observations on the hyperplanes of an exact fit of the MCD](@id migration-next-exact-fit-observations-on-hyperplane)
 
 This change affects `MinimumCovarianceDeterminant` with `exact_fit = KeepExactFit()` alone, and there an exact fit alone. No call changes. The default, `DropExactFit()`, keeps its values.
 

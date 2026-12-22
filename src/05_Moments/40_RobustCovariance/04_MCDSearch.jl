@@ -981,7 +981,7 @@ The residual of an observation is the norm of its scaled deviation along the nor
   - The error of the normals. The observations of the fit measure it: their residuals are what the normals leave. It grows with the distance of an observation inside the hyperplanes, by the root of its leverage. The Cauchy-Schwarz inequality gives this bound for an observation that is exactly on the hyperplanes of the observations of the fit.
   - The rounding of the observation itself. It holds the rounding of its values, of its deviation and of the product with the normals. An asset that is computed from others, such as `x1 + x2 + 1000`, carries the rounding of its values.
 
-The bound does not grow with the number of observations. The element type of `X` states the rounding of the data. An array of `Float64` that holds values computed in `Float32` has a larger rounding than its type states, and a few of its observations on the hyperplanes can then read as off them. Compute the returns in the wider type.
+The bound does not grow with the number of observations. The element type of `X` states the rounding of the data. An array of `Float64` that holds values computed in `Float32` has a larger rounding than its type states. A few of its observations on the hyperplanes can then read as off them. Compute the returns in the wider type.
 
 !!! note
 
