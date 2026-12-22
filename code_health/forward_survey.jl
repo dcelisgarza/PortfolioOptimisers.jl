@@ -536,10 +536,6 @@ rebuild shape is stale, and `test/test_89_forward_survey_census.jl` fails on it,
 that moves the site to `rebuild_struct` deletes the entry.
 """
 const RULED_REBUILDS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
-                                                                          (:fit,
-                                                                           :ElasticNetFit) =>
-                                                                              (NO_REBUILD,
-                                                                               "`cnt` is the `ElasticNetCounts` of `elastic_net_counts` (#2110, #2092)"),
                                                                           (:cross_sectional_observed,
                                                                            :ObservedFactors) =>
                                                                               (NO_REBUILD,
