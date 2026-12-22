@@ -176,6 +176,75 @@ struct TakePilotIntensity <: AbstractFixedFitRule end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the tests that read whether a subspace holds too much weight for a Tyler shape.
+
+The shape of [`TylerCovariance`](@ref) exists only when each subspace through the centre holds less than its share of the weight of the observations. With no shrinkage, the share of a subspace of dimension ``r`` is ``r/p``. With [`PenalisedShrinkage`](@ref) at the intensity ``\\rho``, it is ``r / (p (1 - \\rho))``. A run of equal rows, such as days with no return, puts its observations on one line. An asset with no return on most days puts them on a hyperplane.
+
+The field `share_test` of [`TylerCovariance`](@ref) holds the test. The default, `share_test = nothing`, reads the bound of [`tyler_intensity_bound`](@ref) alone. With more observations than assets, that bound reads no value of the data. A fit on a window whose shape does not exist then returns its last iterate. It can also converge to a shape that is almost singular, with no warning.
+
+A test raises a [`SingularFitError`](@ref) on such a window, and a prior over it falls back. [`LineShareTest`](@ref) reads the lines through the centre. [`SubspaceShareTest`](@ref) reads every subspace, so its answer is exact.
+
+The test acts on a fixed centre, and where the fit takes an intensity that no search has fitted. A fit with the joint location, `me = nothing`, does not read it. The joint location can lie on a run of equal rows. These rows then leave the fit, and the shape exists although their line holds more than its share, see [`vertex_fit`](@ref).
+
+# Interfaces
+
+To implement a new test, subtype `AbstractSubspaceShareTest`, and implement one method:
+
+  - `PortfolioOptimisers.subspace_intensity_bound(test, W::MatNum, wt::VecNum, off_hull::Bool, rho::Number) -> Number`: Returns a bound of the intensity. At or below it, the shape of [`PenalisedShrinkage`](@ref) does not exist. `W` is the centred data, `observations × assets`, with the centre at zero. `wt` is the weight of each observation. `off_hull` is `true` when the centre can lie off the affine hull of the observations. `rho` is the intensity of the fit, and zero with no shrinkage. With no shrinkage, a bound of zero or more refuses the fit.
+
+# Related
+
+  - [`LineShareTest`](@ref)
+  - [`SubspaceShareTest`](@ref)
+  - [`TylerCovariance`](@ref)
+  - [`subspace_intensity_bound`](@ref)
+"""
+abstract type AbstractSubspaceShareTest <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Refuses a Tyler fit when a line through the fixed centre holds its share of the weight or more.
+
+The observations of equal or opposite directions from the centre lie on one line. Equal rows do, and so do two observations whose midpoint is the centre. The test reads the lines for every number of observations, see [`line_intensity_bound`](@ref). It does not read a plane or a larger subspace. The cost is a sort of the ``n`` directions, and ``O(m^2 p)`` for a line of ``m`` observations.
+
+# Examples
+
+```jldoctest
+julia> LineShareTest()
+LineShareTest()
+```
+
+# Related
+
+  - [`AbstractSubspaceShareTest`](@ref)
+  - [`SubspaceShareTest`](@ref)
+"""
+struct LineShareTest <: AbstractSubspaceShareTest end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Refuses a Tyler fit exactly when a subspace through the fixed centre holds its share of the weight or more.
+
+The test finds the largest ratio of the weight of a subspace to its dimension with [`largest_subspace_share`](@ref). It reads every subspace and enumerates none. Two directions count as dependent at the relative tolerance `sqrt(eps)`.
+
+A shrinkage away from the bound costs little, because the search stops when it proves that the shape exists. A fit with no shrinkage reads the exact ratio. For 1000 observations of 100 assets this takes about 0.05 s with equal weights, and about 0.7 s with exponential weights. For 5000 observations of 30 assets it takes up to about 10 s, with exponential weights or on a window that it refuses. Use [`LineShareTest`](@ref) when that cost is too large and only equal rows are a concern.
+
+# Examples
+
+```jldoctest
+julia> SubspaceShareTest()
+SubspaceShareTest()
+```
+
+# Related
+
+  - [`AbstractSubspaceShareTest`](@ref)
+  - [`LineShareTest`](@ref)
+"""
+struct SubspaceShareTest <: AbstractSubspaceShareTest end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Takes the smallest shrinkage intensity at which the condition number of the scatter is not above a bound.
 
 Section 2.4 of [boudt2020](@cite) gives the rule for the shrunk minimum covariance determinant. The condition number is the one of the scatter in the coordinates that turn the target into the identity matrix. A scatter that meets the bound gets no shrinkage. For a subset the rule has a closed form. This library extends the rule to [`TylerShrinkage`](@ref), where a bisection over the fits of the shape finds the intensity, at the pilot centre of the fit.
@@ -913,6 +982,8 @@ end
 
 export ConditionNumberIntensity, SphericityIntensity, OracleIntensity, AsymptoticIntensity,
        TraceNormalisedShrinkage, PenalisedShrinkage, MinimumCovarianceDeterminantShrinkage,
-       TylerShrinkage, ClimbJointFit, FixPilotCentre, BisectJointFit, TakePilotIntensity
-public AbstractRobustShrinkageIntensity, AbstractSubsetShrinkageIntensity,
-       AbstractTylerShrinkageAlgorithm, AbstractJointFitRule, AbstractFixedFitRule
+       TylerShrinkage, ClimbJointFit, FixPilotCentre, BisectJointFit, TakePilotIntensity,
+       LineShareTest, SubspaceShareTest
+public AbstractSubspaceShareTest, AbstractRobustShrinkageIntensity,
+       AbstractSubsetShrinkageIntensity, AbstractTylerShrinkageAlgorithm,
+       AbstractJointFitRule, AbstractFixedFitRule

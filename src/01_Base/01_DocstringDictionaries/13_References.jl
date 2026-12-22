@@ -317,6 +317,8 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :ollila2019 => "[ollila2019](@cite) E. Ollila and E. Raninen. *Optimal shrinkage covariance matrix estimation under random sampling from elliptical distributions*. IEEE Transactions on Signal Processing 67, 2707–2719 (2019).",#
                  :ollila2021 => "[ollila2021](@cite) E. Ollila, D. P. Palomar and F. Pascal. *Shrinking the eigenvalues of M-estimators of covariance matrix*. IEEE Transactions on Signal Processing 69, 256–269 (2021).",#
                  :couillet2014 => "[couillet2014](@cite) R. Couillet and M. McKay. *Large dimensional analysis and optimization of robust shrinkage covariance matrix estimators*. Journal of Multivariate Analysis 131, 99–120 (2014).",#
+                 :fujishige1980 => "[fujishige1980](@cite) S. Fujishige. *Lexicographically optimal base of a polymatroid with respect to a weight vector*. Mathematics of Operations Research 5, 186–196 (1980).",#
+                 :wolfe1976 => "[wolfe1976](@cite) P. Wolfe. *Finding the nearest point in a polytope*. Mathematical Programming 11, 128–149 (1976).",#
                  :sun2014 => "[sun2014](@cite) Y. Sun, P. Babu and D. P. Palomar. *Regularized Tyler's scatter estimator: existence, uniqueness, and algorithms*. IEEE Transactions on Signal Processing 62, 5143–5156 (2014).",#
                  :rousseeuw1999 => "[rousseeuw1999](@cite) P. J. Rousseeuw and K. Van Driessen. *A fast algorithm for the minimum covariance determinant estimator*. Technometrics 41, 212–223 (1999).",#
                  :hubert2012 => "[hubert2012](@cite) M. Hubert, P. J. Rousseeuw and T. Verdonck. *A deterministic algorithm for robust location and scatter*. Journal of Computational and Graphical Statistics 21, 618–637 (2012).",#

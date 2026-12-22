@@ -1,0 +1,146 @@
+#=
+The tests of the weight of a subspace about a fixed centre of a `TylerCovariance` (#2722):
+`LineShareTest` and `SubspaceShareTest`.
+
+The exact test is checked against an enumeration of the subspaces of small integer data. The
+fits check that a window whose shape does not exist raises, that the intensity above the exact
+bound fits, and that the default keeps its answers.
+=#
+using Test, PortfolioOptimisers, Statistics, StatsBase, LinearAlgebra, StableRNGs, Random
+
+const POR = PortfolioOptimisers
+const StatsAPI = PortfolioOptimisers.StatsAPI
+
+unit_rows(Y) = Y ./ sqrt.(sum(abs2, Y; dims = 2))
+# The largest weight over the dimension of a proper subspace, over the span of each set of
+# independent rows.
+function enumerated_share(Y, v)
+    n, p = size(Y)
+    best = 0.0
+    for m in 1:(2 ^ n - 1)
+        S = [i for i in 1:n if isodd(m >> (i - 1))]
+        if length(S) >= p || rank(Y[S, :]; rtol = 1e-8) < length(S)
+            continue
+        end
+        N = nullspace(Y[S, :]; rtol = 1e-8)
+        best = max(best, sum(v[i] for i in 1:n if norm(Y[i:i, :] * N) < 1e-7) / length(S))
+    end
+    return best
+end
+
+@testset "The weight of a subspace about a fixed centre of Tyler (#2722)" begin
+    med = MedianExpectedReturns()
+    pen(r, test, me = med) = TylerCovariance(; me = me, share_test = test,
+                                             shr = TylerShrinkage(;
+                                                                  alg = PenalisedShrinkage(),
+                                                                  intensity = r))
+    @testset "The exact test agrees with an enumeration of the subspaces" begin
+        rng = StableRNG(5)
+        # Small integers give many lines, planes and subspaces with exactly their share.
+        wrong, equal, refused = 0, 0, 0
+        for rep in 1:400
+            n, p = rand(rng, 2:8), rand(rng, 2:4)
+            Y = float.(rand(rng, -1:1, n, p))
+            if any(iszero, eachrow(Y))
+                continue
+            end
+            Y = unit_rows(Y)
+            v = isodd(rep) ? ones(n) : float.(rand(rng, 1:4, n))
+            exact = enumerated_share(Y, v)
+            for rho in (0.0, 0.1, 0.35, 0.7)
+                lim = sum(v) / (p * (1 - rho))
+                d, proper = POR.largest_subspace_share(Y, v, lim)
+                no_shape = proper && d >= lim * (1 - 1e-9)
+                wrong += no_shape != (exact >= lim * (1 - 1e-9))
+                wrong += no_shape && !isapprox(d, exact; rtol = 1e-7)
+                equal += isapprox(exact, lim; rtol = 1e-9)
+                refused += no_shape
+            end
+        end
+        @test iszero(wrong)
+        # The sample holds both answers, and subspaces with exactly their share.
+        @test equal > 10
+        @test 50 < refused < 1500
+    end
+    @testset "Equal rows with more observations than assets" begin
+        X = randn(StableRNG(3), 30, 20) ./ 100
+        X[[5, 12, 20], :] .= 0
+        # The line holds 3 of 30, and its share is 1.5. The exact bound is 1 - 30 / 60.
+        for test in (LineShareTest(), SubspaceShareTest())
+            @test_throws "holds its share" cov(TylerCovariance(; me = med,
+                                                               share_test = test), X)
+            @test_throws SingularFitError cov(TylerCovariance(; me = med,
+                                                              share_test = test), X)
+            @test_throws "an intensity above 0.5" cov(pen(0.3, test), X)
+            @test_throws SingularFitError cov(pen(0.499, test), X)
+            r = @test_logs StatsAPI.fit(pen(0.6, test), X)
+            @test r.intensity == 0.6
+            @test r.sigma == StatsAPI.fit(pen(0.6, nothing), X).sigma
+        end
+        # The trace-normalised shape exists at every intensity above zero.
+        tn(r) = TylerCovariance(; me = med, share_test = SubspaceShareTest(),
+                                shr = TylerShrinkage(; intensity = r))
+        @test isposdef(cov(tn(0.1), X))
+        @test_throws SingularFitError cov(tn(0.0), X)
+        # The default reads no value of the data here, so it does not refuse.
+        @test POR.tyler_intensity_bound(X, ones(30)) < 0
+        # The sample mean lies in the hull. Equal rows lie on one line about it too.
+        for test in (LineShareTest(), SubspaceShareTest())
+            @test_throws SingularFitError cov(TylerCovariance(;
+                                                              me = SimpleExpectedReturns(),
+                                                              share_test = test), X)
+        end
+    end
+    @testset "A subspace that is not a line" begin
+        # 25 of 60 observations span three of eight dimensions, whose share is 22.5.
+        rng = StableRNG(11)
+        W = randn(rng, 60, 8)
+        W[1:25, :] .= randn(rng, 25, 3) * randn(rng, 3, 8)
+        wt = ones(60)
+        lo = 1 - 60 * 3 / (8 * 25)
+        bound(test, rho) = POR.subspace_intensity_bound(test, W, wt, true, rho)
+        @test bound(SubspaceShareTest(), 0.0) ≈ lo
+        @test bound(SubspaceShareTest(), lo - 1e-3) ≈ lo
+        @test bound(SubspaceShareTest(), lo + 1e-3) < lo + 1e-3
+        @test bound(LineShareTest(), 0.0) < 0
+        # The scale of an observation, and one at the centre, do not enter the bound.
+        Ws = [W .* exp.(randn(rng, 60)); zeros(1, 8)]
+        @test POR.subspace_intensity_bound(SubspaceShareTest(), Ws, ones(61), true, 0.0) ≈
+              lo
+        zc = TylerCovariance(; share_test = SubspaceShareTest())
+        @test_throws SingularFitError cov(zc, W; mean = 0)
+        @test isposdef(cov(zc, randn(rng, 60, 8); mean = 0))
+        # The weights of the observations enter the share: half of the weight on the 25 rows
+        # takes them below it.
+        w = StatsBase.Weights([fill(0.5, 25); ones(35)])
+        @test isposdef(cov(TylerCovariance(; share_test = SubspaceShareTest(), w = w), W;
+                           mean = 0))
+        # Every observation at the centre leaves no direction to read.
+        @test POR.subspace_intensity_bound(SubspaceShareTest(), zeros(9, 3), ones(9), true,
+                                           0.0) == POR.tyler_intensity_bound(ones(9), 3)
+    end
+    @testset "A hyperplane of an asset with no return on most days" begin
+        X = randn(StableRNG(7), 200, 4) ./ 100
+        X[1:160, 4] .= 0
+        # The hyperplane holds 160 of 200, and its share is 150.
+        @test_throws SingularFitError cov(TylerCovariance(; me = med,
+                                                          share_test = SubspaceShareTest()),
+                                          X)
+        X[1:60, 4] .= randn(StableRNG(8), 60) ./ 100
+        @test isposdef(cov(TylerCovariance(; me = med, share_test = SubspaceShareTest()),
+                           X))
+    end
+    @testset "The joint location reads no test" begin
+        X = randn(StableRNG(3), 40, 5) ./ 100
+        X[1:10, :] .= 0
+        for test in (LineShareTest(), SubspaceShareTest())
+            @test cov(TylerCovariance(; share_test = test), X) == cov(TylerCovariance(), X)
+        end
+    end
+    @testset "The field" begin
+        @test isnothing(TylerCovariance().share_test)
+        ce = TylerCovariance(; share_test = TimeDependent([nothing, LineShareTest()]))
+        @test isa(ce.share_test, TimeDependent)
+        @test_throws TypeError TylerCovariance(; share_test = PivotShareTest())
+    end
+end
