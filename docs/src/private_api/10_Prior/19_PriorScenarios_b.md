@@ -1,5 +1,5 @@
 ```@meta
-Description = "Prior Scenarios (b), private API of PortfolioOptimisers.jl: scenario_fill."
+Description = "Prior Scenarios (b), private API of PortfolioOptimisers.jl: scenario_fill, prior_row_count."
 ```
 
 # Prior Scenarios (b): private API
@@ -8,4 +8,5 @@ Description = "Prior Scenarios (b), private API of PortfolioOptimisers.jl: scena
 
 ```@docs
 scenario_fill
+PortfolioOptimisers.prior_row_count
 ```

@@ -400,8 +400,9 @@ The clustering, phylogeny and centrality forwarders of `src/10_Prior/20_PriorRet
 """
 const Pr_RR = Union{AbstractPriorResult, ReturnsResult}
 """
-    prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult}; strict::Bool = false,
-          dims::Int = 1, cache_reg::Bool = false)
+    prior(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = false, dims::Int = 1,
+          cache_reg::Bool = false)
+    prior(pe::AbstractPriorEstimator, rd::Nothing; kwargs...)
 
 Compute a prior result from the returns data with a prior estimator.
 
@@ -409,7 +410,7 @@ Compute a prior result from the returns data with a prior estimator.
 
 # Algorithm
 
- 1. Check that `rd` carries asset returns, so that the estimator does not receive `nothing` for `X`.
+ 1. Check that `rd` carries asset returns, so that the estimator does not receive `nothing` for `X`. The method on `Nothing` holds no returns data, and refuses the call with the text of [`no_prior_returns_refusal`](@ref).
  2. When [`needs_factor_returns`](@ref) answers `true`, check that `rd` carries factor returns. The predicate reads the whole tree, so it finds a factor estimator inside an outer estimator whose factor argument is optional. The check runs here, so the caller gets a named error about `rd.F`. Without it, the caller gets a `MethodError` from the inner estimator one call later.
  3. Check that every [`UniverseSets`](@ref) on the asset axis of the tree of `pe` names the columns of `rd`, in order, with [`assert_universe_axis_order`](@ref). The returns-matrix method resolves a name to a column by its position alone, so a universe in another order binds each view to the wrong asset.
  4. Read the source that `pe` states with [`returns_source`](@ref). Call it `x_src`.
@@ -450,9 +451,9 @@ The Asset Panel is the third positional argument for the same reason that `rd.F`
   - [`LowOrderPrior`](@ref)
   - [`HighOrderPrior`](@ref)
 """
-function prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult};
-               strict::Bool = false, dims::Int = 1, cache_reg::Bool = false)
-    @argcheck(!isnothing(rd) && !isnothing(rd.X), no_prior_returns_refusal(pe))
+function prior(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = false,
+               dims::Int = 1, cache_reg::Bool = false)
+    @argcheck(!isnothing(rd.X), no_prior_returns_refusal(pe))
     assert_factor_returns(pe, rd.F)
     assert_universe_axis_order(pe, rd)
     x_src = returns_source(pe)
@@ -1206,7 +1207,7 @@ end
 
 Return the effective number of observations of moment `k` of a prior result.
 
-The index follows `pr.eoc`: `1` is `mu`, `2` is `sigma`, `3` is the coskewness and `4` is the cokurtosis. An entry of `nothing` means `size(pr.X, 1)`, so a result that states no count gives the number of its rows. A consumer that needs the sample size of one moment reads this function, and not `size(pr.X, 1)`.
+The index follows `pr.eoc`: `1` is `mu`, `2` is `sigma`, `3` is the coskewness and `4` is the cokurtosis. An entry of `nothing` means `size(pr.X, 1)`, so a result that states no count gives the number of its rows. The count has the type of [`prior_row_count`](@ref) in both cases. A consumer that needs the sample size of one moment reads this function, and not `size(pr.X, 1)`.
 
 # Arguments
 
@@ -1221,10 +1222,12 @@ The index follows `pr.eoc`: `1` is `mu`, `2` is `sigma`, `3` is the coskewness a
 
   - [`LowOrderPrior`](@ref)
   - [`HighOrderPrior`](@ref)
+  - [`prior_row_count`](@ref)
   - [`effective_observation_count`](@ref)
 """
 function moment_observation_count(pr::AbstractPriorResult, k::Integer)
-    return something(pr.eoc[k], size(pr.X, 1))
+    # A stated entry and the number of rows take one type (#2872).
+    return oftype(prior_row_count(pr), something(pr.eoc[k], size(pr.X, 1)))
 end
 """
     moment_count_entry(T_e::Real, T::Integer) -> Option{<:Real}

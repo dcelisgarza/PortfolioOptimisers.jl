@@ -2669,3 +2669,101 @@ The changes that a call can meet:
 - **A `BinWidthBins` rule can state its mode.** `calc_num_bins` rounds the quotient of the range and the width by `bin_rounding(bins)`, whose fallback is `RoundNearestTiesUp`. A rule of your own with a `rounding` field adds `bin_rounding(bins::MyWidth) = bins.rounding`. `FreedmanDiaconis()`, `Scott()` and `HacineGharbiRavier()` keep their form, and a positional call takes the mode: `Scott(RoundDown)`.
 - **The positional warm-up estimators take `nothing`.** `ExpWeightedVariance(decay, nothing, centring, cache)` takes the default warm-up, where it raised before. A positional call that states the count does not change.
 - **A printed estimator shows the field.** The REPL form of each type in the table has one more line, `rounding`. A printed `ExpGerberIQDecay` shows its two rules in place of `nothing`.
+
+## From v0.66.0 to v0.67.0
+
+### [A custom action on a gate leak takes and returns the name of a solver](@id migration-next-gate-leak-action-solver)
+
+Before, the library called `PortfolioOptimisers.take_gate_leak_action!(model, leak, slv, trials, found)`, and the method returned `(retcode, solved)`. Now the library calls `PortfolioOptimisers.take_gate_leak_action!(model, leak, slv, trials, found, solver)`, where `solver` is the `name` of the solver that solved `model`. The method returns `(retcode, solved, solved_by)`, where `solved_by` is the `name` of the solver that solved `solved`. The certificate of the ceiling of ``k`` reads `solved`, and its entry `:scale_ceiling` names `solved_by`. A method with five arguments gets no call, so a solve with a leak raises a `MethodError`.
+
+Add the argument to the method of your action, and return the third value. An action that solves no model again returns `solver`. To solve a model again, call `PortfolioOptimisers.solve_with_any!(model, slv)`. It returns the `name` of the solver that solved, or `nothing`, and the record of each solver that failed. Write the entry `:gate_leak` with `PortfolioOptimisers.gate_leak_entry(found, action, solver, resolver, retrials)`. Both names are now `public`.
+
+```julia
+function PortfolioOptimisers.take_gate_leak_action!(model::JuMP.Model, leak::MyAction, slv,
+                                                    trials, found::Tuple, solver)
+    resolver, retrials = PortfolioOptimisers.solve_with_any!(model, slv)
+    trials[:gate_leak] = PortfolioOptimisers.gate_leak_entry(found, :my_action, solver,
+                                                             resolver, retrials)
+    retcode = isnothing(resolver) ? OptimisationFailure(; res = trials) :
+              OptimisationSuccess(; res = trials)
+    return retcode, model, resolver
+end
+```
+
+The entry `:gate_leak` of `res` holds three new keys. `:solver` is the solver of the first solve. `:resolver` is the solver of the polish or of the re-solve, or `nothing`. `:retrials` holds the solvers that failed in that second loop, in the form of the failures of the first loop, or `nothing` under `RefuseGateLeak`. When a re-solve leaks again, the entry names the leak of the second solve, and `:resolver` names its solver. The entry `:scale_ceiling` holds the new key `:solver`, the solver of the model that the certificate read.
+
+### [Absent data and absent errors are `nothing`](@id migration-next-no-data-is-nothing)
+
+**An `AttributionErrorsResult` always holds standard errors.** Before, `AttributionErrorsResult()` built the value with `nothing` in each field, and a realised attribution that was not asked for its standard errors held it. Now `sys` and `factor` have no default and take a number and a vector, and `family` stays optional. `AttributionErrorsResult()` raises an `UndefKeywordError`, and `nothing` in `sys` or `factor` raises an `ArgumentError`, or a `TypeError` through the keywords. A method of `attribution_leverage_errors` for a rule of your own gets and returns a value with errors, as before, so it changes only if it built the empty value. The fields `mu_se` of a `FactorAttributionResult` with no standard errors are `nothing`, as before.
+
+**`nothing` in the slot after the solver of `factory` fits an uncertainty set.** The slot after the solver of `factory(r, pr, slv, x)` of an `UncertaintySetVariance` and of an `ArithmeticReturn` takes a set, or the returns data that the estimator of the set fits on. Before, `nothing` there meant "no set", so an estimator of a set stayed an estimator, and the functor of the measure gave the nominal variance. Now `nothing` is the returns data of a call that holds none, as a `JuMP` head passes it. An estimator that reads the prior result fits on `pr`, and an estimator with a `pe` of its own refuses the call with an `IsNothingError`. A call with no fourth argument, `factory(r, pr, slv)`, keeps the measure as it was, so drop a `nothing` that you passed there to keep the old answer.
+
+When weights follow the `nothing`, as in `factory(tr, pr, slv, nothing, w)` on a `RiskTrackingError`, pass the set of the tracked measure in that slot, `factory(tr, pr, slv, tr.r.ucs, w)`. In the example, the first call keeps the estimator, as `factory(r, pr, slv, nothing)` did before. The second call now fits the set on `pr`.
+
+```julia
+r = UncertaintySetVariance(; ucs = DeltaUncertaintySet(; pe = nothing))
+factory(r, pr, slv)
+factory(r, pr, slv, nothing)
+```
+
+## From v0.67.0 to v0.67.1
+
+### [A positive offset moves the dates of a walk forward](@id migration-next-date-walk-forward-offset)
+
+A positive `period_offset` of a [`DateWalkForward`](@ref) or an [`OnlineDateWalkForward`](@ref) did not move the dates by the offset when the `adjuster` was the default `identity`. With a `period` and an offset in weeks or days, the dates were the dates with no offset. With a `period` or an offset in months or years, some dates were a few days away from them. Now each date moves by the offset, as the docstring states, and as a negative offset did before.
+
+```julia
+DateWalkForward(2, 1; period = Dates.Day(3), period_offset = Dates.Day(2))
+```
+
+For data that hold each day from 2024-01-01 to 2024-01-20, the first dates change:
+
+| Before | Now |
+| --- | --- |
+| 2024-01-01 | 2024-01-03 |
+| 2024-01-04 | 2024-01-06 |
+| 2024-01-07 | 2024-01-09 |
+
+The folds of a backtest with a positive offset move. To keep the earlier folds under the default `adjuster`, remove the `period_offset`. This gives the same folds when the `period` and the offset are in weeks or days. Under an `adjuster` that moves each date to the last day of its month, the folds stay with a `period` of `Dates.Month(1)`. Another `adjuster` can gain or lose a date at the start or at the end of the data. The folds can all move when the `period` skips an anchor, as `Dates.Month(3)` does, because the schedule now steps from the first timestamp.
+
+A negative offset in months or years keeps each date that it moves into the data. Before, a schedule that ends near the end of a month could lose its last dates. For example, `Dates.Month(-1)` moves 2024-03-31 to 2024-02-29, and data that end on 2024-02-29 could lose that date.
+
+A positive offset calls the `adjuster` two times: with the schedule from the first timestamp, and with the same schedule after the dates before it. An `adjuster` that maps each date by itself needs no change.
+
+## From v0.67.2 to v0.67.3
+
+### [BodnarOkhrinParolya at a target of zero and at equal means](@id migration-next-bodnar-okhrin-parolya-exact-cases)
+
+Before, `ShrunkExpectedReturns` with `BodnarOkhrinParolya` raised a `DomainError` when the target was exactly zero, as for a `GrandMean` over sample means that sum to zero. It now returns the estimate that minimises the quadratic loss of the estimator there. `SteinShrinkage` with `BodnarOkhrinParolya` raised the same error when the part of the return forecast that the factors span was zero. It now returns the weight that minimises the same loss over `[0, 1]`. So a `CrossSectionalFactorPrior` with that rule and with no `rfe` now fits.
+
+A sample of one asset, and a sample of several assets with equal means, has no estimate under `BodnarOkhrinParolya`, and the docstring stated a `DomainError`. Before, some of those samples returned a value of rounding noise, most often with the `MeanSquaredError` target. Now, the error comes under each of the three targets when the computed means are equal. Take `BayesStein`, or `JamesStein` with its default `intensity`, for such a sample.
+
+The means of several assets can be equal in exact arithmetic and differ in the last digits, because each sum rounds in the type of the data. Before, such a sample raised the error on some draws and returned a value of noise on the others. Now, it returns the exact estimate for the computed means, which is very large. When you need the error there, pass the data in a wider type: `Float64` in place of `Float32`, or `BigFloat` in place of `Float64`.
+
+Before, a sample mean with an entry that is not finite could raise an `ArgumentError` under `GrandMean` and `VolatilityWeighted` when the covariance was finite. Now, `ShrunkExpectedReturns` gives `NaN` at every asset there, as it does for a covariance with such an entry.
+
+Every other estimate of `BodnarOkhrinParolya` moves in the last bits, and is nearer to the exact value.
+
+#### The count of a prior result has the type of its moments
+
+Before, the number of observations of a prior result with no observation weights was an `Int`. It now has the type of the moments: a `Float32` for `Float32` moments, and a `Float64` for `Float64` moments. `effective_observation_count` of a `PriorExpectedReturns` thus gives `60.0` where it gave `60`. A rule that reads the count of a `Float32` prior, such as `RateRadius` or `DualNormRadius`, now computes in `Float32`, and its result moves by less than `1e-7` of its value. A result over a `Float64` prior does not move.
+
+## From v0.67.3 to v0.67.4
+
+### [The bounds of a split hold the weights of its halves](@id migration-next-split-weight-bounds)
+
+**A weight floor no longer moves the rest of the portfolio into one asset.** `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` split a part of the assets into two halves, and they apply the weight bounds at each split. When a floor took the whole weight of a part, a rounding error of the other half grew to a weight of order one. The weight finaliser then put the rest of the portfolio in one asset, and the return code was an `OptimisationSuccess`. With a floor of 0.45 on one of eight assets, one other asset could get the remaining 0.55. The rounding error now stays a rounding error, and the rest goes to the assets by their risks.
+
+A bound that forces a short position had a related defect. When the bounds gave a part a weight of zero or less, the split read its bounds in the wrong order or did not read them. The two halves now hold their bounds there too.
+
+A negative risk had the same defect. The risk of an asset can be negative, for example the conditional value at risk of an asset with a high mean return. When the bounds also permit a short position, a part can then get a negative weight. The split read the bounds of such a part in the wrong order, also when no bound binds.
+
+The weights of these two optimisers move in three cases: a lower bound above zero binds, a bound that forces a short position binds, or a part has a negative weight. Under other bounds that bind, they move by a rounding error. In each other case, they do not change.
+
+### [An asset of zero risk gets a weight](@id migration-next-zero-risk-split)
+
+**A risk of exactly zero gives finite weights.** `HierarchicalRiskParity`, `HierarchicalEqualRiskContribution`, `SchurComplementHierarchicalRiskParity` and `InverseVolatility` divide by the risk of an asset. Before, a risk of zero gave `NaN` weights and an `OptimisationFailure`, so the fallback `fb` replaced the result. `SchurComplementHierarchicalRiskParity` at a `gamma` above zero raised a `SingularException`. Now the weights take the limit of the rule. The assets of zero risk in a group share it equally, and the other assets of the group get zero. Two halves of zero risk get one half each. This share does not depend on how many assets of zero risk each half holds.
+
+The case occurs for a constant asset in `InverseVolatility`, and for an asset that never falls below the target of a `LowOrderMoment`. The default clustering of the hierarchical optimisers drops a constant asset. A `FixedSeriationResult` or a clustering over a `GerberCovariance` keeps it, and the case then occurs there too.
+
+**A whole portfolio can go to one constant asset.** To hold less of it, set the upper bounds `wb`, or remove the asset from the returns data. `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` apply the bounds at each split, so the rest stays in the smallest part of the seriation order that holds the asset, up to the bounds of that part. `InverseVolatility` and `HierarchicalEqualRiskContribution` apply the bounds after the split, when the weight of every other asset can be exactly zero. The default weight finaliser then shares the rest equally between these assets, whatever their risks. Remove the constant asset from the returns data to share the rest by the risks. A window that used the fallback before can now give the weights of the optimiser itself.

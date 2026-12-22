@@ -94,6 +94,10 @@ This estimator is the only missing-data filter of the library. [`prices_to_retur
 
 The filter counts a gap in every series that a fit reads, as the fit reads it. A gap in the series of one asset is a missing observation of that asset: a gap in `X`, in its implied volatility, or in its own column of a per-asset benchmark. A gap in a series that every asset shares, a one-column benchmark or a factor, is a missing observation of every asset at that observation, because a fit drops that observation, see [`shared_series_view`](@ref). [`asset_gap_cells`](@ref) and [`shared_gap_rows`](@ref) find the two kinds. A series that holds no entry at a timestamp of `X` has a gap there.
 
+[`prices_to_returns`](@ref) computes a return between two consecutive rows that stay. When `row_t < 1` deletes rows between two such rows, the first return after them covers all the periods between the two. This applies to each asset, factor and benchmark series, also to a series that had a price on a deleted row. The compounded return between the two rows does not change. But each moment gives that return the same weight as a one-period return, and an annualisation factor reads it as one period. [`CatchUpGapReturn`](@ref) states the same effect for the gap of one asset.
+
+When each return must cover one period, keep `row_t = 1`, the default, which deletes no row. The conversion then gives `NaN` for each return that reads an absent price. Each other return covers one period. [`PriceGapFill`](@ref) fills a held gap before the conversion. Under its default, [`CarriedPrice`](@ref), the returns inside the gap of an asset are zero. The return that ends the gap holds the whole move of that asset.
+
 A share is the count of missing entries divided by the count of entries, computed in the type of the threshold. `29 / 100` is `0.29` in `Float64` and `29f0 / 100f0` is `0.29f0` in `Float32`, so a threshold written as a decimal keeps an asset or an observation whose share equals it. A `Rational` threshold compares the exact share.
 
 # Algorithm

@@ -73,7 +73,7 @@ A graph verb over a [`Pr_RR`](@ref) receives a prior result or returns data in `
   - [`returns_matrix_picker`](@ref)
 """
 function picked_returns_data(pr::Pr_RR, rd::Option{<:ReturnsResult})
-    if !isnothing(rd) && !isnothing(rd.X)
+    if !isnothing(returns_matrix(rd))
         return rd
     end
     if isa(pr, ReturnsResult) && !isnothing(pr.X)
@@ -393,7 +393,8 @@ function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::Pr_RR,
     if !any(gap)
         return imsk
     end
-    assets = isnothing(rd) || isnothing(rd.nx) ? findall(gap) : rd.nx[gap]
+    nx = returns_asset_names(rd)
+    assets = isnothing(nx) ? findall(gap) : nx[gap]
     msg = "a graph reader of $(owner) reads the returns data with a plain moment estimator, and the rows that it reads hold a gap for $(count(gap)) asset(s) that the prior kept: $(assets). A plain moment estimator has no correct answer for a gapped sample"
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
     return unpriced_asset_mask(unpriced, keep, strict, msg, graph_gap_remedy,
@@ -552,7 +553,8 @@ function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
     keep = isnothing(imsk) ? trues(err.N) : copy(imsk)
     cols = findall(keep)[err.idx]
     keep[cols] .= false
-    assets = isnothing(rd) || isnothing(rd.nx) ? cols : rd.nx[cols]
+    nx = returns_asset_names(rd)
+    assets = isnothing(nx) ? cols : nx[cols]
     msg = "a distance reader of $(owner) cannot estimate the correlation of $(length(cols)) asset(s) that the prior kept: $(assets). An asset with zero variance gives such a row, so does an asset that the `CoveragePolicy` of the `ce` of the reader refuses, and so does an asset whose diagonal entry of a `PrecomputedDistance` is `NaN`"
     remedy = "To keep an asset that the `CoveragePolicy` refuses, give the reader the `CoveragePolicy` of the prior, or state the prior as its source, `x_src = PriorSource()`. To keep an asset with zero variance, give the reader an estimator that defines the dependence of a constant, such as `GerberCovariance`."
     return unpriced_asset_mask(unpriced, keep, strict, msg, remedy,
@@ -1319,7 +1321,7 @@ end
 
 Refusal of [`prior`](@ref) on a prior estimator, when the call holds no asset returns.
 
-A prior estimator fits on the asset returns `rd.X`. A prior result needs no returns data, so a solve with no returns data reads a prior result, see [`prior`](@ref)`(pr::AbstractPriorResult, args...)`.
+A prior estimator fits on the asset returns `rd.X`. A prior result needs no returns data, so a solve with no returns data reads a prior result, see [`prior`](@ref)`(pr::AbstractPriorResult, args...)`. The method of `prior` on a prior estimator and `nothing` follows this function, and throws this error. The method on a `ReturnsResult` whose `X` is `nothing` throws it too.
 
 # Arguments
 
@@ -1336,4 +1338,7 @@ A prior estimator fits on the asset returns `rd.X`. A prior result needs no retu
 """
 function no_prior_returns_refusal(pe::AbstractPriorEstimator)
     return IsNothingError("the prior estimator `$(nameof(typeof(pe)))` fits on the asset returns `rd.X`, and the call holds none (`rd = nothing`, or `rd.X = nothing`). Pass the returns data, or give the prior as a prior result, `pe = prior(pe, rd)`, which needs no returns data.")
+end
+function prior(pe::AbstractPriorEstimator, ::Nothing; kwargs...)
+    return throw(no_prior_returns_refusal(pe))
 end

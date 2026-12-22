@@ -3012,7 +3012,7 @@ function attribution_plot_axis(fa::FactorAttributionResult, by_family::Bool,
         return fa.fmbd, fa.fmbd.labels
     end
     K = length(fa.fbd.vol_contrib)
-    labels = !isnothing(nf) ? nf : !isnothing(rd) && !isnothing(rd.nf) ? rd.nf : 1:K
+    labels = something(nf, returns_factor_names(rd), 1:K)
     return fa.fbd, labels
 end
 """

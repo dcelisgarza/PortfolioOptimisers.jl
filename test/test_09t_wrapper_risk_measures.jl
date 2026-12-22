@@ -119,7 +119,7 @@ end
               "a `NoRisk` measure is present and it measures nothing"
         @test startswith(PO.zero_risk_expression_cause([vf]), "every risk measure carries")
         # The cause of the table of `norisk_flag`: the risk of NoRisk is zero, so the
-        # minimum of the pair is zero and HRP divides zero by zero.
+        # minimum of the pair is zero and HRP splits by no risk.
         @test iszero(PO.unitary_expected_risks(NoRisk(), _X607))
         @test iszero(expected_risk([NoRisk(), Variance()], _w607, _pr607;
                                    sca = MinimumScalariser()))

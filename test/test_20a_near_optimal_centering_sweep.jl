@@ -76,7 +76,9 @@ end
     res = optimise(NearOptimalCentering(; opt = opt))
     @test nocs_ok(res)
     # The default objective is MinimumRisk, so w_opt is w_min, and m = T / N = 60.
-    @test isapprox(res.w, nocs_oracle(w_min, w_min, w_max); atol = 1e-6)
+    # The centre is the flat maximum of a barrier sum, so a gap of 1e-11 bounds the weights to
+    # about its square root, 3e-6. A machine can then differ from the oracle by 1.4e-6.
+    @test isapprox(res.w, nocs_oracle(w_min, w_min, w_max); atol = 5e-6)
     # The user's objective sets w_opt, and `bins` sets m.
     w_tan = optimise(MeanRisk(; obj = MaximumRatio(), opt = opt)).w
     res_r = optimise(NearOptimalCentering(; opt = opt, obj = MaximumRatio()))
@@ -191,6 +193,29 @@ end
                                            alg = ConstrainedNearOptimalCentering()))
         @test isapprox(st.w, res.w[j]; atol = 1e-5)
     end
+    # A return frontier and a risk frontier: the grid runs over the return levels, and the
+    # risk levels inside each, so it has 2 x 2 points. The risk levels are stated inside the
+    # range of risk, because at the minimum risk the region is one point and the solve there
+    # turns on the last bit of the data. Each point holds its floor and its level. The floor
+    # of 0.0018 is above the return of the minimum-risk portfolio, so it moves the anchor and
+    # each point.
+    ub = [0.0067, 0.0075]
+    rf = StandardDeviation(; settings = RiskMeasureSettings(; ub = ub))
+    lbs = [0.0, 0.0018]
+    ret_floor(lb) = ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = lb))
+    cnoc = ConstrainedNearOptimalCentering()
+    res = optimise(NearOptimalCentering(; r = rf, opt = nocs_opt(; ret = ret_floor(lbs)),
+                                        alg = cnoc))
+    @test nocs_ok(res)
+    @test length(res.w) == 4
+    for (j, lb) in enumerate(lbs), i in eachindex(ub)
+        w = res.w[2 * (j - 1) + i]
+        @test all(isfinite, w)
+        @test isapprox(sum(w), 1; atol = 1e-6)
+        @test dot(NOCS_PR.mu, w) >= lb - 1e-9
+        @test sqrt(dot(w, NOCS_PR.sigma, w)) <= ub[i] + 1e-9
+    end
+    @test all(i -> norm(res.w[i] - res.w[2 + i]) > 1e-3, eachindex(ub))
 end
 
 @testset "NearOptimalCentering sweep: a point that fails fails alone" begin

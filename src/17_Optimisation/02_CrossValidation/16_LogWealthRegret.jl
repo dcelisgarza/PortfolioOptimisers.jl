@@ -1114,7 +1114,8 @@ function path_row_masks(rd::ReturnsResult)
 end
 
 """
-    _optimise(est::BudgetedHindsightPath, rd::Option{<:ReturnsResult}; kwargs...) -> BudgetedHindsightPathResult
+    _optimise(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...) -> BudgetedHindsightPathResult
+    _optimise(est::BudgetedHindsightPath, rd::Nothing; kwargs...)
 
 Solves the budgeted path programme of [`BudgetedHindsightPath`](@ref) over the rows of `rd`.
 
@@ -1122,7 +1123,7 @@ Every call reaches this method through [`optimise`](@ref), which walks `est.fb` 
 
 # Algorithm
 
- 1. Check that `rd.X` is not `nothing`, and that `est.sets` names the columns of `rd`, in order, through [`assert_universe_axis_order`](@ref).
+ 1. Check that `rd.X` is not `nothing`, and that `est.sets` names the columns of `rd`, in order, through [`assert_universe_axis_order`](@ref). The method on `Nothing` holds no returns data, and refuses the call with the `IsNothingError` of [`no_returns_data_refusal`](@ref).
  2. Add one to the returns, giving the price relatives `X`, of size `T × N`.
  3. Derive the rows' Investable Masks through [`path_row_masks`](@ref), giving `imsk`, and `msk`, which is all `true` when `imsk` is `nothing`.
  4. Resolve the weight bounds through [`weight_bounds_constraints`](@ref), giving `wb`.
@@ -1180,8 +1181,8 @@ Where:
   - [`path_budget_constraint!`](@ref)
   - [`optimise_JuMP_model!`](@ref)
 """
-function _optimise(est::BudgetedHindsightPath, rd::Option{<:ReturnsResult}; kwargs...)
-    @argcheck(!isnothing(rd) && !isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+function _optimise(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...)
+    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     assert_universe_axis_order(est, rd)
     X = one(eltype(rd.X)) .+ rd.X
     T, N = size(X)
@@ -1206,6 +1207,10 @@ function _optimise(est::BudgetedHindsightPath, rd::Option{<:ReturnsResult}; kwar
     W[.!msk] .= zero(eltype(W))
     return BudgetedHindsightPathResult(; w = W, wb = wb, retcode = retcode, imsk = imsk,
                                        nx = rd.nx, ts = rd.ts)
+end
+# The docstring of the method on `ReturnsResult` states this one.
+function _optimise(est::BudgetedHindsightPath, ::Nothing; kwargs...)
+    return throw(no_returns_data_refusal(est))
 end
 """
     predict(res::BudgetedHindsightPathResult, rd::ReturnsResult) -> MultiPeriodPredictionResult

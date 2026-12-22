@@ -99,20 +99,20 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return `true` when `r` is a [`NoRisk`](@ref), or a vector that holds at least one.
 
-The test is `any`, not `all`, because of the hierarchical optimisers. [`HierarchicalRiskParity`](@ref) and [`HierarchicalEqualRiskContribution`](@ref) allocate by the inverse of a risk. The risk of [`NoRisk`](@ref) is zero, so one `NoRisk` can make a divisor zero even beside a real measure. HRP forms `alpha = 1 - lrisk / (lrisk + rrisk)`, and HERC forms `inv.(risk) ./ sum(inv.(risk))` for each measure.
+The test is `any`, not `all`, because of the hierarchical optimisers. [`HierarchicalRiskParity`](@ref) and [`HierarchicalEqualRiskContribution`](@ref) allocate by the inverse of a risk. The risk of [`NoRisk`](@ref) is zero for every asset. Its naive risk parity weights are equal, see [`normalise_inverse_risks!`](@ref), and its split factor is one half, see [`risk_split_factor`](@ref). It adds no risk to the allocation, also beside a real measure.
 
-The table gives the result for `r = [NoRisk(), Variance()]` over a 200×4 returns matrix, when no check refuses the vector.
+The table gives the result for `r = [NoRisk(), Variance()]` over a 200×4 returns matrix with two clusters, when no check refuses the vector. *Variance* is the allocation of `r = Variance()`.
 
-| Scalariser            | HRP weights   | HERC weights |
-|:--------------------- |:------------- |:------------ |
-| `SumScalariser`       | finite        | `NaN`        |
-| `MinimumScalariser`   | `NaN`         | `NaN`        |
-| `MaximumScalariser`   | finite        | finite       |
-| `LogSumExpScalariser` | an even split | `NaN`        |
+| Scalariser            | HRP weights        | HERC weights                                               |
+|:--------------------- |:------------------ |:---------------------------------------------------------- |
+| `SumScalariser`       | Variance           | the shares of a cluster are the mean of equal and Variance |
+| `MinimumScalariser`   | an even split      | an even split                                              |
+| `MaximumScalariser`   | Variance           | Variance                                                   |
+| `LogSumExpScalariser` | near an even split | near an even split                                         |
 
-[`MaximumScalariser`](@ref) is the only scalariser that gives finite weights for both, because it can discard the zero term. HERC computes `inv(0) = Inf` and then `Inf / Inf = NaN` for each measure, before the scalariser combines the measures, so every other scalariser keeps the `NaN`. HRP fails under [`MinimumScalariser`](@ref) alone, where the combined risk is zero and `alpha` is `0 / 0`. Under [`LogSumExpScalariser`](@ref), `alpha` is near `0.5`, so the split carries no information.
+Each row gives the allocation of the other measure, an even split, or a mixture of the two. An [`EqualWeighted`](@ref) head states an equal allocation, so a `NoRisk` in the vector has no use there.
 
-The hierarchical optimisers do not read `settings.rke`, so the type of a measure is the only signal there. A test with `all` accepts every `NaN` row of the table. The JuMP optimisers ask a different question, whether the `:risk` expression is zero, and [`zero_risk_expression_flag`](@ref) answers it.
+The hierarchical optimisers do not read `settings.rke`, so the type of a measure is the only signal there. A test with `all` accepts every row of the table. The JuMP optimisers ask a different question, whether the `:risk` expression is zero, and [`zero_risk_expression_flag`](@ref) answers it.
 
 # Arguments
 
@@ -257,7 +257,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Check that `r` gives a risk expression that is not zero, for an optimiser that is built on its risk.
 
-Only [`MeanRisk`](@ref) can use a zero risk expression, under an objective that does not read it. Every other optimiser that takes a risk measure depends on the risk. A risk budget has nothing to share, a risk contribution is zero, and a hierarchical optimiser divides by a zero risk. So these optimisers refuse the measure and do not return a degenerate result.
+Only [`MeanRisk`](@ref) can use a zero risk expression, under an objective that does not read it. Every other optimiser that takes a risk measure depends on the risk. A risk budget has nothing to share, a risk contribution is zero, and a hierarchical optimiser has no risk to split by. So these optimisers refuse the measure and do not return a degenerate result.
 
 `flag` selects the test, because the two kinds of caller do not see the same cases.
 

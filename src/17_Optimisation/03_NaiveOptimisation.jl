@@ -265,6 +265,8 @@ The variances are the diagonal of the covariance matrix that the prior estimator
 
 The weight finaliser `wf` then imposes the weight bounds, so the weights of the result equal the closed form below only when no bound binds.
 
+A constant asset has a volatility of exactly zero, and the closed form has no value there. The weights take the limit of [`normalise_inverse_risks!`](@ref): the assets of zero volatility share the portfolio equally, and the other assets get zero. An upper bound can cut an asset of zero volatility. The finaliser then sees no difference between the other assets, because each of their weights is zero. The default [`IterativeWeightFinaliser`](@ref) shares the rest equally between them, whatever their volatilities.
+
 # Mathematical definition
 
 ```math
@@ -530,7 +532,7 @@ Run the inverse volatility portfolio optimisation.
  3. Resolve the fee on the full universe of `rd`, and view it on the Investable Mask of `pr`, giving `fees`.
  4. Reduce `pr`, `iv` and `rd` to the Investable Mask with [`investable_reduction`](@ref), giving the mask `imsk`.
  5. Read the variances off the diagonal of `pr.sigma`, and take their inverse square roots, or their inverses when `iv.sq` is `true`, giving `w`.
- 6. Divide `w` by its sum.
+ 6. Divide `w` by its sum with [`normalise_inverse_risks!`](@ref), which gives the limit at a variance of zero.
  7. Resolve the weight bounds `wb` over the reduced assets.
  8. Impose `wb` on `w` with the weight finaliser `iv.wf`, giving `retcode` and `w`.
  9. Build the [`NaiveOptimisationResult`](@ref), which expands `w` onto the full universe.
@@ -578,9 +580,9 @@ function _optimise(iv::InverseVolatility, rd::Option{<:ReturnsResult} = nothing;
                          kwargs...)
     end
     X = pr.X
-    w = LinearAlgebra.diag(pr.sigma)
-    w = inv.(!iv.sq ? sqrt.(w) : w)
-    w /= sum(w)
+    rk = LinearAlgebra.diag(pr.sigma)
+    rk = iv.sq ? rk : sqrt.(rk)
+    w = normalise_inverse_risks!(inv.(rk), rk)
     wb = weight_bounds_constraints(iv.wb, iv.sets; rd = rd, N = size(X, 2),
                                    strict = iv.strict, datatype = Tf)
     retcode, w = finalise_weight_bounds(rwf, wb, w, pr, rd, iv.sets, fees, iv.strict)
@@ -1708,7 +1710,7 @@ function _optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; k
     (retcode, w) = if isnothing(pw.w)
         (OptimisationFailure(;
                              res = "`PreviousWeights` holds no weights: `w` is `nothing`. The fold loop threads the previous fold's weights into it from fold 2 on, so fold 1 of a walk-forward, and a fold-less `optimise`, must set `w` themselves."),
-         failed_hold_weights(isnothing(rd) ? nothing : rd.X))
+         failed_hold_weights(returns_matrix(rd)))
     else
         (OptimisationSuccess(), pw.w)
     end

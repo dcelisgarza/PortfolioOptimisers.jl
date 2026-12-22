@@ -235,7 +235,7 @@ end
 # data, `rd = nothing`, has no names of its own.
 function frc_bar_names(K::Integer, nf::Option{<:AbstractVector},
                        rd::Option{<:ReturnsResult})
-    rnf = isnothing(rd) ? nothing : rd.nf
+    rnf = PortfolioOptimisers.returns_factor_names(rd)
     names = if !isnothing(nf) && length(nf) == K
         nf
     elseif !isnothing(rnf) && length(rnf) == K

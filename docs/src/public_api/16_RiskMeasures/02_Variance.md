@@ -17,8 +17,8 @@ StandardDeviation
 UncertaintySetVariance
 factory(r::Variance, pr::AbstractPriorResult, args...; kwargs...)
 factory(r::StandardDeviation, pr::AbstractPriorResult, args...; kwargs...)
-factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any, ucs::Option{<:UcSE_UcS} = nothing, args...; kwargs...)
-factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any, rd::ReturnsResult, args...; kwargs...)
+factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any, ucs::UcSE_UcS, args...; kwargs...)
+factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any, rd::Option{<:ReturnsResult}, args...; kwargs...)
 factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ucs::Option{<:UcSE_UcS} = nothing; kwargs...)
 factory(r::UncertaintySetVariance, ucs::UcSE_UcS, pr::Option{<:AbstractPriorResult} = nothing; kwargs...)
 obs_weights_view(r::UncertaintySetVariance, i)
