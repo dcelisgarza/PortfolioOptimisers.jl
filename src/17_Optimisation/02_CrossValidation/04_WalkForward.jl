@@ -898,9 +898,9 @@ end
 
 Return the dates `ti - period`, `ti - 2 * period` and so on, down to the first date that `period_offset` leaves before `ti`.
 
-A positive offset can move a date before `ti` into the data. The dates before `ti` lie on the schedule of `ti`, so the offset moves each date of the schedule by the same amount. The result holds one date that the offset leaves before `ti`, because an `adjuster` can move that date forward.
+A positive offset can move a date before `ti` into the data. The dates before `ti` lie on the schedule of `ti`. The result holds one date that the offset leaves before `ti`, because an `adjuster` can move that date forward.
 
-The stop compares the moved date with `ti`. The date `ti - period_offset` is not that bound for a calendar offset, because the end of a month clamps the day: 2024-03-01 less `Dates.Month(2) + Dates.Day(3)` is 2023-12-29, but the offset moves the earlier 2023-12-27 to 2024-03-01.
+The stop compares the moved date with `ti`. The date `ti - period_offset` is not that bound for a calendar offset, because the end of a month clamps the day. For example, 2024-03-01 less `Dates.Month(2) + Dates.Day(3)` is 2023-12-29. But the offset moves the earlier 2023-12-27 to 2024-03-01.
 
 # Arguments
 
@@ -940,7 +940,7 @@ end
 
 Return the last date of the schedule from `ti` that lies in the data, or that `period_offset` moves into the data.
 
-A negative offset moves a date after `te` back into the data. The function steps past `te` while the moved date stays in the data. The date `te - period_offset` is not the end for a calendar offset, because the end of a month clamps the day: 2024-03-29, 2024-03-30 and 2024-03-31 minus `Dates.Month(1)` all give 2024-02-29.
+A negative offset moves a date after `te` back into the data. The function steps past `te` while the moved date stays in the data. The date `te - period_offset` is not the end for a calendar offset, because the end of a month clamps the day. For example, 2024-03-29 and 2024-03-31 minus `Dates.Month(1)` both give 2024-02-29.
 
 # Arguments
 
@@ -1013,7 +1013,7 @@ The schedule starts at `ts[1]`, steps by `period` and ends at `ts[end]`. The `ad
 A date outside the data can move into the data, and the schedule grows at one end for it:
 
   - Under a negative offset, it ends at the last date that the offset moves to `ts[end]` or before it ([`schedule_end`](@ref)).
-  - Under a positive offset, it extends back before `ts[1]` on the same schedule ([`backward_schedule`](@ref)). The `adjuster` gets this longer schedule in a second call. Only a date in the data that comes before the first date of the first call joins the result, because an `adjuster` can move `ts[1]` back, as the first day of a month does, and that date stays.
+  - Under a positive offset, it extends back before `ts[1]` on the same schedule ([`backward_schedule`](@ref)). The `adjuster` gets this longer schedule in a second call. Only a date in the data that comes before the first date of the first call joins the result. An `adjuster` can move `ts[1]` back, as the first day of a month does, and that date stays.
 
 A sum of a date and a period is monotone in the date, so the offset keeps the order of the dates. The function checks the order last, because an `adjuster` of the caller can break it.
 
