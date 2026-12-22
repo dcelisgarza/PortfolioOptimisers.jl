@@ -2322,7 +2322,7 @@ end
     # `k - 1` smallest values. Both verbs sum `log(v[i] / v[k + 1])` over that prefix, so
     # each returned a number that is not the estimate once `k` cleared the threshold.
     #
-    # The counts below straddle the threshold on purpose. `hill_tail_index` pools `T * N`
+    # The counts below straddle the threshold on purpose. `hill_tail_pool` pools `T * N`
     # values, so a pool of 4000 reaches it at a few hundred; `radial_tail_index` reads one
     # distance per observation, so a series of 1000 reaches it at 117. The samples the rest
     # of this file reads are 60 to 120 rows long, where no count goes wrong at all, so a
@@ -2338,7 +2338,7 @@ end
         return k / sum(i -> log(vs[i] / vs[k + 1]), 1:k)
     end
 
-    # `hill_tail_index` pools the standardised columns, and the sign puts the end it prices
+    # `hill_tail_pool` pools the standardised columns, and the sign puts the end it prices
     # in the lower tail of the pool.
     function hill_pool(X, s)
         T, N = size(X)
@@ -2353,7 +2353,7 @@ end
     end
 
     for s in (1, -1), k in (600, 100)
-        @test isapprox(PO.hill_tail_index(ReturnsSeries(), X629, s, k),
+        @test isapprox(PO.hill_tail_index(PO.hill_tail_pool(ReturnsSeries(), X629, s), k),
                        hill_reference(hill_pool(X629, s), k))
     end
 
@@ -4005,13 +4005,12 @@ tests pin numbers and refusals rather than types.
     # -- #620. A sample of NO dispersion gives a ball of no width, which is the right
     # answer for it: the empirical measure is the only measure such a sample supports. The
     # variance of a constant is exactly zero (#2869), so the radius is an exact zero, and the
-    # slot's `> 0` check refuses it at every constant. Before, it did so only at a constant
-    # whose mean did not round.
+    # slot takes it (#2974).
     Xflat = repeat([0.01 0.02 0.03], 60)
     PRFLAT = prior(EmpiricalPrior(), Xflat)
     vflat = DualNormRadius()(:r, PRFLAT, nothing, nothing, CalibrationContext())
     @test iszero(vflat)
-    @test_throws DomainError DistributionallyRobustConditionalValueatRisk(; r = vflat)
+    @test iszero(DistributionallyRobustConditionalValueatRisk(; r = vflat).r)
 
     # -- #620. `confidence` is a per-coordinate level and the rule does not correct it for
     # the number of assets. The correction is a whole number of per cent rather than a
@@ -4226,13 +4225,14 @@ the calibrated path alone: a stated number takes the fallback method and meets n
 
     # A stated radius of each shape is refused where the caller wrote it.
     @test_throws DomainError JuMPOptimiser(; slv = slv, pe = PR60_H, l1 = -1.0)
-    @test_throws DomainError JuMPOptimiser(; slv = slv, pe = PR60_H, l1 = 0.0)
+    @test iszero(JuMPOptimiser(; slv = slv, pe = PR60_H, l1 = 0.0).l1)
     @test_throws DomainError JuMPOptimiser(; slv = slv, pe = PR60_H, linf = NaN)
     @test_throws DomainError JuMPOptimiser(; slv = slv, pe = PR60_H, linf = Inf)
 
     # The same four numbers, computed by a rule of the radius family, are refused by the
-    # resolver, under the key of the slot the rule stands in.
-    for bad in (-1.0, 0.0, NaN, Inf)
+    # resolver, under the key of the slot the rule stands in. A radius of zero is a ball of no
+    # width, and `test_08n_constant_asset_readers.jl` tests it (#2974).
+    for bad in (-1.0, NaN, Inf)
         rrule = ProbeRadiusValue(bad)
         for key in (:l1, :linf, :r, :l2reg_val, :lpreg_val)
             @test_throws DomainError PO.resolve_calibration_slot(rrule, key, PR60_H,

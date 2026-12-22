@@ -420,6 +420,7 @@ end
                                                :forget_row_positions => "3 functions share its callee `set_row_key` (rule 3, #2097)",
                                                :systematic_processing! => "a public contract verb: its `::Nothing` arm on the empty slot has a body of its own, and its `SystematicRepair` method calls `sample_matrix_processing!`, which other functions share (rule 3, #2108, #2111, #2097)",
                                                # src/17_Optimisation/05_JuMP (#2101).
+                                               :assert_norm_ceiling_role => "one method for each occupant of a slot that holds a norm ceiling: its method on a number calls `assert_nonempty_gt0_finite_val`, which many constructors share (rule 3, #2974)",
                                                :mip_key => "one method for each MIP space: 13 functions share its callee `state_key` (rule 3, #2101)",
                                                :mip_bit_space => "its callee is the constructor of a type, `AssetMIPSpace` (rule 3, #2101)",
                                                :mip_ss_space => "one method for each MIP space: the asset and subset spaces own their big-M constant, and the factor and concentration forms call the constructor of a type, `AssetMIPSpace`, under the prefix of their call, so another form gives another key (rule 3, #2878)",

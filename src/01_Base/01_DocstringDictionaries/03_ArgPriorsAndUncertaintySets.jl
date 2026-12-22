@@ -123,7 +123,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :dmu => "`dmu`: Fraction of the absolute value of each expected return that sets the half-width of the mean box.",#
                  :dsigma => "`dsigma`: Fraction of the absolute value of each covariance entry that sets the half-width of the covariance box.",#
                  :dist => "`dist`: Probability distribution.",#
-                 :k_ucs => "`k`: Radius of the ellipsoid. It must be positive.",#
+                 :k_ucs => "`k`: Radius of the ellipsoid. It must not be negative, and a radius of zero leaves the nominal value alone.",#
                  :class_ucs => "`class`: Axis tag of the set, which sets the row count of the shape matrix or of the geometry map.",#
                  :val_ucs => "`val`: Quantity that the set is a neighbourhood of. It is a vector on the mean axis and a covariance matrix on the covariance axis. `nothing` lets the consumer use its own quantity. A value has priority over the field of the returns estimator and over the prior.",#
                  :method_ucs => "`method`: Radius algorithm of the set, or the radius as a `Number`.",#

@@ -19,6 +19,37 @@ function cash_fixture(; T = 250, N = 11, c = 0.0003)
             keep = setdiff(1:(N + 1), 5))
 end
 
+@testset "The Hill estimate leaves out a constant series (#2976)" begin
+    (; X, Xc, T, N) = cash_fixture()
+    pr, prk = prior(EmpiricalPrior(), Xc), prior(EmpiricalPrior(), X)
+    rule = HillTailDecay(; kmin = 5)
+    kappa(p, s, alpha = 0.1, key = :kappa) = rule(key, p, nothing, nothing,
+                                                  CalibrationContext(; alpha = alpha,
+                                                                     series = s))
+    # The estimate is the one of the sample without cash, bit for bit: the pool holds the
+    # same values in the same order, and the count reads its length.
+    for s in (ReturnsSeries(), AbsoluteDrawdownSeries(), RelativeDrawdownSeries()),
+        alpha in (0.05, 0.1)
+
+        @test kappa(pr, s, alpha) === kappa(prk, s, alpha)
+        @test CAR.hill_tail_pool(s, Xc, -1) == CAR.hill_tail_pool(s, X, -1)
+    end
+    @test kappa(pr, ReturnsSeries(), 0.1, :kappa_b) ===
+          kappa(prk, ReturnsSeries(), 0.1, :kappa_b)
+    @test length(CAR.hill_tail_pool(ReturnsSeries(), Xc, 1)) == T * N
+    # The series decides, not the column. A constant loss has a drawdown that moves, so its
+    # drawdown series stays in the pool.
+    Xl = hcat(X, fill(-0.001, T))
+    @test length(CAR.hill_tail_pool(ReturnsSeries(), Xl, -1)) == T * N
+    @test length(CAR.hill_tail_pool(AbsoluteDrawdownSeries(), Xl, -1)) == T * (N + 1)
+    # Constants alone have no tail. The error is one that a solve over the rule falls back on.
+    p0 = prior(EmpiricalPrior(), repeat([0.01 0.02 0.03], T))
+    for s in (ReturnsSeries(), AbsoluteDrawdownSeries())
+        @test_throws CAR.SingularFitError kappa(p0, s)
+        @test_throws r"is constant" kappa(p0, s)
+    end
+end
+
 @testset "A regression fits a constant asset exactly (#2975)" begin
     (; F, X, Xc, c, T, N, keep) = cash_fixture()
     w = AnalyticWeights(collect(eweights(1:T, 0.02; scale = true)))
@@ -98,6 +129,163 @@ end
         p2 = CAR.pin_regression_choice(p1, Xm, F)
         @test 1 in p2.included[5] && p2.included[keep] == p1.included[keep]
         @test !CAR.pending_choice(p2)
+    end
+end
+
+@testset "A radius or a penalty of zero is the plain model (#2974)" begin
+    (; X, N) = cash_fixture(; T = 120, N = 6)
+    slv = [Solver(; name = name, solver = Clarabel.Optimizer,
+                  check_sol = (; allow_local = true, allow_almost = true),
+                  settings = Dict("verbose" => false, "max_step_fraction" => m))
+           for (name, m) in ((:clarabel1, 0.95), (:clarabel2, 0.8))]
+    pr, w0 = prior(EmpiricalPrior(), X), fill(inv(N), N)
+    ow = pweights(collect(range(0.5, 1.5; length = 120)))
+    has(res, k) = haskey(res.model, k)
+    solve(r; pe = pr, obj = MinimumRisk(), kw...) = optimise(MeanRisk(; r = r, obj = obj,
+                                                                      opt = JuMPOptimiser(;
+                                                                                          pe = pe,
+                                                                                          slv = slv,
+                                                                                          kw...)))
+    DRC, DRR, DRD = DistributionallyRobustConditionalValueatRisk,
+                    DistributionallyRobustConditionalValueatRiskRange,
+                    DistributionallyRobustConditionalDrawdownatRisk
+    @testset "The constant universe of the issue" begin
+        rd = ReturnsResult(; nx = ["a", "b", "c"], X = repeat([0.01 0.02 0.03], 60))
+        for r in (DRC(; r = DualNormRadius()), DRD(; r = DualNormRadius()),
+                  DRR(; r_a = DualNormRadius(), r_b = DualNormRadius()))
+            res = optimise(MeanRisk(; r = r,
+                                    opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = slv)),
+                           rd)
+            @test isa(res.retcode, OptimisationSuccess)
+        end
+        res = optimise(MeanRisk(; r = DRC(; r = DualNormRadius()),
+                                opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = slv)),
+                       rd)
+        # The loss of a constant portfolio is its mean, and so is its conditional value at
+        # risk, so the best asset takes all the weight and the value is twice its loss.
+        @test isapprox(res.w, [0, 0, 1]; atol = 1e-6)
+        @test isapprox(value(res.model[:risk]), -0.06; atol = 1e-8)
+    end
+    @testset "The robust tail is the mean loss plus the tail of the empirical measure" begin
+        for l in (1.0, 2.5), wi in (nothing, ow)
+            r = DRC(; alpha = 0.1, l = l, r = 0, w = wi)
+            cvar(w) = ConditionalValueatRisk(; alpha = 0.1, w = wi)(X * w)
+            mloss(w) = -(isnothing(wi) ? mean(X * w) : mean(X * w, wi))
+            @test isapprox(expected_risk(r, w0, X), mloss(w0) + l * cvar(w0); rtol = 1e-10)
+            res = solve(r)
+            @test isapprox(value(res.model[:risk]), mloss(res.w) + l * cvar(res.w);
+                           rtol = 1e-6)
+            @test isapprox(value(res.model[:risk]), expected_risk(r, res.w, X); rtol = 1e-6)
+            # The free bound and the dual vectors are not in the model.
+            @test has(res, :tau_drcvar_1) && has(res, :ce_drcvar_1)
+            @test !has(res, :lb_drcvar_1) && !has(res, :gu_drcvar_1)
+            # The value is the limit of a small radius, and it is the least value.
+            rs = solve(DRC(; alpha = 0.1, l = l, r = 1e-7, w = wi))
+            @test has(rs, :lb_drcvar_1)
+            @test isapprox(value(res.model[:risk]), value(rs.model[:risk]); atol = 5e-6)
+            @test isapprox(res.w, rs.w; atol = 1e-3)
+        end
+        # The utility of the mean less the conditional risk has the same optimum.
+        ru = solve(ConditionalValueatRisk(; alpha = 0.1); obj = MaximumUtility(; l = 1))
+        rz = solve(DRC(; alpha = 0.1, r = 0))
+        @test isapprox(rz.w, ru.w; atol = 1e-3)
+    end
+    @testset "The range, the drawdown and a sample outside the support" begin
+        rr = DRR(; alpha = 0.1, beta = 0.2, r_a = 0, r_b = 0)
+        res = solve(rr)
+        x = X * res.w
+        # The mean losses of the two tails cancel.
+        rg = ConditionalValueatRisk(; alpha = 0.1)(x) +
+             ConditionalValueatRisk(; alpha = 0.2)(-x)
+        @test isapprox(expected_risk(rr, res.w, X), rg; rtol = 1e-8)
+        @test isapprox(value(res.model[:risk]), rg; rtol = 1e-5)
+        rd = DRD(; alpha = 0.1, r = 0)
+        res = solve(rd)
+        @test isapprox(value(res.model[:risk]), expected_risk(rd, res.w, X); rtol = 1e-5)
+        @test !has(res, :lb_drcdar_1)
+        # At the mean distance to the support, the ball about the projected sample has no
+        # width, so the value is that of the projected sample.
+        Xn = copy(X)
+        Xn[5, 2] = -1.5
+        dbar = CAR.robust_tail_support_distance(Inf, Xn .+ 1, nothing)
+        r = DRC(; alpha = 0.1, r = dbar)
+        res = solve(r; pe = prior(EmpiricalPrior(), Xn))
+        @test has(res, :ps_drcvar_1) && !has(res, :lb_drcvar_1)
+        Xp = max.(Xn, -1)
+        xp = Xp * res.w
+        @test isapprox(value(res.model[:risk]),
+                       -mean(xp) + ConditionalValueatRisk(; alpha = 0.1)(xp); rtol = 1e-6)
+        # Below that distance the ball holds no distribution, at zero too.
+        @test_throws CAR.SingularFitError expected_risk(DRC(; r = 0), w0, Xn)
+    end
+    @testset "A penalty of zero adds nothing" begin
+        plain = solve(Variance())
+        n, m = num_variables(plain.model),
+               num_constraints(plain.model; count_variable_in_set_constraints = true)
+        zero_rule = (args...) -> 0.0
+        for kw in ((; l1 = 0.0), (; linf = 0), (; l2 = L2Regularisation(; val = 0.0)),
+                   (; l2 = L2Regularisation(; val = 0.0, alg = SquaredSOCRiskExpression())),
+                   (; l2 = L2Regularisation(; val = 0, alg = QuadraticRiskExpression())),
+                   (; l2 = L2Regularisation(; val = 0.0, alg = RSOCRiskExpression())),
+                   (; lp = LpRegularisation(; val = 0.0)), (; l1 = zero_rule),
+                   (; linf = zero_rule), (; l2 = L2Regularisation(; val = zero_rule)))
+            res = solve(Variance(); kw...)
+            @test num_variables(res.model) == n
+            @test num_constraints(res.model; count_variable_in_set_constraints = true) == m
+            @test res.w == plain.w
+        end
+        # A term of zero beside a term that is not zero leaves the other term alone.
+        l2 = L2Regularisation(; val = 1e-3)
+        a = solve(Variance(); l2 = l2)
+        b = solve(Variance(); l2 = [L2Regularisation(; val = 0.0), l2])
+        @test num_variables(a.model) == num_variables(b.model) && isapprox(a.w, b.w)
+        @test !has(b, :t_l2_1) && has(b, :t_l2_2)
+        # A calibrated radius of zero passes the resolver, on a sample with no dispersion.
+        p0 = prior(EmpiricalPrior(), repeat([0.01 0.02 0.03], 60))
+        for key in (:l1, :linf, :r, :l2reg_val, :lpreg_val)
+            # The norm of the Lp penalty needs the order that its site states.
+            @test iszero(CAR.resolve_calibration_slot(DualNormRadius(), key, p0, p0.w,
+                                                      nothing, CalibrationContext(; p = 3)))
+        end
+        for T in (L2Regularisation, LpRegularisation)
+            @test iszero(CAR.factory(T(; val = DualNormRadius()), p0).val)
+            @test_throws DomainError T(; val = -1e-9)
+        end
+    end
+    @testset "A ceiling and a tail weight of zero are still refused" begin
+        opt(; kw...) = JuMPOptimiser(; pe = pr, slv = slv, kw...)
+        lp0 = LpRegularisation(; val = 0.0)
+        @test_throws DomainError opt(; l2c = 0.0)
+        @test_throws DomainError opt(; linfc = 0.0)
+        @test_throws DomainError opt(; lpc = lp0)
+        @test_throws DomainError opt(; lpc = [LpRegularisation(; val = 0.5), lp0])
+        @test_throws DomainError CAR.norm_ceiling_factory(lp0, pr)
+        @test_throws DomainError DRC(; l = 0.0)
+        @test_throws DomainError DRC(; r = -1e-9)
+        @test_throws DomainError DRR(; r_b = -1e-9)
+        @test_throws DomainError DRD(; r = -1e-9)
+    end
+    @testset "An ellipsoid of radius zero is the nominal value" begin
+        rdc = ReturnsResult(; nx = ["a", "b", "c"], X = repeat([0.01 0.02 0.03], 60))
+        alg = EllipsoidalUncertaintySetAlgorithm(; method = NormalKUncertaintyAlgorithm())
+        ue = NormalUncertaintySet(; pe = EmpiricalPrior(), alg = alg, n_sim = 50,
+                                  rng = StableRNG(1), seed = 7)
+        m, s = mu_ucs(ue, rdc), sigma_ucs(ue, rdc)
+        @test iszero(m.k) && iszero(s.k)
+        ell(S, class) = EllipsoidalUncertaintySet(; sigma = S, k = 0.0, class = class)
+        @test_throws DomainError EllipsoidalUncertaintySet(; sigma = [1.0;;], k = -1.0,
+                                                           class = MuUncertaintySetClass())
+        um = ell(Matrix(1.0I, N, N), MuUncertaintySetClass())
+        us = ell(Matrix(1.0I, N^2, N^2), SigmaUncertaintySetClass())
+        for obj in (MaximumUtility(; l = 8), MaximumRatio())
+            a = solve(Variance(); obj = obj, ret = ArithmeticReturn(; ucs = um))
+            b = solve(Variance(); obj = obj, ret = ArithmeticReturn())
+            @test num_variables(a.model) == num_variables(b.model)
+            @test a.w == b.w
+        end
+        a = solve(UncertaintySetVariance(; ucs = us))
+        @test !any(k -> has(a, k), (:t_eucs1, :t_eucs_1, :E, :WpE))
+        @test isapprox(a.w, solve(Variance()).w; atol = 1e-3)
     end
 end
 
