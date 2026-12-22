@@ -19,7 +19,7 @@ This section applies to `RegimeAdjustedExpWeightedVariance` and `RegimeAdjustedE
 | `hac_vol_before = VolatilityBeforeUpdate()`, the old default | `hac_vol = VolatilityBeforeUpdate()`. The default is now `hac_vol = OwnVolatility()`. |
 | `hac_vol_before = VolatilityAfterUpdate()` | Remove the keyword. `OwnVolatility()` divides each deviation by its own volatility after its update. |
 | `AbstractHacVolatilityTiming` | `AbstractHacVolatility` |
-| `volatility_before_update(rule)` | `hac_standardised_row(rule, ce, cache, inv_sigma)`, the method that a rule of your own needs |
+| `volatility_before_update(rule)` | `hac_standardised_row(rule, ce, cache, inv_sigma)`, the method that a rule of your own needs. It returns the row that the state stores and the factor of the row and of its lags. |
 | `AbstractHacFloor`, `hac_floor!` | Nothing replaces them. |
 
 For example, this call of the last release:
@@ -36,7 +36,7 @@ RegimeAdjustedExpWeightedCovariance(; cor_decay = 2^(-1 / 80), hac_lags = 5,
                                     hac_vol = VolatilityBeforeUpdate())
 ```
 
-`VolatilityBeforeUpdate()` also takes the damping, so its result moves too.
+`VolatilityBeforeUpdate()` also takes the damping, so its result moves too. Under `holiday = ScaleHolidayPairs()`, the state with lags scales the pairs of an asset at each of its holidays, with no Cholesky test. The read thus shrinks more covariances.
 
 ## Positional arguments
 

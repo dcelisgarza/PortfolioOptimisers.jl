@@ -130,7 +130,7 @@ Divides a row of the HAC correlation and its lagged rows by the HAC volatility b
 
 The rule is an approximation. A deviation divides by one volatility on its own row and by another as a lag. The state thus need not be positive semidefinite, also where every asset has the same observations. The report repairs such a state. On normal returns of 12 assets, 7 % to 64 % of the states of rows 20 to 40 were indefinite.
 
-The mean square error of the correlation, against that of [`OwnVolatility`](@ref), depends on the correlation. It is 8 % to 24 % smaller at zero. It is 8 % smaller to 39 % larger at 0.6. It is four to eight times larger at 0.9.
+The mean square error of the correlation, against that of [`OwnVolatility`](@ref), depends on the correlation and on the count of the rows. On the same returns, at two and five lags and after 10 to 20 half-lives of the correlation, it is 4 % to 15 % smaller at a correlation of 0.3 and 0 % to 8 % smaller at 0.6, and 1.3 to 3.2 times larger at 0.9. In rows two to six half-lives old it is 4 to 11 times larger at 0.9. A few samples carry that error: the ratio of the medians at 0.9 is 1.0 to 1.1 after 10 half-lives. Prefer the default where the assets are strongly correlated or where the history is short.
 
 # Constructors
 
@@ -316,9 +316,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Refuses a covariance block with a negative eigenvalue while the block is young, and scores it once the block is old. This is the default rule of [`PortfolioTarget`](@ref).
 
-The block is young while the gate that [`MahalanobisTarget`](@ref) reads under [`ExactDebias`](@ref) is closed for the same assets: [`regime_bias_open`](@ref) under `ExactDebias()` at the count of the youngest asset, under every `debias` of the estimator, on the decay of the correlation structure, with the HAC lags of the estimator. Under HAC that gate asks that the effective count of observations of the banded weight matrix pass ``n + 1``, and in the warm-up before it a HAC block need not be positive definite. A block of assets with different histories need not be positive definite at any count, and once the gate is open this rule scores it, so the steady state of a panel with a holiday or a late listing does not move. An estimate whose steady state never opens the gate, such as 12 assets at a half-life of 5 under HAC, is young at every count.
+The block is young while the gate that [`MahalanobisTarget`](@ref) reads under [`ExactDebias`](@ref) is closed for the same assets: [`regime_bias_open`](@ref) under `ExactDebias()` at the count of the youngest asset, under every `debias` of the estimator. The gate opens at ``n + 4`` terms for ``n`` assets. The block holds no lagged product, so it is positive semidefinite at every count where every asset has the same observations. A block of assets with different histories need not be positive definite at any count, and once the gate is open this rule scores it, so the steady state of a panel with a holiday or a late listing does not move.
 
-On a case of iid Normal returns at 8 assets, an equicorrelation of 0.5, a half-life of 10, two lags and 30 seeds of 8 rows, the largest regime state of the inverse-volatility direction was 51.4 on the separate path and 14.8 on one decay where the block was scored as it is. On one decay the young blocks of those rows are singular but have no negative eigenvalue, so this rule scores them, and the state stays at 14.8. The separate path refuses every one of those first rows, and it scores its first row at row 14 in the median and at row 21 at most, where its gate opens at 20.
+On a case of iid Normal returns at 8 assets, an equicorrelation of 0.9, a half-life of 10, `debias = nothing` and 30 seeds of 40 rows, with a holiday in a quarter of the cells, the largest root-mean-square regime state of the inverse-volatility direction was 9.3 where the block was scored as it is, and 7.2 under this rule. This rule scored 763 of 1043 rows. With no holiday the rules gave one result.
 
 # Constructors
 
@@ -344,7 +344,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Clips the eigenvalues of the correlation of a covariance block at zero, keeps the variances, and scores the direction on the clipped block, at every count.
 
-The clip is the one that [`regime_adjusted_covariance`](@ref) applies to the report, [`restore_psd!`](@ref). A block that has a Cholesky factor is kept as it is, so the rule costs one Cholesky factor per row, and one eigendecomposition only where the block is not positive definite. It moves the statistic of a panel with a holiday or a late listing in the steady state too, where the block need not be positive semidefinite. On the case of iid Normal returns above, the largest regime state of the inverse-volatility direction after 8 rows fell from 51.4 to 24.3 on the separate path, and on one decay it stayed at 14.8.
+The clip is the one that [`regime_adjusted_covariance`](@ref) applies to the report, [`restore_psd!`](@ref). A block that has a Cholesky factor is kept as it is, so the rule costs one Cholesky factor per row, and one eigendecomposition only where the block is not positive definite. It moves the statistic of a panel with a holiday or a late listing in the steady state too, where the block need not be positive semidefinite. On the case of iid Normal returns of [`RefuseIndefiniteWarmUp`](@ref), the largest regime state was 9.7, against 9.3 where the block was scored as it is.
 
 # Constructors
 

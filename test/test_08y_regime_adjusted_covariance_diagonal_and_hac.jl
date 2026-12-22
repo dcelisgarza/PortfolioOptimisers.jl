@@ -320,9 +320,7 @@ every term carries the same noise (ADR 0190).
     # Through the library: on iid Normal returns the squared multiplier is one when the statistic
     # is correct. The #1428 fixture read 0.995 (first moment) and 0.989 (log) over 8 seeds after
     # #1432, and reads 1.0001 and 0.9997 now (0.9995 and 1.0004 on this seed, 0.9993 and 1.0001
-    # on the separate path). Under two HAC lags the moments of each term come from the table of
-    # the banded weight matrix (#1433): 0.990 and 0.991 on this seed, and 1.002 and 0.999 over 8
-    # seeds of the #1433 fixture, whose standard error is 0.004.
+    # on the separate path). HAC lags do not move the multiplier (#2928).
     rng = StableRNG(1428)
     na, nr = 12, 12000
     A = randn(rng, na, na)

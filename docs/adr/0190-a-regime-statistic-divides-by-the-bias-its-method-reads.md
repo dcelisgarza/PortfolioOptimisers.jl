@@ -602,8 +602,8 @@ count of the gate, and `hac_floor`.
 1. **The statistic is a statement on the return of one period.** Its expectation against a HAC
    variance is the ratio of the variance of one period to the variance of many. So the multiplier
    took the ratio out of the report again. On AR(1) returns with `φ = 0.3` and five lags the true
-   ratio is 1.653, and the report read 1.040 for `DiagonalTarget`, 1.069 for `PortfolioTarget` and
-   1.256 for `MahalanobisTarget`. On the state with no lags it reads 1.607, 1.616 and 1.690. The
+   ratio is 1.653, and the report read 1.042 for `DiagonalTarget`, 1.078 for `PortfolioTarget` and
+   1.242 for `MahalanobisTarget`. On the state with no lags it reads 1.607, 1.616 and 1.690. The
    multiplier is now the same with and without `hac_lags`, bit for bit, on each target, each method
    and both paths. The factors of this ADR hold as they stand without HAC, and the tables, the cut
    transform, the continuation, the damped kernel and the exact counts after the gate are gone.
@@ -624,11 +624,12 @@ count of the gate, and `hac_floor`.
    update, so one standardised value serves the square and each lagged product, and point 2 holds.
    A plain variance holds no lagged product, so the cause of #1444 is gone.
    `VolatilityBeforeUpdate()` divides a row and its lags by the HAC volatility before the row. On
-   normal returns of 12 assets, at two and five lags and half-lives of 10/20 to 40/80, its mean
-   squared error is 8 % to 24 % smaller at a correlation of zero, 8 % smaller to 39 % larger at 0.6,
-   and four to eight times larger at 0.9. Of its states in rows 20 to 40, 7 % to 64 % were
-   indefinite, and none of the states of `OwnVolatility()` was. So it stays behind the type and is
-   not the default.
+   normal returns of 12 assets, at two and five lags and after 10 to 20 half-lives of the
+   correlation, its mean squared error is 4 % to 15 % smaller at a correlation of 0.3, 0 % to 8 %
+   smaller at 0.6, and 1.3 to 3.2 times larger at 0.9. In rows two to six half-lives old it is 4 to
+   11 times larger at 0.9, and a few samples carry that error. Of its states in rows 20 to 40, 7 %
+   to 64 % were indefinite, and none of the states of `OwnVolatility()` was. So it stays behind the
+   type and is not the default.
 5. **`hac_floor`, `PerTermHacFloor`, `hac_floor!`, `VolatilityAfterUpdate` and
    `volatility_before_update` are removed.** The floor and the rule after the update restored a rule
    of an earlier oracle that is wrong, and the oracle does not hold them now.
