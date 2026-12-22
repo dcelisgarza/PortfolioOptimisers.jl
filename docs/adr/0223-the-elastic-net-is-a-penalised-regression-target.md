@@ -139,6 +139,11 @@ the parameters that a penalised fit spends.
     under `3e-15`, or `4e-9` in single precision. Each fit that stopped early had one above `1e-7`.
 14. **`Lasso(; kwargs...)` is `ElasticNet(; theta = 1, kwargs...)`** (#2931). It is a preset and not
     a type, so each reader of an `ElasticNet` serves it. It refuses `theta`.
+15. **`TargetRegression(; tgt, choice)` fits a target to each asset on every factor** (#2930). It
+    makes no search, so the penalty alone selects the factors. It names its column of ones with
+    `factory(tgt, InterceptColumn(1))`. A penalised fit is not orthogonal to its residual, so a
+    factor prior misses the variance `2γ Σ(ϑ|z| + (1 − ϑ)z²) / T` of each asset. The docstring
+    states it, and the regression does not correct it.
 
 ## Considered options
 

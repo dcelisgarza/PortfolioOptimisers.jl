@@ -467,6 +467,7 @@ Builds a factor model that maps factor returns to asset returns. Factor priors u
 
 - **StepwiseRegression**: greedy feature selection, `ForwardSelection` or `BackwardElimination`, under a criterion (`PValue`, or one of the symbols `:aic`, `:aicc`, `:bic`, `:r2`, `:adjr2`).
 - **DimensionReductionRegression**: regression on reduced factors, with the targets `PCA` and `PPCA`.
+- **TargetRegression**: one fit of a regression target per asset, on every factor. A factor leaves an asset only when the penalty of the target sets its loading to zero.
 - **Regression target** models: `LinearModel`, `GeneralisedLinearModel` (GLM), and the elastic net `ElasticNet`, a Penalised Regression Target (below). The unpenalised targets subtype `AbstractUnpenalisedRegressionTarget`, and a target that the user writes subtypes that branch or `AbstractPenalisedRegressionTarget`. `StepwiseRegression` accepts a penalised target under `:aic`, `:aicc` and `:bic` alone.
 
 **Penalised Regression Target**
@@ -490,7 +491,7 @@ A Penalty Strength that reads the data spends a little more, the Strength Diverg
 *Avoid*: effective count, which names the Effective Observation Count of a weighted moment.
 
 **Saturated Fit**
-A fit of one asset in a time-series regression that leaves less than one residual degree of freedom, because the asset has no more observations in the fit than its model has parameters. A penalised fit on more columns than rows states a real count, and a count between zero and one is saturated too (#2388). Its coefficients interpolate the returns and are not an estimate, and its residual variance is zero. The search of `StepwiseRegression` admits only a factor set that is not saturated (#2387). `StepwiseRegression` and `DimensionReductionRegression` refit a Saturated Fit on the intercept alone, with a warning, so each factor of the asset gets a loading of zero. An asset needs two observations in the fit, so that the intercept alone leaves a residual, and the regression refuses an asset with fewer (#2371).
+A fit of one asset in a time-series regression that leaves less than one residual degree of freedom, because the asset has no more observations in the fit than its model has parameters. A penalised fit on more columns than rows states a real count, and a count between zero and one is saturated too (#2388). Its coefficients interpolate the returns and are not an estimate, and its residual variance is zero. The search of `StepwiseRegression` admits only a factor set that is not saturated (#2387). `StepwiseRegression`, `DimensionReductionRegression` and `TargetRegression` refit a Saturated Fit on the intercept alone, with a warning, so each factor of the asset gets a loading of zero. An asset needs two observations in the fit, so that the intercept alone leaves a residual, and the regression refuses an asset with fewer (#2371).
 In code `asset_fit_coefficients` reads the residual count of the fit and refits, and `asset_fit_rows` refuses an asset with fewer than two observations.
 *Avoid*: exact fit, which also names a fit with a residual of zero on more observations than parameters.
 

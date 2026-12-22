@@ -267,6 +267,7 @@ ElasticNet
   - [`ElasticNet`](@ref)
   - [`MiddleOfPath`](@ref)
   - [`FixedStrength`](@ref)
+  - [`TargetRegression`](@ref)
 """
 function Lasso(; kwargs...)::ElasticNet
     @argcheck(!haskey(kwargs, :theta),
