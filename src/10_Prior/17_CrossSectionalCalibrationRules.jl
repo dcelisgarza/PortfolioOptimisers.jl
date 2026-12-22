@@ -472,7 +472,7 @@ Shrinks the factor mean towards the spanned part of a Return Forecast by the int
 
 The rule computes the shrinkage intensity of the algorithm in `alg`, with the spanned coefficients ``\\boldsymbol{g}`` as the target, and returns the weight of the factor mean. [`ShrunkExpectedReturns`](@ref) shrinks a sample mean towards a target that its own field `tgt` computes. This rule reads the same intensity with ``\\boldsymbol{g}`` in place of that target, so it ignores the `tgt` of the algorithm. It also ignores the `intensity` of [`JamesStein`](@ref) and of [`BayesStein`](@ref). The Spanned Shrinkage is a weight in `[0, 1]`, so the rule clips the intensity into that interval under every member of [`AbstractShrunkExpectedReturnsIntensity`](@ref). With no Return Forecast Estimator, ``\\boldsymbol{g}`` is zero.
 
-Each intensity is read off the factor mean and the factor covariance of the nested factor prior, over the estimated factors, and off the effective sample size. The factor covariance enters through its pseudo-inverse and its rank, as [`spanned_shrinkage_moments`](@ref) states. [`BayesStein`](@ref) gives a weight in `[0, 1)` with no clip. Equation 17 of [jorion1986](@cite) is its weight of the target, with ``N`` in place of ``K``. [`JamesStein`](@ref) can give an intensity outside `[0, 1]`, and the rule clips it. Equation 4.139 of [meucci2005](@cite) is that intensity, and the text after it constrains the weight to `(0, 1)`. At two factors or fewer the trace is at most twice the largest eigenvalue, so the intensity is not positive and the rule keeps the factor mean. Theorem 1 of [bock1975](@cite) shows that, under this condition, the only minimax estimator of its class is the sample mean. [`BodnarOkhrinParolya`](@ref) gives the weight of the sample mean and a separate scale of the target, Equations 6 and 7 of [bodnar2019](@cite), with ``K`` in place of the number of assets. The blend of the prior gives the target the weight that the sample mean leaves, so the rule returns the clipped weight of the sample mean and reads no scale of the target. The methods of `mean` for [`ShrunkExpectedReturns`](@ref) state each intensity against its source.
+Each intensity is read off the factor mean and the factor covariance of the nested factor prior, over the estimated factors, and off the effective sample size. The factor covariance enters through its pseudo-inverse and its rank, as [`spanned_shrinkage_moments`](@ref) states. [`BayesStein`](@ref) gives a weight in `[0, 1)` with no clip. Equation 17 of [jorion1986](@cite) is its weight of the target, with ``N`` in place of ``K``. [`JamesStein`](@ref) can give an intensity outside `[0, 1]`, and the rule clips it. Equation 4.139 of [meucci2005](@cite) is that intensity, and the text after it constrains the weight to `(0, 1)`. At two factors or fewer the trace is at most twice the largest eigenvalue, so the intensity is not positive and the rule keeps the factor mean. Theorem 1 of [bock1975](@cite) shows that, under this condition, the only minimax estimator of its class is the sample mean. [`BodnarOkhrinParolya`](@ref) gives the weight of the sample mean and a separate scale of the target, Equations 6 and 7 of [bodnar2019](@cite), with ``K`` in place of the number of assets. The blend of the prior gives the target the weight that the sample mean leaves, so the rule returns the clipped weight of the sample mean and reads no scale of the target. When ``\\boldsymbol{g}`` is zero, the scale of the target has no effect. The weight then minimises the same loss over the weight of the sample mean alone. No source states that case. The methods of `mean` for [`ShrunkExpectedReturns`](@ref) state each intensity against its source.
 
 # Mathematical definition
 
@@ -481,7 +481,10 @@ Each intensity is read off the factor mean and the factor covariance of the nest
 \\boldsymbol{d} &= \\hat{\\boldsymbol{\\mu}}_{f} - \\boldsymbol{g}\\,, \\\\
 \\lambda_{\\mathrm{BS}} &= 1 - \\frac{K + 2}{K + 2 + T_{e} \\, \\boldsymbol{d}^{\\intercal} \\hat{\\mathbf{\\Sigma}}_{f}^{+} \\boldsymbol{d}}\\,, \\\\
 \\lambda_{\\mathrm{JS}} &= 1 - \\min\\left(\\max\\left(\\frac{\\sum_{i} \\ell_{i} - 2 \\, \\ell_{\\max}}{T_{e} \\, \\boldsymbol{d}^{\\intercal} \\boldsymbol{d}},\\, 0\\right),\\, 1\\right)\\,, \\\\
-\\lambda_{\\mathrm{BOP}} &= \\min\\left(\\max\\left(\\frac{\\left(u - K / (T_{e} - K)\\right) v - s^{2}}{u v - s^{2}},\\, 0\\right),\\, 1\\right)\\,.
+\\lambda_{\\mathrm{BOP}} &= \\begin{cases}
+\\min\\left(\\max\\left(\\dfrac{\\left(u - K / (T_{e} - K)\\right) v - s^{2}}{u v - s^{2}},\\, 0\\right),\\, 1\\right) & \\textrm{if } v > 0\\\\
+\\min\\left(\\max\\left(1 - \\dfrac{K}{(T_{e} - K) \\, u},\\, 0\\right),\\, 1\\right) & \\textrm{if } v = 0
+\\end{cases}\\,.
 \\end{align}
 ```
 
@@ -555,6 +558,8 @@ Return the weight of the factor mean that the shrinkage intensity of `alg` gives
 
 [`SteinShrinkage`](@ref) states the three formulas. This function takes one method per algorithm.
 
+The [`BodnarOkhrinParolya`](@ref) method projects `W' mu` onto the line of `W' g`, and `q` is the square of the norm of the residual. The weight is `1 - K / ((T - K) q)`, clipped into `[0, 1]`. It is the formula of [`SteinShrinkage`](@ref), because `q` is `(u v - s^2) / v`. Near a multiple, it keeps the digits that the difference of `u v` and `s^2` loses. When `W' g` is zero, `q` is `u`, and the same expression gives the weight of that case.
+
 # Arguments
 
   - `alg`: The shrunk expected-returns algorithm.
@@ -570,8 +575,7 @@ Return the weight of the factor mean that the shrinkage intensity of `alg` gives
   - [`BodnarOkhrinParolya`](@ref): `T > K`, with `K` the rank of the factor covariance. Raises a `DomainError`.
   - [`BodnarOkhrinParolya`](@ref): when `mu == g`, every weight gives the same blend, and the function returns one. This holds at every `K`.
   - [`BodnarOkhrinParolya`](@ref): `K >= 2`. At `K = 1`, `W' mu` and `W' g` are numbers. At `K = 0`, they are empty. One of the two is a multiple of the other. The Cauchy-Schwarz gap `u v - s^2` is then zero for every forecast, and no fit near it has a weight. Raises a `DomainError`.
-  - [`BodnarOkhrinParolya`](@ref): `v`, the square of the whitened norm of `g`, is not zero, which fails when `g` is zero. The weight has no limit there. Raises a `DomainError`.
-  - [`BodnarOkhrinParolya`](@ref): when `g` is another multiple of `mu`, the gap is zero, and the function returns zero. The same holds when the factor mean is zero in the metric of the factor covariance, `W' mu == 0`, and `W' g` is not. Near either case, the gap is small and positive, and the numerator is near `-K v / (T - K)`, which is negative. The clipped weight thus tends to zero from every direction. The gap is never negative in exact arithmetic. The function reads a negative gap as the rounding of a zero gap, and returns zero too.
+  - [`BodnarOkhrinParolya`](@ref): when `g` is another multiple of `mu`, the residual is zero, and the function returns zero. The same holds when the factor mean is zero in the metric of the factor covariance, `W' mu == 0`, and `mu` is not `g`. Near either case, `q` is small and positive, so the clipped weight tends to zero from every direction.
 
 # Returns
 
@@ -610,30 +614,26 @@ function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W
     K = size(W, 2)
     zm = transpose(W) * mu
     zg = transpose(W) * g
-    u = LinearAlgebra.dot(zm, zm)
-    v = LinearAlgebra.dot(zg, zg)
-    sc = LinearAlgebra.dot(zm, zg)
-    gap = u * v - sc^2
-    # The weight is read before the exits, so each exit returns its type (#2866). A float
-    # division by a zero gap does not throw.
+    ng = LinearAlgebra.norm(zg)
+    # A zero target spans no line, so nothing is projected out, and the weight minimises the
+    # loss in the weight of the mean alone (#2865).
+    if !iszero(ng)
+        zg ./= ng
+    end
+    zm .-= LinearAlgebra.dot(zm, zg) .* zg
+    q = LinearAlgebra.dot(zm, zm)
     # The counts take the type of the data, so a `Float32` fit keeps its type (#2397).
-    Tf = promote_type(typeof(u), typeof(T))
-    alpha = ((u - Tf(K) / Tf(T - K)) * v - sc^2) / gap
+    Tf = promote_type(typeof(q), typeof(T))
+    alpha = one(q) - Tf(K) / Tf(T - K) / q
     # Where `g` is the mean, every weight gives the same blend, as under James-Stein (#2853).
+    # The weight is read before the exit, so the exit returns its type (#2866). A float
+    # division by a zero residual does not throw.
     if mu == g
         return one(alpha)
     end
-    @argcheck(!iszero(v),
-              DomainError(v,
-                          "the Bodnar-Okhrin-Parolya weight divides by the Cauchy-Schwarz gap `u * v - s^2`, and the spanned part of the Return Forecast is zero in the metric of the factor covariance, `v == 0`, where the weight has no limit. A prior with no Return Forecast Estimator has a spanned part of zero. State a Return Forecast Estimator, or take BayesStein or JamesStein in `alg`."))
     # Where `g` is another multiple of the mean, or the factor mean is zero in the metric of
-    # the factor covariance, the gap closes to zero from above. The numerator tends to
-    # `-K * v / (T - K)`, so the clipped weight tends to zero from every direction, as ruled
-    # on #2866. The gap is never negative in exact arithmetic, so a negative gap is the
-    # rounding of such a case, and it takes the same limit.
-    if gap <= zero(gap)
-        return zero(alpha)
-    end
+    # the factor covariance, the residual is zero or the rounding of zero. The weight is then
+    # `-Inf` or far below zero, and the clip gives the limit zero, as ruled on #2866.
     return clamp(alpha, zero(alpha), one(alpha))
 end
 """
@@ -686,7 +686,7 @@ The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covarianc
 
 The weight also needs ``K \\geq 2``. At ``K = 1``, `W' mu` and `W' g` are numbers. At ``K = 0``, they are empty. One of the two is a multiple of the other. In both cases, the Cauchy-Schwarz gap of the weight is zero for every forecast.
 
-The function gives no rank cause when `mu == g`, where every weight gives the same blend. At ``K = 1``, it gives none when `W' g` is zero, where [`stein_spanned_shrinkage`](@ref) raises its own cause. At ``K = 0``, the rank is the only cause. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
+The function gives no rank cause when `mu == g`, where every weight gives the same blend. At ``K = 1``, it gives none when `W' g` is zero, where the weight reads the factor mean alone, see [`stein_spanned_shrinkage`](@ref). At ``K = 0``, the rank is the only cause. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
 
 # Arguments
 
@@ -712,8 +712,8 @@ function stein_rows_message(T::Number, mu::VecNum, g::VecNum, W::MatNum)
     # Below rank two `W' mu` and `W' g` have at most one entry, so they lie on one line
     # through the origin in the metric of the factor covariance, and the gap is zero for
     # every forecast (ruled on #2866). The mean itself gives the weight one. At rank one a
-    # zero `W' g` is #2865. At rank zero every `W' g` is zero, so the rank is the only
-    # cause there, and `iszero(K)` also guards the column read.
+    # zero `W' g` has a weight of its own (#2865). At rank zero every `W' g` is zero, so the
+    # rank is the only cause there, and `iszero(K)` also guards the column read.
     if K < 2 && mu != g && (iszero(K) || !iszero(LinearAlgebra.dot(view(W, :, 1), g)))
         return "`BodnarOkhrinParolya` needs a factor covariance of rank two or more. Below rank two, the spanned part of the Return Forecast and the factor mean lie on one line through the origin in the metric of the factor covariance, so the Cauchy-Schwarz gap of the weight is zero for every forecast, got K = $K. Take BayesStein or JamesStein in `alg`"
     end

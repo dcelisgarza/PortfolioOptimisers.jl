@@ -1043,11 +1043,16 @@ end
     @test isapprox(q0.rr.lambda, max(0, 1 - rank(Sd) / (Td * Bd)); rtol = 1e-10)
     @test q0.mu ==
           prior(CrossSectionalFactorPrior(; factors = factors, lambda = q0.rr.lambda), rd).mu
-    # The Bodnar-Okhrin-Parolya weight divides by a gap that a zero target closes.
-    @test_throws DomainError prior(CrossSectionalFactorPrior(; factors = factors,
-                                                             lambda = SteinShrinkage(;
-                                                                                     alg = BodnarOkhrinParolya())),
-                                   rd)
+    # With no Return Forecast the target is zero, and the Bodnar-Okhrin-Parolya weight is the
+    # minimiser of the loss in the weight of the factor mean alone (#2865).
+    Kd = rank(Sd)
+    qb = prior(CrossSectionalFactorPrior(; factors = factors,
+                                         lambda = SteinShrinkage(;
+                                                                 alg = BodnarOkhrinParolya())),
+               rd)
+    @test isapprox(qb.rr.lambda, clamp(1 - Kd / ((Td - Kd) * Bd), 0, 1); rtol = 1e-10)
+    @test qb.mu ==
+          prior(CrossSectionalFactorPrior(; factors = factors, lambda = qb.rr.lambda), rd).mu
     # The Bodnar-Okhrin-Parolya weight needs an effective sample size above the rank of the
     # factor covariance. Below it, the prior gives the `NaN` estimate with the cause, and a
     # solve falls back, as over a short window (#2604). A direct call keeps its raise.
@@ -1146,30 +1151,35 @@ end
                                                                              alg = BodnarOkhrinParolya())),
                            rdz))
     @test PO.prices_no_asset(pzb)
-    # Bodnar-Okhrin-Parolya needs more observations than the rank, and a spanned part that is
-    # not zero in the metric of the factor covariance.
+    # Bodnar-Okhrin-Parolya needs more observations than the rank.
     @test_throws DomainError PO.stein_spanned_shrinkage(BodnarOkhrinParolya(),
                                                         [0.1, 0.2, 0.3], [0.3, 0.1, 0.2], W,
                                                         ev, 3)
-    # A spanned part of zero has no limit (#2865). The raise names that cause and its value.
-    err = try
-        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3], zeros(3), W, ev,
-                                   50)
-        nothing
-    catch e
-        e
+    # At a spanned part of zero, the weight is the minimiser over `[0, 1]` of the loss in the
+    # weight alone, `a^2 u - 2 a (u - K / (T - K))` (#2865). The test finds it on a grid.
+    grid = range(0, 1; length = 100_001)
+    for (m0, W0, T0) in (([0.1, 0.2, 0.3], W, 50), ([0.1, 0.2, 0.3], W, 10),
+                         ([0.1], reshape([2.0], 1, 1), 50), ([0.0, 0.0, 0.1], W[:, 1:2], 50),
+                         (fill(1e-9, 3), W, 50))
+        u0 = sum(abs2, transpose(W0) * m0)
+        c0 = size(W0, 2) / (T0 - size(W0, 2))
+        lam0 = PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), m0, zero(m0), W0,
+                                          ones(size(W0, 2)), T0)
+        @test isapprox(lam0, grid[argmin(@. grid^2 * u0 - 2 * grid * (u0 - c0))];
+                       atol = 1e-5)
     end
-    @test err isa DomainError
-    @test occursin("is zero in the metric of the factor covariance", err.msg)
-    @test err.val == 0
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3], zeros(3), W,
+                                     ev, 50) ≈ 1 - (3 / 47) / 0.14
+    # The mean of zero is the target of zero, so every weight gives the same blend.
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), zeros(3), zeros(3), W, ev,
+                                     50) == 1
     # Where `g` is the mean, the gap is zero, but every weight is the same blend, as under
     # James-Stein (#2853).
     @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
                                      [0.1, 0.2, 0.3], W, ev, 50) == 1
     # Where `g` is another multiple of the mean, the gap is zero, and the clipped weight tends
-    # to zero from every direction near it, so it is zero (ruled on #2866). A gap that rounds
-    # below zero is such a multiple too: the raw weight then read a huge positive value, and
-    # the clip gave one.
+    # to zero from every direction near it, so it is zero (ruled on #2866). The difference
+    # `u v - s^2` rounded below zero at some of the multiples, and the clip then gave one.
     @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
                                      [0.2, 0.4, 0.6], W, ev, 50) == 0
     # A factor mean that is zero in the metric of the factor covariance closes the gap for
@@ -1178,18 +1188,20 @@ end
                                      ev, 50) == 0
     Wr = [1.0 0.3 0.0; 0.2 1.0 0.1; 0.0 0.4 1.0]
     murs = ((0.1, 0.7, -0.3), (0.03, -0.011, 0.0071), (1 / 3, 2 / 7, -5 / 11))
-    # Some of the cases compute a gap below zero, so the loop pins the branch of a rounded
-    # gap: an exact test of a zero gap gives those cases the weight one. The sign of each
-    # rounding comes from the BLAS kernel, so the test asks for one negative gap of the nine.
-    gaps = map(Iterators.product(murs, (3.0, 1 / 3, -0.7))) do (mr, k)
+    for mr in murs, k in (3.0, 1 / 3, -0.7)
         mu3 = collect(mr)
         @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), mu3, k .* mu3, Wr, ev,
                                          50) == 0
-        zm = transpose(Wr) * mu3
-        zg = transpose(Wr) * (k .* mu3)
-        return dot(zm, zm) * dot(zg, zg) - dot(zm, zg)^2
     end
-    @test any(<(0), gaps)
+    # Near a multiple, the residual keeps the digits that the difference of the products
+    # loses. The sample size puts the weight inside the interval (#2870).
+    let m = [0.1, 0.2, 0.3], g = [0.2, 0.4, 0.6 + 1e-6], T = 10^14
+        zm, zg = transpose(big.(Wr)) * big.(m), transpose(big.(Wr)) * big.(g)
+        rb = zm - dot(zm, zg) / dot(zg, zg) * zg
+        ref = 1 - (big(3) / (T - 3)) / dot(rb, rb)
+        @test 0.1 < ref < 0.9
+        @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), m, g, Wr, ev, T) ≈ ref rtol = 1e-7
+    end
     # Near a multiple, the weight is small: the limit is continuous.
     @test 0 <=
           PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1, 0.2, 0.3],
@@ -1197,7 +1209,7 @@ end
           1e-3
     # At rank one, `W' g` and `W' mu` lie on one line through the origin in the metric, so
     # no fit near it has a weight, and the function raises the rank cause. The mean itself
-    # still gives the weight one, and a zero spanned part keeps the raise of its gap.
+    # still gives the weight one, and a zero spanned part gives the weight of the mean alone.
     W1 = reshape([2.0], 1, 1)
     err = try
         PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.3], W1, [0.25], 50)
@@ -1209,16 +1221,8 @@ end
     @test occursin("rank two or more", err.msg)
     @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.1], W1, [0.25], 50) ==
           1
-    err = try
-        PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.0], W1, [0.25], 50)
-        nothing
-    catch e
-        e
-    end
-    @test err isa DomainError
-    @test occursin("Cauchy-Schwarz gap", err.msg)
-    @test occursin("is zero in the metric of the factor covariance", err.msg)
-    @test err.val == 0
+    @test PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), [0.1], [0.0], W1, [0.25], 50) ≈
+          1 - (1 / 49) / 0.04
     # At rank zero every `W' g` is zero, so the rank is the only cause. The mean itself still
     # gives the weight one.
     @test PO.stein_rows_message(50, [0.1, 0.2], [0.3, 0.1], zeros(2, 0)) isa String
@@ -1250,7 +1254,7 @@ end
     ev32 = ones(Float32, 3)
     m32 = Float32[0.1, 0.2, 0.3]
     for (m, g) in ((m32, m32), (m32, 2 .* m32), (m32, Float32[0.3, 0.1, 0.2]),
-                   (zeros(Float32, 3), m32))
+                   (zeros(Float32, 3), m32), (m32, zeros(Float32, 3)))
         @test @inferred(PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), m, g, W32, ev32,
                                                    50)) isa Float32
     end
