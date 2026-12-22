@@ -877,7 +877,7 @@ function settle_equal_means(me::AbstractExpectedReturnsEstimator, mu::ArrNum, X:
     # A gap of a Coverage Policy makes `s` `NaN`. The comparison is then false, and the wide
     # mean decides.
     s = max(sqrt(sum(abs2, X)), -lo, hi)
-    if hi - lo > 3 * (size(X, dims) + 2) * eps(float(s))
+    if hi - lo > 3 * (size(X, dims) + 2) * eps(s)
         return mu
     end
     m = widened_sample_mean(me, X; dims = dims, kwargs...)

@@ -231,8 +231,8 @@ from `4e-6` to `3e-11`.
 **Equal means that round apart get one value first.** The checks stay exact. But the computed means
 of several assets can differ in the last digits when the means are equal in exact arithmetic.
 Each column sum rounds on its own. The residual is then that rounding, and the estimate is
-its reciprocal. Over 200 samples of three permuted columns of 40 rows, 185 returned a value, up to
-`2e14`. So `settle_equal_means` gives one value to means that differ by no more than their rounding,
+its reciprocal. Under the residual alone, 185 of 200 samples of three permuted columns of 40 rows
+returned a value, up to `2e14`. So `settle_equal_means` gives one value to means that differ by no more than their rounding,
 before the checks of the three algorithms read them. `JamesStein` with a rule that keeps an infinite
 limit had the same defect.
 
