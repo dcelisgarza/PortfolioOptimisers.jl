@@ -14,7 +14,7 @@ AbstractHighOrderPriorEstimator
 AbstractHighOrderPriorEstimator_Factor
 LowOrderPrior
 HighOrderPrior
-prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult}; kwargs...)
+prior(pe::AbstractPriorEstimator, rd::ReturnsResult; kwargs...)
 prior(pr::AbstractPriorResult, args...; kwargs...)
 forward_prior
 reconstruct_prior

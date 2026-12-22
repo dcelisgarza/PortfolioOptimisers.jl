@@ -25,6 +25,7 @@ attribution_remainder
 attribution_series_component
 attribution_family_spread
 attribution_standard_errors
+attribution_errors
 attribution_observed_indices
 ErrorRegressionBasis
 attribution_reduce_for_errors

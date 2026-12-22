@@ -153,3 +153,35 @@ end
                    dot(v, something(ell.val, HU_PR.sigma), v) +
                    ell.k * norm(G * vec(v * v')); rtol = 1e-10)
 end
+
+@testset "nothing in the data slot of factory fits the set on the prior result (#2921)" begin
+    ue = HU_UES[2]
+    u = hu_usv(ue)
+    rt = ArithmeticReturn(; ucs = ue)
+    # The slot left out keeps the estimator, as before.
+    @test PO.factory(u, HU_PR, nothing).ucs === ue
+    @test PO.factory(rt, HU_PR, nothing).ucs === ue
+    # `nothing` in the slot is the returns data of a call that holds none, so an estimator
+    # that reads the prior result fits on it, as on the route of a `JuMP` head.
+    set = sigma_ucs(ue, nothing, HU_PR)
+    mset = mu_ucs(ue, nothing, HU_PR)
+    @test isapprox(PO.factory(u, HU_PR, nothing, nothing).ucs.ub, set.ub; rtol = 1e-12)
+    @test isapprox(PO.factory(rt, HU_PR, nothing, nothing).ucs.ub, mset.ub; rtol = 1e-12)
+    # An estimator with a prior of its own has nothing to fit on, and refuses.
+    @test_throws IsNothingError PO.factory(hu_usv(HU_UES[1]), HU_PR, nothing, nothing)
+    # A composite gives the slot to the measures that it holds.
+    rr = PO.resolve_ucs_measure(RiskRatio(; r1 = u, r2 = StandardDeviation()), HU_PR,
+                                nothing, nothing)
+    @test !PO.holds_ucs_estimator(rr)
+    @test isapprox(rr.r1.ucs.ub, set.ub; rtol = 1e-12)
+end
+
+@testset "The returns data are read through accessors with a method on nothing (#2888)" begin
+    rdf = ReturnsResult(; nx = HU_RD.nx, X = HU_X, nf = ["F1"], F = HU_X[:, 1:1])
+    @test isnothing(PO.returns_matrix(nothing))
+    @test isnothing(PO.returns_factor_names(nothing))
+    @test PO.returns_matrix(rdf) === rdf.X
+    @test PO.returns_factor_names(rdf) === rdf.nf
+    @test isnothing(PO.returns_factor_names(HU_RD))
+    @test isnothing(PO.returns_matrix(ReturnsResult()))
+end

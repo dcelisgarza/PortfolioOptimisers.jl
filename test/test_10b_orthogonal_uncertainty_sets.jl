@@ -852,6 +852,35 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             res928 = optimise(mr928)
             @test isa(res928.retcode, PortfolioOptimisers.OptimisationSuccess)
             @test isapprox(res928.w, optimise(mr928, rd928).w; rtol = 1e-8)
+            #=
+            A reference optimiser that reads the returns matrix, fitted from the prior result
+            alone, refuses with one text under every head (#2887). The hierarchical heads fit
+            the set through `resolve_ucs_measure`, which passes `nothing` down the data slot
+            of `factory` as the `JuMP` route does (#2921), so they no longer raise the generic
+            `rd.X cannot be nothing`.
+            =#
+            rrw = UncertaintySetVariance(;
+                                         ucs = OrthogonalUncertaintySet(;
+                                                                        kappa = VarianceFraction(;
+                                                                                                 w0 = RandomWeighted())))
+            text = sprint(showerror,
+                          PortfolioOptimisers.no_returns_data_refusal(RandomWeighted()))
+            function refusal_text(opt)
+                return try
+                    optimise(opt)
+                    "no refusal"
+                catch err
+                    sprint(showerror, err)
+                end
+            end
+            hop928 = HierarchicalOptimiser(; pe = pr928, slv = slv928)
+            for opt in
+                (MeanRisk(; r = rrw, opt = JuMPOptimiser(; pe = pr928, slv = slv928)),
+                 HierarchicalRiskParity(; r = rrw, opt = hop928),
+                 HierarchicalEqualRiskContribution(; ri = rrw, ro = rrw, opt = hop928))
+                @test refusal_text(opt) == text
+            end
+            @test occursin("VarianceFraction", text)
         end
 
         @testset "A span that covers the cross-section leaves an inert set, not a refusal" begin

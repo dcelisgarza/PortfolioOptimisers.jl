@@ -434,7 +434,8 @@ function finaliser_prior(wf::JuMPWeightFinaliser, pe::Onl{<:PrE_Pr},
     end
 end
 """
-    fit_finaliser_prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult})
+    fit_finaliser_prior(pe::AbstractPriorEstimator, rd::ReturnsResult)
+    fit_finaliser_prior(pe::AbstractPriorEstimator, rd::Nothing)
     fit_finaliser_prior(pr::AbstractPriorResult, rd::Option{<:ReturnsResult})
     fit_finaliser_prior(o::Online, rd::Option{<:ReturnsResult})
 
@@ -461,9 +462,10 @@ A prior estimator fits on `rd`. A Prior Result is used as it is, and it reads no
   - [`finaliser_prior`](@ref)
   - [`prior`](@ref)
 """
-function fit_finaliser_prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult})
-    @argcheck(!isnothing(rd),
-              IsNothingError("rd cannot be nothing when the prior `pe` of the `JuMPWeightFinaliser` fits the prior that its block reads"))
+function fit_finaliser_prior(::AbstractPriorEstimator, ::Nothing)
+    return throw(IsNothingError("rd cannot be nothing when the prior `pe` of the `JuMPWeightFinaliser` fits the prior that its block reads"))
+end
+function fit_finaliser_prior(pe::AbstractPriorEstimator, rd::ReturnsResult)
     return prior(pe, rd)
 end
 function fit_finaliser_prior(pr::AbstractPriorResult, ::Option{<:ReturnsResult})

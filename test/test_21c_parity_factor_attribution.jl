@@ -796,11 +796,18 @@ end
 
 @testset "The leverage test of a standard error, helper by helper (#1580)" begin
     ses = PO.AttributionErrorsResult(; sys = 0.5, factor = [0.1, 0.2, NaN])
-    # The answers agree on what they state: a systematic error with no factor errors, or a
-    # family axis with no factor axis, is refused.
+    # The type always holds errors: `sys` and `factor` are stated, `family` is optional, and
+    # the empty value is refused (#2921).
+    @test isnothing(ses.family)
     @test_throws ArgumentError PO.AttributionErrorsResult(0.5, nothing, nothing)
+    @test_throws ArgumentError PO.AttributionErrorsResult(nothing, [0.1], nothing)
     @test_throws ArgumentError PO.AttributionErrorsResult(nothing, nothing, [0.1])
-    @test isnothing(PO.AttributionErrorsResult().family)
+    @test_throws TypeError PO.AttributionErrorsResult(; sys = nothing, factor = [0.1])
+    @test_throws UndefKeywordError PO.AttributionErrorsResult()
+    # An attribution not asked for its standard errors holds `nothing`, and reads three
+    # `nothing` values through one helper.
+    @test PO.attribution_errors(ses) === (0.5, ses.factor, nothing)
+    @test PO.attribution_errors(nothing) === (nothing, nothing, nothing)
     # A rule that reads the plug-in variance, or a block with no mask, runs no more passes.
     nopass(s2) = error("no pass")
     reg = trues(2, 3)
