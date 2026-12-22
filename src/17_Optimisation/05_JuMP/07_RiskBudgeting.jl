@@ -552,6 +552,63 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+The factors that set the ceiling of the scale ``k`` of a risk budgeting from its estimate.
+
+[`scale_ceiling`](@ref) estimates ``k`` from the gross size of the unscaled weights, [`unscaled_book_estimate`](@ref), and the ceiling is `margin` times that estimate. The data do not give these factors. A `RiskBudgeting` registers no certificate of its ceiling, so a book whose ``k`` is above the ceiling is cut with no warning. A larger `margin` keeps such a book, and loosens the relaxation of the mixed-integer rows.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    RiskBudgetingScaleEstimate(; margin::Number = 10, cap::Number = 1000)
+        -> RiskBudgetingScaleEstimate
+
+Keywords correspond to the struct's fields. The defaults are the factors of the estimate before they were fields, so a default gives the same ceiling.
+
+## Validation
+
+  - `margin` is finite and `> 0`.
+  - `cap` is finite and `>= 1`.
+
+# Examples
+
+```jldoctest
+julia> RiskBudgetingScaleEstimate(; margin = 20).margin
+20
+```
+
+# Related
+
+  - [`RiskBudgeting`](@ref)
+  - [`scale_ceiling`](@ref)
+  - [`unscaled_book_estimate`](@ref)
+"""
+@concrete struct RiskBudgetingScaleEstimate <: AbstractAlgorithm
+    """
+    Factor of the ceiling of ``k`` over its estimate.
+    """
+    margin
+    """
+    Largest estimate of the gross size of the unscaled weights, in multiples of the count of assets. One asset with almost no volatility thus does not set the estimate.
+    """
+    cap
+    function RiskBudgetingScaleEstimate(margin::Number, cap::Number)
+        assert_finite(margin, :margin)
+        assert_gt0(margin, :margin)
+        assert_finite(cap, :cap)
+        @argcheck(cap >= one(cap), DomainError(cap, "cap must be >= 1"))
+        return new{typeof(margin), typeof(cap)}(margin, cap)
+    end
+end
+function RiskBudgetingScaleEstimate(; margin::Number = 10,
+                                    cap::Number = 1000)::RiskBudgetingScaleEstimate
+    return RiskBudgetingScaleEstimate(margin, cap)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Optimises the portfolio whose assets, or whose factors, take stated shares of the risk.
 
 `rba` selects the budget and its formulation, `r` gives the risk measures, and `opt` gives the prior, the solver and every other constraint. A row of `opt` that binds at the solution changes the optimality conditions, so the shares then miss the budget. With `bgt = nothing` no row fixes ``k``, and the scale of the weights is the scale that the solver returns. ``k \\geq 0``, so the sign of each weight is the sign of its unscaled weight. `kmin` sets the floor of ``k``, see [`risk_budgeting_scale_floor`](@ref).
@@ -642,6 +699,7 @@ $(DocStringExtensions.FIELDS)
         rba::TD{<:RiskBudgetingAlgorithm} = AssetRiskBudgeting(),
         wi::TD_Option{<:VecNum} = nothing,
         kmin::Option{<:Number} = nothing,
+        kest::RiskBudgetingScaleEstimate = RiskBudgetingScaleEstimate(),
         fb::TDO_Option{<:OptE_Opt} = nothing
     ) -> RiskBudgeting
 
@@ -729,12 +787,17 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
     """
     kmin
     """
+    The factors of the estimate of the ceiling of ``k``, which sizes the big-M constant of a mixed-integer row, a [`RiskBudgetingScaleEstimate`](@ref).
+    """
+    kest
+    """
     $(field_dict[:fb])
     """
     @fprop fb
     function RiskBudgeting(opt::JuMPOptimiser, r::TD{<:RM_VecRM},
                            rba::TD{<:RiskBudgetingAlgorithm}, wi::TD_Option{<:VecNum},
-                           kmin::Option{<:Number}, fb::TDO_Option{<:OptE_Opt})
+                           kmin::Option{<:Number}, kest::RiskBudgetingScaleEstimate,
+                           fb::TDO_Option{<:OptE_Opt})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :RiskBudgeting)
         if isa(r, AbstractVector)
             @argcheck(!isempty(r), IsEmptyError("r cannot be empty"))
@@ -746,11 +809,12 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
         if !isnothing(kmin)
             @argcheck(kmin >= zero(kmin), DomainError(kmin, "kmin must be >= 0"))
         end
-        assert_time_dependent_substitution(RiskBudgeting, (; opt, r, rba, wi, kmin, fb),
+        assert_time_dependent_substitution(RiskBudgeting,
+                                           (; opt, r, rba, wi, kmin, kest, fb),
                                            risk_budgeting_td_defaults())
         assert_data_benchmark_prior(r, opt.pe, :r, :RiskBudgeting, "opt.pe")
         est = new{typeof(opt), typeof(r), typeof(rba), typeof(wi), typeof(kmin),
-                  typeof(fb)}(opt, r, rba, wi, kmin, fb)
+                  typeof(kest), typeof(fb)}(opt, r, rba, wi, kmin, kest, fb)
         warn_raw_readers(est)
         return est
     end
@@ -758,8 +822,9 @@ end
 function RiskBudgeting(; opt::JuMPOptimiser, r::TD{<:RM_VecRM} = Variance(),
                        rba::TD{<:RiskBudgetingAlgorithm} = AssetRiskBudgeting(),
                        wi::TD_Option{<:VecNum} = nothing, kmin::Option{<:Number} = nothing,
+                       kest::RiskBudgetingScaleEstimate = RiskBudgetingScaleEstimate(),
                        fb::TDO_Option{<:OptE_Opt} = nothing)::RiskBudgeting
-    return RiskBudgeting(opt, r, rba, wi, kmin, fb)
+    return RiskBudgeting(opt, r, rba, wi, kmin, kest, fb)
 end
 function time_dependent_field_defaults(::RiskBudgeting)::NamedTuple
     return risk_budgeting_td_defaults()
@@ -819,7 +884,7 @@ function port_opt_view(rb::RiskBudgeting, i, X::MatNum, args...)::RiskBudgeting
     rba = port_opt_view(rb.rba, i)
     wi = nothing_scalar_array_view(rb.wi, i)
     return RiskBudgeting(; opt = opt, r = r, rba = rba, wi = wi, kmin = rb.kmin,
-                         fb = view_child(rb.fb, i, X))
+                         kest = rb.kest, fb = view_child(rb.fb, i, X))
 end
 """
     risk_budget_universe_key(rba::RiskBudgetingAlgorithm,
@@ -957,9 +1022,9 @@ function unscaled_weights(b::VecNum, v::VecNum)
     return x
 end
 """
-    unscaled_book_estimate(rbr::AbstractResolvedRiskBudgeting, pr::AbstractPriorResult) -> Number
-    unscaled_book_estimate(rbr::ResolvedAssetRiskBudgeting, pr::AbstractPriorResult) -> Number
-    unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPriorResult) -> Number
+    unscaled_book_estimate(rbr::AbstractResolvedRiskBudgeting, pr::AbstractPriorResult, cap::Number) -> Number
+    unscaled_book_estimate(rbr::ResolvedAssetRiskBudgeting, pr::AbstractPriorResult, cap::Number) -> Number
+    unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPriorResult, cap::Number) -> Number
 
 Return an estimate of the gross size of the unscaled weights of a [`RiskBudgeting`](@ref), which is ``k`` times the gross exposure of its book.
 
@@ -967,19 +1032,20 @@ The row of the logarithm of an [`AssetRiskBudgeting`](@ref) reads the weights of
 
 The row of a [`FactorRiskBudgeting`](@ref) reads the weights of the factors, and the book is their image in the assets. The estimate then grows when the loadings are small. Factor returns in percent give loadings one hundred times smaller than factor returns in decimals, and a book one hundred times larger. The estimate does not read the off-factor weights.
 
-The estimate stays between ``N`` and ``10^{3} N``, so one asset with almost no volatility does not set it. The method of the abstract type gives ``N``.
+The estimate stays between ``N`` and `cap` times ``N``, ``10^{3} N`` at the default of [`RiskBudgetingScaleEstimate`](@ref), so one asset with almost no volatility does not set it. The method of the abstract type gives ``N``.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\hat{y} &= \\min\\left(10^{3} N,\\, \\max\\left(N,\\, \\lVert \\mathbf{B}_1 \\boldsymbol{x} \\rVert_1\\right)\\right)\\,.
+\\hat{y} &= \\min\\left(c N,\\, \\max\\left(N,\\, \\lVert \\mathbf{B}_1 \\boldsymbol{x} \\rVert_1\\right)\\right)\\,.
 \\end{align}
 ```
 
 Where:
 
   - ``\\hat{y}``: The estimate.
+  - ``c``: The cap `cap`.
   - $(math_dict[:N])
   - ``\\mathbf{B}_1``: The factor basis, the field `b1` of `rbr`. It is the identity for an asset budget.
   - ``\\boldsymbol{x}``: The [`unscaled_weights`](@ref) of the budget and of the variances, which are the diagonal of ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1``.
@@ -989,6 +1055,7 @@ Where:
 
   - `rbr`: The resolved budget of the model.
   - $(arg_dict[:pr])
+  - `cap`: The count of assets times which the estimate stays at most, the field `cap` of the field `kest` of the [`RiskBudgeting`](@ref).
 
 # Returns
 
@@ -1000,19 +1067,22 @@ Where:
   - [`unscaled_weights`](@ref)
   - [`_set_risk_budgeting_constraints!`](@ref)
 """
-function unscaled_book_estimate(::AbstractResolvedRiskBudgeting, pr::AbstractPriorResult)
+function unscaled_book_estimate(::AbstractResolvedRiskBudgeting, pr::AbstractPriorResult,
+                                ::Number)
     return size(pr.X, 2)
 end
-function unscaled_book_estimate(rbr::ResolvedAssetRiskBudgeting, pr::AbstractPriorResult)
+function unscaled_book_estimate(rbr::ResolvedAssetRiskBudgeting, pr::AbstractPriorResult,
+                                cap::Number)
     N = size(pr.X, 2)
     v = view(pr.sigma, LinearAlgebra.diagind(pr.sigma))
-    return clamp(sum(unscaled_weights(rbr.rkb.val, v)), N, 1000 * N)
+    return clamp(sum(unscaled_weights(rbr.rkb.val, v)), N, cap * N)
 end
-function unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPriorResult)
+function unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPriorResult,
+                                cap::Number)
     N = size(pr.X, 2)
     v = [LinearAlgebra.dot(b, pr.sigma, b) for b in eachcol(rbr.b1)]
     return clamp(LinearAlgebra.norm(rbr.b1 * unscaled_weights(rbr.rkb.val, v), 1), N,
-                 1000 * N)
+                 cap * N)
 end
 """
     scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskBudgeting}) -> Number
@@ -1021,20 +1091,21 @@ Return the ceiling ``\\bar{k}`` on the variable ``k`` that scales the weights of
 
 [`model_scale_ceiling!`](@ref) calls it with the [`ScaleCeiling`](@ref) of the head. The type of the head picks the method. The call comes after the last row of the model, when a gate waits for the ceiling ([`set_big_m_rows!`](@ref)).
 
-The unscaled weights are ``k`` times the weights, so ``k`` is their gross size over the gross exposure of the book. The ceiling is an estimate with a margin, not a bound that the model holds. The factor ``10`` leaves room for a book that the constraints hold far from the estimate. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
+The unscaled weights are ``k`` times the weights, so ``k`` is their gross size over the gross exposure of the book. The ceiling is an estimate with a margin, not a bound that the model holds. The factor ``m`` leaves room for a book that the constraints hold far from the estimate. It is the field `margin` of the field `kest` of the [`RiskBudgeting`](@ref), ``10`` at the default. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\bar{k} &= f\\, \\frac{10\\, \\hat{y}}{\\hat{g}}\\,.
+\\bar{k} &= f\\, \\frac{m\\, \\hat{y}}{\\hat{g}}\\,.
 \\end{align}
 ```
 
 Where:
 
   - $(math_dict[:k_ceil])
-  - ``\\hat{y}``: The gross size of the unscaled weights, from [`unscaled_book_estimate`](@ref).
+  - ``m``: The field `margin` of `head.kest`.
+  - ``\\hat{y}``: The gross size of the unscaled weights, from [`unscaled_book_estimate`](@ref), with the field `cap` of `head.kest`.
   - ``\\hat{g}``: The size of the book, from [`book_size_estimate`](@ref).
   - ``f``: The factor `kc.fac` of the ceiling.
 
@@ -1067,7 +1138,7 @@ function scale_ceiling(::JuMP.Model, kc::ScaleCeiling{<:RiskBudgeting})
     (; head, attrs, rbr, fac) = kc
     (; bgt, sbgt, gbgt) = head.opt
     g = book_size_estimate(attrs.wb, bgt, sbgt, gbgt, size(attrs.pr.X, 2))
-    return fac * 10 * unscaled_book_estimate(rbr, attrs.pr) / g
+    return fac * head.kest.margin * unscaled_book_estimate(rbr, attrs.pr, head.kest.cap) / g
 end
 """
     _set_risk_budgeting_constraints!(model::JuMP.Model, rb::RiskBudgeting,
@@ -1379,4 +1450,4 @@ end
 @pipe_route_rkb RiskBudgeting
 @pipe_route_sigma_ucs RiskBudgeting
 export AssetRiskBudgeting, FactorRiskBudgeting, RiskBudgeting, RiskBudgetingResult,
-       LogRiskBudgeting, MixedIntegerRiskBudgeting
+       LogRiskBudgeting, MixedIntegerRiskBudgeting, RiskBudgetingScaleEstimate

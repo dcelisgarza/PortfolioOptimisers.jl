@@ -145,7 +145,7 @@ ConditionalValueatRisk
     @pprop @wprop w
     function ConditionalValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                     w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w)}(settings, alpha, w)
     end
@@ -358,7 +358,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`.
   - If `l` is a number: `l > 0` and finite.
   - If `r` is a number: `r > 0` and finite.
   - $(val_dict[:oow_rm])
@@ -453,7 +453,7 @@ DistributionallyRobustConditionalValueatRisk
                                                           r::Num_AmbRadCal,
                                                           w::Option{<:ObsWeights},
                                                           alg::RobustTailFormulation)
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
         assert_nonempty_gt0_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -619,8 +619,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
-  - If `beta` is a number: `0 < beta < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`.
+  - If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -695,8 +695,8 @@ ConditionalValueatRiskRange
     @pprop @wprop w
     function ConditionalValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                          beta::Num_SigCal, w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
-        assert_unit_interval(beta, :beta)
+        assert_half_open_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(beta, :beta)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(beta), typeof(w)}(settings,
                                                                              alpha, beta, w)
@@ -768,8 +768,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
-  - If `beta` is a number: `0 < beta < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`.
+  - If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
   - Each of `l_a`, `r_a`, `l_b` and `r_b` that is a number: `> 0` and finite.
   - $(val_dict[:oow_rm])
 
@@ -880,8 +880,8 @@ DistributionallyRobustConditionalValueatRiskRange
                                                                r_b::Num_AmbRadCal,
                                                                w::Option{<:ObsWeights},
                                                                alg::RobustTailFormulation)
-        assert_unit_interval(alpha, :alpha)
-        assert_unit_interval(beta, :beta)
+        assert_half_open_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(beta, :beta)
         assert_nonempty_gt0_finite_val(l_a, :l_a)
         assert_nonempty_gt0_finite_val(r_a, :r_a)
         assert_nonempty_gt0_finite_val(l_b, :l_b)
@@ -1176,7 +1176,7 @@ ConditionalDrawdownatRisk
     @pprop @wprop w
     function ConditionalDrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                        w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w)}(settings, alpha, w)
     end
@@ -1249,7 +1249,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`.
   - If `l` is a number: `l > 0` and finite.
   - If `r` is a number: `r > 0` and finite.
   - $(val_dict[:oow_rm])
@@ -1344,7 +1344,7 @@ DistributionallyRobustConditionalDrawdownatRisk
                                                              r::Num_AmbRadCal,
                                                              w::Option{<:ObsWeights},
                                                              alg::RobustTailFormulation)
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
         assert_nonempty_gt0_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -1464,7 +1464,7 @@ A weights vector `w`:
 # Arguments
 
   - `dd::VecNum`: Drawdown series, each entry ``\\leq 0``. The unweighted method reorders it.
-  - `alpha::Real`: Significance level, `0 < alpha < 1`.
+  - `alpha::Real`: Significance level, `0 <= alpha <= 1`.
   - `w`: Observation weights from [`get_observation_weights`](@ref), or `nothing` for the unweighted method.
 
 # Returns
@@ -1639,7 +1639,7 @@ RelativeConditionalDrawdownatRisk
     @pprop @wprop w
     function RelativeConditionalDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
                                                alpha::Num_SigCal, w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w)}(settings, alpha, w)
     end

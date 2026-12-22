@@ -7,6 +7,8 @@ An entry for a pair of assets steps only at an observation where both assets are
 
 A matrix whose entries each read their own observations need not be positive semidefinite. Where the assets do not share one history, for example after a holiday or a late listing, and the matrix is not positive semidefinite, the estimate clips the negative eigenvalues of its correlation to zero and keeps its variances. The congruence that held the correlation on a holiday is positive semidefinite by construction, but it shrinks every correlation of a pair with different histories towards zero, and a simulation measured the cost. Where every asset has the same valid observations, the two rules agree.
 
+The `holiday` field acts on the state at each step, before any read. By default it is `nothing`, and the step holds each pair of an asset on a holiday. The state itself can then fail to be positive semidefinite, and only the read repairs it. [`ScaleHolidayPairs`](@ref) scales those pairs by the root of the decay where the state fails. A consumer of the state, such as a fit that goes on online, then reads a positive semidefinite state. That rule shrinks the correlations of the scaled pairs, so the default keeps the read of the pair-weighted state.
+
 A young asset that stays investable has a cost for the prior. A prior fitted with this estimator fills the rows that the asset lacks with zeros through [`scenario_fill`](@ref), because every consumer of a Prior Result reads its returns matrix. A scenario-based measure then reads a zero return where the asset had none, and it understates the risk of that asset over those rows. The covariance stays the estimate that this recursion made from the rows it saw. The fill is silent at or below the `fill_limit` field of the fitting prior, which is a share of the observations of that asset. Above the limit it warns, and under `strict` it refuses every fill. `fill_limit` defaults to `nothing`, and this family has no `CoveragePolicy` to derive a limit from, so the prior names every fill.
 
 The estimator has no window of its own. [`WindowedCovariance`](@ref) is its window: the wrapper keeps the last `window` observations of the returns and of the active mask, and the recursion starts cold at the first of them. The example below fits the covariance of an [`EmpiricalPrior`](@ref) on the last 500 observations.
@@ -19,12 +21,20 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedCovariance(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Integer = round(Int, max(1, decay_half_life(decay))),
+        min_obs::Option{<:Integer} = nothing,
         centring::AbstractCentring = EstimatedCentring(),
-        cache::Option{<:AbstractPartialFitState} = nothing
+        holiday::Option{<:AbstractHolidayPairRule} = nothing,
+        cache::Option{<:AbstractPartialFitState} = nothing,
+        rounding::RoundingMode = RoundNearestTiesUp
     ) -> ExpWeightedCovariance
 
-Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, the count of observations after which a weight halves.
+    ExpWeightedCovariance(decay::Number, min_obs::Option{<:Integer},
+                          centring::AbstractCentring,
+                          holiday::Option{<:AbstractHolidayPairRule},
+                          cache::Option{<:AbstractPartialFitState},
+                          rounding::RoundingMode = RoundNearestTiesUp)
+
+Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up: the half-life of `decay`, the count of observations after which a weight halves. The constructor rounds it to an integer by `rounding`, and it is at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` does not read `rounding`.
 
 ## Validation
 
@@ -109,26 +119,34 @@ julia> pe.ce.window
     """
     centring
     """
+    $(field_dict[:ew_holiday])
+    """
+    holiday
+    """
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedCovariance(decay::Number, min_obs::Integer,
+    function ExpWeightedCovariance(decay::Number, min_obs::Option{<:Integer},
                                    centring::AbstractCentring,
-                                   cache::Option{<:AbstractPartialFitState})
+                                   holiday::Option{<:AbstractHolidayPairRule},
+                                   cache::Option{<:AbstractPartialFitState},
+                                   rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
+        if isnothing(min_obs)
+            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+        end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
-        return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(cache)}(decay,
-                                                                                    min_obs,
-                                                                                    centring,
-                                                                                    cache)
+        return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(holiday),
+                   typeof(cache)}(decay, min_obs, centring, holiday, cache)
     end
 end
 function ExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
-                               min_obs::Integer = round(Int,
-                                                        max(1, decay_half_life(decay))),
+                               min_obs::Option{<:Integer} = nothing,
                                centring::AbstractCentring = EstimatedCentring(),
-                               cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedCovariance
-    return ExpWeightedCovariance(decay, min_obs, centring, cache)
+                               holiday::Option{<:AbstractHolidayPairRule} = nothing,
+                               cache::Option{<:AbstractPartialFitState} = nothing,
+                               rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedCovariance
+    return ExpWeightedCovariance(decay, min_obs, centring, holiday, cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -176,6 +194,91 @@ $(DocStringExtensions.FIELDS)
     rows
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Scales the held pairs of an exponentially weighted covariance by the root of the decay, where the state fails.
+
+The rule acts where the state fails to be positive semidefinite after a step. The step moves the block of the assets that have a deviation, ``S_{\\mathcal{V}\\mathcal{V}} \\leftarrow \\lambda S_{\\mathcal{V}\\mathcal{V}} + (1 - \\lambda) e_{\\mathcal{V}} e_{\\mathcal{V}}^\\intercal``, and holds every other entry. An asset on a holiday thus holds its covariance with an asset whose variance decays, and the state can fail to be positive semidefinite. Where it does, the rule multiplies each entry between an asset that stepped and an asset that did not by ``\\sqrt{\\lambda}``. The state is then ``D S D`` of the state before the step plus the term of the step, with ``D = \\sqrt{\\lambda}`` on the assets that stepped and one elsewhere.
+
+A congruence keeps a positive semidefinite matrix so, and the term of the step is a weighted outer product. The state is thus positive semidefinite where the state before the step is and where the term is.
+
+The term is an outer product where the factors of [`centring_pair_factor`](@ref) are equal, as under [`PreCentred`](@ref). On the separate path of [`RegimeAdjustedExpWeightedCovariance`](@ref), the rule acts on the correlation state at `cor_decay`.
+
+The weight state takes no scaling, because it counts the common observations of each pair. The read divides each pair by its weight, and it thus shrinks the correlation of each scaled pair by ``\\sqrt{\\lambda}``. This is the shrink that the default read avoids. The rule keeps the state positive semidefinite where a consumer reads the state, and the read still repairs a report that is not positive semidefinite.
+
+The test is a Cholesky factor of the state with each variance ``S_{ii}`` raised to ``S_{ii} (1 + n \\varepsilon)``, where ``n`` is the count of assets. The raised variance has a floor at the least positive normal number of the type. The shift of ``n \\varepsilon`` on the scale of the correlation is the threshold of the eigenvalue test of [`restore_psd!`](@ref), so the two tests agree. The floor lets an asset with no history pass. The rule tests nothing, and holds the state, where every entry between the two sets of assets is zero.
+
+# Constructors
+
+    ScaleHolidayPairs() -> ScaleHolidayPairs
+
+# Examples
+
+```jldoctest
+julia> ExpWeightedCovariance(; holiday = ScaleHolidayPairs()).holiday
+ScaleHolidayPairs()
+```
+
+# Related
+
+  - [`AbstractHolidayPairRule`](@ref)
+  - [`holiday_step!`](@ref)
+  - [`ExpWeightedCovariance`](@ref)
+  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+"""
+struct ScaleHolidayPairs <: AbstractHolidayPairRule end
+"""
+    holiday_step!(::Nothing, S::MatNum, stepped::AbstractVector{<:Bool}, decay::Number)
+    holiday_step!(::ScaleHolidayPairs, S::MatNum, stepped::AbstractVector{<:Bool}, decay::Number)
+
+Repairs the state of an exponentially weighted covariance after a step, under the rule of the `holiday` field of the estimator.
+
+# Algorithm
+
+ 1. Under `nothing`, return `S`.
+ 2. Under [`ScaleHolidayPairs`](@ref), return `S` where no asset stepped or where every asset stepped. Also return it where each entry between the two sets of assets is zero.
+ 3. Copy `S`, raise each diagonal entry to `max(S[i, i] * (1 + n * eps), floatmin)`, and return `S` where the copy has a Cholesky factor.
+ 4. Multiply each entry between an asset that stepped and an asset that did not by `sqrt(decay)`. Do it on both sides of the diagonal, so `S` stays exactly symmetric.
+
+# Arguments
+
+  - `S::MatNum`: The state after the step. The method writes it in place.
+  - `stepped::AbstractVector{<:Bool}`: Mask of the assets whose block the step moved.
+  - `decay::Number`: Decay of the step.
+
+# Returns
+
+  - `S::MatNum`: The state. It is the same object as the argument.
+
+# Related
+
+  - [`AbstractHolidayPairRule`](@ref)
+  - [`ScaleHolidayPairs`](@ref)
+  - [`process_observation!`](@ref)
+"""
+function holiday_step!(::Nothing, S::MatNum, ::AbstractVector{<:Bool}, ::Number)
+    return S
+end
+function holiday_step!(::ScaleHolidayPairs, S::MatNum, stepped::AbstractVector{<:Bool},
+                       decay::Number)
+    held = .!stepped
+    if !any(stepped) || !any(held) || all(iszero, view(S, stepped, held))
+        return S
+    end
+    T = eltype(S)
+    A = copy(S)
+    di = LinearAlgebra.diagind(A)
+    view(A, di) .= max.(view(A, di) .* (one(T) + size(A, 1) * eps(T)), floatmin(T))
+    if LinearAlgebra.issuccess(LinearAlgebra.cholesky(LinearAlgebra.Symmetric(A);
+                                                      check = false))
+        return S
+    end
+    r = sqrt(decay)
+    view(S, stepped, held) .*= r
+    view(S, held, stepped) .*= r
+    return S
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Folds one observation into the state of an exponentially weighted covariance fit.
@@ -190,7 +293,8 @@ An asset is valid when its return is finite and the active mask admits it. An ac
  4. Return `cache` when no asset is valid.
  5. Take the factor of each pair from the overlap and the counts before the observation with [`centring_pair_factor`](@ref). Take the deviations and the mask `dvalid` of the assets that give a deviation with [`centring_location!`](@ref), which also moves the location of each valid asset.
  6. Take `e` as the deviations of the assets of `dvalid`. On their block, move `cache.covariance` to `ce.decay * block + (1 - ce.decay) * (e * e') ./ F`, with `F` the block of the factors, and `cache.weight` to `ce.decay * block + (1 - ce.decay)`. Every other entry holds. An entry of `e * e'` is one product, and the block of the factors is symmetric, so the entries ``(i, j)`` and ``(j, i)`` of each state are one number, and each state stays exactly symmetric.
- 7. Fold the valid assets into the overlap with [`centring_overlap!`](@ref), and add one to the count of each valid asset in `cache.obs_count`.
+ 7. Repair `cache.covariance` under the rule of `ce.holiday` with [`holiday_step!`](@ref), with `dvalid` as the assets that stepped.
+ 8. Fold the valid assets into the overlap with [`centring_overlap!`](@ref), and add one to the count of each valid asset in `cache.obs_count`.
 
 # Arguments
 
@@ -248,6 +352,7 @@ function process_observation!(cache::ExpWeightedCovarianceState, ce::ExpWeighted
     block .= ce.decay .* block .+ step .* (e * transpose(e)) ./ F
     wblock = view(cache.weight, idx, idx)
     wblock .= ce.decay .* wblock .+ step
+    holiday_step!(ce.holiday, cache.covariance, dvalid, ce.decay)
     centring_overlap!(cache.overlap, valid, ce.decay)
     cache.obs_count[valid] .+= 1
 
@@ -364,12 +469,14 @@ Restores a positive semidefinite matrix from a block whose pairs are each divide
 
 Where every asset has the same valid observations, the division by the weight is a congruence of a sum of outer products, and the block is positive semidefinite. After a holiday it need not be, whatever the weights are: a weight that saturates at one does not show which observations its pair read. So the method tests the block itself. A correlation with a Cholesky factor is positive definite to working precision, and the block is returned unchanged with no eigen decomposition. Otherwise, where the correlation has an eigenvalue below `-n eps` times the largest, the method clips the negative eigenvalues to zero, which is the nearest positive semidefinite matrix in the Frobenius norm, and restores the unit diagonal and the variances. A smaller negative eigenvalue is round-off, and the block is returned unchanged.
 
-The Cholesky test runs first because it costs a fraction of the decomposition. It can accept a correlation whose smallest eigenvalue is slightly below `-n eps` times the largest, because the backward error of the factor is about `n^2 eps`. Such an eigenvalue is round-off, and the block is kept as it is.
+The Cholesky tests run first because each costs a fraction of the decomposition. A singular positive semidefinite correlation has no plain factor. Fewer common observations than assets give one, and so do two equal assets. The second test thus factorises the correlation with its unit diagonal shifted by `n eps`, the threshold of the eigenvalue test. A correlation with that factor has no eigenvalue below `-n eps`. Its largest eigenvalue is at least one, and the eigenvalue test keeps it too.
+
+The backward error of the factor is about `n^2 eps`. Each test thus accepts a correlation whose smallest eigenvalue is slightly below `-n eps` times the largest. Such an eigenvalue is round-off, and the block is kept as it is.
 
 # Algorithm
 
  1. Take `s` as the root of the diagonal of `sigma`, floored at zero, and `pos` as the assets whose `s` is above zero. Return `sigma` when `pos` is empty.
- 2. Take the correlation `R = sigma[pos, pos] ./ (s * s')`. Return `sigma` when `R` has a Cholesky factor.
+ 2. Take the correlation `R = sigma[pos, pos] ./ (s * s')`. Return `sigma` when `R` has a Cholesky factor, or when `R + n eps I` has one, with `n = length(pos)`.
  3. Take the eigen decomposition of `R`. Return `sigma` when the smallest eigenvalue is at least `-length(pos) * eps` times the largest magnitude.
  4. Rebuild `R` with its eigenvalues floored at zero, divide it by the root of its diagonal on both sides, clamp it to `[-1, 1]`, symmetrise it and set its diagonal to one.
  5. Write `R .* (s * s')` into `sigma[pos, pos]`, and return `sigma`.
@@ -403,6 +510,19 @@ function restore_psd!(sigma::MatNum)
                                                       check = false))
         return sigma
     end
+    # A singular positive semidefinite correlation, of fewer common observations than assets
+    # or of two equal assets, fails the plain factor on a zero pivot. The shift of its unit
+    # diagonal by the threshold of the test below factorises it, so the read skips the
+    # decomposition. The shift is a multiple of the spacing of the diagonal, so its removal
+    # restores `R` exactly.
+    shift = length(pos) * eps(T)
+    di = LinearAlgebra.diagind(R)
+    view(R, di) .+= shift
+    if LinearAlgebra.issuccess(LinearAlgebra.cholesky(LinearAlgebra.Symmetric(R);
+                                                      check = false))
+        return sigma
+    end
+    view(R, di) .-= shift
     vals, vecs = LinearAlgebra.eigen(LinearAlgebra.Symmetric(R))
     if vals[1] >= -length(pos) * eps(T) * maximum(abs, vals)
         return sigma
@@ -414,6 +534,40 @@ function restore_psd!(sigma::MatNum)
     R[LinearAlgebra.diagind(R)] .= one(T)
     sigma[pos, pos] = R .* (sp .* transpose(sp))
     return sigma
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Rescales a regime-adjusted covariance matrix to a unit diagonal.
+
+An asset that the covariance blanks has a `NaN` variance, so its row, its column and its
+diagonal entry stay `NaN`. An asset with a zero variance, a constant return, gets the same `NaN`
+row: its correlation with every asset, itself included, is `0 / 0`. `Statistics.cor` writes one
+on that diagonal entry, and the library writes `NaN`, see [`cov2cor_nan!`](@ref). A finite entry
+outside `[-1, 1]` is round-off, and the function clamps it.
+
+# Arguments
+
+  - `sigma::MatNum`: Regime-adjusted covariance matrix.
+
+# Returns
+
+  - `rho::MatNum`: The correlation matrix of `sigma`.
+
+# Related
+
+  - [`regime_adjusted_covariance`](@ref)
+  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+  - [`cov2cor_nan!`](@ref)
+"""
+function regime_adjusted_correlation(sigma::MatNum)
+    T = eltype(sigma)
+    d = LinearAlgebra.diag(sigma)
+    inv_vol = inv.(sqrt.(d))
+    rho = clamp.(sigma .* (inv_vol .* transpose(inv_vol)), -one(T), one(T))
+    rho[LinearAlgebra.diagind(rho)] .= ifelse.(isfinite.(d) .& .!iszero.(d), one(T), d ./ d)
+
+    return rho
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -560,13 +714,13 @@ end
 
 Compute the exponentially weighted correlation matrix.
 
-This is the covariance of the same call, rescaled to a unit diagonal. The correction of the covariance cancels in the rescale, so the correlation is the correlation of the internal state.
+This is the covariance of the same call, rescaled to a unit diagonal. That covariance divides each pair of the internal state by its own weight. It then restores a positive semidefinite matrix where the assets do not share one history, as the struct docstring of [`ExpWeightedCovariance`](@ref) states. The correlation is thus the correlation of the repaired covariance, and not the correlation of the internal state. The state need not be positive semidefinite after a holiday.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\rho_{ij} &= \\max\\left(-1,\\, \\min\\left(1,\\, \\frac{S_{ij}}{\\sqrt{S_{ii} S_{jj}}}\\right)\\right)\\,, \\quad i \\neq j\\,, \\\\
+\\rho_{ij} &= \\max\\left(-1,\\, \\min\\left(1,\\, \\frac{\\Sigma_{ij}}{\\sqrt{\\Sigma_{ii} \\Sigma_{jj}}}\\right)\\right)\\,, \\quad i \\neq j\\,, \\\\
 \\rho_{ii} &= 1\\,.
 \\end{align}
 ```
@@ -574,9 +728,9 @@ This is the covariance of the same call, rescaled to a unit diagonal. The correc
 Where:
 
   - ``\\rho_{ij}``: Entry of the correlation matrix.
-  - ``S_{ij}``: Entry of the internal state, as the struct docstring of [`ExpWeightedCovariance`](@ref) defines it.
+  - ``\\Sigma_{ij}``: Entry of the covariance of the same call: the pair-weighted estimate ``\\hat{\\Sigma}_{ij}`` of the struct docstring, after the repair of [`restore_psd!`](@ref).
 
-The state is positive semidefinite, so every ratio lies in ``[-1, 1]`` and the clamp removes only round-off. A blanked asset has `NaN` in its row, in its column and on the diagonal.
+The repaired covariance is positive semidefinite, so every ratio lies in ``[-1, 1]`` up to round-off, and the clamp bounds what the repair leaves. A blanked asset has `NaN` in its row, in its column and on the diagonal.
 
 # Arguments
 
@@ -906,7 +1060,7 @@ The estimator keeps the state in its `cache` field, so a second call continues t
   - [`ExpWeightedCovarianceState`](@ref)
   - [`Statistics.cov(ce::ExpWeightedCovariance; kwargs...)`](@ref)
 """
-function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any,
+function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
                                                 <:Option{<:ExpWeightedCovarianceState}},
                       X::MatNum; dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
@@ -959,7 +1113,7 @@ true
   - [`partial_fit!(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`ExpWeightedCovariance`](@ref)
 """
-function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any,
+function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
                                                 <:Option{<:ExpWeightedCovarianceState}},
                       x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
                       kwargs...)
@@ -1229,4 +1383,5 @@ end
 function supports_partial_fit(::ExpWeightedCovariance)
     return true
 end
-export ExpWeightedCovariance
+export ExpWeightedCovariance, ScaleHolidayPairs
+public holiday_step!

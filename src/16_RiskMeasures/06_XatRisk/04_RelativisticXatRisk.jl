@@ -17,7 +17,7 @@ Compute the Relativistic Value-at-Risk of the returns `x`, from the root of its 
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
+  - `alpha`: Significance level, ``\\alpha \\in (0, 1]``.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
@@ -73,7 +73,7 @@ The Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the Kania
 # Arguments
 
   - `x`: Vector of portfolio returns.
-  - `alpha`: Significance level, ``\\alpha \\in (0, 1)``.
+  - `alpha`: Significance level, ``\\alpha \\in (0, 1]``.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `w`: Observation weights, or `nothing` for equal weights.
 
@@ -146,15 +146,16 @@ Where:
 
  1. Take the gap ``g_i = y_m - y_i`` of each loss below the largest loss ``y_m``. The conditions read the losses through these gaps alone. A gap keeps the digits of two close losses, which losses centred on their mean round away.
  2. Write each ``s_i`` as ``s_0 e^{\\epsilon_i}``, with [`relativistic_log_ratio`](@ref). Both conditions then read the moves ``\\epsilon_i`` from the sample distribution, through `expm1`, so they keep their digits at `alpha` near one, where every move is small.
- 3. For each `beta`, find the shift with [`relativistic_shift`](@ref).
- 4. Bracket the root of [`relativistic_condition`](@ref) between `beta = 0` and the first power of two at which it is positive, and find it with `Roots.A42`. When `beta` passes a cap first, return the distribution of the largest loss. The cap is the square of the inverse of the machine epsilon, divided by the smallest positive gap. Every other probability is then below the epsilon, so the ball holds the distribution to the rounding.
- 5. Return the distribution at the root, divided by its sum.
+ 3. At `alpha = 1` the radius is the value of the ball at the sample distribution, so the ball holds that distribution alone. Return `pr` divided by its sum.
+ 4. For each `beta`, find the shift with [`relativistic_shift`](@ref).
+ 5. Bracket the root of [`relativistic_condition`](@ref) between `beta = 0` and the first power of two at which it is positive, and find it with `Roots.A42`. When `beta` passes a cap first, return the distribution of the largest loss. The cap is the square of the inverse of the machine epsilon, divided by the smallest positive gap. Every other probability is then below the epsilon, so the ball holds the distribution to the rounding.
+ 6. Return the distribution at the root, divided by its sum.
 
 # Arguments
 
   - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
   - `pr`: Probabilities of the same observations.
-  - `alpha`: Significance level, larger than the probability of the largest loss and smaller than one.
+  - `alpha`: Significance level, larger than the probability of the largest loss and at most one.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `T`: Number of observations of the series, those of weight zero included.
   - `cinf`: The product ``T p_\\infty``, for the probability ``p_\\infty`` of the losses of ``-\\infty`` that `L` leaves out. Zero when every loss is finite. Those losses have no probability in the distribution, so each has ``\\epsilon_i = -\\infty``. [`relativistic_shift`](@ref) and [`relativistic_condition`](@ref) add their terms in closed form. When the distribution `pr / sum(pr)` is on the ball or outside it, the function returns it.
@@ -187,10 +188,12 @@ function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, 
     ln0 = -log(alpha)
     dr = (s0 * expm1(kappa * ln0) - expm1(-kappa * ln0) / s0) / (2 * kappa)
     hi = one(eltype(g))
-    # With a loss of -Inf the distribution of the finite losses at `beta = 0` is the sample
-    # one divided by its sum. At `alpha` equal to that sum it is on the ball, and the rounding
-    # of the condition near that level may put it outside.
-    if !iszero(cinf) && relativistic_condition(g, c, k, zero(hi), cinf) >= dr
+    # At `alpha = 1` the radius is the value of the ball at the sample distribution, so the
+    # ball holds that distribution alone. With a loss of -Inf the distribution of the finite
+    # losses at `beta = 0` is the sample one divided by its sum. At `alpha` equal to that sum
+    # it is on the ball, and the rounding of the condition near that level may put it outside.
+    if isone(alpha) ||
+       (!iszero(cinf) && relativistic_condition(g, c, k, zero(hi), cinf) >= dr)
         return pr / sum(pr)
     end
     # Past the square of the inverse of the machine epsilon, divided by the smallest positive
@@ -230,7 +233,7 @@ Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the fini
 
   - `L`: Losses of the observations with positive weight. At least one is ``-\\infty``, and the largest is finite.
   - `pr`: Probabilities of the same observations.
-  - `alpha`: Significance level, larger than the probability of the largest loss and smaller than one.
+  - `alpha`: Significance level, larger than the probability of the largest loss and at most one.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `T`: Number of observations of the series, those of weight zero included.
 
@@ -480,7 +483,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
   - If `kappa` is a number: `0 < kappa < 1`.
   - $(val_dict[:oow_rm])
 
@@ -555,7 +558,7 @@ RelativisticValueatRisk
     @pprop @wprop w
     function RelativisticValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                      kappa::Num_DefCal, w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,
@@ -740,9 +743,9 @@ RelativisticValueatRiskRange
     function RelativisticValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                           kappa_a::Num_DefCal, beta::Num_SigCal,
                                           kappa_b::Num_DefCal, w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa_a, :kappa_a)
-        assert_unit_interval(beta, :beta)
+        assert_half_open_unit_interval(beta, :beta)
         assert_unit_interval(kappa_b, :kappa_b)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(kappa_a), typeof(beta),
@@ -885,7 +888,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
   - If `kappa` is a number: `0 < kappa < 1`.
   - $(val_dict[:oow_rm])
 
@@ -960,7 +963,7 @@ RelativisticDrawdownatRisk
     @pprop @wprop w
     function RelativisticDrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                         kappa::Num_DefCal, w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,
@@ -1076,7 +1079,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha < 1`.
+  - If `alpha` is a number: `0 < alpha <= 1`. At `alpha = 1` the measure is the mean loss.
   - If `kappa` is a number: `0 < kappa < 1`.
   - $(val_dict[:oow_rm])
 
@@ -1148,7 +1151,7 @@ RelativeRelativisticDrawdownatRisk
     function RelativeRelativisticDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
                                                 alpha::Num_SigCal, kappa::Num_DefCal,
                                                 w::Option{<:ObsWeights})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(kappa), typeof(w)}(settings,

@@ -169,7 +169,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Sizes each asset subset as a power of the number of assets, the subset size of [shen2017](@cite).
 
-An instance is the default `subset_size` of [`SubsetResampling`](@ref). A call of the instance on a prior result or a returns result gives the subset size.
+An instance is the default `subset_size` of [`SubsetResampling`](@ref). A call of the instance on a prior result or a returns result gives the subset size. The instance rounds by its own `rounding` field. The `rounding` of the owner, a [`SubsetResampling`](@ref) or a [`MultipleRandomised`](@ref), does not reach it, so set the mode here to change it.
 
 # Mathematical definition
 
@@ -185,7 +185,7 @@ Where:
   - ``p``: Exponent of the number of assets, `p`.
   - $(math_dict[:N])
 
-``\\mathrm{round}`` gives the nearest integer, and the even integer at a tie. When ``N \\geq 1`` and ``0 < p \\leq 1``, ``1 \\leq N^{p} \\leq N``, so ``1 \\leq k \\leq N``. So ``p = 0.8`` on ``N = 100`` assets gives ``k = 40``, and ``p = 0.7`` gives ``k = 25``.
+``\\mathrm{round}`` rounds by the field `rounding`. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up. ``N^{p}`` is not a half for an integer ``N`` and a rational ``p``, but its floating-point value can be. `4^0.6609640474436812` is `2.5`, which gives ``k = 3``. When ``N \\geq 1`` and ``0 < p \\leq 1``, ``1 \\leq N^{p} \\leq N``, so ``1 \\leq k \\leq N``. So ``p = 0.8`` on ``N = 100`` assets gives ``k = 40``, and ``p = 0.7`` gives ``k = 25``.
 
 [shen2017](@citet) state the subset size as ``b = n^{p}`` and give no rounding rule. The simulation study uses ``p = 0.8``, and the empirical study uses ``p = 0.7``.
 
@@ -195,9 +195,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    PowerSubsetSize(; p::Real = 0.8) -> PowerSubsetSize
+    PowerSubsetSize(; p::Real = 0.8, rounding::RoundingMode = RoundNearestTiesUp) -> PowerSubsetSize
+    PowerSubsetSize(p::Real, rounding::RoundingMode) -> PowerSubsetSize
 
-Keywords correspond to the struct's fields. The default is the exponent of the simulation study of [shen2017](@cite).
+Keywords correspond to the struct's fields. The default `p` is the exponent of the simulation study of [shen2017](@cite).
 
 ## Validation
 
@@ -208,7 +209,8 @@ Keywords correspond to the struct's fields. The default is the exponent of the s
 ```jldoctest
 julia> PowerSubsetSize()
 PowerSubsetSize
-  p ┴ Float64: 0.8
+         p ┼ Float64: 0.8
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 ```
 
 # Related
@@ -226,17 +228,22 @@ PowerSubsetSize
     The exponent ``p`` of the number of assets.
     """
     p
-    function PowerSubsetSize(p::Real)
+    """
+    $(field_dict[:rounding]) It rounds the power ``N^{p}`` to a count of assets. The `rounding` of the owner does not reach it.
+    """
+    rounding
+    function PowerSubsetSize(p::Real, rounding::RoundingMode)
         @argcheck(zero(p) < p <= one(p),
                   DomainError(p, "0 < p <= 1 must hold. Got\np => $p"))
-        return new{typeof(p)}(p)
+        return new{typeof(p), typeof(rounding)}(p, rounding)
     end
 end
-function PowerSubsetSize(; p::Real = 0.8)::PowerSubsetSize
-    return PowerSubsetSize(p)
+function PowerSubsetSize(; p::Real = 0.8,
+                         rounding::RoundingMode = RoundNearestTiesUp)::PowerSubsetSize
+    return PowerSubsetSize(p, rounding)
 end
 function (s::PowerSubsetSize)(rd::Union{Pr_RR, AbstractPricesResult})::Integer
-    return round(Int, size(rd.X, 2)^s.p)
+    return round(Int, size(rd.X, 2)^s.p, s.rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -283,7 +290,7 @@ The subsets are distinct, so ``M \\leq \\binom{N}{k}``. When each ``\\boldsymbol
 
 A subset whose solve fails is dropped when enough of the others solve, see `min_solved`. The average is then over the ``M'`` subsets that solved, with ``1 / M'`` in place of ``1 / M``, so it keeps the budget. Each point of an efficient frontier drops its own subsets.
 
-``\\mathrm{round}`` gives the nearest integer, and the even integer at a tie. So ``s = 0.8`` on ``N = 12`` assets gives ``k = 10``, and ``s = 0.5`` on ``N = 5`` assets gives ``k = 2``.
+``\\mathrm{round}`` rounds by the field `rounding`. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up. So ``s = 0.8`` on ``N = 12`` assets gives ``k = 10``, and ``s = 0.5`` on ``N = 5`` assets gives ``k = 3``. `RoundDown` gives ``k = 2`` for ``s = 0.5`` on ``N = 5`` assets.
 
 # Fields
 
@@ -305,12 +312,13 @@ $(DocStringExtensions.FIELDS)
         max_comb::Integer = 1_000_000_000,
         rng::Random.AbstractRNG = Random.default_rng(),
         seed::Option{<:Integer} = nothing,
+        rounding::RoundingMode = RoundNearestTiesUp,
         fb::TDO_Option{<:OptE_Opt} = nothing,
         strict::Bool = false,
         cache::Option{<:ReturnsBufferState} = nothing
     ) -> SubsetResampling
 
-Keywords correspond to the struct's fields. The default `subset_size` is the subset size of the simulation study of [shen2017](@cite), ``k = \\mathrm{round}\\left(N^{0.8}\\right)``, see [`PowerSubsetSize`](@ref).
+Keywords correspond to the struct's fields. The default `subset_size` is the subset size of the simulation study of [shen2017](@cite), ``k = \\mathrm{round}\\left(N^{0.8}\\right)``, see [`PowerSubsetSize`](@ref). `rounding` turns a [`FractionOf`](@ref) in `subset_size` into a count of assets. It does not reach a [`SubsetSizeEstimator`](@ref), so a [`PowerSubsetSize`](@ref) rounds by its own `rounding`.
 
 ## Time-dependent fields
 
@@ -431,6 +439,10 @@ $(val_dict[:count_fraction_grid])
     """
     seed
     """
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `subset_size` reads it. A [`SubsetSizeEstimator`](@ref) in `subset_size`, such as [`PowerSubsetSize`](@ref), does not, and it rounds by its own `rounding`.
+    """
+    rounding
+    """
     $(field_dict[:fb])
     """
     @fprop fb
@@ -451,8 +463,8 @@ $(val_dict[:count_fraction_grid])
                               subset_size::TD{<:SubsetSizeE},
                               n_subsets::TD{<:NumberSubsetsE}, max_comb::Integer,
                               rng::Random.AbstractRNG, seed::Option{<:Integer},
-                              fb::TDO_Option{<:OptE_Opt}, strict::Bool,
-                              cache::Option{<:ReturnsBufferState})
+                              rounding::RoundingMode, fb::TDO_Option{<:OptE_Opt},
+                              strict::Bool, cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(opt, :opt, :SubsetResampling)
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :SubsetResampling)
         assert_internal_optimiser(opt)
@@ -476,10 +488,18 @@ $(val_dict[:count_fraction_grid])
         est = new{typeof(pe), typeof(wb), typeof(fees), typeof(sets), typeof(opt),
                   typeof(wf), typeof(min_solved), typeof(ex), typeof(subset_size),
                   typeof(n_subsets), typeof(max_comb), typeof(rng), typeof(seed),
-                  typeof(fb), typeof(strict), typeof(cache)}(pe, wb, fees, sets, opt, wf,
-                                                             min_solved, ex, subset_size,
-                                                             n_subsets, max_comb, rng, seed,
-                                                             fb, strict, cache)
+                  typeof(rounding), typeof(fb), typeof(strict), typeof(cache)}(pe, wb, fees,
+                                                                               sets, opt,
+                                                                               wf,
+                                                                               min_solved,
+                                                                               ex,
+                                                                               subset_size,
+                                                                               n_subsets,
+                                                                               max_comb,
+                                                                               rng, seed,
+                                                                               rounding, fb,
+                                                                               strict,
+                                                                               cache)
         warn_raw_readers(est)
         return est
     end
@@ -496,10 +516,11 @@ function SubsetResampling(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(),
                           max_comb::Integer = 1_000_000_000,
                           rng::Random.AbstractRNG = Random.default_rng(),
                           seed::Option{<:Integer} = nothing,
+                          rounding::RoundingMode = RoundNearestTiesUp,
                           fb::TDO_Option{<:OptE_Opt} = nothing, strict::Bool = false,
                           cache::Option{<:ReturnsBufferState} = nothing)::SubsetResampling
     return SubsetResampling(pe, wb, fees, sets, opt, wf, min_solved, ex, subset_size,
-                            n_subsets, max_comb, rng, seed, fb, strict, cache)
+                            n_subsets, max_comb, rng, seed, rounding, fb, strict, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -641,8 +662,9 @@ function port_opt_view(sr::SubsetResampling, i, X::MatNum, args...)::SubsetResam
                             wf = port_opt_view(sr.wf, i, X), min_solved = sr.min_solved,
                             ex = sr.ex, subset_size = sr.subset_size,
                             n_subsets = sr.n_subsets, max_comb = sr.max_comb, rng = sr.rng,
-                            seed = sr.seed, fb = view_child(sr.fb, i, X),
-                            strict = sr.strict, cache = port_opt_view(sr.cache, i))
+                            seed = sr.seed, rounding = sr.rounding,
+                            fb = view_child(sr.fb, i, X), strict = sr.strict,
+                            cache = port_opt_view(sr.cache, i))
 end
 function non_investable_universe(sr::SubsetResampling, ni::VecStr)::SubsetResampling
     return rebuild_struct(sr, (; sets = non_investable_sets(sr.sets, ni)))
@@ -875,7 +897,7 @@ function _optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult};
     X = pr.X
     N = size(X, 2)
     (; subset_size, n_subsets, max_comb, rng, seed) = sr
-    subset_size = get_subset_size(subset_size, pr)
+    subset_size = get_subset_size(subset_size, pr, sr.rounding)
     n_subsets = get_n_subsets(n_subsets, pr)
     asset_idx = sample_unique_assets(N, subset_size, n_subsets; max_comb = max_comb,
                                      rng = rng, seed = seed)

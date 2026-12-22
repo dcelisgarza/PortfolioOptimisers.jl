@@ -2,10 +2,12 @@
     get_mip_ss(ss::Number, args...)
     get_mip_ss(ss::Nothing, wb::WeightBounds, model::JuMP.Model,
                sp::AbstractMIPSpace = AssetMIPSpace())
+    get_mip_ss(ss::BoundBigM, wb::WeightBounds, model::JuMP.Model,
+               sp::AbstractMIPSpace = AssetMIPSpace())
 
 Return the big-M constant of the MIP constraints in the space `sp`.
 
-A stated `ss` is returned as it is. A `nothing` takes the bound that the model holds on each term that the constant releases. The bound takes no factor of its own. The ceiling ``\\bar{k}`` of a variable ``k`` is the one that [`set_big_m_rows!`](@ref) registers after the last row of the model, so the rows that read it wait for it, [`big_m_rows!`](@ref). A model with a stated constant or with no gate does not compute it.
+A stated `ss` is returned as it is. A [`BoundBigM`](@ref) takes the bound that the model holds on each term that the constant releases, and `nothing` reads `BoundBigM()`. The bound takes no factor of its own. The ceiling ``\\bar{k}`` of a variable ``k`` is the one that [`set_big_m_rows!`](@ref) registers after the last row of the model, so the rows that read it wait for it, [`big_m_rows!`](@ref). A model with a stated constant or with no gate does not compute it.
 
 Every block of a model bounds the same weights, so the model holds the bounds of each block on each weight. The bounds of a weight are then the largest lower bound and the smallest upper bound over the blocks. The default constant of each block, the head included, reads them.
 
@@ -15,7 +17,9 @@ A row on the weights of the space, such as a threshold or the pin of the decompo
 
 A constant far above the gated terms is not a safe margin. It loosens the relaxation, and a solver can then fail on a book that meets every constraint. A `MixedIntegerRiskBudgeting` with bounds of `±10`, no budget and a cardinality failed as `INFEASIBLE` with Pajarito at the old constant `1000 b = 10^4`, and it solved at every constant from `2` to `1000`.
 
-An infinite bound holds nothing, so the constant then falls back to ``1000 b``, the largest finite magnitude ``b`` times `1000`, and to at least ``\\bar{k} \\max(1, b)`` when ``k`` is a variable. ``\\bar{k}`` holds every book when the rows bound ``k`` ([`scale_ceiling`](@ref)). The return form needs a positive least excess return of the relaxation, and the risk form a positive least risk. Otherwise it is an estimate, and the solve of a ratio in the return form checks its certificate, [`scale_ceiling_certificate!`](@ref). The gate rows keep ``k`` at or below the constant, so state a larger `ss` when ``k`` of the solution is near it, or when a book that meets every constraint fails.
+An infinite bound holds nothing, so the constant then falls back to ``a b``. Here ``b`` is the largest finite magnitude, and ``a`` is the field `fac` of the [`BoundBigM`](@ref), ``1000`` at the default. The constant is also at least ``\\bar{k} \\max(1, b)`` when ``k`` is a variable.
+
+``\\bar{k}`` holds every book when the rows bound ``k`` ([`scale_ceiling`](@ref)). The return form needs a positive least excess return of the relaxation, and the risk form a positive least risk. Otherwise it is an estimate, and the solve of a ratio in the return form checks its certificate, [`scale_ceiling_certificate!`](@ref). The gate rows keep ``k`` at or below the constant, so state a larger `ss` when ``k`` of the solution is near it, or when a book that meets every constraint fails.
 
 # Mathematical definition
 
@@ -24,8 +28,8 @@ An infinite bound holds nothing, so the constant then falls back to ``1000 b``, 
 M &= \\begin{cases}
 B & \\text{if every bound is finite and } k \\text{ is a number}\\,, \\\\
 \\bar{k} \\max\\left(1,\\, B\\right) & \\text{if every bound is finite and } k \\text{ is a variable}\\,, \\\\
-1000\\, b & \\text{if a bound is infinite and } k \\text{ is a number}\\,, \\\\
-\\max\\left(1000\\, b,\\, \\bar{k} \\max\\left(1,\\, b\\right)\\right) & \\text{otherwise}\\,,
+a\\, b & \\text{if a bound is infinite and } k \\text{ is a number}\\,, \\\\
+\\max\\left(a\\, b,\\, \\bar{k} \\max\\left(1,\\, b\\right)\\right) & \\text{otherwise}\\,,
 \\end{cases} \\\\
 B &= \\max_{i} \\left(\\mathbf{S} \\boldsymbol{m}\\right)_{i}\\,, \\quad m_{j} = \\max\\left(\\lvert \\ell_{j} \\rvert,\\, \\lvert u_{j} \\rvert\\right)\\,.
 \\end{align}
@@ -37,6 +41,7 @@ Where:
   - ``B``: The bound on the size of each gated term of `sp`, and ``1`` when it is zero.
   - ``\\mathbf{S}``: The map of `sp` from the bounds of the assets to the bounds of its terms, [`mip_bounds`](@ref). It is the identity for the asset space, and the selection matrix `smtx` for a [`SubsetMIPSpace`](@ref).
   - ``\\ell_{j}``, ``u_{j}``: The lower and upper bounds that the model holds on asset ``j``. These are the largest lower bound and the smallest upper bound of `wb` and of each block.
+  - ``a``: The field `fac` of the [`BoundBigM`](@ref).
   - ``b``: The largest magnitude of a finite bound of these, and ``1`` when no bound is finite or every finite bound is zero.
   - $(math_dict[:k_budget])
   - $(math_dict[:k_ceil])
@@ -67,6 +72,10 @@ function get_mip_ss(ss::Number, args...)
 end
 function get_mip_ss(::Nothing, wb::WeightBounds, model::JuMP.Model,
                     sp::AbstractMIPSpace = AssetMIPSpace())
+    return get_mip_ss(BoundBigM(), wb, model, sp)
+end
+function get_mip_ss(ss::BoundBigM, wb::WeightBounds, model::JuMP.Model,
+                    sp::AbstractMIPSpace = AssetMIPSpace())
     # Every block of a model of more than one block bounds the same weights, so the model
     # holds the intersection of their bounds (#2878). A model of one block reads the bounds
     # of the call alone, and pays for no intersection.
@@ -74,16 +83,16 @@ function get_mip_ss(::Nothing, wb::WeightBounds, model::JuMP.Model,
         wbs = shared_get(model, :block_wb)
         lb = mapreduce(x -> x.lb, (a, b) -> max.(a, b), wbs; init = wb.lb)
         ub = mapreduce(x -> x.ub, (a, b) -> min.(a, b), wbs; init = wb.ub)
-        return mip_ss_of_bounds(lb, ub, model, sp)
+        return mip_ss_of_bounds(lb, ub, model, sp, ss.fac)
     end
-    return mip_ss_of_bounds(wb.lb, wb.ub, model, sp)
+    return mip_ss_of_bounds(wb.lb, wb.ub, model, sp, ss.fac)
 end
 """
-    mip_ss_of_bounds(lb::VecNum, ub::VecNum, model::JuMP.Model, sp::AbstractMIPSpace) -> Number
+    mip_ss_of_bounds(lb::VecNum, ub::VecNum, model::JuMP.Model, sp::AbstractMIPSpace, fac::Number) -> Number
 
 Return the default big-M constant of the space `sp` from the bounds `lb` and `ub` that the model holds on the weights.
 
-[`get_mip_ss`](@ref) gives the bounds and states the constant. It is the bound `B` of each gated term of `sp` for a number ``k``, and ``\\bar{k} \\max(1, B)`` for a variable ``k``. An infinite bound falls back to `1000 b`.
+[`get_mip_ss`](@ref) gives the bounds and states the constant. It is the bound `B` of each gated term of `sp` for a number ``k``, and ``\\bar{k} \\max(1, B)`` for a variable ``k``. An infinite bound falls back to `fac * b`.
 
 # Arguments
 
@@ -91,6 +100,7 @@ Return the default big-M constant of the space `sp` from the bounds `lb` and `ub
   - `ub`: The upper bound of each weight.
   - $(arg_dict[:model])
   - `sp`: The space of the gated terms.
+  - `fac`: The factor of the largest finite magnitude of a bound when a bound is infinite, the field `fac` of the [`BoundBigM`](@ref).
 
 # Returns
 
@@ -101,7 +111,8 @@ Return the default big-M constant of the space `sp` from the bounds `lb` and `ub
   - [`get_mip_ss`](@ref)
   - [`mip_bounds`](@ref)
 """
-function mip_ss_of_bounds(lb::VecNum, ub::VecNum, model::JuMP.Model, sp::AbstractMIPSpace)
+function mip_ss_of_bounds(lb::VecNum, ub::VecNum, model::JuMP.Model, sp::AbstractMIPSpace,
+                          fac::Number)
     finite = all(isfinite, lb) && all(isfinite, ub)
     # With every bound finite, the bound of each gated term of `sp`, exact for a number `k`.
     # An infinite bound holds nothing, so the largest finite magnitude stands in for it.
@@ -117,10 +128,10 @@ function mip_ss_of_bounds(lb::VecNum, ub::VecNum, model::JuMP.Model, sp::Abstrac
     else
         model_scale_ceiling!(model, nothing) * max(one(B), B)
     end
-    return finite ? M : max(1000 * B, M)
+    return finite ? M : max(fac * B, M)
 end
 """
-    set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Number}, wb::WeightBounds)
+    set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
 
 Register the big-M constant of the space `sp` as a model expression and return it.
 
@@ -144,8 +155,8 @@ The constant belongs to the space that [`mip_ss_space`](@ref) gives, under its k
   - [`short_mip_threshold_constraints`](@ref)
   - [`mip_constraints`](@ref)
 """
-function set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Number},
-                          wb::WeightBounds)
+function set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace,
+                          ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
     ssp = mip_ss_space(sp)
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
     return state_build!(model, Symbol(""), mip_key(ssp, :ss)) do
@@ -174,11 +185,11 @@ The rows of one call that read the big-M constant of a space, kept until the las
 struct BigMRows
     sp::AbstractMIPSpace
     wb::WeightBounds
-    ss::Option{<:Number}
+    ss::Option{<:Num_BoundBigM}
     f::Function
 end
 """
-    big_m_rows!(f::Function, model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Number}, wb::WeightBounds)
+    big_m_rows!(f::Function, model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
 
 Write the rows of `f` that read the big-M constant of the space `sp`, now or after every other row of the model.
 
@@ -208,7 +219,7 @@ A row that reads the constant gates a term with a binary. The other rows of the 
   - [`declare_mip_gate!`](@ref)
 """
 function big_m_rows!(f::Function, model::JuMP.Model, sp::AbstractMIPSpace,
-                     ss::Option{<:Number}, wb::WeightBounds)
+                     ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
     if isa(get_k(model), Number)
         f(set_mip_ss_expr!(model, sp, ss, wb))
         return nothing
@@ -260,7 +271,7 @@ end
 
 Return `true` when a row of `rows` registers the default big-M constant, which reads the ceiling of ``k``.
 
-[`set_big_m_rows!`](@ref) writes the rows in order, and the first row of a key registers the constant of that key ([`set_mip_ss_expr!`](@ref)). A row whose `ss` is `nothing` reads the ceiling when no constant of its key exists. The model holds none, and no earlier row of `rows` registers one. A model whose rows all state `ss`, or whose default rows read a constant that a stated row registers, then computes no ceiling.
+[`set_big_m_rows!`](@ref) writes the rows in order, and the first row of a key registers the constant of that key ([`set_mip_ss_expr!`](@ref)). A row whose `ss` is not a number, `nothing` or a [`BoundBigM`](@ref), reads the ceiling when no constant of its key exists. The model holds none, and no earlier row of `rows` registers one. A model whose rows all state `ss`, or whose default rows read a constant that a stated row registers, then computes no ceiling.
 
 # Arguments
 
@@ -280,7 +291,7 @@ function reads_scale_ceiling(model::JuMP.Model, rows::AbstractVector{BigMRows}):
     keys = Set{Symbol}()
     for r in rows
         key = mip_key(mip_ss_space(r.sp), :ss)
-        if isnothing(r.ss) && !state_has(model, Symbol(""), key) && !in(key, keys)
+        if !isa(r.ss, Number) && !state_has(model, Symbol(""), key) && !in(key, keys)
             return true
         end
         push!(keys, key)
@@ -355,13 +366,15 @@ function assert_no_waiting_big_m_rows(model::JuMP.Model)::Nothing
 end
 """
     set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, fmin::Option{<:Number},
-                                   penalty::Bool)
+                                   penalty::Bool, rtol::Number)
 
 Register the floor ``\\bar{k} F_{\\min}`` of the objective of each book that the ceiling ``\\bar{k}`` of ``k`` cuts, for [`scale_ceiling_certificate!`](@ref).
 
 [`scale_ceiling`](@ref) calls it for a [`MaximumRatio`](@ref) in the return form when the ceiling is an estimate. Then the excess return of the relaxation does not bound ``k``. A book that the ceiling cuts has ``k > \\bar{k}``. For ``\\bar{k} \\geq 1``, its objective in the model, the risk plus the Objective Penalty, is at least ``\\bar{k} F_{\\min}``, [`relaxation_objective_floor`](@ref).
 
-The return form minimises that objective. A solve whose objective is at or below the floor is then the optimum of the model with no ceiling. A floor that is not positive, that no solver gave, or a ceiling below one bounds no cut book. The function then registers the reason in place of the floor, and the solve reports that its ceiling is unchecked.
+The return form minimises that objective. A solve whose objective is at or below the floor is then the optimum of the model with no ceiling. The solver meets its rows to its tolerance. The check thus takes the margin `rtol` of the floor, the margin that the ceiling takes. It registers the pair of the floor and `rtol`.
+
+A floor that is not positive, that no solver gave, or a ceiling below one bounds no cut book. The function then registers the reason in place of the floor, and the solve reports that its ceiling is unchecked.
 
 # Arguments
 
@@ -369,6 +382,7 @@ The return form minimises that objective. A solve whose objective is at or below
   - `k`: The ceiling ``\\bar{k}``.
   - `fmin`: The least value of [`relaxation_objective_floor`](@ref), or `nothing` when no solver gave one.
   - `penalty`: `true` when `fmin` is the least risk plus the Objective Penalty, `false` when it is the least risk. The reason names that quantity.
+  - `rtol`: The relative margin of the check, the [`scale_ceiling_rtol`](@ref) of the [`MaximumRatio`](@ref).
 
 # Returns
 
@@ -378,21 +392,23 @@ The return form minimises that objective. A solve whose objective is at or below
 
   - [`scale_ceiling_certificate!`](@ref)
   - [`relaxation_objective_floor`](@ref)
+  - [`scale_ceiling_rtol`](@ref)
 """
-function set_scale_ceiling_certificate!(model::JuMP.Model, ::Number, ::Nothing, ::Bool)
+function set_scale_ceiling_certificate!(model::JuMP.Model, ::Number, ::Nothing, ::Bool,
+                                        ::Number)
     shared_set!(model, :k_cert,
                 "no solver solved the relaxation that gives the floor of the objective")
     return nothing
 end
 function set_scale_ceiling_certificate!(model::JuMP.Model, k::Number, fmin::Number,
-                                        penalty::Bool)
+                                        penalty::Bool, rtol::Number)
     cert = if fmin <= zero(fmin)
         what = penalty ? "the least risk plus the Objective Penalty" : "the least risk"
         "$(what) of the relaxation of the rows, $(fmin), is not positive"
     elseif k < one(k)
         "the ceiling of the scale `k`, $(k), is below one"
     else
-        k * fmin
+        (k * fmin, rtol)
     end
     shared_set!(model, :k_cert, cert)
     return nothing
@@ -528,18 +544,18 @@ function scale_ceiling_certificate!(::JuMP.Model, ::JuMP.Model, ::Any,
     return retcode
 end
 """
-    check_scale_ceiling!(floor::Number, solved::JuMP.Model, act, retcode::OptimisationSuccess, solver)
+    check_scale_ceiling!(cert::Tuple{Number, Number}, solved::JuMP.Model, act, retcode::OptimisationSuccess, solver)
     check_scale_ceiling!(reason::AbstractString, solved::JuMP.Model, act, retcode::OptimisationSuccess, solver)
 
 Check the value of the solve against the floor of the certificate of the ceiling of ``k``, or report that no floor registered.
 
-[`scale_ceiling_certificate!`](@ref) calls it with the Model State entry `:k_cert` that [`set_scale_ceiling_certificate!`](@ref) registered. A floor is a number. A value of the solve above it writes the entry `:scale_ceiling` and takes the action `act`. The entry has the keys `:objective`, `:floor`, `:factor` and `:solver`.
+[`scale_ceiling_certificate!`](@ref) calls it with the Model State entry `:k_cert` that [`set_scale_ceiling_certificate!`](@ref) registered. A floor is the pair of the floor and its relative margin `rtol`. A value of the solve above `1 + rtol` times the floor takes the action `act`. It writes the entry `:scale_ceiling`, with the keys `:objective`, `:floor`, `:factor` and `:solver`.
 
 A reason is a text that states why no floor bounds a book that the ceiling cuts. The ceiling is then unchecked, so the function warns once and writes the entry `:scale_ceiling`. Its keys are `:floor`, which is `nothing`, `:reason` and `:solver`. No action runs, because no factor raises the ceiling to a floor that does not exist.
 
 # Arguments
 
-  - `floor`, `reason`: The entry `:k_cert`.
+  - `cert`, `reason`: The entry `:k_cert`, the pair of the floor and its margin, or the reason.
   - `solved`: The model whose weights the result reads.
   - `act`: The action, the field `kceil` of [`JuMPOptimiser`](@ref).
   - `retcode`: The return code of the solve.
@@ -554,11 +570,12 @@ A reason is a text that states why no floor bounds a book that the ceiling cuts.
   - [`scale_ceiling_certificate!`](@ref)
   - [`set_scale_ceiling_certificate!`](@ref)
 """
-function check_scale_ceiling!(floor::Number, solved::JuMP.Model, act,
+function check_scale_ceiling!(cert::Tuple{Number, Number}, solved::JuMP.Model, act,
                               retcode::OptimisationSuccess, solver)
     # The return form minimises the risk plus the Objective Penalty, which the floor bounds.
+    floor, rtol = cert
     val = JuMP.value(solved[:obj_expr])
-    if val <= (1 + 1e-6) * floor
+    if val <= (1 + rtol) * floor
         return retcode
     end
     retcode.res[:scale_ceiling] = (; objective = val, floor = floor, factor = val / floor,

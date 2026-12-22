@@ -1470,7 +1470,8 @@ end
         res = solve_ohf(; cap = cap, ohf = 5.0)
         @test isa(res.retcode, OptimisationSuccess)
         e = PortfolioOptimisers.tangency_excess_estimate(prm.mu, prm.sigma, 1, 0,
-                                                         mean(max.(prm.mu, 0)), 100)
+                                                         mean(max.(prm.mu, 0)), 100,
+                                                         ScaleCeilingEstimate())
         @test res.model[:ss] ≈ 10 * 5.0 / e * max(cap, 1)
         @test 500 < value(res.model[:k]) < res.model[:ss]
         cap == 0.5 && @test isapprox(res.w, base.w; atol = 1e-4)
@@ -1488,6 +1489,19 @@ end
     # No asset earns more than the rate, so the risk form sets `k`: the corner of a lifted
     # variance is its size.
     @test ceil_k(MaximumRatio(; rf = 1.0)) == 10
+    # The factors of the estimate are the fields of a `ScaleCeilingEstimate`, whose defaults
+    # give the ceilings above. A larger `margin` raises each ceiling in proportion.
+    @test ceil_k(MaximumRatio(; rf = 1.0, kest = ScaleCeilingEstimate(; margin = 20))) == 20
+    kd = ceil_k(MaximumRatio(; rf = 0.9 * maximum(prm.mu)))
+    @test ceil_k(MaximumRatio(; rf = 0.9 * maximum(prm.mu),
+                              kest = ScaleCeilingEstimate(; margin = 20, lead = 4))) ≈
+          2 * kd
+    @test ceil_k(MaximumRatio(; rf = 0.9 * maximum(prm.mu), kest = ScaleCeilingEstimate())) ==
+          kd
+    @test pe.return_form_scale_ceiling(1.0, 1.0, -0.5, 0.01, 1e-6, 20) == (2000.0, false)
+    @test_throws DomainError ScaleCeilingEstimate(; margin = 0)
+    @test_throws DomainError ScaleCeilingEstimate(; reach = Inf)
+    @test_throws DomainError ScaleCeilingEstimate(; margin = 2, lead = 2)
     @test ceil_k(MaximumRatio(; rf = 1.0, ohf = 2.0)) ≈ 20 / ohf
     # The ceiling takes the type of the data.
     prq = pe.LowOrderPrior(; X = [1//100 -3//100; 2//100 1//100], mu = [1//100, -3//100],
@@ -1588,6 +1602,30 @@ end
     @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.01]), mn) == 0.01
     @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.0]), mn) == 1.0
     @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [Inf]), mn) == 1000.0
+    # The factor of an infinite bound is the field of a `BoundBigM`, and `nothing` reads its
+    # default. A finite bound does not read the factor.
+    @test pe.get_mip_ss(BoundBigM(), WeightBounds(; lb = [0.0], ub = [Inf]), mn) == 1000.0
+    @test pe.get_mip_ss(BoundBigM(; fac = 10), WeightBounds(; lb = [0.0], ub = [Inf]),
+                        mn) == 10.0
+    @test pe.get_mip_ss(BoundBigM(; fac = 10), WeightBounds(; lb = [0.0], ub = [0.01]),
+                        mn) == 0.01
+    @test_throws DomainError BoundBigM(; fac = 0.5)
+    @test_throws DomainError BoundBigM(; fac = Inf)
+    # Under a variable `k`, a `BoundBigM` reads the ceiling as `nothing` does, and a solve
+    # with the default factor is the solve with `nothing`.
+    let kw = (; bgt = 0.02, wb = cap(0.01))
+        res = solve_small(; kw...)
+        alt = solve_small(; kw..., ss = BoundBigM())
+        @test isapprox(alt.w, res.w; rtol = 1e-6, atol = 1e-9)
+        @test JuMP.has_values(alt.model) && haskey(alt.model, :k_ceil)
+    end
+    # Each method that skips the big-M rows takes a `BoundBigM` as it takes a number.
+    let wb = WeightBounds(; lb = [0.0], ub = [1.0])
+        for bgt in (1.0, BudgetMarketImpact(; w = [0.0]))
+            @test isnothing(pe.set_cost_budget_mip_constraints!(JuMP.Model(), bgt, wb,
+                                                                BoundBigM()))
+        end
+    end
     # A sub-group reads the bound of its largest group sum, and the bounds keep their type.
     wbs = WeightBounds(; lb = [-1 // 1, 0 // 1, 0 // 1], ub = [1 // 2, 1 // 4, 1 // 4])
     sps = pe.SubsetMIPSpace([1 1 0; 0 0 1], :s, 1)
@@ -1671,7 +1709,8 @@ end
     @test isapprox(ratio, book(pr; card = 5, wb = wb, ss = 30)[2]; rtol = 1e-6)
     # The estimate. Equal volatilities keep the mean of the positive excess returns.
     sig(s2) = Matrix(Diagonal(s2))
-    est(args...; reach = 100) = pe.tangency_excess_estimate(args..., reach)
+    est(args...; reach = 100) = pe.tangency_excess_estimate(args..., reach,
+                                                            ScaleCeilingEstimate())
     @test est([0.01, 0.03, -0.02], sig([1, 1, 1]), 1, 0, 0.04 / 3) ≈ 0.04 / 3
     # The tangency book of two assets of variances 1 and 1e-4, with the scale and the rate.
     e, v = [0.5 * 0.02 - 0.001, 0.5 * 0.004 - 0.001], [1, 1e-4]
@@ -1773,12 +1812,14 @@ end
     @test pe.may_take_risk_form([ar, LogarithmicReturn()], nothing, 1.0)
     @test !pe.may_take_risk_form([ar, ar], nothing, 1.0)
     # With no asset of a positive variance, there is no tangency book.
-    @test iszero(pe.tangency_risk_scale([0.02, -1.0], sig([0, 1]), 1, 0, 0.01, 0.01))
+    @test iszero(pe.tangency_risk_scale([0.02, -1.0], sig([0, 1]), 1, 0, 0.01, 0.01,
+                                        ScaleCeilingEstimate()))
     # The types of the data stay.
     @test est([1 // 100, 3 // 100], sig([1 // 1, 1 // 1]), 1, 0 // 1, 1 // 50) === 1 // 50
     mu32, sig32 = Float32[0.02, 1e-3, 2e-3], Float32.(sig([1, 1e-4, 0]))
     @test est(mu32, sig32, 1, 0.0f0, 0.01f0) isa Float32
-    @test pe.tangency_risk_scale(mu32, sig32, 1, 0.0f0, 0.01f0, 0.01f0) isa Float32
+    @test pe.tangency_risk_scale(mu32, sig32, 1, 0.0f0, 0.01f0, 0.01f0,
+                                 ScaleCeilingEstimate()) isa Float32
 end
 
 @testset "The default big-M of a ratio reads the bounds of each weight (#2802)" begin
@@ -2011,8 +2052,14 @@ end
     @test isempty(res.model[:big_m_rows])
     # A book of the relaxation earns no more than the rate, so the ceiling is an estimate,
     # and the floor of the risk of a cut book certifies the solve.
-    @test res.model[:k_cert] > 0
-    @test value(res.model[:obj_expr]) <= res.model[:k_cert]
+    # The certificate registers its floor with the margin `rtol` of the `MaximumRatio`.
+    @test res.model[:k_cert][1] > 0
+    @test res.model[:k_cert][2] == 1e-6
+    @test value(res.model[:obj_expr]) <= res.model[:k_cert][1]
+    res4 = optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = 1e-5, rtol = 1e-4),
+                             opt = JuMPOptimiser(; pe = pr, slv = slvm, lcse = lcs,
+                                                 card = 4)))
+    @test res4.model[:k_cert][2] == 1e-4
     @test !haskey(res.retcode.res, :scale_ceiling)
     # The risk form, which a fee takes, reads the ceiling from the least risk of the
     # relaxation, a bound for every degree of the risk.
@@ -2035,7 +2082,20 @@ end
     # stays a success. `RefuseScaleCeiling` makes it a failure. A floor that is not
     # positive and a ceiling below one register nothing.
     m = res.model
-    pe.shared_set!(m, :k_cert, 1e-12)
+    # The margin of the check is the `rtol` of the `MaximumRatio` that registered the floor:
+    # a value within it of the floor passes, and the same value above a tighter margin fails.
+    val = value(m[:obj_expr])
+    pe.shared_set!(m, :k_cert, (val / 1.1, 0.2))
+    rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
+    @test (@test_logs pe.scale_ceiling_certificate!(m, m, nothing, rc, :s1)) === rc
+    @test !haskey(rc.res, :scale_ceiling)
+    pe.shared_set!(m, :k_cert, (val / 1.1, 1e-6))
+    rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
+    @test_logs (:warn, r"can cut a better book") pe.scale_ceiling_certificate!(m, m,
+                                                                               nothing, rc,
+                                                                               :s1)
+    @test rc.res[:scale_ceiling][:factor] ≈ 1.1
+    pe.shared_set!(m, :k_cert, (1e-12, 1e-6))
     rc = OptimisationSuccess(; res = Dict{Symbol, Any}())
     @test (@test_logs (:warn, r"can cut a better book") pe.scale_ceiling_certificate!(m, m,
                                                                                       nothing,
@@ -2080,21 +2140,21 @@ end
     # A floor that is not positive, that no solver gave, or a ceiling below one bounds no
     # cut book, so the model registers the reason in place of the floor.
     m = JuMP.Model()
-    pe.set_scale_ceiling_certificate!(m, 10.0, nothing, false)
+    pe.set_scale_ceiling_certificate!(m, 10.0, nothing, false, 1e-6)
     @test occursin("no solver", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 10.0, 0.0, false)
+    pe.set_scale_ceiling_certificate!(m, 10.0, 0.0, false, 1e-6)
     @test occursin("the least risk of the relaxation", m[:k_cert])
     @test occursin("is not positive", m[:k_cert]) && !occursin("Penalty", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 10.0, -0.5, true)
+    pe.set_scale_ceiling_certificate!(m, 10.0, -0.5, true, 1e-6)
     @test occursin("the least risk plus the Objective Penalty of the relaxation",
                    m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 0.5, 1.0, true)
+    pe.set_scale_ceiling_certificate!(m, 0.5, 1.0, true, 1e-6)
     @test occursin("below one", m[:k_cert])
-    pe.set_scale_ceiling_certificate!(m, 2.0, 1.5, false)
-    @test m[:k_cert] == 3.0
+    pe.set_scale_ceiling_certificate!(m, 2.0, 1.5, false, 1e-3)
+    @test m[:k_cert] == (3.0, 1e-3)
     # The arguments in the wrong order match no method.
-    @test_throws MethodError pe.set_scale_ceiling_certificate!(m, 2.0, false, 1.5)
-    @test_throws MethodError pe.set_scale_ceiling_certificate!(m, 2.0, 1.5, nothing)
+    @test_throws MethodError pe.set_scale_ceiling_certificate!(m, 2.0, false, 1.5, 1e-6)
+    @test_throws MethodError pe.set_scale_ceiling_certificate!(m, 2.0, 1.5, nothing, 1e-6)
     m = JuMP.Model()
     @test isnothing(pe.relaxation_risk_floor(m, slvm))
     @test pe.relaxation_objective_floor(m, slvm) == (nothing, false)
@@ -2102,20 +2162,21 @@ end
     # The ceiling reads the least and the largest excess return of the linear rows. When
     # the least is positive, the ceiling holds every book, and when the largest is not
     # positive, the estimate stays.
-    @test pe.return_form_scale_ceiling(1.0, 40.0, nothing, nothing, 1e-6) == (40.0, false)
-    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0, 1e-6)
+    @test pe.return_form_scale_ceiling(1.0, 40.0, nothing, nothing, 1e-6, 10) ==
+          (40.0, false)
+    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0, 1e-6, 10)
     @test k ≈ (1 + 1e-6) * 2
     @test exact
-    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.01, 1e-6)
+    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.01, 1e-6, 10)
     @test k ≈ 1000
     @test !exact
-    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 1.0, 1e-6) == (40.0, false)
-    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.0, 1e-6) == (40.0, false)
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 1.0, 1e-6, 10) == (40.0, false)
+    @test pe.return_form_scale_ceiling(1.0, 40.0, -0.5, 0.0, 1e-6, 10) == (40.0, false)
     # A positive least excess return within 1e-6 of the largest counts as zero, so the
     # estimate stays with a certificate, and the function warns. Its ceiling was 1e9.
     k, exact = @test_logs (:warn, r"counts as zero") pe.return_form_scale_ceiling(1.0, 40.0,
                                                                                   1e-9, 1.0,
-                                                                                  1e-6)
+                                                                                  1e-6, 10)
     @test k == 40.0
     @test !exact
     # The field `rtol` of the `MaximumRatio` sets the cut and the margin (ruling JA of
@@ -2125,9 +2186,10 @@ end
                                                                                          40.0,
                                                                                          0.5,
                                                                                          2.0,
-                                                                                         0.5)
+                                                                                         0.5,
+                                                                                         10)
     @test (k, exact) == (40.0, false)
-    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0, 0.2)
+    k, exact = pe.return_form_scale_ceiling(1.0, 40.0, 0.5, 2.0, 0.2, 10)
     @test k ≈ 1.2 * 2 && exact
     # A field `rtol = nothing` reads 1e-6 in the element type of the returns of the prior
     # (ruling JA of #2874), and the comparisons promote it as Julia does: a `Float32`
@@ -2135,7 +2197,7 @@ end
     @test pe.scale_ceiling_rtol(MaximumRatio(), zeros(Float64, 3, 2)) === 1e-6
     @test pe.scale_ceiling_rtol(MaximumRatio(), zeros(Float32, 3, 2)) === 1.0f-6
     @test pe.scale_ceiling_rtol(MaximumRatio(; rtol = 1e-3), zeros(Float32, 3, 2)) === 1e-3
-    k, exact = pe.return_form_scale_ceiling(1.0f0, 40.0f0, 0.5f0, 2.0f0, 1.0f-6)
+    k, exact = pe.return_form_scale_ceiling(1.0f0, 40.0f0, 0.5f0, 2.0f0, 1.0f-6, 10)
     @test k isa Float32 && k == (1 + 1.0f-6) * 2.0f0 && exact
     @test pe.risk_form_scale_ceiling(1.0f0, 40.0f0, 0.01f0, 1.0f-6) isa Float32
     # A book of eight assets that each earn above the rate: the default ceiling is exact,
@@ -2157,7 +2219,7 @@ end
     @test isapprox(rest.w, rex.w; atol = 1e-6)
     @test isnothing(MaximumRatio().rtol)
     @test MaximumRatio(; rtol = 1e-3).rtol == 1e-3
-    @test MaximumRatio(0.0, nothing, nothing, 0.0).rtol == 0.0
+    @test MaximumRatio(0.0, nothing, nothing, 0.0, ScaleCeilingEstimate()).rtol == 0.0
     # A stated `1e-6` gives the book of the default, to the bit.
     @test ratio_book(MaximumRatio(; rtol = 1e-6)).w == rex.w
     @test_throws DomainError MaximumRatio(; rtol = 1.0)
@@ -2235,7 +2297,7 @@ end
     zm[:risk] = JuMP.@expression(zm, zx - 1)
     fmin, penalty = pe.relaxation_objective_floor(zm, slvm)
     @test penalty == false && fmin ≈ -1
-    pe.set_scale_ceiling_certificate!(zm, 10.0, fmin, penalty)
+    pe.set_scale_ceiling_certificate!(zm, 10.0, fmin, penalty, 1e-6)
     @test occursin("the least risk of the relaxation of the rows", zm[:k_cert])
     # A constant `k` writes the rows at once, so a model of one keeps no list.
     rk = optimise(MeanRisk(; r = r,
@@ -2377,7 +2439,7 @@ end
     # and the certificate holds. The floor of the risk alone failed it.
     res = ratio_book(nothing; l1 = 0.05)
     @test !haskey(res.retcode.res, :scale_ceiling)
-    @test res.model[:k_cert] > 10 * ratio_book(nothing).model[:k_cert]
+    @test res.model[:k_cert][1] > 10 * ratio_book(nothing).model[:k_cert][1]
     # Bonds that earn below the rate, with a small risk, and no linear row: the best book
     # holds equities, whose risk is far above the least risk of the bonds, so the
     # certificate fails.
@@ -2401,7 +2463,7 @@ end
     @test isa(resr.retcode, OptimisationSuccess)
     @test !haskey(resr.retcode.res, :scale_ceiling)
     @test resr.model[:k_ceil] >= (1 - 1e-9) * fac * res0.model[:k_ceil]
-    @test value(resr.model[:obj_expr]) <= (1 + 1e-6) * resr.model[:k_cert]
+    @test value(resr.model[:obj_expr]) <= (1 + 1e-6) * resr.model[:k_cert][1]
     # A certificate that holds solves once under every action, with the book of `nothing`.
     ref = ratio_book(nothing)
     for kceil in (RefuseScaleCeiling(), RaiseScaleCeiling())
@@ -2631,7 +2693,7 @@ end
     # polished copy. The leaking solve has an objective of 6.5, below the floor of 6.6,
     # and the copy has 7, so the certificate fails. It read the solve that leaked before.
     m[:obj_expr] = JuMP.@expression(m, 10 - (w[1] + w[2] + 2 * w[3]))
-    pe.shared_set!(m, :k_cert, 6.6)
+    pe.shared_set!(m, :k_cert, (6.6, 1e-6))
     @test value(m[:obj_expr]) ≈ 6.5
     rc, solved = @test_logs (:warn, r"can cut a better book") pe.check_solved_model!(m,
                                                                                      JuMPOptimiser(;
@@ -3003,7 +3065,7 @@ end
     # The certificate reads the polished copy, so its entry names the solver of the copy.
     # The leaking solve has an objective of 6.5, below the floor of 6.6, and the copy has 7.
     m[:obj_expr] = JuMP.@expression(m, 10 - (m[:w][1] + m[:w][2] + 2 * m[:w][3]))
-    pe.shared_set!(m, :k_cert, 6.6)
+    pe.shared_set!(m, :k_cert, (6.6, 1e-6))
     opt = JuMPOptimiser(; slv = [dead, highs(1e-10)], leak = PolishGateLeak())
     rc, solved = @test_logs (:warn, r"can cut a better book") pe.check_solved_model!(m, opt,
                                                                                      OptimisationSuccess(;
@@ -3015,7 +3077,7 @@ end
     @test rc.res[:scale_ceiling][:solver] == Symbol(:highs, 1e-10)
     # With no action on the leak, the certificate reads the model of the first solve, whose
     # objective of 6.5 is above the floor of 6.
-    pe.shared_set!(m, :k_cert, 6.0)
+    pe.shared_set!(m, :k_cert, (6.0, 1e-6))
     opt = JuMPOptimiser(; slv = [dead, highs(1e-10)])
     rc, solved = @test_logs (:warn, r"can cut a better book") pe.check_solved_model!(m, opt,
                                                                                      OptimisationSuccess(;

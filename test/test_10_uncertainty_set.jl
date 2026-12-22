@@ -67,7 +67,8 @@ end
             # #2013 fixed the reader.
             @test ActiveAssetsUncertaintyAlgorithm(; active = 1 // 5).active ===
                   FractionOf(1 // 5)
-            @test PortfolioOptimisers.l1_active_count(FractionOf(1 // 5), 10) == 2
+            @test PortfolioOptimisers.l1_active_count(FractionOf(1 // 5), 10,
+                                                      RoundNearestTiesUp) == 2
             @test_throws DomainError ActiveAssetsUncertaintyAlgorithm(; active = 3 // 2)
             # Issue #2013: the wrapper keeps its type, and the plain form is read by type.
             @test ActiveAssetsUncertaintyAlgorithm(; active = 3).active === CountOf(3)
@@ -75,8 +76,39 @@ end
                   CountOf(3)
             @test ActiveAssetsUncertaintyAlgorithm(; active = FractionOf(1.0)).active ===
                   FractionOf(1.0)
-            @test PortfolioOptimisers.l1_active_pairs(CountOf(7), 10) == 3
-            @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10) == 4
+            tu = RoundNearestTiesUp
+            @test PortfolioOptimisers.l1_active_pairs(CountOf(7), 10, tu) == 3
+            @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10, tu) == 4
+            # Issue #2876: an exact half rounds up, and the product `0.575 * 100` is below one.
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.5), 5, tu) == 3
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.5), 7, tu) == 4
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.575), 100, tu) == 58
+            @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.5), 10, tu) == 3
+            @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.575), 100, tu) == 29
+            # The `rounding` field picks the mode, and a count does not read it.
+            @test ActiveAssetsUncertaintyAlgorithm().rounding === RoundNearestTiesUp
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.5), 5, RoundDown) == 2
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.5), 7, RoundNearest) == 4
+            @test PortfolioOptimisers.l1_active_count(FractionOf(0.05), 10, RoundDown) == 1
+            @test PortfolioOptimisers.l1_active_count(CountOf(3), 10, RoundDown) == 3
+            @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.5), 10, RoundDown) == 2
+            @test PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10, RoundUp) == 4
+            @test PortfolioOptimisers.l1_active_pairs(CountOf(7), 10, RoundUp) == 3
+            # The calibration reads the field. The ladder takes the characteristic in
+            # descending order, with no tie.
+            let mus = [0.1, 0.08, 0.05, 0.03, 0.01], sds = fill(0.2, 5)
+                fd(f, r) = ActiveAssetsUncertaintyAlgorithm(; active = FractionOf(f),
+                                                            rounding = r)
+                cnt(k) = ActiveAssetsUncertaintyAlgorithm(; active = CountOf(k))
+                eps_of(m, paired) = PortfolioOptimisers.l1_resolve_eps(m, mus, sds, paired)
+                @test eps_of(fd(0.5, RoundDown), false) == eps_of(cnt(2), false)
+                @test eps_of(fd(0.5, RoundNearestTiesUp), false) == eps_of(cnt(3), false)
+                @test eps_of(fd(0.5, RoundDown), false) !=
+                      eps_of(fd(0.5, RoundNearestTiesUp), false)
+                # `0.6 * 5 / 2 = 1.5` pairs.
+                @test eps_of(fd(0.6, RoundDown), true) == eps_of(cnt(2), true)
+                @test eps_of(fd(0.6, RoundNearestTiesUp), true) == eps_of(cnt(4), true)
+            end
             # alg must be one of the two L1 shapes.
             @test_throws ArgumentError CharacteristicUncertaintySet(;
                                                                     alg = BoxUncertaintySetAlgorithm())

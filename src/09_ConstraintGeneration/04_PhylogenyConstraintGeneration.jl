@@ -161,8 +161,9 @@ SemiDefinitePhylogenyEstimator
         │         │     args ┼ Tuple{}: ()
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │     sep ┼ HopCount
-        │         │   n ┼ CountOf
-        │         │     │   val ┴ Int64: 1
+        │         │          n ┼ CountOf
+        │         │            │   val ┴ Int64: 1
+        │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
         │   x_src ┴ nothing
       p ┼ Float64: 0.05
   x_src ┴ nothing
@@ -493,8 +494,9 @@ IntegerPhylogenyEstimator
         │         │     args ┼ Tuple{}: ()
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │     sep ┼ HopCount
-        │         │   n ┼ CountOf
-        │         │     │   val ┴ Int64: 1
+        │         │          n ┼ CountOf
+        │         │            │   val ┴ Int64: 1
+        │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
         │   x_src ┴ nothing
       B ┼ Int64: 1
   x_src ┴ nothing
@@ -863,8 +865,9 @@ CentralityConstraint
         │         │         │     args ┼ Tuple{}: ()
         │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │     sep ┼ HopCount
-        │         │         │   n ┼ CountOf
-        │         │         │     │   val ┴ Int64: 1
+        │         │         │          n ┼ CountOf
+        │         │         │            │   val ┴ Int64: 1
+        │         │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
         │         │   x_src ┴ nothing
         │      ct ┼ DegreeCentrality
         │         │     kind ┼ Int64: 0

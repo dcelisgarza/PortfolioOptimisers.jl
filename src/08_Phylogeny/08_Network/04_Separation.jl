@@ -396,7 +396,7 @@ This function is the fourth kernel of [`AbstractSeparationAlgorithm`](@ref), and
 
 # A fraction is a quantile of the separations
 
-A [`FractionOf`](@ref) budget names the share of the reachable pairs that the budget relates. The kernel measures the separations over `g` with [`separation_matrix`](@ref), and takes their quantile at `val` over the reachable off-diagonal pairs with [`separation_quantile`](@ref). [`HopCount`](@ref) rounds the quantile to the nearest `Int`, because a hop count is an `Integer`. The smallest off-diagonal hop separation is `1`, so the rounded value is never below one. [`PathLength`](@ref) takes the quantile as its radius, with no rounding.
+A [`FractionOf`](@ref) budget names the share of the reachable pairs that the budget relates. The kernel measures the separations over `g` with [`separation_matrix`](@ref), and takes their quantile at `val` over the reachable off-diagonal pairs with [`separation_quantile`](@ref). [`HopCount`](@ref) rounds the quantile to an `Int` by its `rounding` field, because a hop count is an `Integer`. The default rounds to the nearest `Int`, and an exact half rounds up. The smallest off-diagonal hop separation is `1`, so the rounded value is never below one. [`PathLength`](@ref) takes the quantile as its radius, with no rounding.
 
 The fraction costs one traversal of all pairs, and a stated budget does not. The hop branch of [`_phylogeny_matrix`](@ref) does not run the traversal otherwise, because that branch sums matrix powers. The fraction does not cost a second structure, because it reads the graph that its consumer built. Under [`VariationOfInformationDistance`](@ref), the distance is `98%` of the run time of [`clusterise`](@ref).
 
@@ -414,7 +414,7 @@ The methods that take only `nte` and `X` are wrappers. The resolved case has a w
 
 # The budget of a walk over an Exogenous Graph
 
-A [`WalkProfilePanel`](@ref) reads a [`HopCount`](@ref) budget over the Exogenous Graph in force, and the methods that take it resolve it there. A walk starts at the nodes of the assets and walks one direction, so the pairs that its budget relates are the pairs of an asset and a node that the direction reaches. A [`FractionOf`](@ref) measures the hops from each asset node `s` of `ia` to each node with `Graphs.gdistances`, keeps each node that the walk reaches and that is not `s`, takes the quantile at `val`, and rounds it to the nearest `Int`. A rule is called as `n(ape, X, g; dims = 1)`, with the producer in place of a network estimator, and `g` the graph of the steps of the walk from [`walk_graph`](@ref). A [`CountOf`](@ref) builds no graph. `M` is the adjacency of the walk, with the start of each step in its columns, and `ia` holds the node positions of the assets that are nodes of the graph. A fraction over a walk that reaches no other node raises an `ArgumentError`.
+A [`WalkProfilePanel`](@ref) reads a [`HopCount`](@ref) budget over the Exogenous Graph in force, and the methods that take it resolve it there. A walk starts at the nodes of the assets and walks one direction, so the pairs that its budget relates are the pairs of an asset and a node that the direction reaches. A [`FractionOf`](@ref) measures the hops from each asset node `s` of `ia` to each node with `Graphs.gdistances`, keeps each node that the walk reaches and that is not `s`, takes the quantile at `val`, and rounds it to an `Int` by the `rounding` field of the [`HopCount`](@ref). The default rounds to the nearest `Int`, and an exact half rounds up. A rule is called as `n(ape, X, g; dims = 1)`, with the producer in place of a network estimator, and `g` the graph of the steps of the walk from [`walk_graph`](@ref). A [`CountOf`](@ref) builds no graph. `M` is the adjacency of the walk, with the start of each step in its columns, and `ia` holds the node positions of the assets that are nodes of the graph. A fraction over a walk that reaches no other node raises an `ArgumentError`.
 
 # The check of the return value runs at run time, and it must
 
@@ -426,7 +426,7 @@ The kernel builds the resolved member through its usual constructor, which wraps
 
  1. Return `sep` unchanged when its budget is a value. The wrapper has a method of its own for this case, so a stated budget builds no structure.
  2. In the wrapper, build the structure that the fraction or the rule measures over with [`separation_graph`](@ref). The methods that take `g` receive it and start at step 3.
- 3. For a [`FractionOf`](@ref), measure `d = separation_matrix(sep, g)` and take `separation_quantile(sep, d, val)`. Round it to the nearest `Int` for a [`HopCount`](@ref). Go to step 6.
+ 3. For a [`FractionOf`](@ref), measure `d = separation_matrix(sep, g)` and take `separation_quantile(sep, d, val)`. Round it to an `Int` by `sep.rounding` for a [`HopCount`](@ref). Go to step 6.
  4. For a rule, call it with `nte`, `X` and `g`, and pass on `dims` and `kwargs`. The rule returns the budget.
  5. Check the type of that answer. A [`HopCount`](@ref) rule must return an `Integer`, and a [`PathLength`](@ref) rule must return a `Number`. Throw an `ArgumentError` otherwise.
  6. Build the member again through its usual constructor, with the answer as its budget.
@@ -476,7 +476,7 @@ function resolve_separation(sep::HopCount{<:HopCountRule}, nte::AbstractNetworkE
     n = sep.n(nte, X, budget_graph(g); dims = dims, kwargs...)
     @argcheck(isa(n, Integer),
               ArgumentError("a hop count rule must return an Integer, because three readers use `0:n` as a matrix-power count.\nGot $(n)::$(typeof(n)) from $(typeof(sep.n))."))
-    return HopCount(n)
+    return HopCount(n, sep.rounding)
 end
 function resolve_separation(sep::PathLength{<:PathLengthRule},
                             nte::AbstractNetworkEstimator, X::MatNum, g::Gr_AVG;
@@ -494,7 +494,8 @@ end
 function resolve_separation(sep::HopCount{<:FractionOf}, ::AbstractNetworkEstimator,
                             ::MatNum, g::Gr_AVG; kwargs...)::HopCount
     d = separation_matrix(sep, g)
-    return HopCount(round(Int, separation_quantile(sep, d, sep.n.val)))
+    return HopCount(round(Int, separation_quantile(sep, d, sep.n.val), sep.rounding),
+                    sep.rounding)
 end
 function resolve_separation(sep::PathLength{<:FractionOf}, ::AbstractNetworkEstimator,
                             ::MatNum, g::Gr_AVG; kwargs...)::PathLength

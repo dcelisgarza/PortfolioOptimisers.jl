@@ -255,7 +255,7 @@ The constructor builds the Result first and checks it here, so the check reads e
 
 # Validation
 
-  - `0 < alpha < 1`, `ppy > 0` and `isfinite(rf)`. Raises a `DomainError`.
+  - `0 <= alpha <= 1`, `ppy > 0` and `isfinite(rf)`. Raises a `DomainError`.
   - Each value of `measures` is an `AbstractBaseRiskMeasure`, and `risk` has the names of `measures`. Raises an `ArgumentError`.
   - Each field of an entry, and each value of `risk`, is not a vector when `n_periods` is an integer, and is a vector of `length(n_periods)` otherwise. A key of one entry, `names`, `paths` or `members`, can be any value, such as the vector `id` of a path. Raises a `DimensionMismatch`.
   - `n_periods`, `ann_volatility`, `sharpe_stderr`, `tracking_error`, `turnover`, `n_eff`, `long_exposure`, `short_exposure` and `gross_exposure` are `NaN` or not negative. Raises a `DomainError`.
@@ -270,7 +270,7 @@ The constructor builds the Result first and checks it here, so the check reads e
   - [`SummaryOptions`](@ref)
 """
 function assert_performance_summary_fields(ps::PerformanceSummaryResult)::Nothing
-    assert_unit_interval(ps.alpha, :alpha)
+    assert_closed_unit_interval(ps.alpha, :alpha)
     @argcheck(ps.ppy > zero(ps.ppy), DomainError(ps.ppy, "ppy must be positive"))
     @argcheck(isfinite(ps.rf), DomainError(ps.rf, "rf must be finite"))
     @argcheck(all(r -> isa(r, AbstractBaseRiskMeasure), ps.measures) &&
@@ -485,7 +485,7 @@ Every keyword other than `names` is one value for the whole call, so the entries
 
 # Validation
 
-  - `0 < alpha < 1`, `ppy > 0` and `isfinite(rf)`. Otherwise the function raises a `DomainError`.
+  - `0 <= alpha <= 1`, `ppy > 0` and `isfinite(rf)`. Otherwise the function raises a `DomainError`.
   - Each entry of `measures` is a `Symbol => AbstractBaseRiskMeasure` pair, no name repeats, and no name is a column of the table, [`performance_summary_columns`](@ref). Otherwise the function raises an `ArgumentError`.
   - Each measure in `measures` reads a series. Otherwise the function raises an `ArgumentError` that names each refused measure by its name and its type.
   - `length(benchmark) == length(ret)` for each entry when a benchmark is given. Otherwise the function raises a `DimensionMismatch`.
@@ -676,7 +676,7 @@ The positional constructor takes the fields in the order of the declaration, wit
 
 ## Validation
 
-  - `0 < alpha < 1`, `ppy > 0` and `isfinite(rf)`. Otherwise the constructor raises a `DomainError`.
+  - `0 <= alpha <= 1`, `ppy > 0` and `isfinite(rf)`. Otherwise the constructor raises a `DomainError`.
   - The rules of [`summary_measures`](@ref), in the keyword constructor.
 
 # Related
@@ -708,7 +708,7 @@ The positional constructor takes the fields in the order of the declaration, wit
     measures
     function SummaryOptions(ppy::Number, alpha::Number, compound::Bool, rf::Number,
                             measures::NamedTuple)
-        assert_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         @argcheck(ppy > zero(ppy), DomainError(ppy, "ppy must be positive"))
         @argcheck(isfinite(rf), DomainError(rf, "rf must be finite"))
         return new{typeof(ppy), typeof(alpha), typeof(compound), typeof(rf),

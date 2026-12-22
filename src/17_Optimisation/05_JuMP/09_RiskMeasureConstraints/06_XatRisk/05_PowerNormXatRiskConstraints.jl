@@ -82,6 +82,9 @@ The variables `slack` and `v` and their rows cover the observations of positive 
 An observation of weight zero does not change the measure, but the rows of a large loss can
 stop the solver away from the optimum.
 
+At `alpha = 1` the function writes the mean loss with [`set_mean_loss_constraints!`](@ref). The
+cone reaches it only as the threshold `eta` goes to minus infinity.
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -111,10 +114,14 @@ function set_power_norm_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeas
                                           opt::RiskConstraintOwner, pr::AbstractPriorResult,
                                           series, T::Int, keys::NamedTuple;
                                           prefix::Symbol = Symbol(""))
-    sc = get_constraint_scale(model)
-    ip = inv(r.p)
     wi = nothing_scalar_array_selector(r.w, pr.w)
     wi = checked_observation_weights(wi, pr.X)
+    if isone(r.alpha)
+        return set_mean_loss_constraints!(model, i, r, opt, series, wi, keys;
+                                          prefix = prefix)
+    end
+    sc = get_constraint_scale(model)
+    ip = inv(r.p)
     rows = positive_weight_rows(wi, T)
     N = length(rows)
     eta = state_set!(model, prefix, keys.eta, i, JuMP.@variable(model))

@@ -336,7 +336,7 @@ function set_all_smip_constraints!(model::JuMP.Model, wb::WeightBounds,
                                    card::Option{<:Integer},
                                    gcard::Option{<:LinearConstraint},
                                    smtx::Option{<:MatNum}, lt::Option{<:Threshold},
-                                   st::Option{<:Threshold}, ss::Option{<:Number},
+                                   st::Option{<:Threshold}, ss::Option{<:Num_BoundBigM},
                                    i::Integer = 1; prefix::Symbol = Symbol(""))
     card_flag = !isnothing(card)
     gcard_flag = !isnothing(gcard)
@@ -355,7 +355,7 @@ end
 function set_all_smip_constraints!(model::JuMP.Model, wb::WeightBounds,
                                    card::Option{<:VecInt}, gcard::Option{<:VecLc},
                                    smtx::VecMatNum, lt::Option{<:Bt_VecOptBt},
-                                   st::Option{<:Bt_VecOptBt}, ss::Option{<:Number};
+                                   st::Option{<:Bt_VecOptBt}, ss::Option{<:Num_BoundBigM};
                                    prefix::Symbol = Symbol(""))
     for (i, s) in enumerate(smtx)
         set_all_smip_constraints!(model, wb, subgroup_entry(card, i),
@@ -419,7 +419,7 @@ Where:
 function set_scardmip_constraints!(model::JuMP.Model, wb::WeightBounds,
                                    card::Option{<:Integer}, smtx::Option{<:MatNum},
                                    lt::Option{<:Threshold}, st::Option{<:Threshold},
-                                   ss::Option{<:Number}, i::Integer = 1;
+                                   ss::Option{<:Num_BoundBigM}, i::Integer = 1;
                                    prefix::Symbol = Symbol(""))
     card_flag = !isnothing(card)
     lt_flag = !isnothing(lt)
@@ -436,7 +436,7 @@ end
 function set_scardmip_constraints!(model::JuMP.Model, wb::WeightBounds,
                                    card::Option{<:VecInt}, smtx::VecMatNum,
                                    lt::Option{<:Bt_VecOptBt}, st::Option{<:Bt_VecOptBt},
-                                   ss::Option{<:Number}; prefix::Symbol = Symbol(""))
+                                   ss::Option{<:Num_BoundBigM}; prefix::Symbol = Symbol(""))
     for (i, s) in enumerate(smtx)
         set_scardmip_constraints!(model, wb, subgroup_entry(card, i), s,
                                   subgroup_entry(lt, i), subgroup_entry(st, i), ss, i;
@@ -499,7 +499,7 @@ Where:
 function set_sgcardmip_constraints!(model::JuMP.Model, wb::WeightBounds,
                                     gcard::Option{<:LinearConstraint},
                                     sgmtx::Option{<:MatNum}, lt::Option{<:Threshold},
-                                    st::Option{<:Threshold}, ss::Option{<:Number},
+                                    st::Option{<:Threshold}, ss::Option{<:Num_BoundBigM},
                                     i::Integer = 1; prefix::Symbol = Symbol(""))
     gcard_flag = !isnothing(gcard)
     lt_flag = !isnothing(lt)
@@ -516,7 +516,8 @@ end
 function set_sgcardmip_constraints!(model::JuMP.Model, wb::WeightBounds,
                                     gcard::Option{<:VecLc}, sgmtx::VecMatNum,
                                     lt::Option{<:Bt_VecOptBt}, st::Option{<:Bt_VecOptBt},
-                                    ss::Option{<:Number}; prefix::Symbol = Symbol(""))
+                                    ss::Option{<:Num_BoundBigM};
+                                    prefix::Symbol = Symbol(""))
     for (i, s) in enumerate(sgmtx)
         set_sgcardmip_constraints!(model, wb, subgroup_entry(gcard, i), s,
                                    subgroup_entry(lt, i), subgroup_entry(st, i), ss, i;
@@ -582,7 +583,7 @@ function set_smip_constraints!(model::JuMP.Model, wb::WeightBounds,
                                smtx::Option{<:MatNum_VecMatNum},
                                sgmtx::Option{<:MatNum_VecMatNum}, lt::Option{<:Bt_VecOptBt},
                                st::Option{<:Bt_VecOptBt}, glt::Option{<:Bt_VecOptBt},
-                               gst::Option{<:Bt_VecOptBt}, ss::Option{<:Number};
+                               gst::Option{<:Bt_VecOptBt}, ss::Option{<:Num_BoundBigM};
                                prefix::Symbol = Symbol(""))
     if smtx === sgmtx && lt === glt && st === gst
         set_all_smip_constraints!(model, wb, card, gcard, smtx, lt, st, ss; prefix = prefix)

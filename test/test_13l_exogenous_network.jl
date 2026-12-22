@@ -214,6 +214,16 @@ end
     r = xn_quiet(() -> resolve_separation(HopCount(; n = FractionOf(0.7)), nte, XN_X;
                                           rd = XN_RD))
     @test r.n.val == round(Int, quantile(v, 0.7))
+    # The `rounding` field of the budget rounds the quantile, and the resolved budget keeps
+    # it. On a path of four nodes the hops are 1, 1, 1, 2, 2 and 3, with the median 1.5.
+    let g4 = Graphs.path_graph(4), X4 = zeros(2, 4), nt = NetworkEstimator()
+        half(r) = HopCount(; n = FractionOf(0.5), rounding = r)
+        @test resolve_separation(half(RoundNearestTiesUp), nt, X4, g4) == HopCount(2)
+        @test resolve_separation(half(RoundDown), nt, X4, g4) == HopCount(1, RoundDown)
+        @test resolve_separation(half(RoundNearest), nt, X4, g4).n.val == 2
+        rr = HopCount(; n = (n, X, g; kwargs...) -> 2, rounding = RoundDown)
+        @test resolve_separation(rr, nt, X4, g4) == HopCount(2, RoundDown)
+    end
     p = [d[i, j] for i in 1:5, j in 1:5 if i != j && isfinite(d[i, j])]
     r = xn_quiet(() -> resolve_separation(PathLength(; dmax = FractionOf(0.7)), nte, XN_X;
                                           rd = XN_RD))
