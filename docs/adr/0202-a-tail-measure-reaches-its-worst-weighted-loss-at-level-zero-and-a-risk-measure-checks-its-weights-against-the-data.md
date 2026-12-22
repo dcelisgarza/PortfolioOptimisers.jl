@@ -183,8 +183,8 @@ for each amount of probability. A distortion `G` gives it: the sorted return `k`
 - **Equal weights take the path of no weights**, so the numbers, the model and the choice of the
   formulation do not change. The one exception is frequency weights that are not one, which give
   the repeated sample. Each return then takes the sum of the weights of its copies, a weight vector
-  that every formulation takes. A count that is not whole gives a vector too, the integral of the
-  density over each of the `T` equal parts. The difference of two values of `G` was rejected there,
+  that every formulation takes. The sum is the integral of the density over each of the `T` equal
+  parts, also at a count that is not whole. The difference of two values of `G` was rejected there,
   because its rounding unsorts equal weights, and the sorting network refuses such a vector.
 
 The exact formulation is the dual of a transport problem for a step density, the pair rows for the

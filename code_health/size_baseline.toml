@@ -6,12 +6,12 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "e94dc4ce6b"
+commit = "6f6cb3a3e1"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { code = 300 }
-"ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 325 }
+"ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 338 }
 "ext/PortfolioOptimisersPlotsExt/03_MeasurePlots.jl" = { code = 254 }
 "ext/PortfolioOptimisersPlotsExt/04_CompositionPlots.jl" = { code = 250 }
 "ext/PortfolioOptimisersPlotsExt/05_ClusteringPlots.jl" = { code = 175 }
@@ -335,7 +335,7 @@ commit = "e94dc4ce6b"
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { code = 139 }
 "src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 452 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { code = 172 }
-"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 241 }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 229 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { code = 41 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { code = 41 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { code = 31 }

@@ -172,11 +172,11 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         @test OWA_GMD(; w = h)(x) ≈ OWA_GMD()(x) * (T - 1) / T * (T / 2) / (T / 2 - 1)
         # The vector is sorted at each element type, so the sorting network takes it. Equal
         # weights beside each other are one number, and not two that differ by a last bit.
-        for F in (Float32, Float64, BigFloat), TS in (24, T, 60),
+        for F in (Float32, Float64, BigFloat), TS in (24, T, 60), c in (0.5, 2),
             f in (owa_gmd, owa_rg, owa_cvar, owa_tg, owa_tgrg, LinearMoment(; k = 3),
                   LinearMoment(; k = 4), S -> owa_l_moment_crm(S; k = 3))
 
-            hs = FrequencyWeights(fill(F(0.5), TS))
+            hs = FrequencyWeights(fill(F(c), TS))
             v = PO.owa_form(f, hs, TS, :owa)
             @test isa(v, Vector) && issorted(v)
             # They are the steps of the distortion, with its two jumps.
@@ -185,7 +185,15 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
             ref[1] += d.lo
             ref[end] += d.hi
             @test v ≈ ref
+            # A whole count gives each return the sum of the weights of its copies.
+            if c == 2
+                @test v ≈ vec(sum(reshape(f(2 * TS), 2, TS); dims = 1))
+            end
         end
+        # A builder with a distortion of its own reads no vector of the repeated sample, whose
+        # length here is more than the memory holds.
+        @test OWA_CVaR(; alpha = 0.13, w = FrequencyWeights(fill(10^12, T)))(x) ≈
+              ConditionalValueatRisk(; alpha = 0.13)(x)
         # Frequencies that sum to less than one hold no observation.
         @test_throws SingularFitError OrderedWeightsArray(; owa = S -> owa_cvar(S, 0.21),
                                                           w = FrequencyWeights(wv ./

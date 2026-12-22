@@ -143,41 +143,6 @@ function owa_gmd_correction(w::StatsBase.AbstractWeights)
     return c
 end
 """
-    owa_sample_size(w::StatsBase.AbstractWeights, T::Integer) -> Integer
-    owa_sample_size(w::StatsBase.FrequencyWeights, T::Integer) -> Number
-
-Return the number of observations of a sample of `T` rows with the observation weights `w`.
-
-Frequency weights count the copies of each row, so the number is their sum. Every other type states the relative weight of each row, and the number is `T`.
-
-# Arguments
-
-  - `w`: Observation weights, `T × 1`.
-  - `T`: Number of rows.
-
-# Validation
-
-  - Frequency weights sum to one or more. Raises a [`SingularFitError`](@ref).
-
-# Returns
-
-  - `n::Number`: The number of observations.
-
-# Related
-
-  - [`owa_moment_count`](@ref)
-  - [`owa_distortion`](@ref)
-"""
-function owa_sample_size(::StatsBase.AbstractWeights, T::Integer)
-    return T
-end
-function owa_sample_size(w::StatsBase.FrequencyWeights, ::Integer)
-    n = sum(w)
-    @argcheck(n > one(n) || isapprox(n, one(n)),
-              SingularFitError("the frequency weights hold $n observations over the window, and an OWA weight function needs one or more. Give the number of copies of each observation, or `StatsBase.AnalyticWeights` for relative weights."))
-    return n
-end
-"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the number of observations that the weights `w` are worth to an L-moment.
@@ -209,7 +174,7 @@ Where:
 # Related
 
   - [`owa_gmd_correction`](@ref)
-  - [`owa_sample_size`](@ref)
+  - [`replicated_observation_count`](@ref)
   - [`owa_distortion`](@ref)
 """
 function owa_moment_count(w::StatsBase.AbstractWeights)
@@ -273,6 +238,10 @@ A weight function has a value at a whole count alone. The mean of the two neighb
   - `n`: Number of observations.
   - `sym`: The name of the slot, for the message of the check.
 
+# Validation
+
+  - The count `n` is one or more. Raises a [`SingularFitError`](@ref). Frequency weights that sum to less than one give such a count.
+
 # Returns
 
   - `d::OrderedWeightsArrayDistortion`: The distortion.
@@ -282,10 +251,12 @@ A weight function has a value at a whole count alone. The mean of the two neighb
   - [`owa_distortion`](@ref)
   - [`owa_interpolant`](@ref)
   - [`owa_moment_count`](@ref)
-  - [`owa_sample_size`](@ref)
+  - [`replicated_observation_count`](@ref)
 """
 function owa_count_distortion(owa::Union{Function, AbstractOrderedWeightsArrayFunction},
                               n::Number, sym::Symbol)
+    @argcheck(n > one(n) || isapprox(n, one(n)),
+              SingularFitError("the observation weights hold $n observations over the window, and an OWA weight function needs one or more. Give the number of copies of each observation in `StatsBase.FrequencyWeights`, or `StatsBase.AnalyticWeights` for relative weights."))
     m = round(Int, n)
     # A count that is whole but for rounding needs one weight vector.
     if isapprox(n, m)
@@ -306,20 +277,20 @@ Return the distortion that extends the OWA weights `owa` to the observation weig
 
 Each builder of the library has a distortion of its own, the one of the measure that it states. A weight vector, or a function that the library does not know, states weights and no distortion. It takes the [`owa_interpolant`](@ref) of the weighted OWA operator.
 
-The weights of a function depend on the number of observations. A function that the library does not know takes the number of rows, or the sum of the weights under `StatsBase.FrequencyWeights`, from [`owa_sample_size`](@ref). An L-moment is an unbiased estimate, so its weights depend on the number of observations that the weights are worth. [`LinearMoment`](@ref) takes that number from [`owa_moment_count`](@ref) at each order. With frequency weights, each function and each builder thus gives the risk of the sample with each observation repeated.
+The weights of a function depend on the number of observations. A function that the library does not know takes the number of rows, or the sum of the weights under `StatsBase.FrequencyWeights`, from [`replicated_observation_count`](@ref). An L-moment is an unbiased estimate, so its weights depend on the number of observations that the weights are worth. [`LinearMoment`](@ref) takes that number from [`owa_moment_count`](@ref) at each order. With frequency weights, each function and each builder thus gives the risk of the sample with each observation repeated.
 
-| Weights                                                                                 | Distortion ``G(u)``                                                                |
-|:--------------------------------------------------------------------------------------- |:---------------------------------------------------------------------------------- |
-| [`owa_gmd`](@ref)                                                                       | ``2 c \\left(u^{2} - u\\right)``, with ``c`` from [`owa_gmd_correction`](@ref)     |
-| [`owa_l_moment`](@ref), [`owa_l_moment_crm`](@ref), [`LinearMoment`](@ref) with `k = 2` | Half of the distortion of [`owa_gmd`](@ref)                                        |
-| [`owa_cvar`](@ref), [`OrderedWeightsArrayConditionalValueatRisk`](@ref)                 | ``-\\min\\left(u / \\alpha,\\, 1\\right)``                                         |
-| [`owa_tg`](@ref), [`OrderedWeightsArrayTailGini`](@ref)                                 | The sum of the distortions of the CVaR at the levels of [`tail_gini_levels`](@ref) |
-| [`owa_wr`](@ref)                                                                        | ``-1`` for ``u > 0``                                                               |
-| [`owa_rg`](@ref), [`owa_cvarrg`](@ref), [`owa_tgrg`](@ref)                              | The distortion of the loss tail less that of the reversed gain tail                |
-| `reverse ∘ f`                                                                           | The reversal of the distortion of `f`                                              |
-| [`LinearMoment`](@ref) with `k > 2`                                                     | [`owa_count_distortion`](@ref) at the count of [`owa_moment_count`](@ref)          |
-| Another function or builder                                                             | [`owa_count_distortion`](@ref) at the count of [`owa_sample_size`](@ref)           |
-| A vector                                                                                | [`owa_interpolant`](@ref)                                                          |
+| Weights                                                                                 | Distortion ``G(u)``                                                                   |
+|:--------------------------------------------------------------------------------------- |:------------------------------------------------------------------------------------- |
+| [`owa_gmd`](@ref)                                                                       | ``2 c \\left(u^{2} - u\\right)``, with ``c`` from [`owa_gmd_correction`](@ref)        |
+| [`owa_l_moment`](@ref), [`owa_l_moment_crm`](@ref), [`LinearMoment`](@ref) with `k = 2` | Half of the distortion of [`owa_gmd`](@ref)                                           |
+| [`owa_cvar`](@ref), [`OrderedWeightsArrayConditionalValueatRisk`](@ref)                 | ``-\\min\\left(u / \\alpha,\\, 1\\right)``                                            |
+| [`owa_tg`](@ref), [`OrderedWeightsArrayTailGini`](@ref)                                 | The sum of the distortions of the CVaR at the levels of [`tail_gini_levels`](@ref)    |
+| [`owa_wr`](@ref)                                                                        | ``-1`` for ``u > 0``                                                                  |
+| [`owa_rg`](@ref), [`owa_cvarrg`](@ref), [`owa_tgrg`](@ref)                              | The distortion of the loss tail less that of the reversed gain tail                   |
+| `reverse ∘ f`                                                                           | The reversal of the distortion of `f`                                                 |
+| [`LinearMoment`](@ref) with `k > 2`                                                     | [`owa_count_distortion`](@ref) at the count of [`owa_moment_count`](@ref)             |
+| Another function or builder                                                             | [`owa_count_distortion`](@ref) at the count of [`replicated_observation_count`](@ref) |
+| A vector                                                                                | [`owa_interpolant`](@ref)                                                             |
 
 At equal weights each distortion gives the vector of [`owa_equal_weights`](@ref).
 
@@ -356,7 +327,7 @@ function owa_distortion(owa::VecNum, ::StatsBase.AbstractWeights, T::Integer, sy
 end
 function owa_distortion(owa::Union{Function, AbstractOrderedWeightsArrayFunction},
                         w::StatsBase.AbstractWeights, T::Integer, sym::Symbol)
-    return owa_count_distortion(owa, owa_sample_size(w, T), sym)
+    return owa_count_distortion(owa, replicated_observation_count(w, T), sym)
 end
 function owa_distortion(::typeof(owa_gmd), w::StatsBase.AbstractWeights, ::Integer,
                         ::Symbol)
@@ -501,14 +472,14 @@ They are the unweighted weights of [`owa_weights`](@ref). A count ``c`` of each 
 
 # Returns
 
-  - `ow::VecNum`: The weight vector, `T × 1`. A count that is not whole takes [`owa_even_weights`](@ref).
+  - `ow::VecNum`: The weight vector, `T × 1`. A count that is not one takes [`owa_even_weights`](@ref).
 
 # Related
 
   - [`owa_form`](@ref)
   - [`owa_distortion`](@ref)
   - [`owa_even_weights`](@ref)
-  - [`owa_sample_size`](@ref)
+  - [`replicated_observation_count`](@ref)
 """
 function owa_equal_weights(owa::OWA_Func_VecNum, ::StatsBase.AbstractWeights, T::Integer,
                            sym::Symbol)
@@ -516,17 +487,10 @@ function owa_equal_weights(owa::OWA_Func_VecNum, ::StatsBase.AbstractWeights, T:
 end
 function owa_equal_weights(owa::Union{Function, AbstractOrderedWeightsArrayFunction},
                            w::StatsBase.FrequencyWeights, T::Integer, sym::Symbol)
-    c = first(w)
-    if !isinteger(c)
-        return owa_even_weights(owa_distortion(owa, w, T, sym), T)
+    if isone(first(w))
+        return owa_weights(owa, T, sym)
     end
-    ow = owa_weights(owa, Int(c) * T, sym)
-    if isone(c)
-        return ow
-    end
-    # The copies of one return are neighbours. The sums of a nondecreasing vector are
-    # nondecreasing too, also after rounding, so the sorting network takes them.
-    return vec(sum(reshape(ow, Int(c), T); dims = 1))
+    return owa_even_weights(owa_distortion(owa, w, T, sym), T)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
