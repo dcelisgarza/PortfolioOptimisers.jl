@@ -465,7 +465,7 @@ Where:
 
 # Algorithm
 
- 1. When `diagonal` is `true`, return `LinearAlgebra.Diagonal(sqrt.(vec(Statistics.var(X; dims = 1))))`, the square root of the entrywise variances. It is ``m \\times m`` and of full rank.
+ 1. When `diagonal` is `true`, return the `Diagonal` of the square root of the entrywise variances, centred on the means of [`sample_mean`](@ref). It is ``m \\times m`` and of full rank.
  2. Otherwise subtract the column means from `X`, transpose the result, and divide by `sqrt(size(X, 1) - 1)`. The map needs at least two rows, because a sample of one row divides by zero. [`ARCHUncertaintySet`](@ref) refuses `n_sim < 2` for a norm ball when it is built, so its resample always has two rows.
 
 # Arguments
@@ -485,10 +485,11 @@ Where:
   - [`norm_ball_deviation_set`](@ref)
 """
 function norm_ball_deviation_factor(diagonal::Bool, X::MatNum)
+    mu = sample_mean(X)
     return if diagonal
-        LinearAlgebra.Diagonal(sqrt.(vec(Statistics.var(X; dims = 1))))
+        LinearAlgebra.Diagonal(sqrt.(vec(Statistics.var(X; dims = 1, mean = mu))))
     else
-        transpose(X .- Statistics.mean(X; dims = 1)) / sqrt(size(X, 1) - 1)
+        transpose(X .- mu) / sqrt(size(X, 1) - 1)
     end
 end
 """

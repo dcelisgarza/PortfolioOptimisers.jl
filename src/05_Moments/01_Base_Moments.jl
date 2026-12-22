@@ -1058,6 +1058,43 @@ function weighted_centre(X::MatNum, me::AbstractExpectedReturnsEstimator,
     end
 end
 """
+    covariance_centre(ce::StatsBase.SimpleCovariance, X::MatNum,
+                      w::Option{<:StatsBase.AbstractWeights}, mean::Nothing;
+                      dims::Int = 1) -> MatNum
+    covariance_centre(ce::StatsBase.CovarianceEstimator, X::MatNum,
+                      w::Option{<:StatsBase.AbstractWeights}, mean; dims::Int = 1)
+
+Return the centre that [`robust_cov`](@ref) gives to the estimator `ce`.
+
+A `StatsBase.SimpleCovariance` with no centre subtracts the mean of `Statistics`, which can miss a constant by one unit in the last place. The variance of a constant column is then about `1e-38` and not zero. The first method therefore gives it the mean of [`sample_mean`](@ref). The covariance between the other columns keeps its bits. The second method returns `mean` without change. A centre of the caller stays, and an estimator of another package can read a missing centre as a rule of its own.
+
+# Arguments
+
+  - `ce`: The estimator of `StatsBase` that computes the covariance matrix.
+  - $(arg_dict[:X])
+  - $(arg_dict[:oow])
+  - $(arg_dict[:omean])
+  - $(arg_dict[:dims])
+
+# Returns
+
+  - `mu`: The centre, or `nothing` when `ce` computes its own.
+
+# Related
+
+  - [`robust_cov`](@ref)
+  - [`sample_mean`](@ref)
+  - [`weighted_centre`](@ref)
+"""
+function covariance_centre(::StatsBase.SimpleCovariance, X::MatNum,
+                           w::Option{<:StatsBase.AbstractWeights}, ::Nothing; dims::Int = 1)
+    return sample_mean(X, w; dims = dims)
+end
+function covariance_centre(::StatsBase.CovarianceEstimator, ::MatNum,
+                           ::Option{<:StatsBase.AbstractWeights}, mean; dims::Int = 1)
+    return mean
+end
+"""
     demean_returns(X::MatNum, me::AbstractExpectedReturnsEstimator; dims::Int = 1, mean = nothing,
                    kwargs...) -> MatNum
 

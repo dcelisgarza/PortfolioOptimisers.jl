@@ -304,12 +304,12 @@ When `r.w` holds observation weights ``\\omega_t``, the first case is the weight
 """
 function calc_moment_target(::MedianAbsoluteDeviation{<:Any, Nothing, <:MeanCentering,
                                                       <:Any}, ::Any, x::VecNum)
-    return Statistics.mean(x)
+    return sample_mean(x)
 end
 function calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:ObsWeights, <:MeanCentering,
                                                        <:Any}, ::Any, x::VecNum)
     w = checked_observation_weights(r.w, x)
-    return Statistics.mean(x, w)
+    return sample_mean(x, w)
 end
 function calc_moment_target(::MedianAbsoluteDeviation{<:Any, Nothing, <:MedianCentering,
                                                       <:Any}, ::Any, x::VecNum)

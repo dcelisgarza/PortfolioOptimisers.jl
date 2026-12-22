@@ -1142,7 +1142,7 @@ function hill_tail_index(series::AbstractCalibrationSeries, X::AbstractMatrix{E}
     pool = Vector{E}(undef, T * N)
     for j in axes(X, 2)
         col = calibration_series_vec(series, view(X, :, j))
-        mu = Statistics.mean(col)
+        mu = sample_mean(col)
         sd = Statistics.std(col; mean = mu)
         o = (j - 1) * T
         for t in 1:T
@@ -2478,7 +2478,7 @@ The 1-norm case adds the per-asset errors, so it prices them as if they moved to
 
 The rule does not check the range of its value, for the reason that [`ConcentrationRadius`](@ref) states.
 
-**A sample with no dispersion gives a radius of zero, and the slot accepts it.** Every entry of the dispersion vector is zero or more, so the radius is zero or more, and finite, for every admissible input. A sample whose columns never move gives an error vector of zeros, and a ball of no width is correct for it. The empirical measure is the only measure that such a sample supports, and the robust measure becomes the plain measure at the centre of the ball. In floating point, such a sample gives a very small number and not an exact zero. The `> 0` check of the slot owner then passes, and the model prices a ball of almost no width. The two results have the same meaning.
+**A sample with no dispersion gives a radius of zero, and the slot refuses it.** Every entry of the dispersion vector is zero or more, so the radius is zero or more, and finite, for every admissible input. A sample whose columns never move gives an error vector of zeros, and a ball of no width is correct for it. The empirical measure is the only measure that such a sample supports, and the robust measure becomes the plain measure at the centre of the ball. The slot owner takes a positive radius alone, and it raises a `DomainError` that names the zero. State the plain measure for such a sample, or a number for the radius. The radius is zero only when every asset is constant.
 
 # Fields
 

@@ -712,8 +712,8 @@ The method that Julia selects is the algorithm. `measure` names the reduction. T
  2. `measure` is a `Function`: return `measure(val)`.
  3. `measure` is a [`MinimumValue`](@ref), a [`MaximumValue`](@ref), a [`SumValue`](@ref) or a [`ProductValue`](@ref): return `minimum`, `maximum`, `sum` or `prod` of `val`.
  4. `measure` is a [`ModeValue`](@ref): return `StatsBase.mode` of `val`.
- 5. `measure` is a [`MeanValue`](@ref) or a [`MedianValue`](@ref): return `Statistics.mean` or `Statistics.median` of `val`, with weights when the measure holds them. On the weighted branch, `collect` a tuple first, and resolve the weights against `val` with [`get_observation_weights`](@ref). That call returns a `StatsBase.AbstractWeights` itself, and it evaluates a [`DynamicAbstractWeights`](@ref) on `val`. Weights with no entry above zero leave a sample with no value, see [`has_positive_weight`](@ref). The weighted mean and the weighted median are then `NaN`. A view can cut fixed weights to such weights, see [`finite_vec_to_real_measure`](@ref).
- 6. `measure` is a [`StandardDeviationValue`](@ref) or a [`VarianceValue`](@ref): return `Statistics.std` or `Statistics.var` of `val`, with `corrected = measure.corrected`, with weights when the measure holds them, and with `kwargs...`. The weighted branch resolves its weights as step 5 does, and takes the divisor of [`weighted_moment`](@ref). It returns `NaN` when the divisor of the weights is not positive, as the unweighted branch does on one entry.
+ 5. `measure` is a [`MeanValue`](@ref) or a [`MedianValue`](@ref): return the mean of [`sample_mean`](@ref) or `Statistics.median` of `val`, with weights when the measure holds them. On the weighted branch, `collect` a tuple first, and resolve the weights against `val` with [`get_observation_weights`](@ref). That call returns a `StatsBase.AbstractWeights` itself, and it evaluates a [`DynamicAbstractWeights`](@ref) on `val`. Weights with no entry above zero leave a sample with no value, see [`has_positive_weight`](@ref). The weighted mean and the weighted median are then `NaN`. A view can cut fixed weights to such weights, see [`finite_vec_to_real_measure`](@ref).
+ 6. `measure` is a [`StandardDeviationValue`](@ref) or a [`VarianceValue`](@ref): return `Statistics.std` or `Statistics.var` of `val`, with `corrected = measure.corrected`, with weights when the measure holds them, and with `kwargs...`. The centre is the mean of [`sample_mean`](@ref), unless `kwargs` holds `mean`, so a constant `val` gives exactly zero. The weighted branch resolves its weights as step 5 does, and takes the divisor of [`weighted_moment`](@ref). It returns `NaN` when the divisor of the weights is not positive, as the unweighted branch does on one entry.
  7. `measure` is a [`StandardisedValue`](@ref): follow the algorithm of that type, which reduces two times and guards the denominator.
 
 Because of step 1, a plain number is a valid `measure`. A caller that already has the value writes it where a reduction goes, and `vec_to_real_measure` needs no second signature.
@@ -756,10 +756,10 @@ function vec_to_real_measure(::MinimumValue,
 end
 function vec_to_real_measure(mv::MeanValue{Nothing},
                              val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
-    return Statistics.mean(val)
+    return sample_mean(val)
 end
 function vec_to_real_measure(mv::MeanValue{<:ObsWeights}, val::VecNum; kwargs...)
-    return Statistics.mean(val, get_observation_weights(mv.w, val))
+    return sample_mean(val, get_observation_weights(mv.w, val))
 end
 function vec_to_real_measure(mdv::MedianValue{Nothing},
                              val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
@@ -782,27 +782,39 @@ function vec_to_real_measure(val::Number, ::Union{VecNum, NTuple{N, <:Number} wh
                              kwargs...)
     return val
 end
-function vec_to_real_measure(sv::StandardDeviationValue{Nothing},
-                             val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
+# The variance of a tuple is a running one, which is exact on a constant with no centre.
+function vec_to_real_measure(sv::StandardDeviationValue{Nothing}, val::NTuple{N, <:Number};
+                             kwargs...) where {N}
     return Statistics.std(val; corrected = sv.corrected, kwargs...)
 end
+function vec_to_real_measure(sv::StandardDeviationValue{Nothing}, val::VecNum;
+                             mean = sample_mean(val), kwargs...)
+    return Statistics.std(val; corrected = sv.corrected, mean = mean, kwargs...)
+end
 function vec_to_real_measure(sv::StandardDeviationValue{<:ObsWeights}, val::VecNum;
-                             kwargs...)
+                             mean = nothing, kwargs...)
     w = get_observation_weights(sv.w, val)
+    mu = isnothing(mean) ? sample_mean(val, w) : mean
     # The guard reads the variance, because a divisor below zero gives a variance below zero,
     # which has no square root. `StatsBase` takes the same square root.
     return sqrt(weighted_moment(w, sv.corrected) do c
-                    return Statistics.var(val, w; corrected = c, kwargs...)
+                    return Statistics.var(val, w; corrected = c, mean = mu, kwargs...)
                 end)
 end
-function vec_to_real_measure(vv::VarianceValue{Nothing},
-                             val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
+function vec_to_real_measure(vv::VarianceValue{Nothing}, val::NTuple{N, <:Number};
+                             kwargs...) where {N}
     return Statistics.var(val; corrected = vv.corrected, kwargs...)
 end
-function vec_to_real_measure(vv::VarianceValue{<:ObsWeights}, val::VecNum; kwargs...)
+function vec_to_real_measure(vv::VarianceValue{Nothing}, val::VecNum;
+                             mean = sample_mean(val), kwargs...)
+    return Statistics.var(val; corrected = vv.corrected, mean = mean, kwargs...)
+end
+function vec_to_real_measure(vv::VarianceValue{<:ObsWeights}, val::VecNum; mean = nothing,
+                             kwargs...)
     w = get_observation_weights(vv.w, val)
+    mu = isnothing(mean) ? sample_mean(val, w) : mean
     return weighted_moment(w, vv.corrected) do c
-        return Statistics.var(val, w; corrected = c, kwargs...)
+        return Statistics.var(val, w; corrected = c, mean = mu, kwargs...)
     end
 end
 # A weighted measure reads the weights of a vector, so a tuple of values goes to the vector form.

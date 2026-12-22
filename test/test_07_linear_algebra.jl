@@ -1005,8 +1005,9 @@ const REFX10 = Dict(:scaled =>
         bad = copy(S3)
         bad[1, 2] = bad[2, 1] = 4.0
         @test_throws DomainError PO.geodesic_point(ScaledIdentityTarget(), bad, 0.5)
-        @test_throws DomainError PO.geodesic_point(DiagonalTarget(), [1.0 0.0; 0.0 0.0],
-                                                   0.5)
+        # The target of the own variances leaves a zero variance where it is.
+        @test PO.geodesic_point(DiagonalTarget(), [1.0 0.0; 0.0 0.0], 0.5) ==
+              [1.0 0.0; 0.0 0.0]
         # A zero variance makes the constant correlation target `NaN` off the diagonal. Its
         # Cholesky factorisation reports success, so the finite check is what refuses it.
         Sz = [1.0 0.0 0.0; 0.0 0.0 0.0; 0.0 0.0 2.0]

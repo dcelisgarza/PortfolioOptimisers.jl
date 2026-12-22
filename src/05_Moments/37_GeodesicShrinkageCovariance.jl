@@ -622,27 +622,57 @@ function geodesic_power(vals::VecNum, p::Number)
     return ifelse.(vals .> tol, vals, zero(eltype(vals))) .^ p
 end
 """
+    geodesic_block_mask(tgt::CovarianceShrinkageTarget, sigma::MatNum) -> Nothing
+    geodesic_block_mask(tgt::DiagonalTarget, sigma::MatNum) -> Option{BitVector}
+
+Return the mask of the assets that the geodesic towards `tgt` moves, or `nothing` when it moves every asset.
+
+The target of [`DiagonalTarget`](@ref) holds the variance of each asset. For a constant asset, the start and the target are both zero on its row and its column. The point on the geodesic is then zero there too, and the other assets move as they do without it. Every other target takes the whole of `sigma`.
+
+# Arguments
+
+  - `tgt`: The target.
+  - $(arg_dict[:sigrho])
+
+# Returns
+
+  - `p::Option{BitVector}`: The mask of the positive variances of [`positive_variance_mask`](@ref), or `nothing`.
+
+# Related
+
+  - [`geodesic_point`](@ref)
+  - [`positive_variance_mask`](@ref)
+"""
+function geodesic_block_mask(::CovarianceShrinkageTarget, ::MatNum)
+    return nothing
+end
+function geodesic_block_mask(::DiagonalTarget, sigma::MatNum)
+    return positive_variance_mask(sigma)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Computes the point at intensity `alpha` on the geodesic from `sigma` to the target of `tgt`.
 
 # Algorithm
 
-For [`ScaledIdentityTarget`](@ref):
+For [`IdentityTarget`](@ref) and [`ScaledIdentityTarget`](@ref):
 
- 1. Take the average variance `v` from the trace of `sigma`.
- 2. At `alpha = 1`, return `v` times the identity matrix, as a `Diagonal`.
+ 1. Build the target matrix `tgt_mat` with [`shrinkage_target`](@ref), and read its variance `v`, which every asset shares.
+ 2. At `alpha = 1`, return `tgt_mat`, a `Diagonal`.
  3. Eigendecompose `sigma`, giving `vals` and `vecs`.
  4. Raise `vals` to `1 - alpha` with [`geodesic_power`](@ref) and multiply them by `v ^ alpha`.
- 5. Rebuild the matrix from `vecs` and the new eigenvalues, and return its symmetric part.
+ 5. Rebuild the matrix from `vecs` and the new eigenvalues, and take its symmetric part.
+ 6. Set the row and the column of each zero variance of `sigma` to zero. Such an asset, as cash at a constant return, is an eigenvector of `sigma` with a zero eigenvalue, and the power keeps the zero. The eigensolver rounds it to about `1e-20`, from which `cor` reads a correlation of any size.
 
 For every other target:
 
  1. Build the target matrix `tgt_mat` with [`shrinkage_target`](@ref).
  2. At `alpha = 1`, return a copy of `tgt_mat`.
- 3. Factor `tgt_mat` by Cholesky into `chol`, with lower factor `L`. Refuse a `tgt_mat` that is not finite, or whose factorisation fails. A `Diagonal` target factors into `Diagonal` factors, so its whitening only rescales the rows and columns of `sigma`.
- 4. Eigendecompose the whitened matrix `L \\ sigma / L'`, giving `vals` and `vecs`.
- 5. Take the basis `basis = L * vecs`, raise `vals` to `1 - alpha` with [`geodesic_power`](@ref), rebuild the matrix from `basis` and the new eigenvalues, and return its symmetric part.
+ 3. When [`geodesic_block_mask`](@ref) gives a mask, as for a constant asset under [`DiagonalTarget`](@ref), run the steps on the block of the mask. Write the result into a matrix of zeros, and return it.
+ 4. Factor `tgt_mat` by Cholesky into `chol`, with lower factor `L`. Refuse a `tgt_mat` that is not finite, or whose factorisation fails. A `Diagonal` target factors into `Diagonal` factors, so its whitening only rescales the rows and columns of `sigma`.
+ 5. Eigendecompose the whitened matrix `L \\ sigma / L'`, giving `vals` and `vecs`.
+ 6. Take the basis `basis = L * vecs`, raise `vals` to `1 - alpha` with [`geodesic_power`](@ref), rebuild the matrix from `basis` and the new eigenvalues, and return its symmetric part.
 
 # Arguments
 
@@ -653,7 +683,7 @@ For every other target:
 # Validation
 
   - Every check of [`shrinkage_target`](@ref) applies.
-  - The target matrix is finite and positive definite. The function throws a `DomainError` otherwise. A zero variance in `sigma` makes the target of [`ConstantCorrelationTarget`](@ref) not finite, and the target of [`DiagonalTarget`](@ref) singular.
+  - The target matrix is finite and positive definite. The function throws a `DomainError` otherwise. A zero variance in `sigma` makes the target of [`ConstantCorrelationTarget`](@ref) not finite.
   - `sigma` is positive semidefinite, as [`geodesic_power`](@ref) states.
 
 # Returns
@@ -665,21 +695,36 @@ For every other target:
   - [`geodesic_shrinkage!`](@ref)
   - [`GeodesicShrinkageCovariance`](@ref)
 """
-function geodesic_point(::ScaledIdentityTarget, sigma::MatNum, alpha::Number)
-    n = size(sigma, 1)
-    v = LinearAlgebra.tr(sigma) / n
+function geodesic_point(tgt::Union{IdentityTarget, ScaledIdentityTarget}, sigma::MatNum,
+                        alpha::Number)
+    tgt_mat = shrinkage_target(tgt, sigma)
     if isone(alpha)
-        return LinearAlgebra.Diagonal(fill(v, n))
+        return tgt_mat
     end
+    v = first(tgt_mat.diag)
     vals, vecs = LinearAlgebra.eigen(LinearAlgebra.Symmetric(sigma))
     vals = geodesic_power(vals, 1 - alpha) * v^alpha
     sigma_alpha = vecs * LinearAlgebra.Diagonal(vals) * transpose(vecs)
-    return (sigma_alpha + transpose(sigma_alpha)) / 2
+    sigma_alpha = (sigma_alpha + transpose(sigma_alpha)) / 2
+    p = positive_variance_mask(sigma)
+    if !isnothing(p)
+        sigma_alpha[.!p, :] .= zero(eltype(sigma_alpha))
+        sigma_alpha[:, .!p] .= zero(eltype(sigma_alpha))
+    end
+    return sigma_alpha
 end
 function geodesic_point(tgt::CovarianceShrinkageTarget, sigma::MatNum, alpha::Number)
     tgt_mat = shrinkage_target(tgt, sigma)
     if isone(alpha)
         return copy(tgt_mat)
+    end
+    p = geodesic_block_mask(tgt, sigma)
+    if !isnothing(p)
+        sigma_alpha = zeros(eltype(sigma), size(sigma))
+        if any(p)
+            sigma_alpha[p, p] = geodesic_point(tgt, sigma[p, p], alpha)
+        end
+        return sigma_alpha
     end
     chol = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(tgt_mat); check = false)
     @argcheck(all(isfinite, tgt_mat) && LinearAlgebra.issuccess(chol),
