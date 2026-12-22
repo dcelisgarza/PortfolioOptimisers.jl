@@ -3745,6 +3745,104 @@ end
             end
         end
 
+        @testset "a target of zero gives the minimiser of the loss (#2865)" begin
+            # The quadratic loss whose minimiser is `(alpha, beta)`, with the sample
+            # estimates of its three terms, as in Section 3 of Bodnar et al. (2019). A zero
+            # target leaves `beta` with no effect, and `alpha` with one minimiser. The test
+            # minimises the loss with no closed form: the central differences of a quadratic
+            # are exact up to rounding, and the pseudo-inverse drops the free `beta`.
+            function loss_minimiser(m, b, S, T)
+                u, v, w = dot(m, S \ m), dot(b, S \ b), dot(m, S \ b)
+                c = length(m) / (T - length(m))
+                loss(x) = x[1]^2 * u - 2 * x[1] * (u - c) + 2 * x[1] * x[2] * w -
+                          2 * x[2] * w + x[2]^2 * v
+                e = ([1.0, 0.0], [0.0, 1.0])
+                grad = [(loss(ei) - loss(-ei)) / 2 for ei in e]
+                hess = [(loss(ei + ej) - loss(ei - ej) - loss(ej - ei) + loss(-ei - ej)) /
+                        4 for ei in e, ej in e]
+                x = -pinv(hess) * grad
+                return x[1] * m + x[2] * b
+            end
+            # Each column permutes the same dyadic values about an exact mean, and the four
+            # means sum to exactly zero.
+            v = ((1:40) .- 41 / 2) ./ 512
+            rng = StableRNG(2865)
+            Xc = reduce(hcat, [v[randperm(rng, 40)] for _ in 1:4])
+            off = [1 / 4, -1 / 8, -1 / 16, -1 / 16]
+            for k in (1, 1 / 1024)
+                X0 = Xc .+ k .* transpose(off)
+                m = vec(mean(X0; dims = 1))
+                @test m == k .* off
+                S = cov(me460.ce, X0; dims = 1)
+                @test iszero(PortfolioOptimisers.target_mean(GrandMean(), m, S))
+                me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+                r = mean(me, X0)
+                @test size(r) == (1, 4)
+                @test vec(r) ≈ loss_minimiser(m, zeros(4), S, 40) rtol = 1e-10
+                @test vec(r) ≈ (1 - (4 / 36) / dot(m, S \ m)) * m rtol = 1e-10
+                @test vec(mean(me, permutedims(X0); dims = 2)) ≈ vec(r) rtol = 1e-12
+                # The two other targets are not zero on this sample, so each keeps the
+                # minimiser over both coefficients, which is another estimate.
+                for tgt in (VolatilityWeighted(), MeanSquaredError())
+                    b = collect(PortfolioOptimisers.target_mean(tgt, m, S; T = 40))
+                    rt = vec(mean(ShrunkExpectedReturns(;
+                                                        alg = BodnarOkhrinParolya(;
+                                                                                  tgt = tgt)),
+                                  X0))
+                    @test rt ≈ loss_minimiser(m, b, S, 40) rtol = 1e-8
+                    @test !isapprox(rt, vec(r); rtol = 1e-6)
+                end
+            end
+            # A sample mean of zero has no minimiser: the coefficient of the mean has no
+            # lower bound, and the estimate grows without a bound near it.
+            for tgt in tgts460
+                err = try
+                    mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt)),
+                         Xc)
+                    nothing
+                catch e
+                    e
+                end
+                @test err isa DomainError
+                @test occursin("the sample mean is zero", err.msg)
+            end
+        end
+
+        @testset "the Cauchy-Schwarz gap is exactly zero at equal means (#2870)" begin
+            # `u v` and `w^2` round apart when the target is a multiple of the sample mean
+            # and not the mean itself, so 1228 of 2000 one-asset samples returned a value.
+            mse = ShrunkExpectedReturns(;
+                                        alg = BodnarOkhrinParolya(;
+                                                                  tgt = MeanSquaredError()))
+            rng = StableRNG(1)
+            @test all(1:200) do _
+                X = randn(rng, 30, 1) ./ 100
+                return try
+                    mean(mse, X)
+                    false
+                catch e
+                    e isa DomainError
+                end
+            end
+            v = ((1:40) .- 41 / 2) ./ 512 .+ 1 / 4
+            Xe = reduce(hcat, [v[randperm(rng, 40)] for _ in 1:3])
+            @test_throws DomainError mean(mse, Xe)
+            @test_throws DomainError mean(mse, permutedims(Xe); dims = 2)
+            # Near equal means, the difference of the products lost the digits that the
+            # residual keeps: a relative error of about 1e-6 here against 1e-11.
+            S = [0.04 0.01 0.0; 0.01 0.09 0.02; 0.0 0.02 0.16]
+            m = 0.05 .+ 1e-6 .* [1.0, -2.0, 4.0]
+            iS, bm = inv(big.(S)), big.(m)
+            rb = bm .- sum(iS * bm) / sum(iS)
+            ref = bm .- (big(3) / 37) / dot(rb, iS, rb) .* rb
+            for tgt in tgts460
+                r = mean(ShrunkExpectedReturns(; me = CustomValueExpectedReturns(; val = m),
+                                               ce = FixedMatrixCovariance(S),
+                                               alg = BodnarOkhrinParolya(; tgt = tgt)), Xe)
+                @test vec(r) ≈ ref rtol = 1e-9
+            end
+        end
+
         @testset "a target equal to the sample mean gives the sample mean (#2853)" begin
             # When the target equals the sample mean, every finite intensity gives the sample
             # mean. The James-Stein intensity divides by `dot(mu - b, mu - b)`, so it is the

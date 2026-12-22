@@ -1041,11 +1041,33 @@ Where:
 
 The form has these properties, which the other two algorithms do not have.
 
+  - The two coefficients minimise the quadratic loss ``\\alpha^2 u - 2 \\alpha (u - N/(T-N)) + 2 \\alpha \\beta w - 2 \\beta w + \\beta^2 v``. It is the loss of [bodnar2019](@cite) with its sample estimates in place of the true moments, up to a positive factor and a constant term.
   - The method computes ``\\alpha`` and ``\\beta`` separately, and they do not sum to one. The result is therefore not a point on the segment that joins ``\\hat{\\boldsymbol{\\mu}}`` and ``\\boldsymbol{b}``.
   - The ``w^2`` terms cancel, so ``\\alpha = 1 - \\frac{N}{T-N} \\frac{v}{uv - w^2}``. Thus ``\\alpha < 1`` always, and ``\\alpha < 0`` exactly when ``\\frac{N}{T-N} v > uv - w^2``. The combination then moves away from the sample mean.
-  - ``uv - w^2`` is a Cauchy-Schwarz gap in the inner product ``\\langle \\boldsymbol{x}, \\boldsymbol{y} \\rangle = \\boldsymbol{x}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\boldsymbol{y}``. It is zero exactly when the target is a multiple of the sample mean. At ``N = 1`` every vector is such a multiple, so a one-asset sample raises a `DomainError` under all three targets.
+  - ``uv - w^2`` is a Cauchy-Schwarz gap in the inner product ``\\langle \\boldsymbol{x}, \\boldsymbol{y} \\rangle = \\boldsymbol{x}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\boldsymbol{y}``. For a target that is not zero, it is zero exactly when the sample mean is a multiple of the target. A sample mean of zero is such a multiple. At ``N = 1`` every sample mean is such a multiple, so a one-asset sample raises a `DomainError` under all three targets.
   - ``\\beta \\boldsymbol{b}`` is the projection of ``(1-\\alpha) \\hat{\\boldsymbol{\\mu}}`` onto the line through ``\\boldsymbol{b}`` in the same inner product. It depends on the direction of the target and not on its scale.
-  - Every target of this file is a multiple of the vector of ones, ``\\boldsymbol{b} = c \\boldsymbol{1}``, so ``v`` scales with ``c^2`` and ``w`` with ``c``. The factor cancels in ``\\alpha`` and in ``\\beta \\boldsymbol{b}``, so the three targets return the same estimate on one sample.
+  - Every target of this file is a multiple of the vector of ones, ``\\boldsymbol{b} = c \\boldsymbol{1}``, so ``v`` scales with ``c^2`` and ``w`` with ``c``. The factor cancels in ``\\alpha`` and in ``\\beta \\boldsymbol{b}``, so targets that are not zero return the same estimate on one sample.
+
+The method computes the same estimate from the residual ``\\boldsymbol{r}`` of the projection of the sample mean onto the line of the target:
+
+```math
+\\begin{align}
+\\boldsymbol{r} &= \\hat{\\boldsymbol{\\mu}} - \\frac{w}{v} \\boldsymbol{b}\\,, \\\\
+q &= \\boldsymbol{r}^\\intercal \\hat{\\mathbf{\\Sigma}}^{-1} \\boldsymbol{r} = \\frac{uv - w^2}{v}\\,, \\\\
+\\hat{\\boldsymbol{\\mu}}_{BOP} &= \\hat{\\boldsymbol{\\mu}} - \\frac{N}{T-N} \\frac{\\boldsymbol{r}}{q}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{r}``: Residual of the sample mean. Its projection ``\\frac{w}{v} \\boldsymbol{b}`` holds the [`VolatilityWeighted`](@ref) mean at every asset.
+  - ``q``: Square of the norm of the residual, the gap divided by ``v``.
+
+When the sample mean is near a multiple of the target, the difference of ``uv`` and ``w^2`` loses its digits. At a multiple it can miss the zero. The residual is exactly zero there.
+
+A target of zero has an answer of its own. The [`GrandMean`](@ref) target is zero when the sample means sum to zero. Then ``v = w = 0``, and the closed form is ``0/0``. The term ``\\beta \\boldsymbol{b}`` is zero for every ``\\beta``, so the loss reads ``\\alpha`` alone, and its only minimiser is ``\\alpha = 1 - \\frac{N}{T-N} \\frac{1}{u}``. That is the form above with ``\\boldsymbol{r} = \\hat{\\boldsymbol{\\mu}}``.
+
+No source states this case. The estimate is not continuous there. The coefficient near a target of zero depends on the direction of the target, and not on its size. The test of a target of zero is exact.
 
 The coefficient ``\\alpha`` is Equation 6 of [bodnar2019](@cite). The coefficient ``\\beta`` is Equation 7, which divides by the quadratic form ``v`` of the target. Equation 3.45 of [cajas2025](@cite) divides by ``u`` instead. That quotient does not minimise the quadratic loss from which [bodnar2019](@cite) derives both coefficients, so this method follows [bodnar2019](@cite).
 
@@ -1061,16 +1083,15 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
  2. Compute the covariance matrix `sigma` with `me.ce`.
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`. After the check of `T > N`, a non-finite `sigma` gives `NaN` at every asset.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
- 5. Compute the shrinkage target `b`. Transpose it into a row when `dims` is `1`.
- 6. When `dims` is `1`, flatten `mu` and `b` with `vec` as `vm` and `vb`. When `dims` is `2`, use `mu` and `b` as they are.
- 7. Compute the three products `u`, `v` and `w` from `vm`, `vb` and `isigma`.
- 8. Compute `alpha` from `u`, `v`, `w`, `N` and `T`. Then compute `beta` from `alpha`, `w` and `v`.
- 9. Return the combination `alpha * mu + beta * b`.
+ 5. Compute the value `b` that the shrinkage target holds at every asset.
+ 6. Take the projection `p` of the sample mean onto the line of the target. It is the value of the [`VolatilityWeighted`](@ref) target when `b` is not zero, and zero when `b` is zero.
+ 7. Subtract `p` from each sample mean to get the residual `r`, and compute its square `q` from `isigma`.
+ 8. Return `mu - N / (T - N) / q * r`, a row when `dims` is `1` and a column when `dims` is `2`.
 
 # Validation
 
   - `T > N`. This is the condition that [bodnar2019](@cite) publishes for the estimator. The term ``N/(T-N)`` is undefined at ``T = N`` and negative below it.
-  - `!iszero(u * v - w^2)`. Both coefficients divide by this Cauchy-Schwarz gap. It is exactly zero when the target is a multiple of the sample mean. Every vector is such a multiple at ``N = 1``.
+  - `!iszero(q)`. Both coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is `q * v`. The residual `r` is exactly zero when every asset has the same sample mean, as at ``N = 1``, or when the sample mean is zero. The coefficient of the sample mean then has no lower bound, and the estimate grows without a bound near such a sample. Raises a `DomainError`.
 
 # Related
 
@@ -1093,7 +1114,6 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
     kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
     T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
-    flag = isone(dims)
     msg = bop_rows_message(T, N)
     if !isnothing(msg)
         throw(DomainError((T, N), msg))
@@ -1103,28 +1123,23 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
         return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
     end
     isigma = sigma \ LinearAlgebra.I
-    b = target_mean(me.alg.tgt, mu, sigma, isigma; T = T)
-    if flag
-        b = transpose(b)
-        vm = vec(mu)
-        vb = vec(b)
-    else
-        vm = mu
-        vb = b
-    end
-    u = LinearAlgebra.dot(vm, isigma, vm)
-    v = LinearAlgebra.dot(vb, isigma, vb)
-    w = LinearAlgebra.dot(vm, isigma, vb)
-    gap = u * v - w^2
-    @argcheck(!iszero(gap),
-              DomainError(gap,
-                          "the Bodnar-Okhrin-Parolya coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is exactly zero because the $(nameof(typeof(me.alg.tgt))) target is a multiple of the sample mean. Every vector is such a multiple at N == 1, got N = $N"))
+    vm = vec(mu)
+    b = first(target_mean(me.alg.tgt, vm, sigma, isigma; T = T))
+    # Every target is `b * ones(N)`, so the projection of the mean onto its line is the
+    # volatility-weighted mean, whatever `b` is. A zero target spans no line, and the loss
+    # then has the coefficient of the mean alone, so nothing is projected out (#2865).
+    p = first(target_mean(VolatilityWeighted(), vm, sigma, isigma))
+    r = vm .- (iszero(b) ? zero(p) : p)
+    # The Cauchy-Schwarz gap over `v`. The products `u * v` and `w^2` round apart at a
+    # multiple of the mean, and this residual is exactly zero there (#2870).
+    q = LinearAlgebra.dot(r, isigma, r)
+    @argcheck(!iszero(q),
+              DomainError(q,
+                          "the Bodnar-Okhrin-Parolya coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is exactly zero because the sample mean lies on the line of the $(nameof(typeof(me.alg.tgt))) target: every asset has the same sample mean, or the sample mean is zero. The estimate has no limit there. At N == 1 every sample is such a case, got N = $N"))
     # The counts take the type of the data, so a `Float32` sample keeps its type (#2397).
-    Tf = promote_type(typeof(u), typeof(T))
-    alpha = (u - Tf(N) / Tf(T - N)) * v - w^2
-    alpha /= gap
-    beta = (one(alpha) - alpha) * w / v
-    return alpha * mu + beta * b
+    Tf = promote_type(typeof(q), typeof(T))
+    s = Tf(N) / Tf(T - N) / q
+    return isone(dims) ? mu .- s .* transpose(r) : mu .- s .* r
 end
 # The estimator shrinks the mean of `me.me` over the rows of `X`, so the mean is worth the
 # count of that estimator.
