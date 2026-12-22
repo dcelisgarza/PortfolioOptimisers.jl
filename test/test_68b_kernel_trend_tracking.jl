@@ -343,6 +343,9 @@ the worked step the paper prints for five assets at its defaults.
         m = S.fit(tv, Xd, yd)
         mc = @test_logs S.fit(tv, [Xd fill(0.5, n)], yd)
         @test mc.b[end] == 0 && mc.b[1:(end - 1)] ≈ m.b
+        # The sum of 0.1 rounds, so this deviation is zero through the constant column rule.
+        mc = @test_logs S.fit(tv, [Xd fill(0.1, n)], yd)
+        @test mc.b[end] == 0 && mc.b[1:(end - 1)] ≈ m.b
         # A column of zeros has no coordinate update at theta = 1, where its denominator is
         # zero. Its coefficient is zero, and the other coefficients are the bits of the fit
         # without the column. A strength of zero has the same denominator at every theta.
