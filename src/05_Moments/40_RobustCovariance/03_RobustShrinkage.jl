@@ -178,13 +178,17 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the tests that read whether a subspace holds too much weight for a Tyler shape.
 
-The shape of [`TylerCovariance`](@ref) exists only when each subspace through the centre holds less than its share of the weight of the observations. With no shrinkage, the share of a subspace of dimension ``r`` is ``r/p``. With [`PenalisedShrinkage`](@ref) at the intensity ``\\rho``, it is ``r / (p (1 - \\rho))``. A run of equal rows, such as days with no return, puts its observations on one line. An asset with no return on most days puts them on a hyperplane.
+The shape of [`TylerCovariance`](@ref) exists only when each subspace through the centre holds less than its share of the weight of the observations. With no shrinkage, the share of a subspace of dimension ``r`` is ``r/p``. With [`PenalisedShrinkage`](@ref) at the intensity ``\\rho``, it is ``r / (p (1 - \\rho))``. At exactly its share, a fit with no shrinkage can have a shape that is not unique, and a test refuses it too. A run of equal rows, such as days with no return, puts its observations on one line. An asset with no return on most days puts them on a hyperplane.
 
 The field `share_test` of [`TylerCovariance`](@ref) holds the test. The default, `share_test = nothing`, reads the bound of [`tyler_intensity_bound`](@ref) alone. With more observations than assets, that bound reads no value of the data. A fit on a window whose shape does not exist then returns its last iterate. It can also converge to a shape that is almost singular, with no warning.
 
 A test raises a [`SingularFitError`](@ref) on such a window, and a prior over it falls back. [`LineShareTest`](@ref) reads the lines through the centre. [`SubspaceShareTest`](@ref) reads every subspace, so its answer is exact.
 
 The test acts on a fixed centre, and where the fit takes an intensity that no search has fitted. A fit with the joint location, `me = nothing`, does not read it. The joint location can lie on a run of equal rows. These rows then leave the fit, and the shape exists although their line holds more than its share, see [`vertex_fit`](@ref).
+
+A joint location taken as the fixed centre of another fit, with [`RobustExpectedReturns`](@ref), lies near such a run and not on it. The test then counts the rows as a line, because the shape about that centre does not exist.
+
+A test reads two directions as one line when their gap is at the rounding, about `sqrt(eps)`. Rows whose directions differ by more are distinct. The shape then exists, but it can be almost singular.
 
 # Interfaces
 

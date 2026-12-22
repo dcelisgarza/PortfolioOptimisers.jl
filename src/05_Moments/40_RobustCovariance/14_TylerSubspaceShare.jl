@@ -100,11 +100,13 @@ end
     subspace_intensity_bound(test::SubspaceShareTest, W::MatNum, wt::VecNum, off_hull::Bool,
                              rho::Number) -> Number
 
-Returns a bound on the intensity below which the Tyler shape at a fixed centre does not exist, read by `test`.
+Returns a bound on the intensity, read by `test`. At or below it, the data do not fix a Tyler shape at a fixed centre.
 
 The bound is at least the one of [`tyler_intensity_bound`](@ref). The [`LineShareTest`](@ref) method adds the lines through the centre for every number of observations, see [`line_intensity_bound`](@ref).
 
-The [`SubspaceShareTest`](@ref) method reads every subspace. It answers for the intensity `rho`: the shape exists when `rho` is above the returned value, and it does not exist otherwise. When the shape does not exist, the value is the exact bound. When the shape exists, the search stops as soon as it proves so, and the value can be below the exact bound.
+The [`SubspaceShareTest`](@ref) method reads every subspace. It answers for the intensity `rho`: the shape exists when `rho` is above the returned value. Otherwise, the value is the exact bound. When the shape exists, the search stops as soon as it proves so, and the value can be below the exact bound.
+
+At a positive intensity equal to the bound, the shape does not exist. At the intensity zero, equality can leave a shape that is not unique. The observations out of the subspace then lie in a complement of it, and the ratio of the scales of the two parts is free. The value refuses both cases.
 
 # Mathematical definition
 
@@ -156,8 +158,7 @@ function subspace_intensity_bound(::SubspaceShareTest, W::MatNum, wt::VecNum,
     nrm = vec(sum(abs2, W; dims = 2))
     nrm .= sqrt.(nrm)
     away = findall(i -> !iszero(wt[i]) && !iszero(nrm[i]), eachindex(wt, nrm))
-    # The cheaper bound already refuses the intensity, or every observation is at the centre.
-    if rho <= lo || isempty(away)
+    if isempty(away)
         return lo
     end
     v = wt[away]
@@ -171,7 +172,7 @@ end
     assert_tyler_share(test::AbstractSubspaceShareTest, X::MatNum, wt::VecNum, centre::VecNum,
                        off_hull::Bool)
 
-Refuses a window on which the Tyler shape with no shrinkage does not exist about a fixed centre.
+Refuses a window on which the Tyler shape with no shrinkage does not exist, or is not unique, about a fixed centre.
 
 The function divides each centred column by its robust scale, see [`robust_column_scale`](@ref). A scale of a column does not change the subspaces that hold the observations, and the tolerance of the test then reads each asset alike.
 
@@ -203,7 +204,7 @@ function assert_tyler_share(test::AbstractSubspaceShareTest, X::MatNum, wt::VecN
     D ./= transpose(s)
     lo = subspace_intensity_bound(test, D, wt, off_hull, zero(eltype(D)))
     @argcheck(lo < zero(lo),
-              SingularFitError("the Tyler shape with no shrinkage does not exist on this sample: a subspace through the fixed centre, such as the line of a run of equal rows, holds its share of the weight of the observations or more. Use a shrinkage, such as `shr = TylerShrinkage()`, with an intensity above $lo for `PenalisedShrinkage`, or a longer window"))
+              SingularFitError("the Tyler shape with no shrinkage does not exist or is not unique on this sample: a subspace through the fixed centre, such as the line of a run of equal rows, holds its share of the weight of the observations or more. Use a shrinkage, such as `shr = TylerShrinkage()`, with an intensity above $lo for `PenalisedShrinkage`, or a longer window"))
     return nothing
 end
 """
@@ -219,11 +220,11 @@ Each point gives an upper bound. A set ``A`` has ``\\sum_{t \\in A} x_t \\le r(A
 
 # Algorithm
 
- 1. Start with the full set, of the ratio ``\\sum_t v_t / r``, and with the basis of the rows of the largest weights.
+ 1. Take the basis of the rows of the largest weights with [`leading_basis`](@ref). Its length is the rank `r`. Start with that basis and with the full set, of the ratio ``\\sum_t v_t / r``.
  2. Sort the rows by ``x_t / v_t``, and take the first basis in that order with [`leading_basis`](@ref). The rows before the basis row `k + 1` span `k` dimensions. Take the largest ratio of these sets.
  3. Stop when the upper bound is below `lim`, or when it is the largest ratio, to the relative tolerance `sqrt(eps)`.
- 4. Add the basis to the blend with [`push_basis!`](@ref), and find the point of the smallest norm over the blend with [`shrink_blend!`](@ref). Stop when the rounding leaves no progress. The ratio is then a lower bound with no proof. Otherwise, go to step 2.
- 5. When only the full set of rank `p` reaches the ratio, and `lim` is that ratio, a subspace can still hold exactly its share. Read it with [`holds_exact_share`](@ref).
+ 4. Add the basis to the blend with [`push_basis!`](@ref), and find the point of the smallest norm over the blend with [`shrink_blend!`](@ref). Stop when the norm falls no further by the rounding. The norm moves with the square of the distance to its point, so the two bounds then agree to about `sqrt(eps)`. Otherwise, go to step 2.
+ 5. When only the full set of rank `p` reaches the ratio, and `lim` is that ratio, a subspace can still hold exactly its share. Read it with [`holds_exact_share`](@ref), at the upper bound of the last blend.
 
 The cost of a step is a sort of the ``n`` rows, one basis, at most ``O(n p^2)`` and in general position ``O(p^3)``, and ``O(k^2 + k p)`` for a blend of ``k`` bases. In general position with equal weights, the first ``n / p`` bases are disjoint, and few steps follow them. With unequal weights the blend can hold a number of bases of the order of ``n``.
 
@@ -253,12 +254,13 @@ function largest_subspace_share(Y::MatNum, v::VecNum, lim::Number)
     T = float(promote_type(real(eltype(Y)), eltype(v)))
     tol = sqrt(eps(T))
     p = size(Y, 2)
-    r = LinearAlgebra.rank(Y; rtol = tol)
+    # One rule of dependence gives the rank and every basis.
+    b = leading_basis(Y, sortperm(v; rev = true), p, tol)
+    r = length(b)
     d, proper = T(sum(v) / r), r < p
     bases, factor, lam = Vector{Int}[], Vector{T}[], T[]
     scratch = zeros(T, length(v))
-    push_basis!(bases, factor, lam, scratch,
-                leading_basis(Y, sortperm(v; rev = true), r, tol), v)
+    push_basis!(bases, factor, lam, scratch, b, v)
     z = zeros(T, length(v))
     blend_ratio!(z, bases, lam, v)
     nrm = sum(i -> v[i] * abs2(z[i]), eachindex(v, z))
@@ -287,14 +289,14 @@ function largest_subspace_share(Y::MatNum, v::VecNum, lim::Number)
         nrm = new
     end
     if !proper && lim <= d * (1 + tol)
-        proper = holds_exact_share(Y, bases, tol)
+        proper = holds_exact_share(Y, v, bases, lam, d, inv(minimum(z)), tol)
     end
     return d, proper
 end
 """
     leading_basis(Y::MatNum, ord::AbstractVector{<:Integer}, r::Integer, tol::Number) -> Vector{Int}
 
-Returns the first `r` independent rows of `Y` in the order `ord`.
+Returns the first independent rows of `Y` in the order `ord`, at most `r` of them.
 
 The function takes each row less its projection on the rows that it holds, and holds the row when the rest is longer than `tol`. It projects twice, so the rounding of the first projection does not enter the rest.
 
@@ -302,7 +304,7 @@ The function takes each row less its projection on the rows that it holds, and h
 
   - `Y`: The unit directions, `observations × assets`.
   - `ord`: The order of the rows.
-  - `r`: The rank of `Y`.
+  - `r`: The rank of `Y`, or the number of assets when the rank is not known.
   - `tol`: The length at or below which a rest is zero.
 
 # Returns
@@ -522,15 +524,16 @@ function shrink_blend!(bases::AbstractVector, factor::AbstractVector, lam::VecNu
         lam[argmin(lam)] = 0
         keep = findall(>(low), lam)
         k = something(findfirst(j -> keep[j] != j, eachindex(keep)), length(keep) + 1)
-        tail = bases[keep[k:end]]
-        weights = lam[keep]
+        tail, rest = bases[keep[k:end]], lam[keep[k:end]]
         resize!(bases, k - 1)
         resize!(factor, k - 1)
         resize!(lam, k - 1)
-        for b in tail
-            push_basis!(bases, factor, lam, scratch, b, v)
+        for (b, l) in zip(tail, rest)
+            if push_basis!(bases, factor, lam, scratch, b, v)
+                lam[end] = l
+            end
         end
-        copyto!(lam, weights ./ sum(weights))
+        lam ./= sum(lam)
     end
 end
 """
@@ -562,18 +565,25 @@ function blend_ratio!(z::VecNum, bases::AbstractVector, lam::VecNum, v::VecNum)
     return z
 end
 """
-    holds_exact_share(Y::MatNum, bases::AbstractVector, tol::Number) -> Bool
+    holds_exact_share(Y::MatNum, v::VecNum, bases::AbstractVector, lam::VecNum, d::Number,
+                      up::Number, tol::Number) -> Bool
 
 Answers whether a subspace of a dimension below `p` holds exactly its share of the weight, when none holds more.
 
-The point of the blend `bases` then has one ratio at every row. A set holds its share exactly when each basis of the blend has a basis of the span of the set in it. Write a row in the basis `b`. The row then needs each row of `b` whose coefficient is not zero. A set with its exact share thus holds each row that a row of it needs.
+The point of the blend `bases` then has one ratio at every row, `d`, up to the gap between `d` and the upper bound `up`. Let ``A`` be a set with its exact share. A basis of the blend that does not hold a basis of the span of ``A`` in ``A`` takes at least its weight off ``\\sum_{t \\in A} x_t``. That sum is below the rank of ``A`` by at most ``p (u / d - 1)``, where ``u`` is `up`. Each basis of a larger weight in the blend thus holds a basis of the span of ``A`` in ``A``. The function reads these bases alone.
 
-No such set exists, but the full one, exactly when every row reaches every other one through these needs. The function reads the rows that the first row reaches, and the rows that reach it.
+Write a row in such a basis `b`. The row then needs each row of `b` whose coefficient is not zero. A set with its exact share thus holds each row that a row of it needs.
+
+No such set exists, but the full one, when every row reaches every other one through these needs. The function finds the rows that the first row reaches, and the rows that do not reach it. Each of the two sets holds what its rows need. The answer is `true` when one of them has a dimension below `p` and a ratio of `d`, to the relative tolerance `tol`.
 
 # Arguments
 
   - `Y`: The unit directions, `observations × assets`, of rank `p`.
+  - `v`: The weight of each row.
   - `bases`: The bases of the blend, each of `p` rows.
+  - `lam`: The weight of each basis.
+  - `d`: The ratio of the full set, the largest one.
+  - `up`: The upper bound of the ratios at the blend.
   - `tol`: The size at or below which a coefficient is zero.
 
 # Returns
@@ -584,20 +594,29 @@ No such set exists, but the full one, exactly when every row reaches every other
 
   - [`largest_subspace_share`](@ref)
 """
-function holds_exact_share(Y::MatNum, bases::AbstractVector, tol::Number)
-    needs = [abs.(Y / Y[b, :]) .> tol for b in bases]
-    from, to = falses(size(Y, 1)), falses(size(Y, 1))
+function holds_exact_share(Y::MatNum, v::VecNum, bases::AbstractVector, lam::VecNum,
+                           d::Number, up::Number, tol::Number)
+    n, p = size(Y)
+    # The gap of the two bounds has the rounding of a sum of `n` weights at least.
+    gap = p * max(up / d - one(d), n * eps(typeof(d)))
+    held = view(bases, findall(>(gap), lam))
+    needs = [abs.(Y / Y[b, :]) .> tol for b in held]
+    from, to = falses(n), falses(n)
     from[1] = to[1] = true
-    held = 0
+    reached = 0
     # Each pass adds the rows one need away, until a pass adds none.
-    while held < count(from) + count(to)
-        held = count(from) + count(to)
-        for (A, b) in zip(needs, bases)
+    while reached < count(from) + count(to)
+        reached = count(from) + count(to)
+        for (A, b) in zip(needs, held)
             from[b] .|= vec(any(view(A, from, :); dims = 1))
             to .|= vec(any(view(A, :, to[b]); dims = 2))
         end
     end
-    return !(all(from) && all(to))
+    return any((from, .!to)) do set
+        rows = findall(set)
+        k = length(leading_basis(Y, rows, p, tol))
+        return 0 < k < p && sum(view(v, rows)) >= k * d * (1 - tol)
+    end
 end
 
 public subspace_intensity_bound

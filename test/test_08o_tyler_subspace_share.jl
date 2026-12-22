@@ -62,6 +62,39 @@ end
         @test equal > 10
         @test 50 < refused < 1500
     end
+    @testset "A subspace with exactly its share on a longer window" begin
+        # Each block of `p` rows has one weight, and `k` of its rows lie in a subspace of the
+        # dimension `k`. The subspace thus holds exactly `k / p` of the weight.
+        rng = StableRNG(17)
+        for (p, m) in ((6, 12), (10, 12), (20, 6)), k in (1, p ÷ 2, p - 1),
+            equal in (true, false)
+
+            n = m * p
+            v = repeat(equal ? ones(m) : float.(rand(rng, 1:4, m)); inner = p)
+            inside = repeat(1:p; outer = m) .<= k
+            Y = randn(rng, n, p)
+            Y[inside, :] = randn(rng, k * m, k) * randn(rng, k, p)
+            ord = randperm(rng, n)
+            Y, v, inside = Y[ord, :], v[ord], inside[ord]
+            lo = POR.subspace_intensity_bound(SubspaceShareTest(), Y, v, true, 0.0)
+            @test lo ≈ 0 atol = 1e-7
+            @test lo >= 0
+            # One row out of the subspace leaves it below its share, and the shape exists.
+            Y[findfirst(inside), :] = randn(rng, p)
+            @test POR.subspace_intensity_bound(SubspaceShareTest(), Y, v, true, 0.0) < 0
+        end
+    end
+    @testset "The bound is the exact one when the span refuses the intensity too" begin
+        # The span has three of four dimensions, a bound of 1/4. The plane of the rows 2, 3 and
+        # 4 holds 8 of 10, a bound of 1 - 10 / (4 * 4).
+        W = [0.0 0 -1 0; 0 -1 0 0; 0 1 0 -2; 0 0 0 1]
+        v = [2.0, 3, 2, 3]
+        @test POR.tyler_intensity_bound(W, v) ≈ 1 / 4
+        for rho in (0.0, 0.2, 0.3)
+            @test POR.subspace_intensity_bound(SubspaceShareTest(), W, v, true, rho) ≈ 3 / 8
+        end
+        @test POR.subspace_intensity_bound(SubspaceShareTest(), W, v, true, 0.4) < 0.4
+    end
     @testset "Equal rows with more observations than assets" begin
         X = randn(StableRNG(3), 30, 20) ./ 100
         X[[5, 12, 20], :] .= 0
