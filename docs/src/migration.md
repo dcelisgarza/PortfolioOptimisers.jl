@@ -2774,7 +2774,7 @@ The case occurs for a constant asset in `InverseVolatility`, and for an asset th
 
 **The tail Gini line of `plot_histogram` reads `alpha`.** Before, the line was the tail Gini at 0.05, whatever `alpha` the call gave, and its label named the `alpha` of the call. The line moves at each other `alpha`.
 
-**`plot_histogram` raises a `DomainError` at an `alpha` of 1e-4 or less.** The tail Gini integrates the conditional value at risk from an inner level of 1e-4 to `alpha`, so it has no value there. `OrderedWeightsArrayTailGini` refuses the same pair. Give an `alpha` above 1e-4.
+**`plot_histogram` raises a `DomainError` at an `alpha` of 1e-4 or less with the default `alpha_i`.** The tail Gini integrates the conditional value at risk from the inner level `alpha_i` to `alpha`, and it needs `0 < alpha_i < alpha`. `OrderedWeightsArrayTailGini` refuses the same pair. The figure now takes `alpha_i` and `a_sim`, so give a lower inner level, for example `plot_histogram(w, X; alpha = 1e-4, alpha_i = 1e-6)`.
 
 **More of `plot_histogram` reads `rw`.** The bins, the mean, the standard deviation and the fitted Normal law read the observation weights now. Before, only the mean absolute deviation and the four values at risk did.
 

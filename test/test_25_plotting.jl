@@ -297,9 +297,24 @@ end
         @test tail_gini(plot_histogram(ret; alpha = 0.1)) >
               tail_gini(plot_histogram(ret; alpha = 0.05))
         # The tail Gini has no value at a level that is not above its inner level, as its
-        # constructor states.
+        # constructor states. The caller gives a lower inner level.
         @test_throws DomainError plot_histogram(ret; alpha = 1e-4)
         @test_throws DomainError OrderedWeightsArrayTailGini(; alpha = 1e-4)
+        @test tail_gini(plot_histogram(ret; alpha = 1e-4, alpha_i = 1e-6)) ≈
+              -OrderedWeightsArray(; w = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
+        # Each method passes the two keywords of the line, and the line reads both.
+        tg = -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)
+        @test !(tg ≈ -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25))(ret))
+        kw = (; alpha = 0.25, alpha_i = 0.1, a_sim = 7)
+        @test tail_gini(plot_histogram(ret; kw...)) ≈ tg
+        @test tail_gini(plot_histogram(w, X; kw...)) ≈ tg
+        @test tail_gini(plot_histogram(w_rd, rd; kw...)) ≈
+              tail_gini(plot_histogram(calc_net_returns(w_rd, rd.X, nothing); kw...))
+        for bad in
+            ((; alpha_i = 0.0), (; alpha_i = 0.05), (; alpha_i = 0.1), (; alpha_i = NaN),
+             (; a_sim = 1))
+            @test_throws DomainError plot_histogram(ret; bad...)
+        end
     end
 
     @testset "#2877: a weight goes with its return, and every line reads the weights" begin
