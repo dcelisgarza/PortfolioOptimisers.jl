@@ -741,7 +741,7 @@ Where:
   - `w`: Portfolio weights.
   - `X`: Asset returns matrix (observations × assets).
   - `fees`: Transaction fees, or `nothing`.
-  - `alpha`: Significance level of the tail lines.
+  - `alpha`: Significance level of the tail lines, the tail Gini line among them.
   - `kappa`: Deformation parameter of the relativistic line.
   - `rw`: Observation weights of the figure, or `nothing`. The Gini mean difference, the tail Gini and the worst return read no weights.
   - `points`: Number of points of the density grid, or `0` for the default.
@@ -754,6 +754,7 @@ Where:
 # Validation
 
   - `0 < alpha < 1`, else a `DomainError` is raised.
+  - The rule of [`OrderedWeightsArrayTailGini`](@ref) for `alpha`, which must be above its default `alpha_i`. The tail Gini line reads both levels.
   - `0 < kappa < 1`, else a `DomainError` is raised.
   - `points >= 0`, else a `DomainError` is raised.
 
@@ -766,6 +767,7 @@ Where:
   - [`calc_net_returns`](@ref)
   - [`observed_sample`](@ref)
   - [`ConditionalValueatRisk`](@ref)
+  - [`OrderedWeightsArrayTailGini`](@ref)
   - [`plot_drawdowns`](@ref)
 """
 function plot_histogram end

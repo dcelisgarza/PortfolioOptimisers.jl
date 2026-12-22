@@ -174,6 +174,8 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
     if !(points >= 0)
         throw(DomainError(points, "points must be >= 0"))
     end
+    # The constructor holds the rule of `alpha` against the inner level of the tail Gini.
+    tg = OrderedWeightsArrayTailGini(; alpha = alpha)
     # A return that is not finite, such as the return of a fold that failed to solve, is
     # absent for the figure: the bins, the moments and every line read the finite returns.
     # The weight of an absent return goes with it (ADR 0229). A series with no finite return of
@@ -194,7 +196,7 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
 
     losses = [ValueatRisk(; w = rw, alpha = alpha)(ret),
               ConditionalValueatRisk(; w = rw, alpha = alpha)(ret),
-              OrderedWeightsArray(; w = owa_tg(T))(ret),
+              OrderedWeightsArray(; w = tg)(ret),
               EntropicValueatRisk(; w = rw, alpha = alpha)(ret),
               RelativisticValueatRisk(; w = rw, alpha = alpha, kappa = kappa)(ret)]
     tail_rets = PortfolioOptimisers.zero_safe_neg.(losses)

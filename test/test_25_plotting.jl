@@ -257,6 +257,24 @@
         @test isempty(plot_histogram([NaN, Inf, -Inf]).series_list)
     end
 
+    @testset "plot_histogram draws the tail Gini at the level of the caller" begin
+        # The line read the default level of `owa_tg`, 0.05, and its label the `alpha` of the
+        # caller.
+        ret = X * w
+        tail_gini(p) = only(s[:x][1]
+                            for s in p.series_list if occursin("Tail Gini", s[:label]))
+        for alpha in (0.05, 0.1, 0.25)
+            @test tail_gini(plot_histogram(ret; alpha = alpha)) ≈
+                  -OrderedWeightsArray(; w = owa_tg(T; alpha = alpha))(ret)
+        end
+        @test tail_gini(plot_histogram(ret; alpha = 0.1)) >
+              tail_gini(plot_histogram(ret; alpha = 0.05))
+        # The tail Gini has no value at a level that is not above its inner level, as its
+        # constructor states.
+        @test_throws DomainError plot_histogram(ret; alpha = 1e-4)
+        @test_throws DomainError OrderedWeightsArrayTailGini(; alpha = 1e-4)
+    end
+
     @testset "#2877: a weight goes with its return, and every line reads the weights" begin
         ret = X * w
         ret_nan = copy(ret)
