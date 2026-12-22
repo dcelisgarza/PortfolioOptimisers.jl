@@ -1135,7 +1135,7 @@ function solve_noc!(noc::NearOptimalCentering, model::JuMP.Model, rk_opt::Number
     JuMP.@expression(model, noc_rk, rk_opt)
     JuMP.@expression(model, noc_rt, rt_opt)
     set_near_optimal_objective_function!(noc.alg, model, noc, attrs, s_rk, s_rt)
-    return optimise_JuMP_model!(model, noc, eltype(opt.pe.X))
+    return optimise_JuMP_model!(model, noc)
 end
 function solve_noc!(noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
                                               <:Any, <:Any, <:Any, <:Any,
@@ -1145,7 +1145,7 @@ function solve_noc!(noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any,
                     attrs::ResolvedJuMPOptimiser, args...)
     p_rk, p_rt, rk_units, rt_units = set_noc_anchor_parameters!(model, noc, attrs, rk_opts,
                                                                 rt_opts, s_rk, s_rt)
-    return frontier_sweep!(model, noc, eltype(opt.pe.X), length(rk_opts),
+    return frontier_sweep!(model, noc, length(rk_opts),
                            i -> set_noc_anchor!(p_rk, p_rt, rk_units, rt_units, i))
 end
 """
@@ -1333,8 +1333,7 @@ function solve_noc!(noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any,
     ret_axis = set_ret_frontier_parameters!(model, ret_frontier)
     p_rk, p_rt, rk_units, rt_units = set_noc_anchor_parameters!(model, noc, attrs, rk_opts,
                                                                 rt_opts, s_rk, s_rt)
-    return frontier_sweep!(model, noc, eltype(opt.pe.X),
-                           frontier_sweep_axes(ret_axis, nothing),
+    return frontier_sweep!(model, noc, frontier_sweep_axes(ret_axis, nothing),
                            i -> set_noc_anchor!(p_rk, p_rt, rk_units, rt_units, i))
 end
 function rebuild_risk_frontier(noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any,

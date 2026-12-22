@@ -157,7 +157,7 @@ end
 function investable_view(optimiser::JuMPOptimisationEstimator, rd::Option{<:ReturnsResult},
                          pr::AbstractPriorResult, imsk::BitVector)
     assert_universe_axis_order(optimiser, rd)
-    X = isnothing(rd) || isnothing(rd.X) ? pr.X : rd.X
+    X = something(returns_matrix(rd), pr.X)
     idx = InvestableIndex(imsk)
     # The head takes the view that `investable_reduction` took of the optimiser for the
     # bundle, so it declares the Non-Investable Axis on the sets that it holds. It reports
