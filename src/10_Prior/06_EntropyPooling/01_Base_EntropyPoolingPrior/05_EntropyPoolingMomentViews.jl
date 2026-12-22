@@ -1010,6 +1010,51 @@ function ep_rho_views!(rho_views::LinearConstraintEstimator, epc::AbstractDict,
     return to_fix
 end
 """
+    ep_standardised_assets(lcs::LinearConstraint, sigma::VecNum, sets::UniverseSets,
+                           name::AbstractString)
+
+Find the assets that a block of skewness or kurtosis views names, and refuse one with no variance.
+
+The two statistics divide a central moment by a power of the variance, so a constant asset has neither. Its standardised series holds `NaN`, and the product of `NaN` with a coefficient of zero is `NaN`. A caller builds the series of these assets alone, so a constant asset that no view names does not reach a row.
+
+# Algorithm
+
+ 1. Read into `idx` each asset with a nonzero coefficient in a row of `lcs`, of the `:ineq` block or of the `:eq` block.
+ 2. Refuse each asset of `idx` whose entry of `sigma` is not positive.
+
+# Arguments
+
+  - `lcs`: Linear constraint blocks of the views.
+  - `sigma`: Prior variance of the scenarios of each asset.
+  - `sets`: Universe sets that map the asset names to indices.
+  - `name`: Name of the statistic, for the error message.
+
+# Validation
+
+  - `sigma[i] > 0` for each asset `i` of `idx`. Raises a `DomainError` that names the assets.
+
+# Returns
+
+  - `idx::Vector{Int}`: Indices of the named assets, in the order of the universe.
+
+# Related
+
+  - [`ep_sk_views!`](@ref)
+  - [`ep_kt_views!`](@ref)
+  - [`scenario_residual_variances`](@ref)
+"""
+function ep_standardised_assets(lcs::LinearConstraint, sigma::VecNum, sets::UniverseSets,
+                                name::AbstractString)
+    idx = findall(eachindex(sigma)) do i
+        return any(p -> !isnothing(p) && any(!iszero, view(p.A, :, i)), (lcs.ineq, lcs.eq))
+    end
+    flat = filter(i -> !(sigma[i] > zero(sigma[i])), idx)
+    @argcheck(isempty(flat),
+              DomainError(sigma[flat],
+                          "A $(name) view names $(join(sets.dict[sets.xkey][flat], ", ")), whose scenarios have no prior variance. The $(name) divides by a power of the variance, so it is not defined for a constant asset. Remove the asset from the view."))
+    return idx
+end
+"""
     get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:skew}, ::Nothing = nothing,
                  w::Option{<:ObsWeights} = nothing)
 
@@ -1093,10 +1138,10 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
  2. Replace every group name by the assets it spans.
  3. Replace every `prior(...)` reference by the prior skewness under `w`, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the linear constraint blocks `lcs`, one for `:ineq` and one for `:eq`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the call returns a `to_fix` that names no asset.
- 5. Read the prior variances of the scenarios into `sigma`. They are the diagonal of `pr.sigma`, less [`scenario_residual_variances`](@ref).
- 6. Build `tmp`, the contribution of every observation to the standardised third moment, transposed so that a row of `lcs` multiplies it from the left.
- 7. For each block that `lcs` holds, refuse a row of `A * tmp` against `B` that no reweighting of the scenarios at a positive weight of `w` meets, with [`ep_assert_attainable_rows`](@ref).
- 8. Add `A * tmp` against `B` under its key with [`add_ep_constraint!`](@ref). Mark the assets of its rows in `to_fix` with [`ep_mark_fixed!`](@ref).
+ 5. Read the prior variances of the scenarios into `sigma`. They are the diagonal of `pr.sigma`, less [`scenario_residual_variances`](@ref). Find the assets `idx` that a view names with [`ep_standardised_assets`](@ref).
+ 6. Build `tmp`, the contribution of every observation to the standardised third moment of the assets `idx`, transposed so that a row of `lcs` multiplies it from the left.
+ 7. For each block that `lcs` holds, make `lhs`, the product of the columns `idx` of `A` and `tmp`. Refuse a row of `lhs` against `B` that no reweighting of the scenarios at a positive weight of `w` meets, with [`ep_assert_attainable_rows`](@ref).
+ 8. Add `lhs` against `B` under its key with [`add_ep_constraint!`](@ref). Mark the assets of its rows in `to_fix` with [`ep_mark_fixed!`](@ref).
 
 # Arguments
 
@@ -1111,6 +1156,7 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
 # Validation
 
   - $(val_dict[:ep_attainable_row])
+  - The scenarios of each asset that a view names have a positive prior variance, because the skewness of a constant is not defined. [`ep_standardised_assets`](@ref) checks it. An asset that no view names can be constant.
 
 # Returns
 
@@ -1119,6 +1165,7 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
 # Related
 
   - [`add_ep_constraint!`](@ref)
+  - [`ep_standardised_assets`](@ref)
   - [`replace_prior_views`](@ref)
   - [`get_pr_value`](@ref): reads the prior skewness that a `prior(...)` reference resolves to.
   - [`fix_mu!`](@ref), [`fix_sigma!`](@ref): read the `to_fix` that this method returns.
@@ -1146,7 +1193,10 @@ function ep_sk_views!(skew_views::LinearConstraintEstimator, epc::AbstractDict,
         return falses(size(X, 2))
     end
     sigma = LinearAlgebra.diag(pr.sigma) - scenario_residual_variances(pr)
-    tmp = transpose((X .^ 3 .- transpose(pr.mu) .^ 3 .- 3 * transpose(pr.mu .* sigma)) ./
+    # Only the columns that a view names are built, because `0 * NaN` is `NaN` (#2988).
+    idx = ep_standardised_assets(lcs, sigma, sets, "skewness")
+    Xi, mu, sigma = view(X, :, idx), pr.mu[idx], sigma[idx]
+    tmp = transpose((Xi .^ 3 .- transpose(mu) .^ 3 .- 3 * transpose(mu .* sigma)) ./
                     transpose(sigma .* sqrt.(sigma)))
     to_fix = falses(size(X, 2))
     for p in (:ineq, :eq)
@@ -1155,7 +1205,7 @@ function ep_sk_views!(skew_views::LinearConstraintEstimator, epc::AbstractDict,
         end
         (; A, B) = getproperty(lcs, p)
         # See the note at the same step in `ep_mu_views!` (#1920).
-        lhs = A * tmp
+        lhs = A[:, idx] * tmp
         ep_assert_attainable_rows(lhs, B, p, get_observation_weights(w, X),
                                   k -> ep_view_row_label(A, B, k, p, sets), "skewness")
         add_ep_constraint!(epc, lhs, B, p)
@@ -1245,10 +1295,10 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
  2. Replace every group name by the assets it spans.
  3. Replace every `prior(...)` reference by the prior kurtosis under `w`, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the linear constraint blocks `lcs`, one for `:ineq` and one for `:eq`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the call returns a `to_fix` that names no asset.
- 5. Build `X_sq` and `mu_sq`, the squares of the returns and of the prior means.
- 6. Build `tmp`, the contribution of every observation to the fourth moment, standardised by the prior variance of the scenarios. That variance is the diagonal of `pr.sigma` less [`scenario_residual_variances`](@ref). Transpose `tmp` so that a row of `lcs` multiplies it from the left.
- 7. For each block that `lcs` holds, refuse a row of `A * tmp` against `B` that no reweighting of the scenarios at a positive weight of `w` meets, with [`ep_assert_attainable_rows`](@ref).
- 8. Add `A * tmp` against `B` under its key with [`add_ep_constraint!`](@ref). Mark the assets of its rows in `to_fix` with [`ep_mark_fixed!`](@ref).
+ 5. Read the prior variances of the scenarios into `sigma`. They are the diagonal of `pr.sigma`, less [`scenario_residual_variances`](@ref). Find the assets `idx` that a view names with [`ep_standardised_assets`](@ref).
+ 6. Build `tmp`, the contribution of every observation to the fourth moment of the assets `idx`, standardised by `sigma`. Transpose `tmp` so that a row of `lcs` multiplies it from the left.
+ 7. For each block that `lcs` holds, make `lhs`, the product of the columns `idx` of `A` and `tmp`. Refuse a row of `lhs` against `B` that no reweighting of the scenarios at a positive weight of `w` meets, with [`ep_assert_attainable_rows`](@ref).
+ 8. Add `lhs` against `B` under its key with [`add_ep_constraint!`](@ref). Mark the assets of its rows in `to_fix` with [`ep_mark_fixed!`](@ref).
 
 # Arguments
 
@@ -1263,6 +1313,7 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
 # Validation
 
   - $(val_dict[:ep_attainable_row])
+  - The scenarios of each asset that a view names have a positive prior variance, because the kurtosis of a constant is not defined. [`ep_standardised_assets`](@ref) checks it. An asset that no view names can be constant.
 
 # Returns
 
@@ -1271,6 +1322,7 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
 # Related
 
   - [`add_ep_constraint!`](@ref)
+  - [`ep_standardised_assets`](@ref)
   - [`replace_prior_views`](@ref)
   - [`get_pr_value`](@ref): reads the prior kurtosis that a `prior(...)` reference resolves to.
   - [`fix_mu!`](@ref), [`fix_sigma!`](@ref): read the `to_fix` that this method returns.
@@ -1297,12 +1349,15 @@ function ep_kt_views!(kurtosis_views::LinearConstraintEstimator, epc::AbstractDi
     if isnothing(lcs)
         return falses(size(X, 2))
     end
-    X_sq = X .^ 2
-    mu_sq = pr.mu .^ 2
-    tmp = transpose((X_sq .* X_sq .- 4 * transpose(pr.mu) .* X_sq .* X .+
+    sigma = LinearAlgebra.diag(pr.sigma) - scenario_residual_variances(pr)
+    # Only the columns that a view names are built, because `0 * NaN` is `NaN` (#2988).
+    idx = ep_standardised_assets(lcs, sigma, sets, "kurtosis")
+    Xi, mu, sigma = view(X, :, idx), pr.mu[idx], sigma[idx]
+    X_sq = Xi .^ 2
+    mu_sq = mu .^ 2
+    tmp = transpose((X_sq .* X_sq .- 4 * transpose(mu) .* X_sq .* Xi .+
                      6 * transpose(mu_sq) .* X_sq .- 3 * transpose(mu_sq .* mu_sq)) ./
-                    transpose(LinearAlgebra.diag(pr.sigma) -
-                              scenario_residual_variances(pr)) .^ 2)
+                    transpose(sigma) .^ 2)
     to_fix = falses(size(X, 2))
     for p in (:ineq, :eq)
         if isnothing(getproperty(lcs, p))
@@ -1310,7 +1365,7 @@ function ep_kt_views!(kurtosis_views::LinearConstraintEstimator, epc::AbstractDi
         end
         (; A, B) = getproperty(lcs, p)
         # See the note at the same step in `ep_mu_views!` (#1920).
-        lhs = A * tmp
+        lhs = A[:, idx] * tmp
         ep_assert_attainable_rows(lhs, B, p, get_observation_weights(w, X),
                                   k -> ep_view_row_label(A, B, k, p, sets), "kurtosis")
         add_ep_constraint!(epc, lhs, B, p)

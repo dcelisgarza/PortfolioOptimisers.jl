@@ -2236,6 +2236,52 @@ end
     end
 end
 
+@testset "A constant asset does not reach a moment view that does not name it (#2988)" begin
+    #=
+    `Z` has a zero return in every scenario, and `C` has a constant one. The skewness and the
+    kurtosis of the two are not defined. Their standardised columns held `NaN`, and the product
+    of `NaN` with a coefficient of zero made each row of the views `NaN`.
+    =#
+    lce(v) = LinearConstraintEstimator(; val = v)
+    X = 0.01 .* randn(StableRNG(2988), 60, 2)
+    nx, nxz = ["A", "B"], ["Z", "A", "C", "B"]
+    rd = ReturnsResult(; nx = nx, X = X)
+    rdz = ReturnsResult(; nx = nxz, X = [zeros(60) X[:, 1] fill(0.002, 60) X[:, 2]])
+    s = UniverseSets(; dict = Dict("nx" => nx))
+    sz = UniverseSets(; dict = Dict("nx" => nxz))
+    # The fit equals the fit over the universe with no constant asset.
+    for views in ((; sk_views = lce("A == 0.4")),
+                  (; sk_views = lce(["A >= prior(A) + 0.2", "A - B == 0.3"])),
+                  (; kt_views = lce("A == 3.5")),
+                  (; kt_views = lce(["A <= 3.0", "B == prior(B)*1.1"])),
+                  (; rho_views = lce("(A, B) == 0.2")),
+                  (; rho_views = lce("(A, B) >= prior(A, B) + 0.1")),
+                  (; cov_views = lce("(A, B) == 2.0e-5"))),
+        EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
+        alg in (H0_EntropyPooling(), H1_EntropyPooling())
+
+        a = prior(EP(; sets = s, alg = alg, views...), rd)
+        b = prior(EP(; sets = sz, alg = alg, views...), rdz)
+        @test a.kld > 0
+        @test b.w ≈ a.w rtol = 1e-8
+    end
+    # A view that names a constant asset has no statistic to state, and the error names it.
+    for fam in (:sk_views, :kt_views),
+        (val, name) in
+        (("Z == 0.1", "names Z,"), ("C >= 0.1", "names C,"), ("A - C == 0.1", "names C,"),
+         ("Z == prior(Z)", "names Z,"), (["A >= 0.1", "C + Z == 0.1"], "names Z, C,")),
+        EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+
+        err = try
+            prior(EP(; sets = sz, fam => lce(val)), rdz)
+        catch e
+            e
+        end
+        @test isa(err, DomainError)
+        @test occursin(name, sprint(showerror, err))
+    end
+end
+
 @testset "An infeasible mean view over an augmented Black-Litterman prior names its band (#1920)" begin
     # The reproduction of #1920. The scenarios of the augmented prior are its reconstructed
     # returns, whose range is narrower than that of the raw returns.
