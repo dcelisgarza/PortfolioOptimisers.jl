@@ -101,8 +101,8 @@ A column that is zero on every row of nonzero weight has the denominator zero at
 
 # Algorithm
 
- 1. Take `den`, the denominator of each coordinate update.
- 2. Sweep the columns in order, and pass over a column whose `den` is zero. For each other column `k`, compute `rho`, the product of the column of `Q` with the residual without its own term. Apply the coordinate update, which gives `znew`. Update `r`, and record `delta`, the largest change of a coefficient in the sweep.
+ 1. Take `den`, the denominator of each coordinate update, and `cols`, the columns whose `den` is not zero.
+ 2. Sweep `cols` in order. For each column `k`, compute `rho`, the product of the column of `Q` with the residual without its own term. Apply the coordinate update, which gives `znew`. Update `r`, and record `delta`, the largest change of a coefficient in the sweep.
  3. Try the exact solve of [`elastic_net_polish`](@ref) on the sign pattern of `z`. When it gives the optimum, return it.
  4. Repeat steps 2 and 3 until `delta` is below `alg.tol` or `alg.max_iters` sweeps have run, and then return `z`.
 
@@ -134,14 +134,12 @@ function elastic_net_solve(alg::CoordinateDescent, P::MatNum, Q::MatNum, y::VecN
                            z::VecNum, r::VecNum, nrm2::VecNum, a::VecNum, ridge::VecNum,
                            pen::AbstractVector{Bool})
     den = nrm2 .+ ridge
+    # A column of zeros has no coordinate update at `theta = 1`, because its denominator is
+    # zero. Its coefficient changes the penalty alone, so it keeps the zero of the start.
+    cols = findall(!iszero, den)
     for _ in 1:(alg.max_iters)
         delta = zero(eltype(z))
-        for k in eachindex(z)
-            # A column of zeros has no coordinate update at `theta = 1`, because its denominator
-            # is zero. Its coefficient changes the penalty alone, so it keeps the zero of the start.
-            if iszero(den[k])
-                continue
-            end
+        for k in cols
             rho = LinearAlgebra.dot(view(Q, :, k), r) + nrm2[k] * z[k]
             znew = sign(rho) * max(abs(rho) - a[k], zero(a[k])) / den[k]
             if znew != z[k]
@@ -166,7 +164,7 @@ Returns the exact elastic-net optimum on the sign pattern of `z` when that patte
 
 A point that meets the optimality conditions below minimises the objective of [`ElasticNet`](@ref), because the objective is convex. For `theta < 1` the objective is strictly convex in the penalised coefficients, and the point is its only minimiser. At `theta = 1` the objective is the lasso, and it can have more than one minimiser. Then the equations of the active columns are singular when the pattern holds more columns than there are observations. The function returns `nothing` for such a pattern. The intercept column is always active, and its sign is free.
 
-A column that is constant is a multiple of the intercept column, and the equations of the two together are singular too. Rounding can leave a small pivot in place of the zero in each singular pattern, and the solution then has very large coefficients that cancel in the fitted values. The last condition below refuses it.
+A column that is constant is a multiple of the intercept column, and the equations of the two together are singular too. Rounding can leave a small pivot in place of the zero in each singular pattern. The solution then has very large coefficients that cancel in the fitted values. The last condition below refuses it.
 
 # Mathematical definition
 
@@ -214,7 +212,7 @@ Where:
  1. Find `active`, the nonzero coefficients of `z` and the column that `pen` does not penalise, and their indices `A`. When `A` is empty, return `nothing`.
  2. Take `s`, the signs of the coefficients of `A`, zero at the intercept column. Factorise the matrix of the equations of the active columns, which gives `F`. When the matrix is singular, return `nothing`.
  3. Solve the equations with `F`, which gives `zA`. When a penalised coefficient of `zA` does not keep its sign in `s`, return `nothing`.
- 4. Compute `pnl`, the penalty side of the last condition. When the product of `zA` with `qy`, the product of the active columns with the response, is below it, the matrix is singular but for rounding, and the function returns `nothing`.
+ 4. Compute `pnl`, the penalty side of the last condition. Take `qy`, the product of the active columns of `Q` with the response. When the product of `qy` with `zA` is below `pnl`, the matrix is singular but for rounding, and the function returns `nothing`.
  5. Write `zA` into `zp`, zero elsewhere, and compute `corr`, the product of each column of `Q` with the residual.
  6. When an inactive column has `abs(corr[k]) > a[k]`, return `nothing`. Otherwise return `zp`.
 

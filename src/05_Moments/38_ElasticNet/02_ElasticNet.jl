@@ -692,7 +692,7 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
  1. Build the standardised design `P`, the weighted design `Q`, the scale `s` and the weights `v` with [`elastic_net_design`](@ref).
  2. Mark the penalised columns in `pen`: every column but `tgt.ic`. Compute `nrm2`, the weighted squared norm of each column.
  3. Start from the coefficients `z` at zero and the residual `r` equal to `y`. With an intercept column, fit that column alone first, and take its residual as `r`.
- 4. Compute `lim`, the largest duality gap that raises no warning. It is `tgt.gap_tol` times the weighted sum of squares of `r`, plus the rounding unit of the element type times the weighted sum of squares of `y`.
+ 4. Compute `lim`, the largest duality gap that raises no warning. It is `tgt.gap_tol` times the weighted sum of squares of `r`, plus a rounding term. That term is the rounding unit of the element type times `yy`, the weighted sum of squares of `y`.
  5. Compute `g`, the product of each penalised column of `Q` with `r`, and the strength `lam` with [`penalty_strength`](@ref). Compute the ridge term `ridge` of each column, zero at the intercept column.
  6. When every entry of `g` is zero, the start point is the optimum. Otherwise compute the threshold `a` of each column, zero at the intercept column, and solve the problem from the start point with [`elastic_net_solve`](@ref).
  7. Compute the residual `res` of the fit, its counts with [`elastic_net_counts`](@ref), and its duality gap `gap` with [`elastic_net_gap!`](@ref).
