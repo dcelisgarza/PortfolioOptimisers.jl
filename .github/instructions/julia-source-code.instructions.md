@@ -336,6 +336,20 @@ takes its tolerance from the element type, never from a literal: the default tol
 `isapprox`, or a multiple of `eps(T)`. A literal tolerance has a type of its own. It widens a
 narrower comparison, and it makes an exact one inexact.
 
+**A problem that lower precision causes is documented, not repaired.** Examples are a rounding and
+an overflow. The caller who computes in a narrow type takes that risk, and the code does not get
+more complex for it. The element type states the rounding of the data. Read `eps(T)`, and do not
+estimate a larger rounding from the values, for example for `Float32` values in a `Float64` array.
+Before you build a repair, measure the case in the wider type: `Float64` for `Float32`, `BigFloat`
+for `Float64`. Compute the data in the wider type from the start, because a conversion of a rounded
+array keeps its rounding.
+
+- When the wider type cures it, add no detection, no scale and no branch. The docstring states the
+  problem and the solution, which is to compute in the wider type from the start. A correction that
+  adds no complexity is permitted, and so is the promotion at one site that the best-effort rule of
+  #1827 below describes.
+- When the defect stays in the wider type, it is a defect of the code. Fix it.
+
 **Admit a concrete type only when the code needs that type**, and then only when no method
 converts internally. An index is the usual case.
 

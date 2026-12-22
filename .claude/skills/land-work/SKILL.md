@@ -166,6 +166,9 @@ A test that compares floating-point results takes a tolerance, not exact bits
 tolerance*). Fix a CI red of the last bits only on the branch, and see ADR 0254,
 § *Amendment (2026-12-17, a red of the last bits)*, for the merge.
 
+Check code that repairs a problem of low precision against
+`julia-source-code.instructions.md`, § *Numeric types come from the data*.
+
 A new push keeps the verdict when the diff did not change. When it changed, review what changed, and
 record the verdict again.
 
