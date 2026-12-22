@@ -55,9 +55,10 @@
 #     `test/run_files.jl` records the stamp of a test file only when the file is green, so a red
 #     census does not let the push through. `waive test/<file> <reason>` records a known red.
 #   - A push whose change under src/ or ext/ has the class `code` needs a stamp of
-#     `test/test_91_positional_parameter_census.jl` too. Such a change can move a field or a type
-#     parameter of a struct, or add a method that reads one by position (#2695). The census runs
-#     in seconds after the package load, so it joins the targeted run of the change.
+#     `test/test_91_positional_parameter_census.jl` and of `test/test_93_boxed_capture_census.jl`
+#     too. Such a change can move a field or a type parameter of a struct, or add a method that
+#     reads one by position (#2695), or add a closure that boxes a capture (#2895). Each census
+#     runs in seconds after the package load, so both join the targeted run of the change.
 #   - `coverage` is required of a `code` change alone. `test/run_files.jl --coverage=<dir>` records
 #     it when the targeted files ran green and no line that the branch adds is a line that CI
 #     reads as a miss (#1912, ADR 0082). A line that no test can reach carries a Coverage
@@ -231,7 +232,7 @@ readers() {
         echo "test/test_90_docstring_census.jl"
         ;;
     code_health/positional_parameters_baseline.toml)
-        echo "test/test_91_positional_parameter_census.jl"
+        echo "test/test_91_positional_parameter_census.jl test/test_93_boxed_capture_census.jl"
         ;;
     code_health/complexity_baseline.toml)
         echo "complexity test/test_51_code_health_root.jl"
@@ -294,6 +295,7 @@ censuses() {
     local t74=test/test_74_source_citation_census.jl
     local t90=test/test_90_docstring_census.jl
     local t91=test/test_91_positional_parameter_census.jl
+    local t93=test/test_93_boxed_capture_census.jl
     # The docstrings, the strings and the names of the library: `test_71`, `test_74` and
     # `test_90` read them, and `test_64` reads every published text for a link to another
     # repository.
@@ -332,23 +334,28 @@ censuses() {
         printf '%s\n' "$t90"
         ;;
     esac
-    # The census of positional parameters reads its own script and baseline. A change of the
-    # code under src/ or ext/ reaches it too, and `class_censuses` names it for that class.
+    # The census of positional parameters reads its own script and baseline, and the census of
+    # boxed captures includes the same script, which reads the method table. A change of the code
+    # under src/ or ext/ reaches both, and `class_censuses` names them for that class.
     case "$1" in
     code_health/positional_parameters.jl | code_health/positional_parameters_baseline.toml)
-        printf '%s\n' "$t91"
+        printf '%s\n' "$t91" "$t93"
         ;;
     esac
 }
 
 # The censuses that a change of the class "$1", as `code_health/gate_reach.jl` names it, needs. A
 # change of the code can move a field or a type parameter of a struct, or add a method that reads
-# a struct by the position of a parameter, and `test_91` reads both (#2695). It prints nothing
+# a struct by the position of a parameter, and `test_91` reads both (#2695). It can also add a
+# closure that boxes a captured variable, and `test_93` refuses it (#2895). It prints nothing
 # when GATE_STAMP_CENSUS is empty.
 class_censuses() {
     [ -n "$census" ] || return 0
     case "$1" in
-    code) echo test/test_91_positional_parameter_census.jl ;;
+    code)
+        printf '%s\n' test/test_91_positional_parameter_census.jl \
+            test/test_93_boxed_capture_census.jl
+        ;;
     esac
 }
 
