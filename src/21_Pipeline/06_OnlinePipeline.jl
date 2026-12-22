@@ -293,19 +293,16 @@ Names the first [`Online`](@ref) declaration under the steps of a [`Pipeline`](@
 
 Two refusals read this walk. Under `Online(pipe)` no member folds, so a wrapper below the root has no fold to seed and its cap would have no effect, and [`assert_online_entry`](@ref) refuses it with an error that names it. On the fold route the warm-up resolves every wrapper, so the fold refuses a wrapper that it still meets.
 
-The fold skips a step after the row owner that holds a schedule, through `skip`. That step folds nothing, and the loop resolves its schedule on the copy that it fits. The prior of the owner replaces the prior of its entry.
+A step after the row owner folds nothing. When it holds a schedule of the prior or of optimisers, the loop resolves the schedule on the copy that it fits. The prior of the owner replaces the prior of its entry, so the fold does not read the entries. It gives the function `declaration`, which puts a function schedule in the place of the schedule. The walk still reads each other field of the step.
 
 # Related
 
   - [`assert_online_entry(o::Online{<:Pipeline})`](@ref)
   - [`step_online_member`](@ref)
 """
-function pipeline_online_member(p::Pipeline, skip = Returns(false))
+function pipeline_online_member(p::Pipeline, declaration = (i, step) -> step)
     for (i, (name, step)) in enumerate(zip(p.names, p.steps))
-        if skip(i, step)
-            continue
-        end
-        path = step_online_member(step)
+        path = step_online_member(declaration(i, step))
         if !isnothing(path)
             return isempty(path) ? string(name) : string(name, ".", path)
         end
@@ -772,7 +769,14 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any,
     @argcheck(k > 0,
               ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into."))
     assert_window_refit(pipe)
-    member = pipeline_online_member(pipe, (i, step) -> i > k && is_time_dependent(step))
+    opaque = Returns(TimeDependent(identity))
+    member = pipeline_online_member(pipe) do i, step
+        return if i > k && is_time_dependent(step)
+            first(resolve_step_schedules(opaque, step_declaration(step)))
+        else
+            step
+        end
+    end
     @argcheck(isnothing(member),
               ArgumentError("the `$(member)` step holds an `Online` declaration that no warm-up resolved, and `partial_fit!(pipe, data)` would fold the estimator it wraps with no buffer, so its `max_history` would be ignored. Run the pipeline through an Online Scheme (`OnlineIndexWalkForward` or `OnlineDateWalkForward`), whose warm-up resolves the declaration, or hand the step the plain estimator."))
     # A fold can change the type of a step, so each fold replaces one entry through
@@ -810,6 +814,8 @@ end
                         gsrc::Option{<:ExcessSource})
     fold_pipeline_owner(opt::OnlinePortfolioSelection, cache, rd::ReturnsResult,
                         gsrc::Option{<:ExcessSource})
+    fold_pipeline_owner(td::TimeDependent, cache, rd::ReturnsResult,
+                        gsrc::Option{<:ExcessSource})
 
 Folds a block into the row owner of a [`Pipeline`](@ref), and records the own context of the Pipeline where the owner keeps none.
 
@@ -837,6 +843,7 @@ For a prior owner:
 # Validation
 
   - The owner is not an [`OnlinePortfolioSelection`](@ref) head. An `ArgumentError` is thrown otherwise.
+  - The owner is not a [`TimeDependent`](@ref) schedule. An `ArgumentError` is thrown otherwise, because a step taken by hand has no fold to read an entry from.
 
 # Related
 
@@ -862,6 +869,10 @@ end
 function fold_pipeline_owner(opt::OptimisationEstimator, ::Nothing, rd::ReturnsResult,
                              gsrc::Option{<:ExcessSource})
     return fold_optimiser(opt, rd, gsrc), nothing
+end
+function fold_pipeline_owner(td::TimeDependent, ::Nothing, rd::ReturnsResult,
+                             ::Option{<:ExcessSource})
+    return partial_fit!(td, rd)
 end
 function fold_pipeline_owner(::OnlinePortfolioSelection, ::Nothing, ::ReturnsResult,
                              ::Option{<:ExcessSource})

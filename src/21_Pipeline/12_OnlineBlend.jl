@@ -110,8 +110,9 @@ function assert_blend_member_returns(p::Pipeline, k::Integer)::Nothing
 end
 """
     blend_member_view(p::Pipeline, i, X::MatNum)
+    blend_member_view(o::Online, i, X::MatNum)
 
-View a [`Pipeline`](@ref) member of a [`Blend`](@ref) at the asset indices `i`.
+View a [`Pipeline`](@ref) member of a [`Blend`](@ref) at the asset indices `i`. The member of an [`Online`](@ref) declaration is viewed inside its wrapper.
 
 The `Blend` fits a `Pipeline` that starts from returns on the returns of the view, as a nested `Pipeline` step fits on the `returns` slot. The caller states the values of its steps over the assets of the `Blend`. The view views each step that writes no data slot at `i`, through [`pipeline_step_view`](@ref). A `Pipeline` that starts from prices reads the `prices` slot of the `Pipeline` that holds the `Blend`. A universe step cuts no prices, so the steps of that member stay unchanged. The `Blend` puts the weights of each member on the assets of the view by name.
 
@@ -140,6 +141,9 @@ A `Pipeline` that folded rows holds a state over all the assets of the `Blend`. 
 function blend_member_view(p::Pipeline, i, X::MatNum)
     p = pipeline_member_view(p, p.cache, i)
     return :prices in pipe_reads(p) ? p : pipeline_step_view(p, i, X)
+end
+function blend_member_view(o::Online, i, X::MatNum)
+    return rebuild_struct(o, (; est = blend_member_view(o.est, i, X)))
 end
 """
     pipeline_member_view(p::Pipeline, cache::PipelineBufferState, i)

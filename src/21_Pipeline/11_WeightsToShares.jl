@@ -570,7 +570,7 @@ end
 """
     allocation_pipeline(pipe) -> Pipeline
 
-Return the [`Pipeline`](@ref) that an entry reads: the pipeline itself, the pipeline of an `Online(pipe)`, or the pipeline that a `Resume(res)` carries.
+Return the [`Pipeline`](@ref) that an entry reads: the pipeline itself, the pipeline of an `Online(pipe)`, the pipeline that a `Resume(res)` carries, or the configuration of a [`ScheduledOnlineEstimator`](@ref).
 
 Internal machinery, not part of the user-facing API.
 
@@ -581,6 +581,7 @@ Internal machinery, not part of the user-facing API.
 allocation_pipeline(p::Pipeline) = p
 allocation_pipeline(o::Online) = allocation_pipeline(o.est)
 allocation_pipeline(r::Resume) = allocation_pipeline(r.opt)
+allocation_pipeline(est::ScheduledOnlineEstimator) = allocation_pipeline(est.est)
 """
     assert_allocation_entry(pipe, data::Prices_RR) -> Nothing
 

@@ -279,6 +279,16 @@ shifts every mean by one constant, which moves no weight.
         cut = po.port_opt_view(ep(; mu_views = lc("A == 0.001"), sets = sch), [1, 3], X)
         @test [s.dict["nx"] for s in cut.sets.val] == [["A", "C"], ["A", "C"]]
         @test cut.sets.default.dict["nx"] == ["A", "C"]
+        # The view goes through an `Online`, bare or in an entry of a schedule, and keeps the
+        # cap. Without it the prior fits two assets with the universe of four.
+        pe = ep(; mu_views = lc("A == 0.001"))
+        o = po.port_opt_view(po.Online(pe; max_history = 90), [1, 3], X)
+        @test isa(o, po.Online) && o.max_history == 90
+        @test o.est.sets.dict["nx"] == ["A", "C"]
+        b = cross_val_predict(host(pe), rd, batch_cv; cols = [1, 3])
+        for w in (po.Online(pe), TimeDependent([po.Online(pe), po.Online(pe)]))
+            @test close(cross_val_predict(host(w), rd, online_cv; cols = [1, 3]), b)
+        end
     end
 
     @testset "A prior with no schedule pays nothing" begin

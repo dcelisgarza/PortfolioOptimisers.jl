@@ -187,6 +187,11 @@
         @test PO.is_time_dependent(Online(btd))
         @test !PO.needs_previous_weights(Online(btd))
         @test_throws DimensionMismatch PO.assert_time_dependent_fold_count(Online(btd), 2)
+        # The view of a member goes through its `Online`, a `Pipeline` included.
+        v = PO.port_opt_view(bc, 1:3, X)
+        @test isa(v.members[1], Online) && v.members[1].max_history == 100
+        @test isa(v.members[1].est, Pipeline)
+        @test v.members[2].pe.max_history == 150
     end
 
     @testset "cross_val_predict takes `Online(opt)` as a Pipeline takes it (#2700)" begin

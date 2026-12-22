@@ -243,6 +243,10 @@ the new entry alone has there, so the two identities of this ADR hold with a sch
 Fact 4 above stands: no state passes from one entry to another. What it does not give is a reason to
 refuse, because the rows of the fold are at hand and a refit is exact.
 
+**The fallback of an `OnlinePortfolioSelection` head is no such slot.** A schedule there would need
+a refit of the fallback alone, because a refit of the head runs its recursion again under the
+allocation set of another fold. A schedule in the prior of that fallback is refused at the warm-up.
+
 **An entry can be an `Online`.** Each entry resolves its own wrapper at the fold that takes it.
 `TimeDependent(Online(pe))` gives the same declaration at every fold.
 

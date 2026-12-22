@@ -158,7 +158,7 @@ function fold_prior(pe::AbstractPriorResult, ::ReturnsResult,
 end
 function fold_prior(pe::TimeDependent, ::ReturnsResult,
                     ::Option{<:AbstractReturnsSource} = nothing)
-    return throw(ArgumentError("`pe` holds a `TimeDependent` schedule of priors, and a step taken by hand has no fold to read its entry from. The fold loop of an Online Scheme resolves the schedule at each fold and fits a new entry again from the rows of the fold: run `cross_val_predict(opt, rd, OnlineIndexWalkForward(…))`. To step by hand, hold one prior in `pe`."))
+    return throw(ArgumentError("`pe` holds a `TimeDependent` schedule of priors, and a step taken by hand has no fold to read its entry from. The fold loop of an Online Scheme resolves the schedule at each fold and fits a new entry again from the rows of the fold: run `cross_val_predict(opt, rd, OnlineIndexWalkForward(…))`. To step by hand, hold one prior in `pe`. The loop does not resolve a schedule in the prior of the fallback `fb` of an `OnlinePortfolioSelection` head, so hold one prior there too."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

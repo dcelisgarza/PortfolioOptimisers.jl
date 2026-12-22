@@ -842,6 +842,18 @@ what keeps the JuMP families cheap.
         # drop the wrapper and fold the prior with no cap.
         msg = refusal(() -> po.partial_fit!(Pipeline(; steps = (cpe, hrp)), rows(rd, 1:80)))
         @test occursin("`prior` step", msg) && occursin("warm-up", msg)
+        # So is one in a step after the owner, beside a schedule of another field. The
+        # entries of a schedule of the prior there are not read.
+        after(pe; kw...) = Pipeline(;
+                                    steps = (EmpiricalPrior(),
+                                             MeanRisk(;
+                                                      opt = JuMPOptimiser(; pe = pe,
+                                                                          slv = slv, kw...))))
+        wbs = TimeDependent([WeightBounds() for _ in 1:n])
+        msg = refusal(() -> po.partial_fit!(after(cpe; wb = wbs), rows(rd, 1:80)))
+        @test occursin("`opt.opt.pe` step", msg) && occursin("warm-up", msg)
+        kept = po.partial_fit!(after(TimeDependent(fill(cpe, n))), rows(rd, 1:80))
+        @test !isnothing(kept.cache)
         # A cold pipeline holds no timestamps, whatever its owner.
         @test isnothing(po.held_timestamps(Pipeline(;
                                                     steps = (prep..., EmpiricalPrior(),

@@ -272,6 +272,7 @@ The fixture is synthetic, because the identities are structural.
         end
         old = cross_val_predict(pipe, rd0, online_cv)
         @test isa(Resume(old), po.PipelineResume)
+        @test po.allocation_pipeline(Resume(old)) === pipe
         @test isapprox(fit(old.opt).ctx.opt.w, old.pred[end].res.w; atol = 1e-10)
         # A vector schedule has one entry for each fold of one enumeration.
         vec = cross_val_predict(iv(TimeDependent(fill(plain, n0))), rd0, online_cv)
@@ -291,9 +292,15 @@ The fixture is synthetic, because the identities are structural.
         wf = JuMPWeightFinaliser(; pe = TimeDependent(fill(po.Online(plain), n)), slv = slv)
         msg = refusal(() -> cross_val_predict(InverseVolatility(; wf = wf), rd, online_cv))
         @test occursin("wf.pe.val[1]", msg)
+        # The loop does not resolve a schedule in the fallback of an online selection head.
+        ops = OnlinePortfolioSelection(; alg = BuyAndHold(),
+                                       fb = iv(TimeDependent(fill(plain, n))))
+        msg = refusal(() -> cross_val_predict(ops, rd, online_cv))
+        @test occursin("fallback `fb` of an `OnlinePortfolioSelection`", msg)
         # A step by hand has no fold.
         for est in (iv(TimeDependent(fill(plain, n))), mrp(TimeDependent(fill(plain, n))),
-                    TimeDependent(fill(iv(plain), n)))
+                    TimeDependent(fill(iv(plain), n)),
+                    Pipeline(; steps = [TimeDependent(fill(iv(plain), n))]))
             msg = refusal(() -> partial_fit!(est, rows(rd, 1:10)))
             @test occursin("no fold", msg) && occursin("cross_val_predict", msg)
         end

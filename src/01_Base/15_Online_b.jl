@@ -116,9 +116,36 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Views the estimator that an [`Online`](@ref) wraps at the assets `i`, and keeps the wrapper and its `max_history`.
+
+An asset view of an optimiser can come before the warm-up, as on a path of [`MultipleRandomised`](@ref). The warm-up then seeds the buffer from the estimator of the selected assets. A prior that holds a [`UniverseSets`](@ref) is one that the view changes.
+
+# Arguments
+
+  - `o`: The wrapper.
+  - `i`: Index or indices of the assets to keep.
+  - `args...`, `kwargs...`: Passed to the view of the estimator.
+
+# Returns
+
+  - `o::Online`: The wrapper of the viewed estimator.
+
+# Related
+
+  - [`Online`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function port_opt_view(o::Online, i, args...; kwargs...)
+    return rebuild_struct(o, (; est = port_opt_view(o.est, i, args...; kwargs...)))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Refuses an [`Online`](@ref) that reached a fold without being resolved, naming the warm-up that resolves it.
 
-[`update_online_estimator`](@ref) replaces each wrapper that it can reach at warm-up. So a wrapper that reaches a fold is one that the warm-up did not see. A callable [`TimeDependent`](@ref) makes one. The value of a schedule is computed at each fold, after the warm-up, so nothing seeds a wrapper that the callable returns. The constructor of a schedule refuses a wrapper in its vector and `default` forms. It cannot refuse the return value of a callable, because that value does not exist until the fold.
+[`update_online_estimator`](@ref) replaces each wrapper that it can reach at warm-up. So a wrapper that reaches a fold is one that the warm-up did not see. A callable [`TimeDependent`](@ref) in a field that the step does not fold makes one. The value of the schedule is computed at each fold, after the warm-up, so nothing seeds a wrapper that the callable returns there. The entry of the online arm refuses a wrapper in an entry of a vector in such a field. It cannot refuse the return value of a callable, because that value does not exist until the fold.
+
+In the prior of the optimiser that steps, the loop resolves the wrapper of an entry, see [`swap_step_schedules`](@ref).
 
 A callable that returns the estimator that the wrapper would make does not solve the problem. A schedule replaces the value of the field at each fold, and the step passes the buffer through that field. So a schedule that returns a captured estimator returns the buffer as it was when the closure was built, and it discards each step since then.
 
