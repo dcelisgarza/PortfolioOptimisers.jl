@@ -397,7 +397,7 @@ function assert_online_entry(p::Pipeline)
     assert_window_refit(p)
     k = pipeline_row_owner(p)
     @argcheck(k > 0,
-              ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into. Add a prior or an optimiser, or refit every fold with `ff = nothing`."))
+              ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into. Add a prior or an optimiser, or refit every fold with a batch scheme, such as `IndexWalkForward`."))
     assert_online_owner(step_declaration(p.steps[k]), p.names[k])
     cap = step_online_cap(p.steps[k])
     for i in 1:(k - 1)
@@ -456,7 +456,7 @@ function assert_online_owner(::OnlinePortfolioSelection, name::AbstractString)
     return throw(ArgumentError("the `$(name)` step is an `OnlinePortfolioSelection` head and owns the rows of the online step, because no prior step precedes it: the head's call with no data answers its own recursion, so it holds no `ReturnsResult` for `fit(pipe)` to reconstitute the universe steps over, and a rule whose tree reads no rows holds none at all. Nor would a `ReturnsResult` be enough: a universe step's selection is read out as a view of the owner's state, and a view of a recursion is not the recursion over those columns. Put a prior step before the head, whose rows `fit(pipe)` reads, or declare a refit with `Online(pipe)`, which fits every step over the observations folded so far."))
 end
 function assert_online_owner(::TimeDependent, name::AbstractString)
-    return throw(ArgumentError("the `$(name)` step is a `TimeDependent` schedule of optimisers and owns the rows of the online step, because no prior step precedes it: a schedule swaps the estimator that carries the state every fold, so the optimiser a fold is handed never saw the rows folded before it. Put a prior step before it, whose state the loop threads while the schedule swaps a stateless step, or schedule a field that carries no state, or refit every fold with `ff = nothing`."))
+    return throw(ArgumentError("the `$(name)` step is a `TimeDependent` schedule of optimisers and owns the rows of the online step, because no prior step precedes it: a schedule swaps the estimator that carries the state every fold, so the optimiser a fold is handed never saw the rows folded before it. Put a prior step before it, whose state the loop threads while the schedule swaps a stateless step, or schedule a field that carries no state, or refit every fold with a batch scheme, such as `IndexWalkForward`."))
 end
 function assert_online_owner(opt::OptimisationEstimator, ::AbstractString)
     return assert_online_entry(opt)

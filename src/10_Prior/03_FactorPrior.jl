@@ -1179,7 +1179,7 @@ end
 
 Fit a Factor Prior from a [`ReturnsResult`](@ref).
 
-This method passes the fields of `rd` to the returns-matrix method, which runs the fit. It replaces [`prior(pe::AbstractPriorEstimator, rd::Option{<:ReturnsResult})`](@ref) for this estimator, so that the timestamps `rd.ts` reach the fit. The loadings result then records the timestamp of each observation that the prior result carries.
+This method passes the fields of `rd` to the returns-matrix method, which runs the fit. It replaces [`prior(pe::AbstractPriorEstimator, rd::ReturnsResult)`](@ref) for this estimator, so that the timestamps `rd.ts` reach the fit. The loadings result then records the timestamp of each observation that the prior result carries.
 
 # Algorithm
 

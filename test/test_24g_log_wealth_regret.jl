@@ -949,6 +949,8 @@ be-the-leader's own path length, which is the gap the issue measured.
         # `nothing` as the returns data, and the fit refuses it.
         @test po.batch_from_state(est) === (est, nothing)
         @test_throws po.IsNothingError optimise(est)
+        # The refusal names the head, as the other heads that read the returns matrix do.
+        @test_throws r"`BudgetedHindsightPath` reads the returns matrix" optimise(est)
         @test optimise(est, rd3; dims = 2).w ≈ res.w
         # The estimator views its bounds and sets.
         sets = UniverseSets(; dict = Dict("nx" => ["A", "B"]))

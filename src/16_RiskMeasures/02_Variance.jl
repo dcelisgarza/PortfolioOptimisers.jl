@@ -1189,15 +1189,15 @@ function ucs_variance(ucs::NormBallUncertaintySet{<:Any, <:Any, <:Any,
     return checked_quadratic_form(w, sigma) + ucs.kappa * penalty
 end
 """
-    factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any,
-            ucs::Option{<:UcSE_UcS} = nothing, args...;
-            kwargs...)
+    factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any, ucs::UcSE_UcS,
+            args...; kwargs...)
+    factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any; kwargs...)
 
 Create an instance of [`UncertaintySetVariance`](@ref) whose empty slots take the uncertainty set `ucs` and the covariance matrix of the prior result `pr`.
 
-A slot that the measure states keeps its value. So `ucs` fills `r.ucs` only when `r.ucs` is `nothing`, and it does not replace a set that the measure holds.
+A slot that the measure states keeps its value. So `ucs` fills `r.ucs` only when `r.ucs` is `nothing`, and it does not replace a set that the measure holds. The method with no `ucs` takes the same steps with `ucs = nothing`.
 
-An estimator of a set stays an estimator, and the functor of the new measure then gives the nominal variance. The method that takes the returns data in the place of `ucs` fits it.
+An estimator of a set stays an estimator, and the functor of the new measure then gives the nominal variance. The method that takes the returns data in the place of `ucs`, or `nothing` for none, fits it.
 
 # Algorithm
 
@@ -1227,24 +1227,30 @@ An estimator of a set stays an estimator, and the functor of the new measure the
   - [`nothing_scalar_array_selector`](@ref)
   - [`rebuild_struct`](@ref)
 """
-function factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any,
-                 ucs::Option{<:UcSE_UcS} = nothing, args...; kwargs...)
+function factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any, ucs::UcSE_UcS,
+                 args...; kwargs...)
     r = resolve_deferred_quantities(r, pr)
     ucs = resolve_ellipsoid_chol(ucs_selector(r.ucs, ucs), r.mtx_sqrt)
+    sigma = nothing_scalar_array_selector(r.sigma, pr.sigma)
+    return rebuild_struct(r, (; ucs = ucs, sigma = sigma))
+end
+function factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any; kwargs...)
+    r = resolve_deferred_quantities(r, pr)
+    ucs = resolve_ellipsoid_chol(r.ucs, r.mtx_sqrt)
     sigma = nothing_scalar_array_selector(r.sigma, pr.sigma)
     return rebuild_struct(r, (; ucs = ucs, sigma = sigma))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Create an instance of [`UncertaintySetVariance`](@ref) from the prior result `pr`, with an estimator of its set fitted on the returns data `rd`.
+Create an instance of [`UncertaintySetVariance`](@ref) whose set is fitted on the returns data `rd` and the prior result `pr`.
 
-`rd` takes the place of the uncertainty set that the first method reads. [`resolve_ucs_measure`](@ref) passes it, so the functor of the new measure gives the worst case over one fitted set. Every other measure ignores that position, and a composite measure gives it to the measures that it holds. So `rd` reaches an `UncertaintySetVariance` inside a ratio, a tracker or a vector.
+`rd` takes the place of the uncertainty set that the first method reads. [`resolve_ucs_measure`](@ref) passes it, so the functor of the new measure gives the worst case over one fitted set. Every other measure ignores that position, and a composite measure gives it to the measures that it holds. So `rd` reaches an `UncertaintySetVariance` inside a ratio, a tracker or a vector. `nothing` in that position is the returns data of a call that holds none, and the estimator of the set then fits on `pr` alone. A `JuMP` head passes the same value, so one input gives one fit, or one refusal, for every optimiser.
 
 # Algorithm
 
  1. Fill the empty `sigma` from `pr` with [`factory`](@ref).
- 2. Fit an estimator of the set on `rd` and `pr` with [`ucs_risk_measure`](@ref). A fitted set and `nothing` stay as they are.
+ 2. Fit an estimator of the set on `rd` and `pr` with [`ucs_risk_measure`](@ref). A fitted set and `nothing` stay as they are. With `rd = nothing`, an estimator that reads the prior result fits on `pr`, and an estimator with a `pe` of its own refuses the call.
 
 # Related
 
@@ -1254,7 +1260,7 @@ Create an instance of [`UncertaintySetVariance`](@ref) from the prior result `pr
   - [`ucs_risk_measure`](@ref)
 """
 function factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any,
-                 rd::ReturnsResult, args...; kwargs...)
+                 rd::Option{<:ReturnsResult}, args...; kwargs...)
     return ucs_risk_measure(factory(r, pr), rd, pr)
 end
 """
@@ -1262,7 +1268,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Create an instance of [`UncertaintySetVariance`](@ref) from the prior result `pr` and the uncertainty set `ucs`, with no positional argument between them.
 
-It takes the steps of [`factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any, ucs, args...; kwargs...)`](@ref). So `ucs` fills `r.ucs` only when `r.ucs` is `nothing`, and an ellipsoid takes its factor.
+It takes the steps of [`factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any, ucs::UcSE_UcS, args...; kwargs...)`](@ref). So `ucs` fills `r.ucs` only when `r.ucs` is `nothing`, and an ellipsoid takes its factor.
 
 # Related
 
@@ -1405,8 +1411,8 @@ function holds_ucs_estimator(rs::VecBaseRM)
     return any(holds_ucs_estimator, rs)
 end
 """
-    resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv, rd::ReturnsResult)
-    resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv, rd::Nothing)
+    resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv,
+                        rd::Option{<:ReturnsResult})
 
 Resolve a risk measure against a prior result, with each estimator of an uncertainty set that it holds fitted on the returns data.
 
@@ -1414,7 +1420,7 @@ A reader that computes the values of a measure, and builds no model, calls it: [
 
 # Algorithm
 
- 1. When [`holds_ucs_estimator`](@ref) is `true`, return `factory(r, pr, slv, rd)`, which fits the sets on `rd` and `pr`. With no returns data, `rd = nothing`, the method passes an empty [`ReturnsResult`](@ref) in that slot, because `nothing` there names no uncertainty set. A set that reads the prior result then fits on `pr`, inside a composite measure too. A set with a `pe` of its own refuses the call.
+ 1. When [`holds_ucs_estimator`](@ref) is `true`, return `factory(r, pr, slv, rd)`, which fits the sets on `rd` and `pr`. With no returns data, `rd = nothing` goes down the slot as it is, as a `JuMP` head passes it. A set that reads the prior result then fits on `pr`, inside a composite measure too. A set with a `pe` of its own refuses the call. A reference optimiser of a [`VarianceFraction`](@ref) that reads the returns matrix refuses it with the text of [`no_returns_data_refusal`](@ref).
  2. Otherwise return `factory(r, pr, slv)`.
 
 # Arguments
@@ -1436,18 +1442,12 @@ A reader that computes the values of a measure, and builds no model, calls it: [
   - [`factory`](@ref)
 """
 function resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv,
-                             rd::ReturnsResult)
+                             rd::Option{<:ReturnsResult})
     return if holds_ucs_estimator(r)
         factory(r, pr, slv, rd)
     else
         factory(r, pr, slv)
     end
-end
-function resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv, ::Nothing)
-    # `nothing` in the slot after `slv` names no uncertainty set, so the call with no returns
-    # data passes the data that hold nothing. A composite measure gives the slot to the
-    # measures that it holds, so the sets that read the prior fit at every depth.
-    return resolve_ucs_measure(r, pr, slv, ReturnsResult())
 end
 """
     reader_frames(r::UncertaintySetVariance, path::AbstractString, refit::Bool)

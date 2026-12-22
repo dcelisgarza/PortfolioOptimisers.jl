@@ -83,6 +83,8 @@ Each threshold is named after the axis it counts, not the axis it drops. `col_t`
 missing rows of a column and drops the column. `row_t` counts the missing columns of a row and
 drops the row. Both default to `1.0`, so the filter drops nothing unless you ask it to. Both accept
 `0.0`, which drops a column or a row with a single gap. The conversion to returns drops neither.
+A dropped row makes the next return of every asset cover more than one period, as the docstring of
+[`MissingDataFilter`](@ref) states.
 =#
 
 col_missing = vec(mean(ismissing, vals; dims = 1))

@@ -712,13 +712,12 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     f_vol = vec(std(f; dims = 1))
     f_cov = [attribution_cov(view(f, :, k), retc) for k in 1:K]
     f_var_contrib = [attribution_cov(view(fpnl, :, k), retc) for k in 1:K]
-    sers = if se
-        attribution_standard_errors(g, al, fam, sc.s1, T, kinds)
-    else
-        AttributionErrorsResult()
-    end
-    sys = attribution_series_component(sys_pnl, retc, total_vol, sc, sers.sys)
-    idio = attribution_series_component(idio_pnl, retc, total_vol, sc, sers.sys)
+    sers = se ? attribution_standard_errors(g, al, fam, sc.s1, T, kinds) : nothing
+    sys_se, factor_se, family_se = attribution_errors(sers)
+    # The idiosyncratic error is the systematic one: the portfolio return is observed, so the
+    # two estimation errors sum to zero (`attribution_standard_errors`).
+    sys = attribution_series_component(sys_pnl, retc, total_vol, sc, sys_se)
+    idio = attribution_series_component(idio_pnl, retc, total_vol, sc, sys_se)
     unattr = attribution_series_component(unattr_pnl, retc, total_vol, sc, nothing)
     total = AttributionComponent(total_vol * sc.s2, total_vol * sc.s2, one(total_vol),
                                  total_mu * sc.s1, one(total_vol), nothing)
@@ -728,9 +727,9 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
                                 for k in 1:K], f_var_contrib ./ total_vol .* sc.s2,
                                f_var_contrib ./ total_vol^2,
                                vec(mean(f; dims = 1)) .* sc.s1,
-                               vec(mean(fpnl; dims = 1)) .* sc.s1, sers.factor)
+                               vec(mean(fpnl; dims = 1)) .* sc.s1, factor_se)
     sys, idio, fbd = attribution_leverage_nan.(Ref(lv), (sys, idio, fbd))
-    fmbd = attribution_family_axis(fam, fbd, attribution_family_spread(fam, g), sers.family)
+    fmbd = attribution_family_axis(fam, fbd, attribution_family_spread(fam, g), family_se)
     abd, afc = realised_attribution_assets(assets, W, al, sysr, ret, total_vol, sc, wm,
                                            kinds.unstated)
     return FactorAttributionResult(sys, idio, unattr, total, fbd, fmbd,
@@ -906,7 +905,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The standard errors of the mean return contributions of a realised attribution: the systematic error, the error of each factor and the error of each family.
 
-[`attribution_standard_errors`](@ref) returns it, through [`attribution_error_pass`](@ref) and [`attribution_leverage_errors`](@ref). A rule for an unknown entry builds it in its own method of `attribution_leverage_errors`, as the `# Interfaces` section of [`AbstractUnknownEntryRule`](@ref) states. So the type is the contract of the interface, and its constructor checks that the three answers agree on what they state. An attribution that was not asked for its standard errors holds `AttributionErrorsResult()`, the answer with `nothing` in each field. A caller reads the fields by name, as `ses.sys` or `(; sys, factor, family) = ses`.
+[`attribution_standard_errors`](@ref) returns it, through [`attribution_error_pass`](@ref) and [`attribution_leverage_errors`](@ref). A rule for an unknown entry builds it in its own method of `attribution_leverage_errors`, as the `# Interfaces` section of [`AbstractUnknownEntryRule`](@ref) states. So the type is the contract of the interface, and it always holds errors. `sys` and `factor` are stated, and `family` is `nothing` when the attribution has no family axis. An attribution that was not asked for its standard errors holds no value of this type, and [`attribution_errors`](@ref) reads `nothing` in its place. A caller reads the fields by name, as `ses.sys` or `(; sys, factor, family) = ses`.
 
 # Fields
 
@@ -916,16 +915,14 @@ $(DocStringExtensions.FIELDS)
 
     AttributionErrorsResult(sys::Option{<:Number}, factor::Option{<:VecNum},
                             family::Option{<:VecNum})
-    AttributionErrorsResult(; sys::Option{<:Number} = nothing,
-                            factor::Option{<:VecNum} = nothing,
+    AttributionErrorsResult(; sys::Number, factor::VecNum,
                             family::Option{<:VecNum} = nothing)
 
-The positional constructor checks the values. The keyword constructor takes each field by name, with the default `nothing`, and calls it.
+The positional constructor checks the values. The keyword constructor takes each field by name, and calls it. `sys` and `factor` have no default, so the empty value `AttributionErrorsResult()` raises an `UndefKeywordError`.
 
 ## Validation
 
-  - `sys` and `factor` are both `nothing`, or both stated. Otherwise, the constructor raises an `ArgumentError`.
-  - `family` is `nothing` when `factor` is `nothing`. Otherwise, the constructor raises an `ArgumentError`.
+  - `sys` and `factor` are both stated. Otherwise, the constructor raises an `ArgumentError`. A value with no errors is `nothing`, not an `AttributionErrorsResult`.
 
 # Examples
 
@@ -935,11 +932,8 @@ julia> ses = PortfolioOptimisers.AttributionErrorsResult(; sys = 0.5, factor = [
 julia> (ses.sys, ses.factor, ses.family)
 (0.5, [0.1, 0.2], nothing)
 
-julia> isnothing(PortfolioOptimisers.AttributionErrorsResult().sys)
-true
-
-julia> PortfolioOptimisers.AttributionErrorsResult(0.5, nothing, nothing)
-ERROR: ArgumentError: the systematic standard error and the standard error of each factor must both be stated or both be nothing
+julia> PortfolioOptimisers.AttributionErrorsResult()
+ERROR: UndefKeywordError: keyword argument `sys` not assigned
 [...]
 ```
 
@@ -949,14 +943,15 @@ ERROR: ArgumentError: the systematic standard error and the standard error of ea
   - [`attribution_leverage_errors`](@ref)
   - [`AbstractUnknownEntryRule`](@ref)
   - [`FactorAttributionResult`](@ref)
+  - [`attribution_errors`](@ref)
 """
 @concrete struct AttributionErrorsResult <: AbstractResult
     """
-    The standard error of the systematic mean return contribution, or `nothing`.
+    The standard error of the systematic mean return contribution.
     """
     sys
     """
-    The standard error of the mean return contribution of each factor, `NaN` for an observed factor, or `nothing`.
+    The standard error of the mean return contribution of each factor, `NaN` for an observed factor.
     """
     factor
     """
@@ -965,17 +960,45 @@ ERROR: ArgumentError: the systematic standard error and the standard error of ea
     family
     function AttributionErrorsResult(sys::Option{<:Number}, factor::Option{<:VecNum},
                                      family::Option{<:VecNum})
-        @argcheck(isnothing(sys) == isnothing(factor),
-                  ArgumentError("the systematic standard error and the standard error of each factor must both be stated or both be nothing"))
-        @argcheck(!isnothing(factor) || isnothing(family),
-                  ArgumentError("the standard error of each family must be nothing when the standard error of each factor is nothing"))
+        @argcheck(!isnothing(sys) && !isnothing(factor),
+                  ArgumentError("an AttributionErrorsResult holds standard errors, so the systematic standard error and the standard error of each factor must be stated. An attribution with no standard errors holds nothing in place of this result"))
         return new{typeof(sys), typeof(factor), typeof(family)}(sys, factor, family)
     end
 end
-function AttributionErrorsResult(; sys::Option{<:Number} = nothing,
-                                 factor::Option{<:VecNum} = nothing,
+function AttributionErrorsResult(; sys::Number, factor::VecNum,
                                  family::Option{<:VecNum} = nothing)::AttributionErrorsResult
     return AttributionErrorsResult(sys, factor, family)
+end
+"""
+    attribution_errors(ses::AttributionErrorsResult) -> Tuple
+    attribution_errors(ses::Nothing) -> Tuple{Nothing, Nothing, Nothing}
+
+Return the standard errors `(sys, factor, family)` that a realised attribution reads, or three `nothing` values when it computed none.
+
+[`realised_attribution`](@ref) holds `nothing` in place of the errors that it did not compute. It reads the three through this function, so no reader branches on the type.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+# Arguments
+
+  - `ses`: The standard errors, or `nothing`.
+
+# Returns
+
+  - `(sys, factor, family)`: The fields of `ses`, or `(nothing, nothing, nothing)`.
+
+# Related
+
+  - [`AttributionErrorsResult`](@ref)
+  - [`attribution_standard_errors`](@ref)
+"""
+function attribution_errors(ses::AttributionErrorsResult)
+    return ses.sys, ses.factor, ses.family
+end
+function attribution_errors(::Nothing)
+    return nothing, nothing, nothing
 end
 """
     attribution_standard_errors(g::MatNum, al::AlignedAttributionBlock, fam::Option{<:VecStr},

@@ -109,7 +109,7 @@ In order to implement a new rule for an unknown entry which will work seamlessly
 
 ### Returns
 
-  - `ses::AttributionErrorsResult`: The standard errors after the rule. A method that changes an error builds a new [`AttributionErrorsResult`](@ref), whose constructor checks that the three answers agree on what they state.
+  - `ses::AttributionErrorsResult`: The standard errors after the rule. A method that changes an error builds a new [`AttributionErrorsResult`](@ref), which states `sys` and `factor`. Its `family` is `nothing` when the attribution has no family axis.
 
 ## The parts of a union of graphs
 

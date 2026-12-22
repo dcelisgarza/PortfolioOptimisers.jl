@@ -721,6 +721,7 @@ what keeps the JuMP families cheap.
         msg = refusal(() -> cross_val_predict(Pipeline(; steps = (prep..., sched)), pr,
                                               online_cv))
         @test occursin("TimeDependent", msg) && occursin("prior step", msg)
+        @test occursin("a batch scheme, such as `IndexWalkForward`", msg)
         # With a prior step before it, the schedule composes (pinned above); a schedule on
         # the owner optimiser's prior does not.
         msg = refusal(() -> cross_val_predict(Pipeline(;

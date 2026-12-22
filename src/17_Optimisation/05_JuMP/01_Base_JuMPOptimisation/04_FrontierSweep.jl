@@ -390,8 +390,8 @@ function set_frontier_point!(model::JuMP.Model, point::Tuple)
     return nothing
 end
 """
-    frontier_sweep!(model, opt, ::Type{T}, points, point! = Returns(nothing))
-    frontier_sweep!(model, opt, ::Type{T}, n::Integer, point!)
+    frontier_sweep!(model, opt, points, point! = Returns(nothing))
+    frontier_sweep!(model, opt, n::Integer, point!)
 
 Solve the model once for each sweep point and collect the outcomes.
 
@@ -411,7 +411,6 @@ The method with `n::Integer` sweeps `n` points that write no bound. It is the [`
 
   - $(arg_dict[:model])
   - `opt::JuMPOptimisationEstimator`: The optimiser, for [`optimise_JuMP_model!`](@ref).
-  - `::Type{T}`: Element type of the returns matrix.
   - `points`: A [`frontier_sweep_axes`](@ref) iterator, or the point count `n`.
   - `point!`: Hook with one argument, the flat index of the sweep point. It returns `nothing`, or the [`OptimisationFailure`](@ref) of a point with no model. It defaults to a hook that returns `nothing`.
 
@@ -426,8 +425,8 @@ The method with `n::Integer` sweeps `n` points that write no bound. It is the [`
   - [`solve_mean_risk!`](@ref)
   - [`solve_noc!`](@ref)
 """
-function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, ::Type{T},
-                         points, point! = Returns(nothing)) where {T}
+function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, points,
+                         point! = Returns(nothing))
     n = length(points)
     retcodes = sizehint!(OptimisationReturnCode[], n)
     sols = sizehint!(JuMPOptimisationSolution[], n)
@@ -435,7 +434,7 @@ function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, ::Ty
         set_frontier_point!(model, point)
         failure = point!(i)
         retcode, sol = if isnothing(failure)
-            optimise_JuMP_model!(model, opt, T)
+            optimise_JuMP_model!(model, opt)
         else
             failure, process_model(model, failure)
         end
@@ -444,7 +443,7 @@ function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, ::Ty
     end
     return retcodes, sols
 end
-function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, ::Type{T},
-                         n::Integer, point!) where {T}
-    return frontier_sweep!(model, opt, T, Iterators.repeated((), n), point!)
+function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, n::Integer,
+                         point!)
+    return frontier_sweep!(model, opt, Iterators.repeated((), n), point!)
 end

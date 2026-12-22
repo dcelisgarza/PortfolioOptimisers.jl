@@ -346,7 +346,7 @@ end
 
 Refusal of a head that reads the returns matrix of its window, when the call holds no returns data.
 
-A call on a prior result alone holds no returns data. A solve, `optimise(opt)`, passes `rd = nothing` to a fallback, and to the inner optimisers of a meta head such as [`NestedClustered`](@ref). The fit of an uncertainty set passes it to the reference optimiser of a [`VarianceFraction`](@ref). These heads read the returns matrix `rd.X`: [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref), [`OnlinePortfolioSelection`](@ref) and [`Blend`](@ref). The method of [`_optimise`](@ref) on `Nothing` of each throws this error.
+A call on a prior result alone holds no returns data. A solve, `optimise(opt)`, passes `rd = nothing` to a fallback, and to the inner optimisers of a meta head such as [`NestedClustered`](@ref). The fit of an uncertainty set passes it to the reference optimiser of a [`VarianceFraction`](@ref). These heads read the returns matrix `rd.X`: [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref), [`OnlinePortfolioSelection`](@ref), [`Blend`](@ref) and [`BudgetedHindsightPath`](@ref). The method of [`_optimise`](@ref) on `Nothing` of each throws this error.
 
 # Arguments
 
