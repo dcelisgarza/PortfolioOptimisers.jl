@@ -5,11 +5,11 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "f12c11da1a"
+commit = "2696170bb7"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
-"ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { cyc = 5, cog = 9, arg = 9, macros = [] }
+"ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { cyc = 5, cog = 7, arg = 9, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { cyc = 10, cog = 11, arg = 9, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/03_MeasurePlots.jl" = { cyc = 7, cog = 14, arg = 11, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/04_CompositionPlots.jl" = { cyc = 6, cog = 5, arg = 14, macros = [] }
