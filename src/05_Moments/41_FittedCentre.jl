@@ -1,0 +1,100 @@
+"""
+    centre_is_fitted(me::CustomValueExpectedReturns) -> Bool
+    centre_is_fitted(me) -> Bool
+
+Answer whether `me` estimates its centre from the observations of the window.
+
+A fitted centre takes one degree of freedom from the sample, and a stated centre takes none. An estimator that reads the difference gets it through [`fitted_centre_estimator`](@ref).
+
+A wrapper such as [`ExcessExpectedReturns`](@ref) answers `true`, also over an estimator that states its value. A count that is one too low changes the matrix little. A count that is one too high can make it singular.
+
+# Interfaces
+
+An expected returns estimator of your own answers `true` with no method. One that returns a stated value, and does not read the observations, adds a method that returns `false`. Answer from the type alone.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. On a [`CustomValueExpectedReturns`](@ref) that holds a number or a vector, return `false`. A callable gets the observations, so it takes step 2.
+ 2. On every other value, return `true`.
+
+# Arguments
+
+  - `me`: The expected returns estimator.
+
+# Returns
+
+  - `flag::Bool`: `true` when the centre is fitted.
+
+# Related
+
+  - [`fitted_centre_estimator`](@ref)
+  - [`centre_in_affine_hull`](@ref)
+  - [`Covariance`](@ref)
+"""
+function centre_is_fitted(::CustomValueExpectedReturns{<:Num_VecNum})
+    return false
+end
+function centre_is_fitted(::Any)
+    return true
+end
+"""
+    fitted_centre_estimator(cel, ce::Covariance, mean) -> StatsBase.CovarianceEstimator
+    fitted_centre_estimator(ce::StatsBase.CovarianceEstimator) -> StatsBase.CovarianceEstimator
+
+Return the form of an inner covariance estimator that reads its `mean` keyword as a fitted centre.
+
+[`Covariance`](@ref) fits the centre of its field `me`, and passes it to its inner estimator as the `mean` keyword. An estimator of another package can read a given `mean` as a known one, and only `mean = nothing` as an estimated one. It then counts one observation too many. `AnalyticalNonlinearShrinkage` of CovarianceEstimation.jl does so. With at least as many assets as observations, it keeps an eigenvalue that is zero or very small. Its matrix is then singular or almost singular.
+
+`mean = nothing` alone does not cure it, because the estimator then takes a centre of its own, and the field `me` has no effect.
+
+# Interfaces
+
+Some estimators read `mean === nothing` as an estimated mean, and use the answer for more than the centre. Such an estimator of your own adds a method of one argument. The method returns an estimator that subtracts `mean`, and that counts one observation less. An estimator with no method does not change.
+
+# Algorithm
+
+ 1. A `mean` of the caller is a known centre, and so is the centre of a `ce.me` for which [`centre_is_fitted`](@ref) answers `false`. The method of three arguments then returns `cel` without change. Otherwise it calls the method of one argument on `cel`.
+ 2. On an estimator that passes its `mean` keyword to its field `ce`, apply the method of one argument to that field. Rebuild the estimator only when the type of the field changed.
+ 3. On an `AnalyticalNonlinearShrinkage`, return the form that the extension for CovarianceEstimation.jl declares. It takes the sample covariance about `mean`, and gives its eigendecomposition to the estimator with `mean = nothing`. With fewer assets than observations the package does not read the count, and the estimator gets the call without change.
+ 4. On every other estimator, return it without change.
+
+# Arguments
+
+  - `cel`: The inner estimator of `ce`, from [`covariance_inner_estimator`](@ref).
+  - `ce`: The [`Covariance`](@ref) that fits the centre. In the method of one argument, the estimator that gets it.
+  - $(arg_dict[:omean])
+
+# Returns
+
+  - `cel::StatsBase.CovarianceEstimator`: The estimator that reads `mean` as a fitted centre.
+
+# Related
+
+  - [`centre_is_fitted`](@ref)
+  - [`covariance_centre_and_estimator`](@ref)
+  - [`coverage_covariance`](@ref)
+"""
+function fitted_centre_estimator(cel, ce::Covariance, mean)
+    return if isnothing(mean) && centre_is_fitted(ce.me)
+        fitted_centre_estimator(cel)
+    else
+        cel
+    end
+end
+# A `SemiMoment` fits its inner estimator about zero, which is a known centre, so it has no
+# method here.
+function fitted_centre_estimator(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
+                                           Covariance{<:Any, <:Any, <:FullMoment},
+                                           CorrelationCovariance, ImpliedVolatility,
+                                           WindowedCovariance, GeodesicShrinkageCovariance})
+    inner = fitted_centre_estimator(ce.ce)
+    # The types alone decide it, so an estimator with no form of its own costs nothing.
+    return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner))
+end
+function fitted_centre_estimator(ce::StatsBase.CovarianceEstimator)
+    return ce
+end
+
+public centre_is_fitted, fitted_centre_estimator

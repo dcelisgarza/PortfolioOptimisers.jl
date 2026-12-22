@@ -6,9 +6,10 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6d4945c1fa"
+commit = "3ba252d4e7"
 
 [file]
+"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 34 }
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { code = 300 }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 311 }
@@ -217,6 +218,7 @@ commit = "6d4945c1fa"
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 183 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 335 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 123 }
+"src/05_Moments/41_FittedCentre.jl" = { code = 24 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
 "src/06_Distance/02_Distance.jl" = { code = 168 }
 "src/06_Distance/03_DistanceDistance.jl" = { code = 42 }

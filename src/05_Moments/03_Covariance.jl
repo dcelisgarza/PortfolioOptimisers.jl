@@ -646,6 +646,8 @@ Estimates the covariance matrix of asset returns from a centring estimator, a co
 
 `ce` accepts all `StatsBase.CovarianceEstimator` types. No verb of the library reads the weights of an estimator that the library does not own. A `ce` from another package, such as CovarianceEstimation.jl, keeps its own configuration, and `w` is the field that weights a `Covariance`.
 
+The centre of `me` counts as an estimated mean for such a `ce`, and a `mean` of the caller as a known one, see [`fitted_centre_estimator`](@ref).
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1045,12 +1047,15 @@ function coverage_covariance end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The `Nothing` method of the [`FullMoment`](@ref) arm of [`coverage_covariance`](@ref) is the Coverage Universe arm. It gets the centre and the inner estimator with [`covariance_centre_and_estimator`](@ref), and then calls the inner estimator. Before the call, a robust inner estimator reads the row limit of the centre of `me` with [`assert_centre_rows`](@ref). The inner estimator gets that centre as a vector, and cannot read whether it lies in the affine hull of the observations. This is the body that the verb had before the `cvg` field existed. It refuses a gap and an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads an inactive cell as a return that is not finite.
+The `Nothing` method of the [`FullMoment`](@ref) arm of [`coverage_covariance`](@ref) is the Coverage Universe arm. It gets the centre and the inner estimator with [`covariance_centre_and_estimator`](@ref), and then calls the inner estimator. Before the call, a robust inner estimator reads the row limit of the centre of `me` with [`assert_centre_rows`](@ref). The inner estimator gets that centre as a vector, and cannot read whether it lies in the affine hull of the observations. [`fitted_centre_estimator`](@ref) gives it the form that counts a fitted centre.
+
+This is the body that the verb had before the `cvg` field existed. It refuses a gap and an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads an inactive cell as a return that is not finite.
 
 # Related
 
   - [`coverage_covariance`](@ref)
   - [`covariance_centre_and_estimator`](@ref)
+  - [`fitted_centre_estimator`](@ref)
   - [`assert_centre_rows`](@ref)
 """
 function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:FullMoment}, ::Nothing,
@@ -1061,7 +1066,7 @@ function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:FullMoment}, :
     mu, cel = covariance_centre_and_estimator(ce, X; dims = dims, mean = mean, kwargs...)
     # A robust inner estimator sees a vector; it reads the limit of the centre of `me` here.
     assert_centre_rows(cel, X, dims, covariance_centre_off_hull(ce, mean))
-    return f(cel, X; dims = dims, mean = mu, kwargs...)
+    return f(fitted_centre_estimator(cel, ce, mean), X; dims = dims, mean = mu, kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
