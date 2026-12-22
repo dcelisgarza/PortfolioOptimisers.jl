@@ -1,6 +1,6 @@
 @testset "Plotting" begin
     using Test, PortfolioOptimisers, StatsPlots, GraphRecipes, Clarabel, CSV, TimeSeries,
-          TOML, LinearAlgebra, Random, Statistics
+          TOML, LinearAlgebra, Random, Statistics, StatsBase
 
     ## ── helpers ──────────────────────────────────────────────────────────────
     is_plot(x) = x isa Plots.Plot || x isa Plots.AbstractLayout
@@ -255,6 +255,99 @@
         # A series with no finite return, such as a path whose every fold failed, draws the
         # axes alone.
         @test isempty(plot_histogram([NaN, Inf, -Inf]).series_list)
+    end
+
+    @testset "#2877: a weight goes with its return, and every line reads the weights" begin
+        ret = X * w
+        ret_nan = copy(ret)
+        ret_nan[7] = NaN
+        ret_nan[40] = Inf
+        obs = isfinite.(ret_nan)
+        fin = ret_nan[obs]
+        wv = collect(range(0.5, 1.5; length = T))
+        same(p, q) = length(p.series_list) == length(q.series_list) &&
+                     all(a[:label] == b[:label] &&
+                         isequal(a[:x], b[:x]) &&
+                         isequal(a[:y], b[:y])
+                         for (a, b) in zip(p.series_list, q.series_list))
+        line(p, name) = only(s for s in p.series_list if occursin(name, s[:label]))
+        at(p, name) = line(p, name)[:x][1]
+        level(p, name) = line(p, name)[:y][1]
+        # The figure of the series with absent returns is the figure of the finite returns
+        # under their own weights. Before, the weights of the absent returns stayed, and the
+        # figure raised a `DimensionMismatch`.
+        # A plain `Weights`, which `eweights` also gives, has no bias correction, so its
+        # standard deviation divides by the sum of the weights.
+        for (rw, sd) in ((aweights(wv), v -> std(fin, v; corrected = true)),
+                         (pweights(wv), v -> std(fin, v; corrected = true)),
+                         (fweights(1 .+ (1:T) .% 3), v -> std(fin, v; corrected = true)),
+                         (eweights(T, 0.05), v -> std(fin, v; corrected = false)))
+            v = rw[obs]
+            p = plot_histogram(ret_nan; rw = rw)
+            @test same(p, plot_histogram(fin; rw = v))
+            mu_w = mean(fin, v)
+            @test at(p, "Mean:") ≈ mu_w
+            @test at(p, "Mean - Std") ≈ mu_w - sd(v)
+            @test at(p, "Mean - MAD") ≈
+                  mu_w - LowOrderMoment(; w = v, alg = MeanAbsoluteDeviation())(fin)
+            @test at(p, "% VaR") ≈ -ValueatRisk(; w = v)(fin)
+            @test at(p, "% CVaR") ≈ -ConditionalValueatRisk(; w = v)(fin)
+            # The Normal law is the maximum likelihood fit under the weights.
+            s2 = sum(v .* (fin .- mu_w) .^ 2) / sum(v)
+            nl = line(p, "Normal")
+            @test nl[:y] ≈ exp.(-(nl[:x] .- mu_w) .^ 2 ./ (2 * s2)) ./ sqrt(2 * pi * s2)
+            # The labels of the two measures with no observation weights say so.
+            @test at(p, "Mean - unweighted GMD") ≈ mu_w - OrderedWeightsArray()(fin)
+            @test count(s -> occursin("unweighted", s[:label]), p.series_list) == 2
+        end
+        @test !any(s -> occursin("unweighted", s[:label]), plot_histogram(ret).series_list)
+        # The bins are weighted. Two bins of width 0.5 hold the weights 3 and 7 of 10.
+        p = plot_histogram([0.0, 0.1, 0.2, 0.9]; rw = aweights([1.0, 1.0, 1.0, 7.0]),
+                           bins = 2)
+        @test maximum(filter(isfinite, p.series_list[1][:y])) ≈ 0.7 / 0.5
+        # A figure with no weight on a finite return has no value, so it draws the axes alone.
+        lone = aweights([1.0, 0.0, 0.0])
+        @test isempty(plot_histogram([NaN, 0.01, 0.02]; rw = lone).series_list)
+
+        # The drawdown figure read the returns whole. Its curves were `NaN` from the first
+        # absent return on, with no axis limits, and its tail lines had a wrong finite value.
+        for compound in (false, true), rw in (nothing, aweights(wv))
+            v = isnothing(rw) ? nothing : rw[obs]
+            p = plot_drawdowns(ret_nan; ts = 1:T, compound = compound, rw = rw)
+            q = plot_drawdowns(fin; ts = 1:length(fin), compound = compound, rw = v)
+            @test [s[:label] for s in p.series_list] == [s[:label] for s in q.series_list]
+            @test [level(p, k) for k in ("Average", "Ulcer", "% DaR", "RLDaR")] ==
+                  [level(q, k) for k in ("Average", "Ulcer", "% DaR", "RLDaR")]
+            for i in 1:2
+                @test isnan.(p.series_list[i][:y]) == .!obs
+                @test p.series_list[i][:y][obs] == q.series_list[i][:y]
+            end
+            @test all(isfinite, p[2][:yaxis][:lims])
+            # Each drawdown measure that holds observation weights reads them.
+            rs = if compound
+                ("Average" => RelativeAverageDrawdown(; w = v),
+                 "Ulcer" => RelativeUlcerIndex(; w = v),
+                 "% DaR" => RelativeDrawdownatRisk(; w = v),
+                 "% CDaR" => RelativeConditionalDrawdownatRisk(; w = v),
+                 "Maximum" => RelativeMaximumDrawdown(),
+                 "% EDaR" => RelativeEntropicDrawdownatRisk(; w = v),
+                 "% RLDaR" => RelativeRelativisticDrawdownatRisk(; w = v))
+            else
+                ("Average" => AverageDrawdown(; w = v), "Ulcer" => UlcerIndex(; w = v),
+                 "% DaR" => DrawdownatRisk(; w = v),
+                 "% CDaR" => ConditionalDrawdownatRisk(; w = v),
+                 "Maximum" => MaximumDrawdown(),
+                 "% EDaR" => EntropicDrawdownatRisk(; w = v),
+                 "% RLDaR" => RelativisticDrawdownatRisk(; w = v))
+            end
+            for (k, r) in rs
+                @test level(p, k) ≈ -100 * r(fin)
+            end
+        end
+        for p in (plot_drawdowns([NaN, NaN]; ts = 1:2),
+                  plot_drawdowns([NaN, 0.01, 0.02]; ts = 1:3, rw = lone))
+            @test length(p.subplots) == 2 && isempty(p.series_list)
+        end
     end
 
     @testset "plot_network" begin
