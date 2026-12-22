@@ -166,11 +166,24 @@ for each amount of probability. A distortion `G` gives it: the sorted return `k`
 - **A vector and a plain function take the piecewise linear distortion** through their cumulative
   sums, because they state no other one. The interpolant for every builder was rejected: it is one
   rule, but it moves the CVaR away from `ConditionalValueatRisk` when `alpha * T` is not an integer.
-- **`LinearMoment` with `k > 2` takes the interpolant too.** Its order two is half the Gini mean
-  difference and takes that distortion.
+- **`LinearMoment` builds its weights at the count that the observation weights state**, and not at
+  the number of rows (ruled by the maintainer). An L-moment is an unbiased estimate, so its weights
+  depend on the count. Order two is half the Gini mean difference, whose factor `n / (n - 1)`
+  already states a count: the sum of frequency weights, the Kish count of analytic weights and the
+  number of positive probability weights. The orders above two take the same `n` and the piecewise
+  linear distortion of `owa(n)`. A polynomial distortion exists for each order, but its density is
+  not a step function, so the exact programme has no linear form of it, and the step that makes the
+  weights nondecreasing has none.
+- **A count that is not whole takes the mean of the two neighbours**, weighted by its distance to
+  each. The risk then has no jump when the observation weights move. A rounded count is one weight
+  vector in place of two, but it jumps where the count crosses a half.
+- **A function that the library does not know takes the sum of frequency weights as its number of
+  observations**, and the number of rows under every other type. The library cannot know if such a
+  function holds a bias correction, and frequency weights alone state a number of observations.
 - **Equal weights take the path of no weights**, so the numbers, the model and the choice of the
-  formulation do not change. The one exception is the Gini mean difference under frequency weights
-  above one, which is that of the repeated sample.
+  formulation do not change. The one exception is frequency weights above one, which give the
+  repeated sample. Each return then takes the sum of the weights of its copies, a weight vector
+  that every formulation takes.
 
 The exact formulation is the dual of a transport problem for a step density, the pair rows for the
 quadratic density of the Gini mean difference, and one scalar bound for each jump. The approximate

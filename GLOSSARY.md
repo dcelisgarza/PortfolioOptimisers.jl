@@ -1464,7 +1464,7 @@ Three formulations optimise it. `ApproximateOrderedWeightsArray`, the default, i
 The field `owa` of `OrderedWeightsArray` holds the weights of the sorted returns, and `OrderedWeightsArrayRange` has one field for each tail, `owa_lo` and `owa_hi`. The field `w` holds the observation weights, as on every other measure.
 
 **Distortion**
-The function `G` on `[0, 1]` that turns observation weights into the weight of each sorted return: a return takes the difference of `G` between the cumulative weight below it and the one that includes it. Each OWA weight builder of the library has the distortion of its measure, and a weight vector or a plain function takes the piecewise linear one through its cumulative sums. The risk is convex when `G` is convex. Observation weights that are all equal need no distortion, and `SortingNetworkOrderedWeightsArray` refuses the others.
+The function `G` on `[0, 1]` that turns observation weights into the weight of each sorted return: a return takes the difference of `G` between the cumulative weight below it and the one that includes it. Each OWA weight builder of the library has the distortion of its measure, and a weight vector or a plain function takes the piecewise linear one through its cumulative sums. A `LinearMoment` takes its weights at the number of observations that the observation weights state, which is the sum of frequency weights and the Kish count of analytic weights. The risk is convex when `G` is convex. Observation weights that are all equal need no distortion, and `SortingNetworkOrderedWeightsArray` refuses the others.
 *Avoid*: OWA weights for the observation weights, and probability weighting function.
 
 ### Drawdown measures

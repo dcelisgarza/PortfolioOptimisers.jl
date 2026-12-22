@@ -70,7 +70,9 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         xx = reduce(vcat, fill.(x, fw))
         for f in
             (owa_gmd, LinearMoment(), OrderedWeightsArrayTailGini(; alpha = 0.3), owa_wr,
-             owa_rg, OrderedWeightsArrayConditionalValueatRisk(; alpha = 0.13))
+             owa_rg, OrderedWeightsArrayConditionalValueatRisk(; alpha = 0.13),
+             LinearMoment(; k = 3), LinearMoment(; k = 4), reverse ∘ LinearMoment(; k = 3),
+             S -> owa_l_moment_crm(S; k = 4), S -> owa_cvar(S, 0.21))
             @test OrderedWeightsArray(; owa = f, w = fw)(x) ≈
                   OrderedWeightsArray(; owa = f)(xx)
         end
@@ -84,7 +86,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         o = sortperm(x)
         P = [0; cumsum(p[o])]
         ref = sum(x[o[k]] * (G(P[k + 1]) - G(P[k])) for k in 1:T)
-        for f in (om, S -> owa_l_moment_crm(S; k = 4), LinearMoment(; k = 4))
+        for f in (om, S -> owa_l_moment_crm(S; k = 4))
             @test OrderedWeightsArray(; owa = f, w = aw)(x) ≈ ref
         end
         # A vector of `Float32` keeps its type, as it does with no weights.
@@ -94,6 +96,47 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         # The range of a function and that of its vector hold the same breakpoints.
         @test OrderedWeightsArrayRange(; owa_lo = S -> owa_tg(S; alpha = 0.5), w = aw)(x) ≈
               OrderedWeightsArrayRange(; owa_lo = owa_tg(T; alpha = 0.5), w = aw)(x)
+    end
+    @testset "The L-moments read the count of the weights" begin
+        p = wv ./ sum(wv)
+        # Order two and the orders above it read one count.
+        @test PO.owa_moment_count(aw) ≈ inv(sum(abs2, p))
+        @test PO.owa_moment_count(ProbabilityWeights(wv)) ≈ count(pos)
+        @test PO.owa_moment_count(FrequencyWeights([2, 0, 3])) ≈ 5
+        for k in (3, 4), W in (AnalyticWeights, ProbabilityWeights)
+            r(v) = OrderedWeightsArray(; owa = LinearMoment(; k = k), w = W(v))
+            # A row of weight zero is not in the sample.
+            @test r(wv)(x) ≈ r(wv[pos])(x[pos])
+        end
+        # A whole count gives the weights of that count.
+        d = PO.owa_distortion(LinearMoment(; k = 3), ProbabilityWeights(wv), T, :owa)
+        @test PO.distortion_value(d, 0.3) ≈
+              PO.distortion_value(PO.owa_interpolant(owa_l_moment_crm(count(pos); k = 3)),
+                                  0.3)
+        # A count between two whole numbers gives the mean of the neighbours, with no jump.
+        g(n, u) = PO.distortion_value(PO.owa_count_distortion(LinearMoment(; k = 3), n,
+                                                              :owa), u)
+        for u in (0.1, 0.45, 0.9)
+            @test g(7.25, u) ≈ 0.75 * g(7, u) + 0.25 * g(8, u)
+            @test g(8 - 1e-6, u) ≈ g(8, u) atol = 1e-6
+            @test g(8 + 1e-6, u) ≈ g(8, u) atol = 1e-6
+        end
+        @test issorted(PO.owa_count_distortion(LinearMoment(; k = 4), 9.4, :owa).s)
+        # Fewer observations than the order have no L-moment of that order.
+        y = [0.03, -0.01, 0.02, 0.01]
+        for w in (AnalyticWeights([1, 1, 0, 0]), FrequencyWeights([1, 0, 1, 0]))
+            @test_throws SingularFitError OWA_LMoment(; k = 3, w = w)(y)
+        end
+        @test_throws ArgumentError OWA_LMoment(; k = 3, w = Weights([1, 2, 1, 1]))(y)
+        # The coefficients of a solve are those of the repeated sample too.
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     settings = Dict("verbose" => false),
+                     check_sol = (; allow_local = true, allow_almost = true))
+        lm = LinearMoment(; method = OWAJuMP(; slv = slv), k = 5)
+        for f in ([3, 1, 2, 4], [2, 2, 2, 2])
+            @test OrderedWeightsArray(; owa = lm, w = FrequencyWeights(f))(y) ≈
+                  OrderedWeightsArray(; owa = lm)(reduce(vcat, fill.(y, f)))
+        end
     end
     @testset "No weights and equal weights" begin
         for f in builders
@@ -111,12 +154,25 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         end
         # Equal frequencies above one give the pairs of the repeated sample.
         w2 = FrequencyWeights(fill(2, T))
-        for f in (owa_gmd, owa_l_moment, LinearMoment(), owa_wr)
+        for f in (owa_gmd, owa_l_moment, LinearMoment(), owa_wr, LinearMoment(; k = 4),
+                  S -> owa_l_moment_crm(S; k = 3), reverse ∘ owa_tg)
             @test OrderedWeightsArray(; owa = f, w = w2)(x) ≈
                   OrderedWeightsArray(; owa = f)(repeat(x, 2))
         end
-        @test OrderedWeightsArray(; owa = LinearMoment(; k = 4), w = w2)(x) ≈
-              OrderedWeightsArray(; owa = LinearMoment(; k = 4))(x)
+        # The form is a sorted vector, so the sorting network takes it. A vector states no
+        # weights for another count, and it does not change.
+        v = PO.owa_form(LinearMoment(; k = 4), w2, T, :owa)
+        @test isa(v, Vector) && length(v) == T && issorted(v)
+        @test PO.owa_form(owa_gmd(T), w2, T, :owa) == owa_gmd(T)
+        # Equal counts that are not whole give a vector too, so a range can hold a vector
+        # beside a builder.
+        h = FrequencyWeights(fill(0.5, T))
+        @test OWA_GMD(; w = h)(x) ≈ OWA_GMD()(x) * (T - 1) / T * (T / 2) / (T / 2 - 1)
+        for f in (owa_gmd, owa_rg, owa_cvar)
+            @test isa(PO.owa_form(f, h, T, :owa), Vector)
+        end
+        @test OrderedWeightsArrayRange(; owa_lo = owa_tg(T), owa_hi = owa_wr, w = h)(x) ≈
+              OrderedWeightsArrayRange(; owa_lo = owa_tg(T), owa_hi = owa_wr)(x)
         @test OrderedWeightsArrayRange(; owa_lo = owa_gmd, w = w2)(x) ≈
               2 * OWA_GMD()(repeat(x, 2))
     end

@@ -293,7 +293,7 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { long_sentence = 5, so_opener = 5, summary_long = 3, unknown_section = 4, words = 1923 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { long_sentence = 11, so_opener = 2, private_word = 1, summary_long = 3, unknown_section = 4, words = 2941 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 2, summary_long = 3, unknown_section = 4, words = 2114 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { long_sentence = 24, long_paragraph = 2, so_opener = 5, rationale = 1, private_word = 3, summary_link = 8, summary_long = 1, unknown_section = 1, words = 5746 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { long_sentence = 24, long_paragraph = 2, so_opener = 5, rationale = 1, private_word = 3, summary_link = 8, summary_long = 1, unknown_section = 1, words = 5857 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { long_sentence = 10, so_opener = 4, summary_link = 2, summary_long = 1, unknown_section = 1, words = 2469 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { long_sentence = 1, unknown_section = 2, words = 666 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { long_sentence = 2, unknown_section = 2, words = 649 }
@@ -436,7 +436,7 @@ commit = "b0bd54d7d67"
 "src/21_Pipeline/06_OnlinePipeline.jl" = { long_sentence = 25, long_paragraph = 1, modal = 6, so_opener = 3, private_word = 24, summary_long = 1, words = 5206 }
 "src/21_Pipeline/07_AssetScorers.jl" = { long_sentence = 15, so_opener = 3, summary_link = 2, summary_long = 4, words = 4917 }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { long_sentence = 4, words = 1142 }
-"src/22_Plotting.jl" = { long_sentence = 122, long_paragraph = 8, modal = 3, semicolon = 7, so_opener = 9, rationale = 1, endash = 2, words = 23530 }
+"src/22_Plotting.jl" = { long_sentence = 122, long_paragraph = 8, modal = 3, semicolon = 7, so_opener = 9, rationale = 1, endash = 2, words = 23549 }
 "src/23_Aliases.jl" = { long_sentence = 3, words = 1020 }
 "src/24_Report/01_PredictionWeights.jl" = { long_sentence = 3, long_paragraph = 1, words = 515 }
 "src/24_Report/02_ReportModel.jl" = { long_sentence = 3, words = 861 }

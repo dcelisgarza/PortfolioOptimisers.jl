@@ -30,7 +30,7 @@ To implement a new weight builder, subtype `AbstractOrderedWeightsArrayFunction`
 
 ## Callable interface
 
-  - `(r::MyOWAFunction)(T::Integer) -> VecNum`: Computes the OWA weight vector for `T` observations. A nondecreasing vector gives a convex risk measure, and [`SortingNetworkOrderedWeightsArray`](@ref) refuses any other vector. Under observation weights that differ, the piecewise linear function through the cumulative sums of the vector extends it to the weights.
+  - `(r::MyOWAFunction)(T::Integer) -> VecNum`: Computes the OWA weight vector for `T` observations. A nondecreasing vector gives a convex risk measure, and [`SortingNetworkOrderedWeightsArray`](@ref) refuses any other vector. Under observation weights that differ, the piecewise linear function through the cumulative sums of the vector extends it to the weights. With `StatsBase.FrequencyWeights`, `T` is the sum of the weights.
 
 ### Arguments
 
@@ -2061,6 +2061,8 @@ Builds the OWA weight vector of the L-moment convex risk measure of the orders `
 
 Called as `lm(T)`, it returns [`owa_l_moment_crm`](@ref)`(T, method; k)`, whose docstring states the measure. `method` finds the risk aversion coefficients of the L-moments.
 
+Under observation weights, an [`OrderedWeightsArray`](@ref) calls it at the count of [`owa_moment_count`](@ref) and not at the number of rows. The weights must hold `k` observations or more.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -2282,9 +2284,11 @@ Measures risk as a weighted sum of the sorted portfolio returns, the ordered wei
 
 `owa` holds the OWA weights, as a vector, a function of the sample size or a weight builder. The weight builders of this library give the Gini mean difference, the conditional value at risk, the tail Gini, the worst realisation and the L-moment convex risk measure. A nondecreasing weight vector gives a convex risk measure. `alg` selects the JuMP encoding, and the functor does not read it.
 
-`w` holds the observation weights. With `w = nothing`, or with weights that are all equal, each sorted return takes its OWA weight. Other weights go through a distortion ``G``, a function on ``[0,\\, 1]``. A return takes the difference of ``G`` between the cumulative observation weight below it and the one that includes it.
+`w` holds the observation weights. With `w = nothing`, or with weights that are all equal and are not frequency weights, each sorted return takes its OWA weight. Other weights go through a distortion ``G``, a function on ``[0,\\, 1]``. A return takes the difference of ``G`` between the cumulative observation weight below it and the one that includes it.
 
 Each weight builder of the library has the distortion of the measure that it states. [`OrderedWeightsArrayConditionalValueatRisk`](@ref) thus gives the risk of [`ConditionalValueatRisk`](@ref) under the same `w`. A weight vector and a plain function state no distortion, and they take the piecewise linear function through their cumulative weights. [`owa_distortion`](@ref) lists them all.
+
+A builder or a function gives the weights of a number of observations. With `StatsBase.FrequencyWeights` it takes the sum of the weights, and the risk is that of the sample with each observation repeated. A [`LinearMoment`](@ref) takes the number of observations that the type of the weights states, as the Gini mean difference does. A weight vector holds one weight for each row, so it cannot follow such a number.
 
 # Mathematical definition
 
