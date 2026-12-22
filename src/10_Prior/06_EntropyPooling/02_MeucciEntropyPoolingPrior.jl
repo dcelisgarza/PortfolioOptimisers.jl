@@ -441,20 +441,33 @@ $(DocStringExtensions.FIELDS)
     edge
 end
 """
-    ep_mean_loss_groups(cvar_views::Option{<:CVV_VecCVV}) ->
-        Option{<:AbstractVector{<:ConditionalValueatRiskView}}
+    ep_mean_loss_views!(cvar_views::Option{<:CVV_VecCVV}, epc::AbstractDict,
+                        pr::AbstractPriorResult, sets::UniverseSets, w::VecNum;
+                        strict::Bool = false, ledger::Option{<:AbstractVector} = nothing)
 
-Return the conditional value at risk view groups at the level one, which state the posterior mean loss.
+Add the conditional value at risk view groups at the level one, which state the posterior mean loss, to the entropy pooling constraint dictionary.
 
-The recursive algorithm of [`MeucciEntropyPoolingPrior`](@ref) searches for a value at risk that puts the mass `alpha` on the losses above it. At `alpha = 1` that search has no root, because the posterior is positive on every scenario of the support. The conditional value at risk is then the mean loss, so the view is one linear row. [`ep_prior`](@ref) gives these groups to [`ep_tail_views!`](@ref), which writes the rows into the constraint dictionary, and [`ep_cvar_views_setup`](@ref) skips them.
+The recursive algorithm of [`MeucciEntropyPoolingPrior`](@ref) searches for a value at risk that puts the mass `alpha` on the losses above it. At `alpha = 1` that search has no root, because the posterior is positive on every scenario of the support. The conditional value at risk is then the mean loss, so each view is one linear row. [`ep_cvar_views_setup`](@ref) skips these groups.
+
+# Algorithm
+
+ 1. Return an empty tuple when no group of `cvar_views` has the level one.
+ 2. Otherwise, give those groups to [`ep_tail_views!`](@ref), which writes the rows into `epc`. No view at the level one becomes a constraint with auxiliary variables.
+ 3. Return the name of the view field.
 
 # Arguments
 
   - `cvar_views`: One CVaR view group, a vector of groups, or `nothing`.
+  - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
+  - `pr`: Prior result that holds the asset returns.
+  - `sets`: Universe sets that map the asset names to indices.
+  - `w`: Prior probability weights.
+  - `strict`: If `true`, raise an error for an asset that the universe does not hold. If `false`, warn.
+  - $(arg_dict[:ledger])
 
 # Returns
 
-  - `groups`: The groups whose `alpha` is one, or `nothing` when there is none.
+  - `fields`: `(:cvar_views,)` when a group has the level one, and `()` otherwise. [`ep_diagnose_views`](@ref) names these view fields in its error.
 
 # Related
 
@@ -463,11 +476,17 @@ The recursive algorithm of [`MeucciEntropyPoolingPrior`](@ref) searches for a va
   - [`ep_add_mean_loss_view!`](@ref)
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
-function ep_mean_loss_groups(cvar_views::Option{<:CVV_VecCVV})
+function ep_mean_loss_views!(cvar_views::Option{<:CVV_VecCVV}, epc::AbstractDict,
+                             pr::AbstractPriorResult, sets::UniverseSets, w::VecNum;
+                             strict::Bool = false,
+                             ledger::Option{<:AbstractVector} = nothing)
     if isnothing(cvar_views) || !any(v -> isone(v.alpha), cvar_views)
-        return nothing
+        return ()
     end
-    return ConditionalValueatRiskView[v for v in cvar_views if isone(v.alpha)]
+    ep_tail_views!(ConditionalValueatRiskView[v for v in cvar_views if isone(v.alpha)], epc,
+                   AbstractEntropyPoolingTailView[], pr, sets, w; strict = strict,
+                   ledger = ledger)
+    return (:cvar_views,)
 end
 """
     ep_cvar_views_setup(cvar_views::Nothing, args...; kwargs...)
@@ -535,7 +554,7 @@ Where:
 # Algorithm
 
  1. Loop over the view groups of `cvar_views`. One view group iterates as a collection of one element, so one loop reads both forms.
- 2. For each view group, check that its `alg` is `nothing`, and read its significance level into `alpha`. Skip a group at `alpha = 1`, which [`ep_mean_loss_groups`](@ref) gives to [`ep_prior`](@ref). Parse the equations of any other group, and accept only `==`.
+ 2. For each view group, check that its `alg` is `nothing`, and read its significance level into `alpha`. Skip a group at `alpha = 1`, whose rows [`ep_mean_loss_views!`](@ref) writes. Parse the equations of any other group, and accept only `==`.
  3. Replace every group name by the assets of the group. Replace every `prior(...)` reference by the prior conditional value at risk at `alpha` under `w`, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the equality block `lcs`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the loop goes to the next group.
  5. Check that each row of `lcs` names one asset, and that each target is not negative.
@@ -600,7 +619,7 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
         @argcheck(isnothing(cvar_view.alg),
                   ArgumentError("The recursive CVaR route of `MeucciEntropyPoolingPrior` writes no constraint formulation, so a view group carrying `alg` has nothing to apply it to. Leave `alg` as `nothing`, or use `EntropyPoolingPrior`."))
         alpha = cvar_view.alpha
-        # A group at level one is a set of linear rows, which `ep_prior` writes.
+        # A group at level one is a set of linear rows, which `ep_mean_loss_views!` writes.
         if isone(alpha)
             continue
         end
@@ -1020,7 +1039,7 @@ The posterior moments are the sample statistics under the weights ``\\boldsymbol
  2. Pin each choice of `pe.pe` under a [`PinnedChoice`](@ref) at this fit with [`pin_prior_choice`](@ref), so every refit reads the choice that the views read. Every refit goes through [`scenario_prior`](@ref), which holds the model of this fit, with its regression and its residual block. So the refit reads the scenarios that the views read.
  3. Get the Investable Mask of the fit and the universe of the views with [`investable_views`](@ref). Every view row uses only the investable columns, and the mask is the same at each stage. Make the prior that the views read with [`ep_view_prior`](@ref), at this fit and at each refit that a later stage reads.
  4. Make the empty constraint dictionary `epc`, the matrix `fixed` of the pinned moments, and the Departure Ledger. Resolve the `cvar_views` against that fit one time, through [`ep_cvar_views_setup`](@ref) into `cvv`. Every stage searches the same targets, so a `prior(...)` reference gives one number for the whole chain.
- 5. Stage one, the mean and the value at risk. Write the `mu_views` and `var_views` rows into `epc`, and the rows of the `cvar_views` groups at `alpha = 1`, which [`ep_mean_loss_groups`](@ref) selects. When `epc` holds a row or `cvv` holds a search, solve from `w0` through [`ep_cvar_views_solve!`](@ref) into `w1`, and refit `pr` under `w1`.
+ 5. Stage one, the mean and the value at risk. Write the `mu_views` and `var_views` rows into `epc`, and the rows of the `cvar_views` groups at `alpha = 1` with [`ep_mean_loss_views!`](@ref). When `epc` holds a row or `cvv` holds a search, solve from `w0` through [`ep_cvar_views_solve!`](@ref) into `w1`, and refit `pr` under `w1`.
  6. Stage two, the variance and the covariance. Write the `sigma_views` and `cov_views` rows into `epc`. Pin the mean of every asset that those rows read with [`fix_mu!`](@ref), so the stage cannot move a moment that an earlier stage set. Under the same test, solve into `w1`, and refit `pr` under `w1`.
  7. Stage three, the correlation, the skewness and the kurtosis. Write the `sk_views`, `kt_views` and `rho_views` rows into `epc`. Pin the mean and the variance of every asset that those rows read with [`fix_mu!`](@ref) and [`fix_sigma!`](@ref). Under the same test, solve into `w1`, and refit `pr` under `w1`.
  8. Steps 6 and 7 solve from `w0` under [`H1_EntropyPooling`](@ref), and from the `w1` of the stage before under [`H2_EntropyPooling`](@ref).
@@ -1101,16 +1120,15 @@ function ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
     ep_mu_views!(pe.mu_views, epc, vpr, vsets, w0; strict = strict, ledger = led)
     ep_var_views!(pe.var_views, epc, vpr, vsets, w0; strict = strict, ledger = led)
     # A CVaR view at level one is a row of `epc`, so the diagnosis reads it and names it.
-    mlg = ep_mean_loss_groups(pe.cvar_views)
-    fcv = ifelse(isnothing(mlg), (), (:cvar_views,))
-    tvs = AbstractEntropyPoolingTailView[]
-    ep_tail_views!(mlg, epc, tvs, vpr, vsets, w0; strict = strict, ledger = led)
+    fcv = ep_mean_loss_views!(pe.cvar_views, epc, vpr, vsets, w0; strict = strict,
+                              ledger = led)
     # Every row of every family can drop under `strict = false`, and the stage then states
     # no view. The prior is the answer, so neither the solve nor the refit runs. See issue
     # #852.
     if !isempty(epc) || !isnothing(cvv)
         # See the note at the same step in `EntropyPoolingPrior`'s staged `ep_prior` (#1649).
-        ep_diagnose_views(pe.diagnose, w0, epc, tvs, pe, (:mu_views, :var_views, fcv...))
+        ep_diagnose_views(pe.diagnose, w0, epc, AbstractEntropyPoolingTailView[], pe,
+                          (:mu_views, :var_views, fcv...))
         w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, w0, pe.opt), 1)
         pr = scenario_prior(pe.pe, w1, pr0, X, F, pnl; strict = strict, kwargs...,
                             cache_reg = true)
@@ -1132,7 +1150,7 @@ function ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
         # See the twin note one stage up: a stage that states no view does not solve.
         if !isempty(epc) || !isnothing(cvv)
             ws = ifelse(isa(alg, H1_EntropyPooling), w0, w1)
-            ep_diagnose_views(pe.diagnose, ws, epc, tvs, pe,
+            ep_diagnose_views(pe.diagnose, ws, epc, AbstractEntropyPoolingTailView[], pe,
                               (:mu_views, :var_views, fcv..., :sigma_views, :cov_views))
             w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, ws, pe.opt), 1)
             pr = scenario_prior(pe.pe, w1, pr0, X, F, pnl; strict = strict, kwargs...,
@@ -1165,7 +1183,7 @@ function ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
         # See the twin note two stages up: a stage that states no view does not solve.
         if !isempty(epc) || !isnothing(cvv)
             ws = ifelse(isa(alg, H1_EntropyPooling), w0, w1)
-            ep_diagnose_views(pe.diagnose, ws, epc, tvs, pe,
+            ep_diagnose_views(pe.diagnose, ws, epc, AbstractEntropyPoolingTailView[], pe,
                               (:mu_views, :var_views, fcv..., :sigma_views, :cov_views,
                                :sk_views, :kt_views, :rho_views))
             w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, ws, pe.opt), 1)
@@ -1228,7 +1246,7 @@ The posterior moments are the sample statistics under the weights ``\\boldsymbol
  2. Pin each choice of `pe.pe` under a [`PinnedChoice`](@ref) at this fit with [`pin_prior_choice`](@ref), so every refit reads the choice that the views read. Every refit goes through [`scenario_prior`](@ref), which holds the model of this fit, with its regression and its residual block. So the refit reads the scenarios that the views read.
  3. Get the Investable Mask of the fit and the universe of the views with [`investable_views`](@ref). Every view row uses only the investable columns. Make the prior that the views read with [`ep_view_prior`](@ref).
  4. Make the empty constraint dictionary `epc` and the Departure Ledger. Resolve the `cvar_views` against that fit one time, through [`ep_cvar_views_setup`](@ref) into `cvv`.
- 5. Write the `mu_views` and `var_views` rows into `epc`, and the rows of the `cvar_views` groups at `alpha = 1`, which [`ep_mean_loss_groups`](@ref) selects.
+ 5. Write the `mu_views` and `var_views` rows into `epc`, and the rows of the `cvar_views` groups at `alpha = 1` with [`ep_mean_loss_views!`](@ref).
  6. Write the `sigma_views` and `cov_views` rows into `epc`. This route pins no moment, so it does not call [`fix_mu!`](@ref) or [`fix_sigma!`](@ref).
  7. Write the `sk_views`, `kt_views` and `rho_views` rows into `epc`.
  8. Report the departed assets and the views that they removed, with [`announce_ep_departures`](@ref).
@@ -1299,10 +1317,8 @@ function ep_prior(alg::H0_EntropyPooling, pe::MeucciEntropyPoolingPrior, X::MatN
     ep_mu_views!(pe.mu_views, epc, vpr, vsets, w0; strict = strict, ledger = led)
     ep_var_views!(pe.var_views, epc, vpr, vsets, w0; strict = strict, ledger = led)
     # See the note at the same step in the staged method.
-    mlg = ep_mean_loss_groups(pe.cvar_views)
-    fcv = ifelse(isnothing(mlg), (), (:cvar_views,))
-    tvs = AbstractEntropyPoolingTailView[]
-    ep_tail_views!(mlg, epc, tvs, vpr, vsets, w0; strict = strict, ledger = led)
+    fcv = ep_mean_loss_views!(pe.cvar_views, epc, vpr, vsets, w0; strict = strict,
+                              ledger = led)
     if !isnothing(pe.sigma_views) || !isnothing(pe.cov_views)
         # sigma
         if !isnothing(pe.sigma_views)
@@ -1334,7 +1350,7 @@ function ep_prior(alg::H0_EntropyPooling, pe::MeucciEntropyPoolingPrior, X::MatN
     # states nothing. The prior is the answer, so neither the solve nor the refit runs. See
     # issue #852.
     if !isempty(epc) || !isnothing(cvv)
-        ep_diagnose_views(pe.diagnose, w0, epc, tvs, pe,
+        ep_diagnose_views(pe.diagnose, w0, epc, AbstractEntropyPoolingTailView[], pe,
                           (:mu_views, :var_views, fcv..., :sigma_views, :cov_views,
                            :sk_views, :kt_views, :rho_views))
         w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, w0, pe.opt), 1)

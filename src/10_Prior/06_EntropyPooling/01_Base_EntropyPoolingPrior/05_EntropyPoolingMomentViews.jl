@@ -858,7 +858,7 @@ function ep_cov_views!(cov_views::LinearConstraintEstimator, epc::AbstractDict,
     return to_fix
 end
 """
-    ep_assert_varying_assets(idx::VecInt, sigma::VecNum, sets::UniverseSets,
+    ep_assert_varying_assets(idx, sigma::VecNum, sets::UniverseSets,
                              name::AbstractString) -> Nothing
 
 Refuse a view on a standardised moment of an asset with no prior variance.
@@ -869,7 +869,7 @@ The test for zero is exact. The variance of a constant series that is not zero c
 
 # Arguments
 
-  - `idx`: Indices of the assets that the view names.
+  - `idx`: Iterable of the indices of the assets that the view names. An index can repeat.
   - `sigma`: Prior variance of each asset of the universe.
   - `sets`: Universe sets that map the asset names to indices.
   - `name`: Name of the statistic, for the error message.
@@ -887,12 +887,13 @@ The test for zero is exact. The variance of a constant series that is not zero c
   - [`ep_rho_views!`](@ref)
   - [`ep_standardised_assets`](@ref)
 """
-function ep_assert_varying_assets(idx::VecInt, sigma::VecNum, sets::UniverseSets,
+function ep_assert_varying_assets(idx, sigma::VecNum, sets::UniverseSets,
                                   name::AbstractString)::Nothing
-    flat = filter(i -> !(sigma[i] > zero(sigma[i])), idx)
-    @argcheck(isempty(flat),
-              DomainError(sigma[flat],
+    if !all(i -> sigma[i] > zero(sigma[i]), idx)
+        flat = unique(i for i in idx if !(sigma[i] > zero(sigma[i])))
+        throw(DomainError(sigma[flat],
                           "A $(name) view names $(join(sets.dict[sets.xkey][flat], ", ")), whose scenarios have no prior variance. The $(name) divides by a power of the variance, so it is not defined for a constant asset. Remove the asset from the view."))
+    end
     return nothing
 end
 """
@@ -1026,7 +1027,7 @@ function ep_rho_views!(rho_views::LinearConstraintEstimator, epc::AbstractDict,
         i, j = rho_view.ij[1]
         # The row multiplies the target by the two standard deviations, so the row of a
         # constant asset would hold for every target.
-        ep_assert_varying_assets(union(i, j), sigma, sets, "correlation")
+        ep_assert_varying_assets(Iterators.flatten((i, j)), sigma, sets, "correlation")
         # The view states `c * rho <= b`, so its target correlation is `b / c`.
         c = rho_view.coef[1]
         @argcheck(all(x -> abs(x) <= abs(c), rho_view.rhs),
