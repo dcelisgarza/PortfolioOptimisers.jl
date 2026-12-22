@@ -85,10 +85,10 @@ Compute the constant Factor Exposure of a [`ReturnsResult`](@ref).
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"a\", vals = [1.0 2.0; 3.0 4.0])];
+julia> pnl = asset_panel([NumericPanelInput(; name = "a", vals = [1.0 2.0; 3.0 4.0])];
                          amsk = [true true; true false], emsk = [true true; true false]);
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
 julia> factor_exposure(ConstantExposure(), rd)
 2×2 Matrix{Float64}:

@@ -4429,7 +4429,7 @@ A caller can add a pair to either vector, or remove one. A keyword after the spl
 
 ```julia
 f = default_report_figures()
-portfolio_report(preds; f..., entry_figures = [f.entry_figures; \"Turnover\" => g])
+portfolio_report(preds; f..., entry_figures = [f.entry_figures; "Turnover" => g])
 ```
 
   - `overview_figures`: the cumulative returns of every series of the summary on one axis, each series on its own timestamps, with one colour and one legend label for each prediction and a break at each absent return, and the risk and the return of each prediction on one scatter plot through [`plot_measures`](@ref).

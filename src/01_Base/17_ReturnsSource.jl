@@ -58,7 +58,7 @@ julia> function PortfolioOptimisers.source_frames(::HalfSource, ::AbstractString
            return PortfolioOptimisers.ReturnsFrames()
        end;
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; 0.3 0.4]);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; 0.3 0.4]);
 
 julia> benchmark_relative_returns(rd, HalfSource())
 2×2 Matrix{Float64}:
@@ -357,10 +357,10 @@ Return the path of the field `name` of the value at `path`, for the frame walk. 
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.join_path(\"\", :pe)
+julia> PortfolioOptimisers.join_path("", :pe)
 "pe"
 
-julia> PortfolioOptimisers.join_path(\"opt\", :pe)
+julia> PortfolioOptimisers.join_path("opt", :pe)
 "opt.pe"
 ```
 
@@ -413,10 +413,10 @@ The method that Julia selects is the algorithm.
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.slot_frames(nothing, \"opt\", :pe, false) === nothing
+julia> PortfolioOptimisers.slot_frames(nothing, "opt", :pe, false) === nothing
 true
 
-julia> PortfolioOptimisers.slot_frames(EmpiricalPrior(), \"opt\", :pe, false).raw
+julia> PortfolioOptimisers.slot_frames(EmpiricalPrior(), "opt", :pe, false).raw
 1-element Vector{String}:
  "opt.pe"
 ```

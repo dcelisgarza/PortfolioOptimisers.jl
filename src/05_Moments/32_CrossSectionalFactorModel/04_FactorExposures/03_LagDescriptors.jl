@@ -72,7 +72,7 @@ Keywords correspond to the struct's fields. `lag` takes no default, because it d
 # Examples
 
 ```jldoctest
-julia> GrowthRate(; field = \"sales_ttm\", lag = 252)
+julia> GrowthRate(; field = "sales_ttm", lag = 252)
 GrowthRate
   field ┼ String: \"sales_ttm\"
     lag ┴ Int64: 252
@@ -157,7 +157,7 @@ Keywords correspond to the struct's fields. `lag` takes no default, because it d
 # Examples
 
 ```jldoctest
-julia> ChangeToScale(; field = \"net_income_ttm\", scale = \"market_cap\", lag = 252)
+julia> ChangeToScale(; field = "net_income_ttm", scale = "market_cap", lag = 252)
 ChangeToScale
   field ┼ String: \"net_income_ttm\"
   scale ┼ String: \"market_cap\"
@@ -253,7 +253,7 @@ Keywords correspond to the struct's fields. `lag` takes no default, because it d
 # Examples
 
 ```jldoctest
-julia> ChangeInIntensity(; field = \"capex_ttm\", scale = \"total_assets\", lag = 252)
+julia> ChangeInIntensity(; field = "capex_ttm", scale = "total_assets", lag = 252)
 ChangeInIntensity
   field ┼ String: \"capex_ttm\"
   scale ┼ String: \"total_assets\"
@@ -340,27 +340,27 @@ The batch call is the fold [`lag_descriptor_fold`](@ref) from no state, so the s
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"sales_ttm\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "sales_ttm",
                                             vals = [100.0 50.0; 110.0 40.0; 121.0 0.0]),
-                          NumericPanelInput(; name = \"market_cap\",
+                          NumericPanelInput(; name = "market_cap",
                                             vals = [1000.0 500.0; 1000.0 500.0; 1000.0 0.0])];
                          amsk = trues(3, 2), emsk = trues(3, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(3, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(3, 2), pnl = pnl);
 
-julia> descriptor(GrowthRate(; field = \"sales_ttm\", lag = 1), rd)
+julia> descriptor(GrowthRate(; field = "sales_ttm", lag = 1), rd)
 3×2 Matrix{Float64}:
  NaN    NaN
    0.1   -0.2
    0.1   -1.0
 
-julia> descriptor(ChangeToScale(; field = \"sales_ttm\", scale = \"market_cap\", lag = 1), rd)
+julia> descriptor(ChangeToScale(; field = "sales_ttm", scale = "market_cap", lag = 1), rd)
 3×2 Matrix{Float64}:
  NaN      NaN
    0.01    -0.02
    0.011  NaN
 
-julia> descriptor(ChangeInIntensity(; field = \"sales_ttm\", scale = \"market_cap\", lag = 2), rd)
+julia> descriptor(ChangeInIntensity(; field = "sales_ttm", scale = "market_cap", lag = 2), rd)
 3×2 Matrix{Float64}:
  NaN      NaN
  NaN      NaN

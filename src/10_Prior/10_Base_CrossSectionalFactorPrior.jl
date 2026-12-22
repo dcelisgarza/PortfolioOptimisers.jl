@@ -25,7 +25,7 @@ The Neutralisation and the constrained Factor Families are each absent or a list
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.cross_sectional_prior_pairs([\"style\" => \"industry\"], :neutralise)
+julia> PortfolioOptimisers.cross_sectional_prior_pairs(["style" => "industry"], :neutralise)
 1-element Vector{Pair{String, String}}:
  "style" => "industry"
 ```

@@ -209,23 +209,23 @@ Where:
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"mcap\", vals = [1 2; 3 4; 5 6])];
+julia> pnl = asset_panel([NumericPanelInput(; name = "mcap", vals = [1 2; 3 4; 5 6])];
                          amsk = [true false; true true; true true],
                          emsk = [true false; true true; true true]);
 
-julia> panel_field_values(pnl, \"mcap\")
+julia> panel_field_values(pnl, "mcap")
 3×2 Matrix{Float64}:
  1.0  2.0
  3.0  4.0
  5.0  6.0
 
-julia> panel_field_values(pnl, \"mcap\"; inactive = NaN)
+julia> panel_field_values(pnl, "mcap"; inactive = NaN)
 3×2 Matrix{Float64}:
  1.0  NaN
  3.0    4.0
  5.0    6.0
 
-julia> panel_field_values(pnl, \"mcap\"; inactive = 0, unobserved = nothing)
+julia> panel_field_values(pnl, "mcap"; inactive = 0, unobserved = nothing)
 3×2 Matrix{Float64}:
  1.0  0.0
  3.0  4.0

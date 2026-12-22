@@ -78,9 +78,9 @@ The table has five columns: `graph`, `key`, `source`, `target` and `weight`. The
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; edges = [(\"S\", \"A\", 0.4), (\"S\", \"B\", 0.6)]);
+julia> g = ExogenousGraph(; edges = [("S", "A", 0.4), ("S", "B", 0.6)]);
 
-julia> graph_dataframe([\"supply\"], [g])
+julia> graph_dataframe(["supply"], [g])
 2×5 DataFrame
  Row │ graph   key      source  target  weight
      │ String  Missing  String  String  Float64
@@ -198,9 +198,9 @@ The edge table cannot show a node with no edge, the order of the nodes, a `nothi
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; nodes = [\"S\", \"A\", \"C\"], edges = [(\"S\", \"A\", 0.4)]);
+julia> g = ExogenousGraph(; nodes = ["S", "A", "C"], edges = [("S", "A", 0.4)]);
 
-julia> graph_manifest([\"supply\"], [g])
+julia> graph_manifest(["supply"], [g])
 5×4 DataFrame
  Row │ kind      graph   key      label
      │ String    String  Missing  String
@@ -389,9 +389,9 @@ The method that Julia selects is the algorithm.
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; nodes = [\"S\", \"A\", \"C\"], A = [0 0.4 0; 0 0 0; 0 0 0]);
+julia> g = ExogenousGraph(; nodes = ["S", "A", "C"], A = [0 0.4 0; 0 0 0; 0 0 0]);
 
-julia> ng, G = exogenous_graphs(graph_dataframe([\"supply\"], [g]), graph_manifest([\"supply\"], [g]));
+julia> ng, G = exogenous_graphs(graph_dataframe(["supply"], [g]), graph_manifest(["supply"], [g]));
 
 julia> ng
 1-element Vector{String}:

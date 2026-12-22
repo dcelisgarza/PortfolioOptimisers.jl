@@ -1109,7 +1109,7 @@ TimeDependent
 ```jldoctest
 julia> X = [sin(3t + 5j^2) + sin(7t * j) / 2 for t in 1:40, j in 1:3] ./ 100;
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = X);
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = X);
 
 julia> mcd(alpha) = EmpiricalPrior(; ce = MinimumCovarianceDeterminant(; alpha = alpha));
 
