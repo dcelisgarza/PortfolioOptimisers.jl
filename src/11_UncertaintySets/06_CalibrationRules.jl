@@ -1142,7 +1142,7 @@ function hill_tail_index(series::AbstractCalibrationSeries, X::AbstractMatrix{E}
     pool = Vector{E}(undef, T * N)
     for j in axes(X, 2)
         col = calibration_series_vec(series, view(X, :, j))
-        mu = Statistics.mean(col)
+        mu = sample_mean(col)
         sd = Statistics.std(col; mean = mu)
         o = (j - 1) * T
         for t in 1:T
@@ -1380,9 +1380,12 @@ function (alg::HillTailDecay)(key::Symbol, pr::AbstractPriorResult, ::Any, ::Any
     return inv(a)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    whitening_factor(pr::AbstractPriorResult) -> AbstractMatrix
+    whitening_factor(sigma::MatNum, F::Option{<:MatNum}) -> AbstractMatrix
 
 Returns an upper triangular square factor of the covariance matrix of `pr`, so that the transpose of the factor whitens a centred observation.
+
+The second method takes the two fields that the first method reads from `pr`. [`radial_series_inputs`](@ref) passes it the two over the columns that move.
 
 The factor ``\\mathbf{U}`` satisfies ``\\mathbf{U}^{\\top} \\mathbf{U} = \\hat{\\mathbf{\\Sigma}}``. That is the convention of the `chol` field of a prior result, and the variance constraint layer uses it too. **`chol` has precedence over `sigma`**, as the `chol` field states. So the function whitens a prior that has a factor with that factor, and never with a factorisation of `sigma`. `chol` is optional, so usually the function factorises `sigma`.
 
@@ -1397,13 +1400,15 @@ The library checks `chol` only against the length of `mu`, so it can be ``K \\ti
 # Algorithm
 
  1. Read `pr.chol` into `F`.
- 2. When `F` is `nothing`, factorise `pr.sigma` with a Cholesky factorisation that reports a failure and does not raise it, and return its upper factor.
+ 2. When `F` is `nothing`, factorise `sigma` with a Cholesky factorisation that reports a failure and does not raise it, and return its upper factor.
  3. Otherwise, refuse a wide `F`. Take `F` when it is an `UpperTriangular`, and the `R` factor of its QR factorisation otherwise.
  4. Refuse a zero on the diagonal of that triangular factor, because it gives a singular covariance matrix, and return the factor.
 
 # Arguments
 
   - `pr`: Prior result from which the function reads the covariance matrix.
+  - $(arg_dict[:sigma])
+  - `F`: Factor of the covariance matrix, or `nothing`.
 
 # Validation
 
@@ -1422,9 +1427,11 @@ The library checks `chol` only against the length of `mu`, so it can be ``K \\ti
   - [`radial_tail_index`](@ref)
 """
 function whitening_factor(pr::AbstractPriorResult)
-    F = pr.chol
+    return whitening_factor(pr.sigma, pr.chol)
+end
+function whitening_factor(sigma::MatNum, F::Option{<:MatNum})
     if isnothing(F)
-        f = LinearAlgebra.cholesky(pr.sigma; check = false)
+        f = LinearAlgebra.cholesky(sigma; check = false)
         @argcheck(LinearAlgebra.issuccess(f),
                   SingularFitError("The Cholesky factorisation of `pr.sigma` failed at pivot $(f.info), so the covariance matrix the prior states is not positive definite and no whitening of the sample exists. A shrunk or a factor-model covariance matrix reaches this. Fit a prior whose covariance matrix is positive definite, or state the factor in `pr.chol`."))
         return f.U
@@ -1572,6 +1579,8 @@ A [`ReturnsSeries`](@ref) reads the three from the prior result: `pr.X`, `pr.mu`
 
 A drawdown series reads the three from the **drawdown sample**, because a prior result states no moment of a drawdown. [`calibration_series_matrix`](@ref) makes the sample. The centre is the vector of column means of that sample, and the factor is the Cholesky factor of its covariance matrix. So all three come from the quantity that the measure prices. `pr.mu` and `pr.sigma` are not read, because they are the moments of the returns, and no scaling of them gives the moments of a drawdown.
 
+A column that does not move, such as cash at a constant return, has a variance of exactly zero. It has no shape and adds nothing to a distance, so [`moving_columns`](@ref) leaves it out of the three.
+
 # Arguments
 
   - `series`: The series that the slot owner prices.
@@ -1579,12 +1588,12 @@ A drawdown series reads the three from the **drawdown sample**, because a prior 
 
 # Validation
 
-  - The covariance matrix of the drawdown sample must be positive definite. A column that does not move fails this check. Two columns with the same path also fail it. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
+  - The covariance matrix of the columns of the drawdown sample that move must be positive definite. Two columns with the same path fail this check. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
 
 # Returns
 
-  - `Y::AbstractMatrix`: The sample that the marker names, `T × N`.
-  - `mu::AbstractVector`: The centre of that sample, `N × 1`.
+  - `Y::AbstractMatrix`: The sample that the marker names, one column for each asset that moves.
+  - `mu::AbstractVector`: The centre of that sample.
   - `U::AbstractMatrix`: Upper triangular square factor of its covariance matrix.
 
 # Related
@@ -1592,11 +1601,13 @@ A drawdown series reads the three from the **drawdown sample**, because a prior 
   - [`RadialTailDecay`](@ref)
   - [`AbstractCalibrationSeries`](@ref)
   - [`calibration_series_matrix`](@ref)
+  - [`moving_columns`](@ref)
   - [`radial_tail_index`](@ref)
   - [`whitening_factor`](@ref)
 """
 function radial_series_inputs(::ReturnsSeries, pr::AbstractPriorResult)
-    return pr.X, pr.mu, whitening_factor(pr)
+    Y, mu, sigma, F = moving_columns(pr.X, pr.mu, pr.sigma, pr.chol)
+    return Y, mu, whitening_factor(sigma, F)
 end
 function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorResult)
     Y = calibration_series_matrix(series, pr.X)
@@ -1604,10 +1615,39 @@ function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorR
     # A prior result states the moments of the RETURNS, so the moments of the drawdown
     # sample come off that sample. `whitening_factor` is not the verb here: its precedence
     # rule and its refusals are statements about `pr.chol` and `pr.sigma`.
-    f = LinearAlgebra.cholesky(Statistics.cov(Y); check = false)
+    Y, mu, sigma, _ = moving_columns(Y, mu, Statistics.cov(Y), nothing)
+    f = LinearAlgebra.cholesky(sigma; check = false)
     @argcheck(LinearAlgebra.issuccess(f),
-              SingularFitError("The Cholesky factorisation of the covariance matrix of the $(nameof(typeof(series))) sample failed at pivot $(f.info), so that matrix is not positive definite and no whitening of the drawdown sample exists. A column that never moves has a drawdown series of zeros, and two columns with one path between them state one drawdown series twice. Drop the column, or state `kappa` on the slot."))
+              SingularFitError("The Cholesky factorisation of the covariance matrix of the $(nameof(typeof(series))) sample failed at pivot $(f.info), so that matrix is not positive definite and no whitening of the drawdown sample exists. Two columns with one path between them state one drawdown series twice. Drop one of them, or state `kappa` on the slot."))
     return Y, mu, f.U
+end
+"""
+    moving_columns(X::MatNum, mu::VecNum, sigma::MatNum, F::Option{<:MatNum})
+
+Return the four arguments over the columns whose variance in `sigma` is not zero.
+
+# Arguments
+
+  - $(arg_dict[:X])
+  - `mu`: The centre of the columns.
+  - $(arg_dict[:sigma])
+  - `F`: Factor of `sigma` with one column for each asset, or `nothing`.
+
+# Returns
+
+  - `(X, mu, sigma, F)`: The arguments themselves when no variance is zero, and copies of their columns otherwise.
+
+# Related
+
+  - [`radial_series_inputs`](@ref)
+  - [`positive_variance_mask`](@ref)
+"""
+function moving_columns(X::MatNum, mu::VecNum, sigma::MatNum, F::Option{<:MatNum})
+    p = positive_variance_mask(sigma)
+    if isnothing(p)
+        return X, mu, sigma, F
+    end
+    return X[:, p], mu[p], sigma[p, p], isnothing(F) ? nothing : F[:, p]
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1640,7 +1680,7 @@ Where:
   - ``\\hat{\\mathbf{\\Sigma}}_{y}``: Covariance matrix of that sample. It is `pr.sigma` for a returns series, and the covariance matrix of the drawdown sample for a drawdown series.
   - ``\\mathbf{U}``: Upper triangular square factor of ``\\hat{\\mathbf{\\Sigma}}_{y}``. It comes from `pr.chol` when the prior has one and the slot prices the returns.
   - ``\\boldsymbol{z}_{t}``: Whitened observation ``t``.
-  - ``d_{t}``: Mahalanobis distance of observation ``t``, the ``t``-th entry of the radial series.
+  - ``d_{t}``: Mahalanobis distance of observation ``t``, the ``t``-th entry of the radial series, over the columns that move.
   - ``d_{(i)}``: ``i``-th largest entry of the radial series, so that ``d_{(1)} \\geq \\ldots \\geq d_{(k+1)}``.
   - ``k``: Number of order statistics that the estimate reads.
   - ``\\hat{a}``: Hill estimate of the tail index of the radial series.
@@ -2478,7 +2518,7 @@ The 1-norm case adds the per-asset errors, so it prices them as if they moved to
 
 The rule does not check the range of its value, for the reason that [`ConcentrationRadius`](@ref) states.
 
-**A sample with no dispersion gives a radius of zero, and the slot accepts it.** Every entry of the dispersion vector is zero or more, so the radius is zero or more, and finite, for every admissible input. A sample whose columns never move gives an error vector of zeros, and a ball of no width is correct for it. The empirical measure is the only measure that such a sample supports, and the robust measure becomes the plain measure at the centre of the ball. In floating point, such a sample gives a very small number and not an exact zero. The `> 0` check of the slot owner then passes, and the model prices a ball of almost no width. The two results have the same meaning.
+**A sample with no dispersion gives a radius of zero, and the slot refuses it.** Every entry of the dispersion vector is zero or more, so the radius is zero or more, and finite, for every admissible input. A sample whose columns never move gives an error vector of zeros, and a ball of no width is correct for it. The empirical measure is the only measure that such a sample supports, and the robust measure becomes the plain measure at the centre of the ball. The slot owner takes a positive radius alone, and it raises a `DomainError` that names the zero. State the plain measure for such a sample, or a number for the radius. The radius is zero only when every asset is constant.
 
 # Fields
 

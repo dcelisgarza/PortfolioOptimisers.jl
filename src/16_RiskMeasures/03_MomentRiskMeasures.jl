@@ -801,7 +801,7 @@ Return the Moment Target of a measure whose `w` and `mu` are both `nothing`, the
 
 # Returns
 
-  - `tgt::Number`: `Statistics.mean(x)`.
+  - `tgt::Number`: The mean of [`sample_mean`](@ref), `sample_mean(x)`.
 
 # Related
 
@@ -811,7 +811,7 @@ Return the Moment Target of a measure whose `w` and `mu` are both `nothing`, the
 """
 function calc_moment_target(::LoHiOrderMoment{<:Any, Nothing, Nothing, <:Any}, ::Any,
                             x::VecNum)
-    return Statistics.mean(x)
+    return sample_mean(x)
 end
 """
     calc_moment_target(r::LoHiOrderMoment{<:Any, <:StatsBase.AbstractWeights, Nothing, <:Any},
@@ -827,7 +827,7 @@ Return the Moment Target of a measure that holds observation weights and no `mu`
 
 # Returns
 
-  - `tgt::Number`: `Statistics.mean(x, r.w)`.
+  - `tgt::Number`: The mean of [`sample_mean`](@ref), `sample_mean(x, r.w)`.
 
 # Related
 
@@ -837,7 +837,7 @@ Return the Moment Target of a measure that holds observation weights and no `mu`
 """
 function calc_moment_target(r::LoHiOrderMoment{<:Any, <:StatsBase.AbstractWeights, Nothing,
                                                <:Any}, ::Any, x::VecNum)
-    return Statistics.mean(x, r.w)
+    return sample_mean(x, r.w)
 end
 """
     calc_moment_target(r::LoHiOrderMoment{<:Any, <:Any, <:VecNum, <:Any},

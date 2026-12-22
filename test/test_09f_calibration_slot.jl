@@ -4003,15 +4003,15 @@ tests pin numbers and refusals rather than types.
     end
 
     # -- #620. A sample of NO dispersion gives a ball of no width, which is the right
-    # answer for it: the empirical measure is the only measure such a sample supports. In
-    # floating point the number is many orders below the smallest one a caller would state
-    # rather than an exact zero, so the slot's `> 0` check passes and the model prices it.
+    # answer for it: the empirical measure is the only measure such a sample supports. The
+    # variance of a constant is exactly zero (#2869), so the radius is an exact zero, and the
+    # slot's `> 0` check refuses it at every constant. Before, it did so only at a constant
+    # whose mean did not round.
     Xflat = repeat([0.01 0.02 0.03], 60)
     PRFLAT = prior(EmpiricalPrior(), Xflat)
     vflat = DualNormRadius()(:r, PRFLAT, nothing, nothing, CalibrationContext())
-    @test vflat >= 0
-    @test vflat < 1e-12
-    @test isa(DistributionallyRobustConditionalValueatRisk(; r = vflat).r, Number)
+    @test iszero(vflat)
+    @test_throws DomainError DistributionallyRobustConditionalValueatRisk(; r = vflat)
 
     # -- #620. `confidence` is a per-coordinate level and the rule does not correct it for
     # the number of assets. The correction is a whole number of per cent rather than a

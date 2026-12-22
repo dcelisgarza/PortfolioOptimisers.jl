@@ -45,7 +45,7 @@ commit = "f12c11da1a"
 "src/01_Base/06_Messages.jl" = { cyc = 5, cog = 9, arg = 6, macros = [] }
 "src/01_Base/07_Errors.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
 "src/01_Base/08_TypeAliases.jl" = { cyc = 0, cog = 0, arg = 0, macros = [] }
-"src/01_Base/09_ObservationWeights.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
+"src/01_Base/09_ObservationWeights.jl" = { cyc = 5, cog = 4, arg = 5, macros = [] }
 "src/01_Base/10_Assertions.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
 "src/01_Base/11_VecScalar.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
 "src/01_Base/12_NormError.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }
@@ -63,7 +63,7 @@ commit = "f12c11da1a"
 "src/02_Tools/04_Factory.jl" = { cyc = 1, cog = 1, arg = 4, macros = [] }
 "src/02_Tools/05_Propagatable.jl" = { cyc = 10, cog = 19, arg = 6, macros = [] }
 "src/02_Tools/06_ForwardProperties.jl" = { cyc = 54, cog = 101, arg = 4, macros = [] }
-"src/02_Tools/07_VectorToScalarMeasures.jl" = { cyc = 3, cog = 4, arg = 3, macros = ["@propagatable"] }
+"src/02_Tools/07_VectorToScalarMeasures.jl" = { cyc = 3, cog = 4, arg = 4, macros = ["@propagatable"] }
 "src/02_Tools/08_MeanTest.jl" = { cyc = 7, cog = 10, arg = 11, macros = [] }
 "src/02_Tools/09_MeanTestDraws.jl" = { cyc = 7, cog = 12, arg = 10, macros = [] }
 "src/02_Tools/10_UnitIntervalSearch.jl" = { cyc = 5, cog = 7, arg = 3, macros = [] }
@@ -118,7 +118,7 @@ commit = "f12c11da1a"
 "src/05_Moments/12_DetoneCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
 "src/05_Moments/13_ProcessedCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
 "src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { cyc = 9, cog = 14, arg = 6, macros = ["@propagatable"] }
-"src/05_Moments/15_ShrunkExpectedReturns.jl" = { cyc = 8, cog = 9, arg = 6, macros = ["@propagatable"] }
+"src/05_Moments/15_ShrunkExpectedReturns.jl" = { cyc = 8, cog = 11, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/18_Coskewness.jl" = { cyc = 6, cog = 5, arg = 6, macros = ["@propagatable"] }
@@ -199,8 +199,8 @@ commit = "f12c11da1a"
 "src/05_Moments/33_CoverageUniverse.jl" = { cyc = 7, cog = 12, arg = 9, macros = [] }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { cyc = 9, cog = 13, arg = 6, macros = [] }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { cyc = 4, cog = 8, arg = 4, macros = [] }
-"src/05_Moments/36_RankOneCovariance.jl" = { cyc = 4, cog = 4, arg = 4, macros = ["@propagatable"] }
-"src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { cyc = 5, cog = 5, arg = 5, macros = ["@propagatable"] }
+"src/05_Moments/36_RankOneCovariance.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
+"src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { cyc = 5, cog = 6, arg = 5, macros = ["@propagatable"] }
 "src/05_Moments/38_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 10, macros = [] }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 3, cog = 4, arg = 9, macros = [] }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
@@ -238,7 +238,7 @@ commit = "f12c11da1a"
 "src/08_Phylogeny/06_DBHT/05_BubbleTree.jl" = { cyc = 6, cog = 6, arg = 6, macros = [] }
 "src/08_Phylogeny/06_DBHT/06_DBHTDendrogram.jl" = { cyc = 5, cog = 7, arg = 8, macros = [] }
 "src/08_Phylogeny/06_DBHT/07_DBHTClustering.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }
-"src/08_Phylogeny/07_LoGo.jl" = { cyc = 6, cog = 11, arg = 5, macros = [] }
+"src/08_Phylogeny/07_LoGo.jl" = { cyc = 6, cog = 11, arg = 6, macros = [] }
 "src/08_Phylogeny/08_Network/01_MinimumSpanningTree.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
 "src/08_Phylogeny/08_Network/02_NetworkEstimator.jl" = { cyc = 1, cog = 1, arg = 5, macros = ["@propagatable"] }
 "src/08_Phylogeny/08_Network/03_NetworkGraph.jl" = { cyc = 8, cog = 9, arg = 4, macros = [] }
@@ -306,7 +306,7 @@ commit = "f12c11da1a"
 "src/10_Prior/20_PriorReturnsSource.jl" = { cyc = 6, cog = 7, arg = 7, macros = [] }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { cyc = 1, cog = 1, arg = 5, macros = [] }
-"src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { cyc = 2, cog = 2, arg = 10, macros = [] }
+"src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { cyc = 4, cog = 5, arg = 10, macros = [] }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { cyc = 3, cog = 4, arg = 11, macros = [] }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { cyc = 6, cog = 6, arg = 5, macros = [] }
 "src/11_UncertaintySets/06_CalibrationRules.jl" = { cyc = 3, cog = 4, arg = 6, macros = [] }
@@ -345,7 +345,7 @@ commit = "f12c11da1a"
 "src/16_RiskMeasures/19_RatioRiskMeasure.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/20_EqualRiskMeasure.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
-"src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { cyc = 3, cog = 3, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { cyc = 3, cog = 4, arg = 10, macros = [] }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }

@@ -17,6 +17,7 @@ PortfolioOptimisers.assert_posdef_repair
 PortfolioOptimisers.higham_alternating_projections
 PortfolioOptimisers.zero_variance_rows!
 PortfolioOptimisers.zero_variance_block!
+PortfolioOptimisers.positive_variance_mask
 ```
 
 ## References

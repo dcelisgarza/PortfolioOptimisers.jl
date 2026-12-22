@@ -1496,6 +1496,7 @@ end
 end
 
 using Test, PortfolioOptimisers, TimeSeries, Dates, StableRNGs
+using StatsBase: AnalyticWeights
 
 # a selector that never implements select_assets, for the erroring-fallback test
 struct UnimplementedSelector <: PortfolioOptimisers.AbstractAssetSelector end
@@ -1629,6 +1630,17 @@ end
 
         # the bound is exclusive, so tol = 0 still drops an exactly-constant asset
         @test fit_preprocessing(ZeroVarianceFilter(; tol = 0.0), RDZ).nx == ["A", "C", "D"]
+        # a constant whose rounded mean misses it is exactly constant too (#2968)
+        for (c, n) in ((0.1, 3), (0.03, 40), (0.01, 60))
+            varies = fill(c, n)
+            varies[1] = nextfloat(c, 4)
+            rd = ReturnsResult(; nx = ["constant", "varies"], X = [fill(c, n) varies])
+            @test fit_preprocessing(ZeroVarianceFilter(; tol = 0), rd).nx == ["varies"]
+            w = AnalyticWeights(collect(1.0:n))
+            weighted = ScoreSelector(; score = SCM(; w = w),
+                                     rule = ThresholdRule(; lo = 0.0))
+            @test fit_preprocessing(weighted, rd).nx == ["varies"]
+        end
         @test_throws DomainError ZeroVarianceFilter(; tol = -1.0)
     end
 

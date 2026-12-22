@@ -228,6 +228,7 @@ Where:
  2. Get the observation weights `w` from `me.w` and `X`.
  3. When `w` is `nothing`, take the unweighted mean of `X` along `dims`.
  4. Otherwise take the mean of `X` weighted by `w` along `dims`.
+ 5. Give a constant asset its constant, which the rounded sum can miss. [`sample_mean`](@ref) does steps 3 to 5.
 
 # Arguments
 
@@ -329,12 +330,8 @@ function coverage_mean(me::SimpleExpectedReturns, ::Nothing, X::MatNum; dims::In
                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     assert_finite_sample(X, active_mask)
-    w = fit_observation_weights(me.w, X; dims = dims, kwargs...)
-    return if isnothing(w)
-        Statistics.mean(X; dims = dims)
-    else
-        Statistics.mean(X, w; dims = dims)
-    end
+    return sample_mean(X, fit_observation_weights(me.w, X; dims = dims, kwargs...);
+                       dims = dims)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

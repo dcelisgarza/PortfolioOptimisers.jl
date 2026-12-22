@@ -317,12 +317,7 @@ function forecast_location(ce::Covariance, cvg::CoveragePolicy, X::MatNum; dims:
 end
 function forecast_location(ce::GeneralCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
-    w = fit_observation_weights(ce.w, X; dims = 1, kwargs...)
-    return if isnothing(w)
-        vec(Statistics.mean(X; dims = 1))
-    else
-        vec(Statistics.mean(X, w; dims = 1))
-    end
+    return vec(sample_mean(X, fit_observation_weights(ce.w, X; dims = 1, kwargs...)))
 end
 function forecast_location(ce::Union{ExpWeightedCovariance,
                                      RegimeAdjustedExpWeightedCovariance}, X::MatNum;
@@ -672,7 +667,8 @@ Mean of each column of `X` over its finite entries, and `NaN` for a column that 
 function finite_column_mean(X::MatNum)
     fin = isfinite.(X)
     Xf = ifelse.(fin, X, zero(eltype(X)))
-    return vec(sum(Xf; dims = 1)) ./ vec(count(fin; dims = 1))
+    mu = vec(sum(Xf; dims = 1)) ./ vec(count(fin; dims = 1))
+    return constant_column_means!(mu, X, fin)
 end
 """
 $(DocStringExtensions.TYPEDEF)

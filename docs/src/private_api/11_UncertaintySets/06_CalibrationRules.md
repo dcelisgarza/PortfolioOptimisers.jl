@@ -29,6 +29,7 @@ effective_asset_floor
 hill_tail_index
 series_end_sign
 whitening_factor
+moving_columns
 radial_tail_index
 radial_series_inputs
 dual_norm_radius_scale
