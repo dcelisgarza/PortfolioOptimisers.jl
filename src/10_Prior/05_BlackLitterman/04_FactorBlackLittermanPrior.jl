@@ -7,6 +7,8 @@ Factor Black-Litterman prior estimator for asset returns.
 
 [black1991](@citet) state the update on the asset axis. The library applies the same update to the factor moments. It then lifts the posterior factor moments onto the assets with the factor model of [cajas2025](@citet). [cajas2025](@citet) states the update and the lift as two separate results, and it does not state their composition.
 
+A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `views` and `sets` have no static default. A schedule in one of them needs a `default` to reach a fit with no fold.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -20,13 +22,13 @@ $(DocStringExtensions.FIELDS)
         re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
         ve::StatsBase.CovarianceEstimator = SimpleVariance(),
         rsd::Bool = true,
-        views::Lc_BLV,
-        sets::Option{<:UniverseSets} = nothing,
-        views_conf::Option{<:Num_VecNum} = nothing,
+        views::TD{<:Lc_BLV},
+        sets::TD_Option{<:UniverseSets} = nothing,
+        views_conf::TD_Option{<:Num_VecNum} = nothing,
         w::Option{<:VecNum} = nothing,
-        rf::Number = 0.0,
+        rf::TD{<:Number} = 0.0,
         l::Option{<:Number} = nothing,
-        tau::Option{<:Number} = nothing,
+        tau::TD_Option{<:Number} = nothing,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
@@ -55,6 +57,7 @@ This estimator **lifts** a prior on the factor axis onto the asset axis, and it 
   - If `views` is a [`LinearConstraintEstimator`](@ref), `!isnothing(sets)`.
   - If `views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks `views_conf`.
   - If `tau` is not `nothing`, `tau > 0`.
+  - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe`, `re` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
   - When `rsd` is `true`, `mp` states the estimator of its repair, see [`assert_matrix_processing_posdef`](@ref).
@@ -259,10 +262,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                        mp::AbstractMatrixProcessingEstimator,
                                        re::AbstractTimeSeriesRegressionEstimator,
                                        ve::StatsBase.CovarianceEstimator, rsd::Bool,
-                                       views::Lc_BLV, sets::Option{<:UniverseSets},
-                                       views_conf::Option{<:Num_VecNum},
-                                       w::Option{<:VecNum}, rf::Number, l::Option{<:Number},
-                                       tau::Option{<:Number},
+                                       views::TD{<:Lc_BLV}, sets::TD_Option{<:UniverseSets},
+                                       views_conf::TD_Option{<:Num_VecNum},
+                                       w::Option{<:VecNum}, rf::TD{<:Number},
+                                       l::Option{<:Number}, tau::TD_Option{<:Number},
                                        mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
                                        cache::Option{<:AbstractPartialFitState},
                                        x_src::Option{<:AbstractReturnsSource})
@@ -273,6 +276,11 @@ This prior has no exact incremental recursion, and it takes the online step by a
         if rsd
             assert_matrix_processing_posdef(mp)
         end
+        assert_time_dependent_substitution(FactorBlackLittermanPrior,
+                                           (; pe, f_mp, mp, re, ve, rsd, views, sets,
+                                            views_conf, w, rf, l, tau, mtx_sqrt, cache,
+                                            x_src),
+                                           time_dependent_field_defaults(FactorBlackLittermanPrior))
         return new{typeof(pe), typeof(f_mp), typeof(mp), typeof(re), typeof(ve),
                    typeof(rsd), typeof(views), typeof(sets), typeof(views_conf), typeof(w),
                    typeof(rf), typeof(l), typeof(tau), typeof(mtx_sqrt), typeof(cache),
@@ -286,17 +294,20 @@ function FactorBlackLittermanPrior(;
                                    mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                    re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
                                    ve::StatsBase.CovarianceEstimator = SimpleVariance(),
-                                   rsd::Bool = true, views::Lc_BLV,
-                                   sets::Option{<:UniverseSets} = nothing,
-                                   views_conf::Option{<:Num_VecNum} = nothing,
-                                   w::Option{<:VecNum} = nothing, rf::Number = 0.0,
+                                   rsd::Bool = true, views::TD{<:Lc_BLV},
+                                   sets::TD_Option{<:UniverseSets} = nothing,
+                                   views_conf::TD_Option{<:Num_VecNum} = nothing,
+                                   w::Option{<:VecNum} = nothing, rf::TD{<:Number} = 0.0,
                                    l::Option{<:Number} = nothing,
-                                   tau::Option{<:Number} = nothing,
+                                   tau::TD_Option{<:Number} = nothing,
                                    mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
                                    cache::Option{<:AbstractPartialFitState} = nothing,
                                    x_src::Option{<:AbstractReturnsSource} = nothing)::FactorBlackLittermanPrior
     return FactorBlackLittermanPrior(pe, f_mp, mp, re, ve, rsd, views, sets, views_conf, w,
                                      rf, l, tau, mtx_sqrt, cache, x_src)
+end
+function time_dependent_field_defaults(::Type{<:FactorBlackLittermanPrior})::NamedTuple
+    return (; views = NoDefault(), sets = NoDefault(), rf = 0.0)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -387,7 +398,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
 
 # Algorithm
 
- 1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
  3. Reduce `X` to the assets that the fit can use, with [`coverage_reduction`](@ref) under `pnl`. The results are the mask and `Xi`. This member wraps a *factor* prior, so it has no prior result on the asset axis to give an Investable Mask. The reduction reads the gaps from the returns. When the caller gives `active_mask`, the reduction reads it in place of the active mask of `pnl`.
  4. Fit the wrapped prior `pe.pe` on `F` alone. The result is `f_prior`. Read `prior_mu` and `prior_sigma` from it. The type bound of `pe` is a bound for asset priors, but this step gives it the factor matrix. `strict` and `cache_reg` reach it, as in [`FactorPrior`](@ref). So the prior stores the cache that a refit under new scenario weights reads from `fpr`. No other keyword reaches it, because the other keywords describe the asset axis. When `f_prior` prices no factor, see [`prices_no_asset`](@ref), return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`, and skip the steps below. No view applies to such a factor prior.
@@ -447,6 +458,7 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
+    pe = reset_time_dependent_fit(pe)
     X, F = dims_oriented(dims, X, F)
     # The views land on the *factor* distribution, so they resolve against the declared factor
     # axis — not against `xkey`, which names the assets this estimator projects onto. Only the

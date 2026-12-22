@@ -82,6 +82,8 @@ Where:
 
 The stacked inputs and the master equations follow [cajas2025](@citet), who follows [cheung2007](@citet). [cajas2025](@citet) builds the equilibrium mean as ``\\delta\\,(\\boldsymbol{\\Sigma};\\ \\boldsymbol{\\Sigma}_f\\mathbf{M}^{\\intercal})\\,\\boldsymbol{w}`` with no intercept, and adds ``r_f`` to the posterior. The library adds the intercept and ``r_f`` to the equilibrium mean before the update, as the text above states. [cajas2025](@citet) does not state the diagonal blocks of ``\\boldsymbol{\\Omega}_{aug}``. The library sets each block to ``\\tau\\,\\mathrm{Diag}(\\mathbf{P}\\mathbf{\\Sigma}\\mathbf{P}^\\intercal)`` over the covariance of its own axis.
 
+A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `a_views`, `f_views` and `sets` have no static default. A schedule in one of them needs a `default` to reach a fit with no fold.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -93,15 +95,15 @@ $(DocStringExtensions.FIELDS)
         f_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
         re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
-        a_views::Lc_BLV,
-        f_views::Lc_BLV,
-        sets::Option{<:UniverseSets} = nothing,
-        a_views_conf::Option{<:Num_VecNum} = nothing,
-        f_views_conf::Option{<:Num_VecNum} = nothing,
+        a_views::TD{<:Lc_BLV},
+        f_views::TD{<:Lc_BLV},
+        sets::TD_Option{<:UniverseSets} = nothing,
+        a_views_conf::TD_Option{<:Num_VecNum} = nothing,
+        f_views_conf::TD_Option{<:Num_VecNum} = nothing,
         w::Option{<:VecNum} = nothing,
-        rf::Number = 0.0,
+        rf::TD{<:Number} = 0.0,
         l::Option{<:Number} = nothing,
-        tau::Option{<:Number} = nothing,
+        tau::TD_Option{<:Number} = nothing,
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> AugmentedBlackLittermanPrior
@@ -147,6 +149,7 @@ The views that resolve names against an axis are the only views that need that a
   - If `a_views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks it.
   - If `f_views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks it.
   - If `tau` is not `nothing`, `tau > 0`.
+  - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `a_pe`, `f_pe`, `re` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -360,12 +363,12 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                           f_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor,
                                           mp::AbstractMatrixProcessingEstimator,
                                           re::AbstractTimeSeriesRegressionEstimator,
-                                          a_views::Lc_BLV, f_views::Lc_BLV,
-                                          sets::Option{<:UniverseSets},
-                                          a_views_conf::Option{<:Num_VecNum},
-                                          f_views_conf::Option{<:Num_VecNum},
-                                          w::Option{<:VecNum}, rf::Number,
-                                          l::Option{<:Number}, tau::Option{<:Number},
+                                          a_views::TD{<:Lc_BLV}, f_views::TD{<:Lc_BLV},
+                                          sets::TD_Option{<:UniverseSets},
+                                          a_views_conf::TD_Option{<:Num_VecNum},
+                                          f_views_conf::TD_Option{<:Num_VecNum},
+                                          w::Option{<:VecNum}, rf::TD{<:Number},
+                                          l::Option{<:Number}, tau::TD_Option{<:Number},
                                           cache::Option{<:AbstractPartialFitState},
                                           x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :AugmentedBlackLittermanPrior)
@@ -380,6 +383,11 @@ This prior has no exact incremental recursion, and it takes the online step by a
         # of the *read*, checked in `prior` where the matrices are in hand, not of the field.
         assert_bl(a_views, sets, a_views_conf, tau)
         assert_bl(f_views, sets, f_views_conf, tau)
+        assert_time_dependent_substitution(AugmentedBlackLittermanPrior,
+                                           (; a_pe, f_pe, mp, re, a_views, f_views, sets,
+                                            a_views_conf, f_views_conf, w, rf, l, tau,
+                                            cache, x_src),
+                                           time_dependent_field_defaults(AugmentedBlackLittermanPrior))
         return new{typeof(a_pe), typeof(f_pe), typeof(mp), typeof(re), typeof(a_views),
                    typeof(f_views), typeof(sets), typeof(a_views_conf),
                    typeof(f_views_conf), typeof(w), typeof(rf), typeof(l), typeof(tau),
@@ -393,18 +401,21 @@ function AugmentedBlackLittermanPrior(;
                                       f_pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
                                       mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                       re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
-                                      a_views::Lc_BLV, f_views::Lc_BLV,
-                                      sets::Option{<:UniverseSets} = nothing,
-                                      a_views_conf::Option{<:Num_VecNum} = nothing,
-                                      f_views_conf::Option{<:Num_VecNum} = nothing,
-                                      w::Option{<:VecNum} = nothing, rf::Number = 0.0,
+                                      a_views::TD{<:Lc_BLV}, f_views::TD{<:Lc_BLV},
+                                      sets::TD_Option{<:UniverseSets} = nothing,
+                                      a_views_conf::TD_Option{<:Num_VecNum} = nothing,
+                                      f_views_conf::TD_Option{<:Num_VecNum} = nothing,
+                                      w::Option{<:VecNum} = nothing, rf::TD{<:Number} = 0.0,
                                       l::Option{<:Number} = nothing,
-                                      tau::Option{<:Number} = nothing,
+                                      tau::TD_Option{<:Number} = nothing,
                                       cache::Option{<:AbstractPartialFitState} = nothing,
                                       x_src::Option{<:AbstractReturnsSource} = nothing)::AugmentedBlackLittermanPrior
     return AugmentedBlackLittermanPrior(a_pe, f_pe, mp, re, a_views, f_views, sets,
                                         a_views_conf, f_views_conf, w, rf, l, tau, cache,
                                         x_src)
+end
+function time_dependent_field_defaults(::Type{<:AugmentedBlackLittermanPrior})::NamedTuple
+    return (; a_views = NoDefault(), f_views = NoDefault(), sets = NoDefault(), rf = 0.0)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -474,7 +485,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
 
 # Algorithm
 
- 1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.a_views` resolves names, check that the declared asset axis has the same length as the width of `X`.
  3. When `pe.f_views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). Only the views that resolve names against an axis check that axis, and a pair of precomputed [`BlackLittermanViews`](@ref) needs no `sets`.
  4. Fit `pe.a_pe` on `X`. The result is `a_prior`. When `a_prior` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `a_prior` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the asset prior.
@@ -507,6 +518,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
 function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                cache_reg::Bool = false, kwargs...)
+    pe = reset_time_dependent_fit(pe)
     X, F = dims_oriented(dims, X, F)
     # Each axis is checked only by the views that resolve names against it. A
     # `BlackLittermanViews` result carries its own `P` and never touches `sets`, so demanding a

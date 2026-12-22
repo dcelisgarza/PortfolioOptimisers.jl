@@ -7,6 +7,8 @@ Bayesian Black-Litterman prior estimator for asset returns.
 
 The model and the posterior equations follow [cajas2025](@citet), who follows [kolmritter2016](@citet). [cajas2025](@citet) writes the view error covariance as ``\\tau\\mathbf{\\Sigma}_f``. The library uses ``\\tau\\,\\mathrm{Diag}(\\mathbf{P}\\mathbf{\\Sigma}_f\\mathbf{P}^\\intercal)``, which has one row per view. [cajas2025](@citet) has no regression intercept. The library adds the intercept ``\\boldsymbol{b}`` to the posterior asset mean.
 
+A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `views` and `sets` have no static default. A schedule in one of them needs a `default` to reach a fit with no fold.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -21,11 +23,11 @@ $(DocStringExtensions.FIELDS)
         ),
         f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
-        views::Lc_BLV,
-        sets::Option{<:UniverseSets} = nothing,
-        views_conf::Option{<:Num_VecNum} = nothing,
-        rf::Number = 0.0,
-        tau::Option{<:Number} = nothing,
+        views::TD{<:Lc_BLV},
+        sets::TD_Option{<:UniverseSets} = nothing,
+        views_conf::TD_Option{<:Num_VecNum} = nothing,
+        rf::TD{<:Number} = 0.0,
+        tau::TD_Option{<:Number} = nothing,
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> BayesianBlackLittermanPrior
@@ -65,6 +67,7 @@ The inversion **raises no error** on such a matrix. It returns entries of the or
   - If `views` is a [`LinearConstraintEstimator`](@ref), `!isnothing(sets)`.
   - If `views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks `views_conf`.
   - If `tau` is not `nothing`, `tau > 0`.
+  - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
@@ -262,14 +265,19 @@ This prior has no exact incremental recursion, and it takes the online step by a
     function BayesianBlackLittermanPrior(pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor,
                                          f_mp::AbstractMatrixProcessingEstimator,
                                          mp::AbstractMatrixProcessingEstimator,
-                                         views::Lc_BLV, sets::Option{<:UniverseSets},
-                                         views_conf::Option{<:Num_VecNum}, rf::Number,
-                                         tau::Option{<:Number},
+                                         views::TD{<:Lc_BLV},
+                                         sets::TD_Option{<:UniverseSets},
+                                         views_conf::TD_Option{<:Num_VecNum},
+                                         rf::TD{<:Number}, tau::TD_Option{<:Number},
                                          cache::Option{<:AbstractPartialFitState},
                                          x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :BayesianBlackLittermanPrior)
         assert_inner_reader(pe, :pe, :BayesianBlackLittermanPrior)
         assert_bl(views, sets, views_conf, tau)
+        assert_time_dependent_substitution(BayesianBlackLittermanPrior,
+                                           (; pe, f_mp, mp, views, sets, views_conf, rf,
+                                            tau, cache, x_src),
+                                           time_dependent_field_defaults(BayesianBlackLittermanPrior))
         return new{typeof(pe), typeof(f_mp), typeof(mp), typeof(views), typeof(sets),
                    typeof(views_conf), typeof(rf), typeof(tau), typeof(cache),
                    typeof(x_src)}(pe, f_mp, mp, views, sets, views_conf, rf, tau, cache,
@@ -282,13 +290,18 @@ function BayesianBlackLittermanPrior(;
                                                                                                                              me = EquilibriumExpectedReturns())),
                                      f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                      mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
-                                     views::Lc_BLV, sets::Option{<:UniverseSets} = nothing,
-                                     views_conf::Option{<:Num_VecNum} = nothing,
-                                     rf::Number = 0.0, tau::Option{<:Number} = nothing,
+                                     views::TD{<:Lc_BLV},
+                                     sets::TD_Option{<:UniverseSets} = nothing,
+                                     views_conf::TD_Option{<:Num_VecNum} = nothing,
+                                     rf::TD{<:Number} = 0.0,
+                                     tau::TD_Option{<:Number} = nothing,
                                      cache::Option{<:AbstractPartialFitState} = nothing,
                                      x_src::Option{<:AbstractReturnsSource} = nothing)::BayesianBlackLittermanPrior
     return BayesianBlackLittermanPrior(pe, f_mp, mp, views, sets, views_conf, rf, tau,
                                        cache, x_src)
+end
+function time_dependent_field_defaults(::Type{<:BayesianBlackLittermanPrior})::NamedTuple
+    return (; views = NoDefault(), sets = NoDefault(), rf = 0.0)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -387,7 +400,7 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
 
 # Algorithm
 
- 1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref), through [`assert_bbl_views_axis`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_result`. [`bbl_posterior`](@ref) does the rest of this step and steps 4 to 16. So the refit of [`scenario_prior`](@ref) under new scenario weights uses the same code to blend the views into the refit `prior_result`. When `prior_result` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_result` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, check that `prior_result` carries a regression with [`assert_prior_regression`](@ref).
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
@@ -439,6 +452,7 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
 function prior(pe::BayesianBlackLittermanPrior, X::MatNum, F::MatNum,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                kwargs...)
+    pe = reset_time_dependent_fit(pe)
     X, F = dims_oriented(dims, X, F)
     assert_bbl_views_axis(pe, F)
     prior_result = prior(pe.pe, X, F, pnl; strict = strict, kwargs...)

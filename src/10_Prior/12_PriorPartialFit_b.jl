@@ -363,7 +363,7 @@ Where:
 
 # Algorithm
 
- 1. Read the embedded result `prior_model` out of `pe.pe` with [`prior`](@ref), passing `strict`.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Then read the embedded result `prior_model` out of `pe.pe` with [`prior`](@ref), passing `strict`.
  2. Check the asset axis of the views against `prior_model.X` with [`assert_bl_views_axis`](@ref).
  3. Compute the posterior with [`bl_posterior`](@ref), and return it.
 
@@ -390,6 +390,7 @@ Where:
   - [`partial_fit!`](@ref)
 """
 function prior(pe::BlackLittermanPrior; strict::Bool = false, kwargs...)
+    pe = reset_time_dependent_fit(pe)
     prior_model = prior(pe.pe; strict = strict, kwargs...)
     assert_bl_views_axis(pe, prior_model.X)
     return stamp_returns_source(bl_posterior(pe, prior_model, strict; kwargs...), pe)
