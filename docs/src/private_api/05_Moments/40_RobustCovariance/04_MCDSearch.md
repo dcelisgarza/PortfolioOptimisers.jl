@@ -14,6 +14,7 @@ PortfolioOptimisers.scatter_cholesky
 PortfolioOptimisers.scatter_rows
 PortfolioOptimisers.squared_distances
 PortfolioOptimisers.exact_fit_hyperplane
+PortfolioOptimisers.on_hyperplanes
 PortfolioOptimisers.nearest_positions
 PortfolioOptimisers.mcd_csteps
 PortfolioOptimisers.mcd_univariate_subset
