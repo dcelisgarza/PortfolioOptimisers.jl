@@ -145,8 +145,8 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.ConstraintBasis(; M = [1.0 0.0; 0.5 0.5], nx = [\"USD\", \"EUR\"],
-                                           axis = \"currency\", key = \"listing\")
+julia> PortfolioOptimisers.ConstraintBasis(; M = [1.0 0.0; 0.5 0.5], nx = ["USD", "EUR"],
+                                           axis = "currency", key = "listing")
 PortfolioOptimisers.ConstraintBasis
      M ┼ 2×2 Matrix{Float64}
     nx ┼ Vector{String}: ["USD", "EUR"]
@@ -250,7 +250,7 @@ julia> PortfolioOptimisers.comparison_sign_ineq_flag(<=)
 julia> PortfolioOptimisers.comparison_sign_ineq_flag(>=)
 (-1, true)
 
-julia> PortfolioOptimisers.comparison_sign_ineq_flag(\">=\")
+julia> PortfolioOptimisers.comparison_sign_ineq_flag(">=")
 (-1, true)
 ```
 
@@ -309,20 +309,20 @@ Every constraint generator that takes names uses this order, asset first and the
 An asset name wins over a group with the same name, and a repeated member counts once.
 
 ```jldoctest
-julia> nx = [\"A\", \"B\", \"C\"];
+julia> nx = ["A", "B", "C"];
 
-julia> sdict = Dict(\"A\" => [\"B\", \"C\"], \"G\" => [\"A\", \"A\", \"B\"]);
+julia> sdict = Dict("A" => ["B", "C"], "G" => ["A", "A", "B"]);
 
-julia> PortfolioOptimisers.resolve_axis_name(\"A\", nx, sdict)
+julia> PortfolioOptimisers.resolve_axis_name("A", nx, sdict)
 1-element Vector{String}:
  \"A\"
 
-julia> PortfolioOptimisers.resolve_axis_name(\"G\", nx, sdict)
+julia> PortfolioOptimisers.resolve_axis_name("G", nx, sdict)
 2-element Vector{String}:
  \"A\"
  \"B\"
 
-julia> isnothing(PortfolioOptimisers.resolve_axis_name(\"Q\", nx, sdict))
+julia> isnothing(PortfolioOptimisers.resolve_axis_name("Q", nx, sdict))
 true
 ```
 
@@ -367,16 +367,16 @@ Map resolved member names to indices on an axis, drop the members that are not o
 # Examples
 
 ```jldoctest
-julia> nx = [\"A\", \"B\", \"C\"];
+julia> nx = ["A", "B", "C"];
 
-julia> PortfolioOptimisers.axis_name_indices([\"C\", \"A\"], nx, m -> nothing)
+julia> PortfolioOptimisers.axis_name_indices(["C", "A"], nx, m -> nothing)
 2-element Vector{Int64}:
  3
  1
 
 julia> missed = String[];
 
-julia> PortfolioOptimisers.axis_name_indices([\"A\", \"Z\", \"C\"], nx, m -> append!(missed, m))
+julia> PortfolioOptimisers.axis_name_indices(["A", "Z", "C"], nx, m -> append!(missed, m))
 2-element Vector{Union{Nothing, Int64}}:
  1
  3

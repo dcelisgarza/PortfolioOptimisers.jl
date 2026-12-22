@@ -1514,7 +1514,7 @@ A summary of one series gives one row. The columns are the columns of [`performa
 ```jldoctest
 julia> using DataFrames
 
-julia> ps = performance_summary([[0.01, -0.02, 0.03], [0.02, 0.01, -0.01]]; names = [\"a\", \"b\"],
+julia> ps = performance_summary([[0.01, -0.02, 0.03], [0.02, 0.01, -0.01]]; names = ["a", "b"],
                                 measures = [:mdd => MaximumDrawdown()]);
 
 julia> df = DataFrame(ps);
@@ -1522,7 +1522,7 @@ julia> df = DataFrame(ps);
 julia> (size(df), names(df)[1:3], names(df)[end])
 ((2, 24), ["name", "path", "member"], "mdd")
 
-julia> metadata(df, \"ppy\")
+julia> metadata(df, "ppy")
 1
 ```
 

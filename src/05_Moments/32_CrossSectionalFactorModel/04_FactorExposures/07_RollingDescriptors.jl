@@ -360,11 +360,11 @@ Both methods read the returns of `rd.X` and the active mask of the Asset Panel, 
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"market_cap\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "market_cap",
                                             vals = [1.0 1.0; 1.0 1.0; 1.0 1.0; 1.0 1.0])];
                          amsk = trues(4, 2), emsk = trues(4, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 -0.05; 0.2 0.1; -0.1 0.05; 0.05 NaN],
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 -0.05; 0.2 0.1; -0.1 0.05; 0.05 NaN],
                           pnl = pnl);
 
 julia> descriptor(RollingLogReturn(; window = 2), rd)

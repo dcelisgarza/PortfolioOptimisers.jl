@@ -328,3 +328,29 @@ its position, so the lag between two steps is their distance in the walk-forward
 to read the scored steps as adjacent. A scored step whose loss is not finite gives `NaN` for that
 loss. Two evaluations that share no scored step raise an `IsEmptyError`. `newey_west_variance` is
 removed.
+
+## Amendment (2026-12-22)
+
+**A test portfolio is divided by its gross exposure, not by its net exposure.** This changes
+§ *The test portfolio*, which divided the weights by their sum over the active assets, as the
+oracle does. The sum is not a scale of a long-short portfolio. It is zero for a dollar-neutral
+portfolio, and the two readings were then `NaN`. It is about `1e-17` for one with a rounding
+error, and the QLIKE then rose by about 74. It is negative for a net short portfolio, and the
+standardised return then had the opposite sign. A departure can make a net long portfolio net
+short at one step, so the bias statistic mixed the two signs.
+
+The standardised return does not read a positive scale, and the portfolio QLIKE of `s w` is the
+one of `w` plus `2 log s`. So each positive scale gives a correct reading, and the gross exposure
+`Σ_i |w_i|` over the active assets is positive for each portfolio that is not all zeros.
+`FixedWeightedReturnForecast` uses the same scale. A long-only portfolio keeps its values. A
+long-short portfolio with a positive net exposure keeps its standardised return, and its QLIKE
+moves by `2 log(net / gross)`, which a comparison of two forecasts on one portfolio cancels. The
+oracle gives the old level for such a portfolio.
+
+A portfolio that holds no active asset at a step has no reading there. Its two values are `NaN`,
+and the step stays scored.
+
+The other options were rejected. The absolute net exposure, with the gross exposure below a
+tolerance, jumps at the tolerance: at `1e-6`, the QLIKE of one portfolio jumps by about 28. The
+two scales side by side give no more information than one, because their difference comes from the
+weights alone.

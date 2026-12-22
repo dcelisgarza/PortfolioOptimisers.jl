@@ -125,7 +125,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> CompositeExposure(; descriptors = [Passthrough(; field = \"a\")], outlier = nothing,
+julia> CompositeExposure(; descriptors = [Passthrough(; field = "a")], outlier = nothing,
                          scoring = nothing)
 CompositeExposure
    descriptors ┼ 1-element Vector{Passthrough}
@@ -353,17 +353,17 @@ Compute the Factor Exposure of a fixed weighted combination of Descriptors.
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"a\", vals = [1.0 2.0; 3.0 4.0]),
-                          NumericPanelInput(; name = \"b\", vals = [5.0 6.0; 7.0 8.0]),
-                          NumericPanelInput(; name = \"benchmark_weights\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "a", vals = [1.0 2.0; 3.0 4.0]),
+                          NumericPanelInput(; name = "b", vals = [5.0 6.0; 7.0 8.0]),
+                          NumericPanelInput(; name = "benchmark_weights",
                                             vals = [1.0 1.0; 1.0 1.0])]; amsk = trues(2, 2),
                          emsk = trues(2, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
 julia> xe = CompositeExposure(;
-                              descriptors = [Passthrough(; field = \"a\"),
-                                             Passthrough(; field = \"b\")], weights = [0.25, 0.75],
+                              descriptors = [Passthrough(; field = "a"),
+                                             Passthrough(; field = "b")], weights = [0.25, 0.75],
                               outlier = nothing, scoring = nothing);
 
 julia> factor_exposure(xe, rd)

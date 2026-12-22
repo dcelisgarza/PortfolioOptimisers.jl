@@ -316,11 +316,11 @@ The constructor checks only those conditions. Constraint generation makes every 
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"], \"nf\" => [\"MTUM\", \"VLUE\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "nf" => ["MTUM", "VLUE"]));
 
 julia> rr = Regression(; M = [1.0 0.0; 0.5 0.5; 0.0 1.0]);
 
-julia> ece = ExposureConstraintEstimator(; lce = LinearConstraintEstimator(; val = \"MTUM <= 0.3\"),
+julia> ece = ExposureConstraintEstimator(; lce = LinearConstraintEstimator(; val = "MTUM <= 0.3"),
                                          space = FactorSpace());
 
 julia> lcr = linear_constraints(ece, sets; rr = rr);
