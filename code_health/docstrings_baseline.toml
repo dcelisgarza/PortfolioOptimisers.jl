@@ -437,7 +437,7 @@ commit = "b0bd54d7d67"
 "src/21_Pipeline/06_OnlinePipeline.jl" = { long_sentence = 25, long_paragraph = 1, modal = 6, so_opener = 3, private_word = 24, summary_long = 1, words = 5206 }
 "src/21_Pipeline/07_AssetScorers.jl" = { long_sentence = 15, so_opener = 3, summary_link = 2, summary_long = 4, words = 4917 }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { long_sentence = 4, words = 1142 }
-"src/22_Plotting.jl" = { long_sentence = 122, long_paragraph = 8, modal = 3, semicolon = 7, so_opener = 9, rationale = 1, endash = 2, words = 23174 }
+"src/22_Plotting.jl" = { long_sentence = 122, long_paragraph = 8, modal = 3, semicolon = 7, so_opener = 9, rationale = 1, endash = 2, words = 23520 }
 "src/23_Aliases.jl" = { long_sentence = 3, words = 960 }
 "src/24_Report/01_PredictionWeights.jl" = { long_sentence = 3, long_paragraph = 1, words = 515 }
 "src/24_Report/02_ReportModel.jl" = { long_sentence = 3, words = 861 }

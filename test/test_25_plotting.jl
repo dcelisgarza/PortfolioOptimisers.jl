@@ -1,6 +1,21 @@
+using PortfolioOptimisers, StatsBase, Test
+# Two dynamic rules of the observation weights: one gives a type with no bias correction, and
+# the other a type that has one.
+struct PlainPlotWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct AnalyticPlotWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::PlainPlotWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return StatsBase.eweights(length(X), 0.05)
+end
+function PortfolioOptimisers.get_observation_weights(::AnalyticPlotWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return StatsBase.aweights(collect(StatsBase.eweights(length(X), 0.05)))
+end
 @testset "Plotting" begin
     using Test, PortfolioOptimisers, StatsPlots, GraphRecipes, Clarabel, CSV, TimeSeries,
-          TOML, LinearAlgebra, Random, Statistics
+          TOML, LinearAlgebra, Random, Statistics, StatsBase
 
     ## ── helpers ──────────────────────────────────────────────────────────────
     is_plot(x) = x isa Plots.Plot || x isa Plots.AbstractLayout
@@ -255,6 +270,150 @@
         # A series with no finite return, such as a path whose every fold failed, draws the
         # axes alone.
         @test isempty(plot_histogram([NaN, Inf, -Inf]).series_list)
+        # The Gini mean difference needs a pair, so one finite return is refused by its count.
+        for one_return in ([NaN, 0.01], [0.01])
+            err = try
+                plot_histogram(one_return)
+            catch e
+                e
+            end
+            @test err isa DomainError
+            @test err.val == 1
+            @test occursin("1 finite return.", err.msg)
+        end
+        @test !isempty(plot_histogram([NaN, 0.01, 0.02]).series_list)
+    end
+
+    @testset "plot_histogram draws the tail Gini at the level of the caller" begin
+        # The line read the default level of `owa_tg`, 0.05, and its label the `alpha` of the
+        # caller.
+        ret = X * w
+        tail_gini(p) = only(s[:x][1]
+                            for s in p.series_list if occursin("Tail Gini", s[:label]))
+        for alpha in (0.05, 0.1, 0.25)
+            @test tail_gini(plot_histogram(ret; alpha = alpha)) ≈
+                  -OrderedWeightsArray(; w = owa_tg(T; alpha = alpha))(ret)
+        end
+        @test tail_gini(plot_histogram(ret; alpha = 0.1)) >
+              tail_gini(plot_histogram(ret; alpha = 0.05))
+        # The tail Gini has no value at a level that is not above its inner level, as its
+        # constructor states. The caller gives a lower inner level.
+        @test_throws DomainError plot_histogram(ret; alpha = 1e-4)
+        @test_throws DomainError OrderedWeightsArrayTailGini(; alpha = 1e-4)
+        @test tail_gini(plot_histogram(ret; alpha = 1e-4, alpha_i = 1e-6)) ≈
+              -OrderedWeightsArray(; w = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
+        # Each method passes the two keywords of the line, and the line reads both.
+        tg = -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)
+        @test !(tg ≈ -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25))(ret))
+        kw = (; alpha = 0.25, alpha_i = 0.1, a_sim = 7)
+        @test tail_gini(plot_histogram(ret; kw...)) ≈ tg
+        @test tail_gini(plot_histogram(w, X; kw...)) ≈ tg
+        @test tail_gini(plot_histogram(w_rd, rd; kw...)) ≈
+              tail_gini(plot_histogram(calc_net_returns(w_rd, rd.X, nothing); kw...))
+        for bad in
+            ((; alpha_i = 0.0), (; alpha_i = 0.05), (; alpha_i = 0.1), (; alpha_i = NaN),
+             (; a_sim = 1))
+            @test_throws DomainError plot_histogram(ret; bad...)
+        end
+    end
+
+    @testset "#2877: a weight goes with its return, and every line reads the weights" begin
+        ret = X * w
+        ret_nan = copy(ret)
+        ret_nan[7] = NaN
+        ret_nan[40] = Inf
+        obs = isfinite.(ret_nan)
+        fin = ret_nan[obs]
+        wv = collect(range(0.5, 1.5; length = T))
+        same(p, q) = length(p.series_list) == length(q.series_list) &&
+                     all(a[:label] == b[:label] &&
+                         isequal(a[:x], b[:x]) &&
+                         isequal(a[:y], b[:y])
+                         for (a, b) in zip(p.series_list, q.series_list))
+        line(p, name) = only(s for s in p.series_list if occursin(name, s[:label]))
+        at(p, name) = line(p, name)[:x][1]
+        level(p, name) = line(p, name)[:y][1]
+        # The figure of the series with absent returns is the figure of the finite returns
+        # under their own weights. Before, the weights of the absent returns stayed, and the
+        # figure raised a `DimensionMismatch`.
+        for rw in (aweights(wv), pweights(wv), fweights(1 .+ (1:T) .% 3))
+            v = rw[obs]
+            p = plot_histogram(ret_nan; rw = rw)
+            @test same(p, plot_histogram(fin; rw = v))
+            mu_w = mean(fin, v)
+            @test at(p, "Mean:") ≈ mu_w
+            @test at(p, "Mean - Std") ≈ mu_w - std(fin, v; corrected = true)
+            @test at(p, "Mean - MAD") ≈
+                  mu_w - LowOrderMoment(; w = v, alg = MeanAbsoluteDeviation())(fin)
+            @test at(p, "% VaR") ≈ -ValueatRisk(; w = v)(fin)
+            @test at(p, "% CVaR") ≈ -ConditionalValueatRisk(; w = v)(fin)
+            # The Normal law is the maximum likelihood fit under the weights.
+            s2 = sum(v .* (fin .- mu_w) .^ 2) / sum(v)
+            nl = line(p, "Normal")
+            @test nl[:y] ≈ exp.(-(nl[:x] .- mu_w) .^ 2 ./ (2 * s2)) ./ sqrt(2 * pi * s2)
+            # The labels of the two measures with no observation weights say so.
+            @test at(p, "Mean - unweighted GMD") ≈ mu_w - OrderedWeightsArray()(fin)
+            @test count(s -> occursin("unweighted", s[:label]), p.series_list) == 2
+        end
+        @test !any(s -> occursin("unweighted", s[:label]), plot_histogram(ret).series_list)
+        # A plain `Weights`, which `eweights` also gives, has no bias correction, so the figure
+        # raises, as every other moment of the library does (ADR 0087).
+        @test_throws ArgumentError plot_histogram(ret; rw = eweights(T, 0.05))
+        @test_throws ArgumentError std(SimpleVariance(; w = eweights(T, 0.05)), ret)
+        # A dynamic rule obeys the same rule, so its method gives a type with a correction.
+        @test_throws ArgumentError plot_histogram(ret; rw = PlainPlotWeights())
+        p = plot_histogram(ret; rw = AnalyticPlotWeights())
+        @test same(p, plot_histogram(ret; rw = aweights(collect(eweights(T, 0.05)))))
+        # The keyword takes observation weights alone, so a plain vector is refused by name.
+        @test_throws TypeError plot_histogram(ret; rw = collect(wv))
+        @test_throws TypeError plot_drawdowns(ret; ts = 1:T, rw = collect(wv))
+        # The bins are weighted. Two bins of width 0.5 hold the weights 3 and 7 of 10.
+        p = plot_histogram([0.0, 0.1, 0.2, 0.9]; rw = aweights([1.0, 1.0, 1.0, 7.0]),
+                           bins = 2)
+        @test maximum(filter(isfinite, p.series_list[1][:y])) ≈ 0.7 / 0.5
+        # A figure with no weight on a finite return has no value, so it draws the axes alone.
+        lone = aweights([1.0, 0.0, 0.0])
+        @test isempty(plot_histogram([NaN, 0.01, 0.02]; rw = lone).series_list)
+
+        # The drawdown figure read the returns whole. Its curves were `NaN` from the first
+        # absent return on, with no axis limits, and its tail lines had a wrong finite value.
+        for compound in (false, true), rw in (nothing, aweights(wv))
+            v = isnothing(rw) ? nothing : rw[obs]
+            p = plot_drawdowns(ret_nan; ts = 1:T, compound = compound, rw = rw)
+            q = plot_drawdowns(fin; ts = 1:length(fin), compound = compound, rw = v)
+            @test [s[:label] for s in p.series_list] == [s[:label] for s in q.series_list]
+            @test [level(p, k) for k in ("Average", "Ulcer", "% DaR", "RLDaR")] ==
+                  [level(q, k) for k in ("Average", "Ulcer", "% DaR", "RLDaR")]
+            for i in 1:2
+                @test isnan.(p.series_list[i][:y]) == .!obs
+                @test p.series_list[i][:y][obs] == q.series_list[i][:y]
+            end
+            @test all(isfinite, p[2][:yaxis][:lims])
+            # Each drawdown measure that holds observation weights reads them.
+            rs = if compound
+                ("Average" => RelativeAverageDrawdown(; w = v),
+                 "Ulcer" => RelativeUlcerIndex(; w = v),
+                 "% DaR" => RelativeDrawdownatRisk(; w = v),
+                 "% CDaR" => RelativeConditionalDrawdownatRisk(; w = v),
+                 "Maximum" => RelativeMaximumDrawdown(),
+                 "% EDaR" => RelativeEntropicDrawdownatRisk(; w = v),
+                 "% RLDaR" => RelativeRelativisticDrawdownatRisk(; w = v))
+            else
+                ("Average" => AverageDrawdown(; w = v), "Ulcer" => UlcerIndex(; w = v),
+                 "% DaR" => DrawdownatRisk(; w = v),
+                 "% CDaR" => ConditionalDrawdownatRisk(; w = v),
+                 "Maximum" => MaximumDrawdown(),
+                 "% EDaR" => EntropicDrawdownatRisk(; w = v),
+                 "% RLDaR" => RelativisticDrawdownatRisk(; w = v))
+            end
+            for (k, r) in rs
+                @test level(p, k) ≈ -100 * r(fin)
+            end
+        end
+        for p in (plot_drawdowns([NaN, NaN]; ts = 1:2),
+                  plot_drawdowns([NaN, 0.01, 0.02]; ts = 1:3, rw = lone))
+            @test length(p.subplots) == 2 && isempty(p.series_list)
+        end
     end
 
     @testset "plot_network" begin
@@ -579,6 +738,48 @@
         mr2  = MeanRisk(; opt = JuMPOptimiser(; slv = slv), r = ConditionalValueatRisk())
         res2 = optimise(mr2, rd)
         @test is_plot(plot_efficient_frontier([res1, res2], rd))
+    end
+
+    @testset "#2940: a star of the frontier marks a portfolio with a finite measure" begin
+        # The weights are fixed, so no solve decides which portfolio is the best one. A
+        # portfolio that holds nothing is cash, whose ratio is `0 / 0`, and a portfolio that
+        # failed to solve has `NaN` weights. `argmin` and `argmax` return the position of a
+        # `NaN`, so each of the two took a star.
+        prf = prior(EmpiricalPrior(), ReturnsResult(; nx = nx, X = X))
+        cash = zeros(N)
+        failed = fill(NaN, N)
+        held = [collect(w), fill(1 / N, N)]
+        score = [expected_risk(ExpectedReturn(), v, prf) /
+                 expected_risk(PortfolioOptimisers.factory(Variance(), prf), v, prf)
+                 for v in held]
+        best = held[argmax(score)]
+        point(v) = (expected_risk(PortfolioOptimisers.factory(Variance(), prf), v, prf),
+                    expected_risk(ExpectedReturn(), v, prf))
+        stars(p) = Dict(s[:label] => (only(s[:x]), only(s[:y]))
+                        for s in p.series_list if s[:markershape] === :star5)
+        max_label(p) = only(k for k in keys(stars(p)) if startswith(k, "Max "))
+        same_point(a, b) = isapprox(collect(a), collect(b); rtol = 1e-10, atol = 1e-15)
+        least = held[argmin([first(point(v)) for v in held])]
+        # Cash has the least risk, a finite zero, and no score.
+        p = plot_efficient_frontier([cash, held...], prf)
+        @test length(stars(p)) == 2
+        @test same_point(stars(p)["Min Risk"], (0.0, 0.0))
+        @test same_point(stars(p)[max_label(p)], point(best))
+        # A failed point takes neither star.
+        p = plot_efficient_frontier([held..., failed], prf)
+        @test length(stars(p)) == 2
+        @test same_point(stars(p)["Min Risk"], point(least))
+        @test same_point(stars(p)[max_label(p)], point(best))
+        # With no finite score there is no best score, and with no finite point no star at all,
+        # so the legend names none.
+        @test collect(keys(stars(plot_efficient_frontier([cash, cash], prf)))) ==
+              ["Min Risk"]
+        @test isempty(stars(plot_efficient_frontier([failed, failed], prf)))
+        # The measure of an axis can be the one with no value: a star has no place there.
+        ext = Base.get_extension(PortfolioOptimisers, :PortfolioOptimisersPlotsExt)
+        p = ext.efficient_frontier_plot([1.0, 2.0, 3.0], [NaN, 5.0, 6.0], [9.0, 7.0, Inf],
+                                        "x", "y", "c")
+        @test stars(p) == Dict("Min Risk" => (2.0, 5.0), "Max c" => (2.0, 5.0))
     end
 
     @testset "plot_performance_summary" begin
@@ -1863,6 +2064,10 @@
         @test Matrix(p_sw.series_list[1][:z].surf) ≈ C_sw
         @test p_sw[1][:clims] == (-1.0, 1.0)
         @test plot_correlation(C_sw)[1][:clims] == extrema(C_sw)
+        # A pair with no correlation is a blank cell, and the finite cells set the limits.
+        C_gap = copy(C_sw)
+        C_gap[1, 2] = C_gap[2, 1] = NaN
+        @test plot_correlation(C_gap)[1][:clims] == extrema(filter(isfinite, C_gap))
         # `plot_sigma` reads `N` as a count and draws every asset without one.
         @test length(bars_sw(plot_sigma(S_sw))) == N_sw
         @test length(bars_sw(plot_sigma(S_sw; N = 0.5))) == 1

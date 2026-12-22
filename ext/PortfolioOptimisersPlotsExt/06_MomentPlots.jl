@@ -275,7 +275,8 @@ function PortfolioOptimisers.plot_correlation(X::MatNum, nx::AbstractVector = 1:
         StatsBase.cov2cor!(S, s)
         clim = (-1.0, 1.0)
     else
-        clim = extrema(S)
+        # The finite entries set the limits: `extrema` is `NaN` when one entry is.
+        clim = extrema(filter(isfinite, S))
     end
     N = size(S, 1)
     return heatmap(S; xticks = (1:N, nx), yticks = (1:N, nx), xrotation = 90, clim = clim,

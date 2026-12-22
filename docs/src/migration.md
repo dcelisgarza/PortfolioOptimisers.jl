@@ -2767,3 +2767,23 @@ The weights of these two optimisers move in three cases: a lower bound above zer
 The case occurs for a constant asset in `InverseVolatility`, and for an asset that never falls below the target of a `LowOrderMoment`. The default clustering of the hierarchical optimisers drops a constant asset. A `FixedSeriationResult` or a clustering over a `GerberCovariance` keeps it, and the case then occurs there too.
 
 **A whole portfolio can go to one constant asset.** To hold less of it, set the upper bounds `wb`, or remove the asset from the returns data. `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` apply the bounds at each split, so the rest stays in the smallest part of the seriation order that holds the asset, up to the bounds of that part. `InverseVolatility` and `HierarchicalEqualRiskContribution` apply the bounds after the split, when the weight of every other asset can be exactly zero. The default weight finaliser then shares the rest equally between these assets, whatever their risks. Remove the constant asset from the returns data to share the rest by the risks. A window that used the fallback before can now give the weights of the optimiser itself.
+
+## From v0.67.4 to v0.67.5
+
+### [The lines of `plot_histogram` and `plot_drawdowns`](@id migration-next-histogram-figure)
+
+**The tail Gini line of `plot_histogram` reads `alpha`.** Before, the line was the tail Gini at 0.05, whatever `alpha` the call gave, and its label named the `alpha` of the call. The line moves at each other `alpha`.
+
+**`plot_histogram` raises a `DomainError` at an `alpha` of 1e-4 or less with the default `alpha_i`.** The tail Gini integrates the conditional value at risk from the inner level `alpha_i` to `alpha`, and it needs `0 < alpha_i < alpha`. `OrderedWeightsArrayTailGini` refuses the same pair. The figure now takes `alpha_i` and `a_sim`, so give a lower inner level, for example `plot_histogram(w, X; alpha = 1e-4, alpha_i = 1e-6)`.
+
+**More of `plot_histogram` reads `rw`.** The bins, the mean, the standard deviation and the fitted Normal law read the observation weights now. Before, only the mean absolute deviation and the four values at risk did.
+
+**Four more lines of `plot_drawdowns` read `rw`.** The drawdown at risk and its conditional, entropic and relativistic forms (DaR, CDaR, EDaR and RLDaR) read the observation weights now, so these lines move when you give `rw`. Before, only the average drawdown and the Ulcer index did.
+
+**`plot_histogram` raises an `ArgumentError` for a plain `StatsBase.Weights`.** The standard deviation line takes the bias correction of the type of the weights, as `SimpleVariance` does, and this type has none. `StatsBase.eweights` gives this type too. Wrap such weights in a type that has a correction:
+
+```julia
+plot_histogram(ret; rw = aweights(collect(eweights(length(ret), 0.05))))
+```
+
+A `DynamicAbstractWeights` rule of your own has no vector to wrap. Its `get_observation_weights` method must return `aweights` itself, in place of the `eweights` that the docstring of `DynamicAbstractWeights` shows.

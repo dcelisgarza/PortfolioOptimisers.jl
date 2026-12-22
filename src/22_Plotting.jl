@@ -559,7 +559,7 @@ function plot_clusters end
         compound::Bool = false,
         alpha::Number = 0.05,
         kappa::Number = 0.3,
-        rw = nothing,
+        rw::Option{<:ObsWeights} = nothing,
         strict::Bool = false,
         kwargs...
     ) -> Plot
@@ -574,7 +574,9 @@ Plot the cumulative returns of a portfolio above its drawdown, in two panels tha
 
 The upper panel is [`cumulative_returns`](@ref) of the net portfolio returns. The lower panel is their [`drawdowns`](@ref) in percent, with one horizontal line for each of these measures of the returns, negated and in percent: [`AverageDrawdown`](@ref), [`UlcerIndex`](@ref), [`DrawdownatRisk`](@ref), [`ConditionalDrawdownatRisk`](@ref), [`MaximumDrawdown`](@ref), [`EntropicDrawdownatRisk`](@ref) and [`RelativisticDrawdownatRisk`](@ref). Under `compound` each measure is its relative form, such as [`RelativeMaximumDrawdown`](@ref). A population draws the mean of the return series of its members, which must be of one length, on the time axis of the first member. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-A gap in the returns does not make the figure `NaN`. A prediction arity is finite already, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`.
+The figure reads only the finite returns, as [`plot_histogram`](@ref) does. A return that is `NaN` or infinite is absent, and its observation weight goes with it. A walk-forward fold that failed to solve gives such returns. The two curves break at an absent return, and they continue at the next finite return from the value before the break. Every horizontal line reads the finite returns. A series with no finite return of positive weight draws the axes of the two panels alone.
+
+A gap in the returns does not make the figure `NaN`. A prediction arity is finite at a gap, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`.
 
 # Arguments
 
@@ -585,7 +587,7 @@ A gap in the returns does not make the figure `NaN`. A prediction arity is finit
   - `compound`: Compound the returns and use the relative drawdown measures when `true`.
   - `alpha`: Significance level of the drawdown at risk lines.
   - `kappa`: Deformation parameter of the relativistic line.
-  - `rw`: Observation weights of the average drawdown line, or `nothing`.
+  - `rw`: Observation weights of the drawdown lines, or `nothing`. The maximum drawdown is an extreme of the sample, so its line reads no weights.
   - $(arg_dict[:strict_held_gap])
   - `res`: Optimisation result. The figure reads its weights and its fees on its investable universe.
   - `pred`, `mpred`, `ppred`: A prediction, a walk-forward path or a population, whose return series the figure draws.
@@ -598,7 +600,7 @@ A gap in the returns does not make the figure `NaN`. A prediction arity is finit
 
 # Returns
 
-  - `plt::Plots.Plot`: A layout of two panels, the cumulative returns above the drawdown.
+  - `plt::Plots.Plot`: A layout of two panels, the cumulative returns above the drawdown. A series with no finite return of positive weight gives the axes alone.
 
 # Related
 
@@ -691,25 +693,29 @@ function plot_measures end
         X::MatNum,
         fees::Option{<:Fees} = nothing;
         alpha::Number = 0.05,
+        alpha_i::Number = 1e-4,
+        a_sim::Integer = 100,
         kappa::Number = 0.3,
-        rw = nothing,
+        rw::Option{<:ObsWeights} = nothing,
         points::Integer = 0,
         reference::Bool = true,
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_histogram(w, rd::ReturnsResult, fees = nothing; alpha, kappa, rw, points, reference, strict, kwargs...) -> Plot
-    plot_histogram(res::OptimisationResult, rd::ReturnsResult; alpha, kappa, rw, points, reference, strict, kwargs...) -> Plot
-    plot_histogram(pred::PredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(mpred::MultiPeriodPredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(ppred::PopulationPredictionResult; alpha, kappa, rw, points, reference, kwargs...) -> Plot
-    plot_histogram(ret::VecNum; alpha, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(w, rd::ReturnsResult, fees = nothing; alpha, alpha_i, a_sim, kappa, rw, points, reference, strict, kwargs...) -> Plot
+    plot_histogram(res::OptimisationResult, rd::ReturnsResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, strict, kwargs...) -> Plot
+    plot_histogram(pred::PredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(mpred::MultiPeriodPredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(ppred::PopulationPredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
+    plot_histogram(ret::VecNum; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
 
 Plot the histogram of the returns of a portfolio, with a vertical line for each of several statistics and an optional fitted Normal density.
 
 The histogram is normalised to a density. Vertical lines mark, in this order: the mean ``\\bar{r}``, and ``\\bar{r}`` less the standard deviation, less the mean absolute deviation, and less the Gini mean difference; the negated value at risk, conditional value at risk and tail Gini; the negated entropic and relativistic values at risk; and the worst return. A population draws the mean of the return series of its members. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-The figure reads only the finite returns, as [`plot_exposure_distribution`](@ref) does. A return that is `NaN` or infinite is absent: the bins, the mean, the moments, every vertical line and the fitted Normal law read the finite returns, and ``T`` counts them. A walk-forward fold that failed to solve has `NaN` weights, so its returns are absent, and the figure of a [`portfolio_report`](@ref) still draws. A series with no finite return, such as a path whose every fold failed, draws the axes alone, with no bin and no line.
+The figure reads only the finite returns, as [`plot_exposure_distribution`](@ref) does. A return that is `NaN` or infinite is absent: the bins, the mean, the moments, every vertical line and the fitted Normal law read the finite returns, and ``T`` counts them. The observation weight of an absent return goes with it. A walk-forward fold that failed to solve has `NaN` weights, so its returns are absent, and the figure of a [`portfolio_report`](@ref) still draws. A series with no finite return of positive weight draws the axes alone, with no bin and no line. A path whose every fold failed is such a series.
+
+The bins, the fitted Normal law and the lines read the observation weights `rw`, with three exceptions. The Gini mean difference and the tail Gini are measures of an [`OrderedWeightsArray`](@ref), which holds no observation weights. The labels of these two lines state that they are unweighted. The third exception is the worst return, which is an extreme of the sample.
 
 A gap in the returns does not make the figure `NaN`. A prediction arity is finite at a gap, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`. So a gap drops no row.
 
@@ -718,17 +724,18 @@ A gap in the returns does not make the figure `NaN`. A prediction arity is finit
 ```math
 \\begin{align}
 P &= \\begin{cases} \\lceil 4 \\sqrt{T} \\rceil & p = 0\\,, \\\\ p & p > 0\\,, \\end{cases} \\\\
-\\hat{\\mu} &= \\frac{1}{T} \\sum_{t=1}^{T} r_t\\,, \\\\
-\\hat{\\sigma}^2 &= \\frac{1}{T} \\sum_{t=1}^{T} (r_t - \\hat{\\mu})^2\\,.
+\\hat{\\mu} &= \\frac{\\sum_{t=1}^{T} w_t r_t}{\\sum_{t=1}^{T} w_t}\\,, \\\\
+\\hat{\\sigma}^2 &= \\frac{\\sum_{t=1}^{T} w_t (r_t - \\hat{\\mu})^2}{\\sum_{t=1}^{T} w_t}\\,.
 \\end{align}
 ```
 
 Where:
 
   - ``r_t``: Net portfolio return at observation ``t``, over the finite returns only.
+  - ``w_t``: Observation weight of ``r_t`` in `rw`, or one when `rw` is `nothing`.
   - ``p``: The `points` keyword.
   - ``P``: Number of points of the grid, evenly spaced from the worst to the best return, on which the figure evaluates the Normal density.
-  - ``\\hat{\\mu}``, ``\\hat{\\sigma}^2``: Maximum likelihood mean and variance of the fitted Normal law. The divisor is ``T``, so ``\\hat{\\sigma}`` is not the standard deviation of the line, whose divisor is ``T - 1``.
+  - ``\\hat{\\mu}``, ``\\hat{\\sigma}^2``: Maximum likelihood mean and variance of the fitted Normal law. The divisor is the sum of the weights, or ``T`` with no weights. The standard deviation of the line takes the bias correction of [`SimpleVariance`](@ref), whose divisor is ``T - 1`` with no weights.
   - $(math_dict[:T])
 
 # Arguments
@@ -736,9 +743,11 @@ Where:
   - `w`: Portfolio weights.
   - `X`: Asset returns matrix (observations × assets).
   - `fees`: Transaction fees, or `nothing`.
-  - `alpha`: Significance level of the tail lines.
+  - `alpha`: Significance level of the tail lines, the tail Gini line among them.
+  - `alpha_i`: Inner level of the tail Gini line, which integrates the conditional value at risk from `alpha_i` to `alpha`.
+  - `a_sim`: Number of levels in the grid of the tail Gini line.
   - `kappa`: Deformation parameter of the relativistic line.
-  - `rw`: Observation weights of the mean absolute deviation line and of the four value at risk lines (plain, conditional, entropic and relativistic), or `nothing`. The mean, the standard deviation, the Gini mean difference and the tail Gini lines read no weights.
+  - `rw`: Observation weights of the figure, or `nothing`. The Gini mean difference, the tail Gini and the worst return read no weights.
   - `points`: Number of points of the density grid, or `0` for the default.
   - `reference`: Draw the fitted Normal density when `true`.
   - $(arg_dict[:strict_held_gap])
@@ -749,17 +758,24 @@ Where:
 # Validation
 
   - `0 < alpha < 1`, else a `DomainError` is raised.
+  - `0 < alpha_i < alpha`, else a `DomainError` is raised. An `alpha` of 1e-4 or less needs an `alpha_i` below it.
+  - `a_sim >= 2`, else a `DomainError` is raised.
   - `0 < kappa < 1`, else a `DomainError` is raised.
   - `points >= 0`, else a `DomainError` is raised.
+  - `rw` needs a weight type that has a bias correction. A plain `StatsBase.Weights`, which `StatsBase.eweights` also gives, has none, and `StatsBase` throws an `ArgumentError`.
+  - A [`DynamicAbstractWeights`](@ref) in `rw` obeys the same rule. Its method of [`get_observation_weights`](@ref) must return `StatsBase.aweights`, or another type with a bias correction.
+  - The series has two or more finite returns, or none of positive weight. Otherwise a `DomainError` that gives their number is raised, because the Gini mean difference reads pairs of returns.
 
 # Returns
 
-  - `plt::Plots.Plot`: A density histogram with its vertical lines, and the Normal density when `reference` is `true`. A series with no finite return gives the axes alone.
+  - `plt::Plots.Plot`: A density histogram with its vertical lines, and the Normal density when `reference` is `true`. A series with no finite return of positive weight gives the axes alone.
 
 # Related
 
   - [`calc_net_returns`](@ref)
+  - [`observed_sample`](@ref)
   - [`ConditionalValueatRisk`](@ref)
+  - [`OrderedWeightsArrayTailGini`](@ref)
   - [`plot_drawdowns`](@ref)
 """
 function plot_histogram end
@@ -915,7 +931,7 @@ function plot_centrality end
 
 Plot a correlation matrix as a heatmap, with no clustering and no dendrogram.
 
-When a diagonal entry of the matrix is not one, the figure takes it for a covariance and rescales a copy of it to a correlation, whose colour limits are `(-1, 1)`. A matrix whose diagonal is all ones is drawn unchanged, between its smallest and its largest entry. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+When a diagonal entry of the matrix is not one, the figure takes it for a covariance and rescales a copy of it to a correlation, whose colour limits are `(-1, 1)`. A matrix whose diagonal is all ones is drawn unchanged, between its smallest and its largest finite entry. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 A non-investable asset of a prior that the caller gives is drawn rather than removed. It carries `NaN` down its row and its column of `sigma`, so those cells are blank, and the blank shows the gap. Its diagonal entry is `NaN` and not one, so the figure rescales and the colour limits stay `(-1, 1)`, so one gap does not flatten the scale. A result arity draws the prior that the result was fitted on, which is already reduced to its investable universe, under the names of those assets.
 
@@ -1699,7 +1715,7 @@ function plot_cokurtosis end
         percentage::Bool = true,
         alpha::Number = 0.05,
         kappa::Number = 0.3,
-        rw = nothing,
+        rw::Option{<:ObsWeights} = nothing,
         sca::Option{<:Scalariser} = nothing,
         strict::Bool = false,
         kwargs...
@@ -1733,7 +1749,7 @@ Each panel takes its own side of the draw and compute rule, and this figure adds
   - `percentage`: Divide the contributions of panel 3 by their sum when `true`.
   - `alpha`: Significance level of the drawdown lines of panel 4.
   - `kappa`: Deformation parameter of the relativistic line of panel 4.
-  - `rw`: Observation weights of the average drawdown line of panel 4, or `nothing`.
+  - `rw`: Observation weights of the drawdown lines of panel 4, or `nothing`, as [`plot_drawdowns`](@ref) reads them.
   - $(arg_dict[:strict_held_gap])
 
 # Validation
@@ -1825,6 +1841,8 @@ A [`ReturnsResult`](@ref) in the second position is a tag and not data. Each res
 
 Each axis takes one measure or a **vector** of them, and a vector becomes the one number that the axis plots. As in [`plot_measures`](@ref) the figure names no scalariser, so a **bare vector on an axis takes [`SumScalariser`](@ref)**, each element weighted by its own `settings.scale`. A scalariser reaches an axis only through the `sca` field of a ratio wrapper, so the figure cannot apply a [`MaximumScalariser`](@ref) to a plain vector of risks. The order of the line and the two stars read the scalarised number, so a vector `x` orders the frontier by the aggregate and not by one measure. The axis label joins the element measures with `+`, whichever scalariser formed the number.
 
+A measure of a portfolio can be `NaN` or infinite. A portfolio that failed to solve has `NaN` weights, and a ratio at zero risk is `NaN` or infinite. A number that is not finite is not a best, as [`sort_by_measure`](@ref) states, so such a portfolio takes no star. When no portfolio has the finite measures that a star reads, the figure draws no star and gives it no legend entry.
+
 # Arguments
 
   - `res_vec`: Optimisation results.
@@ -1837,8 +1855,8 @@ Each axis takes one measure or a **vector** of them, and a vector becomes the on
   - `c`: Measure of the colour, or a vector of them.
   - `slv`: Solver that [`factory`](@ref) binds to each measure.
   - `fees`: Transaction fees, or `nothing`.
-  - `min_risk`: Mark the portfolio of least `x` when `true`.
-  - `max_score`: Mark the portfolio of largest `c` when `true`.
+  - `min_risk`: Mark the portfolio of least `x` when `true`. A portfolio with an `x` or a `y` that is not finite takes no star.
+  - `max_score`: Mark the portfolio of largest `c` when `true`. A portfolio with a `c`, an `x` or a `y` that is not finite takes no star.
   - `factory`: Bind each measure through [`factory`](@ref) before the figure scores it.
   - `strict`: Whether a held non-investable asset of a prior, or a Held Gap of a returns result, raises an `ArgumentError`. With `false`, each gives a warning. The methods that take a tag do not read it.
 
@@ -1849,13 +1867,14 @@ Each axis takes one measure or a **vector** of them, and a vector becomes the on
 
 # Returns
 
-  - `plt::Plots.Plot`: A line plot with markers, and the stars that `min_risk` and `max_score` ask for.
+  - `plt::Plots.Plot`: A line plot with markers, and the stars that `min_risk` and `max_score` ask for, where a portfolio can take them.
 
 # Related
 
   - [`plot_measures`](@ref)
   - [`expected_risk`](@ref)
   - [`investable_reduction`](@ref)
+  - [`sort_by_measure`](@ref)
   - [`Scalariser`](@ref)
 """
 function plot_efficient_frontier end

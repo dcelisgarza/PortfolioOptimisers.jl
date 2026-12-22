@@ -298,9 +298,8 @@ Each prior gets a composition plot and a frontier plot.
 =#
 using StatsPlots
 # Empirical prior composition.
-plot_stacked_area_composition(ress[1].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "EmpiricalPrior", legend = :outerright))
+plot_stacked_area_composition(ress[1].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "EmpiricalPrior", legend = :outerright)
 # Empirical prior frontier.
 r = StandardDeviation()
 plot_measures(ress[1].w, prs[1]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
@@ -309,9 +308,8 @@ plot_measures(ress[1].w, prs[1]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
               colorbar_title = "\nReturn/Risk Ratio", right_margin = 6Plots.mm)
 
 # Factor prior composition with stepwise regression.
-plot_stacked_area_composition(ress[2].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "FactorPrior(Step)", legend = :outerright))
+plot_stacked_area_composition(ress[2].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "FactorPrior(Step)", legend = :outerright)
 # Factor prior frontier with stepwise regression.
 r = StandardDeviation()
 plot_measures(ress[2].w, prs[2]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
@@ -319,10 +317,8 @@ plot_measures(ress[2].w, prs[2]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
               title = "FactorPrior(Step)", xlabel = "SD", ylabel = "Arithmetic Return",
               colorbar_title = "\nReturn/Risk Ratio", right_margin = 6Plots.mm)
 # Factor prior composition with dimension reduction regression.
-plot_stacked_area_composition(ress[3].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "FactorPrior(DimRed)",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[3].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "FactorPrior(DimRed)", legend = :outerright)
 # Factor prior frontier with dimension reduction regression.
 r = StandardDeviation()
 plot_measures(ress[3].w, prs[3]; x = r, y = ExpectedReturn(; rt = ress[3].ret),
@@ -377,10 +373,8 @@ ress = optimise.(mrs)
 #=
 The plots follow the order of section 3.1. The first plot is the composition of the frontier under the empirical high-order prior.
 =#
-plot_stacked_area_composition(ress[1].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "HighOrderPriorEstimator",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[1].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "HighOrderPriorEstimator", legend = :outerright)
 # Empirical high-order prior frontier.
 r = NegativeSkewness()
 plot_measures(ress[1].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
@@ -390,10 +384,9 @@ plot_measures(ress[1].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
               right_margin = 6Plots.mm)
 
 # High-order factor prior composition with stepwise regression.
-plot_stacked_area_composition(ress[2].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "HighOrderFactorPriorEstimator(Step)",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[2].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "HighOrderFactorPriorEstimator(Step)",
+                              legend = :outerright)
 # High-order factor prior frontier with stepwise regression.
 r = NegativeSkewness()
 plot_measures(ress[2].w, prs[7]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
@@ -402,10 +395,9 @@ plot_measures(ress[2].w, prs[7]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
 # High-order factor prior composition with dimension reduction regression.
-plot_stacked_area_composition(ress[3].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "HighOrderFactorPriorEstimator(DimRed)",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[3].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "HighOrderFactorPriorEstimator(DimRed)",
+                              legend = :outerright)
 # High-order factor prior frontier with dimension reduction regression.
 r = NegativeSkewness()
 plot_measures(ress[3].w, prs[8]; x = r, y = ExpectedReturn(; rt = ress[3].ret),
@@ -463,10 +455,8 @@ ress = optimise.(mrs)
 This time every frontier plot measures the kurtosis on the returns of the empirical high-order prior, `prs[4]`. The optimisation reads the cokurtosis matrix of each prior. A plot binds its measure to the prior it is given, so the `Kurtosis` of a frontier takes the cokurtosis matrix of that prior, and its expected returns come from that prior as well. We pass `prs[4]` to every plot, so the three frontiers are measured with the same cokurtosis matrix and the same expected returns.
 =#
 # Empirical high-order prior composition.
-plot_stacked_area_composition(ress[1].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "HighOrderPriorEstimator",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[1].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "HighOrderPriorEstimator", legend = :outerright)
 # Empirical high-order prior frontier.
 r = Kurtosis()
 plot_measures(ress[1].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
@@ -476,10 +466,9 @@ plot_measures(ress[1].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
               right_margin = 6Plots.mm)
 
 # High-order factor prior composition with stepwise regression.
-plot_stacked_area_composition(ress[2].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "HighOrderFactorPriorEstimator(Step)",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[2].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "HighOrderFactorPriorEstimator(Step)",
+                              legend = :outerright)
 # High-order factor prior frontier with stepwise regression.
 r = Kurtosis()
 plot_measures(ress[2].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
@@ -488,10 +477,9 @@ plot_measures(ress[2].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
 # High-order factor prior composition with dimension reduction regression.
-plot_stacked_area_composition(ress[3].w, rd.nx;
-                              kwargs = (; xlabel = "Portfolios", ylabel = "Weight",
-                                        title = "HighOrderFactorPriorEstimator(DimRed)",
-                                        legend = :outerright))
+plot_stacked_area_composition(ress[3].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
+                              title = "HighOrderFactorPriorEstimator(DimRed)",
+                              legend = :outerright)
 # High-order factor prior frontier with dimension reduction regression.
 r = Kurtosis()
 plot_measures(ress[3].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[3].ret),
