@@ -509,12 +509,17 @@
         @test collect(PortfolioOptimisers.walk_forward_date_range(ts_end, Month(1),
                                                                   Day(-10), identity)) ==
               [Date(2020, 12, 22), Date(2021, 1, 22), Date(2021, 2, 19)]
-        # Under a fixed step and a fixed offset, the shift stays a range and moves each date.
+        # Under a fixed step and a fixed offset, the shift moves each date.
         r_fixed = PortfolioOptimisers.walk_forward_date_range(ts_end, Week(1), Day(-3),
                                                               identity)
-        @test r_fixed isa StepRange
-        @test collect(r_fixed) ==
-              [d - Day(3) for d in Date(2021, 1, 1):Week(1):Date(2021, 2, 28)]
+        @test r_fixed == [d - Day(3) for d in Date(2021, 1, 1):Week(1):Date(2021, 2, 28)]
+        # A compound offset keeps the element type when no date joins at the start.
+        ts_short = Date(2024, 3, 1):Day(1):Date(2024, 3, 10)
+        r_compound = PortfolioOptimisers.walk_forward_date_range(ts_short, Month(3),
+                                                                 Month(2) + Day(3),
+                                                                 identity)
+        @test r_compound isa Vector{Date}
+        @test r_compound == [Date(2024, 5, 4)]
         # So the anchor of 2021-02-19, row 50, opens a fold (R7 of #1817). Under `reduce_test`
         # it starts the last test window, which runs to the last row. Without it, the anchor
         # closes the one test window. A range that stops at 2021-01-22 gives the one window
@@ -721,10 +726,10 @@
         dr = PortfolioOptimisers.walk_forward_date_range(tsd, Day(3), Day(2), identity)
         @test last(dr) > last(tsd)
         @test PortfolioOptimisers.date_index_positions(tsd, dr, true) ==
-              [1, 4, 7, 10, 13, 16, 19]
+              [3, 6, 9, 12, 15, 18]
         cv = DateWalkForward(2, 1; period = Day(3), period_offset = Day(2), previous = true)
-        @test split(cv, rdd).test_idx == [7:9, 10:12, 13:15, 16:18]
-        @test n_splits(cv, rdd) == 4
+        @test split(cv, rdd).test_idx == [9:11, 12:14, 15:17]
+        @test n_splits(cv, rdd) == 3
 
         # A purge as wide as the training window empties it. The width of a window in rows
         # depends on the data, so `split` and `n_splits` refuse it, not the constructor.
@@ -763,6 +768,80 @@
         # A compound period with one positive part moves a date forward.
         @test DateWalkForward(Month(1) - Day(1), 1; period = Month(1) - Day(1)) isa
               DateWalkForward
+    end
+    @testset "A period_offset moves each date of the walk forward by the same amount (#2859)" begin
+        wfdr = PortfolioOptimisers.walk_forward_date_range
+        ts = Date(2024, 1, 15):Day(1):Date(2024, 6, 20)
+        ldm(dates) = unique!([Dates.lastdayofmonth(d) for d in dates])
+        weekday(dates) = unique!([dayofweek(d) > 5 ? d + Day(8 - dayofweek(d)) : d
+                                  for d in dates])
+        # `eom` drops a month end after the last of its dates, so it reads its input.
+        eom(dates) = [d for d in ldm(dates) if d <= last(dates)]
+        fdm(dates) = unique!([Dates.firstdayofmonth(d) for d in dates])
+        # In the data, the dates under an offset are the dates of the schedule through
+        # `ts[1]`, adjusted in one call and moved by the offset. No date of the walk with no
+        # offset is lost, also one that the adjuster moves before the data.
+        for period in (Day(1), Day(3), Week(1), Month(1), Month(1) - Day(1)),
+            adjuster in (identity, ldm, eom, fdm, weekday),
+            offset in
+            (Day(1), Day(2), Day(20), Week(3), Month(1), Month(2) + Day(3), Day(-20),
+             Month(-1))
+
+            dates = wfdr(ts, period, offset, adjuster)
+            # The reference counts the steps by hand, and ends where the offset leaves the data.
+            step_date(k) = foldl((d, p) -> d + k * p, if period isa Dates.CompoundPeriod
+                                     Dates.periods(period)
+                                 else
+                                     (period,)
+                                 end; init = ts[1])
+            back = ts[1] + offset > ts[1]
+            steps = [d
+                     for d in step_date.((back ? -100 : 0):400)
+                     if d <= ts[end] || d + offset <= ts[end]]
+            ref = [d + offset for d in adjuster(steps)]
+            in_data(ds) = [d for d in ds if ts[1] <= d <= ts[end]]
+            @test in_data(dates) == in_data(ref)
+            @test issubset([d + offset for d in wfdr(ts, period, nothing, adjuster)], dates)
+        end
+        # The month end before the data moves into it, though the step back from `ts[1]`,
+        # 2023-12-15, lies before `ts[1] - offset`.
+        @test first(wfdr(ts, Month(1), Day(20), ldm)) == Date(2024, 1, 20)
+        @test first(wfdr(ts, Month(1), Day(20), eom)) == Date(2024, 1, 20)
+        # The first day of the month before the data keeps its place at the start.
+        @test first(wfdr(ts, Month(1), Day(3), fdm)) == Date(2024, 1, 4)
+        # The end of a month clamps a calendar offset, at the start and at the end of the data.
+        march = Date(2024, 3, 1):Day(1):Date(2024, 6, 20)
+        @test first(wfdr(march, Day(1), Month(2) + Day(3), identity)) == Date(2024, 3, 1)
+        leap = Date(2023, 12, 31):Day(1):Date(2024, 2, 29)
+        @test last(wfdr(leap, Week(1), Month(-1), identity)) == Date(2024, 2, 29)
+        # A step back lands on the first date of the schedule: a Sunday moves to the Monday.
+        monday = Date(2024, 1, 15):Day(1):Date(2024, 1, 26)
+        @test wfdr(monday, Day(1), Day(3), weekday)[1:3] ==
+              [Date(2024, 1, 15), Date(2024, 1, 18), Date(2024, 1, 19)]
+        # An adjuster that keeps no date gives no date.
+        @test isempty(wfdr(ts, Month(1), Day(20), dates -> empty(collect(dates))))
+        # With no offset the dates are the plain range.
+        @test wfdr(ts, Week(1), nothing, identity) === ts[1]:Week(1):ts[end]
+    end
+    @testset "A compound period steps the dates of a walk forward" begin
+        wfdr = PortfolioOptimisers.walk_forward_date_range
+        ts = Date(2024, 1, 31):Day(1):Date(2024, 6, 20)
+        # Each step counts from the first date. The constructor took this period, and the
+        # split raised a `MethodError`.
+        p = Month(1) - Day(1)
+        @test wfdr(ts, p, nothing, identity) ==
+              [Date(2024, 1, 31), Date(2024, 2, 28), Date(2024, 3, 29), Date(2024, 4, 27),
+               Date(2024, 5, 27)]
+        rdc = ReturnsResult(; nx = ["a", "b"], X = zeros(length(ts), 2), ts = ts)
+        for period_offset in (nothing, Day(-3), Day(3))
+            cv = DateWalkForward(1, 1; period = p, period_offset = period_offset)
+            @test length(split(cv, rdc).test_idx) == n_splits(cv, rdc) > 0
+        end
+        # A compound period that moves a date back is refused, and does not loop.
+        back = Month(1) - Day(31)
+        @test_throws DomainError wfdr(ts, back, nothing, identity)
+        ts2 = Date(2024, 3, 1):Day(1):Date(2024, 3, 2)
+        @test_throws DomainError wfdr(ts2, Day(1) - Week(1), Day(3), identity)
     end
     @testset "A scheme with a shuffle property set to true is refused" begin
         # No scheme of the library shuffles, but a scheme a user defines can carry a
