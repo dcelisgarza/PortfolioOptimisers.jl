@@ -733,7 +733,7 @@ Where:
   - ``w_t``: Observation weight of ``r_t`` in `rw`, or one when `rw` is `nothing`.
   - ``p``: The `points` keyword.
   - ``P``: Number of points of the grid, evenly spaced from the worst to the best return, on which the figure evaluates the Normal density.
-  - ``\\hat{\\mu}``, ``\\hat{\\sigma}^2``: Maximum likelihood mean and variance of the fitted Normal law. The divisor is the sum of the weights, or ``T`` with no weights. The standard deviation of the line takes the bias correction of [`SimpleVariance`](@ref), whose divisor is ``T - 1`` with no weights. A plain `StatsBase.Weights` has no bias correction, so its line equals ``\\hat{\\sigma}``.
+  - ``\\hat{\\mu}``, ``\\hat{\\sigma}^2``: Maximum likelihood mean and variance of the fitted Normal law. The divisor is the sum of the weights, or ``T`` with no weights. The standard deviation of the line takes the bias correction of [`SimpleVariance`](@ref), whose divisor is ``T - 1`` with no weights.
   - $(math_dict[:T])
 
 # Arguments
@@ -757,6 +757,7 @@ Where:
   - The rule of [`OrderedWeightsArrayTailGini`](@ref) for `alpha`, which must be above its default `alpha_i`. The tail Gini line reads both levels.
   - `0 < kappa < 1`, else a `DomainError` is raised.
   - `points >= 0`, else a `DomainError` is raised.
+  - `rw` needs a weight type that has a bias correction. A plain `StatsBase.Weights`, which `StatsBase.eweights` also gives, has none, and `StatsBase` throws an `ArgumentError`.
 
 # Returns
 

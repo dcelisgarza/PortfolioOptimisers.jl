@@ -145,21 +145,16 @@ function PortfolioOptimisers.plot_histogram(w::ArrNum, X::MatNum,
     return PortfolioOptimisers.plot_histogram(ret; kwargs...)
 end
 # The mean and the standard deviation of the lines, and the Normal law that maximises the
-# likelihood of the returns. With observation weights all three read them.
+# likelihood of the returns. With observation weights all three read them. The standard
+# deviation takes the bias correction of the type of the weights, and a plain `Weights`, which
+# `eweights` also gives, has none, so `StatsBase` raises, as on every path (ADR 0087).
 function histogram_moments(ret::VecNum, ::Nothing)
     return mean(ret), std(ret), StatsAPI.fit(Normal, ret)
 end
 function histogram_moments(ret::VecNum, w::StatsBase.AbstractWeights)
     mu = mean(ret, w)
-    return mu, histogram_std(ret, w), Normal(mu, std(ret, w; corrected = false, mean = mu))
-end
-# Each type of weights takes its own bias correction. A plain `Weights`, which `eweights` also
-# gives, has none in `StatsBase`, so its variance divides by the sum of the weights.
-function histogram_std(ret::VecNum, w::StatsBase.AbstractWeights)
-    return std(SimpleVariance(; w = w), ret)
-end
-function histogram_std(ret::VecNum, w::StatsBase.Weights)
-    return std(SimpleVariance(; w = w, corrected = false), ret)
+    return mu, std(SimpleVariance(; w = w), ret),
+           Normal(mu, std(ret, w; corrected = false, mean = mu))
 end
 function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
                                             kappa::Number = 0.3, rw = nothing,

@@ -294,18 +294,13 @@
         # The figure of the series with absent returns is the figure of the finite returns
         # under their own weights. Before, the weights of the absent returns stayed, and the
         # figure raised a `DimensionMismatch`.
-        # A plain `Weights`, which `eweights` also gives, has no bias correction, so its
-        # standard deviation divides by the sum of the weights.
-        for (rw, sd) in ((aweights(wv), v -> std(fin, v; corrected = true)),
-                         (pweights(wv), v -> std(fin, v; corrected = true)),
-                         (fweights(1 .+ (1:T) .% 3), v -> std(fin, v; corrected = true)),
-                         (eweights(T, 0.05), v -> std(fin, v; corrected = false)))
+        for rw in (aweights(wv), pweights(wv), fweights(1 .+ (1:T) .% 3))
             v = rw[obs]
             p = plot_histogram(ret_nan; rw = rw)
             @test same(p, plot_histogram(fin; rw = v))
             mu_w = mean(fin, v)
             @test at(p, "Mean:") ≈ mu_w
-            @test at(p, "Mean - Std") ≈ mu_w - sd(v)
+            @test at(p, "Mean - Std") ≈ mu_w - std(fin, v; corrected = true)
             @test at(p, "Mean - MAD") ≈
                   mu_w - LowOrderMoment(; w = v, alg = MeanAbsoluteDeviation())(fin)
             @test at(p, "% VaR") ≈ -ValueatRisk(; w = v)(fin)
@@ -319,6 +314,10 @@
             @test count(s -> occursin("unweighted", s[:label]), p.series_list) == 2
         end
         @test !any(s -> occursin("unweighted", s[:label]), plot_histogram(ret).series_list)
+        # A plain `Weights`, which `eweights` also gives, has no bias correction, so the figure
+        # raises, as every other moment of the library does (ADR 0087).
+        @test_throws ArgumentError plot_histogram(ret; rw = eweights(T, 0.05))
+        @test_throws ArgumentError std(SimpleVariance(; w = eweights(T, 0.05)), ret)
         # The bins are weighted. Two bins of width 0.5 hold the weights 3 and 7 of 10.
         p = plot_histogram([0.0, 0.1, 0.2, 0.9]; rw = aweights([1.0, 1.0, 1.0, 7.0]),
                            bins = 2)
