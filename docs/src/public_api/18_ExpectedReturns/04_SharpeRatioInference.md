@@ -8,7 +8,7 @@ Description = "Sharpe ratio inference, public API of PortfolioOptimisers.jl: pro
 probabilistic_sharpe_ratio
 minimum_track_record_length
 expected_max_sharpe_ratio
-deflated_sharpe_ratio
+deflated_sharpe_ratio(x::VecNum_MatNum, srs::VecNum; rf::Number = 0, ntrials::Option{<:Number} = nothing)
 implied_independent_trials
 ```
 

@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6d4945c1fa"
+commit = "3ba252d4e7"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -469,6 +469,7 @@ commit = "6d4945c1fa"
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 476 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { code = 91 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { code = 145 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { code = 470 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { code = 55 }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { code = 467 }

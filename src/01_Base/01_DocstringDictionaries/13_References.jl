@@ -331,4 +331,8 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :croux1999 => "[croux1999](@cite) C. Croux and G. Haesbroeck. *Influence function and efficiency of the minimum covariance determinant scatter matrix estimator*. Journal of Multivariate Analysis 71, 161–190 (1999).",#
                  :pison2002 => "[pison2002](@cite) G. Pison, S. Van Aelst and G. Willems. *Small sample corrections for LTS and MCD*. Metrika 55, 111–123 (2002).",#
                  :tyler1987 => "[tyler1987](@cite) D. E. Tyler. *A distribution-free M-estimator of multivariate scatter*. The Annals of Statistics 15, 234–251 (1987).",#
-                 :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).")
+                 :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).",#
+                 :white2000 => "[white2000](@cite) H. White. *A reality check for data snooping*. Econometrica 68, 1097–1126 (2000).",#
+                 :chernozhukov2013 => "[chernozhukov2013](@cite) V. Chernozhukov, D. Chetverikov and K. Kato. *Gaussian approximations and multiplier bootstrap for maxima of sums of high-dimensional random vectors*. The Annals of Statistics 41, 2786–2819 (2013).",#
+                 :liji2005 => "[liji2005](@cite) J. Li and L. Ji. *Adjusting multiple testing in multilocus analyses using the eigenvalues of a correlation matrix*. Heredity 95, 221–227 (2005).",#
+                 :halle2016 => "[halle2016](@cite) K. K. Halle, S. Djurovic, O. A. Andreassen and M. Langaas. *Is the familywise error rate in genomics controlled by methods based on the effective number of independent tests?* arXiv preprint arXiv:1612.04535 (2016).")

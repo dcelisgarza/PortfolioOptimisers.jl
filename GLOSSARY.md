@@ -1491,7 +1491,10 @@ The probability that the true Sharpe ratio of a return series is greater than a 
 The least number of observations at which the Probabilistic Sharpe Ratio of a series reaches a confidence level, for the sample moments of the series. It is a number of observations, and it is infinite when the Sharpe ratio does not exceed the benchmark. `minimum_track_record_length` computes it.
 
 **Deflated Sharpe Ratio**
-The Probabilistic Sharpe Ratio of the best of several trials, against the expected maximum Sharpe ratio of the search as its benchmark. It corrects the selected Sharpe ratio for the number and the dispersion of the trials. The count is of *independent* trials. Correlated trials count as fewer, and `implied_independent_trials` estimates their number. `deflated_sharpe_ratio` computes it, and `expected_max_sharpe_ratio` computes the benchmark.
+The Probabilistic Sharpe Ratio of the best of several trials, against the expected maximum Sharpe ratio of the search as its benchmark. It corrects the selected Sharpe ratio for the number and the dispersion of the trials. The number of the trials is their Effective Number of Trials. `deflated_sharpe_ratio` computes it, and `expected_max_sharpe_ratio` computes the benchmark.
+
+**Effective Number of Trials**
+The number of independent trials that a search of correlated trials stands for. It is one half of a pair, and the other half is the dispersion of the Sharpe ratios across the trials. That dispersion already holds a correlation that all the trials share, and a count that also falls with it corrects two times. `number_effective_trials` computes it from the returns of the trials, with a member of `AbstractEffectiveTrialsEstimator`. `MatchedMaximumTrials` gives the count that belongs to the dispersion across the trials, and it is the default of `deflated_sharpe_ratio` on returns. `implied_independent_trials` gives the published count from the mean correlation, which is not such a count.
 
 ## 6. Post-Processing
 

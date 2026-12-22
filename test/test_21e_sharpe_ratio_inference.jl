@@ -1,7 +1,7 @@
 #=
 Inference on the Sharpe ratio: the Probabilistic Sharpe Ratio, the Minimum Track Record
-Length, the expected maximum Sharpe ratio of a search, the Deflated Sharpe Ratio, and the
-implied number of independent trials.
+Length, the expected maximum Sharpe ratio of a search, the Deflated Sharpe Ratio, the
+implied number of independent trials, and the counts of the effective number of trials.
 
 The pinned values of the panel below were computed independently in double precision from the
 closed forms, with the same sample moments: the Sharpe ratio reads the corrected standard
@@ -303,4 +303,192 @@ end
     @test_throws DomainError implied_independent_trials([1.0 -1.0; -1.0 1.0])
     @test_throws DomainError implied_independent_trials(zeros(0, 0))
     @test_throws DimensionMismatch implied_independent_trials(ones(2, 3))
+end
+
+# Trials whose sample correlation matrix is `C` up to rounding: centred orthonormal columns
+# times the Cholesky factor of `C`, scaled so that each trial has its own mean.
+function trials_with_correlation(rng, T, C)
+    M = size(C, 1)
+    Z = randn(rng, T, M)
+    Q = Matrix(qr(Z .- mean(Z; dims = 1)).Q)
+    return 0.01 .* (Q * cholesky(Symmetric(C)).U) .+ 2e-5 .* randn(rng, 1, M)
+end
+# `K` groups of `b` trials, with a correlation of `r` in a group and `q` between groups.
+function grouped_correlation(K, b, r, q)
+    return [i == j ? 1.0 : (div(i - 1, b) == div(j - 1, b) ? r : q)
+            for i in 1:(K * b), j in 1:(K * b)]
+end
+
+@testset "number_effective_trials: the counts of a correlation matrix" begin
+    rng = StableRNG(2942)
+    M = 100
+    # The closed forms at a common correlation of `r`: the eigenvalues are `1 + (M - 1) r`
+    # once and `1 - r` in the other places.
+    r = 0.5
+    R = trials_with_correlation(rng, 400, grouped_correlation(1, M, r, 0.0))
+    @test number_effective_trials(AllTrials(), R) === M
+    @test isapprox(number_effective_trials(MeanCorrelationTrials(), R), r + (1 - r) * M;
+                   rtol = 1e-8)
+    @test isapprox(number_effective_trials(NyholtTrials(), R), 1 + (M - 1) * (1 - r^2);
+                   rtol = 1e-8)
+    @test isapprox(number_effective_trials(LiJiTrials(), R), 1.5 + (M - 1) * (1 - r);
+                   rtol = 1e-8)
+    @test isapprox(number_effective_trials(GalweyTrials(), R),
+                   (sqrt(1 + (M - 1) * r) + (M - 1) * sqrt(1 - r))^2 / M; rtol = 1e-8)
+    # The centred form does not see a common correlation.
+    @test isapprox(number_effective_trials(CentredGalweyTrials(), R), M - 1; rtol = 1e-8)
+
+    # Ten independent groups of ten trials.
+    R = trials_with_correlation(rng, 400, grouped_correlation(10, 10, 0.9, 0.0))
+    @test isapprox(number_effective_trials(MeanCorrelationTrials(), R), 91.9; atol = 0.05)
+    @test isapprox(number_effective_trials(NyholtTrials(), R), 92.71; atol = 0.005)
+    @test isapprox(number_effective_trials(LiJiTrials(), R), 20; atol = 1e-6)
+    @test isapprox(number_effective_trials(GalweyTrials(), R), 34.37; atol = 0.005)
+    @test isapprox(number_effective_trials(CentredGalweyTrials(), R), 34.02; atol = 0.005)
+
+    # The variance form of the source and the form on the squared entries agree.
+    C = PortfolioOptimisers.trial_correlation(R)
+    @test isapprox(C, cor(R); atol = 1e-12)
+    @test isapprox(number_effective_trials(NyholtTrials(), R),
+                   1 + (M - 1) * (1 - var(eigvals(Symmetric(C))) / M); rtol = 1e-8)
+end
+
+@testset "number_effective_trials: groups of equal trials, and the limits" begin
+    R = 0.01 * [1 1 1; 1 -1 -1; -1 1 1; -1 -1 -1]
+    # Two independent trials, one of them given two times. The eigenvalues are 0, 1 and 2, so
+    # the count of Li and Ji reads each jump at an eigenvalue that rounding can move.
+    @test number_effective_trials(AllTrials(), R) == 3
+    @test isapprox(number_effective_trials(LiJiTrials(), R), 2; atol = 1e-10)
+    @test isapprox(number_effective_trials(GalweyTrials(), R), (1 + sqrt(2))^2 / 3)
+    @test isapprox(number_effective_trials(NyholtTrials(), R), 7 / 3)
+    @test isapprox(number_effective_trials(MeanCorrelationTrials(), R), 7 / 3)
+    x = randn(StableRNG(1), 300)
+    one_count = (MeanCorrelationTrials(), NyholtTrials(), LiJiTrials(), GalweyTrials(),
+                 CentredGalweyTrials(), MatchedMaximumTrials(; n_sim = 200))
+    for est in one_count
+        # One trial, and one trial given many times.
+        @test isapprox(number_effective_trials(est, reshape(x, :, 1)), 1; atol = 1e-8)
+        @test isapprox(number_effective_trials(est, repeat(x, 1, 40)), 1; atol = 1e-8)
+    end
+    # A number is its own count.
+    @test number_effective_trials(7.5, R) === 7.5
+    # Two trials with opposite returns reach the bound that the source of the mean refuses.
+    @test_throws DomainError number_effective_trials(MeanCorrelationTrials(), [x -x])
+end
+
+@testset "MatchedMaximumTrials" begin
+    rng = StableRNG(29)
+    count(R; n = 20_000) = number_effective_trials(MatchedMaximumTrials(; n_sim = n,
+                                                                        rng = StableRNG(5)),
+                                                   R)
+    # A common correlation leaves the count, which `MeanCorrelationTrials` cuts to 10.9.
+    n0 = count(trials_with_correlation(rng, 400, Matrix(1.0I, 100, 100)))
+    n9 = count(trials_with_correlation(rng, 400, grouped_correlation(1, 100, 0.9, 0.0)))
+    @test isapprox(n0, 95; rtol = 0.03)
+    @test isapprox(n9, 95; rtol = 0.03)
+    # Groups lower it.
+    ng = count(trials_with_correlation(rng, 400, grouped_correlation(10, 10, 0.9, 0.0)))
+    @test isapprox(ng, 32.6; rtol = 0.03)
+    # More trials than observations take the draws on the observations.
+    @test 1 < count(randn(rng, 50, 100)) < 101
+    # Two trials that differ have one value, whatever the draws are.
+    X = randn(rng, 60, 2)
+    @test isapprox(count(X; n = 1), 2.4835167; atol = 1e-6)
+    @test isapprox(count(X; n = 7), 2.4835167; atol = 1e-6)
+
+    # The count gives back the expected maximum in units of the dispersion.
+    for q in (0.3, 1.0, 2.5, 5.0)
+        @test isapprox(expected_max_sharpe_ratio(PortfolioOptimisers.matched_trials(q),
+                                                 1.0), q; rtol = 1e-10)
+    end
+    # No count of the type reaches this ratio, so the upper bound is the answer.
+    @test isapprox(PortfolioOptimisers.matched_trials(1e3), floatmax() / 4; rtol = 1e-10)
+
+    # A seed repeats the count and does not move the generator of the caller.
+    X = randn(rng, 80, 10)
+    g = StableRNG(3)
+    est = MatchedMaximumTrials(; n_sim = 100, rng = g, seed = 11)
+    @test number_effective_trials(est, X) == number_effective_trials(est, X)
+    @test g == StableRNG(3)
+    est = MatchedMaximumTrials(; n_sim = 100, rng = g)
+    @test number_effective_trials(est, X) != number_effective_trials(est, X)
+    @test number_effective_trials(MatchedMaximumTrials(; n_sim = 100, seed = 1),
+                                  Float32.(X)) isa Float32
+    @test_throws DomainError MatchedMaximumTrials(; n_sim = 0)
+    @test_throws DomainError PortfolioOptimisers.with_resource_limits(; max_n_sim = 10) do
+        return MatchedMaximumTrials(; n_sim = 11)
+    end
+end
+
+@testset "trial_null_loadings: gaps, short trials and trials with no Sharpe ratio" begin
+    rng = StableRNG(8)
+    X = randn(rng, 200, 5)
+    X[1:150, 2] .= NaN     # a short trial
+    X[1:2:end, 3] .= NaN   # a gap in every second observation
+    X[:, 4] .= 0.03        # a constant trial
+    X[3:end, 5] .= NaN     # two observations
+    L = PortfolioOptimisers.trial_null_loadings(X)
+    @test size(L) == (200, 3)
+    @test !any(isnan, L)
+    @test all(iszero, L[1:150, 2])
+    # The variance of a null Sharpe ratio is `(T - 1) / T^2`, so the short trial is wide.
+    @test isapprox(vec(sum(abs2, L; dims = 1)), [199 / 200^2, 49 / 50^2, 99 / 100^2])
+    # A pair shares the observations that both trials have.
+    j = 151:200
+    d1 = X[j, 1] .- mean(X[:, 1])
+    d2 = X[j, 2] .- mean(X[j, 2])
+    @test isapprox(sum(L[:, 1] .* L[:, 2]),
+                   sum(d1 .* d2) / (200 * std(X[:, 1]) * 50 * std(X[j, 2])))
+    # Pairwise correlations can be indefinite. This matrix cannot.
+    @test minimum(eigvals(Symmetric(PortfolioOptimisers.trial_correlation(X)))) > -1e-12
+    # The columns that count are those that have a Sharpe ratio.
+    @test number_effective_trials(AllTrials(), X) == 3
+    for est in (MeanCorrelationTrials(), NyholtTrials(), LiJiTrials(), GalweyTrials(),
+                CentredGalweyTrials(), MatchedMaximumTrials(; n_sim = 50))
+        @test 1 <= number_effective_trials(est, X) < 5
+        @test_throws PortfolioOptimisers.IsEmptyError number_effective_trials(est,
+                                                                              ones(5, 2))
+        @test_throws PortfolioOptimisers.IsNonFiniteError number_effective_trials(est,
+                                                                                  [1.0 Inf
+                                                                                   2.0 3.0
+                                                                                   4.0 1.0])
+    end
+end
+
+@testset "deflated_sharpe_ratio on the returns of the trials" begin
+    rng = StableRNG(42)
+    R = trials_with_correlation(rng, 500, grouped_correlation(10, 10, 0.9, 0.0))
+    srs = vec(mean(R; dims = 1) ./ std(R; dims = 1))
+    x = R[:, argmax(srs)]
+    # The raw count is the count of the method on the Sharpe ratios.
+    @test isapprox(deflated_sharpe_ratio(x, R; ntrials = AllTrials()),
+                   deflated_sharpe_ratio(x, srs); rtol = 1e-10)
+    @test isapprox(deflated_sharpe_ratio(x, R; ntrials = 12.5),
+                   deflated_sharpe_ratio(x, srs; ntrials = 12.5); rtol = 1e-10)
+    # The default is the matched count, and it is below the raw count for these groups.
+    n = number_effective_trials(MatchedMaximumTrials(; n_sim = 20_000, seed = 1), R)
+    dsr = deflated_sharpe_ratio(x, R)
+    @test isapprox(dsr, deflated_sharpe_ratio(x, srs; ntrials = n); rtol = 0.03)
+    @test dsr > 1.05 * deflated_sharpe_ratio(x, R; ntrials = AllTrials())
+    # The risk-free rate reaches the trials and the selected series.
+    rf = 1e-5
+    srf = vec((mean(R; dims = 1) .- rf) ./ std(R; dims = 1))
+    @test isapprox(deflated_sharpe_ratio(x, R; rf = rf, ntrials = AllTrials()),
+                   deflated_sharpe_ratio(x, srf; rf = rf); rtol = 1e-10)
+    # A trial with no Sharpe ratio leaves the count and the dispersion.
+    est = MatchedMaximumTrials(; n_sim = 100, seed = 1)
+    @test isapprox(deflated_sharpe_ratio(x, hcat(R, fill(0.01, 500)); ntrials = est),
+                   deflated_sharpe_ratio(x, R; ntrials = est); rtol = 1e-10)
+    # A matrix of selected series meets one benchmark.
+    @test isapprox(deflated_sharpe_ratio(R[:, 1:3], R; ntrials = est),
+                   [deflated_sharpe_ratio(R[:, i], R; ntrials = est) for i in 1:3];
+                   rtol = 1e-10)
+    @test deflated_sharpe_ratio(Float32.(x), Float32.(R); ntrials = est) isa Float32
+    @test_throws PortfolioOptimisers.IsNonFiniteError deflated_sharpe_ratio(x, R; rf = NaN)
+    @test_throws PortfolioOptimisers.IsNonFiniteError deflated_sharpe_ratio(x,
+                                                                            replace(R,
+                                                                                    R[1] =>
+                                                                                        Inf))
+    @test_throws PortfolioOptimisers.IsEmptyError deflated_sharpe_ratio(x, ones(500, 2))
+    @test_throws DomainError deflated_sharpe_ratio(x, R; ntrials = 0.5)
 end

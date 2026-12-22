@@ -292,7 +292,9 @@ end
 
 Approximate the expected maximum of the Sharpe ratios of `N` independent trials.
 
-The best of several trials has a Sharpe ratio that the selection itself inflates. The approximation of [bailey2014deflated](@cite) reads the trial Sharpe ratios as independent draws of one normal distribution. [`deflated_sharpe_ratio`](@ref) uses it at `mu = 0` as the benchmark that the selected trial must exceed. Trials with similar parameters have correlated Sharpe ratios, and then [`implied_independent_trials`](@ref) gives a smaller `N`.
+The best of several trials has a Sharpe ratio that the selection itself inflates. The approximation of [bailey2014deflated](@cite) reads the trial Sharpe ratios as independent draws of one normal distribution. [`deflated_sharpe_ratio`](@ref) uses it at `mu = 0` as the benchmark that the selected trial must exceed.
+
+`N` and `sigma` are a pair. When `sigma` is the standard deviation across the trials, a correlation that all the trials share already makes it smaller. `N` must not correct for that correlation again. [`MatchedMaximumTrials`](@ref) gives the `N` that belongs to such a `sigma`.
 
 # Mathematical definition
 
@@ -345,6 +347,7 @@ julia> expected_max_sharpe_ratio(1, 0.5, 0.2)
 # Related
 
   - [`deflated_sharpe_ratio`](@ref)
+  - [`number_effective_trials`](@ref)
   - [`implied_independent_trials`](@ref)
 
 # References
@@ -380,6 +383,8 @@ Compute the Deflated Sharpe Ratio, the probability that the true Sharpe ratio of
 
 The Deflated Sharpe Ratio of [bailey2014deflated](@cite) is the [`probabilistic_sharpe_ratio`](@ref) of the selected trial against the [`expected_max_sharpe_ratio`](@ref) of the search. So it corrects for the number and the dispersion of the trials, and for the skewness and the kurtosis of the selected returns. The selected trial meets a confidence level of 95 % when the ratio is at least `0.95`. Every quantity is per period, so `srs` must have the frequency of `x` and the same risk-free rate.
 
+When you have the returns of the trials, give them in place of `srs`. That method also counts the trials.
+
 # Mathematical definition
 
 ```math
@@ -412,7 +417,7 @@ Where:
   - $(arg_dict[:sr_x]) It holds the selected trial. Every column of a matrix meets the same benchmark.
   - `srs`: Sharpe ratios per period of every trial of the search, the selected trial included. Their number and their dispersion set the benchmark.
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `x`.
-  - `ntrials`: Number of independent trials. It defaults to `nothing`, which counts every entry of `srs` that is not `NaN` as an independent trial. Correlated trials are fewer independent trials, and [`implied_independent_trials`](@ref) estimates their number.
+  - `ntrials`: Number of independent trials. It defaults to `nothing`, which counts every entry of `srs` that is not `NaN`. That count is right for trials that share one common correlation, because the dispersion of `srs` already holds it. When the trials form groups, take the count from [`number_effective_trials`](@ref) with [`MatchedMaximumTrials`](@ref), which reads the returns of the trials.
 
 # Validation
 
@@ -438,7 +443,7 @@ julia> round(deflated_sharpe_ratio(x, [0.1, 0.3, 0.5, 0.2, 0.4]); digits = 6)
 
   - [`probabilistic_sharpe_ratio`](@ref)
   - [`expected_max_sharpe_ratio`](@ref)
-  - [`implied_independent_trials`](@ref)
+  - [`number_effective_trials`](@ref)
 
 # References
 
@@ -462,7 +467,11 @@ end
 
 Estimate the number of independent trials among `M` trials whose returns have the mean correlation `rho`.
 
-The estimate of [bailey2014deflated](@cite) interpolates between one trial, when every pair of trials is perfectly correlated, and `M` trials, when no pair is correlated. Give the result as `ntrials` to [`deflated_sharpe_ratio`](@ref). The matrix method reads `M` and `rho` from the correlation matrix `C` of the returns of the trials.
+The estimate of [bailey2014deflated](@cite) interpolates between one trial, when every pair of trials is perfectly correlated, and `M` trials, when no pair is correlated. The matrix method reads `M` and `rho` from the correlation matrix `C` of the returns of the trials.
+
+!!! warning
+
+    Do not give the result as `ntrials` to [`deflated_sharpe_ratio`](@ref). That function takes the dispersion across the trials, which already holds a common correlation. The two together correct for the correlation two times, and the benchmark is too low. Use [`MatchedMaximumTrials`](@ref) there.
 
 # Mathematical definition
 
@@ -477,9 +486,9 @@ Where:
 
   - ``\\hat{N}``: Implied number of independent trials.
   - ``\\hat{\\rho}``: Mean correlation between the returns of two different trials.
-  - ``M``: Number of trials.
-  - ``\\rho_{ij}``: Correlation between the returns of trials ``i`` and ``j``, entry ``(i, j)`` of ``\\mathbf{C}``.
-  - ``\\mathbf{C}``: Correlation matrix of the returns of the trials, ``M \\times M``.
+  - $(math_dict[:M_trials])
+  - $(math_dict[:rho_ij_trials])
+  - $(math_dict[:C_trials])
 
 The source takes a correlation matrix that is positive definite, so ``\\boldsymbol{1}^{\\intercal} \\mathbf{C} \\boldsymbol{1} = M + M (M - 1) \\hat{\\rho} > 0`` and ``\\hat{\\rho} > -1/(M - 1)``. A singular correlation matrix can reach the bound, and the function refuses it. The estimate is ``1`` at ``\\hat{\\rho} = 1`` and ``M`` at ``\\hat{\\rho} = 0``.
 
@@ -508,7 +517,8 @@ julia> implied_independent_trials(10, 0.25)
 
 # Related
 
-  - [`deflated_sharpe_ratio`](@ref)
+  - [`MeanCorrelationTrials`](@ref): The same count, from the returns of the trials.
+  - [`number_effective_trials`](@ref)
   - [`expected_max_sharpe_ratio`](@ref)
 
 # References
