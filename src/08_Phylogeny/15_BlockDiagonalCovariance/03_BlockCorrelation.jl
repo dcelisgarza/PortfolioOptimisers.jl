@@ -135,25 +135,39 @@ function shares_every_row(smp::SharedRowSample, i::Integer, j::Integer)
            !any(view(smp.V, 1:(known_group_start(smp.grp, i, j) - 1), i))
 end
 """
-    refit_window(ce::StatsBase.CovarianceEstimator, rows::VecInt) -> Tuple
-    refit_window(ce::WindowedCovariance, rows::VecInt) -> Tuple
-    refit_window(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
-                           GeodesicShrinkageCovariance}, rows::VecInt) -> Tuple
+    refit_estimator(ce::StatsBase.CovarianceEstimator, rows::VecInt, minobs) -> Tuple
+    refit_estimator(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance},
+                    rows::VecInt, minobs) -> Tuple
+    refit_estimator(ce::WindowedCovariance, rows::VecInt, minobs) -> Tuple
+    refit_estimator(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
+                              GeodesicShrinkageCovariance}, rows::VecInt, minobs) -> Tuple
 
-Take the window out of a covariance estimator, and return the estimator with no window and the observations of the window.
+Return the covariance estimator that a refit runs, and the observations that it selects from.
 
-A refit gives the estimator the shared rows alone. A window that the estimator applied to them would name other observations. A window of the last `60` rows would reach back over a gap, and a window of row numbers would name rows of the refit. The fit resolves the window one time over the whole sample, and each refit then reads shared rows inside it.
+A refit gives the estimator the shared rows alone, so two of its settings change.
 
-The third method holds the wrappers that read the matrix of their inner estimator and no observation. Any other estimator that holds a windowed one keeps the window.
+The first is a window. Applied to the shared rows, it would name other observations. A window of the last `60` rows would reach back over a gap, and a window of row numbers would name rows of the refit. The fit resolves the window one time over the whole sample, and each refit then reads shared rows inside it.
+
+The second is the `min_obs` of an exponentially weighted estimator. It states when a variance is published, and the block estimator keeps those variances. The field `minobs` of the correlation rule states when a refit runs. A `min_obs` above it would refuse a refit that the rule asks for.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any other estimator: return it with `rows`. One that holds a windowed estimator and reads observations of its own keeps the window.
+ 2. An exponentially weighted estimator: lower its `min_obs` to the count that `minobs` gives over `rows`, where it is larger.
+ 3. A windowed estimator: select its window from `rows`, take the window out, and treat its inner estimator.
+ 4. A wrapper that reads the matrix of its inner estimator and no observation: treat its inner estimator.
 
 # Arguments
 
   - `ce`: The covariance estimator.
   - `rows`: The observations that `ce` gets.
+  - `minobs`: The fewest shared observations for a refit, a [`CountOf`](@ref) or a [`FractionOf`](@ref), or `nothing` when no refit runs.
 
 # Returns
 
-  - `ce′`: The estimator with no window at any depth. It holds its observation weights unchanged.
+  - `ce′`: The estimator. It holds its observation weights unchanged.
   - `rows′::VecInt`: The observations that the innermost fit reads, in its order.
 
 # Related
@@ -161,18 +175,28 @@ The third method holds the wrappers that read the matrix of their inner estimato
   - [`block_frame`](@ref)
   - [`WindowedCovariance`](@ref)
 """
-function refit_window(ce::StatsBase.CovarianceEstimator, rows::VecInt)
+function refit_estimator(ce::StatsBase.CovarianceEstimator, rows::VecInt,
+                         ::Option{<:AbstractCountOrFraction})
     return ce, rows
 end
-function refit_window(ce::WindowedCovariance, rows::VecInt)
+function refit_estimator(ce::Union{ExpWeightedCovariance,
+                                   RegimeAdjustedExpWeightedCovariance}, rows::VecInt,
+                         minobs::AbstractCountOrFraction)
+    m = max(1, cross_sectional_least_count(minobs, length(rows)))
+    return m < ce.min_obs ? rebuild_struct(ce, (; min_obs = oftype(ce.min_obs, m))) : ce,
+           rows
+end
+function refit_estimator(ce::WindowedCovariance, rows::VecInt,
+                         minobs::Option{<:AbstractCountOrFraction})
     win = get_window(ce.window, rows)
-    inner, rows = refit_window(ce.ce, rows[win])
+    inner, rows = refit_estimator(ce.ce, rows[win], minobs)
     return rebuild_struct(ce, (; ce = inner, window = nothing)), rows
 end
-function refit_window(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
-                                GeodesicShrinkageCovariance}, rows::VecInt)
-    inner, rows = refit_window(ce.ce, rows)
-    return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner)), rows
+function refit_estimator(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
+                                   GeodesicShrinkageCovariance}, rows::VecInt,
+                         minobs::Option{<:AbstractCountOrFraction})
+    inner, rows = refit_estimator(ce.ce, rows, minobs)
+    return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner)), rows
 end
 """
     link_cutoffs(links::Nothing, ce::StatsBase.CovarianceEstimator,
@@ -250,6 +274,10 @@ Two assets with different histories share only a part of their observations. A c
 
   - `block_correlation(bcor::MyBlockCorrelation, ce::StatsBase.CovarianceEstimator, R::MatNum, L::MatNum, smp::SharedRowSample, mem::VecInt) -> Matrix`: The correlation of the assets `mem` of one block, with a unit diagonal.
 
+## `refit_minobs` (optional)
+
+  - `refit_minobs(bcor::MyBlockCorrelation) -> Option{<:AbstractCountOrFraction}`: The fewest shared observations at which the rule refits, see [`refit_minobs`](@ref). The fallback is `nothing`, and an exponentially weighted estimator then keeps its `min_obs` in a refit.
+
 ### Arguments
 
   - `bcor`: The concrete subtype instance.
@@ -274,7 +302,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fit the correlation of each pair on the observations that the pair shares.
 
-This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one asset changes no refit of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
+This is the default rule of a [`BlockDiagonalCovariance`](@ref). The default `minobs` is the count at which a refit is not worse than the entry of the covariance estimator for a true correlation of `0`, `0.5` and `0.95`. A pair of a high correlation gains from three shared observations on. The `min_obs` of an exponentially weighted estimator does not refuse a refit that `minobs` admits, see [`refit_estimator`](@ref). A gap of one asset changes no refit of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
 
 A pair whose two assets have the same valid rows keeps the entry of the covariance estimator, with no refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. A pair with fewer shared observations than `minobs` keeps the entry too. A pair whose fit gives no finite correlation, such as a pair with a flat asset, also keeps it. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
 
@@ -300,7 +328,7 @@ $(DocStringExtensions.TYPEDFIELDS)
 
 # Constructors
 
-    PairwiseRows(; minobs::Real_CountFraction = CountOf(40)) -> PairwiseRows
+    PairwiseRows(; minobs::Real_CountFraction = CountOf(10)) -> PairwiseRows
 
 A plain number in `minobs` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
 
@@ -333,7 +361,7 @@ PairwiseRows
         return new{typeof(minobs)}(minobs)
     end
 end
-function PairwiseRows(; minobs::Real_CountFraction = CountOf(40))::PairwiseRows
+function PairwiseRows(; minobs::Real_CountFraction = CountOf(10))::PairwiseRows
     return PairwiseRows(minobs)
 end
 """
@@ -352,7 +380,7 @@ $(DocStringExtensions.TYPEDFIELDS)
 # Constructors
 
     JointRows(;
-        minobs::Real_CountFraction = CountOf(40),
+        minobs::Real_CountFraction = CountOf(10),
         maxrows::Option{<:Integer} = nothing
     ) -> JointRows
 
@@ -396,9 +424,34 @@ JointRows
         return new{typeof(minobs), typeof(maxrows)}(minobs, maxrows)
     end
 end
-function JointRows(; minobs::Real_CountFraction = CountOf(40),
+function JointRows(; minobs::Real_CountFraction = CountOf(10),
                    maxrows::Option{<:Integer} = nothing)::JointRows
     return JointRows(minobs, maxrows)
+end
+"""
+    refit_minobs(bcor::Option{<:AbstractBlockCorrelation}) -> nothing
+    refit_minobs(bcor::Union{PairwiseRows, JointRows}) -> AbstractCountOrFraction
+
+Return the fewest shared observations at which a rule refits, or `nothing` for a rule that states none.
+
+# Arguments
+
+  - `bcor`: The rule of the correlation inside a block, or `nothing`.
+
+# Returns
+
+  - `minobs::Option{<:AbstractCountOrFraction}`: The field `minobs` of the rule.
+
+# Related
+
+  - [`refit_estimator`](@ref)
+  - [`AbstractBlockCorrelation`](@ref)
+"""
+function refit_minobs(::Option{<:AbstractBlockCorrelation})
+    return nothing
+end
+function refit_minobs(bcor::Union{PairwiseRows, JointRows})
+    return bcor.minobs
 end
 """
     link_correlation(bcor::Nothing, links, ce, R::MatNum, smp, unit) -> MatNum
@@ -604,7 +657,7 @@ Return the correlation of a fit of a covariance estimator on two assets over the
 The method that Julia selects is the algorithm.
 
  1. Any estimator: cut each fixed observation weight of `ce` to the rows with [`obs_weights_view`](@ref), and fit it on the two columns with [`refit_correlation`](@ref).
- 2. [`ExpWeightedCovariance`](@ref) with a centring of the library: run the recursion of the pair as three numbers, with no matrix. The two locations, the two variances and the covariance each step at the shared rows alone. The factor of the centring and the weight of the zero seed are the same for the three. The correlation does not depend on them. The result is the correlation of the first method. A pair with fewer rows than `ce.min_obs` gives `NaN`, as the fit does.
+ 2. [`ExpWeightedCovariance`](@ref) with a centring of the library: run the recursion of the pair as three numbers, with no matrix. The two locations, the two variances and the covariance each step at the shared rows alone. The factor of the centring and the weight of the zero seed are the same for the three. The correlation does not depend on them. The result is the correlation of the first method. A pair with fewer rows than `ce.min_obs` gives `NaN`, as the fit does. [`refit_estimator`](@ref) lowers that count to `minobs`.
 
 # Arguments
 
@@ -810,4 +863,5 @@ function asset_keywords(dims::Int; kwargs...)
 end
 
 export PairwiseRows, JointRows
-public AbstractBlockCorrelation, link_correlation, block_correlation, SharedRowSample
+public AbstractBlockCorrelation, link_correlation, block_correlation, refit_minobs,
+       SharedRowSample

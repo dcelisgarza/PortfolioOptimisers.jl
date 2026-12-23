@@ -281,14 +281,15 @@ The labels are read over the whole sample and then cut, so a window of the inner
 
 # Related
 
-  - [`refit_window`](@ref)
+  - [`refit_estimator`](@ref)
   - [`known_groups`](@ref)
   - [`block_diagonal!`](@ref)
 """
 function block_frame(ce::BlockDiagonalCovariance,
                      codes::Option{<:AbstractVecOrMat{<:Integer}},
                      pnl::Option{<:AssetPanel}, T::Integer, N::Integer)
-    inner, rows = refit_window(library_covariance_estimator(ce.ce), 1:T)
+    inner, rows = refit_estimator(library_covariance_estimator(ce.ce), 1:T,
+                                  refit_minobs(ce.bcor))
     if rows != 1:T
         inner = obs_weights_view(inner, rows)
     end

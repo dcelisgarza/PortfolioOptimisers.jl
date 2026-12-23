@@ -1,5 +1,5 @@
 ```@meta
-Description = "Block correlation, public API of PortfolioOptimisers.jl: AbstractBlockCorrelation, PairwiseRows, JointRows, link_correlation, block_correlation, …"
+Description = "Block correlation, public API of PortfolioOptimisers.jl: AbstractBlockCorrelation, PairwiseRows, JointRows, link_correlation, refit_minobs, …"
 ```
 
 # Block correlation
@@ -11,6 +11,7 @@ PortfolioOptimisers.AbstractBlockCorrelation
 PairwiseRows
 JointRows
 PortfolioOptimisers.link_correlation
+PortfolioOptimisers.refit_minobs
 PortfolioOptimisers.block_correlation
 PortfolioOptimisers.SharedRowSample
 ```

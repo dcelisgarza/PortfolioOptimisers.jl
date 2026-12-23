@@ -39,7 +39,8 @@ samples.
    by construction, and it can have few rows. `nothing` keeps the entries of `ce`. A pair that
    shares each row of each of its assets needs no refit, because its entry reads the same rows.
    `ExpWeightedCovariance` repairs its whole matrix last, so that entry can differ a little from the
-   number of a refit. The window of a windowed `ce` is resolved one time over the sample, and each
+   number of a refit. A pair needs `minobs = 10` shared rows for a refit, and the `min_obs` of `ce`
+   does not raise that count. The window of a windowed `ce` is resolved one time over the sample, and each
    refit reads shared rows inside it.
 6. **The history of a Known Group pair starts at its label.** The rows before the last stretch in
    which the two assets share a label are left out. A new code that the two take together ends no
@@ -74,6 +75,23 @@ The root mean squared error of the correlation of two assets of Normal returns o
 In the row with the higher volatility and a correlation of 0.6, the mean of the entry of `ce` is
 0.72. With the default cutoff, no pair of a true correlation of zero was linked in 200 draws, and
 each pair of 0.95 was, in each of the cases.
+
+The fewest shared rows of a refit, `minobs`, comes from the error of the variance of the difference of
+two assets with a variance of one, which is two times the error of the correlation. Each asset has
+250 observations and the pair shares `n` of them, over 4000 draws, with a half-life of 40:
+
+| `n` | Entry, 0 | Refit, 0 | Entry, 0.5 | Refit, 0.5 | Entry, 0.95 | Refit, 0.95 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 | 1.09 | 1.42 | 1.01 | 1.29 | 1.00 | 0.55 |
+| 5 | 0.92 | 1.00 | 0.83 | 0.86 | 0.79 | 0.23 |
+| 6 | 0.84 | 0.89 | 0.76 | 0.74 | 0.72 | 0.16 |
+| 8 | 0.74 | 0.75 | 0.68 | 0.62 | 0.61 | 0.12 |
+| 10 | 0.66 | 0.66 | 0.64 | 0.53 | 0.57 | 0.09 |
+| 20 | 0.47 | 0.46 | 0.49 | 0.36 | 0.40 | 0.05 |
+| 40 | 0.33 | 0.33 | 0.35 | 0.25 | 0.28 | 0.04 |
+
+At 10 rows the refit is not worse at any of the three correlations. The adaptive cutoff of a link is
+one or more for fewer than 26 rows, so such a refit makes no link of its own.
 
 With 500 observations of 500 assets and no gap, the wrapper and `ce` take the same time, about one
 second, and the wrapper allocates 0.4 % more. With gaps in each asset, each pair is refitted, and the

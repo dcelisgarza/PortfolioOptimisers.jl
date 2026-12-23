@@ -291,10 +291,24 @@ end
     # A stretch with no label ends the history, and a group that ends leaves two units.
     G[180, 3] = 0
     @test BDC.known_group_start(BDC.KnownGroups(G, nothing), 3, 4) == 181
-    # 20 rows are below the floor of 40, so the pair keeps the entry of `ce`.
-    @test cor(only, X; groups = G)[3, 4] ≈ cor(ew, X)[3, 4]
-    @test cor(rebuild_bdc(only, PairwiseRows(; minobs = 10)), X; groups = G)[3, 4] ≈
+    # The 20 rows are above the floor of the default, and the `min_obs` of `ce`, 40, does not
+    # refuse the refit. Below its own floor the pair keeps the entry of `ce`.
+    few = ExpWeightedCovariance(; min_obs = 10)
+    @test cor(only, X; groups = G)[3, 4] ≈ bdc_refit(few, X, 181:T, 3:4)[1, 2]
+    rg = RegimeAdjustedExpWeightedCovariance()
+    @test cor(BlockDiagonalCovariance(; ce = rg, links = nothing, weak = nothing), X;
+              groups = G)[3, 4] ≈
+          bdc_refit(RegimeAdjustedExpWeightedCovariance(; min_obs = 10), X, 181:T, 3:4)[1,
+                                                                                        2]
+    @test cor(rebuild_bdc(only, PairwiseRows(; minobs = 21)), X; groups = G)[3, 4] ≈
           cor(ew, X)[3, 4]
+    # The estimator of a refit lowers `min_obs` and never raises it.
+    @test BDC.refit_estimator(ew, 1:T, CountOf(10))[1].min_obs == 10
+    @test BDC.refit_estimator(ew, 1:T, FractionOf(0.1))[1].min_obs == 20
+    @test BDC.refit_estimator(ew, 1:T, CountOf(90))[1] === ew
+    @test BDC.refit_estimator(ew, 1:T, nothing)[1] === ew
+    @test isnothing(BDC.refit_minobs(nothing)) &&
+          BDC.refit_minobs(JointRows(; minobs = 9)) === CountOf(9)
     fast = ExpWeightedCovariance(; min_obs = 5)
     @test cor(BlockDiagonalCovariance(; ce = fast, links = nothing, weak = nothing,
                                       bcor = PairwiseRows(; minobs = 10)), X; groups = G)[3,
