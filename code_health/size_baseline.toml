@@ -6,10 +6,10 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "cdecaa1703"
+commit = "1461ca9940"
 
 [file]
-"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 65 }
+"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 117 }
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { code = 300 }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 311 }
@@ -106,7 +106,7 @@ commit = "cdecaa1703"
 "src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { code = 278 }
 "src/05_Moments/01_Base_Moments.jl" = { code = 456 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { code = 202 }
-"src/05_Moments/03_Covariance_a.jl" = { code = 295 }
+"src/05_Moments/03_Covariance_a.jl" = { code = 317 }
 "src/05_Moments/03_Covariance_b.jl" = { code = 218 }
 "src/05_Moments/04_SimpleVariance.jl" = { code = 291 }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { code = 100 }
@@ -140,7 +140,7 @@ commit = "cdecaa1703"
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { code = 32 }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { code = 31 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { code = 31 }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 223 }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 220 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { code = 31 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { code = 50 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { code = 156 }

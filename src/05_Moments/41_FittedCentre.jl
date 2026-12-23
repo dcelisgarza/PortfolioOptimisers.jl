@@ -50,7 +50,9 @@ end
 
 Return the form of an inner covariance estimator that reads its `mean` keyword as a fitted centre.
 
-[`Covariance`](@ref) fits the centre of its field `me`, and passes it to its inner estimator as the `mean` keyword. An estimator of another package can read a given `mean` as a known one, and only `mean = nothing` as an estimated one. It then counts one observation too many. `AnalyticalNonlinearShrinkage` of CovarianceEstimation.jl does so. With at least as many assets as observations, it keeps an eigenvalue that is zero or very small. Its matrix is then singular or almost singular. A `WoodburyEstimator` of the package does not count by its centre, but it needs one row more about a fitted one, see [`assert_covariance_rows`](@ref).
+[`Covariance`](@ref) fits the centre of its field `me`, and passes it to its inner estimator as the `mean` keyword. An estimator of another package can read a given `mean` as a known one, and only `mean = nothing` as an estimated one. It then counts one observation too many. `AnalyticalNonlinearShrinkage` of CovarianceEstimation.jl does so. With at least as many assets as observations, it keeps an eigenvalue that is zero or very small. Its matrix is then singular or almost singular.
+
+A `WoodburyEstimator` of the package counts nothing by its centre. It needs one row more about a fitted centre, see [`assert_covariance_rows`](@ref).
 
 `mean = nothing` alone does not cure it, because the estimator then takes a centre of its own, and the field `me` has no effect.
 

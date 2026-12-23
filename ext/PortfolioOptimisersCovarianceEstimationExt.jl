@@ -88,7 +88,7 @@ Return the observation weights `w` as the frequency weights that the shrinkage e
 
  1. Return frequency weights without change.
  2. Scale the other weights to sum to their Kish count `n`, with [`PortfolioOptimisers.kish_frequency_weights`](@ref).
- 3. When `n` is within 32 units of rounding of a whole number, scale the weights to sum to that number, and store the number as their sum.
+ 3. When `n` is within 32 units of rounding of a whole number, scale the weights to sum to that number. Store the number as their sum.
 
 # Arguments
 
@@ -164,7 +164,8 @@ function PortfolioOptimisers.assert_covariance_rows(::AnalyticalNonlinearShrinka
                                                     X::AbstractMatrix,
                                                     w::Option{<:StatsBase.AbstractWeights},
                                                     mean; dims::Int = 1)
-    return assert_shrinkage_count(isnothing(w) ? size(X, dims) : floor(Int, sum(w)))
+    n = PortfolioOptimisers.observation_weight_count(w, size(X, dims))
+    return assert_shrinkage_count(floor(Int, n))
 end
 function PortfolioOptimisers.assert_covariance_rows(ce::FittedCentreShrinkage{<:AnalyticalNonlinearShrinkage},
                                                     X::AbstractMatrix,
@@ -211,12 +212,14 @@ function assert_residual_rows(ce::WoodburyEstimator, X::AbstractMatrix,
         return nothing
     end
     least = ce.rank + 1
-    rows = isnothing(w) ? size(X, dims) : count(>(zero(eltype(w))), w)
+    T = size(X, dims)
+    rows = isnothing(w) ? T : count(>(zero(eltype(w))), w)
     if rows < least + fitted
-        throw(PortfolioOptimisers.SingularFitError("the sample has $rows observations of positive weight, and a `WoodburyEstimator` of rank $(ce.rank) needs at least $(least + fitted) about a $(fitted ? "fitted" : "given") centre. With fewer, no residual is left for its common variance `σ²`. Give a longer window, a smaller `rank` or a value of `σ²`."))
+        throw(PortfolioOptimisers.SingularFitError("the sample has $rows observations of positive weight, and a `WoodburyEstimator` of rank $(ce.rank) needs at least $(least + fitted) here: its rank, one for a residual, and one for the centre when the centre is fitted. With fewer, no residual is left for its common variance `σ²`. Give a longer window, a smaller `rank` or a value of `σ²`."))
     end
-    if !isnothing(w) && sum(w) < least
-        throw(PortfolioOptimisers.SingularFitError("the observation weights are worth $(sum(w)) observations, and a `WoodburyEstimator` of rank $(ce.rank) needs at least $least to estimate its common variance `σ²` from the residuals. Give weights that are closer to equal, a longer window, a smaller `rank` or a value of `σ²`."))
+    n = PortfolioOptimisers.observation_weight_count(w, T)
+    if n < least
+        throw(PortfolioOptimisers.SingularFitError("the observation weights are worth $n observations, and a `WoodburyEstimator` of rank $(ce.rank) needs at least $least to estimate its common variance `σ²` from the residuals. Give weights that are closer to equal, a longer window, a smaller `rank` or a value of `σ²`."))
     end
     return nothing
 end

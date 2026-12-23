@@ -268,7 +268,7 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
         end
         # The clipped returns of a semi-covariance are read about zero.
         semi = Covariance(; ce = wb, alg = SemiMoment())
-        @test_throws "about a given centre" cov(semi, last_rows(3))
+        @test_throws "needs at least 4 here" cov(semi, last_rows(3))
         @test isnothing(CFW.assert_covariance_rows(wb, last_rows(4), nothing, 0.0))
         # The observations are the columns.
         @test_throws SingularFitError cov(gc, permutedims(last_rows(4)); dims = 2)
