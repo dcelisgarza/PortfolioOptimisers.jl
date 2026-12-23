@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the calibration warm-up of a [`TargetReturnForecast`](@ref), the rule that states the uncalibrated prediction the calibration reads while no prediction is out of fold.
 
-A cross-validation estimator in `cv` needs two valid samples per fold, which is twice the split count that [`n_splits`](@ref) reports. Below that count no out-of-fold prediction exists, so no out-of-fold slope exists. [`NaNWarmup`](@ref) states that with a `NaN` slope. [`InSampleWarmup`](@ref) calibrates on the in-sample predictions of the fitted model, which gives a slope that is biased upward. The rule acts only below that count and only under a cross-validation estimator. [`PrequentialCalibration`](@ref), the default, states its own warm-up, so no warm-up rule acts under it.
+A cross-validation estimator in `cv` needs two valid samples per fold, which is twice the count of [`calibration_fold_count`](@ref). Below that count no out-of-fold prediction exists, so no out-of-fold slope exists. [`NaNWarmup`](@ref) states that with a `NaN` slope. [`InSampleWarmup`](@ref) calibrates on the in-sample predictions of the fitted model, which gives a slope that is biased upward. The rule acts only below that count and only under a cross-validation estimator. [`PrequentialCalibration`](@ref), the default, states its own warm-up, so no warm-up rule acts under it.
 
 # Interfaces
 
@@ -70,6 +70,25 @@ InSampleWarmup()
   - [`NaNWarmup`](@ref)
 """
 struct InSampleWarmup <: AbstractCalibrationWarmup end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype for the rules that calibrate a forecast on samples with more than one out-of-fold prediction.
+
+The calibration of a [`TargetReturnForecast`](@ref) reads the rule. A scheme with more than one test path tests a sample in more than one split. [`CombinatorialCrossValidation`](@ref) tests each sample once on each of its paths, and the windows of a [`MultipleRandomised`](@ref) can overlap. Each of these predictions comes from a model that did not train on the sample. The rule states how they enter the calibration regression. A scheme that tests each sample at most once has one prediction for each sample, so the rule does not act.
+
+# Interfaces
+
+A rule subtypes `AbstractPathCalibration`. A new rule needs a method of [`target_forecast_paths`](@ref) over the predictions of more than one path.
+
+# Related
+
+  - [`PooledPathCalibration`](@ref)
+  - [`MeanPathCalibration`](@ref)
+  - [`TargetReturnForecast`](@ref)
+  - [`target_forecast_paths`](@ref)
+"""
+abstract type AbstractPathCalibration <: AbstractAlgorithm end
 """
     target_forecast_warmup(warmup::NaNWarmup, rfe::TargetReturnForecast, model,
                            Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool}) -> VecNum
@@ -356,7 +375,7 @@ Where:
   - $(math_dict[:u_ti_cs])
   - ``\\mathcal{S}``: The valid samples, the pairs whose target has matured, ``t \\leq T - \\ell - h + 1``, with ``u_{ti} > 0`` and a finite ``z_{ti}`` and ``\\boldsymbol{s}_{ti}``.
   - ``\\mathcal{M}``: The model the regression target fits on the valid samples.
-  - ``p_{ti}``: Uncalibrated prediction of asset ``i`` at observation ``t``, in return units. Under [`PrequentialCalibration`](@ref), the calibration reads the prediction of each matured observation ``t`` from the model fitted on the valid samples of the observations up to ``t - \\ell - h + 1``, and `NaN` while there is no such sample. Under a cross-validation estimator in `cv`, the calibration reads the prediction of each valid sample from the model fitted on the folds that do not hold that sample. Below two valid samples per fold, no prediction is out of fold, and `warmup` states the prediction the calibration reads.
+  - ``p_{ti}``: Uncalibrated prediction of asset ``i`` at observation ``t``, in return units. Under [`PrequentialCalibration`](@ref), the calibration reads the prediction of each matured observation ``t`` from the model fitted on the valid samples of the observations up to ``t - \\ell - h + 1``, and `NaN` while there is no such sample. Under a cross-validation estimator in `cv`, the calibration reads the prediction of each valid sample from the model fitted on the folds that do not hold that sample. When the scheme tests a sample more than once, `paths` states how its predictions enter ``a_{t}`` and ``c_{t}``. Below two valid samples per fold, no prediction is out of fold, and `warmup` states the prediction the calibration reads.
   - ``\\mathcal{A}_{t}``: The assets of a matured observation ``t`` that enter the calibration, those with ``u_{ti} > 0`` and a finite ``v_{ti}``, ``p_{ti}`` and ``\\bar{\\varepsilon}_{ti}``.
   - ``\\omega_{ti}``: Calibration weight of asset ``i`` at observation ``t``. The weights of one observation have a mean of one.
   - ``a_{t}``, ``c_{t}``: The weighted normal product and cross product of observation ``t``.
@@ -385,6 +404,7 @@ $(DocStringExtensions.TYPEDFIELDS)
                          min_obs::Integer = 1,
                          cv::Union{Nothing, CrossValidationEstimator, PrequentialCalibration} = PrequentialCalibration(),
                          warmup::AbstractCalibrationWarmup = NaNWarmup(),
+                         paths::AbstractPathCalibration = PooledPathCalibration(),
                          unit::AbstractForecastUnit = IdiosyncraticReturnUnit(),
                          whole_history::Bool = true, calibrate::Bool = true,
                          intercept::Bool = false) -> TargetReturnForecast
@@ -434,6 +454,7 @@ TargetReturnForecast
          min_obs ┼ Int64: 1
               cv ┼ PrequentialCalibration()
           warmup ┼ NaNWarmup()
+           paths ┼ PooledPathCalibration()
             unit ┼ IdiosyncraticReturnUnit()
    whole_history ┼ Bool: true
        calibrate ┼ Bool: false
@@ -496,6 +517,10 @@ TargetReturnForecast
     """
     warmup
     """
+    The rule by which the calibration reads a sample that the scheme in `cv` tests in more than one split. [`PooledPathCalibration`](@ref), the default, reads each of its predictions once, and [`MeanPathCalibration`](@ref) reads their mean once. The field acts only under a scheme with more than one test path, such as [`CombinatorialCrossValidation`](@ref).
+    """
+    paths
+    """
     $(field_dict[:rf_unit])
     """
     unit
@@ -519,6 +544,7 @@ TargetReturnForecast
                                   cv::Union{Nothing, CrossValidationEstimator,
                                             PrequentialCalibration},
                                   warmup::AbstractCalibrationWarmup,
+                                  paths::AbstractPathCalibration,
                                   unit::AbstractForecastUnit, whole_history::Bool,
                                   calibrate::Bool, intercept::Bool)
         assert_nonempty_gt0_finite_val(horizon, :horizon)
@@ -529,20 +555,11 @@ TargetReturnForecast
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         return new{typeof(scores), typeof(tgt), typeof(horizon), typeof(lag),
                    typeof(target_outlier), typeof(target_scoring), typeof(scale),
-                   typeof(decay), typeof(min_obs), typeof(cv), typeof(warmup), typeof(unit),
-                   typeof(whole_history), typeof(calibrate), typeof(intercept)}(scores, tgt,
-                                                                                horizon,
-                                                                                lag,
-                                                                                target_outlier,
-                                                                                target_scoring,
-                                                                                scale,
-                                                                                decay,
-                                                                                min_obs, cv,
-                                                                                warmup,
-                                                                                unit,
-                                                                                whole_history,
-                                                                                calibrate,
-                                                                                intercept)
+                   typeof(decay), typeof(min_obs), typeof(cv), typeof(warmup),
+                   typeof(paths), typeof(unit), typeof(whole_history), typeof(calibrate),
+                   typeof(intercept)}(scores, tgt, horizon, lag, target_outlier,
+                                      target_scoring, scale, decay, min_obs, cv, warmup,
+                                      paths, unit, whole_history, calibrate, intercept)
     end
 end
 function TargetReturnForecast(; scores::DescriptorScores,
@@ -556,12 +573,13 @@ function TargetReturnForecast(; scores::DescriptorScores,
                               cv::Union{Nothing, CrossValidationEstimator,
                                         PrequentialCalibration} = PrequentialCalibration(),
                               warmup::AbstractCalibrationWarmup = NaNWarmup(),
+                              paths::AbstractPathCalibration = PooledPathCalibration(),
                               unit::AbstractForecastUnit = IdiosyncraticReturnUnit(),
                               whole_history::Bool = true, calibrate::Bool = true,
                               intercept::Bool = false)::TargetReturnForecast
     return TargetReturnForecast(scores, tgt, horizon, lag, target_outlier, target_scoring,
-                                scale, decay, min_obs, cv, warmup, unit, whole_history,
-                                calibrate, intercept)
+                                scale, decay, min_obs, cv, warmup, paths, unit,
+                                whole_history, calibrate, intercept)
 end
 function fits_idiosyncratic_target(::TargetReturnForecast)::Bool
     return true
@@ -779,7 +797,7 @@ end
                                  N::Integer) -> VecNum
     target_forecast_uncalibrated(cv::CrossValidationEstimator, rfe::TargetReturnForecast,
                                  model, Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool},
-                                 N::Integer) -> VecNum
+                                 N::Integer) -> VecNum_VecVecNum
     target_forecast_uncalibrated(cv::PrequentialCalibration, rfe::TargetReturnForecast,
                                  model, Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool},
                                  N::Integer) -> VecNum
@@ -791,7 +809,7 @@ Predict the uncalibrated forecast of the samples a [`TargetReturnForecast`](@ref
 The method that Julia selects is the algorithm.
 
  1. `nothing`: the fitted model predicts its own training samples through [`target_forecast_insample`](@ref), so the calibration runs in sample.
- 2. A cross-validation estimator: [`Base.split`](@ref) splits the valid samples. For each split, the function fits a model on the training folds and predicts the test fold, so the calibration never reads a prediction of a sample the model trained on. A sample that no split tests keeps its `NaN`. Below two valid samples per fold, which is twice the split count that [`n_splits`](@ref) reports, the function fits no fold and returns the prediction of [`target_forecast_warmup`](@ref) under `rfe.warmup`. The default [`NaNWarmup`](@ref) gives `NaN` to every sample, so the calibration is in its warm-up. [`InSampleWarmup`](@ref) gives the in-sample prediction of method 1, with the bias that the split removes.
+ 2. A cross-validation estimator: [`Base.split`](@ref) splits the valid samples. For each split, the function fits a model on the training folds and predicts the test folds through [`target_forecast_predict!`](@ref). The calibration therefore never reads a prediction of a sample the model trained on. A sample that no split tests keeps its `NaN`. When the scheme tests a sample more than once, the function returns one vector for each test path. Below two valid samples per fold, which is twice the count of [`calibration_fold_count`](@ref), the function fits no fold and returns the prediction of [`target_forecast_warmup`](@ref) under `rfe.warmup`. The default [`NaNWarmup`](@ref) gives `NaN` to every sample, so the calibration is in its warm-up. [`InSampleWarmup`](@ref) gives the in-sample prediction of method 1, with the bias that the split removes.
  3. [`PrequentialCalibration`](@ref): each observation reads the prediction of the model fitted on the valid samples whose target had matured at it, through [`target_forecast_prequential`](@ref). The method reads no model that `model` holds.
 
 # Arguments
@@ -806,7 +824,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `p::VecNum`: The uncalibrated prediction of every sample, `NaN` where the sample is not valid, and everywhere in the warm-up of an out-of-fold calibration under [`NaNWarmup`](@ref).
+  - `p::VecNum_VecVecNum`: The uncalibrated prediction of every sample, `NaN` where the sample is not valid, and everywhere in the warm-up of an out-of-fold calibration under [`NaNWarmup`](@ref). It is a vector of such vectors, one for each test path, when a scheme tests a sample more than once.
 
 # Related
 
@@ -822,27 +840,26 @@ end
 function target_forecast_uncalibrated(cv::CrossValidationEstimator,
                                       rfe::TargetReturnForecast, model, Sf::MatNum,
                                       yf::VecNum, ok::AbstractVector{Bool},
-                                      ::Integer)::VecNum
+                                      ::Integer)::VecNum_VecVecNum
     Tf = real(eltype(Sf))
     idx = findall(ok)
     m = length(idx)
     rdx = ReturnsResult(; nx = ["sample"], X = zeros(Tf, m, 1))
-    if m < 2 * n_splits(cv, rdx)
+    if m < 2 * calibration_fold_count(cv, rdx)
         return target_forecast_warmup(rfe.warmup, rfe, model, Sf, yf, ok)
     end
-    p = fill(Tf(NaN), length(ok))
+    # One vector for each test path. A scheme that tests each sample once fills the first alone.
+    ps = [fill(Tf(NaN), length(ok))]
     Sv = Sf[idx, :]
     yv = yf[idx]
-    q = fill(Tf(NaN), m)
     fld = Base.split(cv, rdx)
     tgt = target_forecast_target(rfe, Sf)
     for k in eachindex(fld.train_idx)
         tr = fld.train_idx[k]
-        te = fld.test_idx[k]
-        q[te] = StatsAPI.predict(StatsAPI.fit(tgt, Sv[tr, :], yv[tr]), Sv[te, :])
+        target_forecast_predict!(ps, StatsAPI.fit(tgt, Sv[tr, :], yv[tr]), Sv, idx,
+                                 fld.test_idx[k])
     end
-    p[idx] = q
-    return p
+    return length(ps) == 1 ? only(ps) : ps
 end
 function target_forecast_uncalibrated(::PrequentialCalibration, rfe::TargetReturnForecast,
                                       ::Any, Sf::MatNum, yf::VecNum,
@@ -983,45 +1000,12 @@ function target_forecast_row(t::Integer, N::Integer)::UnitRange{Int}
     return ((t - 1) * N + 1):(t * N)
 end
 """
-    target_forecast_scatter(p::VecNum, nt::Integer, N::Integer) -> Matrix{<:Real}
+    target_forecast_entering(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
+                             t::Integer) -> Vector{Int}
 
-Read a flat sample vector of a [`TargetReturnForecast`](@ref) back as an `observations × assets` matrix.
+Return the assets that enter the calibration of a [`TargetReturnForecast`](@ref) at one observation, on one test path.
 
-It is the inverse of the layout that [`target_forecast_samples`](@ref) writes, so the two functions hold the flattening, and no caller computes an index.
-
-# Arguments
-
-  - `p`: The flat vector, of length `nt · N`.
-  - `nt`: Number of observations whose target has matured.
-  - `N`: Number of assets.
-
-# Returns
-
-  - `P::Matrix{<:Real}`: The same values, `nt × N`.
-
-# Related
-
-  - [`TargetReturnForecast`](@ref)
-  - [`target_forecast_samples`](@ref)
-  - [`target_forecast_uncalibrated`](@ref)
-"""
-function target_forecast_scatter(p::VecNum, nt::Integer, N::Integer)::Matrix{<:Real}
-    Tf = real(eltype(p))
-    P = Matrix{Tf}(undef, nt, N)
-    j = 0
-    for t in 1:nt, i in 1:N
-        j += 1
-        P[t, i] = p[j]
-    end
-    return P
-end
-"""
-    target_forecast_calibration_design(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
-                                       t::Integer) -> Tuple
-
-Gather the calibration sample of one observation of a [`TargetReturnForecast`](@ref).
-
-An asset enters when it carries a positive cross-sectional weight, a positive and finite idiosyncratic variance, a finite uncalibrated prediction and a finite forward return. A variance of zero would take an infinite weight, so it leaves the sample. A pair of leverage one comes in with a `NaN` variance from [`forecast_idiosyncratic_variances`](@ref), so it leaves the sample too. Its weight is the cross-sectional weight divided by its idiosyncratic variance. [`ExpWeightedReturnForecast`](@ref) weighs its regression the same way in the return unit.
+An asset enters when it carries a positive cross-sectional weight, a positive and finite idiosyncratic variance, a finite uncalibrated prediction and a finite forward return. A variance of zero would take an infinite weight, so it leaves the sample. A pair of leverage one comes in with a `NaN` variance from [`forecast_idiosyncratic_variances`](@ref), so it leaves the sample too.
 
 # Arguments
 
@@ -1033,15 +1017,14 @@ An asset enters when it carries a positive cross-sectional weight, a positive an
 
 # Returns
 
-  - `(a, y, wv)::Tuple`: The prediction, the forward return and the weight of every entering asset.
+  - `idx::Vector{Int}`: The entering assets, in order.
 
 # Related
 
-  - [`TargetReturnForecast`](@ref)
-  - [`target_forecast_calibration`](@ref)
+  - [`target_forecast_calibration_design`](@ref)
 """
-function target_forecast_calibration_design(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
-                                            t::Integer)
+function target_forecast_entering(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
+                                  t::Integer)::Vector{Int}
     idx = Int[]
     for i in axes(P, 2)
         if w[t, i] > zero(w[t, i]) &&
@@ -1051,10 +1034,55 @@ function target_forecast_calibration_design(P::MatNum, fwd::MatNum, vs::MatNum, 
             push!(idx, i)
         end
     end
-    return P[t, idx], fwd[t, idx], view(w, t, idx) ./ view(vs, t, idx)
+    return idx
 end
 """
-    target_forecast_calibration(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
+    target_forecast_calibration_design(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
+                                       t::Integer) -> Tuple
+    target_forecast_calibration_design(Ps::VecMatNum, fwd::MatNum, vs::MatNum,
+                                       w::MatNum, t::Integer) -> Tuple
+
+Gather the calibration sample of one observation of a [`TargetReturnForecast`](@ref).
+
+[`target_forecast_entering`](@ref) states the assets that enter. The weight of an asset is its cross-sectional weight divided by its idiosyncratic variance. [`ExpWeightedReturnForecast`](@ref) weighs its regression the same way in the return unit.
+
+Under more than one test path, the sample holds the entering assets of each path, one path after the other. An asset then enters once for each of its predictions. When every entry is of one asset, the sample is empty, because the predictions of one asset are not a cross-section.
+
+# Arguments
+
+  - `P`: The uncalibrated prediction, `matured observations × assets`.
+  - `Ps`: The uncalibrated prediction on each test path, one such matrix for each.
+  - `fwd`: Forward mean idiosyncratic returns, `observations × assets`.
+  - `vs`: Idiosyncratic variance history, `observations × assets`.
+  - `w`: Cross-sectional weights, `observations × assets`.
+  - `t`: Index of the observation.
+
+# Returns
+
+  - `(a, y, wv)::Tuple`: The prediction, the forward return and the weight of every entry.
+
+# Related
+
+  - [`TargetReturnForecast`](@ref)
+  - [`target_forecast_calibration`](@ref)
+"""
+function target_forecast_calibration_design(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
+                                            t::Integer)
+    idx = target_forecast_entering(P, fwd, vs, w, t)
+    return P[t, idx], fwd[t, idx], view(w, t, idx) ./ view(vs, t, idx)
+end
+function target_forecast_calibration_design(Ps::VecMatNum, fwd::MatNum, vs::MatNum,
+                                            w::MatNum, t::Integer)
+    ids = map(P -> target_forecast_entering(P, fwd, vs, w, t), Ps)
+    if allequal(Iterators.flatten(ids))
+        foreach(empty!, ids)
+    end
+    idx = reduce(vcat, ids)
+    a = reduce(vcat, map((P, id) -> P[t, id], Ps, ids))
+    return a, fwd[t, idx], view(w, t, idx) ./ view(vs, t, idx)
+end
+"""
+    target_forecast_calibration(P::MatNum_VecMatNum, fwd::MatNum, vs::MatNum, w::MatNum,
                                 decay::Real, min_obs::Integer) -> Real
 
 Fit the scalar calibration coefficient of a [`TargetReturnForecast`](@ref).
@@ -1063,15 +1091,15 @@ The member transforms the target of its fit, so the prediction is not in return 
 
 # Algorithm
 
- 1. For each observation in turn, gather its calibration sample through [`target_forecast_calibration_design`](@ref). An observation with fewer than two entering assets states no slope, and the function skips it.
- 2. Divide the weights by their mean over the entering assets, giving `u`. Take the weighted inner product of the prediction with itself, giving `on`, and with the forward return, giving `oc`. The function skips an observation whose products are not finite, or whose `on` is at or below `eps`.
+ 1. For each observation in turn, gather its calibration sample through [`target_forecast_calibration_design`](@ref), over every test path. An observation with fewer than two entering assets states no slope, and the function skips it.
+ 2. Divide the weights by their mean over the sample, giving `u`. Take the weighted inner product of the prediction with itself, giving `on`, and with the forward return, giving `oc`. The function skips an observation whose products are not finite, or whose `on` is at or below `eps`.
  3. Advance the two exponentially weighted accumulators `an` and `ac` by `on` and `oc`. A skipped observation does not decay them.
  4. Divide `ac` by `an` plus a ridge of `1e-6` times the larger of `abs(an)` and `eps`, giving `calib`.
  5. Return `calib` when `min_obs` observations have advanced the accumulators, and `NaN` before then.
 
 # Arguments
 
-  - `P`: The uncalibrated prediction, `matured observations × assets`.
+  - `P`: The uncalibrated prediction, `matured observations × assets`, or a vector of such matrices, one for each test path.
   - `fwd`: Forward mean idiosyncratic returns, `observations × assets`.
   - `vs`: Idiosyncratic variance history, `observations × assets`.
   - `w`: Cross-sectional weights, `observations × assets`.
@@ -1088,10 +1116,13 @@ The member transforms the target of its fit, so the prediction is not in return 
   - [`target_forecast_calibration_design`](@ref)
   - [`return_forecast`](@ref)
 """
-function target_forecast_calibration(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
-                                     decay::Real, min_obs::Integer)::Real
-    cs = target_forecast_calibration_state(promote_type(real(eltype(P)), real(eltype(fwd))))
-    for t in axes(P, 1)
+function target_forecast_calibration(P::MatNum_VecMatNum, fwd::MatNum, vs::MatNum,
+                                     w::MatNum, decay::Real, min_obs::Integer)::Real
+    # Every test path has the same rows and the same number type.
+    P1 = isa(P, MatNum) ? P : first(P)
+    cs = target_forecast_calibration_state(promote_type(real(eltype(P1)),
+                                                        real(eltype(fwd))))
+    for t in axes(P1, 1)
         cs = target_forecast_calibration_step(cs, P, fwd, vs, w, decay, t)
     end
     return cs.n >= min_obs ? cs.calib : oftype(cs.calib, NaN)
@@ -1381,7 +1412,7 @@ This function alone decides whether the calibration runs. A member that does not
 The plain tuple `(calib, P)`:
 
   - `calib::Real`: The calibration coefficient, or `NaN`.
-  - `P::Option{<:MatNum}`: The uncalibrated prediction in return units, `matured observations × assets`, or `nothing` when the calibration does not run.
+  - `P::Option{<:MatNum_VecMatNum}`: The uncalibrated prediction in return units, `matured observations × assets`, or a vector of such matrices, one for each test path. It is `nothing` when the calibration does not run.
 
 # Related
 
@@ -1397,18 +1428,19 @@ function target_forecast_coefficient(rfe::TargetReturnForecast, model, Sf::MatNu
         return promote_type(real(eltype(Sf)), real(eltype(fwd)))(NaN), nothing
     end
     p = target_forecast_uncalibrated(rfe.cv, rfe, model, Sf, yf, ok, size(w, 2))
-    P = forecast_return_units(rfe.unit, target_forecast_scatter(p, nt, size(w, 2)),
+    P = forecast_return_units(rfe.unit, target_forecast_paths(rfe.paths, p, nt, size(w, 2)),
                               view(vs, 1:nt, :))
     return target_forecast_calibration(P, fwd, vs, w, rfe.decay, rfe.min_obs), P
 end
 """
-    target_forecast_orthogonal_coefficient(cre::Nothing, P::Option{<:MatNum}, fwd::MatNum,
+    target_forecast_orthogonal_coefficient(cre::Nothing, P::Option{<:MatNum_VecMatNum},
+                                           fwd::MatNum,
                                            vs::Option{<:MatNum}, w::MatNum,
                                            rfe::TargetReturnForecast,
                                            csfm::CrossSectionalFactorModel,
                                            off::Integer) -> Nothing
     target_forecast_orthogonal_coefficient(cre::AbstractCrossSectionalRegressionEstimator,
-                                           P::Option{<:MatNum}, fwd::MatNum,
+                                           P::Option{<:MatNum_VecMatNum}, fwd::MatNum,
                                            vs::Option{<:MatNum}, w::MatNum,
                                            rfe::TargetReturnForecast,
                                            csfm::CrossSectionalFactorModel,
@@ -1444,7 +1476,7 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `cre`: Cross-Sectional Regression Estimator of the split, or `nothing`.
-  - `P`: The uncalibrated prediction, `matured observations × assets`, or `nothing` when the calibration did not run.
+  - `P`: The uncalibrated prediction, `matured observations × assets`, a vector of such matrices, one for each test path, or `nothing` when the calibration did not run.
   - `fwd`: Forward mean idiosyncratic returns, `observations × assets`.
   - `vs`: Idiosyncratic variance history, or `nothing`.
   - `w`: Cross-sectional weights, `observations × assets`.
@@ -1467,15 +1499,15 @@ The method that Julia selects is the algorithm.
   - [`target_forecast_coefficient`](@ref)
   - [`target_forecast_calibration`](@ref)
 """
-function target_forecast_orthogonal_coefficient(::Nothing, ::Option{<:MatNum}, ::MatNum,
-                                                ::Option{<:MatNum}, ::MatNum,
+function target_forecast_orthogonal_coefficient(::Nothing, ::Option{<:MatNum_VecMatNum},
+                                                ::MatNum, ::Option{<:MatNum}, ::MatNum,
                                                 ::TargetReturnForecast,
                                                 ::CrossSectionalFactorModel,
                                                 ::Integer)::Nothing
     return nothing
 end
 function target_forecast_orthogonal_coefficient(cre::AbstractCrossSectionalRegressionEstimator,
-                                                P::Option{<:MatNum}, fwd::MatNum,
+                                                P::Option{<:MatNum_VecMatNum}, fwd::MatNum,
                                                 vs::Option{<:MatNum}, w::MatNum,
                                                 rfe::TargetReturnForecast,
                                                 csfm::CrossSectionalFactorModel,
@@ -1490,15 +1522,19 @@ end
     target_forecast_orthogonal_rows(cre::AbstractCrossSectionalRegressionEstimator,
                                     P::MatNum, csfm::CrossSectionalFactorModel,
                                     off::Integer) -> Matrix{<:Real}
+    target_forecast_orthogonal_rows(cre::AbstractCrossSectionalRegressionEstimator,
+                                    Ps::VecMatNum, csfm::CrossSectionalFactorModel,
+                                    off::Integer) -> VecMatNum
 
 Split each row of the uncalibrated prediction of a [`TargetReturnForecast`](@ref) against the exposures of its own observation, and keep the orthogonal part.
 
-Row `t` of `P` is observation `t - off` of the block. It splits against the exposures of the estimated factors of that observation, under the regression weights of that observation, through [`cross_sectional_alpha_split`](@ref), which is the split that [`CrossSectionalFactorPrior`](@ref) runs at the latest observation. A row outside the block has no exposure, and a row with no finite prediction has nothing to split, so each of them stays `NaN`.
+Row `t` of `P` is observation `t - off` of the block. It splits against the exposures of the estimated factors of that observation, under the regression weights of that observation, through [`cross_sectional_alpha_split`](@ref), which is the split that [`CrossSectionalFactorPrior`](@ref) runs at the latest observation. A row outside the block has no exposure, and a row with no finite prediction has nothing to split, so each of them stays `NaN`. Under more than one test path, the function splits the rows of each path by themselves, because each path is one prediction of the cross-section.
 
 # Arguments
 
   - `cre`: Cross-Sectional Regression Estimator of the split.
   - `P`: The uncalibrated prediction, `rows × assets`.
+  - `Ps`: The uncalibrated prediction on each test path, one such matrix for each.
   - `csfm`: The fitted factor-model block.
   - `off`: Number of rows of `P` before the first row of the block.
 
@@ -1509,7 +1545,7 @@ Row `t` of `P` is observation `t - off` of the block. It splits against the expo
 
 # Returns
 
-  - `Q::Matrix{<:Real}`: The orthogonal part of each row, `rows × assets`, `NaN` where the row has no split.
+  - `Q::Matrix{<:Real}`: The orthogonal part of each row, `rows × assets`, `NaN` where the row has no split. Under more than one test path, it is a vector of such matrices.
 
 # Related
 
@@ -1539,6 +1575,11 @@ function target_forecast_orthogonal_rows(cre::AbstractCrossSectionalRegressionEs
     end
     return Q
 end
+function target_forecast_orthogonal_rows(cre::AbstractCrossSectionalRegressionEstimator,
+                                         Ps::VecMatNum, csfm::CrossSectionalFactorModel,
+                                         off::Integer)::VecMatNum
+    return map(P -> target_forecast_orthogonal_rows(cre, P, csfm, off), Ps)
+end
 # The method of `orthogonal_forecast_rescale` that reads `κ⊥`. It takes the Result of the member
 # that states it alone, so no other Result reaches the read of `ocalib`.
 function orthogonal_forecast_rescale(::OrthogonalPartCalibration,
@@ -1557,4 +1598,4 @@ end
 
 export TargetReturnForecast, TargetReturnForecastResult, NaNWarmup, InSampleWarmup,
        PrequentialCalibration, NormalEquationsFit
-public AbstractCalibrationWarmup, target_forecast_warmup
+public AbstractCalibrationWarmup, target_forecast_warmup, AbstractPathCalibration

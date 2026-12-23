@@ -13,6 +13,7 @@ AbstractCalibrationWarmup
 NaNWarmup
 InSampleWarmup
 PrequentialCalibration
+AbstractPathCalibration
 NormalEquationsFit
 ```
 
