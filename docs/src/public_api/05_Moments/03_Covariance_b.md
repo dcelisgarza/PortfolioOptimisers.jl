@@ -1,5 +1,5 @@
 ```@meta
-Description = "Covariance (b), public API of PortfolioOptimisers.jl: partial_fit!, cov, cor, port_opt_view, merge_states, fold_inactive!, the incremental fit."
+Description = "Covariance (b), public API of PortfolioOptimisers.jl: partial_fit!, cov, cor, port_opt_view, merge_states, fold_inactive!."
 ```
 
 # Covariance (b)

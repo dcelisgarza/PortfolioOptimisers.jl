@@ -9,7 +9,7 @@ module PortfolioOptimisersCovarianceEstimationExt
 # `BiweightMidcovariance` reads it as the median and has no count. It takes a given centre as it
 # is, so the default mean centre of a `Covariance` costs it its robustness, and a median restores
 # it. That is the choice of `me`, and not a count, so no estimator but the first has a form here.
-using PortfolioOptimisers: PortfolioOptimisers, DocStringExtensions
+using PortfolioOptimisers: PortfolioOptimisers, DocStringExtensions, @concrete
 using CovarianceEstimation: AnalyticalNonlinearShrinkage
 using LinearAlgebra, Statistics, StatsBase
 
@@ -29,10 +29,9 @@ Adapts an `AnalyticalNonlinearShrinkage` to a `mean` keyword that holds a fitted
 
   - [`PortfolioOptimisers.fitted_centre_estimator`](@ref)
 """
-struct FittedCentreShrinkage{T <: AnalyticalNonlinearShrinkage, D <: Integer} <:
-       StatsBase.CovarianceEstimator
-    ce::T
-    ddof::D
+@concrete struct FittedCentreShrinkage <: StatsBase.CovarianceEstimator
+    ce
+    ddof
 end
 function PortfolioOptimisers.fitted_centre_estimator(ce::AnalyticalNonlinearShrinkage,
                                                      ddof::Integer)

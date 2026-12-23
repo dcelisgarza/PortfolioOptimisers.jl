@@ -164,8 +164,8 @@ end
         @testset "every struct that a method reads by position has its row" begin
             po = PortfolioOptimisers
             mods = P.library_modules(po)
-            # Both extensions are loaded, so their methods are read too.
-            @test length(mods) == 3
+            # Every extension is loaded, so their methods are read too.
+            @test length(mods) == 4
             c = P.census(mods)
             # Floors on the census itself, measured on 2026-12-08: a reader that matched
             # nothing would pass with an empty baseline.

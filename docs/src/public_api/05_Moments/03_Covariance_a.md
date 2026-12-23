@@ -1,5 +1,5 @@
 ```@meta
-Description = "Covariance (a), public API of PortfolioOptimisers.jl: GeneralCovariance, Covariance, cov, cor, the sample covariance and correlation of a window."
+Description = "Covariance (a), public API of PortfolioOptimisers.jl: GeneralCovariance, cov, cor, Covariance."
 ```
 
 # [Covariance (a)](@id api-covariance)

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Covariance (b), private API of PortfolioOptimisers.jl: CovarianceState, covariance_state_seed, partial_fit_corrected, welford_folds, …"
+Description = "Covariance (b), private API of PortfolioOptimisers.jl: CovarianceState, Base.copy, covariance_state_seed, partial_fit_corrected, welford_folds, …"
 ```
 
 # Covariance (b): private API

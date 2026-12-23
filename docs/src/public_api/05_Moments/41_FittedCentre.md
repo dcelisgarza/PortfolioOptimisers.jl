@@ -1,5 +1,5 @@
 ```@meta
-Description = "Fitted centre, public API of PortfolioOptimisers.jl: centre_is_fitted, fitted_centre_estimator, the centre of a Covariance for an estimator of another package."
+Description = "Fitted centre, public API of PortfolioOptimisers.jl: centre_is_fitted, fitted_centre_estimator."
 ```
 
 # Fitted centre
