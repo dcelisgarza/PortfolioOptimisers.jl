@@ -28,6 +28,12 @@ This is the default form of [`NonlinearShrinkage`](@ref). It reads the weight of
 
 The equation of the weighted sample comes from the two limit equations of Oriol. The kernel does not. It is a derivation of this library with no published source. It cures the kernel of Ledoit and Wolf for a number of assets close to the number of observations. [`shrinkage_bandwidths`](@ref) and [`shrink_eigenvalues`](@ref) state it, and its evidence is simulation.
 
+The form has these limits:
+
+  - The shrunk values are sensitive to the estimate of the density when few observations hold the weight. That is a Kish count of less than about a fifth of the number of assets. [`QuadraticInverseShrinkage`](@ref) is better there, and its docstring compares the two.
+  - The equation reads a sample that is centred on its own weighted mean. Each covariance estimator of the library centres it so by default. A sample with a known centre, such as a zero mean, holds one observation more than the equation counts. The simulations are of Normal returns of 30 to 200 assets over 100 observations. The count of one observation less changed the variance of the minimum variance portfolio by less than 1 %. It cost up to 4 % with a Kish count of less than a fifth of the number of assets.
+  - An eigenvalue below the precision of the largest one is noise, and it takes the value of the null space. With `Float32` and weights that decay fast, that removes eigenvalues that `Float64` keeps, and the result is worse. Use `Float64` there.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -41,12 +47,6 @@ Keywords correspond to the struct's fields. The bandwidth of the kernel comes fr
 ## Validation
 
   - `neighbours > 0`, and finite.
-
-# Details
-
-  - The shrunk values are sensitive to the estimate of the density when few observations hold the weight. That is a Kish count of less than about a fifth of the number of assets. [`QuadraticInverseShrinkage`](@ref) is better there, and its docstring compares the two.
-  - The equation reads a sample that is centred on its own weighted mean. Each covariance estimator of the library centres it so by default. A sample with a known centre, such as a zero mean, holds one observation more than the equation counts. The simulations are of Normal returns of 30 to 200 assets over 100 observations. The count of one observation less changed the variance of the minimum variance portfolio by less than 1 %. It cost up to 4 % with a Kish count of less than a fifth of the number of assets.
-  - An eigenvalue below the precision of the largest one is noise, and it takes the value of the null space. With `Float32` and weights that decay fast, that removes eigenvalues that `Float64` keeps, and the result is worse. Use `Float64` there.
 
 # Examples
 
@@ -88,6 +88,13 @@ Shrinks the inverse of each eigenvalue with the quadratic formula of Ledoit and 
 
 The formula is derived for a sample of equal weights. This form reads the sample as one of equal weights, whose number is the Kish count of the centred sample. With no weights the count is the number of observations less one, and the shrunk values are those of the publication. With unequal weights the form is an approximation. [`shrink_eigenvalues`](@ref) states the formula.
 
+The form has these limits:
+
+  - This form is better than [`ObservationLawShrinkage`](@ref) when the Kish count is less than about a fifth of the number of assets. The measure is the variance of the minimum variance portfolio over the smallest possible variance. The simulations are of Normal returns of 100 assets with eigenvalues of three levels. With a half-life of 5 observations, a Kish count of 14, it gave 2.4 against 3.0. The true eigenvalues with the same eigenvectors gave 2.1. With a half-life of 10, a count of 28, it gave 2.3 against 2.0. On a spectrum with a few large eigenvalues, the two were equal at a count of 28.
+  - The formula loses its accuracy when the number of assets is close to the count. With 98 assets and 100 observations of equal weight, the same measure gave 13 against 1.7 for [`ObservationLawShrinkage`](@ref). The smoothed spectrum of the formula then goes to zero with the smallest eigenvalue.
+  - The formula takes as many positive eigenvalues as a sample of that count can have. With a weighted sample of more observations, the smaller eigenvalues take the value of the null space.
+  - An asset that is an exact combination of others gives a zero eigenvalue also with many observations. The publication has no such case. Its shrunk value is that of an eigenvalue one bandwidth above zero, so it is positive and small.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -101,13 +108,6 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `0 < bandwidth_exponent < 2 / 5`. The theorem of the publication needs a bandwidth that goes to zero with many assets, and that is slower than this power.
-
-# Details
-
-  - This form is better than [`ObservationLawShrinkage`](@ref) when the Kish count is less than about a fifth of the number of assets. The measure is the variance of the minimum variance portfolio over the smallest possible variance. The simulations are of Normal returns of 100 assets with eigenvalues of three levels. With a half-life of 5 observations, a Kish count of 14, it gave 2.4 against 3.0. The true eigenvalues with the same eigenvectors gave 2.1. With a half-life of 10, a count of 28, it gave 2.3 against 2.0. On a spectrum with a few large eigenvalues, the two were equal at a count of 28.
-  - The formula loses its accuracy when the number of assets is close to the count. With 98 assets and 100 observations of equal weight, the same measure gave 13 against 1.7 for [`ObservationLawShrinkage`](@ref). The smoothed spectrum of the formula then goes to zero with the smallest eigenvalue.
-  - The formula takes as many positive eigenvalues as a sample of that count can have. With a weighted sample of more observations, the smaller eigenvalues take the value of the null space.
-  - An asset that is an exact combination of others gives a zero eigenvalue also with many observations. The publication has no such case. Its shrunk value is that of an eigenvalue one bandwidth above zero, so it is positive and small.
 
 # Examples
 
@@ -158,6 +158,13 @@ The shrunk value of an eigenvalue estimates the variance of the returns along it
 
 [`denoise!`](@ref) states the steps.
 
+Both forms have these limits:
+
+  - The formulas are a limit of many assets. With as few as three assets and three observations, the shrunk values can leave the order of the eigenvalues. A correlation can then change its sign.
+  - The formulas hold for observations that differ in their weights alone. A shock that scales all the assets of one observation acts as one more weight, and the estimator does not know it. A multivariate Student distribution has such a shock. With 4 degrees of freedom the estimator kept the gain in the variance of the minimum variance portfolio. On a spectrum of three levels it gave about half of the possible gain in the squared error of the eigenvalues. For Normal returns it gave more than nine tenths.
+  - The covariance counts each row of the sample, also a row with a gap. A matrix that is estimated pair by pair can be indefinite. The result is then positive definite, because each eigenvalue that is not positive takes the value of the null space. It is not more accurate, because no eigenvalue shows the size of the error. Fit such a sample over the rows that the assets share. For a sample with many gaps, use [`Denoise`](@ref) with [`ShrunkDenoise`](@ref). In a simulation of a factor model with gaps, a shrunk denoising was much more accurate than nonlinear shrinkage. It read the mean number of observations of a pair.
+  - The formulas hold for the covariance of a weighted sample. A rank correlation, a co-movement statistic and a matrix that a prior assembles are not one. The estimator reads their effective number of observations as a number of equal weights.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -169,13 +176,6 @@ $(DocStringExtensions.FIELDS)
     ) -> NonlinearShrinkage
 
 Keywords correspond to the struct's fields. The weights come from the covariance estimator.
-
-# Details
-
-  - The formulas are a limit of many assets. With as few as three assets and three observations, the shrunk values can leave the order of the eigenvalues. A correlation can then change its sign.
-  - The formulas hold for observations that differ in their weights alone. A shock that scales all the assets of one observation acts as one more weight, and the estimator does not know it. A multivariate Student distribution has such a shock. With 4 degrees of freedom the estimator kept the gain in the variance of the minimum variance portfolio. On a spectrum of three levels it gave about half of the possible gain in the squared error of the eigenvalues. For Normal returns it gave more than nine tenths.
-  - The covariance counts each row of the sample, also a row with a gap. A matrix that is estimated pair by pair can be indefinite. The result is then positive definite, because each eigenvalue that is not positive takes the value of the null space. It is not more accurate, because no eigenvalue shows the size of the error. Fit such a sample over the rows that the assets share. For a sample with many gaps, use [`Denoise`](@ref) with [`ShrunkDenoise`](@ref). In a simulation of a factor model with gaps, a shrunk denoising was much more accurate than nonlinear shrinkage. It read the mean number of observations of a pair.
-  - The formulas hold for the covariance of a weighted sample. A rank correlation, a co-movement statistic and a matrix that a prior assembles are not one. The estimator reads their effective number of observations as a number of equal weights.
 
 # Examples
 
@@ -871,9 +871,9 @@ function shrink_eigenvalues(alg::ObservationLawShrinkage, vals::VecNum, law::Shr
         d[N - r + i] = z * imag(law_branch_root(law, q0, u, r + m)) / imag(m)
     end
     if r < N
-        z = first(b)^2
-        u = law_real_root(law, sum(l -> l / (l + z), lam), u)
-        d[1:(N - r)] .= z * u / (N - r)
+        z0 = first(b)^2
+        u = law_real_root(law, sum(l -> l / (l + z0), lam), u)
+        d[1:(N - r)] .= z0 * u / (N - r)
     end
     return d
 end

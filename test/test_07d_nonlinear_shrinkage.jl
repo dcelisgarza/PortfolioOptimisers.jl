@@ -33,6 +33,8 @@ function PO.denoise!(dn::Ticket2983Law, X::PO.MatNum, T::PO.Num_VecNum, ::Intege
     return X
 end
 PO.reads_observation_law(::Ticket2983Law) = true
+# A matrix processing estimator of a user, which gets the sample and no law.
+struct Ticket2983Processing <: PO.AbstractMatrixProcessingEstimator end
 # A form of a user that gives each eigenvector the same variance.
 struct Ticket2983Flat <: PO.AbstractNonlinearShrinkageAlgorithm end
 function PO.shrink_eigenvalues(::Ticket2983Flat, vals::PO.VecNum, law::PO.ShrinkageLaw)
@@ -113,7 +115,9 @@ end
         law = PO.shrinkage_law(0.5 .^ ((0:(T - 1)) ./ (T / 3)), Float32)
         for g in (0.2f0, 0.5f0)
             u = PO.law_real_root(law, T - 1 - g, 1.0f0)
-            @test PO.law_transform(law, u)[1] ≈ T - 1 - g atol = 0.3
+            # The sum of twenty thousand terms rounds by some units in `Float32` when the loop uses
+            # no vector instructions, as in a coverage run.
+            @test PO.law_transform(law, u)[1] ≈ T - 1 - g rtol = 1e-3
         end
     end
     @testset "Float32 keeps the eigenvalues that it resolves" begin
@@ -397,6 +401,8 @@ end
         @test !PO.reads_observation_law(dn)
         @test !PO.reads_observation_law(Denoise())
         @test !PO.reads_observation_law(nothing)
+        @test !PO.matrix_processing_reads_law(Ticket2983Processing())
+        @test PO.denoiser_observation_law(Ticket2983Processing(), ce, X) ≈ kish
         # The weights reach a denoiser of the ratio as their count.
         S = cov(X)
         @test denoise(Denoise(), S, w, 6) ≈ denoise(Denoise(), S, kish / 6) rtol = 1e-12
