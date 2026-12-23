@@ -88,7 +88,7 @@ Return the observation weights `w` as the frequency weights that the shrinkage e
 
  1. Return frequency weights without change.
  2. Scale the other weights to sum to their Kish count `n`, with [`PortfolioOptimisers.kish_frequency_weights`](@ref).
- 3. When `n` is within 32 units of rounding of a whole number, scale the weights to sum to that number. Store the number as their sum.
+ 3. When `n` differs from a whole number by rounding alone, scale the weights to sum to that number. Store the number as their sum. [`PortfolioOptimisers.covariance_fit_weights`](@ref) states the tolerance.
 
 # Arguments
 
@@ -111,10 +111,13 @@ function shrinkage_weights(w::StatsBase.AbstractWeights)
     n = sum(v)
     r = round(n)
     # `AnalyticalNonlinearShrinkage` reads the floor of the stored sum. About half of all equal
-    # weights have a rounded count just below their number, in each floating-point type. The
-    # rounding of 60 to 5000 equal weights was at most 12.3 units. The default tolerance of
-    # `isapprox` is the square root of one unit, which is 0.35 at a `Float32` count of 1000.
-    return if isapprox(n, r; rtol = 32 * eps(float(typeof(r))))
+    # weights have a rounded count just below their number, in each floating-point type. Julia
+    # sums the machine types in pairs, and the rounding of 60 to 20000 equal weights was at most
+    # 12.5 units. It adds a `BigFloat` term by term, so there the rounding grows with the rows: 107
+    # units at 1000 and 1265 at 20000. The default tolerance of `isapprox` is the square root of
+    # one unit, which is 0.35 at a `Float32` count of 1000.
+    units = isa(r, Union{Float32, Float64}) ? 32 : 32 + length(w)
+    return if isapprox(n, r; rtol = units * eps(float(typeof(r))))
         StatsBase.FrequencyWeights(v .* (r / n), r)
     else
         v

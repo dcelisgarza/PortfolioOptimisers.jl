@@ -105,14 +105,14 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
         @test !near(cov(ans, X), cov(ans, X, FrequencyWeights(ones(T), T - 1.0));
                     rtol = 1e-7)
         # The tolerance follows the type. With the one of `isapprox`, a `Float32` count of
-        # 1248.8 was 1249.
-        for Tf in (Float32, Float64, BigFloat), t in (60, 252, 1000)
+        # 1332.3 was 1332. The rounding of a `BigFloat` sum grows with the rows.
+        for Tf in (Float32, Float64, BigFloat), t in (60, 252, 1000, 5000)
             cs = range(Tf(1) / 100, Tf(3); length = 100)
             @test all(cs) do c
                 return sum(CFW.covariance_fit_weights(ans, aweights(fill(c, t)))) == t
             end
         end
-        w32 = [0.9984f0^(9000 - t) for t in 1:9000]
+        w32 = [0.9985f0^(9000 - t) for t in 1:9000]
         n32 = sum(CFW.covariance_fit_weights(ans, aweights(w32)))
         @test isa(n32, Float32)
         @test isapprox(n32, kish_count(Float64.(w32)); atol = 0.01)
