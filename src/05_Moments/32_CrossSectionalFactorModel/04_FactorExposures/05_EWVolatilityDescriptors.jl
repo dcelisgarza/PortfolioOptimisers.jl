@@ -233,11 +233,11 @@ The variance estimator owns the warm-up and the bias correction, so a cell where
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"market_cap\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "market_cap",
                                             vals = [1.0 2.0; 3.0 4.0; 5.0 6.0])];
                          amsk = trues(3, 2), emsk = trues(3, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
 
 julia> descriptor(ExpWeightedVolatility(; half_life = 1), rd)
 3×2 Matrix{Float64}:
@@ -630,11 +630,11 @@ The variance estimator owns the warm-up and the bias correction, so a cell where
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"market_cap\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "market_cap",
                                             vals = [1.0 2.0; 3.0 4.0; 5.0 6.0])];
                          amsk = trues(3, 2), emsk = trues(3, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
 
 julia> descriptor(ExpWeightedResidualVolatility(; half_life = 1, beta_half_life = 1,
                                                 beta_min_obs = 2), rd)

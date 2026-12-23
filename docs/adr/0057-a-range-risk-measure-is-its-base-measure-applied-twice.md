@@ -217,3 +217,9 @@ and bounds the sum of the two expressions of degree one. The request carries the
 tail in its `ub` field, and `set_risk_upper_bound!` states that bound too. A tail of degree one
 answers with its risk expression, so no range of the library gains a row or a variable. A second
 build of each tail was rejected, because it doubles the model of a tail of degree one.
+
+## Amendment (2026-12-22) — from [#2875](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2875)
+
+The fields `w1` and `w2` of `OrderedWeightsArrayRange` are now `owa_lo`, the loss tail, and
+`owa_hi`, the gain tail, held reversed. The rules of the two fields do not change. The new field
+`w` holds the observation weights, and `range_tails` gives it to both tails.

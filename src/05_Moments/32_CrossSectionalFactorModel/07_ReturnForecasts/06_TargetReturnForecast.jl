@@ -33,7 +33,7 @@ Below two valid samples per fold, no fold has a model that did not train on its 
 ```jldoctest
 julia> TargetReturnForecast(;
                             scores = DescriptorScores(;
-                                                      descriptors = [Passthrough(; field = \"a\")])).warmup
+                                                      descriptors = [Passthrough(; field = "a")])).warmup
 NaNWarmup()
 ```
 
@@ -59,7 +59,7 @@ The in-sample prediction of a sample comes from a model that trained on that sam
 ```jldoctest
 julia> TargetReturnForecast(;
                             scores = DescriptorScores(;
-                                                      descriptors = [Passthrough(; field = \"a\")]),
+                                                      descriptors = [Passthrough(; field = "a")]),
                             warmup = InSampleWarmup()).warmup
 InSampleWarmup()
 ```
@@ -133,7 +133,7 @@ A cross-validation estimator in `cv` gives a different reading. Its folds cut th
 ```jldoctest
 julia> TargetReturnForecast(;
                             scores = DescriptorScores(;
-                                                      descriptors = [Passthrough(; field = \"a\")])).cv
+                                                      descriptors = [Passthrough(; field = "a")])).cv
 PrequentialCalibration()
 ```
 
@@ -400,7 +400,7 @@ Every keyword but `half_life` corresponds to a field. `half_life` is not a field
 # Examples
 
 ```jldoctest
-julia> ds = DescriptorScores(; descriptors = [Passthrough(; field = \"a\")]);
+julia> ds = DescriptorScores(; descriptors = [Passthrough(; field = "a")]);
 
 julia> TargetReturnForecast(; scores = ds, target_outlier = nothing, half_life = 2,
                             calibrate = false)

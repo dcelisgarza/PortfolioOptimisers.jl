@@ -375,7 +375,7 @@ Every keyword but `half_life` corresponds to a field. `half_life` is not a field
 # Examples
 
 ```jldoctest
-julia> ds = DescriptorScores(; descriptors = [Passthrough(; field = \"a\")]);
+julia> ds = DescriptorScores(; descriptors = [Passthrough(; field = "a")]);
 
 julia> ExpWeightedReturnForecast(; scores = ds, half_life = 2)
 ExpWeightedReturnForecast

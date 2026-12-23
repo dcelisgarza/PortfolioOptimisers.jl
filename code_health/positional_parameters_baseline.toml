@@ -25,7 +25,7 @@ ConditionalValueatRiskRange = { 4 = ["w"] }
 ConstantRebalancedPortfolio = { 1 = ["w"] }
 CorrelationCovariance = { 2 = ["cache"] }
 Coskewness = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
-Covariance = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
+Covariance = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 7 = ["cache"] }
 CrossSectionalFactorModel = { 2 = ["L"] }
 CustomValueExpectedReturns = { 1 = ["val"] }
 DataBenchmarkTracking = { 1 = ["B"] }
@@ -102,8 +102,8 @@ OnlinePortfolioSelection = { 8 = ["fb"], 11 = ["cache"] }
 OpinionPoolingPrior = { 2 = ["pe1"] }
 OptimEntropyPooling = { 5 = ["alg"] }
 OptimalNumberClusters = { 2 = ["alg"] }
-OrderedWeightsArray = { 3 = ["alg"] }
-OrderedWeightsArrayRange = { 4 = ["alg"] }
+OrderedWeightsArray = { 4 = ["alg"] }
+OrderedWeightsArrayRange = { 5 = ["alg"] }
 PathLength = { 1 = ["dmax"] }
 PerCandidate = { 1 = ["sca"] }
 PhylogenyResult = { 1 = ["X"] }

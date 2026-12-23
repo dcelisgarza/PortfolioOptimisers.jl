@@ -297,7 +297,7 @@ Keywords correspond to the struct's fields, except `half_life`, which is not a f
 # Examples
 
 ```jldoctest
-julia> ExpWeightedMacroSensitivity(; series = \"EURUSD\", half_life = 2)
+julia> ExpWeightedMacroSensitivity(; series = "EURUSD", half_life = 2)
 ExpWeightedMacroSensitivity
      mcap ┼ String: "market_cap"
    series ┼ String: "EURUSD"
@@ -583,14 +583,14 @@ The reference series is the column of the Exogenous Series `rd.E` that the field
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"market_cap\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "market_cap",
                                             vals = [1.0 2.0; 3.0 4.0; 5.0 6.0; 2.0 1.0])];
                          amsk = trues(4, 2), emsk = trues(4, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05; 0.02 -0.03],
-                          ne = [\"EURUSD\"], E = reshape([0.02, -0.01, 0.03, 0.01], :, 1), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05; 0.02 -0.03],
+                          ne = ["EURUSD"], E = reshape([0.02, -0.01, 0.03, 0.01], :, 1), pnl = pnl);
 
-julia> D = descriptor(ExpWeightedMacroSensitivity(; series = \"EURUSD\", half_life = 1), rd)
+julia> D = descriptor(ExpWeightedMacroSensitivity(; series = "EURUSD", half_life = 1), rd)
 4×2 Matrix{Float64}:
  NaN        NaN
  NaN        NaN
@@ -1008,11 +1008,11 @@ An asset whose return is missing at an observation keeps its two moments there, 
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"market_cap\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "market_cap",
                                             vals = [1.0 2.0; 3.0 4.0; 5.0 6.0])];
                          amsk = trues(3, 2), emsk = trues(3, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
 
 julia> descriptor(ExpWeightedDownsideBeta(; half_life = 1), rd)
 3×2 Matrix{Float64}:

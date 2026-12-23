@@ -21,10 +21,10 @@ The reduced axis follows the raw order with the dropped factor of every constrai
 # Examples
 
 ```jldoctest
-julia> fcb = FactorFamilyBasis(; fnm = [\"ind\"], fi = [[2, 3]], di = [2],
+julia> fcb = FactorFamilyBasis(; fnm = ["ind"], fi = [[2, 3]], di = [2],
                                ratios = reshape([0.5], 1, 1), K = 3);
 
-julia> PortfolioOptimisers.reduce_factor_names(fcb, [\"mkt\", \"ind=a\", \"ind=b\"])
+julia> PortfolioOptimisers.reduce_factor_names(fcb, ["mkt", "ind=a", "ind=b"])
 2-element Vector{String}:
  "mkt"
  "ind=a"
@@ -581,7 +581,7 @@ Where:
 # Examples
 
 ```jldoctest
-julia> fcb = FactorFamilyBasis(; fnm = [\"ind\"], fi = [[2, 3]], di = [2],
+julia> fcb = FactorFamilyBasis(; fnm = ["ind"], fi = [[2, 3]], di = [2],
                                ratios = reshape([0.5, 2.0], 2, 1), K = 3);
 
 julia> V = cat([1.0 0.0; 0.0 1.0], [1.0 0.0; 0.0 4.0]; dims = 3);

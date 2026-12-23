@@ -205,9 +205,9 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the number of observations that the matrix processing of a [`PortfolioOptimisersCovariance`](@ref) reads in a batch fit.
+Return the Observation Law that the matrix processing of a [`PortfolioOptimisersCovariance`](@ref) reads in a batch fit.
 
-Only the denoising step reads the count, so the function reads [`effective_observation_count`](@ref) of `ce.ce` only when [`matrix_processing_reads_count`](@ref) answers `true`. Otherwise it returns `size(X, 1)`, which no step reads. A windowed `ce.ce` then makes no copy of its window, and the count costs nothing when no step needs it. The fold route reads its count by the same rule.
+Only the denoising step reads it, so the function reads `ce.ce` only when [`matrix_processing_reads_count`](@ref) answers `true`, through [`denoiser_observation_law`](@ref). Otherwise it returns `size(X, 1)`, which no step reads. A windowed `ce.ce` then makes no copy of its window, and the count costs nothing when no step needs it. The fold route reads its count by the same rule.
 
 # Arguments
 
@@ -217,10 +217,11 @@ Only the denoising step reads the count, so the function reads [`effective_obser
 
 # Returns
 
-  - `T::Real`: The effective number of observations of `ce.ce`, or `size(X, 1)`.
+  - `T::Num_VecNum`: The effective number of observations of `ce.ce`, the weights of its observations for a denoiser that reads them, or `size(X, 1)`.
 
 # Related
 
+  - [`denoiser_observation_law`](@ref)
   - [`effective_observation_count`](@ref)
   - [`matrix_processing_reads_count`](@ref)
   - [`PortfolioOptimisersCovariance`](@ref)
@@ -228,7 +229,7 @@ Only the denoising step reads the count, so the function reads [`effective_obser
 function processing_observation_count(ce::PortfolioOptimisersCovariance, X::MatNum;
                                       kwargs...)
     return if matrix_processing_reads_count(ce.mp)
-        effective_observation_count(ce.ce, X; kwargs...)
+        denoiser_observation_law(ce.mp, ce.ce, X; kwargs...)
     else
         size(X, 1)
     end
@@ -816,7 +817,7 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance{<:Any, <:Any, Nothing}
     # The count is read only when a step reads it, so the default `mp` works over a state
     # that records no count. It reads the keywords of the read of `ce.ce`.
     T = if matrix_processing_reads_count(ce.mp)
-        effective_observation_count(ce.ce; kwargs...)
+        denoiser_observation_law(ce.mp, ce.ce; kwargs...)
     else
         nothing
     end
@@ -829,7 +830,7 @@ function Statistics.cor(ce::PortfolioOptimisersCovariance{<:Any, <:Any, Nothing}
         rho = Matrix(rho)
     end
     T = if matrix_processing_reads_count(ce.mp)
-        effective_observation_count(ce.ce; kwargs...)
+        denoiser_observation_law(ce.mp, ce.ce; kwargs...)
     else
         nothing
     end
@@ -934,6 +935,13 @@ end
 function effective_observation_count(ce::PortfolioOptimisersCovariance{<:Any, <:Any,
                                                                        Nothing}; kwargs...)
     return effective_observation_count(ce.ce; kwargs...)
+end
+function observation_law(ce::PortfolioOptimisersCovariance, X::MatNum; kwargs...)
+    return observation_law(ce.ce, X; kwargs...)
+end
+function observation_law(ce::PortfolioOptimisersCovariance{<:Any, <:Any, Nothing};
+                         kwargs...)
+    return observation_law(ce.ce; kwargs...)
 end
 # The repair, the denoising and the detoning of `MatrixProcessing` act on the fitted matrix and
 # drop no observation, so the variance of the composite counts the observations of `ce.ce`. An

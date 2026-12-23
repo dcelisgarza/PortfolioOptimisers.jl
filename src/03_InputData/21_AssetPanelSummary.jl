@@ -258,10 +258,10 @@ A share is a `Float64` fraction in `[0, 1]`, not a percentage. A table that repo
 julia> using DataFrames
 
 julia> pnl = AssetPanel(;
-                        pf = [NumericPanelField(; name = \"mcap\",
+                        pf = [NumericPanelField(; name = "mcap",
                                                 vals = [1.0 2.0; 3.0 4.0; 5.0 6.0],
                                                 omsk = Bool[0 1; 1 1; 1 0]),
-                              CategoricalPanelField(; name = \"sector\", levels = [\"Tech\", \"Energy\"],
+                              CategoricalPanelField(; name = "sector", levels = ["Tech", "Energy"],
                                                     codes = [1 2; 1 2; 1 2])],
                         amsk = Bool[1 1; 1 1; 1 0], emsk = Bool[1 1; 1 1; 1 0]);
 
@@ -273,7 +273,7 @@ julia> select(describe(pnl), :field, :missing, :active_missing, :assets_missing)
    1 │ mcap    0.333333             0.2               0
    2 │ sector  0.0                  0.0               0
 
-julia> describe(pnl; by = \"sector\")
+julia> describe(pnl; by = "sector")
 2×4 DataFrame
  Row │ field   level   cells  missing
      │ String  String  Int64  Float64
@@ -780,14 +780,14 @@ The panel holds no timestamps. Pass the timestamps of the [`ReturnsResult`](@ref
 
 ```jldoctest
 julia> pnl = AssetPanel(;
-                        pf = [NumericPanelField(; name = \"mcap\",
+                        pf = [NumericPanelField(; name = "mcap",
                                                 vals = [1.0 2.0; 3.0 4.0; 5.0 6.0],
                                                 omsk = Bool[0 1; 1 1; 1 0]),
-                              CategoricalPanelField(; name = \"sector\", levels = [\"Tech\", \"Energy\"],
+                              CategoricalPanelField(; name = "sector", levels = ["Tech", "Energy"],
                                                     codes = [1 2; 1 2; 1 2])],
                         amsk = Bool[1 1; 1 1; 1 0], emsk = Bool[1 1; 1 1; 1 0]);
 
-julia> panel_info(pnl; ts = [\"2024-01\", \"2024-02\", \"2024-03\"])
+julia> panel_info(pnl; ts = ["2024-01", "2024-02", "2024-03"])
 Asset Panel
   observations : 3 (2024-01 to 2024-03)
   assets       : 2
@@ -919,12 +919,12 @@ The two values are a plain tuple, as `findmax` returns: `pnl′, n = panel_align
 
 ```jldoctest
 julia> pnl = AssetPanel(;
-                        pf = [NumericPanelField(; name = \"book\",
+                        pf = [NumericPanelField(; name = "book",
                                                 vals = [1.0 2.0; 3.0 4.0; 5.0 6.0; 7.0 8.0],
                                                 omsk = Bool[0 1; 0 0; 1 1; 1 0])],
                         amsk = trues(4, 2), emsk = trues(4, 2));
 
-julia> aligned, n = panel_align_active(pnl, \"book\");
+julia> aligned, n = panel_align_active(pnl, "book");
 
 julia> n
 2

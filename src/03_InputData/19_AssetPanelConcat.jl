@@ -38,15 +38,15 @@ The method that Julia selects is the algorithm.
 # Examples
 
 ```jldoctest
-julia> a = AssetPanel(; pf = [NumericPanelField(; name = \"mcap\", vals = [1.0 2.0; 3.0 4.0])],
+julia> a = AssetPanel(; pf = [NumericPanelField(; name = "mcap", vals = [1.0 2.0; 3.0 4.0])],
                       amsk = trues(2, 2), emsk = trues(2, 2));
 
-julia> b = AssetPanel(; pf = [NumericPanelField(; name = \"mcap\", vals = [5.0 6.0])],
+julia> b = AssetPanel(; pf = [NumericPanelField(; name = "mcap", vals = [5.0 6.0])],
                       amsk = trues(1, 2), emsk = [true false]);
 
 julia> pnl = vcat(a, b);
 
-julia> panel_field(pnl, \"mcap\").vals
+julia> panel_field(pnl, "mcap").vals
 3×2 Matrix{Float64}:
  1.0  2.0
  3.0  4.0

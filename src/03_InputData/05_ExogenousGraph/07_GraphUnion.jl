@@ -102,12 +102,12 @@ The checks against the returns data run at the entry of the user verb, before th
 # Examples
 
 ```jldoctest
-julia> gu = GraphUnion(; ng = [\"supply\", \"credit\"], nrm = WeightShare());
+julia> gu = GraphUnion(; ng = ["supply", "credit"], nrm = WeightShare());
 
 julia> PortfolioOptimisers.graph_entry_label(gu)
 \"supply+credit\"
 
-julia> WalkProfilePanel(; ng = [\"supply\", gu]).ng[2] === gu
+julia> WalkProfilePanel(; ng = ["supply", gu]).ng[2] === gu
 true
 ```
 
@@ -694,9 +694,9 @@ A union of static graphs only is static. A union with a series is a series. Its 
 # Examples
 
 ```jldoctest
-julia> g1 = ExogenousGraph(; edges = [(\"S\", \"A\", 2.0)]);
+julia> g1 = ExogenousGraph(; edges = [("S", "A", 2.0)]);
 
-julia> g2 = ExogenousGraph(; edges = [(\"B\", \"A\", 1.0), (\"S\", \"A\", 1.0)]);
+julia> g2 = ExogenousGraph(; edges = [("B", "A", 1.0), ("S", "A", 1.0)]);
 
 julia> u = graph_union(g1, g2);
 

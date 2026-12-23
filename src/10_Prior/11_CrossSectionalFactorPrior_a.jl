@@ -414,7 +414,7 @@ Keywords correspond to the struct's fields. `factors`, `neutralise` and `familie
 # Examples
 
 ```jldoctest
-julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], lag = 2).lag
+julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag = 2).lag
 2
 ```
 
@@ -722,12 +722,12 @@ A vector whose keys are already `String` is returned itself, not a copy. So a re
 # Examples
 
 ```jldoctest
-julia> x = [\"style\" => \"industry\"];
+julia> x = ["style" => "industry"];
 
 julia> PortfolioOptimisers.string_key_pairs(x) === x
 true
 
-julia> PortfolioOptimisers.string_key_pairs([:style => \"industry\"])
+julia> PortfolioOptimisers.string_key_pairs([:style => "industry"])
 1-element Vector{Pair{String, String}}:
  "style" => "industry"
 ```

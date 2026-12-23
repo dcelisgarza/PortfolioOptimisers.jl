@@ -121,6 +121,72 @@ end
                        rtol = 1e-12)
     end
 
+    @testset "The gross exposure scales a test portfolio (#2939)" begin
+        S2 = [1e-4 0.0; 0.0 4e-4]
+        Z2 = [0.01 -0.02; -0.01 0.03]
+        S3 = Matrix(Diagonal([1e-4, 4e-4, 2e-4]))
+        Z3 = [0.01 -0.02 0.01; -0.01 0.03 0.02]
+        # The closed form with no missing cell, on weights that no rule rescales.
+        reading(w, S, Z) = (v = dot(w, size(Z, 1) .* S, w);
+                            (dot(w, vec(sum(Z; dims = 1))) / sqrt(v),
+                             log(v) + sum(abs2, Z * w) / v))
+        function kernel(w, S, Z)
+            s = covariance_forecast_step(S, Z, zeros(size(S, 1)), w, HorizonReturn())
+            return only(s.standardised_return), only(s.portfolio_qlike)
+        end
+        # Dollar-neutral, net short, dollar-neutral up to rounding, leveraged, long-only.
+        # Measured maxrel 3e-16.
+        @test sum([0.1 + 0.2, -0.3, 0.0]) != 0
+        for (w, S, Z) in (([0.5, -0.5], S2, Z2), ([-0.3, -0.7], S2, Z2),
+                          ([0.1 + 0.2, -0.3, 0.0], S3, Z3), ([1.3, -0.3], S2, Z2), ([0.2, 0.6], S2, Z2))
+            b, q = kernel(w, S, Z)
+            bc, qc = reading(w ./ sum(abs, w), S, Z)
+            @test isapprox(b, bc; rtol = 1e-12)
+            @test isapprox(q, qc; rtol = 1e-12)
+            # The standardised return reads no positive scale, and the opposite portfolio
+            # has the opposite return and the same loss.
+            @test isapprox(b, first(reading(w, S, Z)); rtol = 1e-12)
+            bn, qn = kernel(-w, S, Z)
+            @test isapprox(bn, -b; rtol = 1e-12)
+            @test isapprox(qn, q; rtol = 1e-12)
+        end
+        # The values of the issue, to the digits that it prints.
+        @test isapprox(collect(kernel([0.5, -0.5], S2, Z2)), [-0.3162, -5.7940];
+                       atol = 1e-4)
+        @test isapprox(collect(kernel([-0.3, -0.7], S2, Z2)), [-0.3457, -6.7140];
+                       atol = 1e-4)
+        # Asset 1 has no forecast at the step, and the rest of a net long portfolio is net
+        # short. The portfolio keeps its sign.
+        Sd = copy(S3)
+        Sd[1, :] .= NaN
+        Sd[:, 1] .= NaN
+        wd = [0.6, 0.3, -0.7]
+        b, q = kernel(wd, Sd, Z3)
+        bc, qc = reading([0.3, -0.7], S3[2:3, 2:3], Z3[:, 2:3])
+        @test bc < 0
+        @test isapprox(b, bc; rtol = 1e-12)
+        @test isapprox(q, qc; rtol = 1e-12)
+        # A portfolio that holds no active asset has no reading. The step stays scored, and
+        # so does the other portfolio.
+        s = covariance_forecast_step(Sd, Z3, zeros(3), [[1.0, 0.0, 0.0], wd],
+                                     HorizonReturn())
+        @test s.n_valid == 2
+        @test isfinite(s.qlike)
+        @test isnan(s.standardised_return[1]) && isnan(s.portfolio_qlike[1])
+        @test s.standardised_return[2] == b && s.portfolio_qlike[2] == q
+        # The whole evaluation of a dollar-neutral portfolio, and its score of the stored
+        # forecasts, over a panel with a listing and a delisting.
+        wn = [iseven(i) ? 1 / N : -1 / N for i in 1:N]
+        r = cfe(ExpWeightedCovariance(; decay = 0.97, min_obs = 10), rdg, batch_cv; w = wn,
+                store_forecasts = true)
+        rn = covariance_forecast_portfolio(r, rdg, -wn)
+        @test all(isfinite, r.standardised_return)
+        @test all(isfinite, r.portfolio_qlike)
+        @test isapprox(rn.standardised_return, -r.standardised_return; rtol = 1e-12)
+        @test isapprox(rn.portfolio_qlike, r.portfolio_qlike; rtol = 1e-12)
+        @test isfinite(covariance_forecast_summary(r).bias_statistic)
+    end
+
     @testset "The two targets coincide at h = 1, and their degrees of freedom" begin
         sig = cov(Covariance(), X[1:60, :])
         Z = X[61:61, :]

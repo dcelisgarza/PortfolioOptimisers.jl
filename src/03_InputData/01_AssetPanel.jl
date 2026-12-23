@@ -545,12 +545,12 @@ An integer element type of `vals` converts once to its floating-point type throu
 # Examples
 
 ```jldoctest
-julia> f = TensorPanelField(; name = \"exposures\", axis = \"factor\",
-                            labels = [\"mom_12\", \"value\", \"mom_6\"],
-                            groups = [\"momentum\", \"value\", \"momentum\"],
+julia> f = TensorPanelField(; name = "exposures", axis = "factor",
+                            labels = ["mom_12", "value", "mom_6"],
+                            groups = ["momentum", "value", "momentum"],
                             vals = reshape(collect(1.0:12.0), 2, 3, 2));
 
-julia> f.vals[:, f.groups .== \"momentum\", :]
+julia> f.vals[:, f.groups .== "momentum", :]
 2×2×2 Array{Float64, 3}:
 [:, :, 1] =
  1.0  5.0
@@ -1256,9 +1256,9 @@ A panel is a Result, so an edit makes a new panel through this constructor, whic
 
 ```jldoctest asset_panel_edits
 julia> pnl = AssetPanel(;
-                        pf = [NumericPanelField(; name = \"mcap\",
+                        pf = [NumericPanelField(; name = "mcap",
                                                 vals = [1.0 2.0 3.0; 4.0 5.0 6.0]),
-                              CategoricalPanelField(; name = \"sector\", levels = [\"Tech\", \"Energy\"],
+                              CategoricalPanelField(; name = "sector", levels = ["Tech", "Energy"],
                                                     codes = [1 2 1; 1 2 1])], amsk = trues(2, 3),
                         emsk = trues(2, 3));
 
@@ -1267,12 +1267,12 @@ julia> pnl = AssetPanel(;
 To rename a Panel Field, make the field again with the new name, its values, its observed mask and its placeholder mask. A field made without the placeholder mask reads each placeholder as data. A categorical or a tensor Panel Field also keeps its levels, or its axis, labels and groups.
 
 ```jldoctest asset_panel_edits
-julia> f = panel_field(pnl, \"mcap\");
+julia> f = panel_field(pnl, "mcap");
 
 julia> renamed = AssetPanel(;
-                            pf = [NumericPanelField(; name = \"size\", vals = f.vals, omsk = f.omsk,
+                            pf = [NumericPanelField(; name = "size", vals = f.vals, omsk = f.omsk,
                                                     pmsk = f.pmsk);
-                                  filter(g -> g.name != \"mcap\", pnl.pf)], amsk = pnl.amsk,
+                                  filter(g -> g.name != "mcap", pnl.pf)], amsk = pnl.amsk,
                             emsk = pnl.emsk);
 
 julia> [g.name for g in renamed.pf]
@@ -1284,7 +1284,7 @@ julia> [g.name for g in renamed.pf]
 To drop a Panel Field, keep the other fields.
 
 ```jldoctest asset_panel_edits
-julia> dropped = AssetPanel(; pf = filter(g -> g.name != \"sector\", pnl.pf), amsk = pnl.amsk,
+julia> dropped = AssetPanel(; pf = filter(g -> g.name != "sector", pnl.pf), amsk = pnl.amsk,
                             emsk = pnl.emsk);
 
 julia> [g.name for g in dropped.pf]
@@ -1297,7 +1297,7 @@ To drop observations or assets, view the panel over the complement indices with 
 ```jldoctest asset_panel_edits
 julia> kept = PortfolioOptimisers.port_opt_view(pnl, setdiff(1:2, [1]), setdiff(1:3, [2]));
 
-julia> panel_field(kept, \"mcap\").vals
+julia> panel_field(kept, "mcap").vals
 1×2 view(::Matrix{Float64}, [2], [1, 3]) with eltype Float64:
  4.0  6.0
 ```

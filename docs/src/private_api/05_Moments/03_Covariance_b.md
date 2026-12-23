@@ -1,0 +1,30 @@
+```@meta
+Description = "Covariance (b), private API of PortfolioOptimisers.jl: CovarianceState, Base.copy, covariance_state_seed, partial_fit_corrected, welford_folds, …"
+```
+
+# Covariance (b): private API
+
+## Incremental fit
+
+The full-moment sample covariance can also take the observations one at a time. Both estimators use one state type, because they update the same three quantities: the observation count, the mean, and the sum of the outer products of the deviations from the mean. [`partial_fit!`](@ref) returns a new estimator whose `cache` field holds that state, and `cov(ce)` computes the estimate from it, with no data.
+
+```@docs
+CovarianceState
+Base.copy(x::CovarianceState)
+covariance_state_seed
+partial_fit_corrected(ce::StatsBase.SimpleCovariance)
+partial_fit_corrected(ce::GeneralCovariance)
+partial_fit_corrected(ce::Covariance{<:Any, <:Any, <:FullMoment})
+partial_fit_corrected(ce::StatsBase.CovarianceEstimator)
+welford_folds
+```
+
+## Available-case fit
+
+The methods below read the estimate from a state. With a [`CoveragePolicy`](@ref), each pair of assets has its own count.
+
+```@docs
+PortfolioOptimisers.coverage_covariance(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullMoment}}, ::Nothing, state::CovarianceState)
+PortfolioOptimisers.coverage_covariance(ce::Covariance{<:Any, <:Any, <:FullMoment}, cvg::CoveragePolicy, state::CovarianceState)
+PortfolioOptimisers.coverage_policy
+```

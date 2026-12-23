@@ -599,7 +599,7 @@ Where:
 
  1. On the second method, cut `re` to `rows` with [`shared_series_estimator`](@ref), take `mu_r` as the mean of the rows `rows` of `F` under the mean estimator of the standardisation of the cut `re`, and do the steps below on `y[rows]`, `x1[rows, :]` and `mu_r`.
  2. Read the weights of `re.retgt` with [`regression_target_weights`](@ref), and resolve them against `x1` with [`fit_observation_weights`](@ref), as the fit of step 3 resolves them. Call them `w`. Take the mean of `y`, weighted by `w` when it is not `nothing`, and call it `mean_y`.
- 3. Fit `re.retgt` to `x1` and `y` with [`asset_fit_coefficients`](@ref), with the leading column of ones named to it by `factory(re.retgt, InterceptColumn(1))`, and drop the leading coefficient. Call the rest `beta_pc`. A Saturated Fit, which leaves less than one residual degree of freedom, gets the intercept alone and a warning, so its `beta_pc` is zero.
+ 3. Fit `re.retgt` to `x1` and `y` with [`asset_fit_coefficients`](@ref), with the leading column of ones named to it by `factory(re.retgt, InterceptColumn(1))`, and drop the leading coefficient. Call the rest `beta_pc`. A Saturated Fit, which leaves less than one residual degree of freedom, gets the intercept alone and a warning, so its `beta_pc` is zero. A constant response has a `beta_pc` of exactly zero too, under a target that is [`is_constant_preserving`](@ref).
  4. Map `beta_pc` through `Vp` and divide by `sigma`. Call the result `beta`, the coefficients in the original factor space.
  5. Subtract the `mu_r`-weighted sum of `beta` from `mean_y`, and call the result `beta0`.
  6. Prepend `beta0` to `beta`.
@@ -830,12 +830,14 @@ function returns_source(re::Union{StepwiseRegression, DimensionReductionRegressi
     return re.x_src
 end
 """
-    reader_frames(re::Union{StepwiseRegression, DimensionReductionRegression},
-                  path::AbstractString, refit::Bool)
+    reader_frames(re::AbstractTimeSeriesRegressionEstimator, path::AbstractString,
+                  refit::Bool)
 
 Returns the frames that a regression reader adds to the group of the optimiser that holds it.
 
 A regression reader at `x_src = nothing` takes the loadings of the Prior Result when it holds them, and then it reads the frame of the prior. It fits on the raw returns `rd.X` only when the Prior Result holds none. So it counts as a raw reader only when `refit` is `true`. [`refits_regression`](@ref) finds `refit` from the prior estimator of the optimiser. A regression reader is outermost when it is in a constraint space or in a factor risk optimiser. A regression inside a prior keeps `x_src = nothing`, and the prior counts for it.
+
+A regression that has no `x_src` field reads as one at `x_src = nothing`, through [`returns_source`](@ref).
 
 # Arguments
 
@@ -851,12 +853,13 @@ A regression reader at `x_src = nothing` takes the loadings of the Prior Result 
 
   - [`reader_frames`](@ref)
   - [`source_frames`](@ref)
+  - [`returns_source`](@ref)
   - [`refits_regression`](@ref)
   - [`resolve_factor_regression`](@ref)
 """
-function reader_frames(re::Union{StepwiseRegression, DimensionReductionRegression},
-                       path::AbstractString, refit::Bool)
-    return source_frames(re.x_src, path, refit)
+function reader_frames(re::AbstractTimeSeriesRegressionEstimator, path::AbstractString,
+                       refit::Bool)
+    return source_frames(returns_source(re), path, refit)
 end
 
 export PCA, PPCA, DimensionReductionRegression

@@ -4,7 +4,9 @@
 
 Add an L1 penalty on the portfolio weights to the objective penalty.
 
-The objective takes the penalty in its own units, so `l1_val` is a price in those units. With no short positions and a budget of one, ``\\lVert \\boldsymbol{w} \\rVert_1 = 1`` at every feasible point, so the penalty is a constant and moves no weight. It acts on the gross exposure of a portfolio that can hold short positions. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``. The method on `nothing` does nothing, and it runs when no L1 coefficient is set. Any other type or arity is a `MethodError`.
+The objective takes the penalty in its own units, so `l1_val` is a price in those units. With no short positions and a budget of one, ``\\lVert \\boldsymbol{w} \\rVert_1 = 1`` at every feasible point, so the penalty is a constant and moves no weight. It acts on the gross exposure of a portfolio that can hold short positions. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``.
+
+A coefficient of zero adds nothing to the model, as `nothing` does. The method on `nothing` does nothing, and it runs when no L1 coefficient is set. Any other type or arity is a `MethodError`.
 
 # Mathematical definition
 
@@ -44,7 +46,7 @@ Where:
 # Arguments
 
   - $(arg_dict[:model])
-  - `l1_val::Number`: L1 penalty coefficient. [`resolve_constraint_block`](@ref) checks that it is finite and `> 0`, so the builder checks nothing.
+  - `l1_val::Number`: L1 penalty coefficient. [`resolve_constraint_block`](@ref) checks that it is finite and `>= 0`, so the builder checks nothing.
   - $(arg_dict[:prefix_kw])
 
 # Returns
@@ -67,7 +69,7 @@ end
 
 Add the penalty of each L2 term to the objective penalty.
 
-Each [`L2Regularisation`](@ref) carries its own coefficient and formulation, and the penalties of several terms add. The objective takes each penalty in its own units, and the formulation sets the power of the norm, so one `val` gives a different penalty under each formulation. The method on `nothing` does nothing, and it runs when no L2 term is set. Any other type or arity is a `MethodError`.
+Each [`L2Regularisation`](@ref) carries its own coefficient and formulation, and the penalties of several terms add. The objective takes each penalty in its own units, and the formulation sets the power of the norm, so one `val` gives a different penalty under each formulation. A term whose `val` is zero adds nothing to the model. The method on `nothing` does nothing, and it runs when no L2 term is set. Any other type or arity is a `MethodError`.
 
 # Mathematical definition
 
@@ -117,7 +119,7 @@ end
 
 Add the penalty of each Lp term to the objective penalty.
 
-Each [`LpRegularisation`](@ref) carries its own norm order and coefficient, and the penalties of several terms add. The objective takes each penalty in its own units. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``. The method on `nothing` does nothing, and it runs when no Lp term is set. Any other type or arity is a `MethodError`.
+Each [`LpRegularisation`](@ref) carries its own norm order and coefficient, and the penalties of several terms add. The objective takes each penalty in its own units. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``. A term whose `val` is zero adds nothing to the model. The method on `nothing` does nothing, and it runs when no Lp term is set. Any other type or arity is a `MethodError`.
 
 The same estimator in the `lpc` field of [`JuMPOptimiser`](@ref) is a norm constraint, and [`set_weight_norm_p_constraints!`](@ref) reads its `val` as a ceiling on the norm.
 
@@ -195,7 +197,7 @@ end
 
 Add an L∞ penalty on the portfolio weights to the objective penalty.
 
-The penalty prices the largest absolute weight, so it moves weight away from the largest position. The objective takes the penalty in its own units, so `linf` is a price in those units. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``. The method on `nothing` does nothing, and it runs when no L∞ coefficient is set. Any other type or arity is a `MethodError`.
+The penalty prices the largest absolute weight, so it moves weight away from the largest position. The objective takes the penalty in its own units, so `linf` is a price in those units. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``. A coefficient of zero adds nothing to the model, as `nothing` does. The method on `nothing` does nothing, and it runs when no L∞ coefficient is set. Any other type or arity is a `MethodError`.
 
 # Mathematical definition
 
@@ -235,7 +237,7 @@ Where:
 # Arguments
 
   - $(arg_dict[:model])
-  - `linf::Number`: L∞ penalty coefficient. [`resolve_constraint_block`](@ref) checks that it is finite and `> 0`, so the builder checks nothing.
+  - `linf::Number`: L∞ penalty coefficient. [`resolve_constraint_block`](@ref) checks that it is finite and `>= 0`, so the builder checks nothing.
   - $(arg_dict[:prefix_kw])
 
 # Returns
@@ -255,6 +257,9 @@ function set_linf_regularisation!(::JuMP.Model, ::Nothing; prefix::Symbol = Symb
 end
 function set_l1_regularisation!(model::JuMP.Model, l1_val::Number;
                                 prefix::Symbol = Symbol(""))
+    if iszero(l1_val)
+        return nothing
+    end
     w = get_w(model, prefix)
     sc = get_constraint_scale(model)
     t_l1 = state_set!(model, prefix, :t_l1, JuMP.@variable(model))
@@ -386,7 +391,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `val` is a number: `val > 0` and finite.
+  - If `val` is a number: `val >= 0` and finite.
   - If `val` holds an ambiguity-radius rule: `alg` must be [`SOCRiskExpression`](@ref).
 
 # Related
@@ -415,7 +420,7 @@ Keywords correspond to the struct's fields.
     """
     alg
     function L2Regularisation(val::Num_AmbRadCal, alg::SecondMomentFormulation)
-        assert_nonempty_gt0_finite_val(val, :val)
+        assert_nonempty_nonneg_finite_val(val, :val)
         assert_ambiguity_radius_formulation(val, alg)
         return new{typeof(val), typeof(alg)}(val, alg)
     end
@@ -705,6 +710,10 @@ function set_l2_regularisation!(model::JuMP.Model, l2s::L2Reg_VecL2Reg;
     w = get_w(model, prefix)
     sc = get_constraint_scale(model)
     for (i, l2) in enumerate(l2s)
+        # A penalty of zero leaves its epigraph variable free, so the term adds nothing.
+        if iszero(l2.val)
+            continue
+        end
         _set_l2_regularisation!(model, i, w, l2, sc; prefix = prefix)
     end
 end
@@ -748,7 +757,7 @@ Keywords correspond to the struct's fields.
 
   - `isfinite(p)`.
   - `p > 1`.
-  - If `val` is a number: `val > 0` and finite.
+  - If `val` is a number: `val >= 0` and finite. A ceiling must be positive, so [`assert_norm_ceiling_role`](@ref) refuses a zero in `lpc`.
   - The role in `val` is checked by the field that holds the term, not here. `val` is the one dual-use slot in the library, so this constructor cannot know which reading applies: [`JuMPOptimiser`](@ref)'s constructor refuses a norm-ceiling role in `lp` and a radius role in `lpc`, and the two `factory` routes refuse the same pairings again.
 
 # Related
@@ -781,7 +790,7 @@ Keywords correspond to the struct's fields.
         @argcheck(p > one(p),
                   DomainError(p,
                               "`LpRegularisation.p` is $p, and the penalty is the `p`-norm of the weights, which the model states with a power cone of exponent `1 / p`, so `1 < p` must hold. State a finite value greater than `1`."))
-        assert_nonempty_gt0_finite_val(val, :val)
+        assert_nonempty_nonneg_finite_val(val, :val)
         return new{typeof(p), typeof(val)}(p, val)
     end
 end
@@ -841,16 +850,17 @@ end
 """
     assert_norm_ceiling_role(x) -> Nothing
 
-Refuse an ambiguity-radius rule that was placed in a slot which reads its number as a norm ceiling.
+Refuse an ambiguity-radius rule, and a number that is not positive, in a slot which reads its number as a norm ceiling.
 
-This method checks the norm-constraint side, and [`assert_penalty_coefficient_role`](@ref) checks the penalty side. A rule of the ambiguity-radius family states that the number is a radius, the coefficient of a norm penalty in the objective. `JuMPOptimiser.lpc` bounds the norm instead, so the statement is false there.
+This method checks the norm-constraint side, and [`assert_penalty_coefficient_role`](@ref) checks the penalty side. A rule of the ambiguity-radius family states that the number is a radius, the coefficient of a norm penalty in the objective. `JuMPOptimiser.lpc` bounds the norm instead, so the statement is false there. A penalty can be zero, so the constructor of [`LpRegularisation`](@ref) accepts a zero. A ceiling of zero leaves no weight, so this method refuses it.
 
 # Algorithm
 
- 1. The occupant is anything but a radius role: return `nothing`.
+ 1. The occupant is anything but a radius role or a number: return `nothing`.
  2. The occupant is an [`LpRegularisation`](@ref): check its `val`.
  3. The occupant is a vector of them: check each.
  4. The occupant is an [`AbstractAmbiguityRadiusCalibrationAlgorithm`](@ref): refuse.
+ 5. The argument is a number: refuse it when it is not positive and finite, with [`assert_nonempty_gt0_finite_val`](@ref).
 
 # Arguments
 
@@ -876,6 +886,9 @@ function assert_norm_ceiling_role(x::LpRegularisation)
 end
 function assert_norm_ceiling_role(xs::AbstractVector{<:LpRegularisation})
     return foreach(assert_norm_ceiling_role, xs)
+end
+function assert_norm_ceiling_role(val::Number)
+    return assert_nonempty_gt0_finite_val(val, :lpc)
 end
 function assert_norm_ceiling_role(::AbstractAmbiguityRadiusCalibrationAlgorithm)
     return throw(ArgumentError("`LpRegularisation.val` holds an ambiguity radius, an `$(nameof(AbstractAmbiguityRadiusCalibrationAlgorithm))`, in a slot that reads it as a norm ceiling. `JuMPOptimiser.lpc` bounds `norm(w, p) <= val * k`, and a radius is the coefficient of that norm in the objective instead: the two are different quantities. Move the term to `JuMPOptimiser.lp`, which reads `val` as a radius, or state an `$(nameof(AbstractNormCeilingCalibrationAlgorithm))` or a plain number."))
@@ -943,8 +956,8 @@ The fallback returns its argument unchanged, so an empty `lpc` field, `nothing`,
 
  1. The argument is neither a term nor a vector of them: return it unchanged.
  2. The argument is a vector of terms: resolve each of them, and return the vector of the results.
- 3. The argument is one term: refuse a radius rule with [`assert_norm_ceiling_role`](@ref).
- 4. State the term's own `p` in a [`CalibrationContext`](@ref), then resolve the slot under the key `:lpc` against it, giving `val`.
+ 3. The argument is one term: refuse a radius rule, and a stated number that is not positive, with [`assert_norm_ceiling_role`](@ref).
+ 4. State the term's own `p` in a [`CalibrationContext`](@ref), then resolve the slot under the key `:lpc` against it, giving `val`. Refuse a `val` that is not positive, which a plain function can return.
  5. Pair the declaration with this resolver through [`assert_declared_calibration_resolver`](@ref), which refuses the declared slot when the resolution above did not reach it.
  6. `val` is the number the term already holds: return the term itself. Otherwise rebuild the term through the keyword constructor.
 
@@ -976,6 +989,7 @@ function norm_ceiling_factory(x::LpRegularisation, pr::AbstractPriorResult, slv 
     assert_norm_ceiling_role(x.val)
     val = resolve_calibration_slot(x.val, :lpc, pr, pr.w, slv,
                                    CalibrationContext(; p = x.p))
+    assert_norm_ceiling_role(val)
     assert_declared_calibration_resolver(x, (; val = val))
     if val === x.val
         return x
@@ -1028,6 +1042,9 @@ function set_lp_regularisation!(model::JuMP.Model, lps::LpReg_VecLpReg;
     N = length(w)
     for (i, lp) in enumerate(lps)
         val = lp.val
+        if iszero(val)
+            continue
+        end
         p_inv = inv(lp.p)
         t_lp = state_set!(model, prefix, :t_lp_, i, JuMP.@variable(model))
         r_lp = state_set!(model, prefix, :r_lp_, i, JuMP.@variable(model, [1:N]))
@@ -1043,6 +1060,9 @@ function set_lp_regularisation!(model::JuMP.Model, lps::LpReg_VecLpReg;
 end
 function set_linf_regularisation!(model::JuMP.Model, linf::Number;
                                   prefix::Symbol = Symbol(""))
+    if iszero(linf)
+        return nothing
+    end
     w = get_w(model, prefix)
     sc = get_constraint_scale(model)
     t_linf = state_set!(model, prefix, :t_linf, JuMP.@variable(model))

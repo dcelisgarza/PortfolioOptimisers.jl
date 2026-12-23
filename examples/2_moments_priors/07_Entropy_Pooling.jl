@@ -145,9 +145,11 @@ sample as `kappa` approaches one.
 
 A VaR view is linear in the posterior probabilities, so [`ValueatRiskView`](@ref) has no `alg`
 and needs no solver. A CVaR, EVaR or RLVaR view is not linear in them. It needs auxiliary
-variables, and therefore a [`JuMPEntropyPooling`](@ref) in `opt`. One case is an exception. A
+variables, and therefore a [`JuMPEntropyPooling`](@ref) in `opt`. Two cases are exceptions. A
 lower bound on the EVaR or RLVaR of one asset, with [`GridTailView`](@ref) set in `alg`,
-becomes a set of linear rows, and the default [`OptimEntropyPooling`](@ref) solves it.
+becomes a set of linear rows, and the default [`OptimEntropyPooling`](@ref) solves it. The other
+exception is `alpha = 1`, where the three measures are the mean loss. A view at that level is one
+linear row for every operator, so the default optimiser solves it too, and `alg` is not read.
 
 The `alg` field of a tail view group sets how the model writes each view. Left at `nothing`, a
 lower bound, or an equality at or above the prior value, takes

@@ -287,7 +287,7 @@ The checks against the graphs run in [`dependency_exposure`](@ref), before any c
 # Examples
 
 ```jldoctest
-julia> DependencyExposure(; ng = \"supply\", dir = InEdges())
+julia> DependencyExposure(; ng = "supply", dir = InEdges())
 DependencyExposure
       ng ┼ String: "supply"
    reach ┼ ShortestHops
@@ -501,10 +501,10 @@ The value columns are `weight`, `direct` and `indirect`, the net parts, `total`,
 ```jldoctest
 julia> using DataFrames
 
-julia> g = ExogenousGraph(; edges = [(\"Token A\", \"Protocol\", 1), (\"Token B\", \"Token A\", 3)],
-                          nodes = [\"Token A\", \"Token B\", \"Protocol\"]);
+julia> g = ExogenousGraph(; edges = [("Token A", "Protocol", 1), ("Token B", "Token A", 3)],
+                          nodes = ["Token A", "Token B", "Protocol"]);
 
-julia> res = dependency_exposure([0.6, 0.4], [\"Token A\", \"Token B\"], g);
+julia> res = dependency_exposure([0.6, 0.4], ["Token A", "Token B"], g);
 
 julia> DataFrame(res)[:, [:node, :weight, :direct, :indirect, :total]]
 3×5 DataFrame
@@ -560,10 +560,10 @@ The contribution of asset `i` to node `j` is ``C_{j,\\,i} = w_{i}\\, R_{j,\\,i}`
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; edges = [(\"Token A\", \"Protocol\", 1), (\"Token B\", \"Token A\", 3)],
-                          nodes = [\"Token A\", \"Token B\", \"Protocol\"]);
+julia> g = ExogenousGraph(; edges = [("Token A", "Protocol", 1), ("Token B", "Token A", 3)],
+                          nodes = ["Token A", "Token B", "Protocol"]);
 
-julia> exposure_contributions(dependency_exposure([0.6, 0.4], [\"Token A\", \"Token B\"], g), 1)
+julia> exposure_contributions(dependency_exposure([0.6, 0.4], ["Token A", "Token B"], g), 1)
 3×2 Matrix{Float64}:
  0.6  0.4
  0.0  0.4

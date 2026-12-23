@@ -16,6 +16,7 @@ constraint_row_universe
 constraint_row_length
 constraint_row_term
 _parse_equation
+read_literal_macro
 has_invalid_plus
 _expr_depth_exceeds
 assert_investable_constraint_width

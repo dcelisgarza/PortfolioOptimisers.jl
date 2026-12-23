@@ -62,8 +62,8 @@ Keywords correspond to the struct's fields. The keyword form calls the positiona
 # Examples
 
 ```jldoctest
-julia> ax = CrossSectionalFactorAxisResult(; nf = [\"market\", \"value\", \"size\"],
-                                           fam = [\"market\", \"style\", \"style\"]);
+julia> ax = CrossSectionalFactorAxisResult(; nf = ["market", "value", "size"],
+                                           fam = ["market", "style", "style"]);
 
 julia> ax.fam
 3-element Vector{String}:
@@ -232,13 +232,13 @@ A widened universe carries every entry that the caller declared. A Factor Family
 # Examples
 
 ```jldoctest
-julia> d = Dict(\"style\" => [\"a\"]);
+julia> d = Dict("style" => ["a"]);
 
-julia> PortfolioOptimisers.cross_sectional_sets_write!(d, \"style\", [\"a\"]);
+julia> PortfolioOptimisers.cross_sectional_sets_write!(d, "style", ["a"]);
 
-julia> PortfolioOptimisers.cross_sectional_sets_write!(d, \"industry\", [\"b\", \"c\"]);
+julia> PortfolioOptimisers.cross_sectional_sets_write!(d, "industry", ["b", "c"]);
 
-julia> d[\"industry\"]
+julia> d["industry"]
 2-element Vector{String}:
  "b"
  "c"

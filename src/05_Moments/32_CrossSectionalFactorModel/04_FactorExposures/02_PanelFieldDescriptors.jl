@@ -81,11 +81,11 @@ Return the Panel Field names a term reads, in order.
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.panel_term_names(\"sales_ttm\")
+julia> PortfolioOptimisers.panel_term_names("sales_ttm")
 1-element Vector{String}:
  \"sales_ttm\"
 
-julia> PortfolioOptimisers.panel_term_names([\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1])
+julia> PortfolioOptimisers.panel_term_names(["sales_ttm" => 1, "cost_of_revenue_ttm" => -1])
 2-element Vector{String}:
  \"sales_ttm\"
  \"cost_of_revenue_ttm\"
@@ -199,7 +199,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PanelFieldRatio(; num = \"book_equity\", den = \"market_cap\")
+julia> PanelFieldRatio(; num = "book_equity", den = "market_cap")
 PanelFieldRatio
      num ┼ String: \"book_equity\"
      den ┼ String: \"market_cap\"
@@ -207,7 +207,7 @@ PanelFieldRatio
      pos ┼ nothing
      gt0 ┴ nothing
 
-julia> PanelFieldRatio(; num = [\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1], den = \"sales_ttm\")
+julia> PanelFieldRatio(; num = ["sales_ttm" => 1, "cost_of_revenue_ttm" => -1], den = "sales_ttm")
 PanelFieldRatio
      num ┼ Vector{Pair{String, Int64}}: [\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1]
      den ┼ String: \"sales_ttm\"
@@ -316,7 +316,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PanelFieldLog(; field = \"market_cap\")
+julia> PanelFieldLog(; field = "market_cap")
 PanelFieldLog
   field ┼ String: \"market_cap\"
     gt0 ┴ Bool: false
@@ -371,7 +371,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> Passthrough(; field = \"eps_ntm\")
+julia> Passthrough(; field = "eps_ntm")
 Passthrough
   field ┴ String: \"eps_ntm\"
 ```
@@ -534,23 +534,23 @@ Every method then writes `NaN` into the inactive cells.
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"book_equity\", vals = [2.0 3.0; 4.0 5.0]),
-                          NumericPanelInput(; name = \"market_cap\", vals = [4.0 0.0; 8.0 10.0])];
+julia> pnl = asset_panel([NumericPanelInput(; name = "book_equity", vals = [2.0 3.0; 4.0 5.0]),
+                          NumericPanelInput(; name = "market_cap", vals = [4.0 0.0; 8.0 10.0])];
                          amsk = [true true; false true], emsk = [true true; false true]);
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
-julia> descriptor(PanelFieldRatio(; num = \"book_equity\", den = \"market_cap\"), rd)
+julia> descriptor(PanelFieldRatio(; num = "book_equity", den = "market_cap"), rd)
 2×2 Matrix{Float64}:
    0.5  NaN
  NaN      0.5
 
-julia> descriptor(PanelFieldLog(; field = \"market_cap\"), rd)
+julia> descriptor(PanelFieldLog(; field = "market_cap"), rd)
 2×2 Matrix{Float64}:
    1.38629  NaN
  NaN          2.30259
 
-julia> descriptor(Passthrough(; field = \"market_cap\"), rd)
+julia> descriptor(Passthrough(; field = "market_cap"), rd)
 2×2 Matrix{Float64}:
    4.0   0.0
  NaN    10.0

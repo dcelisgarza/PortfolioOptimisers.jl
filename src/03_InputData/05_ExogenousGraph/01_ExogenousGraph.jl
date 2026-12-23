@@ -266,7 +266,7 @@ The positional constructor `ExogenousGraph(nodes, At)` takes the adjacency in it
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; nodes = [\"A\", \"B\", \"S\"], A = [0 0 0; 0 0 0; 0.4 0.6 0]);
+julia> g = ExogenousGraph(; nodes = ["A", "B", "S"], A = [0 0 0; 0 0 0; 0.4 0.6 0]);
 
 julia> g.At
 3×3 Matrix{Float64}:
@@ -277,7 +277,7 @@ julia> g.At
 julia> adjacency(g)[3, 1]
 0.4
 
-julia> h = ExogenousGraph(; sources = [\"S\"], targets = [\"A\", \"B\"], A = [0.4 0.6]);
+julia> h = ExogenousGraph(; sources = ["S"], targets = ["A", "B"], A = [0.4 0.6]);
 
 julia> h.nodes
 3-element Vector{String}:
@@ -285,7 +285,7 @@ julia> h.nodes
  \"A\"
  \"B\"
 
-julia> ExogenousGraph(; edges = [(\"S\", \"A\", 0.4), (\"S\", \"B\", 0.6)]) == h
+julia> ExogenousGraph(; edges = [("S", "A", 0.4), ("S", "B", 0.6)]) == h
 true
 ```
 
@@ -522,7 +522,7 @@ The function returns the lazy transpose of `g.At`, so it copies nothing. Read `g
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; edges = [(\"S\", \"A\", 0.4)]);
+julia> g = ExogenousGraph(; edges = [("S", "A", 0.4)]);
 
 julia> adjacency(g)[1, 2]
 0.4
@@ -554,7 +554,7 @@ Vertex `k` is the node `g.nodes[k]`, and each edge that is not zero is an edge, 
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; edges = [(\"S\", \"A\", 0.4), (\"S\", \"B\", 0.6)]);
+julia> g = ExogenousGraph(; edges = [("S", "A", 0.4), ("S", "B", 0.6)]);
 
 julia> D = PortfolioOptimisers.Graphs.SimpleDiGraph(g);
 

@@ -489,17 +489,17 @@ The function computes the Descriptors over all the returns data. A Descriptor wi
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"a\", vals = [1.0 2.0; 3.0 4.0]),
-                          NumericPanelInput(; name = \"b\", vals = [5.0 6.0; 7.0 8.0])];
+julia> pnl = asset_panel([NumericPanelInput(; name = "a", vals = [1.0 2.0; 3.0 4.0]),
+                          NumericPanelInput(; name = "b", vals = [5.0 6.0; 7.0 8.0])];
                          amsk = trues(2, 2), emsk = trues(2, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
 julia> csfm = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = [0.0, 0.0]);
 
 julia> ds = DescriptorScores(;
-                             descriptors = [Passthrough(; field = \"a\"),
-                                            Passthrough(; field = \"b\")], outlier = nothing,
+                             descriptors = [Passthrough(; field = "a"),
+                                            Passthrough(; field = "b")], outlier = nothing,
                              scoring = nothing);
 
 julia> descriptor_scores(ds, rd, csfm).S

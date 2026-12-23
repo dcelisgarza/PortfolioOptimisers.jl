@@ -59,7 +59,7 @@ julia> function PortfolioOptimisers.confidence_gain(::PassiveUpdate, lambda::Rea
            return zero(V)
        end
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 -0.1; -0.05 0.05]);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 -0.1; -0.05 0.05]);
 
 julia> alg = ConfidenceWeightedMeanReversion(; formulation = PassiveUpdate());
 

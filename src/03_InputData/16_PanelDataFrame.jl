@@ -483,9 +483,9 @@ Convert an [`AssetPanel`](@ref) to a `DataFrames.DataFrame`.
 The library has no file format for a panel. To save, plot or share a panel, convert it to a table with this function, and write the table with a package that reads a `DataFrame`, for example CSV.jl or Arrow.jl. To read the panel back, write its manifest from [`panel_manifest`](@ref) beside the table, and give both tables to [`asset_panel`](@ref), the inverse of this function. The long layout drops the cells outside the universe, and the wide layout keeps every cell:
 
 ```julia
-CSV.write(\"panel.csv\", panel_dataframe(pnl; nx, ts, layout = :wide))
-CSV.write(\"manifest.csv\", panel_manifest(pnl; nx, ts))
-pnl2 = asset_panel(DataFrame(CSV.File(\"panel.csv\")), DataFrame(CSV.File(\"manifest.csv\")))
+CSV.write("panel.csv", panel_dataframe(pnl; nx, ts, layout = :wide))
+CSV.write("manifest.csv", panel_manifest(pnl; nx, ts))
+pnl2 = asset_panel(DataFrame(CSV.File("panel.csv")), DataFrame(CSV.File("manifest.csv")))
 ```
 
 The panel holds no asset names and no observation labels, because the `PricesResult` or the `ReturnsResult` that holds the panel names them. So the caller gives them in `nx` and `ts`. When one of them is `nothing`, the table names each entry by its position on the axis.
@@ -534,11 +534,11 @@ In both layouts a tensor Panel Field gives one column per label-axis label, with
 
 ```jldoctest
 julia> pnl = AssetPanel(;
-                        pf = [NumericPanelField(; name = \"mcap\", vals = [1.0, 2.0, 3.0]),
-                              CategoricalPanelField(; name = \"sector\", levels = [\"Tech\", \"Energy\"],
+                        pf = [NumericPanelField(; name = "mcap", vals = [1.0, 2.0, 3.0]),
+                              CategoricalPanelField(; name = "sector", levels = ["Tech", "Energy"],
                                                     codes = [1, 2, 1])]);
 
-julia> panel_dataframe(pnl; nx = [\"A\", \"B\", \"C\"])
+julia> panel_dataframe(pnl; nx = ["A", "B", "C"])
 3×3 DataFrame
  Row │ asset   mcap     sector
      │ String  Float64  String

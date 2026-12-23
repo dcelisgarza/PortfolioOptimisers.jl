@@ -2894,3 +2894,161 @@ The mean of a constant is that constant, but the sum of the observations divided
 - `DualNormRadius` over a universe where every asset is constant. The radius is exactly zero, and the slot that takes it raises a `DomainError`, because a radius must be positive. State a number for the radius there. The sampled radius of an ellipsoidal `NormalUncertaintySet` raises the same error there.
 
 **These numbers move on a constant series.** A standardised third moment is `NaN`, where it was a value such as `-0.99`. `StandardisedValue` divides by `sqrt(eps())`, where it divided by the noise. `HacineGharbiRavier` gives one bin to a pair with a constant. `CorrelationMatch` reads a correlation of zero for a constant window. A factor attribution gives a constant factor a volatility of zero and a correlation of `NaN`.
+
+## From v0.68.2 to v0.68.3
+
+### [The scale of a test portfolio in the covariance forecast evaluation](@id migration-next-forecast-gross-exposure)
+
+`covariance_forecast_evaluation`, `covariance_forecast_step` and `covariance_forecast_portfolio` divide each test portfolio `w` by its gross exposure over the active assets, `sum(abs, w)`. Before, they divided it by its net exposure, `sum(w)`.
+
+- **A long-only portfolio and the default inverse volatility portfolio** keep their values.
+- **A long-short portfolio with a positive net exposure** keeps its standardised return. Its portfolio QLIKE moves by `2 * log(net / gross)`. For example, the portfolio `[1.3, -0.3]` moves by `2 * log(1 / 1.6)`, which is `-0.94`. A comparison of two forecasts on one portfolio does not change, because the two losses move by the same number at each step at which the two forecasts have the same active assets. Do not compare the level with one that an earlier version gave.
+- **A net short portfolio** has a standardised return with the sign of the portfolio. Before, the sign was the opposite.
+- **A dollar-neutral portfolio** has finite values. Before, they were `NaN`, or a loss that a rounding error moved by about 74.
+
+A portfolio that holds no active asset at a step has `NaN` for its two values of the step, as before.
+
+## From v0.68.4 to v0.69.0
+
+### [The algorithm of an `ElasticNet`](@id migration-next-target-regression-lasso)
+
+**`ElasticNet` takes `alg` in place of `iters` and `tol`.** The two keywords are now the fields `max_iters` and `tol` of the algorithm, `CoordinateDescent`. Each default keeps its value, `10_000` and `1e-10`, and each fit keeps its coefficients, but for the fits that the last paragraph names.
+
+| Before | Now |
+| --- | --- |
+| `ElasticNet(; iters = 1000, tol = 1e-8)` | `ElasticNet(; alg = CoordinateDescent(; max_iters = 1000, tol = 1e-8))` |
+| `tgt.iters`, `tgt.tol` | `tgt.alg.max_iters`, `tgt.alg.tol` |
+
+`KernelTrendPatternTracking` keeps its keywords `iters` and `tol`. The positional constructor of `ElasticNet` takes its arguments in the order of its fields, `theta`, `strength`, `alg`, `gap_tol`, `sdiv`, `ve`, `w` and `ic`.
+
+**The fit of an `ElasticNet` warns when it stops before the optimum.** The fit measures its duality gap, an upper bound on the distance between the objective and its minimum. The warning comes when the gap is above `gap_tol` times the sum of squares of the response around its intercept. Before, such a fit gave no message. The check does not change the coefficients. Give the algorithm more sweeps, or raise `gap_tol` when the gap that the warning states is small enough. The default of `1e-8` is for `Float64`. Over `Float32` at `theta = 1`, the rounding of the coefficients leaves a gap above it, and most fits warn at their optimum. Pass `Float64` data there, or a larger `gap_tol`.
+
+**The walk of the return frames sees each time-series regression.** An optimiser warns when one of its readers reads the raw returns, states no source, and stands beside a reader of the returns in excess of the risk-free rate. `reader_frames` now also finds a regression type of your own that subtypes `AbstractTimeSeriesRegressionEstimator`. The optimiser can therefore warn about that regression for the first time. The fit does not change. To state the source of your type, add a method of `returns_source` to it.
+
+**A factor of zeros and a constant factor get a loading of zero.** At `theta = 1`, a column of zeros gave `NaN` in each coefficient. Beside the intercept, a constant column gave a coefficient near `1e12`, and the intercept cancelled it. Both columns have the coefficient zero now, and the others are those of the fit without the column. When the constant is large beside the factors, the sweeps can stop before that, and the fit warns. The same defect gave coefficients of `1e6` to `1e14` in some fits with more columns than observations, and those fits now return the optimum.
+
+## From v0.69.0 to v0.69.1
+
+### [A correlation view on a constant asset](@id migration-next-correlation-view-constant-asset)
+
+The correlation of a constant asset, such as cash, is not defined. A view of `rho_views` that names an asset with no prior variance now raises a `DomainError` that names the asset. The skewness and kurtosis views do the same.
+
+Before, [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) accepted a view such as `(A, CASH) == 0.5` when `CASH` had one constant return that is not zero. The posterior did not have that correlation. Remove the constant asset from the view, and from each group that the view names. A view on two other assets works in a universe with a constant asset.
+
+## From v0.69.3 to v0.69.4
+
+### [The mean of a callable custom value](@id migration-next-custom-callable-mean)
+
+`mean(CustomValueExpectedReturns(; val), X; dims)` returned a `1 × N` matrix at `dims = 1` and an `N × 1` matrix at `dims = 2` when `val` was a number or a vector. When `val` was a callable, it returned the vector of the callable. The moment estimators read such a vector as one centre for each observation. `cov(Covariance(; me), X)` then raised a `DimensionMismatch`, or gave a wrong matrix with no error when there were as many observations as assets.
+
+Before, the three forms gave two shapes. Now each form gives the `1 × N` or the `N × 1` matrix.
+
+**This call changes.** Code that reads the mean of a callable as a vector takes `vec` of it:
+
+```julia
+me = CustomValueExpectedReturns(; val = (X; dims = 1, kwargs...) -> fill(0.01, size(X, 3 - dims)))
+mu = vec(mean(me, X))
+```
+
+Before, `mean(me, X)` alone gave the vector.
+
+**These numbers move.** A covariance, a coskewness, a cokurtosis and a Gerber covariance with a callable centre are now correct with as many observations as assets. With another number of observations they raised, and now they run. A variance raised for each sample, and now it runs. A `ShrunkExpectedReturns` with `BodnarOkhrinParolya` over a callable gave an `N × N` matrix, and now gives the shrunk mean. The priors, the uncertainty sets and the portfolio rules read the mean as a vector, and keep their results. The callable itself still returns a vector.
+
+## From v0.69.4 to v0.69.5
+
+### [A rule for a view across several constants](@id migration-next-constant-view-rule)
+
+The four Black-Litterman priors have a new field. It states the relative variances of the constants, such as two cash assets, in a view that reads more than one of them.
+
+| Prior | New field | Position |
+| --- | --- | --- |
+| `BlackLittermanPrior`, `BayesianBlackLittermanPrior`, `FactorBlackLittermanPrior` | `constant` | after `views_conf` |
+| `AugmentedBlackLittermanPrior` | `a_constant`, `f_constant` | after `f_views_conf` |
+
+A call with keywords needs no change. A call of a positional constructor now needs the new argument. `EqualVarianceConstants()` is the default of the keyword.
+
+```julia
+# before
+BlackLittermanPrior(pe, mp, views, sets, views_conf, rf, tau, x_src)
+
+# now
+BlackLittermanPrior(pe, mp, views, sets, views_conf, EqualVarianceConstants(), rf, tau, x_src)
+```
+
+## From v0.69.5 to v0.70.0
+
+### [The observation weights of the ordered weights array measures](@id migration-next-owa-observation-weights)
+
+This section applies to `OrderedWeightsArray`, `OrderedWeightsArrayRange` and their aliases.
+
+#### Renamed fields and keywords
+
+The name `w` now holds the observation weights, as on every other risk measure. The weights of the sorted returns have new names.
+
+| Type | Before | Write instead |
+| --- | --- | --- |
+| `OrderedWeightsArray` | `w` | `owa` |
+| `OrderedWeightsArrayRange` | `w1`, the loss tail, which weighs the smallest returns | `owa_lo` |
+| `OrderedWeightsArrayRange` | `w2`, the gain tail, which weighs the largest returns | `owa_hi` |
+
+The gain tail is still held reversed. With no `owa_hi`, the constructor stores the reversal of `owa_lo`. If you give `owa_hi`, give it reversed.
+
+For example, these calls of the last release:
+
+```julia
+OrderedWeightsArray(; w = owa_tg)
+OrderedWeightsArrayRange(; w1 = owa_cvar, w2 = reverse ∘ owa_wr)
+```
+
+are now:
+
+```julia
+OrderedWeightsArray(; owa = owa_tg)
+OrderedWeightsArrayRange(; owa_lo = owa_cvar, owa_hi = reverse ∘ owa_wr)
+```
+
+`OrderedWeightsArray(; w = v)` with a plain vector `v` raises a `TypeError`, because `w` takes a weight type of `StatsBase`.
+
+The positional constructors take the observation weights before the formulation.
+
+| Before | After |
+| --- | --- |
+| `OrderedWeightsArray(settings, w, alg)` | `OrderedWeightsArray(settings, owa, w, alg)` |
+| `OrderedWeightsArrayRange(settings, w1, w2, alg)` | `OrderedWeightsArrayRange(settings, owa_lo, owa_hi, w, alg)` |
+| `LinearMoment(method, k)` | `LinearMoment(method, k, fractional_count)`, for example with `NeighbourMeanCount()` |
+
+The keyword constructor of `LinearMoment` needs no change.
+
+#### Results that move
+
+**The measures read the observation weights of the prior.** Before, a prior with observation weights did not change these measures. The risk and the optimal weights now move when the prior has weights that are not all equal. With no weights, no result changes.
+
+**The L-moments read the number of observations that the weights state.** `OWA_LMoment` builds its weights at that number, and not at the number of rows. It is the sum of `FrequencyWeights`, the Kish count of `AnalyticWeights`, and the number of positive entries of `ProbabilityWeights`. Weights that hold fewer than `k` observations raise a `SingularFitError`.
+
+A Kish count is seldom whole. The new field `fractional_count` of `LinearMoment`, also a keyword of `OWA_LMoment`, holds the rule for such a count at `k > 2`:
+
+- `NeighbourMeanCount()`, the default, takes the mean of the two whole neighbours.
+- `RoundedCount()` takes the nearest whole number, and an exact half rounds up. It needs one solve of an `OWAJuMP` in place of two, and the risk jumps where the count passes a half.
+- `PolynomialCount()` takes the L-moments at the count itself. It serves `expected_risk`. An optimisation raises an `ArgumentError`, because the rule has no linear programme.
+
+**Frequency weights give the repeated sample.** With `FrequencyWeights`, each builder and each function of the number of observations gives the risk of the sample with each observation repeated, also when all counts are equal. A weight vector does not, because it holds one weight for each row. Give the function in place of its vector, for example `owa = T -> owa_l_moment_crm(T; k = 4)` in place of `owa = owa_l_moment_crm(T; k = 4)`. Counts that sum to less than one raise a `SingularFitError`, except for the builders that read no count, such as `owa_cvar`.
+
+**The Gini mean difference and the L-moments need a weight type with a bias correction.** They average over groups of distinct observations, and the type of the weights states what such a group is. `OWA_GMD` and `OWA_LMoment` raise an `ArgumentError` for weights of the plain type `StatsBase.Weights` that are not all equal. `StatsBase.eweights` gives that type. Use `StatsBase.aweights(collect(w))`. Weights that hold fewer than two observations raise a `SingularFitError`. In a solve, the fallback chain then runs.
+
+**A sorting network refuses weights that are not all equal.** `SortingNetworkOrderedWeightsArray` raises an `ArgumentError` when the model is built. Use `ExactOrderedWeightsArray`, or the default `ApproximateOrderedWeightsArray`. To keep the unweighted risk of the last release, give the measure equal weights of its own, for example `w = StatsBase.AnalyticWeights(ones(T))` for a sample of `T` observations.
+
+**The figure of `plot_histogram` reads `rw` in two more lines.** The Gini mean difference and the tail Gini read the weights, and their labels no longer say `unweighted`. An `rw` that holds fewer than two observations, such as analytic weights with one positive entry, raises a `SingularFitError`, because the Gini mean difference has no value there. An `rw` of the plain type `StatsBase.Weights` that is not all equal raises an `ArgumentError`.
+
+## From v0.70.0 to v0.70.1
+
+### [A test of the subspaces of the Tyler shape](@id migration-next-tyler-subspace-share)
+
+The shape of `TylerCovariance` does not exist when a subspace through the centre holds too much of the weight of the observations. A run of equal rows, such as days with no return, puts its observations on one line. With more observations than assets, the fit did not read that. It returned a covariance that was almost singular, at times with no warning.
+
+The new field `share_test` refuses such a window about a fixed centre with a `SingularFitError`, and a prior over it falls back.
+
+- **`LineShareTest()`** reads the lines through the centre, such as a run of equal rows.
+- **`SubspaceShareTest()`** reads every subspace, so its answer is exact. It costs more.
+- **`nothing`**, the default, keeps the answers and the cost of the version before.
+
+**The positional constructor of `TylerCovariance`** takes `share_test` after `shr`. A call with the seven old arguments raises a `MethodError`. The keyword constructor is unchanged.

@@ -247,17 +247,17 @@ The exceptions of Art. 52(3) to 52(5) of the directive are more rules, not more 
 
 ```julia
 sets = UniverseSets(;
-                    dict = Dict(\"nx\" => [\"C1\", \"C2\", \"K1\", \"G1\"],
-                                \"nx_issuer\" => [\"Acme\", \"Acme\", \"BankX\", \"DE\"],
-                                \"ucits_standard\" => [\"C1\", \"C2\"],
-                                \"ucits_covered\" => [\"K1\"]))
+                    dict = Dict("nx" => ["C1", "C2", "K1", "G1"],
+                                "nx_issuer" => ["Acme", "Acme", "BankX", "DE"],
+                                "ucits_standard" => ["C1", "C2"],
+                                "ucits_covered" => ["K1"]))
 conc = [ConcentrationLimitEstimator(;
-                                    set = AssetSetsMatrixEstimator(; val = \"nx_issuer\",
-                                                                   on = \"ucits_standard\")),
+                                    set = AssetSetsMatrixEstimator(; val = "nx_issuer",
+                                                                   on = "ucits_standard")),
         ConcentrationLimitEstimator(; c = 0.25, s = 0.8,
-                                    set = AssetSetsMatrixEstimator(; val = \"nx_issuer\",
-                                                                   on = \"ucits_covered\"))]
-lcse = LinearConstraintEstimator(; val = \"G1 <= 0.35\")
+                                    set = AssetSetsMatrixEstimator(; val = "nx_issuer",
+                                                                   on = "ucits_covered"))]
+lcse = LinearConstraintEstimator(; val = "G1 <= 0.35")
 ```
 
 The clustering and the naive optimisers take the rule through the block of a [`JuMPWeightFinaliser`](@ref). [`concentration_margins`](@ref) checks the weights of any optimiser against the rule.
@@ -292,7 +292,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> ConcentrationLimitEstimator(; set = AssetSetsMatrixEstimator(; val = \"nx_issuer\"))
+julia> ConcentrationLimitEstimator(; set = AssetSetsMatrixEstimator(; val = "nx_issuer"))
 ConcentrationLimitEstimator
     t ┼ Float64: 0.05
     c ┼ Float64: 0.1
@@ -571,9 +571,9 @@ The block resolves the rule at stage 1, [`resolve_constraint_block_names`](@ref)
 
 ```jldoctest
 julia> sets = UniverseSets(;
-                           dict = Dict(\"nx\" => [\"A1\", \"A2\", \"B\"], \"nx_issuer\" => [\"A\", \"A\", \"B\"]));
+                           dict = Dict("nx" => ["A1", "A2", "B"], "nx_issuer" => ["A", "A", "B"]));
 
-julia> cl = ConcentrationLimitEstimator(; set = AssetSetsMatrixEstimator(; val = \"nx_issuer\"));
+julia> cl = ConcentrationLimitEstimator(; set = AssetSetsMatrixEstimator(; val = "nx_issuer"));
 
 julia> concentration_limit_constraints(cl, sets).set
 2×3 transpose(::BitMatrix) with eltype Bool:

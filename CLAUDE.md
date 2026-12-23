@@ -121,9 +121,7 @@ cannot already name. Do not read the whole file. It holds about 316k characters.
   hand-written. Fix a broken link in a generated page at its `.jl` source alone (ADR 0151).
 - **Edit a `.jl` file with the Edit tool.** A change at many sites goes through the kaimon edit
   tool with an absolute file path. A Python replace from a Bash heredoc halves a backslash.
-- **JuliaFormatter escapes a quote inside a jldoctest block as `\"`.** This is normal output. Do
-  not revert the escaping. Long string literals and docstring prose are exempt from the margin.
-  Code lines are not.
+- **Long string literals and docstring prose are exempt from the margin.** Code lines are not.
 - **Doctests:** see the `run-doctests` skill.
 
 ## Defects you find

@@ -194,11 +194,11 @@ The manifest has six columns: `kind`, `field`, `label`, `group`, `observed` and 
 
 ```jldoctest
 julia> pnl = AssetPanel(;
-                        pf = [CategoricalPanelField(; name = \"sector\",
-                                                    levels = [\"Tech\", \"Energy\", \"Retail\"],
+                        pf = [CategoricalPanelField(; name = "sector",
+                                                    levels = ["Tech", "Energy", "Retail"],
                                                     codes = [1, 2, 1])]);
 
-julia> panel_manifest(pnl; nx = [\"A\", \"B\", \"C\"])
+julia> panel_manifest(pnl; nx = ["A", "B", "C"])
 8×6 DataFrame
  Row │ kind         field    label    group    observed  placeholder
      │ String       String?  String?  String?  Bool?     Bool?
@@ -1057,22 +1057,22 @@ A static Panel Field that a time-varying panel lifts, see [`RepeatedObservations
 
 ```jldoctest
 julia> pnl = AssetPanel(;
-                        pf = [NumericPanelField(; name = \"mcap\", vals = [1.0 2.0; 3.0 4.0]),
-                              CategoricalPanelField(; name = \"sector\",
-                                                    levels = [\"Tech\", \"Energy\", \"Retail\"],
+                        pf = [NumericPanelField(; name = "mcap", vals = [1.0 2.0; 3.0 4.0]),
+                              CategoricalPanelField(; name = "sector",
+                                                    levels = ["Tech", "Energy", "Retail"],
                                                     codes = [1 2; 1 1])], amsk = Bool[1 0; 1 1],
                         emsk = Bool[1 0; 0 1]);
 
-julia> df = panel_dataframe(pnl; nx = [\"A\", \"B\"]);
+julia> df = panel_dataframe(pnl; nx = ["A", "B"]);
 
-julia> mf = panel_manifest(pnl; nx = [\"A\", \"B\"]);
+julia> mf = panel_manifest(pnl; nx = ["A", "B"]);
 
 julia> pnl2 = asset_panel(df, mf);
 
 julia> pnl2.amsk == pnl.amsk, pnl2.emsk == pnl.emsk
 (true, true)
 
-julia> panel_field(pnl2, \"sector\").levels
+julia> panel_field(pnl2, "sector").levels
 3-element Vector{String}:
  \"Tech\"
  \"Energy\"

@@ -1908,7 +1908,7 @@ unknown key of `field_dict` or `ret_dict`. The error for an unknown key ends wit
 ```julia
 @windowed_estimator WindowedVariance <: AbstractVarianceEstimator begin
     ve::AbstractVarianceEstimator = SimpleVariance()
-    noun = \"Variance\"
+    noun = "Variance"
     forward = [Statistics.var(::MatNum; mean) => :vararr,
                Statistics.var(::VecNum; mean) => :varnum]
     doctest = \"""

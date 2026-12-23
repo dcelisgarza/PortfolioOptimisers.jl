@@ -34,6 +34,7 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :NHPG => "[NHPG](@cite) W.-M. Song, T. Di Matteo and T. Aste. *Nested hierarchies in planar graphs*. Discrete Applied Mathematics 159, 2135–2146 (2011).",#
                  :owa1 => "[owa1](@cite) D. Cajas. *OWA portfolio optimization: A disciplined convex programming framework*. Available at SSRN 3988927 (2021).",#
                  :owaog => "[owaog](@cite) W. Ogryczak and T. Śliwiński. *On solving linear programs with the ordered weighted averaging objective*. European Journal of Operational Research 148, 80–91 (2003).",#
+                 :wowa => "[wowa](@cite) W. Ogryczak and P. Olender. *Mathematical programming models for general weighted OWA criteria*. Report 2015-03, Institute of Control and Computation Engineering, Warsaw University of Technology (2015). Equations 5 to 8.",#
                  :owa2 => "[owa2](@cite) D. Cajas. *Higher order moment portfolio optimization with L-moments*. Available at SSRN 4393155 (2023).",#
                  :owa3 => "[owa3](@cite) D. Cajas. *Efficient Gini Mean Difference and Tail Gini Portfolio Optimization based on P-Norms*. Available at SSRN 4711326 (2024).",#
                  :goemans2015 => "[goemans2015](@cite) M. X. Goemans. *Smallest compact formulation for the permutahedron*. Mathematical Programming 153, 5–11 (2015).",#
@@ -333,4 +334,7 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :croux1999 => "[croux1999](@cite) C. Croux and G. Haesbroeck. *Influence function and efficiency of the minimum covariance determinant scatter matrix estimator*. Journal of Multivariate Analysis 71, 161–190 (1999).",#
                  :pison2002 => "[pison2002](@cite) G. Pison, S. Van Aelst and G. Willems. *Small sample corrections for LTS and MCD*. Metrika 55, 111–123 (2002).",#
                  :tyler1987 => "[tyler1987](@cite) D. E. Tyler. *A distribution-free M-estimator of multivariate scatter*. The Annals of Statistics 15, 234–251 (1987).",#
-                 :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).")
+                 :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).",#
+                 :ledoitwolf2020 => "[ledoitwolf2020](@cite) O. Ledoit and M. Wolf. *Analytical nonlinear shrinkage of large-dimensional covariance matrices*. The Annals of Statistics 48, 3043–3065 (2020).",#
+                 :ledoitwolf2022 => "[ledoitwolf2022](@cite) O. Ledoit and M. Wolf. *Quadratic shrinkage for large covariance matrices*. Bernoulli 28, 1519–1547 (2022).",#
+                 :oriol2024 => "[oriol2024](@cite) B. Oriol. *Asymptotic non-linear shrinkage and eigenvector overlap for weighted sample covariance*. arXiv preprint arXiv:2410.14420 (2024).")

@@ -137,7 +137,7 @@ The member reads no Panel Field and fits nothing, so it does not read `rd`.
 ```jldoctest
 julia> csfm = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = [0.0, 0.0]);
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2));
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2));
 
 julia> rf = return_forecast(CustomValueReturnForecast(; mu = [0.01, NaN]), rd, csfm);
 

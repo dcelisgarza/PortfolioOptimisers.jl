@@ -65,12 +65,12 @@
               owa_l_moment_crm]
         for w in ws, alg in algs
             re = optimise(MeanRisk(;
-                                   r = OrderedWeightsArray(; w = w,
+                                   r = OrderedWeightsArray(; owa = w,
                                                            alg = ExactOrderedWeightsArray()),
                                    obj = MinimumRisk(), opt = opt))
-            ri = optimise(MeanRisk(; r = OrderedWeightsArray(; w = w, alg = alg),
+            ri = optimise(MeanRisk(; r = OrderedWeightsArray(; owa = w, alg = alg),
                                    obj = MinimumRisk(), opt = opt))
-            f = OrderedWeightsArray(; w = w)
+            f = OrderedWeightsArray(; owa = w)
             @test isapprox(f(X * ri.w), f(X * re.w); rtol = 1e-6)
             # The model's risk is the risk of its own weights, so it is exact, not a bound.
             @test isapprox(JuMP.value(ri.model[:sowa_risk_1]), f(X * ri.w); rtol = 1e-6)
@@ -87,30 +87,30 @@
             w0 ./= sum(w0)
             ow = sort(mixed ? randn(rng, T) : rand(rng, T))
             prf = prior(EmpiricalPrior(), ReturnsResult(; nx = string.('A':'D'), X = Xf))
-            res = optimise(MeanRisk(; r = OrderedWeightsArray(; w = ow, alg = alg),
+            res = optimise(MeanRisk(; r = OrderedWeightsArray(; owa = ow, alg = alg),
                                     obj = MinimumRisk(),
                                     opt = JuMPOptimiser(; pe = prf, slv = slv,
                                                         wb = WeightBounds(; lb = w0,
                                                                           ub = w0))))
             @test isapprox(JuMP.value(res.model[:sowa_risk_1]),
-                           OrderedWeightsArray(; w = ow)(Xf * w0); rtol = 1e-6)
+                           OrderedWeightsArray(; owa = ow)(Xf * w0); rtol = 1e-6)
         end
     end
 
     @testset "A weight vector that decreases is refused" begin
         w = owa_l_moment(10, 4)
         @test !issorted(w)
-        @test_throws DomainError OrderedWeightsArray(; w = w,
+        @test_throws DomainError OrderedWeightsArray(; owa = w,
                                                      alg = SortingNetworkOrderedWeightsArray())
-        # The range checks `w1 - w2` with `w2` as stored, which here is a decreasing vector.
+        # The range checks `owa_lo - owa_hi` with `owa_hi` as stored, which here is a decreasing vector.
         @test !issorted(reverse(owa_tg(10)) - zeros(10))
-        @test_throws DomainError OrderedWeightsArrayRange(; w1 = reverse(owa_tg(10)),
-                                                          w2 = zeros(10),
+        @test_throws DomainError OrderedWeightsArrayRange(; owa_lo = reverse(owa_tg(10)),
+                                                          owa_hi = zeros(10),
                                                           alg = SortingNetworkOrderedWeightsArray())
         # The exact formulation still takes the vector, so only the network refuses it.
-        @test OrderedWeightsArray(; w = w, alg = ExactOrderedWeightsArray()).w === w
+        @test OrderedWeightsArray(; owa = w, alg = ExactOrderedWeightsArray()).owa === w
         # A callable is checked when the model is built.
-        r = OrderedWeightsArray(; w = T -> owa_l_moment(T, 4),
+        r = OrderedWeightsArray(; owa = T -> owa_l_moment(T, 4),
                                 alg = SortingNetworkOrderedWeightsArray())
         err = try
             optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt))
@@ -155,7 +155,7 @@
             f = OrderedWeightsArray()
             @test isapprox(dot(pr.mu, rr.w) / f(X * rr.w), dot(pr.mu, rre.w) / f(X * rre.w);
                            rtol = 1e-5)
-            # The range fuses its tails into one network over `w1 - w2`.
+            # The range fuses its tails into one network over `owa_lo - owa_hi`.
             rg = optimise(MeanRisk(; r = OrderedWeightsArrayRange(; alg = alg),
                                    obj = MinimumRisk(), opt = opt))
             rge = optimise(MeanRisk(;

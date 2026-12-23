@@ -206,7 +206,7 @@ A missing partner raises an [`IsNothingError`](@ref), an empty input an [`IsEmpt
 # Examples
 
 ```jldoctest
-julia> ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; 0.3 0.4])
+julia> ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; 0.3 0.4])
 ReturnsResult
     nx ┼ Vector{String}: ["A", "B"]
      X ┼ 2×2 Matrix{Float64}
@@ -479,7 +479,7 @@ Each field that is `nothing` stays `nothing`. No step copies data.
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; 0.3 0.4])
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; 0.3 0.4])
 ReturnsResult
     nx ┼ Vector{String}: ["A", "B"]
      X ┼ 2×2 Matrix{Float64}
@@ -513,10 +513,10 @@ ReturnsResult
   ivpa ┼ nothing
    pnl ┴ nothing
 
-julia> PortfolioOptimisers.port_opt_view(rd, [\"B\"]).X == [0.2; 0.4;;]
+julia> PortfolioOptimisers.port_opt_view(rd, ["B"]).X == [0.2; 0.4;;]
 true
 
-julia> PortfolioOptimisers.port_opt_view(rd, [\"C\"])
+julia> PortfolioOptimisers.port_opt_view(rd, ["C"])
 ERROR: ArgumentError: the view selects the assets by name, and 1 name(s) are not among the 2 asset names of the input data: C. A view refuses a name that it cannot find, because a dropped name gives a smaller universe with no error.
 [...]
 ```
@@ -581,7 +581,7 @@ Each field that is `nothing` stays `nothing`. No step copies data.
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; 0.3 0.4; 0.5 0.6], nf = [\"F1\"],
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; 0.3 0.4; 0.5 0.6], nf = ["F1"],
                           F = [1.0; 2.0; 3.0;;])
 ReturnsResult
     nx ┼ Vector{String}: ["A", "B"]
@@ -622,10 +622,10 @@ The observations can be selected by timestamp, and the assets and the factors by
 ```jldoctest
 julia> using Dates
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; 0.3 0.4; 0.5 0.6],
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; 0.3 0.4; 0.5 0.6],
                           ts = [Date(2024, 1, 2), Date(2024, 1, 3), Date(2024, 1, 5)]);
 
-julia> sub = PortfolioOptimisers.port_opt_view(rd, Date(2024, 1, 3):Day(1):Date(2024, 1, 6), [\"B\"]);
+julia> sub = PortfolioOptimisers.port_opt_view(rd, Date(2024, 1, 3):Day(1):Date(2024, 1, 6), ["B"]);
 
 julia> sub.ts
 2-element view(::Vector{Date}, [2, 3]) with eltype Date:
@@ -802,7 +802,7 @@ The method that Julia selects is the algorithm.
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.10 0.20; 0.30 0.40], nb = [\"BM\"],
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.10 0.20; 0.30 0.40], nb = ["BM"],
                           B = [0.01; 0.02]);
 
 julia> benchmark_relative_returns(rd, DataSource()) === rd.X  # no change for the raw returns
@@ -1004,7 +1004,7 @@ The positions of the row key of a factor model block count the observations of t
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; 0.3 0.4; 0.5 0.6], nb = [\"BM\"],
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; 0.3 0.4; 0.5 0.6], nb = ["BM"],
                           B = [0.01, NaN, 0.03]);
 
 julia> PortfolioOptimisers.shared_series_view(rd, DataSource(), false) === rd  # no benchmark read

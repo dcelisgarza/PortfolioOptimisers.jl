@@ -292,7 +292,7 @@ end
                             for s in p.series_list if occursin("Tail Gini", s[:label]))
         for alpha in (0.05, 0.1, 0.25)
             @test tail_gini(plot_histogram(ret; alpha = alpha)) ≈
-                  -OrderedWeightsArray(; w = owa_tg(T; alpha = alpha))(ret)
+                  -OrderedWeightsArray(; owa = owa_tg(T; alpha = alpha))(ret)
         end
         @test tail_gini(plot_histogram(ret; alpha = 0.1)) >
               tail_gini(plot_histogram(ret; alpha = 0.05))
@@ -301,10 +301,11 @@ end
         @test_throws DomainError plot_histogram(ret; alpha = 1e-4)
         @test_throws DomainError OrderedWeightsArrayTailGini(; alpha = 1e-4)
         @test tail_gini(plot_histogram(ret; alpha = 1e-4, alpha_i = 1e-6)) ≈
-              -OrderedWeightsArray(; w = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
+              -OrderedWeightsArray(; owa = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
         # Each method passes the two keywords of the line, and the line reads both.
-        tg = -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)
-        @test !(tg ≈ -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25))(ret))
+        tg = -OrderedWeightsArray(;
+                                  owa = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)
+        @test !(tg ≈ -OrderedWeightsArray(; owa = owa_tg(T; alpha = 0.25))(ret))
         kw = (; alpha = 0.25, alpha_i = 0.1, a_sim = 7)
         @test tail_gini(plot_histogram(ret; kw...)) ≈ tg
         @test tail_gini(plot_histogram(w, X; kw...)) ≈ tg
@@ -351,11 +352,13 @@ end
             s2 = sum(v .* (fin .- mu_w) .^ 2) / sum(v)
             nl = line(p, "Normal")
             @test nl[:y] ≈ exp.(-(nl[:x] .- mu_w) .^ 2 ./ (2 * s2)) ./ sqrt(2 * pi * s2)
-            # The labels of the two measures with no observation weights say so.
-            @test at(p, "Mean - unweighted GMD") ≈ mu_w - OrderedWeightsArray()(fin)
-            @test count(s -> occursin("unweighted", s[:label]), p.series_list) == 2
+            # The two ordered weights arrays read the weights, as every other line does (#2875).
+            @test at(p, "Mean - GMD") ≈ mu_w - OrderedWeightsArray(; w = v)(fin)
+            @test !(at(p, "Mean - GMD") ≈ mu_w - OrderedWeightsArray()(fin))
+            @test at(p, "Tail Gini") ≈
+                  -OrderedWeightsArray(; owa = OrderedWeightsArrayTailGini(), w = v)(fin)
+            @test !any(s -> occursin("unweighted", s[:label]), p.series_list)
         end
-        @test !any(s -> occursin("unweighted", s[:label]), plot_histogram(ret).series_list)
         # A plain `Weights`, which `eweights` also gives, has no bias correction, so the figure
         # raises, as every other moment of the library does (ADR 0087).
         @test_throws ArgumentError plot_histogram(ret; rw = eweights(T, 0.05))
@@ -632,6 +635,70 @@ end
         @test is_plot(plot_benchmark(w, X, [B_vec, randn(rng, T)]))
     end
 
+    @testset "#2952: a cumulative return continues after an absent return" begin
+        # Each curve was `NaN` from the first absent return on.
+        ret = X * w
+        gap = copy(ret)
+        gap[[7, 8]] .= NaN
+        gap[40] = Inf
+        obs = isfinite.(gap)
+        ys(p) = [s[:y] for s in p.series_list]
+        function broken(y, compound)
+            return isnan.(y) == .!obs && y[obs] == cumulative_returns(gap[obs], compound)
+        end
+        for compound in (false, true)
+            y = only(ys(plot_portfolio_cumulative_returns(gap; ts = 1:T,
+                                                          compound = compound)))
+            @test broken(y, compound)
+            # The break holds the value before it.
+            @test y[9] ≈ (compound ? y[6] * (1 + gap[9]) : y[6] + gap[9])
+            # A complete series does not move.
+            y0 = cumulative_returns(ret, compound)
+            @test only(ys(plot_portfolio_cumulative_returns(ret; ts = 1:T,
+                                                            compound = compound))) == y0
+            # Each series of a vector reads its own absent returns.
+            y1, y2 = ys(plot_portfolio_cumulative_returns([gap, ret]; ts = 1:T,
+                                                          compound = compound))
+            @test broken(y1, compound) && y2 == y0
+            for (a, b) in ((gap, ret), (ret, gap))
+                y1, y2, y3 = ys(plot_benchmark(a, [b, ret]; ts = 1:T, compound = compound))
+                @test y3 == y0
+                @test if a === gap
+                    (broken(y1, compound) && y2 == y0)
+                else
+                    (y1 == y0 && broken(y2, compound))
+                end
+            end
+            # An asset that lists late starts at its first return, one with a gap continues,
+            # and a delisted one stops.
+            Xg = copy(X)
+            Xg[1:9, 1] .= NaN
+            Xg[20:24, 2] .= NaN
+            Xg[50:end, 3] .= NaN
+            p = plot_asset_cumulative_returns(w, Xg; nx = nx, N = N, compound = compound)
+            Y = Dict(s[:label] => s[:y] for s in p.series_list)
+            Z = calc_net_asset_returns(w, X)
+            for i in 1:N
+                o = isfinite.(Xg[:, i])
+                @test isnan.(Y[nx[i]]) == .!o
+                @test Y[nx[i]][o] ≈ cumulative_returns(Z[o, i], compound)
+            end
+        end
+        # A population draws the lines of each member. The figure had no line.
+        fold = predict(res, rd)
+        pop = PopulationPredictionResult(; pred = [fold, fold])
+        q = plot_asset_cumulative_returns(fold; N = 3)
+        p = plot_asset_cumulative_returns(pop; N = 3, linewidth = 5)
+        @test length(q.series_list) == 4
+        @test ys(p) == [ys(q); ys(q)]
+        @test [s[:label] for s in p.series_list] ==
+              ["$(PortfolioOptimisers.population_path_key(fold, k)), $(s[:label])"
+               for k in 1:2 for s in q.series_list]
+        @test all(s -> s[:linewidth] == 5, p.series_list)
+        # A series with no finite return draws no value.
+        @test all(isnan, only(ys(plot_portfolio_cumulative_returns([NaN, NaN]; ts = 1:2))))
+    end
+
     @testset "plot_coskewness" begin
         sk = randn(rng, N, N^2)
         @test is_plot(plot_coskewness(sk))
@@ -700,6 +767,12 @@ end
         kept = MultiPeriodPredictionResult(; pred = [mpred.pred[1]; mpred.pred[3:end]])
         ys(p) = [s[:y] for s in p.series_list]
         @test isequal(ys(plot_weight_stability(mixed)), ys(plot_weight_stability(kept)))
+        # The curve of a path breaks over a failed fold, and the later folds draw (#2952).
+        y = only(ys(plot_portfolio_cumulative_returns(mixed)))
+        o = isfinite.(mixed.mrd.X)
+        @test any(!, o) && o[end]
+        @test isnan.(y) == .!o
+        @test y[o] == only(ys(plot_portfolio_cumulative_returns(kept)))
         # A population draws one curve for each member, under the key of the member.
         pop = PopulationPredictionResult(; pred = [mpred, bad])
         pc = plot_portfolio_cumulative_returns(pop)

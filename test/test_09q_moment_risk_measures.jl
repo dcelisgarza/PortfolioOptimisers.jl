@@ -203,6 +203,26 @@ end
         @test_throws DomainError LowOrderMoment(; alg = EvenMoment(; ddof = T + 1))(x)
     end
 
+    @testset "Frequency weights give the even moment of the repeated sample (#2953)" begin
+        # A frequency weight counts observations, so `ddof` comes off the sum of the weights.
+        # The divisor scaled `T - ddof` to that sum.
+        x = _Xm598 * fill(0.25, 4)
+        T = length(x)
+        k = (1:T) .% 4
+        rows = reduce(vcat, [fill(t, k[t]) for t in 1:T])
+        wf = fweights(k)
+        @test PO.even_moment_divisor(wf, T, 1) ≈ length(rows) - 1
+        @test PO.even_moment_divisor(nothing, T, 1) === T - 1
+        @test PO.even_moment_divisor(_lw598, T, 1) == (T - 1) / T * sum(_lw598)
+        for alg in (FullMoment(), SemiMoment()), ddof in (0, 1, 30)
+            e = EvenMoment(; ddof = ddof, alg = alg)
+            r = LowOrderMoment(; w = wf, alg = e)
+            @test r(x) ≈ LowOrderMoment(; alg = e)(x[rows])
+            m, v, _ = _model_and_value598(r, _pr598)
+            @test isapprox(m, v; rtol = 1e-5, atol = 1e-9)
+        end
+    end
+
     @testset "The validation of mu and w" begin
         for M in (LowOrderMoment, HighOrderMoment)
             @test_throws PO.IsEmptyError M(; mu = Float64[])

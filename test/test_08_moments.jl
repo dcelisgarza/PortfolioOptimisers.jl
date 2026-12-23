@@ -305,7 +305,7 @@
         m461 = mean(CustomValueExpectedReturns(; val = v461), X461)
         m461 .*= 5
         @test v461 == [0.1, 0.2, 0.3]
-        # The callable branch returns the vector unchanged, and inserts no dimension.
+        # The callable branch takes the returned vector and inserts the reduced dimension.
         cb461 = mean(CustomValueExpectedReturns(;
                                                 val = (X; dims = 1, kwargs...) -> fill(0.7,
                                                                                        size(X,
@@ -313,8 +313,7 @@
                                                                                                      2),
                                                                                                     (dims,))[1]))),
                      X461)
-        @test isa(cb461, Vector)
-        @test cb461 == fill(0.7, size(X461, 2))
+        @test cb461 == fill(0.7, 1, size(X461, 2))
         @test_throws DimensionMismatch mean(CustomValueExpectedReturns(;
                                                                        val = (X; kwargs...) -> [0.1,
                                                                                                 0.2]),
@@ -3362,14 +3361,63 @@ end
     @test_throws ArgumentError mean(CustomValueExpectedReturns(; val = scalar_val), X)
     @test_throws DimensionMismatch mean(CustomValueExpectedReturns(; val = short_val), X)
     # A callable that returns one value per asset is accepted, along both dims.
-    @test mean(CustomValueExpectedReturns(; val = per_asset_val), X) == fill(0.5, 4)
+    @test mean(CustomValueExpectedReturns(; val = per_asset_val), X) == fill(0.5, 1, 4)
     @test mean(CustomValueExpectedReturns(; val = per_asset_val), X; dims = 2) ==
-          fill(0.5, 50)
+          fill(0.5, 50, 1)
     # The scalar and vector branches are unchanged.
     @test mean(CustomValueExpectedReturns(; val = 0.02), X) == fill(0.02, 1, 4)
     @test mean(CustomValueExpectedReturns(; val = [0.1, 0.2, 0.3, 0.4]), X) ==
           [0.1 0.2 0.3 0.4]
     @test_throws DimensionMismatch mean(CustomValueExpectedReturns(; val = [0.1, 0.2]), X)
+    @testset "Each form of the value gives one centre (#2989)" begin
+        # `Statistics` reads a vector as one centre for each row. A callable that gave a plain
+        # vector raised a `DimensionMismatch`, or gave a wrong result when the observations
+        # were as many as the assets.
+        v = [0.1, -0.2, 0.3, 0.05]
+        forms = ((v, (X; kwargs...) -> copy(v)),
+                 (0.02, (X; dims = 1, kwargs...) -> fill(0.02, size(X, 3 - dims))))
+        readers = ((me, X, dims) -> cov(Covariance(; me = me), X; dims = dims),
+                   (me, X, dims) -> cor(Covariance(; me = me), X; dims = dims),
+                   (me, X, dims) -> cov(Covariance(; me = me, alg = SemiMoment()), X;
+                                        dims = dims),
+                   (me, X, dims) -> var(SimpleVariance(; me = me), X; dims = dims),
+                   (me, X, dims) -> std(SimpleVariance(; me = me), X; dims = dims),
+                   (me, X, dims) -> cov(GerberCovariance(; me = me), X; dims = dims),
+                   (me, X, dims) -> first(coskewness(Coskewness(; me = me), X; dims = dims)),
+                   (me, X, dims) -> cokurtosis(Cokurtosis(; me = me), X; dims = dims),
+                   (me, X, dims) -> mean(ExcessExpectedReturns(; me = me, rf = 0.01), X;
+                                         dims = dims),
+                   (me, X, dims) -> mean(WindowedExpectedReturns(; me = me), X; dims = dims))
+        for (stated, callable) in forms, T in (4, 50), dims in (1, 2)
+            Xt = isone(dims) ? X[1:T, :] : permutedims(X[1:T, :])
+            me = CustomValueExpectedReturns(; val = stated)
+            mc = CustomValueExpectedReturns(; val = callable)
+            @test size(mean(mc, Xt; dims = dims)) == (isone(dims) ? (1, 4) : (4, 1))
+            for reader in readers
+                @test isapprox(reader(mc, Xt, dims), reader(me, Xt, dims); rtol = 1e-10)
+            end
+        end
+        # The matrix about the stated centre, by hand, with as many observations as assets.
+        Xs = X[1:4, :]
+        D = Xs .- transpose(v)
+        @test isapprox(cov(Covariance(;
+                                      me = CustomValueExpectedReturns(;
+                                                                      val = (X; kwargs...) -> v)),
+                           Xs), transpose(D) * D / 3; rtol = 1e-10)
+        # A shrunk mean blends along the asset axis. The Bodnar-Okhrin-Parolya form gave an
+        # `N × N` matrix for a vector.
+        for alg in (JamesStein(), BayesStein(), BodnarOkhrinParolya()), dims in (1, 2)
+            Xt = isone(dims) ? X : permutedims(X)
+            mus = map((v, (X; kwargs...) -> copy(v))) do val
+                return mean(ShrunkExpectedReturns(;
+                                                  me = CustomValueExpectedReturns(;
+                                                                                  val = val),
+                                                  alg = alg), Xt; dims = dims)
+            end
+            @test size(mus[2]) == (isone(dims) ? (1, 4) : (4, 1))
+            @test isapprox(mus[2], mus[1]; rtol = 1e-10)
+        end
+    end
     @testset "The shrunk expected returns sweep of #460" begin
         # Every claim of `src/05_Moments/15_ShrunkExpectedReturns.jl` is checked by running
         # it. The three targets are checked against a hand-computed vector, the three

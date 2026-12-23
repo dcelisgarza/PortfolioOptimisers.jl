@@ -18,5 +18,6 @@ calc_deviations_vec(r::LoHiOrderMoment, w::VecNum, X::MatNum, fees::Option{<:Fee
 calc_deviations_vec(r::LoHiOrderMoment, x::VecNum)
 resolve_deferred_quantities(r::LowOrderMoment, pr::AbstractPriorResult)
 resolve_deferred_quantities(r::HighOrderMoment, pr::AbstractPriorResult)
+even_moment_divisor
 moment_risk
 ```

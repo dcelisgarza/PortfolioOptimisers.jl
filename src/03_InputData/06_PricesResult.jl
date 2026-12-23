@@ -130,7 +130,7 @@ An empty series or an empty `ivpa` raises an `IsEmptyError`. A repeated timestam
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 3),
-                     [100.0 101.0; 102.0 103.0; 104.0 105.0], [\"A\", \"B\"]);
+                     [100.0 101.0; 102.0 103.0; 104.0 105.0], ["A", "B"]);
 
 julia> pr = PricesResult(; X = X);
 
@@ -309,7 +309,7 @@ The method that Julia selects is the algorithm. The timestamp methods do the wor
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 3),
-                     [100.0 101.0; 102.0 103.0; 104.0 105.0], [\"A\", \"B\"]);
+                     [100.0 101.0; 102.0 103.0; 104.0 105.0], ["A", "B"]);
 
 julia> pr = PricesResult(; X = X);
 
@@ -321,7 +321,7 @@ julia> first(timestamp(pv.X))
 julia> size(values(pv.X))
 (2, 2)
 
-julia> colnames(PortfolioOptimisers.port_opt_view(pr, 2:3, [\"B\"]).X)
+julia> colnames(PortfolioOptimisers.port_opt_view(pr, 2:3, ["B"]).X)
 1-element Vector{Symbol}:
  :B
 ```

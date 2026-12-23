@@ -3,7 +3,7 @@
 # The performance-trap half of the code-health gate.
 #
 #     julia --project=code_health code_health/perf.jl scan
-#     julia --project=code_health code_health/perf.jl scan src/05_Moments/03_Covariance.jl
+#     julia --project=code_health code_health/perf.jl scan src/05_Moments/03_Covariance_a.jl
 #     julia --project=code_health code_health/perf.jl scan --rule slice_copy
 #     julia --project=code_health code_health/perf.jl check
 #     julia --project=code_health code_health/perf.jl refresh

@@ -603,7 +603,7 @@ A fee that every observation pays in the same amount is such a number, so it can
  1. Return `true` for a member of [`ShiftInvariantRiskMeasures`](@ref).
  2. For a [`LowOrderMoment`](@ref), a [`HighOrderMoment`](@ref), a [`ThirdCentralMoment`](@ref) and a [`MedianAbsoluteDeviation`](@ref), return `true` when the Moment Target `mu` is not a number. The mean or the median of the net returns moves with the number. A per-asset target is net of the mean fee per period, [`moment_target_fees`](@ref), so it moves too. A number is a threshold on the net returns, and it does not move.
  3. For a [`GenericValueatRiskRange`](@ref), return `true` when both tails read the fees, [`reads_fees`](@ref), and both move at the same [`translation_rate`](@ref). A tail with [`DistributionValueatRisk`](@ref) does not move, so the other tail does not cancel. For a [`DistributionallyRobustConditionalValueatRiskRange`](@ref), return `true` when its two tails move at the same rate, which is when `l_a == l_b`.
- 4. For an [`OrderedWeightsArray`](@ref), return `true` when its weights on `T` observations sum to zero, from [`resolve_owa_weights`](@ref) and [`sums_to_zero`](@ref). A number ``c`` moves the risk by ``c`` times the sum of the weights. For an [`OrderedWeightsArrayRange`](@ref), apply the same rule to `w1 - w2`, so the two tails must hold the same sum. A weight builder without `T` has no known sum, so it returns `false`.
+ 4. For an [`OrderedWeightsArray`](@ref), return `true` when its weights on `T` observations sum to zero, from [`resolve_owa_weights`](@ref) and [`sums_to_zero`](@ref). A number ``c`` moves the risk by ``c`` times the sum of the weights. For an [`OrderedWeightsArrayRange`](@ref), apply the same rule to `owa_lo - owa_hi`, so the two tails must hold the same sum. A weight builder without `T` has no known sum, so it returns `false`.
  5. Return `false` for every other measure.
 
 # Arguments
@@ -710,23 +710,23 @@ Where:
 translation_rate(::ValueatRiskRMs)::Int = 1
 translation_rate(r::DistributionallyRobustConditionalValueatRisk) = one(r.l) + r.l
 function cancels_constant_fee(r::OrderedWeightsArray, T::Option{<:Integer} = nothing)
-    return sums_to_zero(resolve_owa_weights(r.w, T))
+    return sums_to_zero(resolve_owa_weights(r.owa, T))
 end
 function cancels_constant_fee(r::OrderedWeightsArrayRange, T::Option{<:Integer} = nothing)
-    return sums_to_zero(resolve_owa_weights(r.w1, T), resolve_owa_weights(r.w2, T))
+    return sums_to_zero(resolve_owa_weights(r.owa_lo, T), resolve_owa_weights(r.owa_hi, T))
 end
 """
-    sums_to_zero(w::Option{<:VecNum}) -> Bool
-    sums_to_zero(w1::Option{<:VecNum}, w2::Option{<:VecNum}) -> Bool
+    sums_to_zero(owa::Option{<:VecNum}) -> Bool
+    sums_to_zero(owa_lo::Option{<:VecNum}, owa_hi::Option{<:VecNum}) -> Bool
 
-Return `true` when the OWA weights `w` sum to zero. The second form tests `w1 - w2`. A `nothing` stands for weights whose sum is not known, from [`resolve_owa_weights`](@ref), and returns `false`.
+Return `true` when the OWA weights `owa` sum to zero. The second form tests `owa_lo - owa_hi`. A `nothing` stands for weights whose sum is not known, from [`resolve_owa_weights`](@ref), and returns `false`.
 
-The vector test is `isapprox(s + sum(w), s)` with `s = sum(abs, w)`, so it takes the default tolerance of the element type. The two vector methods each hold the test, the second on `w = w1 - w2`, and the two copies agree. A floating point vector passes at a sum near the rounding error of `s`, and an exact type, such as a `Rational`, passes only at an exact zero.
+The vector test is `isapprox(s + sum(owa), s)` with `s = sum(abs, owa)`, so it takes the default tolerance of the element type. The two vector methods each hold the test, the second on `owa = owa_lo - owa_hi`, and the two copies agree. A floating point vector passes at a sum near the rounding error of `s`, and an exact type, such as a `Rational`, passes only at an exact zero.
 
 # Arguments
 
-  - `w::Option{<:VecNum}`: The weights, or `nothing`.
-  - `w1`, `w2`: The weights of the two tails of a range, or `nothing`.
+  - `owa::Option{<:VecNum}`: The weights, or `nothing`.
+  - `owa_lo`, `owa_hi`: The weights of the two tails of a range, or `nothing`.
 
 # Returns
 
@@ -737,36 +737,36 @@ The vector test is `isapprox(s + sum(w), s)` with `s = sum(abs, w)`, so it takes
   - [`cancels_constant_fee`](@ref)
   - [`resolve_owa_weights`](@ref)
 """
-function sums_to_zero(w::VecNum)
-    s = sum(abs, w)
-    return isapprox(s + sum(w), s)
+function sums_to_zero(owa::VecNum)
+    s = sum(abs, owa)
+    return isapprox(s + sum(owa), s)
 end
 function sums_to_zero(::Nothing)
     return false
 end
-function sums_to_zero(w1::VecNum, w2::VecNum)
-    w = w1 - w2
-    s = sum(abs, w)
-    return isapprox(s + sum(w), s)
+function sums_to_zero(owa_lo::VecNum, owa_hi::VecNum)
+    owa = owa_lo - owa_hi
+    s = sum(abs, owa)
+    return isapprox(s + sum(owa), s)
 end
 function sums_to_zero(::Option{<:VecNum}, ::Option{<:VecNum})
     return false
 end
 """
-    resolve_owa_weights(w::OWA_Func_VecNum, T::Option{<:Integer}) -> Option{<:VecNum}
+    resolve_owa_weights(owa::OWA_Func_VecNum, T::Option{<:Integer}) -> Option{<:VecNum}
 
-Return the OWA weights of the weight slot `w` on `T` observations, or `nothing` when they are not known.
+Return the OWA weights of the weight slot `owa` on `T` observations, or `nothing` when they are not known.
 
-A weight vector is its own weights. A weight builder gives the weights of the observation count, so it returns `w(T)`, as the risk of [`OrderedWeightsArray`](@ref) does. Without `T`, a builder returns `nothing`.
+A weight vector is its own weights. A weight builder gives the weights of the observation count, so it returns `owa(T)`, as the risk of [`OrderedWeightsArray`](@ref) does. Without `T`, a builder returns `nothing`.
 
 # Arguments
 
-  - `w::OWA_Func_VecNum`: A weight vector or a weight builder.
+  - `owa::OWA_Func_VecNum`: A weight vector or a weight builder.
   - `T`: The number of observations, or `nothing` when it is not known.
 
 # Returns
 
-  - `w::Option{<:VecNum}`: The weights, or `nothing`.
+  - `owa::Option{<:VecNum}`: The weights, or `nothing`.
 
 # Examples
 
@@ -789,42 +789,42 @@ true
   - [`cancels_constant_fee`](@ref)
   - [`OWA_Func_VecNum`](@ref)
 """
-function resolve_owa_weights(w::VecNum, ::Option{<:Integer})
-    return w
+function resolve_owa_weights(owa::VecNum, ::Option{<:Integer})
+    return owa
 end
-function resolve_owa_weights(w::Union{Function, AbstractOrderedWeightsArrayFunction},
+function resolve_owa_weights(owa::Union{Function, AbstractOrderedWeightsArrayFunction},
                              T::Integer)
-    return w(T)
+    return owa(T)
 end
 function resolve_owa_weights(::Union{Function, AbstractOrderedWeightsArrayFunction},
                              ::Nothing)
     return nothing
 end
 """
-    owa_weights(w::OWA_Func_VecNum, T::Integer, sym::Symbol = :w) -> VecNum
+    owa_weights(owa::OWA_Func_VecNum, T::Integer, sym::Symbol = :owa) -> VecNum
 
-Return the OWA weights of the weight slot `w` on `T` observations, and refuse weights whose length is not `T`.
+Return the OWA weights of the weight slot `owa` on `T` observations, and refuse weights whose length is not `T`.
 
 An OWA risk pairs the `k`-th weight with the `k`-th smallest return, so it reads one weight for each observation. A weight builder gives the weights of every sample length. A weight vector is fixed at construction, so it holds the weights of one sample length only. The value of [`OrderedWeightsArray`](@ref) and of [`OrderedWeightsArrayRange`](@ref), and every JuMP model of the two, read their weights through this function. So the optimisation and the risk of its answer refuse the same vector.
 
 # Algorithm
 
- 1. Resolve `w` on `T` observations with [`resolve_owa_weights`](@ref).
+ 1. Resolve `owa` on `T` observations with [`resolve_owa_weights`](@ref).
  2. Refuse the weights when their length is not `T`, and return them otherwise.
 
 # Arguments
 
-  - `w::OWA_Func_VecNum`: A weight vector or a weight builder.
+  - `owa::OWA_Func_VecNum`: A weight vector or a weight builder.
   - `T::Integer`: The number of observations of the returns that the measure reads.
   - `sym::Symbol`: The name of the weight slot in the message of the error.
 
 # Validation
 
-  - `length(w) == T`. Raises a `DimensionMismatch`.
+  - `length(owa) == T`. Raises a `DimensionMismatch`.
 
 # Returns
 
-  - `w::VecNum`: The weights of the `T` observations.
+  - `owa::VecNum`: The weights of the `T` observations.
 
 # Examples
 
@@ -833,8 +833,8 @@ julia> PortfolioOptimisers.owa_weights(owa_gmd, 3) == owa_gmd(3)
 true
 
 julia> PortfolioOptimisers.owa_weights(owa_gmd(4), 3)
-ERROR: DimensionMismatch: length(w) == 3 must hold: an OWA risk measure holds one weight for each observation, and the returns have 3 observations. Got
-length(w) => 4
+ERROR: DimensionMismatch: length(owa) == 3 must hold: an OWA risk measure holds one weight for each observation, and the returns have 3 observations. Got
+length(owa) => 4
 A weight vector is fixed at construction, so give the weights of exactly these observations, or give a weight builder such as `owa_gmd`, which builds the weights of every sample length.
 [...]
 ```
@@ -846,8 +846,8 @@ A weight vector is fixed at construction, so give the weights of exactly these o
   - [`OrderedWeightsArrayRange`](@ref)
   - [`set_risk_constraints!`](@ref)
 """
-function owa_weights(w::OWA_Func_VecNum, T::Integer, sym::Symbol = :w)
-    ow = resolve_owa_weights(w, T)
+function owa_weights(owa::OWA_Func_VecNum, T::Integer, sym::Symbol = :owa)
+    ow = resolve_owa_weights(owa, T)
     @argcheck(length(ow) == T,
               DimensionMismatch("length($sym) == $T must hold: an OWA risk measure holds one weight for each observation, and the returns have $T observations. Got\nlength($sym) => $(length(ow))\nA weight vector is fixed at construction, so give the weights of exactly these observations, or give a weight builder such as `owa_gmd`, which builds the weights of every sample length."))
     return ow

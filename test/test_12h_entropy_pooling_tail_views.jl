@@ -646,7 +646,7 @@ end
 
     @test_throws DomainError ConditionalValueatRiskView(; views = v, alpha = 1.5)
     @test_throws DomainError ConditionalValueatRiskView(; views = v, alpha = 0.0)
-    @test_throws DomainError EntropicValueatRiskView(; views = v, alpha = 1.0)
+    @test_throws DomainError EntropicValueatRiskView(; views = v, alpha = nextfloat(1.0))
     @test_throws PortfolioOptimisers.IsEmptyError ConditionalValueatRiskView(; views = v,
                                                                              alg = LinearConditionalValueatRiskView[])
     @test_throws PortfolioOptimisers.IsEmptyError EntropicValueatRiskView(; views = v,

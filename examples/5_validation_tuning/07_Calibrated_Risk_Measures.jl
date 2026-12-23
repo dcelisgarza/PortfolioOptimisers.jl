@@ -205,9 +205,10 @@ The library has eleven rules over the five families. Five of them compute a sign
 a deformation parameter, and this section runs three of those five. Each answers a different
 question about the sample.
 
-  - A [`CountOf`](@ref) answers *how many observations must the tail hold*. It uses Kish's
-    effective sample size when observation weights are stated, because a weighted tail has
-    fewer independent observations than its row count suggests.
+  - A [`CountOf`](@ref) answers *how many observations must the tail hold*. It uses the
+    sum of frequency weights, which count observations. For every other type of observation
+    weights it uses Kish's effective sample size, because a weighted tail has fewer independent
+    observations than its row count suggests.
   - [`RateSignificance`](@ref) answers *how fast may the tail move outwards*. `alpha = c / sqrt(T)`
     leaves `c * sqrt(T)` observations in the tail, which grows with the sample but more slowly
     than the sample does. That is the rate at which a sample mean's own error falls. It uses the
@@ -410,13 +411,13 @@ Every Range measure that has a `beta` defaults it to `alpha`. The rule states th
 slot states the end, so one rule serves both ends, and `beta` is the same object as `alpha`.
 
 An [`OrderedWeightsArrayRange`](@ref) has no `beta`. It mirrors its loss tail when you give no
-`w2`, so the gain tail is the reversal of the same builder and holds the same rule.
+`owa_hi`, so the gain tail is the reversal of the same builder and holds the same rule.
 =#
 
 owa_range = OrderedWeightsArrayRange(;
-                                     w1 = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                    alpha = count_rule.alpha))
-println("w2 is a $(typeof(owa_range.w2).name.name), same rule = $(owa_range.w2.inner.alpha === count_rule.alpha)")
+                                     owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                        alpha = count_rule.alpha))
+println("owa_hi is a $(typeof(owa_range.owa_hi).name.name), same rule = $(owa_range.owa_hi.inner.alpha === count_rule.alpha)")
 
 #=
 ## 8. The slot bounds refuse a rule of the wrong family
