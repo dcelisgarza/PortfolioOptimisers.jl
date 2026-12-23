@@ -1857,6 +1857,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { raw = 0, reviewed = 0 }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { raw = 0, reviewed = 0 }
