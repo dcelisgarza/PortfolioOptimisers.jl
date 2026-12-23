@@ -493,7 +493,9 @@ Applies the Choice Rule of each regression that a prior fits, after an online st
 
 A [`StepwiseRegression`](@ref) or a [`DimensionReductionRegression`](@ref) under a [`PinnedChoice`](@ref) keeps the choice of its first fit. The step holds no state for it: it writes the choice into the configuration of the regression, with [`pin_regression_choice`](@ref), over the rows of the buffer. A prior that embeds another prior fits the embedded prior on the same returns and factor returns, so the method passes the same rows to it. A prior with no regression in its tree returns unchanged.
 
-An [`OpinionPoolingPrior`](@ref) does not give each prior the same rows. Its batch fit gives `pe1` the returns of the buffer, gives each prior of `pes` the returns of `pe1`, and refits `pe2` on those returns under the pooled weights. The method gives each prior the rows and the weights that the batch fit gives it, so the choice that it pins is the choice of the batch fit over the same rows. It runs `pe1` and the pool only when a prior of `pes` or `pe2` has a choice to pin, which [`pending_choice`](@ref) answers.
+An [`OpinionPoolingPrior`](@ref) does not give each prior the same rows. Its batch fit gives `pe1` the returns of the buffer, gives each prior of `pes` the returns of `pe1`, and refits `pe2` on those returns under the pooled weights. The method gives each prior the rows and the weights that the batch fit gives it, so the choice that it pins is the choice of the batch fit over the same rows.
+
+The method runs `pe1` and the opinions only when a prior of `pes` or `pe2` holds a choice that the fit can pin. [`pending_choice`](@ref) answers that from the rows of the buffer. An asset that is constant so far, or that has a gap in the buffer, can keep a choice open for many steps. Such a step runs no fit.
 
 Every method passes `pnl` and `kwargs` to each prior in the tree, as the batch fit passes its panel and its keywords. So a prior that reads a Panel Field, a mask or the Exogenous Series runs the fit of the batch fit. [`pin_buffer_choice`](@ref) gives the panel and the keywords of the buffer.
 
@@ -509,9 +511,10 @@ The method that Julia selects is the algorithm.
  4. An [`OpinionPoolingPrior`](@ref):
      1. Return `pe` when `F` holds fewer than two rows, or when [`pending_choice`](@ref) of `pe` is `false`.
      2. Apply this function to `pe.pe1` over `X` under `w`.
-     3. When a prior of `pe.pes` or `pe.pe2` has a choice to pin, read the returns `X1` of `pe.pe1` over `X`, `pnl` and `kwargs`, or take `X` when `pe.pe1` is `nothing`. Apply this function to each prior of `pe.pes` over `X1` under `w`.
-     4. When `pe.pe2` has a choice to pin, pool the opinions over `X1`, `pnl` and `kwargs` with [`opinion_pooling_weights`](@ref), giving the pooled weights, and apply this function to `pe.pe2` over `X1` under them.
-     5. Rebuild `pe` with the answers.
+     3. Ask [`pending_choice`](@ref) of each prior of `pe.pes` and of `pe.pe2` over `X` and `pe.pe1`. When each answer is `false`, return `pe`.
+     4. Read the returns `X1` of `pe.pe1` over `X`, `pnl` and `kwargs`, or take `X` when `pe.pe1` is `nothing`. Apply this function to each prior of `pe.pes` over `X1` under `w`.
+     5. When [`pending_choice`](@ref) of `pe.pe2` over `X1` is `true`, pool the opinions over `X1`, `pnl` and `kwargs` with [`opinion_pooling_weights`](@ref), giving the pooled weights, and apply this function to `pe.pe2` over `X1` under them.
+     6. Rebuild `pe` with the answers.
 
 When `w` is not `nothing`, the method reads `factory(pe.pe1, w)` and `factory(pe, w)`, as a batch fit of `factory(pe, w)` does.
 
@@ -581,14 +584,18 @@ function pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::MatNum,
         return pe
     end
     pe = rebuild_struct(pe, (; pe1 = pin_prior_choice(pe.pe1, X, F, w, pnl; kwargs...)))
-    if !any(pending_choice, pe.pes) && !pending_choice(pe.pe2)
+    # The fit of `pe1` is most of the cost of a step. A series that is constant or has a gap in
+    # `X`, and that `pe1` gives back so, pins nothing from it (#3002).
+    pe1s = (pe.pe1,)
+    if !any(p -> pending_choice(p, X, pe1s), pe.pes) && !pending_choice(pe.pe2, X, pe1s)
         return pe
     end
     pool = isnothing(w) ? pe : factory(pe, w)
     X1 = isnothing(pool.pe1) ? X : prior(pool.pe1, X, F, pnl; kwargs...).X
     pes = [pin_prior_choice(p, X1, F, w, pnl; kwargs...) for p in pe.pes]
     pe = rebuild_struct(pe, (; pes = pes))
-    if !pending_choice(pe.pe2)
+    # `X1` is the matrix that `pe2` reads, so no prior stands between them.
+    if !pending_choice(pe.pe2, X1, ())
         return pe
     end
     pool = isnothing(w) ? pe : factory(pe, w)
@@ -596,60 +603,147 @@ function pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::MatNum,
     return rebuild_struct(pe, (; pe2 = pin_prior_choice(pe.pe2, X1, F, wp, pnl; kwargs...)))
 end
 """
-    pending_choice(est::Union{Nothing, AbstractEstimator})
-    pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice})
+    pending_choice(est::Union{Nothing, AbstractEstimator},
+                   X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
+    pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
+                   X::Nothing = nothing, pe1s::Tuple = ())
+    pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
+                   X::MatNum, pe1s::Tuple)
     pending_choice(re::DimensionReductionRegression{<:Any, <:Any, <:Any, <:PinnedChoice,
-                                                    Nothing})
+                                                    Nothing},
+                   X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
     pending_choice(pe::Union{FactorPrior, FactorBlackLittermanPrior,
-                             AugmentedBlackLittermanPrior})
+                             AugmentedBlackLittermanPrior},
+                   X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
     pending_choice(pe::Union{HighOrderPriorEstimator, HighOrderFactorPriorEstimator,
                              BlackLittermanPrior, BayesianBlackLittermanPrior,
-                             EntropyPoolingPrior, MeucciEntropyPoolingPrior})
-    pending_choice(pe::OpinionPoolingPrior)
+                             EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                   X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
+    pending_choice(pe::OpinionPoolingPrior, X::Nothing = nothing, pe1s::Tuple = ())
+    pending_choice(pe::OpinionPoolingPrior, X::MatNum, pe1s::Tuple)
 
 Answers whether a regression, or a regression in the tree of a prior, holds a choice under a [`PinnedChoice`](@ref) that no fit has pinned yet.
 
-[`pin_prior_choice`](@ref) reads it before it runs the opinions of an [`OpinionPoolingPrior`](@ref) over the rows of the buffer. That run is a batch fit of the opinions, so the step makes it only while a choice is still to pin.
+With `X`, it answers whether a fit can pin such a choice. [`pin_prior_choice`](@ref) asks this before it runs `pe1` and the opinions of an [`OpinionPoolingPrior`](@ref) over the rows of the buffer. That run is a batch fit, so the step makes it only when a choice can come out of it. The answer `false` is exact: the pin over the returns of the last prior of `pe1s` then writes no choice. The answer `true` can be wrong, and the step then makes a fit that pins nothing.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
  1. Any other estimator, or `nothing`: `false`.
- 2. A [`StepwiseRegression`](@ref) under a [`PinnedChoice`](@ref): `true` when `re.included` is `nothing`, or when one of its entries is `nothing`.
- 3. A [`DimensionReductionRegression`](@ref) under a [`PinnedChoice`](@ref) whose `proj` is `nothing`: `true`.
- 4. A prior that fits `pe.re` on the returns: the answer for `pe.re`.
- 5. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`.
- 6. An [`OpinionPoolingPrior`](@ref): `true` when the answer for `pe.pe1`, for a prior of `pe.pes`, or for `pe.pe2` is `true`.
+ 2. A [`StepwiseRegression`](@ref) under a [`PinnedChoice`](@ref) with no `X`: `true` when `re.included` is `nothing`, or when one of its entries is `nothing`.
+ 3. The same regression with `X`: `true` when `re.included` is `nothing`, and when the pin refuses its length against the columns of `X`. Otherwise `true` when one entry `j` is `nothing` and column `j` of `X` does not wait. A column waits when each prior of `pe1s` keeps it, by [`keeps_series`](@ref), and one of these holds:
+      + The column has a value that is not finite.
+      + The column is constant, [`is_constant_preserving`](@ref) of `re` is `true`, and [`constant_factor_set`](@ref) of `re.choice.constant` is `nothing`.
+ 4. A [`DimensionReductionRegression`](@ref) under a [`PinnedChoice`](@ref) whose `proj` is `nothing`: `true`.
+ 5. A prior that fits `pe.re` on the returns: the answer for `pe.re`.
+ 6. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`.
+ 7. An [`OpinionPoolingPrior`](@ref): `true` when the answer for `pe.pe1`, for a prior of `pe.pes`, or for `pe.pe2` is `true`. With `X`, `pe.pes` and `pe.pe2` take a `pe1s` with `pe.pe1` at its end, because they read its returns.
 
 # Arguments
 
   - `est`, `re`, `pe`: The estimator to read.
+  - `X`: Returns, `observations × assets`, or `nothing` to read the configuration alone.
+  - `pe1s`: The first prior of each pool around `est`, from the outer pool to the inner one. A pool with no first prior gives `nothing`. It is empty when `est` reads `X` itself.
 
 # Returns
 
-  - `flag::Bool`: `true` when a choice is still to pin.
+  - `flag::Bool`: `true` when a choice is still to pin. With `X`, `true` when a fit over `X` can pin one.
 
 # Related
 
   - [`pin_prior_choice`](@ref)
+  - [`keeps_series`](@ref)
   - [`pin_regression_choice`](@ref)
   - [`PinnedChoice`](@ref)
 """
-function pending_choice(::Union{Nothing, AbstractEstimator})
+function pending_choice(::Union{Nothing, AbstractEstimator}, ::Option{<:MatNum} = nothing,
+                        ::Tuple = ())
     return false
 end
 function pending_choice(pe::Union{FactorPrior, FactorBlackLittermanPrior,
-                                  AugmentedBlackLittermanPrior})
-    return pending_choice(pe.re)
+                                  AugmentedBlackLittermanPrior},
+                        X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
+    return pending_choice(pe.re, X, pe1s)
 end
 function pending_choice(pe::Union{HighOrderPriorEstimator, HighOrderFactorPriorEstimator,
                                   BlackLittermanPrior, BayesianBlackLittermanPrior,
-                                  EntropyPoolingPrior, MeucciEntropyPoolingPrior})
-    return pending_choice(pe.pe)
+                                  EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                        X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
+    return pending_choice(pe.pe, X, pe1s)
 end
-function pending_choice(pe::OpinionPoolingPrior)
+function pending_choice(pe::OpinionPoolingPrior, ::Nothing = nothing, ::Tuple = ())
     return pending_choice(pe.pe1) || any(pending_choice, pe.pes) || pending_choice(pe.pe2)
+end
+function pending_choice(pe::OpinionPoolingPrior, X::MatNum, pe1s::Tuple)
+    inner = (pe1s..., pe.pe1)
+    return pending_choice(pe.pe1, X, pe1s) ||
+           any(p -> pending_choice(p, X, inner), pe.pes) ||
+           pending_choice(pe.pe2, X, inner)
+end
+"""
+    keeps_series(pe::Union{Nothing, AbstractEstimator}, x::VecNum)
+    keeps_series(pe::EmpiricalPrior, x::VecNum)
+    keeps_series(pe::LowDimensionEnsemblePrior, x::VecNum)
+    keeps_series(pe::Union{FactorPrior, FactorBlackLittermanPrior}, x::VecNum)
+    keeps_series(pe::AugmentedBlackLittermanPrior, x::VecNum)
+    keeps_series(pe::Union{BlackLittermanPrior, BayesianBlackLittermanPrior,
+                           EntropyPoolingPrior, MeucciEntropyPoolingPrior}, x::VecNum)
+    keeps_series(pe::OpinionPoolingPrior, x::VecNum)
+
+Return whether the returns that a prior gives for a series pin no more than the series itself does.
+
+The series `x` is constant, or it has a gap. The answer is `true` when the prior is sure to give back a gap for a gap, and a constant or a gap for a constant. The online step of an [`OpinionPoolingPrior`](@ref) then pins no factor set for the series, and [`pending_choice`](@ref) knows it without a fit.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing` stands for no prior, and a [`LowDimensionEnsemblePrior`](@ref) gives the returns back as they are: `true`.
+ 2. An [`EmpiricalPrior`](@ref): `true` when `x` is finite. It can fill a gap, and its Scenario Cap can cut the rows of a gap.
+ 3. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): `true` when `x` has a gap, because the prior fits no asset with a gap. Otherwise the answer of [`is_constant_preserving`](@ref) for `pe.re`, whose fit then gives a constant with loadings of exactly zero.
+ 4. An [`AugmentedBlackLittermanPrior`](@ref): `true` when `x` is finite, `pe.a_pe` keeps it, and [`is_constant_preserving`](@ref) of `pe.re` is `true`. The regression reads each asset that `pe.a_pe` prices, and `pe.a_pe` can price an asset with a gap.
+ 5. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`, whose returns it gives back.
+ 6. An [`OpinionPoolingPrior`](@ref): `true` when `pe.pe1` and `pe.pe2` both keep the series.
+ 7. Any other prior: `false`. The step then fits it.
+
+# Arguments
+
+  - `pe`: The prior, or `nothing`.
+  - `x`: The returns of one asset, `observations × 1`. They are constant, or one of them is not finite.
+
+# Returns
+
+  - `flag::Bool`: `true` when the prior is sure to keep the series.
+
+# Related
+
+  - [`pending_choice`](@ref)
+  - [`pin_prior_choice`](@ref)
+  - [`is_constant_preserving`](@ref)
+"""
+function keeps_series(::AbstractEstimator, ::VecNum)::Bool
+    return false
+end
+function keeps_series(::Nothing, ::VecNum)::Bool
+    return true
+end
+function keeps_series(::EmpiricalPrior, x::VecNum)::Bool
+    return all(isfinite, x)
+end
+function keeps_series(pe::Union{FactorPrior, FactorBlackLittermanPrior}, x::VecNum)::Bool
+    return is_constant_preserving(pe.re) || !all(isfinite, x)
+end
+function keeps_series(pe::AugmentedBlackLittermanPrior, x::VecNum)::Bool
+    return is_constant_preserving(pe.re) && all(isfinite, x) && keeps_series(pe.a_pe, x)
+end
+function keeps_series(pe::Union{BlackLittermanPrior, BayesianBlackLittermanPrior,
+                                EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                      x::VecNum)::Bool
+    return keeps_series(pe.pe, x)
+end
+function keeps_series(pe::OpinionPoolingPrior, x::VecNum)::Bool
+    return keeps_series(pe.pe1, x) && keeps_series(pe.pe2, x)
 end
 """
     adopt_pinned_choice(est, pinned)

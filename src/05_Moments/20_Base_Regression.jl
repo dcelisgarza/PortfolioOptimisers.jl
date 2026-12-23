@@ -1352,8 +1352,11 @@ end
     is_constant_preserving(tgt::LinearModel) -> Bool
     is_constant_preserving(tgt::GeneralisedLinearModel) -> Bool
     is_constant_preserving(tgt::AbstractRegressionTarget) -> Bool
+    is_constant_preserving(re::AbstractTimeSeriesRegressionEstimator) -> Bool
+    is_constant_preserving(re::Union{StepwiseRegression, TargetRegression}) -> Bool
+    is_constant_preserving(re::DimensionReductionRegression) -> Bool
 
-Return whether the fit of a regression target gives a constant response back.
+Return whether the fit of a regression target, or of a time-series regression, gives a constant response back.
 
 Such a fit has the constant as its intercept and zero as every other coefficient. The first column of the design is a column of ones.
 
@@ -1361,9 +1364,12 @@ These coefficients leave no residual, so they minimise each loss that has its le
 
 [`asset_fit_coefficients`](@ref) and [`stepwise_factor_set`](@ref) read the method through [`constant_response_row`](@ref). A target of the caller states its answer with its own method, as the `# Interfaces` section of [`AbstractRegressionTarget`](@ref) states.
 
+A time-series regression gives the answer of its target, whose first column the method names with [`InterceptColumn`](@ref), as the fit does. The loadings of a constant asset are then exactly zero. A regression of the caller returns `false`, and [`keeps_series`](@ref) then lets the online step of an [`OpinionPoolingPrior`](@ref) fit its prior.
+
 # Arguments
 
   - `tgt`: The regression target, with its first column named by `factory(tgt, InterceptColumn(1))`.
+  - `re`: The time-series regression.
 
 # Returns
 
@@ -1394,6 +1400,7 @@ false
   - [`ElasticNet`](@ref)
   - [`InterceptColumn`](@ref)
   - [`constant_response_row`](@ref)
+  - [`keeps_series`](@ref)
 """
 function is_constant_preserving(::LinearModel)::Bool
     return true
@@ -1407,7 +1414,8 @@ function is_constant_preserving(tgt::GeneralisedLinearModel)::Bool
     link = length(args) > 1 ? args[2] : GLM.canonicallink(args[1])
     return isa(link, GLM.IdentityLink)
 end
-function is_constant_preserving(::AbstractRegressionTarget)::Bool
+function is_constant_preserving(::Union{AbstractRegressionTarget,
+                                        AbstractTimeSeriesRegressionEstimator})::Bool
     return false
 end
 """

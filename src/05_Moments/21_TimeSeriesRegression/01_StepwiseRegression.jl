@@ -1164,8 +1164,25 @@ function pin_regression_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:Pin
 end
 # A method of `pending_choice`, which `src/10_Prior/12_PriorPartialFit_b.jl` documents. It lives
 # beside the pin it answers for.
-function pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice})
+function pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
+                        ::Nothing = nothing, ::Tuple = ())
     return isnothing(re.included) || any(isnothing, re.included)
+end
+function pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
+                        X::MatNum, pe1s::Tuple)
+    included = re.included
+    if isnothing(included) || length(included) != size(X, 2)
+        return true
+    end
+    waits = is_constant_preserving(re) && isnothing(constant_factor_set(re.choice.constant))
+    return any(axes(X, 2)) do j
+        if !isnothing(included[j])
+            return false
+        end
+        x = view(X, :, j)
+        idle = !all(isfinite, x) || (waits && allequal(x))
+        return !idle || !all(pe1 -> keeps_series(pe1, x), pe1s)
+    end
 end
 # A method of `adopt_pinned_choice`, which `src/10_Prior/12_PriorPartialFit_b.jl` documents. It
 # lives beside the pin whose choice it writes.
