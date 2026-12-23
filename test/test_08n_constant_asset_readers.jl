@@ -693,3 +693,23 @@ end
         end
     end
 end
+
+@testset "The Bayesian and the Factor priors print their rule (#2973)" begin
+    sets = UniverseSets(; dict = Dict("nx" => ["f1", "f2"]))
+    views = LinearConstraintEstimator(; val = "f1 == 0.001")
+    # The lines of the outer struct hold no bar of a nested one. A field of `nothing` has
+    # no line.
+    printed(pe) = [m[1]
+                   for m in eachmatch(r"(?m)^ *(\w+) [┼┴]",
+                                      sprint(show, MIME"text/plain"(), pe))]
+    for (T, names) in (BayesianBlackLittermanPrior =>
+                           ["pe", "f_mp", "mp", "views", "sets", "views_conf", "constant", "rf", "tau"],
+                       FactorBlackLittermanPrior =>
+                           ["pe", "f_mp", "mp", "re", "ve", "rsd", "views", "sets", "views_conf",
+                            "constant", "rf", "tau", "mtx_sqrt"])
+        pe = T(; sets = sets, views = views, views_conf = 0.5, tau = 0.05)
+        @test printed(pe) == names
+        @test occursin("constant ┼ EqualVarianceConstants()",
+                       sprint(show, MIME"text/plain"(), pe))
+    end
+end

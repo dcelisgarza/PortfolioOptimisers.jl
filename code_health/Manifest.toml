@@ -2,7 +2,7 @@
 
 julia_version = "1.13.5"
 manifest_format = "2.1"
-project_hash = "bd75c57347e9dff59f83bd4aa51d7ce63fe25b4f"
+project_hash = "740cd4e200976e8b3064d9bf514c2b9603918fed"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -394,6 +394,13 @@ git-tree-sha1 = "439e35b0b36e2e5881738abc8857bd92ad6ff9a8"
 registries = "General"
 uuid = "d38c429a-6771-53c6-b99e-75d170b6e991"
 version = "0.6.3"
+
+[[deps.CovarianceEstimation]]
+deps = ["LinearAlgebra", "Statistics", "StatsBase", "TSVD", "WoodburyMatrices"]
+git-tree-sha1 = "834e99e29fe618f9076bf0867a068508fbc0b1f8"
+registries = "General"
+uuid = "587fd27a-f159-11e8-2dae-1979310e6154"
+version = "0.2.13"
 
 [[deps.Crayons]]
 git-tree-sha1 = "54b76cbb40d9a0f5368c880725b2f141da77c94f"
@@ -1479,10 +1486,11 @@ version = "1.4.3"
 deps = ["Accessors", "ArgCheck", "AverageShiftedHistograms", "Base64", "Clustering", "Combinatorics", "ConcreteStructs", "DataFrames", "DataStructures", "Dates", "Distances", "Distributions", "DocStringExtensions", "FLoops", "GLM", "Graphs", "InteractiveUtils", "JuMP", "LinearAlgebra", "LogExpFunctions", "MultivariateStats", "NearestCorrelationMatrix", "Optim", "Preferences", "Random", "Roots", "SimpleWeightedGraphs", "SparseArrays", "SpecialFunctions", "Statistics", "StatsAPI", "StatsBase", "StringDistances", "TimeSeries"]
 path = ".."
 uuid = "e0036ec9-05e5-505d-a6a9-07af41c94861"
-version = "0.67.0"
-weakdeps = ["GraphRecipes", "StatsPlots"]
+version = "0.68.3"
+weakdeps = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 
     [deps.PortfolioOptimisers.extensions]
+    PortfolioOptimisersCovarianceEstimationExt = "CovarianceEstimation"
     PortfolioOptimisersGraphRecipesExt = ["GraphRecipes", "StatsPlots"]
     PortfolioOptimisersPlotsExt = "StatsPlots"
 
@@ -1939,6 +1947,13 @@ version = "7.10.1+0"
 deps = ["Dates"]
 uuid = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 version = "1.0.3"
+
+[[deps.TSVD]]
+deps = ["Adapt", "LinearAlgebra"]
+git-tree-sha1 = "c39caef6bae501e5607a6caf68dd9ac6e8addbcb"
+registries = "General"
+uuid = "9449cd9e-2762-5aa3-a617-5413e99d722e"
+version = "0.4.4"
 
 [[deps.TableOperations]]
 deps = ["SentinelArrays", "Tables"]

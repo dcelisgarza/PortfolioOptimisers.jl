@@ -153,10 +153,11 @@ end
     observation_weight_count(w::Nothing, T::Integer) -> Integer
     observation_weight_count(w::StatsBase.FrequencyWeights, T::Integer) -> Number
     observation_weight_count(w::AbstractVector, T::Integer) -> Number
+    observation_weight_count(w::Number, T::Integer) -> Number
 
 Return the number of observations that a sample of `T` rows under the weights `w` is worth.
 
-The function dispatches on the weight type, as [`simple_variance_count`](@ref) and [`glm_weights`](@ref) do. Frequency weights count replicated observations, so their count is their sum. Every other weight vector states the relative weight of each observation and no count, so its count is the Kish count. With no weights the count is `T`.
+The function dispatches on the weight type, as [`simple_variance_count`](@ref) and [`glm_weights`](@ref) do. Frequency weights count replicated observations, so their count is their sum. Every other weight vector states the relative weight of each observation and no count, so its count is the Kish count. With no weights the count is `T`. A number is a count, and the function returns it.
 
 # Mathematical definition
 
@@ -173,7 +174,7 @@ Where:
 
 # Arguments
 
-  - `w`: The resolved observation weights, or `nothing`. [`get_observation_weights`](@ref) resolves them.
+  - `w`: The resolved observation weights, a count, or `nothing`. [`get_observation_weights`](@ref) resolves the weights.
   - `T`: The number of rows of the sample.
 
 # Returns
@@ -198,6 +199,9 @@ function observation_weight_count(w::StatsBase.FrequencyWeights, ::Integer)
 end
 function observation_weight_count(w::AbstractVector, ::Integer)
     return weight_observation_count(KishObservationCount(), w)
+end
+function observation_weight_count(w::Number, ::Integer)
+    return w
 end
 """
     replicated_observation_count(w::Option{<:AbstractVector}, T::Integer) -> Integer
