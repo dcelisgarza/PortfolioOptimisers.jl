@@ -40,7 +40,8 @@ samples.
    default, refits `ce` on the rows that each pair shares. `JointRows()` refits it one time on the
    rows that all the assets of the block share, so the matrix of the block is positive semidefinite
    by construction, and it can have few rows. `nothing` keeps the entries of `ce`. A pair that
-   shares each row of each of its assets needs no refit, because its entry reads the same rows.
+   shares each row of each of its assets, and `min_obs` of them, needs no refit, because its entry
+   reads the same rows.
    `ExpWeightedCovariance` repairs its whole matrix last, so that entry can differ a little from the
    number of a refit. A pair needs `min_obs = 10` shared rows for a refit, a field of the rule.
    The `min_obs` of `ce` does not raise that count. The window of a windowed `ce` is resolved one time over the sample, and each
@@ -55,10 +56,12 @@ samples.
    shares fewer rows than `min_obs`, or its fit gives no finite correlation. Such a pair is in a block
    only through the links of other assets, which `CompleteLinkage()` does not allow. With few shared rows, its
    entry is a few products over the variances of two whole histories, and a stated number is no
-   evidence. A smaller `min_obs` admits such a link. The rule moves no pair of a Known Group, and no
-   pair whose two assets have the same valid rows, because the entry of that pair reads the rows of a
-   refit. `bcor = nothing` has no `min_obs`, so it refuses no pair. The refit already counts the
-   shared rows, so it takes this decision, with no second pass.
+   evidence. A smaller `min_obs` admits such a link. The rule holds for two assets with the same
+   valid rows too, because chance does not depend on the pattern of the rows. It moves no pair of a
+   Known Group. `bcor = nothing` has no `min_obs`, so it refuses no pair. The refit already counts the
+   shared rows, so it takes this decision, with no second pass. The cost for a Known Group is that one
+   member with few shared rows keeps the whole group apart from an asset that correlates with the
+   other members, because every pair of two units must be a link.
 6. **The history of a Known Group pair starts at its label.** The rows before the last stretch in
    which the two assets share a label are left out. A new code that the two take together ends no
    history, so a rename of a group and a new listing beside it reset nothing.

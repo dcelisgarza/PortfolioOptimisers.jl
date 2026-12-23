@@ -824,6 +824,13 @@ end
             # The other pairs do not move.
             @test all(((i, j),) -> R[i, j] ≈ keep[i, j], ((1, 2), (1, 4), (2, 3), (2, 4)))
         end
+        # The default repair reads the number of each pair, also where the numbers disagree.
+        far = StatedCorrelation(; rho = 0.9, inferred = StatedCorrelation(; rho = -0.9))
+        for u in (KeepInnerEntry(), far)
+            S = cov(BlockDiagonalCovariance(; links = links, bcor = rule(; unfitted = u)),
+                    Z; groups = g)
+            @test all(isfinite, S) && issymmetric(S) && isposdef(S) && diag(S) == diag(S0)
+        end
         # Under complete linkage the pair (1, 3) keeps the units apart.
         c = BlockDiagonalCovariance(; links = CorrelationLinks(; t = 0.5),
                                     bcor = rule(; unfitted = two), pdm = nothing)
@@ -943,18 +950,27 @@ end
         @test covariance_blocks(rebuild_bdc(few_rows(t), PairwiseRows(; min_obs = 5)), X) ==
               [1, 1]
     end
-    # Two assets with the same valid rows need no refit, so `min_obs` refuses no link of theirs.
+    # The same holds for two assets with the same 8 valid rows. From `min_obs` rows on, their entry
+    # reads the rows of a refit, so they link and keep it.
     fast = ExpWeightedCovariance(; min_obs = 4)
     X = listing(1, 0.95, 8, 1.0)
     X[1:392, 1] .= NaN
     for rule in (PairwiseRows, JointRows)
+        st = StatedCorrelation(; rho = -0.9, inferred = StatedCorrelation(; rho = 0.4))
         ce = BlockDiagonalCovariance(; ce = fast, links = CorrelationLinks(; t = 0.5),
-                                     bcor = rule())
+                                     bcor = rule(; unfitted = st))
+        @test covariance_blocks(ce, X) == [1, 2]
+        ce = rebuild_bdc(ce, rule(; min_obs = 8, unfitted = st))
         @test covariance_blocks(ce, X) == [1, 1] && cov(ce, X) == cov(fast, X)
-        # Their entry reads the rows of a refit, so no stated number replaces it.
-        st = StatedCorrelation(; rho = -0.9, inferred = StatedCorrelation(; rho = -0.9))
-        ce = rebuild_bdc(ce, rule(; unfitted = st))
-        @test cov(ce, X) == cov(fast, X)
+        # Inside a block, the 8 equal rows are an unfitted pair like any other.
+        smp = BDC.shared_row_sample(X, nothing, nothing, (;))
+        R = cor(fast, X)
+        inner, _ = BDC.refit_estimator(fast, 1:400, CountOf(10))
+        L = BDC.link_correlation(rule(; unfitted = st), CorrelationLinks(), inner, R, smp,
+                                 1:2)
+        @test isnan(L[1, 2]) && isnan(L[2, 1])
+        B = BDC.block_correlation(rule(; unfitted = st), inner, R, L, smp, 1:2)
+        @test B == [1 0.4; 0.4 1]
     end
     # A pair whose own fit gives no correlation makes no link, also at a cutoff of zero.
     X = listing(1, 0.95, 80, 1.0)
@@ -962,6 +978,18 @@ end
     @test !iszero(cov(ew, X)[1, 2])
     @test covariance_blocks(few_rows(0), X) == [1, 2]
     @test covariance_blocks(rebuild_bdc(few_rows(0), nothing), X) == [1, 1]
+    # A third asset that links both brings the pair into one block, and the pair takes the rule of
+    # the inferred pairs there.
+    X = [X [X[1:320, 1]; X[321:400, 2]]]
+    links = CorrelationLinks(; linkage = SingleLinkage(), t = 0.2)
+    r = cor(ew, X)[1, 2]
+    for (u, want) in ((KeepInnerEntry(), r), (StatedCorrelation(; rho = 0.9), r),
+                      (StatedCorrelation(; rho = 0.9, inferred = StatedCorrelation(; rho = 0.5)), 0.5))
+        ce = BlockDiagonalCovariance(; links = links, bcor = PairwiseRows(; unfitted = u),
+                                     pdm = nothing)
+        @test covariance_blocks(ce, X) == [1, 1, 1]
+        @test cor(ce, X)[1, 2] ≈ want
+    end
     # A chain of links can put a pair with 8 shared rows in one block. It takes the entry of the
     # inner estimator there, and no stated number. Complete linkage keeps the pair apart.
     X = calendars(2, 0.95, 8)
