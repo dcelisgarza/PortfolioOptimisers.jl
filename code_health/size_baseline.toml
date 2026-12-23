@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "e457a4cb2e"
+commit = "4211e672d7"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 40 }
@@ -213,18 +213,18 @@ commit = "e457a4cb2e"
 "src/05_Moments/39_WeightedAvailableCase.jl" = { code = 214 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 169 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 133 }
-"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 150 }
+"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 153 }
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { code = 363 }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { code = 45 }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { code = 92 }
-"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 356 }
-"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 474 }
-"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 256 }
+"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 357 }
+"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 486 }
+"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 297 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { code = 53 }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 183 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 344 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 137 }
-"src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { code = 240 }
+"src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { code = 243 }
 "src/05_Moments/41_FittedCentre.jl" = { code = 28 }
 "src/05_Moments/42_ObservationLaw.jl" = { code = 48 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }

@@ -2170,15 +2170,26 @@ end
     # (#2705), so its refusals never reach the guard of the intensity. A direct call, and a
     # rule of the intensity that returns no fit, still read it. The fit alone checks the rows.
     X = randn(StableRNG(1), 5, 3) ./ 100
-    # The bound of the weights, 1 - 14 / (3 * 10), comes before the bound of the span.
+    pn = PenalisedShrinkage()
+    # The bound of the weights, 1 - 3 / 5, comes before the bound of the data.
     err = try
-        POR.assert_tyler_intensity(PenalisedShrinkage(), 0.3, X, [10.0, 1, 1, 1, 1], true,
+        POR.assert_tyler_intensity(pn, 0.3, randn(StableRNG(1), 3, 5), ones(3), true,
                                    nothing)
     catch e
         e
     end
     @test err isa DomainError && err.val == 0.3
-    @test occursin("needs an intensity above 0.5333333333333333", err.msg)
+    @test occursin("needs an intensity above 0.4", err.msg)
+    # A centre on the observation of weight 10 admits the intensity, so only the data refuse
+    # it, at the bound 1 - 14 / (3 * 10) (#2994).
+    @test_throws SingularFitError POR.assert_tyler_intensity(pn, 0.3, X, [10.0, 1, 1, 1, 1],
+                                                             true, nothing)
+    @test_throws "needs an intensity above 0.53333333" POR.assert_tyler_intensity(pn, 0.3,
+                                                                                  X,
+                                                                                  [10.0, 1,
+                                                                                   1, 1, 1],
+                                                                                  true,
+                                                                                  nothing)
     @test isnothing(POR.assert_tyler_intensity(PenalisedShrinkage(), 0.6, X,
                                                [10.0, 1, 1, 1, 1], true, nothing))
     # A shape that becomes singular does not meet the bound of the condition number: two
@@ -2191,4 +2202,171 @@ end
                                  nothing, zeros(6), 0.5, 1000)
     @test POR.condition_reached(ConditionNumberIntensity(; max_cond = 1e6),
                                 PenalisedShrinkage(), W, nothing, zeros(6), 0.9, 1000)
+end
+@testset "An observation at the centre leaves the bound and the sample size (#2994, #3011)" begin
+    pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
+    rng = StableRNG(2994)
+    z(p) = zeros(1, p)
+    @testset "The issue: the largest weight at the centre" begin
+        Y = randn(rng, 19, 5)
+        X, w = [z(5); Y], pweights([10.0; ones(19)])
+        shape(C) = C ./ tr(C)
+        res = StatsAPI.fit(TylerCovariance(; w), X; mean = z(5))
+        @test isposdef(res.sigma) && iszero(res.w[1])
+        # The shape is the one of the 19 other observations.
+        ref = shape(cov(TylerCovariance(), Y; mean = z(5)))
+        @test shape(res.sigma) ≈ ref rtol = 1e-6
+        for test in (LineShareTest(), SubspaceShareTest())
+            @test shape(cov(TylerCovariance(; w, share_test = test), X; mean = z(5))) ≈ ref rtol = 1e-6
+        end
+        # A fixed intensity below the bound of all the weights, 0.42.
+        low = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = 0.1))
+        @test isposdef(cov(low, X; mean = z(5)))
+        # A prior reads the weights before the centre. A fitted centre on the heavy row.
+        Z = [z(5); Y; -Y]
+        wz = pweights([20.0; ones(38)])
+        ce = TylerCovariance(; w = wz, me = MedianExpectedReturns())
+        @test isnothing(POR.fit_rows_message(ce, Z))
+        pr = @test_nowarn prior(EmpiricalPrior(; ce),
+                                ReturnsResult(; nx = string.(1:5), X = Z))
+        @test all(isfinite, pr.sigma)
+    end
+    @testset "The heavy observation is not at the centre" begin
+        X, w = randn(rng, 20, 5), pweights([10.0; ones(19)])
+        ce = TylerCovariance(; w)
+        # The weights alone admit a centre on the first row, so the data refuse the fit.
+        @test isnothing(POR.fixed_centre_rows_message(ce, X, nothing, nothing, true))
+        @test_throws SingularFitError cov(ce, X; mean = z(5))
+        @test_throws "one heavy observation" cov(ce, X; mean = z(5))
+        @test isposdef(cov(ce, [z(5); X[2:end, :]]; mean = z(5)))
+        # The joint location keeps its bound, and weights that no centre admits raise first.
+        @test_throws DomainError cov(ce, X)
+        for me in (nothing, MedianExpectedReturns())
+            no = TylerCovariance(; me, w = pweights([1.0, 10, 100, 1000, 1e4, 1e5]))
+            @test_throws DomainError cov(no, randn(StableRNG(1), 6, 4))
+        end
+    end
+    @testset "The bound reads the observations away from the centre" begin
+        bound(W, wt, off = true) = POR.tyler_intensity_bound(W, wt, off)
+        # The largest weight and the total weight are both the ones away from the centre. The
+        # fixed point diverges just below the bound, and it converges just above it.
+        for (W, wt, rho) in (([z(5); randn(rng, 4, 5)], [10.0; ones(4)], 0.2),
+                             ([z(5); randn(rng, 10, 5)], [10.0; 3; ones(9)], 0.2),
+                             ([zeros(5, 5); randn(rng, 3, 5)], ones(8), 0.4))
+            @test bound(W, wt) ≈ rho
+            @test bound(W, wt, false) ≈ rho
+            @test POR.line_intensity_bound(W, wt) ≈ rho
+            for test in (LineShareTest(), SubspaceShareTest())
+                @test POR.subspace_intensity_bound(test, W, wt, true, 0.0) ≈ rho
+            end
+            steps(r) = POR.tyler_steps(W, StatsBase.Weights(wt), zeros(5),
+                                       POR.ShapeShrinkage(pn, r), 5000)
+            above, below = steps(rho + 0.02), steps(rho - 0.02)
+            @test !isnothing(above) && above[3]
+            @test isnothing(below) || !below[3]
+            # The joint location moves, so its bound reads every observation.
+            @test bound(W, wt, nothing) ≥ POR.tyler_intensity_bound(wt, 5, nothing)
+            ce(r) = TylerCovariance(; w = pweights(wt),
+                                    shr = TylerShrinkage(; alg = pn,
+                                                         tgt = ScaledIdentityTarget(),
+                                                         intensity = r))
+            @test isposdef(cov(ce(rho + 0.05), W; mean = z(5)))
+            # The weights refuse what no centre admits, and the data refuse the rest.
+            alone = POR.least_intensity_bound(wt, 5, true) >= rho - 0.05
+            @test_throws (alone ? DomainError : SingularFitError) cov(ce(rho - 0.05), W;
+                                                                      mean = z(5))
+        end
+        # A row that a rounding error separates from the centre is at the centre, and a row of
+        # weight zero there changes nothing.
+        W = [fill(1e-18, 1, 5); randn(rng, 4, 5)]
+        @test bound(W, [10.0; ones(4)]) ≈ 0.2
+        wt = [0.0; ones(4)]
+        @test POR.away_weights(W, wt) === wt
+        Wa = randn(rng, 40, 5)
+        wt = rand(rng, 40)
+        @test POR.away_weights(Wa, wt) === wt
+        POR.away_weights(Wa, wt)
+        @test iszero(@allocated POR.away_weights(Wa, wt))
+        # A far outlier raises the limit of the mean above the other rows. The median then
+        # finds them away from the centre.
+        Wo = [randn(rng, 4, 5); fill(1e9, 1, 5)]
+        wt = ones(5)
+        @test POR.away_weights(Wo, wt) === wt
+        # No observation away from the centre gives no shape.
+        @test isone(bound(zeros(9, 3), ones(9)))
+        @test_throws SingularFitError cov(TylerCovariance(), zeros(9, 3); mean = z(3))
+    end
+    @testset "The smallest bound of the weights alone" begin
+        least(wt, p, off = true) = POR.least_intensity_bound(wt, p, off)
+        @test least([10; ones(19)], 5) ≈ 1 - 19 / 5
+        @test least([10.0, 1, 1, 1, 1], 3) ≈ -1 / 3
+        # Equal and exponential weights keep the bound of all the weights.
+        @test least(fill(0.1, 30), 10) === POR.tyler_intensity_bound(fill(0.1, 30), 10)
+        ew = collect(eweights(1:60, 0.05))
+        @test least(ew, 10) ≈ POR.tyler_intensity_bound(ew, 10)
+        # The smallest value over every set of observations that can lie at the centre.
+        for seed in 1:20
+            v = rand(StableRNG(seed), 8) .^ 3
+            sets = [[isodd(b >> (i - 1)) ? v[i] : 0.0 for i in 1:8] for b in 1:255]
+            @test least(v, 3) ≈ minimum(s -> POR.tyler_intensity_bound(s, 3), sets)
+            @test least([v; 0.0], 3) ≈ least(v, 3)
+        end
+        # A centre in the hull of no more observations than assets keeps the floor of the hull.
+        @test least([10.0; ones(4)], 8, false) ≈ 1 - 4 / 8
+        @test least([10.0; ones(4)], 8) ≈ 1 - 4 / 8
+        @test least(ones(5), 8, false) ≈ 1 - 4 / 8
+    end
+    @testset "Too few observations away from the centre with no shrinkage" begin
+        for test in (LineShareTest(), SubspaceShareTest())
+            ce = TylerCovariance(; share_test = test)
+            for k in (3, 5)
+                X = [zeros(5, 5); randn(rng, k, 5)]
+                @test_throws SingularFitError cov(ce, X; mean = z(5))
+            end
+            @test isposdef(cov(ce, [zeros(5, 5); randn(rng, 9, 5)]; mean = z(5)))
+        end
+        # The default reads no row, and the fixed point then finds the hyperplane.
+        X = [zeros(5, 5); randn(rng, 3, 5)]
+        @test_throws "Observations at the centre leave the fit" cov(TylerCovariance(), X;
+                                                                    mean = z(5))
+    end
+    @testset "The rules of the intensity give the intensity of the sample without the row" begin
+        Y = randn(rng, 19, 5) * (I + 0.4 * randn(rng, 5, 5))
+        X = [z(5); Y]
+        rules = (SphericityIntensity(), OracleIntensity(), AsymptoticIntensity(),
+                 ConditionNumberIntensity(; max_cond = 3))
+        for w in (nothing, pweights([10.0; ones(19)]), fweights([10; ones(Int, 19)]),
+                  aweights([10.0; ones(19)])), rule in rules, alg in (pn, tn),
+            centre in (zeros(5), nothing)
+
+            wy = isnothing(w) ? nothing : w[2:20]
+            rho = POR.tyler_intensity(rule, alg, X, w, centre, TYC)
+            @test 0 < rho < 1
+            @test rho ≈ POR.tyler_intensity(rule, alg, Y, wy, centre, TYC) rtol = 1e-8
+        end
+        for fixed in (true, false)
+            # The median of the columns is the row at zero in both samples.
+            # One asset of a large variance keeps the sphericity above one.
+            Ys = (fixed ? Y : [Y; -Y]) .* [6 1 1 1 1]
+            c = fixed ? zeros(0, 5) : z(5)
+            r = POR.mcd_intensity(SphericityIntensity(), [zeros(3, 5); Ys], 1:12, 1.0,
+                                  fixed)
+            @test r < 1
+            @test r ≈ POR.mcd_intensity(SphericityIntensity(), [c; Ys], 1:12, 1.0, fixed)
+        end
+        count_of(W, w) = POR.away_observation_count(W, w,
+                                                    POR.observation_weight_vector(W, w))
+        @test count_of(X, nothing) === 19
+        @test count_of(Y, nothing) === 19
+        @test count_of(X, fweights([10; fill(2, 19)])) === 38
+        @test count_of(X, pweights([10.0; ones(19)])) ≈ 19
+        @test count_of(Y, pweights([10.0; ones(18)])) ≈ 28^2 / 118
+        # One observation away from the centre has one direction. Its sphericity is the
+        # number of assets for each count, and the intensity is the limit of the formula.
+        X1 = [z(4); randn(rng, 1, 4)]
+        @test POR.sphericity(POR.spatial_sign_scatter(X1, ones(2)), 1) == 4
+        @test POR.sphericity(POR.spatial_sign_scatter(X1, ones(2)), 1.5) ≈ 4
+        rho = POR.tyler_intensity(SphericityIntensity(), tn, X1, nothing, zeros(4), TYC)
+        @test rho ≈ 2 * (4 - 1) / (3 * 4)
+    end
 end

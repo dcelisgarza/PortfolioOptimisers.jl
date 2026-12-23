@@ -672,9 +672,11 @@ function mcd_intensity(rule::ConditionNumberIntensity, W::MatNum,
 end
 function mcd_intensity(::SphericityIntensity, W::MatNum, idx::AbstractVector{<:Integer},
                        ::Number, fixed::Bool)
-    n, p = size(W)
+    p = size(W, 2)
     D = fixed ? W : W .- Statistics.median(W; dims = 1)
-    g = sphericity(spatial_sign_scatter(D, observation_weight_vector(W, nothing)), n)
+    wt = observation_weight_vector(D, nothing)
+    # The scatter leaves out the observations at the centre, and so does its count (#3011).
+    g = sphericity(spatial_sign_scatter(D, wt), away_observation_count(D, nothing, wt))
     b = (g + p) / (length(idx) - !fixed)
     return b / (g - 1 + b)
 end

@@ -182,6 +182,8 @@ The shape of [`TylerCovariance`](@ref) exists only when each subspace through th
 
 The field `share_test` of [`TylerCovariance`](@ref) holds the test. The default, `share_test = nothing`, reads the bound of [`tyler_intensity_bound`](@ref) alone. With more observations than assets, that bound reads no value of the data. A fit on a window whose shape does not exist then returns its last iterate. It can also converge to a shape that is almost singular, with no warning.
 
+The observations at the centre leave the fit. On a window with many of them, the others can be too few for a shape, and a test refuses that window too. The default reads the data for one cause alone: weights that admit a shape only with the heaviest observations at the centre.
+
 A test raises a [`SingularFitError`](@ref) on such a window, and a prior over it falls back. [`LineShareTest`](@ref) reads the lines through the centre. [`SubspaceShareTest`](@ref) reads every subspace, so its answer is exact.
 
 The test acts on a fixed centre, and where the fit takes an intensity that no search has fitted. A fit with the joint location, `me = nothing`, does not read it. The joint location can lie on a run of equal rows. These rows then leave the fit, and the shape exists although their line holds more than its share, see [`vertex_fit`](@ref).
@@ -361,7 +363,7 @@ Where:
 
   - ``\\mathbf{S}``: The spatial sign covariance, the mean of the product moments of the unit vectors of the observations.
   - ``\\hat{\\gamma}``: The sphericity, clamped into ``[1, p]``.
-  - ``n``: The number of observations, or the effective count of the weights.
+  - ``n``: The number of observations away from the centre, or the effective count of their weights. An observation at the centre has no direction, so ``\\mathbf{S}`` leaves it out too.
   - ``h``: The number of observations of the subset. A fixed centre gives ``h`` in place of ``h - 1``.
   - ``p``: The number of assets.
 
@@ -407,7 +409,7 @@ Where:
 
   - ``\\mathbf{R}``: ``p`` times the spatial sign covariance of the data.
   - ``\\mathbf{V}``: The pilot shape, with ``\\mathrm{tr}(\\mathbf{V}^{-1}) = p``.
-  - ``n``: The number of observations, or the effective count of the weights.
+  - ``n``: The number of observations away from the centre, or the effective count of their weights. An observation at the centre has no direction, so ``\\mathbf{R}`` leaves it out too.
   - ``p``: The number of assets.
 
 The rule clamps the intensity into ``[0, 1]``.
@@ -487,7 +489,7 @@ Where:
 
   - ``\\mathbf{V}(\\rho)``: The shape at the intensity ``\\rho``. The first equation holds for [`TraceNormalisedShrinkage`](@ref), and the second for [`PenalisedShrinkage`](@ref).
   - ``\\mathbf{R}``: ``p`` times the spatial sign covariance of the data.
-  - ``n``: The number of observations, or the effective count of the weights.
+  - ``n``: The number of observations away from the centre, or the effective count of their weights. An observation at the centre has no direction, so ``\\mathbf{R}`` leaves it out too.
   - ``p``: The number of assets.
 
 A value ``r`` of one or more gives the intensity one.
@@ -921,10 +923,12 @@ end
 
 Returns the estimate of the sphericity of a scatter from its [`spatial_sign_scatter`](@ref), clamped into ``[1, p]``.
 
+A scatter of one direction has ``\\mathrm{tr}(\\mathbf{R}^2)/p = p``, so the estimate is ``p`` for each count ``n > 1``. At the count one the formula is zero over zero. The function returns the limit ``p`` there.
+
 # Arguments
 
   - `R`: The spatial sign scatter, of trace ``p``.
-  - `n`: The number of observations, or the effective count of the weights.
+  - `n`: The number of observations of the scatter, or the effective count of their weights, see [`away_observation_count`](@ref).
 
 # Returns
 
@@ -940,6 +944,9 @@ Returns the estimate of the sphericity of a scatter from its [`spatial_sign_scat
 """
 function sphericity(R::MatNum, n::Number)
     p = size(R, 1)
+    if n <= 1
+        return p * one(eltype(R))
+    end
     return clamp(n / (n - 1) * (sum(abs2, R) / p - p / n), one(eltype(R)), p)
 end
 """

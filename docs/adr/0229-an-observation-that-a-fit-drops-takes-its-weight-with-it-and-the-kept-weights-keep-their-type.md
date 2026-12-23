@@ -155,3 +155,39 @@ formulation.
   clock of a decay over a gap.
 - [ADR 0202](0202-a-tail-measure-reaches-its-worst-weighted-loss-at-level-zero-and-a-risk-measure-checks-its-weights-against-the-data.md):
   the checks of the weights of a risk measure.
+
+## Amendment (2026-12-23): an observation at the centre of a Tyler fit takes its weight with it (#2994, #3011)
+
+A `TylerCovariance` reads the direction of each centred observation. An observation at the centre has
+no direction, so the fixed point leaves it out of its sums and of its total weight. Two readers of the
+same fit kept its weight. The bound of the shrinkage intensity read the largest weight and the total
+weight of every observation (#2994). The rules of the intensity counted every observation, while their
+spatial sign scatter left out the ones at the centre (#3011).
+
+**The rule of this ADR holds there too.** `away_weights` gives the weights with a zero at each
+observation at the centre, by the rule of the fit, `away_from_centre`.
+
+1. **The bound.** With `W'` and `w'` the total and the largest weight of the observations away from
+   the centre, the shape at a fixed centre exists above `1 - W'/(p w')`. This is Theorem 3 of Ollila
+   and Tyler over the observations that the fit reads. The bound moves both ways. A heavy observation
+   at the centre lowers it, and many observations at the centre raise it.
+2. **The bound before the centre.** `fit_rows_message` reads the weights before the fit has a centre,
+   and the weights do not state which observations lie at it. The cause then names only weights that
+   no centre admits. `least_intensity_bound` is the smallest bound over the sets that can lie at the
+   centre. The heaviest observations alone give it, so one sort finds it.
+3. **The refusal after the centre.** Weights that only a centre on heavy observations admits pass the
+   first check. When the centre lies elsewhere, the fit raises a `SingularFitError` in place of the
+   `DomainError`, and a prior falls back on it (ADR 0115).
+4. **The count.** `away_observation_count` gives the count of `observation_weight_count` over the
+   weights of the observations away from the centre, with their type. `SphericityIntensity`,
+   `OracleIntensity` and `AsymptoticIntensity` read it, and so does `SphericityIntensity` of a
+   `MinimumCovarianceDeterminant`, whose sphericity comes from the same scatter.
+5. **The joint location keeps its bound.** That location moves in the fit. The rules of the intensity
+   read their scatter at the pilot centre, so their count leaves out the observations at that centre.
+
+`effective_observation_count` of a `TylerCovariance` does not change. It is the count of the
+covariance, whose scale reads the distance of every observation, the zero distances too.
+
+Rejected: the largest weight of the observations away from the centre with the total weight of all.
+With one observation of weight 10 at the centre and four of weight one, in five dimensions, it gives
+-1.8. The fixed point diverges at the intensity 0.19 and converges at 0.21, and the rule gives 0.2.

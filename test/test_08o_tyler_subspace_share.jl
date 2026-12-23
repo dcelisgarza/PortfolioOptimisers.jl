@@ -150,7 +150,7 @@ end
                            mean = 0))
         # Every observation at the centre leaves no direction to read.
         @test POR.subspace_intensity_bound(SubspaceShareTest(), zeros(9, 3), ones(9), true,
-                                           0.0) == POR.tyler_intensity_bound(ones(9), 3)
+                                           0.0) == 1
     end
     @testset "A hyperplane of an asset with no return on most days" begin
         X = randn(StableRNG(7), 200, 4) ./ 100
