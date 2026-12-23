@@ -251,7 +251,7 @@ Two directions count as dependent at the relative tolerance `sqrt(eps)`, as in t
   - $(ref_dict[:wolfe1976]) Not read.
 """
 function largest_subspace_share(Y::MatNum, v::VecNum, lim::Number)
-    T = float(promote_type(real(eltype(Y)), eltype(v)))
+    T = promote_type(real(eltype(Y)), eltype(v))
     tol = sqrt(eps(T))
     p = size(Y, 2)
     # One rule of dependence gives the rank and every basis.
@@ -317,7 +317,7 @@ The function takes each row less its projection on the rows that it holds, and h
 """
 function leading_basis(Y::MatNum, ord::AbstractVector{<:Integer}, r::Integer, tol::Number)
     p = size(Y, 2)
-    Q = Matrix{float(eltype(Y))}(undef, p, r)
+    Q = Matrix{eltype(Y)}(undef, p, r)
     b = sizehint!(Int[], r)
     c = Vector{eltype(Q)}(undef, r)
     for i in ord
@@ -363,7 +363,7 @@ The rows before the basis row `k + 1` of `b` lie in the span of the first `k` ba
 """
 function leading_share(ord::AbstractVector{<:Integer}, b::AbstractVector{<:Integer},
                        v::VecNum)
-    d = zero(float(eltype(v)))
+    d = zero(eltype(v)) / 1
     s, k = zero(eltype(v)), 0
     for i in ord
         if i == b[k + 1]

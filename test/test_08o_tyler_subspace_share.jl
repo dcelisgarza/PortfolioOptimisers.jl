@@ -170,6 +170,18 @@ end
             @test cov(TylerCovariance(; share_test = test), X) == cov(TylerCovariance(), X)
         end
     end
+    @testset "Weights of many sizes" begin
+        # The search then meets a basis that adds nothing to the blend, to the rounding.
+        # Rows 2 and 3 are equal, so their line holds 110000.
+        Y = unit_rows([-2.0 -1; -2 1; -2 1])
+        @test POR.largest_subspace_share(Y, [1e-5, 1e5, 1e4], 0.0) === (110000.0, true)
+        # Rows 1 and 4 have one direction, so their line holds 10100.
+        Y = unit_rows(Float32[0 -2; -2 -2; 1 1; 0 -1])
+        d, proper = POR.largest_subspace_share(Y, Float32[100, 0.01, 0.1, 10000], 0.0f0)
+        @test d isa Float32
+        @test d ≈ 10100
+        @test proper
+    end
     @testset "The field" begin
         @test isnothing(TylerCovariance().share_test)
         ce = TylerCovariance(; share_test = TimeDependent([nothing, LineShareTest()]))
