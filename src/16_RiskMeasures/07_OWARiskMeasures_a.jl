@@ -1620,8 +1620,9 @@ At `alpha = 0` the tail Gini is the largest loss, so the grid holds the level ze
 """
 function tail_gini_levels(alpha_i::Number, alpha::Number, a_sim::Integer)
     if iszero(alpha)
-        # The type of the grid of a positive level, so that the return type does not change.
-        a0 = zero(float(promote_type(typeof(alpha_i), typeof(alpha))))
+        # The type of the grid of a positive level, so that the return type does not change:
+        # the type of a quotient, which is a float for an integer and stays for a rational.
+        a0 = zero(inv(oneunit(promote_type(typeof(alpha_i), typeof(alpha)))))
         alphas = range(a0, a0; length = 1)
         return alphas, ones(eltype(alphas), 1)
     end

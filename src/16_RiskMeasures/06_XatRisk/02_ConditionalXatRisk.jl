@@ -56,7 +56,7 @@ With observation weights:
 
  1. Read the weights `w` with [`get_observation_weights`](@ref), and their sum `sw`, which is ``W_{T}``.
  2. Sort `x` with `sortperm`, giving `order`, and accumulate the sorted weights, giving `cum_w`.
- 3. Set `alpha` to `sw * r.alpha`, and find `idx`, the first position at which `cum_w` exceeds `alpha`. A rounding error in `cum_w` can put `idx` one past the end, and then `idx` moves back to the last position.
+ 3. Set `alpha` to `sw * r.alpha`, and find `idx`, the first position at which `cum_w` exceeds `alpha`. When none does, as at level one, `idx` is the last position.
  4. If `idx` is one, return minus the smallest return.
  5. Otherwise, return minus the weighted sum of the `idx - 1` smallest returns plus the boundary return times `alpha - cum_w[idx - 1]`, divided by `alpha`.
 
@@ -550,11 +550,11 @@ function (r::ConditionalValueatRisk{<:Any, <:Any, <:ObsWeights})(x::VecNum)
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * r.alpha
-    idx = searchsortedlast(cum_w, alpha)::Int + 1
+    # No entry of `cum_w` exceeds level one, so the last position takes it.
+    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
     return if idx == 1
         zero_safe_neg(sorted_x[1])
     else
-        idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
         zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
@@ -1004,13 +1004,13 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * r.alpha
-    idx = searchsortedlast(cum_w, alpha)::Int + 1
+    # No entry of `cum_w` exceeds level one, so the last position takes it.
+    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
     loss = if iszero(r.alpha)
         worst_positive_weight_loss(x, w)
     elseif idx == 1
         zero_safe_neg(sorted_x[1])
     else
-        idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
         zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
@@ -1027,14 +1027,14 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     beta = sw * r.beta
-    idx = searchsortedlast(cum_w, beta)::Int + 1
+    # No entry of `cum_w` exceeds level one, so the last position takes it.
+    idx = min(searchsortedlast(cum_w, beta)::Int + 1, length(x))
     # `gain` is subtracted, so at level zero it is minus the best return.
     gain = if iszero(r.beta)
         best_positive_weight_loss(x, w)
     elseif idx == 1
         zero_safe_neg(sorted_x[1])
     else
-        idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
         zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
@@ -1449,7 +1449,7 @@ The third argument selects the method.
 A weights vector `w`:
 
  1. Sort `x` with `sortperm`, giving `order`, and accumulate the sorted weights, giving `cum_w`.
- 2. Set `alpha` to `sum(w) * alpha`, and find `idx`, the first position at which `cum_w` exceeds it. A rounding error in `cum_w` can put `idx` one past the end, and then `idx` moves back to the last position.
+ 2. Set `alpha` to `sum(w) * alpha`, and find `idx`, the first position at which `cum_w` exceeds it. When none does, as at level one, `idx` is the last position.
  3. If `idx` is one, return minus the smallest entry.
  4. Otherwise, return minus the weighted sum of the `idx - 1` smallest entries plus the boundary entry times `alpha - cum_w[idx - 1]`, divided by `alpha`.
 
@@ -1496,11 +1496,11 @@ function conditional_tail_loss!(x::VecNum, alpha::Real, w::VecNum)
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * alpha
-    idx = searchsortedlast(cum_w, alpha)::Int + 1
+    # No entry of `cum_w` exceeds level one, so the last position takes it.
+    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
     return if idx == 1
         zero_safe_neg(sorted_x[1])
     else
-        idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
         zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +

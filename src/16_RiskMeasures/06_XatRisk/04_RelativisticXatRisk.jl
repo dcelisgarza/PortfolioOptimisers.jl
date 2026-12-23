@@ -474,7 +474,7 @@ With equal observation weights and ``\\alpha T \\leq 1``, the radius is not nega
 
 At ``\\alpha = 0`` the RLVaR is the largest loss among the observations of positive weight, and at ``\\alpha = 1`` it is the expected loss. The measure does not read `kappa` at either end.
 
-A rule in the `kappa` slot runs all the same. At ``\\alpha = 0`` the rules [`EntropyBudget`](@ref), [`HillTailDecay`](@ref) and [`RadialTailDecay`](@ref) have no value. The last two need an observation outside the tail, so they have none at ``\\alpha = 1`` either. They raise, and a solve falls back. State `kappa` as a number there.
+$(val_dict[:kappa_rule_ends])
 
 # Fields
 
@@ -647,6 +647,8 @@ $(math_dict[:negated_upper_tail])
 Each term is the worst expected loss over its own Kaniadakis ball about the sample distribution. The first ball has the deformation ``\\kappa_a`` and the level ``\\alpha``, and the second ball has the deformation ``\\kappa_b`` and the level ``\\beta``. [`RelativisticValueatRisk`](@ref) states the ball.
 
 Section 7.2.3.5 of [cajas2025](@cite) defines this range, and its Section 7.2.3 names [owa1](@cite) as the source of the range measures. No copy of that work was found. Equation 7.84 of [cajas2025](@cite) prints a difference of the two tails, but its bound, Equation 7.85, and its programme state the sum above.
+
+$(val_dict[:kappa_rule_ends])
 
 # Fields
 
@@ -881,6 +883,8 @@ Where:
 
 Equation 3.2 of [cdar](@cite) defines the drawdown, with the opposite sign. Section 4.3 of [rlvar](@cite) defines the RLDaR, Equation 23, and its Section 4.4 states the programmes.
 
+$(val_dict[:kappa_rule_ends])
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1071,6 +1075,8 @@ Where:
 So the Relative RLDaR is the worst expected relative drawdown over a Kaniadakis ball about the sample distribution of ``\\boldsymbol{rd}(\\boldsymbol{x})``. [`RelativisticValueatRisk`](@ref) states the ball.
 
 Section 3 of [cdar](@cite) defines the drawdown of the uncompounded cumulative return only, and Equation 23 of [rlvar](@cite) defines the RLDaR on that series. Neither work defines a measure on the relative drawdown, so this measure is the library's extension of them.
+
+$(val_dict[:kappa_rule_ends])
 
 # Fields
 

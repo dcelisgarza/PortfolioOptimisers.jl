@@ -64,6 +64,25 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
                   (0.03, 0.03, 0.0203, 0.03, 0.0494, 0.0494, 0.039894, 0.0494))
         end
     end
+    @testset "One observation is the whole tail at every level" begin
+        w = pweights([2.0])
+        for l in (0, 0.5, 1), v in (nothing, w)
+            @test ConditionalValueatRisk(; alpha = l, w = v)([-0.1]) == 0.1
+            @test ConditionalValueatRiskRange(; alpha = l, beta = l, w = v)([-0.1]) == 0
+            for R in (ConditionalDrawdownatRisk, RelativeConditionalDrawdownatRisk)
+                @test isapprox(R(; alpha = l, w = v)([-0.1]), 0.1; atol = 1e-15)
+            end
+        end
+    end
+    @testset "The grid of the tail Gini keeps the number type at level zero" begin
+        for (l, T) in ((0 // 1, Rational{Int}), (0, Float64), (0.0f0, Float32))
+            alphas, v = PO.tail_gini_levels(zero(l), l, 9)
+            @test eltype(alphas) == eltype(v) == T
+            @test iszero(only(alphas)) && isone(only(v))
+        end
+        @test typeof(PO.tail_gini_levels(1 // 10000, 0 // 1, 9)) ==
+              typeof(PO.tail_gini_levels(1 // 10000, 1 // 20, 9))
+    end
     @testset "A range with one tail at level zero" begin
         check(w -> ConditionalValueatRiskRange(; alpha = 0, beta = 0.4, w = w),
               (0.065, 0.045, 0.045, 0.078125, 0.045, 0.03, 0.035, 0.049375))
