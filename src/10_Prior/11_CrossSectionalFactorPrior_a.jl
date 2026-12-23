@@ -825,7 +825,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
   - `E`: The Exogenous Series, oriented by `dims` as `X` is. The observed factors read their returns from it.
   - `iv`: Implied volatilities, written onto the rebuilt returns data.
   - `ivpa`: Implied-volatility risk-premium adjustment, written onto the rebuilt returns data.
-  - $(arg_dict[:ts]) It has one entry for each observation of `X`, and the block records the entries of the rows it fits, or `nothing`.
+  - $(arg_dict[:ts]) It has one entry for each observation of `X`, and the block records the entries of the rows it fits, or `nothing`. A [`TargetReturnForecast`](@ref) that calibrates on folds cut at dates reads it too.
   - `nx`: The names of the assets of `X`, which a wrapper prior passes on. The method does not read them and does not pass them on. The verbs that take `kwargs...` fit the factor axis, and a [`PrecomputedDistance`](@ref) there names factors.
   - $(arg_dict[:strict]) It is forwarded to the nested factor prior `pe.pe`.
   - $(arg_dict[:cache_reg])
@@ -1649,7 +1649,8 @@ function cross_sectional_benchmark_stage(pe::CrossSectionalFactorPrior, X::MatNu
     # Every Descriptor of the fit reads its Panel Fields off the returns data, so the
     # returns data is rebuilt here rather than demanded from the caller: the panel is the
     # one field of it a wrapping prior can forward, and no verb of the fit reads `nx`,
-    # `ts`, `nb` or `B`.
+    # `nb` or `B`. The Return Forecast can read `ts`, and the caller adds it for that
+    # forecast (`forecast_timestamps`).
     #
     # A `ReturnsResult` holds names for its returns, and neither a matrix nor a panel
     # states any, so the names are the column numbers. They are read nowhere. Their length

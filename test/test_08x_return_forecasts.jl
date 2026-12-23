@@ -1763,7 +1763,7 @@ end
                             (randomised(; w = half), 24))
                 @test first_fit(cv) == m
                 # The scheme splits at that count, and every fold trains on a sample.
-                @test all(tr -> all(!isempty, tr), split(cv, samples(m)).train_idx)
+                @test all(!isempty, split(cv, samples(m)).train_idx)
             end
             # A window longer than the samples is a wait, and one too short to split is not.
             @test !PO.calibrates_out_of_fold(randomised(; w = rd -> 99), samples(40))
