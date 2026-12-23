@@ -152,3 +152,49 @@ The warm-up counts two valid samples for each test fold of one path, through
 `calibration_fold_count`. The split count of a scheme with more than one path is larger than the
 fold count of a path, so it asked for more samples than two for each fold. A scheme that tests each
 sample at most once keeps its values to the last bit.
+
+## Amendment (2026-12-23)
+
+[#2984](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2984) and
+[#3013](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3013) found two walk-forward
+schemes that never calibrated.
+
+**The warm-up ends when the folds of the scheme fit the samples.** The amendment above counted two
+valid samples for each fold. The fold count of a walk-forward grows with the samples. With a test
+window of one sample, `m` samples have `m - train_size` folds, so `m >= 2 (m - train_size)` is false
+for every `m` above `2 train_size`, and the slope was `NaN` for ever. `calibrates_out_of_fold` now
+replaces `calibration_fold_count`, and it asks each scheme for the samples that its own folds need:
+
+| Scheme | The folds fit when |
+| --- | --- |
+| `KFold` | the smallest fold holds two samples, and more than the purge and the embargo |
+| `CombinatorialCrossValidation` | the same, with the purge two times when a training fold can lie between two test folds |
+| `IndexWalkForward` | one training window and one test window fit |
+| `DateWalkForward` | the dates give one fold |
+| `HindsightSplit` | the samples reach `start` |
+| `MultipleRandomised` | the window fits, and its walk-forward fits the window |
+| any other scheme | there are two samples for each split |
+
+A plain `KFold` and a plain `CombinatorialCrossValidation` keep the rule of two samples for each fold.
+A scheme that raised on a short sample, such as a purged `KFold` with small folds, is in its
+warm-up there. A configuration that no longer sample cures, such as a `CountOf` window that is
+shorter than the training window inside it, still raises.
+
+**A scheme that cuts at dates splits the observations.** A sample is a pair of an observation and an
+asset, so `N` samples share one timestamp, and a `ReturnsResult` refuses a repeated timestamp.
+`calibration_folds` gives a `DateWalkForward` one row for each matured observation, with its
+timestamp, and then gives each fold the valid samples of its observations. No date is on two sides of
+a cut. The sizes count dates and the purge counts observations, as they do on returns data. The
+purge of a scheme that splits the samples counts samples. A fold with no valid training sample or no
+valid test sample is dropped, because the scores of an early observation can be in their own warm-up.
+
+Two other designs were rejected. A refusal in the constructor removes the scheme that states a
+calendar schedule, and the timestamps do exist. Returns data with one row for each sample and a repeated
+timestamp need a `ReturnsResult` that accepts duplicates, and the purge then counts samples.
+
+**The prior gives the timestamps to a forecast that reads them.** `CrossSectionalFactorPrior` rebuilt
+the returns data of its forecast with no `ts`, in the batch fit and in the rows that its carry fold
+holds. `forecast_timestamps` returns the timestamps that the forecast reads, and `nothing` for any other
+forecast.
+So no other forecast has a new check or a new cost, and a stream with no timestamps keeps its steps.
+The carry fold refuses a step whose timestamps are present on one side alone.

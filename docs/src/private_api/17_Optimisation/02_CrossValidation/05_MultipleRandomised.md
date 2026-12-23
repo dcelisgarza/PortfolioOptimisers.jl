@@ -14,7 +14,9 @@ WindowSizeE
 MRCVR
 path_fit_and_predict
 combination_by_index
+calibrates_on_windows
 get_window_size
+window_row_count
 get_n_subsets
 sample_unique_assets
 get_subset_size

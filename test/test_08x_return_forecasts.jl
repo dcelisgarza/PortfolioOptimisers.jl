@@ -1321,7 +1321,7 @@ end
                                                                 dims = 3), (2, 3, 1)),
                                                 eps[2:4, :], ones(3, 3), 3)
         p = PO.target_forecast_uncalibrated(KFold(; n = 7), TargetReturnForecast(; kw...),
-                                            nothing, Sf, yf, ok, 3)
+                                            nothing, Sf, yf, ok, 3, nothing)
         @test length(p) == 9
         @test all(isnan, p)
         # The in-sample calibration stays one keyword away.
@@ -1382,7 +1382,7 @@ end
                                                 eps[2:4, :], ones(3, 3), 3)
         rfe = TargetReturnForecast(; scores = ds, target_outlier = nothing, decay = 0.5,
                                    min_obs = 1)
-        p = PO.target_forecast_uncalibrated(rfe.cv, rfe, nothing, Sf, yf, ok, 3)
+        p = PO.target_forecast_uncalibrated(rfe.cv, rfe, nothing, Sf, yf, ok, 3, nothing)
         @test all(isnan, p[1:3])
         # One observation of 3 samples fits 2 coefficients.
         @test p[4:6] ≈ A[4:6, :] * (A[1:3, :] \ y[1:3])
@@ -1507,7 +1507,7 @@ end
         p = PO.target_forecast_uncalibrated(KFold(; n = 3),
                                             TargetReturnForecast(; scores = ds,
                                                                  intercept = true), nothing,
-                                            Sf, yf, trues(9), 3)
+                                            Sf, yf, trues(9), 3, nothing)
         @test p[1:3] ≈ Sf[1:3, :] * (Sf[4:9, :] \ yf[4:9])
         @test isfinite(rfc.calib)
         @test rfc.mu ≈ rfc.calib .* rf.mu
@@ -1525,10 +1525,10 @@ end
         @test PortfolioOptimisers.StatsAPI.coef(re.model) ≈ [0, 0, mean(yf)]
         @test re.mu ≈ fill(mean(yf), 3)
         pk = PO.target_forecast_uncalibrated(KFold(; n = 3), ebig, nothing, Sf, yf,
-                                             trues(9), 3)
+                                             trues(9), 3, nothing)
         @test pk[1:3] ≈ fill(mean(yf[4:9]), 3)
         pq = PO.target_forecast_uncalibrated(PrequentialCalibration(), ebig, nothing, Sf,
-                                             yf, trues(9), 3)
+                                             yf, trues(9), 3, nothing)
         @test all(isnan, pq[1:3])
         @test pq[4:6] ≈ fill(mean(yf[1:3]), 3) && pq[7:9] ≈ fill(mean(yf[1:6]), 3)
     end
@@ -1610,7 +1610,8 @@ end
         fit_uncalibrated(cv) = PO.target_forecast_uncalibrated(cv,
                                                                TargetReturnForecast(;
                                                                                     kw...),
-                                                               nothing, S, y, trues(M), N)
+                                                               nothing, S, y, trues(M), N,
+                                                               nothing)
         # Each sample is tested on three paths.
         ccv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
         # Windows of 24 of the 40 samples overlap, so the count varies between the samples.
@@ -1734,18 +1735,171 @@ end
                                   blk).calib
         end
 
-        @testset "The warm-up counts the folds of one path" begin
-            @test PO.calibration_fold_count(KFold(; n = 5), rdm) == 5
-            @test PO.calibration_fold_count(ccv, rdm) == 4
-            @test PO.calibration_fold_count(mrc, rdm) == 4
+        @testset "The warm-up ends when the folds of the scheme fit the samples" begin
+            samples(m) = ReturnsResult(; nx = ["sample"], X = zeros(m, 1))
+            first_fit(cv) = findfirst(m -> PO.calibrates_out_of_fold(cv, samples(m)), 1:60)
             # The default scheme has 45 splits and 10 folds, so 40 samples are enough.
             dcv = CombinatorialCrossValidation()
             @test isfinite(return_forecast(TargetReturnForecast(; kw..., cv = dcv), rdp,
                                            blk).calib)
             # Nineteen samples are fewer than two for each of the ten folds.
             p = PO.target_forecast_uncalibrated(dcv, TargetReturnForecast(; kw...), nothing,
-                                                S, y, [j <= 19 for j in 1:M], N)
+                                                S, y, [j <= 19 for j in 1:M], N, nothing)
             @test length(p) == M && all(isnan, p)
+            half(rd) = div(size(rd.X, 1), 2)
+            randomised(; w = nothing) = MultipleRandomised(IndexWalkForward(8, 4);
+                                                           subset_size = 1, n_subsets = 2,
+                                                           window_size = w, seed = 7)
+            for (cv, m) in ((KFold(; n = 5), 10), (KFold(; n = 10, purged_size = 1), 20),
+                            (KFold(; n = 10, purged_size = 1, embargo_size = 1), 30), (ccv, 8),
+                            (pcv, 12),
+                            # A training fold between two test folds loses the purge on both sides.
+                            (CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 3,
+                                                          purged_size = 1), 12),
+                            (IndexWalkForward(6, 1), 7), (IndexWalkForward(6, 4), 10),
+                            (IndexWalkForward(6, 4; reduce_test = true), 7),
+                            (Online(IndexWalkForward(6, 4)), 10), (HindsightSplit(; start = 5), 5),
+                            (mrc, 24), (randomised(), 12), (randomised(; w = 0.5), 23),
+                            (randomised(; w = half), 24))
+                @test first_fit(cv) == m
+                # The scheme splits at that count, and every fold trains on a sample.
+                @test all(tr -> all(!isempty, tr), split(cv, samples(m)).train_idx)
+            end
+            # A window longer than the samples is a wait, and one too short to split is not.
+            @test !PO.calibrates_out_of_fold(randomised(; w = rd -> 99), samples(40))
+            @test_throws DomainError fit_uncalibrated(randomised(; w = 6))
+        end
+
+        @testset "A walk-forward with a small test window worked by hand" begin
+            # The hand panel above: observation t has the target `t x`. A window of two
+            # samples trains, and the next sample is the test. The samples 3 to 6 read the
+            # models of the samples 1:2, 2:3, 3:4 and 4:5, with the slopes 1, 3 / 2, 2 and
+            # 5 / 2, so they predict 2, 1.5, 2 and 2.5. Their targets are 4, 2, 3 and 3.
+            #   a = 2 * (2^2 + 1.5^2) + 4 * (2^2 + 2.5^2) = 53.5
+            #   c = 2 * (2 * 4 + 1.5 * 2) + 4 * (2 * 3 + 2.5 * 3) = 76
+            x = [1.0 2.0; 2.0 1.0; 1.0 1.0; 1.0 1.0]
+            e = [0.0 0.0; 1.0 2.0; 4.0 2.0; 3.0 3.0]
+            rdh, bh, _ = forecast_fit_panel(x, x, e, ones(4, 2))
+            dh = DescriptorScores(; descriptors = [Passthrough(; field = "a")],
+                                  outlier = nothing, scoring = nothing)
+            kh = (; scores = dh, target_outlier = nothing, decay = 0.5, min_obs = 1)
+            hand(cv; w = NaNWarmup()) = return_forecast(TargetReturnForecast(; kh...,
+                                                                             cv = cv,
+                                                                             warmup = w),
+                                                        rdh, bh)
+            rf = hand(IndexWalkForward(2, 1))
+            @test rf.calib ≈ 76 / 53.5 / (1 + 1e-6) rtol = 1e-10
+            @test rf.mu ≈ fill(rf.calib * 1.75, 2) rtol = 1e-10
+            @test hand(Online(IndexWalkForward(2, 1))).calib == rf.calib
+            # A window that the six samples do not fill is a warm-up and not an error.
+            for tr in (6, 7)
+                @test isnan(hand(IndexWalkForward(tr, 1)).calib)
+                @test hand(IndexWalkForward(tr, 1); w = InSampleWarmup()).calib ==
+                      hand(nothing).calib
+            end
+            # Under a scheme that cuts at dates, observation 2 reads the model of the two
+            # samples of observation 1, and observation 3 the one of observation 2. The
+            # slopes are 1 and 2, so the predictions are 2, 1, 2 and 2.
+            #   a = 2 * (2^2 + 1^2) + 4 * (2^2 + 2^2) = 42
+            #   c = 2 * (2 * 4 + 1 * 2) + 4 * (2 * 3 + 2 * 3) = 68
+            days = collect(Date(2026, 1, 5):Day(1):Date(2026, 1, 8))
+            rdt = PO.rebuild_struct(rdh, (; ts = days))
+            dwf = DateWalkForward(1, 1; reduce_test = true)
+            rf = return_forecast(TargetReturnForecast(; kh..., cv = dwf), rdt, bh)
+            @test rf.calib ≈ 68 / 42 / (1 + 1e-6) rtol = 1e-10
+            @test rf.mu ≈ fill(rf.calib * 1.75, 2) rtol = 1e-10
+        end
+
+        @testset "A scheme that cuts at dates cuts between the observations" begin
+            days = collect(Date(2026, 1, 5):Day(1):Date(2026, 1, 15))
+            dated(cv, ok = trues(M), ts = days) = PO.calibration_folds(cv, Float64, ok, N,
+                                                                       ts)
+            rdt = PO.rebuild_struct(rdp, (; ts = days))
+            fit_dated(cv, rd = rdt) = return_forecast(TargetReturnForecast(; kw...,
+                                                                           cv = cv), rd,
+                                                      blk)
+            daily(tr, te; k...) = DateWalkForward(tr, te; reduce_test = true, k...)
+            # With every sample valid and one date for each day, the sizes and the purge of
+            # `N` samples state the same folds.
+            for (d, i) in ((daily(3, 2), IndexWalkForward(3N, 2N; reduce_test = true)),
+                           (daily(4, 1; purged_size = 1),
+                            IndexWalkForward(4N, N; reduce_test = true, purged_size = N)),
+                           (daily(3, 2; expand_train = true),
+                            IndexWalkForward(3N, 2N; reduce_test = true, expand_train = true)))
+                rfd, rfi = fit_dated(d), fit_dated(i)
+                @test isfinite(rfd.calib)
+                @test rfd.calib ≈ rfi.calib rtol = 1e-12
+                @test rfd.mu ≈ rfi.mu rtol = 1e-12
+                @test fit_dated(Online(d)).calib == rfd.calib
+            end
+            # The scheme of the samples reads no timestamp.
+            i = IndexWalkForward(3N, 2N)
+            @test fit_dated(i).calib == fit_dated(i, rdp).calib
+
+            # Calendar weeks over dates with gaps. The weeks hold 3, 2, 4 and 1 of the ten
+            # matured observations.
+            weeks = Date(2026, 1, 5) .+ Day.([0, 1, 3, 7, 9, 14, 15, 16, 18, 21, 22])
+            weekly = DateWalkForward(1, 1; period = Week(1), reduce_test = true)
+            obs(r) = ((first(r) - 1) * N + 1):(last(r) * N)
+            @test dated(weekly, trues(M), weeks) ==
+                  (obs.([1:3, 4:5, 6:9]), obs.([4:5, 6:9, 10:10]))
+            # An observation with no valid sample leaves its fold. The samples of
+            # observations 1 to 3 are not valid, so the first fold trains on none, and only
+            # one sample of observation 6 is.
+            ok = [j > 3N && (j <= 5N + 1 || j > 6N) for j in 1:M]
+            tr, te = dated(weekly, ok, weeks)
+            pos = cumsum(ok)
+            valid(r) = [pos[j] for j in obs(r) if ok[j]]
+            @test tr == valid.([4:5, 6:9]) && te == valid.([6:9, 10:10])
+            # No fold is left when no fold trains and tests on a valid sample.
+            @test isnothing(dated(weekly, [j > 9N for j in 1:M], weeks))
+            # Too few dates for one fold is a warm-up.
+            @test isnothing(dated(daily(20, 1)))
+            @test isnan(fit_dated(daily(20, 1)).calib)
+            # A window on a random start holds whole observations.
+            mrd = MultipleRandomised(daily(2, 1); subset_size = 1, n_subsets = 3,
+                                     window_size = 6, seed = 7)
+            tr, te = dated(mrd)
+            @test all(r -> mod1(first(r), N) == 1 && mod(last(r), N) == 0, vcat(tr, te))
+            @test isfinite(fit_dated(mrd).calib)
+            # Every window must form a fold. One of three dates starts at a gap of a week.
+            span = MultipleRandomised(weekly; subset_size = 1, n_subsets = 3,
+                                      window_size = rd -> 3, seed = 7)
+            smp(k) = ReturnsResult(; nx = ["sample"], X = zeros(k, 1), ts = weeks[1:k])
+            @test !PO.calibrates_out_of_fold(span, smp(4))
+            @test PO.calibrates_out_of_fold(MultipleRandomised(weekly; subset_size = 1,
+                                                               window_size = rd -> 9),
+                                            smp(10))
+
+            # A block that is shorter than the returns data reads the dates of its own rows.
+            v = 5:T
+            sub = PO.port_opt_view(PO.rebuild_struct(rdp, (; ts = weeks)), v, :)
+            bs = CrossSectionalFactorModel(; M = blk.M, b = blk.b,
+                                           csr = CrossSectionalRegression(;
+                                                                          f = blk.csr.f[v,
+                                                                                        :],
+                                                                          eps = blk.csr.eps[v,
+                                                                                            :],
+                                                                          n = blk.csr.n[v]),
+                                           vs = blk.vs[v, :])
+            fb = TargetReturnForecast(; kw..., cv = weekly, whole_history = false)
+            whole = return_forecast(fb, PO.rebuild_struct(rdp, (; ts = weeks)), bs)
+            @test isfinite(whole.calib)
+            @test whole.calib == return_forecast(fb, sub, bs).calib
+
+            @test PO.forecast_timestamps(fb, weeks) === weeks
+            for rfe in (TargetReturnForecast(; kw..., cv = weekly, calibrate = false),
+                        TargetReturnForecast(; kw..., cv = i), TargetReturnForecast(; kw...),
+                        nothing)
+                @test isnothing(PO.forecast_timestamps(rfe, weeks))
+            end
+            err = try
+                fit_dated(weekly, rdp)
+            catch e
+                e
+            end
+            @test isa(err, PO.IsNothingError)
+            @test occursin("carries no timestamps `ts`", sprint(showerror, err))
         end
 
         @testset "Two predictions of one asset are not a cross-section" begin
@@ -2108,7 +2262,7 @@ end
         c, P = PO.target_forecast_coefficient(rfe, nothing, zeros(Float32, 2, 2),
                                               zeros(Float32, 2), trues(2),
                                               zeros(Float32, 2, 2), nothing,
-                                              ones(Float32, 2, 2), 1)
+                                              ones(Float32, 2, 2), 1, nothing)
         @test isnothing(P)
         @test isa(c, Float32)
         @test isnan(c)

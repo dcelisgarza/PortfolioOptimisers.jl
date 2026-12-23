@@ -111,39 +111,213 @@ MeanPathCalibration()
 """
 struct MeanPathCalibration <: AbstractPathCalibration end
 """
-    calibration_fold_count(cv::CrossValidationEstimator, rd::ReturnsResult) -> Integer
-    calibration_fold_count(cv::CombinatorialCrossValidation, rd::ReturnsResult) -> Integer
-    calibration_fold_count(cv::MultipleRandomised, rd::ReturnsResult) -> Integer
+    splits_by_date(cv) -> Bool
+    splits_by_date(cv::DateWalkForward) -> Bool
+    splits_by_date(cv::Online{<:WalkForwardEstimator}) -> Bool
+    splits_by_date(cv::MultipleRandomised) -> Bool
 
-Count the test folds on one test path of the scheme that calibrates a [`TargetReturnForecast`](@ref).
+Answer whether the calibration rule of a [`TargetReturnForecast`](@ref) cuts its folds at dates.
 
-A scheme with one path has one test fold for each split. A scheme with more than one path has more splits than a path has folds. Its split count therefore does not state how many samples a fold holds.
+[`calibration_folds`](@ref) splits the observations under such a scheme, and the valid samples under any other scheme.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. Any scheme: the split count that [`n_splits`](@ref) reports.
- 2. [`CombinatorialCrossValidation`](@ref): `cv.n_folds`, because each path covers every fold once.
- 3. [`MultipleRandomised`](@ref): the split count divided by the number of subsets, because each subset is one path.
+ 1. Any rule: `false`.
+ 2. [`DateWalkForward`](@ref): `true`.
+ 3. An [`Online`](@ref) walk-forward: the answer of the scheme that it wraps.
+ 4. [`MultipleRandomised`](@ref): the answer of its walk-forward.
+
+# Arguments
+
+  - `cv`: The rule of the calibration, `rfe.cv`.
+
+# Returns
+
+  - `flag::Bool`: Whether the folds are cut at dates.
+
+# Related
+
+  - [`calibration_folds`](@ref)
+  - [`forecast_timestamps`](@ref)
+"""
+function splits_by_date(::Any)::Bool
+    return false
+end
+"""
+    forecast_timestamps(rfe::Option{<:AbstractReturnForecastEstimator},
+                        ts::Option{<:AbstractVector}) -> Nothing
+    forecast_timestamps(rfe::TargetReturnForecast,
+                        ts::Option{<:AbstractVector}) -> Option{<:AbstractVector}
+
+Return the timestamps that a Return Forecast reads, or `nothing` when it reads none.
+
+A [`CrossSectionalFactorPrior`](@ref) gives its forecast these timestamps. A [`TargetReturnForecast`](@ref) reads them when it calibrates under a scheme that cuts its folds at dates, as [`splits_by_date`](@ref) answers. Every other member reads none.
+
+# Arguments
+
+  - `rfe`: Return Forecast Estimator, or `nothing`.
+  - `ts`: The timestamps of the observations, or `nothing`.
+
+# Returns
+
+  - `ts::Option{<:AbstractVector}`: The timestamps, or `nothing`.
+
+# Related
+
+  - [`splits_by_date`](@ref)
+  - [`TargetReturnForecast`](@ref)
+  - [`cross_sectional_forecast_window`](@ref)
+"""
+function forecast_timestamps(::Option{<:AbstractReturnForecastEstimator},
+                             ::Option{<:AbstractVector})::Nothing
+    return nothing
+end
+function forecast_timestamps(rfe::TargetReturnForecast,
+                             ts::Option{<:AbstractVector})::Option{<:AbstractVector}
+    return rfe.calibrate && splits_by_date(rfe.cv) ? ts : nothing
+end
+"""
+    calibrates_out_of_fold(cv::CrossValidationEstimator, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::KFold, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::CombinatorialCrossValidation, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::IndexWalkForward, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::DateWalkForward, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::HindsightSplit, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::MultipleRandomised, rd::ReturnsResult) -> Bool
+
+Answer whether the scheme that calibrates a [`TargetReturnForecast`](@ref) can form its folds on the rows of `rd`.
+
+Each fold then trains on at least one row. While the answer is `false`, the calibration is in its warm-up.
+
+# Algorithm
+
+The method that Julia selects is the algorithm. ``m`` is the number of rows of `rd`.
+
+ 1. Any scheme: ``m`` is at least twice the split count of [`n_splits`](@ref).
+ 2. [`KFold`](@ref): the smallest fold, ``s = \\lfloor m / n \\rfloor``, holds at least two rows. It also holds more rows than the purge plus the embargo.
+ 3. [`CombinatorialCrossValidation`](@ref): as method 2. When a split has more test folds than training folds, a training fold can have a test fold on each side. It then loses the purge two times, so ``s`` is larger than twice the purge plus the embargo.
+ 4. [`IndexWalkForward`](@ref): the rows hold one training window and one test window. Under `reduce_test`, one test row is enough.
+ 5. [`DateWalkForward`](@ref): the split count is not zero.
+ 6. [`HindsightSplit`](@ref): the rows reach `start`.
+ 7. An [`Online`](@ref) walk-forward: the answer of the scheme that it wraps.
+ 8. [`MultipleRandomised`](@ref) with no `window_size`: the answer of its walk-forward on `rd`.
+ 9. [`MultipleRandomised`](@ref) with a `window_size`: `false` when the window is longer than the rows. A [`CountOf`](@ref) window that fits gives `true`, because more data does not make that window longer. When such a window is too short for its walk-forward, the split raises. For any other window, the answer is that of the walk-forward on the first window. A scheme that cuts at dates is asked on every window.
 
 # Arguments
 
   - `cv`: The cross-validation estimator, `rfe.cv`.
-  - `rd`: Returns data with one row for each valid sample.
+  - `rd`: Returns data with one row for each valid sample. Under a scheme that cuts at dates, it has one row for each observation, and the timestamps.
 
 # Returns
 
-  - `n::Integer`: The number of test folds on one path.
+  - `flag::Bool`: Whether the scheme forms its folds.
 
 # Related
 
+  - [`calibration_folds`](@ref)
   - [`n_splits`](@ref)
-  - [`target_forecast_uncalibrated`](@ref)
   - [`AbstractCalibrationWarmup`](@ref)
 """
-function calibration_fold_count(cv::CrossValidationEstimator, rd::ReturnsResult)::Integer
-    return n_splits(cv, rd)
+function calibrates_out_of_fold(cv::CrossValidationEstimator, rd::ReturnsResult)::Bool
+    return cv_nobs(rd) >= 2 * n_splits(cv, rd)
+end
+"""
+    calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractVector{Bool},
+                      N::Integer, ts::Option{<:AbstractVector}) -> Option{<:Tuple}
+
+Split the valid samples of a [`TargetReturnForecast`](@ref) into the training and test samples of each fold. Return `nothing` while the scheme can form none.
+
+A sample is a pair of an observation and an asset, so the samples of one observation share its timestamp. A scheme that cuts its folds at dates therefore splits the observations, and each fold takes every valid sample of its observations. Its sizes and its purge count dates and observations, as they do on returns data. Any other scheme splits the valid samples in their order, and its sizes and its purge count samples.
+
+# Algorithm
+
+ 1. Ask [`splits_by_date`](@ref) for the rows that the scheme splits: the observations, with their timestamps, or the valid samples.
+ 2. Return `nothing` when [`calibrates_out_of_fold`](@ref) answers `false` on these rows.
+ 3. Split the rows with [`Base.split`](@ref).
+ 4. When the rows are observations, turn each fold into its valid samples through [`calibration_date_folds`](@ref).
+
+# Arguments
+
+  - `cv`: The cross-validation estimator, `rfe.cv`.
+  - `Tf`: The number type of the design.
+  - `ok`: The mask of the valid samples, which hold `N` samples for each observation.
+  - `N`: The number of assets.
+  - `ts`: The timestamps of the observations, or `nothing`.
+
+# Validation
+
+  - `ts` is not `nothing` under a scheme that cuts at dates. Raises an [`IsNothingError`](@ref).
+  - The rules of [`Base.split`](@ref) for the scheme.
+
+# Returns
+
+  - `folds::Option{<:Tuple}`: The training samples and the test samples of each fold, as positions among the valid samples, or `nothing`.
+
+# Related
+
+  - [`target_forecast_uncalibrated`](@ref)
+  - [`calibrates_out_of_fold`](@ref)
+  - [`calibration_date_folds`](@ref)
+"""
+function calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractVector{Bool},
+                           N::Integer, ts::Option{<:AbstractVector})::Option{<:Tuple}
+    dated = splits_by_date(cv)
+    rd = if dated
+        @argcheck(!isnothing(ts),
+                  IsNothingError("the `cv` of a TargetReturnForecast cuts its folds at dates, and the returns data of the forecast carries no timestamps `ts`. Give the ReturnsResult its `ts`, or calibrate with a scheme that counts samples, such as IndexWalkForward or KFold. A prior that wraps a CrossSectionalFactorPrior, and an Online wrapper that refits one, do not pass the timestamps on."))
+        nt = target_forecast_observations(ok, N)
+        ReturnsResult(; nx = ["sample"], X = zeros(Tf, nt, 1), ts = view(ts, 1:nt))
+    else
+        ReturnsResult(; nx = ["sample"], X = zeros(Tf, count(ok), 1))
+    end
+    if !calibrates_out_of_fold(cv, rd)
+        return nothing
+    end
+    (; train_idx, test_idx) = Base.split(cv, rd)
+    return if dated
+        calibration_date_folds(train_idx, test_idx, ok, N)
+    else
+        (train_idx, test_idx)
+    end
+end
+"""
+    calibration_date_folds(train_idx::VecVecInt, test_idx::VecVecInt,
+                           ok::AbstractVector{Bool}, N::Integer) -> Option{<:Tuple}
+
+Turn folds of observations into folds of the valid samples of a [`TargetReturnForecast`](@ref).
+
+An observation in a warm-up has no valid sample. The function drops each fold whose training or test observations hold none, because no model fits on it or it predicts nothing.
+
+# Arguments
+
+  - `train_idx`: The training observations of each fold, one range each.
+  - `test_idx`: The test observations of each fold, one range each.
+  - `ok`: The mask of the valid samples, which hold `N` samples for each observation.
+  - `N`: The number of assets.
+
+# Returns
+
+  - `folds::Option{<:Tuple}`: The training samples and the test samples of each kept fold, as ranges of positions among the valid samples. It is `nothing` when no fold is kept.
+
+# Related
+
+  - [`calibration_folds`](@ref)
+  - [`target_forecast_row`](@ref)
+"""
+function calibration_date_folds(train_idx::VecVecInt, test_idx::VecVecInt,
+                                ok::AbstractVector{Bool}, N::Integer)::Option{<:Tuple}
+    # The valid samples up to the end of each observation, with a zero before the first.
+    n = cumsum([0;
+                [count(view(ok, target_forecast_row(t, N)))
+                 for t in 1:target_forecast_observations(ok, N)]])
+    samples(r) = (n[first(r)] + 1):n[last(r) + 1]
+    train = samples.(train_idx)
+    test = samples.(test_idx)
+    kept = .!(isempty.(train) .|| isempty.(test))
+    return any(kept) ? (train[kept], test[kept]) : nothing
 end
 """
     target_forecast_predict!(ps::VecVecNum, model, Sv::MatNum, idx::VecInt,

@@ -388,8 +388,63 @@ function n_splits(mre::MultipleRandomised, rd::Prices_RR)
     end
     return n_subsets * n_splits(mre.cv, rd)
 end
-function calibration_fold_count(mre::MultipleRandomised, rd::ReturnsResult)::Integer
-    return div(n_splits(mre, rd), get_n_subsets(mre.n_subsets, rd))
+function splits_by_date(mre::MultipleRandomised)::Bool
+    return splits_by_date(mre.cv)
+end
+function calibrates_out_of_fold(mre::MultipleRandomised, rd::ReturnsResult)::Bool
+    return calibrates_on_windows(mre.window_size, mre, rd)
+end
+"""
+    calibrates_on_windows(window_size::Nothing, mre::MultipleRandomised,
+                          rd::ReturnsResult) -> Bool
+    calibrates_on_windows(window_size::CountOf, mre::MultipleRandomised,
+                          rd::ReturnsResult) -> Bool
+    calibrates_on_windows(window_size::WindowSizeE, mre::MultipleRandomised,
+                          rd::ReturnsResult) -> Bool
+
+Answer [`calibrates_out_of_fold`](@ref) for a [`MultipleRandomised`](@ref) scheme from its window size.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: return the answer of the walk-forward `mre.cv` on `rd`.
+ 2. [`CountOf`](@ref): return whether `rd` holds the rows of one window.
+ 3. Any other size: count the rows of the window with [`window_row_count`](@ref). Return `false` when they are fewer than two or more than the rows of `rd`. Otherwise return the answer of `mre.cv` on the first window. The split draws the start of a window. A scheme that cuts at dates can form its folds in one window and not in another. Under such a scheme, return whether the answer is `true` on every window.
+
+# Arguments
+
+  - `window_size`: The window size, `mre.window_size`.
+  - `mre`: The multiple randomised scheme.
+  - `rd`: The returns data that the scheme splits.
+
+# Returns
+
+  - `flag::Bool`: Whether the scheme forms its folds.
+
+# Related
+
+  - [`calibrates_out_of_fold`](@ref)
+  - [`window_row_count`](@ref)
+  - [`splits_by_date`](@ref)
+"""
+function calibrates_on_windows(::Nothing, mre::MultipleRandomised, rd::ReturnsResult)::Bool
+    return calibrates_out_of_fold(mre.cv, rd)
+end
+function calibrates_on_windows(window_size::CountOf, ::MultipleRandomised,
+                               rd::ReturnsResult)::Bool
+    return window_size.val <= cv_nobs(rd)
+end
+function calibrates_on_windows(window_size::WindowSizeE, mre::MultipleRandomised,
+                               rd::ReturnsResult)::Bool
+    T = cv_nobs(rd)
+    n = window_row_count(window_size, rd, mre.rounding)
+    if !(2 <= n <= T)
+        return false
+    end
+    starts = 1:(splits_by_date(mre.cv) ? T - n + 1 : 1)
+    return all(s -> calibrates_out_of_fold(mre.cv, port_opt_view(rd, s:(s + n - 1), :)),
+               starts)
 end
 function n_splits(mrr::MultipleRandomisedResult, ::Option{<:Prices_RR} = nothing)
     return length(mrr.path_ids)
@@ -567,33 +622,63 @@ Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of o
 # Related
 
   - [`MultipleRandomised`](@ref)
+  - [`window_row_count`](@ref)
   - [`get_subset_size`](@ref)
 """
 function get_window_size(::Nothing, ::Any, ::RoundingMode)
     return nothing
 end
-function get_window_size(window_size::CountOf, rd::Union{Pr_RR, AbstractPricesResult},
-                         ::RoundingMode)
+function get_window_size(window_size::WindowSizeE, rd::Union{Pr_RR, AbstractPricesResult},
+                         rounding::RoundingMode)
     # Every row count in this file is the whole sample a cross-validation window is cut out
     # of. It is not the model-wide `:T` of any one fit, which covers a single window.
-    @argcheck(window_size.val <= size(rd.X, 1),
-              "window_size must not be greater than the number of observations")
-    return window_size.val
-end
-function get_window_size(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult},
-                         rounding::RoundingMode)
-    window_size = max(fraction_round(window_size.val, size(rd.X, 1), rounding), 2)
-    @argcheck(window_size <= size(rd.X, 1),
-              "window_size must not be greater than the number of observations")
-    return window_size
-end
-function get_window_size(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult},
-                         ::RoundingMode)
-    res = window_size(rd)
+    res = window_row_count(window_size, rd, rounding)
     assert_nonempty_nonneg_finite_val(res - 2, "window_size - 2")
     @argcheck(res <= size(rd.X, 1),
               "window_size must not be greater than the number of observations")
     return res
+end
+"""
+    window_row_count(window_size::CountOf, rd, rounding::RoundingMode)
+    window_row_count(window_size::FractionOf, rd, rounding::RoundingMode)
+    window_row_count(window_size::WindowSizeEC, rd, rounding::RoundingMode)
+
+Count the rows that a window size asks for, before any check against the rows of `rd`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`CountOf`](@ref): the count.
+ 2. [`FractionOf`](@ref): the fraction of the rows, rounded by `rounding` with [`fraction_round`](@ref), and at least two.
+ 3. A [`WindowSizeEstimator`](@ref) or a function: its value at `rd`.
+
+# Arguments
+
+  - `window_size`: The window size.
+  - `rd`: Returns result, prior result or prices result.
+  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
+
+# Returns
+
+  - `n::Integer`: The number of rows of a window.
+
+# Related
+
+  - [`get_window_size`](@ref)
+  - [`calibrates_on_windows`](@ref)
+"""
+function window_row_count(window_size::CountOf, ::Union{Pr_RR, AbstractPricesResult},
+                          ::RoundingMode)
+    return window_size.val
+end
+function window_row_count(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult},
+                          rounding::RoundingMode)
+    return max(fraction_round(window_size.val, size(rd.X, 1), rounding), 2)
+end
+function window_row_count(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult},
+                          ::RoundingMode)
+    return window_size(rd)
 end
 """
     get_n_subsets(n_subsets, args...)

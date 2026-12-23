@@ -423,6 +423,9 @@ function n_splits(iwf::IndexWalkForward, rd::Prices_RR)
     end
     return val
 end
+function calibrates_out_of_fold(iwf::IndexWalkForward, rd::ReturnsResult)::Bool
+    return cv_nobs(rd) >= iwf.train_size + (iwf.reduce_test ? 1 : iwf.test_size)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1286,6 +1289,12 @@ window, as `split` does. Where the data holds no fold, it returns zero, and `spl
 function n_splits(dwf::DateWalkForward, rd::Prices_RR)
     return length(date_walk_forward_bounds(dwf, rd)[2])
 end
+function splits_by_date(::DateWalkForward)::Bool
+    return true
+end
+function calibrates_out_of_fold(dwf::DateWalkForward, rd::ReturnsResult)::Bool
+    return n_splits(dwf, rd) > 0
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1478,15 +1487,20 @@ end
 function n_splits(hs::HindsightSplit, rd::Prices_RR)
     return cv_nobs(rd) - hs.start + 1
 end
+function calibrates_out_of_fold(hs::HindsightSplit, rd::ReturnsResult)::Bool
+    return cv_nobs(rd) >= hs.start
+end
 """
     Base.split(o::Online{<:WalkForwardEstimator}, rd::Prices_RR) -> WalkForwardResult
     n_splits(o::Online{<:WalkForwardEstimator}, rd::Prices_RR) -> Integer
     fold_evaluation(o::Online{<:WalkForwardEstimator})
     folds_are_stepped(o::Online{<:WalkForwardEstimator}) -> Bool
+    splits_by_date(o::Online{<:WalkForwardEstimator}) -> Bool
+    calibrates_out_of_fold(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
 
 The scheme verbs of an Online Scheme.
 
-The fold enumeration is the wrapped walk-forward's and does not change, and neither do its evaluation switches, so `split`, `n_splits` and [`fold_evaluation`](@ref) forward to `o.est`. What changes is how each fold is fitted, and [`folds_are_stepped`](@ref) is where the wrapped form answers `true`: the fold loop reads it off the type and takes its online arm.
+The fold enumeration is the wrapped walk-forward's and does not change, and neither do its evaluation switches. The functions `split`, `n_splits`, [`fold_evaluation`](@ref), [`splits_by_date`](@ref) and [`calibrates_out_of_fold`](@ref) forward to `o.est`. What changes is how each fold is fitted, and [`folds_are_stepped`](@ref) is where the wrapped form answers `true`: the fold loop reads it off the type and takes its online arm.
 
 # Related
 
@@ -1507,6 +1521,12 @@ function fold_evaluation(o::Online{<:WalkForwardEstimator})
 end
 function folds_are_stepped(::Online{<:WalkForwardEstimator})
     return true
+end
+function splits_by_date(o::Online{<:WalkForwardEstimator})::Bool
+    return splits_by_date(o.est)
+end
+function calibrates_out_of_fold(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult)::Bool
+    return calibrates_out_of_fold(o.est, rd)
 end
 function fit_and_predict(opt::Union{OptE_TD,
                                     Online{<:NonFiniteAllocationOptimisationEstimator}},
