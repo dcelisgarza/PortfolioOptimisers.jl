@@ -183,7 +183,7 @@ commit = "a0abe4e39c"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/03_CustomValueReturnForecast.jl" = { cyc = 1, cog = 1, arg = 1, macros = ["@forward_properties"] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/04_FixedWeightedReturnForecast.jl" = { cyc = 4, cog = 6, arg = 5, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/05_ExpWeightedReturnForecast.jl" = { cyc = 5, cog = 5, arg = 9, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/06_TargetReturnForecast.jl" = { cyc = 6, cog = 8, arg = 15, macros = ["@forward_properties"] }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/06_TargetReturnForecast.jl" = { cyc = 6, cog = 8, arg = 16, macros = ["@forward_properties"] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/07_ForecastEvaluation.jl" = { cyc = 7, cog = 12, arg = 6, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/08_ForecastHistory.jl" = { cyc = 8, cog = 15, arg = 4, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/09_ForecastInformationCoefficient.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
@@ -193,6 +193,7 @@ commit = "a0abe4e39c"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration.jl" = { cyc = 5, cog = 8, arg = 7, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/14_ForecastSummary.jl" = { cyc = 9, cog = 12, arg = 46, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/15_TargetReturnForecastStep.jl" = { cyc = 9, cog = 13, arg = 0, macros = [] }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/16_TargetForecastPaths.jl" = { cyc = 4, cog = 7, arg = 0, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl" = { cyc = 7, cog = 14, arg = 6, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl" = { cyc = 4, cog = 5, arg = 0, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { cyc = 8, cog = 10, arg = 5, macros = [] }

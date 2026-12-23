@@ -194,8 +194,8 @@ function target_forecast_calibration_state(Tf::Type)::CalibrationSums
     return CalibrationSums(zero(Tf), zero(Tf), 0, Tf(NaN))
 end
 """
-    target_forecast_calibration_step(cs::CalibrationSums, P::MatNum, fwd::MatNum,
-                                     vs::MatNum, w::MatNum, decay::Real,
+    target_forecast_calibration_step(cs::CalibrationSums, P::MatNum_VecMatNum,
+                                     fwd::MatNum, vs::MatNum, w::MatNum, decay::Real,
                                      t::Integer) -> CalibrationSums
 
 Advance the calibration regression of a [`TargetReturnForecast`](@ref) by one observation. [`target_forecast_calibration`](@ref) states the steps.
@@ -203,7 +203,7 @@ Advance the calibration regression of a [`TargetReturnForecast`](@ref) by one ob
 # Arguments
 
   - `cs`: The [`CalibrationSums`](@ref) before the observation.
-  - `P`: The uncalibrated prediction, `observations × assets`.
+  - `P`: The uncalibrated prediction, `observations × assets`, or a vector of such matrices, one for each test path.
   - `fwd`: Forward mean idiosyncratic returns, `observations × assets`.
   - `vs`: Idiosyncratic variance history, `observations × assets`.
   - `w`: Cross-sectional weights, `observations × assets`.
@@ -220,11 +220,11 @@ Advance the calibration regression of a [`TargetReturnForecast`](@ref) by one ob
   - [`target_forecast_calibration`](@ref)
   - [`target_forecast_calibration_design`](@ref)
 """
-function target_forecast_calibration_step(cs::CalibrationSums, P::MatNum, fwd::MatNum,
-                                          vs::MatNum, w::MatNum, decay::Real,
+function target_forecast_calibration_step(cs::CalibrationSums, P::MatNum_VecMatNum,
+                                          fwd::MatNum, vs::MatNum, w::MatNum, decay::Real,
                                           t::Integer)::CalibrationSums
-    Tf = promote_type(real(eltype(P)), real(eltype(fwd)))
     a, y, wv = target_forecast_calibration_design(P, fwd, vs, w, t)
+    Tf = promote_type(real(eltype(a)), real(eltype(y)))
     s = length(wv) < 2 ? zero(Tf) : sum(wv) / length(wv)
     if !(isfinite(s) && s > zero(s))
         return cs
