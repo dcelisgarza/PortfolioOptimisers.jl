@@ -787,7 +787,7 @@ Where:
   - ``t``: The scale that restores the budget.
   - ``\\mathrm{clip}(x, l, u) = \\min(\\max(x, l), u)``: The clip of ``x`` to the interval ``[l, u]``.
 
-The L1 norm, the Tsallis divergence and the log-barrier divergence fill the assets one after the other to their upper bounds, the largest ``c_{i}`` first. The programme reads targets that are small and not zero, so these two divergences miss that book by more when two ``c_{i}`` are close: by about ``10^{-5}`` for a [`TsallisProjection`](@ref) with `alpha = 0.5` and a difference of 10 %. Under the L1 norm two assets with equal ``c_{i}`` can share in any ratio. Under the L-infinity norm the minimiser is not unique when a lower bound sets the norm, and the vector above is one of the minimisers.
+The L1 norm, the Tsallis divergence and the log-barrier divergence fill the assets one after the other to their upper bounds, the largest ``c_{i}`` first. The programme reads targets that are small and not zero. These two divergences thus miss that book by more when two ``c_{i}`` are close. The miss is about ``10^{-5}`` for a [`TsallisProjection`](@ref) with `alpha = 0.5` and a difference of 10 %. Under the L1 norm two assets with equal ``c_{i}`` can share in any ratio. Under the L-infinity norm the minimiser is not unique when a lower bound sets the norm, and the vector above is one of the minimisers.
 
 # Arguments
 
