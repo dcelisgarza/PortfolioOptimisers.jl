@@ -14,6 +14,7 @@ PortfolioOptimisers.AbstractUnfittedPairRule
 KeepInnerEntry
 StatedCorrelation
 PortfolioOptimisers.unfitted_correlation
+PortfolioOptimisers.link_count
 PortfolioOptimisers.link_correlation
 PortfolioOptimisers.refit_min_obs
 PortfolioOptimisers.block_correlation

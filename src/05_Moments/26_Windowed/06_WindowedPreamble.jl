@@ -514,9 +514,11 @@ A variance series cuts the masks of the panel at each row, and the cut of the fi
 function reads_panel_fields(::Any)
     return false
 end
-function reads_panel_fields(est::Union{WindowedVariance, WindowedCovariance,
-                                       PortfolioOptimisersCovariance})
-    return reads_panel_fields(getfield(est, 1))
+function reads_panel_fields(est::WindowedVariance)
+    return reads_panel_fields(est.ve)
+end
+function reads_panel_fields(est::Union{WindowedCovariance, PortfolioOptimisersCovariance})
+    return reads_panel_fields(est.ce)
 end
 function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance})
     return reads_active_mask(getfield(est, 1))

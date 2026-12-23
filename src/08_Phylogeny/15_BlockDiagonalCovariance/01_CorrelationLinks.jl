@@ -16,7 +16,7 @@ An estimated correlation has an error that falls with the number of observations
 ### Arguments
 
   - `t`: The concrete subtype instance.
-  - `n`: The effective count of the observations that the pair shares, `n >= 0`.
+  - `n`: The effective count of the observations of the pair, `n >= 0`. It counts the observations that the pair shares, unless the rule has a method of [`link_count`](@ref).
 
 ### Returns
 
@@ -33,9 +33,101 @@ abstract type AbstractLinkThreshold <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Ask for a larger correlation where a pair shares few observations.
+Abstract supertype for the rules that state which observations of a pair a Correlation Link counts.
+
+A rule of this family answers one number for each pair. An [`AdaptiveLinkThreshold`](@ref) holds a rule in its `count` field, and a smaller number gives a larger cutoff. A plain number in the field `t` of [`CorrelationLinks`](@ref) reads no count.
+
+# Interfaces
+
+To implement a new rule, subtype `AbstractLinkCountRule` and implement the following method:
+
+## `link_count`
+
+  - `link_count(rule::MyLinkCount, ce::StatsBase.CovarianceEstimator, smp::SharedRowSample, i::Integer, j::Integer) -> Real`: The count of a pair.
+
+### Arguments
+
+  - `rule`: The concrete subtype instance.
+  - `ce`: The covariance estimator, which states the effective count of a set of rows.
+  - `smp`: The returns, with the valid rows of each asset.
+  - `i`: The first asset of the pair.
+  - `j`: The second asset of the pair.
+
+### Returns
+
+  - `n::Real`: The effective count, `n >= 0`.
+
+# Related
+
+  - [`SharedObservationCount`](@ref)
+  - [`OwnObservationCount`](@ref)
+  - [`AdaptiveLinkThreshold`](@ref)
+  - [`link_count`](@ref)
+  - [`AbstractAlgorithm`](@ref)
+"""
+abstract type AbstractLinkCountRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Counts the observations that the two assets of a pair share, for the cutoff of a Correlation Link.
+
+This is the default rule of [`AdaptiveLinkThreshold`](@ref). The correlation of a pair comes from the shared observations, so this count states its error. Chance alone seldom makes a link, also from a few shared observations.
+
+The rule loses true links between two calendars that share few observations. With the default cutoff and an equal weight on each observation, a pair needs more than 25 shared observations before any correlation links it. Up to 100 shared observations, the cutoff is above that of [`OwnObservationCount`](@ref), so a moderate correlation links less often. Use this rule where a false link costs more than a lost one.
+
+# Examples
+
+```jldoctest
+julia> AdaptiveLinkThreshold(; count = SharedObservationCount())
+AdaptiveLinkThreshold
+      t ┼ Float64: 0.5
+      c ┼ Float64: 5.0
+  count ┴ SharedObservationCount()
+```
+
+# Related
+
+  - [`AbstractLinkCountRule`](@ref)
+  - [`OwnObservationCount`](@ref)
+  - [`AdaptiveLinkThreshold`](@ref)
+"""
+struct SharedObservationCount <: AbstractLinkCountRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Counts the observations of each asset of a pair, and takes the smaller count, for the cutoff of a Correlation Link.
+
+Two assets with long histories and few shared observations keep a low cutoff under this rule. It finds the links of two calendars that share few observations, where [`SharedObservationCount`](@ref) finds none. It is the better rule where the caller expects such links, also after a rise of the volatility.
+
+The cost is false links. The count does not see that the correlation comes from a few shared observations, so chance can exceed the cutoff. In a simulation of two assets with no correlation and 200 observations each, 13 % of the pairs were linked at 10 shared observations. The share was 3 % at 20 of them, and [`SharedObservationCount`](@ref) linked none.
+
+For a late listing, the observations of the younger asset are the shared ones, so the two rules give one cutoff.
+
+# Examples
+
+```jldoctest
+julia> AdaptiveLinkThreshold(; count = OwnObservationCount())
+AdaptiveLinkThreshold
+      t ┼ Float64: 0.5
+      c ┼ Float64: 5.0
+  count ┴ OwnObservationCount()
+```
+
+# Related
+
+  - [`AbstractLinkCountRule`](@ref)
+  - [`SharedObservationCount`](@ref)
+  - [`AdaptiveLinkThreshold`](@ref)
+"""
+struct OwnObservationCount <: AbstractLinkCountRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Ask for a larger correlation where a pair has few observations.
 
 The error of an estimated correlation near zero is close to ``1 / \\sqrt{n}``. The second part of the cutoff is `c` of these errors, so chance alone seldom links two assets that do not correlate. The first part is the least correlation that the caller calls a link. With the defaults, the two parts are equal at 100 observations.
+
+The field `count` states which observations of the pair count. [`SharedObservationCount`](@ref), the default, counts those that the two assets share. [`OwnObservationCount`](@ref) takes the smaller count of the two assets. An estimator with observation weights gives the effective count of the same rows.
 
 # Mathematical definition
 
@@ -47,8 +139,8 @@ The error of an estimated correlation near zero is close to ``1 / \\sqrt{n}``. T
 
 Where:
 
-  - ``\\tau(n)``: Cutoff of a pair that shares ``n`` observations.
-  - ``n``: Effective count of the observations that the pair shares, see [`effective_observation_count`](@ref).
+  - ``\\tau(n)``: Cutoff of a pair with the count ``n``.
+  - ``n``: Effective count of the observations of the pair under the rule `count`, see [`effective_observation_count`](@ref).
   - ``t``: Least cutoff.
   - ``c``: Number of standard errors.
 
@@ -58,7 +150,11 @@ $(DocStringExtensions.TYPEDFIELDS)
 
 # Constructors
 
-    AdaptiveLinkThreshold(; t::Number = 0.5, c::Number = 5.0) -> AdaptiveLinkThreshold
+    AdaptiveLinkThreshold(;
+        t::Number = 0.5,
+        c::Number = 5.0,
+        count::AbstractLinkCountRule = SharedObservationCount()
+    ) -> AdaptiveLinkThreshold
 
 ## Validation
 
@@ -70,8 +166,9 @@ $(DocStringExtensions.TYPEDFIELDS)
 ```jldoctest
 julia> t = AdaptiveLinkThreshold(; t = 0.5, c = 4.0)
 AdaptiveLinkThreshold
-  t ┼ Float64: 0.5
-  c ┴ Float64: 4.0
+      t ┼ Float64: 0.5
+      c ┼ Float64: 4.0
+  count ┴ SharedObservationCount()
 
 julia> PortfolioOptimisers.link_cutoff(t, 25), PortfolioOptimisers.link_cutoff(t, 400)
 (0.8, 0.5)
@@ -80,6 +177,7 @@ julia> PortfolioOptimisers.link_cutoff(t, 25), PortfolioOptimisers.link_cutoff(t
 # Related
 
   - [`AbstractLinkThreshold`](@ref)
+  - [`AbstractLinkCountRule`](@ref)
   - [`CorrelationLinks`](@ref)
   - [`link_cutoff`](@ref)
 """
@@ -92,26 +190,31 @@ julia> PortfolioOptimisers.link_cutoff(t, 25), PortfolioOptimisers.link_cutoff(t
     Number of standard errors of a zero correlation that a link must exceed.
     """
     c
-    function AdaptiveLinkThreshold(t::Number, c::Number)
+    """
+    Rule of the observations that count, an [`AbstractLinkCountRule`](@ref).
+    """
+    count
+    function AdaptiveLinkThreshold(t::Number, c::Number, count::AbstractLinkCountRule)
         assert_closed_unit_interval(t, :t)
         assert_nonempty_nonneg_finite_val(c, :c)
-        return new{typeof(t), typeof(c)}(t, c)
+        return new{typeof(t), typeof(c), typeof(count)}(t, c, count)
     end
 end
-function AdaptiveLinkThreshold(; t::Number = 0.5, c::Number = 5.0)::AdaptiveLinkThreshold
-    return AdaptiveLinkThreshold(t, c)
+function AdaptiveLinkThreshold(; t::Number = 0.5, c::Number = 5.0,
+                               count::AbstractLinkCountRule = SharedObservationCount())::AdaptiveLinkThreshold
+    return AdaptiveLinkThreshold(t, c, count)
 end
 """
     link_cutoff(t::AdaptiveLinkThreshold, n::Real) -> Real
 
-Return the cutoff of a pair of assets that shares `n` observations.
+Return the cutoff of a pair of assets with the count `n`.
 
-A pair links where its absolute correlation exceeds the cutoff. A pair with no shared observation has an infinite cutoff under [`AdaptiveLinkThreshold`](@ref), so it links in no case. A rule with `c = 0` reads no count, and its cutoff is `t` for each pair.
+A pair links where its absolute correlation exceeds the cutoff. A count of zero has an infinite cutoff under [`AdaptiveLinkThreshold`](@ref), so the pair links in no case. A rule with `c = 0` reads no count, and its cutoff is `t` for each pair.
 
 # Arguments
 
   - `t`: The rule.
-  - `n`: The effective count of the observations that the pair shares, `n >= 0`.
+  - `n`: The effective count of the observations of the pair, `n >= 0`, from [`link_count`](@ref).
 
 # Returns
 
@@ -196,7 +299,7 @@ CorrelationLinks
     """
     linkage
     """
-    Cutoff that the absolute correlation of a pair must exceed. A number is one cutoff for each pair, and an [`AbstractLinkThreshold`](@ref) reads the count of the observations that the pair shares.
+    Cutoff that the absolute correlation of a pair must exceed. A number is one cutoff for each pair, and an [`AbstractLinkThreshold`](@ref) reads the count of the observations of the pair.
     """
     t
     function CorrelationLinks(linkage::AbstractLinkage,
@@ -329,5 +432,5 @@ function linked_blocks(links::CorrelationLinks, R::MatNum, tau::MatNum, unit::Ve
     return cut_dendrogram(res; h = 1)[unit]
 end
 
-export AdaptiveLinkThreshold, CorrelationLinks
-public AbstractLinkThreshold, link_cutoff
+export AdaptiveLinkThreshold, CorrelationLinks, SharedObservationCount, OwnObservationCount
+public AbstractLinkThreshold, AbstractLinkCountRule, link_cutoff

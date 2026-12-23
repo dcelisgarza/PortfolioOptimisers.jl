@@ -1,5 +1,5 @@
 ```@meta
-Description = "Correlation links, public API of PortfolioOptimisers.jl: AbstractLinkThreshold, AdaptiveLinkThreshold, link_cutoff, CorrelationLinks."
+Description = "Correlation links, public API of PortfolioOptimisers.jl: AbstractLinkThreshold, AdaptiveLinkThreshold, link_cutoff, AbstractLinkCountRule, …"
 ```
 
 # Correlation links
@@ -10,5 +10,8 @@ Description = "Correlation links, public API of PortfolioOptimisers.jl: Abstract
 PortfolioOptimisers.AbstractLinkThreshold
 AdaptiveLinkThreshold
 PortfolioOptimisers.link_cutoff
+PortfolioOptimisers.AbstractLinkCountRule
+SharedObservationCount
+OwnObservationCount
 CorrelationLinks
 ```

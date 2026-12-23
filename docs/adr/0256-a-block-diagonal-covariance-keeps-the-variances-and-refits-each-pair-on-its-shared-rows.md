@@ -32,7 +32,10 @@ samples.
    not correlate.
 4. **The cutoff of a link is a type, `AbstractLinkThreshold`.** The default,
    `AdaptiveLinkThreshold(; t = 0.5, c = 5)`, is the larger of `t` and `c / sqrt(n)`, where `n` is the
-   effective number of observations that the pair shares. A number is a fixed cutoff.
+   effective number of observations of the pair. A number is a fixed cutoff. What `n` counts is a
+   type, `AbstractLinkCountRule`, in the field `count` of the threshold. `SharedObservationCount()`,
+   the default, counts the rows that the pair shares, because they give the correlation its error.
+   `OwnObservationCount()` counts the rows of each asset and takes the smaller number.
 5. **The correlation inside a block is a type, `AbstractBlockCorrelation`.** `PairwiseRows()`, the
    default, refits `ce` on the rows that each pair shares. `JointRows()` refits it one time on the
    rows that all the assets of the block share, so the matrix of the block is positive semidefinite
@@ -93,6 +96,19 @@ two assets with a variance of one, which is two times the error of the correlati
 | 10 | 0.66 | 0.66 | 0.64 | 0.53 | 0.57 | 0.09 |
 | 20 | 0.47 | 0.46 | 0.49 | 0.36 | 0.40 | 0.05 |
 | 40 | 0.33 | 0.33 | 0.35 | 0.25 | 0.28 | 0.04 |
+
+The two counts of the cutoff differ for two calendars. The table gives the share of the pairs that
+link over 400 draws, in an emulation with about 200 rows of each asset, `n` shared rows, a constant
+volatility and a half-life of 40:
+
+| `n` | Shared, 0 | Own, 0 | Shared, 0.6 | Own, 0.6 | Shared, 0.95 | Own, 0.95 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10 | 0.0 % | 13.0 % | 0.0 % | 72.5 % | 0.0 % | 100.0 % |
+| 20 | 0.0 % | 3.2 % | 0.0 % | 72.0 % | 0.0 % | 100.0 % |
+| 30 | 0.0 % | 0.8 % | 0.0 % | 75.2 % | 89.8 % | 100.0 % |
+| 40 | 0.0 % | 0.2 % | 1.8 % | 80.0 % | 100.0 % | 100.0 % |
+| 60 | 0.0 % | 0.0 % | 22.5 % | 87.0 % | 100.0 % | 100.0 % |
+| 120 | 0.0 % | 0.0 % | 84.0 % | 91.2 % | 100.0 % | 100.0 % |
 
 At 10 rows the refit is not worse at any of the three correlations. The adaptive cutoff of a link is
 one or more for fewer than 26 rows, so such a refit makes no link of its own.

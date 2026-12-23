@@ -28,6 +28,8 @@ function bdc_shared(X, i, j)
     return findall(isfinite.(X[:, i]) .& isfinite.(X[:, j]))
 end
 
+struct BDCThreshold <: BDC.AbstractLinkThreshold end
+
 @testset "1. The cutoffs and the constructors" begin
     t = AdaptiveLinkThreshold(; t = 0.4, c = 3)
     @test BDC.link_cutoff(t, 25) == 0.6
@@ -35,6 +37,41 @@ end
     @test BDC.link_cutoff(t, 0) == Inf
     # A rule with no standard error reads no count, at a pair with no observation too.
     @test BDC.link_cutoff(AdaptiveLinkThreshold(; t = 0.4, c = 0), 0) == 0.4
+    @test AdaptiveLinkThreshold().count === SharedObservationCount()
+    # The two counts on assets with 60 and 50 own rows that share 10 of them, with no weights,
+    # with a fixed weight on each row, and for an exponential decay.
+    X = randn(StableRNG(1), 100, 3)
+    X[61:100, 1] .= NaN
+    X[1:50, 2] .= NaN
+    X[:, 3] .= NaN
+    smp = BDC.shared_row_sample(X, nothing, nothing, (;))
+    shared, own = SharedObservationCount(), OwnObservationCount()
+    @test BDC.link_count(shared, Covariance(), smp, 1, 2) == 10
+    @test BDC.link_count(own, Covariance(), smp, 1, 2) == 50
+    @test BDC.link_count(own, Covariance(), smp, 2, 1) == 50
+    @test BDC.link_count(shared, Covariance(), smp, 1, 3) == 0
+    @test BDC.link_count(own, Covariance(), smp, 1, 3) == 0
+    w = StatsBase.AnalyticWeights([fill(1.0, 60); fill(0.5, 40)])
+    kish(v) = sum(v)^2 / sum(abs2, v)
+    cw = Covariance(; w = w)
+    @test BDC.link_count(shared, cw, smp, 1, 2) ≈
+          BDC.sample_row_count(cw, smp, 51:60, [1, 2])
+    @test BDC.link_count(own, cw, smp, 1, 2) ≈
+          min(BDC.sample_row_count(cw, smp, 1:60, [1]), kish(w[51:100]))
+    ew = ExpWeightedCovariance()
+    @test BDC.link_count(shared, ew, smp, 1, 2) ==
+          BDC.effective_observation_count(ew, X[51:60, 1:2])
+    @test BDC.link_count(own, ew, smp, 1, 2) ==
+          BDC.effective_observation_count(ew, X[51:100, 2:2]) >
+          BDC.link_count(shared, ew, smp, 1, 2)
+    # The threshold passes its rule on, and another threshold counts the shared rows.
+    for rule in (shared, own)
+        links = CorrelationLinks(; t = AdaptiveLinkThreshold(; count = rule))
+        C = BDC.link_cutoffs(links, Covariance(), smp)
+        @test C[1, 2] == C[2, 1] == max(0.5, 5 / sqrt(rule === own ? 50 : 10))
+        @test C[1, 3] == C[3, 3] == Inf
+    end
+    @test BDC.link_count(BDCThreshold(), Covariance(), smp, 1, 2) == 10
     @test_throws DomainError AdaptiveLinkThreshold(; t = 1.1)
     @test_throws DomainError AdaptiveLinkThreshold(; c = -1)
     @test_throws DomainError AdaptiveLinkThreshold(; c = Inf)
@@ -763,8 +800,9 @@ end
         n = minimum(i -> BDC.effective_observation_count(ew, X[V[:, i], i:i]), 1:2)
         return r, abs(r) > max(0.5, 5 / sqrt(n))
     end
-    function block_link(X)
-        ce = BlockDiagonalCovariance()
+    function block_link(X; count = SharedObservationCount())
+        links = CorrelationLinks(; t = AdaptiveLinkThreshold(; count = count))
+        ce = BlockDiagonalCovariance(; links = links)
         smp = BDC.shared_row_sample(X, nothing, nothing, (;))
         R = BDC.scaled_correlation(cov(ew, X), sqrt.(diag(cov(ew, X))))
         inner, _ = BDC.refit_estimator(ew, axes(X, 1), ce.bcor.min_obs)
@@ -805,8 +843,8 @@ end
     # Two calendars that share the last `n` rows alone, with about 200 own rows each. The default
     # cutoff counts the shared rows. It is one or more up to 25 of them, so no correlation makes a
     # link there. The rule that counts own rows has the cutoff 0.5 and can link the pair.
-    function calendars(seed, rho, n)
-        X = listing(seed, rho, 400, 1.0)
+    function calendars(seed, rho, n; v = 1.0)
+        X = listing(seed, rho, 400, v)
         X[2:2:(400 - 2n), 1] .= NaN
         X[1:2:(400 - 2n), 2] .= NaN
         X[(400 - 2n + 1):(400 - n), 1] .= NaN
@@ -815,6 +853,26 @@ end
     X = calendars(1, 0.95, 20)
     @test length(bdc_shared(X, 1, 2)) == 20
     @test !last(block_link(X)) && last(block_link(calendars(1, 0.95, 60)))
+    # With the count of own rows, no case has fewer true links than the raw rule.
+    own = OwnObservationCount()
+    for f in ((k, rho, n, v) -> calendars(k, rho, n; v = v), listing),
+        v in (1.0, 3.0, 1 / 3)
+
+        X = [f(k, 0.95, n, v) for k in 1:20, n in (40, 60)]
+        @test all(x -> last(block_link(x; count = own)), X)
+        # At 0.6 the draws of one count of rows are few, so the test takes the counts together.
+        X = [f(k, 0.6, n, v) for k in 1:20, n in (40, 60, 120)]
+        @test count(x -> last(block_link(x; count = own)), X) >=
+              count(x -> last(entry_link(x; raw = true)), X)
+    end
+    @test all(k -> last(block_link(calendars(k, 0.95, 20); count = own)), 1:20)
+    # A late listing has no own rows outside the shared ones, so the two counts give one answer.
+    X = listing(1, 0.6, 60, 1.0)
+    @test block_link(X) == block_link(X; count = own)
+    # The price is false links from a few shared rows, where the default makes none.
+    X = [calendars(k, 0.0, 10) for k in 1:40]
+    @test count(x -> last(block_link(x; count = own)), X) > 0
+    @test !any(last ∘ block_link, X)
     # Below `min_obs` shared rows an inferred pair holds the entry of the inner estimator, to the
     # last bit. A fixed cutoff links it here.
     X = calendars(1, 0.95, 8)

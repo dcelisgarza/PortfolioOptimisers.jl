@@ -1,5 +1,5 @@
 ```@meta
-Description = "Block correlation, private API of PortfolioOptimisers.jl: shared_row_sample, shared_rows!, shares_every_row, refit_estimator, link_cutoffs, joint_rows, …"
+Description = "Block correlation, private API of PortfolioOptimisers.jl: shared_row_sample, shared_rows!, shares_every_row, refit_estimator, link_cutoffs, …"
 ```
 
 # Block correlation: private API
@@ -12,6 +12,7 @@ PortfolioOptimisers.shared_rows!
 PortfolioOptimisers.shares_every_row
 PortfolioOptimisers.refit_estimator
 PortfolioOptimisers.link_cutoffs
+PortfolioOptimisers.sample_row_count
 PortfolioOptimisers.joint_rows
 PortfolioOptimisers.refit_pairs
 PortfolioOptimisers.unfitted_pairs!

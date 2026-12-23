@@ -632,7 +632,11 @@ const CATALOGUE = [Section("Core abstractions",
                                            [Cap(:CorrelationLinks;
                                                 label = "Blocks from the correlations [`CorrelationLinks`](@ref)"),
                                             Cap(:AdaptiveLinkThreshold;
-                                                label = "A cutoff that grows as the pair shares fewer observations [`AdaptiveLinkThreshold`](@ref)"),
+                                                label = "A cutoff that grows as the pair has fewer observations [`AdaptiveLinkThreshold`](@ref)"),
+                                            Cap(:SharedObservationCount;
+                                                label = "A cutoff from the observations that the pair shares [`SharedObservationCount`](@ref)"),
+                                            Cap(:OwnObservationCount;
+                                                label = "A cutoff from the observations of each asset [`OwnObservationCount`](@ref)"),
                                             Cap(:PairwiseRows;
                                                 label = "Correlations of each pair over the observations that it shares [`PairwiseRows`](@ref)"),
                                             Cap(:JointRows;

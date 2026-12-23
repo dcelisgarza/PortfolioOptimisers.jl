@@ -173,6 +173,9 @@
     subtype the second, and the field `bcor` of a `BlockDiagonalCovariance` holds one of them
     or `nothing`. `AbstractUnfittedPairRule` joined with them: `KeepInnerEntry` and
     `StatedCorrelation` subtype it, and the field `unfitted` of the two rules holds one.
+    `AbstractLinkCountRule` joined with them too: `SharedObservationCount` and
+    `OwnObservationCount` subtype it, and the field `count` of an `AdaptiveLinkThreshold`
+    holds one.
     `ScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
     the maintainer's ruling on J2): `RefuseScaleCeiling` and `RaiseScaleCeiling` subtype it,
     and the field `kceil` of a `JuMPOptimiser` holds one of them or `nothing`.
@@ -362,6 +365,7 @@
         :AbstractUncertaintySetEstimator,
         :AbstractUncertaintySetResult,
         :AbstractUnfittedPairRule,
+        :AbstractLinkCountRule,
         :AbstractUnfittedReturnMask,
         :AbstractUnknownEntryRule,
         :AbstractUnpenalisedRegressionTarget,

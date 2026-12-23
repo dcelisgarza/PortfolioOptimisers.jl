@@ -199,6 +199,95 @@ function refit_estimator(ce::Union{PortfolioOptimisersCovariance, CorrelationCov
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner)), rows
 end
 """
+    link_count(rule::SharedObservationCount, ce::StatsBase.CovarianceEstimator,
+               smp::SharedRowSample, i::Integer, j::Integer) -> Real
+    link_count(rule::OwnObservationCount, ce::StatsBase.CovarianceEstimator,
+               smp::SharedRowSample, i::Integer, j::Integer) -> Real
+    link_count(t::AdaptiveLinkThreshold, ce::StatsBase.CovarianceEstimator,
+               smp::SharedRowSample, i::Integer, j::Integer) -> Real
+    link_count(t::AbstractLinkThreshold, ce::StatsBase.CovarianceEstimator,
+               smp::SharedRowSample, i::Integer, j::Integer) -> Real
+
+Return the count of the observations of a pair of assets that the cutoff of a Correlation Link reads.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`SharedObservationCount`](@ref): the effective count of the rows that the two assets share.
+ 2. [`OwnObservationCount`](@ref): the smaller of the effective counts of the valid rows of each asset.
+ 3. [`AdaptiveLinkThreshold`](@ref): the count under its field `count`.
+ 4. Another [`AbstractLinkThreshold`](@ref): the count of [`SharedObservationCount`](@ref).
+
+# Arguments
+
+  - `rule`: The rule of the count.
+  - `t`: The rule of the cutoff.
+  - `ce`: The covariance estimator.
+  - `smp`: The sample.
+  - `i`: The first asset of the pair.
+  - `j`: The second asset of the pair.
+
+# Returns
+
+  - `n::Real`: The effective count.
+
+# Related
+
+  - [`AbstractLinkCountRule`](@ref)
+  - [`link_cutoffs`](@ref)
+  - [`sample_row_count`](@ref)
+"""
+function link_count(::SharedObservationCount, ce::StatsBase.CovarianceEstimator,
+                    smp::SharedRowSample, i::Integer, j::Integer)
+    rows = findall(view(smp.V, :, i) .& view(smp.V, :, j))
+    return sample_row_count(ce, smp, rows, [i, j])
+end
+function link_count(::OwnObservationCount, ce::StatsBase.CovarianceEstimator,
+                    smp::SharedRowSample, i::Integer, j::Integer)
+    return min(sample_row_count(ce, smp, findall(view(smp.V, :, i)), [i]),
+               sample_row_count(ce, smp, findall(view(smp.V, :, j)), [j]))
+end
+function link_count(t::AdaptiveLinkThreshold, ce::StatsBase.CovarianceEstimator,
+                    smp::SharedRowSample, i::Integer, j::Integer)
+    return link_count(t.count, ce, smp, i, j)
+end
+function link_count(::AbstractLinkThreshold, ce::StatsBase.CovarianceEstimator,
+                    smp::SharedRowSample, i::Integer, j::Integer)
+    return link_count(SharedObservationCount(), ce, smp, i, j)
+end
+"""
+    sample_row_count(ce::StatsBase.CovarianceEstimator, smp::SharedRowSample, rows::VecInt,
+                     cols::VecInt) -> Real
+
+Return the effective count of some rows of a sample under a covariance estimator, and zero for no row.
+
+[`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows.
+
+# Arguments
+
+  - `ce`: The covariance estimator.
+  - `smp`: The sample.
+  - `rows`: The rows that count.
+  - `cols`: The assets that the rows belong to.
+
+# Returns
+
+  - `n::Real`: The effective count, see [`effective_observation_count`](@ref).
+
+# Related
+
+  - [`link_count`](@ref)
+  - [`SharedRowSample`](@ref)
+"""
+function sample_row_count(ce::StatsBase.CovarianceEstimator, smp::SharedRowSample,
+                          rows::VecInt, cols::VecInt)
+    if isempty(rows)
+        return 0
+    end
+    return effective_observation_count(obs_weights_view(ce, rows), view(smp.X, rows, cols))
+end
+"""
     link_cutoffs(links::Nothing, ce::StatsBase.CovarianceEstimator,
                  smp::SharedRowSample) -> nothing
     link_cutoffs(links::CorrelationLinks, ce::StatsBase.CovarianceEstimator,
@@ -212,7 +301,7 @@ The method that Julia selects is the algorithm.
 
  1. `links` is `nothing`: no pair links, so there is no cutoff.
  2. `links.t` is a number: each pair takes it.
- 3. `links.t` is an [`AbstractLinkThreshold`](@ref): for each pair of row patterns, take the rows that the two patterns share. Take their effective count under `ce`, see [`effective_observation_count`](@ref), and the cutoff of that count from [`link_cutoff`](@ref). [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A pair of patterns with no shared row has a count of zero. Two pairs of assets with the same patterns share one count.
+ 3. `links.t` is an [`AbstractLinkThreshold`](@ref): for each pair of row patterns, take the count from [`link_count`](@ref) and the cutoff of that count from [`link_cutoff`](@ref). Two pairs of assets with the same patterns share one count.
 
 # Arguments
 
@@ -244,14 +333,7 @@ function link_cutoffs(links::CorrelationLinks{<:Any, <:AbstractLinkThreshold},
     rep = unique(i -> smp.pattern[i], eachindex(smp.pattern))
     C = zeros(typeof(link_cutoff(t, size(smp.X, 1))), length(rep), length(rep))
     for b in eachindex(rep), a in 1:b
-        rows = findall(view(smp.V, :, rep[a]) .& view(smp.V, :, rep[b]))
-        n = if isempty(rows)
-            0
-        else
-            effective_observation_count(obs_weights_view(ce, rows),
-                                        view(smp.X, rows, [rep[a], rep[b]]))
-        end
-        C[a, b] = C[b, a] = link_cutoff(t, n)
+        C[a, b] = C[b, a] = link_cutoff(t, link_count(t, ce, smp, rep[a], rep[b]))
     end
     return C[smp.pattern, smp.pattern]
 end
@@ -1109,4 +1191,4 @@ end
 
 export PairwiseRows, JointRows, KeepInnerEntry, StatedCorrelation
 public AbstractBlockCorrelation, link_correlation, block_correlation, refit_min_obs,
-       SharedRowSample, AbstractUnfittedPairRule, unfitted_correlation
+       SharedRowSample, AbstractUnfittedPairRule, unfitted_correlation, link_count
