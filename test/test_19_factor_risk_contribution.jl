@@ -538,7 +538,7 @@ end
     res = optimise(frc(rbb, MaximumReturn(), opts, true), rds)
     @test isa(res.retcode, OptimisationSuccess)
     @test isapprox(expected_risk(rb, res.w, prs), ub; rtol = 1e-4)
-    @test setdiff(ub_keys(res.model), ub_keys(rbmax.model)) == [:bdvariance_risk_ub]
+    @test setdiff(ub_keys(res.model), ub_keys(rbmax.model)) == [:bdvariance_risk_1_ub]
     @test isapprox(res.w,
                    optimise(MeanRisk(; r = rbb, obj = MaximumReturn(), opt = opts), rds).w;
                    atol = 1e-4)
