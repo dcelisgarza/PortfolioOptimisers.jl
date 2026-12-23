@@ -74,7 +74,8 @@ The variance of the minimum variance portfolio over the smallest possible one, o
 At 99 assets and 60 draws, the kernel of Ledoit and Wolf gave a mean of 63.8, and
 decision 5 gave 1.73. With 1000 observations and 100 assets, the two agree to 0.2 %.
 
-A matrix of 500 assets takes about 100 ms, of which about 35 ms is the eigendecomposition.
+A matrix of 500 assets takes about 70 ms with 1000 observations of equal weight, and about 200 ms with
+1000 exponential weights of decay 0.98. About 35 ms of each is the eigendecomposition.
 
 The variance on the same measure for each value of `neighbours`, 98 assets, 20 draws: 6.29 with no
 bound, 1.91 at 0.5, 1.79 at 1, 1.75 at 2 and 1.74 at 4. At 50 assets the five agree to 0.5 %.
