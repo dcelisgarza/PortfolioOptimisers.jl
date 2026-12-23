@@ -2237,7 +2237,7 @@ julia> function PortfolioOptimisers.fractional_count_distortion(::FloorCount, ow
            return PortfolioOptimisers.owa_interpolant(owa(floor(Int, n)))
        end
 
-julia> w = StatsBase.AnalyticWeights([1, 2, 1, 1, 1]);
+julia> w = StatsBase.AnalyticWeights([2, 3, 2, 2, 2]);
 
 julia> x = [0.02, -0.01, 0.03, -0.04, 0.01];
 
