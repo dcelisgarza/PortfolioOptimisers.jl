@@ -2249,6 +2249,168 @@ end
     end
 end
 
+@testset "A view row that holds only rounding noise adds no constraint (#2997)" begin
+    #=
+    `C` has the returns of `B`, so every posterior meets `0.3*B + 0.7*C - B == 0`. The product
+    of the coefficients and the returns left 1.7e-18 in the row, and the division of the block
+    by its norm made that a row of the size one. The posterior moved by a divergence of 1.2e-3.
+    =#
+    PO = PortfolioOptimisers
+    lce(v) = LinearConstraintEstimator(; val = v)
+    cvar(v) = ConditionalValueatRiskView(; views = lce(v), alpha = 1)
+    X = 0.01 .* randn(StableRNG(2978), 60, 2)
+    nx = ["A", "B", "C"]
+    rde = ReturnsResult(; nx = nx, X = [X X[:, 2]])
+    se = UniverseSets(; dict = Dict("nx" => nx, "g" => ["B"]))
+    pre = prior(EmpiricalPrior(), rde)
+    newepc() = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+    fits = (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+    # The terms cancel over two equal assets, in the coefficient of one asset, or after a group
+    # became its assets. A `prior(...)` reference puts the same rounding into the target.
+    row = ["0.3*B + 0.7*C - B == 0.0", "0.3*B + 0.7*C - B >= 0.0",
+           "0.3*B + 0.7*C - B <= 0.0", "0.7*B - 0.7*C == 0.0",
+           "0.3*B + 0.7*C - B == 0.3*prior(B) + 0.7*prior(C) - prior(B)"]
+    coefficient = ["0.1*B + 0.2*B - 0.3*B == 0.0", "0.1*g + 0.2*B - 0.3*B == 0.0"]
+    pairv = "0.1*(A, B) + 0.2*(A, B) - 0.3*(A, B) == 0.0"
+    cases = [[(fam, lce(v)) for fam in (:mu_views, :sigma_views, :sk_views, :kt_views)
+              for v in [row; coefficient]]
+             [(:cvar_views, cvar(v)) for v in [row; coefficient]]
+             [(:cov_views, lce(pairv)), (:rho_views, lce(pairv))]]
+    for (fam, views) in cases, EP in fits, alg in
+                                           (H0_EntropyPooling(), H1_EntropyPooling())
+
+        pr = prior(EP(; sets = se, alg = alg, fam => views), rde)
+        @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
+        @test iszero(pr.kld)
+    end
+    # A target that the prior misses has no posterior.
+    for fam in (:mu_views, :sigma_views, :sk_views, :kt_views), EP in fits
+        @test_throws DomainError prior(EP(; sets = se,
+                                          fam => lce("0.3*B + 0.7*C - B == 0.01")), rde)
+    end
+    # Beside a view that states a row, the fit equals the fit of that view alone. The noise row
+    # marks no asset, so no fixing row changes the fit.
+    mv = "A == $(pre.mu[1] + 0.001)"
+    for EP in fits, opt in (OptimEntropyPooling(), JuMPEntropyPooling(; slv = slv))
+        a = prior(EP(; sets = se, opt = opt, mu_views = lce(mv)), rde)
+        @test a.kld > 0
+        for both in ((; mu_views = lce([mv, row[1]])),
+                     (; mu_views = lce(mv), sigma_views = lce(row[1])))
+            @test prior(EP(; sets = se, opt = opt, both...), rde).w ≈ a.w rtol = 1e-6
+        end
+    end
+    @test !any(PO.ep_sigma_views!(lce(row[1]), newepc(), pre, se))
+    # Three equal assets at the level one: the row and its target are noise.
+    epc, x = newepc(), X[:, 2]
+    PO.ep_add_mean_loss_view!(epc, [x x x], [1, 2, 3], [0.3, 0.7, -1.0], :eq, 0.0, "v",
+                              fill(inv(60), 60))
+    @test isempty(epc)
+    # A row with a real spread stays: a relative spread of 1e-12, a spread in one scenario, a
+    # view of one asset, and small coefficients with a small target.
+    Y = [X X[:, 2] .* (1 + 1e-12)]
+    Y1 = [X X[:, 2]]
+    Y1[7, 3] += 1e-6
+    for (Z, v) in ((Y, "B - C == 0.0"), (Y1, "0.7*B - 0.7*C == 0.0"),
+                   (Y, "1e-20*A == $(1e-20 * pre.mu[1])"))
+        prz = prior(EmpiricalPrior(), ReturnsResult(; nx = nx, X = Z))
+        epc = newepc()
+        PO.ep_mu_views!(lce(v), epc, prz, se)
+        @test size(epc[:eq][1]) == (1, 60)
+        @test LinearAlgebra.norm(epc[:eq][1]) ≈ 1
+    end
+    # A wider type does not cure the noise: the row is 1e-79, and its norm would be one.
+    A, Z = [big(3) / 10 - 1 big(7) / 10], repeat(transpose(big.(x) ./ 3), 2)
+    lhs, rhs = A * Z, [big(0.0)]
+    @test 0 < maximum(abs, lhs) < 1e-70
+    PO.zero_round_off_rows!(lhs, rhs, A, Z)
+    @test all(iszero, lhs)
+    # The target is cleared with its row, and only when it is round-off too. `d` counts in the
+    # size of the target alone.
+    a, z = [0.7 -0.7], [x'; x']
+    for (b, d, out) in
+        ((1e-19, nothing, 0.0), (1e-10, nothing, 1e-10), (1e-16, nothing, 1e-16),
+         (1e-16, [1.0, 1.0], 0.0))
+        lhs, rhs = a * z, [b]
+        PO.zero_round_off_rows!(lhs, rhs, a, z, d)
+        @test all(iszero, lhs)
+        @test only(rhs) == out
+    end
+    # An exact type takes an exact test.
+    lhs, rhs = [1//10^30 0//1], [0//1]
+    PO.zero_round_off_rows!(lhs, rhs, [1//1 -1//1], [1//1 0//1; 1//1 0//1])
+    @test lhs == [1//10^30 0//1]
+end
+
+@testset "A function of a view reference raises (#3016)" begin
+    #=
+    A search for the reference inside the name read `A == sqrt(prior(A))` as `A == prior(A)`,
+    and `abs((A, B)) == 0.1` as `(A, B) == 0.1`. No message said that the function was ignored.
+    =#
+    PO = PortfolioOptimisers
+    lce(v) = LinearConstraintEstimator(; val = v)
+    X = 0.01 .* randn(StableRNG(3016), 60, 3)
+    nx = ["A", "B", "C"]
+    rde = ReturnsResult(; nx = nx, X = X)
+    se = UniverseSets(; dict = Dict("nx" => nx, "g" => ["A", "B"], "h" => ["B", "C"]))
+    fits = (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+    pre = prior(HighOrderPriorEstimator(), rde)
+    opt = JuMPEntropyPooling(; slv = slv)
+    ask(EP, fam, views) = prior(EP(; sets = se, opt = opt, fam => views), rde)
+    # Each family reads its references through the same functions.
+    for ref in
+        ("sqrt(prior(A))", "abs(prior(A))", "prior(A)^2", "1/prior(A)", "prior(A)*prior(B)",
+         "max(prior(A), 0.5)", "0.5*sqrt(prior(A))", "sqrt(prior(g))", "prior(sqrt(A))",
+         "B*prior(A)"), EP in fits
+
+        v = lce("A == $(ref)")
+        for (fam, views) in
+            ((:mu_views, v), (:sigma_views, v), (:sk_views, v), (:kt_views, v),
+             (:var_views, ValueatRiskView(; views = v)),
+             (:cvar_views, ConditionalValueatRiskView(; views = v)))
+            @test_throws r"as a term of its own" ask(EP, fam, views)
+        end
+    end
+    for (fam, View) in ((:evar_views, EntropicValueatRiskView),
+                        (:rlvar_views, RelativisticValueatRiskView))
+        @test_throws r"as a term of its own" ask(EntropyPoolingPrior, fam,
+                                                 View(; views = lce("A == sqrt(prior(A))")))
+    end
+    for fam in (:cov_views, :rho_views), EP in fits
+        for v in ("(A, B) == sqrt(prior(A, B))", "(A, B) == prior(A, B)^2",
+                  "(A, B) == abs(prior(g, h))", "(A, B)*prior(A, C) == 1e-5")
+            @test_throws r"as a term of its own" ask(EP, fam, lce(v))
+        end
+        for v in ("abs((A, B)) == 1e-5", "(A, B)^2 == 1e-5", "(A, B)*(A, C) == 1e-5",
+                  "max(A, B) == 1e-5", "abs((g, h)) == 1e-5")
+            @test_throws r"can only be of the form" ask(EP, fam, lce(v))
+        end
+    end
+    # `replace_coprior_views` keeps the same form for a caller that spans no group.
+    for v in ("abs((A, B)) == 1e-5", "max(A, B) == 1e-5")
+        @test_throws r"must be of the form" PO.replace_coprior_views(parse_equation(v), pre,
+                                                                     se, :cov)
+    end
+    # A reference with a number as its coefficient is linear, and equals the number written out.
+    m, c = pre.mu, pre.sigma[1, 2]
+    for (ref, val) in
+        (("0.5*prior(A)", 0.5 * m[1]), ("prior(A)/2", m[1] / 2), ("-prior(A)", -m[1]),
+         ("prior(A) + prior(B)", m[1] + m[2]),
+         ("0.5*(prior(A) + prior(B))", (m[1] + m[2]) / 2),
+         ("sqrt(4)*prior(A) - 0.001", 2 * m[1] - 0.001))
+        res = PO.replace_prior_views(parse_equation("C == $(ref)"), pre, se, :mu)
+        @test res.vars == ["C"]
+        @test res.rhs / only(res.coef) ≈ val rtol = 1e-12
+    end
+    for (ref, val) in (("0.5*prior(A, B)", 0.5 * c), ("-prior(A, B)/2", -c / 2))
+        res = PO.replace_coprior_views(parse_equation("(B, C) == $(ref)"), pre, se, :cov)
+        @test res.vars == ["(B, C)"]
+        @test res.rhs / only(res.coef) ≈ val rtol = 1e-12
+    end
+    # A name that ends in `prior` is no reference.
+    @test isnothing(PO.prior_reference("myprior(A)"))
+    @test PO.prior_reference("prior(A, B)") == "A, B"
+end
+
 @testset "A constant asset does not reach a moment view that does not name it (#2988)" begin
     #=
     `Z` has a zero return in every scenario, and `C` has a constant one. The skewness and the

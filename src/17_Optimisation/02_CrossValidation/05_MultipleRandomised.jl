@@ -376,6 +376,9 @@ function n_splits(mre::MultipleRandomised, rd::Prices_RR)
     end
     return n_subsets * n_splits(mre.cv, rd)
 end
+function calibration_fold_count(mre::MultipleRandomised, rd::ReturnsResult)::Integer
+    return div(n_splits(mre, rd), get_n_subsets(mre.n_subsets, rd))
+end
 function n_splits(mrr::MultipleRandomisedResult, ::Option{<:Prices_RR} = nothing)
     return length(mrr.path_ids)
 end
