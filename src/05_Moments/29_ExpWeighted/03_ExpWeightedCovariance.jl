@@ -1241,8 +1241,7 @@ function variance_series(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1,
     assert_dims(dims)
     val = Matrix{eltype(X)}(undef, size(X, dims), size(X, setdiff((1, 2), (dims,))[1]))
     # The diagonal reads no rule of the pairs, so the pass takes the one that holds no squares.
-    own = ExpWeightedCovariance(ce.decay, ce.min_obs, ce.centring, ce.holiday,
-                                OwnRowVariance(), nothing)
+    own = rebuild_struct(ce, (; pair_variance = OwnRowVariance(), cache = nothing))
     exp_weighted_pass!(own, X, dims, active_mask) do i, cache
         val[i, :] = LinearAlgebra.diag(exp_weighted_moment(cache, own; repair = false))
         return nothing
