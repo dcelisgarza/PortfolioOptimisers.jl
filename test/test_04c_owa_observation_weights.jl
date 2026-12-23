@@ -162,8 +162,10 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         f(e) = FrequencyWeights([1.5 + e, 1, 1])
         below = dot([-17, 12, 12] .// 63, y)
         above = dot([-58, 32, 40] .// 252, y)
-        @test risk(3, rounded, f(-1e-9), y) ≈ below atol = 1e-9
-        @test risk(3, rounded, f(1e-9), y) ≈ above atol = 1e-9
+        @test risk(3, rounded, f(-1e-6), y) ≈ below atol = 1e-6
+        @test risk(3, rounded, f(1e-6), y) ≈ above atol = 1e-6
+        # The count is a quotient, so a distance to the half below `sqrt(eps)` is rounding.
+        @test risk(3, rounded, f(-1e-9), y) ≈ above atol = 1e-9
         @test abs(below - above) > 1e-4
         @test risk(3, mean_rule, f(0), y) ≈ (below + above) / 2
         @test risk(3, polynomial, f(0), y) ≈ dot([-28, 18, 18] .// 105, y)
