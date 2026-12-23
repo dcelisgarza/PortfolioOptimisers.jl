@@ -1021,8 +1021,8 @@ Where:
 
   - `W`: read by the box, the ellipsoid and the norm ball. `w`: read by the compact set.
   - `Au`, `Al`: created by the box, ``\\mathbf{A}_u`` and ``\\mathbf{A}_l``, symmetric with non-negative entries.
-  - `E`: created by the ellipsoid or the norm ball, ``\\mathbf{E}``, symmetric.
-  - `t_eucs`: created by the ellipsoid, ``t_e``.
+  - `E`: created by the norm ball, and by the ellipsoid when its radius is positive, ``\\mathbf{E}``, symmetric.
+  - `t_eucs`: created by the ellipsoid when its radius is positive, ``t_e``. A radius of zero leaves the nominal variance ``\\langle \\hat{\\mathbf{\\Sigma}}, \\mathbf{W} \\rangle``, and the method then writes that expression alone.
   - `dev_cucs`, `t_cucs`: created by the compact set, ``d`` and ``t``.
   - `z_cucs`: created by the compact set when ``\\mathbf{Q}`` has a column, ``\\boldsymbol{z}``.
 
@@ -1125,6 +1125,20 @@ function set_ucs_variance_risk!(model::JuMP.Model, i::Any, ucs::EllipsoidalUncer
                                 prefix::Symbol = Symbol(""),
                                 W::AbstractMatrix = set_sdp_constraints!(model;
                                                                          prefix = prefix))
+    # The set is a neighbourhood of the covariance it was calibrated on, so it names the
+    # centre. The risk measure's field and then the prior are the fallbacks (ADR 0050).
+    sigma = something(ucs.val, sigma)
+    k = ucs.k
+    # A radius of zero leaves the epigraph variable free, and `E` too along an asset of zero
+    # variance. The centre is positive semidefinite, so `E = 0` is optimal, and the worst case
+    # is the nominal variance.
+    if iszero(k)
+        ucs_variance_risk = state_set!(model, prefix, :eucs_variance_risk_, i,
+                                       JuMP.@expression(model,
+                                                        LinearAlgebra.dot(transpose(sigma),
+                                                                          W)))
+        return ucs_variance_risk, :eucs_variance_risk_
+    end
     sc = get_constraint_scale(model)
     state_build!(model, prefix, :E) do
         N = size(W, 1)
@@ -1135,10 +1149,6 @@ function set_ucs_variance_risk!(model::JuMP.Model, i::Any, ucs::EllipsoidalUncer
         return E
     end
     WpE = state_get(model, prefix, :WpE)
-    # The set is a neighbourhood of the covariance it was calibrated on, so it names the
-    # centre. The risk measure's field and then the prior are the fallbacks (ADR 0050).
-    sigma = something(ucs.val, sigma)
-    k = ucs.k
     G = ellipsoid_chol(ucs, mtx_sqrt)
     t_eucs = state_set!(model, prefix, :t_eucs, i, JuMP.@variable(model))
     x_eucs = state_set!(model, prefix, :x_eucs, i, JuMP.@expression(model, G * vec(WpE)))

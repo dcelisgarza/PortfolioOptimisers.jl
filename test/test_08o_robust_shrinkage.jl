@@ -1827,8 +1827,8 @@ end
         @testset "The fields" begin
             @test TylerCovariance().iters === 1000
             @test TylerShrinkage().n_steps === 10
-            @test TylerCovariance(nothing, nothing, nothing, 20, nothing, 0.9, nothing).iters ==
-                  20
+            @test TylerCovariance(nothing, nothing, nothing, nothing, 20, nothing, 0.9,
+                                  nothing).iters == 20
             @test TylerShrinkage(tn, DiagonalTarget(), OracleIntensity(), 4).n_steps == 4
             for k in (0, -1)
                 @test_throws DomainError TylerCovariance(; iters = k)
@@ -2172,14 +2172,15 @@ end
     X = randn(StableRNG(1), 5, 3) ./ 100
     # The bound of the weights, 1 - 14 / (3 * 10), comes before the bound of the span.
     err = try
-        POR.assert_tyler_intensity(PenalisedShrinkage(), 0.3, X, [10.0, 1, 1, 1, 1], true)
+        POR.assert_tyler_intensity(PenalisedShrinkage(), 0.3, X, [10.0, 1, 1, 1, 1], true,
+                                   nothing)
     catch e
         e
     end
     @test err isa DomainError && err.val == 0.3
     @test occursin("needs an intensity above 0.5333333333333333", err.msg)
     @test isnothing(POR.assert_tyler_intensity(PenalisedShrinkage(), 0.6, X,
-                                               [10.0, 1, 1, 1, 1], true))
+                                               [10.0, 1, 1, 1, 1], true, nothing))
     # A shape that becomes singular does not meet the bound of the condition number: two
     # opposite observations about a fixed centre span one dimension of six.
     u = normalize(randn(StableRNG(2), 6))

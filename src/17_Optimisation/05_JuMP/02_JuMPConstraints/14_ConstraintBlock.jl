@@ -79,7 +79,8 @@ Keywords correspond to the struct's fields. A slot typed [`TD_Option`](@ref) can
   - If `lcse`, `cte`, `smtx`, `sgmtx`, `conc`, `tn`, `tr`, `ple`, `l2`, `lp` or `lpc` is a vector: `!isempty`.
   - A plain `card` or `scard` passes [`cardinality_cap`](@ref). An `Integer` is the cap, and any other real number is a [`FractionOf`](@ref).
   - If `card` is an `Integer`: it is `> 0`.
-  - If `l2c`, `linfc`, `l1` or `linf` is a number: it is finite and `> 0`.
+  - If `l2c` or `linfc` is a number: it is finite and `> 0`. The `val` of each term of `lpc` that is a number is `> 0` too, see [`assert_norm_ceiling_role`](@ref).
+  - If `l1` or `linf` is a number: it is finite and `>= 0`.
   - `lp` holds no norm-ceiling rule, and `lpc` holds no ambiguity-radius rule, see [`assert_penalty_coefficient_role`](@ref) and [`assert_norm_ceiling_role`](@ref).
   - The shapes of `scard`, `smtx`, `slt` and `sst` agree, see [`assert_subgroup_mip_fields`](@ref). The shapes of `sgcarde`, `sgmtx`, `sglt` and `sgst` agree, see [`assert_subgrouped_mip_fields`](@ref).
   - A slot keyed by name ([`name_keyed`](@ref)) needs the `sets` of its owner, and the constructor of the owner checks it. The owner is a [`JuMPOptimiser`](@ref), a [`ProgrammeAllocationSet`](@ref), or the optimiser that holds a [`JuMPWeightFinaliser`](@ref).
@@ -293,8 +294,8 @@ FractionOf
         assert_nonempty_gt0_finite_val(card, :card)
         assert_nonempty_gt0_finite_val(l2c, :l2c)
         assert_nonempty_gt0_finite_val(linfc, :linfc)
-        assert_nonempty_gt0_finite_val(l1, :l1)
-        assert_nonempty_gt0_finite_val(linf, :linf)
+        assert_nonempty_nonneg_finite_val(l1, :l1)
+        assert_nonempty_nonneg_finite_val(linf, :linf)
         # `LpRegularisation.val` is read as a coefficient in `lp` and as a ceiling in
         # `lpc`, and one field cannot carry two bounds. This is the first point at which
         # the reading is known, so it is where the wrong role is refused. A `TimeDependent`
@@ -1071,7 +1072,7 @@ The method on a prior result runs these steps.
  2. Resolve `lcse` with [`linear_constraints`](@ref), with the factor regression `pr.rr` and the rows, and make one vector of the result with [`flat_linear_constraints`](@ref). Resolve `gcarde` with integer values. Check the width of both results with [`assert_investable_constraint_width`](@ref).
  3. Fit the centrality rows `ctr` with [`centrality_constraints`](@ref) and the phylogeny result `plr` with [`phylogeny_constraints`](@ref). Each reads the rows and the implied volatilities `rd.iv` and `rd.ivpa`, and the prior when it states `x_src = PriorSource()`. A reader that cannot estimate an asset raises a [`DistanceReaderRefusalError`](@ref), which the caller catches.
  4. Resolve each Calibration Rule against the prior and the solver `slv`. The norm ceilings `l2c` and `linfc` state their norm order in a [`CalibrationContext`](@ref), and `lpc` goes through [`norm_ceiling_factory`](@ref). The penalties `l1` and `linf` go through [`resolve_calibration_slot`](@ref), and `l2` and `lp` through their own `factory`.
- 5. Check the four slots that hold a number, `l2c`, `linfc`, `l1` and `linf`, with [`assert_nonempty_gt0_finite_val`](@ref). A rule states no number at construction, so this is the first point that knows the number.
+ 5. Check the four slots that hold a number, `l2c`, `linfc`, `l1` and `linf`. [`assert_nonempty_gt0_finite_val`](@ref) checks a ceiling, and [`assert_nonempty_nonneg_finite_val`](@ref) checks a penalty, which can be zero. A rule states no number at construction, so this is the first point that knows the number.
  6. Resolve the caps `card` and `scard` with [`resolve_cardinality_cap`](@ref). The set behind a [`FractionOf`](@ref) is the `N` investable assets for `card`, and the sub-groups of the matrix of `smtx` for each entry of `scard`.
  7. Return the Result, with the stage 1 slots and the settings of `cbe`, `pr` and `rd`.
 
@@ -1088,7 +1089,7 @@ The method on a prior result runs these steps.
 
   - The rules of [`assert_investable_constraint_width`](@ref) for `lcsr` and `gcardr`. The method for `pr = nothing` checks them when it has rows or a number of assets.
   - The method for `pr = nothing` with `rd === nothing` refuses a [`FractionOf`](@ref) in `card`. An `IsNothingError` is thrown.
-  - `l2c`, `linfc`, `l1` and `linf` are `nothing` or finite and `> 0` after the resolution. A `DomainError` or an `IsNonFiniteError` is thrown otherwise.
+  - After the resolution, `l2c` and `linfc` are `nothing` or finite and `> 0`, and `l1` and `linf` are `nothing` or finite and `>= 0`. A `DomainError` or an `IsNonFiniteError` is thrown otherwise.
   - A prior result with a number of assets in the place of the rows. An `IsNothingError` is thrown. The prior of a block is fitted on its rows, so this pair does not occur in the library. A prior result with `rd = nothing` is a precomputed prior, which needs no rows. The block resolves on the prior alone, and holds `rd = nothing`.
 
 # Returns
@@ -1121,9 +1122,10 @@ function resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult,
     linf = resolve_calibration_slot(cbe.linf, :linf, pr, pr.w, slv)
     # A rule states no number at construction, so the four numbers that reach the model raw
     # are checked here, where the rule first gives them.
-    map(((l2c, :l2c), (linfc, :linfc), (l1, :l1), (linf, :linf))) do (x, name)
-        return assert_nonempty_gt0_finite_val(x, name)
-    end
+    assert_nonempty_gt0_finite_val(l2c, :l2c)
+    assert_nonempty_gt0_finite_val(linfc, :linfc)
+    assert_nonempty_nonneg_finite_val(l1, :l1)
+    assert_nonempty_nonneg_finite_val(linf, :linf)
     vals = (;
             wb = weight_bounds_constraints(cbe.wb, sets; rd = rd, N = N, strict = strict,
                                            datatype = datatype), lcsr, gcardr,

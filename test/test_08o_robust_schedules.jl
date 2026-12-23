@@ -107,6 +107,8 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
                    MedianExpectedReturns()),
                   ("Tyler ve", v -> TylerCovariance(; ve = v), nothing, SimpleVariance()),
                   ("Tyler shr", v -> TylerCovariance(; shr = v), nothing, TylerShrinkage()),
+                  ("Tyler share_test", v -> TylerCovariance(; share_test = v), nothing,
+                   SubspaceShareTest()),
                   ("Tyler iters", v -> TylerCovariance(; iters = v), 1000, 500),
                   ("Tyler q", v -> TylerCovariance(; q = v), 0.975, 0.9),
                   ("TylerShrinkage alg",
