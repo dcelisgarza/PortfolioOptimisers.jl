@@ -16,6 +16,8 @@ constraint_row_universe
 constraint_row_length
 constraint_row_term
 add_constraint_row_term!
+report_unresolved_names
+pair_group_term
 zero_round_off_sum
 _parse_equation
 read_literal_macro

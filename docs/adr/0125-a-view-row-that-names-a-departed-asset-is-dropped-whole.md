@@ -355,13 +355,22 @@ fitted as `A == 0`, and `(A, X) + (A, B) == 0.1` as `(A, B) == 0.1`.
   resolve. `get_linear_constraints` then drops the row, and it is the one place that reports the name.
   The method takes no `strict` for this reason. The rule holds for the mean, variance, skewness,
   kurtosis and tail views, and for a group with an unknown member inside a reference.
-- `replace_coprior_views` drops the whole view and reports each unknown name once. A covariance or
-  correlation view has no later step that resolves names, so `report_unresolved_pairs` holds the rule
-  there.
+- `replace_coprior_views` drops the whole view. A covariance or correlation view has no later step that
+  resolves names, so it reports there, through `report_unresolved_pairs`.
+- One function, `report_unresolved_names`, holds the rule of the report for a linear row, a
+  Black-Litterman view and a pair. It names each typo of a row once, also when the row holds the name two
+  times, as `X == 1.05*prior(X)` does. It records the row in the ledger when the row holds a departed name,
+  also beside a typo. Before, the ledger held such a row only when the departed name came first, and a
+  dictionary gives the order of the names.
 - A pair of groups with an unknown member raised a `MethodError` under both settings of `strict`. It now
   drops the view, or raises the `ArgumentError` that names the asset. The view goes whole, although it
   states one row for each pair, because the caller wrote one equation and the unknown name is a typo in a
   group. A departed member is no typo, and its pair alone is shed, as before.
+- A pair of a group and a name that no axis holds, `(g, hh) == 0.1`, raised an `IsNothingError` that named
+  neither, under both settings. It now drops the view, or raises the `ArgumentError` that names `hh`. A
+  group beside an asset is a malformed pair and still raises, and the error now names both.
+- A pair of groups that hold no asset raised a `MethodError`. It now drops the view with a message that
+  names this cause, or raises an `IsEmptyError`.
 - A departed asset in a plain pair, `(A, C) == 0.5`, was reported as a typo, and raised under
   `strict = true`. It now drops the view in silence and goes into the ledger. So does a departed asset in a
   view that holds a second reference: `A == prior(B) + prior(C)` with `C` departed reported `prior(B)` as

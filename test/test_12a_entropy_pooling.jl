@@ -596,6 +596,13 @@ end
     lcs = @test_logs (:warn, r"`NOPE` not in asset universe.*; row dropped$") glc(r, sets)
     @test isnothing(lcs)
     @test_throws r"`NOPE` not in asset universe" glc(r, sets; strict = true)
+    # The view and its own reference write one name two times, and the report names it once.
+    for s in ("NOPE == 1.05*prior(NOPE)", "NOPE == 1.05*prior(NOPE) + prior(AMD)")
+        r = rpv(pe(s), pr0, sets, :mu)
+        @test count(==("NOPE"), r.vars) == 2
+        @test isnothing(@test_logs (:warn, r"`NOPE` not in asset universe.*; row dropped$") glc(r,
+                                                                                                sets))
+    end
 
     # A `prior(...)` reference to an asset on the Non-Investable Axis takes the same way, and
     # its row goes in silence, also when another reference of the row resolves.
@@ -630,28 +637,76 @@ end
         @test (r.rhs, r.eqn) == (v.rhs, v.eqn)
         @test_throws r"`NOPE` not in asset universe" rcv(v, pr0, sg, key; strict = true)
     end
-    # Two unknown assets of one row are both named.
-    @test_logs (:warn, r"`NOPE2`") (:warn, r"`NOPE1`") rcv(pe("(NOPE1, BAC) == prior(NOPE2, BBY)"),
-                                                           pr0, sets, :cov)
-    # A departed asset of a pair goes in silence, and into the ledger once.
-    for s in ("(AAPL, ZZNI) == 0.5", "(AAPL, ZZNI) == prior(AMD, ZZNI)",
-              "([AAPL], [ZZNI]) == 0.5"), strict in (false, true)
+    # A group beside a name that no axis holds is a typo, which the report names. The group is
+    # not reported. A group beside an asset is a malformed pair under both settings.
+    for s in ("(g2, NOPE) == 0.1", "(NOPE, g2) == 0.1", "(AAPL, BAC) == prior(NOPE, g2)",
+              "(AAPL, BAC) == prior(g2, NOPE)"), key in (:cov, :rho)
 
+        v = pairs(s)
+        r = @test_logs (:warn, r"`NOPE` not in asset universe.*; row dropped$") rcv(v, pr0,
+                                                                                    sg, key)
+        @test isempty(r.vars)
+        @test_throws r"`NOPE` not in asset universe" rcv(v, pr0, sg, key; strict = true)
+    end
+    for s in ("(g2, AAPL) == 0.1", "(AAPL, BAC) == prior(AAPL, g2)")
+        @test_throws r"asset => AAPL\ngroup => g2" pairs(s)
+    end
+    # Two unknown assets of one row are both named, in the order that the parser gives.
+    unknown_names(f) = [only(match(r"`(\w+)` not in", l.message).captures)
+                        for l in first(Test.collect_test_logs(f))]
+    v = pe("(NOPE1, BAC) == prior(NOPE2, BBY)")
+    @test sort(unknown_names(() -> rcv(v, pr0, sets, :cov))) == ["NOPE1", "NOPE2"]
+    r = rpv(pe("NOPE1 == prior(NOPE2)"), pr0, sets, :mu)
+    @test sort(unknown_names(() -> glc(r, sets))) == ["NOPE1", "NOPE2"]
+
+    # A departed asset of a pair or of its reference goes in silence, and the ledger holds the
+    # row once.
+    vs = [pe("(AAPL, ZZNI) == 0.5"), pe("(AAPL, AMD) == prior(AMD, ZZNI)"),
+          pe("(AAPL, ZZNI) == prior(AMD, ZZNI)"),
+          PortfolioOptimisers.ParsingResult(["([AAPL], [ZZNI])"], [1.0], "==", 0.5,
+                                            "([AAPL], [ZZNI]) == 0.5")]
+    @test any(x -> startswith(x, "prior("), vs[2].vars)
+    for v in vs, strict in (false, true)
         ledger = String[]
-        v = PortfolioOptimisers.ParsingResult(split(s, " == ")[1:1], [1.0], "==", 0.5, s)
         r = @test_logs rcv(v, pr0, sni, :rho; strict = strict, ledger = ledger)
         @test isempty(r.vars)
-        @test ledger == ["the row `$(s)`"]
+        @test ledger == ["the row `$(v.eqn)`"]
     end
-    # A pair of empty groups names no asset, so its view is a row of nothing.
+    # A row with an unknown and a departed name reports the first and records the second, in
+    # each order of its names.
+    glb = PortfolioOptimisers.get_black_litterman_views
+    for vars in (["AAPL", "NOPE", "ZZNI"], ["AAPL", "ZZNI", "NOPE"])
+        row = PortfolioOptimisers.ParsingResult(vars, [1.0, -1.0, -1.0], "==", 0.0, "row")
+        prs = PortfolioOptimisers.ParsingResult(["(AAPL, $(vars[2]))",
+                                                 "(AAPL, $(vars[3]))"], [1.0, -1.0], "==",
+                                                0.0, "row")
+        for (f, x, what) in ((glc, row, "the row"), (glb, row, "the view row"),
+                             ((x, s; kwargs...) -> rcv(x, pr0, s, :rho; kwargs...), prs, "the row"))
+            ledger = String[]
+            @test_logs (:warn, r"`NOPE` not in asset universe.*; row dropped$") f(x, sni;
+                                                                                  ledger = ledger)
+            @test ledger == ["$(what) `row`"]
+        end
+    end
+    # A Black-Litterman view names a name of two terms once too.
+    v = PortfolioOptimisers.ParsingResult(["NOPE", "AAPL", "NOPE"], [1.0, 1.0, 1.0], "==",
+                                          0.0, "row")
+    @test isnothing(@test_logs (:warn, r"`NOPE` not in asset universe.*; row dropped$") glb(v,
+                                                                                            sets))
+    # A pair of empty groups holds no asset. No name of the row is a typo, and no term cancels.
     se = UniverseSets(;
                       dict = Dict("nx" => sets.dict["nx"], "e1" => String[],
                                   "e2" => String[]))
     v = PortfolioOptimisers.replace_group_by_assets(pe("(e1, e2) == 0.1"), se, false, true,
                                                     true)
-    r = @test_logs (:warn, r"; row dropped$") rcv(v, pr0, se, :rho)
-    @test isempty(r.vars)
-    @test_throws IsZeroError rcv(v, pr0, se, :rho; strict = true)
+    for v in (v,
+              PortfolioOptimisers.replace_group_by_assets(pe("(AAPL, AMD) == prior(e1, e2)"), se,
+                                                          false, true, true))
+        r = @test_logs (:warn, r"groups that hold no asset.*; row dropped$") rcv(v, pr0, se,
+                                                                                 :rho)
+        @test isempty(r.vars)
+        @test_throws IsEmptyError rcv(v, pr0, se, :rho; strict = true)
+    end
 end
 
 # #3021: a `prior(...)` reference to an unknown asset was read as zero, so `A == prior(X)` was
@@ -666,7 +721,7 @@ end
     EP, MEP = EntropyPoolingPrior, MeucciEntropyPoolingPrior
     lin = ("A == prior(X)", "A == prior(B) + prior(X)", "A == 0.5*prior(g)")
     pairs = ("(A, B) == prior(A, X)", "(A, B) == prior(A, C) + prior(B, X)",
-             "(A, X) + (A, B) == 1e-5", "(g, h) == 1e-5")
+             "(A, X) + (A, B) == 1e-5", "(g, h) == 1e-5", "(h, X) == 1e-5")
     # `(estimators, family, view group, bad views, good view)`
     cases = [((EP, MEP), :mu_views, lce, lin, "B == 1.05*prior(B)"),
              ((EP, MEP), :sigma_views, lce, lin, "B == 1.05*prior(B)"),
@@ -703,8 +758,10 @@ end
 
     # A view too extreme is named by its own equation when an earlier view of its group drops.
     for (E, fam, View) in
-        ((EP, :var_views, ValueatRiskView), (MEP, :cvar_views, ConditionalValueatRiskView))
-        v = View(; views = lce(["A == prior(X)", "B == 0.9"]), alpha = 0.05)
+        ((EP, :var_views, ValueatRiskView), (MEP, :cvar_views, ConditionalValueatRiskView)),
+        first_view in ("X == 0.1", "A == prior(X)")
+
+        v = View(; views = lce([first_view, "B == 0.9"]), alpha = 0.05)
         @test_throws r"B == 0.9" with_logger(() -> prior(E(; sets = s3, fam => v), rd3),
                                              NullLogger())
     end
@@ -829,9 +886,10 @@ end
 end
 
 # #538: a covariance or correlation view naming an asset the universe does not hold RAISED
-# under `strict = false`. `replace_coprior_views` leaves such a view with no pair, and the "mix multiple pairs" guard then reported a view of no pairs as one of
-# several and named an equation with no variable in it. The `strict` contract is that
-# `false` warns and drops, which the four linear families already honoured.
+# under `strict = false`. `replace_coprior_views` leaves such a view with no pair, and the "mix
+# multiple pairs" guard then reported a view of no pairs as one of several and named an
+# equation with no variable in it. The `strict` contract is that `false` warns and drops, which
+# the four linear families already honoured.
 @testset "A covariance pair naming an unknown asset is dropped" begin
     using PortfolioOptimisers, Test, Logging
     pr0 = prior(EmpiricalPrior(), rd)

@@ -479,10 +479,9 @@ Report why a covariance or correlation view is dropped.
 
 # Algorithm
 
- 1. Read each name of the pairs and of the `prior(a, b)` references of `res` that the universe does not hold, once each.
- 2. Report each name that is not on the Non-Investable Axis through [`strict_diagnostic`](@ref).
- 3. When a name is on that axis, record the row once in the Departure Ledger, with [`record_non_investable_drop!`](@ref).
- 4. When step 1 finds no name, a group of the view is empty. Report the row through [`strict_diagnostic`](@ref).
+ 1. Read each name of the pairs and of the `prior(a, b)` references of `res`.
+ 2. When the universe holds each name, a pair of the view is over two groups that hold no asset. Report the row through [`strict_diagnostic`](@ref).
+ 3. In the other case, report the names with [`report_unresolved_names`](@ref).
 
 # Arguments
 
@@ -493,7 +492,7 @@ Report why a covariance or correlation view is dropped.
 
 # Validation
 
-  - Under `strict = true`, a name that is on neither axis raises an `ArgumentError`, and a view with an empty group raises an [`IsZeroError`](@ref).
+  - Under `strict = true`, a name that is on neither axis raises an `ArgumentError`, and a view with a pair of empty groups raises an [`IsEmptyError`](@ref).
 
 # Returns
 
@@ -503,28 +502,19 @@ Report why a covariance or correlation view is dropped.
 
   - [`replace_coprior_views`](@ref)
   - [`pair_half_indices`](@ref)
-  - [`unknown_variable_msg`](@ref)
+  - [`report_unresolved_names`](@ref)
 """
 function report_unresolved_pairs(res::ParsingResult, sets::UniverseSets, strict::Bool,
                                  ledger::Option{<:AbstractVector})::Nothing
-    nx = sets.dict[sets.xkey]
-    other = counterpart_axis_names(sets, sets.xkey)
-    names = unique(m.match for v in res.vars
-                   for m in eachmatch(r"[A-Za-z0-9_]+", something(prior_reference(v), v)))
-    filter!(!in(nx), names)
-    for name in names
-        if name ∉ other
-            strict_diagnostic(unknown_variable_msg(name, nx, sets.xkey), strict;
-                              id = @log_id(name, sets.xkey), consequence = "row dropped")
-        end
-    end
-    if any(in(other), names)
-        record_non_investable_drop!(ledger, "the row `$(res.eqn)`")
-    elseif isempty(names)
-        strict_diagnostic(empty_row_msg(res.eqn, nx, sets.xkey; noun = "view",
-                                        axis = universe_axis(sets, sets.xkey)), strict;
-                          id = @log_id(res.eqn, sets.xkey), exception = IsZeroError,
-                          consequence = "row dropped")
+    names = [m.match for v in res.vars
+             for m in eachmatch(r"[A-Za-z0-9_]+", something(prior_reference(v), v))]
+    universe = constraint_row_universe(nothing, sets, sets.xkey)
+    if all(in(universe[2]), names)
+        strict_diagnostic("view `$(res.eqn)` names a pair of groups that hold no asset, so it constrains nothing",
+                          strict; id = @log_id(res.eqn, sets.xkey),
+                          exception = IsEmptyError, consequence = "row dropped")
+    else
+        report_unresolved_names(names, "the row `$(res.eqn)`", universe, strict, ledger)
     end
     return nothing
 end
@@ -573,7 +563,7 @@ Where:
   - `sets`: Universe sets that map the asset names to indices.
   - `key`: Tag of the statistic, `:rho` for a correlation view or `:cov` for a covariance view.
   - `strict`: If `true`, raise an error for an asset that the universe does not hold. If `false`, warn.
-  - $(arg_dict[:ledger]) The function records in it each row that it drops for a name on the counterpart axis, through [`record_non_investable_drop!`](@ref).
+  - $(arg_dict[:ledger]) The function records in it each row that it drops for a name on the counterpart axis, through [`report_unresolved_pairs`](@ref).
 
 # Validation
 

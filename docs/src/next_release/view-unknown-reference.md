@@ -20,6 +20,10 @@ When no view of the fit is left, the result is the prior. Read the warning, whic
 **These errors go.**
 
 - A pair of groups with an unknown member, such as `(g, h) == 0.1`, raised a `MethodError`. The view is now dropped with a warning, and `strict = true` raises an `ArgumentError` that names the asset.
+- A pair of a group and an unknown name, such as `(g, X) == 0.1`, raised an `IsNothingError` with no name in it. The view is now dropped in the same way. A pair of a group and an asset still raises that error.
+- A pair of groups that hold no asset raised a `MethodError`. The view is now dropped with a warning, and `strict = true` raises an `IsEmptyError`.
 - A pair with an asset that has no estimate in the prior, such as an asset that left the market, raised an `ArgumentError` with `strict = true`. The view is now dropped, and the fit reports the asset once, as it does for every other view.
+
+**The report changes.** A row names each unknown asset once, in a constraint, in a Black-Litterman view and in an entropy pooling view. Before, `X == 1.05*prior(X)` gave two equal warnings. A row that holds both an unknown name and an asset that left the market is now always in the report of the departures.
 
 **These internal functions change.** `PortfolioOptimisers.replace_prior_views` takes no `strict` keyword. [`get_linear_constraints`](@ref) reports the unknown name of its result.

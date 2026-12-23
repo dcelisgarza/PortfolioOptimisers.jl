@@ -418,6 +418,65 @@ function prior_reference(v::AbstractString)
     return isnothing(m) ? nothing : m.captures[1]
 end
 """
+    pair_group_term(head::AbstractString, n::RegexMatch, eqn::AbstractString,
+                    sets::UniverseSets, other::VecStr,
+                    ledger::Option{<:AbstractVector}) -> Option{String}
+
+Write the members of a pair of groups into one term of a correlation or covariance view.
+
+[`replace_group_by_assets`](@ref) calls it for a pair `(a, b)` and for a reference `prior(a, b)`.
+
+# Algorithm
+
+ 1. Look up both names of the pair in `sets.dict`. Return `nothing` when neither is a group.
+ 2. When one name is a group and the other is not, raise when the other is an asset. When it is a name that no axis holds, write the group as its surviving members and keep the name. [`replace_coprior_views`](@ref) then reports the name and drops the view.
+ 3. When both names are groups, shed the departed members of the two lists jointly with [`shed_departed_members`](@ref), and write both lists.
+
+# Arguments
+
+  - `head`: The text before the pair, `""` or `"prior"`.
+  - `n`: The match of the pair. Its two captures are the names.
+  - `eqn`: The equation of the view, for the ledger.
+  - `sets`: Universe sets that hold the groups.
+  - `other`: The names of the counterpart axis, from [`counterpart_axis_names`](@ref).
+  - $(arg_dict[:ledger])
+
+# Validation
+
+  - A group does not pair with an asset. Such a pair raises an [`IsNothingError`](@ref).
+  - The two groups have the same number of members.
+
+# Returns
+
+  - `term::Option{String}`: The term, such as `"([A, B], [C, D])"`, or `nothing` when the pair names no group.
+
+# Related
+
+  - [`replace_group_by_assets`](@ref)
+  - [`replace_coprior_views`](@ref)
+  - [`shed_departed_members`](@ref)
+"""
+function pair_group_term(head::AbstractString, n::RegexMatch, eqn::AbstractString,
+                         sets::UniverseSets, other::VecStr,
+                         ledger::Option{<:AbstractVector})::Option{String}
+    a, b = something(n.captures[1]), something(n.captures[2])
+    ga, gb = get(sets.dict, a, nothing), get(sets.dict, b, nothing)
+    if isnothing(ga) && isnothing(gb)
+        return nothing
+    end
+    if isnothing(ga) || isnothing(gb)
+        name, group = isnothing(ga) ? (a, b) : (b, a)
+        @argcheck(name ∉ sets.dict[sets.xkey] && name ∉ other,
+                  IsNothingError("A pair names two assets or two groups. Got\npair => $(head)($(a), $(b))\nasset => $(name)\ngroup => $(group)"))
+        g = shed_departed_members(something(ga, gb), other, ledger, group, eqn)
+        members = "[$(join(g, ", "))]"
+        return isnothing(ga) ? "$(head)($(a), $(members))" : "$(head)($(members), $(b))"
+    end
+    @argcheck(length(ga) == length(gb), DimensionMismatch)
+    ga, gb = shed_departed_members(ga, gb, other, ledger, "$(head)($(a), $(b))", eqn)
+    return "$(head)([$(join(ga, ", "))], [$(join(gb, ", "))])"
+end
+"""
     replace_group_by_assets(res::PR_VecPR, sets::UniverseSets, bl_flag::Bool = false,
                             ep_flag::Bool = false, rho_flag::Bool = false;
                             ledger::Option{<:AbstractVector} = nothing)
@@ -449,7 +508,7 @@ The two lines are different operations. The first repeats the coefficient on eve
  1. Copy `res.vars` and `res.coef` into `variables_new` and `coeffs_new`, and open the empty accumulators `variables_tmp`, `coeffs_tmp` and `idx_rm`.
  2. For each variable name of `res.vars`, match it against the prior pattern `prior(...)`, with [`prior_reference`](@ref), and against the correlation pattern `(a, b)`. A name that holds a pattern and something else raises. The four combinations of the two matches select steps 3 to 6.
  3. A name matching neither pattern, with `rho_flag` false, is a plain name. Look it up in `sets.dict`, and leave it where it stands when the dictionary does not hold it, because a name that is not a group is already the name of one column. A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
- 4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. The two lists shed jointly, so a pair survives only when both of its names did.
+ 4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. [`pair_group_term`](@ref) writes the entry. The two lists shed jointly, so a pair survives only when both of its names did.
  5. A name matching the prior pattern expands the name inside `prior(...)` exactly as step 3 does, and wraps each member back in `prior(...)`.
  6. A name matching both patterns expands as step 4 does, and wraps each of the two member lists in `prior(...)`.
  7. Return `res` unchanged when nothing was struck, so an equation written in asset names costs no allocation.
@@ -480,7 +539,7 @@ A `prior(...)` reference is a term of its own, as [`prior_reference`](@ref) stat
 Two further guards hold the shape of a correlation view.
 
   - A correlation view is written `(a, b)`, and a correlation view prior is written `prior(a, b)`. The whole term has that form, so a function of a pair, such as `abs((a, b))` or `max(a, b)`, raises an `ArgumentError`.
-  - Both sides of a correlation view name a group that `sets.dict` holds, and the two groups have the same number of members. A view whose two sides are both absent from `sets.dict` is skipped instead of raised on.
+  - Both sides of a correlation view name a group that `sets.dict` holds, and the two groups have the same number of members. A view whose two sides are both absent from `sets.dict` is skipped instead of raised on. A group beside a name that the universe does not hold is no error here. [`replace_coprior_views`](@ref) reports that name and drops the view.
 
 # Returns
 
@@ -517,6 +576,7 @@ ParsingResult
   - [`get_linear_constraints`](@ref)
   - [`linear_constraints`](@ref)
   - [`prior_reference`](@ref)
+  - [`pair_group_term`](@ref)
   - [`shed_departed_members`](@ref)
   - [`record_group_shed!`](@ref)
 """
@@ -560,21 +620,12 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
                 # The pair is the whole term: `abs((a, b))` and `max(a, b)` hold one too (#3016).
                 @argcheck(!isnothing(n) && n.match == v,
                           ArgumentError("Correlation views can only be of the form '(a, b)'. Got\nv => $v"))
-                asset1 = n.captures[1]
-                asset2 = n.captures[2]
-                asset1 = get(sets.dict, asset1, nothing)
-                asset2 = get(sets.dict, asset2, nothing)
-                if isnothing(asset1) && isnothing(asset2)
+                term = pair_group_term("", n, res.eqn, sets, other, ledger)
+                if isnothing(term)
                     continue
                 end
-                @argcheck(!isnothing(asset1), IsNothingError)
-                @argcheck(!isnothing(asset2), IsNothingError)
-                @argcheck(length(asset1) == length(asset2), DimensionMismatch)
-                asset1, asset2 = shed_departed_members(asset1, asset2, other, ledger,
-                                                       "($(n.captures[1]), $(n.captures[2]))",
-                                                       res.eqn)
                 push!(idx_rm, i)
-                push!(variables_tmp, "([$(join(asset1, ", "))], [$(join(asset2, ", "))])")
+                push!(variables_tmp, term)
                 push!(coeffs_tmp, coeffs[i])
             end
         else
@@ -596,22 +647,12 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
                           ArgumentError("The pattern 'prior(a, b)' can only be used for rho_views (rho_flag is true) in entropy pooling (ep_flag is true). Got\nep_flag => $(ep_flag)\nrho_flag => $(rho_flag)."))
                 @argcheck(!isnothing(n),
                           ArgumentError("Correlation views prior can only be of the form 'prior(a, b)'. Got\nv => $v"))
-                asset1 = n.captures[1]
-                asset2 = n.captures[2]
-                asset1 = get(sets.dict, asset1, nothing)
-                asset2 = get(sets.dict, asset2, nothing)
-                if isnothing(asset1) && isnothing(asset2)
+                term = pair_group_term("prior", n, res.eqn, sets, other, ledger)
+                if isnothing(term)
                     continue
                 end
-                @argcheck(!isnothing(asset1), IsNothingError)
-                @argcheck(!isnothing(asset2), IsNothingError)
-                @argcheck(length(asset1) == length(asset2), DimensionMismatch)
-                asset1, asset2 = shed_departed_members(asset1, asset2, other, ledger,
-                                                       "prior($(n.captures[1]), $(n.captures[2]))",
-                                                       res.eqn)
                 push!(idx_rm, i)
-                push!(variables_tmp,
-                      "prior([$(join(asset1, ", "))], [$(join(asset2, ", "))])")
+                push!(variables_tmp, term)
                 push!(coeffs_tmp, coeffs[i])
             end
         end
@@ -838,6 +879,60 @@ function add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecN
     return nothing
 end
 """
+    report_unresolved_names(names::VecStr, row::AbstractString, universe::Tuple,
+                            strict::Bool, ledger::Option{<:AbstractVector}) -> Nothing
+
+Report the names that drop one row of a constraint or of a view.
+
+A name on the counterpart axis goes in silence. It was correct over the universe that the caller had, and the data moved it. A name on neither axis is a typo. The row is the unit that goes. The function thus reports a typo that the row holds two times once, and it records the row once.
+
+The function records the row for a departed name also when the row holds a typo. The order of the names thus does not change the ledger.
+
+# Algorithm
+
+ 1. Take the names that `universe` does not hold, once each, in the order of `names`.
+ 2. Report each one that is not on the counterpart axis through [`strict_diagnostic`](@ref).
+ 3. When one is on that axis, record `row` in the Departure Ledger with [`record_non_investable_drop!`](@ref).
+
+# Arguments
+
+  - `names`: The names of the row.
+  - `row`: A noun phrase that names the row, for the ledger.
+  - `universe`: The key, the names, the word for one name and the counterpart axis, as [`constraint_row_universe`](@ref) returns them.
+  - `strict`: If `true`, raise an error for a name on neither axis. If `false`, warn.
+  - $(arg_dict[:ledger])
+
+# Validation
+
+  - Under `strict = true`, a name on neither axis raises an `ArgumentError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+  - [`report_unresolved_pairs`](@ref)
+  - [`unknown_variable_msg`](@ref)
+"""
+function report_unresolved_names(names::VecStr, row::AbstractString, universe::Tuple,
+                                 strict::Bool, ledger::Option{<:AbstractVector})::Nothing
+    k, nx, axis, other = universe
+    lost = filter!(!in(nx), unique(names))
+    for v in lost
+        if v ∉ other
+            strict_diagnostic(unknown_variable_msg(v, nx, k; axis = axis), strict;
+                              id = @log_id(v, k), consequence = "row dropped")
+        end
+    end
+    if any(in(other), lost)
+        record_non_investable_drop!(ledger, row)
+    end
+    return nothing
+end
+"""
     get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
                            key::Option{<:AbstractString} = nothing;
                            datatype::DataType = Float64, strict::Bool = false,
@@ -857,9 +952,9 @@ The function drops whole rows and never single terms. A row is one statement ove
  1. Read the key `k`, the universe `nx`, the name of its axis and its counterpart axis with [`constraint_row_universe`](@ref).
  2. Take `N`, the row length, from [`constraint_row_length`](@ref), and allocate the working row `At` of that length, with `Sa` and `nt` beside it. `Sa` holds the sum of the absolute values of the terms of each entry, and `nt` holds their count.
  3. Zero the three for each parsing result, and start that result not dropped.
- 4. Build the indicator of each variable name of the result over `nx`. A name that matches no entry marks the row dropped, and is reported through [`strict_diagnostic`](@ref) unless it names the counterpart axis. Every name of the row is still visited, so a row carrying two typos names both.
+ 4. Build the indicator of each variable name of the result over `nx`. A name that matches no entry marks the row dropped, and ends the reading of the row.
  5. Add the contribution that [`constraint_row_term`](@ref) gives for the name and its coefficient to `At`. With `rr` the contribution is already projected, so `At` has one entry per asset. [`add_constraint_row_term!`](@ref) adds it, and updates `Sa` and `nt`.
- 6. Move to the next result when the row was marked dropped. Otherwise, set each entry of `At` that is round-off of its terms to zero, with [`zero_round_off_sum`](@ref).
+ 6. When the row was marked dropped, report its names with [`report_unresolved_names`](@ref), and move to the next result. Otherwise, set each entry of `At` that is round-off of its terms to zero, with [`zero_round_off_sum`](@ref).
  7. Report the row through [`strict_diagnostic`](@ref) and drop it when `At` is still zero. Every name resolved before this step, so the message says that the row sums to zero, because of the loadings under `rr`, because its coefficients cancel, or because it holds no name. It never says that a name has a typo.
  8. Read the sign and the inequality flag of the operator from [`comparison_sign_ineq_flag`](@ref), and scale the row and its right-hand side by the sign. That negates a `>=` row, so both senses of an inequality are written in the `<=` sense, which is the convention [`LinearConstraint`](@ref) states.
  9. Append the row to the inequality accumulator when the flag is `true`, and to the equality accumulator when it is `false`.
@@ -874,7 +969,7 @@ The function drops whole rows and never single terms. A row is one statement ove
   - `datatype`: Numeric type for coefficients and right-hand side.
   - `strict`: If `true`, a variable name that the universe does not hold throws. If `false`, it warns.
   - `rr`: Loadings or a [`ConstraintBasis`](@ref) to re-base through, or `nothing` for an ordinary asset-space constraint. Callers do not pass it directly, and [`ExposureConstraintEstimator`](@ref) passes it.
-  - $(arg_dict[:ledger]) A row dropped for a name on the counterpart axis is recorded into it through [`record_non_investable_drop!`](@ref).
+  - $(arg_dict[:ledger]) A row dropped for a name on the counterpart axis is recorded into it through [`report_unresolved_names`](@ref).
 
 # Validation
 
@@ -898,6 +993,7 @@ The function drops whole rows and never single terms. A row is one statement ove
   - [`add_constraint_row_term!`](@ref)
   - [`constraint_row_length`](@ref)
   - [`constraint_row_universe`](@ref)
+  - [`report_unresolved_names`](@ref)
   - [`zero_round_off_sum`](@ref)
   - [`comparison_sign_ineq_flag`](@ref)
   - [`counterpart_axis_names`](@ref)
@@ -915,7 +1011,8 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
     B_ineq = Vector{datatype}(undef, 0)
     A_eq = Vector{datatype}(undef, 0)
     B_eq = Vector{datatype}(undef, 0)
-    k, nx, axis, other = constraint_row_universe(rr, sets, key)
+    universe = constraint_row_universe(rr, sets, key)
+    k, nx, axis = universe
     N = constraint_row_length(rr, nx)
     At = Vector{datatype}(undef, N)
     Sa = similar(At)
@@ -930,25 +1027,15 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
             if !any(isone, Ai)
                 # A view is a **row**: `a + c == 0.05` fitted without `c` asserts
                 # `a == 0.05`, which is a different and stronger claim than the caller
-                # wrote. So the row goes whole, whatever the name's failure was. A name on
-                # the counterpart axis goes in silence — it was correct over the universe
-                # the caller was handed, and the data moved it — and a name on neither axis
-                # is still a typo and is still reported. See ADR 0125.
-                if v ∉ other
-                    msg = unknown_variable_msg(v, nx, k; axis = axis)
-                    strict_diagnostic(msg, strict; id = @log_id(v, k),
-                                      consequence = "row dropped")
-                elseif !dropped
-                    # Once per row, not once per departed name in it: the row is the unit
-                    # that went, and `ni` already names every asset that left.
-                    record_non_investable_drop!(ledger, "the row `$(lc.eqn)`")
-                end
+                # wrote. So the row goes whole, whatever the name's failure was. See ADR 0125.
                 dropped = true
-                continue
+                break
             end
             add_constraint_row_term!(At, Sa, nt, constraint_row_term(rr, Ai, c))
         end
         if dropped
+            report_unresolved_names(lc.vars, "the row `$(lc.eqn)`", universe, strict,
+                                    ledger)
             continue
         end
         # Terms that cancel after a group became its assets leave their rounding (#2997).
