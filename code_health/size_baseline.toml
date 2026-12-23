@@ -225,6 +225,7 @@ commit = "cdecaa1703"
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 123 }
 "src/05_Moments/41_FittedCentre.jl" = { code = 28 }
 "src/05_Moments/42_ObservationLaw.jl" = { code = 51 }
+"src/05_Moments/43_WarmupVariance.jl" = { code = 49 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
 "src/06_Distance/02_Distance.jl" = { code = 168 }
 "src/06_Distance/03_DistanceDistance.jl" = { code = 42 }

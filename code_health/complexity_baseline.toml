@@ -224,6 +224,7 @@ commit = "cdecaa1703"
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { cyc = 5, cog = 6, arg = 8, macros = ["@propagatable"] }
 "src/05_Moments/41_FittedCentre.jl" = { cyc = 3, cog = 4, arg = 3, macros = [] }
 "src/05_Moments/42_ObservationLaw.jl" = { cyc = 2, cog = 3, arg = 5, macros = [] }
+"src/05_Moments/43_WarmupVariance.jl" = { cyc = 2, cog = 2, arg = 6, macros = [] }
 "src/06_Distance/01_Base_Distance.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
 "src/06_Distance/02_Distance.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/06_Distance/03_DistanceDistance.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }
