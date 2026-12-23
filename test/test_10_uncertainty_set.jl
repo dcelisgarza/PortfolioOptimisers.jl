@@ -105,6 +105,17 @@ end
                                PortfolioOptimisers.l1_active_pairs(FractionOf(k / n), n, r),
                           1:n)
             end
+            # The mode that a fraction states wins over the field, for assets and for pairs.
+            let c = PortfolioOptimisers.l1_active_count,
+                p = PortfolioOptimisers.l1_active_pairs,
+                dn = FractionOf(0.5; rounding = RoundDown),
+                up = FractionOf(0.5; rounding = RoundUp)
+
+                for r in (RoundNearestTiesUp, RoundNearest, RoundDown, RoundUp)
+                    @test (c(dn, 5, r), c(up, 5, r)) == (2, 3)
+                    @test (p(dn, 10, r), p(up, 10, r)) == (2, 3)
+                end
+            end
             # The calibration reads the field. The ladder takes the characteristic in
             # descending order, with no tie.
             let mus = [0.1, 0.08, 0.05, 0.03, 0.01], sds = fill(0.2, 5)
@@ -121,6 +132,13 @@ end
                 # `0.6 * 5 / 2 = 1.5` pairs.
                 @test eps_of(fd(0.6, RoundDown), true) == eps_of(cnt(2), true)
                 @test eps_of(fd(0.6, RoundNearestTiesUp), true) == eps_of(cnt(4), true)
+                # A fraction that states its mode does not read the field.
+                own(f, r) = ActiveAssetsUncertaintyAlgorithm(;
+                                                             active = FractionOf(f;
+                                                                                 rounding = RoundDown),
+                                                             rounding = r)
+                @test eps_of(own(0.5, RoundUp), false) == eps_of(cnt(2), false)
+                @test eps_of(own(0.6, RoundUp), true) == eps_of(cnt(2), true)
                 # An odd count of three assets is 1.5 pairs too.
                 @test eps_of(cnt(3), true) == eps_of(cnt(4), true)
                 @test eps_of(cnt(3, RoundDown), true) == eps_of(cnt(2), true)

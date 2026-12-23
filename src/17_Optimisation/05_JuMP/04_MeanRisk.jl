@@ -228,42 +228,41 @@ MeanRisk
       │          │     check_sol ┼ @NamedTuple{}: NamedTuple()
       │          │   add_bridges ┴ Bool: true
       │      cbe ┼ ConstraintBlock
-      │          │         wb ┼ WeightBounds
-      │          │            │   lb ┼ Float64: 0.0
-      │          │            │   ub ┴ Float64: 1.0
-      │          │       sbgt ┼ nothing
-      │          │       gbgt ┼ nothing
-      │          │         lt ┼ nothing
-      │          │         st ┼ nothing
-      │          │       lcse ┼ nothing
-      │          │        cte ┼ nothing
-      │          │     gcarde ┼ nothing
-      │          │    sgcarde ┼ nothing
-      │          │       smtx ┼ nothing
-      │          │      sgmtx ┼ nothing
-      │          │        slt ┼ nothing
-      │          │        sst ┼ nothing
-      │          │       sglt ┼ nothing
-      │          │       sgst ┼ nothing
-      │          │       conc ┼ nothing
-      │          │         tn ┼ nothing
-      │          │       sets ┼ nothing
-      │          │         tr ┼ nothing
-      │          │        ple ┼ nothing
-      │          │       ccnt ┼ nothing
-      │          │       cobj ┼ nothing
-      │          │         ss ┼ nothing
-      │          │       card ┼ nothing
-      │          │      scard ┼ nothing
-      │          │        l2c ┼ nothing
-      │          │        lpc ┼ nothing
-      │          │      linfc ┼ nothing
-      │          │         l1 ┼ nothing
-      │          │         l2 ┼ nothing
-      │          │         lp ┼ nothing
-      │          │       linf ┼ nothing
-      │          │       xbgt ┼ Bool: false
-      │          │   rounding ┴ RoundingMode{:Down}: RoundingMode{:Down}()
+      │          │        wb ┼ WeightBounds
+      │          │           │   lb ┼ Float64: 0.0
+      │          │           │   ub ┴ Float64: 1.0
+      │          │      sbgt ┼ nothing
+      │          │      gbgt ┼ nothing
+      │          │        lt ┼ nothing
+      │          │        st ┼ nothing
+      │          │      lcse ┼ nothing
+      │          │       cte ┼ nothing
+      │          │    gcarde ┼ nothing
+      │          │   sgcarde ┼ nothing
+      │          │      smtx ┼ nothing
+      │          │     sgmtx ┼ nothing
+      │          │       slt ┼ nothing
+      │          │       sst ┼ nothing
+      │          │      sglt ┼ nothing
+      │          │      sgst ┼ nothing
+      │          │      conc ┼ nothing
+      │          │        tn ┼ nothing
+      │          │      sets ┼ nothing
+      │          │        tr ┼ nothing
+      │          │       ple ┼ nothing
+      │          │      ccnt ┼ nothing
+      │          │      cobj ┼ nothing
+      │          │        ss ┼ nothing
+      │          │      card ┼ nothing
+      │          │     scard ┼ nothing
+      │          │       l2c ┼ nothing
+      │          │       lpc ┼ nothing
+      │          │     linfc ┼ nothing
+      │          │        l1 ┼ nothing
+      │          │        l2 ┼ nothing
+      │          │        lp ┼ nothing
+      │          │      linf ┼ nothing
+      │          │      xbgt ┴ Bool: false
       │      bgt ┼ Float64: 1.0
       │     fees ┼ nothing
       │      ret ┼ ArithmeticReturn

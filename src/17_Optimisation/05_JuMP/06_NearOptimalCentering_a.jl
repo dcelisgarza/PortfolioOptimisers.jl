@@ -58,7 +58,7 @@ weights, and not the floor that holds the cost.
 
 `lcse`, `cte`, `card`, `gcarde`, `scard`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`,
 `sglt`, `sgst`, `conc`, `lt`, `st`, `xbgt`, `ss`, `tn`, `tr`, `ple`, `l2c`, `lpc`, `linfc`, `l1`,
-`l2`, `linf`, `lp`, `ccnt`, `cobj`, `rounding`, and the fixed part of `fees`. A fixed fee is charged for
+`l2`, `linf`, `lp`, `ccnt`, `cobj`, and the fixed part of `fees`. A fixed fee is charged for
 each position held, so it needs the binary variables of `set_mip_constraints!`.
 
 `cobj` is the one omission that changes the objective and not the feasible set.

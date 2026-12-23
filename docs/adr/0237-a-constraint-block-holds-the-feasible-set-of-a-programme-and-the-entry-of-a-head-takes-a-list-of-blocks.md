@@ -279,17 +279,3 @@ because RRB is `RelaxedRiskBudgeting`.
 - **Other decision records.** The builder ticket amends ADR 0008: the middle of the assembly runs
   once for each block. The ticket of the leader re-solve amends or rewrites ADR 0164: the set no
   longer goes on `ccnt`. The closing ticket of map #1213 amends ADR 0159.
-
-## Amendment (2026-12-23), from [#3018](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3018)
-
-The block gets the slot `rounding`, a `RoundingMode` with the default `RoundDown`. It rounds a
-`FractionOf` in `card` and in `scard` at stage 2, to at least one member. The default keeps every
-result of before.
-
-- **One slot serves both caps.** `rounding` is the name that the other owners of a fraction use, and
-  the two caps ask one question: can the book hold more members than the fraction states? A caller
-  that needs another direction for one cap states that cap as a `CountOf`.
-- **It is a setting and not a constraint.** It is `nothing` in no block, so `holds_block_slot` leaves
-  it out, as it leaves out `ss` and `xbgt`. It takes no schedule.
-- **The Resolved Constraint Block does not hold it.** The caps of the Result are integers.
-- The three owners list it in their `forward` rule, so `opt.rounding` reads the slot of the block.

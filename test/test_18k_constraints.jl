@@ -33,8 +33,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     # `RoundUp` gives the model of the integer four (#3018).
     res = optimise(MeanRisk(;
                             opt = JuMPOptimiser(; pe = pr, slv = mip_slv,
-                                                card = FractionOf(0.17),
-                                                rounding = RoundUp)))
+                                                card = FractionOf(0.17; rounding = RoundUp))))
     @test res.jor.cbr.card == 4
     @test count(res.w .> 1e-10) <= 4
     @test_throws DomainError JuMPOptimiser(; slv = mip_slv, card = 1.0)
@@ -399,7 +398,7 @@ end
     @test solve_c(; scard = [1, CountOf(9)], smtx = mv).jor.cbr.scard == [1, 9]
     res = solve_c(; scard = FractionOf(0.4), smtx = S3)
     @test res.jor.cbr.scard == 1 && held(S3 * res.w) == 1
-    res = solve_c(; scard = FractionOf(0.4), smtx = S3, rounding = RoundUp)
+    res = solve_c(; scard = FractionOf(0.4; rounding = RoundUp), smtx = S3)
     @test res.jor.cbr.scard == 2 && held(S3 * res.w) <= 2
 
     # A sub-grouped threshold that is not the object of the sub-group threshold gets its own

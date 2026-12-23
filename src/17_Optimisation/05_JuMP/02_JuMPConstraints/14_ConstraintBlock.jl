@@ -67,7 +67,6 @@ $(DocStringExtensions.FIELDS)
         lp::TD_Option{<:LpReg_VecLpReg} = nothing,
         linf::TD_Option{<:Num_AmbRadCal} = nothing,
         xbgt::Bool = false,
-        rounding::RoundingMode = RoundDown,
     ) -> ConstraintBlock
 
 Keywords correspond to the struct's fields. A slot typed [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value, as the slot of the same name in [`JuMPOptimiser`](@ref) can.
@@ -103,9 +102,6 @@ julia> (opt.wb.ub, opt.card, opt.cbe.card)
 julia> ConstraintBlock(; card = FractionOf(0.2)).card
 FractionOf
   val ┴ Float64: 0.2
-
-julia> ConstraintBlock(; card = FractionOf(0.2), rounding = RoundUp).rounding
-RoundingMode{:Up}()
 ```
 
 # Related
@@ -247,10 +243,6 @@ RoundingMode{:Up}()
     $(field_dict[:xbgt])
     """
     xbgt
-    """
-    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `card` or in `scard` reads it, and no other slot does. A [`CountOf`](@ref) and a plain `Integer` are whole numbers, so no mode changes them. The default `RoundDown` holds no more than the stated fraction. `RoundUp` and the nearest modes can round a cap up. The portfolio can then hold more members than the fraction states, by less than one member. A fraction that rounds to zero gives a cap of one member in each mode.
-    """
-    rounding
     function ConstraintBlock(wb::TD_Option{<:WbE_Wb}, sbgt::TD_Option{<:Num_BgtRg},
                              gbgt::TD_Option{<:Num_BgtRg}, lt::TD_Option{<:BtE_Bt},
                              st::TD_Option{<:BtE_Bt},
@@ -278,8 +270,7 @@ RoundingMode{:Up}()
                              l1::TD_Option{<:Num_AmbRadCal},
                              l2::TD_Option{<:L2Reg_VecL2Reg},
                              lp::TD_Option{<:LpReg_VecLpReg},
-                             linf::TD_Option{<:Num_AmbRadCal}, xbgt::Bool,
-                             rounding::RoundingMode)
+                             linf::TD_Option{<:Num_AmbRadCal}, xbgt::Bool)
         if isa(sbgt, Number)
             assert_nonempty_nonneg_finite_val(sbgt, :sbgt)
         end
@@ -313,11 +304,11 @@ RoundingMode{:Up}()
         assert_norm_ceiling_role(lpc)
         assert_subgroup_mip_fields(scard, smtx, slt, sst)
         assert_subgrouped_mip_fields(sgcarde, sgmtx, sglt, sgst)
-        # One list of the slots serves the substitution test and the fields.
-        slots = (; wb, sbgt, gbgt, lt, st, lcse, cte, gcarde, sgcarde, smtx, sgmtx, slt,
-                 sst, sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, ss, card, scard, l2c,
-                 lpc, linfc, l1, l2, lp, linf, xbgt, rounding)
-        assert_time_dependent_substitution(ConstraintBlock, slots,
+        assert_time_dependent_substitution(ConstraintBlock,
+                                           (; wb, sbgt, gbgt, lt, st, lcse, cte, gcarde,
+                                            sgcarde, smtx, sgmtx, slt, sst, sglt, sgst,
+                                            conc, tn, sets, tr, ple, ccnt, cobj, ss, card,
+                                            scard, l2c, lpc, linfc, l1, l2, lp, linf, xbgt),
                                            constraint_block_td_defaults())
         return new{typeof(wb), typeof(sbgt), typeof(gbgt), typeof(lt), typeof(st),
                    typeof(lcse), typeof(cte), typeof(gcarde), typeof(sgcarde), typeof(smtx),
@@ -325,7 +316,12 @@ RoundingMode{:Up}()
                    typeof(conc), typeof(tn), typeof(sets), typeof(tr), typeof(ple),
                    typeof(ccnt), typeof(cobj), typeof(ss), typeof(card), typeof(scard),
                    typeof(l2c), typeof(lpc), typeof(linfc), typeof(l1), typeof(l2),
-                   typeof(lp), typeof(linf), typeof(xbgt), typeof(rounding)}(values(slots)...)
+                   typeof(lp), typeof(linf), typeof(xbgt)}(wb, sbgt, gbgt, lt, st, lcse,
+                                                           cte, gcarde, sgcarde, smtx,
+                                                           sgmtx, slt, sst, sglt, sgst,
+                                                           conc, tn, sets, tr, ple, ccnt,
+                                                           cobj, ss, card, scard, l2c, lpc,
+                                                           linfc, l1, l2, lp, linf, xbgt)
     end
 end
 function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
@@ -359,8 +355,8 @@ function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                          l1::TD_Option{<:Num_AmbRadCal} = nothing,
                          l2::TD_Option{<:L2Reg_VecL2Reg} = nothing,
                          lp::TD_Option{<:LpReg_VecLpReg} = nothing,
-                         linf::TD_Option{<:Num_AmbRadCal} = nothing, xbgt::Bool = false,
-                         rounding::RoundingMode = RoundDown)::ConstraintBlock
+                         linf::TD_Option{<:Num_AmbRadCal} = nothing,
+                         xbgt::Bool = false)::ConstraintBlock
     return ConstraintBlock(wb, sbgt, gbgt, lt, st,
                            narrow_mixed_vector(lcse, PcE_Pc_EcE_LcE_Lc, :lcse), cte, gcarde,
                            narrow_mixed_vector(sgcarde, LcE_Lc, :sgcarde),
@@ -374,7 +370,7 @@ function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                            narrow_mixed_vector(tn, TnE_Tn, :tn), sets, tr,
                            narrow_mixed_vector(ple, PlCE_PlC, :ple), ccnt, cobj, ss, card,
                            narrow_mixed_vector(scard, Real_CountFraction, :scard), l2c, lpc,
-                           linfc, l1, l2, lp, linf, xbgt, rounding)
+                           linfc, l1, l2, lp, linf, xbgt)
 end
 """
     constraint_block(cbe::Nothing; slots...) -> ConstraintBlock
@@ -1076,7 +1072,7 @@ The method on a prior result runs these steps.
  3. Fit the centrality rows `ctr` with [`centrality_constraints`](@ref) and the phylogeny result `plr` with [`phylogeny_constraints`](@ref). Each reads the rows and the implied volatilities `rd.iv` and `rd.ivpa`, and the prior when it states `x_src = PriorSource()`. A reader that cannot estimate an asset raises a [`DistanceReaderRefusalError`](@ref), which the caller catches.
  4. Resolve each Calibration Rule against the prior and the solver `slv`. The norm ceilings `l2c` and `linfc` state their norm order in a [`CalibrationContext`](@ref), and `lpc` goes through [`norm_ceiling_factory`](@ref). The penalties `l1` and `linf` go through [`resolve_calibration_slot`](@ref), and `l2` and `lp` through their own `factory`.
  5. Check the four slots that hold a number, `l2c`, `linfc`, `l1` and `linf`, with [`assert_nonempty_gt0_finite_val`](@ref). A rule states no number at construction, so this is the first point that knows the number.
- 6. Resolve the caps `card` and `scard` with [`resolve_cardinality_cap`](@ref), which rounds a [`FractionOf`](@ref) by `cbe.rounding`. The set behind a [`FractionOf`](@ref) is the `N` investable assets for `card`, and the sub-groups of the matrix of `smtx` for each entry of `scard`.
+ 6. Resolve the caps `card` and `scard` with [`resolve_cardinality_cap`](@ref). The set behind a [`FractionOf`](@ref) is the `N` investable assets for `card`, and the sub-groups of the matrix of `smtx` for each entry of `scard`.
  7. Return the Result, with the stage 1 slots and the settings of `cbe`, `pr` and `rd`.
 
 # Arguments
@@ -1137,8 +1133,8 @@ function resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult,
                                         rd = rd, kwargs...), l2c,
             lpc = norm_ceiling_factory(cbe.lpc, pr, slv), linfc, l1,
             l2 = factory(cbe.l2, pr, slv), lp = factory(cbe.lp, pr, slv), linf,
-            card = resolve_cardinality_cap(cbe.card, N, cbe.rounding),
-            scard = resolve_cardinality_cap(cbe.scard, cbe.smtx, cbe.rounding))
+            card = resolve_cardinality_cap(cbe.card, N),
+            scard = resolve_cardinality_cap(cbe.scard, cbe.smtx))
     return ResolvedConstraintBlock(cbe; pr = pr, rd = rd, vals...)
 end
 function resolve_constraint_block(::ConstraintBlock, ::AbstractPriorResult, ::Integer;
@@ -1157,8 +1153,8 @@ function resolve_constraint_block(cbe::ConstraintBlock, ::Nothing,
     ctr, plr = rows_graph_constraints(cbe, rd, strict)
     vals = (; wb = cbe.wb, lcsr, gcardr, ctr, plr, l2c = cbe.l2c, lpc = cbe.lpc,
             linfc = cbe.linfc, l1 = cbe.l1, l2 = cbe.l2, lp = cbe.lp, linf = cbe.linf,
-            card = resolve_cardinality_cap(cbe.card, N, cbe.rounding),
-            scard = resolve_cardinality_cap(cbe.scard, cbe.smtx, cbe.rounding))
+            card = resolve_cardinality_cap(cbe.card, N),
+            scard = resolve_cardinality_cap(cbe.scard, cbe.smtx))
     return ResolvedConstraintBlock(cbe; pr = nothing, rd = nothing, vals...)
 end
 """

@@ -224,3 +224,28 @@ to it, and `FractionOf(1)` states the whole universe. A count is at least one, s
 is refused, and `nothing` states a tail that takes no asset. The rounding of a fraction does not
 change: `round(Int, f * n, RoundNearestTiesUp)` over the `n` finite scores, in the new reader
 `rule_tail_count`. Counts still saturate, as Decision 6 states.
+
+## Amendment (2026-12-23): the fraction holds its rounding mode, and the owner holds none (#3018)
+
+`FractionOf` has a second field, `rounding`, a `RoundingMode` or `nothing`. `nothing` is the
+default, and it means the direction of the reader. `RankRule`, `MultipleRandomised` and
+`SubsetResampling` lose the `rounding` field that #2876 gave them. No other value of these three
+read it: a count is a whole number, and an estimator or a function that computes a size returns a
+whole number and rounds by its own mode.
+
+The other form puts a `rounding` field on each struct that holds a fraction. It needs a field, a
+keyword and a forward at eleven more owners, and one mode then rounds every fraction of the owner.
+The field on the fraction needs one reader, `fraction_count`, and each fraction has its own mode. So
+`best` can round up and `worst` down, one cap of a vector can differ from the next, and a search
+grid can hold one fraction under two modes. The mode also sits beside the number that it rounds, and
+a reader that needs no whole number does not read it.
+
+The rule for the whole library: a fraction of a set holds its mode, and a struct that rounds a
+number that it computes owns a `rounding` field. `ActiveAssetsUncertaintyAlgorithm` keeps its field,
+because an odd `CountOf` states a half number of long and short pairs and a count holds no mode. A
+mode that the fraction states wins over that field. `HopCount` keeps its field, because it rounds a
+quantile of the separations and not a fraction of a set.
+
+A fraction with no mode gives the count that it gave before at every reader. The Core Bound `mincore`
+is the one site where `nothing` is not a mode: it is a strict bound, and a stated mode gives the
+rounded fraction in its place.

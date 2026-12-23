@@ -349,24 +349,23 @@ function ep_view_formulations(alg::AbstractVector, N::Integer, key::Symbol)
     return alg
 end
 """
-    ep_sbar(sbar, T::Integer, rounding::RoundingMode, alpha::Number, w::VecNum, ord::VecInt)
+    ep_sbar(sbar, T::Integer, alpha::Number, w::VecNum, ord::VecInt)
 
 Find the number of largest losses that the integer conditional value-at-risk formulation reads.
 
 # Algorithm
 
  1. A [`CountOf`](@ref) is a number of losses. Return `sbar.val`, at most `T`.
- 2. A [`FractionOf`](@ref) is a fraction of `T`. Return [`fraction_round`](@ref)`(sbar.val, T, rounding)`, at least one and at most `T`.
+ 2. A [`FractionOf`](@ref) is a fraction of `T`. Return [`fraction_count`](@ref)`(sbar, T, RoundUp)`, at least one and at most `T`. The default direction is up, so the window holds at least the stated part of the losses.
  3. `nothing` uses the rule of thumb of [EPTail](@cite). Go through the losses from the largest down, and add their prior probabilities. Stop at the position `s` at which the sum first reaches `alpha`. A sum of `j` probabilities reaches `alpha` when it is below `alpha` by at most `j` units in its last place, the bound on its rounding error. The first ten of 100 equal probabilities add to `0.09999999999999999`, and they reach `0.1`.
  4. Return two times `s`, at least [`fraction_ceil`](@ref)`(2 * alpha, T)`, at least one and at most `T`.
 
-[EPTail](@citet) uses a count of at most `s` for a view at or above the prior CVaR. For a view below the prior CVaR, it uses a count above `s` and far below `T`. Its examples use `int(alpha * T)` for the first case and `int(2 * alpha * T)` for the second case. The library uses the larger count for every view, and the factor of two is its own. The rule of thumb does not read `rounding`. It counts the losses whose mass reaches `alpha`, so it rounds up by its definition.
+[EPTail](@citet) uses a count of at most `s` for a view at or above the prior CVaR. For a view below the prior CVaR, it uses a count above `s` and far below `T`. Its examples use `int(alpha * T)` for the first case and `int(2 * alpha * T)` for the second case. The library uses the larger count for every view, and the factor of two is its own.
 
 # Arguments
 
   - `sbar`: The setting that [`IntegerConditionalValueatRiskView`](@ref) holds. A [`CountOf`](@ref) is a number of losses, a [`FractionOf`](@ref) is a fraction of `T`, and `nothing` uses the rule of thumb of [EPTail](@cite).
   - `T`: The number of observations.
-  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
   - `alpha`: The significance level of the view.
   - `w`: The prior probability weights.
   - `ord`: The indices of the losses in ascending order, so the largest loss is last.
@@ -379,15 +378,14 @@ Find the number of largest losses that the integer conditional value-at-risk for
 
   - [`IntegerConditionalValueatRiskView`](@ref)
   - [`ep_tail_views!`](@ref)
-  - [`fraction_round`](@ref)
   - [`fraction_ceil`](@ref)
+  - [`fraction_count`](@ref)
 
 # References
 
   - $(ref_dict[:EPTail]) Section 2.2, Equation 4, and Section 4.
 """
-function ep_sbar(sbar::Nothing, T::Integer, ::RoundingMode, alpha::Number, w::VecNum,
-                 ord::VecInt)
+function ep_sbar(sbar::Nothing, T::Integer, alpha::Number, w::VecNum, ord::VecInt)
     cw = zero(eltype(w))
     s = T
     for (j, o) in enumerate(Iterators.reverse(ord))
@@ -399,11 +397,11 @@ function ep_sbar(sbar::Nothing, T::Integer, ::RoundingMode, alpha::Number, w::Ve
     end
     return min(T, max(2 * s, fraction_ceil(2 * alpha, T), 1))
 end
-function ep_sbar(sbar::CountOf, T::Integer, ::RoundingMode, args...)
+function ep_sbar(sbar::CountOf, T::Integer, args...)
     return min(T, Int(sbar.val))
 end
-function ep_sbar(sbar::FractionOf, T::Integer, rounding::RoundingMode, args...)
-    return clamp(fraction_round(sbar.val, T, rounding), 1, T)
+function ep_sbar(sbar::FractionOf, T::Integer, args...)
+    return clamp(fraction_count(sbar, T, RoundUp), 1, T)
 end
 """
     ep_assert_reachable_view(op::Symbol, rhs::Number, x::AbstractVector{<:VecNum},
@@ -764,7 +762,7 @@ function ep_add_cvar_view!(tvs::AbstractVector, alg::IntegerConditionalValueatRi
     for (k, xj) in pairs(x)
         T = length(xj)
         o = sortperm(xj)
-        sb = ep_sbar(alg.sbar, T, alg.rounding, alpha, w, o)
+        sb = ep_sbar(alg.sbar, T, alpha, w, o)
         ord[k] = o[(T - sb + 1):T]
         xw[k] = xj[ord[k]]
     end

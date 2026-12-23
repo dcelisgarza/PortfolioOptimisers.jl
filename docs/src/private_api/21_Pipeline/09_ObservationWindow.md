@@ -21,7 +21,6 @@ assert_window_order
 ```@docs
 window_span
 assert_window_timestamps
-window_length
 window_ends
 first_window_position
 last_window_position
@@ -29,6 +28,7 @@ before_window_data
 after_window_data
 window_back
 window_forward
+window_count
 window_anchor
 min_window_rows
 window_timestamp

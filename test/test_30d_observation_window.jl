@@ -81,31 +81,24 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
         # 0.28 of 80 price rows is 22.4 rows, and 0.001 of them is one row in each mode.
         rows_of(; kw...) = observation_window_rows(ObservationWindow(; kw...), pr)
         for (r, k) in
-            ((RoundDown, 22), (RoundNearest, 22), (RoundNearestTiesUp, 22), (RoundUp, 23),
-             (RoundFromZero, 23))
-            @test rows_of(; length = FractionOf(0.28), rounding = r) == (81 - k):80
-            @test rows_of(; start = 5, length = FractionOf(0.28), rounding = r) == 5:(4 + k)
-            @test rows_of(; stop = 40, length = FractionOf(0.28), rounding = r) ==
-                  (41 - k):40
-            @test po.window_length(FractionOf(0.001), 80, r) === CountOf(1)
-            # A count, a period and `nothing` round nothing.
-            @test all(x -> po.window_length(x, 80, r) === x, (CountOf(90), Day(3), nothing))
+            ((nothing, 22), (RoundDown, 22), (RoundNearest, 22), (RoundNearestTiesUp, 22),
+             (RoundUp, 23), (RoundFromZero, 23))
+            len = FractionOf(0.28; rounding = r)
+            @test rows_of(; length = len) == (81 - k):80
+            @test rows_of(; start = 5, length = len) == 5:(4 + k)
+            @test rows_of(; stop = 40, length = len) == (41 - k):40
+            @test po.window_count(FractionOf(0.001; rounding = r), 80) == 1
         end
-        @test ObservationWindow(; length = 0.28).rounding === RoundDown
-        @test rows_of(; length = FractionOf(0.28)) == 59:80
-        w = ObservationWindow(; length = FractionOf(0.28), rounding = RoundUp)
-        @test ObservationWindow(nothing, nothing, 0.28, true, RoundUp) === w
+        up = FractionOf(0.28; rounding = RoundUp)
+        w = ObservationWindow(; length = up)
         @test same_fit(w, pr) && same_fit(w, rd)
-        # A schedule of the length rounds by the mode of the window, at a fold and outside it.
+        # A schedule keeps the mode of each entry and of its default.
         w = ObservationWindow(;
-                              length = TimeDependent([FractionOf(0.28), FractionOf(0.5)];
-                                                     default = FractionOf(0.28)),
-                              rounding = RoundUp)
-        ctx = po.TimeDependentContext(; i = 1, n = 2, rd = rd, train_idx = [1:9, 1:9],
-                                      test_idx = [10:12, 10:12])
-        w1 = po.update_time_dependent_estimator(w, ctx)
-        @test w1.length === FractionOf(0.28) && w1.rounding === RoundUp
-        @test po.reset_time_dependent_step(w).rounding === RoundUp
+                              length = TimeDependent([FractionOf(0.28), up]; default = up))
+        ctx(i) = po.TimeDependentContext(; i = i, n = 2, rd = rd, train_idx = [1:9, 1:9],
+                                         test_idx = [10:12, 10:12])
+        @test po.update_time_dependent_estimator(w, ctx(1)).length === FractionOf(0.28)
+        @test po.update_time_dependent_estimator(w, ctx(2)).length === up
         @test fit(Pipeline(; steps = (w, tail(pr)...)), pr).results[1].rows == 58:80
     end
 

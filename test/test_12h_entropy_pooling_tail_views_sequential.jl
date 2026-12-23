@@ -149,7 +149,7 @@ end
     # puts an observation in the tail in full reads the observation below it, so the lowest
     # observation of the window has none. Issue #1260.
     o = sortperm(x)
-    sb = PO.ep_sbar(nothing, Ts, RoundUp, ep_a, ep_sw0, o)
+    sb = PO.ep_sbar(nothing, Ts, ep_a, ep_sw0, o)
     ordw = o[(Ts - sb + 1):Ts]
     nv, d = counts(PO.IntegerConditionalValueatRiskViewConstraint([ordw], [x[ordw]], [1.0],
                                                                   ep_a, :geq, 0.05), Ts)

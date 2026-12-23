@@ -293,8 +293,7 @@ The window is the only restriction. If the tail of mass ``\\alpha`` of a posteri
 # Constructors
 
     IntegerConditionalValueatRiskView(;
-        sbar::Option{<:Real_CountFraction} = nothing,
-        rounding::RoundingMode = RoundUp
+        sbar::Option{<:Real_CountFraction} = nothing
     ) -> IntegerConditionalValueatRiskView
 
 Keywords correspond to the struct's fields. `sbar` is a [`CountOf`](@ref) of losses, a [`FractionOf`](@ref) of the observations, or `nothing`. A plain number is read through [`count_or_fraction`](@ref). `FractionOf(1)` names the whole sample.
@@ -310,8 +309,7 @@ $(val_dict[:count_fraction_grid])
 ```jldoctest
 julia> IntegerConditionalValueatRiskView()
 IntegerConditionalValueatRiskView
-      sbar ┼ nothing
-  rounding ┴ RoundingMode{:Up}: RoundingMode{:Up}()
+  sbar ┴ nothing
 ```
 
 # Related
@@ -330,19 +328,14 @@ IntegerConditionalValueatRiskView
     $(field_dict[:sbar])
     """
     sbar
-    """
-    $(field_dict[:rounding]) Only a [`FractionOf`](@ref) in `sbar` reads it. The default `RoundUp` gives a window that holds at least the stated fraction of the observations. A mode that rounds down gives a shorter window, which can bind where the longer window does not. The window holds at least one loss in each mode.
-    """
-    rounding
-    function IntegerConditionalValueatRiskView(sbar::Option{<:Real_CountFraction},
-                                               rounding::RoundingMode)
+    function IntegerConditionalValueatRiskView(sbar::Option{<:Real_CountFraction})
         sbar = count_or_fraction(sbar)
-        return new{typeof(sbar), typeof(rounding)}(sbar, rounding)
+        return new{typeof(sbar)}(sbar)
     end
 end
-function IntegerConditionalValueatRiskView(; sbar::Option{<:Real_CountFraction} = nothing,
-                                           rounding::RoundingMode = RoundUp)::IntegerConditionalValueatRiskView
-    return IntegerConditionalValueatRiskView(sbar, rounding)
+function IntegerConditionalValueatRiskView(;
+                                           sbar::Option{<:Real_CountFraction} = nothing)::IntegerConditionalValueatRiskView
+    return IntegerConditionalValueatRiskView(sbar)
 end
 """
 $(DocStringExtensions.TYPEDEF)

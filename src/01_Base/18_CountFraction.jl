@@ -5,7 +5,7 @@ Abstract supertype for the two forms of the size of a part of a set: a [`CountOf
 
 A field that takes a part of a set holds one of the two members, such as the assets that a subset draws, the rows of a window or the neighbours of a period. The type of the member selects the reading, and the type of the number inside it does not. Julia promotes the elements of a vector literal to one type, so a search grid can turn the plain count `3` into `3.0`. A `CountOf(3)` keeps its type in the same grid.
 
-A member checks its value and does no rounding. The size of the set is known only to the reader, and each reader rounds a fraction of its own set. The owner of a field states the direction in a field `rounding`, a `RoundingMode`, whose default is the rule of the source. So one fraction can give a different count at two sites. `RoundDown` keeps no more than the fraction, and `RoundUp` keeps no less.
+A member checks its value and does no rounding. The size of the set is known only to the reader, so each reader rounds a fraction of its own set, with [`fraction_count`](@ref). The field `rounding` of the [`FractionOf`](@ref) states the direction. By default it is `nothing`, and the reader then rounds by the rule of its source. So one fraction can give a different count at two sites. `RoundDown` keeps no more than the fraction, and `RoundUp` keeps no less.
 
 A field of this kind also takes a plain number, through [`count_or_fraction`](@ref). An `Integer` is a count and any other real number is a fraction. The plain form is a shorthand, and the wrapper is the form to prefer. A plain `1.0` is refused, because a grid can promote the count `1` to it.
 
@@ -18,6 +18,7 @@ The family is closed. Each reader dispatches on [`CountOf`](@ref) and on [`Fract
   - [`CountOf`](@ref)
   - [`FractionOf`](@ref)
   - [`count_or_fraction`](@ref)
+  - [`fraction_count`](@ref)
 """
 abstract type AbstractCountOrFraction <: AbstractAlgorithm end
 """
@@ -80,7 +81,11 @@ $(DocStringExtensions.TYPEDEF)
 
 The size of a part of a set, stated as a fraction of the size of the set.
 
-The reader takes the part `val` of the size of its set, and rounds it to a count by the rule of its source. The docstring of each field states the rounding.
+The reader takes the part `val` of the size of its set. Where it needs a whole number of members, it rounds the part to a count with [`fraction_count`](@ref).
+
+The field `rounding` states the `RoundingMode` of that count. The default `nothing` leaves the direction to the reader, and the docstring of each field that takes a fraction states it. A stated mode replaces the direction of the reader, and it does not replace a limit such as the least count of one member.
+
+The mode acts only where the reader needs a whole number of the set. A reader that needs a real number does not read it. Examples are the significance level of a tail, the effective number of assets of a norm ceiling, the least share `min_solved` of a meta-optimiser, and the quantile of a [`HopCount`](@ref) or a [`PathLength`](@ref).
 
 # Fields
 
@@ -89,8 +94,11 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     FractionOf(;
-        val::Real
+        val::Real,
+        rounding::Option{<:RoundingMode} = nothing
     ) -> FractionOf
+    FractionOf(val::Real; rounding::Option{<:RoundingMode} = nothing) -> FractionOf
+    FractionOf(val::Real, rounding::Option{<:RoundingMode}) -> FractionOf
 
 Keywords correspond to the struct's fields. No fraction suits every set, so `val` has no default.
 
@@ -104,6 +112,11 @@ Keywords correspond to the struct's fields. No fraction suits every set, so `val
 julia> FractionOf(0.2)
 FractionOf
   val ┴ Float64: 0.2
+
+julia> FractionOf(0.2; rounding = RoundUp)
+FractionOf
+       val ┼ Float64: 0.2
+  rounding ┴ RoundingMode{:Up}: RoundingMode{:Up}()
 ```
 
 # Related
@@ -111,23 +124,47 @@ FractionOf
   - [`AbstractCountOrFraction`](@ref)
   - [`CountOf`](@ref)
   - [`count_or_fraction`](@ref)
+  - [`fraction_count`](@ref)
+  - [`fraction_round`](@ref)
 """
-struct FractionOf{T} <: AbstractCountOrFraction
+struct FractionOf{T, R} <: AbstractCountOrFraction
     """
     The fraction of the set, in `(0, 1]`.
     """
     val::T
+    """
+    The `RoundingMode` of the count that a reader takes from the fraction, or `nothing` for the direction of the reader.
+    """
+    rounding::R
     # Written by hand for the reason that `CountOf` states: the generic constructor of
     # `@concrete` would take `FractionOf(0.5 + 0im)`.
-    function FractionOf(val::Real)
+    function FractionOf(val::Real, rounding::Option{<:RoundingMode})
         @argcheck(zero(val) < val <= one(val),
                   DomainError(val,
                               "`FractionOf.val` is $val, and a fraction of a set is in `(0, 1]`. A value of one is the whole set. State a number of members as a `CountOf`."))
-        return new{typeof(val)}(val)
+        return new{typeof(val), typeof(rounding)}(val, rounding)
     end
 end
-function FractionOf(; val::Real)::FractionOf
-    return FractionOf(val)
+function FractionOf(val::Real; rounding::Option{<:RoundingMode} = nothing)::FractionOf
+    return FractionOf(val, rounding)
+end
+function FractionOf(; val::Real, rounding::Option{<:RoundingMode} = nothing)::FractionOf
+    return FractionOf(val, rounding)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Names the fields of a [`FractionOf`](@ref) that its `show` prints: `val`, and `rounding` when the fraction states a mode.
+
+A fraction with no mode prints its value alone, because the direction is then the one of the reader.
+
+# Related
+
+  - [`FractionOf`](@ref)
+  - [`show_fields`](@ref)
+"""
+function show_fields(f::FractionOf)
+    return isnothing(f.rounding) ? (:val,) : (:val, :rounding)
 end
 """
     count_or_fraction(x::Option{<:UnresolvedValue})
@@ -366,11 +403,7 @@ julia> PortfolioOptimisers.fraction_round(0.5, 5, RoundDown)
   - [`FractionOf`](@ref)
   - [`fraction_floor`](@ref)
   - [`fraction_ceil`](@ref)
-  - [`rule_tail_count`](@ref)
-  - [`split_count`](@ref)
-  - [`neighbour_count`](@ref)
-  - [`resolve_cardinality_cap`](@ref)
-  - [`cross_sectional_least_count`](@ref)
+  - [`fraction_count`](@ref)
 """
 function fraction_round(f::Number, n::Real, ::RoundingMode{:Nearest})::Int
     h = fraction_floor(f, 2 * n)
@@ -394,6 +427,55 @@ end
 function fraction_round(f::Number, n::Real,
                         ::Union{RoundingMode{:Up}, RoundingMode{:FromZero}})::Int
     return fraction_ceil(f, n)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the number of members of a set of size `n` that the fraction `f` states.
+
+This is the one place that picks the mode. A mode that the fraction states wins, and `default`, the direction of the reader, acts for a fraction that states none. Each reader that needs a whole number calls this function, and applies its own limits to the result.
+
+# Algorithm
+
+ 1. Take `f.rounding`, or `default` when it is `nothing`.
+ 2. Return [`fraction_round`](@ref)`(f.val, n, mode)`.
+
+# Arguments
+
+  - `f`: The fraction of the set.
+  - `n`: The size of the set, `n >= 0`.
+  - `default`: The `RoundingMode` of the reader.
+
+# Returns
+
+  - `c::Int`: The number of members. A mode that rounds down can give zero.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.fraction_count(FractionOf(0.2), 18, RoundDown)
+3
+
+julia> PortfolioOptimisers.fraction_count(FractionOf(0.2; rounding = RoundUp), 18, RoundDown)
+4
+```
+
+# Related
+
+  - [`FractionOf`](@ref)
+  - [`fraction_round`](@ref)
+  - [`split_count`](@ref)
+  - [`neighbour_count`](@ref)
+  - [`rule_tail_count`](@ref)
+  - [`resolve_cardinality_cap`](@ref)
+  - [`cross_sectional_least_count`](@ref)
+  - [`l1_active_count`](@ref)
+  - [`get_subset_size`](@ref)
+  - [`get_window_size`](@ref)
+  - [`ep_sbar`](@ref)
+"""
+function fraction_count(f::FractionOf, n::Real, default::RoundingMode)::Int
+    return fraction_round(f.val, n, something(f.rounding, default))
 end
 """
     cardinality_cap(x::Option{<:Union{UnresolvedValue, Integer, VecInt}})
@@ -458,17 +540,17 @@ function assert_cardinality_cap(check::F, cap::AbstractVector,
     return nothing
 end
 """
-    resolve_cardinality_cap(cap::Option{<:Int_VecInt}, set, rounding::RoundingMode)
-    resolve_cardinality_cap(cap::CountOf, set, rounding::RoundingMode)
-    resolve_cardinality_cap(cap::FractionOf, n::Real, rounding::RoundingMode)
-    resolve_cardinality_cap(cap::FractionOf, ns::AbstractVector, rounding::RoundingMode)
-    resolve_cardinality_cap(cap::FractionOf, smtx::MatNum, rounding::RoundingMode)
-    resolve_cardinality_cap(cap::FractionOf, set::Nothing, rounding::RoundingMode)
-    resolve_cardinality_cap(caps::VecReal_CountFraction, sets, rounding::RoundingMode)
+    resolve_cardinality_cap(cap::Option{<:Int_VecInt}, set)
+    resolve_cardinality_cap(cap::CountOf, set)
+    resolve_cardinality_cap(cap::FractionOf, n::Real)
+    resolve_cardinality_cap(cap::FractionOf, ns::AbstractVector)
+    resolve_cardinality_cap(cap::FractionOf, smtx::MatNum)
+    resolve_cardinality_cap(cap::FractionOf, set::Nothing)
+    resolve_cardinality_cap(caps::VecReal_CountFraction, sets)
 
 Resolves a cardinality cap against its set, to the largest number of members that the portfolio holds.
 
-Only a [`FractionOf`](@ref) reads the set and the mode. It rounds by `rounding` with [`fraction_round`](@ref). The owners of a cap round down by default, because a cap that rounds up can hold more than the stated fraction. The resolved number is at least one in each mode, so a small set keeps one member. A [`CountOf`](@ref) above the size of the set is a cap that does not bind, and it passes.
+Only a [`FractionOf`](@ref) reads the set. It rounds with [`fraction_count`](@ref), down by default, because a cap that rounds up can hold more than the stated fraction. A mode that the fraction states replaces that direction. The resolved number is at least one in each mode, so a small set keeps one member. A [`CountOf`](@ref) above the size of the set is a cap that does not bind, and it passes.
 
 # Algorithm
 
@@ -476,7 +558,7 @@ Only a [`FractionOf`](@ref) reads the set and the mode. It rounds by `rounding` 
 
  2. A [`CountOf`](@ref) gives its number.
 
- 3. A [`FractionOf`](@ref) gives `max(fraction_round(cap.val, n, rounding), 1)`, with `n` the size of its set:
+ 3. A [`FractionOf`](@ref) gives `max(fraction_count(cap, n, RoundDown), 1)`, with `n` the size of its set:
 
       + A number is the size itself.
       + A vector of sizes gives a vector, with one cap for each size.
@@ -488,7 +570,6 @@ Only a [`FractionOf`](@ref) reads the set and the mode. It rounds by `rounding` 
 
   - `cap`: The cap that the slot holds.
   - `set`, `sets`, `n`, `ns`, `smtx`: The set behind a fraction.
-  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
 
 # Validation
 
@@ -501,16 +582,16 @@ Only a [`FractionOf`](@ref) reads the set and the mode. It rounds by `rounding` 
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.2), 18, RoundDown)
+julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.2), 18)
 3
 
-julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.2), 18, RoundUp)
+julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.2; rounding = RoundUp), 18)
 4
 
-julia> PortfolioOptimisers.resolve_cardinality_cap(CountOf(30), 18, RoundDown)
+julia> PortfolioOptimisers.resolve_cardinality_cap(CountOf(30), 18)
 30
 
-julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.5), [1, 3, 4], RoundDown)
+julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.5), [1, 3, 4])
 3-element Vector{Int64}:
  1
  1
@@ -520,32 +601,31 @@ julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.5), [1, 3, 4], R
 # Related
 
   - [`cardinality_cap`](@ref)
-  - [`fraction_round`](@ref)
+  - [`fraction_count`](@ref)
   - [`resolve_constraint_block`](@ref)
   - [`IntegerPhylogeny`](@ref)
 """
-function resolve_cardinality_cap(cap::Option{<:Int_VecInt}, ::Any, ::RoundingMode)
+function resolve_cardinality_cap(cap::Option{<:Int_VecInt}, ::Any)
     return cap
 end
-function resolve_cardinality_cap(cap::CountOf, ::Any, ::RoundingMode)
+function resolve_cardinality_cap(cap::CountOf, ::Any)
     return cap.val
 end
-function resolve_cardinality_cap(cap::FractionOf, n::Real, rounding::RoundingMode)::Int
-    return max(fraction_round(cap.val, n, rounding), 1)
+function resolve_cardinality_cap(cap::FractionOf, n::Real)::Int
+    return max(fraction_count(cap, n, RoundDown), 1)
 end
-function resolve_cardinality_cap(cap::FractionOf, ns::AbstractVector,
-                                 rounding::RoundingMode)
-    return [resolve_cardinality_cap(cap, n, rounding) for n in ns]
+function resolve_cardinality_cap(cap::FractionOf, ns::AbstractVector)
+    return [resolve_cardinality_cap(cap, n) for n in ns]
 end
-function resolve_cardinality_cap(cap::FractionOf, smtx::MatNum, rounding::RoundingMode)::Int
+function resolve_cardinality_cap(cap::FractionOf, smtx::MatNum)::Int
     n = count(row -> any(!iszero, row), eachrow(smtx))
-    return max(fraction_round(cap.val, n, rounding), 1)
+    return max(fraction_count(cap, n, RoundDown), 1)
 end
-function resolve_cardinality_cap(cap::FractionOf, ::Nothing, ::RoundingMode)
+function resolve_cardinality_cap(cap::FractionOf, ::Nothing)
     return throw(IsNothingError("the cardinality cap $(cap.val) is a fraction of the assets, and the block resolves with no rows and no number of assets. State the cap as a `CountOf`, or resolve the block on its rows."))
 end
-function resolve_cardinality_cap(caps::VecReal_CountFraction, sets, rounding::RoundingMode)
-    return [resolve_cardinality_cap(cap, set, rounding) for (cap, set) in zip(caps, sets)]
+function resolve_cardinality_cap(caps::VecReal_CountFraction, sets)
+    return [resolve_cardinality_cap(cap, set) for (cap, set) in zip(caps, sets)]
 end
 
 export CountOf, FractionOf

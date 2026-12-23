@@ -443,8 +443,7 @@ $(DocStringExtensions.FIELDS)
     IntegerPhylogenyEstimator(;
         pl::NwE_ClE = NetworkEstimator(),
         B::Union{Real_CountFraction, AbstractVector} = 1,
-        x_src::Option{<:AbstractReturnsSource} = nothing,
-        rounding::RoundingMode = RoundDown
+        x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> IntegerPhylogenyEstimator
 
 Keywords correspond to the struct's fields.
@@ -470,38 +469,37 @@ $(val_dict[:count_fraction_grid])
 ```jldoctest
 julia> IntegerPhylogenyEstimator()
 IntegerPhylogenyEstimator
-        pl ┼ NetworkEstimator
-           │      ce ┼ PortfolioOptimisersCovariance
-           │         │   ce ┼ Covariance
-           │         │      │    me ┼ SimpleExpectedReturns
-           │         │      │       │   w ┴ nothing
-           │         │      │    ce ┼ GeneralCovariance
-           │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-           │         │      │       │    w ┴ nothing
-           │         │      │   alg ┼ FullMoment()
-           │         │      │     w ┴ nothing
-           │         │   mp ┼ MatrixProcessing
-           │         │      │     pdm ┼ PositiveDefinite
-           │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-           │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-           │         │      │      dn ┼ nothing
-           │         │      │      dt ┼ nothing
-           │         │      │     alg ┼ nothing
-           │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-           │      de ┼ Distance
-           │         │   power ┼ nothing
-           │         │     alg ┴ CanonicalDistance()
-           │     alg ┼ KruskalTree
-           │         │     args ┼ Tuple{}: ()
-           │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-           │     sep ┼ HopCount
-           │         │          n ┼ CountOf
-           │         │            │   val ┴ Int64: 1
-           │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
-           │   x_src ┴ nothing
-         B ┼ Int64: 1
-     x_src ┼ nothing
-  rounding ┴ RoundingMode{:Down}: RoundingMode{:Down}()
+     pl ┼ NetworkEstimator
+        │      ce ┼ PortfolioOptimisersCovariance
+        │         │   ce ┼ Covariance
+        │         │      │    me ┼ SimpleExpectedReturns
+        │         │      │       │   w ┴ nothing
+        │         │      │    ce ┼ GeneralCovariance
+        │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │         │      │       │    w ┴ nothing
+        │         │      │   alg ┼ FullMoment()
+        │         │      │     w ┴ nothing
+        │         │   mp ┼ MatrixProcessing
+        │         │      │     pdm ┼ PositiveDefinite
+        │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │         │      │      dn ┼ nothing
+        │         │      │      dt ┼ nothing
+        │         │      │     alg ┼ nothing
+        │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │      de ┼ Distance
+        │         │   power ┼ nothing
+        │         │     alg ┴ CanonicalDistance()
+        │     alg ┼ KruskalTree
+        │         │     args ┼ Tuple{}: ()
+        │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │     sep ┼ HopCount
+        │         │          n ┼ CountOf
+        │         │            │   val ┴ Int64: 1
+        │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
+        │   x_src ┴ nothing
+      B ┼ Int64: 1
+  x_src ┴ nothing
 ```
 
 # Related
@@ -531,14 +529,9 @@ IntegerPhylogenyEstimator
     $(field_dict[:x_src_graph])
     """
     x_src
-    """
-    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `B` reads it when [`phylogeny_constraints`](@ref) builds the [`IntegerPhylogeny`](@ref). A [`CountOf`](@ref) and a plain `Integer` are whole numbers, so no mode changes them. The default `RoundDown` holds no more than the stated fraction of the related assets. `RoundUp` and the nearest modes can round a cap up. The portfolio can then hold more of them than the fraction states, by less than one asset. A fraction that rounds to zero gives a cap of one asset in each mode.
-    """
-    rounding
     function IntegerPhylogenyEstimator(pl::NwE_ClE,
                                        B::Real_CountFraction_VecReal_CountFraction,
-                                       x_src::Option{<:AbstractReturnsSource},
-                                       rounding::RoundingMode)::IntegerPhylogenyEstimator
+                                       x_src::Option{<:AbstractReturnsSource})::IntegerPhylogenyEstimator
         B = cardinality_cap(B)
         assert_cardinality_cap(assert_nonempty_nonneg_finite_val, B, :B)
         if isa(B, AbstractVector)
@@ -547,16 +540,14 @@ IntegerPhylogenyEstimator
         assert_returns_source(x_src, ALL_RETURNS_SOURCES, :IntegerPhylogenyEstimator)
         assert_inner_reader(pl, :pl, :IntegerPhylogenyEstimator)
         assert_symmetric_network(pl)
-        return new{typeof(pl), typeof(B), typeof(x_src), typeof(rounding)}(pl, B, x_src,
-                                                                           rounding)
+        return new{typeof(pl), typeof(B), typeof(x_src)}(pl, B, x_src)
     end
 end
 function IntegerPhylogenyEstimator(; pl::NwE_ClE = NetworkEstimator(),
                                    B::Union{Real_CountFraction, AbstractVector} = 1,
-                                   x_src::Option{<:AbstractReturnsSource} = nothing,
-                                   rounding::RoundingMode = RoundDown)::IntegerPhylogenyEstimator
+                                   x_src::Option{<:AbstractReturnsSource} = nothing)::IntegerPhylogenyEstimator
     return IntegerPhylogenyEstimator(pl, narrow_mixed_vector(B, Real_CountFraction, :B),
-                                     x_src, rounding)
+                                     x_src)
 end
 function returns_source(x::Union{SemiDefinitePhylogenyEstimator, IntegerPhylogenyEstimator})
     return x.x_src
@@ -609,7 +600,7 @@ The constructor rewrites the matrix it is given, so the stored `A` is a derived 
  3. Drop the repeated rows of the sum with `unique(...; dims = 1)`. The result is the stored `A`. One row survives per distinct neighbourhood or cluster, so the stored matrix usually has fewer rows than columns.
  4. Read a plain `B` with [`cardinality_cap`](@ref). Check that `B` is non-empty, and that each `Integer` of it is non-negative.
  5. Check `size(A, 1) == length(B)` when `B` is a vector, against the row count of step 3 and not against the number of assets.
- 6. Resolve `B` with [`resolve_cardinality_cap`](@ref) and the argument `rounding`. A [`FractionOf`](@ref) is a fraction of the sum of a row of step 3, the number of related assets of the row. So a scalar fraction gives one cap for each row, and the stored `B` holds integers alone.
+ 6. Resolve `B` with [`resolve_cardinality_cap`](@ref). A [`FractionOf`](@ref) is a fraction of the sum of a row of step 3, the number of related assets of the row. So a scalar fraction gives one cap for each row, and the stored `B` holds integers alone.
 
 # Fields
 
@@ -619,16 +610,14 @@ $(DocStringExtensions.FIELDS)
 
     IntegerPhylogeny(
         A::MatNum_PhRMatNum,
-        B::Real_CountFraction_VecReal_CountFraction,
-        rounding::RoundingMode = RoundDown
+        B::Real_CountFraction_VecReal_CountFraction
     ) -> IntegerPhylogeny
     IntegerPhylogeny(;
         A::MatNum_PhRMatNum,
-        B::Union{Real_CountFraction, AbstractVector} = 1,
-        rounding::RoundingMode = RoundDown
+        B::Union{Real_CountFraction, AbstractVector} = 1
     ) -> IntegerPhylogeny
 
-Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. It is the mode by which a [`FractionOf`](@ref) in `B` rounds to a number of assets, and the constructor reads it once. The default `RoundDown` holds no more than the stated fraction of a row. `RoundUp` and the nearest modes can round a cap up. A cap is at least one asset in each mode.
+Keywords correspond to the struct's fields.
 
 ## Validation
 
@@ -647,16 +636,9 @@ IntegerPhylogeny
   A ┼ 1×2 Matrix{Float64}
   B ┴ Int64: 2
 
-julia> A = [0 1 1 0; 1 0 1 0; 1 1 0 0; 0 0 0 0];
-
-julia> IntegerPhylogeny(; A = A, B = FractionOf(0.7)).B
+julia> IntegerPhylogeny(; A = [0 1 1 0; 1 0 1 0; 1 1 0 0; 0 0 0 0], B = FractionOf(0.7)).B
 2-element Vector{Int64}:
  2
- 1
-
-julia> IntegerPhylogeny(; A = A, B = FractionOf(0.7), rounding = RoundUp).B
-2-element Vector{Int64}:
- 3
  1
 ```
 
@@ -684,8 +666,8 @@ julia> IntegerPhylogeny(; A = A, B = FractionOf(0.7), rounding = RoundUp).B
     $(field_dict[:B_iphylo])
     """
     B
-    function IntegerPhylogeny(A::MatNum, B::Real_CountFraction_VecReal_CountFraction,
-                              rounding::RoundingMode = RoundDown)::IntegerPhylogeny
+    function IntegerPhylogeny(A::MatNum,
+                              B::Real_CountFraction_VecReal_CountFraction)::IntegerPhylogeny
         @argcheck(all(iszero, LinearAlgebra.diag(A)),
                   ArgumentError("all diagonal entries of A must be zero"))
         @argcheck(LinearAlgebra.issymmetric(A),
@@ -698,20 +680,18 @@ julia> IntegerPhylogeny(; A = A, B = FractionOf(0.7), rounding = RoundUp).B
                       DimensionMismatch("size(A, 1) ($(size(A, 1))) must match length(B) ($(length(B)))"))
         end
         if !isa(B, Int_VecInt)
-            B = resolve_cardinality_cap(B, map(sum, eachrow(A)), rounding)
+            B = resolve_cardinality_cap(B, map(sum, eachrow(A)))
         end
         return new{typeof(A), typeof(B)}(A, B)
     end
 end
 function IntegerPhylogeny(A::PhylogenyResult{<:MatNum},
-                          B::Real_CountFraction_VecReal_CountFraction,
-                          rounding::RoundingMode = RoundDown)::IntegerPhylogeny
-    return IntegerPhylogeny(A.X, B, rounding)
+                          B::Real_CountFraction_VecReal_CountFraction)::IntegerPhylogeny
+    return IntegerPhylogeny(A.X, B)
 end
 function IntegerPhylogeny(; A::MatNum_PhRMatNum,
-                          B::Union{Real_CountFraction, AbstractVector} = 1,
-                          rounding::RoundingMode = RoundDown)::IntegerPhylogeny
-    return IntegerPhylogeny(A, narrow_mixed_vector(B, Real_CountFraction, :B), rounding)
+                          B::Union{Real_CountFraction, AbstractVector} = 1)::IntegerPhylogeny
+    return IntegerPhylogeny(A, narrow_mixed_vector(B, Real_CountFraction, :B))
 end
 """
     phylogeny_constraints(plc::Option{<:PlCE_PlC}, X::MatNum; dims::Int = 1, kwargs...)
@@ -755,7 +735,7 @@ end
 function phylogeny_constraints(plc::IntegerPhylogenyEstimator, X::MatNum; dims::Int = 1,
                                kwargs...)
     return IntegerPhylogeny(; A = phylogeny_matrix(plc.pl, X; dims = dims, kwargs...),
-                            B = plc.B, rounding = plc.rounding)
+                            B = plc.B)
 end
 function phylogeny_constraints(plc::Option{<:AbstractPhylogenyConstraintResult}, args...;
                                kwargs...)

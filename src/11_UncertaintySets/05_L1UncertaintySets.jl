@@ -16,7 +16,7 @@ $(DocStringExtensions.FIELDS)
         rounding::RoundingMode = RoundNearestTiesUp
     ) -> ActiveAssetsUncertaintyAlgorithm
 
-Keywords correspond to the struct's fields. `active` is a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe. A plain number is read through [`count_or_fraction`](@ref). `rounding` turns a fraction into a count of assets, and a fraction or an odd count into a number of long and short pairs.
+Keywords correspond to the struct's fields. `active` is a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe. A plain number is read through [`count_or_fraction`](@ref). `rounding` turns a fraction that states no mode into a count of assets. For a long and short set, it turns that fraction or an odd count into a number of pairs.
 
 ## Validation
 
@@ -57,7 +57,7 @@ CountOf
     """
     active
     """
-    $(field_dict[:rounding])
+    $(field_dict[:rounding]) An odd [`CountOf`](@ref) in a long and short set reads it, because a count holds no mode. A [`FractionOf`](@ref) reads it when it states no mode of its own. The mode that a fraction states wins.
     """
     rounding
     function ActiveAssetsUncertaintyAlgorithm(active::Real_CountFraction,
@@ -806,14 +806,14 @@ The member of [`AbstractCountOrFraction`](@ref) selects the rule. The function c
 # Algorithm
 
  1. For a [`CountOf`](@ref), use `active.val` as the count `q`.
- 2. For a [`FractionOf`](@ref), take `q = `[`fraction_round`](@ref)`(active.val, N, rounding)`, the fraction of the universe rounded to a count of assets by `rounding`.
+ 2. For a [`FractionOf`](@ref), take `q = `[`fraction_count`](@ref)`(active, N, rounding)`, the fraction of the universe rounded to a count of assets. The mode of the fraction wins over `rounding`.
  3. Return `clamp(q, 1, N)`, a count that the ranking can give.
 
 # Arguments
 
   - `active`: Target number of active assets, as a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe.
   - `N`: Number of assets in the universe.
-  - $(arg_dict[:rounding]) A [`CountOf`](@ref) does not read it.
+  - $(arg_dict[:rounding]) A [`CountOf`](@ref), and a [`FractionOf`](@ref) that states a mode, do not read it.
 
 # Returns
 
@@ -848,7 +848,7 @@ function l1_active_count(active::CountOf, N::Integer, ::RoundingMode)
     return clamp(Int(active.val), 1, N)
 end
 function l1_active_count(active::FractionOf, N::Integer, rounding::RoundingMode)
-    return clamp(fraction_round(active.val, N, rounding), 1, N)
+    return clamp(fraction_count(active, N, rounding), 1, N)
 end
 """
     l1_active_pairs(active::CountOf, N::Integer, rounding::RoundingMode)
@@ -856,18 +856,18 @@ end
 
 Convert an `active` target, a count or a fraction of the universe, to a number of long and short pairs for the paired ladder of [`l1_resolve_eps`](@ref).
 
-`active` counts assets, and each entry of the paired ladder activates a pair of one long asset and one short asset. An odd count is not a whole number of pairs, so `rounding` picks the number, as it does for a fraction. A count and the equal fraction of the universe thus give the same number of pairs in each mode. For example, with `N = 10`, `CountOf(7)` and `FractionOf(0.7)` each state 3.5 pairs. Both give four pairs under the default `RoundNearestTiesUp`, and three under `RoundDown`.
+`active` counts assets, and each entry of the paired ladder activates a pair of one long asset and one short asset. An odd count is not a whole number of pairs, so `rounding` picks the number, as it does for a fraction that states no mode. A count and the equal fraction of the universe thus give the same number of pairs in each mode. For example, with `N = 10`, `CountOf(7)` and `FractionOf(0.7)` each state 3.5 pairs. Both give four pairs under the default `RoundNearestTiesUp`, and three under `RoundDown`.
 
 # Algorithm
 
  1. For a [`CountOf`](@ref), return `clamp(div(active.val, 2, rounding), 1, N ÷ 2)`, the number of pairs `active.val / 2` rounded by `rounding`.
- 2. For a [`FractionOf`](@ref), return `clamp(`[`fraction_round`](@ref)`(active.val, N / 2, rounding), 1, N ÷ 2)`, the number of pairs `active.val * N / 2` rounded by `rounding`.
+ 2. For a [`FractionOf`](@ref), return `clamp(`[`fraction_count`](@ref)`(active, N / 2, rounding), 1, N ÷ 2)`, the number of pairs `active.val * N / 2` rounded to a whole number. The mode of the fraction wins over `rounding`.
 
 # Arguments
 
   - `active`: Target number of active assets, as a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe.
   - `N`: Number of assets in the universe.
-  - $(arg_dict[:rounding]) An even [`CountOf`](@ref) is a whole number of pairs, so no mode changes it.
+  - $(arg_dict[:rounding]) An even [`CountOf`](@ref) is a whole number of pairs, so no mode changes it. A [`FractionOf`](@ref) that states a mode does not read it.
 
 # Returns
 
@@ -903,7 +903,7 @@ function l1_active_pairs(active::CountOf, N::Integer, rounding::RoundingMode)
     return clamp(div(Int(active.val), 2, rounding), 1, N ÷ 2)
 end
 function l1_active_pairs(active::FractionOf, N::Integer, rounding::RoundingMode)
-    return clamp(fraction_round(active.val, N / 2, rounding), 1, N ÷ 2)
+    return clamp(fraction_count(active, N / 2, rounding), 1, N ÷ 2)
 end
 """
     l1_eps_from_ladder(method, ladder::VecNum, q::Int)
