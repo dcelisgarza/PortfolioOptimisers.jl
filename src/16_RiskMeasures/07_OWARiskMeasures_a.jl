@@ -715,7 +715,7 @@ function owa_objective_scale(::Nothing, ::MaximumEntropy)
     return 1e-3
 end
 """
-    ncrra_coefficients(F::Type{<:Number}, M::Integer, g::Number = 0.5)
+    ncrra_coefficients(F::Type, M::Integer, g::Number = 0.5)
 
 Compute the `M` normalised constant relative risk aversion coefficients of `g`.
 
@@ -741,7 +741,7 @@ Coefficient `j` is that of the L-moment of order `j + 1`. The coefficients depen
 
   - $(ref_dict[:owa2]) Section 3.2, Equation 12.
 """
-function ncrra_coefficients(F::Type{<:Number}, M::Integer, g::Number = 0.5)
+function ncrra_coefficients(F::Type, M::Integer, g::Number = 0.5)
     phis = Vector{F}(undef, M)
     e = 1
     for i in eachindex(phis)

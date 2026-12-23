@@ -901,7 +901,9 @@ The network reads the `owa` variable of [`set_owa_constraints!`](@ref), so the f
   - $(ref_dict[:goemans2015])
 """
 function set_sorting_network_owa!(model::JuMP.Model, alg::SortingNetworkOrderedWeightsArray,
-                                  X::MatNum, owa_w::OWA_Form; prefix::Symbol = Symbol(""))
+                                  X::MatNum,
+                                  owa_w::Union{VecNum, OrderedWeightsArrayDistortion};
+                                  prefix::Symbol = Symbol(""))
     assert_owa_formulation_weights(alg, owa_w)
     sc = get_constraint_scale(model)
     T = get_T(model)

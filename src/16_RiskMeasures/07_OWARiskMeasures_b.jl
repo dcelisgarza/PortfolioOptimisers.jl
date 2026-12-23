@@ -831,13 +831,17 @@ end
 # A builder has no observation weights of its own, so the measure hands it those that it reads.
 # A Calibration Rule in the builder then counts its scenarios under them, as the rule of a
 # measure that holds its own level does (#2875).
-function resolve_deferred_quantities(r::Union{OrderedWeightsArray,
-                                              OrderedWeightsArrayRange},
-                                     pr::AbstractPriorResult, slv = nothing)
+function resolve_deferred_quantities(r::OrderedWeightsArray, pr::AbstractPriorResult,
+                                     slv = nothing)
+    owa = resolve_owa_builder(r.owa, pr, sel(r.w, pr.w), slv)
+    return rebuild_with_slots(r, (; owa = owa))
+end
+function resolve_deferred_quantities(r::OrderedWeightsArrayRange, pr::AbstractPriorResult,
+                                     slv = nothing)
     w = sel(r.w, pr.w)
-    return rebuild_with_slots(r,
-                              map(owa -> resolve_owa_builder(owa, pr, w, slv),
-                                  deferred_slots(r)))
+    owa_lo = resolve_owa_builder(r.owa_lo, pr, w, slv)
+    owa_hi = resolve_owa_builder(r.owa_hi, pr, w, slv)
+    return rebuild_with_slots(r, (; owa_lo = owa_lo, owa_hi = owa_hi))
 end
 """
     resolve_owa_builder(owa, pr::AbstractPriorResult, w, slv)
@@ -866,7 +870,7 @@ The method of [`OWA_RevFunc`](@ref) resolves the builder inside the reversal, be
   - [`resolve_deferred_quantities`](@ref)
 """
 function resolve_owa_builder(owa, pr::AbstractPriorResult, w, slv)
-    slots = calibration_slots(owa)
+    slots = calibration_slots(owa)::NamedTuple
     if isempty(slots)
         return owa
     end
