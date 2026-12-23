@@ -2155,6 +2155,20 @@ end
     @test prior(EntropyPoolingPrior(; sets = sets, var_views = vv), rd) isa LowOrderPrior
 end
 
+@testset "An estimator with no view and no universe sets answers the prior" begin
+    X = 0.01 .* randn(StableRNG(2900), 60, 2)
+    pr0 = prior(EmpiricalPrior(), X)
+    for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
+        alg in (H0_EntropyPooling(), H1_EntropyPooling(), H2_EntropyPooling())
+
+        pr = prior(EP(; alg = alg), X)
+        @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
+        @test iszero(pr.kld)
+        @test pr.mu ≈ pr0.mu
+        @test pr.sigma ≈ pr0.sigma
+    end
+end
+
 @testset "A view row that is zero in every scenario adds no constraint (#2978)" begin
     #=
     `Z` has a zero return in every scenario, and `C` has the returns of `B`. Every posterior

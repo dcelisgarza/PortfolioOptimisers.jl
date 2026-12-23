@@ -441,7 +441,30 @@ $(DocStringExtensions.FIELDS)
     edge
 end
 """
-    ep_mean_loss_views!(cvar_views::Option{<:CVV_VecCVV}, epc::AbstractDict,
+    ep_mean_loss_views!(cvar_views::Nothing, args...; kwargs...)
+
+Add no row when the estimator has no conditional value at risk view.
+
+# Arguments
+
+  - `cvar_views`: No conditional value at risk view.
+  - `args...`: Positional arguments of the other method, which this method does not read.
+  - `kwargs...`: Keyword arguments of the other method, which this method does not read.
+
+# Returns
+
+  - `()`: No view field states a row.
+
+# Related
+
+  - [`ep_mean_loss_views!`](@ref)
+  - [`MeucciEntropyPoolingPrior`](@ref)
+"""
+function ep_mean_loss_views!(cvar_views::Nothing, args...; kwargs...)
+    return ()
+end
+"""
+    ep_mean_loss_views!(cvar_views::CVV_VecCVV, epc::AbstractDict,
                         pr::AbstractPriorResult, sets::UniverseSets, w::VecNum;
                         strict::Bool = false, ledger::Option{<:AbstractVector} = nothing)
 
@@ -457,7 +480,7 @@ The recursive algorithm of [`MeucciEntropyPoolingPrior`](@ref) searches for a va
 
 # Arguments
 
-  - `cvar_views`: One CVaR view group, a vector of groups, or `nothing`.
+  - `cvar_views`: One CVaR view group, or a vector of groups.
   - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
   - `pr`: Prior result that holds the asset returns.
   - `sets`: Universe sets that map the asset names to indices.
@@ -476,11 +499,11 @@ The recursive algorithm of [`MeucciEntropyPoolingPrior`](@ref) searches for a va
   - [`ep_add_mean_loss_view!`](@ref)
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
-function ep_mean_loss_views!(cvar_views::Option{<:CVV_VecCVV}, epc::AbstractDict,
+function ep_mean_loss_views!(cvar_views::CVV_VecCVV, epc::AbstractDict,
                              pr::AbstractPriorResult, sets::UniverseSets, w::VecNum;
                              strict::Bool = false,
                              ledger::Option{<:AbstractVector} = nothing)
-    if isnothing(cvar_views) || !any(v -> isone(v.alpha), cvar_views)
+    if !any(v -> isone(v.alpha), cvar_views)
         return ()
     end
     ep_tail_views!(ConditionalValueatRiskView[v for v in cvar_views if isone(v.alpha)], epc,
