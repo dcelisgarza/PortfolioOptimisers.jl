@@ -1131,6 +1131,35 @@ message = "BoundsError: attempt to access Tuple{Any} at index [2]: getfield"
 count = 1
 rationale = "a-form-its-package-recommends"
 
+# `cov(StatsBase.SimpleCovariance(; corrected), X, w; dims, mean)`, the documented form of
+# StatsBase, in the method of `Statistics.cov` for a `FittedCentreShrinkage`, and the form that
+# CovarianceEstimation.jl calls for the same sample matrix. `report_package` analyses the method
+# for an `AbstractMatrix` of any element type, so the product of the weights and the matrix
+# reaches `mul!` of MutableArithmetics for its mutable numbers, and `*` of Base for a `Period`.
+# A caller passes a matrix of real numbers and reaches none of them. A bound `<:Real` on the
+# method leaves the three reports. Measured on 2026-12-23 with Julia 1.13.5, JET 0.13.7,
+# CovarianceEstimation 0.2.13 and MutableArithmetics 1.9.5.
+[[dismissal]]
+file = "ext/PortfolioOptimisersCovarianceEstimationExt.jl"
+kind = "BuiltinErrorReport"
+message = "invalid builtin function call: getfield"
+count = 1
+rationale = "a-form-its-package-recommends"
+
+[[dismissal]]
+file = "ext/PortfolioOptimisersCovarianceEstimationExt.jl"
+kind = "BuiltinErrorReport"
+message = "BoundsError: attempt to access Tuple{Int64, Any} at index [3]: getfield"
+count = 1
+rationale = "a-form-its-package-recommends"
+
+[[dismissal]]
+file = "ext/PortfolioOptimisersCovarianceEstimationExt.jl"
+kind = "BuiltinErrorReport"
+message = "BoundsError: attempt to access Tuple{Int64, Any, Any} at index [4]: getfield"
+count = 1
+rationale = "a-form-its-package-recommends"
+
 # `all(isfinite, val)` and `count(!isfinite, val)`, the documented forms of Base for a predicate
 # over a collection, in the method of `assert_finite` for an array. `Base.mapreduce_impl` reads its
 # elements into the local `ai` inside a `@simd` loop, and JET reads that local as maybe undefined.

@@ -55,7 +55,7 @@ function Statistics.cov(ce::FittedCentreShrinkage, X::AbstractMatrix,
     F = if isnothing(est.decomp)
         S = cov(StatsBase.SimpleCovariance(; corrected = est.corrected), X, w...;
                 dims = dims, mean = mean)
-        eigen(S)
+        eigen(Symmetric(S))
     else
         est.decomp
     end
