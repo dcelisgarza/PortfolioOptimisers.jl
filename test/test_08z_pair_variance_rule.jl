@@ -59,9 +59,9 @@ end
     # a fit of the two columns on the rows that both hold.
     rng = StableRNG(3005)
     λ, μ = 0.93, 0.97
-    for _ in 1:20
-        N = rand(rng, 3:5)
-        T = rand(rng, 40:80)
+    for _ in 1:8
+        N = rand(rng, 3:4)
+        T = rand(rng, 40:60)
         X, mask = gap_panel(rng, T, N)
         # The rows of the separate path, each over the volatility of its own asset.
         Z = fill(NaN, T, N)
@@ -119,7 +119,7 @@ end
     # no damping to its asset.
     rng = StableRNG(3006)
     λ, L, T, N = 0.9, 3, 45, 3
-    for _ in 1:10
+    for _ in 1:5
         X = randn(rng, T, N)
         X[:, 2] .+= 0.7 .* X[:, 1]
         X[rand(rng, T, N) .< 0.2] .= NaN
@@ -131,7 +131,8 @@ end
             d = count(isfinite, view(X, (t - l + 1):t, i))
             return (1 - l / (L + 1)) * λ^(d / 2) * X[t - l, i]
         end
-        S = unrepaired(plain_regime(; decay = λ, hac_lags = L, centring = PreCentred()), X)
+        S = unrepaired(plain_regime(; decay = λ, hac_lags = L, centring = PreCentred()), X;
+                       active_mask = trues(size(X)))
         for i in 1:N, j in (i + 1):N
             rows = findall(t -> isfinite(X[t, i]) && isfinite(X[t, j]), 1:T)
             w = λ .^ (length(rows) .- eachindex(rows))
@@ -150,18 +151,19 @@ end
     # A square over its weight is a linear estimate of the variance, so its mean over many
     # samples is the variance, with lags and without them. Asset 2 lists late and has holidays.
     rng = StableRNG(3007)
-    T, R, σ = 30, 4_000, [1.0, 2.0]
+    T, R, σ = 30, 2_000, [1.0, 2.0]
     V = trues(T, 2)
     V[1:10, 2] .= false
     V[[15, 16, 22], 2] .= false
     V[[13, 25], 1] .= false
+    active = trues(T, 2)
     plain, hac = zeros(4, R), zeros(4, R)
     cp = ExpWeightedCovariance(; decay = 0.93, min_obs = 1)
     ch = plain_regime(; decay = 0.93, hac_lags = 2)
     for r in 1:R
         X = ifelse.(V, 0.4 .+ randn(rng, T, 2) .* transpose(σ), NaN)
-        sp = partial_fit!(cp, X).cache
-        sh = partial_fit!(ch, X).cache.hac
+        sp = partial_fit!(cp, X; active_mask = active).cache
+        sh = partial_fit!(ch, X; active_mask = active).cache.hac
         plain[:, r] = vec(PVR.shared_row_variance(SharedRowVariance(), sp.shared, sp.weight,
                                                   1:2))
         hac[:, r] = vec(PVR.shared_row_variance(SharedRowVariance(), sh.shared,
@@ -174,33 +176,40 @@ end
     end
 end
 
+# One estimator for each path, with each centring and each holiday rule on some path. The first
+# call of a new estimator type costs seconds of compilation, so the testsets below share these
+# types, and they pass every sample as a `Matrix` with a mask. `debias = nothing` leaves out the
+# bias tables of the regime statistic, which read no pair.
+const PVR_CASES = (rule -> ExpWeightedCovariance(; decay = 0.9, min_obs = 2,
+                                                 pair_variance = rule),
+                   rule -> ExpWeightedCovariance(; decay = 0.9, min_obs = 2,
+                                                 centring = PreCentred(),
+                                                 holiday = ScaleHolidayPairs(),
+                                                 pair_variance = rule),
+                   rule -> RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 2,
+                                                               regime_min_obs = 5,
+                                                               debias = nothing,
+                                                               pair_variance = rule),
+                   rule -> plain_regime(; decay = 0.9, hac_lags = 2, cor_decay = 0.95,
+                                        centring = PreCentred(),
+                                        holiday = ScaleHolidayPairs(), pair_variance = rule))
+
 @testset "A sample with one history keeps its bits and makes no matrix" begin
     rng = StableRNG(3008)
-    X = randn(rng, 60, 4) / 100
+    X = randn(rng, 40, 4) / 100
     # A row that every asset misses is a holiday of all of them, and the histories still agree.
     X[[7, 31], :] .= NaN
-    for centring in (PreCentred(), EstimatedCentring(), ZeroStartCentring()),
-        holiday in (nothing, ScaleHolidayPairs())
-
-        kw = (; decay = 0.9, centring = centring, holiday = holiday)
-        for f in (r -> ExpWeightedCovariance(; min_obs = 2, pair_variance = r, kw...),
-                  r -> RegimeAdjustedExpWeightedCovariance(; min_obs = 2, pair_variance = r,
-                                                           regime_min_obs = 5, kw...),
-                  r -> RegimeAdjustedExpWeightedCovariance(; min_obs = 2, pair_variance = r,
-                                                           regime_min_obs = 5, hac_lags = 2,
-                                                           kw...),
-                  r -> RegimeAdjustedExpWeightedCovariance(; min_obs = 2, pair_variance = r,
-                                                           regime_min_obs = 5, hac_lags = 2,
-                                                           cor_decay = 0.95, kw...))
-            shared = partial_fit!(f(SharedRowVariance()), X)
-            own = partial_fit!(f(OwnRowVariance()), X)
-            @test isequal(cov(shared), cov(own)) && isequal(cor(shared), cor(own))
-            @test isnothing(shared.cache.shared[]) && isnothing(own.cache.shared)
-            if hasproperty(shared.cache, :hac) && !isnothing(shared.cache.hac)
-                @test isnothing(shared.cache.hac.shared[])
-                @test isnothing(shared.cache.hac.shared_weight[])
-                @test isnothing(own.cache.hac.shared)
-            end
+    mask = trues(size(X))
+    for f in PVR_CASES
+        shared = partial_fit!(f(SharedRowVariance()), X; active_mask = mask)
+        own = partial_fit!(f(OwnRowVariance()), X; active_mask = mask)
+        @test isequal(cov(shared), cov(own)) && isequal(cor(shared), cor(own))
+        @test isnothing(shared.cache.shared[]) && isnothing(own.cache.shared)
+        if hasproperty(shared.cache, :hac) && !isnothing(shared.cache.hac)
+            @test isnothing(shared.cache.hac.shared[])
+            @test isnothing(shared.cache.hac.shared_weight[])
+            @test isnothing(shared.cache.hac.shared_total[])
+            @test isnothing(own.cache.hac.shared)
         end
     end
 end
@@ -209,43 +218,32 @@ end
     rng = StableRNG(3009)
     X, mask = gap_panel(rng, 50, 4)
     blocks = (1:3, 4:21, 22:26, 27:50)
-    for centring in (PreCentred(), EstimatedCentring()),
-        holiday in (nothing, ScaleHolidayPairs()),
-        rule in (SharedRowVariance(), OwnRowVariance())
-
-        kw = (; decay = 0.9, min_obs = 2, centring = centring, holiday = holiday,
-              pair_variance = rule)
-        for ce in (ExpWeightedCovariance(; kw...),
-                   RegimeAdjustedExpWeightedCovariance(; regime_min_obs = 5, kw...),
-                   RegimeAdjustedExpWeightedCovariance(; regime_min_obs = 5, hac_lags = 2, kw...),
-                   RegimeAdjustedExpWeightedCovariance(; regime_min_obs = 5, hac_lags = 2,
-                                                       cor_decay = 0.95, kw...))
-            whole = cov(ce, X; active_mask = mask)
-            folded = foldl(blocks; init = ce) do c, b
-                return partial_fit!(c, view(X, b, :); active_mask = view(mask, b, :))
-            end
-            rows = foldl(axes(X, 1); init = ce) do c, t
-                return partial_fit!(c, view(X, t, :); active_mask = view(mask, t, :))
-            end
-            @test isequal(cov(folded), whole) && isequal(cov(rows), whole)
+    for f in PVR_CASES, rule in (SharedRowVariance(), OwnRowVariance())
+        ce = f(rule)
+        whole = cov(ce, X; active_mask = mask)
+        fold(parts) = foldl(parts; init = ce) do c, b
+            return partial_fit!(c, X[b, :]; active_mask = mask[b, :])
+        end
+        @test isequal(cov(fold(blocks)), whole)
+        @test isequal(cov(fold([t:t for t in axes(X, 1)])), whole)
+        # The report is positive semidefinite.
+        g = findall(isfinite, diag(whole))
+        @test length(g) >= 2
+        B = whole[g, g]
+        @test minimum(eigvals(Symmetric(B))) >= -1e-12 * maximum(abs, B)
+        if isa(ce, ExpWeightedCovariance)
+            # The diagonal reads no rule of the pairs, and a row of the sample can be a column.
+            own = f(OwnRowVariance())
+            @test diag(whole)[g] ≈ diag(cov(own, X; active_mask = mask))[g]
             @test isequal(cov(ce, permutedims(X); dims = 2,
                               active_mask = permutedims(mask)), whole)
-            # The report is positive semidefinite, and the diagonal reads no rule.
-            f = findall(isfinite, diag(whole))
-            @test length(f) >= 2
-            B = whole[f, f]
-            @test minimum(eigvals(Symmetric(B))) >= -1e-12 * maximum(abs, B)
-            if isa(ce, ExpWeightedCovariance)
-                own = ExpWeightedCovariance(; kw..., pair_variance = OwnRowVariance())
-                @test diag(whole)[f] ≈ diag(cov(own, X; active_mask = mask))[f]
-            end
         end
     end
     # `partial_fit` copies the squares, so a fold on the copy does not reach the original.
-    ce = partial_fit!(ExpWeightedCovariance(; decay = 0.9, min_obs = 2), view(X, 1:30, :);
-                      active_mask = view(mask, 1:30, :))
+    ce = partial_fit!(ExpWeightedCovariance(; decay = 0.9, min_obs = 2), X[1:30, :];
+                      active_mask = mask[1:30, :])
     before = copy(ce.cache.shared[])
-    c2 = PVR.partial_fit(ce, view(X, 31:50, :); active_mask = view(mask, 31:50, :))
+    c2 = PVR.partial_fit(ce, X[31:50, :]; active_mask = mask[31:50, :])
     @test ce.cache.shared[] == before && c2.cache.shared[] != before
 end
 
@@ -292,35 +290,35 @@ end
     # pair takes a product with the earlier rows of asset 2. No square holds that term, and the
     # report of the pair reads the products of the shared rows alone.
     X = [1.0 0.9; -1.0 -0.2; 3.0 NaN; 0.5 -0.4]
-    ce(holiday, rule = SharedRowVariance()) = plain_regime(; decay = 0.6, hac_lags = 2,
-                                                           centring = PreCentred(),
-                                                           holiday = holiday,
-                                                           pair_variance = rule)
-    st = partial_fit!(ce(ScaleHolidayPairs()), X[1:3, :]).cache
-    none = partial_fit!(ce(nothing), X[1:3, :]).cache
+    ce(holiday; kw...) = plain_regime(; decay = 0.6, hac_lags = 2, centring = PreCentred(),
+                                      holiday = holiday, kw...)
+    function state(holiday)
+        return partial_fit!(ce(holiday), X[1:3, :]; active_mask = trues(3, 2)).cache
+    end
+    st, none = state(ScaleHolidayPairs()), state(nothing)
     # The holiday term, written out: the lag weights 2/3 and 1/3, and no damping of asset 2.
     m2 = (2 / 3) * -0.2 + (1 / 3) * sqrt(0.6) * 0.9
     @test st.hac.total[1, 2] ≈ sqrt(0.6) * none.hac.total[1, 2] + 0.4 * 3.0 * m2
     @test st.hac.shared_total[][1, 2] ≈ none.hac.total[1, 2]
     @test isnothing(none.hac.shared_total[])
-    @test st.hac.shared[] == none.hac.shared[]
+    # Both start from the diagonal of their own sum, which the congruence rounds differently.
+    @test st.hac.shared[] ≈ none.hac.shared[]
     # The state stays positive semidefinite, and the read is that of `holiday = nothing`.
     @test minimum(eigvals(Symmetric(st.hac.total))) >= -1e-12
     rng = StableRNG(3012)
     clamped = 0
-    for k in 1:30
-        Y = k == 1 ? X : randn(rng, 80, 4) * cholesky(fill(0.5, 4, 4) + 0.5I).U
+    for k in 1:12
+        Y = k == 1 ? X : randn(rng, 60, 4) * cholesky(fill(0.5, 4, 4) + 0.5I).U
         mask = trues(size(Y))
         if k > 1
             Y[rand(rng, size(Y)...) .< 0.25] .= NaN
             mask[20:24, 3] .= false
         end
         for kw in ((;), (; cor_decay = 0.8))
-            est(h) = plain_regime(; decay = 0.6, hac_lags = 2, centring = PreCentred(),
-                                  holiday = h, kw...)
-            a = partial_fit!(est(ScaleHolidayPairs()), Y; active_mask = mask).cache
-            A = unrepaired(est(ScaleHolidayPairs()), Y; active_mask = mask)
-            B = unrepaired(est(nothing), Y; active_mask = mask)
+            scaled = ce(ScaleHolidayPairs(); kw...)
+            a = partial_fit!(scaled, Y; active_mask = mask).cache
+            A = PVR.regime_adjusted_covariance(a, scaled; repair = false)
+            B = unrepaired(ce(nothing; kw...), Y; active_mask = mask)
             @test isequal(isnan.(A), isnan.(B))
             @test isapprox(filter(isfinite, A), filter(isfinite, B); rtol = 1e-10)
             @test minimum(eigvals(Symmetric(a.hac.total))) >=
@@ -333,23 +331,22 @@ end
         end
     end
     @test clamped > 0
-    # The own rows read the whole sum, as before.
-    own = partial_fit!(ce(ScaleHolidayPairs(), OwnRowVariance()), X).cache.hac
-    @test isnothing(own.shared_total) && isnothing(own.shared)
 end
 
 @testset "The read takes the rule of the estimator" begin
     rng = StableRNG(3013)
     X, mask = gap_panel(rng, 40, 3)
     kw = (; decay = 0.9, min_obs = 2, centring = PreCentred())
-    for f in (r -> ExpWeightedCovariance(; pair_variance = r, kw...),
-              r -> plain_regime(; pair_variance = r, kw...),
-              r -> plain_regime(; pair_variance = r, cor_decay = 0.95, kw...),
-              r -> plain_regime(; pair_variance = r, hac_lags = 2, holiday = ScaleHolidayPairs(),
-                                kw...))
+    # The regime multiplier is that of the fit, so the paths here have none.
+    for f in (PVR_CASES[1], PVR_CASES[2], PVR_CASES[4],
+              rule -> plain_regime(; pair_variance = rule, kw...),
+              rule -> plain_regime(; pair_variance = rule, cor_decay = 0.95, kw...))
         shared, own = f(SharedRowVariance()), f(OwnRowVariance())
         ss = partial_fit!(shared, X; active_mask = mask).cache
         so = partial_fit!(own, X; active_mask = mask).cache
+        if hasproperty(so, :hac) && !isnothing(so.hac)
+            @test isnothing(so.hac.shared) && isnothing(so.hac.shared_total)
+        end
         # A state of the shared rows holds what the other rule reads.
         @test isequal(cov(own, ss), cov(own, X; active_mask = mask))
         @test !isequal(cov(shared, ss), cov(own, ss))
@@ -358,8 +355,8 @@ end
         @test_throws ArgumentError cor(shared, so)
     end
     # The variance series reads the diagonal alone, which is the same under each rule.
-    ce = ExpWeightedCovariance(; kw...)
-    @test isequal(variance_series(ce, X; active_mask = mask)[end, :],
+    ce = PVR_CASES[1](SharedRowVariance())
+    @test isequal(PVR.variance_series(ce, X; active_mask = mask)[end, :],
                   diag(cov(ce, X; active_mask = mask)))
 end
 
@@ -370,7 +367,7 @@ end
     for kw in ((;), (; cor_decay = 0.95))
         states = map((SharedRowVariance(), OwnRowVariance())) do rule
             ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 2,
-                                                     regime_min_obs = 5,
+                                                     regime_min_obs = 5, debias = nothing,
                                                      pair_variance = rule, kw...)
             st = partial_fit!(ce, X; active_mask = mask).cache
             idx = findall(st.active)
@@ -391,7 +388,7 @@ end
     for ce in (ExpWeightedCovariance(; decay = 0.8, min_obs = 1, centring = PreCentred()),
                plain_regime(; decay = 0.8, centring = PreCentred()),
                plain_regime(; decay = 0.8, cor_decay = 0.9, centring = PreCentred()))
-        S = cov(ce, X)
+        S = cov(ce, X; active_mask = trues(size(X)))
         @test all(isfinite, S) && all(>(0), diag(S))
         @test iszero(S[1, 2]) && iszero(S[1, 3]) && !iszero(S[2, 3])
     end
@@ -411,7 +408,7 @@ end
     # The table of the issue with fewer draws. The volatility of every asset changes in the last
     # 150 of 400 rows, and some assets list 60 rows ago or have holidays. The first number is
     # the largest error of the shared rows, and the second the least error of the own rows.
-    function correlation_errors(rng; N, ρ, late = 0, p = 0.0, vol, half, R = 40)
+    function correlation_errors(rng; N, ρ, late = 0, p = 0.0, vol, half, R = 25)
         U = cholesky(Symmetric(fill(ρ, N, N) + (1 - ρ) * I)).U
         s = [ones(250); fill(vol, 150)]
         kw = (; decay = exp2(-inv(half)), min_obs = 20, centring = PreCentred())

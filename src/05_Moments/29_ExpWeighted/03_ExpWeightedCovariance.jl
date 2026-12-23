@@ -346,6 +346,8 @@ Where:
 
 With HAC lags the squares hold the lagged products of asset ``i`` too, and their weight is a sum of its own. A sum of squares that is not above zero gives a correlation of zero.
 
+Under [`ScaleHolidayPairs`](@ref) the squares of a pair take the scale of its product, so that rule does not shrink the correlation. [`OwnRowVariance`](@ref) with `ScaleHolidayPairs` gives the correlation that shrinks at a holiday.
+
 # Constructors
 
     SharedRowVariance() -> SharedRowVariance
@@ -373,6 +375,8 @@ Normalises the cross product of each pair by the variance of each asset over all
 The covariance of a pair is the weighted mean of the product over the shared observations, and the report divides it by nothing else. That mean is an unbiased estimate where the moments do not change over time. The correlation that it implies divides by variances of other observations. After a late listing or a holiday, a change of volatility then moves the correlation, although the true one did not change. The implied correlation can exceed one.
 
 The rule holds no array beside the sum and the weight of each pair, so it costs less on a sample with gaps.
+
+With [`ScaleHolidayPairs`](@ref) it gives a correlation that shrinks towards zero at a holiday, because the scale reaches the product and not the variances. Under [`SharedRowVariance`](@ref) the squares take the scale too, and the correlation does not shrink.
 
 # Constructors
 
