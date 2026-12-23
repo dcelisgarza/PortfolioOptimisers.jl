@@ -14,6 +14,9 @@ PortfolioOptimisers.refit_estimator
 PortfolioOptimisers.link_cutoffs
 PortfolioOptimisers.joint_rows
 PortfolioOptimisers.refit_pairs
+PortfolioOptimisers.unfitted_pairs!
+PortfolioOptimisers.in_one_group
+PortfolioOptimisers.stated_correlation
 PortfolioOptimisers.shared_row_correlation
 PortfolioOptimisers.centring_pair_step
 PortfolioOptimisers.refit_correlation

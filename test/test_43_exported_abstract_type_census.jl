@@ -171,7 +171,8 @@
     sections on 2026-12-23 (issue #3006): `AdaptiveLinkThreshold` subtypes the first, and the
     field `t` of a `CorrelationLinks` holds it or a number. `PairwiseRows` and `JointRows`
     subtype the second, and the field `bcor` of a `BlockDiagonalCovariance` holds one of them
-    or `nothing`.
+    or `nothing`. `AbstractUnfittedPairRule` joined with them: `KeepInnerEntry` and
+    `StatedCorrelation` subtype it, and the field `unfitted` of the two rules holds one.
     `ScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
     the maintainer's ruling on J2): `RefuseScaleCeiling` and `RaiseScaleCeiling` subtype it,
     and the field `kceil` of a `JuMPOptimiser` holds one of them or `nothing`.
@@ -360,6 +361,7 @@
         :AbstractUncertaintySetClass,
         :AbstractUncertaintySetEstimator,
         :AbstractUncertaintySetResult,
+        :AbstractUnfittedPairRule,
         :AbstractUnfittedReturnMask,
         :AbstractUnknownEntryRule,
         :AbstractUnpenalisedRegressionTarget,

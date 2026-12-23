@@ -42,6 +42,10 @@ samples.
    number of a refit. A pair needs `minobs = 10` shared rows for a refit, and the `min_obs` of `ce`
    does not raise that count. The window of a windowed `ce` is resolved one time over the sample, and each
    refit reads shared rows inside it.
+   A pair with no refit takes the rule of the field `unfitted`. `KeepInnerEntry()`, the default,
+   keeps the entry of `ce`. `StatedCorrelation(; rho)` gives the pair a number of the caller, for a
+   pair of a Known Group alone. An inferred pair keeps its entry, because a stated number is no
+   evidence for a link. The repair of the block runs after it.
 6. **The history of a Known Group pair starts at its label.** The rows before the last stretch in
    which the two assets share a label are left out. A new code that the two take together ends no
    history, so a rename of a group and a new listing beside it reset nothing.

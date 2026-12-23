@@ -369,7 +369,8 @@ function known_groups_view(grp::KnownGroups{<:AbstractMatrix}, rows, idx)
     return KnownGroups(view(grp.codes, rows, idx), grp.names)
 end
 """
-    warn_lost_labels(group, groups, pnl) -> Nothing
+    warn_lost_labels(group::Nothing, groups, pnl) -> Nothing
+    warn_lost_labels(group::AbstractString, groups::AbstractVecOrMat{<:Integer}, pnl) -> Nothing
     warn_lost_labels(group::AbstractString, groups::Nothing, pnl::AssetPanel) -> Nothing
 
 Warn once with the assets whose last label is filled and gives no Known Group.
@@ -391,7 +392,12 @@ Warn once with the assets whose last label is filled and gives no Known Group.
   - [`known_groups`](@ref)
   - [`BlockDiagonalCovariance`](@ref)
 """
-function warn_lost_labels(::Any, ::Any, ::Any)::Nothing
+function warn_lost_labels(::Nothing, ::Option{<:AbstractVecOrMat{<:Integer}},
+                          ::Option{<:AssetPanel})::Nothing
+    return nothing
+end
+function warn_lost_labels(::AbstractString, ::AbstractVecOrMat{<:Integer},
+                          ::Option{<:AssetPanel})::Nothing
     return nothing
 end
 function warn_lost_labels(group::AbstractString, ::Nothing, pnl::AssetPanel)::Nothing
@@ -417,8 +423,8 @@ function warn_lost_labels(group::AbstractString, ::Nothing, pnl::AssetPanel)::No
     return nothing
 end
 """
-    weak_groups!(bad::AbstractSet, weak::Nothing, P::MatNum, code::VecInt) -> AbstractSet
-    weak_groups!(bad::AbstractSet, weak::Number, P::MatNum, code::VecInt) -> AbstractSet
+    weak_groups!(bad::AbstractSet, weak::Nothing, P::MatNum, code::VecInt, stated) -> AbstractSet
+    weak_groups!(bad::AbstractSet, weak::Number, P::MatNum, code::VecInt, stated) -> AbstractSet
 
 Collect the Known Groups of one block that hold a pair of assets of a small absolute correlation.
 
@@ -428,6 +434,7 @@ Collect the Known Groups of one block that hold a pair of assets of a small abso
   - `weak`: Least absolute correlation that a pair of a Known Group is expected to have, or `nothing` for no check.
   - `P`: Correlation of the assets of the block, before its repair.
   - `code`: Code of the Known Group of each asset of the block, and `0` for no group.
+  - `stated`: Correlation that the caller states for an unfitted pair, from [`stated_correlation`](@ref), or `nothing`. A pair that holds it is no evidence of a wrong label.
 
 # Returns
 
@@ -438,12 +445,16 @@ Collect the Known Groups of one block that hold a pair of assets of a small abso
   - [`warn_weak_groups`](@ref)
   - [`BlockDiagonalCovariance`](@ref)
 """
-function weak_groups!(bad::AbstractSet, ::Nothing, ::MatNum, ::VecInt)
+function weak_groups!(bad::AbstractSet, ::Nothing, ::MatNum, ::VecInt, ::Option{<:Number})
     return bad
 end
-function weak_groups!(bad::AbstractSet, weak::Number, P::MatNum, code::VecInt)
+function weak_groups!(bad::AbstractSet, weak::Number, P::MatNum, code::VecInt,
+                      stated::Option{<:Number})
     for j in axes(P, 2), i in 1:(j - 1)
-        if !iszero(code[i]) && code[i] == code[j] && abs(P[i, j]) < weak
+        r = P[i, j]
+        if in_one_group(code, i, j) &&
+           abs(r) < weak &&
+           (isnothing(stated) || r != oftype(r, stated))
             push!(bad, code[i])
         end
     end

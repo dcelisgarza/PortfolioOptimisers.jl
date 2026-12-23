@@ -1,5 +1,5 @@
 ```@meta
-Description = "Block correlation, public API of PortfolioOptimisers.jl: AbstractBlockCorrelation, PairwiseRows, JointRows, link_correlation, refit_minobs, …"
+Description = "Block correlation, public API of PortfolioOptimisers.jl: AbstractBlockCorrelation, PairwiseRows, JointRows, AbstractUnfittedPairRule, KeepInnerEntry, …"
 ```
 
 # Block correlation
@@ -10,6 +10,10 @@ A rule of this page states which observations give the correlations inside a blo
 PortfolioOptimisers.AbstractBlockCorrelation
 PairwiseRows
 JointRows
+PortfolioOptimisers.AbstractUnfittedPairRule
+KeepInnerEntry
+StatedCorrelation
+PortfolioOptimisers.unfitted_correlation
 PortfolioOptimisers.link_correlation
 PortfolioOptimisers.refit_minobs
 PortfolioOptimisers.block_correlation

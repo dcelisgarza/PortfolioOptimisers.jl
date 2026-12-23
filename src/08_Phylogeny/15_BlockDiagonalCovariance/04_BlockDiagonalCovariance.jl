@@ -263,7 +263,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Resolve the window of the inner estimator and the Known Groups over it.
 
-The labels are read over the whole sample and then cut, so a window of the inner estimator loses no label that a fill carried into it.
+The labels are read over the whole sample and then cut. A window of the inner estimator then loses no label that a fill carried into it.
 
 # Arguments
 
@@ -370,7 +370,7 @@ function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
     bad = Set{eltype(code)}()
     for mem in filter(m -> length(m) > 1, members)
         P = block_correlation(ce.bcor, inner, R, L, smp, mem)
-        weak_groups!(bad, ce.weak, P, view(code, mem))
+        weak_groups!(bad, ce.weak, P, view(code, mem), stated_correlation(ce.bcor))
         posdef!(ce.pdm, P)
         # One product for the two sides, so that the matrix is symmetric to the last bit.
         for (q, j) in pairs(mem), p in 1:(q - 1)

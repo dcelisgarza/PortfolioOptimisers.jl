@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "cdecaa1703"
+commit = "1e3fb10ddd"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 41 }
@@ -121,7 +121,7 @@ commit = "cdecaa1703"
 "src/05_Moments/11_DenoiseCovariance.jl" = { code = 12 }
 "src/05_Moments/12_DetoneCovariance.jl" = { code = 12 }
 "src/05_Moments/13_ProcessedCovariance.jl" = { code = 13 }
-"src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { code = 262 }
+"src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { code = 276 }
 "src/05_Moments/15_ShrunkExpectedReturns.jl" = { code = 193 }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { code = 36 }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { code = 21 }
@@ -140,7 +140,7 @@ commit = "cdecaa1703"
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { code = 32 }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { code = 31 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { code = 31 }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 220 }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 244 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { code = 31 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { code = 50 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { code = 156 }
@@ -205,7 +205,7 @@ commit = "cdecaa1703"
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { code = 362 }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { code = 276 }
 "src/05_Moments/36_RankOneCovariance.jl" = { code = 55 }
-"src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { code = 228 }
+"src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { code = 266 }
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { code = 47 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { code = 230 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { code = 72 }
@@ -265,9 +265,9 @@ commit = "cdecaa1703"
 "src/08_Phylogeny/13_Seriation.jl" = { code = 76 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { code = 246 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { code = 64 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { code = 146 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { code = 236 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { code = 220 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { code = 182 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { code = 327 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { code = 254 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { code = 58 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { code = 488 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { code = 377 }
@@ -385,7 +385,7 @@ commit = "cdecaa1703"
 "src/17_Optimisation/02_CrossValidation/10_GridSearchCrossValidation.jl" = { code = 84 }
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { code = 80 }
 "src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { code = 75 }
-"src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { code = 489 }
+"src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { code = 495 }
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { code = 317 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { code = 151 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { code = 308 }

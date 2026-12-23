@@ -43,6 +43,13 @@ end
     @test PairwiseRows(; minobs = 0.1).minobs === FractionOf(0.1)
     @test JointRows(; minobs = 7, maxrows = 9).maxrows == 9
     @test_throws DomainError JointRows(; maxrows = 0)
+    @test PairwiseRows().minobs === CountOf(10) && JointRows().minobs === CountOf(10)
+    @test PairwiseRows().unfitted === JointRows().unfitted === KeepInnerEntry()
+    @test StatedCorrelation(; rho = 0).rho === 0
+    for rho in (-1.1, nextfloat(1.0), NaN)
+        @test_throws DomainError StatedCorrelation(; rho = rho)
+    end
+    @test_throws UndefKeywordError StatedCorrelation()
     @test_throws BDC.IsEmptyError BlockDiagonalCovariance(; group = "")
     @test_throws DomainError BlockDiagonalCovariance(; weak = 2)
     @test_throws ArgumentError BlockDiagonalCovariance(; ce = SimpleVariance())
@@ -546,7 +553,7 @@ end
     pe = EmpiricalPrior(;
                         ce = BlockDiagonalCovariance(; links = CorrelationLinks(; t = 0.3)))
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
-                 settings = ["verbose" => false])
+                 settings = Dict("verbose" => false))
     # The default square root of `Variance` refuses a matrix that is not symmetric.
     res = optimise(MeanRisk(; r = Variance(), obj = MinimumRisk(),
                             opt = JuMPOptimiser(; pe = pe, slv = slv)), rd)
@@ -645,4 +652,95 @@ end
     ce = BlockDiagonalCovariance(; ce = WindowedCovariance(; ce = ew, window = 60),
                                  group = "issuer", links = nothing)
     @test_logs @test covariance_blocks(ce, X, lab) == [1, 1, 2]
+end
+
+@testset "13. A pair with too few shared rows" begin
+    rng = StableRNG(13)
+    T = 260
+    X = bdc_returns(rng, T, [1, 1, 1, 2, 2])
+    # The pair (1, 2) shares the last 5 rows and the row 100, the pair (4, 5) shares 4 rows, and
+    # each asset has a variance.
+    X[1:2:(T - 5), 1] .= NaN
+    X[2:2:(T - 5), 2] .= NaN
+    X[100, 2] = X[100, 1]
+    X[1:2:(T - 4), 4] .= NaN
+    X[2:2:(T - 4), 5] .= NaN
+    # Large equal moves on the 4 rows give the inferred pair a large entry.
+    X[(T - 3):T, 4] .*= 1.5
+    X[(T - 3):T, 5] = X[(T - 3):T, 4]
+    @test length(bdc_shared(X, 1, 2)) == 6 && length(bdc_shared(X, 4, 5)) == 4
+    g = [3, 3, 3, 0, 0]
+    ew = ExpWeightedCovariance()
+    S0 = cov(ew, X)
+    R0 = S0 ./ sqrt.(diag(S0) .* diag(S0)')
+    @test all(isfinite, diag(S0)) && R0[4, 5] > 0.4
+    loose = CorrelationLinks(; t = min(R0[4, 5], 1) / 2)
+    for rule in (PairwiseRows, JointRows), rho in (0, 0.9, -1.0)
+        st = rule(; unfitted = StatedCorrelation(; rho = rho))
+        c = BlockDiagonalCovariance(; links = nothing, bcor = st, pdm = nothing)
+        k = rebuild_bdc(c, rule())
+        S = @test_logs cov(c, X; groups = g)
+        K = cor(k, X; groups = g)
+        R = S ./ sqrt.(diag(S) .* diag(S)')
+        # The pair with too few rows holds the number, and `KeepInnerEntry` the entry of `ce`.
+        @test R[1, 2] ≈ rho atol = 1e-14
+        @test K[1, 2] ≈ clamp(R0[1, 2], -1, 1)
+        # The other pairs of the group, and the variances, do not move.
+        @test R[1, 3] ≈ K[1, 3] && R[2, 3] ≈ K[2, 3]
+        @test diag(S) == diag(S0) && issymmetric(S)
+        # The two units (4, 5) hold no Known Group: no number, no block.
+        @test iszero(S[4, 5])
+        # An inferred pair keeps its entry, for the link and inside the block, and a number above
+        # the cutoff links no pair.
+        l = BlockDiagonalCovariance(; links = loose, bcor = st, pdm = nothing,
+                                    weak = nothing)
+        L = cor(l, X; groups = g)
+        @test covariance_blocks(l, X; groups = g)[4] ==
+              covariance_blocks(l, X; groups = g)[5]
+        @test L[4, 5] ≈ min(R0[4, 5], 1)
+        tight = BlockDiagonalCovariance(; links = CorrelationLinks(; t = 1), bcor = st,
+                                        pdm = nothing, weak = nothing)
+        @test iszero(cov(tight, X; groups = g)[4, 5])
+        # The repair of the block runs after the number.
+        P = cov(BlockDiagonalCovariance(; links = nothing, bcor = st, weak = nothing), X;
+                groups = g)
+        @test issymmetric(P) && isposdef(P) && diag(P) == diag(S0)
+    end
+    # A pair with enough rows is fitted, whatever the number is.
+    st = PairwiseRows(; minobs = 6, unfitted = StatedCorrelation(; rho = 0))
+    c = BlockDiagonalCovariance(; links = nothing, bcor = st, pdm = nothing)
+    @test cor(c, X; groups = g)[1, 2] ≈
+          bdc_refit(ExpWeightedCovariance(; min_obs = 6), X, bdc_shared(X, 1, 2), 1:2)[1, 2]
+    # Two new listings with one history shorter than `minobs` share each row, and take the number.
+    Y = bdc_returns(rng, 30, [1, 1])
+    Y[1:22, :] .= NaN
+    fast = ExpWeightedCovariance(; min_obs = 4)
+    for rule in (PairwiseRows, JointRows)
+        c = BlockDiagonalCovariance(; ce = fast, links = nothing, pdm = nothing,
+                                    bcor = rule(;
+                                                unfitted = StatedCorrelation(; rho = 0.5)))
+        @test cor(c, Y; groups = [1, 1])[1, 2] ≈ 0.5
+        @test cor(rebuild_bdc(c, rule()), Y; groups = [1, 1])[1, 2] ≈ cor(fast, Y)[1, 2]
+    end
+    # A pair that is flat over its shared rows has no correlation of its own.
+    Z = bdc_returns(rng, 150, [1, 1])
+    Z[1:80, 1] .= NaN
+    Z[81:end, 2] .= 0.0
+    c = BlockDiagonalCovariance(; links = nothing, pdm = nothing,
+                                bcor = PairwiseRows(;
+                                                    unfitted = StatedCorrelation(;
+                                                                                 rho = 0.7)))
+    @test cor(c, Z; groups = [1, 1])[1, 2] ≈ 0.7
+    @test cor(c, Float32.(Z); groups = [1, 1])[1, 2] ≈ 0.7f0
+    # The check of `weak` reads a fitted pair, and no stated number.
+    W = copy(X)
+    W[:, 3] = 0.01 * randn(rng, T)
+    c = BlockDiagonalCovariance(; links = nothing, pdm = nothing,
+                                bcor = PairwiseRows(;
+                                                    unfitted = StatedCorrelation(; rho = 0)))
+    @test_logs (:warn, r"below 0.2: 3\.") cov(c, W; groups = g)
+    # The number takes the type of the entry.
+    @test BDC.unfitted_correlation(KeepInnerEntry(), 0.3, true) === 0.3
+    @test BDC.unfitted_correlation(StatedCorrelation(; rho = 0.9), 0.3f0, true) === 0.9f0
+    @test BDC.unfitted_correlation(StatedCorrelation(; rho = 0.9), 0.3, false) === 0.3
 end

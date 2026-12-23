@@ -637,6 +637,10 @@ const CATALOGUE = [Section("Core abstractions",
                                                 label = "Correlations of each pair over the observations that it shares [`PairwiseRows`](@ref)"),
                                             Cap(:JointRows;
                                                 label = "Correlations of each block over the observations that all its assets share [`JointRows`](@ref)"),
+                                            Cap(:KeepInnerEntry;
+                                                label = "The entry of the inner estimator for a pair with few shared observations [`KeepInnerEntry`](@ref)"),
+                                            Cap(:StatedCorrelation;
+                                                label = "A stated correlation for a pair of a known group with few shared observations [`StatedCorrelation`](@ref)"),
                                             Cap(:covariance_blocks;
                                                 label = "The block of each asset [`covariance_blocks`](@ref)")]),
                                      Cap(:ProcessedCovariance),
