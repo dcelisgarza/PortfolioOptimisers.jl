@@ -12,6 +12,11 @@ To add a denoising estimator, subtype `AbstractDenoiseEstimator`, keep its param
   - `denoise!(dn::AbstractDenoiseEstimator, X::MatNum, q::Number) -> MatNum`: Denoises `X` in place.
   - `denoise(dn::AbstractDenoiseEstimator, X::MatNum, q::Number) -> MatNum`: Optional. Returns the denoised `X` in a new matrix. A fallback method copies `X` and calls `denoise!`, so add this method only when it avoids the copy.
 
+A denoiser that reads the weights of the observations adds two methods more:
+
+  - `denoise!(dn::AbstractDenoiseEstimator, X::MatNum, T::Num_VecNum, N::Integer) -> MatNum`: Denoises `X` in place, from the Observation Law `T` of the sample and the number of assets `N`. `T` is the number of observations with equal weights, or the vector of the weights. A fallback method calls the first method with the ratio of the count of `T` to `N`.
+  - `reads_observation_law(dn::AbstractDenoiseEstimator) -> Bool`: Returns `true`. The default is `false`, and the covariance estimator then computes no weights.
+
 ## Arguments
 
   - $(arg_dict[:dn])
@@ -32,14 +37,14 @@ julia> struct MyDenoiseEstimator <: PortfolioOptimisers.AbstractDenoiseEstimator
 julia> function PortfolioOptimisers.denoise!(dn::MyDenoiseEstimator, X::PortfolioOptimisers.MatNum,
                                              q::Number)
            # Implement your in-place denoising estimator here.
-           println(\"Denoising matrix in-place...\")
+           println("Denoising matrix in-place...")
            return X
        end
 
 julia> function PortfolioOptimisers.denoise(dn::MyDenoiseEstimator, X::PortfolioOptimisers.MatNum,
                                             q::Number)
            X = copy(X)
-           println(\"Copy X...\")
+           println("Copy X...")
            denoise!(dn, X, q)
            return X
        end
@@ -102,7 +107,7 @@ julia> function PortfolioOptimisers._denoise!(dn::MyDenoiseAlgorithm,
                                               vecs::PortfolioOptimisers.MatNum,
                                               num_factors::Integer)
            # Implement your in-place denoising logic here.
-           println(\"Denoising matrix using custom algorithm...\")
+           println("Denoising matrix using custom algorithm...")
            return X
        end
 
@@ -1022,6 +1027,7 @@ function find_max_eval(vals::VecNum, q::Number,
 end
 """
     denoise!(dn::Option{<:AbstractDenoiseEstimator}, X::MatNum, q::Number) -> MatNum
+    denoise!(dn::AbstractDenoiseEstimator, X::MatNum, T::Num_VecNum, N::Integer) -> MatNum
 
 Denoises a covariance or correlation matrix in place under a [`Denoise`](@ref) estimator.
 
@@ -1064,6 +1070,8 @@ This function adds only the split. The closed form of `dn.alg` states what happe
       + `::Nothing`: Returns `X` unchanged.
   - $(arg_dict[:sigrhoX])
   - `q`: The effective sample ratio `observations / assets`, which sets the threshold of the spectrum.
+  - `T`: The effective number of observations, or the weights of the observations. The method takes the count of the weights from [`observation_weight_count`](@ref), and calls the first method with `q = T / N`.
+  - `N`: The number of assets of the sample.
 
 # Validation
 
@@ -1146,8 +1154,37 @@ function denoise!(dn::Denoise, X::MatNum, q::Number)
     end
     return X
 end
+function denoise!(dn::AbstractDenoiseEstimator, X::MatNum, T::Num_VecNum, N::Integer)
+    return denoise!(dn, X, observation_weight_count(T, length(T)) / N)
+end
+"""
+    reads_observation_law(dn::AbstractDenoiseEstimator) -> Bool
+    reads_observation_law(dn::Nothing) -> Bool
+
+Tells whether a denoiser reads the weights of the observations.
+
+The default is `false`. The covariance estimator then passes the effective number of observations, and computes no vector of weights.
+
+# Arguments
+
+  - `dn`: The denoiser, or `nothing`.
+
+# Returns
+
+  - `flag::Bool`: `true` when `dn` reads the weights.
+
+# Related
+
+  - [`NonlinearShrinkage`](@ref)
+  - [`observation_law`](@ref)
+  - [`matrix_processing_reads_law`](@ref)
+"""
+function reads_observation_law(::Option{<:AbstractDenoiseEstimator})
+    return false
+end
 """
     denoise(dn::Option{<:AbstractDenoiseEstimator}, X::MatNum, q::Number) -> MatNum
+    denoise(dn::AbstractDenoiseEstimator, X::MatNum, T::Num_VecNum, N::Integer) -> MatNum
 
 Out-of-place version of [`denoise!`](@ref).
 
@@ -1163,6 +1200,8 @@ Out-of-place version of [`denoise!`](@ref).
       + `::Nothing`: Returns `X` unchanged.
   - $(arg_dict[:sigrhoX])
   - `q`: The effective sample ratio `observations / assets`, which sets the threshold of the spectrum.
+  - `T`: The effective number of observations, or the weights of the observations.
+  - `N`: The number of assets of the sample.
 
 # Returns
 
@@ -1211,8 +1250,13 @@ function denoise(dn::AbstractDenoiseEstimator, X::MatNum, q::Number)
     denoise!(dn, X, q)
     return X
 end
+function denoise(dn::AbstractDenoiseEstimator, X::MatNum, T::Num_VecNum, N::Integer)
+    X = copy(X)
+    denoise!(dn, X, T, N)
+    return X
+end
 
 export Denoise, SpectralDenoise, FixedDenoise, ShrunkDenoise, ConditionNumberAlpha, denoise,
        denoise!
 public AbstractDenoiseEstimator, AbstractDenoiseAlgorithm, AbstractShrunkDenoiseAlpha,
-       shrunk_denoise_alpha
+       shrunk_denoise_alpha, reads_observation_law

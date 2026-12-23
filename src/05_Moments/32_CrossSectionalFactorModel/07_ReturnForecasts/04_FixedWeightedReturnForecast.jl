@@ -183,7 +183,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> ds = DescriptorScores(; descriptors = [Passthrough(; field = \"a\")]);
+julia> ds = DescriptorScores(; descriptors = [Passthrough(; field = "a")]);
 
 julia> FixedWeightedReturnForecast(; scores = ds, scale = 0.02)
 FixedWeightedReturnForecast
@@ -333,17 +333,17 @@ Compute the Return Forecast of a fixed signed combination of Descriptor scores.
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"a\", vals = [1.0 2.0; 3.0 4.0]),
-                          NumericPanelInput(; name = \"b\", vals = [5.0 6.0; 7.0 8.0])];
+julia> pnl = asset_panel([NumericPanelInput(; name = "a", vals = [1.0 2.0; 3.0 4.0]),
+                          NumericPanelInput(; name = "b", vals = [5.0 6.0; 7.0 8.0])];
                          amsk = trues(2, 2), emsk = trues(2, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
 julia> csfm = CrossSectionalFactorModel(; M = reshape([1.0, 1.0], 2, 1), b = [0.0, 0.0]);
 
 julia> ds = DescriptorScores(;
-                             descriptors = [Passthrough(; field = \"a\"),
-                                            Passthrough(; field = \"b\")], outlier = nothing,
+                             descriptors = [Passthrough(; field = "a"),
+                                            Passthrough(; field = "b")], outlier = nothing,
                              scoring = nothing);
 
 julia> rf = return_forecast(FixedWeightedReturnForecast(; scores = ds, scale = 1.0,

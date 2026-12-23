@@ -49,7 +49,7 @@ julia> function PortfolioOptimisers.online_update!(alg::FixedTarget, st, w::Abst
            return st, PortfolioOptimisers.project(alg.proj, set, alg.q, wh, nothing, step)
        end
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = [0.1 -0.1 0.0; 0.0 0.2 -0.05]);
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = [0.1 -0.1 0.0; 0.0 0.2 -0.05]);
 
 julia> opt = OnlinePortfolioSelection(; alg = FixedTarget([0.8, 0.1, 0.1], EuclideanProjection()),
                                       set = BoundedAllocationSet(;
@@ -609,7 +609,7 @@ Keywords correspond to the struct's fields. The defaults are those of [`OnlinePo
 ```jldoctest
 julia> step = PortfolioOptimisers.ProjectionStep(; ts = 1);
 
-julia> PortfolioOptimisers.record_held_step!(step, \"a programme did not solve\", nothing);
+julia> PortfolioOptimisers.record_held_step!(step, "a programme did not solve", nothing);
 
 julia> only(step.held).reason
 "a programme did not solve"

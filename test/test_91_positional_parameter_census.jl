@@ -15,7 +15,7 @@ whose declared type uses it. The census fails when a row changes, when a struct 
 read with no row, and when a row records one that no method reads. Each failure names the methods
 that read the struct.
 
-The extension packages load here, so the census reads the methods of both extensions whichever
+The extension packages load here, so the census reads the methods of every extension whichever
 test files ran before this one in the same worker. The census walks the global method table, which
 Julia has from 1.12 on, so the file skips the census on an older Julia.
 
@@ -101,7 +101,7 @@ in_body(x) = isa(x, OnlyBody{<:Any, Nothing})
 end
 
 @testset "Positional parameter census: a moved field is checked against each method that reads it (#2695)" begin
-    using PortfolioOptimisers, StatsPlots, GraphRecipes, Test
+    using PortfolioOptimisers, StatsPlots, GraphRecipes, CovarianceEstimation, Test
     P = PositionalParameterCensus.PositionalParameters
 
     if VERSION < v"1.12"
@@ -164,8 +164,8 @@ end
         @testset "every struct that a method reads by position has its row" begin
             po = PortfolioOptimisers
             mods = P.library_modules(po)
-            # Both extensions are loaded, so their methods are read too.
-            @test length(mods) == 3
+            # Every extension is loaded, so their methods are read too.
+            @test length(mods) == 4
             c = P.census(mods)
             # Floors on the census itself, measured on 2026-12-08: a reader that matched
             # nothing would pass with an empty baseline.

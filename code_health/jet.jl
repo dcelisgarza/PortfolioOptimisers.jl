@@ -25,11 +25,11 @@ using Main.CodeHealth
 using Pkg, TOML
 
 # The load set, loaded before anything measures. `report_package`'s number moves with it: 315
-# reports with the package alone and 312 once the three extension triggers load (issue #337), so
+# reports with the package alone and 312 once the extension triggers load (issue #337), so
 # the baseline pins the set and the script asserts it.
-const LOAD_SET = ["GraphRecipes", "StatsPlots"]
+const LOAD_SET = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 
-using GraphRecipes, StatsPlots
+using CovarianceEstimation, GraphRecipes, StatsPlots
 using PortfolioOptimisers
 using JET
 
@@ -156,7 +156,8 @@ end
 # --- measurement -----------------------------------------------------------
 
 const RUNS = ("main" => :package, "plots_ext" => :PortfolioOptimisersPlotsExt,
-              "graph_ext" => :PortfolioOptimisersGraphRecipesExt)
+              "graph_ext" => :PortfolioOptimisersGraphRecipesExt,
+              "covariance_ext" => :PortfolioOptimisersCovarianceEstimationExt)
 
 function target_module(name::Symbol)
     m = Base.get_extension(PortfolioOptimisers, name)

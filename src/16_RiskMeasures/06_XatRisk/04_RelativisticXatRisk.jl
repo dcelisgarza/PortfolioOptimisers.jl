@@ -11,8 +11,9 @@ Compute the Relativistic Value-at-Risk of the returns `x`, from the root of its 
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
  3. When `l` is not finite, return it: `NaN` when a loss is `NaN`, ``+\\infty`` when a loss is ``+\\infty``, and ``-\\infty`` when every loss is. When `alpha` is at most `pl`, the ball holds the distribution of the largest loss, so return `l`.
- 4. When a loss is ``-\\infty``, find the Worst-Case Distribution on the finite losses with [`relativistic_finite_rows`](@ref), and return its value with [`finite_loss_value`](@ref).
- 5. Otherwise, find the Worst-Case Distribution `q` with [`relativistic_rows`](@ref), and return the expected loss `dot(q, L)`.
+ 4. Take the number of observations with [`replicated_observation_count`](@ref): the sum of frequency weights, and the number of rows otherwise.
+ 5. When a loss is ``-\\infty``, find the Worst-Case Distribution on the finite losses with [`relativistic_finite_rows`](@ref), and return its value with [`finite_loss_value`](@ref).
+ 6. Otherwise, find the Worst-Case Distribution `q` with [`relativistic_rows`](@ref), and return the expected loss `dot(q, L)`.
 
 # Arguments
 
@@ -39,6 +40,7 @@ The function does not check `alpha` or `kappa`. The constructors of the measures
   - [`ERM`](@ref)
   - [`kappa_log`](@ref)
   - [`positive_weight_losses`](@ref)
+  - [`replicated_observation_count`](@ref)
 """
 function RRM(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
              w::Option{<:ObsWeights} = nothing)
@@ -48,11 +50,11 @@ function RRM(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
     if !isfinite(l) || alpha <= worst_loss_probability(L, pr, l)
         return l
     end
-    T = length(x)
+    n = replicated_observation_count(w, length(x))
     if isinf(minimum(L))
-        return finite_loss_value(relativistic_finite_rows(L, pr, alpha, kappa, T), L, l)
+        return finite_loss_value(relativistic_finite_rows(L, pr, alpha, kappa, n), L, l)
     end
-    return LinearAlgebra.dot(relativistic_rows(L, pr, alpha, kappa, T, zero(eltype(pr))), L)
+    return LinearAlgebra.dot(relativistic_rows(L, pr, alpha, kappa, n, zero(eltype(pr))), L)
 end
 """
     RRM_worst_case(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
@@ -67,8 +69,9 @@ The Worst-Case Distribution ``\\boldsymbol{q}`` is the distribution in the Kania
  1. Check `w` against `x` with [`checked_observation_weights`](@ref).
  2. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref), and the probability `pl` of their largest loss `l` with [`worst_loss_probability`](@ref).
  3. When `l` is `NaN`, return `nothing`. When `l` is infinite, or `alpha` is at most `pl`, return the distribution of the largest loss, with [`worst_loss_distribution`](@ref).
- 4. When a loss is ``-\\infty``, find the distribution on the finite losses with [`relativistic_finite_rows`](@ref), and expand it with [`finite_loss_distribution`](@ref).
- 5. Otherwise, find the distribution on the observations of positive weight with [`relativistic_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
+ 4. Take the number of observations with [`replicated_observation_count`](@ref), as [`RRM`](@ref) does.
+ 5. When a loss is ``-\\infty``, find the distribution on the finite losses with [`relativistic_finite_rows`](@ref), and expand it with [`finite_loss_distribution`](@ref).
+ 6. Otherwise, find the distribution on the observations of positive weight with [`relativistic_rows`](@ref), and expand it to `T` entries with [`expand_positive_weight_rows`](@ref).
 
 # Arguments
 
@@ -104,16 +107,17 @@ function RRM_worst_case(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
         return worst_loss_distribution(x, w)
     end
     T = length(x)
+    n = replicated_observation_count(w, T)
     rows = positive_weight_rows(w, T)
     if isinf(minimum(L))
-        return finite_loss_distribution(relativistic_finite_rows(L, pr, alpha, kappa, T),
+        return finite_loss_distribution(relativistic_finite_rows(L, pr, alpha, kappa, n),
                                         length(L), rows, T)
     end
-    return expand_positive_weight_rows(relativistic_rows(L, pr, alpha, kappa, T,
+    return expand_positive_weight_rows(relativistic_rows(L, pr, alpha, kappa, n,
                                                          zero(eltype(pr))), rows, T)
 end
 """
-    relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Integer,
+    relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Number,
                       cinf::Number) -> VecNum
 
 Find the root of the optimality conditions of the Relativistic Value-at-Risk, and return the Worst-Case Distribution at the root.
@@ -157,7 +161,7 @@ Where:
   - `pr`: Probabilities of the same observations.
   - `alpha`: Significance level, larger than the probability of the largest loss and at most one.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
-  - `T`: Number of observations of the series, those of weight zero included.
+  - `T`: Number of observations of the series, from [`replicated_observation_count`](@ref).
   - `cinf`: The product ``T p_\\infty``, for the probability ``p_\\infty`` of the losses of ``-\\infty`` that `L` leaves out. Zero when every loss is finite. Those losses have no probability in the distribution, so each has ``\\epsilon_i = -\\infty``. [`relativistic_shift`](@ref) and [`relativistic_condition`](@ref) add their terms in closed form. When the distribution `pr / sum(pr)` is on the ball or outside it, the function returns it.
 
 # Returns
@@ -177,7 +181,7 @@ Where:
 
   - $(ref_dict[:rlvar]) Section 4.1, Equations 12 to 15.
 """
-function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Integer,
+function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Number,
                            cinf::Number)
     l = maximum(L)
     g = (l .- L) / (l - minimum(L))
@@ -217,7 +221,7 @@ function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, 
 end
 """
     relativistic_finite_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number,
-                             T::Integer) -> Option{<:Tuple{VecNum, Vector{Int}}}
+                             T::Number) -> Option{<:Tuple{VecNum, Vector{Int}}}
 
 Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the finite losses, when a loss is ``-\\infty``.
 
@@ -235,7 +239,7 @@ Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the fini
   - `pr`: Probabilities of the same observations.
   - `alpha`: Significance level, larger than the probability of the largest loss and at most one.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
-  - `T`: Number of observations of the series, those of weight zero included.
+  - `T`: Number of observations of the series, from [`replicated_observation_count`](@ref).
 
 # Returns
 
@@ -248,7 +252,7 @@ Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the fini
   - [`finite_loss_value`](@ref)
 """
 function relativistic_finite_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number,
-                                  T::Integer)
+                                  T::Number)
     F = findall(isfinite, L)
     if alpha > sum(view(pr, F))
         return nothing
@@ -449,6 +453,8 @@ Where:
 With equal observation weights, the sum in the objective is ``\\sum_{i=1}^{T} (\\psi_i + \\theta_i)``. The radius keeps the argument ``\\frac{1}{\\alpha T}`` when the weights are stated, because the Kaniadakis logarithm cannot absorb the weights into ``\\alpha T`` the way the natural logarithm does for [`EntropicValueatRisk`](@ref).
 
 Section 4.1 of [rlvar](@cite) states the measure and both programmes for the uniform sample distribution, Equations 12 to 15, and the consequences below, Equations 16 and 17. The weighted ball, with the factor ``p_t T`` in the programmes and in the cones, is the library's extension.
+
+With `StatsBase.FrequencyWeights`, row ``t`` stands for ``w_t`` observations. The sample size ``T`` in the radius, in ``p_t T`` and in the programmes is then the sum of the weights. The measure then has the value of the sample that repeats each row by its weight. [`replicated_observation_count`](@ref) gives the count.
 
 The definition has these consequences:
 
