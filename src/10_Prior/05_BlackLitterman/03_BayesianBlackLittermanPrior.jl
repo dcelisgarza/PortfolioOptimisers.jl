@@ -546,9 +546,9 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # it has no Non-Investable Axis to mint, and demanding an asset universe it otherwise
     # never reads would refuse a legitimate factor-only `sets`.
     #
-    # What a departure does poison is the asset side, and it poisons all of it: `prior_sigma`
-    # is inverted twice below, so one `NaN` column reaches every entry of both posteriors and
-    # the fit fails inside LAPACK, naming neither the asset that left nor why it mattered.
+    # What a departure does poison is the asset side: `prior_sigma` holds a `NaN` row and
+    # column for the asset that left, and the matrix processing below factorises the posterior
+    # covariance. It would fail there, and name neither the asset nor the reason.
     imsk = investable_mask(prior_result)
     vpr = investable_prior(imsk, prior_result)
     posterior_X, prior_sigma, fpr, rr = vpr.X, vpr.sigma, vpr.fpr, vpr.rr
