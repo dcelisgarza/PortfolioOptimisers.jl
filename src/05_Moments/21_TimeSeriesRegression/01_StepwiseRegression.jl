@@ -1107,13 +1107,13 @@ end
 
 Writes the factor set of the first fit of each asset into `included` of a stepwise regression under a [`PinnedChoice`](@ref).
 
-The online step of a prior calls it after the fold, over the rows of the buffer of the prior. The search of one asset reads only the column of that asset and `F`. So the factor set that it writes is the set that the fit over the same rows takes, whichever other assets the prior gives to that fit. A prior that refits the regression under observation weights, as [`OpinionPoolingPrior`](@ref) refits `pe2`, gives those weights as `w`, and the search reads them as that fit does. The fit does not cover an asset whose column holds a value that is not finite. That asset keeps `nothing`, and a later step writes its set at the first fit that covers it. An asset whose returns are constant so far, as [`constant_response_row`](@ref) finds, gives the search nothing to rank. It keeps `nothing` too, and the first step after it moves writes its set. Under [`BatchChoice`](@ref) the generic method returns `re` unchanged.
+The online step of a prior calls it after the fold, over the rows of the buffer of the prior. The search of one asset reads only the column of that asset and `F`. So the factor set that it writes is the set that the fit over the same rows takes, whichever other assets the prior gives to that fit. A prior that refits the regression under observation weights, as [`OpinionPoolingPrior`](@ref) refits `pe2`, gives those weights as `w`, and the search reads them as that fit does. The fit does not cover an asset whose column holds a value that is not finite. That asset keeps `nothing`, and a later step writes its set at the first fit that covers it. An asset whose returns are constant so far, as [`constant_response_row`](@ref) finds, gives the search nothing to rank. The rule `re.choice.constant` states its entry through [`constant_factor_set`](@ref). Under [`PendingConstantChoice`](@ref) it keeps `nothing` too, and the first step after it moves writes its set. Under [`EmptyConstantChoice`](@ref) it gets the empty set, which no later step changes. Under [`BatchChoice`](@ref) the generic method returns `re` unchanged.
 
 # Algorithm
 
  1. Return `re` when `F` holds fewer than two rows. The regression refuses one row, so no fit happens yet.
  2. Check `re.included` with [`assert_stepwise_included`](@ref). Copy it into a vector with one entry per column of `X`, and call it `included`. A field of `nothing` gives a vector of `nothing`.
- 3. For each asset `j` whose entry is `nothing` and whose column of `X` is finite and not constant, run the stepwise search of `re` on that column with [`stepwise_search`](@ref), and write the result into entry `j`. When `w` is not `nothing`, the search is the search of `factory(re, w)`.
+ 3. For each asset `j` whose entry is `nothing` and whose column of `X` is finite and constant, write the answer of [`constant_factor_set`](@ref) into entry `j`. When the column is finite and not constant, run the stepwise search of `re` on that column with [`stepwise_search`](@ref), and write the result into entry `j`. When `w` is not `nothing`, the search is the search of `factory(re, w)`.
  4. Return `re` rebuilt with `included`.
 
 # Arguments
@@ -1129,12 +1129,13 @@ The online step of a prior calls it after the fold, over the rows of the buffer 
 
 # Returns
 
-  - `re::StepwiseRegression`: The regression with the factor set of each covered asset that moves in `included`.
+  - `re::StepwiseRegression`: The regression with the factor set of each covered asset in `included`. The entry of a constant asset is the answer of `re.choice.constant`.
 
 # Related
 
   - [`StepwiseRegression`](@ref)
   - [`PinnedChoice`](@ref)
+  - [`constant_factor_set`](@ref)
   - [`pin_prior_choice`](@ref)
 """
 function pin_regression_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
@@ -1151,10 +1152,12 @@ function pin_regression_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:Pin
     end
     for j in axes(X, 2)
         x = view(X, :, j)
-        if isnothing(included[j]) &&
-           all(isfinite, x) &&
-           isnothing(constant_response_row(tgt, x))
-            included[j] = stepwise_search(rw, x, F, j)
+        if isnothing(included[j]) && all(isfinite, x)
+            included[j] = if isnothing(constant_response_row(tgt, x))
+                stepwise_search(rw, x, F, j)
+            else
+                constant_factor_set(re.choice.constant)
+            end
         end
     end
     return rebuild_struct(re, (; included = included))

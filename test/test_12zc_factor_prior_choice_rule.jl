@@ -88,7 +88,7 @@ set over every observation.
         @test po.port_opt_view(re, [2, 5]).included == [[1, 3], [4, 1]]
         @test isnothing(po.port_opt_view(StepwiseRegression(), [2]).included)
         s = sprint(show, StepwiseRegression(; choice = PinnedChoice()))
-        @test occursin("choice", s) && occursin("PinnedChoice()", s)
+        @test occursin("choice", s) && occursin("PendingConstantChoice()", s)
     end
 
     @testset "Pinned components refit the coefficients alone" begin

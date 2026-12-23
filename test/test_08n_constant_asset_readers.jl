@@ -85,7 +85,8 @@ end
            StepwiseRegression(; crit = :bic, alg = BackwardElimination()), enet,
            StepwiseRegression(; crit = :aic, tgt = glm), DimensionReductionRegression(),
            DimensionReductionRegression(; retgt = ElasticNet()),
-           DimensionReductionRegression(; retgt = glm))
+           DimensionReductionRegression(; retgt = glm), TargetRegression(),
+           TargetRegression(; tgt = ElasticNet()))
     @testset "$(nameof(typeof(re))) $k, weights $(!isnothing(wt))" for (k, re) in
                                                                        pairs(res),
                                                                        wt in (nothing, w)
@@ -132,6 +133,77 @@ end
         p2 = CAR.pin_regression_choice(p1, Xm, F)
         @test 1 in p2.included[5] && p2.included[keep] == p1.included[keep]
         @test !CAR.pending_choice(p2)
+        # The empty set of the other rule stays when the asset moves.
+        ce = PinnedChoice(; constant = EmptyConstantChoice())
+        re = StepwiseRegression(; crit = :aic, choice = ce)
+        e1 = CAR.pin_regression_choice(re, Xm[1:100, :], F[1:100, :])
+        @test e1.included[5] == Int[] && e1.included[keep] == p1.included[keep]
+        @test !CAR.pending_choice(e1)
+        rg = regression(e1, Xm[1:100, :], F[1:100, :])
+        @test rg.b[5] === c && iszero(rg.M[5, :])
+        e2 = CAR.pin_regression_choice(e1, Xm, F)
+        @test e2.included == e1.included
+        rg = regression(e2, Xm, F)
+        @test iszero(rg.M[5, :]) && isapprox(rg.b[5], mean(Xm[:, 5]); rtol = 1e-10)
+        # An asset with no complete returns gets its answer at the first fit that covers it.
+        Xl = copy(Xc)
+        Xl[1:50, 5] .= NaN
+        l1 = CAR.pin_regression_choice(re, Xl[1:100, :], F[1:100, :])
+        @test isnothing(l1.included[5]) && CAR.pending_choice(l1)
+        @test CAR.pin_regression_choice(l1, Xl[51:T, :], F[51:T, :]).included[5] == Int[]
+        # A batch fit reads neither rule.
+        for r in (PendingConstantChoice(), EmptyConstantChoice())
+            b = StepwiseRegression(; crit = :aic, choice = PinnedChoice(; constant = r))
+            @test regression(b, Xm, F).M ==
+                  regression(StepwiseRegression(; crit = :aic), Xm, F).M
+        end
+    end
+    @testset "The rule for a constant asset on the online step, $name" for (name, wrap) in
+                                                                           (("a factor prior",
+                                                                             identity),
+                                                                            ("an opinion pool",
+                                                                             fp -> OpinionPoolingPrior(;
+                                                                                                       pes = [EntropyPoolingPrior(;
+                                                                                                                                  pe = fp)],
+                                                                                                       pe1 = fp,
+                                                                                                       pe2 = fp)))
+        # `pe2` searches under the pooled weights, so its set can differ from that of `pe1`.
+        sets(pe::FactorPrior) = [pe.re.included[5]]
+        sets(pe::OpinionPoolingPrior) = [sets(pe.pe1); sets(pe.pe2)]
+        loadings(pr) = pr.rr.M[5, :]
+        Xm = copy(Xc)
+        Xm[101:end, 5] .+= F[101:end, 1]
+        for (rule, moves) in
+            ((PendingConstantChoice(), true), (EmptyConstantChoice(), false))
+            fp = FactorPrior(; pe = EmpiricalPrior(),
+                             re = StepwiseRegression(; crit = :aic,
+                                                     choice = PinnedChoice(;
+                                                                           constant = rule)))
+            on = CAR.update_online_estimator(Online(wrap(fp)))
+            cash = partial_fit!(partial_fit!(on, Xc[1:100, :], F[1:100, :]), Xc[101:120, :],
+                                F[101:120, :])
+            @test CAR.pending_choice(cash) == moves
+            on = CAR.update_online_estimator(Online(wrap(fp)))
+            flat = partial_fit!(on, Xm[1:100, :], F[1:100, :])
+            @test iszero(loadings(prior(flat)))
+            moved = partial_fit!(flat, Xm[101:T, :], F[101:T, :])
+            @test !CAR.pending_choice(moved)
+            @test all(s -> (1 in s) == moves, sets(moved))
+            @test iszero(loadings(prior(moved))) == !moves
+        end
+    end
+    @testset "A step with the empty set pinned fits no prior again" begin
+        fp(r) = FactorPrior(; pe = EmpiricalPrior(),
+                            re = StepwiseRegression(; crit = :aic,
+                                                    choice = PinnedChoice(; constant = r)))
+        pool(r) = OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = fp(r))],
+                                      pe1 = fp(r))
+        on(r, Y) = partial_fit!(CAR.update_online_estimator(Online(pool(r))), Y, F)
+        pin_bytes(e) = (CAR.pin_buffer_choice(e); @allocated CAR.pin_buffer_choice(e))
+        empty, moving = on(EmptyConstantChoice(), Xc), on(PendingConstantChoice(), X)
+        @test CAR.pin_buffer_choice(empty) === empty
+        @test pin_bytes(empty) == pin_bytes(moving)
+        @test pin_bytes(on(PendingConstantChoice(), Xc)) > 100 * pin_bytes(empty)
     end
 end
 
