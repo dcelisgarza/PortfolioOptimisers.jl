@@ -104,3 +104,18 @@ kept for debuggability and is **not** the universe/struct dump ADR 0026 warns ab
 should not re-flag it as a leak. Risk is boundary uniformity, not a reachable exploit: these keys are
 developer-authored code, not config/UI input. Regression coverage in the `parse_lens fails closed`
 testset of [test_24_cross_validation.jl](../../test/test_24_cross_validation.jl).
+
+## Amendment (2026-12-23)
+
+Issue #3010 lets the user write the precision of a number in the equation. Two rules join the
+allowlist, and neither one runs a macro.
+
+- **`//` maps to the function `/`**, so the table holds 17 names. The arguments are in `datatype`
+  when the function runs, and `/` gives the nearest value to the fraction there.
+- **A macro call is a literal or an error.** `Meta.parse` gives a macro call for `big"0.3"` and for an
+  integer that does not fit in 64 bits. `read_literal_macro` reads the text of `@big_str` and
+  `@int128_str` with `tryparse`. Any other macro, or a text that is no number, raises a
+  `Meta.ParseError`. Before, the parser took each of them for the name of an asset.
+
+A plain decimal stays a `Float64`, as in Julia, also under a wider `datatype`. **Rejected:** a field
+`datatype` in the estimators, because the expression can state the precision by itself.

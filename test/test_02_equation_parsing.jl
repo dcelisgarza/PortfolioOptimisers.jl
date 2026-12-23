@@ -154,6 +154,45 @@ end
         @test res.rhs == 1.0
     end
 end
+@testset "Rationals and big literals in an equation (issue #3010)" begin
+    PO = PortfolioOptimisers
+    long = "12345678901234567890"
+    for T in (Float32, Float64, BigFloat)
+        # `coef` is the value that each text owes in the number type of the equation.
+        for (text, coef) in (("1//3", T(1) / T(3)), ("2 * 1//3", T(2) * (T(1) / T(3))),
+                             ("3//10", T(3) / T(10)), ("big\"0.3\"", T(big"0.3")), ("big\"7\"", T(7)),
+                             ("big\"1_000.5\"", T(1000.5)), ("big\"1\"//3", T(1) / T(3)),
+                             (long, T(parse(BigInt, long))),
+                             # A plain decimal is a `Float64`, as in Julia.
+                             ("0.3", T(0.3)))
+            res = parse_equation("$text*A <= $text"; datatype = T)
+            @test res.vars == ["A"]
+            @test res.coef == [coef]
+            @test eltype(res.coef) == T
+            @test res.rhs == coef
+        end
+    end
+    # An integer above 128 bits is a `big` literal of Julia too.
+    @test parse_equation("$(long^3)*A <= 1").coef == [Float64(parse(BigInt, long^3))]
+    # The nearest value of the type, and the full precision under wider data.
+    @test parse_equation("1//3*A <= 1").coef[1] === Float64(1 // 3)
+    @test parse_equation("big\"0.3\"*A <= 1"; datatype = BigFloat).coef[1] == big"0.3"
+    @test parse_equation("0.3*A <= 1"; datatype = BigFloat).coef[1] != big"0.3"
+    # The `Expr` form reads the same literals.
+    res = parse_equation(Meta.parse("big\"0.3\" * A <= 1 // 4"))
+    @test res.coef == [0.3]
+    @test res.rhs == 0.25
+    # A macro that is no literal, and a text that is no number, raise. No macro runs.
+    for text in ("raw\"x\"", "big\"x\"", "big\"\"")
+        @test_throws Meta.ParseError parse_equation("$text*A <= 1")
+    end
+    @test_throws Meta.ParseError PO.read_literal_macro(Meta.parse("@big_str 1"))
+    # A constraint reads them to the end.
+    sets = UniverseSets(; dict = Dict("nx" => ["A", "B"]))
+    lc = linear_constraints("1//4*A + big\"0.5\"*B <= 3//8", sets)
+    @test lc.ineq.A == [0.25 0.5]
+    @test lc.ineq.B == [0.375]
+end
 @testset "Asset name suggestions" begin
     using PortfolioOptimisers, Test
     pe = PortfolioOptimisers

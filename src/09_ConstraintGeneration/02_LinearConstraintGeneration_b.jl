@@ -83,6 +83,8 @@ An equation string can come from outside the program, so both forms of input mee
 
 Julia parses the equation, so the number syntax of Julia applies. `2e1` is the number `20.0` and `2f1` is the number `20.0f0`, and neither is a coefficient times a variable `e1` or `f1`. Write `2*f1` for a variable whose name starts like an exponent.
 
+A decimal such as `0.3` is a `Float64` in Julia, also when `datatype` is wider. Write `big"0.3"`, `3//10` or `3 / 10` for the full precision of a wider `datatype`. Each coefficient has the type `datatype` in the result.
+
 # Algorithm
 
 The method that Julia selects is the algorithm, and one method handles each shape of `eqn`.
@@ -120,6 +122,7 @@ The method that Julia selects is the algorithm, and one method handles each shap
   - `eqn` holds no `++` pattern.
   - `eqn` holds exactly one comparison operator, from `ops1` for the string form and from `ops2` for the `Expr` form.
   - The head of the `Expr` form is a call.
+  - A macro call in `eqn` is a literal that [`read_literal_macro`](@ref) reads.
   - Neither side of the equation is empty or incomplete, which [`rethrow_parse_error`](@ref) checks.
 
 # Returns
@@ -142,6 +145,9 @@ ParsingResult
     op ┼ String: "<="
    rhs ┼ Float64: 1.0
    eqn ┴ SubString{String}: "w_A + 2.0*w_B <= 1.0"
+
+julia> parse_equation("1//4*w_A + big\"0.5\"*w_B <= 1").eqn
+"0.25*w_A + 0.5*w_B <= 1.0"
 ```
 
 # Related
@@ -150,6 +156,7 @@ ParsingResult
   - [`_parse_equation`](@ref)
   - [`rethrow_parse_error`](@ref)
   - [`has_invalid_plus`](@ref)
+  - [`read_literal_macro`](@ref)
   - [`_expr_depth_exceeds`](@ref)
   - [`replace_group_by_assets`](@ref)
 """
@@ -183,6 +190,50 @@ function parse_equation(eqn::AbstractString; ops1::Tuple = ("==", "<=", ">="),
                 _expr_depth_exceeds(rexpr, lim.max_depth)),
               Meta.ParseError("Equation expression is too deeply nested (exceeds depth $(lim.max_depth))."))
     return _parse_equation(lexpr, opstr, rexpr, datatype)
+end
+"""
+    read_literal_macro(expr::Expr) -> Union{BigInt, BigFloat}
+
+Return the number of a literal that Julia parses as a macro call.
+
+`Meta.parse` gives a macro call for `big"0.3"`, and for an integer that does not fit in 64 bits. An equation string can come from outside the program, so this function reads the text of the literal and never runs a macro.
+
+# Algorithm
+
+ 1. Take the name of the macro and the text of the literal off `expr`. A name that comes with its module counts as the bare name.
+ 2. Remove each `_` from the text, as Julia does in a number.
+ 3. Read the text as a `BigInt`. When it is no integer, read it as a `BigFloat`, at the precision in force.
+
+# Arguments
+
+  - `expr`: The macro call, an `Expr` whose head is `:macrocall`.
+
+# Validation
+
+  - The macro is `@big_str` or `@int128_str`, its argument is a `String`, and the text is a number. A `Meta.ParseError` naming `expr` is thrown otherwise.
+
+# Returns
+
+  - The number, a `BigInt` or a `BigFloat`. The caller converts it to the number type of the equation.
+
+# Related
+
+  - [`eval_numeric_functions`](@ref)
+  - [`parse_equation`](@ref)
+"""
+function read_literal_macro(expr::Expr)::Union{BigInt, BigFloat}
+    name, text = expr.args[1], expr.args[end]
+    if isa(name, GlobalRef)
+        name = name.name
+    end
+    if name in (Symbol("@big_str"), Symbol("@int128_str")) && isa(text, String)
+        text = replace(text, "_" => "")
+        x = something(tryparse(BigInt, text), tryparse(BigFloat, text), Some(nothing))
+        if !isnothing(x)
+            return x
+        end
+    end
+    return throw(Meta.ParseError("`$(expr)` is not a number that an equation can hold. Write a number, or a `big` literal of one."))
 end
 """
     has_invalid_plus(expr)

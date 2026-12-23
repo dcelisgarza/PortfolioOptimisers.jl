@@ -1617,15 +1617,17 @@ function estimator_to_val(::UniformValues, sets::UniverseSets, ::Any = nothing,
     return range(; start = iN, stop = iN, length = N)
 end
 """
-    allowed_functions = Dict{Symbol, Function}(:+ => +, :- => -, :* => *, :/ => /,
+    allowed_functions = Dict{Symbol, Function}(:+ => +, :- => -, :* => *, :/ => /, :// => /,
                                                :^ => ^, :sqrt => sqrt, :cbrt => cbrt,
                                                :exp => exp, :exp2 => exp2, :exp10 => exp10,
                                                :log => log, :log2 => log2, :log10 => log10,
                                                :abs => abs, :min => min, :max => max)
 
-Maps the name of each of the 16 functions that an equation can call to its function object.
+Maps the name of each of the 17 functions that an equation can call to its function object.
 
 An equation string can come from a configuration file, a spreadsheet or a user interface, so the parser calls only the functions of this table. The table maps each name to its function directly and does not look the name up in `Base`. A name that is not a key fails closed with a `Meta.ParseError`, and the callable functions cannot drift from the allowed names, because the two are one list.
+
+The name `//` maps to the function `/`. An evaluated call has its arguments in the number type of the equation, where `/` gives the nearest value to the fraction. So `1//3` in an equation is `1 / 3` in that type.
 
 The `prior(...)` marker is not in the table. It names assets or groups and not numbers, so [`eval_numeric_functions`](@ref) keeps it and [`replace_group_by_assets`](@ref) expands it, and no function evaluates it as a number.
 
@@ -1636,8 +1638,8 @@ The `prior(...)` marker is not in the table. It names assets or groups and not n
   - [`replace_group_by_assets`](@ref)
 """
 const allowed_functions = Dict{Symbol, Function}(:+ => +, :- => -, :* => *, :/ => /,
-                                                 :^ => ^, :sqrt => sqrt, :cbrt => cbrt,
-                                                 :exp => exp, :exp2 => exp2,
+                                                 :// => /, :^ => ^, :sqrt => sqrt,
+                                                 :cbrt => cbrt, :exp => exp, :exp2 => exp2,
                                                  :exp10 => exp10, :log => log,
                                                  :log2 => log2, :log10 => log10,
                                                  :abs => abs, :min => min, :max => max)
@@ -1648,13 +1650,13 @@ Recursively evaluate numeric functions and constants in a Julia expression.
 
 The function walks an expression tree and evaluates each call whose arguments are all numbers, and it reads the symbol `Inf` as the number. [`_parse_equation`](@ref) calls it on both sides of an equation before it collects the terms.
 
-Before a call runs, the function converts every argument to `datatype`, so the arithmetic runs in the number type of the optimiser and not in machine `Int64`. Integer literals therefore do not wrap. `2^64` gives `1.8446744073709552e19` and not `0`, and `2^-1` gives `0.5` and not a `DomainError`. A numeric literal inside a call that is not evaluated keeps its type, so `2^z` stays `2 ^ z`.
+Before a call runs, the function converts every argument to `datatype`, so the arithmetic runs in the number type of the optimiser and not in machine `Int64`. Integer literals therefore do not wrap. `2^64` gives `1.8446744073709552e19` and not `0`, and `2^-1` gives `0.5` and not a `DomainError`. A numeric literal inside a call that is not evaluated keeps its type, so `2^z` stays `2 ^ z`. [`read_literal_macro`](@ref) gives the number of a literal such as `big"0.3"`, which Julia parses as a macro call.
 
 A call head that [`allowed_functions`](@ref) does not hold fails closed with a `Meta.ParseError`. The function keeps the `prior(...)` marker for [`replace_group_by_assets`](@ref), and raises a `Meta.ParseError` when all its arguments are numbers.
 
 # Algorithm
 
- 1. Fold every argument of `expr` first, by applying this function to each, when `expr` is an `Expr`. A node whose head is not `:call` is rebuilt from its folded arguments and returned.
+ 1. Return the number of a `:macrocall` node, which [`read_literal_macro`](@ref) reads. Fold every argument of any other `Expr` first, by applying this function to each. A node whose head is not `:call` is rebuilt from its folded arguments and returned.
  2. Rebuild a `:call` node whose head is `prior` from its folded arguments, and return it. The marker names assets or groups, so it is never folded to a number.
  3. Look the head of any other `:call` node up in [`allowed_functions`](@ref), giving `f`. A head that the table does not hold raises.
  4. Rebuild the call and return it when any folded argument is not a `Number`, so a nonlinear subexpression keeps its own literals untouched.
@@ -1670,6 +1672,7 @@ A call head that [`allowed_functions`](@ref) does not hold fails closed with a `
 
   - The head of a `:call` node is a key of [`allowed_functions`](@ref), or the `prior` marker. A `Meta.ParseError` naming the head is thrown otherwise.
   - `prior(...)` carries at least one argument that is not a number. A `Meta.ParseError` is thrown otherwise.
+  - A `:macrocall` node is a literal that [`read_literal_macro`](@ref) reads. A `Meta.ParseError` naming it is thrown otherwise.
 
 # Returns
 
@@ -1680,6 +1683,7 @@ A call head that [`allowed_functions`](@ref) does not hold fails closed with a `
   - [`_collect_terms`](@ref)
   - [`_parse_equation`](@ref)
   - [`allowed_functions`](@ref)
+  - [`read_literal_macro`](@ref)
   - [`replace_group_by_assets`](@ref)
 """
 function eval_numeric_functions(expr, datatype::DataType = Float64)
@@ -1708,6 +1712,8 @@ function eval_numeric_functions(expr, datatype::DataType = Float64)
                     Expr(:call, fname, args...)
                 end
             end
+        elseif expr.head == :macrocall
+            read_literal_macro(expr)
         else
             Expr(expr.head, map(a -> eval_numeric_functions(a, datatype), expr.args)...)
         end
