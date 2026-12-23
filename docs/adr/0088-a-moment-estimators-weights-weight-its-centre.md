@@ -272,8 +272,11 @@ disagree when `ce.ce` is such an estimator: the centre had the weights and the d
 returns a `GeneralCovariance` that holds `ce` and `w`. The weights of a prior thus reach a bare
 estimator in any `@fprop` slot, such as the `ce` of a `PortfolioOptimisersCovariance`, of an
 `EmpiricalPrior` or of a `CorrelationCovariance`, and the `ve` of a `GerberCovariance`. The `w` of a
-`Covariance` or a `WindowedCovariance` takes the same route.
+`Covariance` or a `WindowedCovariance` takes the same route. The maintainer decided this on
+2026-12-23.
 
+- **A rule for the `Covariance` and the `WindowedCovariance` alone.** Rejected: every other slot still
+  gives an unweighted matrix with no message.
 - **One method holds the rule.** A wrap in each reader of a slot needs a rule for each of them, and a
   reader that misses it drops the weights with no message.
 - **A `GeneralCovariance` keeps its own `ce` bare.** Its field `w` holds the weights, and a second

@@ -147,7 +147,9 @@ the minimum variance portfolio over that of the optimal one:
   `DomainError` at 12.
 - **A count of `r + 2` for the `WoodburyEstimator`.** Rejected: decay weights worth 4 to 5
   observations at a rank of 3 give 1.03 to 0.86 for a true variance of 1. The two limits pass four
-  equal weights and a fifth of 0.01, which give about 0.01.
+  equal weights and a fifth of 0.01, which give about 0.01. The maintainer decided on 2026-12-23 that
+  the two limits stay as they are, and that a sentence in the docstring of `assert_covariance_rows`
+  states this sample. No field sets the limit.
 - **A field for the rounding.** Rejected: one estimator of another package reads an integer, and its
   package fixes the direction. A caller who wants another count states it with `fweights`.
 - **A term by term intensity.** Rejected: the table shows no gain, and it copies the formula of the
