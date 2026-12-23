@@ -445,10 +445,13 @@ these fits pinned it.
   pins no set, and when each `pe1` between `X` and the regression keeps the series.
 - **`keeps_series(pe1, x)` states what a prior keeps.** It is `true` when the prior is sure to give a
   constant or a gap back for a constant, and a gap back for a gap. A prior with no method answers
-  `false`, and the step then makes the fit. So a wrong answer can only cost a fit.
-- **No pinned choice moves.** The step skips a fit only when the pin over it would write nothing. The
-  warnings and the errors of a skipped fit do not come from the step. The call with no data runs the
-  same fit and gives them.
+  `false`, and the step then makes the fit. A regression or a Choice Rule of a caller that states only
+  `pending_choice(est)` is fitted while it is pending. So a wrong answer can only cost a fit.
+- **No pinned choice moves, but for a constant of `-0.0`.** The step skips a fit only when the pin over
+  it would write nothing. The product of the loadings and the factor returns can give a constant of
+  `-0.0` back as zeros of both signs, and the pin then ranked the factors by those signs. That series
+  now waits. The warnings and the errors of a skipped fit do not come from the step. The call with no
+  data runs the same fit and gives them.
 
 Two other forms were rejected. A scan of `X` with no question to `pe1` pins later than the batch fit
 does under a `pe1` that fills a gap, or whose regression has a log link. A cache of the returns of

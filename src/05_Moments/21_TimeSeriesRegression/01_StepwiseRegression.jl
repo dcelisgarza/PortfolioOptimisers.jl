@@ -1174,13 +1174,14 @@ function pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoi
     if isnothing(included) || length(included) != size(X, 2)
         return true
     end
-    waits = is_constant_preserving(re) && isnothing(constant_factor_set(re.choice.constant))
     return any(axes(X, 2)) do j
         if !isnothing(included[j])
             return false
         end
         x = view(X, :, j)
-        idle = !all(isfinite, x) || (waits && allequal(x))
+        idle = !all(isfinite, x) || (allequal(x) &&
+                                     is_constant_preserving(re) &&
+                                     isnothing(constant_factor_set(re.choice.constant)))
         return !idle || !all(pe1 -> keeps_series(pe1, x), pe1s)
     end
 end

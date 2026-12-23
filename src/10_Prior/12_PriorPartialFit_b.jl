@@ -603,8 +603,8 @@ function pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::MatNum,
     return rebuild_struct(pe, (; pe2 = pin_prior_choice(pe.pe2, X1, F, wp, pnl; kwargs...)))
 end
 """
-    pending_choice(est::Union{Nothing, AbstractEstimator},
-                   X::Option{<:MatNum} = nothing, pe1s::Tuple = ())
+    pending_choice(est::Union{Nothing, AbstractEstimator})
+    pending_choice(est::Union{Nothing, AbstractEstimator}, X::Option{<:MatNum}, pe1s::Tuple)
     pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
                    X::Nothing = nothing, pe1s::Tuple = ())
     pending_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:PinnedChoice},
@@ -624,13 +624,13 @@ end
 
 Answers whether a regression, or a regression in the tree of a prior, holds a choice under a [`PinnedChoice`](@ref) that no fit has pinned yet.
 
-With `X`, it answers whether a fit can pin such a choice. [`pin_prior_choice`](@ref) asks this before it runs `pe1` and the opinions of an [`OpinionPoolingPrior`](@ref) over the rows of the buffer. That run is a batch fit, so the step makes it only when a choice can come out of it. The answer `false` is exact: the pin over the returns of the last prior of `pe1s` then writes no choice. The answer `true` can be wrong, and the step then makes a fit that pins nothing.
+With `X`, it answers whether a fit can pin such a choice. [`pin_prior_choice`](@ref) asks this before it runs `pe1` and the opinions of an [`OpinionPoolingPrior`](@ref) over the rows of the buffer. That run is a batch fit, so the step makes it only when a choice can come out of it. The answer `false` is exact, but for a constant of `-0.0`. The pin over the returns of the last prior of `pe1s` then writes no choice. The answer `true` can be wrong, and the step then makes a fit that pins nothing.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. Any other estimator, or `nothing`: `false`.
+ 1. Any other estimator, or `nothing`: `false`. With `X`, the answer of the method with no `X`, so a type with that method alone is fitted while its choice is open.
  2. A [`StepwiseRegression`](@ref) under a [`PinnedChoice`](@ref) with no `X`: `true` when `re.included` is `nothing`, or when one of its entries is `nothing`.
  3. The same regression with `X`: `true` when `re.included` is `nothing`, and when the pin refuses its length against the columns of `X`. Otherwise `true` when one entry `j` is `nothing` and column `j` of `X` does not wait. A column waits when each prior of `pe1s` keeps it, by [`keeps_series`](@ref), and one of these holds:
       + The column has a value that is not finite.
@@ -657,9 +657,13 @@ The method that Julia selects is the algorithm.
   - [`pin_regression_choice`](@ref)
   - [`PinnedChoice`](@ref)
 """
-function pending_choice(::Union{Nothing, AbstractEstimator}, ::Option{<:MatNum} = nothing,
-                        ::Tuple = ())
+function pending_choice(::Union{Nothing, AbstractEstimator})
     return false
+end
+# A type that states its choice with no question about the rows, such as a regression of the
+# caller, is fitted while it is pending.
+function pending_choice(est::Union{Nothing, AbstractEstimator}, ::Option{<:MatNum}, ::Tuple)
+    return pending_choice(est)
 end
 function pending_choice(pe::Union{FactorPrior, FactorBlackLittermanPrior,
                                   AugmentedBlackLittermanPrior},
@@ -701,7 +705,7 @@ The method that Julia selects is the algorithm.
 
  1. `nothing` stands for no prior, and a [`LowDimensionEnsemblePrior`](@ref) gives the returns back as they are: `true`.
  2. An [`EmpiricalPrior`](@ref): `true` when `x` is finite. It can fill a gap, and its Scenario Cap can cut the rows of a gap.
- 3. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): `true` when `x` has a gap, because the prior fits no asset with a gap. Otherwise the answer of [`is_constant_preserving`](@ref) for `pe.re`, whose fit then gives a constant with loadings of exactly zero.
+ 3. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): `true` when `x` has a gap, because the prior fits no asset with a gap. Otherwise the answer of [`is_constant_preserving`](@ref) for `pe.re`, whose fit then gives a constant with loadings of exactly zero. A constant of `-0.0` can come back as zeros of both signs, which the pin does not read as a constant. The series waits all the same, because the signs hold no data.
  4. An [`AugmentedBlackLittermanPrior`](@ref): `true` when `x` is finite, `pe.a_pe` keeps it, and [`is_constant_preserving`](@ref) of `pe.re` is `true`. The regression reads each asset that `pe.a_pe` prices, and `pe.a_pe` can price an asset with a gap.
  5. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`, whose returns it gives back.
  6. An [`OpinionPoolingPrior`](@ref): `true` when `pe.pe1` and `pe.pe2` both keep the series.
