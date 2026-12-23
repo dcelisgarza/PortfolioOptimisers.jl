@@ -1062,6 +1062,9 @@ function effective_observation_count(ce::ImpliedVolatility, X::MatNum; ivpa = no
                                      kwargs...)
     return effective_observation_count(ce.ce, X; kwargs...)
 end
+function observation_law(ce::ImpliedVolatility, X::MatNum; ivpa = nothing, kwargs...)
+    return observation_law(ce.ce, X; kwargs...)
+end
 
 """
     iv_rows_message(alg::ImpliedVolatilityRegression, T::Integer) -> Option{String}

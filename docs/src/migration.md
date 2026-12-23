@@ -2926,3 +2926,30 @@ A portfolio that holds no active asset at a step has `NaN` for its two values of
 **The walk of the return frames sees each time-series regression.** An optimiser warns when one of its readers reads the raw returns, states no source, and stands beside a reader of the returns in excess of the risk-free rate. `reader_frames` now also finds a regression type of your own that subtypes `AbstractTimeSeriesRegressionEstimator`. The optimiser can therefore warn about that regression for the first time. The fit does not change. To state the source of your type, add a method of `returns_source` to it.
 
 **A factor of zeros and a constant factor get a loading of zero.** At `theta = 1`, a column of zeros gave `NaN` in each coefficient. Beside the intercept, a constant column gave a coefficient near `1e12`, and the intercept cancelled it. Both columns have the coefficient zero now, and the others are those of the fit without the column. When the constant is large beside the factors, the sweeps can stop before that, and the fit warns. The same defect gave coefficients of `1e6` to `1e14` in some fits with more columns than observations, and those fits now return the optimum.
+
+## From v0.69.0 to v0.69.1
+
+### [A correlation view on a constant asset](@id migration-next-correlation-view-constant-asset)
+
+The correlation of a constant asset, such as cash, is not defined. A view of `rho_views` that names an asset with no prior variance now raises a `DomainError` that names the asset. The skewness and kurtosis views do the same.
+
+Before, [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) accepted a view such as `(A, CASH) == 0.5` when `CASH` had one constant return that is not zero. The posterior did not have that correlation. Remove the constant asset from the view, and from each group that the view names. A view on two other assets works in a universe with a constant asset.
+
+## From v0.69.2 to v0.69.3
+
+### [The mean of a callable custom value](@id migration-next-custom-callable-mean)
+
+`mean(CustomValueExpectedReturns(; val), X; dims)` returned a `1 × N` matrix at `dims = 1` and an `N × 1` matrix at `dims = 2` when `val` was a number or a vector. When `val` was a callable, it returned the vector of the callable. The moment estimators read such a vector as one centre for each observation. `cov(Covariance(; me), X)` then raised a `DimensionMismatch`, or gave a wrong matrix with no error when there were as many observations as assets.
+
+Before, the three forms gave two shapes. Now each form gives the `1 × N` or the `N × 1` matrix.
+
+**This call changes.** Code that reads the mean of a callable as a vector takes `vec` of it:
+
+```julia
+me = CustomValueExpectedReturns(; val = (X; dims = 1, kwargs...) -> fill(0.01, size(X, 3 - dims)))
+mu = vec(mean(me, X))
+```
+
+Before, `mean(me, X)` alone gave the vector.
+
+**These numbers move.** A covariance, a coskewness, a cokurtosis and a Gerber covariance with a callable centre are now correct with as many observations as assets. With another number of observations they raised, and now they run. A variance raised for each sample, and now it runs. A `ShrunkExpectedReturns` with `BodnarOkhrinParolya` over a callable gave an `N × N` matrix, and now gives the shrunk mean. The priors, the uncertainty sets and the portfolio rules read the mean as a vector, and keep their results. The callable itself still returns a vector.

@@ -76,7 +76,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ep_vv_views => "`views`: Estimator of the value at risk view equations.",#
                  :ep_tv_views => "`views`: Estimator of the tail view equations.",#
                  :ep_tv_alpha => "`alpha`: Significance level the views this estimator holds are read under.",#
-                 :ep_tv_alg => "`alg`: Formulation of each view that this estimator holds. One formulation applies to every view, and a vector gives one formulation for each view. With `nothing`, the formulation selector of the measure selects the formulation of each view.",#
+                 :ep_tv_alg => "`alg`: Formulation of each view that this estimator holds. One formulation applies to every view, and a vector gives one formulation for each view. With `nothing`, the formulation selector of the measure selects the formulation of each view. At `alpha = 1`, one linear row states each view, and no formulation is read.",#
                  :ep_loss => "`x`: The loss series (`-returns`) of the asset that the view names.",#
                  :ep_ord => "`ord`: The indices of the largest losses of each asset, in ascending order, so the largest loss is last.",#
                  :ep_view_coef => "`coef`: The coefficient that the view gives the risk measure of each asset.",#

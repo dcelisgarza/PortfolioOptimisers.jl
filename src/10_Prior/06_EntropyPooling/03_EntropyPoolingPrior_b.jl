@@ -99,7 +99,7 @@ end
 
 Compute the entropic value at risk (EVaR) of asset `i` from a prior result.
 
-`get_pr_value` computes the EVaR of asset `i` at the significance level `alpha`. It minimises the scalar objective of the sample EVaR of `pr` with [`ep_evar`](@ref). The observations take the weights `w`, which are the prior probabilities from which the entropy pooling starts. So a `prior(...)` reference reads the same statistic as the prior value of the view. A `w` of `nothing` gives uniform weights.
+`get_pr_value` computes the EVaR of asset `i` at the significance level `alpha`. It minimises the scalar objective of the sample EVaR of `pr` with [`ep_evar`](@ref). The observations take the weights `w`, which are the prior probabilities from which the entropy pooling starts. So a `prior(...)` reference reads the same statistic as the prior value of the view. A `w` of `nothing` gives uniform weights. At `alpha = 1` the EVaR is the mean loss, so the method reads the conditional value at risk at that level, with no search.
 
 # Arguments
 
@@ -125,6 +125,9 @@ Compute the entropic value at risk (EVaR) of asset `i` from a prior result.
 function get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:evar}, alpha::Number,
                       w::Option{<:ObsWeights} = nothing, args::Tuple = (),
                       kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing)
+    if isone(alpha)
+        return get_pr_value(pr, i, Val(:cvar), alpha, w)
+    end
     T = size(pr.X, 1)
     iT = inv(T)
     w = isnothing(w) ? range(iT, iT; length = T) : w
@@ -139,7 +142,7 @@ end
 
 Compute the relativistic value at risk (RLVaR) of asset `i` from a prior result.
 
-`get_pr_value` computes the RLVaR of asset `i` at the significance level `alpha` and the deformation parameter `kappa`. It minimises the primal objective of the sample RLVaR of `pr` with [`ep_rlvar`](@ref). The observations take the weights `w`, which are the prior probabilities from which the entropy pooling starts, for the reason that the method of the entropic value at risk gives.
+`get_pr_value` computes the RLVaR of asset `i` at the significance level `alpha` and the deformation parameter `kappa`. It minimises the primal objective of the sample RLVaR of `pr` with [`ep_rlvar`](@ref). The observations take the weights `w`, which are the prior probabilities from which the entropy pooling starts, for the reason that the method of the entropic value at risk gives. At `alpha = 1` the RLVaR is the mean loss for every `kappa`. The method then reads the conditional value at risk at that level, with no search.
 
 # Arguments
 
@@ -167,6 +170,9 @@ function get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:rlvar}, alpha:
                       kappa::Number, w::Option{<:ObsWeights} = nothing, args::Tuple = (),
                       kwargs::NamedTuple = (;),
                       bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing)
+    if isone(alpha)
+        return get_pr_value(pr, i, Val(:cvar), alpha, w)
+    end
     T = size(pr.X, 1)
     iT = inv(T)
     w = isnothing(w) ? range(iT, iT; length = T) : w

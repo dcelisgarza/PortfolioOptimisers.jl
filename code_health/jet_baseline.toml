@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
-commit = "12647e16cb"
+commit = "cce8fc7846"
 
 [run.main]
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
@@ -108,6 +108,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/04_MatrixProcessing/03_Detone.jl" = { raw = 0, reviewed = 0 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { raw = 0, reviewed = 0 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { raw = 0, reviewed = 0 }
+"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/01_Base_Moments.jl" = { raw = 3, reviewed = 3 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/03_Covariance_a.jl" = { raw = 2, reviewed = 2 }
@@ -228,6 +229,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/02_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/03_DistanceDistance.jl" = { raw = 0, reviewed = 0 }
@@ -609,6 +611,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/04_MatrixProcessing/03_Detone.jl" = { raw = 0, reviewed = 0 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { raw = 0, reviewed = 0 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { raw = 0, reviewed = 0 }
+"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/01_Base_Moments.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/03_Covariance_a.jl" = { raw = 0, reviewed = 0 }
@@ -729,6 +732,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/02_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/03_DistanceDistance.jl" = { raw = 0, reviewed = 0 }
@@ -1110,6 +1114,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/04_MatrixProcessing/03_Detone.jl" = { raw = 0, reviewed = 0 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { raw = 0, reviewed = 0 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { raw = 0, reviewed = 0 }
+"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/01_Base_Moments.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/03_Covariance_a.jl" = { raw = 0, reviewed = 0 }
@@ -1230,6 +1235,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/02_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/03_DistanceDistance.jl" = { raw = 0, reviewed = 0 }
@@ -1611,6 +1617,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/04_MatrixProcessing/03_Detone.jl" = { raw = 0, reviewed = 0 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { raw = 0, reviewed = 0 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { raw = 0, reviewed = 0 }
+"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/01_Base_Moments.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/03_Covariance_a.jl" = { raw = 0, reviewed = 0 }
@@ -1731,6 +1738,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/02_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/03_DistanceDistance.jl" = { raw = 0, reviewed = 0 }

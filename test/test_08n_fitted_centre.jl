@@ -190,6 +190,19 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         iv = ImpliedVolatility(; ce = ans, ppy = 252)
         @test typeof(FCM.fitted_centre_estimator(iv, 1).ce) != typeof(ans)
     end
+    # The denoiser reads the Observation Law of the inner estimator, which here is the
+    # fitted-centre form. Its weights are equal, so the law is the number of observations.
+    @testset "The fitted-centre form under a denoiser that reads the law" begin
+        dn = NonlinearShrinkage()
+        inner = PortfolioOptimisersCovariance(; ce = ans,
+                                              mp = MatrixProcessing(; pdm = nothing,
+                                                                    dn = dn))
+        fitted = FCM.fitted_centre_estimator(ans, 1)
+        @test typeof(fitted) != typeof(ans)
+        @test FCM.observation_law(fitted, X; mean = mu) == 40
+        @test cov(Covariance(; ce = inner), X) ≈
+              denoise(dn, Matrix(cov(Covariance(; ce = ans), X)), 40, 60) rtol = 1e-8
+    end
     @testset "A given decomposition stays" begin
         F = eigen(cov(SimpleCovariance(), X))
         est = AnalyticalNonlinearShrinkage(F)

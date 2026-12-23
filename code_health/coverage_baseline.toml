@@ -101,6 +101,7 @@ commit = "391be5e"
 "src/04_MatrixProcessing/03_Detone.jl" = { lines = 32, misses = 0 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { lines = 114, misses = 0 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { lines = 43, misses = 0 }
+"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { lines = 204, misses = 0 }
 "src/05_Moments/01_Base_Moments.jl" = { lines = 245, misses = 1 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { lines = 110, misses = 0 }
 "src/05_Moments/03_Covariance_a.jl" = { lines = 144, misses = 0 }
@@ -221,6 +222,7 @@ commit = "391be5e"
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { lines = 92, misses = 0 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { lines = 44, misses = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { lines = 15, misses = 0 }
+"src/05_Moments/42_ObservationLaw.jl" = { lines = 21, misses = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { lines = 12, misses = 0 }
 "src/06_Distance/02_Distance.jl" = { lines = 73, misses = 0 }
 "src/06_Distance/03_DistanceDistance.jl" = { lines = 15, misses = 0 }
