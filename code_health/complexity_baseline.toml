@@ -5,11 +5,12 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "76834fa6ae"
+commit = "b29e1385e1"
 
 [file]
+"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 8, cog = 7, arg = 5, macros = [] }
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
-"ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { cyc = 5, cog = 9, arg = 9, macros = [] }
+"ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { cyc = 5, cog = 7, arg = 9, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { cyc = 10, cog = 11, arg = 9, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/03_MeasurePlots.jl" = { cyc = 7, cog = 14, arg = 11, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/04_CompositionPlots.jl" = { cyc = 6, cog = 5, arg = 14, macros = [] }
@@ -101,9 +102,11 @@ commit = "76834fa6ae"
 "src/04_MatrixProcessing/03_Detone.jl" = { cyc = 6, cog = 6, arg = 2, macros = [] }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { cyc = 4, cog = 3, arg = 6, macros = [] }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { cyc = 6, cog = 7, arg = 3, macros = [] }
+"src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { cyc = 8, cog = 14, arg = 4, macros = [] }
 "src/05_Moments/01_Base_Moments.jl" = { cyc = 20, cog = 27, arg = 9, macros = ["@define_pretty_show"] }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { cyc = 5, cog = 6, arg = 6, macros = ["@propagatable"] }
-"src/05_Moments/03_Covariance.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
+"src/05_Moments/03_Covariance_a.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
+"src/05_Moments/03_Covariance_b.jl" = { cyc = 5, cog = 6, arg = 4, macros = [] }
 "src/05_Moments/04_SimpleVariance.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { cyc = 2, cog = 2, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { cyc = 13, cog = 10, arg = 10, macros = ["@propagatable"] }
@@ -126,6 +129,7 @@ commit = "76834fa6ae"
 "src/05_Moments/20_Base_Regression.jl" = { cyc = 4, cog = 6, arg = 8, macros = ["@forward_properties"] }
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { cyc = 8, cog = 12, arg = 7, macros = ["@propagatable"] }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
+"src/05_Moments/21_TimeSeriesRegression/03_TargetRegression.jl" = { cyc = 1, cog = 1, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/22_ImpliedVolatility.jl" = { cyc = 4, cog = 3, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/23_CorrelationCovariance.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/24_AbstractCovarianceVariance.jl" = { cyc = 3, cog = 6, arg = 6, macros = [] }
@@ -201,7 +205,9 @@ commit = "76834fa6ae"
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { cyc = 4, cog = 8, arg = 4, macros = [] }
 "src/05_Moments/36_RankOneCovariance.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { cyc = 5, cog = 6, arg = 5, macros = ["@propagatable"] }
-"src/05_Moments/38_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 10, macros = [] }
+"src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { cyc = 2, cog = 1, arg = 3, macros = [] }
+"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 8, macros = [] }
+"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { cyc = 10, cog = 10, arg = 10, macros = [] }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 3, cog = 4, arg = 9, macros = [] }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { cyc = 5, cog = 7, arg = 5, macros = [] }
@@ -217,6 +223,8 @@ commit = "76834fa6ae"
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { cyc = 6, cog = 7, arg = 10, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { cyc = 5, cog = 6, arg = 8, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { cyc = 9, cog = 12, arg = 7, macros = [] }
+"src/05_Moments/41_FittedCentre.jl" = { cyc = 3, cog = 4, arg = 3, macros = [] }
+"src/05_Moments/42_ObservationLaw.jl" = { cyc = 2, cog = 3, arg = 5, macros = [] }
 "src/06_Distance/01_Base_Distance.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
 "src/06_Distance/02_Distance.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/06_Distance/03_DistanceDistance.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }
@@ -278,7 +286,7 @@ commit = "76834fa6ae"
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { cyc = 6, cog = 8, arg = 16, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { cyc = 8, cog = 11, arg = 15, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { cyc = 2, cog = 1, arg = 6, macros = [] }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 7, cog = 9, arg = 7, macros = [] }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { cyc = 3, cog = 2, arg = 7, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { cyc = 16, cog = 17, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { cyc = 20, cog = 44, arg = 7, macros = [] }

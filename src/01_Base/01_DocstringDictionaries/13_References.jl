@@ -333,4 +333,7 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :croux1999 => "[croux1999](@cite) C. Croux and G. Haesbroeck. *Influence function and efficiency of the minimum covariance determinant scatter matrix estimator*. Journal of Multivariate Analysis 71, 161–190 (1999).",#
                  :pison2002 => "[pison2002](@cite) G. Pison, S. Van Aelst and G. Willems. *Small sample corrections for LTS and MCD*. Metrika 55, 111–123 (2002).",#
                  :tyler1987 => "[tyler1987](@cite) D. E. Tyler. *A distribution-free M-estimator of multivariate scatter*. The Annals of Statistics 15, 234–251 (1987).",#
-                 :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).")
+                 :hettmansperger2002 => "[hettmansperger2002](@cite) T. P. Hettmansperger and R. H. Randles. *A practical affine equivariant multivariate median*. Biometrika 89, 851–860 (2002).",#
+                 :ledoitwolf2020 => "[ledoitwolf2020](@cite) O. Ledoit and M. Wolf. *Analytical nonlinear shrinkage of large-dimensional covariance matrices*. The Annals of Statistics 48, 3043–3065 (2020).",#
+                 :ledoitwolf2022 => "[ledoitwolf2022](@cite) O. Ledoit and M. Wolf. *Quadratic shrinkage for large covariance matrices*. Bernoulli 28, 1519–1547 (2022).",#
+                 :oriol2024 => "[oriol2024](@cite) B. Oriol. *Asymptotic non-linear shrinkage and eigenvector overlap for weighted sample covariance*. arXiv preprint arXiv:2410.14420 (2024).")

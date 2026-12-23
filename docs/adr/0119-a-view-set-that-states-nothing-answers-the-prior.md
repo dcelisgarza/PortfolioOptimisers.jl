@@ -84,3 +84,26 @@ asset, so the parse never reaches the guard.
   whose `sigma_views` all dropped but whose `mu_views` survived still re-solves the accumulated
   rows, because `epc` is then non-empty; that is the behaviour those routes always had.
 + `ep_cvar_views_setup` gains a second reason to answer `nothing`. Its `Returns` section names both.
+
+## Amendment (2026-12-22), from [#2978](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2978)
+
+### A row that is zero in every scenario states nothing
+
+A mean view `A == 0` on an asset whose return is zero in every scenario gives a row of zeros. So does
+`A - B == 0` on two assets with the same returns. Every posterior meets such a view, and
+`ep_assert_attainable_rows` accepts it. `add_ep_constraint!` then divided the block by its norm, which
+is zero, so the row was `NaN`.
+
++ `add_ep_constraint!` leaves out each zero row of a block, under every key. A block with no other row
+  adds nothing. The rule is one place for the mean, variance, covariance, correlation, skewness and
+  kurtosis views, and for `fix_mu!` and `fix_sigma!`.
++ A zero row beside other rows gave no `NaN`, but it goes too. It adds a dual variable that the
+  objective does not read.
++ The assets of a zero row take no fixing row, through `ep_mark_fixed!`. A fixing row on the partner
+  of a zero asset would change the posterior of a fit whose view states nothing.
++ A zero row with a target that is not met stays a `DomainError` of `ep_assert_attainable_rows`.
++ A correlation view on a constant asset is not such a view. Its row multiplies the target by a
+  standard deviation of zero, so `(A, Z) == 0.5` gave a zero row that every posterior meets, while
+  no posterior has that correlation. `ep_rho_views!` refuses it through `ep_assert_varying_assets`,
+  as the skewness and kurtosis views refuse a constant asset
+  ([#2988](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2988)).

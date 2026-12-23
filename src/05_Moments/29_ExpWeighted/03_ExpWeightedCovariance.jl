@@ -1379,6 +1379,53 @@ function effective_observation_count(ce::ExpWeightedCovariance,
                                      state::ExpWeightedCovarianceState; kwargs...)
     return exp_weighted_covariance_count(ce.decay, observation_count(state), ce.centring)
 end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the weights of `n` rows under an exponential decay, the newest row first.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+w_{k} &= \\lambda^{k}\\,, \\quad k = 0, \\ldots, \\min\\left(n, \\left\\lceil \\log \\epsilon / \\log \\lambda \\right\\rceil\\right) - 1\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``w_{k}``: Weight of the row that is ``k`` rows older than the newest one.
+  - ``n``: Number of rows.
+  - $(math_dict[:lambda_ew])
+  - ``\\epsilon``: Precision of the number type of the decay.
+
+A row with a smaller weight than ``\\epsilon`` changes no digit of the matrix. The vector then has a bounded length in a fold that never ends. The weights cover every row, also with a centring that has a lag. The reader of an Observation Law takes the row that the centre uses.
+
+# Arguments
+
+  - `decay`: Decay of the recursion.
+  - `n`: Number of rows.
+
+# Returns
+
+  - `w::VecNum`: The weights, whose sum is not one.
+
+# Related
+
+  - [`observation_law`](@ref)
+  - [`exp_weighted_covariance_count`](@ref)
+"""
+function exp_weighted_observation_law(decay::Number, n::Integer)
+    l = log(decay)
+    return decay .^ (0:(min(n, ceil(Int, log(eps(typeof(l))) / l)) - 1))
+end
+function observation_law(ce::ExpWeightedCovariance, X::MatNum; kwargs...)
+    return exp_weighted_observation_law(ce.decay, size(X, 1))
+end
+function observation_law(ce::ExpWeightedCovariance, state::ExpWeightedCovarianceState;
+                         kwargs...)
+    return exp_weighted_observation_law(ce.decay, observation_count(state))
+end
 
 # An exponentially weighted recursion folds in every configuration (see
 # [`supports_partial_fit`](@ref)).

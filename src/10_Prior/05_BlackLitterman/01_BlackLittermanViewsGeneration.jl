@@ -171,9 +171,9 @@ The cause of the failure decides only whether the function reports the drop. [`c
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; xkey = \"nx\", dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A", "B", "C"]));
 
-julia> lcs = parse_equation([\"A + B == 0.05\", \"C == 0.02\"]);
+julia> lcs = parse_equation(["A + B == 0.05", "C == 0.02"]);
 
 julia> PortfolioOptimisers.get_black_litterman_views(lcs, sets)
 BlackLittermanViews
@@ -311,15 +311,15 @@ The two routes give the same pair. When a caller passes back the [`BlackLitterma
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; xkey = \"nx\", dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A", "B", "C"]));
 
-julia> black_litterman_views([\"A + B == 0.05\", \"C == 0.02\"], sets)
+julia> black_litterman_views(["A + B == 0.05", "C == 0.02"], sets)
 BlackLittermanViews
      P ┼ 2×3 LinearAlgebra.Transpose{Float64, Matrix{Float64}}
      Q ┼ Vector{Float64}: [0.05, 0.02]
   excl ┴ nothing
 
-julia> lce = LinearConstraintEstimator(; val = [\"A == 0.03\", \"B + C == 0.04\"]);
+julia> lce = LinearConstraintEstimator(; val = ["A == 0.03", "B + C == 0.04"]);
 
 julia> black_litterman_views(lce, sets)
 BlackLittermanViews

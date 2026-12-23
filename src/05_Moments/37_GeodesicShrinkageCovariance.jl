@@ -1153,6 +1153,13 @@ function effective_observation_count(ce::GeodesicShrinkageCovariance{<:Any, <:An
                                      kwargs...)
     return effective_observation_count(ce.ce; kwargs...)
 end
+function observation_law(ce::GeodesicShrinkageCovariance, X::MatNum; kwargs...)
+    return observation_law(ce.ce, X; kwargs...)
+end
+function observation_law(ce::GeodesicShrinkageCovariance{<:Any, <:Any, <:Any, <:Any,
+                                                         Nothing}; kwargs...)
+    return observation_law(ce.ce; kwargs...)
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 

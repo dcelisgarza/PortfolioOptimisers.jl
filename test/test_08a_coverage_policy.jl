@@ -306,6 +306,17 @@ end
               (isa(whole.cvg.nu, AbstractMatrix) ? whole.cvg.nu[i, i] : whole.cvg.nu[i])
     end
 end
+@testset "A state with no policy merges two blocks into the state of one" begin
+    X = randn(StableRNG(2982), 24, 3)
+    whole = partial_fit!(Covariance(), X).cache
+    a = partial_fit!(Covariance(), view(X, 1:13, :)).cache
+    b = partial_fit!(Covariance(), view(X, 14:24, :)).cache
+    merged = PortfolioOptimisers.merge_states(a, b)
+    @test merged.n == whole.n
+    @test isnothing(merged.cvg)
+    @test isapprox(merged.mu, whole.mu; rtol = 1e-12)
+    @test isapprox(merged.M, whole.M; rtol = 1e-12)
+end
 @testset "A state under a policy merges an asset that neither block observed" begin
     rng = StableRNG(1912)
     X = randn(rng, 10, 3)

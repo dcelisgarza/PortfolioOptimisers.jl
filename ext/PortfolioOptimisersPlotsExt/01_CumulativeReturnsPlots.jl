@@ -3,7 +3,7 @@ function PortfolioOptimisers.plot_portfolio_cumulative_returns(net_ret::VecNum_V
                                                                ts::AbstractVector,
                                                                compound::Bool = false,
                                                                kwargs...)
-    ret = cumulative_returns(net_ret, compound)
+    ret = observed_cumulative_returns(net_ret, compound)
     label = "$(compound ? "Compound" : "Simple") Cumulative Returns"
     return if isa(net_ret, VecNum)
         plot(ts, ret; title = "Portfolio", xlabel = "Date", ylabel = label, legend = false,
@@ -77,17 +77,13 @@ function PortfolioOptimisers.plot_portfolio_cumulative_returns(pred::Union{Predi
                                                                  compound = compound,
                                                                  kwargs...)
 end
-# `plot!(plt, q)` with a whole figure `q` adds no series to `plt`, so the population copies
-# the curves of each member, labelled by the key of the member. Each curve takes `kwargs` as
-# the curve of a path does, so a series attribute such as `linewidth` reaches every member.
-function PortfolioOptimisers.plot_portfolio_cumulative_returns(pred::PopulationPredictionResult;
-                                                               compound::Bool = false,
-                                                               kwargs...)
-    label = "$(compound ? "Compound" : "Simple") Cumulative Returns"
-    plt = plot(; title = "Portfolio", xlabel = "Date", ylabel = label, legend = true,
-               kwargs...)
+# `plot!(plt, q)` with a whole figure `q` adds no series to `plt`, so a population copies the
+# curves of `draw(p)` of each member `p`, labelled by the key of the member. Each curve takes
+# `kwargs` as the curve of a path does, so a series attribute such as `linewidth` reaches every
+# member.
+function population_curves!(plt, pred::PopulationPredictionResult, draw; kwargs...)
     for (k, p) in enumerate(pred.pred)
-        q = PortfolioOptimisers.plot_portfolio_cumulative_returns(p; compound = compound)
+        q = draw(p)
         key = string(PortfolioOptimisers.population_path_key(p, k))
         for s in q.series_list
             lbl = length(q.series_list) == 1 ? key : "$(key), $(s[:label])"
@@ -95,6 +91,17 @@ function PortfolioOptimisers.plot_portfolio_cumulative_returns(pred::PopulationP
         end
     end
     return plt
+end
+function PortfolioOptimisers.plot_portfolio_cumulative_returns(pred::PopulationPredictionResult;
+                                                               compound::Bool = false,
+                                                               kwargs...)
+    label = "$(compound ? "Compound" : "Simple") Cumulative Returns"
+    plt = plot(; title = "Portfolio", xlabel = "Date", ylabel = label, legend = true,
+               kwargs...)
+    return population_curves!(plt, pred,
+                              p -> PortfolioOptimisers.plot_portfolio_cumulative_returns(p;
+                                                                                         compound = compound);
+                              kwargs...)
 end
 ## plot_asset_cumulative_returns
 function PortfolioOptimisers.plot_asset_cumulative_returns(w::VecNum, X::MatNum,
@@ -105,7 +112,7 @@ function PortfolioOptimisers.plot_asset_cumulative_returns(w::VecNum, X::MatNum,
                                                            N::Option{<:Number} = nothing,
                                                            kwargs...)
     net_asset_ret = calc_net_asset_returns(w, X, fees)
-    ret = cumulative_returns(net_asset_ret, compound)
+    ret = observed_cumulative_returns(net_asset_ret, compound)
     M = size(X, 2)
     N, idx = relevant_assets(w, M, N)
     ret_sorted = view(ret, :, idx)
@@ -232,13 +239,13 @@ function PortfolioOptimisers.plot_asset_cumulative_returns(pred::PopulationPredi
                                                            compound::Bool = false,
                                                            N::Option{<:Number} = nothing,
                                                            kwargs...)
-    plt = plot(; kwargs...)
-    for p in pred.pred
-        plot!(plt,
-              PortfolioOptimisers.plot_asset_cumulative_returns(p; compound = compound,
-                                                                N = N, kwargs...))
-    end
-    return plt
+    label = "$(compound ? "Compound" : "Simple") Asset Cumulative Returns"
+    plt = plot(; xlabel = "Date", ylabel = label, legend = :outerright, kwargs...)
+    return population_curves!(plt, pred,
+                              p -> PortfolioOptimisers.plot_asset_cumulative_returns(p;
+                                                                                     compound = compound,
+                                                                                     N = N);
+                              kwargs...)
 end
 ## plot_benchmark
 function PortfolioOptimisers.plot_benchmark(w::ArrNum, rd::ReturnsResult,
@@ -290,7 +297,7 @@ function PortfolioOptimisers.plot_benchmark(net_ret::VecNum, B::VecNum_VecVecNum
                                             ts::AbstractVector,
                                             nb::Option{<:AbstractVector} = nothing,
                                             compound::Bool = false, kwargs...)
-    ret = cumulative_returns(net_ret, compound)
+    ret = observed_cumulative_returns(net_ret, compound)
     Bmat = isa(B, VecVecNum) ? hcat(B...) : reshape(B, :, 1)
     Nb = size(Bmat, 2)
     bench_labels = isnothing(nb) ? ["Benchmark $i" for i in 1:Nb] : string.(view(nb, 1:Nb))
@@ -299,7 +306,7 @@ function PortfolioOptimisers.plot_benchmark(net_ret::VecNum, B::VecNum_VecVecNum
              ylabel = "$(compound ? "Compound" : "Simple") Cumulative Returns",
              legend = :outerright, kwargs...)
     for i in 1:Nb
-        b_ret = cumulative_returns(vec(view(Bmat, :, i)), compound)
+        b_ret = observed_cumulative_returns(view(Bmat, :, i), compound)
         plot!(f, ts, b_ret; label = bench_labels[i], linewidth = 1.5, linestyle = :dash)
     end
     return f
