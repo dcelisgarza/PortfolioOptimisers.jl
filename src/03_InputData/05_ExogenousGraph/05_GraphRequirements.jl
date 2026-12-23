@@ -51,7 +51,7 @@ A walk that divides a weight by the total weight of a node, and a count of hops,
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; edges = [(\"S\", \"A\", 0.4), (\"S\", \"B\", -0.1)]);
+julia> g = ExogenousGraph(; edges = [("S", "A", 0.4), ("S", "B", -0.1)]);
 
 julia> PortfolioOptimisers.graph_requirement_breach(NonNegativeWeights(), g)
 (1, 3)

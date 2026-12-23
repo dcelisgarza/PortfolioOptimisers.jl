@@ -10,6 +10,7 @@ AbstractShrunkExpectedReturnsAlgorithm
 AbstractShrunkExpectedReturnsTarget
 target_mean
 PortfolioOptimisers.bop_rows_message
+PortfolioOptimisers.precision_quadratic_form
 ```
 
 ## References

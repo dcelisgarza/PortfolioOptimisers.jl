@@ -23,19 +23,19 @@ $(DocStringExtensions.FIELDS)
 # Examples
 
 ```jldoctest
-julia> f = TensorPanelField(; name = \"exposures\", axis = \"factor\",
-                            labels = [\"mom_12\", \"value\", \"mom_6\"],
-                            groups = [\"momentum\", \"value\", \"momentum\"],
+julia> f = TensorPanelField(; name = "exposures", axis = "factor",
+                            labels = ["mom_12", "value", "mom_6"],
+                            groups = ["momentum", "value", "momentum"],
                             vals = [1.0 2.0 3.0; 4.0 5.0 6.0]);
 
 julia> pnl = AssetPanel(; pf = [f]);
 
-julia> feature_matrix(pnl, [\"exposures\" => LabelGroup(\"momentum\")])
+julia> feature_matrix(pnl, ["exposures" => LabelGroup("momentum")])
 2×2 Matrix{Float64}:
  1.0  3.0
  4.0  6.0
 
-julia> feature_labels(pnl, [\"exposures\" => LabelGroup(\"momentum\")])
+julia> feature_labels(pnl, ["exposures" => LabelGroup("momentum")])
 2-element Vector{Pair{String, String}}:
  \"exposures\" => \"mom_12\"
  \"exposures\" => \"mom_6\"

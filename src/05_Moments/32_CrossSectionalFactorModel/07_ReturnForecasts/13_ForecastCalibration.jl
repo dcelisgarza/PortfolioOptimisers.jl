@@ -413,7 +413,7 @@ Where:
 function forecast_pooled_moments(x::AbstractVector{<:Real})
     Tf = real(eltype(x))
     n = length(x)
-    m = iszero(n) ? Tf(NaN) : sum(x) / n
+    m = iszero(n) ? Tf(NaN) : sample_mean(x)
     v = n > 1 ? Statistics.std(x; mean = m, corrected = true) : Tf(NaN)
     return PooledMoments(m, v)
 end

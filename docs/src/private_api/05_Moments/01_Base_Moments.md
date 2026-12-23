@@ -15,6 +15,7 @@ assert_covariance_estimator
 gap_fill_value(::StatsBase.CovarianceEstimator)
 moment_window_and_weights
 weighted_centre
+covariance_centre
 demean_returns
 cov2cor_nan!
 undefined_correlation_diagonal!

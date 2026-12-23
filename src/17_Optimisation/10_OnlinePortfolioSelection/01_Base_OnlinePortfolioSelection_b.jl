@@ -651,7 +651,7 @@ julia> function PortfolioOptimisers.learning_rate(sched::HalvingRate, t::Integer
 julia> PortfolioOptimisers.learning_rate(HalvingRate(0.4), 3, nothing)
 0.1
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = [0.1 -0.1 0.0; 0.0 0.2 -0.05]);
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = [0.1 -0.1 0.0; 0.0 0.2 -0.05]);
 
 julia> round.(optimise(OnlinePortfolioSelection(; alg = MirrorDescent(; eta = HalvingRate(0.4))),
                        rd).w; digits = 4)

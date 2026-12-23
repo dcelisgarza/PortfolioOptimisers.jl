@@ -1772,11 +1772,8 @@ end
     # of `k` holds its scale (#2850), far above the `k` of the best book.
     @test res.model[:ss] > 1000 * value(res.model[:k])
     # Cash is an asset with no variance. The bound keeps the risk of the book positive.
-    # The variance of a constant column is a rounding residue of its mean: zero on one machine,
-    # `1.7e-39` on CI. Set it to zero, so that the case reaches the branch of no variance.
     pr = panel_prior(vcat(2e-5, bond[1][2:end]), vcat(0.0, bond[2][2:end]))
-    pr.sigma[1, :] .= 0
-    pr.sigma[:, 1] .= 0
+    @test iszero(pr.sigma[1, :])
     wb = WeightBounds(; lb = 0.0, ub = vcat(0.98, ones(9)))
     res, ratio = book(pr; card = 3, wb = wb)
     @test isapprox(res.w[1], 0.98; atol = 1e-6)

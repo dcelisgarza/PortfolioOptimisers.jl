@@ -91,9 +91,9 @@ Both messages come from [`universe_axis_msg`](@ref), and name the first position
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"C\", \"B\"], X = [0.1 0.2 0.3; 0.4 0.5 0.6]);
+julia> rd = ReturnsResult(; nx = ["A", "C", "B"], X = [0.1 0.2 0.3; 0.4 0.5 0.6]);
 
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
 julia> PortfolioOptimisers.assert_universe_axis_order(EqualWeighted(; sets = sets), rd)
 ERROR: ArgumentError: the asset universe declared under key `nx` does not describe the returns data: both have 3 assets but the order differs, first at position 2: `B` vs `C`. Position is the only link between a name and a column, so this attaches constraints, bounds and groups to the wrong asset rather than failing. Set `sets.dict[\"nx\"]` to `rd.nx`, or slice the sets to match the data.

@@ -39,13 +39,13 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> ThresholdEstimator(; val = Dict(\"A\" => 0.05, \"B\" => 0.1))
+julia> ThresholdEstimator(; val = Dict("A" => 0.05, "B" => 0.1))
 ThresholdEstimator
    val ┼ Dict{String, Float64}: Dict("B" => 0.1, "A" => 0.05)
    key ┼ nothing
   dval ┴ nothing
 
-julia> ThresholdEstimator(; val = \"A\" => 0.05)
+julia> ThresholdEstimator(; val = "A" => 0.05)
 ThresholdEstimator
    val ┼ Pair{String, Float64}: "A" => 0.05
    key ┼ nothing
@@ -377,9 +377,9 @@ This method does not normalise the resolved vector, unlike the estimator method 
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
-julia> t = ThresholdEstimator(Dict(\"A\" => 0.05, \"B\" => 0.1));
+julia> t = ThresholdEstimator(Dict("A" => 0.05, "B" => 0.1));
 
 julia> threshold_constraints(t, sets)
 Threshold
@@ -428,10 +428,10 @@ The method of each entry follows from the type of that entry. An estimator resol
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
 julia> t = Union{Nothing, PortfolioOptimisers.BtE_Bt}[nothing, Threshold(0.05),
-                                                      ThresholdEstimator(; val = Dict(\"A\" => 0.1))];
+                                                      ThresholdEstimator(; val = Dict("A" => 0.1))];
 
 julia> bt = threshold_constraints(t, sets);
 

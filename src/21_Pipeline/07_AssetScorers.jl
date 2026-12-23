@@ -528,7 +528,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"],
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.1 0.0 -0.2; -0.1 0.1 0.3; 0.2 0.0 -0.1; 0.0 -0.1 0.2]);
 
 julia> s = FoldRiskScorer(; r = SCM(), cv = KFold(; n = 2));
@@ -818,7 +818,7 @@ $(val_dict[:count_fraction_grid])
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"],
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.1 0.0 -0.2; -0.1 0.1 0.3; 0.2 0.0 -0.1; 0.0 -0.1 0.2]);
 
 julia> s = WeightMassScorer(; opt = InverseVolatility(), cv = KFold(; n = 2));
@@ -1262,16 +1262,16 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"close\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "close",
                                             vals = [10.0 2.0; 11.0 2.0; 12.0 NaN],
                                             alg = ForwardPanelFill()),
-                          NumericPanelInput(; name = \"volume\",
+                          NumericPanelInput(; name = "volume",
                                             vals = [100.0 50.0; 300.0 70.0; 200.0 60.0])];
                          amsk = trues(3, 2), emsk = trues(3, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(3, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(3, 2), pnl = pnl);
 
-julia> s = PanelFieldScorer(; fields = [\"close\", \"volume\"]);
+julia> s = PanelFieldScorer(; fields = ["close", "volume"]);
 
 julia> PortfolioOptimisers.asset_scores(s, rd)
 2-element Vector{Float64}:
@@ -1281,7 +1281,7 @@ julia> PortfolioOptimisers.asset_scores(s, rd)
 julia> PortfolioOptimisers.bigger_is_better(s)
 true
 
-julia> PortfolioOptimisers.asset_scores(PanelFieldScorer(; fields = \"volume\"), rd)
+julia> PortfolioOptimisers.asset_scores(PanelFieldScorer(; fields = "volume"), rd)
 2-element Vector{Float64}:
  200.0
   60.0

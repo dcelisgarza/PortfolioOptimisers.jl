@@ -287,6 +287,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :owa_w => "`owa`: OWA weights, a vector or a callable of the number of observations.",#
                  :owa_method => "`method`: OWA weight estimation method.",#
                  :lm_k => "`k`: L-moment order.",#
+                 :fractional_count => "`fractional_count`: Rule for a count of observations that is not whole.",#
                  :alpha_i => "`alpha_i`: Lower integration bound for the tail Gini approximation.",#
                  :a_sim => "`a_sim`: Number of integration points for the tail Gini approximation.",#
                  # Portfolio summary statistics.

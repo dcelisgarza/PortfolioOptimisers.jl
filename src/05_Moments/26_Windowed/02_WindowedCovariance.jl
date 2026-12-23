@@ -101,6 +101,15 @@ function effective_observation_count(ce::WindowedCovariance, X::MatNum; mean = n
     inner, Xw, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, X; kwargs...)
     return effective_observation_count(inner, Xw; mean = mean, iv = iv, kw...)
 end
+function observation_law(ce::WindowedCovariance, X::MatNum; mean = nothing, kwargs...)
+    inner, Xw, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, X; kwargs...)
+    return observation_law(inner, Xw; mean = mean, iv = iv, kw...)
+end
+# Under a seed window the inner estimator holds the state of the fold, so it states the law.
+function observation_law(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow};
+                         kwargs...)
+    return observation_law(ce.ce; kwargs...)
+end
 # The variance of the wrapper is the variance of the inner estimator on the window, as the method
 # of `WindowedVariance` reads it.
 function variance_count(ce::WindowedCovariance, X::MatNum,

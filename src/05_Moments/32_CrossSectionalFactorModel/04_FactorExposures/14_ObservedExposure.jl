@@ -92,7 +92,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> ObservedExposure(; xe = ConstantExposure(), series = \"SPX\")
+julia> ObservedExposure(; xe = ConstantExposure(), series = "SPX")
 ObservedExposure
       xe ┼ ConstantExposure
          │   family ┴ String: \"market\"
@@ -227,7 +227,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> CurrencyExposure(; base = \"USD\")
+julia> CurrencyExposure(; base = "USD")
 CurrencyExposure
    field ┼ String: \"currency\"
   family ┼ String: \"currency\"
@@ -299,11 +299,11 @@ The block is the one [`OneHotExposure`](@ref) gives on the same Panel Field, so 
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([CategoricalPanelInput(; name = \"currency\",
-                                                vals = [\"USD\" \"EUR\"; \"USD\" \"EUR\"])];
+julia> pnl = asset_panel([CategoricalPanelInput(; name = "currency",
+                                                vals = ["USD" "EUR"; "USD" "EUR"])];
                          amsk = trues(2, 2), emsk = trues(2, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
 julia> factor_exposure(CurrencyExposure(), rd)[:, :, 1]
 2×2 Matrix{Float64}:
@@ -315,7 +315,7 @@ julia> PortfolioOptimisers.observed_series(CurrencyExposure(), rd)
  \"EUR\"
  \"USD\"
 
-julia> factor_exposure(CurrencyExposure(; base = \"USD\"), rd)[:, :, 1]
+julia> factor_exposure(CurrencyExposure(; base = "USD"), rd)[:, :, 1]
 2×1 Matrix{Float64}:
  0.0
  1.0

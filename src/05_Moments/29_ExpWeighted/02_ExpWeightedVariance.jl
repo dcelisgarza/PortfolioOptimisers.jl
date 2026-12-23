@@ -83,7 +83,7 @@ julia> ce.min_obs
 
 julia> ve = WindowedVariance(; ve = ce, window = 500);
 
-julia> pe = CrossSectionalFactorPrior(; factors = [\"market\" => ConstantExposure()], ve = ve);
+julia> pe = CrossSectionalFactorPrior(; factors = ["market" => ConstantExposure()], ve = ve);
 
 julia> pe.ve.window
 500

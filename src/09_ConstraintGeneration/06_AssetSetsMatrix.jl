@@ -28,11 +28,11 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; xkey = \"nx\",
-                           dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"],
-                                       \"nx_sector\" => [\"Tech\", \"Tech\", \"Finance\"]));
+julia> sets = UniverseSets(; xkey = "nx",
+                           dict = Dict("nx" => ["A", "B", "C"],
+                                       "nx_sector" => ["Tech", "Tech", "Finance"]));
 
-julia> est = AssetSetsMatrixEstimator(; val = \"nx_sector\")
+julia> est = AssetSetsMatrixEstimator(; val = "nx_sector")
 AssetSetsMatrixEstimator
   val ┼ String: "nx_sector"
    on ┴ nothing
@@ -42,7 +42,7 @@ julia> asset_sets_matrix(est, sets)
  1  1  0
  0  0  1
 
-julia> asset_sets_matrix(AssetSetsMatrixEstimator(; val = \"nx_sector\", on = [\"B\", \"C\"]), sets)
+julia> asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_sector", on = ["B", "C"]), sets)
 2×3 BitMatrix:
  0  1  0
  0  0  1
@@ -189,11 +189,11 @@ The key `smtx` names a column of `sets.dict` that holds one group value for each
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; xkey = \"nx\",
-                           dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"],
-                                       \"nx_sector\" => [\"Tech\", \"Tech\", \"Finance\"]));
+julia> sets = UniverseSets(; xkey = "nx",
+                           dict = Dict("nx" => ["A", "B", "C"],
+                                       "nx_sector" => ["Tech", "Tech", "Finance"]));
 
-julia> asset_sets_matrix(\"nx_sector\", sets)
+julia> asset_sets_matrix("nx_sector", sets)
 2×3 transpose(::BitMatrix) with eltype Bool:
  1  1  0
  0  0  1
@@ -322,9 +322,9 @@ A name is an asset or a group of `sets.dict`, and a group gives each of its memb
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"], \"G\" => [\"A\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "G" => ["A", "C"]));
 
-julia> PortfolioOptimisers.asset_name_mask(\"G\", sets, false)
+julia> PortfolioOptimisers.asset_name_mask("G", sets, false)
 3-element BitVector:
  1
  0
@@ -472,10 +472,10 @@ The vector form takes one step:
 
 ```jldoctest
 julia> sets = UniverseSets(;
-                           dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"],
-                                       \"nx_sector\" => [\"Fin\", \"Tech\", \"Fin\"]));
+                           dict = Dict("nx" => ["A", "B", "C"],
+                                       "nx_sector" => ["Fin", "Tech", "Fin"]));
 
-julia> inp = panel_input(sets, \"nx_sector\");
+julia> inp = panel_input(sets, "nx_sector");
 
 julia> inp.name
 \"sector\"

@@ -693,6 +693,18 @@ Keywords correspond to the struct's fields. `owa_hi = nothing` stores the revers
   - $(val_dict[:oow_rm])
   - If both `owa_lo` and `owa_hi` are `VecNum` and `alg` is a [`SortingNetworkOrderedWeightsArray`](@ref): `issorted(owa_lo - owa_hi)`, with `owa_hi` as stored. Raises a `DomainError`. A callable is checked when the model is built.
 
+## Propagated parameters
+
+[`factory`](@ref) passes its arguments on to these `@fprop` fields:
+
+  - `w`: Replaced with the incoming [`ObsWeights`](@ref).
+
+## Observation weight parameters
+
+[`obs_weights_view`](@ref) indexes these fields to the selected observations:
+
+  - `w`: Indexed to the selected observations through [`obs_weights_view`](@ref).
+
 # Functor
 
     (r::OrderedWeightsArrayRange)(x::VecNum)
@@ -816,26 +828,60 @@ function calibration_slots(r::OrderedWeightsArrayRange)
     return merge(isa(r.owa_lo, OWA_CalOccupant) ? (; owa_lo = r.owa_lo) : (;),
                  isa(r.owa_hi, OWA_CalOccupant) ? (; owa_hi = r.owa_hi) : (;))
 end
+# A builder has no observation weights of its own, so the measure hands it those that it reads.
+# A Calibration Rule in the builder then counts its scenarios under them, as the rule of a
+# measure that holds its own level does (#2875).
+function resolve_deferred_quantities(r::OrderedWeightsArray, pr::AbstractPriorResult,
+                                     slv = nothing)
+    owa = resolve_owa_builder(r.owa, pr, sel(r.w, pr.w), slv)
+    return rebuild_with_slots(r, (; owa = owa))
+end
+function resolve_deferred_quantities(r::OrderedWeightsArrayRange, pr::AbstractPriorResult,
+                                     slv = nothing)
+    w = sel(r.w, pr.w)
+    owa_lo = resolve_owa_builder(r.owa_lo, pr, w, slv)
+    owa_hi = resolve_owa_builder(r.owa_hi, pr, w, slv)
+    return rebuild_with_slots(r, (; owa_lo = owa_lo, owa_hi = owa_hi))
+end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    resolve_owa_builder(owa, pr::AbstractPriorResult, w, slv)
+    resolve_owa_builder(owa::OWA_RevFunc, pr::AbstractPriorResult, w, slv)
 
-Resolve the weight builder inside the reversal that [`OrderedWeightsArrayRange`](@ref) wraps its `owa_hi` in.
+Resolve the calibration slots of the weight builder `owa` against the prior result `pr` and the observation weights `w` of the measure that holds it.
 
-The Range constructor stores `owa_hi` as `reverse ∘ owa_lo` when the caller gives no `owa_hi`, and a caller who gives a reversed builder gives `reverse ∘ f`. So the `owa_hi` slot holds a composition, and the builder that holds a rule is the inner function of that composition. Without this method the recursion stops at the composition, and a rule in the gain-tail builder does not resolve, while the same rule in `owa_lo` does.
+The method of [`OWA_RevFunc`](@ref) resolves the builder inside the reversal, because the constructor of [`OrderedWeightsArrayRange`](@ref) stores `owa_hi` as `reverse ∘ owa_lo` when the caller gives none. A weight vector, a plain function and a builder that holds numbers come back unchanged.
 
-The composition is rebuilt around the resolved half, so the reversal survives. The bound names `reverse` and an [`AbstractOrderedWeightsArrayFunction`](@ref), so no other composition reaches it.
+# Arguments
+
+  - `owa`: The weights of the slot: a vector, a function or a weight builder.
+  - `pr`: Prior result that the rule reads.
+  - `w`: The observation weights of the measure, or those of the prior, or `nothing`.
+  - `slv`: Effective solver, or `nothing`.
+
+# Returns
+
+  - `owa`: The weights of the slot, with a number in each calibration slot.
 
 # Related
 
+  - [`OrderedWeightsArray`](@ref)
   - [`OrderedWeightsArrayRange`](@ref)
+  - [`resolve_calibration_slot`](@ref)
   - [`resolve_deferred_quantities`](@ref)
-  - [`calibration_slots`](@ref)
 """
-function resolve_deferred_quantities(x::ComposedFunction{typeof(reverse),
-                                                         <:AbstractOrderedWeightsArrayFunction},
-                                     pr::AbstractPriorResult, slv = nothing)
-    inner = resolve_deferred_quantities(x.inner, pr, slv)
-    return inner === x.inner ? x : reverse ∘ inner
+function resolve_owa_builder(owa, pr::AbstractPriorResult, w, slv)
+    slots = calibration_slots(owa)::NamedTuple
+    if isempty(slots)
+        return owa
+    end
+    return rebuild_with_slots(owa,
+                              map((key, slot) -> resolve_calibration_slot(slot, key, pr, w,
+                                                                          slv),
+                                  NamedTuple{keys(slots)}(keys(slots)), slots))
+end
+function resolve_owa_builder(owa::OWA_RevFunc, pr::AbstractPriorResult, w, slv)
+    inner = resolve_owa_builder(owa.inner, pr, w, slv)
+    return inner === owa.inner ? owa : reverse ∘ inner
 end
 # Calibration slots — see `calibration_slots`. The reversal states no quantity of its own,
 # so it names the builder it wraps and that builder names its own slots.

@@ -59,7 +59,7 @@ julia> function PortfolioOptimisers.confidence_gain(::PassiveUpdate, lambda::Rea
            return zero(V)
        end
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 -0.1; -0.05 0.05]);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 -0.1; -0.05 0.05]);
 
 julia> alg = ConfidenceWeightedMeanReversion(; formulation = PassiveUpdate());
 
@@ -721,11 +721,11 @@ Entry `(i, j)` is the correlation of column `i` of `L1` with column `j` of `L2`.
   - [`anticorrelation_claims`](@ref)
 """
 function lagged_window_correlation(L1::AbstractMatrix, L2::AbstractMatrix)
-    mu1 = vec(Statistics.mean(L1; dims = 1))
-    mu2 = vec(Statistics.mean(L2; dims = 1))
-    s1 = vec(Statistics.std(L1; dims = 1))
-    s2 = vec(Statistics.std(L2; dims = 1))
-    cov = transpose(L1 .- transpose(mu1)) * (L2 .- transpose(mu2)) ./ (size(L1, 1) - 1)
+    m1, m2 = sample_mean(L1), sample_mean(L2)
+    mu2 = vec(m2)
+    s1 = vec(Statistics.std(L1; dims = 1, mean = m1))
+    s2 = vec(Statistics.std(L2; dims = 1, mean = m2))
+    cov = transpose(L1 .- m1) * (L2 .- m2) ./ (size(L1, 1) - 1)
     scale = s1 * transpose(s2)
     cor = cov ./ scale
     for k in eachindex(cor, scale)

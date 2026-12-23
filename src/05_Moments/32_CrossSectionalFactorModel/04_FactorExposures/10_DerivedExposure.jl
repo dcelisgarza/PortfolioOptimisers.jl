@@ -33,7 +33,7 @@ Keywords correspond to the struct's fields. The outlier slot defaults to `nothin
 # Examples
 
 ```jldoctest
-julia> DerivedExposure(; source = \"size\", f = abs2, scoring = nothing)
+julia> DerivedExposure(; source = "size", f = abs2, scoring = nothing)
 DerivedExposure
    source ┼ String: \"size\"
         f ┼ typeof(abs2): abs2
@@ -139,13 +139,13 @@ Compute the Factor Exposure derived from the Factor Exposure of another factor.
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"benchmark_weights\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "benchmark_weights",
                                             vals = [1.0 1.0; 1.0 1.0])]; amsk = trues(2, 2),
                          emsk = trues(2, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
-julia> xe = DerivedExposure(; source = \"size\", f = x -> x .^ 2, scoring = nothing);
+julia> xe = DerivedExposure(; source = "size", f = x -> x .^ 2, scoring = nothing);
 
 julia> factor_exposure(xe, rd, [1.0 2.0; 3.0 4.0])
 2×2 Matrix{Float64}:

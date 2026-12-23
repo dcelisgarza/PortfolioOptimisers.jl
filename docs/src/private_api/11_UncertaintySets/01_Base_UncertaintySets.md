@@ -22,6 +22,7 @@ ellipsoid_chol
 resolve_ellipsoid_chol
 vec_quantile_bounds
 ucs_dimension
+principal_block
 ellipsoidal_set
 box_quantile_bounds
 PortfolioOptimisers.reader_frames(::AbstractUncertaintySetEstimator, ::AbstractString, ::Bool)

@@ -312,6 +312,38 @@ function effective_observation_count(ce::RegimeAdjustedExpWeightedCovariance,
     return regime_correlation_count(ce, observation_count(state))
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the weights of the observations of the correlation of a regime-adjusted covariance over `n` rows.
+
+The denoising step processes the correlation, so the weights decay at `cor_decay` under a separate correlation decay, and at `decay` otherwise.
+
+# Arguments
+
+  - `ce`: Regime-adjusted exponentially weighted covariance estimator.
+  - `n`: Number of rows.
+
+# Returns
+
+  - `w::VecNum`: The weights, from [`exp_weighted_observation_law`](@ref).
+
+# Related
+
+  - [`observation_law`](@ref)
+  - [`regime_correlation_count`](@ref)
+"""
+function regime_correlation_law(ce::RegimeAdjustedExpWeightedCovariance, n::Integer)
+    decay = has_separate_cor_decay(ce) ? ce.cor_decay : ce.decay
+    return exp_weighted_observation_law(decay, n)
+end
+function observation_law(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; kwargs...)
+    return regime_correlation_law(ce, size(X, 1))
+end
+function observation_law(ce::RegimeAdjustedExpWeightedCovariance,
+                         state::RegimeAdjustedCovarianceState; kwargs...)
+    return regime_correlation_law(ce, observation_count(state))
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Refuses a covariance block with a negative eigenvalue while the block is young, and scores it once the block is old. This is the default rule of [`PortfolioTarget`](@ref).

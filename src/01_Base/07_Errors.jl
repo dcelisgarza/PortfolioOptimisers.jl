@@ -39,7 +39,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(IsNothingError(\"Input data must not be nothing\"))
+julia> throw(IsNothingError("Input data must not be nothing"))
 ERROR: IsNothingError: Input data must not be nothing
 Stacktrace:
  [1] top-level scope
@@ -77,7 +77,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(IsEmptyError(\"Input array must not be empty\"))
+julia> throw(IsEmptyError("Input array must not be empty"))
 ERROR: IsEmptyError: Input array must not be empty
 Stacktrace:
  [1] top-level scope
@@ -115,7 +115,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(IsNonFiniteError(\"Input array contains non-finite values\"))
+julia> throw(IsNonFiniteError("Input array contains non-finite values"))
 ERROR: IsNonFiniteError: Input array contains non-finite values
 Stacktrace:
  [1] top-level scope
@@ -153,7 +153,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(IsZeroError(\"Constraint row must not be all zero\"))
+julia> throw(IsZeroError("Constraint row must not be all zero"))
 ERROR: IsZeroError: Constraint row must not be all zero
 Stacktrace:
  [1] top-level scope
@@ -191,7 +191,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(ConflictingArgumentError(\"sbgt must be nothing when bgt is a BudgetCostEstimator\"))
+julia> throw(ConflictingArgumentError("sbgt must be nothing when bgt is a BudgetCostEstimator"))
 ERROR: ConflictingArgumentError: sbgt must be nothing when bgt is a BudgetCostEstimator
 Stacktrace:
  [1] top-level scope
@@ -229,7 +229,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(PropertyPathError(\"cannot descend path `sol.w` on `JuMPOptimisationResult`: intermediate `sol` is `nothing`\"))
+julia> throw(PropertyPathError("cannot descend path `sol.w` on `JuMPOptimisationResult`: intermediate `sol` is `nothing`"))
 ERROR: PropertyPathError: cannot descend path `sol.w` on `JuMPOptimisationResult`: intermediate `sol` is `nothing`
 Stacktrace:
  [1] top-level scope
@@ -267,7 +267,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(ObservationWeightsError(\"MyWeights has no `get_observation_weights` method for a 2-dimensional input of size (3, 10)\"))
+julia> throw(ObservationWeightsError("MyWeights has no `get_observation_weights` method for a 2-dimensional input of size (3, 10)"))
 ERROR: ObservationWeightsError: MyWeights has no `get_observation_weights` method for a 2-dimensional input of size (3, 10)
 Stacktrace:
  [1] top-level scope
@@ -306,7 +306,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(NonPositiveWealthError(\"the drifted wealth must satisfy `all(>(0), wealth)`, but the wealth is -0.3975 at row 2 of the window\"))
+julia> throw(NonPositiveWealthError("the drifted wealth must satisfy `all(>(0), wealth)`, but the wealth is -0.3975 at row 2 of the window"))
 ERROR: NonPositiveWealthError: the drifted wealth must satisfy `all(>(0), wealth)`, but the wealth is -0.3975 at row 2 of the window
 Stacktrace:
  [1] top-level scope
@@ -346,7 +346,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(PositiveDefiniteRepairError(\"the repair of `Newton()` must give a matrix whose smallest eigenvalue is at least -8.881784197001252e-16, but it is -1.0\"))
+julia> throw(PositiveDefiniteRepairError("the repair of `Newton()` must give a matrix whose smallest eigenvalue is at least -8.881784197001252e-16, but it is -1.0"))
 ERROR: PositiveDefiniteRepairError: the repair of `Newton()` must give a matrix whose smallest eigenvalue is at least -8.881784197001252e-16, but it is -1.0
 Stacktrace:
  [1] top-level scope
@@ -386,7 +386,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(DistanceReaderRefusalError(\"the distance reader cannot estimate the correlation of 1 asset(s), at the columns [3]\",
+julia> throw(DistanceReaderRefusalError("the distance reader cannot estimate the correlation of 1 asset(s), at the columns [3]",
                                         [3], 5))
 ERROR: DistanceReaderRefusalError: the distance reader cannot estimate the correlation of 1 asset(s), at the columns [3]
 Stacktrace:
@@ -441,7 +441,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(NoInvestableAssetError(\"no asset of the prior result is investable\"))
+julia> throw(NoInvestableAssetError("no asset of the prior result is investable"))
 ERROR: NoInvestableAssetError: no asset of the prior result is investable
 Stacktrace:
  [1] top-level scope
@@ -496,7 +496,7 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(SingularFitError(\"the scatter matrix is singular, so the observations that it reads lie on a hyperplane\"))
+julia> throw(SingularFitError("the scatter matrix is singular, so the observations that it reads lie on a hyperplane"))
 ERROR: SingularFitError: the scatter matrix is singular, so the observations that it reads lie on a hyperplane
 Stacktrace:
  [1] top-level scope

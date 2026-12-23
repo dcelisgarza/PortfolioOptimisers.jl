@@ -25,4 +25,5 @@ variance_series(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
 Base.copy(x::PortfolioOptimisers.ExpWeightedCovarianceState)
 PortfolioOptimisers.observation_count(state::PortfolioOptimisers.ExpWeightedCovarianceState)
 exp_weighted_covariance_count
+PortfolioOptimisers.exp_weighted_observation_law
 ```

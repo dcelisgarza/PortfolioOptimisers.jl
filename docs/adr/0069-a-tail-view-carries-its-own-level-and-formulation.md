@@ -416,3 +416,34 @@ still fails at the bound of the keyword constructor, with a `TypeError`.
 The selectors `ep_cvar_formulation`, `ep_evar_formulation` and `ep_rlvar_formulation` return the
 shared types where they returned the per-measure ones, so no default changes and no posterior
 moves.
+
+## Amendment (2026-12-22), from [#2900](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2900)
+
+The maintainer ruled in #2880 that every tail level accepts `alpha = 1` (ADR 0202). The three view
+groups still refused it. The maintainer then ruled the form of the views at that level.
+
+### A view at level one is one row on the posterior mean loss, and it reads no formulation
+
+At `alpha = 1` the CVaR, the EVaR and the RLVaR are all the mean loss, so a view
+`sum(c_i * R(A_i)) op b` is the row `sum_t p_t * sum_i c_i * (-X_ti) op b`. The row is linear in
+the posterior probabilities, for every operator and for coefficients of both signs.
+
+- `ep_tail_views!` branches on the level once, for the three measures and every formulation.
+  `ep_add_mean_loss_view!` writes the row through `add_ep_constraint!`, as a mean view does. So both
+  optimisers take it, and `EntropyPoolingPrior` accepts `cvar_views` under `OptimEntropyPooling`
+  when every group is at level one.
+- `alg` is not read there. An arm in each formulation was refused. It writes the same row in each
+  one, and it keeps refusals that are not true at level one, such as an upper bound under
+  `LinearConditionalValueatRiskView`.
+- A `prior(...)` reference in an EVaR or an RLVaR group reads the mean loss, with no search.
+- `MeucciEntropyPoolingPrior` writes the row too, for every operator and several assets. Its search
+  has no root at level one, because the posterior is positive on every scenario of the support. It
+  still refuses a group that carries `alg`. `ep_diagnose_views` reads these rows.
+- A target can be negative, because the mean loss of an asset that gains is negative.
+
+A level of zero stays refused, and `ValueatRiskView` keeps `(0, 1)`. The posterior is positive
+wherever the prior is positive, so the worst loss and the smallest loss of the support do not move,
+and a view on them states nothing.
+
+A type for level one was refused. The level is a value, so the constructors would lose their type
+stability, and the tail measures branch on the value (ADR 0202).

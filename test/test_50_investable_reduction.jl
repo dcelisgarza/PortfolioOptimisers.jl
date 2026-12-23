@@ -1767,7 +1767,7 @@ end
     @test size(transpose(P) * (omega \ P)) == (2, 2)
     @test all(iszero, transpose(P) * (omega \ P))
     blp = PortfolioOptimisers.BlackLittermanViewSystem([1.0 0.0], [0.5], 0.01,
-                                                       Diagonal([0.1]))
+                                                       Diagonal([0.1]), nothing)
     @test PortfolioOptimisers.bl_view_block(blp, 2, Float64) === (blp.P, blp.Q, blp.omega)
 end
 

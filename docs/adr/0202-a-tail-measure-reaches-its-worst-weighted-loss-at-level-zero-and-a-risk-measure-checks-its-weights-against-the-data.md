@@ -166,11 +166,40 @@ for each amount of probability. A distortion `G` gives it: the sorted return `k`
 - **A vector and a plain function take the piecewise linear distortion** through their cumulative
   sums, because they state no other one. The interpolant for every builder was rejected: it is one
   rule, but it moves the CVaR away from `ConditionalValueatRisk` when `alpha * T` is not an integer.
-- **`LinearMoment` with `k > 2` takes the interpolant too.** Its order two is half the Gini mean
-  difference and takes that distortion.
+- **`LinearMoment` builds its weights at the count that the observation weights state**, and not at
+  the number of rows (ruled by the maintainer). An L-moment is an unbiased estimate, so its weights
+  depend on the count. Order two is half the Gini mean difference, whose factor `n / (n - 1)`
+  already states a count: the sum of frequency weights, the Kish count of analytic weights and the
+  number of positive probability weights. The orders above two take the same `n` and the piecewise
+  linear distortion of `owa(n)`.
+- **A rule states the distortion at a count that is not whole**, in the field `fractional_count` of
+  `LinearMoment`. The three forms trade one advantage for another, so the maintainer ruled that each
+  is a type under `AbstractFractionalCountRule`, and not one fixed choice.
+  - `NeighbourMeanCount`, the default, takes the mean of the two neighbours, weighted by its
+    distance to each. The risk has no jump when the observation weights move, and it stays convex.
+    An `OWAJuMP` solves two programmes.
+  - `RoundedCount` takes the nearest whole number, and its field `rounding` sends an exact half
+    up. An `OWAJuMP` solves one programme, but the risk
+    jumps where the count crosses a half.
+  - `PolynomialCount` takes the weights of the L-moments at the count itself, which are ratios of
+    polynomials in it. It moves with no jump and needs no neighbour for the weights. The running
+    maximum that makes the weights nondecreasing acts on places one step apart, so that the rule
+    keeps the values at a whole count, and the distortion is then not always convex. Its density is
+    not a step function, so it has no linear programme, and an optimisation refuses it.
+
+  The three agree with no observation weights, at `k = 2`, and where each weight is worth a whole
+  number of observations. `PolynomialCount` returns the interpolant there, so an optimisation takes
+  it. The rule is a field of the builder and not of the risk measure, because it states a part of
+  the weights of an L-moment, and no other builder reads such a count.
+- **A function that the library does not know takes the sum of frequency weights as its number of
+  observations**, and the number of rows under every other type. The library cannot know if such a
+  function holds a bias correction, and frequency weights alone state a number of observations.
 - **Equal weights take the path of no weights**, so the numbers, the model and the choice of the
-  formulation do not change. The one exception is the Gini mean difference under frequency weights
-  above one, which is that of the repeated sample.
+  formulation do not change. The one exception is frequency weights that are not one, which give
+  the repeated sample. Each return then takes the sum of the weights of its copies, a weight vector
+  that every formulation takes. The sum is the integral of the density over each of the `T` equal
+  parts, also at a count that is not whole. The difference of two values of `G` was rejected there,
+  because its rounding unsorts equal weights, and the sorting network refuses such a vector.
 
 The exact formulation is the dual of a transport problem for a step density, the pair rows for the
 quadratic density of the Gini mean difference, and one scalar bound for each jump. The approximate

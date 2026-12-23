@@ -124,8 +124,7 @@ function (r::MeanReturn)(x::VecNum)
     if r.flag
         x = log1p.(x)
     end
-    w = checked_observation_weights(r.w, x)
-    return isnothing(w) ? Statistics.mean(x) : Statistics.mean(x, w)
+    return sample_mean(x, checked_observation_weights(r.w, x))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -565,11 +564,11 @@ Where:
   - [`calc_deviations_vec`](@ref)
 """
 function calc_moment_target(::ThirdCentralMoment{<:Any, Nothing, Nothing}, ::Any, x::VecNum)
-    return Statistics.mean(x)
+    return sample_mean(x)
 end
 function calc_moment_target(r::ThirdCentralMoment{<:Any, <:StatsBase.AbstractWeights,
                                                   Nothing}, ::Any, x::VecNum)
-    return Statistics.mean(x, r.w)
+    return sample_mean(x, r.w)
 end
 function calc_moment_target(r::ThirdCentralMoment{<:Any, <:Any, <:VecNum}, w::VecNum, ::Any)
     return LinearAlgebra.dot(w, r.mu)

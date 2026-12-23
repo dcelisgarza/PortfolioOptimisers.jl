@@ -352,7 +352,7 @@ The checks against the returns data run at the entry of a user verb or at the ca
 # Examples
 
 ```jldoctest
-julia> ExogenousNetwork(; ng = \"supply\", sep = PathLength())
+julia> ExogenousNetwork(; ng = "supply", sep = PathLength())
 ExogenousNetwork
       ng ┼ String: \"supply\"
      dir ┼ AnyEdges()
@@ -368,9 +368,9 @@ ExogenousNetwork
 The graph is read from the returns data. Two suppliers of one customer are two hops apart.
 
 ```jldoctest
-julia> g = ExogenousGraph(; edges = [(\"A\", \"C\", 2.0), (\"B\", \"C\", 1.0)]);
+julia> g = ExogenousGraph(; edges = [("A", "C", 2.0), ("B", "C", 1.0)]);
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; 0.0 0.1], ng = [\"supply\"], G = [g]);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; 0.0 0.1], ng = ["supply"], G = [g]);
 
 julia> separation_matrix(HopCount(), ExogenousNetwork(), rd.X; rd = rd)
 2×2 Matrix{Int64}:

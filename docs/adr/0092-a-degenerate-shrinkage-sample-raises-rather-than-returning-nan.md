@@ -140,11 +140,9 @@ and its message names the rule.
 **An exactly zero covariance gives the sample mean.** At an exactly zero covariance, the intensity
 of `JamesStein` and of `BayesStein` has the limit zero under every target and every rule. Both
 methods return the sample mean there, before the `VolatilityWeighted` target and the Bayes-Stein
-intensity solve against the singular matrix. Before, the solve raised a `SingularException`. A
-constant series gives an exactly zero covariance only when the mean of each column is exact, as for
-a dyadic value. When a column mean rounds, as it can for `0.03`, the covariance holds entries of the
-order of the square of that rounding, so it is not zero, and the solve still raises.
-[#2869](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2869) holds that case.
+intensity solve against the singular matrix. Before, the solve raised a `SingularException`. At the
+time of this amendment, a constant series gave an exactly zero covariance only when the mean of each
+column was exact, as for a dyadic value. The next amendment removes that limit.
 
 **The two targets that read the sample mean give it exactly when its entries are equal.** The test
 of a zero distance is exact, so the target must equal the sample mean exactly where it does so in
@@ -244,3 +242,28 @@ covariance does. The targets that read the mean raised a bare `ArgumentError` th
 **Results move at the last bits.** On a sample that is not near a multiple, the largest relative
 difference between the two forms is of the order of `1e-15`, and the new form is the nearer to the
 exact value. The change of the formula is the cause.
+
+## Amendment (2026-12-22, a zero variance)
+
+[#2869](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2869) makes the premise of the
+zero covariance hold for every constant, and extends the rule to a constant asset beside others.
+
+**The mean of a constant column is the constant.** The sum of a constant divided by the count can
+miss it by a unit in the last place. The variance was then of the order of `1e-38`, and
+`BayesStein`, or `JamesStein` with `VolatilityWeighted`, solved with it. The result was near the
+limit, or a `SingularException`, by the draw. `sample_mean` tests each column for a constant and
+returns its value. So a constant series gives an exactly zero covariance, with weights, with a gap
+and in the online fit too. The mean of any other column keeps its bits.
+
+**A zero variance beside positive ones takes the limit as the zero variances go to zero together.**
+Under `VolatilityWeighted`, the assets of zero variance hold all of the weight in equal shares, so
+the target is the mean of their sample means. The quadratic form of `BayesStein` grows without a
+bound when the sample mean of such an asset is not equal to the target, so the intensity is zero and
+the estimate is the sample mean. When the two are equal, as for one constant asset under
+`VolatilityWeighted`, the form reads the other assets alone. The other answer, a `SingularException`,
+refused every universe that holds cash, although the estimate has a limit there.
+
+`BodnarOkhrinParolya` takes the same limit. The projection of the sample mean onto the line of the
+target is the `VolatilityWeighted` mean, so the residual of one constant asset is zero, and `q` reads
+the other assets. With two constants that are not equal, or at a target of zero and a constant that
+is not zero, `q` grows without a bound, and the estimate is the sample mean.

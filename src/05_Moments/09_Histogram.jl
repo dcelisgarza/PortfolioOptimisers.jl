@@ -596,10 +596,11 @@ The [`BinWidthBins`](@ref) method turns a bin width into a bin count.
 
 The [`HacineGharbiRavier`](@ref) method reads the pair instead of a width.
 
- 1. Take the Pearson correlation of the pair into `corr`. With weights, it is the weighted Pearson correlation, clamped to ``[-1, 1]``. A pair of equal columns gives exactly one, and a constant column gives `NaN`, as without weights.
- 2. Return one bin when `corr` is `NaN`. The correlation of a pair is `0 / 0` when one variable is constant, and one bin holds a constant, as in step 1 of the [`BinWidthBins`](@ref) method.
- 3. Select the closed form of [`HacineGharbiRavier`](@ref) that `corr` falls under.
- 4. Round the selected value to an integer by the field `rounding` of `bins`, and return it.
+ 1. Return one bin when [`constant_row`](@ref) finds that one variable is constant, as in step 1 of the [`BinWidthBins`](@ref) method. The correlation of the pair is then `0 / 0`.
+ 2. Take the Pearson correlation of the pair into `corr`. With weights, it is the weighted Pearson correlation, clamped to ``[-1, 1]``. A pair of equal columns gives exactly one.
+ 3. Return one bin when `corr` is `NaN`, as for a variance that rounds to zero.
+ 4. Select the closed form of [`HacineGharbiRavier`](@ref) that `corr` falls under.
+ 5. Round the selected value to an integer by the field `rounding` of `bins`, and return it.
 
 The `Integer` method returns `bins` unchanged.
 
@@ -651,13 +652,13 @@ end
 function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
                        i::Integer, T::Number,
                        w::Option{<:StatsBase.AbstractWeights} = nothing)
+    # The mean of a constant need not round to the constant, so the centred column would hold
+    # rounding noise. A constant has no correlation, and one bin holds it.
+    if !isnothing(constant_row(xj, w)) || !isnothing(constant_row(xi, w))
+        return 1
+    end
     corr = if isnothing(w)
         Statistics.cor(xj, xi)
-    elseif allequal(xj) || allequal(xi)
-        # The weighted mean of a constant need not round to the constant, so the centred column
-        # would not be zero. A constant has no correlation, and one bin holds it, as without
-        # weights.
-        return 1
     else
         dj = xj .- Statistics.mean(xj, w)
         di = xi .- Statistics.mean(xi, w)
@@ -668,7 +669,7 @@ function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Inte
         cii = sum(w[t] * di[t] * di[t] for t in eachindex(w, di))
         clamp(cji / sqrt(cjj * cii), -1, 1)
     end
-    # A constant variable makes `corr` 0 / 0, and one bin holds it.
+    # A variance that rounds to zero makes `corr` 0 / 0, and one bin holds the variable.
     if isnan(corr)
         return 1
     end

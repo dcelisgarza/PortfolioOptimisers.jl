@@ -151,12 +151,12 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> RiskBudgetEstimator(; val = Dict(\"A\" => 0.2, \"B\" => 0.3, \"C\" => 0.5))
+julia> RiskBudgetEstimator(; val = Dict("A" => 0.2, "B" => 0.3, "C" => 0.5))
 RiskBudgetEstimator
    val ┼ Dict{String, Float64}: Dict("B" => 0.3, "A" => 0.2, "C" => 0.5)
   dval ┴ nothing
 
-julia> RiskBudgetEstimator(; val = [\"A\" => 0.2, \"B\" => 0.3, \"C\" => 0.5])
+julia> RiskBudgetEstimator(; val = ["A" => 0.2, "B" => 0.3, "C" => 0.5])
 RiskBudgetEstimator
    val ┼ Vector{Pair{String, Float64}}: ["A" => 0.2, "B" => 0.3, "C" => 0.5]
   dval ┴ nothing
@@ -165,7 +165,7 @@ RiskBudgetEstimator
 Two different scalars resolve to the same budget. The uniform budget over the universe is `nothing`:
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
 julia> risk_budget_constraints(RiskBudgetEstimator(; val = 0.2), sets)
 RiskBudget
@@ -362,10 +362,10 @@ The normalisation divides by a computed sum, so the sum of the result is within 
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; xkey = \"nx\",
-                           dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"], \"group1\" => [\"A\", \"B\"]));
+julia> sets = UniverseSets(; xkey = "nx",
+                           dict = Dict("nx" => ["A", "B", "C"], "group1" => ["A", "B"]));
 
-julia> risk_budget_constraints([\"A\" => 0.2, \"group1\" => 0.8], sets)
+julia> risk_budget_constraints(["A" => 0.2, "group1" => 0.8], sets)
 RiskBudget
   val ┴ Vector{Float64}: [0.41379310344827586, 0.41379310344827586, 0.17241379310344826]
 ```
@@ -373,9 +373,9 @@ RiskBudget
 A budget written in factor names resolves against the factor axis, which is the key that [`FactorRiskBudgeting`](@ref) passes. Each factor that the budget does not name takes the default `1/length(sets.dict[key])` before the normalisation:
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"], \"nf\" => [\"F1\", \"F2\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "nf" => ["F1", "F2"]));
 
-julia> risk_budget_constraints(Dict(\"F1\" => 0.25), sets, nothing, sets.tfkey)
+julia> risk_budget_constraints(Dict("F1" => 0.25), sets, nothing, sets.tfkey)
 RiskBudget
   val ┴ Vector{Float64}: [0.3333333333333333, 0.6666666666666666]
 ```
@@ -430,9 +430,9 @@ This function has no vector method. A vector of estimators raises `MethodError`,
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\", \"D\"], \"nf\" => [\"F1\", \"F2\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C", "D"], "nf" => ["F1", "F2"]));
 
-julia> risk_budget_constraints(RiskBudgetEstimator(; val = Dict(\"F1\" => 0.4)), sets, sets.tfkey)
+julia> risk_budget_constraints(RiskBudgetEstimator(; val = Dict("F1" => 0.4)), sets, sets.tfkey)
 RiskBudget
   val ┴ Vector{Float64}: [0.4444444444444445, 0.5555555555555556]
 ```

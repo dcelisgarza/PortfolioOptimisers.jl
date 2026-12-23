@@ -400,13 +400,13 @@ Member ``k`` of the `Blend` is the candidate of rank `ranks[k]`. Its column of t
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"],
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.01 0.02 -0.01; -0.02 0.01 0.03; 0.03 -0.01 0.02;
                                0.01 0.0 -0.02; -0.01 0.02 0.01; 0.02 0.01 0.0]);
 
 julia> base = Blend(; members = [EqualWeighted(), InverseVolatility()]);
 
-julia> gs = GridSearchCrossValidation([\"scale\" => [[1, 0], [0, 1], [1, 1]]]; cv = KFold(; n = 2),
+julia> gs = GridSearchCrossValidation(["scale" => [[1, 0], [0, 1], [1, 1]]]; cv = KFold(; n = 2),
                                       r = ConditionalValueatRisk(), n_best = 2);
 
 julia> res = search_cross_validation(base, gs, rd);

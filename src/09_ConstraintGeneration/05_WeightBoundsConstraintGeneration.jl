@@ -273,8 +273,8 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> WeightBoundsEstimator(; lb = Dict(\"A\" => 0.1, \"B\" => 0.2),
-                             ub = Dict(\"A\" => 0.8, \"B\" => 0.9))
+julia> WeightBoundsEstimator(; lb = Dict("A" => 0.1, "B" => 0.2),
+                             ub = Dict("A" => 0.8, "B" => 0.9))
 WeightBoundsEstimator
    lb ┼ Dict{String, Float64}: Dict("B" => 0.2, "A" => 0.1)
    ub ┼ Dict{String, Float64}: Dict("B" => 0.9, "A" => 0.8)
@@ -406,16 +406,16 @@ Resolve a `WeightBoundsEstimator` against a universe.
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
-julia> wb = WeightBoundsEstimator(; lb = Dict(\"A\" => 0.1, \"B\" => 0.2), ub = 1.0);
+julia> wb = WeightBoundsEstimator(; lb = Dict("A" => 0.1, "B" => 0.2), ub = 1.0);
 
 julia> weight_bounds_constraints(wb, sets)
 WeightBounds
   lb ┼ Vector{Float64}: [0.1, 0.2, 0.0]
   ub ┴ Float64: 1.0
 
-julia> wb = WeightBoundsEstimator(; lb = Dict(\"A\" => 0.1), ub = Dict(\"A\" => 0.5), dlb = 0.02,
+julia> wb = WeightBoundsEstimator(; lb = Dict("A" => 0.1), ub = Dict("A" => 0.5), dlb = 0.02,
                                   dub = 0.7);
 
 julia> weight_bounds_constraints(wb, sets)

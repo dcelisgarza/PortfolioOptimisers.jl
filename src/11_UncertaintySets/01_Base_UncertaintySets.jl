@@ -1394,7 +1394,8 @@ Each of the first three methods does one procedure. The fourth method, `k_ucs(ty
 [`NormalKUncertaintyAlgorithm`](@ref):
 
  1. Compute `k_mus = LinearAlgebra.diag(X * (sigma_X \\ transpose(X)))`, the squared Mahalanobis distance of each row of `X` against the shape matrix. The method does the solve one time for the full sample, not one row at a time.
- 2. Take the `1 - q` quantile of `k_mus` with the keywords `km.kwargs`, and return its square root as the radius.
+ 2. When `sigma_X` has a zero variance, as of a constant asset, do step 1 on the block of [`positive_variance_mask`](@ref). The set does not extend along such an axis, and the deviation there is zero, so it adds nothing to a distance.
+ 3. Take the `1 - q` quantile of `k_mus` with the keywords `km.kwargs`, and return its square root as the radius.
 
 [`GeneralKUncertaintyAlgorithm`](@ref):
 
@@ -1434,7 +1435,11 @@ Each of the first three methods does one procedure. The fourth method, `k_ucs(ty
   - $(ref_dict[:cajas2025]) Section 11.3.2, Equation 11.23 and Listings 11.10 and 11.11. $(ref_dict[:no_original_source])
 """
 function k_ucs(km::NormalKUncertaintyAlgorithm, q::Number, X::MatNum, sigma_X::MatNum,
-               ::Integer)
+               df::Integer)
+    p = positive_variance_mask(sigma_X)
+    if !isnothing(p)
+        return k_ucs(km, q, X[:, p], principal_block(sigma_X, p), df)
+    end
     A = sigma_X \ transpose(X)
     k_mus = [transpose(view(X, i, :)) * view(A, :, i) for i in axes(X, 1)]
     return sqrt(Statistics.quantile(k_mus, one(q) - q; km.kwargs...))
@@ -1694,7 +1699,7 @@ The keywords are the fields of the struct.
   - `!isempty(sigma)`.
   - `size(sigma, 1) == size(sigma, 2)`.
   - `!(k isa Bool)`, else an `ArgumentError`. The converter to [`NormBallUncertaintySet`](@ref) puts `k` in its radius `kappa`, which also refuses a `Bool`.
-  - `k > 0`.
+  - `k >= 0`. A radius of zero is the nominal value alone, which is the set of a sample of constant assets.
   - If `val` is an array, `length(val) == size(sigma, 1)`. The rule reads a length and not a size, so it holds on the two axes. On the mean axis, `val` is a vector of length ``N`` beside an ``N \\times N`` shape matrix. On the covariance axis, it is an ``N \\times N`` covariance matrix beside an ``N^{2} \\times N^{2}`` shape matrix.
   - If `chol` is a matrix, `!isempty(chol)` and `size(chol, 2) == size(sigma, 1)`. The constructor does not check that `transpose(chol) * chol` is `sigma`, because that check costs as much as the root.
 
@@ -1750,7 +1755,7 @@ EllipsoidalUncertaintySet
         assert_matrix_issquare(sigma, :sigma)
         @argcheck(!isa(k, Bool),
                   ArgumentError("k is a radius, so it must be a number and not a Bool. Got\nk => $k."))
-        @argcheck(k > zero(k), DomainError(k, "k must be positive"))
+        @argcheck(k >= zero(k), DomainError(k, "k must be >= 0"))
         if isa(val, ArrNum)
             @argcheck(length(val) == size(sigma, 1),
                       DimensionMismatch("val ($(length(val))) must match sigma ($(size(sigma, 1)))"))
@@ -2122,6 +2127,32 @@ function vec_quantile_bounds(mus::MatNum, q::Number, kwargs)
         ub[j] = Statistics.quantile(mu_j, one(q) - q; kwargs...)
     end
     return lb, ub
+end
+"""
+    principal_block(A::MatNum, p) -> MatNum
+    principal_block(A::LinearAlgebra.Diagonal, p) -> LinearAlgebra.Diagonal
+
+Return a copy of the rows and the columns `p` of a square matrix. The block of a diagonal matrix stays diagonal.
+
+# Arguments
+
+  - `A`: The square matrix.
+  - `p`: The index or the mask of the rows and the columns.
+
+# Returns
+
+  - `B`: The block.
+
+# Related
+
+  - [`k_ucs`](@ref)
+  - [`positive_variance_mask`](@ref)
+"""
+function principal_block(A::MatNum, p)
+    return A[p, p]
+end
+function principal_block(A::LinearAlgebra.Diagonal, p)
+    return LinearAlgebra.Diagonal(A.diag[p])
 end
 """
     ucs_dimension(::MuUncertaintySetClass, ::Bool, m::Integer)

@@ -112,7 +112,7 @@ function weighted_coverage_centres(Xo::MatNum, msk::AbstractMatrix{Bool}, w::Obs
     Tf = eltype(Xo)
     return map(axes(Xo, 2)) do j
         x, wj = observed_sample(view(Xo, :, j), w, view(msk, :, j))
-        return has_positive_weight(wj, length(x)) ? Tf(Statistics.mean(x, wj)) : Tf(NaN)
+        return has_positive_weight(wj, length(x)) ? Tf(sample_mean(x, wj)) : Tf(NaN)
     end
 end
 """
@@ -176,7 +176,9 @@ function weighted_observed_variance(x::VecNum, w::ObsWeights, obs::AbstractVecto
     xo, wo = observed_sample(x, w, obs)
     Tf = eltype(x)
     return if has_positive_weight(wo, length(xo))
-        Tf(weighted_moment(c -> Statistics.var(xo, wo; corrected = c), wo, corrected))
+        mu = sample_mean(xo, wo)
+        Tf(weighted_moment(c -> Statistics.var(xo, wo; corrected = c, mean = mu), wo,
+                           corrected))
     else
         Tf(NaN)
     end

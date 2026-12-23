@@ -686,7 +686,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = [0.1 0.0 -0.2; -0.1 0.0 0.3; 0.2 0.0 -0.1]);
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = [0.1 0.0 -0.2; -0.1 0.0 0.3; 0.2 0.0 -0.1]);
 
 julia> sel = ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = 1e-12));
 
@@ -771,7 +771,7 @@ A [`ReturnsResult`](@ref) bounds the type of `X` to a matrix of numbers, so a `m
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; 0.3 NaN]);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; 0.3 NaN]);
 
 julia> PortfolioOptimisers.fit_preprocessing(CompleteAssetSelector(), rd).nx
 1-element Vector{String}:
@@ -1471,7 +1471,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"],
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.10 0.10 -0.05; -0.10 -0.10 0.07; 0.05 0.05 -0.02;
                                0.02 0.02 0.09]);
 

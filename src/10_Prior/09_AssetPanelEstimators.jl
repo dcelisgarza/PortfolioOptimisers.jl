@@ -1000,7 +1000,7 @@ Keywords correspond to the struct's fields. The defaults walk two hops along the
 # Examples
 
 ```jldoctest
-julia> WalkProfilePanel(; ng = \"supply\", dir = BothEdges())
+julia> WalkProfilePanel(; ng = "supply", dir = BothEdges())
 WalkProfilePanel
       ng ┼ String: "supply"
      sep ┼ HopCount

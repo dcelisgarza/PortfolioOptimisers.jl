@@ -563,7 +563,7 @@ The docstring of each rule states its step. [`online_update!`](@ref) reduces the
 function forecast_step(alg::ForecastReversion, w::AbstractVector, ::AbstractVector,
                        xhat::AbstractVector, imsk::Option{BitVector}, x::AbstractVector,
                        rows, step::Option{<:ProjectionStep})
-    dev = xhat .- Statistics.mean(xhat)
+    dev = xhat .- sample_mean(xhat)
     denom = sum(abs2, dev)
     lam = if iszero(denom)
         zero(denom)
@@ -963,7 +963,7 @@ function ForecastTracking(;
 end
 function forecast_step(alg::ForecastTracking, w::AbstractVector, ::AbstractVector,
                        xhat::AbstractVector, ::Any, ::AbstractVector, ::Any, ::Any)
-    dev = xhat .- Statistics.mean(xhat)
+    dev = xhat .- sample_mean(xhat)
     nrm = LinearAlgebra.norm(dev)
     return iszero(nrm) ? w : w .+ alg.eps .* dev ./ nrm
 end
@@ -1182,10 +1182,12 @@ KernelTrendTracking
        │       │          │      theta ┼ Float64: 0.99
        │       │          │   strength ┼ MiddleOfPath
        │       │          │            │   ratio ┴ Float64: 0.001
+       │       │          │        alg ┼ CoordinateDescent
+       │       │          │            │   max_iters ┼ Int64: 10000
+       │       │          │            │         tol ┴ Float64: 1.0e-10
+       │       │          │    gap_tol ┼ Float64: 1.0e-8
        │       │          │       sdiv ┼ nothing
        │       │          │         ve ┼ nothing
-       │       │          │      iters ┼ Int64: 10000
-       │       │          │        tol ┼ Float64: 1.0e-10
        │       │          │          w ┼ nothing
        │       │          │         ic ┴ nothing
    eta ┼ Int64: 1000
@@ -1241,7 +1243,7 @@ function KernelTrendTracking(;
 end
 function forecast_step(alg::KernelTrendTracking, w::AbstractVector, ::AbstractVector,
                        xhat::AbstractVector, ::Any, ::AbstractVector, ::Any, ::Any)
-    dev = xhat .- Statistics.mean(xhat)
+    dev = xhat .- sample_mean(xhat)
     if all(iszero, dev)
         return w
     end
@@ -1253,7 +1255,9 @@ end
 
 Builds the kernel-based trend pattern tracking, KTPT.
 
-It is the rule of [lai2018ktpt](@citet). It is a [`KernelTrendTracking`](@ref) whose forecast is the [`KernelTrendPattern`](@ref) over `window` levels. `nu` mixes its initial state. An [`ElasticNet`](@ref) at `theta` gives its intermediate state, at the [`MiddleOfPath`](@ref) with the floor `ratio`, with at most `iters` sweeps stopped at `tol`. The defaults `window = 5`, `nu = 0.5`, `theta = 0.99`, `q = 6` and `eta = 1000` are the values of [lai2018ktpt](@cite). A [`KernelTrendPattern`](@ref) with another regression target goes into [`KernelTrendTracking`](@ref) directly.
+It is the rule of [lai2018ktpt](@citet). It is a [`KernelTrendTracking`](@ref) whose forecast is the [`KernelTrendPattern`](@ref) over `window` levels. `nu` mixes its initial state. An [`ElasticNet`](@ref) at `theta` gives its intermediate state, at the [`MiddleOfPath`](@ref) with the floor `ratio`. [`CoordinateDescent`](@ref) solves it, with at most `iters` sweeps stopped at `tol`.
+
+The defaults `window = 5`, `nu = 0.5`, `theta = 0.99`, `q = 6` and `eta = 1000` are the values of [lai2018ktpt](@cite). A [`KernelTrendPattern`](@ref) with another regression target goes into [`KernelTrendTracking`](@ref) directly.
 
 [lai2018ktpt](@citet) report that the wealth is robust to `eta` from 800 to 1300 and stable for `q` near 6. The statistic folds with a memory, so the head holds only the current row for this rule.
 
@@ -1270,10 +1274,12 @@ KernelTrendTracking
        │       │          │      theta ┼ Float64: 0.99
        │       │          │   strength ┼ MiddleOfPath
        │       │          │            │   ratio ┴ Float64: 0.001
+       │       │          │        alg ┼ CoordinateDescent
+       │       │          │            │   max_iters ┼ Int64: 10000
+       │       │          │            │         tol ┴ Float64: 1.0e-10
+       │       │          │    gap_tol ┼ Float64: 1.0e-8
        │       │          │       sdiv ┼ nothing
        │       │          │         ve ┼ nothing
-       │       │          │      iters ┼ Int64: 10000
-       │       │          │        tol ┼ Float64: 1.0e-10
        │       │          │          w ┼ nothing
        │       │          │         ic ┴ nothing
    eta ┼ Int64: 1000
@@ -1301,7 +1307,8 @@ function KernelTrendPatternTracking(; window::Integer = 5, nu::Real = 0.5,
     alg = KernelTrendPattern(; window = window, nu = nu,
                              tgt = ElasticNet(; theta = theta,
                                               strength = MiddleOfPath(; ratio = ratio),
-                                              iters = iters, tol = tol))
+                                              alg = CoordinateDescent(; max_iters = iters,
+                                                                      tol = tol)))
     return KernelTrendTracking(; me = PriceLevelExpectedReturns(; alg = alg), eta = eta,
                                q = q, proj = proj)
 end
@@ -1441,7 +1448,7 @@ function forecast_step(alg::TransactionCostOptimisation, ::AbstractVector,
                        what::AbstractVector, xhat::AbstractVector, ::Any, ::AbstractVector,
                        ::Any, ::Any)
     g = xhat ./ LinearAlgebra.dot(what, xhat)
-    v = alg.eta .* (g .- Statistics.mean(g))
+    v = alg.eta .* (g .- sample_mean(g))
     lam = 10 * alg.eta * alg.gamma
     return what .+ sign.(v) .* max.(abs.(v) .- lam, zero(lam))
 end

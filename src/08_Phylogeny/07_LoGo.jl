@@ -365,23 +365,26 @@ function LoGo_dist_assert(de::AbstractDistanceEstimator, ::MatNum, ::Nothing; di
 end
 """
     logo!(je::LoGo, sigma::MatNum, X::Option{<:MatNum} = nothing;
-          dims::Int = 1, kwargs...)
+          dims::Int = 1, nx::Option{<:VecStr} = nothing, kwargs...)
 
 Write the LoGo (Local-Global) covariance matrix into `sigma`.
 
 The method builds a Triangulated Maximally Filtered Graph (TMFG) on a similarity matrix of the assets. It computes the LoGo precision matrix from the clique and separator blocks of `sigma`, and it writes the inverse of that precision matrix into `sigma`. When `je.pdm` is not `nothing`, [`posdef!`](@ref) then repairs `sigma` to the nearest positive definite matrix.
+
+An asset with a zero variance, such as cash at a constant return, has no correlation and no place in the graph. Its row and its column are zero, and the method builds the graph on the other assets, as [`posdef!`](@ref) and [`denoise!`](@ref) do. The other assets are at least nine, which is the smallest graph of [`PMFG_T2s`](@ref).
 
 `X` is optional when [`reads_sample_values`](@ref) answers `false` for `je.de`, because its distance then reads the correlation matrix alone. The estimate from the state of an incremental fit calls the method with no sample, as [`reads_sample_values`](@ref) states.
 
 # Algorithm
 
  1. Check that `sigma` is square. Check with [`LoGo_dist_assert`](@ref) that the asset axis of `X` has the size of `sigma`, or, with no `X`, that `je.de` reads no value of `X`.
- 2. Read the diagonal of `sigma` into `s`. When an entry of `s` is not one, `sigma` is a covariance matrix. Then replace `s` with its square roots, and get the correlation matrix `S` with `StatsBase.cov2cor`. `sigma` stays a covariance matrix, and step 6 decomposes it.
- 3. Take the distance matrix `D` from `S` and `X` with `je.de`. Check with [`assert_similarity_domain`](@ref) that `D` lies in the domain that `je.sim` needs.
- 4. Map `D` to the non-negative similarity `S` with `je.sim`, through [`distance_to_similarity`](@ref).
- 5. Build the TMFG on `S` with [`PMFG_T2s`](@ref) at `nargout = 4`, and take its 3-cliques as the separators and its 4-cliques as the cliques.
- 6. Build the LoGo precision matrix from `sigma` with [`J_LoGo`](@ref), invert it, and write the result into `sigma`.
- 7. Repair `sigma` with [`posdef!`](@ref) through `je.pdm`, which does nothing when `je.pdm` is `nothing`.
+ 2. Set the row and the column of each zero variance to zero with [`zero_variance_rows!`](@ref). When there is such a variance, run the method on the block of the other assets, write the block back, and return.
+ 3. Read the diagonal of `sigma` into `s`. When an entry of `s` is not one, `sigma` is a covariance matrix. Then replace `s` with its square roots, and get the correlation matrix `S` with `StatsBase.cov2cor`. `sigma` stays a covariance matrix, and step 7 decomposes it.
+ 4. Take the distance matrix `D` from `S` and `X` with `je.de`. Check with [`assert_similarity_domain`](@ref) that `D` lies in the domain that `je.sim` needs.
+ 5. Map `D` to the non-negative similarity `S` with `je.sim`, through [`distance_to_similarity`](@ref).
+ 6. Build the TMFG on `S` with [`PMFG_T2s`](@ref) at `nargout = 4`, and take its 3-cliques as the separators and its 4-cliques as the cliques.
+ 7. Build the LoGo precision matrix from `sigma` with [`J_LoGo`](@ref), invert it, and write the result into `sigma`.
+ 8. Repair `sigma` with [`posdef!`](@ref) through `je.pdm`, which does nothing when `je.pdm` is `nothing`.
 
 # Arguments
 
@@ -389,6 +392,7 @@ The method builds a Triangulated Maximally Filtered Graph (TMFG) on a similarity
   - `sigma`: `N × N` covariance or correlation matrix. The method writes the LoGo covariance matrix into it.
   - `X`: `T × N` data matrix when `dims` is `1`, and `N × T` when `dims` is `2`, or `nothing` for no sample.
   - $(arg_dict[:dims])
+  - `nx`: The asset names, or `nothing`. A distance that refuses an asset quotes them.
   - `kwargs...`: Keyword arguments that the method passes to [`distance`](@ref).
 
 # Validation
@@ -410,11 +414,22 @@ The method builds a Triangulated Maximally Filtered Graph (TMFG) on a similarity
   - [`PMFG_T2s`](@ref)
   - [`distance_to_similarity`](@ref)
   - [`PositiveDefinite`](@ref)
+  - [`zero_variance_rows!`](@ref)
 """
 function logo!(je::LoGo, sigma::MatNum, X::Option{<:MatNum} = nothing; dims::Int = 1,
-               kwargs...)
+               nx::Option{<:VecStr} = nothing, kwargs...)
     assert_matrix_issquare(sigma, :sigma)
     LoGo_dist_assert(je.de, sigma, X; dims = dims)
+    p = zero_variance_rows!(sigma, trues(size(sigma, 1)))
+    if !all(p)
+        if any(p)
+            block = sigma[p, p]
+            Xp = reads_sample_values(je.de) ? dims_oriented(dims, X)[:, p] : nothing
+            logo!(je, block, Xp; nx = asset_names_at(nx, p), kwargs...)
+            sigma[p, p] = block
+        end
+        return nothing
+    end
     s = LinearAlgebra.diag(sigma)
     iscov = any(!isone, s)
     S = if iscov
@@ -423,7 +438,7 @@ function logo!(je::LoGo, sigma::MatNum, X::Option{<:MatNum} = nothing; dims::Int
     else
         sigma
     end
-    D = distance(je.de, S, X; dims = dims, kwargs...)
+    D = distance(je.de, S, X; dims = dims, nx = nx, kwargs...)
     assert_similarity_domain(je.sim, je.de, D)
     S = distance_to_similarity(je.sim; S = S, D = D)
     separators, cliques = PMFG_T2s(S, 4)[3:4]

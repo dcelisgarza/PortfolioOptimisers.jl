@@ -92,7 +92,7 @@ Where:
   - [`factor_attribution`](@ref)
 """
 function attribution_cov(x::VecNum, yc::VecNum)
-    return LinearAlgebra.dot(yc, x .- mean(x)) / (length(yc) - 1)
+    return LinearAlgebra.dot(yc, x .- sample_mean(x)) / (length(yc) - 1)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -549,7 +549,7 @@ function attribution_weight_moments(w::VecNum, ddof::Integer, T::Integer)
 end
 function attribution_weight_moments(W::MatNum, ddof::Integer, T::Integer)
     assert_attribution_ddof(ddof, T)
-    m = vec(mean(W; dims = 1))
+    m = vec(sample_mean(W))
     return WeightMoments(m,
                          sqrt.(vec(sum(abs2, W .- transpose(m); dims = 1)) ./ (T - ddof)))
 end
@@ -682,8 +682,8 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     f, eps = al.f, al.eps
     T, K = size(f)
     N = size(eps, 2)
-    total_mu = mean(ret)
-    total_vol = std(ret)
+    total_mu = sample_mean(ret)
+    total_vol = std(ret; mean = total_mu)
     @argcheck(total_vol > zero(total_vol),
               DomainError(total_vol,
                           "the portfolio return series must have a positive volatility for an attribution to divide by it"))
@@ -709,7 +709,8 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     sys_pnl = vec(sum(fpnl; dims = 2))
     idio_pnl = [LinearAlgebra.dot(attribution_weights(W, t), view(eps, t, :)) for t in 1:T]
     unattr_pnl = attribution_remainder(ret .- sys_pnl .- idio_pnl, mag, N + K + 2)
-    f_vol = vec(std(f; dims = 1))
+    f_mu, g_mu = sample_mean(f), sample_mean(g)
+    f_vol = vec(std(f; dims = 1, mean = f_mu))
     f_cov = [attribution_cov(view(f, :, k), retc) for k in 1:K]
     f_var_contrib = [attribution_cov(view(fpnl, :, k), retc) for k in 1:K]
     sers = se ? attribution_standard_errors(g, al, fam, sc.s1, T, kinds) : nothing
@@ -721,12 +722,11 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     unattr = attribution_series_component(unattr_pnl, retc, total_vol, sc, nothing)
     total = AttributionComponent(total_vol * sc.s2, total_vol * sc.s2, one(total_vol),
                                  total_mu * sc.s1, one(total_vol), nothing)
-    fbd = AttributionBreakdown(nothing, vec(mean(g; dims = 1)), vec(std(g; dims = 1)),
+    fbd = AttributionBreakdown(nothing, vec(g_mu), vec(std(g; dims = 1, mean = g_mu)),
                                f_vol .* sc.s2,
                                [attribution_safe_corr(f_cov[k], f_vol[k], total_vol)
                                 for k in 1:K], f_var_contrib ./ total_vol .* sc.s2,
-                               f_var_contrib ./ total_vol^2,
-                               vec(mean(f; dims = 1)) .* sc.s1,
+                               f_var_contrib ./ total_vol^2, vec(f_mu) .* sc.s1,
                                vec(mean(fpnl; dims = 1)) .* sc.s1, factor_se)
     sys, idio, fbd = attribution_leverage_nan.(Ref(lv), (sys, idio, fbd))
     fmbd = attribution_family_axis(fam, fbd, attribution_family_spread(fam, g), family_se)
@@ -898,7 +898,10 @@ function attribution_family_spread(::Nothing, ::MatNum)::Nothing
 end
 function attribution_family_spread(fam::VecStr, g::MatNum)
     _, fidx = attribution_family_index(fam)
-    return [std(vec(sum(view(g, :, i); dims = 2))) for i in fidx]
+    return map(fidx) do i
+        x = vec(sum(view(g, :, i); dims = 2))
+        return std(x; mean = sample_mean(x))
+    end
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1582,9 +1585,11 @@ function realised_attribution_assets(assets::Bool, W::VecNum_MatNum,
         a = attribution_standalone_pairs(unknown, view(al.act, :, i))
         x = ar[a, i]
         y = ret[a]
-        v = std(x)
-        return (; vol = v, mu = mean(x),
-                corr = attribution_safe_corr(attribution_cov(x, y .- mean(y)), v, std(y)))
+        mx, my = sample_mean(x), sample_mean(y)
+        v = std(x; mean = mx)
+        return (; vol = v, mu = mx,
+                corr = attribution_safe_corr(attribution_cov(x, y .- my), v,
+                                             std(y; mean = my)))
     end
     abd = AssetAttributionBreakdown(wm.weight, wm.weight_std, svc .* sc.s2,
                                     vec(mean(syspnl; dims = 1)) .* sc.s1, ivc .* sc.s2,

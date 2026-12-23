@@ -47,7 +47,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict(\"A\" => 0.1, \"B\" => 0.2), dval = 0.0)
+julia> TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict("A" => 0.1, "B" => 0.2), dval = 0.0)
 TurnoverEstimator
       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
     val ┼ Dict{String, Float64}: Dict("B" => 0.2, "A" => 0.1)
@@ -128,7 +128,7 @@ The `fixed` field selects the weight vector that the result holds. A `fixed` est
 # Examples
 
 ```jldoctest
-julia> tn = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict(\"A\" => 0.1, \"B\" => 0.2),
+julia> tn = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict("A" => 0.1, "B" => 0.2),
                               dval = 0.0)
 TurnoverEstimator
       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
@@ -143,7 +143,7 @@ TurnoverEstimator
    dval ┼ Float64: 0.0
   fixed ┴ Bool: false
 
-julia> tn = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict(\"A\" => 0.1, \"B\" => 0.2),
+julia> tn = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict("A" => 0.1, "B" => 0.2),
                               dval = 0.0, fixed = true)
 TurnoverEstimator
       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
@@ -200,9 +200,9 @@ The result holds the reference weights of `tn` and one turnover bound per asset 
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
-julia> tn = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict(\"A\" => 0.1, \"B\" => 0.2));
+julia> tn = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict("A" => 0.1, "B" => 0.2));
 
 julia> turnover_constraints(tn, sets)
 Turnover
@@ -558,11 +558,11 @@ Apply [`turnover_constraints`](@ref) to each entry of a vector of turnover const
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
-julia> tn1 = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict(\"A\" => 0.1, \"B\" => 0.2));
+julia> tn1 = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict("A" => 0.1, "B" => 0.2));
 
-julia> tn2 = TurnoverEstimator(; w = [0.1, 0.4, 0.5], val = Dict(\"B\" => 0.15, \"C\" => 0.3));
+julia> tn2 = TurnoverEstimator(; w = [0.1, 0.4, 0.5], val = Dict("B" => 0.15, "C" => 0.3));
 
 julia> turnover_constraints([tn1, tn2], sets)
 2-element Vector{Turnover{Vector{Float64}, Vector{Float64}, Bool}}:
@@ -666,7 +666,7 @@ The method does what the generic vector method of [`port_opt_view`](@ref) does, 
 ```jldoctest
 julia> tn1 = Turnover(; w = [0.2, 0.3, 0.5], val = [0.1, 0.2, 0.0], fixed = true);
 
-julia> tn2 = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict(\"A\" => 0.1, \"B\" => 0.2),
+julia> tn2 = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict("A" => 0.1, "B" => 0.2),
                                dval = 0.0, fixed = true);
 
 julia> PortfolioOptimisers.port_opt_view(concrete_typed_array([tn1, tn2]), 1:2)

@@ -39,13 +39,13 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> LotUnitEstimator(; val = Dict(\"A\" => 0.001, \"B\" => 100))
+julia> LotUnitEstimator(; val = Dict("A" => 0.001, "B" => 100))
 LotUnitEstimator
    val ┼ Dict{String, Real}: Dict{String, Real}("B" => 100, "A" => 0.001)
    key ┼ nothing
   dval ┴ nothing
 
-julia> LotUnitEstimator(; val = \"A\" => 0.001, dval = 1.0)
+julia> LotUnitEstimator(; val = "A" => 0.001, dval = 1.0)
 LotUnitEstimator
    val ┼ Pair{String, Float64}: "A" => 0.001
    key ┼ nothing
@@ -263,9 +263,9 @@ The method resolves the names of `u.val` against `sets`, and returns a [`LotUnit
 # Examples
 
 ```jldoctest
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
-julia> u = LotUnitEstimator(; val = Dict(\"A\" => 0.001, \"B\" => 100.0));
+julia> u = LotUnitEstimator(; val = Dict("A" => 0.001, "B" => 100.0));
 
 julia> lot_unit_constraints(u, sets)
 LotUnit

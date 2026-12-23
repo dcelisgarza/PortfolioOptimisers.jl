@@ -716,9 +716,10 @@ end
 function matched_rows(sel::CorrelationMatch, ::AbstractMatrix, cands::AbstractVector,
                       latest::AbstractVector)
     return findall(cands) do c
+        # A window with no variation has no correlation, and the paper sets it to zero. The
+        # mean of a constant can round, so the test reads the values too.
         r = Statistics.cor(c, latest)
-        # A window with no variation has no correlation, and the paper sets it to zero.
-        return ifelse(isnan(r), zero(r), r) >= sel.rho
+        return ifelse(isnan(r) || allequal(c) || allequal(latest), zero(r), r) >= sel.rho
     end
 end
 """

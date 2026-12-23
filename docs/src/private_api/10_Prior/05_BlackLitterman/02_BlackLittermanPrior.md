@@ -17,6 +17,7 @@ calc_omega
 bl_preroll
 announce_bl_departures
 bl_view_block
+PortfolioOptimisers.constant_view_update
 PortfolioOptimisers.bl_ready_preroll
 PortfolioOptimisers.record_factor_drops!
 assert_bl_precomputed_universe

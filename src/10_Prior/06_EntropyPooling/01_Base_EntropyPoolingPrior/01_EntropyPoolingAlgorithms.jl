@@ -226,7 +226,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Solves the dual of the entropy pooling problem with Optim.jl.
 
-The dual problem has one variable for each constraint, not one for each observation, and it has box constraints. So it costs less than the primal problem when every view is a row of the constraint set. The dual problem cannot hold an auxiliary variable, so it cannot express a tail view. Use [`JuMPEntropyPooling`](@ref) for a tail view.
+The dual problem has one variable for each constraint, not one for each observation, and it has box constraints. So it costs less than the primal problem when every view is a row of the constraint set. The dual problem cannot hold an auxiliary variable, so it cannot express a tail view that needs one. A tail view at `alpha = 1` is one row, and the dual problem takes it. Use [`JuMPEntropyPooling`](@ref) for the other tail views.
 
 This optimiser uses [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/) and accepts both optimisation algorithms. [meucci2008](@citet) maximises the dual function. The library minimises the negative of the dual function, and adds a box on the dual variables of the fixed equality rows, which [meucci2008](@citet) does not have.
 
@@ -369,8 +369,8 @@ The primal problem has one variable for each observation, and it writes the dive
     using Clarabel
 
     slv = [Solver(; name = Symbol(:clarabel, i), solver = Clarabel.Optimizer,
-                  settings = Dict(\"verbose\" => false, \"max_step_fraction\" => f,
-                                  \"min_switch_step_length\" => 1e-3))
+                  settings = Dict("verbose" => false, "max_step_fraction" => f,
+                                  "min_switch_step_length" => 1e-3))
            for (i, f) in enumerate((0.99, 0.95, 0.9, 0.85))]
     JuMPEntropyPooling(; slv = slv)
     ```

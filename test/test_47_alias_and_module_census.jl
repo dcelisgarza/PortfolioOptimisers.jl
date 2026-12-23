@@ -352,12 +352,14 @@ end
         @test alias_equal(OWA_LMoment(; settings = st,
                                       method = NormalisedConstantRelativeRiskAversion(;
                                                                                       g = 0.4),
-                                      k = 4, alg = ex),
+                                      k = 4, fractional_count = RoundedCount(), alg = ex),
                           OrderedWeightsArray(; settings = st,
                                               owa = LinearMoment(;
                                                                  method = NormalisedConstantRelativeRiskAversion(;
                                                                                                                  g = 0.4),
-                                                                 k = 4), alg = ex))
+                                                                 k = 4,
+                                                                 fractional_count = RoundedCount()),
+                                              alg = ex))
 
         # The 21st. Its `score` is `SCM()` and not `Variance`, which its docstring explains
         # and `test_30_pipeline_base.jl` proves by raising on `Variance`.

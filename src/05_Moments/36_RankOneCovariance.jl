@@ -131,9 +131,9 @@ Computes the rank-one covariance of a window of returns, `assets × assets`.
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
  2. Add `ce.shift` to every entry of `X` to form the price relatives `Xs`.
- 3. Subtract the column means from `Xs`, and sum the squares of the result. The sum `trD` is the trace of the scatter matrix.
+ 3. Subtract the column means of [`sample_mean`](@ref) from `Xs`, and sum the squares of the result. The sum `trD` is the trace of the scatter matrix.
  4. Compute the singular value decomposition of `Xs`. Take `theta`, the square of the largest singular value, and `u`, its right singular vector.
- 5. Compute `zeta = theta * sqrt(N * (w - 1) / trD)`. When every row of `Xs` is the same, or when `trD` is zero, `zeta` is zero. The method compares the rows, because the column means of equal rows carry round-off, and `trD` of a constant window is often a tiny positive number.
+ 5. Compute `zeta = theta * sqrt(N * (w - 1) / trD)`. When every row of `Xs` is the same, `trD` is exactly zero, and then `zeta` is zero.
  6. Return `zeta .* (u .* transpose(u))`. The method forms the outer product entry by entry, so the matrix is exactly symmetric.
 
 # Arguments
@@ -166,14 +166,13 @@ function Statistics.cov(ce::RankOneCovariance, X::MatNum; dims::Int = 1, kwargs.
     Xs = X .+ ce.shift
     # The centred energy `tr(D)` is the Frobenius norm of the column-centred window, which
     # is what `Ξ² − (1/w) Ξ Vᵀ 1 1ᵀ V Ξ` traces to.
-    Xc = Xs .- Statistics.mean(Xs; dims = 1)
+    # The mean of a constant column is exact, so `trD` of a constant window is zero.
+    Xc = Xs .- sample_mean(Xs)
     trD = sum(abs2, Xc)
     F = LinearAlgebra.svd(Xs)
     theta = abs2(F.S[1])
     u = F.V[:, 1]
-    # The column means of equal rows carry round-off, so `trD` of a constant window is often
-    # a tiny positive number and not zero. The row test is exact.
-    zeta = if iszero(trD) || allequal(eachrow(Xs))
+    zeta = if iszero(trD)
         zero(theta)
     else
         theta * sqrt(N * (w - 1) / trD)

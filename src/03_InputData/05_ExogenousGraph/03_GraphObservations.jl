@@ -279,11 +279,11 @@ A consumer of a graph reads the graph in force at the last row of its window. A 
 # Examples
 
 ```jldoctest
-julia> g1 = ExogenousGraph(; edges = [(\"S\", \"A\", 0.4)]);
+julia> g1 = ExogenousGraph(; edges = [("S", "A", 0.4)]);
 
-julia> g2 = ExogenousGraph(; edges = [(\"S\", \"A\", 0.5), (\"S\", \"B\", 0.5)]);
+julia> g2 = ExogenousGraph(; edges = [("S", "A", 0.5), ("S", "B", 0.5)]);
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = rand(6, 2), ng = [\"supply\"],
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = rand(6, 2), ng = ["supply"],
                           G = [ExogenousGraphSeries(; ts = [1, 4], graphs = [g1, g2])]);
 
 julia> graph_in_force(rd) == g2
@@ -385,9 +385,9 @@ The method that Julia selects is the algorithm.
 # Examples
 
 ```jldoctest
-julia> g1 = ExogenousGraph(; edges = [(\"S\", \"A\", 0.4)]);
+julia> g1 = ExogenousGraph(; edges = [("S", "A", 0.4)]);
 
-julia> g2 = ExogenousGraph(; edges = [(\"S\", \"A\", 0.5)]);
+julia> g2 = ExogenousGraph(; edges = [("S", "A", 0.5)]);
 
 julia> s = ExogenousGraphSeries(; ts = [1, 4, 6], graphs = [g1, g2, nothing]);
 

@@ -190,5 +190,8 @@ end
 function effective_observation_count(ce::CorrelationCovariance, X::MatNum; kwargs...)
     return effective_observation_count(ce.ce, X; kwargs...)
 end
+function observation_law(ce::CorrelationCovariance, X::MatNum; kwargs...)
+    return observation_law(ce.ce, X; kwargs...)
+end
 
 export CorrelationCovariance

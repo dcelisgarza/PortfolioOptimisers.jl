@@ -70,9 +70,9 @@ A [`ReturnsResult`](@ref) and a [`PricesResult`](@ref) check the keys against th
 # Examples
 
 ```jldoctest
-julia> g1 = ExogenousGraph(; edges = [(\"S\", \"A\", 0.4)]);
+julia> g1 = ExogenousGraph(; edges = [("S", "A", 0.4)]);
 
-julia> g2 = ExogenousGraph(; edges = [(\"S\", \"A\", 0.5), (\"S\", \"B\", 0.5)]);
+julia> g2 = ExogenousGraph(; edges = [("S", "A", 0.5), ("S", "B", 0.5)]);
 
 julia> s = ExogenousGraphSeries(; ts = [1, 4, 6], graphs = [g1, g2, nothing]);
 

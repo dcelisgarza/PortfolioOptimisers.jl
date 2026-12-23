@@ -321,7 +321,8 @@
                                                                  alg = FollowTheLeader(;
                                                                                        opt = logopt()),
                                                                  set = sset), rdx)
-        @test isapprox(lead.w, optimise(logopt(; wb = swb), rdx).w; atol = 1e-6)
+        # Two programmes of one optimum, so each solve has its own error, near 1e-6.
+        @test isapprox(lead.w, optimise(logopt(; wb = swb), rdx).w; atol = 1e-5)
         @test !isapprox(lead.w,
                         optimise(OnlinePortfolioSelection(;
                                                           alg = FollowTheLeader(;

@@ -76,19 +76,19 @@ An [`ExposureConstraintEstimator`](@ref) over this space refuses a precomputed [
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; edges = [(\"TokenA\", \"Protocol\", 1), (\"TokenB\", \"TokenA\", 3)],
-                          nodes = [\"TokenA\", \"TokenB\", \"Protocol\"]);
+julia> g = ExogenousGraph(; edges = [("TokenA", "Protocol", 1), ("TokenB", "TokenA", 3)],
+                          nodes = ["TokenA", "TokenB", "Protocol"]);
 
-julia> rd = ReturnsResult(; nx = [\"TokenA\", \"TokenB\", \"TokenC\"], X = zeros(4, 3), ng = [\"defi\"],
+julia> rd = ReturnsResult(; nx = ["TokenA", "TokenB", "TokenC"], X = zeros(4, 3), ng = ["defi"],
                           G = [g]);
 
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"TokenA\", \"TokenB\", \"TokenC\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["TokenA", "TokenB", "TokenC"]));
 
 julia> ece = ExposureConstraintEstimator(;
                                          lce = LinearConstraintEstimator(;
-                                                                         val = [\"Protocol <= 0.3\",
-                                                                                \"TokenA <= 0.2\"]),
-                                         space = DependencySpace(; ng = \"defi\"));
+                                                                         val = ["Protocol <= 0.3",
+                                                                                "TokenA <= 0.2"]),
+                                         space = DependencySpace(; ng = "defi"));
 
 julia> linear_constraints(ece, sets; rd = rd).ineq.A
 2×3 transpose(::Matrix{Float64}) with eltype Float64:

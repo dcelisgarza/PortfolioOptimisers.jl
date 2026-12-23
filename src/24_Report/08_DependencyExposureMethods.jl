@@ -435,10 +435,10 @@ A row at a `nothing` key of a series gives `NaN`, with no warning, because the u
 # Examples
 
 ```jldoctest
-julia> g = ExogenousGraph(; edges = [(\"Token A\", \"Protocol\", 1), (\"Token B\", \"Token A\", 3)],
-                          nodes = [\"Token A\", \"Token B\", \"Protocol\"]);
+julia> g = ExogenousGraph(; edges = [("Token A", "Protocol", 1), ("Token B", "Token A", 3)],
+                          nodes = ["Token A", "Token B", "Protocol"]);
 
-julia> res = dependency_exposure([0.6, 0.4], [\"Token A\", \"Token B\"], g);
+julia> res = dependency_exposure([0.6, 0.4], ["Token A", "Token B"], g);
 
 julia> res.nodes
 3-element Vector{String}:

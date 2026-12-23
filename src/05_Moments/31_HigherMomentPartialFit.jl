@@ -118,7 +118,7 @@ A pair of assets ``(p, q)`` is one column of the third accumulator and one row o
 """
 function comoment_block(X::MatNum)
     n = size(X, 1)
-    mu = vec(Statistics.mean(X; dims = 1))
+    mu = vec(sample_mean(X))
     Y = X .- transpose(mu)
     o = transpose(range(one(eltype(Y)), one(eltype(Y)); length = size(Y, 2)))
     z = kron(o, Y) ⊙ kron(Y, o)

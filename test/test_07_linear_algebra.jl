@@ -1005,17 +1005,21 @@ const REFX10 = Dict(:scaled =>
         bad = copy(S3)
         bad[1, 2] = bad[2, 1] = 4.0
         @test_throws DomainError PO.geodesic_point(ScaledIdentityTarget(), bad, 0.5)
-        @test_throws DomainError PO.geodesic_point(DiagonalTarget(), [1.0 0.0; 0.0 0.0],
-                                                   0.5)
-        # A zero variance makes the constant correlation target `NaN` off the diagonal. Its
-        # Cholesky factorisation reports success, so the finite check is what refuses it.
-        Sz = [1.0 0.0 0.0; 0.0 0.0 0.0; 0.0 0.0 2.0]
+        # The target of the own variances leaves a zero variance where it is.
+        @test PO.geodesic_point(DiagonalTarget(), [1.0 0.0; 0.0 0.0], 0.5) ==
+              [1.0 0.0; 0.0 0.0]
+        # So does the constant correlation target, which averages the pairs of the others.
+        Sz = [1.0 0.0 0.5; 0.0 0.0 0.0; 0.5 0.0 2.0]
         @test any(isnan, PO.shrinkage_target(ConstantCorrelationTarget(), Sz))
-        @test_throws DomainError PO.geodesic_point(ConstantCorrelationTarget(), Sz, 0.5)
-        Xz = hcat(Xs[:, 1:2], ones(4))
-        @test_throws DomainError cov(GeodesicShrinkageCovariance(; pdm = nothing,
-                                                                 tgt = ConstantCorrelationTarget(),
-                                                                 alpha = 0.5), Xz)
+        for alpha in (0.5, 1.0)
+            G = PO.geodesic_point(ConstantCorrelationTarget(), Sz, alpha)
+            @test iszero(G[2, :]) && iszero(G[:, 2])
+            @test G[[1, 3], [1, 3]] ==
+                  PO.geodesic_point(ConstantCorrelationTarget(), Sz[[1, 3], [1, 3]], alpha)
+        end
+        # An average correlation below `-1 / (N - 1)` gives an indefinite target.
+        Sn = [1.0 -0.9 -0.9; -0.9 1.0 -0.9; -0.9 -0.9 1.0]
+        @test_throws DomainError PO.geodesic_point(ConstantCorrelationTarget(), Sn, 0.5)
         @test_throws DimensionMismatch PO.geodesic_point(T3, [1.0 0.0; 0.0 1.0], 0.5)
     end
     @testset "element types and the correlation" begin

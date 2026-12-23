@@ -325,7 +325,7 @@ julia> function PortfolioOptimisers.estimator_to_val(alg::MyIncreasingValue, set
            return arr
        end
 
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"sha\", \"bis\", \"man\"]))
+julia> sets = UniverseSets(; dict = Dict("nx" => ["sha", "bis", "man"]))
 UniverseSets
     xkey ┼ String: "nx"
    uxkey ┼ String: "ux"

@@ -15,6 +15,7 @@ PortfolioOptimisers.sample_matrix_processing!
 PortfolioOptimisers.assert_shape_only_matrix_processing
 PortfolioOptimisers.supports_shape_processing
 PortfolioOptimisers.matrix_processing_reads_count
+PortfolioOptimisers.matrix_processing_reads_law
 PortfolioOptimisers.assert_matrix_processing_posdef
 PortfolioOptimisers.asset_names_at
 ```
