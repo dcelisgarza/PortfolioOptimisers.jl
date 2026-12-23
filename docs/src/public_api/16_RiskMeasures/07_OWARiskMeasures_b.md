@@ -15,7 +15,6 @@ ComparatorOrdering
 WireOrdering
 PortfolioOptimisers.sorting_network_columns
 OrderedWeightsArrayRange
-factory(x::Union{OrderedWeightsArray, OrderedWeightsArrayRange}, pr::AbstractPriorResult, args...; kwargs...)
 ```
 
 ## References

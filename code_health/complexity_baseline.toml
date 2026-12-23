@@ -5,13 +5,13 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "ab4810bb93"
+commit = "297ee5a994"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 8, cog = 7, arg = 5, macros = [] }
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { cyc = 5, cog = 7, arg = 9, macros = [] }
-"ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { cyc = 10, cog = 11, arg = 9, macros = [] }
+"ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { cyc = 9, cog = 10, arg = 9, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/03_MeasurePlots.jl" = { cyc = 7, cog = 14, arg = 11, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/04_CompositionPlots.jl" = { cyc = 6, cog = 5, arg = 14, macros = [] }
 "ext/PortfolioOptimisersPlotsExt/05_ClusteringPlots.jl" = { cyc = 6, cog = 6, arg = 8, macros = [] }
@@ -337,8 +337,9 @@ commit = "ab4810bb93"
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 7, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
-"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 7, cog = 8, arg = 4, macros = [] }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = ["@propagatable"] }
+"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 7, cog = 8, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
@@ -429,7 +430,7 @@ commit = "ab4810bb93"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { cyc = 4, cog = 4, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { cyc = 3, cog = 3, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { cyc = 3, cog = 3, arg = 9, macros = [] }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { cyc = 3, cog = 4, arg = 9, macros = [] }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { cyc = 6, cog = 7, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/08_AverageDrawdownConstraints.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/09_UlcerIndexConstraints.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/10_MaximumDrawdownConstraints.jl" = { cyc = 1, cog = 0, arg = 8, macros = [] }
@@ -494,7 +495,7 @@ commit = "ab4810bb93"
 "src/21_Pipeline/11_WeightsToShares.jl" = { cyc = 5, cog = 5, arg = 10, macros = ["@forward_properties"] }
 "src/21_Pipeline/12_OnlineBlend.jl" = { cyc = 4, cog = 5, arg = 4, macros = [] }
 "src/22_Plotting.jl" = { cyc = 5, cog = 8, arg = 4, macros = [] }
-"src/23_Aliases.jl" = { cyc = 1, cog = 0, arg = 8, macros = [] }
+"src/23_Aliases.jl" = { cyc = 1, cog = 0, arg = 9, macros = [] }
 "src/24_Report/01_PredictionWeights.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
 "src/24_Report/02_ReportModel.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/24_Report/03_ReportWriters.jl" = { cyc = 9, cog = 11, arg = 4, macros = [] }

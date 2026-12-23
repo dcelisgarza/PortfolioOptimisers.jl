@@ -1476,6 +1476,15 @@ The per-observation series a conic tail measure reduces. Two exist: the net port
 **OWA (Ordered Weights Array)**
 A weighted sum of *sorted* return realisations. An Algorithm that composes L-moments makes the weights. The sum can approximate CVaR and higher-moment criteria.
 Three formulations optimise it. `ApproximateOrderedWeightsArray`, the default, is a p-norm upper bound and the fastest. `ExactOrderedWeightsArray` is exact at `T²` rows, for a short sample. `SortingNetworkOrderedWeightsArray` is exact at `O(T log² T)` rows through a relaxed sorting network, for a long sample, and needs a nondecreasing weight vector. Its `merge` picks the network, and its `ordering` picks the order of the network variables.
+The field `owa` of `OrderedWeightsArray` holds the weights of the sorted returns, and `OrderedWeightsArrayRange` has one field for each tail, `owa_lo` and `owa_hi`. The field `w` holds the observation weights, as on every other measure.
+
+**Distortion**
+The function `G` on `[0, 1]` that turns observation weights into the weight of each sorted return: a return takes the difference of `G` between the cumulative weight below it and the one that includes it. Each OWA weight builder of the library has the distortion of its measure, and a weight vector or a plain function takes the piecewise linear one through its cumulative sums. A `LinearMoment` takes its weights at the number of observations that the observation weights state, which is the sum of frequency weights and the Kish count of analytic weights. The risk is convex when `G` is convex. Observation weights that are all equal need no distortion, and `SortingNetworkOrderedWeightsArray` refuses the others.
+*Avoid*: OWA weights for the observation weights, and probability weighting function.
+
+**Fractional Count Rule**
+The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFractionalCountRule`. It gives the distortion of an L-moment at a count of observations that is not whole, such as a Kish count. `NeighbourMeanCount`, the default, takes the mean of the two whole neighbours. `RoundedCount` takes the nearest whole number, by its `rounding` field, so the risk has a jump. `PolynomialCount` takes the L-moments at the count itself, and an optimisation refuses it at `k > 2`. The rules agree where each weight is worth a whole number of observations.
+*Avoid*: rounding rule, because one rule of the three rounds.
 
 ### Drawdown measures
 

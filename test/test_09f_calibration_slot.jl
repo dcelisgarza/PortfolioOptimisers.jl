@@ -376,11 +376,11 @@ end
          (MeanReturnRiskRatio(; rk = cvar), "ConditionalValueatRisk.alpha"),
          (RiskTrackingRiskMeasure(; r = cvar, tr = WeightsTracking(; w = w)),
           "ConditionalValueatRisk.alpha"),
-         (OrderedWeightsArray(; w = owacvar),
+         (OrderedWeightsArray(; owa = owacvar),
           "OrderedWeightsArrayConditionalValueatRisk.alpha"),
-         (OrderedWeightsArrayRange(; w1 = owacvar,
-                                   w2 = reverse ∘
-                                        OrderedWeightsArrayConditionalValueatRisk()),
+         (OrderedWeightsArrayRange(; owa_lo = owacvar,
+                                   owa_hi = reverse ∘
+                                            OrderedWeightsArrayConditionalValueatRisk()),
           "OrderedWeightsArrayConditionalValueatRisk.alpha"))
         msg = refusal(r)
         @test occursin("Calibration Rule", msg)
@@ -421,11 +421,11 @@ end
               PowerNormValueatRiskRange(; alpha = sig))
         @test r.beta === RULE
     end
-    # The OWA range has no `beta`. With no `w2` it mirrors `w1`, so the gain tail holds the
+    # The OWA range has no `beta`. With no `owa_hi` it mirrors `owa_lo`, so the gain tail holds the
     # same rule.
     @test OrderedWeightsArrayRange(;
-                                   w1 = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                  alpha = sig)).w2.inner.alpha ===
+                                   owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                      alpha = sig)).owa_hi.inner.alpha ===
           RULE
 
     # The deformation mirror has a caller in `src/`, and this is it. The gain-side pair of
@@ -437,7 +437,7 @@ end
     # The two norm orders take the same rule. They stay numbers, so they mirror by plain
     # assignment, the way `beta_i` mirrors `alpha_i` in `OWA_TG_RG`.
     @test PowerNormValueatRiskRange(; pa = 3.0).pb === 3.0
-    @test OWA_TG_RG(; alpha_i = 1e-3).w2.inner.alpha_i === 1e-3
+    @test OWA_TG_RG(; alpha_i = 1e-3).owa_hi.inner.alpha_i === 1e-3
 
     # An ambiguity rule names no end of the distribution, so neither ambiguity slot of the
     # range defaults from the other, and both keep the numbers they declare.
@@ -933,8 +933,8 @@ end
 
     # The container reaches the builder through the deferred recursion, and the calibration
     # walk then sees a resolved child and rebuilds nothing a second time.
-    owa = OrderedWeightsArray(; w = OrderedWeightsArrayTailGini(; alpha = CTX))
-    @test PO.resolve_deferred_quantities(owa, pr, slv).w.alpha == 0.5
+    owa = OrderedWeightsArray(; owa = OrderedWeightsArrayTailGini(; alpha = CTX))
+    @test PO.resolve_deferred_quantities(owa, pr, slv).owa.alpha == 0.5
 
     # The rebuild runs the inner constructor, so a joint bound that construction could not
     # check runs again on the calibrated number. `0 < alpha_i < alpha < 1` is that bound, and
@@ -5396,19 +5396,19 @@ end
 @testset "Significance calibration: the ordered-weights builders and their containers" begin
     rule = CountOf(4)
 
-    # With no `w2`, the Range container mirrors `w1`: the gain tail is the reversal of the
+    # With no `owa_hi`, the Range container mirrors `owa_lo`: the gain tail is the reversal of the
     # same builder, so a rule crosses unchanged, because the slot is what names the end.
     cr = OrderedWeightsArrayRange(;
-                                  w1 = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                 alpha = rule))
-    @test cr.w2.inner === cr.w1
-    @test cr.w2.inner.alpha === rule
-    # A caller who states `w2` gets their own occupant.
-    own = OrderedWeightsArrayRange(; w1 = cr.w1,
-                                   w2 = reverse ∘
-                                        OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                  alpha = 0.09))
-    @test own.w2.inner.alpha == 0.09
+                                  owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                     alpha = rule))
+    @test cr.owa_hi.inner === cr.owa_lo
+    @test cr.owa_hi.inner.alpha === rule
+    # A caller who states `owa_hi` gets their own occupant.
+    own = OrderedWeightsArrayRange(; owa_lo = cr.owa_lo,
+                                   owa_hi = reverse ∘
+                                            OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                      alpha = 0.09))
+    @test own.owa_hi.inner.alpha == 0.09
 
     # A builder carries no observation weights of its own, so the rule reads `pr.w`.
     b = PO.resolve_deferred_quantities(OrderedWeightsArrayConditionalValueatRisk(;
@@ -5418,45 +5418,45 @@ end
 
     # The container declares the builder, so the derived recursion reaches it and neither
     # the builder nor the container needs `@propagatable`.
-    owa = OrderedWeightsArray(; w = OrderedWeightsArrayTailGini(; alpha = rule))
-    @test PO.deferred_slots(owa) == (; w = owa.w)
-    @test PO.calibration_slots(owa) == (; w = owa.w)
+    owa = OrderedWeightsArray(; owa = OrderedWeightsArrayTailGini(; alpha = rule))
+    @test PO.deferred_slots(owa) == (; owa = owa.owa)
+    @test PO.calibration_slots(owa) == (; owa = owa.owa)
     o = PO.factory(owa, PR120_S)
-    @test o.w.alpha ≈ 4 / 120
-    @test o.w.alpha_i == 1e-4
-    @test isa(PO.resolve_deferred_quantities(owa, PR120_S).w.alpha, Number)
+    @test o.owa.alpha ≈ 4 / 120
+    @test o.owa.alpha_i == 1e-4
+    @test isa(PO.resolve_deferred_quantities(owa, PR120_S).owa.alpha, Number)
 
     # A weight vector and a plain function defer nothing, so both are carried through.
     plain = OrderedWeightsArray()
     @test PO.factory(plain, PR120_S) === plain
-    vec = OrderedWeightsArray(; w = owa_gmd(120))
+    vec = OrderedWeightsArray(; owa = owa_gmd(120))
     @test PO.factory(vec, PR120_S) === vec
 
-    # The Range container stores a missing `w2` as `reverse ∘ w1`, so the builder a rule sits
+    # The Range container stores a missing `owa_hi` as `reverse ∘ owa_lo`, so the builder a rule sits
     # in is the composition's inner half. Without a method for the composition the gain-side
     # rule would never resolve while the loss-side one did.
-    rg = OrderedWeightsArrayRange(; w1 = OrderedWeightsArrayTailGini(; alpha = rule))
-    @test isa(rg.w2, ComposedFunction)
-    @test PO.calibration_slots(rg) == (; w1 = rg.w1, w2 = rg.w2)
-    @test PO.calibration_slots(rg.w2) == (; inner = rg.w2.inner)
+    rg = OrderedWeightsArrayRange(; owa_lo = OrderedWeightsArrayTailGini(; alpha = rule))
+    @test isa(rg.owa_hi, ComposedFunction)
+    @test PO.calibration_slots(rg) == (; owa_lo = rg.owa_lo, owa_hi = rg.owa_hi)
+    @test PO.calibration_slots(rg.owa_hi) == (; inner = rg.owa_hi.inner)
     org = PO.factory(rg, PR120_S)
-    @test org.w1.alpha ≈ 4 / 120
-    @test isa(org.w2, ComposedFunction)
-    @test org.w2.inner.alpha ≈ 4 / 120
-    # The stored `w2` is never `nothing`, so the positional rebuild reverses nothing twice.
+    @test org.owa_lo.alpha ≈ 4 / 120
+    @test isa(org.owa_hi, ComposedFunction)
+    @test org.owa_hi.inner.alpha ≈ 4 / 120
+    # The stored `owa_hi` is never `nothing`, so the positional rebuild reverses nothing twice.
     @test !hasfield(typeof(org), :rev)
-    @test org.w2(120) ≈ reverse(org.w1(120))
+    @test org.owa_hi(120) ≈ reverse(org.owa_lo(120))
     # A reversed builder that the caller states resolves the same way, on its own end only.
-    rg2 = OrderedWeightsArrayRange(; w1 = OrderedWeightsArrayTailGini(),
-                                   w2 = reverse ∘
-                                        OrderedWeightsArrayTailGini(; alpha = rule))
+    rg2 = OrderedWeightsArrayRange(; owa_lo = OrderedWeightsArrayTailGini(),
+                                   owa_hi = reverse ∘
+                                            OrderedWeightsArrayTailGini(; alpha = rule))
     org2 = PO.factory(rg2, PR120_S)
-    @test org2.w1 === rg2.w1
-    @test org2.w2.inner.alpha ≈ 4 / 120
+    @test org2.owa_lo === rg2.owa_lo
+    @test org2.owa_hi.inner.alpha ≈ 4 / 120
 
     # The resolved container evaluates, and it reports the number a caller who states the
     # calibrated `alpha` themselves gets.
-    stated = OrderedWeightsArray(; w = OrderedWeightsArrayTailGini(; alpha = 4 / 120))
+    stated = OrderedWeightsArray(; owa = OrderedWeightsArrayTailGini(; alpha = 4 / 120))
     @test expected_risk(owa, W4, PR120_S) ≈ expected_risk(stated, W4, X120_S)
 end
 
@@ -5480,11 +5480,11 @@ end
     @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = 1.5, alpha = rule)
 
     # A Range container refuses on whichever end breaks the pair.
-    lateb = OrderedWeightsArrayRange(; w1 = OrderedWeightsArrayTailGini(; alpha = rule),
-                                     w2 = reverse ∘
-                                          OrderedWeightsArrayTailGini(; alpha_i = 0.04,
-                                                                      alpha = sig_head(3)))
-    @test PO.resolve_deferred_quantities(lateb, PR60_S).w2.inner.alpha ≈ 0.05
+    lateb = OrderedWeightsArrayRange(; owa_lo = OrderedWeightsArrayTailGini(; alpha = rule),
+                                     owa_hi = reverse ∘
+                                              OrderedWeightsArrayTailGini(; alpha_i = 0.04,
+                                                                          alpha = sig_head(3)))
+    @test PO.resolve_deferred_quantities(lateb, PR60_S).owa_hi.inner.alpha ≈ 0.05
     @test_throws DomainError PO.resolve_deferred_quantities(lateb, PR120_S)
 
     # A stated pair keeps the check it always had.
@@ -5509,8 +5509,8 @@ end
     # The refusal recurses into a container's children, so a rule inside a weight builder is
     # named by the builder rather than by the container.
     owa = OrderedWeightsArray(;
-                              w = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                            alpha = sig_tail()))
+                              owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                              alpha = sig_tail()))
     err2 = try
         expected_risk(owa, W4, X60_S)
         nothing
@@ -5550,14 +5550,14 @@ end
     # A weight builder reaches the same route through its container.
     owa_cal = MeanRisk(;
                        r = OrderedWeightsArray(;
-                                               w = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                             alpha = sig_tail(5))),
+                                               owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                               alpha = sig_tail(5))),
                        opt = JuMPOptimiser(; slv = slv))
     owa_stated = MeanRisk(;
                           r = OrderedWeightsArray(;
-                                                  w = OrderedWeightsArrayConditionalValueatRisk(;
-                                                                                                alpha = 5 /
-                                                                                                        120)),
+                                                  owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                  alpha = 5 /
+                                                                                                          120)),
                           opt = JuMPOptimiser(; slv = slv))
     @test isapprox(optimise(owa_cal, rd).w, optimise(owa_stated, rd).w; rtol = 1e-5)
 end
@@ -5606,27 +5606,28 @@ end
     rule = sig_tail(3)
     st = RiskMeasureSettings(; scale = 2.0)
     tg = OrderedWeightsArrayRange(; settings = st,
-                                  w1 = OrderedWeightsArrayTailGini(; alpha_i = 1e-4,
-                                                                   alpha = rule,
-                                                                   a_sim = 77),
-                                  w2 = reverse ∘
-                                       OrderedWeightsArrayTailGini(; alpha_i = 2e-4,
-                                                                   alpha = sig_head(3),
-                                                                   a_sim = 88),
+                                  owa_lo = OrderedWeightsArrayTailGini(; alpha_i = 1e-4,
+                                                                       alpha = rule,
+                                                                       a_sim = 77),
+                                  owa_hi = reverse ∘
+                                           OrderedWeightsArrayTailGini(; alpha_i = 2e-4,
+                                                                       alpha = sig_head(3),
+                                                                       a_sim = 88),
                                   alg = ExactOrderedWeightsArray())
     out = PO.resolve_deferred_quantities(tg, PR60_S)
-    @test out.w1.alpha ≈ 0.05
-    @test out.w2.inner.alpha ≈ 0.05
-    @test out.w1.alpha_i === tg.w1.alpha_i
-    @test out.w2.inner.alpha_i === tg.w2.inner.alpha_i
-    @test out.w1.a_sim === tg.w1.a_sim
-    @test out.w2.inner.a_sim === tg.w2.inner.a_sim
+    @test out.owa_lo.alpha ≈ 0.05
+    @test out.owa_hi.inner.alpha ≈ 0.05
+    @test out.owa_lo.alpha_i === tg.owa_lo.alpha_i
+    @test out.owa_hi.inner.alpha_i === tg.owa_hi.inner.alpha_i
+    @test out.owa_lo.a_sim === tg.owa_lo.a_sim
+    @test out.owa_hi.inner.a_sim === tg.owa_hi.inner.a_sim
     @test out.settings === tg.settings
     @test out.alg === tg.alg
 
     # A measure whose slots all resolved to themselves is the object the caller passed in,
     # so the common case allocates nothing.
-    stated = OrderedWeightsArrayRange(; w1 = OrderedWeightsArrayTailGini(; alpha = 0.05))
+    stated = OrderedWeightsArrayRange(;
+                                      owa_lo = OrderedWeightsArrayTailGini(; alpha = 0.05))
     @test PO.resolve_deferred_quantities(stated, PR60_S) === stated
 end
 
