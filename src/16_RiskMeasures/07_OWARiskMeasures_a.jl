@@ -2287,6 +2287,8 @@ Rounds the count to a whole number, and takes the distortion of that number.
 
 The field `rounding` rounds the count. The default gives the nearest whole number, and an exact half rounds up, so the count 4.5 gives 5. A count that is a multiple of one half but for the rounding of the arithmetic is read as that multiple. A whole count thus stays as it is under each mode.
 
+The test of an exact half has the tolerance of the number type of the weights. With `Float32` weights, a count of one hundred or more that is near a half can thus round to the other neighbour. `Float64` weights cure it.
+
 An [`OWAJuMP`](@ref) solves one programme. The risk is convex. It has a jump where the rounded count changes, which is at each half under the default. A small change of the observation weights can then move it by the whole difference of the two neighbours.
 
 # Fields
