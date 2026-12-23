@@ -192,6 +192,22 @@ end
     @test parse_equation("A//2 <= 1").vars == ["A"]
     @test parse_equation("A//2 <= 1").coef == [0.5]
     @test parse_equation("(A, B)//2 <= 1").vars == ["(A, B)"]
+    # Each side of a fraction, and each place in a term, takes a `big` literal.
+    for (text, coef) in
+        (("big\"1\"//big\"2\" * A", 0.5), ("1//big\"2\" * A", 0.5), ("A//big\"2\"", 0.5),
+         ("A * big\"1\"//2", 0.5), ("-big\"0.3\" * A", -0.3),
+         ("big\"1\"//(2 * 3) * A", 1 / 6), ("1//2//3 * A", 1 / 6), ("2big\"0.3\" * A", 0.6),
+         ("sqrt(big\"4\") * A", 2.0))
+        res = parse_equation("$text <= 1")
+        @test res.vars == ["A"]
+        @test res.coef ≈ [coef]
+    end
+    # A form that only looks like a literal raises, and `big` alone is a name.
+    for text in ("big\"A\"", "big\"1//2\" * A", "big\"2\"A", "big\"2\"(A)", "big(3) * A",
+                 "Base.big\"0.3\" * A")
+        @test_throws Meta.ParseError parse_equation("$text <= 1")
+    end
+    @test parse_equation("big * 3 <= 1").vars == ["big"]
     # The `Expr` form reads the same literals.
     res = parse_equation(Meta.parse("big\"0.3\" * A <= 1 // 4"))
     @test res.coef == [0.3]
