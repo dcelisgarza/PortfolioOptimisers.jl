@@ -924,8 +924,8 @@ Return the quadratic-inverse shrinkage of one eigenvalue. [`shrink_eigenvalues`]
 """
 function quadratic_inverse_value(lam::VecNum, x::Number, c::Number, h::Number)
     a = b = zero(x)
-    @inbounds @simd for l in lam
-        t = one(x) - l / x
+    @inbounds @simd for i in eachindex(lam)
+        t = one(x) - lam[i] / x
         w = inv(t^2 + h^2)
         a += t * w
         b += h * w
