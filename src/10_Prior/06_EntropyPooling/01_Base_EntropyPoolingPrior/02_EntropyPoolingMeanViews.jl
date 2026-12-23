@@ -74,10 +74,10 @@ function add_ep_constraint!(epc::AbstractDict, lhs::MatNum, rhs::VecNum, key::Sy
     return nothing
 end
 """
-    zero_round_off_rows!(lhs::MatNum, rhs::VecNum, A::MatNum, Z::MatNum,
-                         d::Option{<:VecNum} = nothing) -> Nothing
+    zero_round_off_row!(y::AbstractVector{<:Real}, b::Real, a::VecNum, Z::MatNum,
+                        d::Option{<:VecNum} = nothing) -> Real
 
-Set each view row that is round-off of its own terms to zero, with its target when that is round-off too.
+Set one view row that is round-off of its own terms to zero, and return its target, which is zero when that is round-off too.
 
 A view row is the product of the coefficients of the view and the scenario series of its assets. The terms can cancel in every scenario, as in `0.3*B + 0.7*C - B` on two assets with the same returns. Every posterior then meets the view, and the row holds only the rounding of the product. [`add_ep_constraint!`](@ref) divides a row by its norm, which gives that noise the size one in every number type. It drops the zero row that this function leaves.
 
@@ -90,29 +90,72 @@ The bound comes from the terms of the row, so a view with small coefficients or 
 
 # Mathematical definition
 
-Row ``k`` is round-off when it meets the bound of a sum of its terms in every scenario:
+The row is round-off when it meets the bound of a sum of its terms in every scenario:
 
 ```math
 \\begin{align}
-\\left\\lvert y_{k,\\,t} \\right\\rvert &\\leq n_{k}\\, u \\sum_{i = 1}^{N} \\left\\lvert a_{k,\\,i} z_{i,\\,t} \\right\\rvert\\,, \\quad \\forall\\, t = 1,\\ldots,T\\,.
+\\left\\lvert y_{t} \\right\\rvert &\\leq n\\, u \\sum_{i = 1}^{N} \\left\\lvert a_{i} z_{i,\\,t} \\right\\rvert\\,, \\quad \\forall\\, t = 1,\\ldots,T\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``y_{k,\\,t}``: Entry of the row of view ``k`` at scenario ``t``, the computed value of ``\\sum_{i} a_{k,\\,i} z_{i,\\,t}``.
-  - ``a_{k,\\,i}``: Coefficient of asset ``i`` in view ``k``.
+  - ``y_{t}``: Entry of the row at scenario ``t``, the computed value of ``\\sum_{i} a_{i} z_{i,\\,t}`` or its negative.
+  - ``a_{i}``: Coefficient of asset ``i`` in the view.
   - ``z_{i,\\,t}``: Series of the statistic of asset ``i`` at scenario ``t``, such as the return for a mean view.
-  - ``n_{k}``: Number of coefficients of view ``k`` that are not zero.
+  - ``n``: Number of coefficients of the view that are not zero.
   - ``u``: The [`round_off_unit`](@ref) of the type of the row.
   - $(math_dict[:T])
   - $(math_dict[:N])
 
 # Algorithm
 
- 1. For each row `k`, count the nonzero coefficients of `A[k, :]`, and multiply the count by the [`round_off_unit`](@ref). The result is `tol`.
- 2. Compare each entry of the row with `tol` times the sum of the absolute terms of its scenario. Stop at the first scenario above its bound, and keep the row.
- 3. When every scenario is under its bound, set the row to zero. A `prior(...)` reference puts a rounding of the same size into the target. Set the target to zero too when it is at most `tol` times `s`. Here `s` sums the absolute coefficient of each asset times the largest absolute entry of its series, plus its entry of `d`.
+ 1. Count the nonzero coefficients of `a`, and multiply the count by the [`round_off_unit`](@ref). The result is `tol`.
+ 2. Compare each entry of the row with `tol` times the sum of the absolute terms of its scenario. Stop at the first scenario above its bound, and return `b`.
+ 3. When every scenario is under its bound, set the row to zero. A `prior(...)` reference puts a rounding of the same size into the target. Return zero too when the target is at most `tol` times `s`, and `b` otherwise. Here `s` sums the absolute coefficient of each asset times the largest absolute entry of its series, plus its entry of `d`.
+
+# Arguments
+
+  - `y`: The row, one entry for each scenario. The function changes it in place.
+  - `b`: Target of the row.
+  - `a`: Coefficients of the view, one for each asset.
+  - `Z`: Series of the statistic, one row for each asset and one column for each scenario.
+  - `d`: Constant of each asset that the target holds and the scenarios do not, the residual variance of a variance view, or `nothing`.
+
+# Returns
+
+  - `b::Real`: The target of the row, or zero.
+
+# Related
+
+  - [`zero_round_off_rows!`](@ref): the same rule for each row of a block.
+  - [`add_ep_constraint!`](@ref)
+  - [`round_off_unit`](@ref)
+  - [`zero_round_off_sum`](@ref): the same rule for a coefficient.
+  - [`ep_add_mean_loss_view!`](@ref)
+"""
+function zero_round_off_row!(y::AbstractVector{<:Real}, b::Real, a::VecNum, Z::MatNum,
+                             d::Option{<:VecNum} = nothing)::Real
+    tol = count(!iszero, a) * round_off_unit(eltype(y))
+    # A `NaN` entry is under no bound, so its row stays.
+    if !all(t -> abs(y[t]) <= tol * sum(i -> abs(a[i] * Z[i, t]), eachindex(a)),
+            eachindex(y))
+        return b
+    end
+    fill!(y, zero(eltype(y)))
+    s = sum(eachindex(a)) do i
+        di = isnothing(d) ? zero(eltype(Z)) : abs(d[i])
+        return abs(a[i]) * (maximum(abs, view(Z, i, :)) + di)
+    end
+    return abs(b) <= tol * s ? zero(b) : b
+end
+"""
+    zero_round_off_rows!(lhs::AbstractMatrix{<:Real}, rhs::AbstractVector{<:Real},
+                         A::MatNum, Z::MatNum, d::Option{<:VecNum} = nothing) -> Nothing
+
+Set each row of a view block that is round-off of its own terms to zero, with its target when that is round-off too.
+
+[`zero_round_off_row!`](@ref) states the bound and the rows that keep their noise.
 
 # Arguments
 
@@ -128,32 +171,17 @@ Where:
 
 # Related
 
+  - [`zero_round_off_row!`](@ref)
   - [`add_ep_constraint!`](@ref)
-  - [`round_off_unit`](@ref)
-  - [`zero_round_off_sum`](@ref): the same rule for a coefficient.
   - [`ep_mu_views!`](@ref)
   - [`ep_sigma_views!`](@ref)
   - [`ep_sk_views!`](@ref)
   - [`ep_kt_views!`](@ref)
-  - [`ep_add_mean_loss_view!`](@ref)
 """
-function zero_round_off_rows!(lhs::MatNum, rhs::VecNum, A::MatNum, Z::MatNum,
-                              d::Option{<:VecNum} = nothing)::Nothing
-    u = round_off_unit(eltype(lhs))
+function zero_round_off_rows!(lhs::AbstractMatrix{<:Real}, rhs::AbstractVector{<:Real},
+                              A::MatNum, Z::MatNum, d::Option{<:VecNum} = nothing)::Nothing
     for k in eachindex(rhs)
-        a, y = view(A, k, :), view(lhs, k, :)
-        tol = count(!iszero, a) * u
-        if all(t -> abs(y[t]) <= tol * sum(i -> abs(a[i] * Z[i, t]), eachindex(a)),
-               eachindex(y))
-            fill!(y, zero(eltype(y)))
-            s = sum(eachindex(a)) do i
-                di = isnothing(d) ? zero(eltype(Z)) : abs(d[i])
-                return abs(a[i]) * (maximum(abs, view(Z, i, :)) + di)
-            end
-            if abs(rhs[k]) <= tol * s
-                rhs[k] = zero(eltype(rhs))
-            end
-        end
+        rhs[k] = zero_round_off_row!(view(lhs, k, :), rhs[k], view(A, k, :), Z, d)
     end
     return nothing
 end
@@ -398,7 +426,7 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
     idx = setdiff(1:length(variables), idx_rm)
     variables_new = variables[idx]
     coeffs_new = coeffs[idx]
-    eqn = replace(join(string.(coeffs_new) .* "*" .* variables_new, " + "))
+    eqn = join(string.(coeffs_new) .* "*" .* variables_new, " + ")
     return ParsingResult(variables_new, coeffs_new, res.op, rhs, "$(eqn) $(res.op) $(rhs)")
 end
 """
@@ -620,7 +648,7 @@ Where:
 # Algorithm
 
  1. Calculate `loss`, the coefficient-weighted sum of the losses of the assets in each observation.
- 2. Set `loss` to zero when it is round-off of its terms, with [`zero_round_off_rows!`](@ref).
+ 2. Set `loss` to zero when it is round-off of its terms, with [`zero_round_off_row!`](@ref).
  3. Refuse a target that no reweighting of the sample on the support of `w` reaches, with [`ep_assert_reachable_view`](@ref). The whole left-hand side is one series, so its band is exact for several assets too. Return when `loss` is constant on the support, because every posterior then meets the view.
  4. Multiply `loss` and `rhs` by minus one when `op` is `:geq`, because an `:ineq` row is `<=`.
  5. Add the row under `:eq` or `:ineq` with [`add_ep_constraint!`](@ref).
@@ -645,7 +673,7 @@ Where:
   - [`ep_tail_views!`](@ref)
   - [`ep_mu_views!`](@ref): the same row with the opposite sign.
   - [`add_ep_constraint!`](@ref)
-  - [`zero_round_off_rows!`](@ref)
+  - [`zero_round_off_row!`](@ref)
   - [`ep_assert_reachable_view`](@ref)
   - [`ConditionalValueatRiskView`](@ref)
   - [`EntropicValueatRiskView`](@ref)
@@ -655,16 +683,14 @@ function ep_add_mean_loss_view!(epc::AbstractDict, X::MatNum, idx::VecInt, coef:
                                 op::Symbol, rhs::Number, eqn::AbstractString, w::VecNum)
     Xi = view(X, :, idx)
     loss = -(Xi * coef)
-    lhs, target = reshape(loss, 1, :), [rhs]
-    # `lhs` shares the memory of `loss`.
-    zero_round_off_rows!(lhs, target, transpose(coef), transpose(Xi))
-    rhs = only(target)
+    rhs = zero_round_off_row!(loss, rhs, coef, transpose(Xi))
     # A constant series binds no posterior, so its view adds no row.
     if !ep_assert_reachable_view(op, rhs, [loss], [one(eltype(loss))], w, eqn, "mean loss")
         return nothing
     end
     s = ifelse(op == :geq, -one(rhs), one(rhs))
-    add_ep_constraint!(epc, s * lhs, s * target, ifelse(op == :eq, :eq, :ineq))
+    add_ep_constraint!(epc, reshape(s * loss, 1, :), [s * rhs],
+                       ifelse(op == :eq, :eq, :ineq))
     return nothing
 end
 """
