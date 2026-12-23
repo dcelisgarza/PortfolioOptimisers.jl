@@ -659,7 +659,8 @@ The package and each of its extensions that is loaded.
 """
 function library_modules(po::Module)
     mods = Module[po]
-    for name in (:PortfolioOptimisersPlotsExt, :PortfolioOptimisersGraphRecipesExt)
+    for name in (:PortfolioOptimisersPlotsExt, :PortfolioOptimisersGraphRecipesExt,
+                 :PortfolioOptimisersCovarianceEstimationExt)
         ext = Base.get_extension(po, name)
         ext === nothing || push!(mods, ext)
     end
@@ -815,7 +816,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     # through `invokelatest`, in the world after its definition.
     include(joinpath(@__DIR__, "julia_slot.jl"))
     function run_census()
-        @eval Main using PortfolioOptimisers, StatsPlots, GraphRecipes
+        @eval Main using PortfolioOptimisers, StatsPlots, GraphRecipes, CovarianceEstimation
         po = Base.invokelatest(getglobal, Main, :PortfolioOptimisers)
         return Base.invokelatest(PositionalParameters.main, ARGS, po)
     end

@@ -384,6 +384,37 @@ end
             @test PO.observation_law(partial_fit!(ce, X)) ≈ PO.observation_law(ce, X)
         end
     end
+    # A `Covariance` fits a centre and passes it as `mean` to its inner estimator (#2982). The
+    # law of the weighted estimator under it, and the fitted-centre form, must both stand.
+    @testset "A weighted estimator under a Covariance" begin
+        rng = StableRNG(29837)
+        X = randn(rng, 80, 6) ./ 100
+        w = pweights(0.95 .^ (79:-1:0))
+        ew = ExpWeightedCovariance(; decay = 0.9)
+        dn = NonlinearShrinkage()
+        nls(ce) = PortfolioOptimisersCovariance(; ce = ce,
+                                                mp = MatrixProcessing(; pdm = nothing,
+                                                                      dn = dn))
+        for (inner, law) in ((ew, 0.9 .^ (0:79)),
+                             (RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.95),
+                              0.95 .^ (0:79)), (GeneralCovariance(; w = w), w),
+                             (PortfolioOptimisersCovariance(; ce = ew), 0.9 .^ (0:79)),
+                             (Covariance(; ce = ew), 0.9 .^ (0:79)))
+            for me in (SimpleExpectedReturns(), MedianExpectedReturns())
+                ce = Covariance(; me = me, ce = inner)
+                @test ticket2983_seen(ce, X) ≈ law
+                @test cov(nls(ce), X) ≈ denoise(dn, cov(ce, X), law, 6) rtol = 1e-10
+            end
+        end
+        # The denoiser inside the inner estimator gets the centre of the outer one as `mean`, and
+        # it still reads the weights.
+        seen = Ticket2983Law(Ref{Any}(nothing))
+        inner = PortfolioOptimisersCovariance(; ce = ew,
+                                              mp = MatrixProcessing(; pdm = nothing,
+                                                                    dn = seen))
+        cov(Covariance(; ce = inner), X)
+        @test seen.T[] ≈ 0.9 .^ (0:79)
+    end
     @testset "A fold gives the batch fit" begin
         rng = StableRNG(29834)
         X = randn(rng, 80, 6) ./ 100

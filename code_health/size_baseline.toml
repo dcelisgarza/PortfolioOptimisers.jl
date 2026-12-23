@@ -9,6 +9,7 @@ julia_syntax = "1.0.2"
 commit = "e94dc4ce6b"
 
 [file]
+"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 41 }
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { code = 300 }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 311 }
@@ -105,7 +106,8 @@ commit = "e94dc4ce6b"
 "src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { code = 278 }
 "src/05_Moments/01_Base_Moments.jl" = { code = 456 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { code = 202 }
-"src/05_Moments/03_Covariance.jl" = { code = 498 }
+"src/05_Moments/03_Covariance_a.jl" = { code = 286 }
+"src/05_Moments/03_Covariance_b.jl" = { code = 218 }
 "src/05_Moments/04_SimpleVariance.jl" = { code = 291 }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { code = 100 }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { code = 267 }
@@ -221,6 +223,7 @@ commit = "e94dc4ce6b"
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 183 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 335 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 123 }
+"src/05_Moments/41_FittedCentre.jl" = { code = 28 }
 "src/05_Moments/42_ObservationLaw.jl" = { code = 51 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
 "src/06_Distance/02_Distance.jl" = { code = 168 }
