@@ -292,7 +292,7 @@ The original, [graphpo1](@cite), prints the indicator as ``\\mathbb{1}_{x > 1}``
 
 `n` is a [`CountOf`](@ref) of hops, or a [`FractionOf`](@ref) of the reachable pairs that the budget relates. A caller who cannot state the budget in advance gives the fraction. This applies when the universe is a cross-validation fold or a subproblem of a meta optimiser. `HopCount(; n = FractionOf(0.25))` asks for the hop budget that relates about a quarter of the reachable pairs.
 
-[`resolve_separation`](@ref) measures the hop separations over the structure that the consumer built, takes their `0.25` quantile over the reachable pairs with [`separation_quantile`](@ref), and rounds it to an `Int` by `rounding`. The default `RoundNearestTiesUp` rounds to the nearest `Int`, and an exact half rounds up. The `rounding` of the [`FractionOf`](@ref) is not read: the integer is a number of hops and not a count of the members of a set, so a `HopCount` reads its own `rounding` alone. A plain `Integer` is a count, and any other plain real number is a fraction, through [`count_or_fraction`](@ref).
+[`resolve_separation`](@ref) measures the hop separations over the structure that the consumer built, takes their `0.25` quantile over the reachable pairs with [`separation_quantile`](@ref), and rounds it to an `Int` by `rounding`. The default `RoundNearestTiesUp` rounds to the nearest `Int`, and an exact half rounds up. The `rounding` of the [`FractionOf`](@ref) is not read. A `HopCount` reads its own `rounding` alone, because its integer is a number of hops. A hop is not a member of a set. A plain `Integer` is a count, and any other plain real number is a fraction, through [`count_or_fraction`](@ref).
 
 A stated count keeps the number of hops constant, and the number of related pairs changes with the graph. A fraction keeps the number of related pairs near the fraction, and the number of hops changes. The strength of a downstream constraint follows the number of related pairs. A hop count is an `Integer` and a quantile is not, so the share of related pairs is near the fraction but not equal to it. On a small graph the shells are coarse, and the share can be far from it. The smallest off-diagonal hop separation is `1`, so the rounded quantile is never below one.
 
@@ -362,7 +362,7 @@ HopCount
     """
     n
     """
-    $(field_dict[:rounding]) Only a [`FractionOf`](@ref) reads it, when [`resolve_separation`](@ref) rounds the quantile of the hop separations. The `rounding` of the fraction is not read, because the integer of a `HopCount` is a number of hops and not a count of the members of a set.
+    $(field_dict[:rounding]) Only a [`FractionOf`](@ref) reads it, when [`resolve_separation`](@ref) rounds the quantile of the hop separations. The `rounding` of the fraction is not read. The integer of a `HopCount` is a number of hops, and a hop is not a member of a set.
     """
     rounding
     function HopCount(n::HopCountValue, rounding::RoundingMode = RoundNearestTiesUp)
