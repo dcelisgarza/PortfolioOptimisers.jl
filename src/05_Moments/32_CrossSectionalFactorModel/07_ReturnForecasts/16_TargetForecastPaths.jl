@@ -244,7 +244,7 @@ function target_forecast_paths(::AbstractPathCalibration, p::VecNum, nt::Integer
 end
 function target_forecast_paths(paths::PooledPathCalibration, ps::VecVecNum, nt::Integer,
                                N::Integer)::VecMatNum
-    return [target_forecast_paths(paths, p, nt, N) for p in ps]
+    return map(p -> target_forecast_paths(paths, p, nt, N), ps)
 end
 function target_forecast_paths(paths::MeanPathCalibration, ps::VecVecNum, nt::Integer,
                                N::Integer)::MatNum

@@ -157,7 +157,7 @@ function forecast_return_units(::IdiosyncraticSharpeUnit, F::MatNum, vs::MatNum)
 end
 function forecast_return_units(unit::AbstractForecastUnit, Fs::VecMatNum,
                                vs::Option{<:MatNum})::VecMatNum
-    return [forecast_return_units(unit, F, vs) for F in Fs]
+    return map(F -> forecast_return_units(unit, F, vs), Fs)
 end
 """
     return_forecast_weights(rd::ReturnsResult) -> MatNum

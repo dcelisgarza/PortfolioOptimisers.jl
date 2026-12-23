@@ -1073,12 +1073,12 @@ function target_forecast_calibration_design(P::MatNum, fwd::MatNum, vs::MatNum, 
 end
 function target_forecast_calibration_design(Ps::VecMatNum, fwd::MatNum, vs::MatNum,
                                             w::MatNum, t::Integer)
-    ids = [target_forecast_entering(P, fwd, vs, w, t) for P in Ps]
+    ids = map(P -> target_forecast_entering(P, fwd, vs, w, t), Ps)
     if allequal(Iterators.flatten(ids))
         foreach(empty!, ids)
     end
     idx = reduce(vcat, ids)
-    a = reduce(vcat, [P[t, id] for (P, id) in zip(Ps, ids)])
+    a = reduce(vcat, map((P, id) -> P[t, id], Ps, ids))
     return a, fwd[t, idx], view(w, t, idx) ./ view(vs, t, idx)
 end
 """
@@ -1578,7 +1578,7 @@ end
 function target_forecast_orthogonal_rows(cre::AbstractCrossSectionalRegressionEstimator,
                                          Ps::VecMatNum, csfm::CrossSectionalFactorModel,
                                          off::Integer)::VecMatNum
-    return [target_forecast_orthogonal_rows(cre, P, csfm, off) for P in Ps]
+    return map(P -> target_forecast_orthogonal_rows(cre, P, csfm, off), Ps)
 end
 # The method of `orthogonal_forecast_rescale` that reads `κ⊥`. It takes the Result of the member
 # that states it alone, so no other Result reaches the read of `ocalib`.
