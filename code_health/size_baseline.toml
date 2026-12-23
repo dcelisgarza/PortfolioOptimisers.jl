@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "e457a4cb2e"
+commit = "4211e672d7"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 40 }
@@ -208,8 +208,10 @@ commit = "e457a4cb2e"
 "src/05_Moments/36_RankOneCovariance.jl" = { code = 55 }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { code = 259 }
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { code = 47 }
-"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { code = 233 }
+"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { code = 258 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { code = 72 }
+"src/05_Moments/38_ElasticNet/04_LeastAngleRegression.jl" = { code = 212 }
+"src/05_Moments/38_ElasticNet/05_StrengthPath.jl" = { code = 14 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { code = 214 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 169 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 133 }
