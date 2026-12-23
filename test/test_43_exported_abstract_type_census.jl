@@ -313,6 +313,7 @@
         :AbstractPanelFillAlgorithm,
         :AbstractPartialFitState,
         :AbstractPassiveAggressiveSlack,
+        :AbstractPathCalibration,
         :AbstractPatternMatchSelector,
         :AbstractPeel,
         :AbstractPenalisedRegressionTarget,
