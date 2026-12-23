@@ -1313,11 +1313,18 @@ end
                                      sets = setsd), rdd)
     @test mref.kld == 0
     @test mref.w == fill(1 / T, T)
+    # A second reference that resolves is no unknown name (#3021).
+    mref2 = prior(EntropyPoolingPrior(; pe = EmpiricalPrior(),
+                                      mu_views = LinearConstraintEstimator(;
+                                                                           val = "a == prior(b) + prior(c)"),
+                                      sets = setsd), rdd; strict = true)
+    @test mref2.kld == 0
     # So does a correlation view whose prior reference names one, singly or as a group.
-    for v in ("(a, b) == 0.5*prior(a, c)",)
+    # A plain pair that names one does too, and `strict = true` refuses none of them (#3021).
+    for v in ("(a, b) == 0.5*prior(a, c)", "(a, c) == 0.5"), strict in (false, true)
         cref = prior(EntropyPoolingPrior(; pe = EmpiricalPrior(),
                                          rho_views = LinearConstraintEstimator(; val = v),
-                                         sets = setsd), rdd)
+                                         sets = setsd), rdd; strict = strict)
         @test cref.kld == 0
         @test cref.w == fill(1 / T, T)
     end

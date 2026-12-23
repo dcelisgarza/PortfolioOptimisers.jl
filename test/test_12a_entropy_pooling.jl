@@ -574,60 +574,140 @@ end
     @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc2 = Inf)
 end
 
-# #538: a view naming an asset the universe does not hold. `replace_prior_views` and both
-# branches of `replace_coprior_views` drop the term under `strict = false` and raise under
-# `strict = true`. The three drops were unreached before this testset.
+# #538, #3021: a view naming an asset the universe does not hold. A row is one statement, so
+# an unknown name in a `prior(...)` reference or in a pair takes the row with it, as an unknown
+# name in plain text does (ADR 0125).
 @testset "A view naming an unknown asset is dropped" begin
     using PortfolioOptimisers, Test, Logging
     pr0 = prior(EmpiricalPrior(), rd)
     dt = eltype(pr0.X)
     rpv = PortfolioOptimisers.replace_prior_views
     rcv = PortfolioOptimisers.replace_coprior_views
+    glc = PortfolioOptimisers.get_linear_constraints
     pe(s) = PortfolioOptimisers.parse_equation(s; datatype = dt)
 
-    # The `prior(...)` term goes, the plain term stays, and the right-hand side keeps the
-    # constant the dropped term never contributed to.
-    r = @test_logs (:warn,) rpv(pe("AAPL - prior(NOPE) == 0.001"), pr0, sets, :mu;
-                                strict = false)
-    @test r.vars == ["AAPL"]
-    @test isapprox(r.rhs, 0.001)
-    @test_throws ArgumentError rpv(pe("AAPL - prior(NOPE) == 0.001"), pr0, sets, :mu;
-                                   strict = true)
+    # A reference that does not resolve writes the bare name of each reference into the row,
+    # and `get_linear_constraints` drops the row there. It names each unknown asset once.
+    v = pe("AAPL - prior(NOPE) - 2*prior(AMD) == 0.001")
+    r = @test_logs rpv(v, pr0, sets, :mu)
+    @test Set(r.vars) == Set(["AAPL", "NOPE", "AMD"])
+    @test r.coef == v.coef && r.coef !== v.coef
+    @test (r.op, r.rhs, r.eqn) == (v.op, v.rhs, v.eqn)
+    lcs = @test_logs (:warn, r"`NOPE` not in asset universe.*; row dropped$") glc(r, sets)
+    @test isnothing(lcs)
+    @test_throws r"`NOPE` not in asset universe" glc(r, sets; strict = true)
 
-    # A `prior(...)` reference to an asset on the Non-Investable Axis is rewritten to the
-    # bare name, so the counterpart rule of `get_linear_constraints` drops the row. The
-    # rebuild keeps every other field of the parsed view, and copies the coefficients.
+    # A `prior(...)` reference to an asset on the Non-Investable Axis takes the same way, and
+    # its row goes in silence, also when another reference of the row resolves.
     sni = PortfolioOptimisers.non_investable_sets(sets, ["ZZNI"])
-    v = pe("AAPL - prior(ZZNI) == 0.001")
-    rn = rpv(v, pr0, sni, :mu)
-    @test rn.vars == ["AAPL", "ZZNI"]
-    @test rn.coef == v.coef && rn.coef !== v.coef
-    @test (rn.op, rn.rhs, rn.eqn) == (v.op, v.rhs, v.eqn)
+    for s in ("AAPL - prior(ZZNI) == 0.001", "AAPL == prior(AMD) + prior(ZZNI)",
+              "AAPL == prior(ZZNI) + prior(AMD)"), strict in (false, true)
 
-    with_logger(SimpleLogger(stderr, Logging.Error)) do
-        # The plain `(a, b)` branch, with the unknown name in either position.
-        r1 = rcv(pe("(NOPE, BAC) + (AAPL, BBY) == 0.0001"), pr0, sets, :cov; strict = false)
-        @test r1.vars == ["(AAPL, BBY)"]
-        @test r1.ij == [(1, 4)]
-        r2 = rcv(pe("(AAPL, NOPE) + (AAPL, BBY) == 0.0001"), pr0, sets, :cov;
-                 strict = false)
-        @test r2.vars == ["(AAPL, BBY)"]
-        @test r2.ij == [(1, 4)]
-
-        # The `prior(a, b)` branch, with the unknown name in either position.
-        r3 = rcv(pe("(AAPL, BAC) - prior(NOPE, BBY) == 0.0001"), pr0, sets, :cov;
-                 strict = false)
-        @test r3.vars == ["(AAPL, BAC)"]
-        @test isapprox(r3.rhs, 0.0001)
-        r4 = rcv(pe("(AAPL, BAC) - prior(AMD, NOPE) == 0.0001"), pr0, sets, :cov;
-                 strict = false)
-        @test r4.vars == ["(AAPL, BAC)"]
-        @test isapprox(r4.rhs, 0.0001)
+        ledger = String[]
+        @test isnothing(@test_logs glc(rpv(pe(s), pr0, sni, :mu), sni; strict = strict,
+                                       ledger = ledger))
+        @test length(ledger) == 1
     end
-    @test_throws ArgumentError rcv(pe("(NOPE, BAC) + (AAPL, BBY) == 0.0001"), pr0, sets,
-                                   :cov; strict = true)
-    @test_throws ArgumentError rcv(pe("(AAPL, BAC) - prior(NOPE, BBY) == 0.0001"), pr0,
-                                   sets, :cov; strict = true)
+    # A view of references alone is malformed whatever the universe holds.
+    @test_throws r"you need a non-prior view" rpv(pe("prior(NOPE) == 0.1"), pr0, sets, :mu)
+
+    # The pair, the reference to a pair, and a group with an unknown member in each.
+    sg = UniverseSets(;
+                      dict = Dict("nx" => sets.dict["nx"], "g1" => ["AAPL", "NOPE"],
+                                  "g2" => ["BAC", "BBY"], "g3" => ["AAPL", "AMD"]))
+    pairs(s) = PortfolioOptimisers.replace_group_by_assets(pe(s), sg, false, true, true)
+    for s in
+        ("(NOPE, BAC) + (AAPL, BBY) == 0.0001", "(AAPL, NOPE) + (AAPL, BBY) == 0.0001",
+         "(AAPL, BAC) - prior(NOPE, BBY) == 0.0001",
+         "(AAPL, BAC) - prior(AMD, NOPE) - prior(AAPL, BBY) == 0.0001",
+         "(NOPE, BAC) == prior(NOPE, BBY)", "(g1, g2) == 0.0001",
+         "(g3, g2) == prior(g1, g2)"), key in (:cov, :rho)
+
+        v = pairs(s)
+        r = @test_logs (:warn, r"`NOPE` not in asset universe.*; row dropped$") rcv(v, pr0,
+                                                                                    sg, key)
+        @test isempty(r.vars) && isempty(r.coef) && isempty(r.ij)
+        @test (r.rhs, r.eqn) == (v.rhs, v.eqn)
+        @test_throws r"`NOPE` not in asset universe" rcv(v, pr0, sg, key; strict = true)
+    end
+    # Two unknown assets of one row are both named.
+    @test_logs (:warn, r"`NOPE2`") (:warn, r"`NOPE1`") rcv(pe("(NOPE1, BAC) == prior(NOPE2, BBY)"),
+                                                           pr0, sets, :cov)
+    # A departed asset of a pair goes in silence, and into the ledger once.
+    for s in ("(AAPL, ZZNI) == 0.5", "(AAPL, ZZNI) == prior(AMD, ZZNI)",
+              "([AAPL], [ZZNI]) == 0.5"), strict in (false, true)
+
+        ledger = String[]
+        v = PortfolioOptimisers.ParsingResult(split(s, " == ")[1:1], [1.0], "==", 0.5, s)
+        r = @test_logs rcv(v, pr0, sni, :rho; strict = strict, ledger = ledger)
+        @test isempty(r.vars)
+        @test ledger == ["the row `$(s)`"]
+    end
+    # A pair of empty groups names no asset, so its view is a row of nothing.
+    se = UniverseSets(;
+                      dict = Dict("nx" => sets.dict["nx"], "e1" => String[],
+                                  "e2" => String[]))
+    v = PortfolioOptimisers.replace_group_by_assets(pe("(e1, e2) == 0.1"), se, false, true,
+                                                    true)
+    r = @test_logs (:warn, r"; row dropped$") rcv(v, pr0, se, :rho)
+    @test isempty(r.vars)
+    @test_throws IsZeroError rcv(v, pr0, se, :rho; strict = true)
+end
+
+# #3021: a `prior(...)` reference to an unknown asset was read as zero, so `A == prior(X)` was
+# fitted as `A == 0`. Each family of views has the reference.
+@testset "A reference to an unknown asset drops the view in every family (#3021)" begin
+    using StableRNGs, Logging
+    X3 = 0.01 .+ 0.01 .* randn(StableRNG(3021), 120, 3)
+    rd3 = ReturnsResult(; nx = ["A", "B", "C"], X = X3)
+    s3 = UniverseSets(; dict = Dict("nx" => rd3.nx, "g" => ["A", "X"], "h" => ["B", "C"]))
+    lce(v) = LinearConstraintEstimator(; val = v)
+    tail(View, a = 0.1) = v -> View(; views = lce(v), alpha = a)
+    EP, MEP = EntropyPoolingPrior, MeucciEntropyPoolingPrior
+    lin = ("A == prior(X)", "A == prior(B) + prior(X)", "A == 0.5*prior(g)")
+    pairs = ("(A, B) == prior(A, X)", "(A, B) == prior(A, C) + prior(B, X)",
+             "(A, X) + (A, B) == 1e-5", "(g, h) == 1e-5")
+    # `(estimators, family, view group, bad views, good view)`
+    cases = [((EP, MEP), :mu_views, lce, lin, "B == 1.05*prior(B)"),
+             ((EP, MEP), :sigma_views, lce, lin, "B == 1.05*prior(B)"),
+             ((EP, MEP), :sk_views, lce, lin, "B == 0.05 + prior(B)"),
+             ((EP, MEP), :kt_views, lce, lin, "B == 0.05 + prior(B)"),
+             ((EP, MEP), :cov_views, lce, pairs, "(B, C) == 1e-6 + prior(B, C)"),
+             ((EP, MEP), :rho_views, lce, pairs, "(B, C) == 0.01 + prior(B, C)"),
+             ((EP, MEP), :var_views, tail(ValueatRiskView), lin, "B == 1.05*prior(B)"),
+             # The mean loss is one linear row, so no solver is necessary for it here.
+             ((EP, MEP), :cvar_views, tail(ConditionalValueatRiskView, 1.0), lin,
+              "B == 1.05*prior(B)"),
+             ((MEP,), :cvar_views, tail(ConditionalValueatRiskView), lin,
+              "B == 1.05*prior(B)"),
+             ((EP,), :evar_views, tail(EntropicValueatRiskView, 1.0), lin,
+              "B == 1.05*prior(B)"),
+             ((EP,), :rlvar_views, tail(RelativisticValueatRiskView, 1.0), lin,
+              "B == 1.05*prior(B)")]
+    w0 = fill(1 / 120, 120)
+    for (EPs, fam, group, bad, good) in cases, E in EPs
+        fit(v; kwargs...) = prior(E(; sets = s3, fam => group(v)), rd3; kwargs...)
+        for v in bad
+            # Every row drops, so the fit answers the prior (ADR 0119).
+            pr = @test_logs (:warn, r"`X` not in asset universe.*; row dropped$") match_mode = :any fit(v)
+            @test iszero(pr.kld)
+            @test pr.w == w0
+            @test_throws r"`X` not in asset universe" fit(v; strict = true)
+        end
+        # The other views of the group stay.
+        ref = fit(good)
+        @test ref.kld > 0
+        both = with_logger(() -> fit([first(bad), good]), NullLogger())
+        @test both.w ≈ ref.w rtol = 1e-8
+    end
+
+    # A view too extreme is named by its own equation when an earlier view of its group drops.
+    for (E, fam, View) in
+        ((EP, :var_views, ValueatRiskView), (MEP, :cvar_views, ConditionalValueatRiskView))
+        v = View(; views = lce(["A == prior(X)", "B == 0.9"]), alpha = 0.05)
+        @test_throws r"B == 0.9" with_logger(() -> prior(E(; sets = s3, fam => v), rd3),
+                                             NullLogger())
+    end
 end
 
 # #538: a vector of `ValueatRiskView` states one view per entry, each with its own `alpha`.
@@ -749,8 +829,7 @@ end
 end
 
 # #538: a covariance or correlation view naming an asset the universe does not hold RAISED
-# under `strict = false`. `replace_coprior_views` drops the pair, which leaves the view with
-# no pair, and the "mix multiple pairs" guard then reported a view of no pairs as one of
+# under `strict = false`. `replace_coprior_views` leaves such a view with no pair, and the "mix multiple pairs" guard then reported a view of no pairs as one of
 # several and named an equation with no variable in it. The `strict` contract is that
 # `false` warns and drops, which the four linear families already honoured.
 @testset "A covariance pair naming an unknown asset is dropped" begin

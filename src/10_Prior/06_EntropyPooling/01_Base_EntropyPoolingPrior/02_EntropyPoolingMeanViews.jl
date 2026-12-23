@@ -314,8 +314,7 @@ function announce_ep_departures(ni::VecStr, ledger::VecStr, viewless::Bool)::Not
 end
 """
     replace_prior_views(res::ParsingResult, pr::AbstractPriorResult, sets::UniverseSets,
-                        key::Symbol, alpha::Option{<:Number} = nothing, params...;
-                        strict::Bool = false)
+                        key::Symbol, alpha::Option{<:Number} = nothing, params...)
 
 Replace the prior references of a parsed view with their prior values.
 
@@ -340,10 +339,10 @@ Where:
 
  1. Read the asset of the reference `prior(<asset>)` from the variable of each term in turn, with [`prior_reference`](@ref).
  2. When a term is no reference, record that the view keeps a variable of its own, and take the next term.
- 3. Find the named asset in the universe. If the asset is on the Non-Investable Axis, write the bare name in place of the reference and return. [`get_linear_constraints`](@ref) then drops the row.
- 4. If the universe does not hold the asset, report it through `strict_diagnostic`, record the term for removal, and take the next term.
- 5. Subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs`, and record the term for removal.
- 6. Return `res` unchanged when step 4 and step 5 recorded no term.
+ 3. Find the named asset in the universe. If the universe does not hold it, record that the view has an unresolved reference, and take the next term.
+ 4. Subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs`, and record the term for removal.
+ 5. Return `res` unchanged when the view has no reference.
+ 6. When the view has an unresolved reference, write the bare name in place of each reference. Return that row with the `rhs` and the `eqn` of `res`. [`get_linear_constraints`](@ref) then drops the whole row, and reports a name that is not on the Non-Investable Axis.
  7. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`ParsingResult`](@ref) that holds the adjusted `rhs`.
 
 # Arguments
@@ -360,22 +359,20 @@ Where:
 
   - `params...`: More parameters of the statistic, which the method passes to [`get_pr_value`](@ref). A tail view passes here the observation weights at which the method reads the reference. A relativistic value-at-risk view also passes its deformation parameter.
 
-  - `strict`: If `true`, raise an error for an asset that the universe does not hold. If `false`, warn.
-
 # Validation
 
-  - A `prior(...)` reference to an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the term in both cases.
   - A `prior(...)` reference is the whole variable of its term. A function of one, such as `sqrt(prior(A))`, raises an `ArgumentError`.
   - At least one term of the view must keep a variable of its own. A view in which every term is a `prior(...)` reference states only constants, and raises an `ArgumentError`.
 
 # Returns
 
-  - `res::ParsingResult`: The parsing result, with each prior reference replaced by its value.
+  - `res::ParsingResult`: The parsing result, with each prior reference replaced by its value. When the universe does not hold the asset of a reference, each reference is replaced by its bare name instead.
 
 # Related
 
   - [`ParsingResult`](@ref)
   - [`prior_reference`](@ref)
+  - [`get_linear_constraints`](@ref): drops the row of an unresolved reference.
   - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
   - [`LowOrderPrior`](@ref)
   - [`UniverseSets`](@ref)
@@ -383,14 +380,13 @@ Where:
 """
 function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
                              sets::UniverseSets, key::Symbol,
-                             alpha::Option{<:Number} = nothing, params...;
-                             strict::Bool = false)
+                             alpha::Option{<:Number} = nothing, params...)
     nx = sets.dict[sets.xkey]
-    other = counterpart_axis_names(sets, sets.xkey)
     variables, coeffs = res.vars, res.coef
     idx_rm = Vector{Int}(undef, 0)
     rhs::typeof(res.rhs) = res.rhs
     non_prior = false
+    unresolved = false
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
         name = prior_reference(v)
         if isnothing(name)
@@ -399,30 +395,25 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
         end
         j = findfirst(==(name), nx)
         if isnothing(j)
-            # A `prior(...)` reference to an asset on the Non-Investable Axis is a name the
-            # caller wrote correctly and the data moved. Its row goes whole and in silence,
-            # as a written-out name's does — so the reference is rewritten to the bare name
-            # and `get_linear_constraints` drops the row by the counterpart rule, which is
-            # also where it is recorded, once. See ADR 0125.
-            if name ∈ other
-                vars = copy(variables)
-                vars[i] = name
-                return rebuild_struct(res, (; vars = vars, coef = copy(coeffs)))
-            end
-            msg = unknown_variable_msg(name, nx, sets.xkey)
-            strict_diagnostic(msg, strict; id = @log_id(name, sets.xkey),
-                              consequence = "term dropped")
-            push!(idx_rm, i)
+            unresolved = true
             continue
         end
         rhs -= get_pr_value(pr, j, Val(key), alpha, params...) * c
         push!(idx_rm, i)
     end
-    if isempty(idx_rm)
+    if isempty(idx_rm) && !unresolved
         return res
     end
     @argcheck(non_prior,
               ArgumentError("Priors in views are replaced by their prior value, thus they are essentially part of the constant of the view, so you need a non-prior view to serve as the variable."))
+    # A row is one statement, so a reference that the universe does not hold takes the row
+    # with it: `A == prior(X)` without its reference states `A == 0` (#3021). The bare names
+    # give the row to `get_linear_constraints`, which is the one place that drops a row and
+    # tells a typo from a departed asset. See ADR 0125.
+    if unresolved
+        vars = eltype(variables)[something(prior_reference(v), v) for v in variables]
+        return rebuild_struct(res, (; vars = vars, coef = copy(coeffs)))
+    end
     idx = setdiff(1:length(variables), idx_rm)
     variables_new = variables[idx]
     coeffs_new = coeffs[idx]
@@ -430,7 +421,7 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
     return ParsingResult(variables_new, coeffs_new, res.op, rhs, "$(eqn) $(res.op) $(rhs)")
 end
 """
-    replace_prior_views(res::VecPR, args...; kwargs...)
+    replace_prior_views(res::VecPR, args...)
 
 Replace the prior references of every view constraint of a group.
 
@@ -440,14 +431,13 @@ The loop is a comprehension, not a broadcast. Each parameter after `res` is one 
 
 # Algorithm
 
- 1. Call the method for one view once for each element of `res`, with `args...` and `kwargs...`.
+ 1. Call the method for one view once for each element of `res`, with `args...`.
  2. Return the vector of the results, one for each element of `res`, in the order of `res`.
 
 # Arguments
 
   - `res`: Vector of parsed view constraints.
-  - `args...`: The positional arguments that the method passes to [`replace_prior_views`](@ref).
-  - `kwargs...`: The keyword arguments that the method passes to [`replace_prior_views`](@ref).
+  - `args...`: The arguments that the method passes to [`replace_prior_views`](@ref).
 
 # Returns
 
@@ -459,8 +449,8 @@ The loop is a comprehension, not a broadcast. Each parameter after `res` is one 
   - [`LowOrderPrior`](@ref)
   - [`UniverseSets`](@ref)
 """
-function replace_prior_views(res::VecPR, args...; kwargs...)
-    return [replace_prior_views(resi, args...; kwargs...) for resi in res]
+function replace_prior_views(res::VecPR, args...)
+    return [replace_prior_views(resi, args...) for resi in res]
 end
 """
     get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:mu}, args...)
@@ -593,7 +583,7 @@ function ep_mu_views!(mu_views::LinearConstraintEstimator, epc::AbstractDict,
     X = pr.X
     mu_views = parse_equation(mu_views.val; datatype = eltype(X))
     mu_views = replace_group_by_assets(mu_views, sets, false, true, false; ledger = ledger)
-    mu_views = replace_prior_views(mu_views, pr, sets, :mu; strict = strict)
+    mu_views = replace_prior_views(mu_views, pr, sets, :mu)
     lcs = get_linear_constraints(mu_views, sets; datatype = eltype(X), strict = strict,
                                  ledger = ledger)
     #! Under `strict = false` a view that names no asset is warned about and dropped, and

@@ -342,7 +342,7 @@ function ep_sigma_views!(sigma_views::LinearConstraintEstimator, epc::AbstractDi
     sigma_views = parse_equation(sigma_views.val; datatype = eltype(X))
     sigma_views = replace_group_by_assets(sigma_views, sets, false, true, false;
                                           ledger = ledger)
-    sigma_views = replace_prior_views(sigma_views, pr, sets, :sigma; strict = strict)
+    sigma_views = replace_prior_views(sigma_views, pr, sets, :sigma)
     lcs = get_linear_constraints(sigma_views, sets; datatype = eltype(X), strict = strict,
                                  ledger = ledger)
     #! Under `strict = false` a view that names no asset is warned about and dropped, and
@@ -442,6 +442,93 @@ function fix_sigma!(epc::AbstractDict, fixed::AbstractVector, to_fix::BitVector,
     return nothing
 end
 """
+    pair_half_indices(half::AbstractString, nx::VecStr) -> Union{Nothing, Int, Vector{Int}}
+
+Find the assets that one half of a pair term names in the universe.
+
+A half is one asset name, or the names of a group in brackets, as [`replace_group_by_assets`](@ref) writes them.
+
+# Arguments
+
+  - `half`: One half of the pair, such as `"A"` or `"[A, B]"`.
+  - `nx`: Names of the assets of the universe.
+
+# Returns
+
+  - `idx`: The index of the asset, or the vector of the indices of the group. The function returns `nothing` when the universe does not hold one of the names, or when the group holds no name.
+
+# Related
+
+  - [`replace_coprior_views`](@ref)
+  - [`report_unresolved_pairs`](@ref)
+"""
+function pair_half_indices(half::AbstractString, nx::VecStr)
+    if !startswith(half, "[")
+        return findfirst(==(half), nx)
+    end
+    idx = [findfirst(==(a), nx) for a in split(@view(half[2:(end - 1)]), ", ")]
+    return any(isnothing, idx) ? nothing : idx
+end
+"""
+    report_unresolved_pairs(res::ParsingResult, sets::UniverseSets, strict::Bool,
+                            ledger::Option{<:AbstractVector}) -> Nothing
+
+Report why a covariance or correlation view is dropped.
+
+[`replace_coprior_views`](@ref) calls it for a view with a pair that the universe does not hold. The rule is that of [`get_linear_constraints`](@ref) for a linear row.
+
+# Algorithm
+
+ 1. Read each name of the pairs and of the `prior(a, b)` references of `res` that the universe does not hold, once each.
+ 2. Report each name that is not on the Non-Investable Axis through [`strict_diagnostic`](@ref).
+ 3. When a name is on that axis, record the row once in the Departure Ledger, with [`record_non_investable_drop!`](@ref).
+ 4. When step 1 finds no name, a group of the view is empty. Report the row through [`strict_diagnostic`](@ref).
+
+# Arguments
+
+  - `res`: Parsed view, with its groups written as their members.
+  - `sets`: Universe sets that map the asset names to indices.
+  - `strict`: If `true`, raise an error for an asset that the universe does not hold. If `false`, warn.
+  - $(arg_dict[:ledger])
+
+# Validation
+
+  - Under `strict = true`, a name that is on neither axis raises an `ArgumentError`, and a view with an empty group raises an [`IsZeroError`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`replace_coprior_views`](@ref)
+  - [`pair_half_indices`](@ref)
+  - [`unknown_variable_msg`](@ref)
+"""
+function report_unresolved_pairs(res::ParsingResult, sets::UniverseSets, strict::Bool,
+                                 ledger::Option{<:AbstractVector})::Nothing
+    nx = sets.dict[sets.xkey]
+    other = counterpart_axis_names(sets, sets.xkey)
+    names = unique(m.match for v in res.vars
+                   for m in eachmatch(r"[A-Za-z0-9_]+", something(prior_reference(v), v)))
+    filter!(!in(nx), names)
+    for name in names
+        if name ∉ other
+            strict_diagnostic(unknown_variable_msg(name, nx, sets.xkey), strict;
+                              id = @log_id(name, sets.xkey), consequence = "row dropped")
+        end
+    end
+    if any(in(other), names)
+        record_non_investable_drop!(ledger, "the row `$(res.eqn)`")
+    elseif isempty(names)
+        strict_diagnostic(empty_row_msg(res.eqn, nx, sets.xkey; noun = "view",
+                                        axis = universe_axis(sets, sets.xkey)), strict;
+                          id = @log_id(res.eqn, sets.xkey), exception = IsZeroError,
+                          consequence = "row dropped")
+    end
+    return nothing
+end
+"""
     replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult, sets::UniverseSets, key::Symbol;
                           strict::Bool = false, ledger::Option{<:AbstractVector} = nothing)
 
@@ -472,11 +559,11 @@ Where:
 
  1. Find whether the variable of each term in turn is a `prior(...)` reference, with [`prior_reference`](@ref).
  2. When a term is no reference, read its own pair `(a, b)` instead. Raise when the term is not of the form `(a, b)`.
- 3. Find both names in the universe. A name in brackets is a group, and every other name is one asset. When the universe does not hold one of the names, report it through `strict_diagnostic`, record the term for removal, and take the next term.
- 4. Record the index pair in `jk_idx`, and take the next term.
- 5. For a term that is a reference `prior(<asset1>, <asset2>)`, find both names in the same way. If a name is on the Non-Investable Axis, record the drop in the Departure Ledger, and return a [`RhoParsingResult`](@ref) with no term.
- 6. Subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs` with the broadcasting operators, and record the term for removal.
- 7. Return a [`RhoParsingResult`](@ref) over the unchanged terms when steps 3, 5 and 6 recorded no term.
+ 3. Find both halves of the pair in the universe with [`pair_half_indices`](@ref). A name in brackets is a group, and every other name is one asset. When the universe does not hold one of the names, record that the view has an unresolved pair, and take the next term.
+ 4. For a pair of the view, record the index pair in `jk_idx`.
+ 5. For a reference, subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs` with the broadcasting operators, and record the term for removal.
+ 6. Return a [`RhoParsingResult`](@ref) over the unchanged terms when every pair resolved and step 5 recorded no term.
+ 7. When the view has an unresolved pair, report it with [`report_unresolved_pairs`](@ref), and return a [`RhoParsingResult`](@ref) with no term. The caller drops such a view.
  8. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`RhoParsingResult`](@ref) that holds the adjusted `rhs` and `jk_idx`.
 
 # Arguments
@@ -492,18 +579,20 @@ Where:
 
   - Every term that is not a `prior(...)` reference must be of the form `(a, b)` as a whole. Any other form raises an `ArgumentError`, and `abs((a, b))` is one.
   - Every `prior(...)` reference must be of the form `prior(a, b)`. Any other form raises an `ArgumentError`.
-  - A reference to an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the term in both cases.
+  - A pair or a reference with an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the whole view, and not the one term. An asset on the Non-Investable Axis drops the view with no error and no warning, whatever `strict` is.
   - At least one term of the view must keep a variable of its own. A view in which every term is a `prior(...)` reference raises an `ArgumentError`.
 
 # Returns
 
-  - `res::RhoParsingResult`: The parsing result, with each prior reference replaced by its value, and with the index pairs of its terms.
+  - `res::RhoParsingResult`: The parsing result, with each prior reference replaced by its value, and with the index pairs of its terms. It has no term when the view is dropped.
 
 # Related
 
   - [`ParsingResult`](@ref)
   - [`RhoParsingResult`](@ref)
   - [`replace_prior_views`](@ref): the counterpart for single assets.
+  - [`pair_half_indices`](@ref)
+  - [`report_unresolved_pairs`](@ref)
   - [`prior_reference`](@ref)
   - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
   - [`LowOrderPrior`](@ref)
@@ -516,100 +605,49 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
     prior_corr_pattern = r"prior\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)"
     corr_pattern = r"^\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)$"
     nx = sets.dict[sets.xkey]
-    other = counterpart_axis_names(sets, sets.xkey)
     variables, coeffs = res.vars, res.coef
     jk_idx = Vector{Union{Tuple{Int, Int}, Tuple{Vector{Int}, Vector{Int}}}}(undef, 0)
     idx_rm = Vector{Int}(undef, 0)
     rhs = res.rhs
     non_prior = false
+    unresolved = false
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        if isnothing(prior_reference(v))
+        plain = isnothing(prior_reference(v))
+        if plain
             non_prior = true
             n = match(corr_pattern, v)
             @argcheck(!isnothing(n),
                       ArgumentError("Correlation view $(v) must be of the form `(a, b)`."))
-            asset1 = n.captures[1]
-            asset2 = n.captures[2]
-            if startswith(asset1, "[") && endswith(asset1, "]")
-                group1 = split(@view(n.captures[1][2:(end - 1)]), ", ")
-                group2 = split(@view(n.captures[2][2:(end - 1)]), ", ")
-                j = [findfirst(==(a1), nx) for a1 in group1]
-                k = [findfirst(==(a2), nx) for a2 in group2]
-            else
-                j = findfirst(==(asset1), nx)
-                k = findfirst(==(asset2), nx)
-                if isnothing(j)
-                    msg = unknown_variable_msg(asset1, nx, sets.xkey)
-                    strict_diagnostic(msg, strict; id = @log_id(asset1, sets.xkey),
-                                      consequence = "term dropped")
-                end
-                if isnothing(k)
-                    msg = unknown_variable_msg(asset2, nx, sets.xkey)
-                    strict_diagnostic(msg, strict; id = @log_id(asset2, sets.xkey),
-                                      consequence = "term dropped")
-                end
-                if isnothing(j) || isnothing(k)
-                    push!(idx_rm, i)
-                    continue
-                end
-            end
-            push!(jk_idx, (j, k))
-            continue
-        end
-        n = match(prior_corr_pattern, v)
-        @argcheck(!isnothing(n),
-                  ArgumentError("Correlation prior view $(v) must be of the form `prior(a, b)`."))
-        asset1 = n.captures[1]
-        asset2 = n.captures[2]
-        if startswith(asset1, "[") && endswith(asset1, "]")
-            group1 = split(@view(n.captures[1][2:(end - 1)]), ", ")
-            group2 = split(@view(n.captures[2][2:(end - 1)]), ", ")
-            # A pair group sheds its departed pairs before it is written out, so a departed
-            # name reaching here means the group lost *every* pair and `replace_group_by_assets`
-            # kept one to say so. The row goes whole, in silence. See ADR 0125.
-            if any(∈(other), group1) || any(∈(other), group2)
-                record_non_investable_drop!(ledger, "the row `$(res.eqn)`")
-                return RhoParsingResult(empty(variables), empty(coeffs), res.op, res.rhs,
-                                        res.eqn, empty(jk_idx))
-            end
-            j = [findfirst(==(a1), nx) for a1 in group1]
-            k = [findfirst(==(a2), nx) for a2 in group2]
         else
-            j = findfirst(==(asset1), nx)
-            k = findfirst(==(asset2), nx)
-            # A pair naming an asset on the Non-Investable Axis is a correlation the data no
-            # longer holds. The row goes whole and in silence, and the emptied variable list
-            # is how it says so to the builder one call later. See ADR 0125.
-            if asset1 ∈ other || asset2 ∈ other
-                record_non_investable_drop!(ledger, "the row `$(res.eqn)`")
-                return RhoParsingResult(empty(variables), empty(coeffs), res.op, res.rhs,
-                                        res.eqn, empty(jk_idx))
-            end
-            if isnothing(j)
-                msg = unknown_variable_msg(asset1, nx, sets.xkey)
-                strict_diagnostic(msg, strict; id = @log_id(asset1, sets.xkey),
-                                  consequence = "term dropped")
-            end
-            if isnothing(k)
-                msg = unknown_variable_msg(asset2, nx, sets.xkey)
-                strict_diagnostic(msg, strict; id = @log_id(asset2, sets.xkey),
-                                  consequence = "term dropped")
-            end
-            if isnothing(j) || isnothing(k)
-                push!(idx_rm, i)
-                continue
-            end
+            n = match(prior_corr_pattern, v)
+            @argcheck(!isnothing(n),
+                      ArgumentError("Correlation prior view $(v) must be of the form `prior(a, b)`."))
         end
-        # A group pair view emits one row per spanned pair, so `get_pr_value` answers with one
-        # value per pair. Broadcast, so a scalar `rhs` widens to that vector.
-        rhs = rhs ⊖ get_pr_value(pr, j, k, Val(key)) ⊙ c
-        push!(idx_rm, i)
+        j = pair_half_indices(n.captures[1], nx)
+        k = pair_half_indices(n.captures[2], nx)
+        if isnothing(j) || isnothing(k)
+            unresolved = true
+        elseif plain
+            push!(jk_idx, (j, k))
+        else
+            # A group pair view emits one row per spanned pair, so `get_pr_value` answers
+            # with one value per pair. Broadcast, so a scalar `rhs` widens to that vector.
+            rhs = rhs ⊖ get_pr_value(pr, j, k, Val(key)) ⊙ c
+            push!(idx_rm, i)
+        end
     end
-    if isempty(idx_rm)
+    if isempty(idx_rm) && !unresolved
         return RhoParsingResult(res.vars, res.coef, res.op, res.rhs, res.eqn, jk_idx)
     end
     @argcheck(non_prior,
               ArgumentError("Priors in views are replaced by their prior value, thus they are essentially part of the constant of the view, so you need a non-prior view to serve as the variable."))
+    # A row is one statement, so a pair that the universe does not hold takes the row with
+    # it (#3021). The emptied variable list tells the builder that the row is gone.
+    if unresolved
+        report_unresolved_pairs(res, sets, strict, ledger)
+        return RhoParsingResult(empty(variables), empty(coeffs), res.op, res.rhs, res.eqn,
+                                empty(jk_idx))
+    end
     idx = setdiff(1:length(variables), idx_rm)
     variables_new = variables[idx]
     coeffs_new = coeffs[idx]
@@ -787,7 +825,7 @@ The identity holds only while the posterior means of assets ``i`` and ``j`` equa
 # Validation
 
   - $(val_dict[:ep_attainable_row])
-  - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. If every pair of a view holds an asset that the universe does not hold, the view has no pair left. Under `strict = false`, [`replace_coprior_views`](@ref) already reported the unknown names, and the method drops such a view with no second report. Under `strict = true`, that function already raised an error.
+  - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. A view with a pair or a reference that the universe does not hold has no pair left after [`replace_coprior_views`](@ref). That function already reported the unknown names, or raised an error under `strict = true`, and the method drops the view with no second report.
   - The coefficient of the pair is not zero. A pair whose coefficients cancel, as in `(A, B) - (A, B) == 0.1`, gives the row `0 == 0.1`, which no probabilities can meet. The method drops it, as [`get_linear_constraints`](@ref) drops a cancelled linear row: under `strict = false` it warns, and under `strict = true` it raises an [`IsZeroError`](@ref).
 
 # Returns
@@ -819,13 +857,11 @@ function ep_cov_views!(cov_views::LinearConstraintEstimator, epc::AbstractDict,
     E = LinearAlgebra.Diagonal(scenario_residual_variances(pr))
     ws = get_observation_weights(w, X)
     for cov_view in cov_views
-        #! `replace_coprior_views` drops a pair naming an asset the universe does not hold,
-        #! which leaves the view with no pair at all. Under `strict = false` that must drop
-        #! the row, as `get_linear_constraints` does for the linear families. Without this
-        #! the guard below raised, called a view of no pairs one of several, and named an
-        #! equation with no variable in it. The drop is silent: an unknown name was already
-        #! named by `replace_coprior_views`, and a departed one is silent by ADR 0125 and
-        #! is already recorded in the Departure Ledger.
+        #! `replace_coprior_views` empties a view with an asset that the universe does not
+        #! hold, and that drops the row, as `get_linear_constraints` does for the linear
+        #! families. The drop is silent: `replace_coprior_views` already named an unknown
+        #! asset, and a departed one is silent by ADR 0125 and is already recorded in the
+        #! Departure Ledger.
         if isempty(cov_view.vars)
             continue
         end
@@ -973,7 +1009,7 @@ A pair with a constant asset has no correlation, because ``\\sigma_{i} \\sigma_{
 # Validation
 
   - $(val_dict[:ep_attainable_row])
-  - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. If every pair of a view holds an asset that the universe does not hold, the view has no pair left. Under `strict = false`, [`replace_coprior_views`](@ref) already reported the unknown names, and the method drops such a view with no second report. Under `strict = true`, that function already raised an error.
+  - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. A view with a pair or a reference that the universe does not hold has no pair left after [`replace_coprior_views`](@ref). That function already reported the unknown names, or raised an error under `strict = true`, and the method drops the view with no second report.
   - Each asset of the pair has a positive prior variance, because the correlation with a constant is not defined. [`ep_assert_varying_assets`](@ref) checks it.
   - Every target ``b / c`` lies in ``[-1, 1]``. The coefficient scales both sides, so `2*(A, B) == 1.5` targets `0.75` and `0.5*(A, B) == 0.9` targets `1.8`. A target outside that range raises an `ArgumentError`. The method compares ``|b|`` with ``|c|`` after the check of the coefficient, so it does no division.
   - The coefficient of the pair is not zero. A pair whose coefficients cancel, as in `(A, B) - (A, B) == 0.0`, gives a row that no probabilities can move. The method drops it, as [`get_linear_constraints`](@ref) drops a cancelled linear row: under `strict = false` it warns, and under `strict = true` it raises an [`IsZeroError`](@ref).
@@ -1009,8 +1045,8 @@ function ep_rho_views!(rho_views::LinearConstraintEstimator, epc::AbstractDict,
     E = LinearAlgebra.Diagonal(scenario_residual_variances(pr))
     ws = get_observation_weights(w, X)
     for rho_view in rho_views
-        #! See the twin note in `ep_cov_views!`: a pair naming an unknown asset leaves the
-        #! view with no pair, and that drops the row, in silence.
+        #! See the twin note in `ep_cov_views!`: an asset that the universe does not
+        #! hold leaves the view with no pair, and that drops the row, in silence.
         if isempty(rho_view.vars)
             continue
         end
@@ -1224,8 +1260,7 @@ function ep_sk_views!(skew_views::LinearConstraintEstimator, epc::AbstractDict,
     skew_views = parse_equation(skew_views.val; datatype = eltype(X))
     skew_views = replace_group_by_assets(skew_views, sets, false, true, false;
                                          ledger = ledger)
-    skew_views = replace_prior_views(skew_views, pr, sets, :skew, nothing, w;
-                                     strict = strict)
+    skew_views = replace_prior_views(skew_views, pr, sets, :skew, nothing, w)
     lcs = get_linear_constraints(skew_views, sets; datatype = eltype(X), strict = strict,
                                  ledger = ledger)
     #! Under `strict = false` a view that names no asset is warned about and dropped, and
@@ -1384,8 +1419,7 @@ function ep_kt_views!(kurtosis_views::LinearConstraintEstimator, epc::AbstractDi
     kurtosis_views = parse_equation(kurtosis_views.val; datatype = eltype(X))
     kurtosis_views = replace_group_by_assets(kurtosis_views, sets, false, true, false;
                                              ledger = ledger)
-    kurtosis_views = replace_prior_views(kurtosis_views, pr, sets, :kurtosis, nothing, w;
-                                         strict = strict)
+    kurtosis_views = replace_prior_views(kurtosis_views, pr, sets, :kurtosis, nothing, w)
     lcs = get_linear_constraints(kurtosis_views, sets; datatype = eltype(X),
                                  strict = strict, ledger = ledger)
     #! Under `strict = false` a view that names no asset is warned about and dropped, and
