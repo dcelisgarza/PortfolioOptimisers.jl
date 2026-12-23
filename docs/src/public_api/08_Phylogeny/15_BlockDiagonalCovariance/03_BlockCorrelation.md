@@ -15,7 +15,7 @@ KeepInnerEntry
 StatedCorrelation
 PortfolioOptimisers.unfitted_correlation
 PortfolioOptimisers.link_correlation
-PortfolioOptimisers.refit_minobs
+PortfolioOptimisers.refit_min_obs
 PortfolioOptimisers.block_correlation
 PortfolioOptimisers.SharedRowSample
 ```

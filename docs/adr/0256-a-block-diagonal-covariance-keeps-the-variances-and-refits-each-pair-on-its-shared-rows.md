@@ -39,8 +39,8 @@ samples.
    by construction, and it can have few rows. `nothing` keeps the entries of `ce`. A pair that
    shares each row of each of its assets needs no refit, because its entry reads the same rows.
    `ExpWeightedCovariance` repairs its whole matrix last, so that entry can differ a little from the
-   number of a refit. A pair needs `minobs = 10` shared rows for a refit, and the `min_obs` of `ce`
-   does not raise that count. The window of a windowed `ce` is resolved one time over the sample, and each
+   number of a refit. A pair needs `min_obs = 10` shared rows for a refit, a field of the rule.
+   The `min_obs` of `ce` does not raise that count. The window of a windowed `ce` is resolved one time over the sample, and each
    refit reads shared rows inside it.
    A pair with no refit takes the rule of the field `unfitted`. `KeepInnerEntry()`, the default,
    keeps the entry of `ce`. `StatedCorrelation(; rho)` gives the pair a number of the caller, for a
@@ -80,7 +80,7 @@ In the row with the higher volatility and a correlation of 0.6, the mean of the 
 0.72. With the default cutoff, no pair of a true correlation of zero was linked in 200 draws, and
 each pair of 0.95 was, in each of the cases.
 
-The fewest shared rows of a refit, `minobs`, comes from the error of the variance of the difference of
+The fewest shared rows of a refit, `min_obs`, comes from the error of the variance of the difference of
 two assets with a variance of one, which is two times the error of the correlation. Each asset has
 250 observations and the pair shares `n` of them, over 4000 draws, with a half-life of 40:
 

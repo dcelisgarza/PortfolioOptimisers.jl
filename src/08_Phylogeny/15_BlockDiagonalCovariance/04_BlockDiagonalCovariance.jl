@@ -289,7 +289,7 @@ function block_frame(ce::BlockDiagonalCovariance,
                      codes::Option{<:AbstractVecOrMat{<:Integer}},
                      pnl::Option{<:AssetPanel}, T::Integer, N::Integer)
     inner, rows = refit_estimator(library_covariance_estimator(ce.ce), 1:T,
-                                  refit_minobs(ce.bcor))
+                                  refit_min_obs(ce.bcor))
     if rows != 1:T
         inner = obs_weights_view(inner, rows)
     end

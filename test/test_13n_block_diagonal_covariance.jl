@@ -40,10 +40,10 @@ end
     @test_throws DomainError AdaptiveLinkThreshold(; c = Inf)
     @test_throws DomainError CorrelationLinks(; t = -0.1)
     @test CorrelationLinks().linkage === CompleteLinkage()
-    @test PairwiseRows(; minobs = 0.1).minobs === FractionOf(0.1)
-    @test JointRows(; minobs = 7, maxrows = 9).maxrows == 9
+    @test PairwiseRows(; min_obs = 0.1).min_obs === FractionOf(0.1)
+    @test JointRows(; min_obs = 7, maxrows = 9).maxrows == 9
     @test_throws DomainError JointRows(; maxrows = 0)
-    @test PairwiseRows().minobs === CountOf(10) && JointRows().minobs === CountOf(10)
+    @test PairwiseRows().min_obs === CountOf(10) && JointRows().min_obs === CountOf(10)
     @test PairwiseRows().unfitted === JointRows().unfitted === KeepInnerEntry()
     @test StatedCorrelation(; rho = 0).rho === 0
     for rho in (-1.1, nextfloat(1.0), NaN)
@@ -194,15 +194,15 @@ end
         # `maxrows` keeps the last rows, also of a block with no gap.
         R = cor(rebuild_bdc(ce, JointRows(; maxrows = 50)), X)
         @test R[1:3, 1:3] ≈ bdc_refit(inner, X, rows[(end - 49):end], 1:3) rtol = 1e-8
-        # `nothing` keeps the entries of the inner estimator, and so does a pair below `minobs`.
+        # `nothing` keeps the entries of the inner estimator, and so does a pair below `min_obs`.
         R = cor(rebuild_bdc(ce, nothing), X)
         @test all(((i, j),) -> R[i, j] ≈ R0[i, j], pairs)
-        for bcor in (PairwiseRows(; minobs = 89), PairwiseRows(; minobs = 0.341))
+        for bcor in (PairwiseRows(; min_obs = 89), PairwiseRows(; min_obs = 0.341))
             R = cor(rebuild_bdc(ce, bcor), X)
             @test R[1, 2] ≈ bdc_refit(inner, X, bdc_shared(X, 1, 2), 1:2)[1, 2] rtol = 1e-8
             @test R[2, 3] ≈ R0[2, 3]
         end
-        R = cor(rebuild_bdc(ce, JointRows(; minobs = 100)), X)
+        R = cor(rebuild_bdc(ce, JointRows(; min_obs = 100)), X)
         @test R[1:3, 1:3] ≈ R0[1:3, 1:3]
     end
     # The refit of a pair on three numbers is the fit of the estimator, with a caller's centring
@@ -307,19 +307,19 @@ end
               groups = G)[3, 4] ≈
           bdc_refit(RegimeAdjustedExpWeightedCovariance(; min_obs = 10), X, 181:T, 3:4)[1,
                                                                                         2]
-    @test cor(rebuild_bdc(only, PairwiseRows(; minobs = 21)), X; groups = G)[3, 4] ≈
+    @test cor(rebuild_bdc(only, PairwiseRows(; min_obs = 21)), X; groups = G)[3, 4] ≈
           cor(ew, X)[3, 4]
     # The estimator of a refit lowers `min_obs` and never raises it.
     @test BDC.refit_estimator(ew, 1:T, CountOf(10))[1].min_obs == 10
     @test BDC.refit_estimator(ew, 1:T, FractionOf(0.1))[1].min_obs == 20
     @test BDC.refit_estimator(ew, 1:T, CountOf(90))[1] === ew
     @test BDC.refit_estimator(ew, 1:T, nothing)[1] === ew
-    @test isnothing(BDC.refit_minobs(nothing)) &&
-          BDC.refit_minobs(JointRows(; minobs = 9)) === CountOf(9)
+    @test isnothing(BDC.refit_min_obs(nothing)) &&
+          BDC.refit_min_obs(JointRows(; min_obs = 9)) === CountOf(9)
     fast = ExpWeightedCovariance(; min_obs = 5)
     @test cor(BlockDiagonalCovariance(; ce = fast, links = nothing, weak = nothing,
-                                      bcor = PairwiseRows(; minobs = 10)), X; groups = G)[3,
-                                                                                          4] ≈
+                                      bcor = PairwiseRows(; min_obs = 10)), X; groups = G)[3,
+                                                                                           4] ≈
           bdc_refit(fast, X, 181:T, 3:4)[1, 2]
     G[T, 4] = 0
     @test covariance_blocks(only, X; groups = G)[3:4] == [2, 3]
@@ -492,12 +492,12 @@ end
     X[61:120, 3] .= NaN
     keep = Covariance(; cvg = CoveragePolicy())
     c = BlockDiagonalCovariance(; ce = keep, links = nothing, weak = nothing, pdm = nothing,
-                                bcor = PairwiseRows(; minobs = 20))
+                                bcor = PairwiseRows(; min_obs = 20))
     g = [1, 1, 1]
     S = cov(c, X; groups = g)
     @test minimum(eigvals(Symmetric(S))) < 0
     r = BlockDiagonalCovariance(; ce = keep, links = nothing, weak = nothing,
-                                bcor = PairwiseRows(; minobs = 20))
+                                bcor = PairwiseRows(; min_obs = 20))
     P = cov(r, X; groups = g)
     @test issymmetric(P) && isposdef(P)
     @test diag(P) == diag(S)
@@ -628,7 +628,7 @@ end
     full = findall(all.(isfinite, eachrow(X[:, 1:2])))
     for win in (60, 201:260, collect(181:250), vcat(175:200, 220:260)),
         wrap in (identity, c -> PortfolioOptimisersCovariance(; ce = c)),
-        bcor in (PairwiseRows(; minobs = 20), JointRows(; minobs = 20))
+        bcor in (PairwiseRows(; min_obs = 20), JointRows(; min_obs = 20))
 
         inner = wrap(WindowedCovariance(; ce = ew, window = win))
         ce = BlockDiagonalCovariance(; ce = inner, bcor = bcor, pdm = nothing)
@@ -707,11 +707,11 @@ end
         @test issymmetric(P) && isposdef(P) && diag(P) == diag(S0)
     end
     # A pair with enough rows is fitted, whatever the number is.
-    st = PairwiseRows(; minobs = 6, unfitted = StatedCorrelation(; rho = 0))
+    st = PairwiseRows(; min_obs = 6, unfitted = StatedCorrelation(; rho = 0))
     c = BlockDiagonalCovariance(; links = nothing, bcor = st, pdm = nothing)
     @test cor(c, X; groups = g)[1, 2] ≈
           bdc_refit(ExpWeightedCovariance(; min_obs = 6), X, bdc_shared(X, 1, 2), 1:2)[1, 2]
-    # Two new listings with one history shorter than `minobs` share each row, and take the number.
+    # Two new listings with one history shorter than `min_obs` share each row, and take the number.
     Y = bdc_returns(rng, 30, [1, 1])
     Y[1:22, :] .= NaN
     fast = ExpWeightedCovariance(; min_obs = 4)
