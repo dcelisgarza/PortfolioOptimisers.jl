@@ -223,6 +223,7 @@
         :AbstractEdgeNormalisation,
         :AbstractEdgeWeightRule,
         :AbstractEfficiencyTarget,
+        :AbstractElasticNetAlgorithm,
         :AbstractEmptyPairAlgorithm,
         :AbstractEntropyPoolingViewFormulation,
         :AbstractEstimatorValueAlgorithm,

@@ -337,6 +337,10 @@ end
                 @test CCM.calc_num_bins(HacineGharbiRavier(), a, b, 5, 1, T, wi) == 1
             end
             @test CCM.calc_num_bins(HacineGharbiRavier(), X[:, 1], X[:, 2], 1, 2, T, wi) > 1
+            # Each variance rounds to zero, so the correlation is 0 / 0, and one bin holds the
+            # pair although neither column is constant.
+            @test CCM.calc_num_bins(HacineGharbiRavier(), 1e-200 * X[:, 1],
+                                    1e-200 * X[:, 2], 1, 2, T, wi) == 1
         end
     end
 end
