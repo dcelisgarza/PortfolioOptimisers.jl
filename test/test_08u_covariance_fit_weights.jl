@@ -104,6 +104,19 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
                    cov(ans, X))
         @test !near(cov(ans, X), cov(ans, X, FrequencyWeights(ones(T), T - 1.0));
                     rtol = 1e-7)
+        # The tolerance follows the type. With the one of `isapprox`, a `Float32` count of
+        # 1248.8 was 1249.
+        for Tf in (Float32, Float64, BigFloat), t in (60, 252, 1000)
+            cs = range(Tf(1) / 100, Tf(3); length = 100)
+            @test all(cs) do c
+                return sum(CFW.covariance_fit_weights(ans, aweights(fill(c, t)))) == t
+            end
+        end
+        w32 = [0.9984f0^(9000 - t) for t in 1:9000]
+        n32 = sum(CFW.covariance_fit_weights(ans, aweights(w32)))
+        @test isa(n32, Float32)
+        @test isapprox(n32, kish_count(Float64.(w32)); atol = 0.01)
+        @test abs(n32 - round(n32)) > 0.1
         # A count that is not whole keeps the rounding of the package.
         nw = kish_count(w)
         @test near(cov(GeneralCovariance(; ce = ans, w = aweights(w)), X),
@@ -151,7 +164,7 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
         # A composite passes the weights to the estimator that it holds.
         poc = PortfolioOptimisersCovariance(; ce = Covariance(; ce = ls))
         @test near(cov(factory(poc, aw), X), package_cov(ls, X, w); rtol = 1e-7)
-        # An estimator with no weighted method no longer drops the weights in silence.
+        # An estimator with no weighted method does not drop the weights in silence.
         @test_throws "cov is not defined" cov(Covariance(;
                                                          ce = UnweightedForeignCovariance(),
                                                          w = aw), X)
@@ -212,10 +225,148 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
         ws = WoodburyEstimator(NormLossCov(:L2, 1), 3; σ² = 1e-4)
         S = Matrix(cov(GeneralCovariance(; ce = ws, w = aw), X))
         @test isposdef(Symmetric(S))
-        # The smallest count that the estimator takes is the rank plus one.
-        z = aweights(vcat(zeros(T - 4), fill(0.3, 4)))
-        @test sum(CFW.covariance_fit_weights(wb, z)) == 4
-        @test_throws "at least 12" cov(GeneralCovariance(; ce = ans, w = aw), X)
+    end
+    @testset "The rows that a WoodburyEstimator of rank 3 needs" begin
+        # The noise has a variance of 1e-4. The smallest eigenvalue is the estimate.
+        noise(S) = eigmin(Symmetric(Matrix(S))) * 1e4
+        last_rows(k) = X[(T - k + 1):T, :]
+        z(k) = aweights(vcat(zeros(T - k), fill(0.3, k)))
+        fz(k) = fweights(vcat(zeros(Int, T - k), fill(10, k)))
+        zero_me = CustomValueExpectedReturns(; val = 0.0)
+        m0 = zeros(1, N)
+        gc = GeneralCovariance(; ce = wb)
+        # Each fit reads `k` rows. A fitted centre needs five of them.
+        fitted = (k -> (gc, last_rows(k), nothing),
+                  k -> (GeneralCovariance(; ce = wb, w = z(k)), X, nothing),
+                  k -> (GeneralCovariance(; ce = wb, w = fz(k)), X, nothing),
+                  k -> (Covariance(; ce = wb), last_rows(k), nothing),
+                  k -> (Covariance(; ce = wb, ddof = 0), last_rows(k), nothing),
+                  k -> (Covariance(; ce = wb, w = z(k)), X, nothing),
+                  k -> (Covariance(; ce = wb, me = MedianExpectedReturns()), last_rows(k),
+                        nothing),
+                  k -> (PortfolioOptimisersCovariance(; ce = Covariance(; ce = wb),
+                                                      mp = MatrixProcessing(;
+                                                                            pdm = nothing)),
+                        last_rows(k), nothing),
+                  k -> (WindowedCovariance(; ce = wb, window = k), X, nothing))
+        # A given centre needs four.
+        given = (k -> (gc, last_rows(k), m0),
+                 k -> (GeneralCovariance(; ce = wb, w = z(k)), X, m0),
+                 k -> (GeneralCovariance(; ce = wb, w = fz(k)), X, m0),
+                 k -> (Covariance(; ce = wb), last_rows(k), m0),
+                 k -> (Covariance(; ce = wb, me = zero_me), last_rows(k), nothing),
+                 k -> (Covariance(; ce = wb, me = zero_me, w = z(k)), X, nothing))
+        for (cases, least) in ((fitted, 5), (given, 4)), case in cases
+            for k in (least - 2, least - 1)
+                ce, Xk, m = case(k)
+                @test_throws SingularFitError cov(ce, Xk; mean = m)
+                @test_throws SingularFitError cor(ce, Xk; mean = m)
+            end
+            ce, Xk, m = case(least)
+            @test 0.02 < noise(cov(ce, Xk; mean = m)) < 3
+            @test all(isfinite, cor(ce, Xk; mean = m))
+        end
+        # The clipped returns of a semi-covariance are read about zero.
+        semi = Covariance(; ce = wb, alg = SemiMoment())
+        @test_throws "about a given centre" cov(semi, last_rows(3))
+        @test isnothing(CFW.assert_covariance_rows(wb, last_rows(4), nothing, 0.0))
+        # The observations are the columns.
+        @test_throws SingularFitError cov(gc, permutedims(last_rows(4)); dims = 2)
+        @test near(cov(gc, permutedims(last_rows(5)); dims = 2), cov(gc, last_rows(5)))
+        # What the check refuses: the package gives almost zero for four rows.
+        @test noise(cov(wb, last_rows(4))) < 1e-8
+        # Decay weights worth 4.3 observations pass.
+        dw = aweights([0.62^(T - t) for t in 1:T])
+        @test 4.2 < kish_count(dw) < 4.3
+        @test 0.1 < noise(cov(GeneralCovariance(; ce = wb, w = dw), X)) < 10
+        # So do four equal weights and a small one, whose estimate is far too low.
+        sw = aweights(vcat(zeros(T - 5), 0.01, ones(4)))
+        @test noise(cov(GeneralCovariance(; ce = wb, w = sw), X)) < 0.1
+        # A given noise variance reads no residuals.
+        ws = WoodburyEstimator(NormLossCov(:L2, 1), 3; σ² = 1e-4)
+        @test noise(cov(GeneralCovariance(; ce = ws), last_rows(3))) ≈ 1 rtol = 1e-6
+        # An estimator with no rule passes every sample.
+        @test isnothing(CFW.assert_covariance_rows(SimpleCovariance(), last_rows(1),
+                                                   nothing, nothing))
+    end
+    @testset "The count that an AnalyticalNonlinearShrinkage needs" begin
+        # These weights are worth 11.4 observations, and the package rounds down.
+        aw = aweights([0.839^(T - t) for t in 1:T])
+        @test 11 < kish_count(aw) < 12
+        for (ce, Xk) in ((GeneralCovariance(; ce = ans, w = aw), X),
+                         (Covariance(; ce = ans, w = aw), X),
+                         (GeneralCovariance(; ce = ans), X[1:11, :]),
+                         (Covariance(; ce = ans), X[1:11, :]))
+            @test_throws SingularFitError cov(ce, Xk)
+            @test_throws SingularFitError cor(ce, Xk)
+            @test_throws "must be at least 12" cov(ce, Xk)
+        end
+        # The limit is that of the package.
+        @test_throws ArgumentError cov(ans, X[1:11, :])
+        @test all(isfinite, cov(GeneralCovariance(; ce = ans), X[1:12, :]))
+        # A prior gives its `NaN` estimate, and an evaluation leaves the step without a score.
+        for est in (ans, wb)
+            k = est === ans ? 11 : 4
+            rd = ReturnsResult(; nx = string.(1:N), X = X[1:60, :])
+            pr = prior(EmpiricalPrior(; ce = Covariance(; ce = est)),
+                       ReturnsResult(; nx = string.(1:N), X = X[1:k, :]))
+            @test all(isnan, pr.sigma)
+            ev = covariance_forecast_evaluation(Covariance(; ce = est), rd,
+                                                IndexWalkForward(k, 5))
+            @test !isempty(ev.n_valid) && all(iszero, ev.n_valid)
+        end
+    end
+    @testset "The weights reach a bare estimator in every slot" begin
+        aw = aweights(w)
+        gl = GeneralCovariance(; ce = ls)
+        slots = (e -> PortfolioOptimisersCovariance(; ce = e),
+                 e -> CorrelationCovariance(; ce = e),
+                 e -> GeodesicShrinkageCovariance(; ce = e),
+                 e -> PortfolioOptimisersCovariance(; ce = Covariance(; ce = e)))
+        for slot in slots
+            S = cov(factory(slot(ls), aw), X)
+            @test near(S, cov(factory(slot(gl), aw), X); rtol = 1e-10)
+            @test !near(S, cov(slot(ls), X); rtol = 1e-3)
+        end
+        # The second estimator of each pair has weights in its centre alone.
+        for (slot, centre) in ((e -> ShrunkExpectedReturns(; ce = e),
+                                ShrunkExpectedReturns(; me = SimpleExpectedReturns(; w = aw), ce = ls)),
+                               (e -> EquilibriumExpectedReturns(; ce = e), EquilibriumExpectedReturns(; ce = ls)))
+            m = mean(factory(slot(ls), aw), X)
+            @test isapprox(m, mean(factory(slot(gl), aw), X); rtol = 1e-10)
+            @test !isapprox(m, mean(centre, X); rtol = 1e-6)
+        end
+        iv = 0.2 .+ abs.(X)
+        ivc(e) = factory(ImpliedVolatility(; ce = e, ppy = 252), aw).ce
+        @test near(cov(ivc(ls), X), cov(ivc(gl), X))
+        rd = ReturnsResult(; nx = string.(1:N), X = X)
+        pr = prior(factory(EmpiricalPrior(; ce = ls), aw), rd)
+        @test near(pr.sigma, package_cov(ls, X, w))
+        @test pr.mu ≈ vec(mean(X, aw; dims = 1))
+        # An array of estimators takes them one by one.
+        @test all(c -> c.w === aw, factory([ls, SimpleCovariance()], aw))
+        # A dynamic form is resolved at the fit.
+        dw = DecayFitWeights(0.97)
+        @test near(cov(factory(PortfolioOptimisersCovariance(; ce = ls), dw), X[1:120, :]),
+                   package_cov(ls, X[1:120, :], w[81:T]))
+        # The wrapper holds the weights once, and the last weights win.
+        bw = aweights(reverse(w))
+        two = factory(factory(ls, aw), bw)
+        @test two.ce === ls && two.w === bw
+        @test CFW.library_covariance_estimator(ls, aw).ce === ls
+        # A library estimator in a wrapper takes the weights in its own fields, as before.
+        lib = factory(GeneralCovariance(; ce = Covariance()), aw)
+        @test lib.w === aw && lib.ce.w === aw && lib.ce.ce.w === aw
+        # Every other value passes a bare estimator by.
+        for args in ((), (nothing,), (fill(1 / N, N),), (pr,), (pr, aw))
+            @test factory(ls, args...) === ls
+        end
+        # An estimator with no weighted form raises in a slot too.
+        @test_throws "TylerCovariance" cov(factory(PortfolioOptimisersCovariance(;
+                                                                                 ce = BiweightMidcovariance()),
+                                                   aw), X)
+        @inferred factory(ls, aw)
+        @inferred factory(PortfolioOptimisersCovariance(; ce = ls), aw)
     end
     @testset "The biweight has no weighted form" begin
         bw = BiweightMidcovariance()

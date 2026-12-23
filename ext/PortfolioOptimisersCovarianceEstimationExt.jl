@@ -5,11 +5,12 @@ module PortfolioOptimisersCovarianceEstimationExt
 
 # `AnalyticalNonlinearShrinkage` is the one estimator of the package that reads
 # `mean === nothing` as a count. `LinearShrinkage` and `WoodburyEstimator` read it as the sample
-# mean and count nothing by it, so a given sample mean gives their own result.
+# mean and count nothing by it, so a given sample mean gives their own result. The check of the
+# rows of a `WoodburyEstimator` reads whether the centre is fitted, so it has a form here too.
 # `BiweightMidcovariance` reads it as the median and has no count. It takes a given centre as it
 # is, so the default mean centre of a `Covariance` costs it its robustness, and a median restores
-# it. That is the choice of `me`, and not a count, so no estimator but the first has a form here.
-using PortfolioOptimisers: PortfolioOptimisers, DocStringExtensions, @concrete
+# it. That is the choice of `me`, and not a count, so it has no form here.
+using PortfolioOptimisers: PortfolioOptimisers, DocStringExtensions, Option, @concrete
 using CovarianceEstimation: AnalyticalNonlinearShrinkage, BiweightMidcovariance,
                             LinearShrinkage, WoodburyEstimator
 using LinearAlgebra, Statistics, StatsBase
@@ -17,7 +18,7 @@ using LinearAlgebra, Statistics, StatsBase
 """
 $(DocStringExtensions.TYPEDEF)
 
-Adapts an `AnalyticalNonlinearShrinkage` to a `mean` keyword that holds a fitted centre.
+Adapts an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` to a `mean` keyword that holds a fitted centre.
 
 [`PortfolioOptimisers.fitted_centre_estimator`](@ref) builds it, and states its algorithm.
 
@@ -34,12 +35,19 @@ Adapts an `AnalyticalNonlinearShrinkage` to a `mean` keyword that holds a fitted
     ce
     ddof
 end
-function PortfolioOptimisers.fitted_centre_estimator(ce::AnalyticalNonlinearShrinkage,
+function PortfolioOptimisers.fitted_centre_estimator(ce::Union{AnalyticalNonlinearShrinkage,
+                                                               WoodburyEstimator},
                                                      ddof::Integer)
     return FittedCentreShrinkage(ce, ddof)
 end
-function Statistics.cov(ce::FittedCentreShrinkage, X::AbstractMatrix,
+# `assert_covariance_rows` alone reads the centre of this one.
+function Statistics.cov(ce::FittedCentreShrinkage{<:WoodburyEstimator}, X::AbstractMatrix,
                         w::StatsBase.FrequencyWeights...; dims::Int = 1, mean = nothing)
+    return cov(ce.ce, X, w...; dims = dims, mean = mean)
+end
+function Statistics.cov(ce::FittedCentreShrinkage{<:AnalyticalNonlinearShrinkage},
+                        X::AbstractMatrix, w::StatsBase.FrequencyWeights...; dims::Int = 1,
+                        mean = nothing)
     est, ddof = ce.ce, ce.ddof
     n = isempty(w) ? size(X, dims) : floor(Int, sum(only(w)))
     p = size(X, 3 - dims)
@@ -53,6 +61,7 @@ function Statistics.cov(ce::FittedCentreShrinkage, X::AbstractMatrix,
         throw(DomainError(ddof,
                           "the degrees of freedom `ddof` that the fitted centre of a `Covariance` takes must be fewer than its $n observations."))
     end
+    assert_shrinkage_count(n - ddof + 1)
     F = if isnothing(est.decomp)
         S = cov(StatsBase.SimpleCovariance(; corrected = est.corrected), X, w...;
                 dims = dims, mean = mean)
@@ -79,7 +88,7 @@ Return the observation weights `w` as the frequency weights that the shrinkage e
 
  1. Return frequency weights without change.
  2. Scale the other weights to sum to their Kish count `n`, with [`PortfolioOptimisers.kish_frequency_weights`](@ref).
- 3. When `n` is a whole number but for its rounding, scale the weights to sum to that number, and store the number as their sum.
+ 3. When `n` is within 32 units of rounding of a whole number, scale the weights to sum to that number, and store the number as their sum.
 
 # Arguments
 
@@ -102,27 +111,127 @@ function shrinkage_weights(w::StatsBase.AbstractWeights)
     n = sum(v)
     r = round(n)
     # `AnalyticalNonlinearShrinkage` reads the floor of the stored sum. About half of all equal
-    # weights have a rounded count just below their number, in each floating-point type.
-    return isapprox(n, r) ? StatsBase.FrequencyWeights(v .* (r / n), r) : v
+    # weights have a rounded count just below their number, in each floating-point type. The
+    # rounding of 60 to 5000 equal weights was at most 12.3 units. The default tolerance of
+    # `isapprox` is the square root of one unit, which is 0.35 at a `Float32` count of 1000.
+    return if isapprox(n, r; rtol = 32 * eps(float(typeof(r))))
+        StatsBase.FrequencyWeights(v .* (r / n), r)
+    else
+        v
+    end
 end
 function PortfolioOptimisers.covariance_fit_weights(::Union{LinearShrinkage,
                                                             AnalyticalNonlinearShrinkage,
+                                                            WoodburyEstimator,
                                                             FittedCentreShrinkage},
                                                     w::StatsBase.AbstractWeights)
     return shrinkage_weights(w)
 end
-function PortfolioOptimisers.covariance_fit_weights(ce::WoodburyEstimator,
-                                                    w::StatsBase.AbstractWeights)
-    v = shrinkage_weights(w)
-    n = sum(v)
-    if isnothing(ce.σ²) && n < ce.rank + 1
-        throw(PortfolioOptimisers.SingularFitError("the observation weights are worth $n observations, and a `WoodburyEstimator` of rank $(ce.rank) needs at least $(ce.rank + 1) to estimate its common variance `σ²` from the residuals. Give weights that are closer to equal, a longer window, a smaller `rank` or a value of `σ²`."))
-    end
-    return v
-end
 function PortfolioOptimisers.covariance_fit_weights(::BiweightMidcovariance,
                                                     ::StatsBase.AbstractWeights)
     return throw(ArgumentError("`BiweightMidcovariance` of CovarianceEstimation.jl has no weighted form, so it cannot read the observation weights. Use `TylerCovariance`, a robust estimator that takes them, or remove the weights."))
+end
+"""
+    assert_shrinkage_count(n::Integer) -> nothing
+
+Refuse a count of observations that `AnalyticalNonlinearShrinkage` cannot read.
+
+The package refuses the same counts with an `ArgumentError`, which no prior catches.
+
+# Arguments
+
+  - `n`: The count that the package reads, a whole number.
+
+# Validation
+
+  - `n >= 12`, the limit of the package. Otherwise, the function raises a [`PortfolioOptimisers.SingularFitError`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`PortfolioOptimisers.assert_covariance_rows`](@ref)
+"""
+function assert_shrinkage_count(n::Integer)
+    if n < 12
+        throw(PortfolioOptimisers.SingularFitError("the number of observations that `AnalyticalNonlinearShrinkage` reads must be at least 12, got $n. With observation weights it is the number that they are worth, rounded down. Give a longer window, or weights that are closer to equal."))
+    end
+    return nothing
+end
+function PortfolioOptimisers.assert_covariance_rows(::AnalyticalNonlinearShrinkage,
+                                                    X::AbstractMatrix,
+                                                    w::Option{<:StatsBase.AbstractWeights},
+                                                    mean; dims::Int = 1)
+    return assert_shrinkage_count(isnothing(w) ? size(X, dims) : floor(Int, sum(w)))
+end
+function PortfolioOptimisers.assert_covariance_rows(ce::FittedCentreShrinkage{<:AnalyticalNonlinearShrinkage},
+                                                    X::AbstractMatrix,
+                                                    w::Option{<:StatsBase.AbstractWeights},
+                                                    mean; dims::Int = 1)
+    return PortfolioOptimisers.assert_covariance_rows(ce.ce, X, w, mean; dims = dims)
+end
+"""
+    assert_residual_rows(ce::WoodburyEstimator, X::AbstractMatrix,
+                         w::Option{<:StatsBase.AbstractWeights}, fitted::Bool;
+                         dims::Int = 1) -> nothing
+
+Refuse a sample whose residuals cannot give the common variance of a `WoodburyEstimator`.
+
+[`PortfolioOptimisers.assert_covariance_rows`](@ref) states the two limits and their reasons. A given `σ²` needs no residuals, so the function then checks nothing.
+
+# Arguments
+
+  - `ce`: The estimator of CovarianceEstimation.jl.
+  - `X`: The observations.
+  - `w`: The weights that [`PortfolioOptimisers.covariance_fit_weights`](@ref) returned, or `nothing`.
+  - `fitted`: `true` when the centre is estimated from the observations.
+  - `dims`: The dimension of the observations.
+
+# Validation
+
+  - The rows of positive weight are at least `rank + 1`, or at least `rank + 2` with a fitted centre.
+  - The sum of `w` is at least `rank + 1`.
+
+Otherwise, the function raises a [`PortfolioOptimisers.SingularFitError`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`PortfolioOptimisers.assert_covariance_rows`](@ref)
+"""
+function assert_residual_rows(ce::WoodburyEstimator, X::AbstractMatrix,
+                              w::Option{<:StatsBase.AbstractWeights}, fitted::Bool;
+                              dims::Int = 1)
+    if !isnothing(ce.σ²)
+        return nothing
+    end
+    least = ce.rank + 1
+    rows = isnothing(w) ? size(X, dims) : count(>(zero(eltype(w))), w)
+    if rows < least + fitted
+        throw(PortfolioOptimisers.SingularFitError("the sample has $rows observations of positive weight, and a `WoodburyEstimator` of rank $(ce.rank) needs at least $(least + fitted) about a $(fitted ? "fitted" : "given") centre. With fewer, no residual is left for its common variance `σ²`. Give a longer window, a smaller `rank` or a value of `σ²`."))
+    end
+    if !isnothing(w) && sum(w) < least
+        throw(PortfolioOptimisers.SingularFitError("the observation weights are worth $(sum(w)) observations, and a `WoodburyEstimator` of rank $(ce.rank) needs at least $least to estimate its common variance `σ²` from the residuals. Give weights that are closer to equal, a longer window, a smaller `rank` or a value of `σ²`."))
+    end
+    return nothing
+end
+function PortfolioOptimisers.assert_covariance_rows(ce::WoodburyEstimator,
+                                                    X::AbstractMatrix,
+                                                    w::Option{<:StatsBase.AbstractWeights},
+                                                    mean; dims::Int = 1)
+    return assert_residual_rows(ce, X, w, isnothing(mean); dims = dims)
+end
+function PortfolioOptimisers.assert_covariance_rows(ce::FittedCentreShrinkage{<:WoodburyEstimator},
+                                                    X::AbstractMatrix,
+                                                    w::Option{<:StatsBase.AbstractWeights},
+                                                    ::Any; dims::Int = 1)
+    # A fitted centre takes one from the rank of the rows, whatever `ddof` states.
+    return assert_residual_rows(ce.ce, X, w, true; dims = dims)
 end
 
 end

@@ -268,10 +268,17 @@ The decision says that `ce.w` of a `Covariance` weights the whole estimate, and 
 disagree when `ce.ce` is such an estimator: the centre had the weights and the deviations did not
 ([#3001](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3001)).
 
-**The first statement wins.** An estimator with a `w` of its own gives it to a bare `ce` of another
-package in a `GeneralCovariance`, whose `w` field holds the weights. `Covariance` and
-`WindowedCovariance` do so, through `library_covariance_estimator(ce, w)`.
+**The first statement wins, for every slot.** `factory(ce, w)` on a bare estimator of another package
+returns a `GeneralCovariance` that holds `ce` and `w`. The weights of a prior thus reach a bare
+estimator in any `@fprop` slot, such as the `ce` of a `PortfolioOptimisersCovariance`, of an
+`EmpiricalPrior` or of a `CorrelationCovariance`, and the `ve` of a `GerberCovariance`. The `w` of a
+`Covariance` or a `WindowedCovariance` takes the same route.
 
-The leaf of `factory` does not change. A slot of an estimator that has no `w` of its own, such as the
-`ce` of a `PortfolioOptimisersCovariance`, still keeps a bare estimator of another package without
-weights. A `GeneralCovariance` in the slot takes them.
+- **One method holds the rule.** A wrap in each reader of a slot needs a rule for each of them, and a
+  reader that misses it drops the weights with no message.
+- **A `GeneralCovariance` keeps its own `ce` bare.** Its field `w` holds the weights, and a second
+  wrapper inside it has no weighted method. It has a `factory` method for observation weights for
+  this reason.
+- **An estimator with no weighted method raises.** Before, it gave the unweighted matrix.
+- **Other runtime values pass it by.** `factory` with a prior result, or with a vector of portfolio
+  weights, still returns a bare estimator unchanged.

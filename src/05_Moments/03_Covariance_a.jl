@@ -9,7 +9,7 @@ An estimator of CovarianceEstimation.jl reads its weights as counts. `StatsBase.
 
 The scale is an approximation, because one count stands for all the weights. It is exact for equal weights on some of the rows. To read each weight in a nonlinear shrinkage, denoise a [`Covariance`](@ref) with [`NonlinearShrinkage`](@ref) in place of `AnalyticalNonlinearShrinkage`.
 
-A bare estimator of another package has no field for weights. A slot that holds one drops the weights that a prior passes to the fit. Put the estimator in a `GeneralCovariance`, whose `w` takes them.
+A bare estimator of another package has no field for weights. When a prior or another caller passes weights to a slot that holds one, [`factory`](@ref) puts it in a `GeneralCovariance` that holds the weights.
 
 # Fields
 
@@ -35,7 +35,7 @@ Keywords correspond to the struct's fields.
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `ce`: Recursively updated through [`factory`](@ref).
+  - `ce`: Recursively updated through [`factory`](@ref). An estimator of another package stays bare, because `w` holds its weights.
   - `w`: Replaced with the incoming [`ObsWeights`](@ref).
   - `cache`: Carried unchanged through [`factory`](@ref).
 
@@ -130,6 +130,57 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
   - [`set_show_nothing_fields!`](@ref)
 """
 show_fields(::GeneralCovariance) = (:ce, :w)
+"""
+    factory(ce::StatsBase.CovarianceEstimator, args...; kwargs...) -> StatsBase.CovarianceEstimator
+    factory(ce::GeneralCovariance, w::ObsWeights, args...; kwargs...) -> GeneralCovariance
+
+Give observation weights to a covariance estimator of another package, which has no field for them.
+
+A slot of an estimator, such as the `ce` of a [`PortfolioOptimisersCovariance`](@ref), can hold an estimator of another package with no wrapper. The weights that [`factory`](@ref) sends through the slot then need a field. A [`GeneralCovariance`](@ref) has one, and its fit gives the weights to the estimator. When the package has no weighted method, the fit raises an error, so no fit drops the weights without a message.
+
+# Algorithm
+
+ 1. When the first argument is an [`ObsWeights`](@ref) and `ce` is not an [`AbstractCovarianceEstimator`](@ref), return a [`GeneralCovariance`](@ref) that holds `ce` and the weights.
+ 2. On a [`GeneralCovariance`](@ref), put the weights in its field `w`. Its field `ce` keeps an estimator of another package bare, so the weights enter the fit once.
+ 3. Otherwise, return `ce` unchanged. An estimator of the library takes the weights in the method that [`@propagatable`](@ref) generates for it.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - `w`: The observation weights.
+  - `args...`: Positional arguments. The first method reads the first one alone.
+  - `kwargs...`: Keyword arguments, which only an estimator of the library in a [`GeneralCovariance`](@ref) reads.
+
+# Returns
+
+  - `ce::StatsBase.CovarianceEstimator`: The estimator, which holds the weights when the call has them.
+
+# Related
+
+  - [`GeneralCovariance`](@ref)
+  - [`library_covariance_estimator`](@ref)
+  - [`covariance_fit_weights`](@ref)
+  - [`ObsWeights`](@ref)
+"""
+function factory(ce::StatsBase.CovarianceEstimator, args...; kwargs...)
+    w = _wprop(nothing, args...)
+    # The types decide the branch. A library estimator with no fields to tag gets here too.
+    return if isnothing(w) || isa(ce, AbstractCovarianceEstimator)
+        ce
+    else
+        GeneralCovariance(; ce = ce, w = w)
+    end
+end
+function factory(ce::GeneralCovariance, w::ObsWeights, args...; kwargs...)
+    # A bare `ce` stays bare. The method above would put a second wrapper in this one.
+    inner = if isa(ce.ce, AbstractCovarianceEstimator)
+        factory(ce.ce, w, args...; kwargs...)
+    else
+        ce.ce
+    end
+    return GeneralCovariance(; ce = inner, w = w,
+                             cache = factory(ce.cache, w, args...; kwargs...))
+end
 """
     densify(X::MatNum) -> MatNum
 
@@ -239,19 +290,14 @@ A covariance estimator of your own, or of another package, gets the weights unch
 
 The method that Julia selects on the type of `ce` is the algorithm. `n` is the sum of the weights that the method returns.
 
- 1. On a `LinearShrinkage`, an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` of CovarianceEstimation.jl, return frequency weights unchanged, and scale the other weights to sum to their Kish count. When `n` differs from a whole number by rounding alone, as the default tolerance of `isapprox` reads it, `n` is that number. `AnalyticalNonlinearShrinkage` rounds `n` down, so without this step equal weights can lose an observation.
- 2. On a `WoodburyEstimator` with no `σ²`, check `n` too.
- 3. On a `BiweightMidcovariance` of CovarianceEstimation.jl, raise an `ArgumentError`. The package has no weighted form of it. [`TylerCovariance`](@ref) is a robust estimator that takes weights.
- 4. On every other estimator, return `w`.
+ 1. On a `LinearShrinkage`, an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` of CovarianceEstimation.jl, return frequency weights unchanged, and scale the other weights to sum to their Kish count. When `n` differs from a whole number by rounding alone, `n` is that number. The tolerance is 32 units of rounding of the type of `n`. `AnalyticalNonlinearShrinkage` rounds `n` down, so without this step equal weights can lose an observation.
+ 2. On a `BiweightMidcovariance` of CovarianceEstimation.jl, raise an `ArgumentError`. The package has no weighted form of it. [`TylerCovariance`](@ref) is a robust estimator that takes weights.
+ 3. On every other estimator, return `w`.
 
 # Arguments
 
   - `ce`: The estimator that reads the weights.
   - `w`: The resolved observation weights, one for each row that the fit reads.
-
-# Validation
-
-  - On a `WoodburyEstimator` with no `σ²`, `n >= rank + 1`. A [`SingularFitError`](@ref) is thrown otherwise. The package divides the residuals by `n - rank`, so a smaller count gives a variance that is negative or not finite.
 
 # Returns
 
@@ -259,6 +305,7 @@ The method that Julia selects on the type of `ce` is the algorithm. `n` is the s
 
 # Related
 
+  - [`assert_covariance_rows`](@ref)
   - [`kish_frequency_weights`](@ref)
   - [`robust_cov`](@ref)
   - [`robust_cor`](@ref)
@@ -267,6 +314,76 @@ The method that Julia selects on the type of `ce` is the algorithm. `n` is the s
 function covariance_fit_weights(::StatsBase.CovarianceEstimator,
                                 w::StatsBase.AbstractWeights)
     return w
+end
+"""
+    assert_covariance_rows(
+        ce::StatsBase.CovarianceEstimator,
+        X::MatNum,
+        w::Option{<:StatsBase.AbstractWeights},
+        mean;
+        dims::Int = 1
+    )
+
+Refuse a sample that has too few observations for the estimator `ce` of another package.
+
+[`robust_cov`](@ref) and [`robust_cor`](@ref) call it before the fit, with and without weights. An estimator of another package can return a matrix that is wrong on such a sample, with no message. It can also raise an error that a prior does not catch. This function raises a [`SingularFitError`](@ref) in both cases, so a prior gives its `NaN` estimate, and a covariance forecast evaluation leaves the step without a score.
+
+# Mathematical definition
+
+A `WoodburyEstimator` of CovarianceEstimation.jl with no `σ²` estimates the common variance from the residuals of a fit of rank ``r``:
+
+```math
+\\hat{\\sigma}^2 = \\frac{\\lVert \\mathbf{E} \\rVert_{F}^{2}}{\\left(n - r\\right) N}\\,.
+```
+
+Where:
+
+  - ``\\hat{\\sigma}^2``: Common variance of the assets.
+  - ``\\mathbf{E}``: Centred and weighted returns less their best approximation of rank ``r``.
+  - ``n``: The count of the weights, or the number of observations with no weights.
+  - ``r``: The field `rank` of the estimator.
+  - $(math_dict[:N])
+
+At ``n < r`` the variance is negative, and just above ``r`` the divisor is almost zero. Centred at their own mean, ``T_{+}`` rows of positive weight have a rank of at most ``T_{+} - 1``. At ``T_{+} \\le r + 1`` the residuals are then zero.
+
+# Interfaces
+
+A covariance estimator of your own that is not an [`AbstractCovarianceEstimator`](@ref) passes every sample. When it needs a number of observations, add a method that raises a [`SingularFitError`](@ref) below that number:
+
+  - `assert_covariance_rows(ce::MyEstimator, X, w, mean; dims::Int = 1) -> nothing`: `w` is the return of [`covariance_fit_weights`](@ref), or `nothing`.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - $(arg_dict[:X])
+  - `w`: The weights that [`covariance_fit_weights`](@ref) returned, or `nothing`.
+  - $(arg_dict[:omean])
+  - $(arg_dict[:dims])
+
+# Validation
+
+A failed check raises a [`SingularFitError`](@ref).
+
+  - On a `WoodburyEstimator` with no `σ²`, the count of the weights is at least `rank + 1`.
+  - On the same estimator, the rows of positive weight are at least `rank + 2` when the centre is fitted, and at least `rank + 1` when it is given. The centre that a [`Covariance`](@ref) takes from its `me` is fitted when [`centre_is_fitted`](@ref) answers `true`, whatever `ddof` holds. The centre that the package takes when `mean` is `nothing` is fitted too.
+  - On an `AnalyticalNonlinearShrinkage`, the count is at least 12, the limit of the package. With no weights, it is the number of observations.
+
+The checks of the `WoodburyEstimator` pass some weights that give a variance far too low. Four equal weights and a fifth of 0.01 at a rank of 3 pass, and give about 0.01 for a true variance of 1.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`covariance_fit_weights`](@ref)
+  - [`fitted_centre_estimator`](@ref)
+  - [`fit_rows_message`](@ref)
+  - [`SingularFitError`](@ref)
+"""
+function assert_covariance_rows(::StatsBase.CovarianceEstimator, ::MatNum,
+                                ::Option{<:StatsBase.AbstractWeights}, mean; dims::Int = 1)
+    return nothing
 end
 """
     robust_cov(
@@ -292,7 +409,7 @@ The library knows the divisor of the weighted `StatsBase.SimpleCovariance` alone
 
 # Algorithm
 
- 1. Take the centre with [`covariance_centre`](@ref), over the densified sample in step 3.
+ 1. Refuse a sample that is too small for `ce` with [`assert_covariance_rows`](@ref). Take the centre with [`covariance_centre`](@ref), over the densified sample in step 3.
  2. Without `w`, call [`compat_cov`](@ref) on `X` as the caller gave it. When that call raises a `MethodError`, call [`compat_cov`](@ref) once more on `Matrix(X)`. Any other error propagates to the caller.
  3. With `w`, densify `X` with [`densify`](@ref), take the form of the weights that `ce` reads with [`covariance_fit_weights`](@ref), then call [`compat_cov`](@ref) once. The method does no retry, because [`densify`](@ref) already removes the only failure that the retry handles. A `StatsBase.SimpleCovariance` makes the call through [`weighted_moment`](@ref), with the bias correction that it asks for.
  4. Return the matrix that [`compat_cov`](@ref) returned.
@@ -319,6 +436,7 @@ The library knows the divisor of the weighted `StatsBase.SimpleCovariance` alone
   - [`MatNum`](@ref)
   - [`densify`](@ref)
   - [`covariance_fit_weights`](@ref)
+  - [`assert_covariance_rows`](@ref)
   - [`compat_cov`](@ref)
   - [`weighted_moment`](@ref)
   - [`Statistics.cov`](https://juliastats.org/StatsBase.jl/stable/cov/)
@@ -326,6 +444,7 @@ The library knows the divisor of the weighted `StatsBase.SimpleCovariance` alone
 function robust_cov(ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1,
                     mean = nothing, kwargs...)
     assert_dims(dims)
+    assert_covariance_rows(ce, X, nothing, mean; dims = dims)
     mu = covariance_centre(ce, X, nothing, mean; dims = dims)
     return try
         compat_cov(ce, X; dims = dims, mean = mu, kwargs...)
@@ -339,8 +458,9 @@ end
 function robust_cov(ce::StatsBase.CovarianceEstimator, X::MatNum,
                     w::StatsBase.AbstractWeights; dims::Int = 1, mean = nothing, kwargs...)
     assert_dims(dims)
-    return compat_cov(ce, densify(X), covariance_fit_weights(ce, w); dims = dims,
-                      mean = mean, kwargs...)
+    v = covariance_fit_weights(ce, w)
+    assert_covariance_rows(ce, X, v, mean; dims = dims)
+    return compat_cov(ce, densify(X), v; dims = dims, mean = mean, kwargs...)
 end
 function robust_cov(ce::StatsBase.SimpleCovariance, X::MatNum, w::StatsBase.AbstractWeights;
                     dims::Int = 1, mean = nothing, kwargs...)
@@ -439,9 +559,10 @@ Computes the weighted or unweighted correlation with [`compat_cor`](@ref) on den
 
 # Algorithm
 
- 1. Without `w`, call [`compat_cor`](@ref) on `X` as the caller gave it. When that call raises a `MethodError`, call [`compat_cor`](@ref) once more on `Matrix(X)`. Any other error propagates to the caller.
- 2. With `w`, densify `X` with [`densify`](@ref), take the form of the weights that `ce` reads with [`covariance_fit_weights`](@ref), then call [`compat_cor`](@ref) once. The method does no retry, because [`densify`](@ref) already removes the only failure that the retry handles.
- 3. Return the matrix that [`compat_cor`](@ref) returned.
+ 1. Refuse a sample that is too small for `ce` with [`assert_covariance_rows`](@ref).
+ 2. Without `w`, call [`compat_cor`](@ref) on `X` as the caller gave it. When that call raises a `MethodError`, call [`compat_cor`](@ref) once more on `Matrix(X)`. Any other error propagates to the caller.
+ 3. With `w`, densify `X` with [`densify`](@ref), take the form of the weights that `ce` reads with [`covariance_fit_weights`](@ref), then call [`compat_cor`](@ref) once. The method does no retry, because [`densify`](@ref) already removes the only failure that the retry handles.
+ 4. Return the matrix that [`compat_cor`](@ref) returned.
 
 # Arguments
 
@@ -465,12 +586,14 @@ Computes the weighted or unweighted correlation with [`compat_cor`](@ref) on den
   - [`MatNum`](@ref)
   - [`densify`](@ref)
   - [`covariance_fit_weights`](@ref)
+  - [`assert_covariance_rows`](@ref)
   - [`compat_cor`](@ref)
   - [`Statistics.cor`](https://juliastats.org/StatsBase.jl/stable/cov/)
 """
 function robust_cor(ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1,
                     mean = nothing, kwargs...)
     assert_dims(dims)
+    assert_covariance_rows(ce, X, nothing, mean; dims = dims)
     return try
         compat_cor(ce, X; dims = dims, mean = mean, kwargs...)
     catch err
@@ -483,8 +606,9 @@ end
 function robust_cor(ce::StatsBase.CovarianceEstimator, X::MatNum,
                     w::StatsBase.AbstractWeights; dims::Int = 1, mean = nothing, kwargs...)
     assert_dims(dims)
-    return compat_cor(ce, densify(X), covariance_fit_weights(ce, w); dims = dims,
-                      mean = mean, kwargs...)
+    v = covariance_fit_weights(ce, w)
+    assert_covariance_rows(ce, X, v, mean; dims = dims)
+    return compat_cor(ce, densify(X), v; dims = dims, mean = mean, kwargs...)
 end
 """
     weighted_correlation_guard(ce::StatsBase.SimpleCovariance, rho::AbstractMatrix,
@@ -659,9 +783,7 @@ end
 """
     library_covariance_estimator(ce::AbstractCovarianceEstimator) -> AbstractCovarianceEstimator
     library_covariance_estimator(ce::StatsBase.CovarianceEstimator) -> GeneralCovariance
-    library_covariance_estimator(ce::StatsBase.CovarianceEstimator, w::Nothing) -> AbstractCovarianceEstimator
-    library_covariance_estimator(ce::AbstractCovarianceEstimator, w::ObsWeights) -> AbstractCovarianceEstimator
-    library_covariance_estimator(ce::StatsBase.CovarianceEstimator, w::ObsWeights) -> GeneralCovariance
+    library_covariance_estimator(ce::StatsBase.CovarianceEstimator, w::Option{<:ObsWeights}) -> AbstractCovarianceEstimator
 
 Returns a nested covariance estimator in a form that accepts all the calls that the library makes to a nested estimator.
 
@@ -676,7 +798,7 @@ Thus a verb that passes a call to a nested estimator calls it through this funct
   - The function returns an [`AbstractCovarianceEstimator`](@ref) without change, so it still gets all the keywords.
   - The function wraps all other `StatsBase.CovarianceEstimator` types in a [`GeneralCovariance`](@ref) without weights. The wrapper is an [`AbstractCovarianceEstimator`](@ref), so the Asset Panel methods and the diagonal methods of `var` and `std` accept it. Its `cov` and `cor` go through [`robust_cov`](@ref) and [`robust_cor`](@ref). These call the wrapped estimator with only `dims` and `mean` when its method does not take the other keywords. The wrapper returns what the bare estimator returns for the same `dims` and `mean`.
 
-An outer estimator with observation weights of its own passes them as `w`. They then reach `ce`, also when the library does not own it. With `nothing`, the function selects one of the two branches above. With weights, an [`AbstractCovarianceEstimator`](@ref) takes them through [`factory`](@ref), and the wrapper of every other estimator holds them.
+An outer estimator with observation weights of its own passes them as `w`. They then reach `ce` through [`factory`](@ref), also when the library does not own it. With `nothing`, the function selects one of the two branches above.
 
 # Arguments
 
@@ -706,11 +828,8 @@ end
 function library_covariance_estimator(ce::StatsBase.CovarianceEstimator, ::Nothing)
     return library_covariance_estimator(ce)
 end
-function library_covariance_estimator(ce::AbstractCovarianceEstimator, w::ObsWeights)
-    return factory(ce, w)
-end
 function library_covariance_estimator(ce::StatsBase.CovarianceEstimator, w::ObsWeights)
-    return GeneralCovariance(; ce = ce, w = w)
+    return library_covariance_estimator(factory(ce, w))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1353,4 +1472,4 @@ function Statistics.cor(ce::Covariance, X::MatNum; dims::Int = 1, mean = nothing
 end
 
 export GeneralCovariance, Covariance
-public covariance_fit_weights
+public covariance_fit_weights, assert_covariance_rows

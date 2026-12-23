@@ -100,8 +100,7 @@ function windowed_preamble(est, w::Option{<:ObsWeights}, window::Option{<:Int_Ve
     return inner, X
 end
 """
-    windowed_inner(est, w::ObsWeights, win) -> typeof(est)
-    windowed_inner(est::StatsBase.CovarianceEstimator, w::ObsWeights, win) -> AbstractCovarianceEstimator
+    windowed_inner(est, w::ObsWeights, win)
     windowed_inner(est, w::Nothing, win::Colon) -> typeof(est)
     windowed_inner(est, w::Nothing, win::VecInt) -> typeof(est)
 
@@ -113,7 +112,7 @@ A window cuts the returns to the observations `win`. Each observation weight of 
 
 The method that Julia selects is the algorithm.
 
- 1. `w` holds weights: return `est` with `w` in each weights field, through [`factory`](@ref). The weights of the wrapper replace the weights of the inner estimator, as [`factory`](@ref) does on all other paths. A covariance estimator of another package has no weights field, so [`library_covariance_estimator`](@ref) puts it in a [`GeneralCovariance`](@ref) that holds `w`.
+ 1. `w` holds weights: return `est` with `w` in each weights field, through [`factory`](@ref). The weights of the wrapper replace the weights of the inner estimator, as [`factory`](@ref) does on all other paths. A covariance estimator of another package has no weights field, so [`factory`](@ref) puts it in a [`GeneralCovariance`](@ref) that holds `w`.
  2. `w` is `nothing` and `win` is a `Colon`: return `est` unchanged, because the window keeps every observation.
  3. `w` is `nothing` and `win` is an index vector: return `est` with each of its own weights fields indexed to `win`, through [`obs_weights_view`](@ref).
 
@@ -134,14 +133,10 @@ Step 3 does not normalise the weights again. The fit on the window is the weight
   - [`windowed_preamble`](@ref)
   - [`obs_weights_view`](@ref)
   - [`factory`](@ref)
-  - [`library_covariance_estimator`](@ref)
   - [`variance_series`](@ref)
 """
 function windowed_inner(est, w::ObsWeights, ::Any)
     return factory(est, w)
-end
-function windowed_inner(est::StatsBase.CovarianceEstimator, w::ObsWeights, ::Any)
-    return library_covariance_estimator(est, w)
 end
 function windowed_inner(est, ::Nothing, ::Colon)
     return est

@@ -132,8 +132,18 @@ the minimum variance portfolio over that of the optimal one:
 - **A whole count stays whole.** `AnalyticalNonlinearShrinkage` rounds the sum down. The rounded sum
   of equal weights is below the number of rows in about half of all cases, in `Float32`, `Float64`
   and `BigFloat` alike, so a wider type does not cure it. The extension reads a count that is whole
-  but for rounding as that number, with the default tolerance of `isapprox`. A count that is not
-  whole keeps the rounding of the package.
+  but for rounding as that number. The tolerance is 32 units of rounding of the type, because the
+  rounding of 60 to 5000 equal weights was at most 12.3 units. The default tolerance of `isapprox`
+  is too wide in `Float32`: from a count of about 1450 it reads every count as whole. A count that is
+  not whole keeps the rounding of the package.
+- **A sample that is too small raises a `SingularFitError`**, through `assert_covariance_rows`, with
+  and without weights. A `WoodburyEstimator` of rank `r` with no `σ²` divides its residuals by the
+  count less `r`. Its count must be at least `r + 1`, and its rows of positive weight at least
+  `r + 2` about a fitted centre, or `r + 1` about a given one. `AnalyticalNonlinearShrinkage` needs a
+  count of 12, the limit of the package.
+- **A count of `r + 2` for the `WoodburyEstimator`.** Rejected: decay weights worth 4 to 5
+  observations at a rank of 3 give 1.03 to 0.86 for a true variance of 1. The two limits pass four
+  equal weights and a fifth of 0.01, which give about 0.01.
 - **A field for the rounding.** Rejected: one estimator of another package reads an integer, and its
   package fixes the direction. A caller who wants another count states it with `fweights`.
 - **A term by term intensity.** Rejected: the table shows no gain, and it copies the formula of the
