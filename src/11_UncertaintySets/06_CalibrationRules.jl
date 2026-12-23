@@ -622,7 +622,7 @@ A rule gets no portfolio. A prior result holds no portfolio weight vector, so no
 
 **The context holds all the facts of the site, and this function rebuilds nothing.** `key` names the slot and not the quantity. So a rule reads from `ctx` the shape of a series, the significance level of a sibling slot, the norm order of its constraint, or the count of the scenarios that the site prices. No rule has a field for these facts, so the function rebuilds no occupant and overwrites nothing that a caller stated. [`CalibrationContext`](@ref) states which rule reads which field.
 
-**This function checks the value of a ceiling rule and of a radius rule, and of no other family.** [`AbstractNormCeilingCalibrationAlgorithm`](@ref) and [`AbstractAmbiguityRadiusCalibrationAlgorithm`](@ref) share one method. It runs [`assert_nonempty_gt0_finite_val`](@ref) on the number that the rule returned, under the `key` of the slot. Both quantities reach a JuMP model from a field of [`JuMPOptimiser`](@ref): the ceiling from `l2c` and `linfc`, and the radius from `l1` and `linf`. No term is rebuilt on that route, so the check here is the first one, and it names the slot. The three other families are only in slots that their owner rebuilds. The rebuild runs the constructor of the owner on the calibrated number, and that constructor checks the range. Only the calibrated path pays for the check, because a stated number takes the first method.
+**This function checks the value of a ceiling rule and of a radius rule, and of no other family.** [`AbstractNormCeilingCalibrationAlgorithm`](@ref) and [`AbstractAmbiguityRadiusCalibrationAlgorithm`](@ref) share one method. It checks the number that the rule returned under the `key` of the slot. A ceiling must be positive, and [`assert_nonempty_gt0_finite_val`](@ref) checks it. A radius can also be zero, and [`assert_nonempty_nonneg_finite_val`](@ref) checks it. Both quantities reach a JuMP model from a field of [`JuMPOptimiser`](@ref): the ceiling from `l2c` and `linfc`, and the radius from `l1` and `linf`. No term is rebuilt on that route, so the check here is the first one, and it names the slot. The three other families are only in slots that their owner rebuilds. The rebuild runs the constructor of the owner on the calibrated number, and that constructor checks the range. Only the calibrated path pays for the check, because a stated number takes the first method.
 
 **The site checks a rule that is a plain function.** A function has no family, so no method here can know the quantity that it computes. The stage 2 of the constraint block, [`resolve_constraint_block`](@ref), is the one site that reads a calibrated number and rebuilds no term. After the resolution, it checks the range of each of its four norm slots, whatever occupant gave the number.
 
@@ -649,7 +649,7 @@ The caller computes `w` as `sel(r.w, pr.w)`, and passes it with the `slv` of the
 
 # Validation
 
-  - A norm-ceiling rule or an ambiguity-radius rule must return a number that is `> 0` and finite. [`assert_nonempty_gt0_finite_val`](@ref) checks it under `key`. The function returns every other occupant with no check, and the owner of its slot checks the range when it rebuilds.
+  - A norm-ceiling rule must return a number that is `> 0` and finite, and an ambiguity-radius rule a number that is `>= 0` and finite. [`assert_nonempty_gt0_finite_val`](@ref) and [`assert_nonempty_nonneg_finite_val`](@ref) check it under `key`. The function returns every other occupant with no check, and the owner of its slot checks the range when it rebuilds.
 
 # Returns
 
@@ -664,6 +664,7 @@ The caller computes `w` as `sel(r.w, pr.w)`, and passes it with the `slv` of the
   - [`Num_SigCal`](@ref)
   - [`resolve_slot`](@ref)
   - [`assert_nonempty_gt0_finite_val`](@ref)
+  - [`assert_nonempty_nonneg_finite_val`](@ref)
 """
 function resolve_calibration_slot(slot, key::Symbol, pr::AbstractPriorResult, w,
                                   slv = nothing,
@@ -1105,33 +1106,72 @@ function (alg::EntropyBudget)(::Symbol, pr::AbstractPriorResult, w, ::Any,
     return (lo + hi) / 2
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    hill_tail_pool(series::AbstractCalibrationSeries, X::MatNum, s::Integer) -> Vector
 
-Estimates the tail index of the pool of standardised values of `X`, over the `k` most extreme order statistics of the pool.
+Returns the pool of standardised values of the columns of `X` that move, signed so that the end `s` is its lower tail.
 
-`series` names the series of each column, and [`calibration_series_vec`](@ref) makes it. The function centres each series and divides it by its sample standard deviation, and `s` names the end. The estimator of [hill1975](@cite) reads the `k` of the `T N` standardised values that are furthest into that end. [`HillTailDecay`](@ref) states the assumptions of the pool. This function makes the estimate alone.
+`series` names the series of each column, and [`calibration_series_vec`](@ref) makes it. The function centres each series and divides it by its sample standard deviation. A drawdown series has one entry for each observation, so each column adds `T` values under every marker.
 
-The pool holds `T` values for each column under every marker, because a drawdown series has one entry for each observation. So the function reads the count `k` that the caller made, for every series.
+A constant series has no dispersion, so it has no standardised value and no tail. The pool leaves it out. So a constant asset, such as cash, changes neither the pool nor the count that a rule takes from its length. The pool of a sample with only constant series is empty.
 
-The signature binds the element type, so the pool and its sum have concrete types. A rule reads `pr.X` from an [`AbstractPriorResult`](@ref), whose field types no signature states, and this function is the boundary where the type becomes concrete.
+The pool has the element type of `X`. A rule reads `pr.X` from an [`AbstractPriorResult`](@ref), whose field types no signature states, and this function is the boundary where the type becomes concrete.
 
 # Algorithm
 
- 1. Read the shape of `X` into `T` and `N`, and allocate the pool `pool` of `T * N` values.
- 2. Walk the columns of `X`. Make the series of each column with [`calibration_series_vec`](@ref), take its sample mean `mu` and its sample standard deviation `sd`, and write `-s * (col[t] - mu) / sd` into `pool`.
- 3. Partially sort `pool`, so that its `k + 1` smallest values are in order at the start, and read the last of them into `vkp1`. `partialsort!` with one index puts only that index in place, so the range is necessary to put the `k` entries of the estimate before `vkp1`. The sign of step 2 puts the end that the caller prices in the **lower** tail of the pool.
- 4. Return `k` divided by the sum of `log(pool[i] / vkp1)` over those `k` entries. Both terms of each ratio are negative, so the ratio is a ratio of magnitudes, and the sum needs no change of sign.
+ 1. Make the series of each column of `X` with [`calibration_series_vec`](@ref), and collect them into `cols`.
+ 2. Remove from `cols` each series that [`constant_row`](@ref) finds constant.
+ 3. Make `pool` with `T` rows and one column for each series of `cols`.
+ 4. Take the sample mean `mu` and the sample standard deviation of each series `col`. Write `-s * (v - mu)`, divided by that deviation, into the column of `pool` for each value `v` of `col`.
+ 5. Return the columns of `pool` as one vector.
 
 # Arguments
 
   - `series`: The series of each column.
   - `X`: Returns matrix, `T × N`.
   - `s`: Sign of the end that the estimate reads. `1` reads the gain tail, and `-1` reads the loss tail.
+
+# Returns
+
+  - `pool::Vector`: The signed standardised values, `T` for each series that moves.
+
+# Related
+
+  - [`HillTailDecay`](@ref)
+  - [`hill_tail_index`](@ref)
+  - [`AbstractCalibrationSeries`](@ref)
+  - [`calibration_series_vec`](@ref)
+  - [`constant_row`](@ref)
+"""
+function hill_tail_pool(series::AbstractCalibrationSeries, X::MatNum, s::Integer)
+    cols = [calibration_series_vec(series, x) for x in eachcol(X)]
+    filter!(col -> isnothing(constant_row(col)), cols)
+    pool = Matrix{eltype(X)}(undef, size(X, 1), length(cols))
+    for (p, col) in zip(eachcol(pool), cols)
+        mu = sample_mean(col)
+        p .= -s .* (col .- mu) ./ Statistics.std(col; mean = mu)
+    end
+    return vec(pool)
+end
+"""
+    hill_tail_index(pool::AbstractVector{<:Number}, k::Integer) -> Number
+
+Estimates the tail index of the lower tail of `pool`, over its `k` most extreme order statistics.
+
+The estimator of [hill1975](@cite) reads the `k` smallest values of the pool that [`hill_tail_pool`](@ref) makes. [`HillTailDecay`](@ref) states the assumptions of the pool. This function makes the estimate alone, and it partially sorts `pool` in place.
+
+# Algorithm
+
+ 1. Partially sort `pool`, so that its `k + 1` smallest values are in order at the start, and read the last of them into `vkp1`. `partialsort!` with one index puts only that index in place, so the range is necessary to put the `k` entries of the estimate before `vkp1`. The sign of [`hill_tail_pool`](@ref) puts the end that the caller prices in the **lower** tail of the pool.
+ 2. Return `k` divided by the sum of `log(pool[i] / vkp1)` over those `k` entries. Both terms of each ratio are negative, so the ratio is a ratio of magnitudes, and the sum needs no change of sign.
+
+# Arguments
+
+  - `pool`: The signed standardised values. The function changes their order.
   - `k`: Number of order statistics that the estimate reads. The caller states it and checks its floor.
 
 # Validation
 
-  - The `k + 1`-th largest pooled value must be positive. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
+  - The magnitude of the `k + 1`-th smallest value must be positive on the lower side. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
 
 # Returns
 
@@ -1140,26 +1180,13 @@ The signature binds the element type, so the pool and its sum have concrete type
 # Related
 
   - [`HillTailDecay`](@ref)
-  - [`AbstractCalibrationSeries`](@ref)
-  - [`calibration_series_vec`](@ref)
+  - [`hill_tail_pool`](@ref)
 
 # References
 
   - $(ref_dict[:hill1975]) Pages 1163–1174. $(ref_dict[:no_original_source])
 """
-function hill_tail_index(series::AbstractCalibrationSeries, X::AbstractMatrix{E},
-                         s::Integer, k::Integer) where {E <: Number}
-    T, N = size(X)
-    pool = Vector{E}(undef, T * N)
-    for j in axes(X, 2)
-        col = calibration_series_vec(series, view(X, :, j))
-        mu = sample_mean(col)
-        sd = Statistics.std(col; mean = mu)
-        o = (j - 1) * T
-        for t in 1:T
-            pool[o + t] = -s * (col[t] - mu) / sd
-        end
-    end
+function hill_tail_index(pool::AbstractVector{<:Number}, k::Integer)
     # The pool is signed so that the end being priced is the LOWER tail, and the estimate
     # reads the `k + 1` smallest. The ratio of two negatives is the ratio of their
     # magnitudes, so the sum below is Hill's with no further sign, and the message reads the
@@ -1215,7 +1242,7 @@ Computes the Kaniadakis deformation parameter whose tail decays at the rate of t
 
 The inverse of [`kappa_log`](@ref) is the ``\\kappa``-exponential ``\\exp_{\\kappa}(x) = \\left(\\kappa x + \\sqrt{1 + \\kappa^{2} x^{2}}\\right)^{1/\\kappa}`` of Equation 53 of [kaniadakis2001](@cite). It approaches ``(2 \\kappa x)^{1/\\kappa}`` for large ``x``, as page 20 of [kaniadakis2001](@cite) states. So a ``\\kappa``-deformed exponential tail is a power law of index ``1/\\kappa``, and ``\\kappa`` is the reciprocal of a tail index. The rule estimates the tail index ``\\hat{a}`` of the sample and returns ``1/\\hat{a}``, so the deformation decays at the rate of the sample. The band of the slot, ``(0,\\, 1)``, is ``\\hat{a} > 1``, which is the condition for a finite mean. So the rule refuses an estimate outside the band, as [`EntropyBudget`](@ref) refuses a target outside its band.
 
-The estimator is that of [hill1975](@cite), over the `k` most extreme order statistics of a **pool**. The rule centres each column of `pr.X` and divides it by its sample standard deviation. It gives the standardised values the sign of the end that the slot prices, and it pools all `T * N` of them. **The rule reads only `pr.X`, and never `pr.sigma`.** The dispersion of a column comes from that column. This is the difference from [`RadialTailDecay`](@ref). This rule measures how far one end of one column moves, and its sibling measures how far the whole cross-section moves. So this rule keeps the sign of the end and gives one answer for each end. Its sibling reads a distance and gives one answer for both ends.
+The estimator is that of [hill1975](@cite), over the `k` most extreme order statistics of a **pool**. The rule centres each column of `pr.X` and divides it by its sample standard deviation. It gives the standardised values the sign of the end that the slot prices, and it pools them. A column whose series is constant has no dispersion and no tail, so the pool leaves it out. `N` below counts the columns whose series moves. **The rule reads only `pr.X`, and never `pr.sigma`.** The dispersion of a column comes from that column. This is the difference from [`RadialTailDecay`](@ref). This rule measures how far one end of one column moves, and its sibling measures how far the whole cross-section moves. So this rule keeps the sign of the end and gives one answer for each end. Its sibling reads a distance and gives one answer for both ends.
 
 The pool has two assumptions:
 
@@ -1232,7 +1259,7 @@ The median of `N` estimates, one for each asset, needs neither assumption, but i
 
 **The drawdown series of the columns stand for the drawdown of the portfolio**, under the assumption of the pool. The rule makes no portfolio, so it pools the drawdown series of the columns, as it pools the columns on a returns series. The columns have one tail index after standardisation, and one map takes a column to its drawdown series. So the pool gives the same estimate as the drawdown series of the portfolio. A portfolio drawdown is smaller than the average asset drawdown, but that is a difference of **scale**, and a tail index does not read the scale.
 
-A drawdown series has one entry for each observation. So the pool holds `T N` entries under every marker, and the count `k = ceil(alpha * T * N)` does not change. The change of series drops no observation.
+A drawdown series has one entry for each observation. So each series that moves adds `T` entries under every marker, and the change of series drops no observation.
 
 A drawdown measure resolves the significance level of its own drawdown series. So under a drawdown marker, the rule reads its tail at the level of that series.
 
@@ -1264,6 +1291,7 @@ Keywords correspond to the fields of the struct. The default `kmin = 30` is the 
   - [`Num_DefCal`](@ref)
   - [`EntropyBudget`](@ref)
   - [`hill_tail_index`](@ref)
+  - [`hill_tail_pool`](@ref)
   - [`kappa_log`](@ref)
   - [`RadialTailDecay`](@ref)
   - [`series_end_sign`](@ref)
@@ -1312,7 +1340,7 @@ Where:
   - $(math_dict[:kappa_rm])
   - $(math_dict[:alpha_rm]) It is the probability of the end that this slot prices, so a head slot reads its own ``\\beta``.
   - $(math_dict[:T])
-  - $(math_dict[:N])
+  - ``N``: Number of columns whose series is not constant. The sum, the count and ``j`` run over these columns alone.
   - $(math_dict[:r_tj])
   - ``\\boldsymbol{r}_{j}``: Column ``j`` of the sample.
   - ``\\mathcal{S}``: The series that `ctx.series` names, made from one column. It is the identity for a [`ReturnsSeries`](@ref), and a drawdown series for the two markers of [`AbstractDrawdownSeries`](@ref).
@@ -1327,10 +1355,10 @@ Where:
 
 # Algorithm
 
- 1. Read the returns matrix of `pr` into `X`, and its element count into `np`.
- 2. Take the sign `s` from `key` and `ctx.series` with [`series_end_sign`](@ref). A drawdown series has one end, so it refuses the head key.
+ 1. Take the sign `s` from `key` and `ctx.series` with [`series_end_sign`](@ref). A drawdown series has one end, so it refuses the head key.
+ 2. Make the pool of `pr.X` with [`hill_tail_pool`](@ref), and read its length into `np`. Under every marker, the pool holds the series that `ctx.series` names, with one entry for each observation of each column whose series moves.
  3. Make the count `k = `[`fraction_ceil`](@ref)`(ctx.alpha, np)`, the number of order statistics that the estimate reads.
- 4. Estimate the tail index `a` of the pool with [`hill_tail_index`](@ref). Under every marker, the pool holds the series that `ctx.series` names, with one entry for each observation of each column.
+ 4. Estimate the tail index `a` of the pool with [`hill_tail_index`](@ref).
  5. Return `inv(a)`, the deformation parameter.
 
 # Arguments
@@ -1346,6 +1374,7 @@ Where:
 
   - `ctx.alpha` must not be `nothing`.
   - `key` must name an end of the series. [`series_end_sign`](@ref) checks it.
+  - The series of at least one column must move. A sample with only constant series has no tail, and it raises a [`SingularFitError`](@ref).
   - `k` must be at least `alg.kmin`.
   - The pool must hold at least `k + 1` values.
   - ``u_{(k+1)}`` must be positive. [`hill_tail_index`](@ref) checks it.
@@ -1362,6 +1391,7 @@ Where:
   - [`CalibrationContext`](@ref)
   - [`EntropyBudget`](@ref)
   - [`hill_tail_index`](@ref)
+  - [`hill_tail_pool`](@ref)
   - [`kappa_log`](@ref)
   - [`RadialTailDecay`](@ref)
   - [`resolve_calibration_slot`](@ref)
@@ -1375,17 +1405,19 @@ function (alg::HillTailDecay)(key::Symbol, pr::AbstractPriorResult, ::Any, ::Any
                               ctx::CalibrationContext)
     @argcheck(!isnothing(ctx.alpha),
               IsNothingError("`CalibrationContext.alpha` is `nothing`, so `HillTailDecay` cannot form the count `k = ceil(alpha * T * N)`. The probability of the end reaches the rule in the context the slot owner builds, after it resolves that end's own probability. State `alpha` in the context to run the rule outside a measure."))
-    X = pr.X
     # The sign puts the end the slot prices in the LOWER tail of the pool, and one estimator
     # then serves both ends. The series decides which ends there are to price.
     s = series_end_sign(ctx.series, key)
-    np = prod(size(X))
+    pool = hill_tail_pool(ctx.series, pr.X, s)
+    np = length(pool)
+    @argcheck(np > 0,
+              SingularFitError("Every $(nameof(typeof(ctx.series))) of the sample is constant, so `HillTailDecay` has no dispersion to standardise with and no tail to read. State a number in the slot, or give a sample in which one series moves."))
     k = fraction_ceil(ctx.alpha, np)
     @argcheck(k >= alg.kmin,
               NoInvestableAssetError("`HillTailDecay` reads the worst `k = ceil(alpha * T * N) = $k` of the $np pooled standardised values, and `HillTailDecay.kmin` puts the floor at $(alg.kmin). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. Lengthen the sample, widen `alpha`, or lower `kmin` and take the noise."))
     @argcheck(k + 1 <= np,
               NoInvestableAssetError("`HillTailDecay` needs $(k + 1) pooled values to form the estimate, and the pool of `T * N` holds $np. The count is `k = ceil(alpha * T * N)` at `alpha = $(ctx.alpha)`, so only a probability that takes the whole sample reaches this. Lower `alpha`."))
-    a = hill_tail_index(ctx.series, X, s, k)
+    a = hill_tail_index(pool, k)
     @argcheck(a > 1,
               SingularFitError("`HillTailDecay` estimated a tail index of $a on the pool of the $(nameof(typeof(ctx.series))), so `kappa = 1 / a` is $(inv(a)) and lies outside the (0, 1) the slot admits. An index of one or less is a tail with no finite mean, so no admissible deformation parameter reads it. The series is heavier-tailed than the measure can price."))
     return inv(a)
@@ -1972,7 +2004,12 @@ function resolve_calibration_slot(alg::Union{AbstractNormCeilingCalibrationAlgor
                                   key::Symbol, pr::AbstractPriorResult, w, slv = nothing,
                                   ctx::CalibrationContext = CalibrationContext())
     val = alg(key, pr, w, slv, ctx)
-    assert_nonempty_gt0_finite_val(val, key)
+    # A ceiling of zero leaves no weight, and a radius of zero is a ball of no width.
+    if isa(alg, AbstractNormCeilingCalibrationAlgorithm)
+        assert_nonempty_gt0_finite_val(val, key)
+    else
+        assert_nonempty_nonneg_finite_val(val, key)
+    end
     return val
 end
 """
@@ -2140,7 +2177,7 @@ The chi-squared factor has no units and increases with the number of assets. So 
 
 **`T` is the count that the site prices.** It is the `n` that the site states in its [`CalibrationContext`](@ref), and [`effective_sample_size`](@ref) when the site states none. A distributionally robust measure states the count of the rows on which its ball is centred, because the bound is a statement about the empirical measure of those rows. A regularisation slot states no count, because its radius prices the error of `pr.mu`, and that error decreases with the observations behind the moments. With observation weights, both counts are the effective sample size of the weights, because the error of a weighted estimate decreases with that count and not with the number of rows. The two counts differ only under a Scenario Cap. [`RateRadius`](@ref) and [`DimensionalRateRadius`](@ref) read the same count.
 
-The rule does not check the range of its value. It returns the quantity of its slot, so the site that receives the number checks the range. [`resolve_calibration_slot`](@ref) refuses a radius that is not `> 0` and finite. The owner of a slot that rebuilds a term refuses a radius outside its range when the fold runs.
+The rule does not check the range of its value. It returns the quantity of its slot, so the site that receives the number checks the range. [`resolve_calibration_slot`](@ref) refuses a radius that is not `>= 0` and finite. The owner of a slot that rebuilds a term refuses a radius outside its range when the fold runs.
 
 # Fields
 
@@ -2539,7 +2576,7 @@ The 1-norm case adds the per-asset errors, so it prices them as if they moved to
 
 The rule does not check the range of its value, for the reason that [`ConcentrationRadius`](@ref) states.
 
-**A sample with no dispersion gives a radius of zero, and the slot refuses it.** Every entry of the dispersion vector is zero or more, so the radius is zero or more, and finite, for every admissible input. A sample whose columns never move gives an error vector of zeros, and a ball of no width is correct for it. The empirical measure is the only measure that such a sample supports, and the robust measure becomes the plain measure at the centre of the ball. The slot owner takes a positive radius alone, and it raises a `DomainError` that names the zero. State the plain measure for such a sample, or a number for the radius. The radius is zero only when every asset is constant.
+**A sample with no dispersion gives a radius of zero.** Every entry of the dispersion vector is zero or more, so the radius is zero or more, and finite, for every admissible input. A sample whose columns never move gives an error vector of zeros, and a ball of no width is correct for it. The empirical measure is the only measure that such a sample supports, and the robust measure becomes the plain measure at the centre of the ball. Each slot that takes the rule accepts the zero, and the model then holds no ball and no penalty. The radius is zero only when every asset is constant.
 
 # Fields
 
