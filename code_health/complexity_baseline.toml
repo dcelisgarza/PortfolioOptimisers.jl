@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "7bd1cafab5"
+commit = "76b06e2a85"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 8, cog = 7, arg = 5, macros = [] }
@@ -337,7 +337,7 @@ commit = "7bd1cafab5"
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 7, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = ["@propagatable"] }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 7, cog = 8, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }

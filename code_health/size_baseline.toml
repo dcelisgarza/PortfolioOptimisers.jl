@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "297ee5a994"
+commit = "76b06e2a85"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 40 }
@@ -34,7 +34,7 @@ commit = "297ee5a994"
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 122 }
 "src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 288 }
 "src/01_Base/01_DocstringDictionaries/07_FieldDict.jl" = { code = 3 }
-"src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { code = 95 }
+"src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { code = 96 }
 "src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { code = 222 }
 "src/01_Base/01_DocstringDictionaries/10_MathPriorsAndNetworks.jl" = { code = 58 }
 "src/01_Base/01_DocstringDictionaries/11_MathRiskAndOptimisation.jl" = { code = 235 }
@@ -332,15 +332,15 @@ commit = "297ee5a994"
 "src/16_RiskMeasures/03_MomentRiskMeasures.jl" = { code = 287 }
 "src/16_RiskMeasures/04_Kurtosis.jl" = { code = 63 }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { code = 93 }
-"src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { code = 349 }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { code = 405 }
+"src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { code = 378 }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { code = 390 }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { code = 189 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { code = 306 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { code = 251 }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { code = 155 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 500 }
-"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { code = 176 }
-"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 326 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 458 }
+"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { code = 226 }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 328 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { code = 41 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { code = 41 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { code = 31 }
@@ -426,11 +426,11 @@ commit = "297ee5a994"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/03_MomentRiskMeasureConstraints.jl" = { code = 311 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { code = 141 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/05_NegativeSkewnessConstraints.jl" = { code = 62 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { code = 148 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { code = 161 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl" = { code = 230 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { code = 61 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { code = 82 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { code = 65 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { code = 87 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { code = 70 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { code = 335 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/08_AverageDrawdownConstraints.jl" = { code = 17 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/09_UlcerIndexConstraints.jl" = { code = 22 }
