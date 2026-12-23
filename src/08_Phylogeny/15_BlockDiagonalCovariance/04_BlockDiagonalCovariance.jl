@@ -336,7 +336,7 @@ For each block of two assets or more:
  1. Take its correlation from [`block_correlation`](@ref).
  2. Collect the Known Groups of a small correlation with [`weak_groups!`](@ref), before the repair moves an entry.
  3. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
- 4. Keep the entry of `sigma` for a pair whose correlation neither a refit nor the repair moved, so that it is the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
+ 4. Keep the entry of `sigma` for a pair whose correlation neither a refit nor the repair moved. It is then the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
  5. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
 
 # Arguments

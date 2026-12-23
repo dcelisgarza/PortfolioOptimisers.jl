@@ -750,13 +750,17 @@ end
 
 @testset "14. An inferred pair against the rule that reads the entries of the inner estimator" begin
     ew = ExpWeightedCovariance()
-    # The rule to compare with: the covariance over the shared rows, the variances over the own
-    # rows, and a cutoff from the smaller count of own rows.
-    function entry_link(X)
+    # The rules to compare with. Each divides the covariance over the shared rows by the variances
+    # over the own rows, and takes its cutoff from the smaller count of own rows. `raw = false`
+    # reads the entry of the inner estimator. `raw = true` keeps the weights of a recursion that
+    # starts at zero, so the sums of the shared weights and of the own weights do not cancel.
+    function entry_link(X; raw = false)
         S = cov(ew, X)
-        r = S[1, 2] / sqrt(S[1, 1] * S[2, 2])
-        n = minimum(i -> BDC.effective_observation_count(ew, X[isfinite.(X[:, i]), i:i]),
-                    1:2)
+        V = isfinite.(X)
+        w(rows) = 1 - ew.decay^count(rows)
+        f = raw ? w(V[:, 1] .& V[:, 2]) / sqrt(w(V[:, 1]) * w(V[:, 2])) : 1.0
+        r = f * S[1, 2] / sqrt(S[1, 1] * S[2, 2])
+        n = minimum(i -> BDC.effective_observation_count(ew, X[V[:, i], i:i]), 1:2)
         return r, abs(r) > max(0.5, 5 / sqrt(n))
     end
     function block_link(X)
@@ -777,23 +781,30 @@ end
         x[1:(400 - n), 2] .= NaN
         return 0.01 * x
     end
-    for v in (1.0, 1 / 3), n in (40, 60, 120)
-        a = [entry_link(listing(k, 0.95, n, v)) for k in 1:20]
-        b = [block_link(listing(k, 0.95, n, v)) for k in 1:20]
-        # Each true pair is linked, and its estimate is near the truth.
-        @test all(last, b) && count(last, a) <= 20
+    for v in (1.0, 1 / 3), n in (40, 60, 120, 250)
+        X = [listing(k, 0.95, n, v) for k in 1:20]
+        b = block_link.(X)
+        # Each true pair is linked, and its estimate is near the truth and nearer than the others.
+        @test all(last, b)
         @test mean(first, b) ≈ 0.95 atol = 0.02
-        @test mean(abs2, first.(b) .- 0.95) < mean(abs2, first.(a) .- 0.95)
+        # At 250 shared rows the three errors are near each other, so 20 draws do not rank them.
+        for raw in (false, true)
+            a = entry_link.(X; raw = raw)
+            @test n == 250 || mean(abs2, first.(b) .- 0.95) < mean(abs2, first.(a) .- 0.95)
+        end
     end
-    # The entry of a pair whose volatility fell after the start of the older asset is too small.
-    @test mean(first, [entry_link(listing(k, 0.95, 60, 1 / 3)) for k in 1:20]) < 0.7
-    # No more false links.
-    for rho in (0.0, 0.3), v in (1.0, 3.0, 1 / 3), n in (40, 120)
-        X = [listing(k, rho, n, v) for k in 1:20]
-        @test count(last ∘ block_link, X) <= count(last ∘ entry_link, X)
+    # The other rules lose true pairs of a late listing: the raw one at 40 shared rows, and both
+    # where the volatility fell after the start of the older asset.
+    @test !any(k -> last(entry_link(listing(k, 0.95, 40, 1.0); raw = true)), 1:20)
+    @test !any(k -> last(entry_link(listing(k, 0.95, 60, 1 / 3))), 1:20)
+    # No false link at a true correlation of zero, and few at 0.3, where the cutoff is near 0.5.
+    for v in (1.0, 3.0, 1 / 3), n in (40, 120)
+        @test !any(k -> last(block_link(listing(k, 0.0, n, v))), 1:20)
+        @test count(k -> last(block_link(listing(k, 0.3, n, v))), 1:20) <= 2
     end
-    # Two calendars of 250 rows each. Below 26 shared rows the default cutoff is one or more, so
-    # no correlation makes a link. The other rule counts the 250 rows and can link the pair.
+    # Two calendars that share the last `n` rows alone, with about 200 own rows each. The default
+    # cutoff counts the shared rows. It is one or more up to 25 of them, so no correlation makes a
+    # link there. The rule that counts own rows has the cutoff 0.5 and can link the pair.
     function calendars(seed, rho, n)
         X = listing(seed, rho, 400, 1.0)
         X[2:2:(400 - 2n), 1] .= NaN
@@ -807,7 +818,8 @@ end
     # Below `min_obs` shared rows an inferred pair holds the entry of the inner estimator, to the
     # last bit. A fixed cutoff links it here.
     X = calendars(1, 0.95, 8)
-    X[393:400, 2] = X[393:400, 1]
+    X[393:400, 2] = 0.7 * X[393:400, 1]
+    X[393:400, 1] .*= 0.7
     S0 = cov(ew, X)
     r = S0[1, 2] / sqrt(S0[1, 1] * S0[2, 2])
     @test length(bdc_shared(X, 1, 2)) == 8 && 0.05 < abs(r) < 1
