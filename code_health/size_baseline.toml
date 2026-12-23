@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "ab4810bb93"
+commit = "e94dc4ce6b"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 41 }
@@ -129,6 +129,7 @@ commit = "ab4810bb93"
 "src/05_Moments/20_Base_Regression.jl" = { code = 322 }
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { code = 387 }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { code = 188 }
+"src/05_Moments/21_TimeSeriesRegression/03_TargetRegression.jl" = { code = 39 }
 "src/05_Moments/22_ImpliedVolatility.jl" = { code = 220 }
 "src/05_Moments/23_CorrelationCovariance.jl" = { code = 27 }
 "src/05_Moments/24_AbstractCovarianceVariance.jl" = { code = 127 }
@@ -204,7 +205,9 @@ commit = "ab4810bb93"
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { code = 276 }
 "src/05_Moments/36_RankOneCovariance.jl" = { code = 55 }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { code = 228 }
-"src/05_Moments/38_ElasticNet.jl" = { code = 271 }
+"src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { code = 47 }
+"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { code = 230 }
+"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { code = 72 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { code = 212 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 151 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 133 }

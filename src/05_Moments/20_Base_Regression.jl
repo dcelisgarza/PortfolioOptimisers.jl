@@ -76,6 +76,7 @@ Regression
   - [`AbstractLoadingsRegressionResult`](@ref)
   - [`StepwiseRegression`](@ref)
   - [`DimensionReductionRegression`](@ref)
+  - [`TargetRegression`](@ref)
 """
 abstract type AbstractTimeSeriesRegressionEstimator <: AbstractRegressionEstimator end
 """
@@ -425,9 +426,10 @@ To add a regression target, subtype [`AbstractUnpenalisedRegressionTarget`](@ref
 | [`ImpliedVolatilityRegression`](@ref)    | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.predict`                                                                                                                                |
 | [`StepwiseRegression`](@ref)             | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`, and `StatsAPI.coeftable` under [`PValue`](@ref) or the score verb of its criterion under every other criterion |
 | [`DimensionReductionRegression`](@ref)   | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`, `regression_target_weights`                                                                                    |
+| [`TargetRegression`](@ref)               | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`                                                                                                                 |
 | [`KernelTrendPattern`](@ref)             | `StatsAPI.fit`, `StatsAPI.predict`                                                                                                                                                                             |
 
-The three time-series estimators carry their target through [`factory`](@ref), so each of them also reads `factory` when it gets observation weights.
+The time-series estimators carry their target through [`factory`](@ref), so each of them also reads `factory` when it gets observation weights.
 
 ## `factory`
 
@@ -585,6 +587,7 @@ A fit that minimises a loss of the fitted values alone, such as the weighted squ
   - [`ImpliedVolatilityRegression`](@ref)
   - [`StepwiseRegression`](@ref)
   - [`DimensionReductionRegression`](@ref)
+  - [`TargetRegression`](@ref)
   - [`KernelTrendPattern`](@ref)
   - [`factory`](@ref)
   - [`regression_target_weights`](@ref)
@@ -1205,6 +1208,43 @@ function regression_target_weights(tgt::Union{LinearModel, GeneralisedLinearMode
     return get(tgt.kwargs, :weights, nothing)
 end
 """
+    assert_target_kwargs_weights(tgt::AbstractRegressionTarget) -> Nothing
+
+Checks the observation weights that a regression target keeps in its `kwargs`.
+
+The constructors of [`StepwiseRegression`](@ref) and [`TargetRegression`](@ref) call it. They refuse a plain vector of numbers when the caller builds the estimator, not at the fit. The check does not read a target that the caller defines. The fit reads the weights of that target through its own `factory` and `StatsAPI.fit` methods, and the `# Interfaces` section of [`AbstractRegressionTarget`](@ref) states those methods.
+
+# Arguments
+
+  - `tgt`: The regression target.
+
+# Validation
+
+  - If `tgt` is a [`LinearModel`](@ref) or a [`GeneralisedLinearModel`](@ref) and `tgt.kwargs` holds a `weights` entry, the entry must be an `ObsWeights`. An `ArgumentError` is thrown otherwise. When it is a vector, `!isempty(tgt.kwargs.weights)`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`LinearModel`](@ref)
+  - [`GeneralisedLinearModel`](@ref)
+  - [`StepwiseRegression`](@ref)
+  - [`TargetRegression`](@ref)
+  - [`regression_target_weights`](@ref)
+"""
+function assert_target_kwargs_weights(tgt::AbstractRegressionTarget)::Nothing
+    if isa(tgt, Union{LinearModel, GeneralisedLinearModel}) && haskey(tgt.kwargs, :weights)
+        @argcheck(isa(tgt.kwargs.weights, ObsWeights),
+                  ArgumentError("tgt.kwargs.weights must be a vector of observation weights, one element per observation, of type ObsWeights = Union{DynamicAbstractWeights, StatsBase.AbstractWeights}. Got\ntgt.kwargs.weights => $(typeof(tgt.kwargs.weights))"))
+        if isa(tgt.kwargs.weights, AbstractVector)
+            @argcheck(!isempty(tgt.kwargs.weights), IsEmptyError)
+        end
+    end
+    return nothing
+end
+"""
     obs_weights_view(tgt::Union{LinearModel, GeneralisedLinearModel}, i)
 
 Return a library target whose observation weights are cut to the observations `i`.
@@ -1801,6 +1841,7 @@ Regression
   - [`AbstractLoadingsRegressionResult`](@ref)
   - [`StepwiseRegression`](@ref)
   - [`DimensionReductionRegression`](@ref)
+  - [`TargetRegression`](@ref)
   - [`port_opt_view`](@ref)
 
 # References
@@ -2322,6 +2363,7 @@ A Saturated Fit leaves less than one residual degree of freedom: an asset with f
   - [`asset_fit_rows`](@ref)
   - [`StepwiseRegression`](@ref)
   - [`DimensionReductionRegression`](@ref)
+  - [`TargetRegression`](@ref)
 """
 function asset_fit_coefficients(tgt::AbstractRegressionTarget, x1::MatNum, x::VecNum,
                                 i::Integer)
@@ -2361,6 +2403,7 @@ The online step of a prior that fits a regression calls [`pin_regression_choice`
 
   - [`StepwiseRegression`](@ref)
   - [`DimensionReductionRegression`](@ref)
+  - [`TargetRegression`](@ref)
   - [`PinnedChoice`](@ref)
   - [`pin_prior_choice`](@ref)
 """
