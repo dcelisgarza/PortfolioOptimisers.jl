@@ -1996,6 +1996,77 @@ end
                            rl_reference(xz, a, k, wz); rtol = 1e-5)
         end
     end
+
+    # A frequency weight counts observations, so the size of the sample is the sum of the
+    # weights. The kernel read the number of rows (#2953).
+    @testset "Frequency weights give the risk of the repeated sample (#2953)" begin
+        X = 0.01 .* randn(StableRNG(2953), 60, 3) .+ 0.0005
+        k = (1:60) .% 4
+        rows = reduce(vcat, [fill(t, k[t]) for t in 1:60])
+        wf = fweights(k)
+        @test sum(k) == length(rows) != 60
+        y = X * [0.5, 0.3, 0.2]
+        rrm = PortfolioOptimisers.RRM
+        for (a, q) in ((0.05, 0.3), (0.1, 0.7), (0.2, 0.5))
+            @test isapprox(rrm(y, a, q, wf), rrm(y[rows], a, q); rtol = 1e-8)
+            @test isapprox(rrm(y, a, q, fweights(float.(k))), rrm(y[rows], a, q);
+                           rtol = 1e-8)
+            @test isapprox(rrm(y, a, q, wf), rl_reference(y[rows], a, q); rtol = 1e-5)
+            # Counts of one are the unweighted sample.
+            @test rrm(y, a, q, fweights(ones(Int, 60))) ≈ rrm(y, a, q) rtol = 1e-10
+            # Probabilities state no count, so their scale has no effect.
+            @test rrm(y, a, q, pweights(2.0 .* k)) ≈ rrm(y, a, q, pweights(k ./ sum(k))) rtol = 1e-10
+            @test !isapprox(rrm(y, a, q, pweights(float.(k))), rrm(y, a, q, wf);
+                            rtol = 1e-5)
+        end
+        # An infinite gain takes the branch of the finite losses.
+        yi = copy(y)
+        yi[2] = Inf
+        @test isapprox(rrm(yi, 0.2, 0.5, wf), rrm(yi[rows], 0.2, 0.5); rtol = 1e-8)
+        r = RelativisticValueatRiskRange(; alpha = 0.2, kappa_a = 0.5, beta = 0.1,
+                                         kappa_b = 0.1, w = wf)
+        @test isapprox(r(y),
+                       RelativisticValueatRiskRange(; alpha = 0.2, kappa_a = 0.5,
+                                                    beta = 0.1, kappa_b = 0.1)(y[rows]);
+                       rtol = 1e-8)
+        # A drawdown measure weights the drawdowns of the series, and not its returns.
+        c = cumsum(y)
+        dd = c .- accumulate(max, [0.0; c])[2:end]
+        @test isapprox(RelativisticDrawdownatRisk(; alpha = 0.2, kappa = 0.5, w = wf)(y),
+                       rrm(dd[rows], 0.2, 0.5); rtol = 1e-8)
+        C = cumprod(1 .+ y)
+        rdd = C ./ accumulate(max, [1.0; C])[2:end] .- 1
+        @test isapprox(RelativeRelativisticDrawdownatRisk(; alpha = 0.2, kappa = 0.5,
+                                                          w = wf)(y),
+                       rrm(rdd[rows], 0.2, 0.5); rtol = 1e-8)
+
+        # The model has the value of the functor, and the portfolio of the repeated sample.
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     settings = Dict("verbose" => false),
+                     check_sol = (; allow_local = true, allow_almost = true))
+        rd = ReturnsResult(; nx = ["a", "b", "c"], X = X)
+        rdr = ReturnsResult(; nx = ["a", "b", "c"], X = X[rows, :])
+        function solved(r, rd)
+            res = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
+                                    opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), rd),
+                                                        slv = slv)), rd)
+            @test isa(res.retcode, OptimisationSuccess)
+            return JuMP.value(res.model[:risk]), res.w
+        end
+        range_measure(w) = RelativisticValueatRiskRange(; alpha = 0.2, kappa_a = 0.5,
+                                                        beta = 0.2, kappa_b = 0.3, w = w)
+        for f in (w -> RelativisticValueatRisk(; alpha = 0.2, kappa = 0.5, w = w),
+                  range_measure)
+            v, w = solved(f(wf), rd)
+            vr, wr = solved(f(nothing), rdr)
+            @test isapprox(v, f(wf)(X * w); rtol = 1e-5)
+            @test isapprox(v, vr; rtol = 1e-5)
+            @test isapprox(w, wr; atol = 1e-3)
+        end
+        rdar = RelativisticDrawdownatRisk(; alpha = 0.2, kappa = 0.5, w = wf)
+        v, w = solved(rdar, rd)
+        @test isapprox(v, rdar(X * w); rtol = 1e-5)
+    end
 end
 
 # Issue #2191. The exact measures need no solver, so the routes of one answer and agree.

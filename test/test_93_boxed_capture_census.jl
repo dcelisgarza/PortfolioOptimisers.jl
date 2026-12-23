@@ -78,7 +78,7 @@ end
 end
 
 @testset "Boxed capture census: a closure captures no boxed variable (#2871)" begin
-    using PortfolioOptimisers, StatsPlots, GraphRecipes, Test
+    using PortfolioOptimisers, StatsPlots, GraphRecipes, CovarianceEstimation, Test
 
     PP = BoxedCaptureCensus.PositionalParameters
     BOX = GlobalRef(Core, :Box)
@@ -134,8 +134,8 @@ end
         end
 
         mods = PP.library_modules(PortfolioOptimisers)
-        # Both extensions load above, so a box in either one is in reach.
-        @test length(mods) == 3
+        # Every extension loads above, so a box in each one is in reach.
+        @test length(mods) == 4
         root = pkgdir(PortfolioOptimisers)
         # The path of a file of the package under `src/` or `ext/`, or `nothing`.
         function place(file)

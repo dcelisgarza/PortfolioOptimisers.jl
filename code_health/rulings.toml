@@ -918,6 +918,13 @@ definition = "PortfolioOptimisers.plot_portfolio_dashboard"
 metric = "arg"
 rationale = "a-definition-a-file-split-moved-unchanged"
 
+# The cut of `03_Covariance.jl` into letter parts (#2982).
+[[exemption]]
+path = "src/05_Moments/03_Covariance_a.jl"
+definition = "compat_cor"
+metric = "cog"
+rationale = "a-definition-a-file-split-moved-unchanged"
+
 # --- coverage exemptions ---------------------------------------------------
 #
 # ADR 0082. One row per definition that holds an uncovered line no test can reach, keyed
@@ -1037,6 +1044,16 @@ definition = "pipe_writes"
 misses = 1
 rationale = "a-method-whose-body-is-a-symbol-literal"
 
+# Run 51123938168 (f92e1182f1): the `function` line of the `SteinShrinkage` functor reads 0 while
+# the lines of its body carry 5 and 9 hits. The line has read 0 on each run since b4e4300ab7
+# (#2955), which does not change the method. It changed `stein_spanned_shrinkage`, which the body
+# calls. The file held no miss before it.
+[[coverage_exemption]]
+path = "src/10_Prior/17_CrossSectionalCalibrationRules.jl"
+definition = "SteinShrinkage"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
 # --- JET dismissals --------------------------------------------------------
 #
 # Keyed (file, kind, message), ADR 0071. A Dismissal matches every report of its fingerprint in
@@ -1112,6 +1129,47 @@ file = "src/05_Moments/20_Base_Regression.jl"
 kind = "BuiltinErrorReport"
 message = "BoundsError: attempt to access Tuple{Any} at index [2]: getfield"
 count = 1
+rationale = "a-form-its-package-recommends"
+
+# `cov(StatsBase.SimpleCovariance(; corrected), X, w; dims, mean)`, the documented form of
+# StatsBase, in the method of `Statistics.cov` for a `FittedCentreShrinkage`, and the form that
+# CovarianceEstimation.jl calls for the same sample matrix. `report_package` analyses the method
+# for an `AbstractMatrix` of any element type, so the product of the weights and the matrix
+# reaches `mul!` of MutableArithmetics for its mutable numbers, and `*` of Base for a `Period`.
+# A caller passes a matrix of real numbers and reaches none of them. A bound `<:Real` on the
+# method leaves the three reports. Measured on 2026-12-23 with Julia 1.13.5, JET 0.13.7,
+# CovarianceEstimation 0.2.13 and MutableArithmetics 1.9.5.
+[[dismissal]]
+file = "ext/PortfolioOptimisersCovarianceEstimationExt.jl"
+kind = "BuiltinErrorReport"
+message = "invalid builtin function call: getfield"
+count = 1
+rationale = "a-form-its-package-recommends"
+
+[[dismissal]]
+file = "ext/PortfolioOptimisersCovarianceEstimationExt.jl"
+kind = "BuiltinErrorReport"
+message = "BoundsError: attempt to access Tuple{Int64, Any} at index [3]: getfield"
+count = 1
+rationale = "a-form-its-package-recommends"
+
+[[dismissal]]
+file = "ext/PortfolioOptimisersCovarianceEstimationExt.jl"
+kind = "BuiltinErrorReport"
+message = "BoundsError: attempt to access Tuple{Int64, Any, Any} at index [4]: getfield"
+count = 1
+rationale = "a-form-its-package-recommends"
+
+# `all(isfinite, val)` and `count(!isfinite, val)`, the documented forms of Base for a predicate
+# over a collection, in the method of `assert_finite` for an array. `Base.mapreduce_impl` reads its
+# elements into the local `ai` inside a `@simd` loop, and JET reads that local as maybe undefined.
+# The loop assigns it before each use. The run `plots_ext` counted one such report until v0.68.3 and
+# two since #2952, which changed no line of this file: the figures pass one more array type.
+[[dismissal]]
+file = "src/01_Base/10_Assertions.jl"
+kind = "UndefVarErrorReport"
+message = "local variable `ai` may be undefined"
+count = 2
 rationale = "a-form-its-package-recommends"
 
 # `DataFrames.DataFrame(::TimeArray)`, the documented conversion of a `TimeArray` to a table,

@@ -17,6 +17,7 @@ AbstractShrunkDenoiseAlpha
 ConditionNumberAlpha
 ShrunkDenoise
 PortfolioOptimisers.shrunk_denoise_alpha
+PortfolioOptimisers.reads_observation_law
 Denoise
 denoise!
 denoise

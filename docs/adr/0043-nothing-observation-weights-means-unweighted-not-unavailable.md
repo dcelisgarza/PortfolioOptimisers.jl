@@ -51,7 +51,7 @@ sentence is the requested-unweighted case. #177 read it as sanctioning the unres
 
 Because the defect is a *meaning* problem rather than a call-site problem, enumerating call sites was
 also the wrong detection method. `cov(::GeneralCovariance, …)` in
-[`03_Covariance.jl`](../../src/05_Moments/03_Covariance.jl) never called `get_observation_weights` at
+[`03_Covariance.jl`](../../src/05_Moments/03_Covariance_a.jl) never called `get_observation_weights` at
 all — it branched on `isnothing(ce.w)` and passed `ce.w` to `robust_cov` raw, so *any* dynamic type,
 even a fully-implemented one, died with a `MethodError` inside `robust_cov` while its sibling `cor`
 worked. No survey of `get_observation_weights` callers could have found it.

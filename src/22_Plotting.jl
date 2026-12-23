@@ -56,6 +56,8 @@ Plot the cumulative returns of a portfolio against time.
 
 The curve is [`cumulative_returns`](@ref) of the net portfolio returns that [`calc_net_returns`](@ref) forms from `w`, `X` and `fees`. A vector of weight vectors draws one curve per portfolio, labelled `Portfolio i`. The method that takes `net_ret` draws a return series the caller already formed. A population draws the curve of each member on one figure, labelled by the key of the member that [`portfolio_report`](@ref) uses. A member with many portfolios adds `Portfolio i` to its key. Each curve of a population takes `kwargs`, as the curve of a path does. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
+A return that is `NaN` or infinite is absent, such as one of a walk-forward fold that failed to solve. The curve breaks at an absent return, and it continues at the next finite return from the value before the break, as in [`plot_drawdowns`](@ref).
+
 A gap in the returns does not make the figure `NaN`. A prediction arity is finite already, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`.
 
 # Arguments
@@ -80,6 +82,7 @@ A gap in the returns does not make the figure `NaN`. A prediction arity is finit
 
   - [`calc_net_returns`](@ref)
   - [`cumulative_returns`](@ref)
+  - [`plot_drawdowns`](@ref)
 """
 function plot_portfolio_cumulative_returns end
 
@@ -119,9 +122,13 @@ function plot_portfolio_cumulative_returns end
 
 Plot the cumulative contribution of each asset to the portfolio return, one line per asset.
 
-The line of asset ``i`` is [`cumulative_returns`](@ref) of its weighted return ``w_i x_{t,i}`` net of its own fee, which [`calc_net_asset_returns`](@ref) forms. It is not the cumulative return of the asset alone. [`relevant_assets`](@ref) ranks the assets by ``\\lvert w_i \\rvert`` and chooses how many lines to draw. The rest of the universe is one more line, `Others`, the cumulative net return of the sub-portfolio of the assets that the ranking left out. A population draws the figure of each member on one plot, and each member must be a single fold. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The line of asset ``i`` is [`cumulative_returns`](@ref) of its weighted return ``w_i x_{t,i}`` net of its own fee, which [`calc_net_asset_returns`](@ref) forms. It is not the cumulative return of the asset alone. [`relevant_assets`](@ref) ranks the assets by ``\\lvert w_i \\rvert`` and chooses how many lines to draw. The rest of the universe is one more line, `Others`, the cumulative net return of the sub-portfolio of the assets that the ranking left out.
 
-A per-asset line **keeps its gap**, which the backend draws as a break, and that break is the delisting. Read against a prediction the same line is flat, because the fold set the Held Gap to zero before it formed the series. The `Others` line cannot keep a gap. One `NaN` makes every date of the sum `NaN`, at any weight, so it leaves out each column that is not finite throughout, through [`finite_columns`](@ref). The line therefore describes the rest of the universe without the assets that it cannot value.
+A population draws the lines of each member on one figure, and each member must be a single fold. The label of a line is the key of the member that [`portfolio_report`](@ref) uses, and the name of the asset. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+
+A per-asset line **keeps its gap**, which the backend draws as a break, and that break is the delisting. An asset whose returns come back after the gap continues from the value before it. An asset that lists late starts at its first return.
+
+Read against a prediction the same line is flat, because the fold set the Held Gap to zero before it formed the series. The `Others` line cannot keep a gap. One `NaN` makes every date of the sum `NaN`, at any weight, so it leaves out each column that is not finite throughout, through [`finite_columns`](@ref). The line therefore describes the rest of the universe without the assets that it cannot value.
 
 A result arity draws the investable universe of the result, and it drops the charge of a liquidation, because a liquidated asset has no column on that universe for its exit charge. [`plot_portfolio_cumulative_returns`](@ref) charges it.
 
@@ -1555,6 +1562,8 @@ function plot_factor_mu end
 Plot the cumulative returns of a portfolio beside those of one or more benchmarks.
 
 Each curve is [`cumulative_returns`](@ref) of its series: the net portfolio returns as a solid line, and each benchmark as a dashed line. A benchmark without a name in `nb` is labelled `Benchmark i`. A returns result carries its benchmark in `B`, and the figure reads it only when it is one series. A matrix `B` is a benchmark per asset, and this figure does not draw it. A prediction whose series is a vector of series draws the first of them. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+
+A return that is `NaN` or infinite is absent, such as one of a walk-forward fold that failed to solve. Each curve breaks at an absent return, and it continues at the next finite return from the value before the break, as in [`plot_drawdowns`](@ref). Each series reads its own absent returns.
 
 A gap in the returns does not make the curve of the portfolio `NaN`. A prediction arity is finite already, because the fold set the Held Gap to zero once in [`predict`](@ref). Every arity that takes weights, or an optimisation result, reads a gap in the same way through [`filter_held_gaps`](@ref): a gap at a zero weight gives no message, and a Held Gap contributes zero with a warning, or raises an `ArgumentError` under `strict = true`.
 
@@ -4423,7 +4432,7 @@ f = default_report_figures()
 portfolio_report(preds; f..., entry_figures = [f.entry_figures; "Turnover" => g])
 ```
 
-  - `overview_figures`: the cumulative returns of every series of the summary on one axis, each series on its own timestamps, with one colour and one legend label for each prediction, and the risk and the return of each prediction on one scatter plot through [`plot_measures`](@ref).
+  - `overview_figures`: the cumulative returns of every series of the summary on one axis, each series on its own timestamps, with one colour and one legend label for each prediction and a break at each absent return, and the risk and the return of each prediction on one scatter plot through [`plot_measures`](@ref).
   - `entry_figures`: [`plot_composition`](@ref), [`plot_drawdowns`](@ref), [`plot_histogram`](@ref), and [`plot_risk_contribution`](@ref) of a [`ConditionalValueatRisk`](@ref).
 
 A figure function gives `nothing` for a prediction that it cannot draw, and the report then has no such figure. The decision is by dispatch on the type of the prediction, and never a caught error. The risk contribution needs the asset returns of a single fold, so only a [`PredictionResult`](@ref) with a Held Weights record draws it. A prediction whose optimiser gives many portfolios draws no composition, drawdown or histogram figure.

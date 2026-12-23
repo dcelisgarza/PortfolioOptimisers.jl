@@ -205,9 +205,10 @@ The library has eleven rules over the five families. Five of them compute a sign
 a deformation parameter, and this section runs three of those five. Each answers a different
 question about the sample.
 
-  - A [`CountOf`](@ref) answers *how many observations must the tail hold*. It uses Kish's
-    effective sample size when observation weights are stated, because a weighted tail has
-    fewer independent observations than its row count suggests.
+  - A [`CountOf`](@ref) answers *how many observations must the tail hold*. It uses the
+    sum of frequency weights, which count observations. For every other type of observation
+    weights it uses Kish's effective sample size, because a weighted tail has fewer independent
+    observations than its row count suggests.
   - [`RateSignificance`](@ref) answers *how fast may the tail move outwards*. `alpha = c / sqrt(T)`
     leaves `c * sqrt(T)` observations in the tail, which grows with the sample but more slowly
     than the sample does. That is the rate at which a sample mean's own error falls. It uses the

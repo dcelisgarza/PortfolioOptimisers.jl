@@ -43,8 +43,10 @@ the worked step the paper prints for five assets at its defaults.
         @test path.theta == 0.99 &&
               path.strength == MiddleOfPath() &&
               path.strength.ratio == 1e-3 &&
-              path.iters == 10_000 &&
-              path.tol == 1e-10 &&
+              path.alg == CoordinateDescent() &&
+              path.alg.max_iters == 10_000 &&
+              path.alg.tol == 1e-10 &&
+              path.gap_tol == 1e-8 &&
               isnothing(path.ve) &&
               isnothing(path.w) &&
               isnothing(path.ic)
@@ -87,7 +89,7 @@ the worked step the paper prints for five assets at its defaults.
         @test isnothing(polish(P, y, -z, lam, path.theta))
         @test polish(P, y, z, lam, path.theta) ≈ z
         # Without the polish the sweeps alone reach the same point, slowly.
-        slow = ElasticNet(; iters = 200_000, tol = 1e-16)
+        slow = ElasticNet(; alg = CoordinateDescent(; max_iters = 200_000, tol = 1e-16))
         @test isapprox(enet(slow, P, y), z; atol = 1e-8)
         # #1259: on collinear columns a cap of 1000 sweeps can stop before the sweeps find the
         # optimum's sign pattern, and the last sweep is tenths away from the optimum; the
@@ -96,15 +98,15 @@ the worked step the paper prints for five assets at its defaults.
         P = 1 .+ 0.02 .* randn(rng2, 4, 5)
         y = P[:, end] .* (1 .+ 0.03 .* randn(rng2, 4))
         lam = maximum(abs, P' * y) / path.theta * sqrt(ratio)
-        zcap = enet(ElasticNet(; iters = 1000), P, y)
+        zcap = enet(ElasticNet(; alg = CoordinateDescent(; max_iters = 1000)), P, y)
         z = enet(path, P, y)
         @test isnothing(polish(P, y, zcap, lam, path.theta))
         @test polish(P, y, z, lam, path.theta) ≈ z
         @test maxerr(zcap, z) > 0.5
         # #1188: on this fixture the sweeps find the pattern between 2000 and 5000 sweeps,
-        # which the docstring of `ElasticNet` states.
-        polished(it) = !isnothing(polish(P, y, enet(ElasticNet(; iters = it), P, y), lam,
-                                         path.theta))
+        # which the docstring of `CoordinateDescent` states.
+        capped(it) = ElasticNet(; alg = CoordinateDescent(; max_iters = it))
+        polished(it) = !isnothing(polish(P, y, enet(capped(it), P, y), lam, path.theta))
         @test !polished(2000) && polished(5000)
         # #1188: at theta = 1 the lasso's equations over a pattern with more columns than
         # observations are singular. The polish refused to solve them and threw; it now
@@ -136,8 +138,9 @@ the worked step the paper prints for five assets at its defaults.
         @test_throws DomainError MiddleOfPath(; ratio = 1)
         @test_throws DomainError MiddleOfPath(; ratio = 0)
         @test_throws DomainError FixedStrength(; gamma = 0)
-        @test_throws DomainError ElasticNet(; iters = 0)
-        @test_throws DomainError ElasticNet(; tol = 0)
+        @test_throws DomainError CoordinateDescent(; max_iters = 0)
+        @test_throws DomainError CoordinateDescent(; tol = 0)
+        @test_throws DomainError ElasticNet(; gap_tol = -1e-8)
         @test_throws DomainError ElasticNet(; ic = 0)
         @test_throws DomainError InterceptColumn(0)
         @test_throws IsEmptyError ElasticNet(; w = StatsBase.pweights(Float64[]))
@@ -227,6 +230,145 @@ the worked step the paper prints for five assets at its defaults.
         @test po.penalty_strength(MiddleOfPath(), Float64[], 0.5) == 0
     end
 
+    # The rule of `# Interfaces` of `AbstractPenaltyStrength`: a strength of zero is allowed.
+    struct ZeroStrength2931 <: po.AbstractPenaltyStrength end
+    po.penalty_strength(::ZeroStrength2931, ::AbstractVector, ::Real) = 0.0
+    # An algorithm that returns the start point plus a step, so the test states the
+    # coefficients that the gap reads.
+    struct Shifted2931{T1, T2} <: po.AbstractElasticNetAlgorithm
+        alg::T1
+        step::T2
+    end
+    function po.elastic_net_solve(alg::Shifted2931, args...)
+        return po.elastic_net_solve(alg.alg, args...) .+ alg.step
+    end
+    # An algorithm that returns coefficients that are not finite.
+    struct NotFinite2931 <: po.AbstractElasticNetAlgorithm end
+    function po.elastic_net_solve(::NotFinite2931, P, Q, y, z, args...)
+        return fill(oftype(first(z), NaN), length(z))
+    end
+
+    @testset "The duality gap of an elastic net, and the lasso (#2931)" begin
+        rng7 = StableRNG(2931)
+        n = 50
+        Xd = [ones(n) randn(rng7, n, 4)]
+        yd = Xd * [0.4, 1, -0.5, 0, 0.25] .+ randn(rng7, n)
+        wv = StatsBase.pweights(rand(rng7, n))
+        ic1 = InterceptColumn(1)
+        cd = CoordinateDescent()
+        fx = FixedStrength(; gamma = 4.0)
+        # The objective of `ElasticNet` at the coefficients of a fit, written by hand.
+        function objective(tgt, m, X, y)
+            v = isnothing(tgt.w) ? ones(length(y)) : po.glm_weights(tgt.w)
+            b = S.coef(m)
+            p = [k for k in eachindex(b) if k != something(tgt.ic, 0)]
+            return sum(v .* (y .- X * b) .^ 2) +
+                   m.gamma *
+                   (2 * tgt.theta * sum(abs, b[p]) + (1 - tgt.theta) * sum(abs2, b[p]))
+        end
+        step = [0.1, -0.02, 0.0, 0.05, 0.01]
+        for theta in (0.0, 0.5, 0.99, 1), w in (nothing, wv), ic in (nothing, ic1)
+            target(alg; gap_tol = 1e-8) = factory(ElasticNet(; theta = theta, strength = fx,
+                                                             w = w, alg = alg,
+                                                             gap_tol = gap_tol), ic)
+            # At the optimum the gap is a rounding error, and the fit raises no warning.
+            m = @test_logs S.fit(target(cd), Xd, yd)
+            scale = sum(abs2, yd)
+            @test 0 <= m.gap < 1e-13 * scale
+            # Away from it the gap is at least the distance from the minimum, and the fit
+            # warns unless the tolerance allows the gap.
+            off = target(Shifted2931(cd, step))
+            md = @test_logs((:warn, r"did not reach the optimum"), S.fit(off, Xd, yd))
+            d = objective(off, md, Xd, yd) - objective(off, m, Xd, yd)
+            @test 0 < d <= md.gap * (1 + 1e-12)
+            loose = @test_logs(S.fit(target(Shifted2931(cd, step); gap_tol = 1.0), Xd, yd))
+            @test loose.gap == md.gap && loose.b == md.b
+        end
+        # At a strength of zero the gap is the distance from the least-squares fit.
+        for ic in (nothing, ic1)
+            tz(alg) = factory(ElasticNet(; theta = 1, strength = ZeroStrength2931(),
+                                         alg = alg), ic)
+            m = S.fit(tz(cd), Xd, yd)
+            @test S.coef(m) ≈ Xd \ yd && m.gap < 1e-13 * sum(abs2, yd)
+            md = @test_logs((:warn, r"did not reach the optimum"),
+                            S.fit(tz(Shifted2931(cd, step)), Xd, yd))
+            @test md.gap ≈ md.rss - m.rss
+        end
+        # A cap that stops the sweeps early warns, and names the algorithm.
+        rng2 = StableRNG(2)
+        P = 1 .+ 0.02 .* randn(rng2, 4, 5)
+        y = P[:, end] .* (1 .+ 0.03 .* randn(rng2, 4))
+        @test_logs((:warn, r"CoordinateDescent"),
+                   S.fit(ElasticNet(; alg = CoordinateDescent(; max_iters = 1000)), P, y))
+        @test_logs S.fit(ElasticNet(), P, y)
+        # A response that no column explains, zero included, has no gap and no warning.
+        for yc in (zeros(n), fill(1e6, n))
+            m = @test_logs S.fit(factory(Lasso(), ic1), Xd, yc)
+            @test m.gap <= n * eps() * sum(abs2, yc)
+        end
+        # A gap of `NaN` compares below no limit, and the fit warns all the same.
+        m = @test_logs((:warn, r"NotFinite2931"),
+                       S.fit(factory(ElasticNet(; strength = fx, alg = NotFinite2931()),
+                                     ic1), Xd, yd))
+        @test isnan(m.gap)
+        # Single precision reaches its own rounding error, which can be above the default
+        # tolerance, so the fit takes a larger one.
+        X32, y32 = Float32.(Xd), Float32.(yd)
+        yy32 = sum(abs2, y32)
+        m = @test_logs S.fit(factory(ElasticNet(; gap_tol = 1e-4), ic1), X32, y32)
+        @test 0 <= m.gap < 1e-5 * yy32
+        # The rounding term of the limit is one unit, and not one for each row, so a fit off
+        # the optimum by less than one unit for each row warns too.
+        near = factory(ElasticNet(; theta = 0.99, strength = fx,
+                                  alg = Shifted2931(cd, Float32[0, 7e-5, 0, 0, 0])), ic1)
+        m = @test_logs((:warn, r"did not reach the optimum"), S.fit(near, X32, y32))
+        @test 2 * eps(Float32) * yy32 < m.gap < n * eps(Float32) * yy32
+        # A constant column is a multiple of the intercept column, so its best coefficient is
+        # zero. The equations of the two are singular but for rounding, and the polish took
+        # their solution, with coefficients near 1e12. The columns of two groups that
+        # partition the rows add up to the intercept column in the same way.
+        half = [fill(1.0, n ÷ 2); zeros(n - n ÷ 2)]
+        for theta in (0.99, 1), w in (nothing, wv)
+            tc = factory(ElasticNet(; theta = theta, w = w), ic1)
+            m = S.fit(tc, Xd, yd)
+            for c in (0.003, 0.1, 1 / 3, 0.5, 0.7)
+                mc = @test_logs S.fit(tc, [Xd fill(c, n)], yd)
+                @test mc.b[end] == 0 && mc.b[1:(end - 1)] ≈ m.b && mc.rdof ≈ m.rdof
+            end
+            md = @test_logs S.fit(tc, [Xd half 1 .- half], yd)
+            @test maximum(abs, md.b) < 10
+        end
+        # The deviation of this column is zero without rounding, so `ve` leaves its units.
+        tv = factory(Lasso(; ve = SimpleVariance()), ic1)
+        m = S.fit(tv, Xd, yd)
+        mc = @test_logs S.fit(tv, [Xd fill(0.5, n)], yd)
+        @test mc.b[end] == 0 && mc.b[1:(end - 1)] ≈ m.b
+        # The sum of 0.1 rounds, so this deviation is zero through the constant column rule.
+        mc = @test_logs S.fit(tv, [Xd fill(0.1, n)], yd)
+        @test mc.b[end] == 0 && mc.b[1:(end - 1)] ≈ m.b
+        # A column of zeros has no coordinate update at theta = 1, where its denominator is
+        # zero. Its coefficient is zero, and the other coefficients are the bits of the fit
+        # without the column. A strength of zero has the same denominator at every theta.
+        for ve in (nothing, SimpleVariance()), w in (nothing, wv), theta in (0.5, 1),
+            st in (MiddleOfPath(), fx, ZeroStrength2931())
+
+            tz = factory(ElasticNet(; theta = theta, strength = st, ve = ve, w = w), ic1)
+            m = S.fit(tz, Xd, yd)
+            mz = @test_logs S.fit(tz, [Xd zeros(n)], yd)
+            @test mz.b == [m.b; 0] && mz.gamma == m.gamma
+            @test mz.rdof ≈ m.rdof && mz.df ≈ m.df && isapprox(mz.gap, m.gap; atol = 1e-12)
+        end
+        # The preset is the elastic net at theta = 1, and it takes no theta.
+        @test Lasso() == ElasticNet(; theta = 1)
+        ls = Lasso(; strength = fx, w = wv, ve = SimpleVariance())
+        @test ls == ElasticNet(; theta = 1, strength = fx, w = wv, ve = SimpleVariance())
+        @test ls.ve.w === wv
+        @test_throws ArgumentError Lasso(; theta = 0.5)
+        @test count(iszero,
+                    S.coef(S.fit(Lasso(; strength = FixedStrength(; gamma = 20.0)), Xd, yd))) >=
+              1
+    end
+
     @testset "A penalised fit states its degrees of freedom (#1899)" begin
         rng5 = StableRNG(7)
         n = 60
@@ -279,7 +421,8 @@ the worked step the paper prints for five assets at its defaults.
         # At theta = 1, an active set with more columns than rows has the rank as its count.
         Xw = randn(StableRNG(3), 5, 8)
         mw = S.fit(ElasticNet(; theta = 1.0, strength = FixedStrength(; gamma = 1e-4),
-                              iters = 2000), Xw, randn(StableRNG(4), 5))
+                              alg = CoordinateDescent(; max_iters = 2000)), Xw,
+                   randn(StableRNG(4), 5))
         @test count(!iszero, S.coef(mw)) == 8
         @test mw.df ≈ 5 && isapprox(mw.rdof, 0; atol = 1e-10)
         # A zero active set spends nothing.
@@ -394,7 +537,7 @@ the worked step the paper prints for five assets at its defaults.
         k32 = KernelTrendPattern(; nu = 0.5f0,
                                  tgt = ElasticNet(; theta = 0.99f0,
                                                   strength = MiddleOfPath(; ratio = 1.0f-3),
-                                                  tol = 1.0f-6))
+                                                  alg = CoordinateDescent(; tol = 1.0f-6)))
         @test eltype(vec(mean(PriceLevelExpectedReturns(; alg = k32), X32))) == Float32
     end
 
@@ -539,8 +682,8 @@ the worked step the paper prints for five assets at its defaults.
               k.me.alg.nu == 0.4 &&
               k.me.alg.tgt.theta == 0.9 &&
               k.me.alg.tgt.strength.ratio == 1e-2 &&
-              k.me.alg.tgt.iters == 50 &&
-              k.me.alg.tgt.tol == 1e-6 &&
+              k.me.alg.tgt.alg.max_iters == 50 &&
+              k.me.alg.tgt.alg.tol == 1e-6 &&
               k.q == 5 &&
               k.eta == 900
         @test isa(KernelTrendPatternTracking().me.alg, KernelTrendPattern)

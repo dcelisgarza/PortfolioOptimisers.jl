@@ -214,7 +214,7 @@ The order is ``2p``, and `p` is an integer of at least ``2``, so the order is al
 \\begin{align}
 R(\\boldsymbol{w}) &= \\left(\\frac{1}{T_d} \\sum_{t=1}^{T} w_t\\, d_t^{2p}\\right)^{1/p}\\,, \\\\
 R(\\boldsymbol{w}) &= \\left(\\frac{1}{T_d} \\sum_{t=1}^{T} w_t \\left(d_t^{-}\\right)^{2p}\\right)^{1/p}\\,, \\\\
-T_d &= \\frac{T - \\mathrm{ddof}}{T} \\sum_{t=1}^{T} w_t\\,.
+T_d &= \\frac{n - \\mathrm{ddof}}{n} \\sum_{t=1}^{T} w_t\\,.
 \\end{align}
 ```
 
@@ -225,13 +225,14 @@ Where:
   - $(math_dict[:R_w])
   - ``p``: Order parameter `p`. The moment order is ``2p``.
   - ``T_d``: Effective sample size. It is ``T - \\mathrm{ddof}`` when the measure holds no observation weights.
+  - ``n``: Number of observations. It is the sum of the weights for `StatsBase.FrequencyWeights`, and ``T`` otherwise, see [`even_moment_divisor`](@ref).
   - ``\\mathrm{ddof}``: Degrees of freedom `ddof` that the divisor subtracts.
   - $(math_dict[:w_t_obs]) It is ``1`` for every ``t`` when the measure holds no observation weights.
   - $(math_dict[:d_t_moment])
   - $(math_dict[:d_t_lower])
   - $(math_dict[:T])
 
-``T_d`` is zero at ``\\mathrm{ddof} = T``, and the value is then `Inf`. A larger `ddof` makes ``T_d`` negative, and the root raises a `DomainError`.
+``T_d`` is zero at ``\\mathrm{ddof} = n``, and the value is then `Inf`. A larger `ddof` makes ``T_d`` negative, and the root raises a `DomainError`.
 
 # Fields
 
@@ -981,6 +982,53 @@ function calc_deviations_vec(r::LoHiOrderMoment, x::VecNum)
     return x .- calc_moment_target(r, nothing, x)
 end
 """
+    even_moment_divisor(::Nothing, T::Integer, ddof::Integer) -> Integer
+    even_moment_divisor(w::VecNum, T::Integer, ddof::Integer) -> Number
+
+Return the divisor ``T_d`` of the sum of an [`EvenMoment`](@ref) over `T` returns.
+
+The functor of the measure and its `JuMP` model read this function, so the two divide by the same number.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+T_d &= \\frac{n - \\mathrm{ddof}}{n} \\sum_{t=1}^{T} w_t\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``T_d``: Divisor of the sum. Without weights it is ``T - \\mathrm{ddof}``.
+  - ``n``: Number of observations, from [`replicated_observation_count`](@ref). It is the sum of the weights for `StatsBase.FrequencyWeights`, so ``T_d`` is ``n - \\mathrm{ddof}``. It is ``T`` for every other type.
+  - ``\\mathrm{ddof}``: Degrees of freedom that the divisor subtracts.
+  - $(math_dict[:w_t_obs])
+  - $(math_dict[:T])
+
+# Arguments
+
+  - `w`: The resolved observation weights, or `nothing`.
+  - `T`: The number of rows of the sample.
+  - $(arg_dict[:ddof])
+
+# Returns
+
+  - `T_d::Number`: The divisor.
+
+# Related
+
+  - [`EvenMoment`](@ref)
+  - [`moment_risk`](@ref)
+  - [`replicated_observation_count`](@ref)
+"""
+function even_moment_divisor(::Nothing, T::Integer, ddof::Integer)
+    return T - ddof
+end
+function even_moment_divisor(w::VecNum, T::Integer, ddof::Integer)
+    n = replicated_observation_count(w, T)
+    return (n - ddof) / n * sum(w)
+end
+"""
     moment_risk(r::LoHiOrderMoment, val::VecNum)
     moment_risk(r::MedianAbsoluteDeviation, val::VecNum)
     moment_risk(r::ThirdCentralMoment, val::VecNum)
@@ -1049,27 +1097,25 @@ end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
                                        <:EvenMoment{<:Any, <:Any, <:FullMoment}},
                      val::VecNum)
-    T = length(val) - r.alg.ddof
+    Td = even_moment_divisor(r.w, length(val), r.alg.ddof)
     val = if isnothing(r.w)
         LinearAlgebra.norm(val, 2 * r.alg.p)
     else
-        T = T / length(val) * sum(r.w)
         LinearAlgebra.norm(val .* (r.w .^ inv(2 * r.alg.p)), 2 * r.alg.p)
     end
-    return val^2 / T^inv(r.alg.p)
+    return val^2 / Td^inv(r.alg.p)
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
                                        <:EvenMoment{<:Any, <:Any, <:SemiMoment}},
                      val::VecNum)
-    T = length(val) - r.alg.ddof
+    Td = even_moment_divisor(r.w, length(val), r.alg.ddof)
     val = min.(val, zero(eltype(val)))
     val = if isnothing(r.w)
         LinearAlgebra.norm(val, 2 * r.alg.p)
     else
-        T = T / length(val) * sum(r.w)
         LinearAlgebra.norm(val .* (r.w .^ inv(2 * r.alg.p)), 2 * r.alg.p)
     end
-    return val^2 / T^inv(r.alg.p)
+    return val^2 / Td^inv(r.alg.p)
 end
 function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
                                         <:ThirdLowerMoment, Nothing}, val::VecNum)

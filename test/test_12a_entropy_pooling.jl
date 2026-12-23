@@ -2155,6 +2155,151 @@ end
     @test prior(EntropyPoolingPrior(; sets = sets, var_views = vv), rd) isa LowOrderPrior
 end
 
+@testset "An estimator with no view and no universe sets answers the prior" begin
+    X = 0.01 .* randn(StableRNG(2900), 60, 2)
+    pr0 = prior(EmpiricalPrior(), X)
+    for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
+        alg in (H0_EntropyPooling(), H1_EntropyPooling(), H2_EntropyPooling())
+
+        pr = prior(EP(; alg = alg), X)
+        @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
+        @test iszero(pr.kld)
+        @test pr.mu ≈ pr0.mu
+        @test pr.sigma ≈ pr0.sigma
+    end
+end
+
+@testset "A view row that is zero in every scenario adds no constraint (#2978)" begin
+    #=
+    `Z` has a zero return in every scenario, and `C` has the returns of `B`. Every posterior
+    meets `Z == 0` and `B - C == 0`. The row of such a view is zero, and the division of its
+    block by its norm gave a `NaN` row.
+    =#
+    PO = PortfolioOptimisers
+    lce(v) = LinearConstraintEstimator(; val = v)
+    X = 0.01 .* randn(StableRNG(2978), 60, 2)
+    nxz = ["A", "B", "C", "Z"]
+    rdz = ReturnsResult(; nx = nxz, X = [X X[:, 2] zeros(60)])
+    sz = UniverseSets(; dict = Dict("nx" => nxz))
+    prz = prior(EmpiricalPrior(), rdz)
+    newepc() = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+    fits = (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+    algs = (H0_EntropyPooling(), H1_EntropyPooling())
+    opts = (OptimEntropyPooling(), JuMPEntropyPooling(; slv = slv))
+    # Alone, the view states nothing, so the fit returns the prior and solves nothing. The
+    # partner `A` of the zero asset takes no fixing row, which would move the posterior.
+    for (fam, val) in
+        ((:mu_views, "Z == 0.0"), (:mu_views, "Z >= 0.0"), (:mu_views, "Z <= 0.01"),
+         (:mu_views, "B - C == 0.0"), (:mu_views, ["Z == 0.0", "B - C == 0.0"]),
+         (:sigma_views, "Z == 0.0"), (:sigma_views, "B - C == 0.0"),
+         (:cov_views, "(A, Z) == 0.0")), EP in fits, alg in algs, opt in opts
+
+        pr = prior(EP(; sets = sz, alg = alg, opt = opt, fam => lce(val)), rdz)
+        @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
+        @test iszero(pr.kld)
+    end
+    # Beside a view that states a row, the fit equals the fit of that view alone.
+    mv, sv = "A == $(prz.mu[1] + 0.001)", "A == 1.1*prior(A)"
+    iv = "A <= $(prz.mu[1] - 0.001)"
+    for (alone, both) in (((; mu_views = lce(mv)), (; mu_views = lce([mv, "Z == 0.0"]))),
+                          ((; mu_views = lce(mv)), (; mu_views = lce([mv, "B - C == 0.0"]))),
+                          ((; mu_views = lce(iv)), (; mu_views = lce([iv, "Z <= 0.0"]))),
+                          ((; mu_views = lce(mv)), (; mu_views = lce(mv), sigma_views = lce("Z == 0.0"))),
+                          ((; sigma_views = lce(sv)),
+                           (; sigma_views = lce(sv), cov_views = lce("(B, Z) == 0.0"))),
+                          ((; sigma_views = lce(sv)),
+                           (; sigma_views = lce(sv), cov_views = lce("(A, Z) == 0.0")))),
+        EP in fits, alg in algs, opt in opts
+
+        a = prior(EP(; sets = sz, alg = alg, opt = opt, alone...), rdz)
+        b = prior(EP(; sets = sz, alg = alg, opt = opt, both...), rdz)
+        @test a.kld > 0
+        @test b.w ≈ a.w rtol = 1e-6
+    end
+    # A block keeps its other rows, and the scale of the block does not change.
+    e1, e2 = newepc(), newepc()
+    PO.ep_mu_views!(lce(mv), e1, prz, sz)
+    PO.ep_mu_views!(lce(["Z == 0.0", mv, "B - C == 0.0"]), e2, prz, sz)
+    @test size(e2[:eq][1]) == (1, 60)
+    @test e2[:eq][1] ≈ e1[:eq][1] rtol = 1e-14
+    @test e2[:eq][2] ≈ e1[:eq][2] rtol = 1e-14
+    # A fixing row of the zero asset holds nothing, under each of the two verbs.
+    for f! in (PO.fix_mu!, PO.fix_sigma!)
+        e, fixed = newepc(), falses(4)
+        f!(e, fixed, BitVector([false, false, false, true]), prz)
+        @test isempty(e)
+        @test fixed == [false, false, false, true]
+        f!(e, falses(4), BitVector([true, false, false, true]), prz)
+        @test size(e[:feq][1]) == (1, 60)
+        @test all(isfinite, e[:feq][1]) && all(isfinite, e[:feq][2])
+    end
+    # Only a row that is not zero marks its assets, for a block and for the pairs of groups.
+    to_fix = falses(4)
+    PO.ep_mark_fixed!(to_fix, [1.0 0 0 1; 0 1 -1 0], [ones(1, 60); zeros(1, 60)])
+    @test to_fix == [true, false, false, true]
+    to_fix = falses(4)
+    PO.ep_mark_fixed!(to_fix, [1, 2], [4, 3], [zeros(60) X[:, 2]])
+    @test to_fix == [false, true, true, false]
+    # A zero row whose target the prior misses has no posterior.
+    for (fam, val) in
+        ((:mu_views, "Z == 0.01"), (:mu_views, "Z >= 0.01"), (:mu_views, "B - C == 0.01"),
+         (:sigma_views, "Z == 0.1"), (:cov_views, "(A, Z) == 0.1")), EP in fits
+
+        @test_throws DomainError prior(EP(; sets = sz, fam => lce(val)), rdz)
+    end
+end
+
+@testset "A constant asset does not reach a moment view that does not name it (#2988)" begin
+    #=
+    `Z` has a zero return in every scenario, and `C` has a constant one. The skewness and the
+    kurtosis of the two are not defined. Their standardised columns held `NaN`, and the product
+    of `NaN` with a coefficient of zero made each row of the views `NaN`.
+    =#
+    lce(v) = LinearConstraintEstimator(; val = v)
+    X = 0.01 .* randn(StableRNG(2988), 60, 2)
+    nx, nxz = ["A", "B"], ["Z", "A", "C", "B"]
+    rd = ReturnsResult(; nx = nx, X = X)
+    rdz = ReturnsResult(; nx = nxz, X = [zeros(60) X[:, 1] fill(0.002, 60) X[:, 2]])
+    s = UniverseSets(; dict = Dict("nx" => nx))
+    sz = UniverseSets(; dict = Dict("nx" => nxz))
+    # The fit equals the fit over the universe with no constant asset.
+    for views in ((; sk_views = lce("A == 0.4")),
+                  (; sk_views = lce(["A >= prior(A) + 0.2", "A - B == 0.3"])),
+                  (; kt_views = lce("A == 3.5")),
+                  (; kt_views = lce(["A <= 3.0", "B == prior(B)*1.1"])),
+                  (; rho_views = lce("(A, B) == 0.2")),
+                  (; rho_views = lce("(A, B) >= prior(A, B) + 0.1")),
+                  (; cov_views = lce("(A, B) == 2.0e-5"))),
+        EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
+        alg in (H0_EntropyPooling(), H1_EntropyPooling())
+
+        a = prior(EP(; sets = s, alg = alg, views...), rd)
+        b = prior(EP(; sets = sz, alg = alg, views...), rdz)
+        @test a.kld > 0
+        @test b.w ≈ a.w rtol = 1e-8
+    end
+    # A view that names a constant asset has no statistic to state, and the error names it. The
+    # row of a correlation view on one holds for every target, so the fit gave the prior.
+    moment = (("Z == 0.1", "names Z,"), ("C >= 0.1", "names C,"),
+              ("A - C == 0.1", "names C,"), ("Z == prior(Z)", "names Z,"),
+              (["A >= 0.1", "C + Z == 0.1"], "names Z, C,"))
+    pair = (("(A, Z) == 0.5", "names Z,"), ("(Z, A) >= 0.0", "names Z,"),
+            ("(A, C) <= 0.5", "names C,"), ("(A, Z) == prior(A, Z)", "names Z,"),
+            ("(g, h) == 0.1", "names Z,"))
+    sz = UniverseSets(; dict = Dict("nx" => nxz, "g" => ["A", "B"], "h" => ["B", "Z"]))
+    for (fam, cases) in ((:sk_views, moment), (:kt_views, moment), (:rho_views, pair)),
+        (val, name) in cases, EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+
+        err = try
+            prior(EP(; sets = sz, fam => lce(val)), rdz)
+        catch e
+            e
+        end
+        @test isa(err, DomainError)
+        @test occursin(name, sprint(showerror, err))
+    end
+end
+
 @testset "An infeasible mean view over an augmented Black-Litterman prior names its band (#1920)" begin
     # The reproduction of #1920. The scenarios of the augmented prior are its reconstructed
     # returns, whose range is narrower than that of the raw returns.

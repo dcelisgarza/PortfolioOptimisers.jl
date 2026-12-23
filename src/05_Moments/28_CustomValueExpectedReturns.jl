@@ -26,10 +26,8 @@ julia> function (alg::MyCustomValAlg)(X::PortfolioOptimisers.MatNum; dims::Int =
        end
 
 julia> mean(CustomValueExpectedReturns(; val = MyCustomValAlg()), [1 2 3; 4 5 6])
-3-element Vector{Float64}:
- 0.0
- 0.0
- 0.0
+1×3 Matrix{Float64}:
+ 0.0  0.0  0.0
 ```
 
 # Related
@@ -142,7 +140,7 @@ Where:
       + `me.val::VecNum`: Check the stored `me.val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref), and take a copy of it. The copy shares no memory with the estimator, so a consumer that writes into the mean does not change `me.val`.
       + `me.val::Function` or `me.val::CustomExpectedReturnsValueAlgorithm`: Call `me.val(X; dims = dims, kwargs...)`. The result is `val`. Check `val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref).
 
- 4. On the first two branches, insert the reduced dimension with `insertdims`. The callable branch returns `val` unchanged, and inserts no dimension.
+ 4. Insert the reduced dimension with `insertdims`. The result of the callable branch shares its memory with the vector that the callable returned.
 
 # Arguments
 
@@ -158,10 +156,7 @@ Where:
 
 # Returns
 
-  - `mu`: The expected returns, one value per asset. The shape depends on the branch.
-
-      + `me.val::Number` and `me.val::VecNum`: A `Matrix{<:Number}`. It is a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`, as most expected returns estimators return.
-      + `me.val::Function` and `me.val::CustomExpectedReturnsValueAlgorithm`: The vector the callable returned, of length `N`, passed through unchanged. This branch inserts no dimension.
+  - `mu::MatNum`: The expected returns, one value per asset. It is a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`, on each branch, as most expected returns estimators return.
 
 # Related
 
@@ -223,7 +218,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The callable method of [`mean(me::CustomValueExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref). It calls `me.val` with the same arguments, and checks the result against the number of assets.
+The callable method of [`mean(me::CustomValueExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref). It calls `me.val` with the same arguments, and checks the result against the number of assets. It returns that vector as a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
 """
 function Statistics.mean(me::CustomValueExpectedReturns{<:Union{Function,
                                                                 CustomExpectedReturnsValueAlgorithm}},
@@ -232,7 +227,7 @@ function Statistics.mean(me::CustomValueExpectedReturns{<:Union{Function,
     _ncols = size(X, setdiff((1, 2), (dims,))[1])
     val = me.val(X; dims = dims, kwargs...)
     assert_custom_expected_returns_val(val, _ncols, "val(X; dims = $dims, kwargs...)")
-    return val
+    return insertdims(val; dims = dims)
 end
 """
     port_opt_view(

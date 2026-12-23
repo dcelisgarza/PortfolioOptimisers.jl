@@ -12,5 +12,6 @@ announce_ep_departures
 replace_prior_views
 get_pr_value
 ep_mu_views!
+ep_add_mean_loss_view!
 fix_mu!
 ```

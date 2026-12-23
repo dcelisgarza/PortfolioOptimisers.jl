@@ -24,6 +24,8 @@ A value at risk view is linear in the posterior probabilities, and a tail view i
 
 The views of this estimator accept only `==` and `>=`, with one asset for each view, a unit coefficient and a non-negative target. [`replace_prior_views`](@ref) replaces a `prior(...)` reference inside `views` by the prior value at risk at the `alpha` of this group. A view stated against the prior therefore changes with the level.
 
+The level takes no end of the unit interval, because a view there states nothing. The posterior of entropy pooling is positive wherever the prior is positive. At level zero, the value at risk is the worst loss of the support. At level one, it is the smallest loss of the support. No posterior moves either value.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1010,6 +1012,10 @@ A group of conditional value at risk views, with their significance level and th
 
 [`replace_prior_views`](@ref) replaces a `prior(...)` reference inside `views` by the prior conditional value at risk at the `alpha` of this group. A view stated against the prior therefore changes with the level.
 
+At `alpha = 1` the conditional value at risk is the mean loss, the negated mean return. Each view of the group is then one linear row on the posterior probabilities. The row is exact for every operator and for coefficients of both signs. [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) both take it. The mean loss of an asset that gains is negative, so a target can be negative.
+
+The level takes no zero, because the posterior is positive wherever the prior is positive. The measure is then the worst loss of the support, which no posterior moves.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1026,7 +1032,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `0 < alpha < 1`.
+  - `0 < alpha <= 1`.
   - If `alg` is a vector, `!isempty(alg)`, and each entry is a [`CVaRVF`](@ref), else an `ArgumentError`.
 
 # Examples
@@ -1069,7 +1075,7 @@ ConditionalValueatRiskView
     alg
     function ConditionalValueatRiskView(views::LinearConstraintEstimator, alpha::Number,
                                         alg::Option{<:CVaRVF_VecCVaRVF})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         if isa(alg, AbstractVector)
             @argcheck(!isempty(alg), IsEmptyError("alg cannot be empty"))
             @argcheck(all(Base.Fix2(isa, CVaRVF), alg),
@@ -1092,6 +1098,8 @@ A group of entropic value at risk views, with their significance level and their
 
 The field `alg` holds the formulation, and this group gives it the measure. A [`GridTailView`](@ref) in this field holds the settings of the grid of dual variables and the big-M multiplier. It gives these views their own `pct`, `K` and `M`, so views at different significance levels can use different grids.
 
+At `alpha = 1` the entropic value at risk is the mean loss. Each view of the group is then the linear row that [`ConditionalValueatRiskView`](@ref) describes. The fields `args`, `kwargs` and `zlo_frac` are then not read. A level near one keeps the formulation of `alg`. The entropic value at risk reaches the mean loss slowly as the level goes to one.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1111,7 +1119,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `0 < alpha < 1`.
+  - `0 < alpha <= 1`.
   - If `alg` is a vector, `!isempty(alg)`, and each entry is an [`EVaRVF`](@ref), else an `ArgumentError`.
   - If `zlo_frac` is a number, `0 < zlo_frac < 1`.
 
@@ -1180,7 +1188,7 @@ EntropicValueatRiskView
     function EntropicValueatRiskView(views::LinearConstraintEstimator, alpha::Number,
                                      alg::Option{<:EVaRVF_VecEVaRVF}, args::Tuple,
                                      kwargs::NamedTuple, zlo_frac::Option{<:Number})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         if isa(alg, AbstractVector)
             @argcheck(!isempty(alg), IsEmptyError("alg cannot be empty"))
             @argcheck(all(Base.Fix2(isa, EVaRVF), alg),
@@ -1209,6 +1217,8 @@ A group of relativistic value at risk views, with their significance level, thei
 
 The field `alg` holds the formulation, and this group gives it the measure. A [`GridTailView`](@ref) in this field holds the settings of the grid of primal points and the big-M multiplier. It gives these views their own `pct`, `K` and `M`, so views at different significance levels can use different grids.
 
+At `alpha = 1` the relativistic value at risk is the mean loss for every `kappa`. Each view of the group is then the linear row that [`ConditionalValueatRiskView`](@ref) describes. The fields `kappa`, `args`, `kwargs` and `bracket` are then not read.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1229,7 +1239,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `0 < alpha < 1`.
+  - `0 < alpha <= 1`.
   - `0 < kappa < 1`.
   - If `alg` is a vector, `!isempty(alg)`, and each entry is an [`RLVaRVF`](@ref), else an `ArgumentError`.
 
@@ -1296,7 +1306,7 @@ RelativisticValueatRiskView
                                          kappa::Number, alg::Option{<:RLVaRVF_VecRLVaRVF},
                                          args::Tuple, kwargs::NamedTuple,
                                          bracket::Option{<:RelativisticValueatRiskViewBracket})
-        assert_unit_interval(alpha, :alpha)
+        assert_half_open_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
         if isa(alg, AbstractVector)
             @argcheck(!isempty(alg), IsEmptyError("alg cannot be empty"))

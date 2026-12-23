@@ -27,10 +27,13 @@ Where:
 
 # Algorithm
 
- 1. Read the Frobenius norm of `lhs` into `sc`.
- 2. Divide `lhs` and `rhs` by `sc`. The result is the normalised block.
- 3. Store the pair under `key` when `epc` holds no such key.
- 4. Otherwise, stack the normalised `lhs` under the block that `epc` holds, and append `rhs` to the right-hand side of that block.
+ 1. Leave out each row of `lhs` that is zero in every scenario, and its entry of `rhs`. No posterior moves the left-hand side of such a row. When no row remains, return with no change of `epc`.
+ 2. Read the Frobenius norm of `lhs` into `sc`. It is positive, because no row is zero.
+ 3. Divide `lhs` and `rhs` by `sc`. The result is the normalised block.
+ 4. Store the pair under `key` when `epc` holds no such key.
+ 5. Otherwise, stack the normalised `lhs` under the block that `epc` holds, and append `rhs` to the right-hand side of that block.
+
+The function does not read the target of a row that it leaves out. The caller of an `:eq` or an `:ineq` block refuses a zero row whose target is not met, with [`ep_assert_attainable_rows`](@ref). The optimiser relaxes a `:feq` row, so a zero row under that key adds only a constant to the penalty. The rows of the tail views are never zero. The test for zero is exact, so a row that holds only rounding noise stays a constraint.
 
 # Arguments
 
@@ -46,9 +49,19 @@ Where:
 # Related
 
   - [`entropy_pooling`](@ref)
+  - [`ep_assert_attainable_rows`](@ref)
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
 function add_ep_constraint!(epc::AbstractDict, lhs::MatNum, rhs::VecNum, key::Symbol)
+    # A row that is zero in every scenario states `0 == b` or `0 <= b`, which no posterior
+    # moves. A block of such rows has a zero norm, and the division made it `NaN` (#2978).
+    if any(iszero, eachrow(lhs))
+        keep = findall(!iszero, eachrow(lhs))
+        if isempty(keep)
+            return nothing
+        end
+        return add_ep_constraint!(epc, lhs[keep, :], rhs[keep], key)
+    end
     sc = LinearAlgebra.norm(lhs)
     lhs /= sc
     rhs /= sc
@@ -489,6 +502,75 @@ function ep_mu_views!(mu_views::LinearConstraintEstimator, epc::AbstractDict,
                                   "mean")
         add_ep_constraint!(epc, lhs, B, p)
     end
+    return nothing
+end
+"""
+    ep_add_mean_loss_view!(epc::AbstractDict, X::MatNum, idx::VecInt, coef::VecNum,
+                           op::Symbol, rhs::Number, eqn::AbstractString, w::VecNum)
+
+Add a tail view at the level one to the entropy pooling constraint dictionary, as one row on the posterior mean loss.
+
+At `alpha = 1` the tail holds the whole sample, so the conditional, the entropic and the relativistic value at risk are all the mean loss. The mean loss is linear in the posterior probabilities. One row states the view exactly, for every operator and for coefficients of both signs. It needs no auxiliary variable. [`ep_tail_views!`](@ref) calls this function for each view of a group at that level, and reads no formulation.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\sum_{i} c_{i} R_{1}(X_{i}) = \\sum_{t=1}^{T} p_{t} \\sum_{i} c_{i} \\left(-x_{t,\\,i}\\right) &\\lessgtr b\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``R_{1}``: Conditional, entropic or relativistic value at risk at the level one, the mean loss.
+  - ``c_{i}``: Coefficient of asset ``i`` in the view.
+  - ``b``: Target of the view.
+  - $(math_dict[:ep_post_probs])
+  - $(math_dict[:x_ti_ret])
+  - $(math_dict[:T])
+
+# Algorithm
+
+ 1. Calculate `loss`, the coefficient-weighted sum of the losses of the assets in each observation.
+ 2. Refuse a target that no reweighting of the sample on the support of `w` reaches, with [`ep_assert_reachable_view`](@ref). The whole left-hand side is one series, so its band is exact for several assets too. Return when `loss` is constant on the support, because every posterior then meets the view.
+ 3. Multiply `loss` and `rhs` by minus one when `op` is `:geq`, because an `:ineq` row is `<=`.
+ 4. Add the row under `:eq` or `:ineq` with [`add_ep_constraint!`](@ref).
+
+# Arguments
+
+  - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
+  - `X`: Asset returns matrix.
+  - `idx`: Indices of the assets that the view names.
+  - `coef`: Coefficient of each named asset.
+  - `op`: Operator of the view, `:eq`, `:geq` or `:leq`.
+  - `rhs`: Target of the view.
+  - `eqn`: Equation of the view, for the error messages.
+  - `w`: Prior probability weights.
+
+# Returns
+
+  - `nothing`: The function mutates `epc` in place.
+
+# Related
+
+  - [`ep_tail_views!`](@ref)
+  - [`ep_mu_views!`](@ref): the same row with the opposite sign.
+  - [`add_ep_constraint!`](@ref)
+  - [`ep_assert_reachable_view`](@ref)
+  - [`ConditionalValueatRiskView`](@ref)
+  - [`EntropicValueatRiskView`](@ref)
+  - [`RelativisticValueatRiskView`](@ref)
+"""
+function ep_add_mean_loss_view!(epc::AbstractDict, X::MatNum, idx::VecInt, coef::VecNum,
+                                op::Symbol, rhs::Number, eqn::AbstractString, w::VecNum)
+    loss = -(view(X, :, idx) * coef)
+    # A constant series binds no posterior, so its view adds no row.
+    if !ep_assert_reachable_view(op, rhs, [loss], [one(eltype(loss))], w, eqn, "mean loss")
+        return nothing
+    end
+    s = ifelse(op == :geq, -one(rhs), one(rhs))
+    add_ep_constraint!(epc, reshape(s * loss, 1, :), [s * rhs],
+                       ifelse(op == :eq, :eq, :ineq))
     return nothing
 end
 """

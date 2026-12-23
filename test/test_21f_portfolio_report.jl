@@ -554,6 +554,19 @@ end
     @test nfig(1) == 3 && nfig(2) == 3
 end
 
+@testset "#2952: the cumulative returns of the report continue after a failed fold" begin
+    # The curve of a path with a failed fold was `NaN` from that fold on.
+    path = deepcopy(RP_PATH)
+    path.mrd.X[5:9] .= NaN
+    obs = isfinite.(path.mrd.X)
+    f = Dict(default_report_figures().overview_figures)
+    p = f["Cumulative returns"]([path, RP_PATH], ["gap", "path"])
+    y, y0 = [s[:y] for s in p.series_list]
+    @test isnan.(y) == .!obs
+    @test y[obs] == cumulative_returns(path.mrd.X[obs])
+    @test y0 == cumulative_returns(RP_PATH.mrd.X)
+end
+
 @testset "#1943: the composition of a path and of a population draws each weight under its own name" begin
     # The rows are built by hand from the weights and the names of each fold, so the test
     # does not read `prediction_weights`. A bar series holds `NaN` separators, so the values

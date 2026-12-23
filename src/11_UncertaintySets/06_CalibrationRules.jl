@@ -677,7 +677,7 @@ Returns the number of observations behind the moments of `pr`, weighted by `w`.
 
 A calibration rule that prices the sample size of the moments divides by this count, so those rules use one definition of it. The function reads three sources in order, and the first that gives a count wins:
 
- 1. With weights, it is the effective sample size of [kish1965](@cite). That is the number of equally weighted observations that gives the precision of the weighted sample.
+ 1. With weights, it is the effective sample size of [kish1965](@cite). That is the number of equally weighted observations that gives the precision of the weighted sample. `StatsBase.FrequencyWeights` count replicated observations, so their count is their sum.
  2. With no weights, it is the count that the result **states** in `eoc`, when the result has no weights of its own. It is the smaller of the counts of the mean and of the covariance, because a rule does not know which moment it prices, and the sample is worth no more than its less informed moment. A Scenario Cap states there the number of observations over which it fitted the moments, and a weighted estimator of an [`EmpiricalPrior`](@ref) states the count of its weights. An entry of `nothing` is the row count of `pr.X`.
  3. Otherwise, it is the row count of `pr.X`, which is then the sample.
 
@@ -685,7 +685,9 @@ With no weights, the count has the type of [`prior_row_count`](@ref), so its typ
 
 This function does not read an `eoc` that is next to a `w`. The weights `w` bind that `eoc`, because a pooling prior refits its moments under them. So a rule that reads no weights reads no count of them either. The function never reads `ens`, which is a diagnostic of `w`.
 
-A rule that prices a property of the scenarios of the measure does not read this count. A [`CountOf`](@ref) in a significance slot, [`RateSignificance`](@ref) and [`EntropyBudget`](@ref) read the rows that the measure holds when no weights are stated. A distributionally robust measure states the count of its rows, from [`scenario_sample_size`](@ref), in the `n` of its [`CalibrationContext`](@ref), and a radius rule reads that count in place of this one.
+A rule that prices a property of the scenarios of the measure does not read this count. A [`CountOf`](@ref) in a significance slot, [`RateSignificance`](@ref) and [`EntropyBudget`](@ref) read the rows that the measure holds when no weights are stated. With weights, [`EntropyBudget`](@ref) reads the count of [`replicated_observation_count`](@ref).
+
+A distributionally robust measure states the count of its rows, from [`scenario_sample_size`](@ref), in the `n` of its [`CalibrationContext`](@ref), and a radius rule reads that count in place of this one.
 
 The function reads the weights through [`get_observation_weights`](@ref), so it accepts all of the [`ObsWeights`](@ref) union that the `w` field of a rule admits. A [`DynamicAbstractWeights`](@ref) that has no method for a column of the sample raises [`ObservationWeightsError`](@ref), which names the two signatures to write.
 
@@ -693,7 +695,8 @@ The function reads the weights through [`get_observation_weights`](@ref), so it 
 
 ```math
 T_{e} = \\begin{cases}
-\\dfrac{\\left(\\sum\\limits_{t=1}^{T} w_{t}\\right)^{2}}{\\sum\\limits_{t=1}^{T} w_{t}^{2}} & \\textrm{if } w \\textrm{ is given}\\\\
+\\sum\\limits_{t=1}^{T} w_{t} & \\textrm{if } w \\textrm{ counts observations}\\\\
+\\dfrac{\\left(\\sum\\limits_{t=1}^{T} w_{t}\\right)^{2}}{\\sum\\limits_{t=1}^{T} w_{t}^{2}} & \\textrm{if } w \\textrm{ is any other weight vector}\\\\
 \\min\\left(T_{\\mu},\\, T_{\\Sigma}\\right) & \\textrm{if } w \\textrm{ is } \\texttt{nothing} \\textrm{ and the result states no weighting}\\\\
 T & \\textrm{otherwise}
 \\end{cases}\\,.
@@ -709,7 +712,7 @@ Where:
 # Algorithm
 
  1. Resolve `w` against the first column of `pr.X` through [`fit_observation_weights`](@ref), which gives `ws`.
- 2. When `ws` is not `nothing`, return the count of Kish for it, through [`weight_observation_count`](@ref).
+ 2. When `ws` is not `nothing`, return its count, through [`observation_weight_count`](@ref): the sum of frequency weights, and the count of Kish for every other type.
  3. Otherwise, return [`stated_sample_size`](@ref) of the `w` and the `eoc` of the result, and of its [`prior_row_count`](@ref). That is the smaller of the counts of the mean and of the covariance when the result has no `pr.w`, and the row count of `pr.X` otherwise.
 
 # Arguments
@@ -730,6 +733,7 @@ Where:
 
   - [`get_observation_weights`](@ref)
   - [`stated_sample_size`](@ref)
+  - [`observation_weight_count`](@ref)
   - [`ObsWeights`](@ref)
   - [`scenario_sample_size`](@ref): the count of the rows that a measure prices.
   - [`resolve_calibration_slot`](@ref): a [`CountOf`](@ref) in a significance slot reads this count only when observation weights are stated.
@@ -747,7 +751,7 @@ function effective_sample_size(pr::AbstractPriorResult, w::Option{<:ObsWeights})
     return if isnothing(ws)
         stated_sample_size(pr.w, pr.eoc, prior_row_count(pr))
     else
-        weight_observation_count(KishObservationCount(), ws)
+        observation_weight_count(ws, size(pr.X, 1))
     end
 end
 """
@@ -788,7 +792,7 @@ end
 
 Returns the count of the empirical measure of the rows that `pr` holds, weighted by `w`.
 
-A risk measure prices the rows of `pr.X`, and not the observations behind the moments. With weights, the measure is the weighted empirical measure of those rows, so the count is the effective sample size of [kish1965](@cite), as in [`effective_sample_size`](@ref). With no weights, the measure gives each row the same mass, so the count is the row count of `pr.X`.
+A risk measure prices the rows of `pr.X`, and not the observations behind the moments. With weights, the measure is the weighted empirical measure of those rows, and the count is the one of [`effective_sample_size`](@ref). It is the sum of frequency weights, and the effective sample size of [kish1965](@cite) for every other type. With no weights, the measure gives each row the same mass, so the count is the row count of `pr.X`.
 
 The two counts differ under a Scenario Cap, and under a weighted estimator of the moments. A cap fits the moments over every observation, states that number in `eoc`, and holds fewer rows. [`effective_sample_size`](@ref) reads `eoc` there, and this function reads the rows. The `eoc` of an entropy-pooling prior is next to a `w`, so neither count reads it.
 
@@ -798,7 +802,8 @@ The function resolves `w` through [`get_observation_weights`](@ref), as the prog
 
 ```math
 T_{n} = \\begin{cases}
-\\dfrac{\\left(\\sum\\limits_{t=1}^{T} w_{t}\\right)^{2}}{\\sum\\limits_{t=1}^{T} w_{t}^{2}} & \\textrm{if } w \\textrm{ is given}\\\\
+\\sum\\limits_{t=1}^{T} w_{t} & \\textrm{if } w \\textrm{ counts observations}\\\\
+\\dfrac{\\left(\\sum\\limits_{t=1}^{T} w_{t}\\right)^{2}}{\\sum\\limits_{t=1}^{T} w_{t}^{2}} & \\textrm{if } w \\textrm{ is any other weight vector}\\\\
 T & \\textrm{otherwise}
 \\end{cases}\\,.
 ```
@@ -813,7 +818,7 @@ Where:
 
  1. Resolve `w` against the first column of `pr.X` through [`get_observation_weights`](@ref), which gives `ws`.
  2. When `ws` is `nothing`, return `size(pr.X, 1)`.
- 3. Otherwise, return the count of Kish for `ws`, through [`effective_sample_size`](@ref). That function raises a [`SingularFitError`](@ref) for weights with no entry above zero.
+ 3. Otherwise, return the count of `ws`, through [`effective_sample_size`](@ref). That function raises a [`SingularFitError`](@ref) for weights with no entry above zero.
 
 # Arguments
 
@@ -896,7 +901,8 @@ Computes the significance level at the square-root rate of the sample of `pr`.
 \\begin{align}
 \\alpha &= \\frac{c}{\\sqrt{T_{n}}}\\,,\\\\
 T_{n} &= \\begin{cases}
-\\dfrac{\\left(\\sum\\limits_{t=1}^{T} w_{t}\\right)^{2}}{\\sum\\limits_{t=1}^{T} w_{t}^{2}} & \\textrm{if } w \\textrm{ is given}\\\\
+\\sum\\limits_{t=1}^{T} w_{t} & \\textrm{if } w \\textrm{ counts observations}\\\\
+\\dfrac{\\left(\\sum\\limits_{t=1}^{T} w_{t}\\right)^{2}}{\\sum\\limits_{t=1}^{T} w_{t}^{2}} & \\textrm{if } w \\textrm{ is any other weight vector}\\\\
 T & \\textrm{otherwise}
 \\end{cases}\\,.
 \\end{align}
@@ -948,7 +954,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Computes the Kaniadakis deformation parameter that makes a relativistic measure spend a stated entropy budget.
 
-[`set_relativistic_risk_constraints!`](@ref) multiplies its dual variable by `kappa_log(inv(alpha * T), kappa)`, where `T` is the row count of the sample of the measure. So that coefficient is the price that the model pays for the deformation, and `target` states it. The rule returns the ``\\kappa`` that gives it. A stated `kappa` fixes the shape of the deformation and lets the price change with the sample. This rule fixes the price and lets the shape change. The Kaniadakis logarithm is Equation 63 of [kaniadakis2001](@cite).
+[`set_relativistic_risk_constraints!`](@ref) multiplies its dual variable by `kappa_log(inv(alpha * T), kappa)`, where `T` is the number of observations of the sample of the measure, from [`replicated_observation_count`](@ref). That number is the row count of the sample, or the sum of the weights for `StatsBase.FrequencyWeights`. So that coefficient is the price that the model pays for the deformation, and `target` states it. The rule returns the ``\\kappa`` that gives it.
+
+A stated `kappa` fixes the shape of the deformation and lets the price change with the sample. This rule fixes the price and lets the shape change. The Kaniadakis logarithm is Equation 63 of [kaniadakis2001](@cite).
 
 The rule reads its sibling `alpha` from `ctx.alpha`. So the resolution method of the owner resolves `alpha` first and puts the number in the context of the slot that reads it. A caller who runs the rule outside a measure states `alpha` in the context.
 
@@ -1026,11 +1034,11 @@ Where:
   - ``\\tau``: Target value of the Kaniadakis logarithm.
   - ``u``: Argument of the Kaniadakis logarithm, the reciprocal of the expected count of the tail.
   - $(math_dict[:alpha_rm])
-  - $(math_dict[:T]) It is the row count of the sample of the measure, and under a Scenario Cap it is the count of the rows that the result holds.
+  - $(math_dict[:T]) It is the row count of the sample of the measure, and under a Scenario Cap it is the count of the rows that the result holds. With `StatsBase.FrequencyWeights` it is the sum of the weights.
 
 # Algorithm
 
- 1. Read the sample length `T` as the row count of `pr.X`, the scenarios over which the model of the measure forms its coefficient.
+ 1. Resolve `w` against the first column of `pr.X` with [`get_observation_weights`](@ref), and read the sample length `T` with [`replicated_observation_count`](@ref). It is the count with which the model of the measure forms its coefficient.
  2. Make the argument `u = inv(ctx.alpha * T)` and its natural logarithm `l = log(u)`.
  3. Make the band `(lo_b, hi_b)` as the ordered pair of `l` and `(u - inv(u)) / 2`. These are the values of the Kaniadakis logarithm at the two ends of ``\\kappa \\in (0,\\, 1)``. `# Validation` states the refusal of this band.
  4. Normalise the target as `target = alg.target / l`. The normalised coefficient increases once from `1`, so one comparison serves both signs of `l`, and the bisection needs no branch for the sign.
@@ -1043,13 +1051,14 @@ Where:
   - `alg`: The rule.
   - `key`: Name of the slot that the call resolves. The budget is the same for every key.
   - `pr`: Prior result from which the rule reads the sample length.
-  - `w`: Effective observation weights. The coefficient of the model counts rows, so the rule does not read the weights.
+  - `w`: Effective observation weights, or `nothing`. The coefficient of the model counts observations, so the rule reads the sum of frequency weights. It reads no other type of weights.
   - `slv`: Effective solver. This rule needs none, because the inversion is scalar.
   - `ctx`: The [`CalibrationContext`](@ref) of the site. `ctx.alpha` is the sibling significance level, and it must hold a number.
 
 # Validation
 
   - `ctx.alpha` must not be `nothing`.
+  - `w` resolves through [`get_observation_weights`](@ref). That function raises [`ObservationWeightsError`](@ref) for a [`DynamicAbstractWeights`](@ref) that has no method for a column of `pr.X`.
   - `alg.target` must be strictly between ``\\ln(u)`` and ``\\sinh(\\ln(u))``, which is the band of the coefficient over ``\\kappa \\in (0,\\, 1)``. The band moves with `T`, so a target outside it raises a [`SingularFitError`](@ref), and a solve over the rule falls back.
 
 # Returns
@@ -1061,17 +1070,19 @@ Where:
   - [`EntropyBudget`](@ref)
   - [`CalibrationContext`](@ref)
   - [`kappa_log`](@ref)
+  - [`replicated_observation_count`](@ref)
   - [`resolve_calibration_slot`](@ref)
 
 # References
 
   - $(ref_dict[:kaniadakis2001]) Equation 63.
 """
-function (alg::EntropyBudget)(::Symbol, pr::AbstractPriorResult, ::Any, ::Any,
+function (alg::EntropyBudget)(::Symbol, pr::AbstractPriorResult, w, ::Any,
                               ctx::CalibrationContext)
     @argcheck(!isnothing(ctx.alpha),
               IsNothingError("`CalibrationContext.alpha` is `nothing`, so `EntropyBudget` cannot form `inv(alpha * T)`. The sibling `alpha` reaches the rule in the context the slot owner builds, after it resolves `alpha`. State `alpha` in the context to run the rule outside a measure."))
-    T = size(pr.X, 1)
+    T = replicated_observation_count(get_observation_weights(w, view(pr.X, :, 1)),
+                                     size(pr.X, 1))
     u = inv(ctx.alpha * T)
     l = log(u)
     lo_b, hi_b = minmax(l, (u - inv(u)) / 2)
@@ -1381,11 +1392,12 @@ function (alg::HillTailDecay)(key::Symbol, pr::AbstractPriorResult, ::Any, ::Any
 end
 """
     whitening_factor(pr::AbstractPriorResult) -> AbstractMatrix
-    whitening_factor(sigma::MatNum, F::Option{<:MatNum}) -> AbstractMatrix
+    whitening_factor(sigma::MatNum, ::Nothing) -> AbstractMatrix
+    whitening_factor(sigma::MatNum, F::MatNum) -> AbstractMatrix
 
 Returns an upper triangular square factor of the covariance matrix of `pr`, so that the transpose of the factor whitens a centred observation.
 
-The second method takes the two fields that the first method reads from `pr`. [`radial_series_inputs`](@ref) passes it the two over the columns that move.
+The other two methods take the two fields that the first method reads from `pr`. One is for a prior with no factor, and one is for a prior with a factor. [`radial_series_inputs`](@ref) passes it the two over the columns that move.
 
 The factor ``\\mathbf{U}`` satisfies ``\\mathbf{U}^{\\top} \\mathbf{U} = \\hat{\\mathbf{\\Sigma}}``. That is the convention of the `chol` field of a prior result, and the variance constraint layer uses it too. **`chol` has precedence over `sigma`**, as the `chol` field states. So the function whitens a prior that has a factor with that factor, and never with a factorisation of `sigma`. `chol` is optional, so usually the function factorises `sigma`.
 
@@ -1399,10 +1411,18 @@ The library checks `chol` only against the length of `mu`, so it can be ``K \\ti
 
 # Algorithm
 
- 1. Read `pr.chol` into `F`.
- 2. When `F` is `nothing`, factorise `sigma` with a Cholesky factorisation that reports a failure and does not raise it, and return its upper factor.
- 3. Otherwise, refuse a wide `F`. Take `F` when it is an `UpperTriangular`, and the `R` factor of its QR factorisation otherwise.
- 4. Refuse a zero on the diagonal of that triangular factor, because it gives a singular covariance matrix, and return the factor.
+The method of `pr` reads `pr.sigma` and `pr.chol`, and the type of `pr.chol` selects the method that computes the factor.
+
+With no factor:
+
+ 1. Factorise `sigma` with a Cholesky factorisation that reports a failure and does not raise it.
+ 2. Refuse a failure, and return the upper factor.
+
+With a factor `F`:
+
+ 1. Refuse a wide `F`.
+ 2. Take `F` when it is an `UpperTriangular`, and the `R` factor of its QR factorisation otherwise.
+ 3. Refuse a zero on the diagonal of that triangular factor, because it gives a singular covariance matrix, and return the factor.
 
 # Arguments
 
@@ -1429,13 +1449,13 @@ The library checks `chol` only against the length of `mu`, so it can be ``K \\ti
 function whitening_factor(pr::AbstractPriorResult)
     return whitening_factor(pr.sigma, pr.chol)
 end
-function whitening_factor(sigma::MatNum, F::Option{<:MatNum})
-    if isnothing(F)
-        f = LinearAlgebra.cholesky(sigma; check = false)
-        @argcheck(LinearAlgebra.issuccess(f),
-                  SingularFitError("The Cholesky factorisation of `pr.sigma` failed at pivot $(f.info), so the covariance matrix the prior states is not positive definite and no whitening of the sample exists. A shrunk or a factor-model covariance matrix reaches this. Fit a prior whose covariance matrix is positive definite, or state the factor in `pr.chol`."))
-        return f.U
-    end
+function whitening_factor(sigma::MatNum, ::Nothing)
+    f = LinearAlgebra.cholesky(sigma; check = false)
+    @argcheck(LinearAlgebra.issuccess(f),
+              SingularFitError("The Cholesky factorisation of `pr.sigma` failed at pivot $(f.info), so the covariance matrix the prior states is not positive definite and no whitening of the sample exists. A shrunk or a factor-model covariance matrix reaches this. Fit a prior whose covariance matrix is positive definite, or state the factor in `pr.chol`."))
+    return f.U
+end
+function whitening_factor(sigma::MatNum, F::MatNum)
     @argcheck(size(F, 1) >= size(F, 2),
               DimensionMismatch("`pr.chol` is $(size(F, 1)) × $(size(F, 2)), so the covariance matrix `pr.chol' * pr.chol` it states has rank at most $(size(F, 1)) over $(size(F, 2)) assets and is singular. No whitening of the sample exists. `pr.chol` takes precedence over `pr.sigma` at every consumer, so dropping to `pr.sigma` here would state something the prior does not."))
     UT = LinearAlgebra.UpperTriangular
@@ -1972,7 +1992,7 @@ The pair states the size of a part of a set, and the slot states the set. A sign
 
 A stated `alpha` fixes the probability of the tail. A fold of half the length then has half the scenarios in its tail, and the measure becomes less accurate as the sample becomes shorter. `alpha = CountOf(n)` fixes the count and returns `n / T`. So `alpha * T` is `n` at every sample length, and the tail of the measure holds `n` scenarios. `alpha = FractionOf(f)` is the level `f` itself.
 
-`T` is the row count of `pr.X` when no observation weights are stated, because the measure prices those rows. Under a Scenario Cap, the rows are fewer than the observations behind the moments, and the count reads the rows. When weights are stated, `T` is the effective sample size of the weights, from [`scenario_sample_size`](@ref). That is the number of equally weighted observations that gives the precision of the weighted sample. So a weighted tail holds `n` observations in that sense, and not `n` rows.
+`T` is the row count of `pr.X` when no observation weights are stated, because the measure prices those rows. Under a Scenario Cap, the rows are fewer than the observations behind the moments, and the count reads the rows. When weights are stated, `T` is the effective sample size of the weights, from [`scenario_sample_size`](@ref). That is the number of equally weighted observations that gives the precision of the weighted sample, or the sum of `StatsBase.FrequencyWeights`, which count observations. So a weighted tail holds `n` observations in that sense, and not `n` rows.
 
 The function does not check the range of the level. It returns the quantity of its slot, so the constructor of the slot owner does all the validation when it rebuilds. A count of `T` or more gives a level of one or more, and that constructor refuses it.
 
@@ -1989,7 +2009,8 @@ A bound on the norm of the weights is a floor on the effective number of assets.
 f & \\textrm{for } \\texttt{FractionOf}(f)
 \\end{cases}\\,,\\\\
 T_{n} &= \\begin{cases}
-\\dfrac{\\left(\\sum\\limits_{t=1}^{T} w_{t}\\right)^{2}}{\\sum\\limits_{t=1}^{T} w_{t}^{2}} & \\textrm{if } w \\textrm{ is given}\\\\
+\\sum\\limits_{t=1}^{T} w_{t} & \\textrm{if } w \\textrm{ counts observations}\\\\
+\\dfrac{\\left(\\sum\\limits_{t=1}^{T} w_{t}\\right)^{2}}{\\sum\\limits_{t=1}^{T} w_{t}^{2}} & \\textrm{if } w \\textrm{ is any other weight vector}\\\\
 T & \\textrm{otherwise}
 \\end{cases}\\,,\\\\
 m &= \\begin{cases}

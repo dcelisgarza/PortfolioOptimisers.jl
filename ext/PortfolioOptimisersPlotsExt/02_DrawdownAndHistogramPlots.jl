@@ -76,6 +76,22 @@ function gapped_series(v::VecNum, obs::AbstractVector{Bool})
     out[obs] = v
     return out
 end
+# The cumulative returns that a figure draws. A return that is not finite is absent, so the
+# curve breaks there, and it continues at the next finite return from the value before the
+# break, as the curves of `plot_drawdowns` do. A matrix is one series for each column.
+function observed_cumulative_returns(ret::VecNum, compound::Bool)
+    obs = isfinite.(ret)
+    return gapped_series(cumulative_returns(ret[obs], compound), obs)
+end
+function observed_cumulative_returns(ret::VecVecNum, compound::Bool)
+    return [observed_cumulative_returns(x, compound) for x in ret]
+end
+function observed_cumulative_returns(ret::MatNum, compound::Bool)
+    if all(isfinite, ret)
+        return cumulative_returns(ret, compound)
+    end
+    return stack(x -> observed_cumulative_returns(x, compound), eachcol(ret))
+end
 function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
                                             compound::Bool = false, alpha::Number = 0.05,
                                             kappa::Number = 0.3,

@@ -35,7 +35,7 @@ Where:
 
 Equation 15 of [rlvar](@cite) prints the first row as ``-X - t + \\epsilon + \\omega \\leq 0``, where ``X`` is the loss. The sign is a misprint. Equation 18 of that work writes the loss ``-\\hat{r}_i``, as the row above does. With this row the minimum equals the dual form of Equation 12: 0.0068504374 against 0.0068504424 for six assets, 200 observations, ``\\alpha = 0.05`` and ``\\kappa = 0.3``.
 
-[rlvar](@cite) states the programme for equal observation weights, ``p_i = 1/T``. The weights ``p_i`` are the library's extension, and [`RelativisticValueatRisk`](@ref) states them.
+[rlvar](@cite) states the programme for equal observation weights, ``p_i = 1/T``. The weights ``p_i`` are the library's extension, and [`RelativisticValueatRisk`](@ref) states them. It also states the ``T`` of a sample with frequency weights.
 
 # Algorithm
 
@@ -99,7 +99,7 @@ The RLVaR and the RLDaR are one programme over two series. [`risk_series`](@ref)
  4. Compute `opk`, `omk`, `ik`, `ik2`, `iopk` and `iomk`, the constants of the cones, from `kappa`.
  5. Find `rows`, the indices of the observations of positive weight, and `N`, their number. Without `wi`, `rows` holds every observation.
  6. Create `t`, `z`, `omega`, `psi`, `theta` and `epsilon`, and register each under its key.
- 7. Compute `lnk`, the Kaniadakis logarithm of ``1/(\\alpha T)``, with [`kappa_log`](@ref).
+ 7. Compute `n`, the number of observations ``T`` of the programme, with [`replicated_observation_count`](@ref), and `lnk`, the Kaniadakis logarithm of ``1/(\\alpha T)``, with [`kappa_log`](@ref).
  8. Build `risk`, and register it under `keys.risk`. When `wi` is stated, divide its entries in `rows` by the sum of `wi` first, giving `wp`.
  9. Register the three rows below under their keys, over the entries of `series` in `rows`.
 10. Bound `risk` and add it to `risk_vec` with [`set_risk_bounds_and_expression!`](@ref), from `r.settings`.
@@ -140,7 +140,7 @@ Where:
   - $(math_dict[:ln_kappa])
   - $(math_dict[:alpha_rm])
   - $(math_dict[:kappa_rm])
-  - $(math_dict[:T])
+  - $(math_dict[:T]) It is the sum of the weights for `StatsBase.FrequencyWeights`, as in [`RRM`](@ref), and the number of rows otherwise.
 
 ## Relaxation
 
@@ -158,7 +158,7 @@ $(val_dict[:relax])
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
   - `series`: The per-observation return series from [`risk_series`](@ref).
-  - `T::Int`: The number of observations.
+  - `T::Int`: The number of rows of the sample.
   - `keys::NamedTuple`: Bare Model State entry names, one per entry this builder registers.
 
 # Keyword arguments
@@ -180,6 +180,7 @@ $(val_dict[:relax])
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
   - [`kappa_log`](@ref)
+  - [`replicated_observation_count`](@ref)
   - [`checked_observation_weights`](@ref)
 
 # References
@@ -213,12 +214,13 @@ function set_relativistic_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMe
     psi = state_set!(model, prefix, keys.psi, i, JuMP.@variable(model, [1:N]))
     theta = state_set!(model, prefix, keys.theta, i, JuMP.@variable(model, [1:N]))
     epsilon = state_set!(model, prefix, keys.epsilon, i, JuMP.@variable(model, [1:N]))
-    lnk = kappa_log(inv(alpha * T), kappa)
+    n = replicated_observation_count(wi, T)
+    lnk = kappa_log(inv(alpha * n), kappa)
     risk = if isnothing(wi)
         JuMP.@expression(model, t + lnk * z + sum(psi + theta))
     else
         wp = view(wi, rows) / sum(wi)
-        JuMP.@expression(model, t + lnk * z + T * LinearAlgebra.dot(wp, psi + theta))
+        JuMP.@expression(model, t + lnk * z + n * LinearAlgebra.dot(wp, psi + theta))
     end
     state_set!(model, prefix, keys.risk, i, risk)
     sr = view(series, rows)
