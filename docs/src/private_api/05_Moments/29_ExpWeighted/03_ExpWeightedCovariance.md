@@ -22,7 +22,6 @@ shared_row_reset!
 shared_row_scale!
 pair_diagonal
 pair_weighted_block
-shared_row_variance
 pair_covariance
 restore_psd!
 regime_adjusted_correlation

@@ -239,10 +239,21 @@ V[i, j] <- λ V[i, j] + (1 - λ) e_i² / (1 + C[i, i])      where i and j both s
 - While every asset has the same observations, `V[i, j]` is `S[i, i]`. The state makes the array at
   the first observation that breaks this, from the diagonal of `S`, and the start is exact. A
   sample with one history thus keeps its bits and pays for no array.
-- `ScaleHolidayPairs()` scales the squares of a pair with its product, so the read cancels the
-  scale. The rule keeps the state positive semidefinite and no longer shrinks a correlation. The
-  other choice, a scale of the product alone, would shrink a correlation that the shared
-  observations measure with no bias from the holiday. `OwnRowVariance()` keeps the shrink.
+- `ScaleHolidayPairs()` scales the squares of a pair with its product. The state stays positive
+  semidefinite, and the read stays a weighted correlation of the shared observations, with less
+  weight on those before the holiday. A scale of the product alone would shrink a correlation that
+  the shared observations measure. `OwnRowVariance()` keeps the shrink.
+- With HAC lags, `ScaleHolidayPairs()` adds to the sum the products of the asset that steps with
+  the earlier rows of the asset on a holiday. No square can hold such a term, because the second
+  asset has no return at that observation. A simulation of the ratio of that sum to the squares
+  put 10.7% of the pairs at one in size, at three lags, a half-life of 4 and holidays in 25% of the
+  cells. The root-mean-square error was 0.446, against 0.357 for `OwnRowVariance()`. So `HacState` holds the products of the shared observations in an array
+  of its own from the first such holiday, and the report reads it with the squares. That read is
+  the read of `holiday = nothing`, with an error of 0.328. The sum with the holiday terms stays the state, and
+  `OwnRowVariance()` and the start of the squares read it.
+- The read takes the rule of the estimator. A state of `SharedRowVariance()` serves both rules, and
+  `SharedRowVariance()` refuses a state of `OwnRowVariance()`, which holds no square of a shared
+  observation.
 - The regime statistic reads the pairs of the report, so it takes the same rule.
 - `OwnRowVariance()` stays because it is a trade-off and not an error. Its covariance is unbiased
   where the moments are constant, and a ratio is not. It also holds one array less.

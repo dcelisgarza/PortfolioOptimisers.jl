@@ -1378,9 +1378,9 @@ function update_var_cor!(cache::RegimeAdjustedCovarianceState,
     end
     # The regime statistic reads this block at every observation, and its Cholesky factor
     # refuses a block that is not positive definite, so the block takes no repair.
-    rho = pair_weighted_correlation(reported_pairs(nothing, cache.cor_state,
-                                                   cache.cor_weight, cache.shared, idx)...,
-                                    ce.min_val)
+    rho = pair_weighted_correlation(reported_pairs(nothing, ce.pair_variance,
+                                                   cache.cor_state, cache.cor_weight,
+                                                   cache.shared, idx)..., ce.min_val)
     sigma = sqrt.(view(cache.variance, idx))
     cache.covariance[idx, idx] = rho .* (sigma .* transpose(sigma))
 
@@ -1440,9 +1440,9 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
         sigma = fill(T(NaN), N, N)
         act = findall(cache.active)
         if !isempty(act)
-            sigma[act, act] = pair_covariance(reported_pairs(cache.hac, cache.covariance,
-                                                             cache.weight, cache.shared,
-                                                             act)...)
+            sigma[act, act] = pair_covariance(reported_pairs(cache.hac, ce.pair_variance,
+                                                             cache.covariance, cache.weight,
+                                                             cache.shared, act)...)
         end
         return sigma
     end
@@ -1460,9 +1460,9 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
     var_bc = max.(reported_variance(cache.hac_variance, cache.variance, correction)[idx],
                   zero(T))
     vol = sqrt.(var_bc) .* (var_bc .> ce.min_val)
-    rho = pair_weighted_correlation(reported_pairs(cache.hac, cache.cor_state,
-                                                   cache.cor_weight, cache.shared, idx)...,
-                                    ce.min_val)
+    rho = pair_weighted_correlation(reported_pairs(cache.hac, ce.pair_variance,
+                                                   cache.cor_state, cache.cor_weight,
+                                                   cache.shared, idx)..., ce.min_val)
     sigma[idx, idx] = rho .* (vol .* transpose(vol))
     sigma[CartesianIndex.(idx, idx)] .= var_bc
 

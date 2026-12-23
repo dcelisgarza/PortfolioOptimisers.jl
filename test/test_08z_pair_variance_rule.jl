@@ -162,8 +162,10 @@ end
         X = ifelse.(V, 0.4 .+ randn(rng, T, 2) .* transpose(σ), NaN)
         sp = partial_fit!(cp, X).cache
         sh = partial_fit!(ch, X).cache.hac
-        plain[:, r] = vec(PVR.shared_row_variance(sp.shared, sp.weight, 1:2))
-        hac[:, r] = vec(PVR.shared_row_variance(sh.shared, sh.shared_weight, 1:2))
+        plain[:, r] = vec(PVR.shared_row_variance(SharedRowVariance(), sp.shared, sp.weight,
+                                                  1:2))
+        hac[:, r] = vec(PVR.shared_row_variance(SharedRowVariance(), sh.shared,
+                                                sh.shared_weight, 1:2))
     end
     truth = vec(repeat(σ .^ 2, 1, 2))
     for est in (plain, hac)
@@ -263,7 +265,7 @@ end
     @test S[1, 2] ≈ cor(ce, X[4:5, :])[1, 2] * sqrt(S[1, 1] * S[2, 2])
 end
 
-@testset "The scale of a held pair cancels under the shared rows" begin
+@testset "A scaled pair stays a correlation of its shared rows" begin
     # Asset 2 is on a holiday at the last row, and the state fails its test there. The rule
     # scales the product of the pair. Under the shared rows its squares take the scale too.
     X = [1.0 0.9; -1.0 -0.7; 0.0 NaN]
@@ -279,18 +281,86 @@ end
                                               pair_variance = OwnRowVariance(), kw...), X)[1,
                                                                                            2]
     @test own(ScaleHolidayPairs()) ≈ sqrt(0.5) * own(nothing)
-    # The state with lags scales at each holiday, and its squares take the scale as well.
-    hac = partial_fit!(plain_regime(; decay = 0.5, hac_lags = 1, centring = PreCentred(),
-                                    holiday = ScaleHolidayPairs()), X).cache.hac
-    none = partial_fit!(plain_regime(; decay = 0.5, hac_lags = 1, centring = PreCentred()),
-                        X).cache.hac
-    @test hac.shared[][1, 2] ≈ sqrt(0.5) * none.shared[][1, 2]
-    @test hac.shared[][2, 1] ≈ sqrt(0.5) * none.shared[][2, 1]
-    @test hac.shared[][1, 1] ≈ none.shared[][1, 1]
     # A `Ref` that holds no matrix takes no scale, and neither does `nothing`.
     V = PVR.shared_row_squares(SharedRowVariance(), Float64)
     @test isnothing(PVR.shared_row_scale!(V, [true, false], 0.5)) && isnothing(V[])
     @test isnothing(PVR.shared_row_scale!(nothing, [true, false], 0.5))
+end
+
+@testset "A holiday product with lags stays out of the ratio to the shared squares" begin
+    # Asset 1 returns 3.0 on the holiday of asset 2, so under `ScaleHolidayPairs` the sum of the
+    # pair takes a product with the earlier rows of asset 2. No square holds that term, and the
+    # report of the pair reads the products of the shared rows alone.
+    X = [1.0 0.9; -1.0 -0.2; 3.0 NaN; 0.5 -0.4]
+    ce(holiday, rule = SharedRowVariance()) = plain_regime(; decay = 0.6, hac_lags = 2,
+                                                           centring = PreCentred(),
+                                                           holiday = holiday,
+                                                           pair_variance = rule)
+    st = partial_fit!(ce(ScaleHolidayPairs()), X[1:3, :]).cache
+    none = partial_fit!(ce(nothing), X[1:3, :]).cache
+    # The holiday term, written out: the lag weights 2/3 and 1/3, and no damping of asset 2.
+    m2 = (2 / 3) * -0.2 + (1 / 3) * sqrt(0.6) * 0.9
+    @test st.hac.total[1, 2] ≈ sqrt(0.6) * none.hac.total[1, 2] + 0.4 * 3.0 * m2
+    @test st.hac.shared_total[][1, 2] ≈ none.hac.total[1, 2]
+    @test isnothing(none.hac.shared_total[])
+    @test st.hac.shared[] == none.hac.shared[]
+    # The state stays positive semidefinite, and the read is that of `holiday = nothing`.
+    @test minimum(eigvals(Symmetric(st.hac.total))) >= -1e-12
+    rng = StableRNG(3012)
+    clamped = 0
+    for k in 1:30
+        Y = k == 1 ? X : randn(rng, 80, 4) * cholesky(fill(0.5, 4, 4) + 0.5I).U
+        mask = trues(size(Y))
+        if k > 1
+            Y[rand(rng, size(Y)...) .< 0.25] .= NaN
+            mask[20:24, 3] .= false
+        end
+        for kw in ((;), (; cor_decay = 0.8))
+            est(h) = plain_regime(; decay = 0.6, hac_lags = 2, centring = PreCentred(),
+                                  holiday = h, kw...)
+            a = partial_fit!(est(ScaleHolidayPairs()), Y; active_mask = mask).cache
+            A = unrepaired(est(ScaleHolidayPairs()), Y; active_mask = mask)
+            B = unrepaired(est(nothing), Y; active_mask = mask)
+            @test isequal(isnan.(A), isnan.(B))
+            @test isapprox(filter(isfinite, A), filter(isfinite, B); rtol = 1e-10)
+            @test minimum(eigvals(Symmetric(a.hac.total))) >=
+                  -1e-12 * maximum(abs, a.hac.total)
+            # The ratio of the whole sum to the squares would meet its bound.
+            D = PVR.shared_row_variance(SharedRowVariance(), a.hac.shared,
+                                        a.hac.shared_weight, 1:size(Y, 2))
+            R = PVR.pair_weighted_block(a.hac.total, a.hac.weight, 1:size(Y, 2))
+            clamped += count(R .^ 2 .> (D .* transpose(D)) .* (1 + 1e-9))
+        end
+    end
+    @test clamped > 0
+    # The own rows read the whole sum, as before.
+    own = partial_fit!(ce(ScaleHolidayPairs(), OwnRowVariance()), X).cache.hac
+    @test isnothing(own.shared_total) && isnothing(own.shared)
+end
+
+@testset "The read takes the rule of the estimator" begin
+    rng = StableRNG(3013)
+    X, mask = gap_panel(rng, 40, 3)
+    kw = (; decay = 0.9, min_obs = 2, centring = PreCentred())
+    for f in (r -> ExpWeightedCovariance(; pair_variance = r, kw...),
+              r -> plain_regime(; pair_variance = r, kw...),
+              r -> plain_regime(; pair_variance = r, cor_decay = 0.95, kw...),
+              r -> plain_regime(; pair_variance = r, hac_lags = 2, holiday = ScaleHolidayPairs(),
+                                kw...))
+        shared, own = f(SharedRowVariance()), f(OwnRowVariance())
+        ss = partial_fit!(shared, X; active_mask = mask).cache
+        so = partial_fit!(own, X; active_mask = mask).cache
+        # A state of the shared rows holds what the other rule reads.
+        @test isequal(cov(own, ss), cov(own, X; active_mask = mask))
+        @test !isequal(cov(shared, ss), cov(own, ss))
+        # A state of the own rows holds no shared square.
+        @test_throws ArgumentError cov(shared, so)
+        @test_throws ArgumentError cor(shared, so)
+    end
+    # The variance series reads the diagonal alone, which is the same under each rule.
+    ce = ExpWeightedCovariance(; kw...)
+    @test isequal(variance_series(ce, X; active_mask = mask)[end, :],
+                  diag(cov(ce, X; active_mask = mask)))
 end
 
 @testset "The regime statistic reads the pairs of the report" begin
@@ -308,7 +378,8 @@ end
                   PVR.bias_corrected_covariance(st, ce)[idx, idx]
             return st
         end
-        @test states[1].n_regime_obs == states[2].n_regime_obs > 5
+        # A target can refuse an indefinite block under one rule alone.
+        @test all(st -> st.n_regime_obs > 5, states)
         @test !isapprox(states[1].regime_state, states[2].regime_state; rtol = 1e-6)
     end
 end

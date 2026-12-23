@@ -503,9 +503,9 @@ correlation of one. Now that asset has a zero correlation.
     # A diagonal mean at the floor beside an off-diagonal mean that is not near zero.
     cache.cor_state[3, 3] = 1e-14
     cache.cor_state[1, 3] = cache.cor_state[3, 1] = 0.3 * cache.cor_weight[1, 3]
-    rho = PO.pair_weighted_correlation(PO.reported_pairs(nothing, cache.cor_state,
-                                                         cache.cor_weight, cache.shared,
-                                                         1:3)..., ce.min_val)
+    rho = PO.pair_weighted_correlation(PO.reported_pairs(nothing, ce.pair_variance,
+                                                         cache.cor_state, cache.cor_weight,
+                                                         cache.shared, 1:3)..., ce.min_val)
     @test iszero(rho[3, 1:2]) && iszero(rho[1:2, 3])
     @test rho[3, 3] == 1
     # A variance at or below `min_val` keeps its diagonal and loses its off-diagonals.

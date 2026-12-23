@@ -559,13 +559,14 @@ The cross product of a pair reads the observations that both assets share. The r
 
 # Interfaces
 
-A rule is a marker for dispatch, and it holds no data. A new rule needs a method of [`shared_row_squares`](@ref).
+A rule is a marker for dispatch, and it holds no data. A new rule needs a method of [`shared_row_squares`](@ref) and one of [`shared_row_variance`](@ref).
 
 # Related
 
   - [`SharedRowVariance`](@ref)
   - [`OwnRowVariance`](@ref)
   - [`shared_row_squares`](@ref)
+  - [`shared_row_variance`](@ref)
 """
 abstract type AbstractPairVarianceRule <: AbstractAlgorithm end
 """

@@ -52,8 +52,11 @@ end
                                                                                      1.6)))
     ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
                                            regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
+    # The oracle normalises a pair by the variances of all the rows of each asset, which is not
+    # the default since #3005.
+    ci = ExpWeightedCovariance(; centring = PreCentred(), pair_variance = OwnRowVariance())
     est(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = factors, pe = pe,
-                                             ve = ve, kw...)
+                                             ve = ve, ce = ci, kw...)
     load(c, o) = parity_load("CrossSectionalFactorPrior", c, o)
     loadv(c, o) = vec(load(c, o))
     flat(Ms) = reshape(permutedims(Ms, (3, 2, 1)), size(Ms, 3), :)
@@ -171,10 +174,7 @@ end
         eps = pr.rr.csr.eps
         amr = fxs.amsk[(end - size(eps, 1) + 1):end, :]
         Sf = PO.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr)
-        Df = PO.cross_sectional_idiosyncratic_covariance(0.1,
-                                                         ExpWeightedCovariance(;
-                                                                               centring = PreCentred()),
-                                                         nothing,
+        Df = PO.cross_sectional_idiosyncratic_covariance(0.1, ci, nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
                                                          FractionOf(0.5), Sf,
                                                          pr.rr.vs[end, :], amr)
@@ -196,16 +196,12 @@ end
         eps = pl.rr.csr.eps
         amr = fxl.amsk[(end - size(eps, 1) + 1):end, :]
         Z = PO.cross_sectional_standardised_residuals(eps, pl.rr.vs, amr; filled = false)
-        B = PO.cross_sectional_idiosyncratic_covariance(0.1,
-                                                        ExpWeightedCovariance(;
-                                                                              centring = PreCentred()),
-                                                        nothing,
+        B = PO.cross_sectional_idiosyncratic_covariance(0.1, ci, nothing,
                                                         PortfolioOptimisers.DiagonalCompletion(),
                                                         FractionOf(0.5), Z,
                                                         pl.rr.vs[end, :], amr)
         E = load("PitLargeOverlayRaw", "IdioCov")
-        st = partial_fit!(ExpWeightedCovariance(; centring = PreCentred()), Z;
-                          active_mask = amr).cache
+        st = partial_fit!(ci, Z; active_mask = amr).cache
         w = sqrt.(LinearAlgebra.diag(st.weight))
         ratio = (w * transpose(w)) ./ st.weight
         same = [isapprox(ratio[i, j], 1; rtol = 1e-12) for i in axes(B, 1), j in axes(B, 2)]

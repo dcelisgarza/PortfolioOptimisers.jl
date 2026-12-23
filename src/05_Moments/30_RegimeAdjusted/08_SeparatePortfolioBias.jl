@@ -390,8 +390,8 @@ function regime_covariance_block(cache::RegimeAdjustedCovarianceState,
                                  ce::RegimeAdjustedExpWeightedCovariance,
                                  idx::AbstractVector{<:Integer})
     if !has_separate_cor_decay(ce)
-        return pair_covariance(reported_pairs(nothing, cache.covariance, cache.weight,
-                                              cache.shared, idx)...)
+        return pair_covariance(reported_pairs(nothing, ce.pair_variance, cache.covariance,
+                                              cache.weight, cache.shared, idx)...)
     end
     sigma = cache.covariance[idx, idx]
     K = centring_terms.(Ref(ce.centring), view(cache.obs_count, idx))

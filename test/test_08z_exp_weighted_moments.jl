@@ -141,7 +141,8 @@ end
     # `sqrt(W_ii W_jj) / W_ij`: measured to maxrel 2.2e-16 cell by cell.
     for (centring, lit) in
         ((PreCentred(), EW_COV_CENTRED), (ZeroStartCentring(), EW_COV_UNCENTRED))
-        ce = ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1, centring = centring)
+        ce = ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1, centring = centring,
+                                   pair_variance = OwnRowVariance())
         W = partial_fit!(ce, Xg; active_mask = amsk).cache.weight
         w = sqrt.(diag(W))
         ratio = (w * transpose(w)) ./ W
@@ -174,7 +175,9 @@ end
     amsk = oracle_active_mask()
     Xg = gapped(X, amsk)
 
-    cc = ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1, centring = PreCentred())
+    # The quotient is the report under the variances of all the rows of each asset (#3005).
+    cc = ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1, centring = PreCentred(),
+                               pair_variance = OwnRowVariance())
     fitted = partial_fit!(cc, Xg; active_mask = amsk)
     S = fitted.cache.covariance
     W = fitted.cache.weight
@@ -913,14 +916,17 @@ end
     worst_raw = Inf
     n_chol = 0
     n_fixed = 0
-    for _ in 1:300
+    for k in 1:300
+        # Both rules of the pairs take turns (#3005).
+        rule = isodd(k) ? OwnRowVariance() : SharedRowVariance()
         T, N = rand(rng, 5:40), rand(rng, 2:6)
         Xr = randn(rng, T, N) / 100
         Xr[rand(rng, T, N) .< rand(rng) / 2] .= NaN
         ar = rand(rng, T, N) .> 0.05
         λr = 0.01 + 0.98 * rand(rng)
         for centring in (PreCentred(), EstimatedCentring()), mask in (ar, nothing)
-            er = ExpWeightedCovariance(; decay = λr, min_obs = 1, centring = centring)
+            er = ExpWeightedCovariance(; decay = λr, min_obs = 1, centring = centring,
+                                       pair_variance = rule)
             Sr = cov(er, Xr; active_mask = mask)
             f = findall(isfinite, diag(Sr))
             length(f) < 2 && continue

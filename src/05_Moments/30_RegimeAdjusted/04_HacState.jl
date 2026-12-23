@@ -46,6 +46,8 @@ The step divides no term by its factor. A division of each term by a factor of i
 
 Under [`SharedRowVariance`](@ref), `shared` and `shared_weight` take the step of the diagonal entry of ``S`` and of ``W`` for asset ``i``, at the observations where assets ``i`` and ``j`` both step. The square of a row holds its lagged products too, those with a row that asset ``j`` does not have among them, as ``S_{ij}`` does.
 
+Under [`ScaleHolidayPairs`](@ref) the sum ``S`` also takes, at a holiday of asset ``j``, the products of asset ``i`` with the earlier rows of asset ``j``. No square can hold such a term, because asset ``j`` has no return at that observation. A ratio of ``S_{ij}`` to the squares is then no correlation, and it can meet its bound. `shared_total` thus holds the products of the shared observations alone, and [`reported_pairs`](@ref) reads it with the squares.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -86,6 +88,10 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:hac_shared_weight])
     """
     shared_weight
+    """
+    $(field_dict[:hac_shared_total])
+    """
+    shared_total
 end
 """
     hac_state(::Nothing, rule::AbstractPairVarianceRule, ::Type{T}, N::Integer, dims::Integer...)
@@ -118,7 +124,7 @@ function hac_state(hac_lags::Integer, rule::AbstractPairVarianceRule, ::Type{T},
     return HacState(hac_lag_weights(hac_lags, one(T)),
                     DataStructures.CircularBuffer{Vector{T}}(hac_lags), zeros(T, N),
                     zeros(T, dims...), zeros(T, dims...), shared_row_squares(rule, T),
-                    shared_row_squares(rule, T))
+                    shared_row_squares(rule, T), shared_row_squares(rule, T))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -173,16 +179,15 @@ function hac_step!(hac::HacState, holiday::Option{<:AbstractHolidayPairRule}, de
     shared_row_step!(hac.shared_weight, hac.weight, stepped, decay) do i
         return step .* pair_diagonal(g, i)
     end
-    hac_accumulate!(hac.total, hac.weight, hac.shared, holiday, decay, x, lagged, stepped,
-                    g)
+    hac_accumulate!(hac.total, hac, holiday, decay, x, lagged, stepped, g)
     row = DataStructures.isfull(buffer) ? popfirst!(buffer) : similar(lagged)
     push!(buffer, copyto!(row, y))
     return hac
 end
 """
-    hac_accumulate!(S::VecNum, W::VecNum, ::Nothing, ::Nothing, decay::Number, x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool}, g::Union{Number, VecNum})
-    hac_accumulate!(S::MatNum, W::MatNum, V::Option{<:Base.RefValue}, holiday::Option{<:AbstractHolidayPairRule}, decay::Number, x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool}, g::Union{Number, MatNum})
-    hac_accumulate!(S::MatNum, W::MatNum, V::Option{<:Base.RefValue}, ::ScaleHolidayPairs, decay::Number, x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool}, g::Union{Number, MatNum})
+    hac_accumulate!(S::VecNum, hac::HacState, ::Nothing, decay::Number, x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool}, g::Union{Number, VecNum})
+    hac_accumulate!(S::MatNum, hac::HacState, holiday::Option{<:AbstractHolidayPairRule}, decay::Number, x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool}, g::Union{Number, MatNum})
+    hac_accumulate!(S::MatNum, hac::HacState, ::ScaleHolidayPairs, decay::Number, x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool}, g::Union{Number, MatNum})
 
 Moves the sum and the expected weight of a HAC moment by one row.
 
@@ -190,13 +195,14 @@ The term of a row is ``x a^\\intercal + a x^\\intercal`` with ``a = x / 2 + m``,
 
 Each pair ages on its common observations. Under a `holiday` of `nothing`, a pair with an asset on a holiday holds its sum and its weight. Any other rule then reads the state with [`holiday_step!`](@ref).
 
-Under [`ScaleHolidayPairs`](@ref) the step is the full congruence at each holiday. It multiplies a pair of a stepped asset and a held asset by the root of `decay`, and it adds the product of the current row with the earlier rows of the held asset. The sum is thus positive semidefinite at each step, with no test. The weight of such a pair holds, as the weight of the plain state does. The squares of `V` take the scale of the pair, with no new term, because the row is not shared.
+Under [`ScaleHolidayPairs`](@ref) the step is the full congruence at each holiday. It multiplies a pair of a stepped asset and a held asset by the root of `decay`, and it adds the product of the current row with the earlier rows of the held asset. The sum is thus positive semidefinite at each step, with no test. The weight of such a pair holds, as the weight of the plain state does.
+
+That method also moves `hac.shared_total`, the products of the shared observations alone. It takes no scale and no term at a holiday, as the squares and the weight do not.
 
 # Arguments
 
   - `S`: Sum of the moment. The method writes it in place.
-  - `W`: Expected weight of the moment. The method writes it in place.
-  - `V`: Squares over the shared observations, after the step of [`shared_row_step!`](@ref), or `nothing`. The method scales them in place under [`ScaleHolidayPairs`](@ref).
+  - `hac`: State that holds `S` as its `total`. The method writes its `weight` and its `shared_total` in place, and it passes its `shared` to [`holiday_step!`](@ref).
   - `holiday`: Rule for the pairs that an asset on a holiday holds.
   - `decay`: Decay of the moment.
   - `x`: Row of the observation, zero where an asset gives no deviation.
@@ -214,35 +220,43 @@ Under [`ScaleHolidayPairs`](@ref) the step is the full congruence at each holida
   - [`hac_step!`](@ref)
   - [`AbstractHolidayPairRule`](@ref)
 """
-function hac_accumulate!(S::VecNum, W::VecNum, ::Nothing, ::Nothing, decay::Number,
-                         x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool},
+function hac_accumulate!(S::VecNum, hac::HacState, ::Nothing, decay::Number, x::VecNum,
+                         m::VecNum, stepped::AbstractVector{<:Bool},
                          g::Union{Number, VecNum})
+    W = hac.weight
     step = one(decay) - decay
     S .= ifelse.(stepped, decay .* S .+ step .* x .* (x .+ 2 .* m), S)
     W .= ifelse.(stepped, decay .* W .+ step .* g, W)
     return nothing
 end
-function hac_accumulate!(S::MatNum, W::MatNum, V::Option{<:Base.RefValue},
+function hac_accumulate!(S::MatNum, hac::HacState,
                          holiday::Option{<:AbstractHolidayPairRule}, decay::Number,
                          x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool},
                          g::Union{Number, MatNum})
+    W = hac.weight
     step = one(decay) - decay
     a = x ./ 2 .+ m
     S .= ifelse.(stepped .& transpose(stepped),
                  decay .* S .+ step .* (x .* transpose(a) .+ a .* transpose(x)), S)
     W .= ifelse.(stepped .& transpose(stepped), decay .* W .+ step .* g, W)
-    holiday_step!(holiday, S, V, stepped, decay)
+    holiday_step!(holiday, S, hac.shared, stepped, decay)
     return nothing
 end
-function hac_accumulate!(S::MatNum, W::MatNum, V::Option{<:Base.RefValue},
-                         ::ScaleHolidayPairs, decay::Number, x::VecNum, m::VecNum,
-                         stepped::AbstractVector{<:Bool}, g::Union{Number, MatNum})
+function hac_accumulate!(S::MatNum, hac::HacState, ::ScaleHolidayPairs, decay::Number,
+                         x::VecNum, m::VecNum, stepped::AbstractVector{<:Bool},
+                         g::Union{Number, MatNum})
+    W = hac.weight
     step = one(decay) - decay
     a = x ./ 2 .+ m
+    # The products of the shared observations alone, before the sum that they start from takes
+    # a product with a held asset.
+    shared_row_step!(hac.shared_total, S, stepped, decay; start = copy) do i
+        xi, ai = view(x, i), view(a, i)
+        return step .* (xi .* transpose(ai) .+ ai .* transpose(xi))
+    end
     d = ifelse.(stepped, sqrt(decay), one(decay))
     S .= d .* transpose(d) .* S .+ step .* (x .* transpose(a) .+ a .* transpose(x))
     W .= ifelse.(stepped .& transpose(stepped), decay .* W .+ step .* g, W)
-    shared_row_scale!(V, stepped, sqrt(decay))
     return nothing
 end
 """
@@ -273,6 +287,10 @@ end
 function hac_reset!(hac::HacState, idx::AbstractVector{<:Bool})
     shared_row_reset!(hac.shared, hac.total, idx)
     shared_row_reset!(hac.shared_weight, hac.weight, idx)
+    # Without a matrix `total` holds these products, and its own reset below serves them.
+    if !isnothing(hac.shared_total) && !isnothing(hac.shared_total[])
+        shared_row_reset!(hac.shared_total, hac.total, idx)
+    end
     for A in (hac.total, hac.weight, hac.buffer...), d in 1:ndims(A)
         selectdim(A, d, idx) .= zero(eltype(A))
     end
@@ -419,16 +437,19 @@ function reported_variance(hac::HacState, ::VecNum, ::VecNum)
     return hac_moment(hac)
 end
 """
-    reported_pairs(::Nothing, S::MatNum, W::MatNum, V::Option{<:Base.RefValue}, idx::AbstractVector{<:Integer})
-    reported_pairs(hac::HacState, S::MatNum, W::MatNum, V::Option{<:Base.RefValue}, idx::AbstractVector{<:Integer})
+    reported_pairs(::Nothing, rule::AbstractPairVarianceRule, S::MatNum, W::MatNum, V::Option{<:Base.RefValue}, idx::AbstractVector{<:Integer})
+    reported_pairs(hac::HacState, rule::AbstractPairVarianceRule, S::MatNum, W::MatNum, V::Option{<:Base.RefValue}, idx::AbstractVector{<:Integer})
 
 The weighted means of the pairs, and the variances that normalise them, on the block of assets that a regime-adjusted covariance reads.
 
 They come from the HAC state where the estimator has lags, and from the plain state otherwise. The regime statistic passes `nothing` as `hac`, because it reads the plain state in both cases.
 
+Where the squares have a matrix, the products are those of the shared observations alone. The HAC state holds them in `shared_total` after a holiday under [`ScaleHolidayPairs`](@ref), and its `total` holds them otherwise.
+
 # Arguments
 
   - `hac`: State of the HAC covariance or of the HAC correlation, or `nothing`.
+  - `rule`: Rule of the estimator that reads the state.
   - `S`: Plain state of the same moment.
   - `W`: Weight that each pair holds in `S`.
   - `V`: Squares of `S` over the shared observations, or `nothing`.
@@ -446,12 +467,13 @@ They come from the HAC state where the estimator has lags, and from the plain st
   - [`pair_weighted_correlation`](@ref)
   - [`bias_corrected_covariance`](@ref)
 """
-function reported_pairs(::Nothing, S::MatNum, W::MatNum, V::Option{<:Base.RefValue},
-                        idx::AbstractVector{<:Integer})
-    return pair_weighted_block(S, W, idx), shared_row_variance(V, W, idx)
+function reported_pairs(::Nothing, rule::AbstractPairVarianceRule, S::MatNum, W::MatNum,
+                        V::Option{<:Base.RefValue}, idx::AbstractVector{<:Integer})
+    return pair_weighted_block(S, W, idx), shared_row_variance(rule, V, W, idx)
 end
-function reported_pairs(hac::HacState, ::MatNum, ::MatNum, ::Option{<:Base.RefValue},
-                        idx::AbstractVector{<:Integer})
-    return pair_weighted_block(hac.total, hac.weight, idx),
-           shared_row_variance(hac.shared, hac.shared_weight, idx)
+function reported_pairs(hac::HacState, rule::AbstractPairVarianceRule, ::MatNum, ::MatNum,
+                        ::Option{<:Base.RefValue}, idx::AbstractVector{<:Integer})
+    D = shared_row_variance(rule, hac.shared, hac.shared_weight, idx)
+    P = isnothing(D) ? nothing : hac.shared_total[]
+    return pair_weighted_block(isnothing(P) ? hac.total : P, hac.weight, idx), D
 end

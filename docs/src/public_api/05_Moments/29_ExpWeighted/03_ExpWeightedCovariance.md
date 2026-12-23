@@ -31,4 +31,5 @@ cor(ce::ExpWeightedCovariance; kwargs...)
 merge_states(a::ExpWeightedCovarianceState, b::ExpWeightedCovarianceState)
 holiday_step!
 shared_row_squares
+shared_row_variance
 ```
