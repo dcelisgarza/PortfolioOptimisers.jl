@@ -191,12 +191,13 @@ Keywords correspond to the struct's fields. `ce` can hold a [`TimeDependent`](@r
 julia> RobustStartS(; ce = TylerCovariance())
 RobustStartS
   ce ┼ TylerCovariance
-     │      me ┼ nothing
-     │      ve ┼ nothing
-     │     shr ┼ nothing
-     │   iters ┼ Int64: 1000
-     │       w ┼ nothing
-     │       q ┴ Float64: 0.975
+     │           me ┼ nothing
+     │           ve ┼ nothing
+     │          shr ┼ nothing
+     │   share_test ┼ nothing
+     │        iters ┼ Int64: 1000
+     │            w ┼ nothing
+     │            q ┴ Float64: 0.975
 ```
 
 # Related
