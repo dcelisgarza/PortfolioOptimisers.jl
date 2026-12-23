@@ -2926,3 +2926,11 @@ A portfolio that holds no active asset at a step has `NaN` for its two values of
 **The walk of the return frames sees each time-series regression.** An optimiser warns when one of its readers reads the raw returns, states no source, and stands beside a reader of the returns in excess of the risk-free rate. `reader_frames` now also finds a regression type of your own that subtypes `AbstractTimeSeriesRegressionEstimator`. The optimiser can therefore warn about that regression for the first time. The fit does not change. To state the source of your type, add a method of `returns_source` to it.
 
 **A factor of zeros and a constant factor get a loading of zero.** At `theta = 1`, a column of zeros gave `NaN` in each coefficient. Beside the intercept, a constant column gave a coefficient near `1e12`, and the intercept cancelled it. Both columns have the coefficient zero now, and the others are those of the fit without the column. When the constant is large beside the factors, the sweeps can stop before that, and the fit warns. The same defect gave coefficients of `1e6` to `1e14` in some fits with more columns than observations, and those fits now return the optimum.
+
+## From v0.69.0 to v0.69.1
+
+### [A correlation view on a constant asset](@id migration-next-correlation-view-constant-asset)
+
+The correlation of a constant asset, such as cash, is not defined. A view of `rho_views` that names an asset with no prior variance now raises a `DomainError` that names the asset. The skewness and kurtosis views do the same.
+
+Before, [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) accepted a view such as `(A, CASH) == 0.5` when `CASH` had one constant return that is not zero. The posterior did not have that correlation. Remove the constant asset from the view, and from each group that the view names. A view on two other assets works in a universe with a constant asset.

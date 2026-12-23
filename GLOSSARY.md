@@ -644,6 +644,7 @@ The list of what the departures of a fit cost, which the entry of the fit keeps.
 **Tail View**
 A view on a quantile risk measure of the posterior, CVaR, EVaR or RLVaR, and not a view on a moment. It is the one view family that is not a linear function of the posterior probabilities, and the one family that `ep_tail_views!` lowers. A VaR view is not a tail view. It constrains the tail mass, which is linear in the posterior probabilities, and `ep_var_views!` lowers it separately.
 A tail view names one or more assets, each with a coefficient. Each of the three measures is concave in the posterior probabilities. So a view whose coefficients have one sign is a **positive combination**, and its lower bound is a convex set. The dual formulations write it exactly, with one block for each asset. A view whose coefficients have both signs is a **relative view**, and its feasible set is not convex. It takes the integer formulation or a **Surrogate Row**. See ADR 0069.
+At `alpha = 1` the three measures are the mean loss. A tail view there is one linear row, which both optimisers take for every operator and every sign of the coefficients, and it reads no formulation.
 *Avoid*: confusing it with a **View** (§1), which is the index-selection mechanism.
 *Avoid*: calling a group view relative. A group of two or more members is a positive combination, and it needs no integer variable.
 
