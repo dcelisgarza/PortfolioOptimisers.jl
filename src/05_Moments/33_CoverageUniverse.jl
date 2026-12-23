@@ -1331,7 +1331,7 @@ Fit a point-in-time variance series on the Coverage Universe of each expanding w
 
 A mask-aware estimator overrides this method and takes the whole window, as it overrides [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref). A [`Covariance`](@ref) or a [`SimpleVariance`](@ref) with a [`CoveragePolicy`](@ref) takes the available-case method of `variance_series`, which follows this method in the source. Either of them with no policy takes this method. The series refits the estimator at each observation and writes the frame one row at a time, so it does not go through [`coverage_panel_moment`](@ref), which writes the frame once at the end.
 
-A [`PortfolioOptimisersCovariance`](@ref) overrides this method, so that its inner estimator chooses the route.
+A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) override this method, so that their inner estimator chooses the route.
 
 # Algorithm
 
@@ -1443,6 +1443,10 @@ end
                     kwargs...) -> Bool
     covers_an_asset(est::PortfolioOptimisersCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                     kwargs...) -> Bool
+    covers_an_asset(est::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                    kwargs...) -> Bool
+    covers_an_asset(est::GeodesicShrinkageCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                    kwargs...) -> Bool
 
 Answer whether the panel method of `Statistics.var` of `est` can fit the window `X`, where a plain estimator refuses a window that covers no asset.
 
@@ -1451,7 +1455,7 @@ The method of [`panel_series_row`](@ref) for a wrapper reads the answer, so a va
   - A mask-aware estimator, by [`reads_active_mask`](@ref), reads the window itself, so the answer is `true`.
   - A plain estimator reads the window as [`coverage_keyword_reduction`](@ref) does. The answer is `true` when [`coverage_keyword_flags`](@ref) flags an asset.
   - A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) cuts `X`, `pnl`, `iv` and the masks to its window, as its panel method of `var` does, and asks its inner estimator.
-  - A [`PortfolioOptimisersCovariance`](@ref) gives the window to its inner estimator without change, so it asks it.
+  - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) give the window to their inner estimator without change, so they ask it.
 
 # Arguments
 
@@ -1757,7 +1761,8 @@ end
     coverage_floor(me::SimpleExpectedReturns)
     coverage_floor(ve::SimpleVariance)
     coverage_floor(ce::Covariance)
-    coverage_floor(ce::PortfolioOptimisersCovariance)
+    coverage_floor(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance})
+    coverage_floor(ce::GeodesicShrinkageCovariance)
     coverage_floor(a::Nothing, b::Nothing)
     coverage_floor(a::Nothing, b::Real)
     coverage_floor(a::Real, b::Nothing)
@@ -1767,7 +1772,7 @@ Read the coverage floor at which an estimator admits an asset, and take the tigh
 
 A [`CoveragePolicy`](@ref) is a field of one estimator, so a fit has no single floor until a caller reads the floor of each arm. The one-argument methods do that read. An estimator that carries a policy returns its own `cvg`, a wrapper forwards to the estimator it holds, and every other estimator returns `nothing`. `nothing` means that the arm states no floor, not a floor of zero. The two-argument methods take the maximum of two arms, because an asset must pass both arms. The Investable Mask needs `mu` and the diagonal of `sigma` finite, and [`coverage_admission`](@ref) reads the same per-asset count for both. So a floor on either arm bounds every investable column, whatever the other arm does.
 
-[`resolve_fill_limit`](@ref) reads the floor, and turns it into the share of a [`scenario_fill`](@ref) that fills without a warning. An estimator with no method of its own returns `nothing` through the method of its root type. So a policy inside a wrapper that this function does not forward through gives a warning for every fill, not for none, which is the conservative result.
+[`resolve_fill_limit`](@ref) reads the floor, and turns it into the share of a [`scenario_fill`](@ref) that fills without a warning. An estimator with no method of its own returns `nothing` through the method of its root type. So a policy inside a wrapper that this function does not forward through gives a warning for every fill, not for none, which is the conservative result. A windowed estimator is such a wrapper: its policy admits an asset by its share of the window, which is no share of the sample.
 
 The two-argument methods choose by dispatch, not by a branch, so a call site that holds two `Option` values finds a method for each member of its union split.
 
@@ -1810,7 +1815,7 @@ end
 function coverage_floor(ce::Covariance)
     return coverage_floor(ce.cvg)
 end
-function coverage_floor(ce::PortfolioOptimisersCovariance)
+function coverage_floor(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance})
     return coverage_floor(ce.ce)
 end
 function coverage_floor(::Nothing, ::Nothing)

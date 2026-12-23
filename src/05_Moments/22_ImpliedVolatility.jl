@@ -775,7 +775,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
 
 # Algorithm
 
- 1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Orient `X` and `iv` to `observations × assets` with [`dims_oriented`](@ref). It checks `dims`, and it transposes both matrices when `dims` is `2`.
+ 1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Orient `X` and `iv` to `observations × assets` with [`dims_oriented`](@ref). It checks `dims`, and it transposes both matrices when `dims` is `2`. Orient `mean` and the other keywords with [`dims_oriented_keywords`](@ref).
  2. Check that `X` and `iv` have the same size, so that row `t` of `iv` is the implied volatility of observation `t` of `X`. Refuse a gap in `X` with [`assert_finite_sample`](@ref). Refuse a gap or a negative entry in `iv` with [`assert_nonempty_nonneg_finite_val`](@ref).
  3. Call `Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean, iv = iv, kwargs...)`. The result is `sigma`, the base correlation matrix. The call forwards the oriented `iv`, so a base estimator that reads its own implied volatility series receives it. A nested [`ImpliedVolatility`](@ref) is such an estimator. Each other estimator of the library takes `iv` into its own `kwargs...` and does not read it.
  4. Divide `iv` by `sqrt(ce.ppy)`. This converts the annual implied volatility to the frequency of `X`.
@@ -816,11 +816,11 @@ function Statistics.cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = 
                         ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_implied_volatility(iv)
     X, iv = dims_oriented(dims, X, iv)
+    kw = dims_oriented_keywords(dims; mean = mean, kwargs...)
     @argcheck(size(X) == size(iv), DimensionMismatch)
     assert_finite_sample(X)
     assert_nonempty_nonneg_finite_val(iv, :iv)
-    sigma = Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean,
-                           iv = iv, kwargs...)
+    sigma = Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, iv = iv, kw...)
     iv = iv / sqrt(ce.ppy)
     iv = predict_realised_vols(ce.alg, iv, X, ivpa)
     StatsBase.cor2cov!(sigma, iv)
@@ -840,7 +840,7 @@ That round trip is the identity only in exact arithmetic. In floating point, the
 
 # Algorithm
 
- 1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Orient `X` and `iv` to `observations × assets` with [`dims_oriented`](@ref). It checks `dims`, and it transposes both matrices when `dims` is `2`.
+ 1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Orient `X` and `iv` to `observations × assets` with [`dims_oriented`](@ref). It checks `dims`, and it transposes both matrices when `dims` is `2`. Orient `mean` and the other keywords with [`dims_oriented_keywords`](@ref).
  2. Check that `X` and `iv` have the same size, so that row `t` of `iv` is the implied volatility of observation `t` of `X`. Refuse a gap in `X` with [`assert_finite_sample`](@ref). Refuse a gap or a negative entry in `iv` with [`assert_nonempty_nonneg_finite_val`](@ref).
  3. Call `Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean, iv = iv, kwargs...)`. The result is `rho`, the base correlation matrix. The call forwards the oriented `iv`, so a base estimator that reads its own implied volatility series receives it. A nested [`ImpliedVolatility`](@ref) is such an estimator.
  4. Call [`predict_realised_vols`](@ref) with `ce.alg` and `iv / sqrt(ce.ppy)`, and discard the result. The call runs only for its errors. It divides `iv` by `sqrt(ce.ppy)`, as `cov` does.
@@ -880,11 +880,11 @@ function Statistics.cor(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = 
                         ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_implied_volatility(iv)
     X, iv = dims_oriented(dims, X, iv)
+    kw = dims_oriented_keywords(dims; mean = mean, kwargs...)
     @argcheck(size(X) == size(iv), DimensionMismatch)
     assert_finite_sample(X)
     assert_nonempty_nonneg_finite_val(iv, :iv)
-    rho = Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean,
-                         iv = iv, kwargs...)
+    rho = Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, iv = iv, kw...)
     # The prediction is discarded. It runs so that `cor` refuses what `cov` refuses.
     predict_realised_vols(ce.alg, iv / sqrt(ce.ppy), X, ivpa)
     return cov2cor_nan!(rho)
@@ -992,7 +992,7 @@ The surface can also make that universe smaller. An implied volatility holds `Na
 
 # Algorithm
 
- 1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Check `dims`, and orient `X` and `iv` to `observations × assets`.
+ 1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Check `dims`, and orient `X` and `iv` to `observations × assets`. Orient `mean` and the other keywords with [`dims_oriented_keywords`](@ref).
  2. Check that `X` and `iv` have the same size.
  3. Find the Coverage Universe of `X` and `iv` with [`coverage_mask`](@ref). When the caller gives `active_mask`, [`coverage_mask_source`](@ref) puts it in the place of the active mask of `pnl`.
  4. Slice `X`, `iv` and `ivpa` to the Coverage Universe.
@@ -1035,11 +1035,12 @@ function Statistics.cov(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPan
     assert_implied_volatility(iv)
     src = coverage_mask_source(pnl, active_mask, dims)
     X, iv = dims_oriented(dims, X, iv)
+    kw = dims_oriented_keywords(dims; mean = mean, kwargs...)
     @argcheck(size(X) == size(iv), DimensionMismatch)
     cmsk = coverage_mask(X, iv, src; dims = 1)
     Xc, ivc = coverage_reduced_pair(X, iv, cmsk)
-    sigma = Statistics.cov(ce, Xc; dims = 1, mean = mean, iv = ivc,
-                           ivpa = coverage_reduced_ivpa(ivpa, cmsk), kwargs...)
+    sigma = Statistics.cov(ce, Xc; dims = 1, iv = ivc,
+                           ivpa = coverage_reduced_ivpa(ivpa, cmsk), kw...)
     return expand_moment(sigma, cmsk)
 end
 function Statistics.cor(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
@@ -1049,11 +1050,12 @@ function Statistics.cor(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPan
     assert_implied_volatility(iv)
     src = coverage_mask_source(pnl, active_mask, dims)
     X, iv = dims_oriented(dims, X, iv)
+    kw = dims_oriented_keywords(dims; mean = mean, kwargs...)
     @argcheck(size(X) == size(iv), DimensionMismatch)
     cmsk = coverage_mask(X, iv, src; dims = 1)
     Xc, ivc = coverage_reduced_pair(X, iv, cmsk)
-    rho = Statistics.cor(ce, Xc; dims = 1, mean = mean, iv = ivc,
-                         ivpa = coverage_reduced_ivpa(ivpa, cmsk), kwargs...)
+    rho = Statistics.cor(ce, Xc; dims = 1, iv = ivc,
+                         ivpa = coverage_reduced_ivpa(ivpa, cmsk), kw...)
     return expand_moment(rho, cmsk)
 end
 # The correlation of `ce.ce` over `X` is the only part that the observations weight, so the

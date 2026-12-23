@@ -1,0 +1,226 @@
+#=
+A covariance estimator that holds another one passes the sample, the panel, the masks and the
+keywords to it, so it must answer each question about them as the inner estimator does. This file
+drives each wrapper of the library over each kind of inner estimator:
+
+  - a gap before the window of a windowed estimator, and a gap inside it;
+  - the two orientations, with each keyword that has the axes of the sample;
+  - the location that the forecast is about.
+
+Issue #3031: a `GeodesicShrinkageCovariance` turned the sample and not the keywords, and its
+forecast location was the column means whatever its inner estimator was. Issue #3040: `var` and
+`std` of a `WindowedCovariance` over a panel reduced the whole sample, so a gap before the window
+removed the asset, and the gap fill value of the window was the one of a plain estimator.
+=#
+using Test, PortfolioOptimisers, Statistics, LinearAlgebra, StableRNGs, StatsBase
+
+const PO = PortfolioOptimisers
+
+const T, N, W = 60, 4, 30
+const X = 0.01 .* randn(StableRNG(3040), T, N) .+ [0.001 0.002 -0.003 0.004]
+const IV = 0.2 .+ 0.01 .* abs.(randn(StableRNG(3031), T, N))
+# Asset 2 has a gap before the window, and asset 3 has one inside it.
+const X_OUT = (Z = copy(X); Z[7, 2] = NaN; Z)
+const X_IN = (Z = copy(X); Z[50, 3] = NaN; Z)
+# Asset 4 lists late, and the estimation mask leaves some observations of asset 1 out.
+const AMSK = (A = trues(T, N); A[1:12, 4] .= false; A)
+const EMSK = (E = copy(AMSK); E[1:3:T, 1] .= false; E)
+full_panel(n) = AssetPanel(; amsk = trues(n, N), emsk = trues(n, N))
+const PNL = full_panel(T)
+turned(x) = permutedims(x)
+same(a, b) = size(a) == size(b) && isapprox(a, b; nans = true, rtol = 1e-10)
+
+windowed(ce) = WindowedCovariance(; ce = ce, window = W)
+geodesic(ce) = GeodesicShrinkageCovariance(; ce = ce)
+correlation(ce) = CorrelationCovariance(; ce = ce)
+processed(ce) = PortfolioOptimisersCovariance(; ce = ce)
+
+const EW = ExpWeightedCovariance(; min_obs = 5)
+const PRE = ExpWeightedCovariance(; min_obs = 5, centring = PreCentred())
+const POLICY = Covariance(; cvg = CoveragePolicy())
+const REGIME = RegimeAdjustedExpWeightedCovariance(; min_obs = 5)
+const PLAIN = Covariance()
+const AWARE = (EW, POLICY, REGIME)
+
+# Each entry is a wrapper, `true` when it cuts the sample to the window, and the inner
+# estimators. A nest of wrappers takes one gap-aware inner estimator, to compile less.
+const ALL = (AWARE..., PLAIN)
+const WRAPPERS = ((processed, false, ALL), (correlation, false, ALL),
+                  (geodesic, false, ALL), (windowed, true, ALL),
+                  (processed ∘ windowed, true, (EW, PLAIN)),
+                  (geodesic ∘ windowed, true, (EW, PLAIN)),
+                  (windowed ∘ geodesic, true, (EW, PLAIN)),
+                  (processed ∘ correlation ∘ windowed, true, (EW, PLAIN)))
+
+@testset "A wrapper answers for the gaps of its inner estimator" begin
+    for (wrap, cuts, inners) in WRAPPERS, inner in inners
+        ce = wrap(inner)
+        aware = inner !== PLAIN
+        @test isnan(PO.gap_fill_value(ce)) == aware
+        @test PO.reads_active_mask(ce) == aware
+        @test PO.reduces_each_window(ce) == !(aware || cuts)
+        # The masks of the fold are the ones of the inner estimator.
+        @test keys(PO.fold_mask_keywords(ce, AMSK, EMSK)) ==
+              keys(PO.fold_mask_keywords(inner, AMSK, EMSK))
+        for (Z, gap, before) in ((X_OUT, 2, true), (X_IN, 3, false), (X, 0, false))
+            sigma = cov(ce, Z, PNL)
+            v = var(ce, Z, PNL)
+            # An asset with a gap keeps a variance when the inner estimator reads gaps, and
+            # when the gap is before the window that the wrapper keeps.
+            @test isfinite.(vec(v)) == [i != gap || aware || (cuts && before) for i in 1:N]
+            @test same(v, reshape(diag(sigma), 1, :))
+            @test same(std(ce, Z, PNL), sqrt.(v))
+            @test same(var(ce, turned(Z), PNL; dims = 2), turned(v))
+            @test same(std(ce, turned(Z), PNL; dims = 2), turned(sqrt.(v)))
+            vs = PO.variance_series(ce, Z, PNL)
+            @test same(vs[T, :], vec(v))
+            @test same(PO.variance_series(ce, turned(Z), PNL; dims = 2), turned(vs))
+        end
+        if aware
+            # A gap-aware wrapper takes the gap with no panel, also inside a composite that
+            # refuses the gap for a plain inner estimator.
+            for Z in (X_OUT, X_IN)
+                @test all(isfinite, diag(cov(processed(ce), Z; active_mask = trues(T, N))))
+            end
+        else
+            @test_throws IsNonFiniteError cov(processed(ce), X_IN)
+        end
+    end
+end
+
+@testset "A row of a series whose window covers no asset is NaN through each wrapper" begin
+    Z = copy(X)
+    Z[1, :] .= NaN
+    for wrap in (geodesic, correlation)
+        ce = wrap(WindowedCovariance(; ce = PLAIN, window = 10))
+        @test !PO.covers_an_asset(ce, Z[1:10, :], nothing)
+        @test PO.covers_an_asset(ce, Z[1:11, :], nothing)
+        vs = PO.variance_series(ce, Z, PNL)
+        @test all(isnan, vs[1:10, :])
+        @test all(isfinite, vs[11:T, :])
+        # The series of a window over the wrapper reads the same rows.
+        @test same(PO.variance_series(WindowedCovariance(; ce = ce, window = T), Z, PNL),
+                   vs)
+    end
+end
+
+@testset "The keywords that have the axes of the sample turn with it" begin
+    m = mean(X; dims = 1) .+ 0.001
+    for (wrap, _, inners) in WRAPPERS, verb in (cov, cor, var, std)
+        turn = verb in (var, std) ? turned : identity
+        for inner in filter(!=(PLAIN), inners)
+            ce = wrap(inner)
+            kws = if inner === REGIME
+                (; active_mask = AMSK, estimation_mask = EMSK)
+            else
+                (; active_mask = AMSK)
+            end
+            @test same(turn(verb(ce, turned(X); dims = 2, map(turned, kws)...)),
+                       verb(ce, X; kws...))
+            @test same(turn(verb(ce, turned(X_OUT), PNL; dims = 2,
+                                 active_mask = turned(AMSK))),
+                       verb(ce, X_OUT, PNL; active_mask = AMSK))
+        end
+        ce = wrap(PLAIN)
+        @test same(turn(verb(ce, turned(X); dims = 2, mean = turned(m))),
+                   verb(ce, X; mean = m))
+        @test same(turn(verb(ce, turned(X), PNL; dims = 2, mean = turned(m))),
+                   verb(ce, X, PNL; mean = m))
+    end
+    # The implied volatilities, and the `mean` that `ImpliedVolatility` gives to its estimator.
+    iv = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+    for wrap in (identity, processed, correlation, geodesic, windowed), verb in (cov, cor)
+        ce = wrap(iv)
+        ref = verb(ce, X; iv = IV, ivpa = 1.1, mean = m)
+        @test same(verb(ce, turned(X); dims = 2, iv = turned(IV), ivpa = 1.1,
+                        mean = turned(m)), ref)
+        @test same(verb(ce, turned(X), PNL; dims = 2, iv = turned(IV), ivpa = 1.1,
+                        mean = turned(m)), ref)
+    end
+    # The helper turns the four keywords that have the axes of the sample, and only matrices.
+    kw = (; active_mask = AMSK, estimation_mask = EMSK, iv = IV, mean = m, ivpa = 1.1,
+          strict = true)
+    @test PO.dims_oriented_keywords(1; kw...) === kw
+    kt = PO.dims_oriented_keywords(2; kw...)
+    @test keys(kt) == keys(kw)
+    @test kt.active_mask == turned(AMSK) && kt.estimation_mask == turned(EMSK)
+    @test kt.iv == turned(IV) && kt.mean == turned(m)
+    @test kt.ivpa === 1.1 && kt.strict
+    @test PO.dims_oriented_keywords(2; mean = 0, iv = nothing) == (; mean = 0, iv = nothing)
+    @test PO.dims_oriented_keywords(2) == (;)
+    @test_throws DomainError PO.dims_oriented_keywords(3; mean = m)
+    # An estimator of another package has no check of `dims` of its own.
+    @test_throws DomainError cov(geodesic(StatsBase.SimpleCovariance()), X; dims = 3)
+end
+
+@testset "The location of a wrapper is the one of its inner estimator" begin
+    for (wrap, cuts, inners) in WRAPPERS, inner in (PRE, inners...)
+        ce = wrap(inner)
+        rows = cuts ? ((T - W + 1):T) : (1:T)
+        pnl = full_panel(length(rows))
+        c = PO.forecast_location(ce, X)
+        @test same(c, PO.forecast_location(inner, X[rows, :]))
+        @test same(PO.forecast_location(ce, turned(X); dims = 2), c)
+        for Z in (X_OUT, X_IN)
+            cz = PO.forecast_location(ce, Z, PNL)
+            @test same(cz, PO.forecast_location(inner, Z[rows, :], pnl))
+            @test same(PO.forecast_location(ce, turned(Z), PNL; dims = 2), cz)
+            # The asset that has a variance has a location.
+            @test isfinite.(cz) == isfinite.(vec(var(ce, Z, PNL)))
+        end
+    end
+    @test iszero(PO.forecast_location(geodesic(PRE), X))
+    # The estimators that wrap the correlation of an inner one, or an estimator of the library.
+    iv = ImpliedVolatility(; ce = PRE, ppy = 252, alg = ImpliedVolatilityPremium())
+    @test iszero(PO.forecast_location(iv, X; iv = IV, ivpa = 1.1))
+    @test iszero(PO.forecast_location(iv, X, PNL; iv = IV, ivpa = 1.1))
+    @test iszero(PO.forecast_location(GeneralCovariance(; ce = PRE), X))
+    @test same(PO.forecast_location(GeneralCovariance(), X), vec(mean(X; dims = 1)))
+    # The fold: the state is in the inner estimator, and a seed window drops the first rows.
+    for inner in (EW, PRE, POLICY, REGIME, PLAIN)
+        ref = PO.forecast_location(partial_fit!(inner, X))
+        @test same(PO.forecast_location(partial_fit!(geodesic(inner), X)), ref)
+        seed = WindowedCovariance(; ce = inner, window = W, rule = SeedWindow())
+        @test same(PO.forecast_location(partial_fit!(seed, X)),
+                   PO.forecast_location(partial_fit!(inner, X[(T - W + 1):T, :])))
+        @test_throws ArgumentError PO.forecast_location(geodesic(inner))
+        @test_throws ArgumentError PO.forecast_location(seed)
+    end
+end
+
+@testset "A forecast evaluation centres on the location of the wrapped estimator" begin
+    rd = ReturnsResult(; nx = string.(1:N), X = X)
+    cv = IndexWalkForward(40, 5)
+    # With no repair and no shrinkage, the wrapper gives the matrix of its inner estimator, so
+    # the two evaluations differ in the location alone.
+    ce = GeodesicShrinkageCovariance(; ce = PRE, pdm = nothing, alpha = 0)
+    @test isapprox(covariance_forecast_evaluation(ce, rd, cv).qlike,
+                   covariance_forecast_evaluation(PRE, rd, cv).qlike; rtol = 1e-10)
+    # A window as long as the training sample is the inner estimator.
+    ce = WindowedCovariance(; ce = PRE, window = 40)
+    @test isapprox(covariance_forecast_evaluation(ce, rd, cv).qlike,
+                   covariance_forecast_evaluation(PRE, rd, cv).qlike; rtol = 1e-10)
+end
+
+@testset "The other questions that a wrapper passes to its inner estimator" begin
+    for wrap in (processed, correlation, geodesic)
+        @test PO.coverage_floor(wrap(Covariance(;
+                                                cvg = CoveragePolicy(; min_coverage = 0.4)))) ==
+              0.4
+        @test isnothing(PO.coverage_floor(wrap(PLAIN)))
+        # The window of the inner estimator leaves the warm-up of the beta, or it does not.
+        @test isnothing(PO.assert_mask_aware_variance(wrap(windowed(PLAIN)), 10))
+        @test_throws ArgumentError PO.assert_mask_aware_variance(wrap(PLAIN), 10)
+        # A robust inner estimator reads the row limit of a centre in the hull: three
+        # observations of three assets are too few about their own mean.
+        ce = Covariance(; ce = wrap(MinimumCovarianceDeterminant()))
+        @test_throws DomainError cov(ce, X[1:3, 1:3])
+        @test occursin("needs", PO.fit_rows_message(ce, X[1:3, 1:3]))
+    end
+    # The share of a window is no share of the sample, so a windowed policy states no floor.
+    @test isnothing(PO.coverage_floor(windowed(POLICY)))
+    me = MedianExpectedReturns()
+    @test PO.standardisation_mean(geodesic(Covariance(; me = me)), nothing) === me
+    w = pweights(range(0.5, 1.5; length = T))
+    @test PO.standardisation_mean(geodesic(EW), w).w === w
+end

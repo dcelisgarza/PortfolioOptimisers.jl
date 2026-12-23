@@ -598,3 +598,29 @@ A window that lies wholly inside the Descriptor warm-up gives the `NaN` estimate
 fit and in the fold, with a warning that names each factor with no finite Factor Exposure (#2602).
 It replaced the `ArgumentError` that #956 and #2135 named. A direct call of `cross_sectional_warmup`
 keeps that error.
+
+## Amendment (2026-12-23, #3040 and #3031)
+
+**Each wrapper passes every question about a gap to its inner estimator.** The section "A composite
+forwards the panel" names `PortfolioOptimisersCovariance`. The rule holds for each estimator that
+gives the sample to an inner estimator and reads no cell of it: `CorrelationCovariance`,
+`GeodesicShrinkageCovariance` and `WindowedCovariance` too. Such a wrapper forwards the panel
+methods of `cov`, `cor`, `var` and `std`, and the traits `gap_fill_value`, `reads_active_mask` and
+`covers_an_asset`. Before, `var` and `std` of a `WindowedCovariance` took the reduce-and-expand
+root. The root reads the whole sample, so a gap before the window removed an asset that `cov` kept.
+Each verb of a `CorrelationCovariance` took the root too, so an asset with one gap left the matrix
+of a mask-aware inner estimator.
+
+**A window is gap-aware when its inner estimator is.** `gap_fill_value` of a `WindowedCovariance` is
+the value of its inner estimator. The window selects observations and reads no cell. So a consumer
+of a gapped sample keeps the gaps and gives the active mask, and does not write a zero in each gap.
+
+**`reduces_each_window` selects the series of a wrapper.** A wrapper over a windowed estimator that
+is plain is not mask-aware, and its row `t` is still not the fit over the Coverage Universe of the
+rows `1` to `t`. So its series refits each row, and only a wrapper over a plain leaf takes the
+reduce-and-expand series.
+
+**A wrapper gives its keywords the orientation that it gives the sample.** The masks, the implied
+volatilities and a matrix `mean` have the axes of the sample. A wrapper that turns the sample turns
+them with `dims_oriented_keywords`. A wrapper that reads the matrix of its inner estimator alone
+passes `dims` and turns nothing.

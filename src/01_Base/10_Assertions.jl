@@ -828,4 +828,46 @@ function dims_oriented(dims::Integer, A::Option{<:AbstractMatrix},
     assert_dims(dims)
     return map(x -> dims_oriented(dims, x), (A, B, Cs...))
 end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the keywords of a moment call with the observations of each matrix along the rows.
+
+A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and a `mean` that is a matrix. Without this step the inner estimator reads them with their axes swapped.
+
+# Algorithm
+
+ 1. Check `dims` with [`assert_dims`](@ref).
+ 2. Return the keywords unchanged when `dims` is `1`.
+ 3. Return the keywords with the `transpose` of each matrix among the four keywords above when `dims` is `2`. Every other keyword passes through unchanged, and so does a `mean` that is a vector or a number.
+
+# Arguments
+
+  - `dims`: The dimension that holds the observations.
+  - `kwargs...`: The keywords of the call. The function adds none.
+
+# Validation
+
+  - `dims in (1, 2)`. [`assert_dims`](@ref) checks it.
+
+# Returns
+
+  - `kw::NamedTuple`: The keywords, under the names that the caller gave.
+
+# Related
+
+  - [`dims_oriented`](@ref)
+  - [`assert_dims`](@ref)
+"""
+function dims_oriented_keywords(dims::Integer; kwargs...)
+    assert_dims(dims)
+    kw = values(kwargs)
+    if isone(dims)
+        return kw
+    end
+    # The names are in the type of `kw`, so the compiler knows which keywords turn.
+    names = filter(in((:active_mask, :estimation_mask, :iv, :mean)), keys(kw))
+    turned = map(x -> isa(x, AbstractMatrix) ? transpose(x) : x, kw[names])
+    return merge(kw, turned)
+end
 public resolve_rng

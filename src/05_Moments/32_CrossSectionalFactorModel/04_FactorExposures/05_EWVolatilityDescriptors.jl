@@ -444,7 +444,9 @@ end
     assert_mask_aware_variance(ce::StatsBase.CovarianceEstimator, beta_min_obs::Integer)
     assert_mask_aware_variance(ce::Union{WindowedVariance, WindowedCovariance},
                                beta_min_obs::Integer)
-    assert_mask_aware_variance(ce::PortfolioOptimisersCovariance, beta_min_obs::Integer)
+    assert_mask_aware_variance(ce::Union{PortfolioOptimisersCovariance,
+                                         CorrelationCovariance}, beta_min_obs::Integer)
+    assert_mask_aware_variance(ce::GeodesicShrinkageCovariance, beta_min_obs::Integer)
 
 Refuses a variance estimator whose [`variance_series`](@ref) over an Asset Panel is `NaN` at every cell of the residual, as the `ce` of an [`ExpWeightedResidualVolatility`](@ref).
 
@@ -454,7 +456,7 @@ Refuses a variance estimator whose [`variance_series`](@ref) over an Asset Panel
   - A windowed estimator with an integer window drops the first observations once its window is full, so it is admitted over any inner estimator. Its rows before the window leaves the warm-up are `NaN`.
   - A windowed estimator with an index window holds its first index at every row that keeps an observation. It is admitted when that index is past the warm-up, and otherwise it is admitted only when its inner estimator is.
   - A windowed estimator with no window is admitted only when its inner estimator is.
-  - A [`PortfolioOptimisersCovariance`](@ref) passes each window to its inner estimator, so it is admitted when its inner estimator is.
+  - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) pass each window to their inner estimator, so each is admitted when its inner estimator is.
 
 A variance estimator of your own whose [`variance_series`](@ref) over an Asset Panel reads the active mask of each asset adds a method of [`reads_active_mask`](@ref) that returns `true`, as the admitted types do. Without that method the constructor refuses it, because the generic method cannot see the panel method of the type. The same method tells a windowed series and a [`PortfolioOptimisersCovariance`](@ref) that the type reads the window itself.
 
@@ -492,7 +494,8 @@ function assert_mask_aware_variance(ce::Union{WindowedVariance, WindowedCovarian
         assert_mask_aware_variance(getfield(ce, 1), beta_min_obs)
     end
 end
-function assert_mask_aware_variance(ce::PortfolioOptimisersCovariance,
+function assert_mask_aware_variance(ce::Union{PortfolioOptimisersCovariance,
+                                              CorrelationCovariance},
                                     beta_min_obs::Integer)::Nothing
     return assert_mask_aware_variance(ce.ce, beta_min_obs)
 end

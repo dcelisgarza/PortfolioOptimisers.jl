@@ -139,7 +139,7 @@ The composite does not change a gap. It passes `X` and `active_mask` to `ce.ce` 
 
 # Algorithm
 
- 1. Check `dims`, and orient `X` and `active_mask` to `observations × assets`. Transpose them when `dims == 2`.
+ 1. Check `dims`, and orient `X` and `active_mask` to `observations × assets`. Transpose them when `dims == 2`. Orient the other keywords with [`dims_oriented_keywords`](@ref).
  2. Refuse a gapped sample with [`assert_finite_sample`](@ref) when [`gap_fill_value`](@ref) on `ce` is finite, because then `ce.ce` is a plain estimator that cannot use a gapped sample.
  3. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. Pass `active_mask` too if it is given.
  4. When `sigma` is immutable, copy it into a `Matrix`, because step 5 writes in place.
@@ -179,6 +179,7 @@ A weighted `ce.ce` is worth fewer observations than `X` has rows. So the denoisi
 function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X, amsk = dims_oriented(dims, X, active_mask)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     plain = isfinite(gap_fill_value(ce))
     if plain
         assert_finite_sample(X)
@@ -269,7 +270,7 @@ This method is the override of the composite for the reduce-and-expand root. The
 
 # Algorithm
 
- 1. Check `dims` and orient `X` to `observations × assets`.
+ 1. Check `dims` and orient `X` to `observations × assets`. Orient the keywords with [`dims_oriented_keywords`](@ref). The masks of `pnl` have that orientation already.
  2. Compute the matrix with the inner estimator. Pass `pnl` as its third positional argument.
  3. When the matrix is immutable, copy it into a `Matrix`, because step 4 writes in place.
  4. Repair its finite block with [`matrix_processing_block!`](@ref), with `ce.mp`, the columns of `X` that the block names, and the count `T` of [`processing_observation_count`](@ref).
@@ -300,6 +301,7 @@ This method is the override of the composite for the reduce-and-expand root. The
 function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kwargs...)
     if !ismutable(sigma)
         sigma = Matrix(sigma)
@@ -311,6 +313,7 @@ end
 function Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     rho = Statistics.cor(library_covariance_estimator(ce.ce), X, pnl; dims = 1, kwargs...)
     if !ismutable(rho)
         rho = Matrix(rho)
@@ -459,11 +462,12 @@ end
     fold_mask_keywords(ce::Union{WindowedVariance, WindowedCovariance}, amsk, emsk)
         -> NamedTuple
     fold_mask_keywords(ce::PortfolioOptimisersCovariance, amsk, emsk) -> NamedTuple
+    fold_mask_keywords(ce::CorrelationCovariance, amsk, emsk) -> NamedTuple
     fold_mask_keywords(ce::GeodesicShrinkageCovariance, amsk, emsk) -> NamedTuple
 
 Give the mask keywords of one fold of `ce`, the masks that its batch fit reads.
 
-The fold of every estimator of the library takes the active mask, and the fold of a [`SimpleVariance`](@ref) or a [`Covariance`](@ref) takes no other keyword. The regime-adjusted family reads the estimation mask too, in the batch fit and in the fold. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) give their keywords to the fold of their inner estimator, so they answer for it. So [`fold_variance_series`](@ref) and [`cross_sectional_fold_variance`](@ref) give each fold the masks of its batch fit.
+The fold of every estimator of the library takes the active mask, and the fold of a [`SimpleVariance`](@ref) or a [`Covariance`](@ref) takes no other keyword. The regime-adjusted family reads the estimation mask too, in the batch fit and in the fold. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) give their keywords to the fold of their inner estimator, so they answer for it. So [`fold_variance_series`](@ref) and [`cross_sectional_fold_variance`](@ref) give each fold the masks of its batch fit.
 
 A variance estimator of your own gets the active mask alone. If its batch fit and its [`partial_fit!`](@ref) read other masks, it adds a method that gives them.
 
@@ -501,7 +505,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
 # Algorithm
 
- 1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). The panel method allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). The panel method orients its keywords with [`dims_oriented_keywords`](@ref). It allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
  3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and otherwise it writes the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
  4. Return the series, transposed when `dims == 2`.
@@ -549,6 +553,7 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
         return coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
     end
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     val, _ = coverage_series_frame(X, pnl)
     if series_folds(ce)
         val = fold_variance_series(ce, X, panel_moment_masks(pnl)...; kwargs...)
@@ -569,7 +574,7 @@ The method computes the correlation matrix of `X` with the inner estimator `ce.c
 
 # Algorithm
 
- 1. Check `dims` and orient `X` to `observations × assets`. Transpose it when `dims == 2`.
+ 1. Check `dims`, and orient `X` and `active_mask` to `observations × assets`. Transpose them when `dims == 2`. Orient the other keywords with [`dims_oriented_keywords`](@ref).
  2. Compute `rho` with `Statistics.cor(library_covariance_estimator(ce.ce), X; kwargs...)`.
  3. When `rho` is immutable, copy it into a `Matrix`, because step 4 writes in place.
  4. Apply [`matrix_processing_block!`](@ref) with `ce.mp`, `X` and the count `T` of [`processing_observation_count`](@ref) to `rho`, in place. When every diagonal entry of `rho` is finite, it applies [`sample_matrix_processing!`](@ref) to the whole matrix. A gap-aware `ce.ce` gives a `NaN` row for an asset outside the Coverage Universe, and an estimator that rescales a covariance, or that ranks, gives one for an asset with a zero variance, see [`cov2cor_nan!`](@ref). The processing then runs on the other assets, and the `NaN` row stays for the distance reader to refuse, see [`assert_distance_reader_rows`](@ref).
@@ -604,6 +609,7 @@ them takes its own `dims`.
 function Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X, amsk = dims_oriented(dims, X, active_mask)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     plain = isfinite(gap_fill_value(ce))
     if plain
         assert_finite_sample(X)

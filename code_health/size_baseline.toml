@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "e457a4cb2e"
+commit = "52668af43f"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 40 }
@@ -48,7 +48,7 @@ commit = "e457a4cb2e"
 "src/01_Base/07_Errors.jl" = { code = 48 }
 "src/01_Base/08_TypeAliases.jl" = { code = 54 }
 "src/01_Base/09_ObservationWeights.jl" = { code = 213 }
-"src/01_Base/10_Assertions.jl" = { code = 207 }
+"src/01_Base/10_Assertions.jl" = { code = 217 }
 "src/01_Base/11_VecScalar.jl" = { code = 16 }
 "src/01_Base/12_NormError.jl" = { code = 107 }
 "src/01_Base/13_KappaLog.jl" = { code = 3 }
@@ -121,7 +121,7 @@ commit = "e457a4cb2e"
 "src/05_Moments/11_DenoiseCovariance.jl" = { code = 12 }
 "src/05_Moments/12_DetoneCovariance.jl" = { code = 12 }
 "src/05_Moments/13_ProcessedCovariance.jl" = { code = 13 }
-"src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { code = 269 }
+"src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { code = 274 }
 "src/05_Moments/15_ShrunkExpectedReturns.jl" = { code = 208 }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { code = 36 }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { code = 21 }
@@ -131,16 +131,16 @@ commit = "e457a4cb2e"
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { code = 384 }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { code = 188 }
 "src/05_Moments/21_TimeSeriesRegression/03_TargetRegression.jl" = { code = 39 }
-"src/05_Moments/22_ImpliedVolatility.jl" = { code = 223 }
-"src/05_Moments/23_CorrelationCovariance.jl" = { code = 30 }
+"src/05_Moments/22_ImpliedVolatility.jl" = { code = 225 }
+"src/05_Moments/23_CorrelationCovariance.jl" = { code = 53 }
 "src/05_Moments/24_AbstractCovarianceVariance.jl" = { code = 127 }
 "src/05_Moments/25_StandardDeviationExpectedReturns.jl" = { code = 38 }
 "src/05_Moments/26_Windowed/01_WindowedExpectedReturns.jl" = { code = 18 }
-"src/05_Moments/26_Windowed/02_WindowedCovariance.jl" = { code = 55 }
+"src/05_Moments/26_Windowed/02_WindowedCovariance.jl" = { code = 77 }
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { code = 32 }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { code = 31 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { code = 31 }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 220 }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 226 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { code = 31 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { code = 50 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { code = 160 }
@@ -166,7 +166,7 @@ commit = "e457a4cb2e"
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/02_PanelFieldDescriptors.jl" = { code = 287 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/03_LagDescriptors.jl" = { code = 190 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/04_EWMeanDescriptors.jl" = { code = 313 }
-"src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/05_EWVolatilityDescriptors.jl" = { code = 245 }
+"src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/05_EWVolatilityDescriptors.jl" = { code = 246 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/06_EWBetaDescriptors_a.jl" = { code = 179 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/06_EWBetaDescriptors_b.jl" = { code = 324 }
 "src/05_Moments/32_CrossSectionalFactorModel/04_FactorExposures/07_RollingDescriptors.jl" = { code = 272 }
@@ -206,12 +206,12 @@ commit = "e457a4cb2e"
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { code = 362 }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { code = 276 }
 "src/05_Moments/36_RankOneCovariance.jl" = { code = 55 }
-"src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { code = 259 }
+"src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { code = 277 }
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { code = 47 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { code = 233 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { code = 72 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { code = 214 }
-"src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 169 }
+"src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 172 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 133 }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 150 }
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { code = 363 }
@@ -383,7 +383,7 @@ commit = "e457a4cb2e"
 "src/17_Optimisation/02_CrossValidation/10_GridSearchCrossValidation.jl" = { code = 84 }
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { code = 80 }
 "src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { code = 75 }
-"src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { code = 485 }
+"src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { code = 490 }
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { code = 318 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { code = 151 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { code = 308 }

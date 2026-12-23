@@ -676,12 +676,13 @@ end
     for nest in (PortfolioOptimisersCovariance(; ce = ew), ProcessedCovariance(; ce = ew),
                  DenoiseCovariance(; ce = ew), CorrelationCovariance(; ce = ew),
                  PortfolioOptimisersCovariance(; ce = CorrelationCovariance(; ce = ew)), pc,
-                 PortfolioOptimisersCovariance(; ce = pc), CorrelationCovariance(; ce = pc))
+                 PortfolioOptimisersCovariance(; ce = pc), CorrelationCovariance(; ce = pc),
+                 WindowedCovariance(; ce = ew), WindowedCovariance(; ce = pc))
         @test isnan(PortfolioOptimisers.gap_fill_value(nest))
     end
     for nest in (Covariance(; ce = ew), GeneralCovariance(; ce = ew),
                  PortfolioOptimisersCovariance(; ce = Covariance(; ce = ew)),
-                 PortfolioOptimisersCovariance(), Covariance())
+                 PortfolioOptimisersCovariance(), Covariance(), WindowedCovariance())
         @test iszero(PortfolioOptimisers.gap_fill_value(nest))
     end
 
