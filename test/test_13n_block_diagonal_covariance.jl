@@ -110,8 +110,13 @@ end
     @test BDC.linked_blocks(CorrelationLinks(), R, tau, 1:4) == [1, 1, 2, 2]
     @test BDC.linked_blocks(CorrelationLinks(; linkage = SingleLinkage()), R, tau, 1:4) ==
           [1, 1, 1, 1]
-    # A Known Group is not split, also where its own pair is no link.
-    @test BDC.linked_blocks(CorrelationLinks(), R, tau, [1, 2, 1, 3]) == [1, 2, 1, 3]
+    # A Known Group is not split, also where its own pair, (1, 3) here, is no link. Asset 2 links
+    # to both members and joins the group. Asset 4 does too, but the pair (2, 4) is no link. With no
+    # link of (2, 3), asset 2 stays outside, and asset 4 joins the group.
+    @test BDC.linked_blocks(CorrelationLinks(), R, tau, [1, 2, 1, 3]) == [1, 1, 1, 2]
+    high = copy(tau)
+    high[2, 3] = high[3, 2] = 0.75
+    @test BDC.linked_blocks(CorrelationLinks(), R, high, [1, 2, 1, 3]) == [1, 2, 1, 1]
     @test BDC.linked_blocks(nothing, R, nothing, [1, 2, 1, 3]) == [1, 2, 1, 3]
     @test BDC.linked_blocks(CorrelationLinks(), R, tau, [1, 1, 1, 1]) == [1, 1, 1, 1]
     # Equal distances, and a cutoff that differs between the pairs. The pairs (1, 2) and (1, 3)
@@ -483,6 +488,9 @@ end
     B = trues(T, 4)
     @test_logs (:warn, r"column\(s\) 4\.") cov(ce, X, AssetPanel(; pf = [st]))
     B[T, 4] = false
+    st = CategoricalPanelField(; name = "issuer", levels = ["a", "b"],
+                               codes = repeat([1 1 2 2], T),
+                               omsk = repeat(Bool[1 1 1 0], T))
     @test_logs cov(ce, X, AssetPanel(; pf = [st], amsk = B, emsk = B))
     # The estimator works in the wrapper of the library, in a window and in a prior.
     pce = PortfolioOptimisersCovariance(; ce = ce)
@@ -516,7 +524,8 @@ end
     @test covariance_blocks(ce, X[1:10, :]) == zeros(Int, 5)
     @test all(isnan, cov(ce, X[1:10, :]))
     # The check names a group once, with its label or its code, and `nothing` skips it.
-    Z = bdc_returns(rng, 150, [1, 1, 2, 3])
+    # The correlation of assets 3 and 4 is close to zero.
+    Z = [bdc_returns(rng, 150, [1, 1]) 0.01 * sin.(1:150) 0.01 * cos.(1:150)]
     g = [6, 6, 7, 7]
     c = BlockDiagonalCovariance(; links = nothing)
     @test_logs (:warn, r"1 Known Group.*below 0.2: 7\.") cov(c, Z; groups = g)
@@ -579,7 +588,7 @@ end
     @test typeof(f.ce) === typeof(BDC.fitted_centre_estimator(ce.ce, 1))
     # The weights of the inner estimator reach it through a view of the observations, and a view
     # of the assets keeps the configuration.
-    w = eweights(1:100, 0.03)
+    w = StatsBase.AnalyticWeights(0.97 .^ (99:-1:0))
     ce = BlockDiagonalCovariance(; ce = Covariance(; w = w))
     Y = copy(X)
     Y[1:30, 2] .= NaN
@@ -609,11 +618,13 @@ end
                             opt = JuMPOptimiser(; pe = pe, slv = slv)), rd)
     w = prior(pe, rd).sigma \ ones(5)
     @test isa(res.retcode, OptimisationSuccess)
-    @test all(>(0), w) && res.w ≈ w / sum(w) rtol = 1e-3
+    @test all(>(0), w)
+    @test res.w ≈ w / sum(w) rtol = 1e-3
     # A row of the series is the variance of a fit on the rows so far. No block moves a variance.
     T = 60
-    X = X[1:T, 1:4]
-    X[7, 2] = NaN
+    full = X[1:T, 1:4]
+    gapped = copy(full)
+    gapped[7, 2] = NaN
     A = trues(T, 4)
     M = Matrix{Union{Missing, String}}(repeat(["b" "b" "a" "a"], T))
     M[1:10, :] .= missing
@@ -621,8 +632,11 @@ end
                                              alg = ForwardPanelFill(; val = "none"))];
                       amsk = A, emsk = A)
     ew = ExpWeightedCovariance(; decay = 0.95, min_obs = 5)
-    for inner in (ew, Covariance(), WindowedCovariance(; ce = ew, window = 30))
-        ref(t) = vec(var(inner, X[1:t, :], BDC.windowed_panel(pnl, 1:t)))
+    # `var` of a window over a panel drops an asset for a gap that lies before the window, and
+    # `cov` keeps it, so the inner window reads a sample with no gap.
+    for (inner, X) in ((ew, gapped), (Covariance(), gapped),
+                       (WindowedCovariance(; ce = ew, window = 30), full))
+        ref(t) = diag(cov(inner, X[1:t, :], BDC.windowed_panel(pnl, 1:t)))
         gr = BlockDiagonalCovariance(; ce = inner, group = "issuer", weak = nothing)
         no = BlockDiagonalCovariance(; ce = inner, weak = nothing)
         for (c, kw) in ((gr, (;)), (no, (; groups = [1, 1, 2, 2])),
@@ -641,6 +655,7 @@ end
         end
     end
     # With no link, a row before the first label has no fit, so it is `NaN`.
+    X = gapped
     c = BlockDiagonalCovariance(; ce = ew, group = "issuer", links = nothing,
                                 weak = nothing)
     V = BDC.variance_series(PortfolioOptimisersCovariance(; ce = c), X, pnl)
@@ -683,10 +698,10 @@ end
         inner = wrap(WindowedCovariance(; ce = ew, window = win))
         ce = BlockDiagonalCovariance(; ce = inner, bcor = bcor, pdm = nothing)
         rows = intersect(isa(win, Integer) ? (201:260) : win, full)
-        @test cor(ce, X)[1, 2] ≈ bdc_refit(ew, X, rows, 1:2)[1, 2] rtol = 1e-8
+        @test cor(ce, X, pnl)[1, 2] ≈ bdc_refit(ew, X, rows, 1:2)[1, 2] rtol = 1e-8
     end
     # Weights of the inner estimator follow the window.
-    w = eweights(1:260, 0.03)
+    w = StatsBase.AnalyticWeights(0.97 .^ (259:-1:0))
     cv = Covariance(; w = w, cvg = CoveragePolicy())
     ce = BlockDiagonalCovariance(; ce = WindowedCovariance(; ce = cv, window = 201:260),
                                  pdm = nothing)
