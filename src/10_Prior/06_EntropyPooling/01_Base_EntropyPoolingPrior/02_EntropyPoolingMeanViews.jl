@@ -33,7 +33,7 @@ Where:
  4. Store the pair under `key` when `epc` holds no such key.
  5. Otherwise, stack the normalised `lhs` under the block that `epc` holds, and append `rhs` to the right-hand side of that block.
 
-The function does not read the target of a row that it leaves out. The caller of an `:eq` or an `:ineq` block refuses a zero row whose target is not met, with [`ep_assert_attainable_rows`](@ref). The optimiser relaxes a `:feq` row, so a zero row under that key adds only a constant to the penalty. The rows of the tail views are never zero. The test for zero is exact, so a row that holds only rounding noise stays a constraint.
+The function does not read the target of a row that it leaves out. The caller of an `:eq` or an `:ineq` block refuses a zero row whose target is not met, with [`ep_assert_attainable_rows`](@ref). The optimiser relaxes a `:feq` row, so a zero row under that key adds only a constant to the penalty. The rows of the tail views below the level one are never zero. The test for zero is exact, and the division by the norm gives noise of any size the size one. The caller first sets a row that holds only rounding noise to zero, with [`zero_round_off_rows!`](@ref).
 
 # Arguments
 
@@ -50,6 +50,7 @@ The function does not read the target of a row that it leaves out. The caller of
 
   - [`entropy_pooling`](@ref)
   - [`ep_assert_attainable_rows`](@ref)
+  - [`zero_round_off_rows!`](@ref)
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
 function add_ep_constraint!(epc::AbstractDict, lhs::MatNum, rhs::VecNum, key::Symbol)
@@ -69,6 +70,90 @@ function add_ep_constraint!(epc::AbstractDict, lhs::MatNum, rhs::VecNum, key::Sy
         (lhs, rhs)
     else
         (vcat(epc[key][1], lhs), append!(epc[key][2], rhs))
+    end
+    return nothing
+end
+"""
+    zero_round_off_rows!(lhs::MatNum, rhs::VecNum, A::MatNum, Z::MatNum,
+                         d::Option{<:VecNum} = nothing) -> Nothing
+
+Set each view row that is round-off of its own terms to zero, with its target when that is round-off too.
+
+A view row is the product of the coefficients of the view and the scenario series of its assets. The terms can cancel in every scenario, as in `0.3*B + 0.7*C - B` on two assets with the same returns. Every posterior then meets the view, and the row holds only the rounding of the product. [`add_ep_constraint!`](@ref) divides a row by its norm, which gives that noise the size one in every number type. It drops the zero row that this function leaves.
+
+The bound comes from the terms of the row, so a view with small coefficients or a small target keeps its row. The function does not change:
+
+  - A row with at least one scenario above its bound.
+  - A row of one asset, because one term has no cancellation.
+  - A row whose returns already hold rounding, such as the returns of two price series with a constant ratio. That rounding has the size of one, not of the returns.
+  - A row whose coefficient cancels in part, as in `10*B - 9.3*B - 0.7*C`. The coefficient of `B` holds the rounding of `10*B`. Write each asset once.
+
+# Mathematical definition
+
+Row ``k`` is round-off when it meets the bound of a sum of its terms in every scenario:
+
+```math
+\\begin{align}
+\\left\\lvert y_{k,\\,t} \\right\\rvert &\\leq n_{k}\\, u \\sum_{i = 1}^{N} \\left\\lvert a_{k,\\,i} z_{i,\\,t} \\right\\rvert\\,, \\quad \\forall\\, t = 1,\\ldots,T\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``y_{k,\\,t}``: Entry of the row of view ``k`` at scenario ``t``, the computed value of ``\\sum_{i} a_{k,\\,i} z_{i,\\,t}``.
+  - ``a_{k,\\,i}``: Coefficient of asset ``i`` in view ``k``.
+  - ``z_{i,\\,t}``: Series of the statistic of asset ``i`` at scenario ``t``, such as the return for a mean view.
+  - ``n_{k}``: Number of coefficients of view ``k`` that are not zero.
+  - ``u``: The [`round_off_unit`](@ref) of the type of the row.
+  - $(math_dict[:T])
+  - $(math_dict[:N])
+
+# Algorithm
+
+ 1. For each row `k`, count the nonzero coefficients of `A[k, :]`, and multiply the count by the [`round_off_unit`](@ref). The result is `tol`.
+ 2. Compare each entry of the row with `tol` times the sum of the absolute terms of its scenario. Stop at the first scenario above its bound, and keep the row.
+ 3. When every scenario is under its bound, set the row to zero. A `prior(...)` reference puts a rounding of the same size into the target. Set the target to zero too when it is at most `tol` times `s`. Here `s` sums the absolute coefficient of each asset times the largest absolute entry of its series, plus its entry of `d`.
+
+# Arguments
+
+  - `lhs`: Left-hand side block, the product of `A` and `Z`, one row for each view and one column for each scenario.
+  - `rhs`: Target of each row.
+  - `A`: Coefficient matrix, one row for each view and one column for each asset.
+  - `Z`: Series of the statistic, one row for each asset and one column for each scenario.
+  - `d`: Constant of each asset that the target holds and the scenarios do not, the residual variance of a variance view, or `nothing`.
+
+# Returns
+
+  - `nothing`: The function changes `lhs` and `rhs` in place.
+
+# Related
+
+  - [`add_ep_constraint!`](@ref)
+  - [`round_off_unit`](@ref)
+  - [`zero_round_off_sum`](@ref): the same rule for a coefficient.
+  - [`ep_mu_views!`](@ref)
+  - [`ep_sigma_views!`](@ref)
+  - [`ep_sk_views!`](@ref)
+  - [`ep_kt_views!`](@ref)
+  - [`ep_add_mean_loss_view!`](@ref)
+"""
+function zero_round_off_rows!(lhs::MatNum, rhs::VecNum, A::MatNum, Z::MatNum,
+                              d::Option{<:VecNum} = nothing)::Nothing
+    u = round_off_unit(eltype(lhs))
+    for k in eachindex(rhs)
+        a, y = view(A, k, :), view(lhs, k, :)
+        tol = count(!iszero, a) * u
+        if all(t -> abs(y[t]) <= tol * sum(i -> abs(a[i] * Z[i, t]), eachindex(a)),
+               eachindex(y))
+            fill!(y, zero(eltype(y)))
+            s = sum(eachindex(a)) do i
+                di = isnothing(d) ? zero(eltype(Z)) : abs(d[i])
+                return abs(a[i]) * (maximum(abs, view(Z, i, :)) + di)
+            end
+            if abs(rhs[k]) <= tol * s
+                rhs[k] = zero(eltype(rhs))
+            end
+        end
     end
     return nothing
 end
@@ -225,8 +310,8 @@ Where:
 
 # Algorithm
 
- 1. Match the pattern `prior(<asset>)` against the variable of each term in turn.
- 2. When a term does not match, record that the view keeps a variable of its own, and take the next term.
+ 1. Read the asset of the reference `prior(<asset>)` from the variable of each term in turn, with [`prior_reference`](@ref).
+ 2. When a term is no reference, record that the view keeps a variable of its own, and take the next term.
  3. Find the named asset in the universe. If the asset is on the Non-Investable Axis, write the bare name in place of the reference and return. [`get_linear_constraints`](@ref) then drops the row.
  4. If the universe does not hold the asset, report it through `strict_diagnostic`, record the term for removal, and take the next term.
  5. Subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs`, and record the term for removal.
@@ -252,6 +337,7 @@ Where:
 # Validation
 
   - A `prior(...)` reference to an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the term in both cases.
+  - A `prior(...)` reference is the whole variable of its term. A function of one, such as `sqrt(prior(A))`, raises an `ArgumentError`.
   - At least one term of the view must keep a variable of its own. A view in which every term is a `prior(...)` reference states only constants, and raises an `ArgumentError`.
 
 # Returns
@@ -261,6 +347,7 @@ Where:
 # Related
 
   - [`ParsingResult`](@ref)
+  - [`prior_reference`](@ref)
   - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
   - [`LowOrderPrior`](@ref)
   - [`UniverseSets`](@ref)
@@ -270,7 +357,6 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
                              sets::UniverseSets, key::Symbol,
                              alpha::Option{<:Number} = nothing, params...;
                              strict::Bool = false)
-    prior_pattern = r"prior\(([^()]*)\)"
     nx = sets.dict[sets.xkey]
     other = counterpart_axis_names(sets, sets.xkey)
     variables, coeffs = res.vars, res.coef
@@ -278,25 +364,25 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
     rhs::typeof(res.rhs) = res.rhs
     non_prior = false
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        m = match(prior_pattern, v)
-        if isnothing(m)
+        name = prior_reference(v)
+        if isnothing(name)
             non_prior = true
             continue
         end
-        j = findfirst(x -> x == m.captures[1], nx)
+        j = findfirst(==(name), nx)
         if isnothing(j)
             # A `prior(...)` reference to an asset on the Non-Investable Axis is a name the
             # caller wrote correctly and the data moved. Its row goes whole and in silence,
             # as a written-out name's does — so the reference is rewritten to the bare name
             # and `get_linear_constraints` drops the row by the counterpart rule, which is
             # also where it is recorded, once. See ADR 0125.
-            if m.captures[1] ∈ other
+            if name ∈ other
                 vars = copy(variables)
-                vars[i] = m.captures[1]
+                vars[i] = name
                 return rebuild_struct(res, (; vars = vars, coef = copy(coeffs)))
             end
-            msg = unknown_variable_msg(m.captures[1], nx, sets.xkey)
-            strict_diagnostic(msg, strict; id = @log_id(m.captures[1], sets.xkey),
+            msg = unknown_variable_msg(name, nx, sets.xkey)
+            strict_diagnostic(msg, strict; id = @log_id(name, sets.xkey),
                               consequence = "term dropped")
             push!(idx_rm, i)
             continue
@@ -442,7 +528,7 @@ Where:
  2. Replace every group name by the assets it spans.
  3. Replace every `prior(...)` reference by the prior mean, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the linear constraint blocks `lcs`, one for `:ineq` and one for `:eq`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the call returns with no row added.
- 5. For each block that `lcs` holds, make `A * transpose(X)`. Refuse a row that no reweighting of the scenarios on the support of `w` meets, with [`ep_assert_attainable_rows`](@ref).
+ 5. For each block that `lcs` holds, make `A * transpose(X)`. Set a row that is round-off of its terms to zero, with [`zero_round_off_rows!`](@ref). Refuse a row that no reweighting of the scenarios on the support of `w` meets, with [`ep_assert_attainable_rows`](@ref).
  6. Add `A * transpose(X)` against `B` under its key with [`add_ep_constraint!`](@ref).
 
 # Arguments
@@ -466,6 +552,7 @@ Where:
 # Related
 
   - [`add_ep_constraint!`](@ref)
+  - [`zero_round_off_rows!`](@ref)
   - [`replace_prior_views`](@ref)
   - [`get_pr_value`](@ref): reads the prior mean that a `prior(...)` reference resolves to.
   - [`fix_mu!`](@ref): holds a mean at the prior value when a view on a higher moment can move it.
@@ -498,6 +585,7 @@ function ep_mu_views!(mu_views::LinearConstraintEstimator, epc::AbstractDict,
         # Row `k` of `A * transpose(X)` is the scenario series of the left-hand side of
         # view `k`, so its band is exact for a view of one asset and of many (#1920).
         lhs = A * transpose(X)
+        zero_round_off_rows!(lhs, B, A, transpose(X))
         ep_assert_attainable_rows(lhs, B, p, ws, k -> ep_view_row_label(A, B, k, p, sets),
                                   "mean")
         add_ep_constraint!(epc, lhs, B, p)
@@ -532,9 +620,10 @@ Where:
 # Algorithm
 
  1. Calculate `loss`, the coefficient-weighted sum of the losses of the assets in each observation.
- 2. Refuse a target that no reweighting of the sample on the support of `w` reaches, with [`ep_assert_reachable_view`](@ref). The whole left-hand side is one series, so its band is exact for several assets too. Return when `loss` is constant on the support, because every posterior then meets the view.
- 3. Multiply `loss` and `rhs` by minus one when `op` is `:geq`, because an `:ineq` row is `<=`.
- 4. Add the row under `:eq` or `:ineq` with [`add_ep_constraint!`](@ref).
+ 2. Set `loss` to zero when it is round-off of its terms, with [`zero_round_off_rows!`](@ref).
+ 3. Refuse a target that no reweighting of the sample on the support of `w` reaches, with [`ep_assert_reachable_view`](@ref). The whole left-hand side is one series, so its band is exact for several assets too. Return when `loss` is constant on the support, because every posterior then meets the view.
+ 4. Multiply `loss` and `rhs` by minus one when `op` is `:geq`, because an `:ineq` row is `<=`.
+ 5. Add the row under `:eq` or `:ineq` with [`add_ep_constraint!`](@ref).
 
 # Arguments
 
@@ -556,6 +645,7 @@ Where:
   - [`ep_tail_views!`](@ref)
   - [`ep_mu_views!`](@ref): the same row with the opposite sign.
   - [`add_ep_constraint!`](@ref)
+  - [`zero_round_off_rows!`](@ref)
   - [`ep_assert_reachable_view`](@ref)
   - [`ConditionalValueatRiskView`](@ref)
   - [`EntropicValueatRiskView`](@ref)
@@ -563,14 +653,18 @@ Where:
 """
 function ep_add_mean_loss_view!(epc::AbstractDict, X::MatNum, idx::VecInt, coef::VecNum,
                                 op::Symbol, rhs::Number, eqn::AbstractString, w::VecNum)
-    loss = -(view(X, :, idx) * coef)
+    Xi = view(X, :, idx)
+    loss = -(Xi * coef)
+    lhs, target = reshape(loss, 1, :), [rhs]
+    # `lhs` shares the memory of `loss`.
+    zero_round_off_rows!(lhs, target, transpose(coef), transpose(Xi))
+    rhs = only(target)
     # A constant series binds no posterior, so its view adds no row.
     if !ep_assert_reachable_view(op, rhs, [loss], [one(eltype(loss))], w, eqn, "mean loss")
         return nothing
     end
     s = ifelse(op == :geq, -one(rhs), one(rhs))
-    add_ep_constraint!(epc, reshape(s * loss, 1, :), [s * rhs],
-                       ifelse(op == :eq, :eq, :ineq))
+    add_ep_constraint!(epc, s * lhs, s * target, ifelse(op == :eq, :eq, :ineq))
     return nothing
 end
 """

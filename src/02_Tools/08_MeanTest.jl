@@ -1594,9 +1594,9 @@ function zero_round_off_spread!(d::VecNum, f::AbstractVector{Bool}, m::Number, n
 end
 """
     round_off_unit(::Type{T}) where {T <: Real} -> Real
-    round_off_unit(::Type{T}) where {T <: Rational} -> Rational
+    round_off_unit(::Type{T}) where {T <: Union{Integer, Rational}} -> Union{Integer, Rational}
 
-Return the relative round-off of one operation in a number type: `eps(T)`, and zero for an exact `Rational`.
+Return the relative round-off of one operation in a number type: `eps(T)`, and zero for an integer or a `Rational`, whose sums are exact.
 
 # Arguments
 
@@ -1609,11 +1609,13 @@ Return the relative round-off of one operation in a number type: `eps(T)`, and z
 # Related
 
   - [`mean_test_centred`](@ref)
+  - [`zero_round_off_sum`](@ref)
+  - [`zero_round_off_rows!`](@ref)
 """
 function round_off_unit(::Type{T}) where {T <: Real}
     return eps(T)
 end
-function round_off_unit(::Type{T}) where {T <: Rational}
+function round_off_unit(::Type{T}) where {T <: Union{Integer, Rational}}
     return zero(T)
 end
 """

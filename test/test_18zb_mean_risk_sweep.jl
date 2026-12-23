@@ -705,10 +705,11 @@ end
     var(m, a) = ValueatRisk(; settings = off, alpha = a, alg = vdist(m))
     gvar(l, g) = GenericValueatRiskRange(; settings = off, loss = l, gain = g)
     user(l, g) = MrsRange(off, l, g)
-    # Two different vectors, so that the two sides have different values. `w2` is reversed.
+    # Two different vectors, so that the two sides have different values. `owa_hi` is reversed.
     w1, w2 = owa_cvar(40, 0.1), reverse(owa_cvar(40, 0.4))
-    owa(alg) = OrderedWeightsArray(; settings = off, w = w1, alg = alg)
-    owar(alg) = OrderedWeightsArrayRange(; settings = off, w1 = w1, w2 = w2, alg = alg)
+    owa(alg) = OrderedWeightsArray(; settings = off, owa = w1, alg = alg)
+    owar(alg) = OrderedWeightsArrayRange(; settings = off, owa_lo = w1, owa_hi = w2,
+                                         alg = alg)
     algs = (ExactOrderedWeightsArray(), SortingNetworkOrderedWeightsArray(),
             ApproximateOrderedWeightsArray())
     # Measures with a side.

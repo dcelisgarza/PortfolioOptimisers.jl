@@ -176,7 +176,7 @@ end
 
 Build the warning or error text for a re-based equation `eqn` whose terms resolved against the universe `nf` of the basis, under `key`. The projection of the row through the loadings is all zero over `n` assets.
 
-This failure occurs only under a re-basis, and it is different from the failure of [`empty_row_msg`](@ref). In that failure, the coefficients of the row sum to zero. In this failure, they do not, and the projection through the basis makes them zero. The cause is a factor, or another name of the basis, that no asset loads on. A message about the arithmetic of the equation sends the user to check coefficients that are correct.
+This failure occurs only under a re-basis, and it is different from the failure of [`empty_row_msg`](@ref). In that failure, the coefficients of the row sum to zero. In this failure, they do not, and the projection through the basis makes them zero. The cause is a factor, or another name of the basis, that no asset loads on, or factors whose loadings cancel. A message about the arithmetic of the equation sends the user to check coefficients that are correct.
 
 # Arguments
 
@@ -198,7 +198,7 @@ This failure occurs only under a re-basis, and it is different from the failure 
 """
 function empty_projected_row_msg(eqn, nf, key, n; noun::AbstractString = "constraint",
                                  axis::AbstractString = "factor")
-    return "$(noun) `$(eqn)` resolved against the $(axis) universe ($(length(nf)) $(axis)s under key `$(key)`) but projected to an all-zero row over $(n) assets: every matched $(axis) has zero loadings"
+    return "$(noun) `$(eqn)` resolved against the $(axis) universe ($(length(nf)) $(axis)s under key `$(key)`) but projected to an all-zero row over $(n) assets: every matched $(axis) has zero loadings, or the loadings cancel"
 end
 """
     zero_centrality_msg(alg, n) -> String
