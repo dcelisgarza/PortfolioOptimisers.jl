@@ -34,6 +34,7 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :NHPG => "[NHPG](@cite) W.-M. Song, T. Di Matteo and T. Aste. *Nested hierarchies in planar graphs*. Discrete Applied Mathematics 159, 2135–2146 (2011).",#
                  :owa1 => "[owa1](@cite) D. Cajas. *OWA portfolio optimization: A disciplined convex programming framework*. Available at SSRN 3988927 (2021).",#
                  :owaog => "[owaog](@cite) W. Ogryczak and T. Śliwiński. *On solving linear programs with the ordered weighted averaging objective*. European Journal of Operational Research 148, 80–91 (2003).",#
+                 :wowa => "[wowa](@cite) W. Ogryczak and P. Olender. *Mathematical programming models for general weighted OWA criteria*. Report 2015-03, Institute of Control and Computation Engineering, Warsaw University of Technology (2015). Equations 5 to 8.",#
                  :owa2 => "[owa2](@cite) D. Cajas. *Higher order moment portfolio optimization with L-moments*. Available at SSRN 4393155 (2023).",#
                  :owa3 => "[owa3](@cite) D. Cajas. *Efficient Gini Mean Difference and Tail Gini Portfolio Optimization based on P-Norms*. Available at SSRN 4711326 (2024).",#
                  :goemans2015 => "[goemans2015](@cite) M. X. Goemans. *Smallest compact formulation for the permutahedron*. Mathematical Programming 153, 5–11 (2015).",#
@@ -317,6 +318,8 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :ollila2019 => "[ollila2019](@cite) E. Ollila and E. Raninen. *Optimal shrinkage covariance matrix estimation under random sampling from elliptical distributions*. IEEE Transactions on Signal Processing 67, 2707–2719 (2019).",#
                  :ollila2021 => "[ollila2021](@cite) E. Ollila, D. P. Palomar and F. Pascal. *Shrinking the eigenvalues of M-estimators of covariance matrix*. IEEE Transactions on Signal Processing 69, 256–269 (2021).",#
                  :couillet2014 => "[couillet2014](@cite) R. Couillet and M. McKay. *Large dimensional analysis and optimization of robust shrinkage covariance matrix estimators*. Journal of Multivariate Analysis 131, 99–120 (2014).",#
+                 :fujishige1980 => "[fujishige1980](@cite) S. Fujishige. *Lexicographically optimal base of a polymatroid with respect to a weight vector*. Mathematics of Operations Research 5, 186–196 (1980).",#
+                 :wolfe1976 => "[wolfe1976](@cite) P. Wolfe. *Finding the nearest point in a polytope*. Mathematical Programming 11, 128–149 (1976).",#
                  :sun2014 => "[sun2014](@cite) Y. Sun, P. Babu and D. P. Palomar. *Regularized Tyler's scatter estimator: existence, uniqueness, and algorithms*. IEEE Transactions on Signal Processing 62, 5143–5156 (2014).",#
                  :rousseeuw1999 => "[rousseeuw1999](@cite) P. J. Rousseeuw and K. Van Driessen. *A fast algorithm for the minimum covariance determinant estimator*. Technometrics 41, 212–223 (1999).",#
                  :hubert2012 => "[hubert2012](@cite) M. Hubert, P. J. Rousseeuw and T. Verdonck. *A deterministic algorithm for robust location and scatter*. Journal of Computational and Graphical Statistics 21, 618–637 (2012).",#
