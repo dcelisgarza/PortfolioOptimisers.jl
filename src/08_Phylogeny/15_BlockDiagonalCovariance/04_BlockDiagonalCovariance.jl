@@ -191,10 +191,9 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
  3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero.
  4. Collect the valid rows of these assets with [`shared_row_sample`](@ref), and number the units with [`known_group_units`](@ref).
  5. Take the correlation that decides the links from [`link_correlation`](@ref), the cutoffs from [`link_cutoffs`](@ref), and the blocks from [`linked_blocks`](@ref).
- 6. Write zero or `NaN` at each pair with [`clear_pairs!`](@ref). The diagonal stays.
+ 6. Number the blocks with [`block_labels`](@ref), and clear each pair outside them with [`clear_pairs!`](@ref). The diagonal stays.
  7. Write the correlations of each block with [`write_blocks!`](@ref).
  8. Warn once with the Known Groups of a small correlation, see [`warn_weak_groups`](@ref).
- 9. Number the blocks with [`block_labels`](@ref).
 
 # Arguments
 
@@ -253,10 +252,11 @@ function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
     unit = known_group_units(code)
     L = link_correlation(ce.bcor, ce.links, inner, R, smp, unit)
     block = linked_blocks(ce.links, L, link_cutoffs(ce.links, inner, smp), unit)
-    clear_pairs!(sigma, isfinite.(v))
+    blocks = block_labels(v, block)
+    clear_pairs!(sigma, blocks)
     bad = write_blocks!(sigma, ce, inner, R, L, smp, s, idx, code, block)
     warn_weak_groups(bad, isnothing(grp) ? nothing : grp.names, ce.weak)
-    return sigma, block_labels(v, block)
+    return sigma, blocks
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -299,12 +299,12 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Write zero at each pair of assets with finite variances, and `NaN` at each other pair.
+Clear the pairs that no block holds: zero for two assets with finite variances, and `NaN` for another pair.
 
 # Arguments
 
-  - `sigma`: The covariance, `assets × assets`, mutated in place. Its diagonal stays.
-  - `fin`: One mark for each asset, `true` when its variance is finite.
+  - `sigma`: The covariance, `assets × assets`, mutated in place. Its diagonal stays, and so does each pair inside a block.
+  - `blocks`: The label of the block of each asset, from [`block_labels`](@ref).
 
 # Returns
 
@@ -314,11 +314,12 @@ Write zero at each pair of assets with finite variances, and `NaN` at each other
 
   - [`block_diagonal!`](@ref)
 """
-function clear_pairs!(sigma::MatNum, fin::AbstractVector{Bool})::Nothing
+function clear_pairs!(sigma::MatNum, blocks::VecInt)::Nothing
     T = eltype(sigma)
     for j in axes(sigma, 2), i in axes(sigma, 1)
-        if i != j
-            sigma[i, j] = ifelse(fin[i] && fin[j], zero(T), T(NaN))
+        out = iszero(blocks[i]) || iszero(blocks[j])
+        if i != j && (out || blocks[i] != blocks[j])
+            sigma[i, j] = ifelse(out, T(NaN), zero(T))
         end
     end
     return nothing
@@ -335,11 +336,12 @@ For each block of two assets or more:
  1. Take its correlation from [`block_correlation`](@ref).
  2. Collect the Known Groups of a small correlation with [`weak_groups!`](@ref), before the repair moves an entry.
  3. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
- 4. Write each pair in `sigma`, scaled by the standard deviations. The two sides of the diagonal take one number, so `sigma` is symmetric to the last bit.
+ 4. Keep the entry of `sigma` for a pair whose correlation neither a refit nor the repair moved, so that it is the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
+ 5. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
 
 # Arguments
 
-  - `sigma`: The covariance of all the assets, mutated in place.
+  - `sigma`: The covariance of all the assets after [`clear_pairs!`](@ref), mutated in place.
   - `ce`: The block estimator.
   - `inner`: The covariance estimator that a refit runs.
   - `R`: The correlation of `ce.ce`, over the assets of positive finite variance.
@@ -372,10 +374,11 @@ function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
         P = block_correlation(ce.bcor, inner, R, L, smp, mem)
         weak_groups!(bad, ce.weak, P, view(code, mem), stated_correlation(ce.bcor))
         posdef!(ce.pdm, P)
-        # One product for the two sides, so that the matrix is symmetric to the last bit.
         for (q, j) in pairs(mem), p in 1:(q - 1)
             i = mem[p]
-            sigma[idx[i], idx[j]] = sigma[idx[j], idx[i]] = P[p, q] * s[i] * s[j]
+            a, b, r = idx[i], idx[j], P[p, q]
+            kept = r == R[i, j] && abs(r) < one(r) && isfinite(sigma[a, b])
+            sigma[a, b] = sigma[b, a] = kept ? sigma[a, b] : r * s[i] * s[j]
         end
     end
     return bad

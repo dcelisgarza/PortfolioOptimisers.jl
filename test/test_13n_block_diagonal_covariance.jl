@@ -115,7 +115,10 @@ end
         b = covariance_blocks(ce, X)
         @test b == [1, 2, 1, 3, 2, 1]
         @test diag(S) == diag(S0)
-        @test S ≈ S0 .* (b .== b') rtol = 1e-10
+        # With equal histories no refit runs, so each entry inside a block is that of the inner
+        # estimator, to the last bit, and the rule that reads the inner entries gives the same.
+        @test S == S0 .* (b .== b')
+        @test S == cov(rebuild_bdc(ce, nothing), X) == cov(rebuild_bdc(ce, JointRows()), X)
         # No `Symmetric` wrapper: a square root of the library refuses a matrix whose two sides
         # differ in the last bit.
         @test issymmetric(S) && isposdef(S)
@@ -743,4 +746,71 @@ end
     @test BDC.unfitted_correlation(KeepInnerEntry(), 0.3, true) === 0.3
     @test BDC.unfitted_correlation(StatedCorrelation(; rho = 0.9), 0.3f0, true) === 0.9f0
     @test BDC.unfitted_correlation(StatedCorrelation(; rho = 0.9), 0.3, false) === 0.3
+end
+
+@testset "14. An inferred pair against the rule that reads the entries of the inner estimator" begin
+    ew = ExpWeightedCovariance()
+    # The rule to compare with: the covariance over the shared rows, the variances over the own
+    # rows, and a cutoff from the smaller count of own rows.
+    function entry_link(X)
+        S = cov(ew, X)
+        r = S[1, 2] / sqrt(S[1, 1] * S[2, 2])
+        n = minimum(i -> BDC.effective_observation_count(ew, X[isfinite.(X[:, i]), i:i]),
+                    1:2)
+        return r, abs(r) > max(0.5, 5 / sqrt(n))
+    end
+    function block_link(X)
+        ce = BlockDiagonalCovariance()
+        smp = BDC.shared_row_sample(X, nothing, nothing, (;))
+        R = BDC.scaled_correlation(cov(ew, X), sqrt.(diag(cov(ew, X))))
+        inner, _ = BDC.refit_estimator(ew, axes(X, 1), ce.bcor.min_obs)
+        L = BDC.link_correlation(ce.bcor, ce.links, inner, R, smp, 1:2)
+        return L[1, 2], allequal(covariance_blocks(ce, X))
+    end
+    # Asset 2 lists `n` rows before the end. The volatility of both is `v` times the old one in
+    # the last 60 rows.
+    function listing(seed, rho, n, v)
+        rng = StableRNG(seed)
+        x = randn(rng, 400, 2)
+        x[:, 2] = rho * x[:, 1] + sqrt(1 - rho^2) * x[:, 2]
+        x[341:400, :] .*= v
+        x[1:(400 - n), 2] .= NaN
+        return 0.01 * x
+    end
+    for v in (1.0, 1 / 3), n in (40, 60, 120)
+        a = [entry_link(listing(k, 0.95, n, v)) for k in 1:20]
+        b = [block_link(listing(k, 0.95, n, v)) for k in 1:20]
+        # Each true pair is linked, and its estimate is near the truth.
+        @test all(last, b) && count(last, a) <= 20
+        @test mean(first, b) ≈ 0.95 atol = 0.02
+        @test mean(abs2, first.(b) .- 0.95) < mean(abs2, first.(a) .- 0.95)
+    end
+    # The entry of a pair whose volatility fell after the start of the older asset is too small.
+    @test mean(first, [entry_link(listing(k, 0.95, 60, 1 / 3)) for k in 1:20]) < 0.7
+    # No more false links.
+    for rho in (0.0, 0.3), v in (1.0, 3.0, 1 / 3), n in (40, 120)
+        X = [listing(k, rho, n, v) for k in 1:20]
+        @test count(last ∘ block_link, X) <= count(last ∘ entry_link, X)
+    end
+    # Two calendars of 250 rows each. Below 26 shared rows the default cutoff is one or more, so
+    # no correlation makes a link. The other rule counts the 250 rows and can link the pair.
+    function calendars(seed, rho, n)
+        X = listing(seed, rho, 400, 1.0)
+        X[2:2:(400 - 2n), 1] .= NaN
+        X[1:2:(400 - 2n), 2] .= NaN
+        X[(400 - 2n + 1):(400 - n), 1] .= NaN
+        return X
+    end
+    X = calendars(1, 0.95, 20)
+    @test length(bdc_shared(X, 1, 2)) == 20
+    @test !last(block_link(X)) && last(block_link(calendars(1, 0.95, 60)))
+    # Below `min_obs` shared rows an inferred pair holds the entry of the inner estimator, to the
+    # last bit. A fixed cutoff links it here.
+    X = calendars(1, 0.95, 8)
+    X[393:400, 2] = X[393:400, 1]
+    S0 = cov(ew, X)
+    r = S0[1, 2] / sqrt(S0[1, 1] * S0[2, 2])
+    @test length(bdc_shared(X, 1, 2)) == 8 && 0.05 < abs(r) < 1
+    ce = BlockDiagonalCovariance(; links = CorrelationLinks(; t = abs(r) / 2))
+    @test covariance_blocks(ce, X) == [1, 1] && cov(ce, X) == S0
 end
