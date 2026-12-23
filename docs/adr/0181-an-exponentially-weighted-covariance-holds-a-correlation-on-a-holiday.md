@@ -250,7 +250,9 @@ V[i, j] <- λ V[i, j] + (1 - λ) e_i² / (1 + C[i, i])      where i and j both s
   cells. The root-mean-square error was 0.446, against 0.357 for `OwnRowVariance()`. So `HacState` holds the products of the shared observations in an array
   of its own from the first such holiday, and the report reads it with the squares. That read is
   the read of `holiday = nothing`, with an error of 0.328. The sum with the holiday terms stays the state, and
-  `OwnRowVariance()` and the start of the squares read it.
+  `OwnRowVariance()` and the start of the squares read it. The returns of that simulation had
+  no autocorrelation; where they have one, the holiday terms carry information, and
+  `OwnRowVariance()` is the rule that reads them.
 - The read takes the rule of the estimator. A state of `SharedRowVariance()` serves both rules, and
   `SharedRowVariance()` refuses a state of `OwnRowVariance()`, which holds no square of a shared
   observation.
