@@ -1,5 +1,5 @@
 ```@meta
-Description = "Elastic net, public API of PortfolioOptimisers.jl: ElasticNet, Lasso, AbstractElasticNetAlgorithm, factory, regression_target_weights, StatsAPI.fit, …"
+Description = "Elastic net, public API of PortfolioOptimisers.jl: ElasticNet, Lasso, AbstractElasticNetAlgorithm, factory, regression_target_weights, …"
 ```
 
 # Elastic net
@@ -17,6 +17,7 @@ PortfolioOptimisers.AbstractElasticNetAlgorithm
 factory(tgt::ElasticNet, w::ObsWeights)
 factory(tgt::ElasticNet, ic::InterceptColumn)
 PortfolioOptimisers.regression_target_weights(tgt::ElasticNet)
+PortfolioOptimisers.is_constant_preserving(tgt::ElasticNet)
 PortfolioOptimisers.StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
 PortfolioOptimisers.StatsAPI.predict(m::PortfolioOptimisers.ElasticNetFit, X::MatNum)
 PortfolioOptimisers.residual_count(m::PortfolioOptimisers.ElasticNetFit, ::MatNum)

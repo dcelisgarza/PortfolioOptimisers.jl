@@ -323,7 +323,7 @@ Where:
   - ``\\boldsymbol{\\xi}_{t}``: Asset returns of scenario ``t``, ``N \\times 1``.
   - $(math_dict[:alpha_rm])
   - $(math_dict[:l_ek])
-  - $(math_dict[:cal_r_radius]) It is the radius of the Wasserstein ball, ``r > 0``.
+  - $(math_dict[:cal_r_radius]) It is the radius of the Wasserstein ball, ``r \\geq 0``.
   - $(math_dict[:tau_ek])
   - $(math_dict[:pos_part])
   - $(math_dict[:T])
@@ -336,7 +336,7 @@ Where:
 Three consequences follow. The first two contradict a reading of the measure as CVaR plus a constant.
 
   - The robustness premium ``r \\lambda`` is not a constant. ``\\lambda`` depends on ``\\boldsymbol{w}``, so ``r`` cannot be factored out of the optimisation.
-  - The loss carries a mean term that ``l`` does not scale. As ``r \\to 0`` the ball collapses to ``\\hat{\\mathbb{P}}``, and the measure goes to ``-\\mathbb{E}_{\\hat{\\mathbb{P}}}[\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi}] + l \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi})``, not to ``\\mathrm{CVaR}_{\\alpha}`` alone.
+  - The loss carries a mean term that ``l`` does not scale. At ``r = 0`` the ball holds ``\\hat{\\mathbb{P}}`` alone, and the measure is ``-\\mathbb{E}_{\\hat{\\mathbb{P}}}[\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi}] + l \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi})``, not ``\\mathrm{CVaR}_{\\alpha}`` alone.
   - As ``r`` grows, the long-only, fully invested portfolio of minimum measure goes to the equally weighted portfolio. This is Proposition 7.2 of [drcvar](@cite), for this support.
 
 # Fields
@@ -360,7 +360,7 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha <= 1`.
   - If `l` is a number: `l > 0` and finite.
-  - If `r` is a number: `r > 0` and finite.
+  - If `r` is a number: `r >= 0` and finite.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -455,7 +455,7 @@ DistributionallyRobustConditionalValueatRisk
                                                           alg::RobustTailFormulation)
         assert_half_open_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
-        assert_nonempty_gt0_finite_val(r, :r)
+        assert_nonempty_nonneg_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(l), typeof(r), typeof(w),
                    typeof(alg)}(settings, alpha, l, r, w, alg)
@@ -770,7 +770,8 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha <= 1`.
   - If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
-  - Each of `l_a`, `r_a`, `l_b` and `r_b` that is a number: `> 0` and finite.
+  - Each of `l_a` and `l_b` that is a number: `> 0` and finite.
+  - Each of `r_a` and `r_b` that is a number: `>= 0` and finite.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -883,9 +884,9 @@ DistributionallyRobustConditionalValueatRiskRange
         assert_half_open_unit_interval(alpha, :alpha)
         assert_half_open_unit_interval(beta, :beta)
         assert_nonempty_gt0_finite_val(l_a, :l_a)
-        assert_nonempty_gt0_finite_val(r_a, :r_a)
+        assert_nonempty_nonneg_finite_val(r_a, :r_a)
         assert_nonempty_gt0_finite_val(l_b, :l_b)
-        assert_nonempty_gt0_finite_val(r_b, :r_b)
+        assert_nonempty_nonneg_finite_val(r_b, :r_b)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(l_a), typeof(r_a), typeof(beta),
                    typeof(l_b), typeof(r_b), typeof(w), typeof(alg)}(settings, alpha, l_a,
@@ -1220,13 +1221,13 @@ Where:
   - ``\\mathbf{D}_{t}``: Uncompounded drawdowns of the assets at period ``t``, ``N \\times 1``.
   - $(math_dict[:alpha_rm])
   - $(math_dict[:l_ek])
-  - $(math_dict[:cal_r_radius]) It is the radius of the Wasserstein ball, ``r > 0``.
+  - $(math_dict[:cal_r_radius]) It is the radius of the Wasserstein ball, ``r \\geq 0``.
   - $(math_dict[:tau_ek])
   - $(math_dict[:pos_part])
 
 Three consequences follow.
 
-  - The radius multiplies a decision variable, so it cannot be factored out, and ``l`` does not scale the mean drawdown term. As ``r \\to 0`` the measure goes to ``\\mathbb{E}[d] + l \\, \\mathrm{CDaR}_{\\alpha}(d)``, not to ``\\mathrm{CDaR}_{\\alpha}`` alone.
+  - The radius multiplies a decision variable, so it cannot be factored out, and ``l`` does not scale the mean drawdown term. At ``r = 0`` the measure is ``\\mathbb{E}[d] + l \\, \\mathrm{CDaR}_{\\alpha}(d)``, not ``\\mathrm{CDaR}_{\\alpha}`` alone.
   - The rows read ``d_{t}(\\boldsymbol{w})``, and the robust premium reads the linear function ``-\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``. For long-only weights ``d_{t}(\\boldsymbol{w}) \\leq -\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``, with equality when every asset with a positive weight has its peak in the same period as the portfolio.
   - The sample lies inside the support when no asset's cumulative return falls more than one below its running peak. Otherwise the measure projects the asset drawdowns onto the support, with the radius ``r - \\bar{d}``, and refuses ``r < \\bar{d}``, as [`DistributionallyRobustConditionalValueatRisk`](@ref) does.
 
@@ -1251,7 +1252,7 @@ Keywords correspond to the struct's fields.
 
   - If `alpha` is a number: `0 < alpha <= 1`.
   - If `l` is a number: `l > 0` and finite.
-  - If `r` is a number: `r > 0` and finite.
+  - If `r` is a number: `r >= 0` and finite.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -1346,7 +1347,7 @@ DistributionallyRobustConditionalDrawdownatRisk
                                                              alg::RobustTailFormulation)
         assert_half_open_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
-        assert_nonempty_gt0_finite_val(r, :r)
+        assert_nonempty_nonneg_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(l), typeof(r), typeof(w),
                    typeof(alg)}(settings, alpha, l, r, w, alg)

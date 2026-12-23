@@ -69,6 +69,7 @@ The weights of the observations of a covariance, or their number when the weight
 
 **Choice Rule**
 How a choice that a fit makes over its whole sample behaves on the online step. Such a choice is the dropped member of a Factor Family, the factor set of a stepwise regression, or the projection of a dimension-reduction regression. A **Batch Choice** is the default. It chooses again over every observation at each fit, so the online call with no data equals the batch fit over the same rows. A **Pinned Choice** keeps the choice of the first fit, so the basis of a fold stays fixed and each step stays cheap. The two rules agree in a batch fit, an entropy pooling prior included. That prior refits under the posterior weights, and every refit holds the regression of the fit that its views read, so it reads that choice (#1641, #1649). The rule is a field of the estimator that makes the choice. ADR 0193.
+A **Constant Choice Rule** (`AbstractConstantChoiceRule`, the field `constant` of `PinnedChoice`) states the factor set that a Pinned Choice pins for an asset whose returns are constant at the first fit. `PendingConstantChoice`, the default, pins none until the asset moves. `EmptyConstantChoice` pins the empty set, which suits cash, and an asset that moves later keeps loadings of zero.
 On a Carry Fold, a Batch Choice that moves changes only the basis of the factor returns. So the step fits the factor prior again, and it fits no past regression of full rank again. A rank-deficient observation does not fix its factor returns, so the step solves it again in the new basis. Such an observation has an Unseen Member under the Solved Unseen Member rule, or a dependent factor set. Under a regression estimator that fits a target, the step folds the same way when the target gives the same coefficients in every basis. Otherwise it fits every observation again. An iterative target, such as a generalised linear model, folds too, because it takes the same iterates in every basis. #1601, #1605, #1613, #1614, #1615, #1616.
 *Avoid*: reading a Pinned Choice as a state. After the first fit, a refit honours it with the name of the chosen member in its configuration.
 
@@ -616,6 +617,7 @@ The priors differ on two structural axes. A **low-order** prior holds the mean a
 - **CrossSectionalFactorPrior**: moments reconstructed through a factor model whose Factor Exposures are built from an Asset Panel and fitted by a Cross-Sectional Regression.
 - **HighOrderPriorEstimator**: empirical high-order prior.
 - **Black-Litterman family**: blends market-equilibrium priors with investor views. The members are `BlackLittermanPrior`, `BayesianBlackLittermanPrior`, `FactorBlackLittermanPrior` and `AugmentedBlackLittermanPrior`, and `BlackLittermanViews` is the container of the views.
+  - **Constant View Rule** (`AbstractConstantViewRule`, the field `constant`, and the fields `a_constant` and `f_constant` of `AugmentedBlackLittermanPrior`): the rule for a view that reads several constants, such as `cash1 - cash2 == 0.001`. The posterior is the limit as the variances of the constants go to zero, and it depends on their ratio, which the data do not give. `EqualVarianceConstants`, the default, makes them equal. `VarianceRatioConstants` takes a ratio for each constant. A view on one constant alone has one limit and reads no rule. *Avoid*: "constant variance rule", which names a variance that does not change with time.
 - **EntropyPoolingPrior**: re-weights scenario probabilities to satisfy views with minimal relative entropy.
 - **MeucciEntropyPoolingPrior**: the earlier entropy pooling estimator, whose CVaR route root-finds the Value at Risk level rather than writing a formulation.
 - **OpinionPoolingPrior**: consensus of several priors, by `LinearOpinionPooling` or `LogarithmicOpinionPooling`.
@@ -1475,6 +1477,15 @@ The per-observation series a conic tail measure reduces. Two exist: the net port
 **OWA (Ordered Weights Array)**
 A weighted sum of *sorted* return realisations. An Algorithm that composes L-moments makes the weights. The sum can approximate CVaR and higher-moment criteria.
 Three formulations optimise it. `ApproximateOrderedWeightsArray`, the default, is a p-norm upper bound and the fastest. `ExactOrderedWeightsArray` is exact at `T²` rows, for a short sample. `SortingNetworkOrderedWeightsArray` is exact at `O(T log² T)` rows through a relaxed sorting network, for a long sample, and needs a nondecreasing weight vector. Its `merge` picks the network, and its `ordering` picks the order of the network variables.
+The field `owa` of `OrderedWeightsArray` holds the weights of the sorted returns, and `OrderedWeightsArrayRange` has one field for each tail, `owa_lo` and `owa_hi`. The field `w` holds the observation weights, as on every other measure.
+
+**Distortion**
+The function `G` on `[0, 1]` that turns observation weights into the weight of each sorted return: a return takes the difference of `G` between the cumulative weight below it and the one that includes it. Each OWA weight builder of the library has the distortion of its measure, and a weight vector or a plain function takes the piecewise linear one through its cumulative sums. A `LinearMoment` takes its weights at the number of observations that the observation weights state, which is the sum of frequency weights and the Kish count of analytic weights. The risk is convex when `G` is convex. Observation weights that are all equal need no distortion, and `SortingNetworkOrderedWeightsArray` refuses the others.
+*Avoid*: OWA weights for the observation weights, and probability weighting function.
+
+**Fractional Count Rule**
+The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFractionalCountRule`. It gives the distortion of an L-moment at a count of observations that is not whole, such as a Kish count. `NeighbourMeanCount`, the default, takes the mean of the two whole neighbours. `RoundedCount` takes the nearest whole number, by its `rounding` field, so the risk has a jump. `PolynomialCount` takes the L-moments at the count itself, and an optimisation refuses it at `k > 2`. The rules agree where each weight is worth a whole number of observations.
+*Avoid*: rounding rule, because one rule of the three rounds.
 
 ### Drawdown measures
 

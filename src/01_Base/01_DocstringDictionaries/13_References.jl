@@ -34,6 +34,7 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :NHPG => "[NHPG](@cite) W.-M. Song, T. Di Matteo and T. Aste. *Nested hierarchies in planar graphs*. Discrete Applied Mathematics 159, 2135–2146 (2011).",#
                  :owa1 => "[owa1](@cite) D. Cajas. *OWA portfolio optimization: A disciplined convex programming framework*. Available at SSRN 3988927 (2021).",#
                  :owaog => "[owaog](@cite) W. Ogryczak and T. Śliwiński. *On solving linear programs with the ordered weighted averaging objective*. European Journal of Operational Research 148, 80–91 (2003).",#
+                 :wowa => "[wowa](@cite) W. Ogryczak and P. Olender. *Mathematical programming models for general weighted OWA criteria*. Report 2015-03, Institute of Control and Computation Engineering, Warsaw University of Technology (2015). Equations 5 to 8.",#
                  :owa2 => "[owa2](@cite) D. Cajas. *Higher order moment portfolio optimization with L-moments*. Available at SSRN 4393155 (2023).",#
                  :owa3 => "[owa3](@cite) D. Cajas. *Efficient Gini Mean Difference and Tail Gini Portfolio Optimization based on P-Norms*. Available at SSRN 4711326 (2024).",#
                  :goemans2015 => "[goemans2015](@cite) M. X. Goemans. *Smallest compact formulation for the permutahedron*. Mathematical Programming 153, 5–11 (2015).",#

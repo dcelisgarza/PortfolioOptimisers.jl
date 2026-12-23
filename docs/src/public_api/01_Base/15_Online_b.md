@@ -22,6 +22,15 @@ BatchChoice
 PinnedChoice
 ```
 
+An asset with constant returns, such as cash, has no factors to choose. A rule in the `constant` field of [`PinnedChoice`](@ref) says which factor set the online step pins for it.
+
+```@docs
+PortfolioOptimisers.AbstractConstantChoiceRule
+PendingConstantChoice
+EmptyConstantChoice
+PortfolioOptimisers.constant_factor_set
+```
+
 A family that folds states it through `supports_partial_fit`, and an outer estimator asks each of its members before it folds them.
 
 ```@docs
