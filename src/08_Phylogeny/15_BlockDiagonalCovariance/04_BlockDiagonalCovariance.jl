@@ -1,0 +1,648 @@
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Keep the variances of a covariance estimator, and keep its correlations inside blocks alone.
+
+The residuals of a factor model are close to independent, and a few groups of securities break that rule. Two share classes, a depositary receipt and its ordinary share, or two listings of one company share the news of one issuer. A diagonal matrix gives a hedged pair of them too much risk, and a doubled position too little. A full matrix gives each other pair an estimation error in place of a zero. This estimator keeps the groups and drops the rest.
+
+The blocks come from Known Groups, from inferred links, or from both:
+
+  - A Known Group is a label that the caller gives, such as the issuer. The field `group` names a categorical Panel Field that holds the labels, and the keyword `groups` takes integer codes. No rule splits a Known Group.
+  - A link is a pair of assets whose correlation is large. The field `links` states the rule, see [`CorrelationLinks`](@ref). A link can join an asset to a Known Group, and two Known Groups to each other.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\Sigma_{ij} &= \\begin{cases}
+    \\hat{\\sigma}^{2}_{i} & i = j\\,, \\\\
+    \\hat{\\sigma}_{i}\\, \\hat{\\sigma}_{j}\\, \\hat{\\rho}_{ij} & i \\neq j,\\, b_{i} = b_{j}\\,, \\\\
+    0 & \\text{otherwise}\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``\\Sigma_{ij}``: Entry of the estimate.
+  - ``\\hat{\\sigma}^{2}_{i}``: Variance of asset ``i`` under the inner estimator `ce`.
+  - ``b_{i}``: Block of asset ``i``.
+  - ``\\hat{\\rho}_{ij}``: Correlation inside a block, from the rule `bcor` and after the repair of `pdm`.
+
+A zero variance has no correlation, so its asset is a block of its own, and its row is zero off the diagonal. An asset with no finite variance keeps its `NaN` row and is in no block. A pair of one block with no finite correlation takes zero.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Constructors
+
+    BlockDiagonalCovariance(;
+        ce::StatsBase.CovarianceEstimator = ExpWeightedCovariance(),
+        group::Option{<:AbstractString} = nothing,
+        links::Option{<:CorrelationLinks} = CorrelationLinks(),
+        bcor::Option{<:AbstractBlockCorrelation} = PairwiseRows(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(;
+            alg = ClippedNearestCorrelation()),
+        weak::Option{<:Number} = 0.2,
+        cache::Option{<:AbstractPartialFitState} = nothing
+    ) -> BlockDiagonalCovariance
+
+Keywords correspond to the struct's fields. A fit with `links = nothing` needs a Known Group, from `group` or from the keyword `groups` of the call. The matrix is otherwise diagonal, and the fit throws an `ArgumentError`.
+
+## Validation
+
+  - $(val_dict[:ce_cov])
+  - If `group` is not `nothing`, `!isempty(group)`.
+  - If `weak` is not `nothing`, `0 <= weak <= 1`.
+
+## Propagated parameters
+
+[`factory`](@ref) passes its arguments on to these `@fprop` fields:
+
+  - `ce`: Recursively updated through [`factory`](@ref).
+  - `cache`: Carried unchanged through [`factory`](@ref).
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `ce`: Recursively viewed through [`port_opt_view`](@ref).
+  - `cache`: Sliced to the selected assets through [`port_opt_view`](@ref).
+
+# Examples
+
+Assets 1 and 2 share a factor. Asset 3 has a gap, and it is in no block.
+
+```jldoctest
+julia> t = 1:60;
+
+julia> f = sin.(t);
+
+julia> X = 0.01 * [f .+ 0.1 * cos.(7t) f .+ 0.1 * sin.(5t) cos.(3t)];
+
+julia> X[5, 3] = NaN;
+
+julia> ce = BlockDiagonalCovariance();
+
+julia> covariance_blocks(ce, X)
+3-element Vector{Int64}:
+ 1
+ 1
+ 2
+
+julia> cov(ce, X)[3, 1:2]
+2-element Vector{Float64}:
+ 0.0
+ 0.0
+```
+
+# Related
+
+  - [`CorrelationLinks`](@ref)
+  - [`AbstractBlockCorrelation`](@ref)
+  - [`covariance_blocks`](@ref)
+  - [`ExpWeightedCovariance`](@ref)
+  - [`CategoricalPanelField`](@ref)
+  - [`AbstractCovarianceEstimator`](@ref)
+"""
+@propagatable @concrete struct BlockDiagonalCovariance <: AbstractCovarianceEstimator
+    """
+    $(field_dict[:ce]) Its variances are the variances of the result.
+    """
+    @fprop @vprop ce
+    """
+    Name of the categorical Panel Field whose labels are the Known Groups, or `nothing`.
+    """
+    group
+    """
+    Rule of the inferred links, a [`CorrelationLinks`](@ref). `nothing` keeps the Known Groups as the only blocks.
+    """
+    links
+    """
+    Rule of the correlations inside a block, a member of [`AbstractBlockCorrelation`](@ref). `nothing` keeps the entries of `ce`.
+    """
+    bcor
+    """
+    $(field_dict[:opdm]) It repairs the correlation of each block that needs a repair. `nothing` repairs no block.
+    """
+    pdm
+    """
+    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. `nothing` skips the check.
+    """
+    weak
+    """
+    $(field_dict[:pfcache])
+    """
+    @fprop @vprop cache
+    function BlockDiagonalCovariance(ce::StatsBase.CovarianceEstimator,
+                                     group::Option{<:AbstractString},
+                                     links::Option{<:CorrelationLinks},
+                                     bcor::Option{<:AbstractBlockCorrelation},
+                                     pdm::Option{<:AbstractPositiveDefiniteEstimator},
+                                     weak::Option{<:Number},
+                                     cache::Option{<:AbstractPartialFitState})
+        assert_covariance_estimator(ce, :ce)
+        if !isnothing(group)
+            @argcheck(!isempty(group), IsEmptyError("group cannot be empty"))
+        end
+        if !isnothing(weak)
+            assert_closed_unit_interval(weak, :weak)
+        end
+        return new{typeof(ce), typeof(group), typeof(links), typeof(bcor), typeof(pdm),
+                   typeof(weak), typeof(cache)}(ce, group, links, bcor, pdm, weak, cache)
+    end
+end
+function BlockDiagonalCovariance(;
+                                 ce::StatsBase.CovarianceEstimator = ExpWeightedCovariance(),
+                                 group::Option{<:AbstractString} = nothing,
+                                 links::Option{<:CorrelationLinks} = CorrelationLinks(),
+                                 bcor::Option{<:AbstractBlockCorrelation} = PairwiseRows(),
+                                 pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(;
+                                                                                                     alg = ClippedNearestCorrelation()),
+                                 weak::Option{<:Number} = 0.2,
+                                 cache::Option{<:AbstractPartialFitState} = nothing)::BlockDiagonalCovariance
+    return BlockDiagonalCovariance(ce, group, links, bcor, pdm, weak, cache)
+end
+"""
+    show_fields(ce::BlockDiagonalCovariance)
+
+Return the fields that the printer shows: each field but the partial-fit state.
+
+The state is a value of one sample, and not a part of the configuration.
+
+# Related
+
+  - [`@define_pretty_show`](@ref)
+  - [`BlockDiagonalCovariance`](@ref)
+"""
+show_fields(::BlockDiagonalCovariance) = (:ce, :group, :links, :bcor, :pdm, :weak)
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Reduce a covariance to its blocks, and return it with the block of each asset.
+
+Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of the inner estimator over the same returns.
+
+# Algorithm
+
+ 1. Put the observations of the returns, the mask, the codes and the keywords on the rows. The active mask is the keyword, or the mask of the panel when the call gives none.
+ 2. Resolve the Known Groups with [`known_groups`](@ref).
+ 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero.
+ 4. Collect the valid rows of these assets with [`shared_row_sample`](@ref), and number the units with [`known_group_units`](@ref).
+ 5. Take the correlation that decides the links from [`link_correlation`](@ref), the cutoffs from [`link_cutoffs`](@ref), and the blocks from [`linked_blocks`](@ref).
+ 6. Write zero or `NaN` at each pair with [`clear_pairs!`](@ref). The diagonal stays.
+ 7. Write the correlations of each block with [`write_blocks!`](@ref).
+ 8. Warn once with the Known Groups of a small correlation, see [`warn_weak_groups`](@ref).
+ 9. Number the blocks with [`block_labels`](@ref).
+
+# Arguments
+
+  - `ce`: The block estimator.
+  - `sigma`: Covariance of `ce.ce`, `assets × assets`, mutated in place.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `active_mask`: Active mask of the size of `X`, or `nothing`.
+  - `groups`: Codes of the Known Groups, or `nothing`.
+  - `kwargs...`: The other keywords of the call.
+
+# Validation
+
+  - The rules of [`known_groups`](@ref).
+  - `ce.links` is not `nothing`, or the call has a Known Group. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `sigma::MatNum`: The block-diagonal covariance.
+  - `blocks::Vector{Int}`: The block of each asset, see [`covariance_blocks`](@ref).
+
+# Related
+
+  - [`BlockDiagonalCovariance`](@ref)
+  - [`covariance_blocks`](@ref)
+"""
+function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
+                         pnl::Option{<:AssetPanel}; dims::Int = 1,
+                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
+    Xo = dims_oriented(dims, X)
+    amsk = if isnothing(active_mask)
+        first(panel_moment_masks(pnl))
+    else
+        dims_oriented(dims, active_mask)
+    end
+    codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
+    grp = known_groups(ce.group, codes, pnl, size(Xo, 1), size(Xo, 2))
+    @argcheck(!isnothing(grp) || !isnothing(ce.links),
+              ArgumentError("a `BlockDiagonalCovariance` with `links = nothing` takes its blocks from Known Groups, and the call has none. Name a Panel Field in `group`, give codes with the keyword `groups`, or infer the blocks with `links = CorrelationLinks()`."))
+    inner = library_covariance_estimator(ce.ce)
+    v = LinearAlgebra.diag(sigma)
+    idx = findall(x -> isfinite(x) && x > zero(x), v)
+    s = sqrt.(view(v, idx))
+    R = scaled_correlation(view(sigma, idx, idx), s)
+    smp = shared_row_sample(view(Xo, :, idx),
+                            isnothing(amsk) ? nothing : view(amsk, :, idx),
+                            known_groups_view(grp, idx),
+                            refit_keywords(asset_keywords(dims; kwargs...), :, idx))
+    code = known_group_codes(smp.grp, length(idx))
+    unit = known_group_units(code)
+    L = link_correlation(ce.bcor, ce.links, inner, R, smp, unit)
+    block = linked_blocks(ce.links, L, link_cutoffs(ce.links, inner, smp), unit)
+    clear_pairs!(sigma, isfinite.(v))
+    bad = write_blocks!(sigma, ce, inner, R, L, smp, s, idx, code, block)
+    warn_weak_groups(bad, isnothing(grp) ? nothing : grp.names, ce.weak)
+    return sigma, block_labels(v, block)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write zero at each pair of assets with finite variances, and `NaN` at each other pair.
+
+# Arguments
+
+  - `sigma`: The covariance, `assets × assets`, mutated in place. Its diagonal stays.
+  - `fin`: One mark for each asset, `true` when its variance is finite.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`block_diagonal!`](@ref)
+"""
+function clear_pairs!(sigma::MatNum, fin::AbstractVector{Bool})::Nothing
+    T = eltype(sigma)
+    for j in axes(sigma, 2), i in axes(sigma, 1)
+        if i != j
+            sigma[i, j] = ifelse(fin[i] && fin[j], zero(T), T(NaN))
+        end
+    end
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write the covariance of each block of two assets or more, and return the Known Groups of a small correlation.
+
+# Algorithm
+
+For each block of two assets or more:
+
+ 1. Take its correlation from [`block_correlation`](@ref).
+ 2. Collect the Known Groups of a small correlation with [`weak_groups!`](@ref), before the repair moves an entry.
+ 3. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
+ 4. Write each pair in `sigma`, scaled by the standard deviations.
+
+# Arguments
+
+  - `sigma`: The covariance of all the assets, mutated in place.
+  - `ce`: The block estimator.
+  - `inner`: The covariance estimator that a refit runs.
+  - `R`: The correlation of `ce.ce`, over the assets of positive finite variance.
+  - `L`: The correlation that decided the links, see [`link_correlation`](@ref).
+  - `smp`: The sample of these assets.
+  - `s`: Their standard deviations.
+  - `idx`: Their positions in `sigma`.
+  - `code`: The code of the Known Group of each.
+  - `block`: The block of each.
+
+# Returns
+
+  - `bad::Set{<:Integer}`: The codes of the Known Groups of a small correlation.
+
+# Related
+
+  - [`block_diagonal!`](@ref)
+  - [`warn_weak_groups`](@ref)
+"""
+function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
+                       inner::StatsBase.CovarianceEstimator, R::MatNum, L::MatNum,
+                       smp::SharedRowSample, s::VecNum, idx::VecInt, code::VecInt,
+                       block::VecInt)
+    members = [Int[] for _ in 1:maximum(block; init = 0)]
+    for (i, b) in pairs(block)
+        push!(members[b], i)
+    end
+    bad = Set{eltype(code)}()
+    for mem in filter(m -> length(m) > 1, members)
+        P = block_correlation(ce.bcor, inner, R, L, smp, mem)
+        weak_groups!(bad, ce.weak, P, view(code, mem))
+        posdef!(ce.pdm, P)
+        for (q, j) in pairs(mem), (p, i) in pairs(mem)
+            if i != j
+                sigma[idx[i], idx[j]] = P[p, q] * s[i] * s[j]
+            end
+        end
+    end
+    return bad
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the correlation of a covariance matrix with a finite entry at each pair and an exact unit diagonal.
+
+# Arguments
+
+  - `S`: The covariance, `assets × assets`, with a positive diagonal.
+  - `s`: The standard deviations.
+
+# Returns
+
+  - `R::Matrix`: The correlation, clamped to the closed interval from minus one to one. An entry that is not finite is zero.
+
+# Related
+
+  - [`block_diagonal!`](@ref)
+"""
+function scaled_correlation(S::MatNum, s::VecNum)
+    R = S ./ (s .* transpose(s))
+    o = one(eltype(R))
+    R .= ifelse.(isfinite.(R), clamp.(R, -o, o), zero(o))
+    R[LinearAlgebra.diagind(R)] .= o
+    return R
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Number the blocks of all the assets in the order of the first asset of each block.
+
+# Arguments
+
+  - `v`: The variance of each asset.
+  - `block`: The block of each asset of positive finite variance, in the order of the assets.
+
+# Returns
+
+  - `blocks::Vector{Int}`: The labels, consecutive from `1`. An asset of zero variance has a label of its own, and an asset with no finite variance has `0`.
+
+# Related
+
+  - [`covariance_blocks`](@ref)
+  - [`block_diagonal!`](@ref)
+"""
+function block_labels(v::VecNum, block::VecInt)
+    blocks = zeros(Int, length(v))
+    label = zeros(Int, maximum(block; init = 0))
+    B = p = 0
+    for (i, x) in pairs(v)
+        if !isfinite(x)
+            continue
+        end
+        if x > zero(x)
+            p += 1
+            b = block[p]
+            if iszero(label[b])
+                label[b] = B += 1
+            end
+            blocks[i] = label[b]
+        else
+            blocks[i] = B += 1
+        end
+    end
+    return blocks
+end
+"""
+    Statistics.cov(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1, groups = nothing,
+                   kwargs...) -> MatNum
+    Statistics.cov(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                   dims::Int = 1, groups = nothing, kwargs...) -> MatNum
+
+Compute the block-diagonal covariance of the returns.
+
+# Algorithm
+
+ 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one.
+ 2. Reduce it to its blocks with [`block_diagonal!`](@ref).
+
+# Arguments
+
+  - `ce`: The block estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - $(arg_dict[:known_group_codes])
+  - `kwargs...`: Keywords of the inner estimator, such as `active_mask`.
+
+# Validation
+
+  - The rules of [`block_diagonal!`](@ref).
+
+# Returns
+
+  - `sigma::MatNum`: Covariance matrix, `assets × assets`. Its diagonal is the diagonal of the covariance of `ce.ce`.
+
+# Examples
+
+Known Groups can replace the inferred links. Code `0` is an asset with no group.
+
+```jldoctest
+julia> X = 0.01 * [sin.(1:60) cos.(1:60) sin.(2:61)];
+
+julia> ce = BlockDiagonalCovariance(; links = nothing, weak = nothing);
+
+julia> iszero.(cov(ce, X; groups = [7, 0, 7]))
+3×3 Matrix{Bool}:
+ 0  1  0
+ 1  0  1
+ 0  1  0
+```
+
+# Related
+
+  - [`BlockDiagonalCovariance`](@ref)
+  - [`covariance_blocks`](@ref)
+"""
+function Statistics.cov(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1,
+                        groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; dims = dims,
+                                  kwargs...))
+    return first(block_diagonal!(ce, sigma, X, nothing; dims = dims, groups = groups,
+                                 kwargs...))
+end
+function Statistics.cov(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1,
+                        groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+                                  kwargs...))
+    return first(block_diagonal!(ce, sigma, X, pnl; dims = dims, groups = groups,
+                                 kwargs...))
+end
+"""
+    Statistics.cor(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1, kwargs...) -> MatNum
+    Statistics.cor(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                   dims::Int = 1, kwargs...) -> MatNum
+
+Compute the block-diagonal correlation of the returns.
+
+It is the correlation of the matrix that `cov` returns. An asset of zero variance has `NaN` on its diagonal, see [`cov2cor_nan!`](@ref).
+
+# Arguments
+
+  - `ce`: The block estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: Keywords of `cov`.
+
+# Returns
+
+  - `rho::MatNum`: Correlation matrix, `assets × assets`.
+
+# Related
+
+  - [`BlockDiagonalCovariance`](@ref)
+  - [`cov2cor_nan!`](@ref)
+"""
+function Statistics.cor(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1, kwargs...)
+    return cov2cor_nan!(Statistics.cov(ce, X; dims = dims, kwargs...))
+end
+function Statistics.cor(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, kwargs...)
+    return cov2cor_nan!(Statistics.cov(ce, X, pnl; dims = dims, kwargs...))
+end
+"""
+    covariance_blocks(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1, groups = nothing,
+                      kwargs...) -> Vector{Int}
+    covariance_blocks(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                      dims::Int = 1, groups = nothing, kwargs...) -> Vector{Int}
+
+Return the block of each asset under a [`BlockDiagonalCovariance`](@ref).
+
+The blocks are those of the `cov` of the same call. The call runs the same fit.
+
+# Arguments
+
+  - `ce`: The block estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - $(arg_dict[:known_group_codes])
+  - `kwargs...`: Keywords of the inner estimator, such as `active_mask`.
+
+# Returns
+
+  - `blocks::Vector{Int}`: One label for each asset, consecutive from `1` in the order of the first asset of each block. An asset of zero variance is a block of its own. An asset with no finite variance has `0`.
+
+# Examples
+
+```jldoctest
+julia> X = 0.01 * [sin.(1:60) cos.(1:60) -sin.(1:60)];
+
+julia> covariance_blocks(BlockDiagonalCovariance(), X)
+3-element Vector{Int64}:
+ 1
+ 2
+ 1
+```
+
+# Related
+
+  - [`BlockDiagonalCovariance`](@ref)
+  - [`CorrelationLinks`](@ref)
+"""
+function covariance_blocks(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1,
+                           groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
+                           kwargs...)
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; dims = dims,
+                                  kwargs...))
+    return last(block_diagonal!(ce, sigma, X, nothing; dims = dims, groups = groups,
+                                kwargs...))
+end
+function covariance_blocks(ce::BlockDiagonalCovariance, X::MatNum,
+                           pnl::Option{<:AssetPanel}; dims::Int = 1,
+                           groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
+                           kwargs...)
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+                                  kwargs...))
+    return last(block_diagonal!(ce, sigma, X, pnl; dims = dims, groups = groups, kwargs...))
+end
+"""
+    Statistics.var(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1, groups = nothing, kwargs...)
+    Statistics.var(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, groups = nothing, kwargs...)
+    Statistics.std(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1, groups = nothing, kwargs...)
+    Statistics.std(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, groups = nothing, kwargs...)
+    variance_series(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1, groups = nothing, kwargs...)
+    variance_series(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, groups = nothing, kwargs...)
+
+Return the variances of the inner estimator, which the block estimator keeps.
+
+No block and no Known Group changes a variance, so the methods run no fit of the blocks and read no group.
+
+# Arguments
+
+  - `ce`: The block estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `groups`: The codes of the Known Groups, which the methods do not read.
+  - `kwargs...`: Keywords of the inner estimator, such as `active_mask`.
+
+# Returns
+
+  - `val::ArrNum`: The variances, the standard deviations or the variance series of `ce.ce`, in the shape that its method gives.
+
+# Related
+
+  - [`BlockDiagonalCovariance`](@ref)
+  - [`variance_series`](@ref)
+"""
+function Statistics.var(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1,
+                        groups = nothing, kwargs...)
+    return Statistics.var(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)
+end
+function Statistics.var(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, groups = nothing, kwargs...)
+    return Statistics.var(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+                          kwargs...)
+end
+function Statistics.std(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1,
+                        groups = nothing, kwargs...)
+    return Statistics.std(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)
+end
+function Statistics.std(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, groups = nothing, kwargs...)
+    return Statistics.std(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+                          kwargs...)
+end
+function variance_series(ce::BlockDiagonalCovariance, X::MatNum; dims::Int = 1,
+                         groups = nothing, kwargs...)
+    return variance_series(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)
+end
+function variance_series(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                         dims::Int = 1, groups = nothing, kwargs...)
+    return variance_series(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+                           kwargs...)
+end
+# The block estimator gives the returns and the keywords to `ce.ce` with no change, so each
+# answer about the sample is the answer of `ce.ce`. Each verb documents its methods.
+function gap_fill_value(ce::BlockDiagonalCovariance)
+    return gap_fill_value(ce.ce)
+end
+function reads_active_mask(ce::BlockDiagonalCovariance)
+    return reads_active_mask(ce.ce)
+end
+function fold_mask_keywords(ce::BlockDiagonalCovariance, amsk, emsk)
+    return fold_mask_keywords(ce.ce, amsk, emsk)
+end
+function coverage_floor(ce::BlockDiagonalCovariance)
+    return coverage_floor(ce.ce)
+end
+function variance_count(ce::BlockDiagonalCovariance, X::MatNum,
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return variance_count(ce.ce, X, amsk)
+end
+function effective_observation_count(ce::BlockDiagonalCovariance, X::MatNum; kwargs...)
+    return effective_observation_count(ce.ce, X; kwargs...)
+end
+function observation_law(ce::BlockDiagonalCovariance, X::MatNum; kwargs...)
+    return observation_law(ce.ce, X; kwargs...)
+end
+# `fitted_centre_estimator` documents the rule.
+function fitted_centre_estimator(ce::BlockDiagonalCovariance, ddof::Integer)
+    inner = fitted_centre_estimator(ce.ce, ddof)
+    return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner))
+end
+
+export BlockDiagonalCovariance, covariance_blocks

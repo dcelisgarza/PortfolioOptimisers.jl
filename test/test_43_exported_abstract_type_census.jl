@@ -167,6 +167,11 @@
     `AbstractFixedFitRule` joined with its `# Interfaces` section on 2026-12-15 (issue #2750,
     the maintainer's ruling of 2026-12-14): `TakePilotIntensity` subtypes
     it, and the field `fixed_fit` of an `OracleIntensity` holds one of them or `nothing`.
+    `AbstractLinkThreshold` and `AbstractBlockCorrelation` joined with their `# Interfaces`
+    sections on 2026-12-23 (issue #3006): `AdaptiveLinkThreshold` subtypes the first, and the
+    field `t` of a `CorrelationLinks` holds it or a number. `PairwiseRows` and `JointRows`
+    subtype the second, and the field `bcor` of a `BlockDiagonalCovariance` holds one of them
+    or `nothing`.
     `ScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
     the maintainer's ruling on J2): `RefuseScaleCeiling` and `RaiseScaleCeiling` subtype it,
     and the field `kceil` of a `JuMPOptimiser` holds one of them or `nothing`.
@@ -181,6 +186,7 @@
         :AbstractAssetScorer,
         :AbstractAssetSelector,
         :AbstractBins,
+        :AbstractBlockCorrelation,
         :AbstractBookRestart,
         :AbstractBootstrapDraws,
         :AbstractBranchOrder,
@@ -251,6 +257,7 @@
         :AbstractLearningRateSchedule,
         :AbstractLevelRecursion,
         :AbstractLeverageOneMask,
+        :AbstractLinkThreshold,
         :AbstractLinkage,
         :AbstractLongRunForm,
         :AbstractLongRunKernel,

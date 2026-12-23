@@ -458,6 +458,12 @@ function census_cases(rd::ReturnsResult)
                  r -> mean(SimpleExpectedReturns(; cvg = cvg), r.X, r.pnl)),
                 ((:cov,), "cov", r -> cov(Covariance(; cvg = cvg), r.X, r.pnl)),
                 ((:cor,), "cor", r -> cor(Covariance(; cvg = cvg), r.X, r.pnl)),
+                # The Known Groups of a Panel Field: an inactive cell gives no label.
+                ((:cov, :known_groups, :covariance_blocks),
+                 "the blocks of the Known Groups",
+                 r -> (ce = BlockDiagonalCovariance(; ce = Covariance(; cvg = cvg),
+                                                    group = "industry", weak = nothing);
+                       (cov(ce, r.X, r.pnl), covariance_blocks(ce, r.X, r.pnl)))),
                 ((:var,), "var", r -> var(SimpleVariance(; cvg = cvg), r.X, r.pnl)),
                 ((:std,), "std", r -> std(SimpleVariance(; cvg = cvg), r.X, r.pnl)),
                 ((:variance_series,), "variance_series",

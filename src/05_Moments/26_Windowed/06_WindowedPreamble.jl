@@ -189,14 +189,14 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Cut the two universe mask keywords of a windowed moment call to the observations of a resolved window.
+Cut the keywords of a windowed moment call that hold one value for each observation to the observations of a resolved window.
 
-A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. Each mask has the size of the returns. The windowed estimator cuts the returns to the window, so the function cuts the two masks with them. It passes every other keyword unchanged, and it adds no keyword that the caller did not give.
+A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. Each mask has the size of the returns. The windowed estimator cuts the returns to the window, so the function cuts the two masks with them. A [`BlockDiagonalCovariance`](@ref) takes a `groups` keyword, and the function cuts it too when it holds one code for each observation and asset. It passes every other keyword unchanged, and it adds no keyword that the caller did not give.
 
 # Algorithm
 
  1. Read the keywords as the `NamedTuple` `kw`.
- 2. Cut the entries `active_mask` and `estimation_mask` with [`windowed_rows`](@ref). Keep every other entry.
+ 2. Cut the entries `active_mask` and `estimation_mask`, and a matrix `groups`, with [`windowed_rows`](@ref). Keep every other entry.
  3. Return the entries under the names of `kw`.
 
 # Arguments
@@ -207,7 +207,7 @@ A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `activ
 
 # Returns
 
-  - `kw::NamedTuple`: The keywords, with the two masks cut to the window.
+  - `kw::NamedTuple`: The keywords, with the masks and the codes cut to the window.
 
 # Related
 
@@ -217,7 +217,12 @@ A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `activ
 function windowed_keywords(win, dims::Int; kwargs...)
     kw = values(kwargs)
     cut = map(keys(kw), values(kw)) do k, v
-        return k in (:active_mask, :estimation_mask) ? windowed_rows(v, win, dims) : v
+        return if k in (:active_mask, :estimation_mask) ||
+                  (k === :groups && isa(v, AbstractMatrix))
+            windowed_rows(v, win, dims)
+        else
+            v
+        end
     end
     return NamedTuple{keys(kw)}(cut)
 end

@@ -1,0 +1,773 @@
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Hold what the refits read: the returns, the rows of each asset, the Known Groups and the keywords.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Related
+
+  - [`shared_rows!`](@ref)
+  - [`shares_every_row`](@ref)
+  - [`AbstractBlockCorrelation`](@ref)
+"""
+@concrete struct SharedRowSample
+    """
+    Returns, `observations × assets`.
+    """
+    X
+    """
+    Valid rows, `observations × assets`. A row of an asset is valid where its return is finite and the asset is active from that row to the last one.
+    """
+    V
+    """
+    Row pattern of each asset, over `1:K`. Two assets with one pattern have the same valid rows.
+    """
+    pattern
+    """
+    The [`KnownGroups`](@ref) of the fit, or `nothing`.
+    """
+    grp
+    """
+    Keywords of the call that hold one value for each asset, with their observations on the rows.
+    """
+    kw
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Collect what the refits of one fit read.
+
+# Algorithm
+
+ 1. Mark each row at which the return of an asset is finite.
+ 2. With an active mask, clear each row up to the last one at which the asset is inactive. An exponentially weighted estimator restarts the history of an asset there.
+ 3. Number the distinct columns of the marks.
+
+# Arguments
+
+  - `X`: Returns, `observations × assets`.
+  - `amsk`: Active mask of the size of `X`, or `nothing`.
+  - `grp`: The [`KnownGroups`](@ref) of the fit, or `nothing`.
+  - `kw`: Keywords that hold one value for each asset.
+
+# Validation
+
+  - `amsk` has the size of `X`. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `smp::SharedRowSample`: The sample.
+
+# Related
+
+  - [`SharedRowSample`](@ref)
+"""
+function shared_row_sample(X::MatNum, amsk::Option{<:AbstractMatrix{<:Bool}},
+                           grp::Option{<:KnownGroups}, kw::NamedTuple)
+    V = isfinite.(X)
+    if !isnothing(amsk)
+        @argcheck(size(amsk) == size(X),
+                  DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(amsk)) for returns of the size $(size(X))."))
+        for i in axes(V, 2)
+            s = something(findlast(!, view(amsk, :, i)), 0)
+            V[1:s, i] .= false
+        end
+    end
+    seen = Dict{BitVector, Int}()
+    pattern = [get!(seen, V[:, i], length(seen) + 1) for i in axes(V, 2)]
+    return SharedRowSample(X, V, pattern, grp, kw)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Mark the observations that a pair of assets shares, and return their number.
+
+Both assets are valid at a shared observation. A pair in one Known Group shares no observation before the start that [`known_group_start`](@ref) gives.
+
+# Arguments
+
+  - `rows`: One mark for each observation, written in place.
+  - `smp`: The sample.
+  - `i`: The first asset.
+  - `j`: The second asset.
+
+# Returns
+
+  - `n::Int`: The number of shared observations.
+
+# Related
+
+  - [`SharedRowSample`](@ref)
+  - [`shares_every_row`](@ref)
+"""
+function shared_rows!(rows::BitVector, smp::SharedRowSample, i::Integer, j::Integer)
+    rows .= view(smp.V, :, i) .& view(smp.V, :, j)
+    rows[1:(known_group_start(smp.grp, i, j) - 1)] .= false
+    return count(rows)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return whether a pair of assets shares each valid row of each of the two.
+
+The entry of the covariance estimator then reads the rows that a refit reads, so the entry stays and no refit runs.
+
+# Arguments
+
+  - `smp`: The sample.
+  - `i`: The first asset.
+  - `j`: The second asset.
+
+# Returns
+
+  - `flag::Bool`: `true` when no refit is needed.
+
+# Related
+
+  - [`SharedRowSample`](@ref)
+  - [`shared_rows!`](@ref)
+"""
+function shares_every_row(smp::SharedRowSample, i::Integer, j::Integer)
+    return smp.pattern[i] == smp.pattern[j] &&
+           !any(view(smp.V, 1:(known_group_start(smp.grp, i, j) - 1), i))
+end
+"""
+    link_cutoffs(links::Nothing, ce::StatsBase.CovarianceEstimator,
+                 smp::SharedRowSample) -> nothing
+    link_cutoffs(links::CorrelationLinks, ce::StatsBase.CovarianceEstimator,
+                 smp::SharedRowSample) -> Matrix
+
+Return the cutoff of a Correlation Link for each pair of assets.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `links` is `nothing`: no pair links, so there is no cutoff.
+ 2. `links.t` is a number: each pair takes it.
+ 3. `links.t` is an [`AbstractLinkThreshold`](@ref): for each pair of row patterns, take the rows that the two patterns share. Take their effective count under `ce`, see [`effective_observation_count`](@ref), and the cutoff of that count from [`link_cutoff`](@ref). [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A pair of patterns with no shared row has a count of zero. Two pairs of assets with the same patterns share one count.
+
+# Arguments
+
+  - `links`: The rule of the inferred links, or `nothing`.
+  - `ce`: The covariance estimator.
+  - `smp`: The sample.
+
+# Returns
+
+  - `tau::Option{<:Matrix}`: The cutoffs, `assets × assets`, or `nothing`.
+
+# Related
+
+  - [`CorrelationLinks`](@ref)
+  - [`linked_blocks`](@ref)
+"""
+function link_cutoffs(::Nothing, ::StatsBase.CovarianceEstimator, ::SharedRowSample)
+    return nothing
+end
+function link_cutoffs(links::CorrelationLinks{<:Any, <:Number},
+                      ::StatsBase.CovarianceEstimator, smp::SharedRowSample)
+    N = size(smp.X, 2)
+    return fill(links.t, N, N)
+end
+function link_cutoffs(links::CorrelationLinks{<:Any, <:AbstractLinkThreshold},
+                      ce::StatsBase.CovarianceEstimator, smp::SharedRowSample)
+    t = links.t
+    # One asset of each pattern stands for the pattern.
+    rep = unique(i -> smp.pattern[i], eachindex(smp.pattern))
+    C = zeros(typeof(link_cutoff(t, size(smp.X, 1))), length(rep), length(rep))
+    for b in eachindex(rep), a in 1:b
+        rows = findall(view(smp.V, :, rep[a]) .& view(smp.V, :, rep[b]))
+        n = if isempty(rows)
+            0
+        else
+            effective_observation_count(obs_weights_view(ce, rows),
+                                        view(smp.X, rows, [rep[a], rep[b]]))
+        end
+        C[a, b] = C[b, a] = link_cutoff(t, n)
+    end
+    return C[smp.pattern, smp.pattern]
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype for the rules that give the correlations inside the blocks of a block-diagonal covariance.
+
+Two assets with different histories share only a part of their observations. A covariance estimator can divide the covariance of the shared part by the variances of the whole histories. The correlation is then too small or too large. A rule of this family states which observations give the correlation. `nothing` in the field `bcor` is the rule that keeps the entries of the covariance estimator.
+
+# Interfaces
+
+[`BlockDiagonalCovariance`](@ref) holds a rule in its `bcor` field. To implement a new rule, subtype `AbstractBlockCorrelation` and implement the following two methods. Both take a correlation matrix `R` with a finite entry at each pair.
+
+## `link_correlation`
+
+  - `link_correlation(bcor::MyBlockCorrelation, links::Option{<:CorrelationLinks}, ce::StatsBase.CovarianceEstimator, R::MatNum, smp::SharedRowSample, unit::VecInt) -> MatNum`: The correlation that decides the links.
+
+## `block_correlation`
+
+  - `block_correlation(bcor::MyBlockCorrelation, ce::StatsBase.CovarianceEstimator, R::MatNum, L::MatNum, smp::SharedRowSample, mem::VecInt) -> Matrix`: The correlation of the assets `mem` of one block, with a unit diagonal.
+
+### Arguments
+
+  - `bcor`: The concrete subtype instance.
+  - `links`: The rule of the inferred links, or `nothing`.
+  - `ce`: The covariance estimator that the block estimator wraps.
+  - `R`: Correlation from the entries of `ce`, `assets × assets`. A method does not change it.
+  - `L`: The result of `link_correlation`.
+  - `smp`: The [`SharedRowSample`](@ref) of the fit.
+  - `unit`: The unit of each asset. A Known Group is one unit.
+  - `mem`: The assets of the block.
+
+# Related
+
+  - [`PairwiseRows`](@ref)
+  - [`JointRows`](@ref)
+  - [`BlockDiagonalCovariance`](@ref)
+  - [`AbstractAlgorithm`](@ref)
+"""
+abstract type AbstractBlockCorrelation <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Fit the correlation of each pair on the observations that the pair shares.
+
+This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one asset changes no pair of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
+
+A pair whose two assets have the same valid rows keeps the entry of the covariance estimator, with no refit. A pair with fewer shared observations than `minobs` keeps the entry too. A pair whose fit gives no finite correlation, such as a pair with a flat asset, also keeps it. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathcal{T}_{ij} &= \\left\\{ t \\geq s_{ij} : t \\in \\mathcal{V}_{i} \\cap \\mathcal{V}_{j} \\right\\}\\,, \\\\
+\\hat{\\rho}_{ij} &= \\frac{\\hat{\\sigma}_{ij}(\\mathcal{T}_{ij})}{\\sqrt{\\hat{\\sigma}_{ii}(\\mathcal{T}_{ij})\\, \\hat{\\sigma}_{jj}(\\mathcal{T}_{ij})}}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{V}_{i}``: Valid rows of asset ``i``: its return is finite, and it is active from that row to the last one.
+  - ``s_{ij}``: First row of the last stretch in which the two assets share a Known Group, and ``1`` for a pair that shares none.
+  - ``\\mathcal{T}_{ij}``: Shared rows of the pair.
+  - ``\\hat{\\sigma}(\\mathcal{T})``: Covariance that the inner estimator gives over the rows ``\\mathcal{T}`` of the two assets.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Constructors
+
+    PairwiseRows(; minobs::Real_CountFraction = CountOf(40)) -> PairwiseRows
+
+A plain number in `minobs` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
+
+## Validation
+
+  - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `minobs`.
+
+# Examples
+
+```jldoctest
+julia> PairwiseRows(; minobs = 20)
+PairwiseRows
+  minobs ┼ CountOf
+         │   val ┴ Int64: 20
+```
+
+# Related
+
+  - [`AbstractBlockCorrelation`](@ref)
+  - [`JointRows`](@ref)
+  - [`BlockDiagonalCovariance`](@ref)
+"""
+@concrete struct PairwiseRows <: AbstractBlockCorrelation
+    """
+    $(field_dict[:block_minobs])
+    """
+    minobs
+    function PairwiseRows(minobs::Real_CountFraction)
+        minobs = count_or_fraction(minobs)
+        return new{typeof(minobs)}(minobs)
+    end
+end
+function PairwiseRows(; minobs::Real_CountFraction = CountOf(40))::PairwiseRows
+    return PairwiseRows(minobs)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Fit the correlations of each block on the observations that all its assets share.
+
+One fit gives the whole block, so its matrix is a matrix that the covariance estimator returns. An estimator that gives positive definite matrices needs no repair. The price is the sample. One asset with a gap or a late listing takes its missing rows from each pair of the block.
+
+A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `minobs`. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `minobs` keeps them too, and so does a block whose fit gives a correlation that is not finite.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Constructors
+
+    JointRows(;
+        minobs::Real_CountFraction = CountOf(40),
+        maxrows::Option{<:Integer} = nothing
+    ) -> JointRows
+
+A plain number in `minobs` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
+
+## Validation
+
+  - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `minobs`.
+  - If `maxrows` is not `nothing`, `maxrows > 0`.
+
+# Examples
+
+```jldoctest
+julia> JointRows(; minobs = 0.25)
+JointRows
+   minobs ┼ FractionOf
+          │   val ┴ Float64: 0.25
+  maxrows ┴ nothing
+```
+
+# Related
+
+  - [`AbstractBlockCorrelation`](@ref)
+  - [`PairwiseRows`](@ref)
+  - [`BlockDiagonalCovariance`](@ref)
+"""
+@concrete struct JointRows <: AbstractBlockCorrelation
+    """
+    $(field_dict[:block_minobs])
+    """
+    minobs
+    """
+    The most observations that a joint fit reads, the last ones, or `nothing` for no limit.
+    """
+    maxrows
+    function JointRows(minobs::Real_CountFraction, maxrows::Option{<:Integer})
+        if !isnothing(maxrows)
+            assert_nonempty_gt0_finite_val(maxrows, :maxrows)
+        end
+        minobs = count_or_fraction(minobs)
+        return new{typeof(minobs), typeof(maxrows)}(minobs, maxrows)
+    end
+end
+function JointRows(; minobs::Real_CountFraction = CountOf(40),
+                   maxrows::Option{<:Integer} = nothing)::JointRows
+    return JointRows(minobs, maxrows)
+end
+"""
+    link_correlation(bcor::Nothing, links, ce, R::MatNum, smp, unit) -> MatNum
+    link_correlation(bcor::PairwiseRows, links::Nothing, ce, R::MatNum, smp, unit) -> MatNum
+    link_correlation(bcor::PairwiseRows, links::CorrelationLinks, ce, R::MatNum, smp, unit) -> MatNum
+    link_correlation(bcor::JointRows, links::Nothing, ce, R::MatNum, smp, unit) -> MatNum
+    link_correlation(bcor::JointRows, links::CorrelationLinks, ce, R::MatNum, smp, unit) -> MatNum
+
+Return the correlation that decides the links of a [`BlockDiagonalCovariance`](@ref).
+
+# Algorithm
+
+The method that Julia selects is the algorithm. Each refit is the one of [`refit_pairs`](@ref).
+
+ 1. `bcor` is `nothing`: return `R`, the entries of the covariance estimator.
+ 2. [`PairwiseRows`](@ref) with no links: refit the pairs of each unit. No other pair can enter a block.
+ 3. [`PairwiseRows`](@ref) with links: refit each pair.
+ 4. [`JointRows`](@ref) with no links: return `R`. The units are the blocks, and the joint fit gives their correlations.
+ 5. [`JointRows`](@ref) with links: refit each pair of two different units. A pair of one unit takes no decision.
+
+# Arguments
+
+  - `bcor`: The rule of the correlation inside a block.
+  - `links`: The rule of the inferred links, or `nothing`.
+  - `ce`: The covariance estimator.
+  - `R`: Correlation from the entries of `ce`, `assets × assets`.
+  - `smp`: The [`SharedRowSample`](@ref) of the fit.
+  - `unit`: The unit of each asset.
+
+# Returns
+
+  - `L::MatNum`: The correlation, `assets × assets`.
+
+# Related
+
+  - [`block_correlation`](@ref)
+  - [`linked_blocks`](@ref)
+  - [`refit_pairs`](@ref)
+"""
+function link_correlation(::Nothing, ::Option{<:CorrelationLinks},
+                          ::StatsBase.CovarianceEstimator, R::MatNum, ::SharedRowSample,
+                          ::VecInt)
+    return R
+end
+function link_correlation(bcor::PairwiseRows, ::Nothing, ce::StatsBase.CovarianceEstimator,
+                          R::MatNum, smp::SharedRowSample, unit::VecInt)
+    return refit_pairs((i, j) -> unit[i] == unit[j], bcor.minobs, ce, R, smp)
+end
+function link_correlation(bcor::PairwiseRows, ::CorrelationLinks,
+                          ce::StatsBase.CovarianceEstimator, R::MatNum,
+                          smp::SharedRowSample, ::VecInt)
+    return refit_pairs(Returns(true), bcor.minobs, ce, R, smp)
+end
+function link_correlation(::JointRows, ::Nothing, ::StatsBase.CovarianceEstimator,
+                          R::MatNum, ::SharedRowSample, ::VecInt)
+    return R
+end
+function link_correlation(bcor::JointRows, ::CorrelationLinks,
+                          ce::StatsBase.CovarianceEstimator, R::MatNum,
+                          smp::SharedRowSample, unit::VecInt)
+    return refit_pairs((i, j) -> unit[i] != unit[j], bcor.minobs, ce, R, smp)
+end
+"""
+    block_correlation(bcor::Option{<:PairwiseRows}, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
+    block_correlation(bcor::JointRows, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
+
+Return the correlation of the assets of one block.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `bcor` is `nothing` or a [`PairwiseRows`](@ref): return the block of `L`, which holds the correlation of each pair already.
+ 2. [`JointRows`](@ref):
+     1. Take the rows of [`joint_rows`](@ref). When they are all the valid rows of each asset of the block, return the block of `R`.
+     2. With fewer rows than `bcor.minobs` asks for, return the block of `R`.
+     3. Fit `ce` on the assets of the block over those rows with [`refit_correlation`](@ref). When each entry of the fit is finite, return it, and otherwise return the block of `R`.
+
+# Arguments
+
+  - `bcor`: The rule of the correlation inside a block.
+  - `ce`: The covariance estimator.
+  - `R`: Correlation from the entries of `ce`, `assets × assets`.
+  - `L`: The result of [`link_correlation`](@ref).
+  - `smp`: The [`SharedRowSample`](@ref) of the fit.
+  - `mem`: The assets of the block.
+
+# Returns
+
+  - `B::Matrix`: The correlation of the block, with a unit diagonal.
+
+# Related
+
+  - [`AbstractBlockCorrelation`](@ref)
+  - [`link_correlation`](@ref)
+"""
+function block_correlation(::Option{<:PairwiseRows}, ::StatsBase.CovarianceEstimator,
+                           ::MatNum, L::MatNum, ::SharedRowSample, mem::VecInt)
+    return L[mem, mem]
+end
+function block_correlation(bcor::JointRows, ce::StatsBase.CovarianceEstimator, R::MatNum,
+                           ::MatNum, smp::SharedRowSample, mem::VecInt)
+    rows = joint_rows(smp, mem, bcor.maxrows)
+    B = R[mem, mem]
+    n = length(rows)
+    if all(i -> count(view(smp.V, :, i)) == n, mem) ||
+       n < cross_sectional_least_count(bcor.minobs, size(smp.X, 1))
+        return B
+    end
+    C = refit_correlation(obs_weights_view(ce, rows), smp.X[rows, mem];
+                          refit_keywords(smp.kw, rows, mem)...)
+    return all(isfinite, C) ? convert(typeof(B), clamp.(C, -1, 1)) : B
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the observations that all the assets of a block share.
+
+# Algorithm
+
+ 1. Take the rows at which each asset of the block is valid.
+ 2. Clear each row before the largest start that [`known_group_start`](@ref) gives over the pairs of the block.
+ 3. Keep the last `maxrows` rows, or each row when `maxrows` is `nothing`.
+
+# Arguments
+
+  - `smp`: The sample.
+  - `mem`: The assets of the block.
+  - `maxrows`: The most rows, or `nothing`.
+
+# Returns
+
+  - `rows::Vector{Int}`: The rows, in order.
+
+# Related
+
+  - [`JointRows`](@ref)
+  - [`SharedRowSample`](@ref)
+"""
+function joint_rows(smp::SharedRowSample, mem::VecInt, maxrows::Option{<:Integer})
+    s = maximum(known_group_start(smp.grp, i, j) for j in mem for i in mem if i < j;
+                init = 1)
+    rows = filter(t -> t >= s && all(i -> smp.V[t, i], mem), axes(smp.V, 1))
+    return isnothing(maxrows) ? rows : last(rows, maxrows)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refit the correlation of the pairs of assets that `takes` selects, each on the observations that it shares.
+
+# Algorithm
+
+For each pair `(i, j)` where `takes(i, j)` is `true`:
+
+ 1. Keep the entry of `R` when [`shares_every_row`](@ref) answers `true`.
+ 2. Mark the shared rows with [`shared_rows!`](@ref). Keep the entry with fewer rows than `minobs` asks for. A fraction is a part of the observations of the sample, and rounds up.
+ 3. Fit `ce` on the pair with [`shared_row_correlation`](@ref). Keep the entry when the result is not finite, and otherwise write the result, clamped to the closed interval from minus one to one.
+
+# Arguments
+
+  - `takes`: Function of two assets.
+  - `minobs`: The fewest shared rows, a [`CountOf`](@ref) or a [`FractionOf`](@ref).
+  - `ce`: The covariance estimator.
+  - `R`: Correlation from the entries of `ce`, `assets × assets`.
+  - `smp`: The sample.
+
+# Returns
+
+  - `L::Matrix`: A copy of `R` with the refitted entries.
+
+# Related
+
+  - [`PairwiseRows`](@ref)
+  - [`shared_row_correlation`](@ref)
+"""
+function refit_pairs(takes, minobs::AbstractCountOrFraction,
+                     ce::StatsBase.CovarianceEstimator, R::MatNum, smp::SharedRowSample)
+    L = copy(R)
+    T = size(smp.X, 1)
+    m = cross_sectional_least_count(minobs, T)
+    rows = falses(T)
+    for j in axes(L, 2), i in 1:(j - 1)
+        if !takes(i, j) || shares_every_row(smp, i, j) || shared_rows!(rows, smp, i, j) < m
+            continue
+        end
+        r = shared_row_correlation(ce, smp, rows, i, j)
+        if isfinite(r)
+            L[i, j] = L[j, i] = clamp(r, -one(r), one(r))
+        end
+    end
+    return L
+end
+"""
+    shared_row_correlation(ce::StatsBase.CovarianceEstimator, smp::SharedRowSample,
+                           rows::BitVector, i::Integer, j::Integer) -> Number
+    shared_row_correlation(ce::ExpWeightedCovariance, smp::SharedRowSample,
+                           rows::BitVector, i::Integer, j::Integer) -> Number
+
+Return the correlation of a fit of a covariance estimator on two assets over the rows `rows`, or `NaN` when the fit gives none.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any estimator: cut each fixed observation weight of `ce` to the rows with [`obs_weights_view`](@ref), and fit it on the two columns with [`refit_correlation`](@ref).
+ 2. [`ExpWeightedCovariance`](@ref) with a centring of the library: run the recursion of the pair as three numbers, with no matrix. The two locations, the two variances and the covariance each step at the shared rows alone. The factor of the centring and the weight of the zero seed are the same for the three. The correlation does not depend on them. The result is the correlation of the first method. A pair with fewer rows than `ce.min_obs` gives `NaN`, as the fit does.
+
+# Arguments
+
+  - `ce`: The covariance estimator.
+  - `smp`: The sample.
+  - `rows`: One mark for each observation.
+  - `i`: The first asset.
+  - `j`: The second asset.
+
+# Returns
+
+  - `r::Number`: The correlation, or `NaN`.
+
+# Related
+
+  - [`refit_pairs`](@ref)
+  - [`refit_correlation`](@ref)
+  - [`centring_pair_step`](@ref)
+"""
+function shared_row_correlation(ce::StatsBase.CovarianceEstimator, smp::SharedRowSample,
+                                rows::BitVector, i::Integer, j::Integer)
+    idx = findall(rows)
+    C = refit_correlation(obs_weights_view(ce, idx), smp.X[idx, [i, j]];
+                          refit_keywords(smp.kw, idx, [i, j])...)
+    return C[1, 2]
+end
+function shared_row_correlation(ce::ExpWeightedCovariance{<:Any, <:Any,
+                                                          <:Union{EstimatedCentring,
+                                                                  PreCentred,
+                                                                  ZeroStartCentring}},
+                                smp::SharedRowSample, rows::BitVector, i::Integer,
+                                j::Integer)
+    d = ce.decay
+    z = zero(eltype(smp.X)) * zero(d)
+    mi = mj = sii = sij = sjj = z
+    # The weight `d^n` that the `n` rows so far leave to the zero seed.
+    l = one(d)
+    n = 0
+    for t in eachindex(rows)
+        if !rows[t]
+            continue
+        end
+        ei = smp.X[t, i] - mi
+        ej = smp.X[t, j] - mj
+        f, a = centring_pair_step(ce.centring, d, l)
+        if n >= centring_lag(ce.centring)
+            w = (one(d) - d) / f
+            sii = d * sii + w * ei^2
+            sij = d * sij + w * ei * ej
+            sjj = d * sjj + w * ej^2
+        end
+        mi += a * ei
+        mj += a * ej
+        l *= d
+        n += 1
+    end
+    return if centring_ready(ce.centring, n, ce.min_obs)
+        sij / sqrt(sii * sjj)
+    else
+        oftype(z, NaN)
+    end
+end
+"""
+    centring_pair_step(c::EstimatedCentring, decay::Number, l::Number) -> Tuple
+    centring_pair_step(c::PreCentred, decay::Number, l::Number) -> Tuple
+    centring_pair_step(c::ZeroStartCentring, decay::Number, l::Number) -> Tuple
+
+Return the factor that divides the products of one observation, and the step of the location toward that observation.
+
+The two numbers are those of [`centring_factor`](@ref) and [`centring_location!`](@ref) for one asset. They read the weight `l` that the recursion carries, so no power of `decay` runs at each observation. A location that starts at zero gives each centring its first deviation. A step of zero keeps the location of [`PreCentred`](@ref) at zero.
+
+# Arguments
+
+  - `c`: The centring.
+  - `decay`: The decay of the recursion.
+  - `l`: The weight `decay^n` that the `n` observations so far leave.
+
+# Returns
+
+  - `f::Number`: The factor. It has no meaning under [`EstimatedCentring`](@ref) at the first observation, which gives no deviation.
+  - `a::Number`: The step.
+
+# Related
+
+  - [`shared_row_correlation`](@ref)
+  - [`AbstractCentring`](@ref)
+"""
+function centring_pair_step(::EstimatedCentring, decay::Number, l::Number)
+    o = one(decay)
+    return o + (o - decay) * (o + l) / ((o + decay) * (o - l)),
+           (o - decay) / (o - l * decay)
+end
+function centring_pair_step(::PreCentred, decay::Number, ::Number)
+    return one(decay), zero(decay)
+end
+function centring_pair_step(::ZeroStartCentring, decay::Number, ::Number)
+    return one(decay), one(decay) - decay
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the correlation matrix of a fit of a covariance estimator, or a matrix of `NaN` when the fit fails.
+
+A fit on few observations can fail. A robust scatter refuses too few rows with a `DomainError`, and rows on a line with a [`SingularFitError`](@ref). A fit that warns, as a fixed point that does not converge does, returns its last iterate. That matrix need not be a fit of the rows. The function reads the warning and does not pass it on.
+
+# Arguments
+
+  - `ce`: Covariance estimator, with its observation weights cut to the rows of `X`.
+  - `X`: The returns of the fit, `observations × assets`, with no gap.
+  - `kwargs...`: Keywords of the fit, cut to the rows and the assets of `X`.
+
+# Returns
+
+  - `C::Matrix`: The correlation of the fit, or a matrix of `NaN`.
+
+# Related
+
+  - [`shared_row_correlation`](@ref)
+  - [`cross_sectional_complete_scatter`](@ref)
+  - [`WarnFlagLogger`](@ref)
+"""
+function refit_correlation(ce::StatsBase.CovarianceEstimator, X::MatNum; kwargs...)
+    lg = WarnFlagLogger(Base.CoreLogging.current_logger(), Ref(false))
+    C = try
+        Base.CoreLogging.with_logger(() -> Statistics.cov(ce, X; dims = 1, kwargs...), lg)
+    catch err
+        if !(err isa DomainError || err isa SingularFitError)
+            rethrow()
+        end
+        nothing
+    end
+    N = size(X, 2)
+    if isnothing(C) || lg.warned[]
+        return fill(eltype(X)(NaN), N, N)
+    end
+    v = LinearAlgebra.diag(C)
+    return C ./ sqrt.(v .* transpose(v))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Cut the keywords that hold one value for each asset to the rows and the assets of a refit.
+
+# Algorithm
+
+ 1. Cut `mean` to the assets. Its row is one observation, so it keeps it.
+ 2. Cut `iv` to the rows and the assets, and `ivpa` to the assets when it holds one value for each.
+ 3. Pass each other keyword with no change.
+
+# Arguments
+
+  - `kw`: The keywords, with their observations on the rows, from [`asset_keywords`](@ref).
+  - `rows`: The rows of the refit.
+  - `cols`: The assets of the refit.
+
+# Returns
+
+  - `kw′::NamedTuple`: The keywords of the refit.
+
+# Related
+
+  - [`refit_correlation`](@ref)
+  - [`SharedRowSample`](@ref)
+"""
+function refit_keywords(kw::NamedTuple, rows, cols)
+    cut = map(keys(kw), values(kw)) do k, v
+        return if k === :iv && isa(v, AbstractMatrix)
+            v[rows, cols]
+        elseif k === :mean && isa(v, AbstractMatrix)
+            v[:, cols]
+        elseif k in (:mean, :ivpa) && isa(v, AbstractVector)
+            v[cols]
+        else
+            v
+        end
+    end
+    return NamedTuple{keys(kw)}(cut)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Take the keywords of a call that a refit reads, with their observations on the rows.
+
+The keywords of the calls are those of [`ImpliedVolatility`](@ref), `iv` and `ivpa`, and the fixed centre `mean`. A mask has no use in a refit, because each cell of a refit is finite and active.
+
+# Arguments
+
+  - `dims`: The dimension of the observations in the call.
+  - `kwargs...`: The keywords of the call.
+
+# Returns
+
+  - `kw::NamedTuple`: The entries `mean`, `iv` and `ivpa` of the call, where it holds them and they are not `nothing`.
+
+# Related
+
+  - [`refit_keywords`](@ref)
+"""
+function asset_keywords(dims::Int; kwargs...)
+    kw = values(kwargs)
+    ks = filter(k -> haskey(kw, k) && !isnothing(kw[k]), (:mean, :iv, :ivpa))
+    return map(v -> isa(v, AbstractMatrix) ? dims_oriented(dims, v) : v, kw[ks])
+end
+
+export PairwiseRows, JointRows
+public AbstractBlockCorrelation, link_correlation, block_correlation, SharedRowSample

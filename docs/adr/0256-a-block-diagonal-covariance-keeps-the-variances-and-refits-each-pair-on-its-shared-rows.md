@@ -1,0 +1,103 @@
+---
+status: accepted
+---
+
+# A block-diagonal covariance keeps the variances and refits each pair on its shared rows
+
+## Context
+
+The residuals of a factor model are close to independent, and the share classes, the listings and
+the depositary receipts of one issuer are not. A diagonal residual covariance gives a hedged pair
+of them too much risk. A full one gives each other pair an estimation error in place of a zero.
+Issue #3006 adds `BlockDiagonalCovariance`, which keeps the correlations inside small blocks.
+
+Two assets of one issuer often have different histories. An exponentially weighted covariance
+divides the product of a pair by the variances of the two assets, and each variance reads the whole
+history of its own asset. The correlation of a late listing with an old one then compares two
+samples.
+
+## Decision
+
+1. **The estimator is a wrapper, `BlockDiagonalCovariance(; ce, ...)`.** The variances are those of
+   `ce`, bit for bit. The blocks and the correlations inside them are the only things that it
+   computes. `var`, `std` and `variance_series` are calls of `ce`.
+2. **A block comes from a Known Group, from a Correlation Link, or from both.** A Known Group is a
+   fact of the caller: the field `group` names a categorical Panel Field, or the keyword `groups`
+   gives codes. No rule splits a Known Group. A Correlation Link is an inference from the
+   correlations, `CorrelationLinks(; linkage, t)`.
+3. **The links are clustered, and `CompleteLinkage()` is the default.** Each pair of units has the
+   distance `1 - abs(r)` when every pair of assets of the two units is a link, and two otherwise.
+   The tree is cut at one. Under complete linkage, each pair of units of a block is then linked.
+   Single linkage gives the connected components, where a chain of links joins two assets that do
+   not correlate.
+4. **The cutoff of a link is a type, `AbstractLinkThreshold`.** The default,
+   `AdaptiveLinkThreshold(; t = 0.5, c = 5)`, is the larger of `t` and `c / sqrt(n)`, where `n` is the
+   effective number of observations that the pair shares. A number is a fixed cutoff.
+5. **The correlation inside a block is a type, `AbstractBlockCorrelation`.** `PairwiseRows()`, the
+   default, refits `ce` on the rows that each pair shares. `JointRows()` refits it one time on the
+   rows that all the assets of the block share, so the matrix of the block is positive semidefinite
+   by construction, and it can have few rows. `nothing` keeps the entries of `ce`. A pair that
+   shares each row of each of its assets needs no refit, because its entry is already that number.
+6. **The history of a Known Group pair starts at its label.** The rows before the last stretch in
+   which the two assets share a label are left out. A new code that the two take together ends no
+   history, so a rename of a group and a new listing beside it reset nothing.
+7. **A label must come from the raw input.** An observed cell gives one, and so does a cell that a
+   directional fill carried in one stretch of activity. The constant of a `ConstantPanelFill` and a
+   Placeholder name no group. Each asset with a blank label would otherwise share one block. An
+   inactive cell gives no label.
+8. **The repair runs on the correlation of one block**, and the diagonal does not move. The default
+   is `ClippedNearestCorrelation`.
+9. **The variance before the warm-up has its own verbs**, `warmup_variance` and
+   `warmup_variance_series`. The number comes from the state that the published variance reads, in
+   the same pass, so it is not a second fit with a smaller `min_obs`.
+
+## Measurements
+
+The root mean squared error of the correlation of two assets of Normal returns over 400 draws, with
+400 observations of the first asset, `n` of the second, and a half-life of 40:
+
+| Volatility | True correlation | `n` | Entry of `ce` | Refit on the shared rows |
+| --- | --- | --- | --- | --- |
+| Constant | 0.6 | 45 | 0.121 | 0.098 |
+| Constant | 0.6 | 80 | 0.087 | 0.077 |
+| Constant | 0.6 | 300 | 0.0585 | 0.0584 |
+| Constant | 0.95 | 45 | 0.065 | 0.016 |
+| Constant | 0.95 | 80 | 0.0375 | 0.0125 |
+| Constant | 0 | 45 | 0.1445 | 0.1433 |
+| Three times higher in the last 60 rows | 0.6 | 45 | 0.178 | 0.098 |
+| Three times higher in the last 60 rows | 0.95 | 45 | 0.050 | 0.016 |
+| Three times higher in the last 60 rows | 0.95 | 80 | 0.050 | 0.014 |
+
+In the row with the higher volatility and a correlation of 0.6, the mean of the entry of `ce` is
+0.72. With the default cutoff, no pair of a true correlation of zero was linked in 200 draws, and
+each pair of 0.95 was, in each of the cases.
+
+With 500 observations of 500 assets and no gap, the wrapper and `ce` take the same time, about one
+second, and the wrapper allocates 0.4 % more. With gaps in each asset, each pair is refitted, and the
+time doubles.
+
+## Considered options
+
+- **A penalty on the matrix, such as a graphical lasso.** It moves each entry, the variances too, and
+  it reads no label.
+- **A threshold on each entry, with no blocks.** The result is not positive definite, and its repair
+  moves every asset.
+- **Average linkage as the default.** The mean distance of two groups can be under the cut when one
+  pair of them is no link.
+- **A label with no observation as its own group.** It is the rule of a categorical field for a
+  reader of data, where a filled value counts. Here one constant would join each asset with no
+  label.
+- **A second fit with `min_obs = 1` for the variance of the warm-up.** The regime statistic reads
+  `min_obs`, so the second fit gives another number, and it doubles the time.
+
+## Consequences
+
+- A window in which each cell of a label is a constant fill has no label. A fold of a
+  cross-validation keeps the masks of the panel, so a forward fill from before the window counts only
+  when an observed cell of the same label is in the window.
+- A wrapper that reduces the panel itself, such as `CorrelationCovariance`, gives the inner estimator
+  no panel. The field `group` then raises an error, and the keyword `groups` works.
+- When the entries of `ExpWeightedCovariance` read the shared rows themselves (#3005), a refit of a
+  linked pair repeats them. Only a Known Group pair whose label starts later still needs one.
+- An online fit is not part of this decision. Until it exists, `Online` keeps a buffer of the rows
+  and refits.

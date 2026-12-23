@@ -521,13 +521,13 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Slice `X` and its per-asset keywords `iv` and `ivpa` onto a Coverage Universe that the caller derived.
+Slice `X` and its per-asset keywords `iv`, `ivpa` and `groups` onto a Coverage Universe that the caller derived.
 
 [`coverage_keyword_reduction`](@ref) derives the Coverage Universe and refuses one with no asset, then calls this function. A caller that derived the flags itself with [`coverage_keyword_flags`](@ref), and handled a window with no asset, calls it directly, so the window is scanned one time. [`panel_series_row`](@ref) is that caller.
 
 # Algorithm
 
- 1. Slice `iv` along the asset axis of `dims` with [`coverage_columns`](@ref), and `ivpa` with [`coverage_reduced_ivpa`](@ref). A keyword that the caller did not give stays absent.
+ 1. Slice `iv` along the asset axis of `dims` with [`coverage_columns`](@ref), and `ivpa` with [`coverage_reduced_ivpa`](@ref). Slice the Known Group codes `groups` of a [`BlockDiagonalCovariance`](@ref) as `iv` when they are a matrix, and as `ivpa` when they are a vector. A keyword that the caller did not give stays absent.
  2. Slice `X` the same way.
 
 # Arguments
@@ -535,11 +535,11 @@ Slice `X` and its per-asset keywords `iv` and `ivpa` onto a Coverage Universe th
   - `cmsk`: The Coverage Universe, or `nothing` when every asset is in it.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: The keywords of the call, which can carry `iv` and `ivpa`.
+  - `kwargs...`: The keywords of the call, which can carry `iv`, `ivpa` and `groups`.
 
 # Returns
 
-  - `(cmsk, Xc, kw)`: The Coverage Universe, the reduced `X`, and the keywords with `iv` and `ivpa` reduced.
+  - `(cmsk, Xc, kw)`: The Coverage Universe, the reduced `X`, and the keywords with `iv`, `ivpa` and `groups` reduced.
 
 # Related
 
@@ -553,6 +553,15 @@ function coverage_keyword_columns(cmsk::Option{BitVector}, X::MatNum, dims::Int;
     end
     if haskey(kw, :ivpa)
         kw = merge(kw, (; ivpa = coverage_reduced_ivpa(kw.ivpa, cmsk)))
+    end
+    if haskey(kw, :groups)
+        g = kw.groups
+        g = if isa(g, AbstractVector)
+            coverage_reduced_ivpa(g, cmsk)
+        else
+            coverage_columns(g, cmsk, dims)
+        end
+        kw = merge(kw, (; groups = g))
     end
     return cmsk, coverage_columns(X, cmsk, dims), kw
 end

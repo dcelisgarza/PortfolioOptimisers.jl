@@ -465,7 +465,7 @@ The method that Julia selects is the algorithm.
      1. Convert `C` to a correlation. The core block is the correlation that the threshold computes from `C`, and the diagonal is one.
      2. Resolve `minobs` to a number of rows `m` with [`cross_sectional_least_count`](@ref). A fraction is a part of the rows that the joint fit keeps. These are the rows of `S` with a finite cell at an asset of `cmsk`.
      3. For each pair with an asset outside `cmsk`, take the rows of `S` at which both assets are finite. With fewer than `m` such rows, keep `NaN`.
-     4. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError` or a [`SingularFitError`](@ref), or that warns, keeps `NaN`, see [`cross_sectional_pair_correlation`](@ref).
+     4. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError` or a [`SingularFitError`](@ref), or that warns, keeps `NaN`, see [`refit_correlation`](@ref).
      5. Warn once with the pairs that keep `NaN` after a fit, and return the correlation.
 
 # Arguments
@@ -485,7 +485,7 @@ The method that Julia selects is the algorithm.
   - [`AbstractScatterCompletion`](@ref)
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
   - [`cross_sectional_thresholded_covariance`](@ref)
-  - [`cross_sectional_pair_correlation`](@ref)
+  - [`refit_correlation`](@ref)
 """
 function cross_sectional_complete_scatter(::DiagonalCompletion,
                                           ::StatsBase.CovarianceEstimator, C::MatNum,
@@ -513,7 +513,7 @@ function cross_sectional_complete_scatter(scomp::PairwiseCompletion,
         if count(rows) < m
             continue
         end
-        r = cross_sectional_pair_correlation(obs_weights_view(ce, rows), S[rows, [i, j]])
+        r = refit_correlation(obs_weights_view(ce, rows), S[rows, [i, j]])[1, 2]
         if !(isfinite(r))
             push!(bad, (i, j))
         end
@@ -529,49 +529,11 @@ function cross_sectional_complete_scatter(scomp::PairwiseCompletion,
     return R
 end
 """
-    cross_sectional_pair_correlation(ce::StatsBase.CovarianceEstimator, X::MatNum) -> Number
-
-Return the correlation of a fit of a covariance estimator on two columns, or `NaN` when the fit fails.
-
-[`PairwiseCompletion`](@ref) fits each pair on few rows, and a robust fit can fail there. A fit fails when it refuses the rows. A robust scatter refuses too few rows with a `DomainError`, and rows on a line with a [`SingularFitError`](@ref). It also fails when it warns, as a fixed point that does not converge does. Such a fit returns its last iterate, which need not be a fit of the rows. The function reads the warning and does not pass it on, so the caller names the pair once.
-
-# Arguments
-
-  - `ce`: Covariance estimator, with its observation weights cut to the rows of `X`.
-  - `X`: The two columns over the rows that both assets share, `observations × 2`.
-
-# Returns
-
-  - `r::Number`: The correlation of the fit, or `NaN`.
-
-# Related
-
-  - [`cross_sectional_complete_scatter`](@ref)
-  - [`WarnFlagLogger`](@ref)
-"""
-function cross_sectional_pair_correlation(ce::StatsBase.CovarianceEstimator, X::MatNum)
-    lg = WarnFlagLogger(Base.CoreLogging.current_logger(), Ref(false))
-    C = try
-        Base.CoreLogging.with_logger(() -> Statistics.cov(ce, X; dims = 1), lg)
-    catch err
-        if !(err isa DomainError || err isa SingularFitError)
-            rethrow()
-        end
-        nothing
-    end
-    T = real(eltype(X))
-    return if isnothing(C) || lg.warned[]
-        T(NaN)
-    else
-        C[1, 2] / sqrt(C[1, 1] * C[2, 2])
-    end
-end
-"""
 $(DocStringExtensions.TYPEDEF)
 
 A logger that records whether a call warned, and passes each message of a lower level on.
 
-[`cross_sectional_pair_correlation`](@ref) runs a fit under it, so that a warning of the fit marks the fit as failed. A message of the level `Warn` or above sets `warned` and goes no further. Each other message goes to `parent` under its own filters.
+[`refit_correlation`](@ref) runs a fit under it, so that a warning of the fit marks the fit as failed. A message of the level `Warn` or above sets `warned` and goes no further. Each other message goes to `parent` under its own filters.
 
 # Fields
 
@@ -579,7 +541,7 @@ $(DocStringExtensions.TYPEDFIELDS)
 
 # Related
 
-  - [`cross_sectional_pair_correlation`](@ref)
+  - [`refit_correlation`](@ref)
 """
 @concrete struct WarnFlagLogger <: Base.CoreLogging.AbstractLogger
     """
