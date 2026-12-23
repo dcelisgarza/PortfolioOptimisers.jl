@@ -110,12 +110,13 @@ testset of [test_24_cross_validation.jl](../../test/test_24_cross_validation.jl)
 Issue #3010 lets the user write the precision of a number in the equation. Two rules join the
 allowlist, and neither one runs a macro.
 
-- **`//` maps to the function `/`**, so the table holds 17 names. The arguments are in `datatype`
-  when the function runs, and `/` gives the nearest value to the fraction there.
+- **`//` reads as `/`**, so the table keeps its 16 names. The numbers are in `datatype` when the
+  function runs, and `A//2` is the term `A / 2` with its coefficient. A name `//` in the table would
+  evaluate `1//3` alone, and `A//2` would become the name of an asset.
 - **A macro call is a literal or an error.** `Meta.parse` gives a macro call for `big"0.3"` and for an
-  integer that does not fit in 64 bits. `read_literal_macro` reads the text of `@big_str` and
-  `@int128_str` with `tryparse`. Any other macro, or a text that is no number, raises a
-  `Meta.ParseError`. Before, the parser took each of them for the name of an asset.
+  integer that does not fit in 64 bits. `read_literal_macro` reads the text of `@big_str`,
+  `@int128_str` and `@uint128_str` with `tryparse`. Any other macro, a literal with a suffix, or a
+  text that is no number, raises a `Meta.ParseError`. Before, the parser took each of them for the name of an asset.
 
 A plain decimal stays a `Float64`, as in Julia, also under a wider `datatype`. **Rejected:** a field
 `datatype` in the estimators, because the expression can state the precision by itself.

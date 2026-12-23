@@ -200,8 +200,8 @@ Return the number of a literal that Julia parses as a macro call.
 
 # Algorithm
 
- 1. Take the name of the macro and the text of the literal off `expr`. A name that comes with its module counts as the bare name.
- 2. Remove each `_` from the text, as Julia does in a number.
+ 1. Take the name of the macro and the text of the literal off `expr`. A `GlobalRef` counts as the name that it holds.
+ 2. Remove each `_` from the text.
  3. Read the text as a `BigInt`. When it is no integer, read it as a `BigFloat`, at the precision in force.
 
 # Arguments
@@ -210,7 +210,7 @@ Return the number of a literal that Julia parses as a macro call.
 
 # Validation
 
-  - The macro is `@big_str` or `@int128_str`, its argument is a `String`, and the text is a number. A `Meta.ParseError` naming `expr` is thrown otherwise.
+  - The macro is `@big_str`, `@int128_str` or `@uint128_str`, its one argument is a `String`, and the text is a number other than `NaN`. A `Meta.ParseError` naming `expr` is thrown otherwise.
 
 # Returns
 
@@ -223,13 +223,15 @@ Return the number of a literal that Julia parses as a macro call.
 """
 function read_literal_macro(expr::Expr)::Union{BigInt, BigFloat}
     name, text = expr.args[1], expr.args[end]
+    literals = (Symbol("@big_str"), Symbol("@int128_str"), Symbol("@uint128_str"))
     if isa(name, GlobalRef)
         name = name.name
     end
-    if name in (Symbol("@big_str"), Symbol("@int128_str")) && isa(text, String)
+    # A suffix, as in `big"0.3"A`, is a fourth argument.
+    if name in literals && length(expr.args) == 3 && isa(text, String)
         text = replace(text, "_" => "")
         x = something(tryparse(BigInt, text), tryparse(BigFloat, text), Some(nothing))
-        if !isnothing(x)
+        if !(isnothing(x) || isnan(x))
             return x
         end
     end

@@ -178,12 +178,26 @@ end
     @test parse_equation("1//3*A <= 1").coef[1] === Float64(1 // 3)
     @test parse_equation("big\"0.3\"*A <= 1"; datatype = BigFloat).coef[1] == big"0.3"
     @test parse_equation("0.3*A <= 1"; datatype = BigFloat).coef[1] != big"0.3"
+    # A hexadecimal integer above 64 bits is a macro call of its own.
+    hex = "0x100000000000000000000"
+    @test parse_equation("$hex*A <= 1").coef == [Float64(parse(BigInt, hex))]
+    # `//` after a name divides the term, as `/` does.
+    for text in
+        ("A//2", "2A//3", "2*A//3 + B", "(A + B)//2", "A//2 - prior(A)//2", "(A, B)//2",
+         "A//B", "sqrt(A)//2")
+        res, ref = parse_equation.((text, replace(text, "//" => "/")) .* " <= 1//4")
+        @test Dict(zip(res.vars, res.coef)) == Dict(zip(ref.vars, ref.coef))
+        @test res.rhs == ref.rhs == 0.25
+    end
+    @test parse_equation("A//2 <= 1").vars == ["A"]
+    @test parse_equation("A//2 <= 1").coef == [0.5]
+    @test parse_equation("(A, B)//2 <= 1").vars == ["(A, B)"]
     # The `Expr` form reads the same literals.
     res = parse_equation(Meta.parse("big\"0.3\" * A <= 1 // 4"))
     @test res.coef == [0.3]
     @test res.rhs == 0.25
     # A macro that is no literal, and a text that is no number, raise. No macro runs.
-    for text in ("raw\"x\"", "big\"x\"", "big\"\"")
+    for text in ("raw\"x\"", "big\"x\"", "big\"\"", "big\"nan\"", "big\"0.3\"NAN")
         @test_throws Meta.ParseError parse_equation("$text*A <= 1")
     end
     @test_throws Meta.ParseError PO.read_literal_macro(Meta.parse("@big_str 1"))

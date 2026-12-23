@@ -1617,17 +1617,17 @@ function estimator_to_val(::UniformValues, sets::UniverseSets, ::Any = nothing,
     return range(; start = iN, stop = iN, length = N)
 end
 """
-    allowed_functions = Dict{Symbol, Function}(:+ => +, :- => -, :* => *, :/ => /, :// => /,
+    allowed_functions = Dict{Symbol, Function}(:+ => +, :- => -, :* => *, :/ => /,
                                                :^ => ^, :sqrt => sqrt, :cbrt => cbrt,
                                                :exp => exp, :exp2 => exp2, :exp10 => exp10,
                                                :log => log, :log2 => log2, :log10 => log10,
                                                :abs => abs, :min => min, :max => max)
 
-Maps the name of each of the 17 functions that an equation can call to its function object.
+Maps the name of each of the 16 functions that an equation can call to its function object.
 
 An equation string can come from a configuration file, a spreadsheet or a user interface, so the parser calls only the functions of this table. The table maps each name to its function directly and does not look the name up in `Base`. A name that is not a key fails closed with a `Meta.ParseError`, and the callable functions cannot drift from the allowed names, because the two are one list.
 
-The name `//` maps to the function `/`. An evaluated call has its arguments in the number type of the equation, where `/` gives the nearest value to the fraction. The text `1//3` is then `1 / 3` in that type.
+The operator `//` is not in the table, because [`eval_numeric_functions`](@ref) reads it as `/`.
 
 The `prior(...)` marker is not in the table. It names assets or groups and not numbers, so [`eval_numeric_functions`](@ref) keeps it and [`replace_group_by_assets`](@ref) expands it, and no function evaluates it as a number.
 
@@ -1638,8 +1638,8 @@ The `prior(...)` marker is not in the table. It names assets or groups and not n
   - [`replace_group_by_assets`](@ref)
 """
 const allowed_functions = Dict{Symbol, Function}(:+ => +, :- => -, :* => *, :/ => /,
-                                                 :// => /, :^ => ^, :sqrt => sqrt,
-                                                 :cbrt => cbrt, :exp => exp, :exp2 => exp2,
+                                                 :^ => ^, :sqrt => sqrt, :cbrt => cbrt,
+                                                 :exp => exp, :exp2 => exp2,
                                                  :exp10 => exp10, :log => log,
                                                  :log2 => log2, :log10 => log10,
                                                  :abs => abs, :min => min, :max => max)
@@ -1650,7 +1650,7 @@ Recursively evaluate numeric functions and constants in a Julia expression.
 
 The function walks an expression tree and evaluates each call whose arguments are all numbers, and it reads the symbol `Inf` as the number. [`_parse_equation`](@ref) calls it on both sides of an equation before it collects the terms.
 
-Before a call runs, the function converts every argument to `datatype`, so the arithmetic runs in the number type of the optimiser and not in machine `Int64`. Integer literals therefore do not wrap. `2^64` gives `1.8446744073709552e19` and not `0`, and `2^-1` gives `0.5` and not a `DomainError`. A numeric literal inside a call that is not evaluated keeps its type, so `2^z` stays `2 ^ z`. [`read_literal_macro`](@ref) gives the number of a literal such as `big"0.3"`, which Julia parses as a macro call.
+Before a call runs, the function converts every argument to `datatype`, so the arithmetic runs in the number type of the optimiser and not in machine `Int64`. Integer literals therefore do not wrap. `2^64` gives `1.8446744073709552e19` and not `0`, and `2^-1` gives `0.5` and not a `DomainError`. The operator `//` reads as `/`, so `1//3` is `1 / 3` in `datatype`, and `A//2` is `A / 2`. A numeric literal inside a call that is not evaluated keeps its type, so `2^z` stays `2 ^ z`. [`read_literal_macro`](@ref) gives the number of a literal such as `big"0.3"`, which Julia parses as a macro call.
 
 A call head that [`allowed_functions`](@ref) does not hold fails closed with a `Meta.ParseError`. The function keeps the `prior(...)` marker for [`replace_group_by_assets`](@ref), and raises a `Meta.ParseError` when all its arguments are numbers.
 
@@ -1658,7 +1658,7 @@ A call head that [`allowed_functions`](@ref) does not hold fails closed with a `
 
  1. Return the number of a `:macrocall` node, which [`read_literal_macro`](@ref) reads. Fold every argument of any other `Expr` first, by applying this function to each. A node whose head is not `:call` is rebuilt from its folded arguments and returned.
  2. Rebuild a `:call` node whose head is `prior` from its folded arguments, and return it. The marker names assets or groups, so it is never folded to a number.
- 3. Look the head of any other `:call` node up in [`allowed_functions`](@ref), giving `f`. A head that the table does not hold raises.
+ 3. Read the head `//` as `/`. Look the head of any other `:call` node up in [`allowed_functions`](@ref), giving `f`. A head that the table does not hold raises.
  4. Rebuild the call and return it when any folded argument is not a `Number`, so a nonlinear subexpression keeps its own literals untouched.
  5. Coerce every folded argument to `datatype`, apply `f` to them, and return the value that comes back.
  6. Return the `Float64` value `Inf` when `expr` is the symbol `:Inf`. Return `expr` itself in every other case, so a number stays a number and a variable name stays a symbol.
@@ -1689,7 +1689,8 @@ A call head that [`allowed_functions`](@ref) does not hold fails closed with a `
 function eval_numeric_functions(expr, datatype::DataType = Float64)
     return if isa(expr, Expr)
         if expr.head == :call
-            fname = expr.args[1]
+            # `//` is `/`: the numbers are in `datatype`, and `A//2` is a term with a coefficient.
+            fname = ifelse(expr.args[1] === ://, :/, expr.args[1])
             args = [eval_numeric_functions(arg, datatype) for arg in expr.args[2:end]]
             if fname === :prior
                 # `prior(...)` names assets/groups and is expanded structurally later; it
