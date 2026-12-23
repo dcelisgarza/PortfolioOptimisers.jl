@@ -103,17 +103,17 @@ two assets with a variance of one, which is two times the error of the correlati
 | 40 | 0.33 | 0.33 | 0.35 | 0.25 | 0.28 | 0.04 |
 
 The two counts of the cutoff differ for two calendars. The table gives the share of the pairs that
-link over 400 draws, in an emulation with about 200 rows of each asset, `n` shared rows, a constant
-volatility and a half-life of 40:
+link over 400 draws, with about 200 rows of each asset, `n` shared rows, a constant volatility and a
+half-life of 40:
 
 | `n` | Shared, 0 | Own, 0 | Shared, 0.6 | Own, 0.6 | Shared, 0.95 | Own, 0.95 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 10 | 0.0 % | 13.0 % | 0.0 % | 72.5 % | 0.0 % | 100.0 % |
-| 20 | 0.0 % | 3.2 % | 0.0 % | 72.0 % | 0.0 % | 100.0 % |
-| 30 | 0.0 % | 0.8 % | 0.0 % | 75.2 % | 89.8 % | 100.0 % |
-| 40 | 0.0 % | 0.2 % | 1.8 % | 80.0 % | 100.0 % | 100.0 % |
-| 60 | 0.0 % | 0.0 % | 22.5 % | 87.0 % | 100.0 % | 100.0 % |
-| 120 | 0.0 % | 0.0 % | 84.0 % | 91.2 % | 100.0 % | 100.0 % |
+| 10 | 0.0 % | 12.0 % | 0.0 % | 68.0 % | 0.0 % | 100.0 % |
+| 20 | 0.0 % | 4.0 % | 0.0 % | 72.5 % | 0.0 % | 100.0 % |
+| 30 | 0.0 % | 1.0 % | 0.0 % | 78.0 % | 91.5 % | 100.0 % |
+| 40 | 0.0 % | 0.0 % | 0.8 % | 83.2 % | 100.0 % | 100.0 % |
+| 60 | 0.0 % | 0.0 % | 21.8 % | 88.0 % | 100.0 % | 100.0 % |
+| 120 | 0.0 % | 0.0 % | 87.5 % | 93.5 % | 100.0 % | 100.0 % |
 
 At 10 rows the refit is not worse at any of the three correlations. Under `SharedObservationCount()`,
 the adaptive cutoff of a link is one or more for fewer than 26 rows, so such a refit makes no link of
