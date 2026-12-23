@@ -115,9 +115,10 @@ function shrinkage_weights(w::StatsBase.AbstractWeights)
     # sums the machine types in pairs, and the rounding of 60 to 20000 equal weights was at most
     # 12.5 units. It adds a `BigFloat` term by term, so there the rounding grows with the rows: 107
     # units at 1000 and 1265 at 20000. The default tolerance of `isapprox` is the square root of
-    # one unit, which is 0.35 at a `Float32` count of 1000.
+    # one unit, which is 0.35 at a `Float32` count of 1000. A `Rational` count is exact.
     units = isa(r, Union{Float32, Float64}) ? 32 : 32 + length(w)
-    return if isapprox(n, r; rtol = units * eps(float(typeof(r))))
+    rtol = isa(r, Rational) ? zero(r) : units * eps(typeof(r))
+    return if isapprox(n, r; rtol = rtol)
         StatsBase.FrequencyWeights(v .* (r / n), r)
     else
         v
@@ -159,7 +160,7 @@ The kernel of the package has the bandwidth ``n^{-1/3}``. With more assets than 
 """
 function assert_shrinkage_count(n::Integer)
     if n < 12
-        throw(PortfolioOptimisers.SingularFitError("the number of observations that `AnalyticalNonlinearShrinkage` reads must be at least 12, got $n. With observation weights it is the number that they are worth, rounded down. A fitted centre takes one from it when there are at least as many assets as observations. Give a longer window, or weights that are closer to equal."))
+        throw(PortfolioOptimisers.SingularFitError("the number of observations that `AnalyticalNonlinearShrinkage` reads must be at least 12, got $n. With observation weights it is the number that they are worth, rounded down. A fitted centre takes its `ddof` from it when there are more assets than the observations that then remain. Give a longer window, or weights that are closer to equal."))
     end
     return nothing
 end

@@ -112,6 +112,10 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
                 return sum(CFW.covariance_fit_weights(ans, aweights(fill(c, t)))) == t
             end
         end
+        # A `Rational` count is exact, so it needs no tolerance.
+        @test sum(CFW.covariance_fit_weights(ls, aweights(fill(1 // 3, T)))) == T
+        @test sum(CFW.covariance_fit_weights(ls, aweights([1 // 1, 1 // 2, 1 // 3]))) ==
+              121 // 49
         w32 = [0.9985f0^(9000 - t) for t in 1:9000]
         n32 = sum(CFW.covariance_fit_weights(ans, aweights(w32)))
         @test isa(n32, Float32)
@@ -315,6 +319,11 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
             @test_throws "must be at least 12, got 11" cor(ce, Xk)
         end
         @test_throws SingularFitError cov(gans, permutedims(X[1:12, :]); dims = 2)
+        # A fitted centre takes `ddof` from the count, and the message states that rule.
+        @test_throws "takes its `ddof` from it when there are more assets" cov(Covariance(;
+                                                                                          ce = ans,
+                                                                                          ddof = 2),
+                                                                               X[1:13, :])
         # Thirteen observations, fewer assets or a given centre have a value.
         for (ce, Xk, m) in ((gans, X[1:13, :], nothing), (cans, X[1:13, :], nothing),
                             (gans, X[1:12, 1:11], nothing), (cans, X[1:12, 1:11], nothing),

@@ -290,7 +290,7 @@ A covariance estimator of your own, or of another package, gets the weights unch
 
 The method that Julia selects on the type of `ce` is the algorithm. `n` is the sum of the weights that the method returns.
 
- 1. On a `LinearShrinkage`, an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` of CovarianceEstimation.jl, return frequency weights unchanged, and scale the other weights to sum to their Kish count. When `n` differs from a whole number by rounding alone, `n` is that number. The tolerance is 32 units of rounding of the type of `n`. A type other than `Float32` and `Float64` gets one unit more for each row. `AnalyticalNonlinearShrinkage` rounds `n` down, so without this step equal weights can lose an observation.
+ 1. On a `LinearShrinkage`, an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` of CovarianceEstimation.jl, return frequency weights unchanged, and scale the other weights to sum to their Kish count. When `n` differs from a whole number by rounding alone, `n` is that number. The tolerance is 32 units of rounding of the type of `n`. A type other than `Float32` and `Float64` gets one unit more for each row. A `Rational` count is exact and gets no tolerance. `AnalyticalNonlinearShrinkage` rounds `n` down, so without this step equal weights can lose an observation.
  2. On a `BiweightMidcovariance` of CovarianceEstimation.jl, raise an `ArgumentError`. The package has no weighted form of it. [`TylerCovariance`](@ref) is a robust estimator that takes weights.
  3. On every other estimator, return `w`.
 
@@ -366,7 +366,7 @@ A failed check raises a [`SingularFitError`](@ref).
 
   - On a `WoodburyEstimator` with no `σ²`, the count of the weights is at least `rank + 1`.
   - On the same estimator, the rows of positive weight are at least `rank + 1` about a given centre, and at least `rank + 2` about a fitted one. The centre that a [`Covariance`](@ref) takes from its `me` is fitted when [`centre_is_fitted`](@ref) answers `true`, whatever `ddof` holds. The centre that the package takes when `mean` is `nothing` is fitted too.
-  - On an `AnalyticalNonlinearShrinkage`, the count is at least 12. With no weights, it is the number of observations. With at least as many assets as observations, a fitted centre takes its degrees of freedom from the count, so 13 observations are necessary. The formula of the package has no real value below 12.
+  - On an `AnalyticalNonlinearShrinkage`, the count is at least 12. With no weights, it is the number of observations. A fitted centre takes `ddof` degrees of freedom from the count. It does so when the assets outnumber the observations that then remain. There, `12 + ddof` observations are necessary, 13 for the default. With more assets than the count, the formula of the package has no real value below 12.
 
 The checks of the `WoodburyEstimator` pass some weights that give a variance far too low. Four equal weights and a fifth of 0.01 at a rank of 3 pass, and give about 0.01 for a true variance of 1.
 

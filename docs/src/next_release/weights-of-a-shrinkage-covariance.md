@@ -20,7 +20,7 @@ Covariance(; me = SimpleExpectedReturns(; w = w), ce = LinearShrinkage(DiagonalC
 | --- | --- |
 | `BiweightMidcovariance`, which has no weighted form | [`TylerCovariance`](@ref) in place of the `Covariance`, or no weights |
 | `WoodburyEstimator` without `σ²`, when the weights are worth fewer than `rank + 1` observations | A longer window, a smaller `rank`, or a value of `σ²` |
-| `AnalyticalNonlinearShrinkage`, when the weights are worth fewer than 12 observations | A longer window, or weights that are closer to equal |
+| `AnalyticalNonlinearShrinkage`, when the weights are worth fewer than 12 observations, or fewer than `12 + ddof` with at least 12 assets and a fitted centre | A longer window, or weights that are closer to equal |
 | An estimator of your own with no method `cov(ce, X, w)` | Add the method, or drop the weights |
 
 **A sample that is too small raises a [`SingularFitError`](@ref), also with no weights.** A prior then gives its `NaN` estimate with a warning, and a covariance forecast evaluation leaves the step without a score.
@@ -28,4 +28,4 @@ Covariance(; me = SimpleExpectedReturns(; w = w), ce = LinearShrinkage(DiagonalC
 | Estimator | Smallest sample | Before |
 | --- | --- | --- |
 | `WoodburyEstimator` without `σ²` | `rank + 2` rows of positive weight, or `rank + 1` with a given `mean` | A common variance of zero, or one that is negative or not finite |
-| `AnalyticalNonlinearShrinkage` | 12 observations, or 13 with at least 12 assets and a fitted centre | An `ArgumentError` or a `DomainError`, which stopped the prior and the evaluation |
+| `AnalyticalNonlinearShrinkage` | 12 observations, or `12 + ddof` with at least 12 assets and a fitted centre, so 13 by default | An `ArgumentError` or a `DomainError`, which stopped the prior and the evaluation |

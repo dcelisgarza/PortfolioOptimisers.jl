@@ -135,7 +135,8 @@ the minimum variance portfolio over that of the optimal one:
   but for rounding as that number. The tolerance is 32 units of rounding of the type, because the
   rounding of 60 to 20000 equal weights was at most 12.5 units in `Float32` and `Float64`. Julia
   adds a `BigFloat` term by term, and there the rounding was 107 units at 1000 rows and 1265 at
-  20000. Each other type therefore gets one unit more for each row. The default tolerance of `isapprox`
+  20000. Each other type therefore gets one unit more for each row. A `Rational` count is exact and gets no
+  tolerance. The default tolerance of `isapprox`
   is too wide in `Float32`: from a count of about 1450 it reads every count as whole. A count that is
   not whole keeps the rounding of the package.
 - **A sample that is too small raises a `SingularFitError`**, through `assert_covariance_rows`, with
