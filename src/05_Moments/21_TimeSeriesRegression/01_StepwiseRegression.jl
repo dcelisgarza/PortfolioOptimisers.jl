@@ -259,10 +259,10 @@ The inner constructor calls it. The two methods state the valid pairs of criteri
 
 # Algorithm
 
-Each method holds the checks that its pairs reach, so the copies of the rule on the weights agree.
+Each method holds the checks that its pairs reach.
 
  1. Under a [`MaxValStepwiseRegressionCriterion`](@ref), check the variant of a [`GeneralisedLinearModel`](@ref) under `:adjr2`. The method of a [`MinValStepwiseRegressionCriterion`](@ref) has no such step, because `:adjr2` is a maximised criterion.
- 2. Check the `weights` entry of the `kwargs` of a [`LinearModel`](@ref) or a [`GeneralisedLinearModel`](@ref). Both methods hold this step.
+ 2. Check the observation weights of the target with [`assert_target_kwargs_weights`](@ref). Both methods hold this step.
  3. Check `included` with [`assert_stepwise_included`](@ref).
 
 # Arguments
@@ -274,7 +274,7 @@ Each method holds the checks that its pairs reach, so the copies of the rule on 
 # Validation
 
   - If `crit` is `Val(:adjr2)`, `tgt` is a [`GeneralisedLinearModel`](@ref) and `tgt.variant` is set, `tgt.variant in ADJUSTED_PSEUDO_R2_VARIANTS`.
-  - If `tgt` is a [`LinearModel`](@ref) or a [`GeneralisedLinearModel`](@ref) and `tgt.kwargs` holds a `weights` entry, the entry must be an `ObsWeights`, or an `ArgumentError` is thrown. When it is a vector, `!isempty(tgt.kwargs.weights)`. The check does not read a target that the caller defines. The fit reads the weights of that target through its own `factory` and `StatsAPI.fit` methods, and the `# Interfaces` section of [`AbstractRegressionTarget`](@ref) states those methods.
+  - The rules of [`assert_target_kwargs_weights`](@ref) for the weights of `tgt`.
   - The rules of [`assert_stepwise_included`](@ref) for `included` alone. An entry can be empty, and the asset then gets an intercept-only model.
 
 # Returns
@@ -285,17 +285,12 @@ Each method holds the checks that its pairs reach, so the copies of the rule on 
 
   - [`StepwiseRegression`](@ref)
   - [`assert_stepwise_included`](@ref)
+  - [`assert_target_kwargs_weights`](@ref)
 """
 function assert_stepwise_regression(crit::MinValStepwiseRegressionCriterion,
                                     tgt::AbstractRegressionTarget,
                                     included::Option{<:AbstractVector})::Nothing
-    if isa(tgt, Union{LinearModel, GeneralisedLinearModel}) && haskey(tgt.kwargs, :weights)
-        @argcheck(isa(tgt.kwargs.weights, ObsWeights),
-                  ArgumentError("tgt.kwargs.weights must be a vector of observation weights, one element per observation, of type ObsWeights = Union{DynamicAbstractWeights, StatsBase.AbstractWeights}. Got\ntgt.kwargs.weights => $(typeof(tgt.kwargs.weights))"))
-        if isa(tgt.kwargs.weights, AbstractVector)
-            @argcheck(!isempty(tgt.kwargs.weights), IsEmptyError)
-        end
-    end
+    assert_target_kwargs_weights(tgt)
     assert_stepwise_included(included)
     return nothing
 end
@@ -307,13 +302,7 @@ function assert_stepwise_regression(crit::Union{MaxValStepwiseRegressionCriterio
         @argcheck(tgt.variant in ADJUSTED_PSEUDO_R2_VARIANTS,
                   "The :adjr2 criterion reads StatsAPI.adjr2, which accepts a variant in $ADJUSTED_PSEUDO_R2_VARIANTS. Got\ntgt.variant => $(tgt.variant)")
     end
-    if isa(tgt, Union{LinearModel, GeneralisedLinearModel}) && haskey(tgt.kwargs, :weights)
-        @argcheck(isa(tgt.kwargs.weights, ObsWeights),
-                  ArgumentError("tgt.kwargs.weights must be a vector of observation weights, one element per observation, of type ObsWeights = Union{DynamicAbstractWeights, StatsBase.AbstractWeights}. Got\ntgt.kwargs.weights => $(typeof(tgt.kwargs.weights))"))
-        if isa(tgt.kwargs.weights, AbstractVector)
-            @argcheck(!isempty(tgt.kwargs.weights), IsEmptyError)
-        end
-    end
+    assert_target_kwargs_weights(tgt)
     assert_stepwise_included(included)
     return nothing
 end
