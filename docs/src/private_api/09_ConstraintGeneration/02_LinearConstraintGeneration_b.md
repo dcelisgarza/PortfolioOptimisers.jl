@@ -21,5 +21,6 @@ _parse_equation
 read_literal_macro
 has_invalid_plus
 _expr_depth_exceeds
+prior_reference
 assert_investable_constraint_width
 ```

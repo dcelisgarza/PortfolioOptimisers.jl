@@ -310,8 +310,8 @@ Where:
 
 # Algorithm
 
- 1. Match the pattern `prior(<asset>)` against the variable of each term in turn.
- 2. When a term does not match, record that the view keeps a variable of its own, and take the next term.
+ 1. Read the asset of the reference `prior(<asset>)` from the variable of each term in turn, with [`prior_reference`](@ref).
+ 2. When a term is no reference, record that the view keeps a variable of its own, and take the next term.
  3. Find the named asset in the universe. If the asset is on the Non-Investable Axis, write the bare name in place of the reference and return. [`get_linear_constraints`](@ref) then drops the row.
  4. If the universe does not hold the asset, report it through `strict_diagnostic`, record the term for removal, and take the next term.
  5. Subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs`, and record the term for removal.
@@ -337,6 +337,7 @@ Where:
 # Validation
 
   - A `prior(...)` reference to an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the term in both cases.
+  - A `prior(...)` reference is the whole variable of its term. A function of one, such as `sqrt(prior(A))`, raises an `ArgumentError`.
   - At least one term of the view must keep a variable of its own. A view in which every term is a `prior(...)` reference states only constants, and raises an `ArgumentError`.
 
 # Returns
@@ -346,6 +347,7 @@ Where:
 # Related
 
   - [`ParsingResult`](@ref)
+  - [`prior_reference`](@ref)
   - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
   - [`LowOrderPrior`](@ref)
   - [`UniverseSets`](@ref)
@@ -355,7 +357,6 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
                              sets::UniverseSets, key::Symbol,
                              alpha::Option{<:Number} = nothing, params...;
                              strict::Bool = false)
-    prior_pattern = r"prior\(([^()]*)\)"
     nx = sets.dict[sets.xkey]
     other = counterpart_axis_names(sets, sets.xkey)
     variables, coeffs = res.vars, res.coef
@@ -363,25 +364,25 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
     rhs::typeof(res.rhs) = res.rhs
     non_prior = false
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        m = match(prior_pattern, v)
-        if isnothing(m)
+        name = prior_reference(v)
+        if isnothing(name)
             non_prior = true
             continue
         end
-        j = findfirst(x -> x == m.captures[1], nx)
+        j = findfirst(==(name), nx)
         if isnothing(j)
             # A `prior(...)` reference to an asset on the Non-Investable Axis is a name the
             # caller wrote correctly and the data moved. Its row goes whole and in silence,
             # as a written-out name's does — so the reference is rewritten to the bare name
             # and `get_linear_constraints` drops the row by the counterpart rule, which is
             # also where it is recorded, once. See ADR 0125.
-            if m.captures[1] ∈ other
+            if name ∈ other
                 vars = copy(variables)
-                vars[i] = m.captures[1]
+                vars[i] = name
                 return rebuild_struct(res, (; vars = vars, coef = copy(coeffs)))
             end
-            msg = unknown_variable_msg(m.captures[1], nx, sets.xkey)
-            strict_diagnostic(msg, strict; id = @log_id(m.captures[1], sets.xkey),
+            msg = unknown_variable_msg(name, nx, sets.xkey)
+            strict_diagnostic(msg, strict; id = @log_id(name, sets.xkey),
                               consequence = "term dropped")
             push!(idx_rm, i)
             continue

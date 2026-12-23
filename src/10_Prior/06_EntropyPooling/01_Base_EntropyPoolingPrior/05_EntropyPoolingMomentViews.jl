@@ -470,11 +470,11 @@ Where:
 
 # Algorithm
 
- 1. Match the pattern `prior(<asset1>, <asset2>)` against the variable of each term in turn.
- 2. When a term does not match, read its own pair `(a, b)` instead. Raise when the term is not of the form `(a, b)`.
+ 1. Find whether the variable of each term in turn is a `prior(...)` reference, with [`prior_reference`](@ref).
+ 2. When a term is no reference, read its own pair `(a, b)` instead. Raise when the term is not of the form `(a, b)`.
  3. Find both names in the universe. A name in brackets is a group, and every other name is one asset. When the universe does not hold one of the names, report it through `strict_diagnostic`, record the term for removal, and take the next term.
  4. Record the index pair in `jk_idx`, and take the next term.
- 5. For a term that does match, find both names in the same way. If a name is on the Non-Investable Axis, record the drop in the Departure Ledger, and return a [`RhoParsingResult`](@ref) with no term.
+ 5. For a term that is a reference `prior(<asset1>, <asset2>)`, find both names in the same way. If a name is on the Non-Investable Axis, record the drop in the Departure Ledger, and return a [`RhoParsingResult`](@ref) with no term.
  6. Subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs` with the broadcasting operators, and record the term for removal.
  7. Return a [`RhoParsingResult`](@ref) over the unchanged terms when steps 3, 5 and 6 recorded no term.
  8. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`RhoParsingResult`](@ref) that holds the adjusted `rhs` and `jk_idx`.
@@ -490,7 +490,7 @@ Where:
 
 # Validation
 
-  - Every term that is not a `prior(...)` reference must be of the form `(a, b)`. Any other form raises an `ArgumentError`.
+  - Every term that is not a `prior(...)` reference must be of the form `(a, b)` as a whole. Any other form raises an `ArgumentError`, and `abs((a, b))` is one.
   - Every `prior(...)` reference must be of the form `prior(a, b)`. Any other form raises an `ArgumentError`.
   - A reference to an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the term in both cases.
   - At least one term of the view must keep a variable of its own. A view in which every term is a `prior(...)` reference raises an `ArgumentError`.
@@ -504,6 +504,7 @@ Where:
   - [`ParsingResult`](@ref)
   - [`RhoParsingResult`](@ref)
   - [`replace_prior_views`](@ref): the counterpart for single assets.
+  - [`prior_reference`](@ref)
   - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
   - [`LowOrderPrior`](@ref)
   - [`UniverseSets`](@ref)
@@ -512,9 +513,8 @@ Where:
 function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
                                sets::UniverseSets, key::Symbol; strict::Bool = false,
                                ledger::Option{<:AbstractVector} = nothing)
-    prior_pattern = r"prior\(([^()]*)\)"
     prior_corr_pattern = r"prior\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)"
-    corr_pattern = r"\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)"
+    corr_pattern = r"^\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)$"
     nx = sets.dict[sets.xkey]
     other = counterpart_axis_names(sets, sets.xkey)
     variables, coeffs = res.vars, res.coef
@@ -523,8 +523,7 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
     rhs = res.rhs
     non_prior = false
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        m = match(prior_pattern, v)
-        if isnothing(m)
+        if isnothing(prior_reference(v))
             non_prior = true
             n = match(corr_pattern, v)
             @argcheck(!isnothing(n),

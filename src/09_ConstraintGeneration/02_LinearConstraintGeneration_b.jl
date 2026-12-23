@@ -387,6 +387,37 @@ function parse_equation(eqn::VecStr_Expr; ops1::Tuple = ("==", "<=", ">="),
     return parse_equation.(eqn; ops1 = ops1, ops2 = ops2, datatype = datatype)
 end
 """
+    prior_reference(v::AbstractString) -> Option{<:AbstractString}
+
+Return the text between the parentheses of a `prior(...)` reference, or `nothing` for a name that holds none.
+
+A view is linear in its terms, so the parser gives the coefficient of `0.5*prior(A)`, of `prior(A)/2` and of `-prior(A)` apart from the name `prior(A)`. It keeps any other expression as one name, such as `sqrt(prior(A))`, `prior(A)^2` or `prior(A)*prior(B)`. The function refuses such a name. A search for `prior(A)` inside it finds the prior value of `A`, which is not the value of the expression.
+
+# Arguments
+
+  - `v`: The name of a term of a [`ParsingResult`](@ref).
+
+# Validation
+
+  - `v` is a `prior(...)` reference as a whole, or it holds none. Raises an `ArgumentError` that names `v` otherwise. The text between the parentheses holds no other parentheses.
+
+# Returns
+
+  - `ref::Option{<:AbstractString}`: The name, the group or the pair that the reference names, or `nothing`.
+
+# Related
+
+  - [`replace_group_by_assets`](@ref)
+  - [`replace_prior_views`](@ref)
+  - [`replace_coprior_views`](@ref)
+"""
+function prior_reference(v::AbstractString)
+    m = match(r"^prior\(([^()]*)\)$", v)
+    @argcheck(!isnothing(m) || !occursin(r"\bprior\(", v),
+              ArgumentError("An entropy pooling view reads `prior(...)` as a term of its own, with a number as its coefficient, such as `0.5*prior(A)`. The term `$(v)` puts it in another expression, or puts an expression in it. Calculate the value of the term, and write it in the view as a number."))
+    return isnothing(m) ? nothing : m.captures[1]
+end
+"""
     replace_group_by_assets(res::PR_VecPR, sets::UniverseSets, bl_flag::Bool = false,
                             ep_flag::Bool = false, rho_flag::Bool = false;
                             ledger::Option{<:AbstractVector} = nothing)
@@ -416,7 +447,7 @@ The two lines are different operations. The first repeats the coefficient on eve
 # Algorithm
 
  1. Copy `res.vars` and `res.coef` into `variables_new` and `coeffs_new`, and open the empty accumulators `variables_tmp`, `coeffs_tmp` and `idx_rm`.
- 2. For each variable name of `res.vars`, match it against the prior pattern `prior(...)` and against the correlation pattern `(a, b)`. The four combinations of the two matches select steps 3 to 6.
+ 2. For each variable name of `res.vars`, match it against the prior pattern `prior(...)`, with [`prior_reference`](@ref), and against the correlation pattern `(a, b)`. A name that holds a pattern and something else raises. The four combinations of the two matches select steps 3 to 6.
  3. A name matching neither pattern, with `rho_flag` false, is a plain name. Look it up in `sets.dict`, and leave it where it stands when the dictionary does not hold it, because a name that is not a group is already the name of one column. A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
  4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. The two lists shed jointly, so a pair survives only when both of its names did.
  5. A name matching the prior pattern expands the name inside `prior(...)` exactly as step 3 does, and wraps each member back in `prior(...)`.
@@ -444,9 +475,11 @@ The three flags are not independent, and five guards hold the grammar they descr
   - The pattern `prior(a)` can only be used when `ep_flag` is `true`.
   - The pattern `prior(a, b)` can only be used when `rho_flag` is `true`.
 
+A `prior(...)` reference is a term of its own, as [`prior_reference`](@ref) states. A function of one, such as `sqrt(prior(a))`, raises an `ArgumentError`.
+
 Two further guards hold the shape of a correlation view.
 
-  - A correlation view is written `(a, b)`, and a correlation view prior is written `prior(a, b)`.
+  - A correlation view is written `(a, b)`, and a correlation view prior is written `prior(a, b)`. The whole term has that form, so a function of a pair, such as `abs((a, b))` or `max(a, b)`, raises an `ArgumentError`.
   - Both sides of a correlation view name a group that `sets.dict` holds, and the two groups have the same number of members. A view whose two sides are both absent from `sets.dict` is skipped instead of raised on.
 
 # Returns
@@ -483,6 +516,7 @@ ParsingResult
   - [`parse_equation`](@ref)
   - [`get_linear_constraints`](@ref)
   - [`linear_constraints`](@ref)
+  - [`prior_reference`](@ref)
   - [`shed_departed_members`](@ref)
   - [`record_group_shed!`](@ref)
 """
@@ -505,11 +539,10 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
     variables_tmp = Vector{eltype(variables)}(undef, 0)
     coeffs_tmp = Vector{eltype(coeffs)}(undef, 0)
     idx_rm = Vector{Int}(undef, 0)
-    prior_pattern = r"prior\(([^()]*)\)"
     corr_pattern = r"\(\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)\s*\)"
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        m = match(prior_pattern, v)
-        if isnothing(m)
+        grp = prior_reference(v)
+        if isnothing(grp)
             n = match(corr_pattern, v)
             if isnothing(n) && !rho_flag
                 asset = get(sets.dict, v, nothing)
@@ -524,7 +557,8 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
             else
                 @argcheck(ep_flag && rho_flag,
                           ArgumentError("The pattern '(a, b)' can only be used for rho_views (rho_flag is true) in entropy pooling (ep_flag is true). Got\nep_flag => $(ep_flag)\nrho_flag => $(rho_flag)."))
-                @argcheck(!isnothing(n),
+                # The pair is the whole term: `abs((a, b))` and `max(a, b)` hold one too (#3016).
+                @argcheck(!isnothing(n) && n.match == v,
                           ArgumentError("Correlation views can only be of the form '(a, b)'. Got\nv => $v"))
                 asset1 = n.captures[1]
                 asset2 = n.captures[2]
@@ -548,7 +582,6 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
                       ArgumentError("The pattern 'prior(a)' can only be used in entropy pooling (ep_flag is true). Got\nep_flag => $(ep_flag)."))
             n = match(corr_pattern, v)
             if isnothing(n) && !rho_flag
-                grp = @view v[7:(end - 1)]
                 asset = get(sets.dict, grp, nothing)
                 if isnothing(asset)
                     continue

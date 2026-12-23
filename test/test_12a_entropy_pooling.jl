@@ -2341,6 +2341,76 @@ end
     @test lhs == [1//10^30 0//1]
 end
 
+@testset "A function of a view reference raises (#3016)" begin
+    #=
+    A search for the reference inside the name read `A == sqrt(prior(A))` as `A == prior(A)`,
+    and `abs((A, B)) == 0.1` as `(A, B) == 0.1`. No message said that the function was ignored.
+    =#
+    PO = PortfolioOptimisers
+    lce(v) = LinearConstraintEstimator(; val = v)
+    X = 0.01 .* randn(StableRNG(3016), 60, 3)
+    nx = ["A", "B", "C"]
+    rde = ReturnsResult(; nx = nx, X = X)
+    se = UniverseSets(; dict = Dict("nx" => nx, "g" => ["A", "B"], "h" => ["B", "C"]))
+    fits = (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+    pre = prior(HighOrderPriorEstimator(), rde)
+    opt = JuMPEntropyPooling(; slv = slv)
+    ask(EP, fam, views) = prior(EP(; sets = se, opt = opt, fam => views), rde)
+    # Each family reads its references through the same functions.
+    for ref in
+        ("sqrt(prior(A))", "abs(prior(A))", "prior(A)^2", "1/prior(A)", "prior(A)*prior(B)",
+         "max(prior(A), 0.5)", "0.5*sqrt(prior(A))", "sqrt(prior(g))", "prior(sqrt(A))",
+         "B*prior(A)"), EP in fits
+
+        v = lce("A == $(ref)")
+        for (fam, views) in
+            ((:mu_views, v), (:sigma_views, v), (:sk_views, v), (:kt_views, v),
+             (:var_views, ValueatRiskView(; views = v)),
+             (:cvar_views, ConditionalValueatRiskView(; views = v)))
+            @test_throws r"as a term of its own" ask(EP, fam, views)
+        end
+    end
+    for (fam, View) in ((:evar_views, EntropicValueatRiskView),
+                        (:rlvar_views, RelativisticValueatRiskView))
+        @test_throws r"as a term of its own" ask(EntropyPoolingPrior, fam,
+                                                 View(; views = lce("A == sqrt(prior(A))")))
+    end
+    for fam in (:cov_views, :rho_views), EP in fits
+        for v in ("(A, B) == sqrt(prior(A, B))", "(A, B) == prior(A, B)^2",
+                  "(A, B) == abs(prior(g, h))", "(A, B)*prior(A, C) == 1e-5")
+            @test_throws r"as a term of its own" ask(EP, fam, lce(v))
+        end
+        for v in ("abs((A, B)) == 1e-5", "(A, B)^2 == 1e-5", "(A, B)*(A, C) == 1e-5",
+                  "max(A, B) == 1e-5", "abs((g, h)) == 1e-5")
+            @test_throws r"can only be of the form" ask(EP, fam, lce(v))
+        end
+    end
+    # `replace_coprior_views` keeps the same form for a caller that spans no group.
+    for v in ("abs((A, B)) == 1e-5", "max(A, B) == 1e-5")
+        @test_throws r"must be of the form" PO.replace_coprior_views(parse_equation(v), pre,
+                                                                     se, :cov)
+    end
+    # A reference with a number as its coefficient is linear, and equals the number written out.
+    m, c = pre.mu, pre.sigma[1, 2]
+    for (ref, val) in
+        (("0.5*prior(A)", 0.5 * m[1]), ("prior(A)/2", m[1] / 2), ("-prior(A)", -m[1]),
+         ("prior(A) + prior(B)", m[1] + m[2]),
+         ("0.5*(prior(A) + prior(B))", (m[1] + m[2]) / 2),
+         ("sqrt(4)*prior(A) - 0.001", 2 * m[1] - 0.001))
+        res = PO.replace_prior_views(parse_equation("C == $(ref)"), pre, se, :mu)
+        @test res.vars == ["C"]
+        @test res.rhs / only(res.coef) ≈ val rtol = 1e-12
+    end
+    for (ref, val) in (("0.5*prior(A, B)", 0.5 * c), ("-prior(A, B)/2", -c / 2))
+        res = PO.replace_coprior_views(parse_equation("(B, C) == $(ref)"), pre, se, :cov)
+        @test res.vars == ["(B, C)"]
+        @test res.rhs / only(res.coef) ≈ val rtol = 1e-12
+    end
+    # A name that ends in `prior` is no reference.
+    @test isnothing(PO.prior_reference("myprior(A)"))
+    @test PO.prior_reference("prior(A, B)") == "A, B"
+end
+
 @testset "A constant asset does not reach a moment view that does not name it (#2988)" begin
     #=
     `Z` has a zero return in every scenario, and `C` has a constant one. The skewness and the

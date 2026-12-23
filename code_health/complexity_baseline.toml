@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "ab4810bb93"
+commit = "bf86a45d89"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 8, cog = 7, arg = 5, macros = [] }
@@ -264,7 +264,7 @@ commit = "ab4810bb93"
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { cyc = 7, cog = 11, arg = 5, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { cyc = 4, cog = 4, arg = 4, macros = [] }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { cyc = 15, cog = 27, arg = 6, macros = ["@forward_properties"] }
-"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { cyc = 20, cog = 47, arg = 7, macros = [] }
+"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { cyc = 21, cog = 48, arg = 7, macros = [] }
 "src/09_ConstraintGeneration/03_RiskBudgetConstraintGeneration.jl" = { cyc = 2, cog = 1, arg = 0, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/04_PhylogenyConstraintGeneration.jl" = { cyc = 13, cog = 21, arg = 5, macros = [] }
 "src/09_ConstraintGeneration/05_WeightBoundsConstraintGeneration.jl" = { cyc = 7, cog = 6, arg = 3, macros = ["@propagatable"] }
@@ -285,7 +285,7 @@ commit = "ab4810bb93"
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { cyc = 6, cog = 8, arg = 16, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { cyc = 8, cog = 11, arg = 15, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { cyc = 2, cog = 1, arg = 6, macros = [] }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { cyc = 3, cog = 2, arg = 7, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { cyc = 16, cog = 17, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { cyc = 20, cog = 44, arg = 7, macros = [] }
