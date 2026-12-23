@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "76b06e2a85"
+commit = "22a108fb4c"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 40 }
@@ -28,18 +28,18 @@ commit = "76b06e2a85"
 "ext/PortfolioOptimisersPlotsExt/15_ExogenousGraphPlots.jl" = { code = 191 }
 "ext/PortfolioOptimisersPlotsExt/PortfolioOptimisersPlotsExt.jl" = { code = 44 }
 "src/01_Base/01_DocstringDictionaries/01_Tables.jl" = { code = 17 }
-"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { code = 303 }
+"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { code = 304 }
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 147 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { code = 171 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 122 }
 "src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 288 }
 "src/01_Base/01_DocstringDictionaries/07_FieldDict.jl" = { code = 3 }
-"src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { code = 96 }
+"src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { code = 97 }
 "src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { code = 222 }
 "src/01_Base/01_DocstringDictionaries/10_MathPriorsAndNetworks.jl" = { code = 58 }
 "src/01_Base/01_DocstringDictionaries/11_MathRiskAndOptimisation.jl" = { code = 235 }
 "src/01_Base/01_DocstringDictionaries/12_MathOnlineSelection.jl" = { code = 91 }
-"src/01_Base/01_DocstringDictionaries/13_References.jl" = { code = 335 }
+"src/01_Base/01_DocstringDictionaries/13_References.jl" = { code = 337 }
 "src/01_Base/02_TypeRoots.jl" = { code = 33 }
 "src/01_Base/03_PrettyShow.jl" = { code = 121 }
 "src/01_Base/04_ScopedConfig.jl" = { code = 215 }
@@ -212,17 +212,18 @@ commit = "76b06e2a85"
 "src/05_Moments/39_WeightedAvailableCase.jl" = { code = 214 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 169 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 133 }
-"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 145 }
+"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 150 }
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { code = 363 }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { code = 45 }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { code = 92 }
 "src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 356 }
-"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 497 }
-"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 252 }
+"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 474 }
+"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 256 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { code = 53 }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 183 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 344 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 137 }
+"src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { code = 240 }
 "src/05_Moments/41_FittedCentre.jl" = { code = 28 }
 "src/05_Moments/42_ObservationLaw.jl" = { code = 48 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
@@ -333,7 +334,7 @@ commit = "76b06e2a85"
 "src/16_RiskMeasures/04_Kurtosis.jl" = { code = 63 }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { code = 93 }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { code = 378 }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { code = 390 }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { code = 386 }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { code = 189 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { code = 306 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { code = 251 }
@@ -426,7 +427,7 @@ commit = "76b06e2a85"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/03_MomentRiskMeasureConstraints.jl" = { code = 311 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { code = 141 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/05_NegativeSkewnessConstraints.jl" = { code = 62 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { code = 161 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { code = 158 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl" = { code = 230 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { code = 61 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { code = 87 }

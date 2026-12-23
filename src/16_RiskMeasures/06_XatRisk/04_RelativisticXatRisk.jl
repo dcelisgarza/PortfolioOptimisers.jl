@@ -472,9 +472,7 @@ Where:
 
 With equal observation weights and ``\\alpha T \\leq 1``, the radius is not negative, so the ball holds every distribution on the sample, and the RLVaR is the largest loss ``\\max_{t} L_t``.
 
-At ``\\alpha = 0`` the RLVaR is the largest loss among the observations of positive weight, and at ``\\alpha = 1`` it is the expected loss. The measure does not read `kappa` at either end.
-
-$(val_dict[:kappa_rule_ends])
+At ``\\alpha = 0`` the RLVaR is the largest loss among the observations of positive weight, and at ``\\alpha = 1`` it is the expected loss.
 
 # Fields
 
@@ -494,7 +492,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - $(val_dict[:alpha_tail0])
-  - If `kappa` is a number: `0 < kappa < 1`.
+  - If `kappa` is a number: `0 < kappa < 1`. $(val_dict[:kappa_rule_ends])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -648,8 +646,6 @@ Each term is the worst expected loss over its own Kaniadakis ball about the samp
 
 Section 7.2.3.5 of [cajas2025](@cite) defines this range, and its Section 7.2.3 names [owa1](@cite) as the source of the range measures. No copy of that work was found. Equation 7.84 of [cajas2025](@cite) prints a difference of the two tails, but its bound, Equation 7.85, and its programme state the sum above.
 
-$(val_dict[:kappa_rule_ends])
-
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -670,7 +666,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - $(val_dict[:alpha_beta_tail0])
-  - Each of `kappa_a` and `kappa_b` that is a number: `0 < val < 1`. The tail whose level is zero or one does not read its `kappa`.
+  - Each of `kappa_a` and `kappa_b` that is a number: `0 < val < 1`. $(val_dict[:kappa_rule_ends])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -883,8 +879,6 @@ Where:
 
 Equation 3.2 of [cdar](@cite) defines the drawdown, with the opposite sign. Section 4.3 of [rlvar](@cite) defines the RLDaR, Equation 23, and its Section 4.4 states the programmes.
 
-$(val_dict[:kappa_rule_ends])
-
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -903,7 +897,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - $(val_dict[:alpha_tail0])
-  - If `kappa` is a number: `0 < kappa < 1`.
+  - If `kappa` is a number: `0 < kappa < 1`. $(val_dict[:kappa_rule_ends])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -1076,8 +1070,6 @@ So the Relative RLDaR is the worst expected relative drawdown over a Kaniadakis 
 
 Section 3 of [cdar](@cite) defines the drawdown of the uncompounded cumulative return only, and Equation 23 of [rlvar](@cite) defines the RLDaR on that series. Neither work defines a measure on the relative drawdown, so this measure is the library's extension of them.
 
-$(val_dict[:kappa_rule_ends])
-
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1096,7 +1088,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - $(val_dict[:alpha_tail0])
-  - If `kappa` is a number: `0 < kappa < 1`.
+  - If `kappa` is a number: `0 < kappa < 1`. $(val_dict[:kappa_rule_ends])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters

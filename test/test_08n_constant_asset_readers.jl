@@ -709,7 +709,8 @@ end
                             "constant", "rf", "tau", "mtx_sqrt"])
         pe = T(; sets = sets, views = views, views_conf = 0.5, tau = 0.05)
         @test printed(pe) == names
-        @test occursin("constant ┼ EqualVarianceConstants()",
+        # The name of the rule prints with or without its module.
+        @test occursin(r"constant ┼ (PortfolioOptimisers\.)?EqualVarianceConstants\(\)",
                        sprint(show, MIME"text/plain"(), pe))
     end
 end

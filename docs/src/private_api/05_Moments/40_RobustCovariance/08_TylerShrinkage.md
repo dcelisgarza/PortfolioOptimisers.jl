@@ -1,5 +1,5 @@
 ```@meta
-Description = "Tyler shrinkage, private API of PortfolioOptimisers.jl: observation_weight_vector, ShapeShrinkage, tyler_shape, tyler_intensity_bound, line_weight, …"
+Description = "Tyler shrinkage, private API of PortfolioOptimisers.jl: observation_weight_vector, ShapeShrinkage, tyler_shape, tyler_intensity_bound, …"
 ```
 
 # Tyler shrinkage: private API
@@ -9,8 +9,6 @@ PortfolioOptimisers.observation_weight_vector
 PortfolioOptimisers.ShapeShrinkage
 PortfolioOptimisers.tyler_shape
 PortfolioOptimisers.tyler_intensity_bound
-PortfolioOptimisers.line_weight
-PortfolioOptimisers.line_intensity_bound
 PortfolioOptimisers.assert_tyler_intensity
 PortfolioOptimisers.tyler_intensity_message
 PortfolioOptimisers.penalised_intensity

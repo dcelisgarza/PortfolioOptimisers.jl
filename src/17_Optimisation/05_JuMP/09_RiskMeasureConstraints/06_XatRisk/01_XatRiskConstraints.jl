@@ -75,8 +75,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     return set_mip_quantile_risk_constraints!(model, i, r, opt, pr, series, T, b, s,
                                               (; risk = :var_risk_, z = :z_var_,
                                                cardinality = :csvar_, exceedance = :cvar_,
-                                               worst = :var_worst_);
-                                              prefix = prefix)
+                                               worst = :var_worst_); prefix = prefix)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -185,8 +184,7 @@ function set_mip_quantile_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMe
     elseif isnothing(wi)
         JuMP.@constraint(model, sc * (sum(z) - alpha * T - s * T) <= 0)
     else
-        JuMP.@constraint(model,
-                         sc * (LinearAlgebra.dot(wi, z) - alpha * sw - s * sw) <= 0)
+        JuMP.@constraint(model, sc * (LinearAlgebra.dot(wi, z) - alpha * sw - s * sw) <= 0)
     end
     state_set!(model, prefix, keys.cardinality, i, cardinality)
     state_set!(model, prefix, keys.exceedance, i,
@@ -448,8 +446,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::DrawdownatRisk,
     return set_mip_quantile_risk_constraints!(model, i, r, opt, pr, series, T, b, s,
                                               (; risk = :dar_risk_, z = :z_dar_,
                                                cardinality = :csdar_, exceedance = :cdar_,
-                                               worst = :dar_worst_);
-                                              prefix = prefix)
+                                               worst = :dar_worst_); prefix = prefix)
 end
 """
     mip_series_spread(alg::AbstractRiskSeriesAlgorithm, X::MatNum) -> Number

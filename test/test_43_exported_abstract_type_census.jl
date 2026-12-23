@@ -174,6 +174,16 @@
     `ScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
     the maintainer's ruling on J2): `RefuseScaleCeiling` and `RaiseScaleCeiling` subtype it,
     and the field `kceil` of a `JuMPOptimiser` holds one of them or `nothing`.
+    `AbstractSubspaceShareTest` joined with its `# Interfaces` section on 2026-12-22 (issue
+    #2722, the maintainer's ruling of 2026-12-08): `LineShareTest` and `SubspaceShareTest`
+    subtype it, and the field `share_test` of a `TylerCovariance` holds one of them or
+    `nothing`.
+    `AbstractConstantViewRule` joined with its `# Interfaces` section on 2026-12-22 (issue
+    #2973, the maintainer's ruling): `EqualVarianceConstants` and `VarianceRatioConstants`
+    subtype it, and the field `constant` of a `BlackLittermanPrior` holds one of them.
+    `AbstractConstantChoiceRule` joined with its `# Interfaces` section on 2026-12-23 (issue
+    #2975, the maintainer's ruling): `PendingConstantChoice` and `EmptyConstantChoice` subtype
+    it, and the field `constant` of a `PinnedChoice` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -197,6 +207,8 @@
         :AbstractCompactRadiusAlgorithm,
         :AbstractConcentrationAlgorithm,
         :AbstractConfidenceUpdate,
+        :AbstractConstantChoiceRule,
+        :AbstractConstantViewRule,
         :AbstractConstraintEstimator,
         :AbstractConstraintResult,
         :AbstractCountOrFraction,
@@ -348,6 +360,7 @@
         :AbstractStepWeighting,
         :AbstractStrengthDivergence,
         :AbstractSubsetShrinkageIntensity,
+        :AbstractSubspaceShareTest,
         :AbstractSystematicRepair,
         :AbstractTimeSeriesRegressionEstimator,
         :AbstractTrackingAlgorithm,
