@@ -2143,6 +2143,56 @@ function owa_l_moment_crm(T::Integer,
     return owa_l_moment_crm(method, owa_l_moment_matrix(T, k))
 end
 """
+    owa_moment_coefficients(method::NormalisedConstantRelativeRiskAversion, n::Number, k::Integer)
+    owa_moment_coefficients(method::OWAJuMP, T::Integer, k::Integer)
+    owa_moment_coefficients(method::OWAJuMP, n::Number, k::Integer)
+
+Return the risk aversion coefficients that `method` finds for the L-moments of the orders `2` to `k`.
+
+[`NormalisedConstantRelativeRiskAversion`](@ref) states the coefficients for every count. The programme of [`OWAJuMP`](@ref) exists at a whole count alone. Another count takes the mean of the coefficients of its two neighbours, weighted as in [`owa_count_distortion`](@ref). [`PolynomialCount`](@ref) reads the function, so an estimator of your own needs a method for a number `n` there.
+
+# Arguments
+
+  - `method`: Estimator of the risk aversion coefficients.
+  - `T`, `n`: Number of observations.
+  - `k`: Highest L-moment order.
+
+# Returns
+
+  - `phi::VecNum`: The coefficients, one for each order. When the solve of [`OWAJuMP`](@ref) fails, the function warns, and returns those of `NormalisedConstantRelativeRiskAversion(; g = 0.5)`, as [`owa_model_solve`](@ref) does.
+
+# Related
+
+  - [`owa_moment_polynomial`](@ref)
+  - [`owa_l_moment_model`](@ref)
+  - [`ncrra_coefficients`](@ref)
+  - [`owa_l_moment_matrix`](@ref)
+"""
+function owa_moment_coefficients(method::NormalisedConstantRelativeRiskAversion, n::Number,
+                                 k::Integer)
+    return ncrra_coefficients(typeof(inv(n)), k - 1, method.g)
+end
+function owa_moment_coefficients(method::OWAJuMP, T::Integer, k::Integer)
+    weights = owa_l_moment_matrix(T, k)
+    model = owa_l_moment_model(method, weights)
+    if optimise_JuMP_model!(model, method.slv).success
+        return JuMP.value.(model[:phi])
+    end
+    @warn("Type: $method\nReverting to ncrra_coefficients.", maxlog = log_limit(:warn),
+          _id = @log_id(typeof(method)))
+    return ncrra_coefficients(eltype(weights), k - 1, 0.5)
+end
+function owa_moment_coefficients(method::OWAJuMP, n::Number, k::Integer)
+    m = round(Int, n)
+    if isapprox(n, m)
+        return owa_moment_coefficients(method, m, k)
+    end
+    m = floor(Int, n)
+    t = n - m
+    return (1 - t) * owa_moment_coefficients(method, m, k) +
+           t * owa_moment_coefficients(method, m + 1, k)
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that give the L-moments a distortion at a count of observations that is not whole.

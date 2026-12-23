@@ -147,6 +147,10 @@
     `AbstractExactFitTest` joined with its `# Interfaces` section on 2026-12-15 (issue #2832,
     the maintainer's ruling): `PivotShareTest` and `DeviationRankTest` subtype it, and the
     field `exact_fit_test` of a `MinimumCovarianceDeterminant` holds one of them.
+    `AbstractFractionalCountRule` joined with its `# Interfaces` section on 2026-12-22 (issue
+    #2875, the maintainer's ruling): `NeighbourMeanCount`, `RoundedCount` and
+    `PolynomialCount` subtype it, and the field `fractional_count` of a `LinearMoment` holds
+    one of them.
     `AbstractRetryRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2605):
     `FailureRetry`, `BudgetRetry` and `LeastCashRetry` subtype it, and the field `retry` of a
     `ThresholdWeightFinaliser` holds one of them.
@@ -238,6 +242,7 @@
         :AbstractForecastErrorAlgorithm,
         :AbstractForecastScaleWarmUpAlgorithm,
         :AbstractForecastTarget,
+        :AbstractFractionalCountRule,
         :AbstractGapReturnAlgorithm,
         :AbstractGradientPredictor,
         :AbstractGradientTransform,

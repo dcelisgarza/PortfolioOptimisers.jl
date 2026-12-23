@@ -77,6 +77,17 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
                   OrderedWeightsArray(; owa = f)(xx)
         end
     end
+    @testset "Integer levels and weights" begin
+        @test OWA_CVaR(; alpha = 1, w = aw)(x) ≈ OWA_CVaR(; alpha = 1.0, w = aw)(x)
+        @test OWA_CVaR_RG(; alpha = 1, beta = 1, w = aw)(x) ≈ 0 atol = 1e-12
+        v = [-1; zeros(Int, T - 2); 1]
+        for alg in (exact, ApproximateOrderedWeightsArray())
+            @test OrderedWeightsArray(; owa = v, w = aw, alg = alg)(x) ≈
+                  OrderedWeightsArray(; owa = float.(v), w = aw, alg = alg)(x)
+        end
+        @test OrderedWeightsArrayRange(; owa_lo = v, w = aw)(x) ≈
+              OrderedWeightsArrayRange(; owa_lo = float.(v), w = aw)(x)
+    end
     @testset "A vector and a plain function take the interpolant" begin
         om = owa_l_moment_crm(T; k = 4)
         p = wv ./ sum(wv)

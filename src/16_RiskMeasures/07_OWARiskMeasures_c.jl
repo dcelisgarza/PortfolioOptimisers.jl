@@ -269,8 +269,9 @@ function owa_interpolant(ow::VecNum)
     T = length(ow)
     # Equal neighbours share one segment, which keeps the model of a tail measure small.
     k = [t for t in 1:T if t == T || ow[t] != ow[t + 1]]
-    F = float(eltype(ow))
-    return OrderedWeightsArrayDistortion(zero(F), k / F(T), T * ow[k], zero(F), zero(F))
+    F = eltype(ow)
+    return OrderedWeightsArrayDistortion(zero(F), k / convert(F, T), T * ow[k], zero(F),
+                                         zero(F))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -327,56 +328,6 @@ function owa_count_distortion(owa::Union{Function, AbstractOrderedWeightsArrayFu
     # The sum of the two parts, through the difference of two distortions.
     return owa_interpolant((1 - t) * owa_weights(owa, m, sym)) -
            owa_interpolant(-t * owa_weights(owa, m + 1, sym))
-end
-"""
-    owa_moment_coefficients(method::NormalisedConstantRelativeRiskAversion, n::Number, k::Integer)
-    owa_moment_coefficients(method::OWAJuMP, T::Integer, k::Integer)
-    owa_moment_coefficients(method::OWAJuMP, n::Number, k::Integer)
-
-Return the risk aversion coefficients that `method` finds for the L-moments of the orders `2` to `k`.
-
-[`NormalisedConstantRelativeRiskAversion`](@ref) states the coefficients for every count. The programme of [`OWAJuMP`](@ref) exists at a whole count alone. Another count takes the mean of the coefficients of its two neighbours, weighted as in [`owa_count_distortion`](@ref). [`PolynomialCount`](@ref) reads the function, so an estimator of your own needs a method for a number `n` there.
-
-# Arguments
-
-  - `method`: Estimator of the risk aversion coefficients.
-  - `T`, `n`: Number of observations.
-  - `k`: Highest L-moment order.
-
-# Returns
-
-  - `phi::VecNum`: The coefficients, one for each order. When the solve of [`OWAJuMP`](@ref) fails, the function warns, and returns those of `NormalisedConstantRelativeRiskAversion(; g = 0.5)`, as [`owa_model_solve`](@ref) does.
-
-# Related
-
-  - [`owa_moment_polynomial`](@ref)
-  - [`owa_l_moment_model`](@ref)
-  - [`ncrra_coefficients`](@ref)
-  - [`owa_l_moment_matrix`](@ref)
-"""
-function owa_moment_coefficients(method::NormalisedConstantRelativeRiskAversion, n::Number,
-                                 k::Integer)
-    return ncrra_coefficients(typeof(float(n)), k - 1, method.g)
-end
-function owa_moment_coefficients(method::OWAJuMP, T::Integer, k::Integer)
-    weights = owa_l_moment_matrix(T, k)
-    model = owa_l_moment_model(method, weights)
-    if optimise_JuMP_model!(model, method.slv).success
-        return JuMP.value.(model[:phi])
-    end
-    @warn("Type: $method\nReverting to ncrra_coefficients.", maxlog = log_limit(:warn),
-          _id = @log_id(typeof(method)))
-    return ncrra_coefficients(eltype(weights), k - 1, 0.5)
-end
-function owa_moment_coefficients(method::OWAJuMP, n::Number, k::Integer)
-    m = round(Int, n)
-    if isapprox(n, m)
-        return owa_moment_coefficients(method, m, k)
-    end
-    m = floor(Int, n)
-    t = n - m
-    return (1 - t) * owa_moment_coefficients(method, m, k) +
-           t * owa_moment_coefficients(method, m + 1, k)
 end
 """
     owa_moment_polynomial(phi::VecNum, n::Number)
@@ -642,8 +593,9 @@ The step function of the CVaR at level ``\\alpha`` is ``-1 / \\alpha`` up to ``\
   - [`owa_wcvar`](@ref)
 """
 function owa_cvar_distortion(alphas::VecNum, weights::VecNum)
-    u = collect(float(alphas))
-    s = reverse!(cumsum(reverse!(-weights ./ u)))
+    s = reverse!(cumsum(reverse!(-weights ./ alphas)))
+    # A level of one can be an integer, so the ends take the type of the quotient.
+    u = copyto!(similar(s), alphas)
     if u[end] < one(eltype(u))
         push!(u, one(eltype(u)))
         push!(s, zero(eltype(s)))
@@ -1020,4 +972,4 @@ function owa_density_norm(d::OrderedWeightsArrayDistortion, k::Number, T::Intege
     return M * acc^inv(k) * oftype(M, T)^(inv(k) - 1)
 end
 
-public fractional_count_distortion
+public fractional_count_distortion, owa_interpolant

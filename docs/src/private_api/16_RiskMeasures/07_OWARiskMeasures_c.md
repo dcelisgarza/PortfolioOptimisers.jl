@@ -14,10 +14,8 @@ owa_model_form
 owa_distortion
 owa_equal_weights
 owa_even_weights
-owa_interpolant
 owa_count_distortion
 owa_moment_count
-owa_moment_coefficients
 owa_moment_polynomial
 owa_gmd_correction
 owa_cvar_distortion
