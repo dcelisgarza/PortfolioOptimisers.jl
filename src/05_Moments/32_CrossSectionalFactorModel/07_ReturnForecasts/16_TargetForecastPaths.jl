@@ -42,7 +42,7 @@ Where:
 ```jldoctest
 julia> TargetReturnForecast(;
                             scores = DescriptorScores(;
-                                                      descriptors = [Passthrough(; field = \"a\")])).paths
+                                                      descriptors = [Passthrough(; field = "a")])).paths
 PooledPathCalibration()
 ```
 
@@ -97,7 +97,7 @@ When every sample has the same number of predictions, this rule and the pooled r
 ```jldoctest
 julia> TargetReturnForecast(;
                             scores = DescriptorScores(;
-                                                      descriptors = [Passthrough(; field = \"a\")]),
+                                                      descriptors = [Passthrough(; field = "a")]),
                             cv = CombinatorialCrossValidation(), paths = MeanPathCalibration()).paths
 MeanPathCalibration()
 ```
@@ -210,9 +210,9 @@ Return the predictions that the calibration of a [`TargetReturnForecast`](@ref) 
 
 The method that Julia selects is the algorithm.
 
- 1. One prediction for each sample: read the vector back as a matrix through [`target_forecast_scatter`](@ref). No rule acts, so every rule gives the same calibration to the last bit.
- 2. [`PooledPathCalibration`](@ref) over more than one path: read each path back as a matrix, so that the calibration reads every prediction once.
- 3. [`MeanPathCalibration`](@ref) over more than one path: take the mean of the finite predictions of each sample, and read the means back as one matrix. A sample with no finite prediction reads `NaN`.
+ 1. One prediction for each sample: read the flat vector back as an `nt × N` matrix. This is the inverse of the layout that [`target_forecast_samples`](@ref) writes. No rule acts, so every rule gives the same calibration to the last bit.
+ 2. [`PooledPathCalibration`](@ref) over more than one path: read each path back by method 1, so that the calibration reads every prediction once.
+ 3. [`MeanPathCalibration`](@ref) over more than one path: take the mean of the finite predictions of each sample, and read the means back by method 1. A sample with no finite prediction reads `NaN`.
 
 # Arguments
 
@@ -234,13 +234,19 @@ The method that Julia selects is the algorithm.
 """
 function target_forecast_paths(::AbstractPathCalibration, p::VecNum, nt::Integer,
                                N::Integer)::MatNum
-    return target_forecast_scatter(p, nt, N)
+    P = Matrix{real(eltype(p))}(undef, nt, N)
+    j = 0
+    for t in 1:nt, i in 1:N
+        j += 1
+        P[t, i] = p[j]
+    end
+    return P
 end
-function target_forecast_paths(::PooledPathCalibration, ps::VecVecNum, nt::Integer,
+function target_forecast_paths(paths::PooledPathCalibration, ps::VecVecNum, nt::Integer,
                                N::Integer)::VecMatNum
-    return [target_forecast_scatter(p, nt, N) for p in ps]
+    return [target_forecast_paths(paths, p, nt, N) for p in ps]
 end
-function target_forecast_paths(::MeanPathCalibration, ps::VecVecNum, nt::Integer,
+function target_forecast_paths(paths::MeanPathCalibration, ps::VecVecNum, nt::Integer,
                                N::Integer)::MatNum
     q = similar(first(ps))
     for j in eachindex(q)
@@ -255,7 +261,7 @@ function target_forecast_paths(::MeanPathCalibration, ps::VecVecNum, nt::Integer
         # No finite prediction gives `0 / 0`, which is `NaN`.
         q[j] = s / n
     end
-    return target_forecast_scatter(q, nt, N)
+    return target_forecast_paths(paths, q, nt, N)
 end
 
 export PooledPathCalibration, MeanPathCalibration

@@ -1000,39 +1000,6 @@ function target_forecast_row(t::Integer, N::Integer)::UnitRange{Int}
     return ((t - 1) * N + 1):(t * N)
 end
 """
-    target_forecast_scatter(p::VecNum, nt::Integer, N::Integer) -> Matrix{<:Real}
-
-Read a flat sample vector of a [`TargetReturnForecast`](@ref) back as an `observations × assets` matrix.
-
-It is the inverse of the layout that [`target_forecast_samples`](@ref) writes, so the two functions hold the flattening, and no caller computes an index.
-
-# Arguments
-
-  - `p`: The flat vector, of length `nt · N`.
-  - `nt`: Number of observations whose target has matured.
-  - `N`: Number of assets.
-
-# Returns
-
-  - `P::Matrix{<:Real}`: The same values, `nt × N`.
-
-# Related
-
-  - [`TargetReturnForecast`](@ref)
-  - [`target_forecast_samples`](@ref)
-  - [`target_forecast_uncalibrated`](@ref)
-"""
-function target_forecast_scatter(p::VecNum, nt::Integer, N::Integer)::Matrix{<:Real}
-    Tf = real(eltype(p))
-    P = Matrix{Tf}(undef, nt, N)
-    j = 0
-    for t in 1:nt, i in 1:N
-        j += 1
-        P[t, i] = p[j]
-    end
-    return P
-end
-"""
     target_forecast_entering(P::MatNum, fwd::MatNum, vs::MatNum, w::MatNum,
                              t::Integer) -> Vector{Int}
 

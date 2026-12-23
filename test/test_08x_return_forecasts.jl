@@ -1546,7 +1546,8 @@ end
                                                      false))
         @test PO.target_forecast_variances(IdiosyncraticReturnUnit(), csfm, true) == vs
         @test PO.target_forecast_variances(IdiosyncraticSharpeUnit(), csfm, false) == vs
-        @test PO.target_forecast_scatter([1.0, 2.0, 3.0, 4.0], 2, 2) == [1.0 2.0; 3.0 4.0]
+        @test PO.target_forecast_paths(PooledPathCalibration(), [1.0, 2.0, 3.0, 4.0], 2,
+                                       2) == [1.0 2.0; 3.0 4.0]
         @test isnothing(PO.target_forecast_latest_variances(nothing))
         @test PO.target_forecast_latest_variances([1.0 2.0; 3.0 4.0]) == [3.0 4.0]
         @test all(isnan, PO.target_forecast_latest(nothing, reshape([1.0, 2.0], 2, 1, 1)))
