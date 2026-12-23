@@ -838,6 +838,9 @@ end
 @testset "tail view formulation constructors" begin
     @test IntegerConditionalValueatRiskView().sbar === nothing
     @test IntegerConditionalValueatRiskView(; sbar = 25).sbar === CountOf(25)
+    @test IntegerConditionalValueatRiskView().rounding === RoundUp
+    @test IntegerConditionalValueatRiskView(0.25, RoundDown) ===
+          IntegerConditionalValueatRiskView(; sbar = 0.25, rounding = RoundDown)
     @test IntegerConditionalValueatRiskView(; sbar = FractionOf(1)).sbar === FractionOf(1)
     @test_throws DomainError IntegerConditionalValueatRiskView(; sbar = 0)
     @test_throws DomainError IntegerConditionalValueatRiskView(; sbar = 1.5)
@@ -882,25 +885,41 @@ end
     # from the end. Pin the count itself, which is what fixes the direction of the scan.
     ord = sortperm(-rd.X[:, 1])
     s = findfirst(>=(ep_a), cumsum(ep_w0[reverse(ord)]))
-    @test PO.ep_sbar(CountOf(37), T) == 37
-    @test PO.ep_sbar(CountOf(10 * T), T) == T
-    @test PO.ep_sbar(FractionOf(0.25), T) == ceil(Int, 0.25 * T)
-    @test PO.ep_sbar(FractionOf(1), T) == T
+    @test PO.ep_sbar(CountOf(37), T, RoundUp) == 37
+    @test PO.ep_sbar(CountOf(10 * T), T, RoundUp) == T
+    @test PO.ep_sbar(FractionOf(0.25), T, RoundUp) == ceil(Int, 0.25 * T)
+    @test PO.ep_sbar(FractionOf(1), T, RoundUp) == T
     # The ceiling is exact: 0.07 * 100 is 7.000000000000001.
-    @test all(k -> PO.ep_sbar(FractionOf(k / 100), 100) == k, 1:100)
+    @test all(k -> PO.ep_sbar(FractionOf(k / 100), 100, RoundUp) == k, 1:100)
     # Half of the mass is on the largest loss, so the rule of thumb reads its floor.
-    @test all(k -> PO.ep_sbar(nothing, 100, k / 100, [fill(0.5 / 99, 99); 0.5], 1:100) ==
-                   2 * k, 1:50)
+    @test all(k -> PO.ep_sbar(nothing, 100, RoundUp, k / 100, [fill(0.5 / 99, 99); 0.5],
+                              1:100) == 2 * k, 1:50)
     # Equal probabilities reach `k / n` at the loss `k`, and ten of 100 add to less than 0.1.
     @test all((100, 120, 200, 252, 2520)) do n
-        return all(k -> PO.ep_sbar(nothing, n, k / n, fill(1 / n, n), 1:n) == min(n, 2 * k),
-                   1:n)
+        return all(k -> PO.ep_sbar(nothing, n, RoundUp, k / n, fill(1 / n, n), 1:n) ==
+                        min(n, 2 * k), 1:n)
     end
-    @test PO.ep_sbar(nothing, 100, nextfloat(0.1, 100), fill(0.01, 100), 1:100) == 22
-    @test PO.ep_sbar(nothing, T, ep_a, ep_w0, ord) ==
+    @test PO.ep_sbar(nothing, 100, RoundUp, nextfloat(0.1, 100), fill(0.01, 100), 1:100) ==
+          22
+    @test PO.ep_sbar(nothing, T, RoundUp, ep_a, ep_w0, ord) ==
           min(T, max(2 * s, ceil(Int, 2 * ep_a * T), 1))
-    @test PO.ep_sbar(nothing, T, ep_a, ep_w0, ord) >= ceil(Int, 2 * ep_a * T)
-    @test PO.ep_sbar(nothing, T, ep_a, ep_w0, ord) <= T
+    @test PO.ep_sbar(nothing, T, RoundUp, ep_a, ep_w0, ord) >= ceil(Int, 2 * ep_a * T)
+    @test PO.ep_sbar(nothing, T, RoundUp, ep_a, ep_w0, ord) <= T
+    # The mode rounds 2.5 and 0.1 of ten losses to at least one. A count and the rule of thumb
+    # read no mode. The formulation gives its mode to the window of the view (#3018).
+    x10 = collect(0.01:0.01:0.1)
+    for (r, k) in
+        ((RoundUp, 3), (RoundNearestTiesUp, 3), (RoundNearest, 2), (RoundDown, 2))
+        @test PO.ep_sbar(FractionOf(0.25), 10, r) == k
+        @test PO.ep_sbar(FractionOf(0.01), 10, r) == 1
+        @test PO.ep_sbar(CountOf(4), 10, r) == 4
+        @test PO.ep_sbar(nothing, 10, r, 0.15, fill(0.1, 10), 1:10) == 4
+        tvs = Any[]
+        PO.ep_add_cvar_view!(tvs,
+                             IntegerConditionalValueatRiskView(; sbar = 0.25, rounding = r),
+                             [x10], [1.0], :geq, 0.09, 0.1, fill(0.1, 10), 0.1, "A >= 0.09")
+        @test only(only(tvs).ord) == (11 - k):10
+    end
 end
 
 @testset "RLVaR view groups carry their own level and deformation" begin

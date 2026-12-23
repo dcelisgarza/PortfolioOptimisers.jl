@@ -188,7 +188,7 @@ end
 @forward_properties JuMPWeightFinaliser begin
     forward(cbe, wb, sbgt, gbgt, lt, st, lcse, cte, gcarde, sgcarde, smtx, sgmtx, slt, sst,
             sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, ss, card, scard, l2c, lpc,
-            linfc, l1, l2, lp, linf, xbgt; settable)
+            linfc, l1, l2, lp, linf, xbgt, rounding; settable)
 end
 function needs_previous_weights(wf::JuMPWeightFinaliser)::Bool
     # A schedule in `pe` can read the weights of the previous fold, as in the `pe` of a head.
@@ -665,7 +665,7 @@ A [`JuMPWeightFinaliser`](@ref) with no such slot has the programme of its bound
 
 # Returns
 
-  - `flag::Bool`: `true` when a slot other than `wb`, `sets`, `ss` and `xbgt` is not `nothing`, or when `xbgt` is `true`.
+  - `flag::Bool`: `true` when a slot other than `wb`, `sets`, `ss`, `xbgt` and `rounding` is not `nothing`, or when `xbgt` is `true`. `rounding` states no row of its own, so it is a setting.
 
 # Related
 
@@ -674,7 +674,7 @@ A [`JuMPWeightFinaliser`](@ref) with no such slot has the programme of its bound
 """
 function holds_block_slot(cbe::ConstraintBlock)::Bool
     slots = Base.structdiff(constraint_block_slots(cbe),
-                            NamedTuple{(:wb, :sets, :ss, :xbgt)})
+                            NamedTuple{(:wb, :sets, :ss, :xbgt, :rounding)})
     return cbe.xbgt || any(!isnothing, values(slots))
 end
 """

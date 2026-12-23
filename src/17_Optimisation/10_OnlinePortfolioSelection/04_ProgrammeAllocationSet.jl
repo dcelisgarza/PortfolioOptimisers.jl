@@ -19,7 +19,7 @@ The block resolves in the two stages of a JuMP head. Once per fold, [`resolve_al
 
   - A [`CountOf`](@ref) or a [`FractionOf`](@ref) in `card` or `scard`, against the assets of the step. It reads no row and no prior.
 
-The settings `sbgt`, `gbgt`, `xbgt`, `ss`, `ccnt` and `cobj` need no resolution. Each kind goes to the builder that [`JuMPOptimiser`](@ref) gives it to. The fields of the set read the prior and the rows of its block Result at every step:
+The settings `sbgt`, `gbgt`, `xbgt`, `ss`, `ccnt` and `cobj` need no resolution, and `rounding` is the mode of the caps `card` and `scard`. Each kind goes to the builder that [`JuMPOptimiser`](@ref) gives it to. The fields of the set read the prior and the rows of its block Result at every step:
 
   - `r`, the risk ceilings. Each measure goes through its own JuMP builder, with the set as the [`RiskConstraintOwner`](@ref) and `settings.ub` as the ceiling. [`factory`](@ref) first materialises the measure against the prior, so a moment that the measure carries is the moment its row uses. A [`Variance`](@ref) or [`StandardDeviation`](@ref) that holds its matrix reads no rows and no prior. It goes through the same builder with no prior, so the source of the matrix does not change the formulation ([`set_allocation_risk_ceiling!`](@ref)).
   - `ret`, a floor on the prior's expected return of the allocation.
@@ -83,7 +83,7 @@ $(DocStringExtensions.FIELDS)
         slots...,
     ) -> ProgrammeAllocationSet
 
-Keywords correspond to the struct's fields and to the slots of [`ConstraintBlock`](@ref). `slv` has no default, because every projection onto the set is a programme. `slots...` takes each keyword of the block with its type and its default: `wb`, `sbgt`, `gbgt`, `lt`, `st`, `lcse`, `cte`, `gcarde`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `sets`, `tr`, `ple`, `ccnt`, `cobj`, `ss`, `card`, `scard`, `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp`, `linf` and `xbgt`. The constructor builds the block in `cbe` from these flat keywords, as the keyword constructor of [`JuMPOptimiser`](@ref) does. When the caller gives `cbe`, a flat keyword replaces that slot of the given block, and a slot that the caller does not name keeps its value, see [`constraint_block`](@ref). A name that is neither a field nor a slot raises a `MethodError`.
+Keywords correspond to the struct's fields and to the slots of [`ConstraintBlock`](@ref). `slv` has no default, because every projection onto the set is a programme. `slots...` takes each keyword of the block with its type and its default: `wb`, `sbgt`, `gbgt`, `lt`, `st`, `lcse`, `cte`, `gcarde`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `sets`, `tr`, `ple`, `ccnt`, `cobj`, `ss`, `card`, `scard`, `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp`, `linf`, `xbgt` and `rounding`. The constructor builds the block in `cbe` from these flat keywords, as the keyword constructor of [`JuMPOptimiser`](@ref) does. When the caller gives `cbe`, a flat keyword replaces that slot of the given block, and a slot that the caller does not name keeps its value, see [`constraint_block`](@ref). A name that is neither a field nor a slot raises a `MethodError`.
 
 `lcse`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `ple` and `scard` take a vector that mixes the members of their element type. The keyword constructor of the block narrows it through [`narrow_mixed_vector`](@ref).
 
@@ -153,44 +153,45 @@ ProgrammeAllocationSet
          │     check_sol ┼ @NamedTuple{}: NamedTuple()
          │   add_bridges ┴ Bool: true
      cbe ┼ ConstraintBlock
-         │        wb ┼ WeightBounds
-         │           │   lb ┼ Float64: 0.0
-         │           │   ub ┴ Float64: 1.0
-         │      sbgt ┼ nothing
-         │      gbgt ┼ nothing
-         │        lt ┼ nothing
-         │        st ┼ nothing
-         │      lcse ┼ nothing
-         │       cte ┼ nothing
-         │    gcarde ┼ nothing
-         │   sgcarde ┼ nothing
-         │      smtx ┼ nothing
-         │     sgmtx ┼ nothing
-         │       slt ┼ nothing
-         │       sst ┼ nothing
-         │      sglt ┼ nothing
-         │      sgst ┼ nothing
-         │      conc ┼ nothing
-         │        tn ┼ Turnover
-         │           │       w ┼ Vector{Float64}: [0.25, 0.25, 0.25, 0.25]
-         │           │     val ┼ Float64: 0.1
-         │           │   fixed ┴ Bool: false
-         │      sets ┼ nothing
-         │        tr ┼ nothing
-         │       ple ┼ nothing
-         │      ccnt ┼ nothing
-         │      cobj ┼ nothing
-         │        ss ┼ nothing
-         │      card ┼ nothing
-         │     scard ┼ nothing
-         │       l2c ┼ nothing
-         │       lpc ┼ nothing
-         │     linfc ┼ nothing
-         │        l1 ┼ nothing
-         │        l2 ┼ nothing
-         │        lp ┼ nothing
-         │      linf ┼ nothing
-         │      xbgt ┴ Bool: false
+         │         wb ┼ WeightBounds
+         │            │   lb ┼ Float64: 0.0
+         │            │   ub ┴ Float64: 1.0
+         │       sbgt ┼ nothing
+         │       gbgt ┼ nothing
+         │         lt ┼ nothing
+         │         st ┼ nothing
+         │       lcse ┼ nothing
+         │        cte ┼ nothing
+         │     gcarde ┼ nothing
+         │    sgcarde ┼ nothing
+         │       smtx ┼ nothing
+         │      sgmtx ┼ nothing
+         │        slt ┼ nothing
+         │        sst ┼ nothing
+         │       sglt ┼ nothing
+         │       sgst ┼ nothing
+         │       conc ┼ nothing
+         │         tn ┼ Turnover
+         │            │       w ┼ Vector{Float64}: [0.25, 0.25, 0.25, 0.25]
+         │            │     val ┼ Float64: 0.1
+         │            │   fixed ┴ Bool: false
+         │       sets ┼ nothing
+         │         tr ┼ nothing
+         │        ple ┼ nothing
+         │       ccnt ┼ nothing
+         │       cobj ┼ nothing
+         │         ss ┼ nothing
+         │       card ┼ nothing
+         │      scard ┼ nothing
+         │        l2c ┼ nothing
+         │        lpc ┼ nothing
+         │      linfc ┼ nothing
+         │         l1 ┼ nothing
+         │         l2 ┼ nothing
+         │         lp ┼ nothing
+         │       linf ┼ nothing
+         │       xbgt ┼ Bool: false
+         │   rounding ┴ RoundingMode{:Down}: RoundingMode{:Down}()
        r ┼ nothing
      ret ┼ nothing
       sc ┼ Int64: 1
@@ -292,7 +293,7 @@ end
 @forward_properties ProgrammeAllocationSet begin
     forward(cbe, wb, sbgt, gbgt, lt, st, lcse, cte, gcarde, sgcarde, smtx, sgmtx, slt, sst,
             sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, ss, card, scard, l2c, lpc,
-            linfc, l1, l2, lp, linf, xbgt; settable)
+            linfc, l1, l2, lp, linf, xbgt, rounding; settable)
 end
 function port_opt_view(set::ProgrammeAllocationSet, i, args...)
     return rebuild_struct(set,

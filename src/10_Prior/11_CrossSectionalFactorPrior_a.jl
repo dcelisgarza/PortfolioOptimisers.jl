@@ -362,7 +362,8 @@ $(DocStringExtensions.FIELDS)
                               ex::FLoops.Transducers.Executor = ThreadedEx(),
                               choice::AbstractChoiceRule = BatchChoice(),
                               carry::AbstractCarryRule = FoldOrRefit(),
-                              cache::Option{<:AbstractPartialFitState} = nothing, x_src::Option{<:AbstractReturnsSource} = nothing) -> CrossSectionalFactorPrior
+                              cache::Option{<:AbstractPartialFitState} = nothing, x_src::Option{<:AbstractReturnsSource} = nothing,
+                              rounding::RoundingMode = RoundUp) -> CrossSectionalFactorPrior
 
 Keywords correspond to the struct's fields. `factors`, `neutralise` and `families` also take a dictionary, and the constructor collects each one into a vector of Pairs.
 
@@ -533,7 +534,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     lag
     """
-    Smallest eligible asset count an observation may carry. It is a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets of the window, or `nothing` for `max(2K, 30)` over the reduced factor count `K`. A fraction rounds up, see [`cross_sectional_minra`](@ref).
+    Smallest eligible asset count an observation may carry. It is a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets of the window, or `nothing` for `max(2K, 30)` over the reduced factor count `K`. A fraction rounds by `rounding`, see [`cross_sectional_minra`](@ref).
     """
     minra
     """
@@ -588,6 +589,10 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     $(field_dict[:x_src_pe])
     """
     x_src
+    """
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `minra` reads it, and no other field does. The default `RoundUp` asks for at least the stated fraction of the assets. A mode that rounds down can admit an observation with a smaller part of the assets, by less than one asset. The floor is at least one asset in each mode. `mincore` is a strict bound and reads no mode, see [`cross_sectional_core_rows`](@ref), and a [`PairwiseCompletion`](@ref) in `scomp` holds its own mode.
+    """
+    rounding
     function CrossSectionalFactorPrior(factors::AbstractVector{<:Pair},
                                        neutralise::Option{<:AbstractVector{<:Pair}},
                                        families::Option{<:AbstractVector{<:Pair}},
@@ -615,7 +620,8 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
                                        ex::FLoops.Transducers.Executor,
                                        choice::AbstractChoiceRule, carry::AbstractCarryRule,
                                        cache::Option{<:AbstractPartialFitState},
-                                       x_src::Option{<:AbstractReturnsSource})
+                                       x_src::Option{<:AbstractReturnsSource},
+                                       rounding::RoundingMode)
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :CrossSectionalFactorPrior)
         assert_inner_reader(pe, :pe, :CrossSectionalFactorPrior)
         assert_covariance_estimator(ce, :ce)
@@ -648,7 +654,8 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, pdm, scomp,
               mincore, f_mp, mp, srep, t, bp, mcap, bw, lag, minra, rfe, lambda, c, ofit,
               l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry, cache)
-        return new{map(typeof, fs)..., typeof(x_src)}(fs..., x_src)
+        return new{map(typeof, fs)..., typeof(x_src), typeof(rounding)}(fs..., x_src,
+                                                                        rounding)
     end
 end
 function CrossSectionalFactorPrior(; factors::Dict_VecPair,
@@ -689,14 +696,15 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                    choice::AbstractChoiceRule = BatchChoice(),
                                    carry::AbstractCarryRule = FoldOrRefit(),
                                    cache::Option{<:AbstractPartialFitState} = nothing,
-                                   x_src::Option{<:AbstractReturnsSource} = nothing)::CrossSectionalFactorPrior
+                                   x_src::Option{<:AbstractReturnsSource} = nothing,
+                                   rounding::RoundingMode = RoundUp)::CrossSectionalFactorPrior
     return CrossSectionalFactorPrior(cross_sectional_prior_pairs(factors, :factors),
                                      cross_sectional_prior_pairs(neutralise, :neutralise),
                                      cross_sectional_prior_pairs(families, :families),
                                      unseen, cre, wa, pe, ve, ce, pdm, scomp, mincore, f_mp,
                                      mp, srep, t, bp, mcap, bw, lag, minra, rfe, lambda, c,
                                      ofit, l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry,
-                                     cache, x_src)
+                                     cache, x_src, rounding)
 end
 # `lambda` and `c` are the two Calibration Slots of the prior. The prior resolves them itself,
 # inside `cross_sectional_assemble`, so the declaration serves the two `assert_` walks alone.
@@ -1950,7 +1958,7 @@ function show_fields(::CrossSectionalFactorPrior)
     return (:factors, :neutralise, :families, :unseen, :cre, :wa, :pe, :ve, :ce, :pdm,
             :scomp, :mincore, :f_mp, :mp, :srep, :t, :bp, :mcap, :bw, :lag, :minra, :rfe,
             :lambda, :c, :ofit, :l1mask, :ufmask, :lx, :mtx_sqrt, :ex, :choice, :carry,
-            :x_src)
+            :x_src, :rounding)
 end
 function factor_residual_config(::CrossSectionalFactorPrior)
     # The declaration names a variance estimator that a consumer re-runs on the

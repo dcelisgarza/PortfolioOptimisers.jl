@@ -305,6 +305,36 @@ end
                       prior(est(; minra = 5), rows).sigma)
         @test isequal(prior(partial_fit!(est(; minra = FractionOf(0.25)), rows)).sigma,
                       prior(partial_fit!(est(; minra = 5), rows)).sigma)
+        # The mode rounds 2.5 assets of ten, to at least one asset. A count and the default
+        # read no mode (#3018).
+        for (r, k) in
+            ((RoundUp, 3), (RoundNearestTiesUp, 3), (RoundNearest, 2), (RoundDown, 2))
+            @test PO.cross_sectional_minra(est(; minra = 0.25, rounding = r), 4, 10) == k
+            @test PO.cross_sectional_minra(est(; minra = 0.01, rounding = r), 4, 10) == 1
+            @test PO.cross_sectional_minra(est(; minra = 5, rounding = r), 4, 10) == 5
+            @test PO.cross_sectional_minra(est(; rounding = r), 4, 10) == 30
+        end
+        @test est().rounding === RoundUp
+        # The batch fit and the carry fold read the mode: a floor of `N - 0.6` assets is `N`
+        # under `RoundUp` and `N - 1` under `RoundDown`.
+        part = FractionOf((N - 0.6) / N)
+        answer(f) =
+            try
+                f().sigma
+            catch err
+                sprint(showerror, err)
+            end
+        for (r, k) in ((RoundUp, N), (RoundDown, N - 1))
+            pf, pk = est(; minra = part, rounding = r), est(; minra = k)
+            @test PO.cross_sectional_minra(pf, 4, N) == k
+            @test isequal(answer(() -> prior(pf, rows)), answer(() -> prior(pk, rows)))
+            @test isequal(answer(() -> prior(partial_fit!(pf, rows))),
+                          answer(() -> prior(partial_fit!(pk, rows))))
+        end
+        st = partial_fit!(est(; minra = 0.25, rounding = RoundDown), rows)
+        @test st.rounding === RoundDown
+        @test PO.port_opt_view(est(; minra = 0.25, rounding = RoundDown), 1:15).rounding ===
+              RoundDown
     end
     @testset "A pin has nothing to read from a buffer that fits nothing or holds no panel (#1912)" begin
         # A pinned choice writes the dropped member of each family into `families` at the first
@@ -2427,8 +2457,11 @@ end
     @test_throws DomainError PairwiseCompletion(; minobs = 1.0)
     # `minobs` takes a count or a fraction of the kept rows, and a plain number is the
     # shorthand of `count_or_fraction` (#2661).
-    @test PairwiseCompletion(3).minobs === CountOf(3)
+    @test PairwiseCompletion(3, RoundUp).minobs === CountOf(3)
     @test PairwiseCompletion().minobs === CountOf(30)
+    @test PairwiseCompletion().rounding === RoundUp
+    @test PairwiseCompletion(0.25, RoundDown) ===
+          PairwiseCompletion(; minobs = 0.25, rounding = RoundDown)
     @test PairwiseCompletion(; minobs = 0.25).minobs === FractionOf(0.25)
     @test PairwiseCompletion(; minobs = FractionOf(1)).minobs === FractionOf(1)
     # Under the default, an asset outside the core takes the diagonal. Under the pairwise
@@ -2512,8 +2545,23 @@ end
     end
     @test !isnan(PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = 0.375),
                                                      Covariance(), C, S9, cmsk)[1, 4])
-    @test PO.cross_sectional_least_count(FractionOf(0.25), 10) == 3
-    @test PO.cross_sectional_least_count(CountOf(30), 10) == 30
+    @test PO.cross_sectional_least_count(FractionOf(0.25), 10, RoundUp) == 3
+    @test PO.cross_sectional_least_count(CountOf(30), 10, RoundUp) == 30
+    # The mode rounds the floor to at least one row. The pair of assets 1 and 4 shares three
+    # rows: `0.45` of the 8 rows asks for 4 under `RoundUp`, and for 3 under `RoundDown`
+    # (#3018).
+    @test PO.cross_sectional_least_count(FractionOf(0.25), 10, RoundDown) == 2
+    @test PO.cross_sectional_least_count(FractionOf(0.25), 10, RoundNearestTiesUp) == 3
+    @test PO.cross_sectional_least_count(FractionOf(0.01), 10, RoundDown) == 1
+    @test PO.cross_sectional_least_count(CountOf(30), 10, RoundDown) == 30
+    for (r, k) in ((RoundUp, 4), (RoundNearest, 4), (RoundDown, 3))
+        @test isequal(PO.cross_sectional_complete_scatter(PairwiseCompletion(;
+                                                                             minobs = 0.45,
+                                                                             rounding = r),
+                                                          Covariance(), C, S9, cmsk),
+                      PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = k),
+                                                          Covariance(), C, S9, cmsk))
+    end
     # A pair whose fit warns or refuses its rows keeps `NaN`, and one warning names each such
     # pair. A message below the level of a warning reaches the logger of the caller, and an
     # error of another kind passes through.

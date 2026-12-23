@@ -101,6 +101,10 @@ end
     # Weights that break no bound come back with no solve, and a slot solves for them too.
     wok = fill(0.2, 5)
     @test PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = bad), wb, wok) === wok
+    # The mode of the caps states no row, so it is not a slot (#3018).
+    wfr = JuMPWeightFinaliser(; slv = bad, rounding = RoundUp)
+    @test wfr.rounding === RoundUp && !PO.holds_block_slot(wfr.cbe)
+    @test PO.opt_weight_bounds(wfr, wb, wok) === wok
     wc = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = hslv, card = 4),
                               WeightBounds(; ub = 0.3), wok)
     @test held(wc) <= 4

@@ -49,9 +49,10 @@ $(DocStringExtensions.FIELDS)
         length::Union{Nothing, Real, AbstractCountOrFraction, DatesUnionPeriod,
                       TimeDependent} = nothing,
         partial::Union{Bool, TimeDependent} = true,
+        rounding::RoundingMode = RoundDown,
     ) -> ObservationWindow
 
-Keywords correspond to the struct's fields. A plain number in `length` becomes a [`CountOf`](@ref) or a [`FractionOf`](@ref) through [`count_or_fraction`](@ref). Each field takes a [`TimeDependent`](@ref) schedule, which a fold loop resolves at each fold. The checks below then run on the entries of each fold together. They also run on the values outside a fold when one of these values is a bound, see [`assert_window_schedules`](@ref).
+Keywords correspond to the struct's fields. A plain number in `length` becomes a [`CountOf`](@ref) or a [`FractionOf`](@ref) through [`count_or_fraction`](@ref). Each field except `rounding` takes a [`TimeDependent`](@ref) schedule, which a fold loop resolves at each fold. The checks below then run on the entries of each fold together. They also run on the values outside a fold when one of these values is a bound, see [`assert_window_schedules`](@ref).
 
 ## Validation
 
@@ -106,23 +107,25 @@ julia> pipe.names
     The answer when the data does not fill the window. `true` keeps the rows of the window that the data holds. `false` keeps no row, and the fit of the pipeline fails.
     """
     partial
+    """
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `length` reads it, in each entry of a schedule too. The default `RoundDown` keeps no more than the fraction of the rows. `RoundUp` and the nearest modes can round the length up, so the window can keep more than the fraction, by less than one row. A length is at least one row and at most every row in each mode.
+    """
+    rounding
     function ObservationWindow(start::Union{Nothing, Integer, Dates.AbstractTime,
                                             TimeDependent},
                                stop::Union{Nothing, Integer, Dates.AbstractTime,
                                            TimeDependent},
                                length::Union{Nothing, Real, AbstractCountOrFraction,
                                              DatesUnionPeriod, TimeDependent},
-                               partial::Union{Bool, TimeDependent})
+                               partial::Union{Bool, TimeDependent}, rounding::RoundingMode)
         length = isa(length, Real) ? count_or_fraction(length) : length
         if any(x -> isa(x, TimeDependent), (start, stop, length, partial))
-            assert_window_schedules(start, stop, length, partial)
+            assert_window_schedules(start, stop, length, partial, rounding)
         else
             assert_window_bounds(start, stop, length)
         end
-        return new{typeof(start), typeof(stop), typeof(length), typeof(partial)}(start,
-                                                                                 stop,
-                                                                                 length,
-                                                                                 partial)
+        return new{typeof(start), typeof(stop), typeof(length), typeof(partial),
+                   typeof(rounding)}(start, stop, length, partial, rounding)
     end
 end
 function ObservationWindow(;
@@ -131,8 +134,9 @@ function ObservationWindow(;
                            stop::Union{Nothing, Integer, Dates.AbstractTime, TimeDependent} = nothing,
                            length::Union{Nothing, Real, AbstractCountOrFraction,
                                          DatesUnionPeriod, TimeDependent} = nothing,
-                           partial::Union{Bool, TimeDependent} = true)::ObservationWindow
-    return ObservationWindow(start, stop, length, partial)
+                           partial::Union{Bool, TimeDependent} = true,
+                           rounding::RoundingMode = RoundDown)::ObservationWindow
+    return ObservationWindow(start, stop, length, partial, rounding)
 end
 """
     assert_window_bounds(start, stop, len) -> nothing
@@ -171,7 +175,7 @@ function assert_window_bounds(start, stop, len)::Nothing
     return nothing
 end
 """
-    assert_window_schedules(start, stop, len, partial) -> nothing
+    assert_window_schedules(start, stop, len, partial, rounding::RoundingMode) -> nothing
 
 Check the fields of an [`ObservationWindow`](@ref) that holds a [`TimeDependent`](@ref) schedule.
 
@@ -185,7 +189,7 @@ The entries of one fold fix one window, so the check reads them together. A chec
 
 # Arguments
 
-  - `start`, `stop`, `len`, `partial`: The fields of the window.
+  - `start`, `stop`, `len`, `partial`, `rounding`: The fields of the window. `rounding` takes no schedule, so each window that the check builds holds it.
 
 # Validation
 
@@ -202,17 +206,17 @@ The entries of one fold fix one window, so the check reads them together. A chec
   - [`window_fold_value`](@ref)
   - [`window_outside_values`](@ref)
 """
-function assert_window_schedules(start, stop, len, partial)::Nothing
+function assert_window_schedules(start, stop, len, partial, rounding::RoundingMode)::Nothing
     vals = (start, stop, len, partial)
     tds = filter(x -> isa(x, TimeDependent), vals)
     if all(td -> isa(td.val, AbstractVector), tds)
         for i in 1:minimum(td -> length(td.val), tds)
-            ObservationWindow(map(x -> window_fold_value(x, i), vals)...)
+            ObservationWindow(map(x -> window_fold_value(x, i), vals)..., rounding)
         end
     end
     outside = window_outside_values(vals...)
     if any(!isnothing, Base.front(outside))
-        ObservationWindow(outside...)
+        ObservationWindow(outside..., rounding)
     end
     return nothing
 end
@@ -230,7 +234,7 @@ window_fold_value(td::TimeDependent, i::Integer) = td.val[i]
 """
     window_outside_values(start, stop, len, partial) -> Tuple
 
-Return the values of the fields of an [`ObservationWindow`](@ref) outside a fold, in the order of the fields.
+Return the values of the fields of an [`ObservationWindow`](@ref) that take a schedule, outside a fold and in the order of the fields.
 
 A field that is not a schedule keeps its value. A schedule gives its `default`, or else the static default of the field. That is `nothing` for `start`, `stop` and `length`, and `true` for `partial`. These are the values of the reset of a fit with no fold, see [`reset_time_dependent_fields`](@ref).
 
@@ -422,8 +426,9 @@ Return the rows that a window keeps of `n` rows with the timestamps `ts`, and wh
 # Algorithm
 
  1. Check that the data has timestamps when a bound is a timestamp or `length` is a period, with [`assert_window_timestamps`](@ref).
- 2. Find the first position `s`, the last position `e` and the flag `clamped` with [`window_ends`](@ref). The two positions can be outside `1:n`.
- 3. Return `max(s, 1):min(e, n)` and `clamped`. An empty range becomes `1:0`.
+ 2. Resolve a [`FractionOf`](@ref) in `length` to a [`CountOf`](@ref) of rows with [`window_length`](@ref).
+ 3. Find the first position `s`, the last position `e` and the flag `clamped` with [`window_ends`](@ref). The two positions can be outside `1:n`.
+ 4. Return `max(s, 1):min(e, n)` and `clamped`. An empty range becomes `1:0`.
 
 # Arguments
 
@@ -442,11 +447,13 @@ Return the rows that a window keeps of `n` rows with the timestamps `ts`, and wh
 # Related
 
   - [`observation_window_rows`](@ref)
+  - [`window_length`](@ref)
   - [`window_ends`](@ref)
 """
 function window_span(w::ObservationWindow, n::Integer, ts)::Tuple{UnitRange{Int}, Bool}
     assert_window_timestamps(w, ts)
-    s, e, clamped = window_ends(w.start, w.stop, w.length, n, ts)
+    len = window_length(w.length, n, w.rounding)
+    s, e, clamped = window_ends(w.start, w.stop, len, n, ts)
     rows = max(s, 1):min(e, n)
     return isempty(rows) ? (1:0, clamped) : (rows, clamped)
 end
@@ -502,7 +509,8 @@ The method that Julia selects is the first step.
 
 # Arguments
 
-  - `start`, `stop`, `len`: The fields of the window.
+  - `start`, `stop`: The bounds of the window.
+  - `len`: The length of the window, from [`window_length`](@ref).
   - `n`: The number of rows.
   - `ts`: The timestamps of the rows, or `nothing`.
 
@@ -519,15 +527,15 @@ function window_ends(start, stop, ::Nothing, n::Integer, ts)::Tuple{Int, Int, Bo
     return first_window_position(s0, ts), last_window_position(e0, n, ts),
            before_window_data(s0, ts) || after_window_data(e0, n, ts)
 end
-function window_ends(::Nothing, stop, len::Union{AbstractCountOrFraction, DatesUnionPeriod},
-                     n::Integer, ts)::Tuple{Int, Int, Bool}
+function window_ends(::Nothing, stop, len::Union{CountOf, DatesUnionPeriod}, n::Integer,
+                     ts)::Tuple{Int, Int, Bool}
     e0 = something(stop, n)
     e = last_window_position(e0, n, ts)
     s, early = window_back(len, e, stop, n, ts)
     return s, e, early || after_window_data(e0, n, ts)
 end
 function window_ends(start::Union{Integer, Dates.AbstractTime}, ::Nothing,
-                     len::Union{AbstractCountOrFraction, DatesUnionPeriod}, n::Integer,
+                     len::Union{CountOf, DatesUnionPeriod}, n::Integer,
                      ts)::Tuple{Int, Int, Bool}
     s = first_window_position(start, ts)
     e, late = window_forward(len, s, start, n, ts)
@@ -602,12 +610,11 @@ Return the first position of a window that ends at the position `e`, and whether
 The method that Julia selects is the algorithm.
 
  1. A [`CountOf`](@ref) of `k` rows starts at `e - k + 1`.
- 2. A [`FractionOf`](@ref) starts [`split_count`](@ref) rows before `e`, plus one.
- 3. A period `p` keeps the rows with a timestamp in `(t - p, t]`. `t` is the timestamp `stop`, or the timestamp of the row `e`. The window starts before the data when an instant of the type of the timestamps lies between `t - p` and the first timestamp. That is `t - p + eps(t1) < t1`, with `t1` the first timestamp. `eps` is `Day(1)` for a `Date`, and `Millisecond(1)` for a `DateTime` or a `ZonedDateTime`.
+ 2. A period `p` keeps the rows with a timestamp in `(t - p, t]`. `t` is the timestamp `stop`, or the timestamp of the row `e`. The window starts before the data when an instant of the type of the timestamps lies between `t - p` and the first timestamp. That is `t - p + eps(t1) < t1`, with `t1` the first timestamp. `eps` is `Day(1)` for a `Date`, and `Millisecond(1)` for a `DateTime` or a `ZonedDateTime`.
 
 # Arguments
 
-  - `len`: The length of the window.
+  - `len`: The length of the window, from [`window_length`](@ref).
   - `e`: The last position.
   - `stop`: The `stop` field of the window.
   - `n`: The number of rows.
@@ -622,9 +629,8 @@ The method that Julia selects is the algorithm.
   - [`window_ends`](@ref)
   - [`window_forward`](@ref)
 """
-function window_back(len::AbstractCountOrFraction, e::Integer, ::Any, n::Integer,
-                     ::Any)::Tuple{Int, Bool}
-    s = e - window_count(len, n) + 1
+function window_back(len::CountOf, e::Integer, ::Any, ::Integer, ::Any)::Tuple{Int, Bool}
+    s = e - Int(len.val) + 1
     return s, s < 1
 end
 function window_back(len::DatesUnionPeriod, e::Integer, stop, n::Integer,
@@ -643,12 +649,11 @@ Return the last position of a window that starts at the position `s`, and whethe
 The method that Julia selects is the algorithm.
 
  1. A [`CountOf`](@ref) of `k` rows ends at `s + k - 1`.
- 2. A [`FractionOf`](@ref) ends [`split_count`](@ref) rows after `s`, minus one.
- 3. A period `p` keeps the rows with a timestamp in `[t, t + p)`. `t` is the timestamp `start`, or the timestamp of the row `s`. The window ends after the data when an instant of the type of the timestamps lies between the last timestamp and `t + p`. That is `tn + eps(tn) < t + p`, with `tn` the last timestamp. `eps` is `Day(1)` for a `Date`, and `Millisecond(1)` for a `DateTime` or a `ZonedDateTime`.
+ 2. A period `p` keeps the rows with a timestamp in `[t, t + p)`. `t` is the timestamp `start`, or the timestamp of the row `s`. The window ends after the data when an instant of the type of the timestamps lies between the last timestamp and `t + p`. That is `tn + eps(tn) < t + p`, with `tn` the last timestamp. `eps` is `Day(1)` for a `Date`, and `Millisecond(1)` for a `DateTime` or a `ZonedDateTime`.
 
 # Arguments
 
-  - `len`: The length of the window.
+  - `len`: The length of the window, from [`window_length`](@ref).
   - `s`: The first position.
   - `start`: The `start` field of the window.
   - `n`: The number of rows.
@@ -663,9 +668,9 @@ The method that Julia selects is the algorithm.
   - [`window_ends`](@ref)
   - [`window_back`](@ref)
 """
-function window_forward(len::AbstractCountOrFraction, s::Integer, ::Any, n::Integer,
+function window_forward(len::CountOf, s::Integer, ::Any, n::Integer,
                         ::Any)::Tuple{Int, Bool}
-    e = s + window_count(len, n) - 1
+    e = s + Int(len.val) - 1
     return e, e > n
 end
 function window_forward(len::DatesUnionPeriod, s::Integer, start, n::Integer,
@@ -675,17 +680,25 @@ function window_forward(len::DatesUnionPeriod, s::Integer, start, n::Integer,
     return searchsortedfirst(ts, t1) - 1, tn + eps(tn) < t1
 end
 """
-    window_count(len::AbstractCountOrFraction, n::Integer) -> Int
+    window_length(len, n::Integer, rounding::RoundingMode)
 
-Return the number of rows of a window of `n` rows. A [`CountOf`](@ref) gives its value, and the data can hold fewer rows. A [`FractionOf`](@ref) gives the count of [`split_count`](@ref), at least one.
+Return the length of a window over `n` rows, with a fraction resolved to a count of rows.
+
+A [`FractionOf`](@ref) gives the [`CountOf`](@ref) of the rows that [`split_count`](@ref) finds, rounded by `rounding` to at least one. Each other length is returned unchanged. A [`CountOf`](@ref) can state more rows than the data holds, and the window then reaches outside the data.
 
 # Related
 
+  - [`window_span`](@ref)
   - [`window_back`](@ref)
   - [`window_forward`](@ref)
 """
-window_count(len::CountOf, ::Integer) = Int(len.val)
-window_count(len::FractionOf, n::Integer) = split_count(len, n)
+function window_length(len::Union{Nothing, CountOf, DatesUnionPeriod}, ::Integer,
+                       ::RoundingMode)
+    return len
+end
+function window_length(len::FractionOf, n::Integer, rounding::RoundingMode)::CountOf
+    return CountOf(split_count(len, n, rounding))
+end
 """
     window_anchor(bound, i::Integer, n::Integer, ts) -> Dates.AbstractTime
 

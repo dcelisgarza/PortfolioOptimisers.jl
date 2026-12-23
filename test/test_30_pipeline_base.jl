@@ -2563,17 +2563,17 @@ end
         split_count = PortfolioOptimisers.split_count
 
         # A count saturates at the observation total.
-        @test split_count(CountOf(3), 10) == 3
-        @test split_count(CountOf(10), 10) == 10
-        @test split_count(CountOf(15), 10) == 10
+        @test split_count(CountOf(3), 10, RoundDown) == 3
+        @test split_count(CountOf(10), 10, RoundDown) == 10
+        @test split_count(CountOf(15), 10, RoundDown) == 10
 
         # A fraction that lands exactly on an integer takes that integer, and one that
         # floors below one row is clamped up to one, so rounding alone never empties a
         # window. The whole set is a fraction of one.
-        @test split_count(FractionOf(0.5), 10) == 5
-        @test split_count(FractionOf(0.01), 10) == 1
-        @test split_count(FractionOf(0.9999), 10) == 9
-        @test split_count(FractionOf(1.0), 10) == 10
+        @test split_count(FractionOf(0.5), 10, RoundDown) == 5
+        @test split_count(FractionOf(0.01), 10, RoundDown) == 1
+        @test split_count(FractionOf(0.9999), 10, RoundDown) == 9
+        @test split_count(FractionOf(1.0), 10, RoundDown) == 10
 
         # Issue #2013: a count is an `Integer` and a fraction lies in (0, 1]. The pair
         # checks the range, and a plain `1.0` is refused, because a search grid promotes
@@ -2593,6 +2593,56 @@ end
         @test TrainTestSplit(; train_size = 10, test_size = 0.2).test_size ===
               FractionOf(0.2)
         @test safe_index(CountOf(80), FractionOf(0.2), 100) == (1:80, 81:100)
+    end
+
+    @testset "the rounding mode of a split (#3018)" begin
+        split_count = PortfolioOptimisers.split_count
+
+        # 2.5 and 0.1 of ten rows: each mode gives at least one row, and a count reads no mode
+        for (r, a) in
+            ((RoundDown, 2), (RoundToZero, 2), (RoundNearest, 2), (RoundNearestTiesUp, 3),
+             (RoundUp, 3), (RoundFromZero, 3))
+            @test split_count(FractionOf(0.25), 10, r) == a
+            @test split_count(FractionOf(0.01), 10, r) == 1
+            @test split_count(FractionOf(0.99), 1, r) == 1
+            @test split_count(CountOf(3), 10, r) == 3
+        end
+
+        # the default is the floor, on each branch
+        @test safe_index(nothing, 0.25, 10) ==
+              safe_index(nothing, 0.25, 10, RoundDown) ==
+              (1:8, 9:10)
+        @test safe_index(nothing, 0.25, 10, RoundUp) == (1:7, 8:10)
+        @test safe_index(0.25, nothing, 10, RoundUp) == (1:3, 4:10)
+        @test safe_index(nothing, nothing, 10, RoundUp) == (1:8, 9:10)
+        @test safe_index(3, nothing, 10, RoundUp) == safe_index(3, nothing, 10)
+
+        # 5.6 and 1.4 of seven rows: the floor leaves a row out, the nearest mode partitions
+        # the rows, and the ceiling makes the windows overlap
+        @test safe_index(0.8, 0.2, 7) == (1:5, 7:7)
+        @test safe_index(0.8, 0.2, 7, RoundNearest) == (1:6, 7:7)
+        @test_throws ArgumentError safe_index(0.8, 0.2, 7, RoundUp)
+        # a mode that rounds up to every row leaves no row for the other window
+        @test_throws ArgumentError safe_index(0.75, nothing, 2, RoundUp)
+
+        # the field reaches the split through the estimator, and through a pipeline
+        @test TrainTestSplit(; test_size = 0.25).rounding === RoundDown
+        tts = TrainTestSplit(; test_size = 0.255, rounding = RoundUp)
+        @test tts.rounding === RoundUp
+        @test TrainTestSplit(nothing, 0.255, RoundUp) === tts
+        for (data, nr) in ((make_returns(), rd -> size(rd.X, 1)),
+                           (make_prices(), pr -> size(values(pr.X), 1)))
+            tr, te = train_test_split(data; test_size = 0.255, rounding = RoundUp)
+            @test (nr(tr), nr(te)) == (74, 26)
+            res = train_test_split(tts, data)
+            @test (nr(res.train), nr(res.test)) == (74, 26)
+            res = PortfolioOptimisers.fit_preprocessing(TrainTestSplit(; test_size = 0.255),
+                                                        data)
+            @test (nr(res.train), nr(res.test)) == (75, 25)
+        end
+        res = fit(Pipeline(; steps = (tts, EmpiricalPrior(), EqualWeighted())),
+                  make_returns())
+        @test size(res.results[1].test.X, 1) == 26
     end
 
     @testset "train_test_split free function" begin
@@ -2739,16 +2789,16 @@ end
 
         # a fraction rounds down to whole rows in exact arithmetic: 0.29 * 100 is
         # 28.999999999999996, and a floor of that product lost the 29th row
-        @test all(k -> split_count(FractionOf(k / 100), 100) == k, 1:99)
-        @test all(k -> split_count(FractionOf(Float32(k / 100)), 100) == k, 1:99)
-        @test all(k -> split_count(FractionOf(k / 7), 7) == k, 1:6)
-        @test split_count(FractionOf(0.295), 100) == 29
-        @test split_count(FractionOf(0.305), 100) == 30
+        @test all(k -> split_count(FractionOf(k / 100), 100, RoundDown) == k, 1:99)
+        @test all(k -> split_count(FractionOf(Float32(k / 100)), 100, RoundDown) == k, 1:99)
+        @test all(k -> split_count(FractionOf(k / 7), 7, RoundDown) == k, 1:6)
+        @test split_count(FractionOf(0.295), 100, RoundDown) == 29
+        @test split_count(FractionOf(0.305), 100, RoundDown) == 30
         @test safe_index(0.29, nothing, 100) == (1:29, 30:100)
 
         # a fraction is any Real in (0, 1], so an exact Rational resolves exactly
-        @test split_count(FractionOf(29 // 100), 100) == 29
-        @test split_count(FractionOf(1 // 3), 10) == 3
+        @test split_count(FractionOf(29 // 100), 100, RoundDown) == 29
+        @test split_count(FractionOf(1 // 3), 10, RoundDown) == 3
         @test_throws DomainError FractionOf(3 // 2)
         rd10 = ReturnsResult(; nx = ["A"], X = reshape(collect(0.1:0.1:1.0), 10, 1))
         tr, te = train_test_split(rd10; test_size = 1 // 5)

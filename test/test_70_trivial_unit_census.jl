@@ -312,7 +312,7 @@ end
                                                         (:reset_time_dependent_estimator, :reset_time_dependent_fields) => "(interface) the methods of `reset_time_dependent_estimator` share the kernel, one for each family of optimiser that holds a schedule: each resets the fields of its own type with it, and the naive, clustering and JuMP methods then recurse into the optimisers that they hold. Four of them have one body in four files, so each stays beside its type. It is the case of `ERM_worst_case` (rule 3, #2100, #2103, the review of #2072)",
                                                         (:fit_finaliser_prior, :prior) => "(b) the `Nothing` arm throws a refusal of the `JuMPWeightFinaliser` that `prior(pe, nothing)` does not give, and the arms of a Prior Result and of an `Online` do not fit (case 3, #2111)",
                                                         # src/21_Pipeline/09_ObservationWindow.jl (#2534, #2548).
-                                                        (:window_count, :split_count) => "(interface) `window_count` is the verb of a window length: the method of `CountOf` returns its count and the method of `FractionOf` calls `split_count`, the kernel that the splitters of `src/21_Pipeline` share (rule 3, #2548)",
+                                                        (:window_length, :split_count) => "(interface) `window_length` is the verb of a window length: the method of `FractionOf` calls `split_count`, the kernel that the splitters of `src/21_Pipeline` share, and the other forms of a length are returned unchanged (rule 3, #2548, #3018)",
                                                         (:failed_window_weights, :failed_hold_weights) => "(interface) the methods of `failed_window_weights` for a returns result and for a prices result call `failed_hold_weights`, the kernel that the failed answer of `NaiveOptimisation` shares, each on the matrix of its own type (rule 3, #2548)",
                                                         (:reset_time_dependent_step, :reset_time_dependent_fields) => "(interface) the method of `ObservationWindow` calls `reset_time_dependent_fields`, the kernel that the reset of the optimisers of `src/17_Optimisation` shares (rule 3, #2548)",
                                                         (:fold_factor_returns, :investable_returns_view) => "(b) the `Nothing` arm holds a policy: it builds the returns of the fold from `pred`, an argument that the callee does not take, and the pair selects between the returns of the caller and of the fold. The `::Nothing` method of `investable_returns_view` is on the mask, not on the returns (#2111, #2103)",
@@ -348,7 +348,7 @@ end
                                                :attach_universe_masks => "rule 3: the callee of its method for a panel with no Panel Field is the constructor `AssetPanel`",
                                                # src/01_Base and src/20_AssetSelection.jl (#2876).
                                                :fraction_round => "one method for each `RoundingMode`: the floor modes call `fraction_floor` and the ceiling modes call `fraction_ceil`, which many readers of a fraction share (rule 3, #2876)",
-                                               :rule_tail_count => "one method for each form of a tail: the `FractionOf` method calls `fraction_round`, which five readers of a fraction share (rule 3, #2876)",
+                                               :rule_tail_count => "one method for each form of a tail: the `FractionOf` method calls `fraction_round`, which many readers of a fraction share (rule 3, #2876)",
                                                # src/01_Base (#2088).
                                                :observed_weights => "a per-form method sends a `DynamicAbstractWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
                                                :online_state_seed => "each form seeds a buffer through the constructor of its state type, `SampleBufferState`, `ReturnsBufferState` or `PipelineBufferState` (rule 3, #2088)",
@@ -356,7 +356,7 @@ end
                                                :online_entry_state => "its vector method walks the elements through `element_path`, which four walks share (rule 3, #2088)",
                                                :count_or_fraction => "its `Integer` method calls the constructor of `CountOf` (rule 3, #2088)",
                                                :cardinality_cap => "one method for each form of a cap: its method on a real number that is not an `Integer` calls `count_or_fraction`, which the constructor of each field of a part of a set shares (rule 3, #2305)",
-                                               :neighbour_count => "one method for each form of the count: its method on a fraction calls `fraction_floor`, which 5 functions share (rule 3, #2307)",
+                                               :neighbour_count => "one method for each form of the count: its method on a fraction calls `fraction_round`, which many readers of a fraction share (rule 3, #2307, #3018)",
                                                # src/04_MatrixProcessing (#2091).
                                                :sample_matrix_processing! => "its method on every estimator other than `MatrixProcessing` calls `matrix_processing!`, an exported verb (rule 3, #2091)",
                                                :matrix_processing_step! => "one method for each step of `mp.order`: each step calls the declared verb of its field, `posdef!`, `denoise!`, `detone!` or `matrix_processing_algorithm!` (rule 3, #2091)",
@@ -413,7 +413,7 @@ end
                                                :range_tails => "an interface verb: each method builds `RangeTails`, the public type of its contract, and the method of `GenericValueatRiskRange` passes the two tails that the caller stated (rule 3, #2113, #2100)",
                                                # src/10_Prior (#2097).
                                                :dup_elim_sum_view => "4 functions share its callee `dup_elim_sum_matrices` (rule 3, #2097)",
-                                               :cross_sectional_least_count => "one method for each form of a floor of rows or assets: its method on a fraction calls `fraction_ceil`, which 4 functions share (rule 3, #2661)",
+                                               :cross_sectional_least_count => "one method for each form of a floor of rows or assets: its method on a fraction calls `fraction_round`, which many readers of a fraction share (rule 3, #2661, #3018)",
                                                :scenario_factory => "its callee `factory` is a shared public verb (rule 3, #2097)",
                                                :prior_probability_factory => "its callee `factory` is a shared public verb, and its other methods walk the composites of the prior tree (rule 3, #2116, #2097)",
                                                :regression_factor_names => "its callee `cs_diagnostic_factor_names` is a shared public verb (rule 3, #2097)",

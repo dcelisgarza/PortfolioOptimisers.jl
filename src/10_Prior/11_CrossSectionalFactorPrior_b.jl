@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the smallest eligible asset count of an observation of a Cross-Sectional Factor Prior.
 
-The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref). A [`FractionOf`](@ref) in `pe.minra` is a part of the `N` assets of the window, and rounds up with [`cross_sectional_least_count`](@ref).
+The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref). A [`FractionOf`](@ref) in `pe.minra` is a part of the `N` assets of the window, and rounds by `pe.rounding` with [`cross_sectional_least_count`](@ref).
 
 # Arguments
 
@@ -23,7 +23,11 @@ The batch fit and the carry fold refuse an observation with fewer eligible asset
 """
 function cross_sectional_minra(pe::CrossSectionalFactorPrior, K::Integer,
                                N::Integer)::Integer
-    return isnothing(pe.minra) ? max(2 * K, 30) : cross_sectional_least_count(pe.minra, N)
+    return if isnothing(pe.minra)
+        max(2 * K, 30)
+    else
+        cross_sectional_least_count(pe.minra, N, pe.rounding)
+    end
 end
 """
     cross_sectional_live_dropped(dc::Nothing, lv::AbstractVector{Bool}) -> Nothing

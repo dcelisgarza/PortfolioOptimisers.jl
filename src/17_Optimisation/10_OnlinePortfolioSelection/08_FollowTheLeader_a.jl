@@ -511,14 +511,14 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects the periods whose preceding windows are the `neighbours` nearest to the latest window (BNN).
 
-This is the nearest-neighbour rule of [gyorfi2008](@citet), in the Euclidean norm of the flattened windows. [lihoi2014](@citet) call its log-optimal rule BNN. The rule of [gyorfi2008](@cite) invests at period ``n = t + 1`` with ``\\lfloor p\\, n \\rfloor`` neighbours, a count that grows with the history. So `neighbours` is a [`CountOf`](@ref) or a [`FractionOf`](@ref). The fraction applies to the ``t - w`` candidates and not to the period, so the count never exceeds the candidates. It is below the count of [gyorfi2008](@cite) by at most ``\\lceil p (w + 1) \\rceil``. A fraction that rounds down to zero gives the empty sample. [gyorfi2008](@citet) assume that ties have zero probability. Here the earlier period wins a tie at the boundary.
+This is the nearest-neighbour rule of [gyorfi2008](@citet), in the Euclidean norm of the flattened windows. [lihoi2014](@citet) call its log-optimal rule BNN. The rule of [gyorfi2008](@cite) invests at period ``n = t + 1`` with ``\\lfloor p\\, n \\rfloor`` neighbours, a count that grows with the history. So `neighbours` is a [`CountOf`](@ref) or a [`FractionOf`](@ref). The fraction applies to the ``t - w`` candidates and not to the period, so the count never exceeds the candidates. Under the default `RoundDown`, it is below the count of [gyorfi2008](@cite) by at most ``\\lceil p (w + 1) \\rceil``. A fraction that rounds to zero gives the empty sample. [gyorfi2008](@citet) assume that ties have zero probability. Here the earlier period wins a tie at the boundary.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
 C_t &= \\left\\lbrace w < i \\leq t : \\boldsymbol{x}_{i-w}^{i-1} \\text{ is one of the } \\ell \\text{ windows nearest to } \\boldsymbol{x}_{t-w+1}^{t} \\right\\rbrace\\,, \\\\
-\\ell &= \\begin{cases} \\min(k,\\, t - w) & \\text{for a count } k\\,, \\\\ \\lfloor p\\, (t - w) \\rfloor & \\text{for a fraction } p\\,. \\end{cases}
+\\ell &= \\begin{cases} \\min(k,\\, t - w) & \\text{for a count } k\\,, \\\\ \\operatorname{round}(p\\, (t - w)) & \\text{for a fraction } p\\,. \\end{cases}
 \\end{align}
 ```
 
@@ -530,6 +530,7 @@ Where:
   - ``\\ell``: Neighbour count at period ``t``.
   - ``k``: Count, the `val` of the `neighbours` field when it is a [`CountOf`](@ref).
   - ``p``: Fraction, the `val` of the `neighbours` field when it is a [`FractionOf`](@ref).
+  - ``\\operatorname{round}``: Rounding to an integer by the `rounding` field. The default `RoundDown` is the ``\\lfloor \\cdot \\rfloor`` of [gyorfi2008](@cite).
   - $(math_dict[:t_period])
 
 The distance between two windows is the Euclidean norm of their difference.
@@ -541,7 +542,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     NearestNeighbourMatch(; window::Integer = 5,
-                          neighbours::Real_CountFraction = FractionOf(0.1)) -> NearestNeighbourMatch
+                          neighbours::Real_CountFraction = FractionOf(0.1),
+                          rounding::RoundingMode = RoundDown) -> NearestNeighbourMatch
 
 Keywords correspond to the struct's fields. A plain `neighbours` is read through [`count_or_fraction`](@ref).
 
@@ -560,6 +562,7 @@ NearestNeighbourMatch
       window ┼ Int64: 5
   neighbours ┼ FractionOf
              │   val ┴ Float64: 0.1
+    rounding ┴ RoundingMode{:Down}: RoundingMode{:Down}()
 ```
 
 # Related
@@ -582,19 +585,26 @@ NearestNeighbourMatch
     The number of neighbours to keep, a [`CountOf`](@ref) or a [`FractionOf`](@ref) of the candidate rows.
     """
     neighbours
-    function NearestNeighbourMatch(window::Integer, neighbours::Real_CountFraction)
+    """
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `neighbours` reads it. The default `RoundDown` gives the empty sample while the fraction of the candidates is below one, so the first periods can have no sample. `RoundUp` keeps at least one neighbour as soon as there is a candidate.
+    """
+    rounding
+    function NearestNeighbourMatch(window::Integer, neighbours::Real_CountFraction,
+                                   rounding::RoundingMode)
         assert_pattern_window(window)
         neighbours = count_or_fraction(neighbours)
-        return new{typeof(window), typeof(neighbours)}(window, neighbours)
+        return new{typeof(window), typeof(neighbours), typeof(rounding)}(window, neighbours,
+                                                                         rounding)
     end
 end
 function NearestNeighbourMatch(; window::Integer = 5,
-                               neighbours::Real_CountFraction = FractionOf(0.1))::NearestNeighbourMatch
-    return NearestNeighbourMatch(window, neighbours)
+                               neighbours::Real_CountFraction = FractionOf(0.1),
+                               rounding::RoundingMode = RoundDown)::NearestNeighbourMatch
+    return NearestNeighbourMatch(window, neighbours, rounding)
 end
 """
-    neighbour_count(neighbours::CountOf, n::Integer)
-    neighbour_count(neighbours::FractionOf, n::Integer)
+    neighbour_count(neighbours::CountOf, n::Integer, rounding::RoundingMode)
+    neighbour_count(neighbours::FractionOf, n::Integer, rounding::RoundingMode)
 
 Returns the number of neighbours that a nearest-neighbour selector keeps out of `n` candidates.
 
@@ -602,25 +612,26 @@ Returns the number of neighbours that a nearest-neighbour selector keeps out of 
 
   - `neighbours`: The [`CountOf`](@ref) or the [`FractionOf`](@ref) of the candidates.
   - `n`: The number of candidates.
+  - $(arg_dict[:rounding]) A [`CountOf`](@ref) does not read it.
 
 # Returns
 
-  - `l::Integer`: `min(neighbours.val, n)` for a count, and [`fraction_floor`](@ref)`(neighbours.val, n)` for a fraction.
+  - `l::Integer`: `min(neighbours.val, n)` for a count, and [`fraction_round`](@ref)`(neighbours.val, n, rounding)` for a fraction. It is zero when a fraction rounds to zero.
 
 # Related
 
   - [`NearestNeighbourMatch`](@ref)
-  - [`fraction_floor`](@ref)
+  - [`fraction_round`](@ref)
 """
-function neighbour_count(neighbours::CountOf, n::Integer)
+function neighbour_count(neighbours::CountOf, n::Integer, ::RoundingMode)
     return min(neighbours.val, n)
 end
-function neighbour_count(neighbours::FractionOf, n::Integer)
-    return fraction_floor(neighbours.val, n)
+function neighbour_count(neighbours::FractionOf, n::Integer, rounding::RoundingMode)
+    return fraction_round(neighbours.val, n, rounding)
 end
 function matched_rows(sel::NearestNeighbourMatch, ::AbstractMatrix, cands::AbstractVector,
                       latest::AbstractVector)
-    l = neighbour_count(sel.neighbours, length(cands))
+    l = neighbour_count(sel.neighbours, length(cands), sel.rounding)
     if l < 1
         return Int[]
     end

@@ -2349,6 +2349,8 @@ end
                                                                                   sbgt = 0.2))
         # `Accessors.set`, `rebuild_struct` and a search key replace one slot.
         # The function form: a macro of a package that the testset loads cannot expand.
+        o3 = Accessors.set(o, PO.parse_lens("rounding"), RoundUp)
+        @test o3.cbe.rounding === RoundUp && o3.card == o.card && o3.wb === o.wb
         o2 = Accessors.set(o, PO.parse_lens("wb"), WeightBounds(; lb = 0.0, ub = 0.5))
         @test (o2.wb.ub, o2.card, o2.l1) == (0.5, 3, 0.1)
         @test PO.rebuild_struct(o, (; card = 2)).cbe ==
@@ -2502,10 +2504,44 @@ end
         jg = PO.resolve_jump_optimiser(oc, ReturnsResult(; nx = rd.nx, X = Xg))
         @test (jg.cbr.card, jg.cbr.scard) == (1, 1)
         @test PO.constraint_block_from_resolved(oc.cbe, jg.cbr).card === 1
+        # The mode of the block rounds the two caps, 2.5 assets and 2.01 sub-groups, and 1.5
+        # and 1.34 of them at the mask, to at least one member (#3018).
+        rg = ReturnsResult(; nx = rd.nx, X = Xg)
+        for (r, full, cut) in ((RoundDown, (2, 2), (1, 1)), (RoundNearest, (2, 2), (2, 1)),
+                               (RoundNearestTiesUp, (3, 2), (2, 1)), (RoundUp, (3, 3), (2, 2)))
+            or = JuMPOptimiser(; slv, card = FractionOf(0.5), scard = FractionOf(0.67),
+                               smtx = S3, rounding = r)
+            jr = PO.resolve_jump_optimiser(or, rd)
+            @test (jr.cbr.card, jr.cbr.scard) == full
+            jr = PO.resolve_jump_optimiser(or, rg)
+            @test (jr.cbr.card, jr.cbr.scard) == cut
+            @test PO.constraint_block_from_resolved(or.cbe, jr.cbr).rounding === r
+            # A count and an integer round nothing.
+            oi = JuMPOptimiser(; slv, card = 2, scard = CountOf(1), smtx = S3, rounding = r)
+            ji = PO.resolve_jump_optimiser(oi, rd)
+            @test (ji.cbr.card, ji.cbr.scard) == (2, 1)
+        end
+        # The flat keyword builds the slot, each owner reads it, and a rebuild keeps it.
+        @test oc.rounding === oc.cbe.rounding === ConstraintBlock().rounding === RoundDown
+        ou = JuMPOptimiser(; slv, card = FractionOf(0.5), rounding = RoundUp)
+        @test ou.rounding === ou.cbe.rounding === RoundUp
+        @test JuMPOptimiser(; slv, cbe = ou.cbe).rounding === RoundUp
+        @test JuMPOptimiser(; slv, cbe = ou.cbe, card = 2).rounding === RoundUp
+        @test JuMPOptimiser(; slv, cbe = ou.cbe, rounding = RoundDown).rounding ===
+              RoundDown
+        @test PO.factory(ou, fill(0.2, 5)).rounding === RoundUp
+        @test PO.port_opt_view(ou, 1:3, rd.X).rounding === RoundUp
+        @test ProgrammeAllocationSet(; slv, rounding = RoundUp).rounding === RoundUp
+        # A schedule of a cap keeps the mode of its block.
+        @test ConstraintBlock(; card = TimeDependent([FractionOf(0.5), CountOf(2)]),
+                              rounding = RoundUp).rounding === RoundUp
         # A block with no prior takes its number of assets from its rows, or from its caller.
         bc = ConstraintBlock(; wb = nothing, card = FractionOf(0.5))
         @test PO.resolve_constraint_block(bc, nothing, rd).card == 2
         @test PO.resolve_constraint_block(bc, nothing, 7).card == 3
+        bu = ConstraintBlock(; wb = nothing, card = FractionOf(0.5), rounding = RoundUp)
+        @test PO.resolve_constraint_block(bu, nothing, rd).card == 3
+        @test PO.resolve_constraint_block(bu, nothing, 7).card == 4
         @test_throws IsNothingError PO.resolve_constraint_block(bc, nothing, nothing)
         @test_throws IsNothingError PO.resolve_constraint_block(bc, pr, 5; slv = slv)
         @test_throws DimensionMismatch PO.resolve_constraint_block(ConstraintBlock(;

@@ -3201,7 +3201,7 @@ end
     a second, *private* scale returning beside the model-wide one that every other
     constraint family shares.
     =#
-    @test fieldnames(IntegerPhylogenyEstimator) == (:pl, :B, :x_src)
+    @test fieldnames(IntegerPhylogenyEstimator) == (:pl, :B, :x_src, :rounding)
     @test fieldnames(IntegerPhylogeny) == (:A, :B)
     # The keyword is gone from both keyword constructors.
     @test_throws MethodError IntegerPhylogenyEstimator(; pl = NetworkEstimator(), B = 1,
@@ -3209,8 +3209,9 @@ end
     @test_throws MethodError IntegerPhylogeny(; A = [0.0 1.0; 1.0 0.0], B = 2,
                                               scale = 100_000.0)
     # The positional constructors take the fields and no scale: the estimator states its
-    # source last (#1698), and the result holds the two fields that the constraint reads.
-    @test isa(IntegerPhylogenyEstimator(NetworkEstimator(), 1, nothing),
+    # source (#1698) and then its mode (#3018), and the result holds the two fields that the
+    # constraint reads.
+    @test isa(IntegerPhylogenyEstimator(NetworkEstimator(), 1, nothing, RoundDown),
               IntegerPhylogenyEstimator)
     @test isa(IntegerPhylogeny([0.0 1.0; 1.0 0.0], 2), IntegerPhylogeny)
     # The refit from estimator to result carries only what the constraint reads.
@@ -4771,6 +4772,18 @@ end
     @test_throws DimensionMismatch IntegerPhylogeny(; A = A5, B = [FractionOf(0.6)])
     @test_throws DomainError IntegerPhylogeny(; A = A5, B = 1.0)
     @test_throws DomainError IntegerPhylogeny(; A = A5, B = [FractionOf(0.6), -1])
+    # The mode rounds the 2.4 and the 0.6 assets of the rows, to at least one asset, and the
+    # Result does not store it. An integer and a count round nothing (#3018).
+    for (r, b) in
+        ((RoundDown, [2, 1]), (RoundNearest, [2, 1]), (RoundNearestTiesUp, [2, 1]),
+         (RoundUp, [3, 1]))
+        @test IntegerPhylogeny(; A = A5, B = FractionOf(0.6), rounding = r).B == b
+        @test IntegerPhylogeny(A5, FractionOf(0.6), r).B == b
+        @test IntegerPhylogeny(PhylogenyResult(; X = A5), FractionOf(0.6), r).B == b
+        @test IntegerPhylogeny(; A = A5, B = CountOf(9), rounding = r).B === 9
+        @test IntegerPhylogeny(; A = A5, B = [2, 1], rounding = r).B == [2, 1]
+    end
+    @test IntegerPhylogeny(A5, FractionOf(0.6)).B == [2, 1]
     # The estimator holds the form of the caller, and the fit resolves it.
     @test IntegerPhylogenyEstimator(; B = 0).B === 0
     @test IntegerPhylogenyEstimator(; B = 0.5).B === FractionOf(0.5)
@@ -4778,6 +4791,14 @@ end
     X = reshape([sin(7 * i) + cos(3 * i * i) for i in 1:400], 50, 8)
     ip = phylogeny_constraints(ipe, X)
     @test ip.B == [max(fld(n, 2), 1) for n in sum(ip.A; dims = 2)[:, 1]]
+    # The estimator gives its mode to the Result, and a view of its weights keeps the mode.
+    @test ipe.rounding === RoundDown
+    ipu = IntegerPhylogenyEstimator(; B = FractionOf(0.5), rounding = RoundUp)
+    iu = phylogeny_constraints(ipu, X)
+    @test iu.A == ip.A
+    @test any(isodd, sum(ip.A; dims = 2))
+    @test iu.B == [cld(n, 2) for n in sum(ip.A; dims = 2)[:, 1]]
+    @test PortfolioOptimisers.obs_weights_view(ipu, 1:20).rounding === RoundUp
     # A vector in the estimator meets the cluster count, as a vector of integers does.
     cle = ClustersEstimator(; onc = OptimalNumberClusters(; alg = 2))
     pcl = IntegerPhylogenyEstimator(; pl = cle, B = [FractionOf(0.5), 2])

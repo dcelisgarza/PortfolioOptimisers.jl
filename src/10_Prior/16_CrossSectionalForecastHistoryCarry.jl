@@ -397,7 +397,7 @@ end
 
 Returns the least number of the `n` kept rows at which a robust idiosyncratic scatter needs the column of an asset to be finite.
 
-This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction asks for more than its part of the kept rows. The column of an asset that is finite at exactly half of them holds one value at the other half. An estimator of breakdown point one half can fit those rows on a hyperplane. It asks for every kept row at `FractionOf(1)`. A count clamps to the kept rows, so a count above `n` asks for every kept row too.
+This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction asks for more than its part of the kept rows. The column of an asset that is finite at exactly half of them holds one value at the other half. An estimator of breakdown point one half can fit those rows on a hyperplane. It asks for every kept row at `FractionOf(1)`. The bound is strict by its definition, so it takes no rounding mode. Each mode keeps a whole number, so each would admit the asset at exactly half. State a [`CountOf`](@ref) for another number of rows. A count clamps to the kept rows, so a count above `n` asks for every kept row too.
 
 # Algorithm
 
@@ -463,7 +463,7 @@ The method that Julia selects is the algorithm.
  1. [`DiagonalCompletion`](@ref): return `C`. Each pair with an asset outside the core keeps `NaN`, so the threshold gives it zero.
  2. [`PairwiseCompletion`](@ref):
      1. Convert `C` to a correlation. The core block is the correlation that the threshold computes from `C`, and the diagonal is one.
-     2. Resolve `minobs` to a number of rows `m` with [`cross_sectional_least_count`](@ref). A fraction is a part of the rows that the joint fit keeps. These are the rows of `S` with a finite cell at an asset of `cmsk`.
+     2. Resolve `minobs` to a number of rows `m` with [`cross_sectional_least_count`](@ref) and the mode `scomp.rounding`. A fraction is a part of the rows that the joint fit keeps. These are the rows of `S` with a finite cell at an asset of `cmsk`.
      3. For each pair with an asset outside `cmsk`, take the rows of `S` at which both assets are finite. With fewer than `m` such rows, keep `NaN`.
      4. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError` or a [`SingularFitError`](@ref), or that warns, keeps `NaN`, see [`cross_sectional_pair_correlation`](@ref).
      5. Warn once with the pairs that keep `NaN` after a fit, and return the correlation.
@@ -503,7 +503,7 @@ function cross_sectional_complete_scatter(scomp::PairwiseCompletion,
     # rows with a finite cell at an asset of the core (#2661).
     m = cross_sectional_least_count(scomp.minobs,
                                     count(t -> any(i -> cmsk[i] && F[t, i], axes(F, 2)),
-                                          axes(F, 1)))
+                                          axes(F, 1)), scomp.rounding)
     bad = Tuple{Int, Int}[]
     for j in axes(R, 2), i in 1:(j - 1)
         if cmsk[i] && cmsk[j]
@@ -654,43 +654,47 @@ function cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
     return fit_rows_message(cex, X; kw...)
 end
 """
-    cross_sectional_least_count(part::CountOf, n::Integer)
-    cross_sectional_least_count(part::FractionOf, n::Integer)
+    cross_sectional_least_count(part::CountOf, n::Integer, rounding::RoundingMode)
+    cross_sectional_least_count(part::FractionOf, n::Integer, rounding::RoundingMode)
 
 Returns the least number of members of a set of `n` members that a floor of a Cross-Sectional Factor Prior asks for.
 
-The floors `minra` of [`CrossSectionalFactorPrior`](@ref) and `minobs` of [`PairwiseCompletion`](@ref) take a [`CountOf`](@ref) or a [`FractionOf`](@ref). A count gives its number, and is not clamped to the set, so a count above `n` admits no member. A fraction rounds up with [`fraction_ceil`](@ref), because a floor that rounds down asks for less than the stated part.
+The floors `minra` of [`CrossSectionalFactorPrior`](@ref) and `minobs` of [`PairwiseCompletion`](@ref) take a [`CountOf`](@ref) or a [`FractionOf`](@ref). A count gives its number, and is not clamped to the set, so a count above `n` admits no member. A fraction rounds by `rounding` with [`fraction_round`](@ref), to at least one member. The owners of a floor round up by default, because a floor that rounds down can ask for less than the stated part.
 
 # Arguments
 
   - `part`: The floor.
   - `n`: The size of the set, `n >= 0`.
+  - $(arg_dict[:rounding]) A [`CountOf`](@ref) does not read it.
 
 # Returns
 
-  - `m::Integer`: The number of members that the floor asks for.
+  - `m::Integer`: The number of members that the floor asks for, at least one.
 
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.cross_sectional_least_count(FractionOf(0.25), 10)
+julia> PortfolioOptimisers.cross_sectional_least_count(FractionOf(0.25), 10, RoundUp)
 3
 
-julia> PortfolioOptimisers.cross_sectional_least_count(CountOf(30), 10)
+julia> PortfolioOptimisers.cross_sectional_least_count(FractionOf(0.25), 10, RoundDown)
+2
+
+julia> PortfolioOptimisers.cross_sectional_least_count(CountOf(30), 10, RoundUp)
 30
 ```
 
 # Related
 
-  - [`fraction_ceil`](@ref)
+  - [`fraction_round`](@ref)
   - [`cross_sectional_minra`](@ref)
   - [`cross_sectional_complete_scatter`](@ref)
 """
-function cross_sectional_least_count(part::CountOf, ::Integer)
+function cross_sectional_least_count(part::CountOf, ::Integer, ::RoundingMode)
     return part.val
 end
-function cross_sectional_least_count(part::FractionOf, n::Integer)
-    return fraction_ceil(part.val, n)
+function cross_sectional_least_count(part::FractionOf, n::Integer, rounding::RoundingMode)
+    return max(fraction_round(part.val, n, rounding), 1)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

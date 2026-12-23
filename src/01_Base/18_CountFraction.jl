@@ -5,7 +5,7 @@ Abstract supertype for the two forms of the size of a part of a set: a [`CountOf
 
 A field that takes a part of a set holds one of the two members, such as the assets that a subset draws, the rows of a window or the neighbours of a period. The type of the member selects the reading, and the type of the number inside it does not. Julia promotes the elements of a vector literal to one type, so a search grid can turn the plain count `3` into `3.0`. A `CountOf(3)` keeps its type in the same grid.
 
-A member checks its value and does no rounding. The size of the set is known only to the reader, and each reader rounds a fraction of its own set by the rule of its source. So one fraction can give a different count at two sites. A reader that uses `floor` keeps no more than the fraction, and a reader that uses `ceil` keeps no less.
+A member checks its value and does no rounding. The size of the set is known only to the reader, and each reader rounds a fraction of its own set. The owner of a field states the direction in a field `rounding`, a `RoundingMode`, whose default is the rule of the source. So one fraction can give a different count at two sites. `RoundDown` keeps no more than the fraction, and `RoundUp` keeps no less.
 
 A field of this kind also takes a plain number, through [`count_or_fraction`](@ref). An `Integer` is a count and any other real number is a fraction. The plain form is a shorthand, and the wrapper is the form to prefer. A plain `1.0` is refused, because a grid can promote the count `1` to it.
 
@@ -259,11 +259,8 @@ julia> PortfolioOptimisers.fraction_floor(0.5, 7)
   - [`FractionOf`](@ref)
   - [`fraction_ceil`](@ref)
   - [`fraction_round`](@ref)
-  - [`split_count`](@ref)
-  - [`neighbour_count`](@ref)
-  - [`rule_tail_count`](@ref)
   - [`mcd_subset_size`](@ref)
-  - [`resolve_cardinality_cap`](@ref)
+  - [`cross_sectional_core_rows`](@ref)
 """
 function fraction_floor(f::Number, n::Real)::Int
     c = round(Int, f * n)
@@ -370,6 +367,10 @@ julia> PortfolioOptimisers.fraction_round(0.5, 5, RoundDown)
   - [`fraction_floor`](@ref)
   - [`fraction_ceil`](@ref)
   - [`rule_tail_count`](@ref)
+  - [`split_count`](@ref)
+  - [`neighbour_count`](@ref)
+  - [`resolve_cardinality_cap`](@ref)
+  - [`cross_sectional_least_count`](@ref)
 """
 function fraction_round(f::Number, n::Real, ::RoundingMode{:Nearest})::Int
     h = fraction_floor(f, 2 * n)
@@ -457,17 +458,17 @@ function assert_cardinality_cap(check::F, cap::AbstractVector,
     return nothing
 end
 """
-    resolve_cardinality_cap(cap::Option{<:Int_VecInt}, set)
-    resolve_cardinality_cap(cap::CountOf, set)
-    resolve_cardinality_cap(cap::FractionOf, n::Real)
-    resolve_cardinality_cap(cap::FractionOf, ns::AbstractVector)
-    resolve_cardinality_cap(cap::FractionOf, smtx::MatNum)
-    resolve_cardinality_cap(cap::FractionOf, set::Nothing)
-    resolve_cardinality_cap(caps::VecReal_CountFraction, sets)
+    resolve_cardinality_cap(cap::Option{<:Int_VecInt}, set, rounding::RoundingMode)
+    resolve_cardinality_cap(cap::CountOf, set, rounding::RoundingMode)
+    resolve_cardinality_cap(cap::FractionOf, n::Real, rounding::RoundingMode)
+    resolve_cardinality_cap(cap::FractionOf, ns::AbstractVector, rounding::RoundingMode)
+    resolve_cardinality_cap(cap::FractionOf, smtx::MatNum, rounding::RoundingMode)
+    resolve_cardinality_cap(cap::FractionOf, set::Nothing, rounding::RoundingMode)
+    resolve_cardinality_cap(caps::VecReal_CountFraction, sets, rounding::RoundingMode)
 
 Resolves a cardinality cap against its set, to the largest number of members that the portfolio holds.
 
-Only a [`FractionOf`](@ref) reads the set. It rounds down with [`fraction_floor`](@ref), because a cap that rounds up holds more than the stated fraction. The resolved number is at least one, so a small set keeps one member. A [`CountOf`](@ref) above the size of the set is a cap that does not bind, and it passes.
+Only a [`FractionOf`](@ref) reads the set and the mode. It rounds by `rounding` with [`fraction_round`](@ref). The owners of a cap round down by default, because a cap that rounds up can hold more than the stated fraction. The resolved number is at least one in each mode, so a small set keeps one member. A [`CountOf`](@ref) above the size of the set is a cap that does not bind, and it passes.
 
 # Algorithm
 
@@ -475,7 +476,7 @@ Only a [`FractionOf`](@ref) reads the set. It rounds down with [`fraction_floor`
 
  2. A [`CountOf`](@ref) gives its number.
 
- 3. A [`FractionOf`](@ref) gives `max(fraction_floor(cap.val, n), 1)`, with `n` the size of its set:
+ 3. A [`FractionOf`](@ref) gives `max(fraction_round(cap.val, n, rounding), 1)`, with `n` the size of its set:
 
       + A number is the size itself.
       + A vector of sizes gives a vector, with one cap for each size.
@@ -487,6 +488,7 @@ Only a [`FractionOf`](@ref) reads the set. It rounds down with [`fraction_floor`
 
   - `cap`: The cap that the slot holds.
   - `set`, `sets`, `n`, `ns`, `smtx`: The set behind a fraction.
+  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
 
 # Validation
 
@@ -499,13 +501,16 @@ Only a [`FractionOf`](@ref) reads the set. It rounds down with [`fraction_floor`
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.2), 18)
+julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.2), 18, RoundDown)
 3
 
-julia> PortfolioOptimisers.resolve_cardinality_cap(CountOf(30), 18)
+julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.2), 18, RoundUp)
+4
+
+julia> PortfolioOptimisers.resolve_cardinality_cap(CountOf(30), 18, RoundDown)
 30
 
-julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.5), [1, 3, 4])
+julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.5), [1, 3, 4], RoundDown)
 3-element Vector{Int64}:
  1
  1
@@ -515,30 +520,32 @@ julia> PortfolioOptimisers.resolve_cardinality_cap(FractionOf(0.5), [1, 3, 4])
 # Related
 
   - [`cardinality_cap`](@ref)
-  - [`fraction_floor`](@ref)
+  - [`fraction_round`](@ref)
   - [`resolve_constraint_block`](@ref)
   - [`IntegerPhylogeny`](@ref)
 """
-function resolve_cardinality_cap(cap::Option{<:Int_VecInt}, ::Any)
+function resolve_cardinality_cap(cap::Option{<:Int_VecInt}, ::Any, ::RoundingMode)
     return cap
 end
-function resolve_cardinality_cap(cap::CountOf, ::Any)
+function resolve_cardinality_cap(cap::CountOf, ::Any, ::RoundingMode)
     return cap.val
 end
-function resolve_cardinality_cap(cap::FractionOf, n::Real)::Int
-    return max(fraction_floor(cap.val, n), 1)
+function resolve_cardinality_cap(cap::FractionOf, n::Real, rounding::RoundingMode)::Int
+    return max(fraction_round(cap.val, n, rounding), 1)
 end
-function resolve_cardinality_cap(cap::FractionOf, ns::AbstractVector)
-    return [resolve_cardinality_cap(cap, n) for n in ns]
+function resolve_cardinality_cap(cap::FractionOf, ns::AbstractVector,
+                                 rounding::RoundingMode)
+    return [resolve_cardinality_cap(cap, n, rounding) for n in ns]
 end
-function resolve_cardinality_cap(cap::FractionOf, smtx::MatNum)::Int
-    return max(fraction_floor(cap.val, count(row -> any(!iszero, row), eachrow(smtx))), 1)
+function resolve_cardinality_cap(cap::FractionOf, smtx::MatNum, rounding::RoundingMode)::Int
+    n = count(row -> any(!iszero, row), eachrow(smtx))
+    return max(fraction_round(cap.val, n, rounding), 1)
 end
-function resolve_cardinality_cap(cap::FractionOf, ::Nothing)
+function resolve_cardinality_cap(cap::FractionOf, ::Nothing, ::RoundingMode)
     return throw(IsNothingError("the cardinality cap $(cap.val) is a fraction of the assets, and the block resolves with no rows and no number of assets. State the cap as a `CountOf`, or resolve the block on its rows."))
 end
-function resolve_cardinality_cap(caps::VecReal_CountFraction, sets)
-    return [resolve_cardinality_cap(cap, set) for (cap, set) in zip(caps, sets)]
+function resolve_cardinality_cap(caps::VecReal_CountFraction, sets, rounding::RoundingMode)
+    return [resolve_cardinality_cap(cap, set, rounding) for (cap, set) in zip(caps, sets)]
 end
 
 export CountOf, FractionOf

@@ -293,7 +293,8 @@ The window is the only restriction. If the tail of mass ``\\alpha`` of a posteri
 # Constructors
 
     IntegerConditionalValueatRiskView(;
-        sbar::Option{<:Real_CountFraction} = nothing
+        sbar::Option{<:Real_CountFraction} = nothing,
+        rounding::RoundingMode = RoundUp
     ) -> IntegerConditionalValueatRiskView
 
 Keywords correspond to the struct's fields. `sbar` is a [`CountOf`](@ref) of losses, a [`FractionOf`](@ref) of the observations, or `nothing`. A plain number is read through [`count_or_fraction`](@ref). `FractionOf(1)` names the whole sample.
@@ -309,7 +310,8 @@ $(val_dict[:count_fraction_grid])
 ```jldoctest
 julia> IntegerConditionalValueatRiskView()
 IntegerConditionalValueatRiskView
-  sbar ┴ nothing
+      sbar ┼ nothing
+  rounding ┴ RoundingMode{:Up}: RoundingMode{:Up}()
 ```
 
 # Related
@@ -328,14 +330,19 @@ IntegerConditionalValueatRiskView
     $(field_dict[:sbar])
     """
     sbar
-    function IntegerConditionalValueatRiskView(sbar::Option{<:Real_CountFraction})
+    """
+    $(field_dict[:rounding]) Only a [`FractionOf`](@ref) in `sbar` reads it. The default `RoundUp` gives a window that holds at least the stated fraction of the observations. A mode that rounds down gives a shorter window, which can bind where the longer window does not. The window holds at least one loss in each mode.
+    """
+    rounding
+    function IntegerConditionalValueatRiskView(sbar::Option{<:Real_CountFraction},
+                                               rounding::RoundingMode)
         sbar = count_or_fraction(sbar)
-        return new{typeof(sbar)}(sbar)
+        return new{typeof(sbar), typeof(rounding)}(sbar, rounding)
     end
 end
-function IntegerConditionalValueatRiskView(;
-                                           sbar::Option{<:Real_CountFraction} = nothing)::IntegerConditionalValueatRiskView
-    return IntegerConditionalValueatRiskView(sbar)
+function IntegerConditionalValueatRiskView(; sbar::Option{<:Real_CountFraction} = nothing,
+                                           rounding::RoundingMode = RoundUp)::IntegerConditionalValueatRiskView
+    return IntegerConditionalValueatRiskView(sbar, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
