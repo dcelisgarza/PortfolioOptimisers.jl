@@ -553,6 +553,24 @@ abstract type AbstractHolidayPairRule <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the variances that normalise the cross product of a pair in an exponentially weighted covariance.
+
+The cross product of a pair reads the observations that both assets share. The rule names the observations of the two variances that turn the product into a correlation. [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref) hold the rule in their `pair_variance` field. No rule moves a variance of the report. This file declares the root with the other roots, because the estimators bind their field to it before the members load.
+
+# Interfaces
+
+A rule is a marker for dispatch, and it holds no data. A new rule needs a method of [`shared_row_squares`](@ref).
+
+# Related
+
+  - [`SharedRowVariance`](@ref)
+  - [`OwnRowVariance`](@ref)
+  - [`shared_row_squares`](@ref)
+"""
+abstract type AbstractPairVarianceRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Abstract supertype of the Unpriced Asset Rules of an online head.
 
 A rule of this family decides what a step does when a reader of the step cannot price an active asset. The readers of a step are the loss of a first-order rule, the forecaster of a rule and the held estimator of a leader. The prior, the graph readers and the exposure rows of a [`ProgrammeAllocationSet`](@ref) are readers too.
@@ -637,4 +655,4 @@ public AbstractPartialFitState, DynamicAbstractWeights, AbstractOptimisationEsti
        OptimisationEstimator, NonFiniteAllocationOptimisationEstimator, AbstractCentring,
        AbstractRegimeDebias, AbstractZeroStartDebias, AbstractHacVolatility,
        AbstractCorrelationVolatility, AbstractIndefiniteBlockRule, AbstractLevelRecursion,
-       AbstractHolidayPairRule, AbstractUnpricedAssetAlgorithm
+       AbstractHolidayPairRule, AbstractPairVarianceRule, AbstractUnpricedAssetAlgorithm
