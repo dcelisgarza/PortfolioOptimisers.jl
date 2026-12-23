@@ -1,4 +1,50 @@
 """
+    zero_round_off_sum(s::Number, a::Number, n::Integer) -> Number
+
+Return zero when a sum is round-off of its terms, and the sum itself in every other case.
+
+Terms that cancel in exact arithmetic leave a sum of the size of their rounding, such as `0.1 + 0.2 - 0.3`, which is `5.6e-17`. No digit of that sum is correct. The bound comes from the terms, so a small sum of small terms keeps its value.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\lvert s \\rvert &< n\\, u \\sum_{j = 1}^{n} \\lvert c_{j} \\rvert\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``s``: The computed sum of the terms.
+  - ``c_{j}``: Term ``j`` of the sum.
+  - ``n``: Number of terms.
+  - ``u``: The [`round_off_unit`](@ref) of the type of ``s``.
+
+A sum of one term never meets the bound, and neither does a sum of an exact type.
+
+# Arguments
+
+  - `s`: The sum.
+  - `a`: The sum of the absolute values of the terms.
+  - `n`: The number of terms.
+
+# Returns
+
+  - `s::Number`: The sum, or zero when it meets the bound.
+
+# Related
+
+  - [`round_off_unit`](@ref)
+  - [`add_constraint_row_term!`](@ref)
+  - [`_parse_equation`](@ref)
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+  - [`project_linear_constraint`](@ref)
+"""
+function zero_round_off_sum(s::Number, a::Number, n::Integer)
+    return abs(s) < n * round_off_unit(typeof(s)) * a ? zero(s) : s
+end
+"""
     _parse_equation(lhs, opstr::AbstractString, rhs, datatype::DataType = Float64)
 
 Parse and canonicalise a linear constraint equation from Julia expressions.
@@ -10,8 +56,8 @@ The function takes both sides of an equation as expressions, and the comparison 
  1. Fold the constant subexpressions of both sides with [`eval_numeric_functions`](@ref), giving `lexpr` and `rexpr`, and check each with [`rethrow_parse_error`](@ref).
  2. Build `diff_expr`, the expression `lexpr - (rexpr)`. This moves every term of the equation to the left-hand side.
  3. Walk `diff_expr` with [`_collect_terms`](@ref), giving `terms`, one `(coefficient, variable)` pair per term.
- 4. Accumulate `terms` into `varmap`, which holds the summed coefficient of each variable name, and into `constant`, the sum of the coefficients that carry no variable.
- 5. Read `variables` and `coefficients` off `varmap`, and take `rhs_val` as the negated `constant`. This moves the constant to the right-hand side.
+ 4. Accumulate `terms` into `varmap`, which holds the sum of the coefficients of each variable name, the sum of their absolute values and their count. Accumulate the coefficients that carry no variable into `constant`.
+ 5. Read `variables` and `coefficients` off `varmap`. A coefficient that is round-off of its terms is zero, as [`zero_round_off_sum`](@ref) states, so `0.1*A + 0.2*A - 0.3*A` gives the coefficient zero. Take `rhs_val` as the negated `constant`. This moves the constant to the right-hand side.
  6. Render each pair with [`format_term`](@ref), join the renderings with `+`, and fold `+ -` into `-`, giving the canonical string `formatted`.
  7. Return the [`ParsingResult`](@ref) built from `variables`, `coefficients`, `opstr`, `rhs_val` and `formatted`.
 
@@ -32,6 +78,7 @@ The function takes both sides of an equation as expressions, and the comparison 
   - [`parse_equation`](@ref)
   - [`eval_numeric_functions`](@ref)
   - [`_collect_terms`](@ref)
+  - [`zero_round_off_sum`](@ref)
   - [`format_term`](@ref)
 """
 function _parse_equation(lhs, opstr::AbstractString, rhs,
@@ -49,19 +96,22 @@ function _parse_equation(lhs, opstr::AbstractString, rhs,
     terms = _collect_terms(diff_expr, datatype)
 
     # 6. Separate variables and constant
-    varmap = Dict{String, datatype}()
+    # The sum of the coefficients of each variable, the sum of their absolute values, and
+    # their count: only the terms know the rounding of a coefficient that cancels (#2997).
+    varmap = Dict{String, Tuple{datatype, datatype, Int}}()
     constant = zero(datatype)
     for (coeff, var) in terms
         if isnothing(var)
             constant += coeff
         else
-            varmap[var] = get(varmap, var, zero(datatype)) + coeff
+            c, a, n = get(varmap, var, (zero(datatype), zero(datatype), 0))
+            varmap[var] = (c + coeff, a + abs(coeff), n + 1)
         end
     end
 
     # 7. Move constant to RHS, variables to LHS
     variables = collect(keys(varmap))
-    coefficients = [varmap[v] for v in variables]
+    coefficients = [zero_round_off_sum(varmap[v]...) for v in variables]
     rhs_val = -constant
 
     # 8. Format the simplified expression
@@ -720,6 +770,41 @@ function constraint_row_term(rr::RowBasis, Ai, c)
     return vec(sum(view(rr.M, :, Ai); dims = 2)) * c
 end
 """
+    add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum) -> Nothing
+
+Add one term to a constraint row, with the two values that show whether an entry is round-off.
+
+[`zero_round_off_sum`](@ref) reads the two values after the last term, and sets an entry whose terms cancel to zero. A row holds many zeros in each term, so the function skips them.
+
+# Arguments
+
+  - `At`: The row, the sum of the terms.
+  - `Sa`: The sum of the absolute values of the terms of each entry.
+  - `nt`: The number of nonzero terms of each entry.
+  - `term`: The term, one entry for each entry of the row.
+
+# Returns
+
+  - `nothing`: The function changes `At`, `Sa` and `nt` in place.
+
+# Related
+
+  - [`constraint_row_term`](@ref)
+  - [`zero_round_off_sum`](@ref)
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+"""
+function add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum)::Nothing
+    for (i, x) in pairs(term)
+        if !iszero(x)
+            At[i] += x
+            Sa[i] += abs(x)
+            nt[i] += 1
+        end
+    end
+    return nothing
+end
+"""
     get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
                            key::Option{<:AbstractString} = nothing;
                            datatype::DataType = Float64, strict::Bool = false,
@@ -737,11 +822,11 @@ The function drops whole rows and never single terms. A row is one statement ove
 # Algorithm
 
  1. Read the key `k`, the universe `nx`, the name of its axis and its counterpart axis with [`constraint_row_universe`](@ref).
- 2. Take `N`, the row length, from [`constraint_row_length`](@ref), and allocate the working row `At` of that length.
- 3. Zero `At` for each parsing result, and start that result not dropped.
+ 2. Take `N`, the row length, from [`constraint_row_length`](@ref), and allocate the working row `At` of that length, with `Sa` and `nt` beside it. `Sa` holds the sum of the absolute values of the terms of each entry, and `nt` holds their count.
+ 3. Zero the three for each parsing result, and start that result not dropped.
  4. Build the indicator of each variable name of the result over `nx`. A name that matches no entry marks the row dropped, and is reported through [`strict_diagnostic`](@ref) unless it names the counterpart axis. Every name of the row is still visited, so a row carrying two typos names both.
- 5. Add the contribution that [`constraint_row_term`](@ref) gives for the name and its coefficient to `At`. With `rr` the contribution is already projected, so `At` has one entry per asset.
- 6. Move to the next result when the row was marked dropped.
+ 5. Add the contribution that [`constraint_row_term`](@ref) gives for the name and its coefficient to `At`. With `rr` the contribution is already projected, so `At` has one entry per asset. [`add_constraint_row_term!`](@ref) adds it, and updates `Sa` and `nt`.
+ 6. Move to the next result when the row was marked dropped. Otherwise, set each entry of `At` that is round-off of its terms to zero, with [`zero_round_off_sum`](@ref).
  7. Report the row through [`strict_diagnostic`](@ref) and drop it when `At` is still zero. Every name resolved before this step, so the message says that the row sums to zero, because of the loadings under `rr`, because its coefficients cancel, or because it holds no name. It never says that a name has a typo.
  8. Read the sign and the inequality flag of the operator from [`comparison_sign_ineq_flag`](@ref), and scale the row and its right-hand side by the sign. That negates a `>=` row, so both senses of an inequality are written in the `<=` sense, which is the convention [`LinearConstraint`](@ref) states.
  9. Append the row to the inequality accumulator when the flag is `true`, and to the equality accumulator when it is `false`.
@@ -777,8 +862,10 @@ The function drops whole rows and never single terms. A row is one statement ove
   - [`parse_equation`](@ref)
   - [`replace_group_by_assets`](@ref)
   - [`constraint_row_term`](@ref)
+  - [`add_constraint_row_term!`](@ref)
   - [`constraint_row_length`](@ref)
   - [`constraint_row_universe`](@ref)
+  - [`zero_round_off_sum`](@ref)
   - [`comparison_sign_ineq_flag`](@ref)
   - [`counterpart_axis_names`](@ref)
   - [`shed_departed_members`](@ref)
@@ -798,8 +885,12 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
     k, nx, axis, other = constraint_row_universe(rr, sets, key)
     N = constraint_row_length(rr, nx)
     At = Vector{datatype}(undef, N)
+    Sa = similar(At)
+    nt = Vector{Int}(undef, N)
     for lc in lcs
         fill!(At, zero(eltype(At)))
+        fill!(Sa, zero(eltype(Sa)))
+        fill!(nt, 0)
         dropped = false
         for (v, c) in zip(lc.vars, lc.coef)
             Ai = (nx .== v)
@@ -822,11 +913,13 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
                 dropped = true
                 continue
             end
-            At .+= constraint_row_term(rr, Ai, c)
+            add_constraint_row_term!(At, Sa, nt, constraint_row_term(rr, Ai, c))
         end
         if dropped
             continue
         end
+        # Terms that cancel after a group became its assets leave their rounding (#2997).
+        At .= zero_round_off_sum.(At, Sa, nt)
         if !any(!iszero, At)
             # Every name of the row resolved — one that did not took the row with it above —
             # so what is left here is a row that resolved and still summed to zero: the
