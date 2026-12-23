@@ -16,7 +16,7 @@ $(DocStringExtensions.FIELDS)
         rounding::RoundingMode = RoundNearestTiesUp
     ) -> ActiveAssetsUncertaintyAlgorithm
 
-Keywords correspond to the struct's fields. `active` is a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe. A plain number is read through [`count_or_fraction`](@ref). `rounding` turns a fraction into a count of assets, or of long and short pairs.
+Keywords correspond to the struct's fields. `active` is a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe. A plain number is read through [`count_or_fraction`](@ref). `rounding` turns a fraction into a count of assets, and a fraction or an odd count into a number of long and short pairs.
 
 ## Validation
 
@@ -851,32 +851,35 @@ function l1_active_count(active::FractionOf, N::Integer, rounding::RoundingMode)
     return clamp(fraction_round(active.val, N, rounding), 1, N)
 end
 """
-    l1_active_pairs(active::CountOf, N::Integer, ::RoundingMode)
+    l1_active_pairs(active::CountOf, N::Integer, rounding::RoundingMode)
     l1_active_pairs(active::FractionOf, N::Integer, rounding::RoundingMode)
 
 Convert an `active` target, a count or a fraction of the universe, to a number of long and short pairs for the paired ladder of [`l1_resolve_eps`](@ref).
 
-`active` counts assets, and each entry of the paired ladder activates a pair of one long asset and one short asset. A count and the equal fraction give the same number of pairs when the count is even. For an odd count, the integer division rounds down and the fraction rounds by `rounding`. Under the default `RoundNearestTiesUp`, the two can differ by one pair. For example, with `N = 10`, `CountOf(7)` gives three pairs, and `FractionOf(0.7)` gives four.
+`active` counts assets, and each entry of the paired ladder activates a pair of one long asset and one short asset. An odd count is not a whole number of pairs, so `rounding` picks the number, as it does for a fraction. A count and the equal fraction of the universe thus give the same number of pairs in each mode. For example, with `N = 10`, `CountOf(7)` and `FractionOf(0.7)` each state 3.5 pairs. Both give four pairs under the default `RoundNearestTiesUp`, and three under `RoundDown`.
 
 # Algorithm
 
- 1. For a [`CountOf`](@ref), return `max(active.val ÷ 2, 1)`.
+ 1. For a [`CountOf`](@ref), return `clamp(div(active.val, 2, rounding), 1, N ÷ 2)`, the number of pairs `active.val / 2` rounded by `rounding`.
  2. For a [`FractionOf`](@ref), return `clamp(`[`fraction_round`](@ref)`(active.val, N / 2, rounding), 1, N ÷ 2)`, the number of pairs `active.val * N / 2` rounded by `rounding`.
 
 # Arguments
 
   - `active`: Target number of active assets, as a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the universe.
   - `N`: Number of assets in the universe.
-  - $(arg_dict[:rounding]) A [`CountOf`](@ref) does not read it.
+  - $(arg_dict[:rounding]) An even [`CountOf`](@ref) is a whole number of pairs, so no mode changes it.
 
 # Returns
 
-  - `q::Int`: The target number of pairs.
+  - `q::Int`: The target number of pairs, in `1:(N ÷ 2)`.
 
 # Examples
 
 ```jldoctest
 julia> PortfolioOptimisers.l1_active_pairs(CountOf(7), 10, RoundNearestTiesUp)
+4
+
+julia> PortfolioOptimisers.l1_active_pairs(CountOf(7), 10, RoundDown)
 3
 
 julia> PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10, RoundNearestTiesUp)
@@ -896,8 +899,8 @@ julia> PortfolioOptimisers.l1_active_pairs(FractionOf(0.7), 10, RoundDown)
 
   - $(ref_dict[:quintile]) Corollary 7.
 """
-function l1_active_pairs(active::CountOf, ::Integer, ::RoundingMode)
-    return max(Int(active.val) ÷ 2, 1)
+function l1_active_pairs(active::CountOf, N::Integer, rounding::RoundingMode)
+    return clamp(div(Int(active.val), 2, rounding), 1, N ÷ 2)
 end
 function l1_active_pairs(active::FractionOf, N::Integer, rounding::RoundingMode)
     return clamp(fraction_round(active.val, N / 2, rounding), 1, N ÷ 2)
