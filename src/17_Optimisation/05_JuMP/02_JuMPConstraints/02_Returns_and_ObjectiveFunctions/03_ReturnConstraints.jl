@@ -710,7 +710,7 @@ end
 
 Build one term's ellipsoid-robust return expression.
 
-The term forces the risk form of [`MaximumRatio`](@ref).
+The term forces the risk form of [`MaximumRatio`](@ref). A set with a radius of zero holds the nominal return alone, so it does so only when the term deducts a charge.
 
 # Mathematical definition
 
@@ -735,7 +735,7 @@ Where:
 ## Variables
 
   - `w`: read from the model.
-  - `t_eucs_gw_i`: ``t``, created.
+  - `t_eucs_gw_i`: ``t``, created when ``\\kappa > 0``. A radius of zero leaves the nominal return, and the method then writes `ret_i` alone.
 
 ## Expressions
 
@@ -772,18 +772,26 @@ function set_ucs_return_constraints!(model::JuMP.Model, i, ucs::EllipsoidalUncer
     sc = get_constraint_scale(model)
     w = get_w(model, prefix)
     mu = something(ucs.val, mu)
-    G = ellipsoid_chol(ucs, mtx_sqrt)
     k = ucs.k
-    x_eucs_w = state_set!(model, prefix, :x_eucs_w_, i, JuMP.@expression(model, G * w))
-    t_eucs_gw = state_set!(model, prefix, :t_eucs_gw_, i, JuMP.@variable(model))
-    state_set!(model, prefix, :eucs_ret_, i,
-               JuMP.@constraint(model,
-                                [sc * t_eucs_gw; sc * x_eucs_w] in JuMP.SecondOrderCone()))
-    ret = state_set!(model, prefix, :ret_, i,
-                     JuMP.@expression(model, dot_scalar(mu, w) - k * t_eucs_gw))
-    add_fees_to_ret!(model, ret, settings.fee)
-    add_market_impact_cost!(model, ret, settings.mic)
-    return ret, mu, true
+    # A radius of zero leaves the epigraph variable free, so the worst case is the nominal
+    # return and no cone is needed.
+    robust = !iszero(k)
+    ret = if robust
+        G = ellipsoid_chol(ucs, mtx_sqrt)
+        x_eucs_w = state_set!(model, prefix, :x_eucs_w_, i, JuMP.@expression(model, G * w))
+        t_eucs_gw = state_set!(model, prefix, :t_eucs_gw_, i, JuMP.@variable(model))
+        state_set!(model, prefix, :eucs_ret_, i,
+                   JuMP.@constraint(model,
+                                    [sc * t_eucs_gw; sc * x_eucs_w] in
+                                    JuMP.SecondOrderCone()))
+        JuMP.@expression(model, dot_scalar(mu, w) - k * t_eucs_gw)
+    else
+        JuMP.@expression(model, dot_scalar(mu, w))
+    end
+    state_set!(model, prefix, :ret_, i, ret)
+    fee = add_fees_to_ret!(model, ret, settings.fee)
+    mic = add_market_impact_cost!(model, ret, settings.mic)
+    return ret, mu, robust || fee || mic
 end
 """
     set_ucs_return_constraints!(model, i, ucs::L1UncertaintySet, mu, settings)

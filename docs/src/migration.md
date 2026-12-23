@@ -2953,3 +2953,24 @@ mu = vec(mean(me, X))
 Before, `mean(me, X)` alone gave the vector.
 
 **These numbers move.** A covariance, a coskewness, a cokurtosis and a Gerber covariance with a callable centre are now correct with as many observations as assets. With another number of observations they raised, and now they run. A variance raised for each sample, and now it runs. A `ShrunkExpectedReturns` with `BodnarOkhrinParolya` over a callable gave an `N × N` matrix, and now gives the shrunk mean. The priors, the uncertainty sets and the portfolio rules read the mean as a vector, and keep their results. The callable itself still returns a vector.
+
+## From v0.69.4 to v0.69.5
+
+### [A rule for a view across several constants](@id migration-next-constant-view-rule)
+
+The four Black-Litterman priors have a new field. It states the relative variances of the constants, such as two cash assets, in a view that reads more than one of them.
+
+| Prior | New field | Position |
+| --- | --- | --- |
+| `BlackLittermanPrior`, `BayesianBlackLittermanPrior`, `FactorBlackLittermanPrior` | `constant` | after `views_conf` |
+| `AugmentedBlackLittermanPrior` | `a_constant`, `f_constant` | after `f_views_conf` |
+
+A call with keywords needs no change. A call of a positional constructor now needs the new argument. `EqualVarianceConstants()` is the default of the keyword.
+
+```julia
+# before
+BlackLittermanPrior(pe, mp, views, sets, views_conf, rf, tau, x_src)
+
+# now
+BlackLittermanPrior(pe, mp, views, sets, views_conf, EqualVarianceConstants(), rf, tau, x_src)
+```
