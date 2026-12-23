@@ -138,8 +138,8 @@ sample, out of sample. *Noise* is the mean squared error against the true signal
 
 | Target | Pooled slope | Slope on the mean | Needed | Noise: pooled, mean, published |
 | --- | --- | --- | --- | --- |
-| least squares, 20 scores, 400 samples | 0.539 | 0.598 | 0.666 | 0.080, 0.062, 0.052 |
-| nearest neighbour, 2 scores, 300 samples | 0.325 | 0.421 | 0.331 | 1.01, 0.69, 0.99 |
+| least squares, 20 scores, 400 samples | 0.553 | 0.612 | 0.651 | 0.082, 0.064, 0.054 |
+| nearest neighbour, 2 scores, 300 samples | 0.323 | 0.415 | 0.329 | 1.01, 0.69, 1.01 |
 
 A split trains on fewer samples than the published model. On a least squares target that adds
 noise, so both slopes are low and the pooled slope is lower. On a target that changes much with its

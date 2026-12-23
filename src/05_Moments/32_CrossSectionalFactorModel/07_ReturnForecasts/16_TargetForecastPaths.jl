@@ -11,8 +11,8 @@ The rules differ in the noise of the prediction that they read, and noise in a p
 
 | Target                                   | Pooled slope | Slope on the mean | Needed slope |
 |:---------------------------------------- | ------------:| -----------------:| ------------:|
-| Least squares, 20 scores, 400 samples    | 0.539        | 0.598             | 0.666        |
-| Nearest neighbour, 2 scores, 300 samples | 0.325        | 0.421             | 0.331        |
+| Least squares, 20 scores, 400 samples    | 0.553        | 0.612             | 0.651        |
+| Nearest neighbour, 2 scores, 300 samples | 0.323        | 0.415             | 0.329        |
 
 A sample with more predictions weighs more in the regression. The scheme decides the count: each sample has the same count under [`CombinatorialCrossValidation`](@ref), and the counts differ under the overlapping windows of a [`MultipleRandomised`](@ref).
 
@@ -67,8 +67,8 @@ The rules differ in the noise of the prediction that they read, and noise in a p
 
 | Target                                   | Pooled slope | Slope on the mean | Needed slope |
 |:---------------------------------------- | ------------:| -----------------:| ------------:|
-| Least squares, 20 scores, 400 samples    | 0.539        | 0.598             | 0.666        |
-| Nearest neighbour, 2 scores, 300 samples | 0.325        | 0.421             | 0.331        |
+| Least squares, 20 scores, 400 samples    | 0.553        | 0.612             | 0.651        |
+| Nearest neighbour, 2 scores, 300 samples | 0.323        | 0.415             | 0.329        |
 
 A sample weighs the same whatever its count of predictions is. A path that does not test a sample is out of the mean of that sample, and it is not a zero. The calibration of the orthogonal part splits the cross-section of the means, once for each observation.
 
