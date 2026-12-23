@@ -512,6 +512,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
+  - `groups`: Codes of the Known Groups of a [`BlockDiagonalCovariance`](@ref) inner estimator, or `nothing`. With codes, the panel method refits each row.
   - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask` in the matrix method.
 
 # Validation
@@ -544,17 +545,24 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum; dims::Int
     return isone(dims) ? val : permutedims(val)
 end
 function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
-                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    if !series_folds(ce) && reduces_each_window(ce.ce)
+                         pnl::Option{<:AssetPanel}; dims::Int = 1,
+                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
+    if !series_folds(ce) && isnothing(groups) && reduces_each_window(ce.ce)
         return coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
     end
     X = dims_oriented(dims, X)
+    kwg = if isnothing(groups)
+        (;)
+    else
+        (; groups = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups)
+    end
     val, _ = coverage_series_frame(X, pnl)
     if series_folds(ce)
         val = fold_variance_series(ce, X, panel_moment_masks(pnl)...; kwargs...)
     else
         for t in axes(X, 1)
-            val[t, :] = panel_series_row(ce, nothing, 1:t, X, pnl; dims = 1, kwargs...)
+            val[t, :] = panel_series_row(ce, nothing, 1:t, X, pnl; dims = 1, kwg...,
+                                         kwargs...)
         end
     end
     return isone(dims) ? val : permutedims(val)

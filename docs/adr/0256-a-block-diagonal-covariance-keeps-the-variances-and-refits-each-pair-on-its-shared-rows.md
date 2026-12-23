@@ -37,7 +37,10 @@ samples.
    default, refits `ce` on the rows that each pair shares. `JointRows()` refits it one time on the
    rows that all the assets of the block share, so the matrix of the block is positive semidefinite
    by construction, and it can have few rows. `nothing` keeps the entries of `ce`. A pair that
-   shares each row of each of its assets needs no refit, because its entry is already that number.
+   shares each row of each of its assets needs no refit, because its entry reads the same rows.
+   `ExpWeightedCovariance` repairs its whole matrix last, so that entry can differ a little from the
+   number of a refit. The window of a windowed `ce` is resolved one time over the sample, and each
+   refit reads shared rows inside it.
 6. **The history of a Known Group pair starts at its label.** The rows before the last stretch in
    which the two assets share a label are left out. A new code that the two take together ends no
    history, so a rename of a group and a new listing beside it reset nothing.
@@ -94,7 +97,11 @@ time doubles.
 
 - A window in which each cell of a label is a constant fill has no label. A fold of a
   cross-validation keeps the masks of the panel, so a forward fill from before the window counts only
-  when an observed cell of the same label is in the window.
+  when an observed cell of the same label is in the window. The fit warns with the columns of the
+  assets that lose a label in this way. A window inside the block estimator loses none, because the
+  labels are read over the whole sample.
+- `links = nothing` with no Known Group at the last observation is refused at the fit, and not by the
+  constructor, because a call with codes alone is valid.
 - A wrapper that reduces the panel itself, such as `CorrelationCovariance`, gives the inner estimator
   no panel. The field `group` then raises an error, and the keyword `groups` works.
 - When the entries of `ExpWeightedCovariance` read the shared rows themselves (#3005), a refit of a

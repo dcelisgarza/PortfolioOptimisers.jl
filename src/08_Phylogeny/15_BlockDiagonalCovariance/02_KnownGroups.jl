@@ -338,29 +338,83 @@ function known_group_start(grp::KnownGroups{<:AbstractMatrix}, i::Integer, j::In
     return apart(lastindex(g, 1)) ? 1 : something(findlast(apart, axes(g, 1)), 0) + 1
 end
 """
-    known_groups_view(grp::Nothing, idx) -> nothing
-    known_groups_view(grp::KnownGroups, idx) -> KnownGroups
+    known_groups_view(grp::Nothing, rows, idx) -> nothing
+    known_groups_view(grp::KnownGroups, rows, idx) -> KnownGroups
 
-Cut the Known Groups to the assets `idx`.
+Cut the Known Groups to the observations `rows` and the assets `idx`.
+
+Codes that hold at each observation have no row to cut.
 
 # Arguments
 
   - `grp`: The Known Groups, or `nothing`.
+  - `rows`: The observations.
   - `idx`: The assets.
 
 # Returns
 
-  - `grp′::Option{<:KnownGroups}`: The groups of the assets `idx`.
+  - `grp′::Option{<:KnownGroups}`: The groups of the cut.
 
 # Related
 
   - [`KnownGroups`](@ref)
 """
-function known_groups_view(::Nothing, ::Any)
+function known_groups_view(::Nothing, ::Any, ::Any)
     return nothing
 end
-function known_groups_view(grp::KnownGroups, idx)
-    return KnownGroups(selectdim(grp.codes, ndims(grp.codes), idx), grp.names)
+function known_groups_view(grp::KnownGroups{<:AbstractVector}, ::Any, idx)
+    return KnownGroups(view(grp.codes, idx), grp.names)
+end
+function known_groups_view(grp::KnownGroups{<:AbstractMatrix}, rows, idx)
+    return KnownGroups(view(grp.codes, rows, idx), grp.names)
+end
+"""
+    warn_lost_labels(group, groups, pnl) -> Nothing
+    warn_lost_labels(group::AbstractString, groups::Nothing, pnl::AssetPanel) -> Nothing
+
+Warn once with the assets whose last label is filled and gives no Known Group.
+
+[`panel_group_codes`](@ref) counts a filled label only when an observation of the same label is in the sample. A window or a fold can start after that observation. The label of the last row is then a value with no evidence, and the asset has no group. The warning names each such asset by its column. An asset that is inactive at the last observation, or whose last cell holds a Placeholder, gives no warning. The constant of a [`ConstantPanelFill`](@ref) gives one, because its cell reads as a label that a fill carried.
+
+# Arguments
+
+  - `group`: Name of the Panel Field, or `nothing`.
+  - `groups`: Codes of the caller, which take the place of the field, or `nothing`.
+  - `pnl`: The Asset Panel of the returns, or `nothing`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`known_groups`](@ref)
+  - [`BlockDiagonalCovariance`](@ref)
+"""
+function warn_lost_labels(::Any, ::Any, ::Any)::Nothing
+    return nothing
+end
+function warn_lost_labels(group::AbstractString, ::Nothing, pnl::AssetPanel)::Nothing
+    f = panel_field(pnl, group)
+    if isnothing(f.omsk)
+        return nothing
+    end
+    # The last cell of asset `i`, in a field that changes with time and in one that does not.
+    last_cell(x, i) = isa(x, AbstractMatrix) ? x[end, i] : x[i]
+    lost = filter(axes(f.codes, ndims(f.codes))) do i
+        return !last_cell(f.omsk, i) &&
+               (isnothing(f.pmsk) || !last_cell(f.pmsk, i)) &&
+               (isnothing(pnl.amsk) || last_cell(pnl.amsk, i))
+    end
+    if !isempty(lost)
+        codes = panel_group_codes(f, pnl.amsk)
+        filter!(i -> iszero(last_cell(codes, i)), lost)
+    end
+    if !isempty(lost)
+        @warn("$(length(lost)) asset(s) of a `BlockDiagonalCovariance` hold a filled label of the Panel Field \"$group\" at the last observation, and the sample holds no observation of that label: column(s) $(join(lost, ", ")). These assets have no Known Group. Fit a sample that holds the observation, mark the label as observed, or give the codes with the keyword `groups`.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    end
+    return nothing
 end
 """
     weak_groups!(bad::AbstractSet, weak::Nothing, P::MatNum, code::VecInt) -> AbstractSet

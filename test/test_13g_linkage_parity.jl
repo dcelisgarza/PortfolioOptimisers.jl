@@ -188,8 +188,19 @@ end
         end
         # A cut at a height does each merge whose cophenetic height is not above it. Merge 4
         # has a raw height below `h[3]`, and it waits for its child.
+        # The cophenetic distance of each pair: the height of the merge that joins the two.
+        G = zeros(7, 7)
+        sets = Vector{Int}[]
+        for (m, x) in pairs(c)
+            a, b = (k < 0 ? [-k] : sets[k] for k in merges[m, :])
+            G[a, b] .= x
+            G[b, a] .= x
+            push!(sets, vcat(a, b))
+        end
         for t in (0.0, h[1], (h[3] + h[4]) / 2, h[3], prevfloat(h[6]), h[6], Inf)
-            @test cut_dendrogram(res; h = t) == cut_dendrogram(res, 7 - count(<=(t), c))
+            idx = cut_dendrogram(res; h = t)
+            @test all((idx[i] == idx[j]) == (G[i, j] <= t) for i in 1:7, j in 1:7)
+            @test sort(unique(idx)) == 1:maximum(idx)
         end
         @test maximum(cut_dendrogram(res; h = (h[3] + h[4]) / 2)) == 5
         @test_throws DomainError cut_dendrogram(res; h = NaN)

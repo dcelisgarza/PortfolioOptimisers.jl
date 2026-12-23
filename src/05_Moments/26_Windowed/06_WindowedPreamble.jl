@@ -395,7 +395,7 @@ The first method holds a leaf estimator. A mask-aware leaf, by [`reads_active_ma
 
 # Algorithm
 
- 1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`.
+ 1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`. For an estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), cut the whole panel with [`windowed_panel`](@ref) in its place, and go to step 4.
  2. A mask-aware leaf: return `Statistics.var(inner, Xt, pt; dims, iv = ivt, kw...)` as a vector.
  3. A plain leaf: flag the covered assets with [`coverage_keyword_flags`](@ref). Return a `NaN` vector with one entry for each asset when no flag is `true`. Otherwise slice `Xt`, `iv` and `ivpa` with [`coverage_keyword_columns`](@ref), fit the matrix method of `var` on the slice, and expand it with [`expand_moment`](@ref).
  4. A wrapper: return the `NaN` vector when [`covers_an_asset`](@ref) answers `false`, and the panel method of `var` as a vector otherwise.
@@ -427,6 +427,10 @@ The first method holds a leaf estimator. A mask-aware leaf, by [`reads_active_ma
 function panel_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                           pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
+    if reads_panel_fields(inner)
+        return wrapper_series_row(inner, Xt, windowed_panel(pnl, rows); dims = dims,
+                                  iv = ivt, kw...)
+    end
     pt = windowed_mask_panel(pnl, rows)
     if reads_active_mask(inner)
         return vec(Statistics.var(inner, Xt, pt; dims = dims, iv = ivt, kw...))
@@ -448,12 +452,71 @@ function panel_series_row(est::Union{WindowedVariance, WindowedCovariance,
                           w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                           pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
-    pt = windowed_mask_panel(pnl, rows)
-    return if covers_an_asset(inner, Xt, pt; dims = dims, iv = ivt, kw...)
-        vec(Statistics.var(inner, Xt, pt; dims = dims, iv = ivt, kw...))
+    pt = if reads_panel_fields(inner)
+        windowed_panel(pnl, rows)
     else
-        coverage_nan_frame(similar(Xt, size(Xt, 3 - dims)))
+        windowed_mask_panel(pnl, rows)
     end
+    return wrapper_series_row(inner, Xt, pt; dims = dims, iv = ivt, kw...)
+end
+"""
+    wrapper_series_row(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...) -> VecNum
+
+Fit the panel method of the variance of a wrapper on one window, or give the `NaN` row of a window with no fit.
+
+# Arguments
+
+  - `est`: The wrapper, with its observation weights cut to the window.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: Keywords of the fit, cut to the window.
+
+# Returns
+
+  - `v::VecNum`: The variance of each asset. It is `NaN` when [`covers_an_asset`](@ref) answers `false`.
+
+# Related
+
+  - [`panel_series_row`](@ref)
+  - [`covers_an_asset`](@ref)
+"""
+function wrapper_series_row(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
+                            kwargs...)
+    return if covers_an_asset(est, X, pnl; dims = dims, kwargs...)
+        vec(Statistics.var(est, X, pnl; dims = dims, kwargs...))
+    else
+        coverage_nan_frame(similar(X, size(X, 3 - dims)))
+    end
+end
+"""
+    reads_panel_fields(est) -> Bool
+    reads_panel_fields(est::Union{WindowedVariance, WindowedCovariance,
+                                  PortfolioOptimisersCovariance}) -> Bool
+
+Answer whether the covariance of `est` reads a Panel Field of the panel, and not its two masks alone.
+
+A variance series cuts the masks of the panel at each row, and the cut of the fields costs more than the fit, see [`windowed_mask_panel`](@ref). An estimator that answers `true` gets the whole panel at each row. The one estimator that does so is a [`BlockDiagonalCovariance`](@ref) that names a `group`. A wrapper answers for its inner estimator.
+
+# Arguments
+
+  - `est`: The estimator.
+
+# Returns
+
+  - `flag::Bool`: `true` when the estimator reads a Panel Field.
+
+# Related
+
+  - [`panel_series_row`](@ref)
+  - [`reads_active_mask`](@ref)
+"""
+function reads_panel_fields(::Any)
+    return false
+end
+function reads_panel_fields(est::Union{WindowedVariance, WindowedCovariance,
+                                       PortfolioOptimisersCovariance})
+    return reads_panel_fields(getfield(est, 1))
 end
 function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance})
     return reads_active_mask(getfield(est, 1))

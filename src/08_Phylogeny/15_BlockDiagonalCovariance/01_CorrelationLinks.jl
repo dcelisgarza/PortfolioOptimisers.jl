@@ -250,7 +250,7 @@ Return the distance of each pair of units, the largest distance over their pairs
 # Algorithm
 
  1. Start from a distance of zero between each two units.
- 2. For each pair of assets of two different units, take `1 - |ρ|` where `|ρ|` exceeds the cutoff of the pair, and `2` elsewhere. A correlation of `NaN` exceeds no cutoff. A correlation above one, from rounding, counts as one.
+ 2. For each pair of assets of two different units, take `1 - |ρ|` where `|ρ|` exceeds the cutoff of the pair, and `2` elsewhere. A correlation of `NaN` exceeds no cutoff. A correlation above one, from rounding, counts as one, also for the comparison.
  3. Raise the distance of the two units to that value where it is larger.
 
 # Arguments
@@ -277,8 +277,8 @@ function unit_distance(R::MatNum, tau::MatNum, unit::VecInt)
         if a == b
             continue
         end
-        r = abs(R[i, j])
-        d = r > tau[i, j] ? one(T) - min(r, one(T)) : T(2)
+        r = min(abs(R[i, j]), one(T))
+        d = r > tau[i, j] ? one(T) - r : T(2)
         D[a, b] = D[b, a] = max(D[a, b], d)
     end
     return D

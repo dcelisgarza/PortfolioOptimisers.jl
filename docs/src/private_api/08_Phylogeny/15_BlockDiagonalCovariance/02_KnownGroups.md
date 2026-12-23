@@ -16,6 +16,7 @@ PortfolioOptimisers.known_group_codes
 PortfolioOptimisers.known_group_units
 PortfolioOptimisers.known_group_start
 PortfolioOptimisers.known_groups_view
+PortfolioOptimisers.warn_lost_labels
 PortfolioOptimisers.weak_groups!
 PortfolioOptimisers.warn_weak_groups
 ```

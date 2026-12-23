@@ -59,6 +59,19 @@ state and the same pass as the published one.
     r1 = PO.variance_series(RegimeAdjustedExpWeightedVariance(; decay = 0.95, min_obs = 1,
                                                               regime_min_obs = 5), X)
     @test !isapprox(PO.warmup_variance_series(rv, X)[2][T, 1], r1[T, 1]; rtol = 1e-6)
+    # A direct value of a row of the warm-up. The regime multiplier is one number for all the
+    # assets, so the ready asset 1 gives it, and asset 2 has 20 of the 25 observations.
+    pv = RegimeAdjustedExpWeightedVariance(; decay = 0.95, min_obs = 25, regime_min_obs = 5,
+                                           centring = PreCentred())
+    val, pre = PO.warmup_variance_series(pv, X)
+    function raw(i)
+        x = filter(isfinite, X[:, i])
+        u = 0.95 .^ (length(x) .- eachindex(x))
+        return sum(u .* x .^ 2) / sum(u)
+    end
+    m = val[T, 1] / raw(1)
+    @test isnan(val[T, 2]) && !isapprox(m, 1; rtol = 1e-6)
+    @test pre[T, 2] ≈ m * raw(2) rtol = 1e-10
     # Any other estimator gives the published variance, and an estimator with no state refuses.
     Y = 0.01 * randn(rng, 40, 3)
     val, pre = PO.warmup_variance_series(SimpleVariance(), Y)

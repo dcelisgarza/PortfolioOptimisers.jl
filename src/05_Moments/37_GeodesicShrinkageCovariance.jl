@@ -1016,7 +1016,7 @@ When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the pa
 """
 function variance_series(ce::GeodesicShrinkageCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    return if reads_active_mask(ce)
+    return if reads_active_mask(ce) || reads_panel_fields(ce) || haskey(kwargs, :groups)
         variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)
     else
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
@@ -1024,6 +1024,13 @@ function variance_series(ce::GeodesicShrinkageCovariance, X::MatNum,
 end
 function reads_active_mask(ce::GeodesicShrinkageCovariance)
     return reads_active_mask(ce.ce)
+end
+function reads_panel_fields(ce::GeodesicShrinkageCovariance)
+    return reads_panel_fields(ce.ce)
+end
+function covers_an_asset(ce::GeodesicShrinkageCovariance, X::MatNum,
+                         pnl::Option{<:AssetPanel}; kwargs...)
+    return covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
 end
 function fold_mask_keywords(ce::GeodesicShrinkageCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)

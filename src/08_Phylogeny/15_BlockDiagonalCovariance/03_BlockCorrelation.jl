@@ -113,7 +113,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether a pair of assets shares each valid row of each of the two.
 
-The entry of the covariance estimator then reads the rows that a refit reads, so the entry stays and no refit runs.
+The entry of the covariance estimator then reads the rows that a refit reads, so the entry stays and no refit runs. An estimator that repairs its whole matrix, such as [`ExpWeightedCovariance`](@ref), can move the entry a little from the number of a refit.
 
 # Arguments
 
@@ -133,6 +133,46 @@ The entry of the covariance estimator then reads the rows that a refit reads, so
 function shares_every_row(smp::SharedRowSample, i::Integer, j::Integer)
     return smp.pattern[i] == smp.pattern[j] &&
            !any(view(smp.V, 1:(known_group_start(smp.grp, i, j) - 1), i))
+end
+"""
+    refit_window(ce::StatsBase.CovarianceEstimator, rows::VecInt) -> Tuple
+    refit_window(ce::WindowedCovariance, rows::VecInt) -> Tuple
+    refit_window(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
+                           GeodesicShrinkageCovariance}, rows::VecInt) -> Tuple
+
+Take the window out of a covariance estimator, and return the estimator with no window and the observations of the window.
+
+A refit gives the estimator the shared rows alone. A window that the estimator applied to them would name other observations. A window of the last `60` rows would reach back over a gap, and a window of row numbers would name rows of the refit. The fit resolves the window one time over the whole sample, and each refit then reads shared rows inside it.
+
+The third method holds the wrappers that read the matrix of their inner estimator and no observation. Any other estimator that holds a windowed one keeps the window.
+
+# Arguments
+
+  - `ce`: The covariance estimator.
+  - `rows`: The observations that `ce` gets.
+
+# Returns
+
+  - `ce′`: The estimator with no window at any depth. It holds its observation weights unchanged.
+  - `rows′::VecInt`: The observations that the innermost fit reads, in its order.
+
+# Related
+
+  - [`block_frame`](@ref)
+  - [`WindowedCovariance`](@ref)
+"""
+function refit_window(ce::StatsBase.CovarianceEstimator, rows::VecInt)
+    return ce, rows
+end
+function refit_window(ce::WindowedCovariance, rows::VecInt)
+    win = get_window(ce.window, rows)
+    inner, rows = refit_window(ce.ce, rows[win])
+    return rebuild_struct(ce, (; ce = inner, window = nothing)), rows
+end
+function refit_window(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
+                                GeodesicShrinkageCovariance}, rows::VecInt)
+    inner, rows = refit_window(ce.ce, rows)
+    return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner)), rows
 end
 """
     link_cutoffs(links::Nothing, ce::StatsBase.CovarianceEstimator,
@@ -234,9 +274,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Fit the correlation of each pair on the observations that the pair shares.
 
-This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one asset changes no pair of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
+This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one asset changes no refit of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
 
-A pair whose two assets have the same valid rows keeps the entry of the covariance estimator, with no refit. A pair with fewer shared observations than `minobs` keeps the entry too. A pair whose fit gives no finite correlation, such as a pair with a flat asset, also keeps it. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
+A pair whose two assets have the same valid rows keeps the entry of the covariance estimator, with no refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. A pair with fewer shared observations than `minobs` keeps the entry too. A pair whose fit gives no finite correlation, such as a pair with a flat asset, also keeps it. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
 
 # Mathematical definition
 
