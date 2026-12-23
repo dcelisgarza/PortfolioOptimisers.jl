@@ -6,7 +6,7 @@ Description = "A TargetReturnForecast calibrates under a walk-forward with a sma
 
 This change corrects the calibration of a `TargetReturnForecast` whose `cv` is a cross-validation estimator. The default, `PrequentialCalibration()`, and `cv = nothing` do not change.
 
-**A walk-forward with a small test window.** Before, the calibration needed two valid samples for each fold. An `IndexWalkForward` with a test window of one sample makes one more fold for each sample, so the coefficient stayed `NaN`, and so did the forecast. Now the calibration starts when the samples hold one training window and one test window. The same holds for an `Online` walk-forward, a `HindsightSplit` and a `MultipleRandomised` scheme. So the expected returns of a `CrossSectionalFactorPrior` with such a forecast move.
+**A walk-forward with a small test window.** Before, the calibration needed two valid samples for each fold. An `IndexWalkForward` with a test window of one sample makes one more fold for each sample, so the coefficient stayed `NaN`, and so did the forecast. Now the calibration starts when the samples hold one training window and one test window. The same holds for a `HindsightSplit` and a `MultipleRandomised` scheme. So the expected returns of a `CrossSectionalFactorPrior` with such a forecast move.
 
 **A scheme that raised on a short sample.** Before, these configurations raised an error while the samples were few. Now the calibration is in its warm-up, and `warmup` states its value, `NaN` by default:
 

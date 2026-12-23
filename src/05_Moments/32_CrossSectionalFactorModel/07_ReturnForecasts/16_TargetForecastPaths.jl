@@ -126,7 +126,7 @@ The method that Julia selects is the algorithm.
 
  1. Any rule: `false`.
  2. [`DateWalkForward`](@ref): `true`.
- 3. An [`Online`](@ref) walk-forward: the answer of the scheme that it wraps.
+ 3. An [`Online`](@ref) walk-forward, which a [`MultipleRandomised`](@ref) scheme can hold: the answer of the scheme that it wraps.
  4. [`MultipleRandomised`](@ref): the answer of its walk-forward.
 
 # Arguments
@@ -202,7 +202,7 @@ The method that Julia selects is the algorithm. ``m`` is the number of rows of `
  4. [`IndexWalkForward`](@ref): the rows hold one training window and one test window. Under `reduce_test`, one test row is enough.
  5. [`DateWalkForward`](@ref): the split count is not zero.
  6. [`HindsightSplit`](@ref): the rows reach `start`.
- 7. An [`Online`](@ref) walk-forward: the answer of the scheme that it wraps.
+ 7. An [`Online`](@ref) walk-forward, which a [`MultipleRandomised`](@ref) scheme can hold: the answer of the scheme that it wraps.
  8. [`MultipleRandomised`](@ref) with no `window_size`: the answer of its walk-forward on `rd`.
  9. [`MultipleRandomised`](@ref) with a `window_size`: `false` when the window is longer than the rows. A [`CountOf`](@ref) window that fits gives `true`, because more data does not make that window longer. When such a window is too short for its walk-forward, the split raises. For any other window, the answer is that of the walk-forward on the first window. A scheme that cuts at dates is asked on every window.
 

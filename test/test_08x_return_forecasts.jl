@@ -1790,8 +1790,11 @@ end
             rf = hand(IndexWalkForward(2, 1))
             @test rf.calib ≈ 76 / 53.5 / (1 + 1e-6) rtol = 1e-10
             @test rf.mu ≈ fill(rf.calib * 1.75, 2) rtol = 1e-10
-            @test hand(OnlineIndexWalkForward(2, 1)).calib ==
-                  hand(IndexWalkForward(2, 1; expand_train = true)).calib
+            # A `MultipleRandomised` scheme can hold an online walk-forward, which expands.
+            online = MultipleRandomised(OnlineIndexWalkForward(2, 1); subset_size = 1,
+                                        n_subsets = 2)
+            @test hand(online).calib ≈
+                  hand(IndexWalkForward(2, 1; expand_train = true)).calib rtol = 1e-10
             # A window that the six samples do not fill is a warm-up and not an error.
             for tr in (6, 7)
                 @test isnan(hand(IndexWalkForward(tr, 1)).calib)
@@ -1832,8 +1835,10 @@ end
                 @test rfd.calib ≈ rfi.calib rtol = 1e-12
                 @test rfd.mu ≈ rfi.mu rtol = 1e-12
             end
-            @test fit_dated(OnlineDateWalkForward(3, 2; reduce_test = true)).calib ==
-                  fit_dated(daily(3, 2; expand_train = true)).calib
+            online = MultipleRandomised(OnlineDateWalkForward(3, 2; reduce_test = true);
+                                        subset_size = 1, n_subsets = 2)
+            @test fit_dated(online).calib ≈
+                  fit_dated(daily(3, 2; expand_train = true)).calib rtol = 1e-10
             # The scheme of the samples reads no timestamp.
             i = IndexWalkForward(3N, 2N)
             @test fit_dated(i).calib == fit_dated(i, rdp).calib
