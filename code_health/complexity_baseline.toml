@@ -126,6 +126,7 @@ commit = "1b661a73a1"
 "src/05_Moments/20_Base_Regression.jl" = { cyc = 4, cog = 6, arg = 8, macros = ["@forward_properties"] }
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { cyc = 8, cog = 12, arg = 7, macros = ["@propagatable"] }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
+"src/05_Moments/21_TimeSeriesRegression/03_TargetRegression.jl" = { cyc = 1, cog = 1, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/22_ImpliedVolatility.jl" = { cyc = 4, cog = 3, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/23_CorrelationCovariance.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/24_AbstractCovarianceVariance.jl" = { cyc = 3, cog = 6, arg = 6, macros = [] }
@@ -201,7 +202,9 @@ commit = "1b661a73a1"
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { cyc = 4, cog = 8, arg = 4, macros = [] }
 "src/05_Moments/36_RankOneCovariance.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { cyc = 5, cog = 6, arg = 5, macros = ["@propagatable"] }
-"src/05_Moments/38_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 10, macros = [] }
+"src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { cyc = 2, cog = 1, arg = 3, macros = [] }
+"src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 8, macros = [] }
+"src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { cyc = 10, cog = 10, arg = 10, macros = [] }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 3, cog = 4, arg = 9, macros = [] }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { cyc = 5, cog = 7, arg = 5, macros = [] }
