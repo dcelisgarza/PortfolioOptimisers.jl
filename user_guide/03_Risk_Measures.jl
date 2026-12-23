@@ -262,7 +262,7 @@ pretty_table(family_table("Non-optimisation (diagnostics and scoring)"))
 
 Four of the types above are generic. [`LowOrderMoment`](@ref), [`HighOrderMoment`](@ref),
 [`OrderedWeightsArray`](@ref) and [`OrderedWeightsArrayRange`](@ref) each compute a family of
-measures, and the `alg`, `w` or `w1` and `w2` fields select the member. You can write `MAD()` for
+measures, and the `alg`, `owa` or `owa_lo` and `owa_hi` fields select the member. You can write `MAD()` for
 `LowOrderMoment(; alg = MeanAbsoluteDeviation())`.
 Each row below is an exported alias that builds a measure in one call. An alias that builds a
 `HighOrderMoment` gives a measure that only a clustering optimiser accepts.
@@ -301,10 +301,10 @@ end
 
 function expands_to(m)
     if isa(m, OrderedWeightsArray)
-        return "w = $(owa_name(m.w))"
+        return "owa = $(owa_name(m.owa))"
     end
     if isa(m, OrderedWeightsArrayRange)
-        return "w1 = $(owa_name(m.w1)), w2 = $(owa_name(m.w2))"
+        return "owa_lo = $(owa_name(m.owa_lo)), owa_hi = $(owa_name(m.owa_hi))"
     end
     parts, a = String[], m.alg
     while true
