@@ -51,8 +51,10 @@
                                                        opto = InverseVolatility()),
                                   :Stacking => (; opti = [InverseVolatility()],
                                                 opto = InverseVolatility()),
-                                  :SubsetResampling => (; opt = InverseVolatility()))
-    ALT = Dict{Symbol, NamedTuple}(:EmpiricalPrior => (; max_scenarios = 80))
+                                  :SubsetResampling => (; opt = InverseVolatility()),
+                                  :FractionOf => (; val = 0.5))
+    ALT = Dict{Symbol, NamedTuple}(:EmpiricalPrior => (; max_scenarios = 80),
+                                   :FractionOf => (; rounding = RoundUp))
     # The docstrings that state their rule in prose, by the bare name of a type in the
     # signature.
     PROSE = Dict{Symbol, String}(:Any => "the fallback, which returns every declared field",

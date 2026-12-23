@@ -1810,12 +1810,12 @@ end
     end
 
     @testset "selection rule validators" begin
-        @test_throws PO.IsNothingError RankRule(nothing, nothing, :keep, RoundNearestTiesUp)
-        @test_throws DomainError RankRule(-1, nothing, :keep, RoundNearestTiesUp)
-        @test_throws DomainError RankRule(nothing, -1, :keep, RoundNearestTiesUp)
+        @test_throws PO.IsNothingError RankRule(nothing, nothing, :keep)
+        @test_throws DomainError RankRule(-1, nothing, :keep)
+        @test_throws DomainError RankRule(nothing, -1, :keep)
         # Issue #2013: a count is at least one, so a tail of zero is refused, and
         # `nothing` states a tail that takes no asset.
-        @test_throws DomainError RankRule(0, 2, :keep, RoundNearestTiesUp)
+        @test_throws DomainError RankRule(0, 2, :keep)
         @test findall(PO.rule_keep(RankRule(; worst = 2), [1.0, 2.0, 3.0, 4.0], false)) ==
               [3, 4]
 

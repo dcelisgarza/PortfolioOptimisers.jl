@@ -158,6 +158,14 @@ Names the fields of a [`FractionOf`](@ref) that its `show` prints: `val`, and `r
 
 A fraction with no mode prints its value alone, because the direction is then the one of the reader.
 
+# Arguments
+
+  - `f`: The fraction. The method reads only its `rounding` field.
+
+# Returns
+
+  - `fields::Tuple`: The field names to render, which is `(:val,)` with no mode and `(:val, :rounding)` with one.
+
 # Related
 
   - [`FractionOf`](@ref)
