@@ -366,7 +366,7 @@ A failed check raises a [`SingularFitError`](@ref).
 
   - On a `WoodburyEstimator` with no `σ²`, the count of the weights is at least `rank + 1`.
   - On the same estimator, the rows of positive weight are at least `rank + 1` about a given centre, and at least `rank + 2` about a fitted one. The centre that a [`Covariance`](@ref) takes from its `me` is fitted when [`centre_is_fitted`](@ref) answers `true`, whatever `ddof` holds. The centre that the package takes when `mean` is `nothing` is fitted too.
-  - On an `AnalyticalNonlinearShrinkage`, the count is at least 12, the limit of the package. With no weights, it is the number of observations.
+  - On an `AnalyticalNonlinearShrinkage`, the count is at least 12. With no weights, it is the number of observations. With at least as many assets as observations, a fitted centre takes its degrees of freedom from the count, so 13 observations are necessary. The formula of the package has no real value below 12.
 
 The checks of the `WoodburyEstimator` pass some weights that give a variance far too low. Four equal weights and a fifth of 0.01 at a rank of 3 pass, and give about 0.01 for a true variance of 1.
 

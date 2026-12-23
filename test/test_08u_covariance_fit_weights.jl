@@ -303,10 +303,27 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
         end
         # The limit is that of the package.
         @test_throws ArgumentError cov(ans, X[1:11, :])
-        @test all(isfinite, cov(GeneralCovariance(; ce = ans), X[1:12, :]))
+        # The package takes one from the count of a fitted centre when there are at least as many
+        # assets as observations, and its formula then has no real value at 12 observations.
+        @test_throws DomainError cov(ans, X[1:12, :])
+        gans, cans = GeneralCovariance(; ce = ans), Covariance(; ce = ans)
+        fw = fweights(vcat(ones(Int, 12), zeros(Int, T - 12)))
+        for (ce, Xk) in ((gans, X[1:12, :]), (cans, X[1:12, :]), (gans, X[1:12, 1:12]),
+                         (cans, X[1:12, 1:12]), (GeneralCovariance(; ce = ans, w = fw), X),
+                         (Covariance(; ce = ans, w = fw), X))
+            @test_throws SingularFitError cov(ce, Xk)
+            @test_throws "must be at least 12, got 11" cor(ce, Xk)
+        end
+        @test_throws SingularFitError cov(gans, permutedims(X[1:12, :]); dims = 2)
+        # Thirteen observations, fewer assets or a given centre have a value.
+        for (ce, Xk, m) in ((gans, X[1:13, :], nothing), (cans, X[1:13, :], nothing),
+                            (gans, X[1:12, 1:11], nothing), (cans, X[1:12, 1:11], nothing),
+                            (gans, X[1:12, :], zeros(1, N)), (cans, X[1:12, :], zeros(1, N)))
+            @test all(isfinite, cov(ce, Xk; mean = m))
+        end
         # A prior gives its `NaN` estimate, and an evaluation leaves the step without a score.
         for est in (ans, wb)
-            k = est === ans ? 11 : 4
+            k = est === ans ? 12 : 4
             rd = ReturnsResult(; nx = string.(1:N), X = X[1:60, :])
             pr = prior(EmpiricalPrior(; ce = Covariance(; ce = est)),
                        ReturnsResult(; nx = string.(1:N), X = X[1:k, :]))

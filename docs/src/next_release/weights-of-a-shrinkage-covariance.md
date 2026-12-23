@@ -28,4 +28,4 @@ Covariance(; me = SimpleExpectedReturns(; w = w), ce = LinearShrinkage(DiagonalC
 | Estimator | Smallest sample | Before |
 | --- | --- | --- |
 | `WoodburyEstimator` without `σ²` | `rank + 2` rows of positive weight, or `rank + 1` with a given `mean` | A common variance of zero, or one that is negative or not finite |
-| `AnalyticalNonlinearShrinkage` | 12 observations | An `ArgumentError`, which stopped the prior and the evaluation |
+| `AnalyticalNonlinearShrinkage` | 12 observations, or 13 with at least 12 assets and a fitted centre | An `ArgumentError` or a `DomainError`, which stopped the prior and the evaluation |

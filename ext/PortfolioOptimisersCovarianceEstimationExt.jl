@@ -61,7 +61,7 @@ function Statistics.cov(ce::FittedCentreShrinkage{<:AnalyticalNonlinearShrinkage
         throw(DomainError(ddof,
                           "the degrees of freedom `ddof` that the fitted centre of a `Covariance` takes must be fewer than its $n observations."))
     end
-    assert_shrinkage_count(n - ddof + 1)
+    assert_shrinkage_count(n - ddof)
     F = if isnothing(est.decomp)
         S = cov(StatsBase.SimpleCovariance(; corrected = est.corrected), X, w...;
                 dims = dims, mean = mean)
@@ -139,15 +139,15 @@ end
 
 Refuse a count of observations that `AnalyticalNonlinearShrinkage` cannot read.
 
-The package refuses the same counts with an `ArgumentError`, which no prior catches.
+The kernel of the package has the bandwidth ``n^{-1/3}``. With more assets than ``n``, the package takes the logarithm of ``1 - \\sqrt{5} n^{-1/3}``, which is negative below ``n = 5^{3/2} \\approx 11.2``. The package refuses fewer than 12 observations with an `ArgumentError`. It takes the degree of freedom of a fitted centre after that check, so 12 observations about one raise a `DomainError`. No prior catches either error.
 
 # Arguments
 
-  - `n`: The count that the package reads, a whole number.
+  - `n`: The count that the formula reads, a whole number. It is less the degrees of freedom of a fitted centre when there are more assets than that.
 
 # Validation
 
-  - `n >= 12`, the limit of the package. Otherwise, the function raises a [`PortfolioOptimisers.SingularFitError`](@ref).
+  - `n >= 12`. Otherwise, the function raises a [`PortfolioOptimisers.SingularFitError`](@ref).
 
 # Returns
 
@@ -159,7 +159,7 @@ The package refuses the same counts with an `ArgumentError`, which no prior catc
 """
 function assert_shrinkage_count(n::Integer)
     if n < 12
-        throw(PortfolioOptimisers.SingularFitError("the number of observations that `AnalyticalNonlinearShrinkage` reads must be at least 12, got $n. With observation weights it is the number that they are worth, rounded down. Give a longer window, or weights that are closer to equal."))
+        throw(PortfolioOptimisers.SingularFitError("the number of observations that `AnalyticalNonlinearShrinkage` reads must be at least 12, got $n. With observation weights it is the number that they are worth, rounded down. A fitted centre takes one from it when there are at least as many assets as observations. Give a longer window, or weights that are closer to equal."))
     end
     return nothing
 end
@@ -167,8 +167,8 @@ function PortfolioOptimisers.assert_covariance_rows(::AnalyticalNonlinearShrinka
                                                     X::AbstractMatrix,
                                                     w::Option{<:StatsBase.AbstractWeights},
                                                     mean; dims::Int = 1)
-    n = PortfolioOptimisers.observation_weight_count(w, size(X, dims))
-    return assert_shrinkage_count(floor(Int, n))
+    n = floor(Int, PortfolioOptimisers.observation_weight_count(w, size(X, dims)))
+    return assert_shrinkage_count(n - (isnothing(mean) && size(X, 3 - dims) >= n))
 end
 function PortfolioOptimisers.assert_covariance_rows(ce::FittedCentreShrinkage{<:AnalyticalNonlinearShrinkage},
                                                     X::AbstractMatrix,

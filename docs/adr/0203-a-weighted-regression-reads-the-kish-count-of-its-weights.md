@@ -142,7 +142,9 @@ the minimum variance portfolio over that of the optimal one:
   and without weights. A `WoodburyEstimator` of rank `r` with no `σ²` divides its residuals by the
   count less `r`. Its count must be at least `r + 1`, and its rows of positive weight at least
   `r + 2` about a fitted centre, or `r + 1` about a given one. `AnalyticalNonlinearShrinkage` needs a
-  count of 12, the limit of the package.
+  count of 12. With at least as many assets as observations it needs 13 about a fitted centre,
+  because the package takes the degree of freedom after its own check, and then fails with a
+  `DomainError` at 12.
 - **A count of `r + 2` for the `WoodburyEstimator`.** Rejected: decay weights worth 4 to 5
   observations at a rank of 3 give 1.03 to 0.86 for a true variance of 1. The two limits pass four
   equal weights and a fifth of 0.01, which give about 0.01.
