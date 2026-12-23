@@ -83,7 +83,7 @@ An equation string can come from outside the program, so both forms of input mee
 
 Julia parses the equation, so the number syntax of Julia applies. `2e1` is the number `20.0` and `2f1` is the number `20.0f0`, and neither is a coefficient times a variable `e1` or `f1`. Write `2*f1` for a variable whose name starts like an exponent.
 
-A decimal such as `0.3` is a `Float64` in Julia, also when `datatype` is wider. Write `big"0.3"`, `3//10` or `3 / 10` for the full precision of a wider `datatype`. Each coefficient has the type `datatype` in the result.
+A decimal such as `0.3` is a `Float64` in Julia, also when `datatype` is wider. Write `3//10`, `3 / 10` or `big"0.3"` for the full precision of a wider `datatype`. A Julia string needs a `\\` before each quote of a `big` literal, and a fraction needs none. Each coefficient has the type `datatype` in the result.
 
 # Algorithm
 
@@ -146,7 +146,7 @@ ParsingResult
    rhs ┼ Float64: 1.0
    eqn ┴ SubString{String}: "w_A + 2.0*w_B <= 1.0"
 
-julia> parse_equation("1//4*w_A + big\"0.5\"*w_B <= 1").eqn
+julia> parse_equation("1//4*w_A + big\\"0.5\\"*w_B <= 1").eqn
 "0.25*w_A + 0.5*w_B <= 1.0"
 ```
 

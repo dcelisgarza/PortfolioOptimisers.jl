@@ -1627,7 +1627,7 @@ Maps the name of each of the 17 functions that an equation can call to its funct
 
 An equation string can come from a configuration file, a spreadsheet or a user interface, so the parser calls only the functions of this table. The table maps each name to its function directly and does not look the name up in `Base`. A name that is not a key fails closed with a `Meta.ParseError`, and the callable functions cannot drift from the allowed names, because the two are one list.
 
-The name `//` maps to the function `/`. An evaluated call has its arguments in the number type of the equation, where `/` gives the nearest value to the fraction. So `1//3` in an equation is `1 / 3` in that type.
+The name `//` maps to the function `/`. An evaluated call has its arguments in the number type of the equation, where `/` gives the nearest value to the fraction. The text `1//3` is then `1 / 3` in that type.
 
 The `prior(...)` marker is not in the table. It names assets or groups and not numbers, so [`eval_numeric_functions`](@ref) keeps it and [`replace_group_by_assets`](@ref) expands it, and no function evaluates it as a number.
 
