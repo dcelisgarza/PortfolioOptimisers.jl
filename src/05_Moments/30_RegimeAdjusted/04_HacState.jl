@@ -48,6 +48,8 @@ Under [`SharedRowVariance`](@ref), `shared` and `shared_weight` take the step of
 
 Under [`ScaleHolidayPairs`](@ref) the sum ``S`` also takes, at a holiday of asset ``j``, the products of asset ``i`` with the earlier rows of asset ``j``. No square can hold such a term, because asset ``j`` has no return at that observation. A ratio of ``S_{ij}`` to the squares is then no correlation, and it can meet its bound. `shared_total` thus holds the products of the shared observations alone, and [`reported_pairs`](@ref) reads it with the squares.
 
+The struct is mutable although no method sets a field, so a covariance state holds it by reference. Each observation makes a new covariance state, and an immutable `HacState` is copied into each one. The arrays of the shared observations thus add bytes to each observation of a sample that never makes them.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -59,7 +61,7 @@ $(DocStringExtensions.FIELDS)
   - [`RegimeAdjustedVarianceState`](@ref)
   - [`RegimeAdjustedCovarianceState`](@ref)
 """
-@concrete struct HacState
+@concrete mutable struct HacState
     """
     $(field_dict[:hac_k])
     """

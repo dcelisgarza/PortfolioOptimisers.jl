@@ -212,6 +212,12 @@ const PVR_CASES = (rule -> ExpWeightedCovariance(; decay = 0.9, min_obs = 2,
             @test isnothing(own.cache.hac.shared)
         end
     end
+    # The lags add no bytes to an observation under the default rule. The two rules differ by
+    # the few holders of the state, at any count of the observations.
+    Y = randn(rng, 300, 4) / 100
+    bytes(ce) = (cov(ce, Y); @allocated cov(ce, Y))
+    lags(rule) = plain_regime(; decay = 0.9, hac_lags = 2, pair_variance = rule)
+    @test bytes(lags(SharedRowVariance())) - bytes(lags(OwnRowVariance())) < 8 * size(Y, 1)
 end
 
 @testset "The online fold is the batch fit, over gaps, resets and lags" begin
