@@ -87,6 +87,10 @@ struct BDCThreshold <: BDC.AbstractLinkThreshold end
         @test_throws DomainError StatedCorrelation(; rho = rho)
     end
     @test_throws UndefKeywordError StatedCorrelation()
+    # The rule for the inferred pairs is one more rule, and no pair reads a third one.
+    two = StatedCorrelation(; rho = 0.9, inferred = StatedCorrelation(; rho = 0.5))
+    @test StatedCorrelation(; rho = 0.9).inferred === KeepInnerEntry()
+    @test_throws ArgumentError StatedCorrelation(; rho = 0.9, inferred = two)
     @test_throws BDC.IsEmptyError BlockDiagonalCovariance(; group = "")
     @test_throws DomainError BlockDiagonalCovariance(; weak = 2)
     @test_throws ArgumentError BlockDiagonalCovariance(; ce = SimpleVariance())
@@ -789,6 +793,43 @@ end
     @test BDC.unfitted_correlation(KeepInnerEntry(), 0.3, true) === 0.3
     @test BDC.unfitted_correlation(StatedCorrelation(; rho = 0.9), 0.3f0, true) === 0.9f0
     @test BDC.unfitted_correlation(StatedCorrelation(; rho = 0.9), 0.3, false) === 0.3
+    two = StatedCorrelation(; rho = 0.9, inferred = StatedCorrelation(; rho = 0.5))
+    @test BDC.unfitted_correlation(two, 0.3f0, true) === 0.9f0
+    @test BDC.unfitted_correlation(two, 0.3f0, false) === 0.5f0
+    @test BDC.stated_correlation(PairwiseRows(; unfitted = two)) === 0.9
+    # Asset 2 has each row, and links assets 1, 3 and 4. Asset 3 shares 4 rows with assets 1 and 4.
+    # Single linkage joins them with no link of the pair (1, 3), and (3, 4) is a Known Group.
+    Z = bdc_returns(rng, T, [1, 1, 1, 1])
+    Z[1:2:(T - 4), [1, 4]] .= NaN
+    Z[2:2:(T - 4), 3] .= NaN
+    g = [0, 0, 5, 5]
+    S0 = cov(ew, Z)
+    R0 = S0 ./ sqrt.(diag(S0) .* diag(S0)')
+    @test length(bdc_shared(Z, 1, 3)) == 4 && abs(R0[1, 3]) < 1
+    links = CorrelationLinks(; linkage = SingleLinkage(), t = 0.5)
+    for rule in (PairwiseRows, JointRows)
+        fit(u) = BlockDiagonalCovariance(; links = links, bcor = rule(; unfitted = u),
+                                         pdm = nothing)
+        keep = cor(fit(KeepInnerEntry()), Z; groups = g)
+        @test covariance_blocks(fit(KeepInnerEntry()), Z; groups = g) == [1, 1, 1, 1]
+        @test cov(fit(KeepInnerEntry()), Z; groups = g)[1, 3] == S0[1, 3]
+        for (known, inferred, want) in
+            ((0.9, KeepInnerEntry(), R0[1, 3]), (0.9, StatedCorrelation(; rho = 0.5), 0.5),
+             (0.9, StatedCorrelation(; rho = 0.9), 0.9))
+            c = fit(StatedCorrelation(; rho = known, inferred = inferred))
+            # A number moves no link.
+            @test covariance_blocks(c, Z; groups = g) == [1, 1, 1, 1]
+            R = cor(c, Z; groups = g)
+            @test R[3, 4] ≈ known && R[1, 3] ≈ want && issymmetric(R)
+            # The other pairs do not move.
+            @test all(((i, j),) -> R[i, j] ≈ keep[i, j], ((1, 2), (1, 4), (2, 3), (2, 4)))
+        end
+        # Under complete linkage the pair (1, 3) keeps the units apart.
+        c = BlockDiagonalCovariance(; links = CorrelationLinks(; t = 0.5),
+                                    bcor = rule(; unfitted = two), pdm = nothing)
+        b = covariance_blocks(c, Z; groups = g)
+        @test b[1] != b[3] == b[4]
+    end
 end
 
 @testset "14. An inferred pair against the rule that reads the entries of the inner estimator" begin
@@ -906,11 +947,21 @@ end
     fast = ExpWeightedCovariance(; min_obs = 4)
     X = listing(1, 0.95, 8, 1.0)
     X[1:392, 1] .= NaN
-    for bcor in (PairwiseRows(), JointRows())
+    for rule in (PairwiseRows, JointRows)
         ce = BlockDiagonalCovariance(; ce = fast, links = CorrelationLinks(; t = 0.5),
-                                     bcor = bcor)
+                                     bcor = rule())
         @test covariance_blocks(ce, X) == [1, 1] && cov(ce, X) == cov(fast, X)
+        # Their entry reads the rows of a refit, so no stated number replaces it.
+        st = StatedCorrelation(; rho = -0.9, inferred = StatedCorrelation(; rho = -0.9))
+        ce = rebuild_bdc(ce, rule(; unfitted = st))
+        @test cov(ce, X) == cov(fast, X)
     end
+    # A pair whose own fit gives no correlation makes no link, also at a cutoff of zero.
+    X = listing(1, 0.95, 80, 1.0)
+    X[321:400, 1] .= 0.0
+    @test !iszero(cov(ew, X)[1, 2])
+    @test covariance_blocks(few_rows(0), X) == [1, 2]
+    @test covariance_blocks(rebuild_bdc(few_rows(0), nothing), X) == [1, 1]
     # A chain of links can put a pair with 8 shared rows in one block. It takes the entry of the
     # inner estimator there, and no stated number. Complete linkage keeps the pair apart.
     X = calendars(2, 0.95, 8)

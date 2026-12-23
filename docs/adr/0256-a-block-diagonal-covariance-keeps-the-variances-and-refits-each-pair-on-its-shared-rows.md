@@ -47,13 +47,18 @@ samples.
    refit reads shared rows inside it.
    A pair with no refit takes the rule of the field `unfitted`. `KeepInnerEntry()`, the default,
    keeps the entry of `ce`. `StatedCorrelation(; rho)` gives the pair a number of the caller, for a
-   pair of a Known Group alone. The repair of the block runs after it.
-   A pair with fewer shared rows than `min_obs` makes no Correlation Link, under each count rule and
-   under a fixed cutoff. Its entry is a few products over the variances of two whole histories, and a
-   stated number is no evidence. A smaller `min_obs` admits such a link. The rule moves no pair of a
-   Known Group, and no pair whose two assets have the same valid rows, because the entry of that pair
-   reads the rows of a refit. `bcor = nothing` has no `min_obs`, so it refuses no pair. The refit
-   already counts the shared rows, so it takes this decision, with no second pass.
+   pair of a Known Group alone. Its field `inferred` holds the rule of the other unfitted pairs of a
+   block, `KeepInnerEntry()` by default. A second `StatedCorrelation` there gives them a number of
+   their own, which can be the same one. It states one number, so a third level is refused.
+   The repair of the block runs after the rule.
+   A pair with no refit makes no Correlation Link, under each count rule and under a fixed cutoff: it
+   shares fewer rows than `min_obs`, or its fit gives no finite correlation. Such a pair is in a block
+   only through the links of other assets, which `CompleteLinkage()` does not allow. With few shared rows, its
+   entry is a few products over the variances of two whole histories, and a stated number is no
+   evidence. A smaller `min_obs` admits such a link. The rule moves no pair of a Known Group, and no
+   pair whose two assets have the same valid rows, because the entry of that pair reads the rows of a
+   refit. `bcor = nothing` has no `min_obs`, so it refuses no pair. The refit already counts the
+   shared rows, so it takes this decision, with no second pass.
 6. **The history of a Known Group pair starts at its label.** The rows before the last stretch in
    which the two assets share a label are left out. A new code that the two take together ends no
    history, so a rename of a group and a new listing beside it reset nothing.

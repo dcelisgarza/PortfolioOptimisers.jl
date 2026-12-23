@@ -384,7 +384,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that give the correlation of a pair with too few shared observations.
 
-[`PairwiseRows`](@ref) and [`JointRows`](@ref) refit a correlation on shared observations. A pair is unfitted when it shares fewer observations than their `min_obs`. Under [`PairwiseRows`](@ref), a pair whose own fit gives no finite correlation is unfitted too.
+[`PairwiseRows`](@ref) and [`JointRows`](@ref) refit a correlation on shared observations. A pair is unfitted when it shares fewer observations than their `min_obs`. Under [`PairwiseRows`](@ref), a pair whose own fit gives no finite correlation is unfitted too. An inferred pair whose two assets have the same valid rows is not unfitted, because its entry reads the rows of a refit.
 
 # Interfaces
 
@@ -396,7 +396,7 @@ Abstract supertype for the rules that give the correlation of a pair with too fe
 
   - `rule`: The concrete subtype instance.
   - `r`: The entry of the covariance estimator for the pair, as a correlation.
-  - `known`: `true` when the two assets are in one Known Group at the last observation. Another pair with too few shared observations makes no link, so it is in a block only through the links of other assets.
+  - `known`: `true` when the two assets are in one Known Group at the last observation. `false` for an inferred pair, which makes no link of its own and is in the block through the links of other assets. The rule in the field `inferred` of a [`StatedCorrelation`](@ref) gets `true` for its pairs.
 
 # Related
 
@@ -425,7 +425,9 @@ Give each unfitted pair of a Known Group a correlation that the caller states.
 
 Two share classes of one issuer have a known relation before their returns show it. The caller can state that relation as a number, and `rho = 0` gives the pair no covariance.
 
-The number acts for a pair of one Known Group alone. A stated number is no evidence that two assets correlate, so it makes no link, and an inferred pair inside a block keeps the entry of the covariance estimator. The check of `weak` in [`BlockDiagonalCovariance`](@ref) does not read a stated number.
+The number `rho` acts for a pair of one Known Group. The field `inferred` holds the rule for an inferred pair, which is any other unfitted pair of a block. [`KeepInnerEntry`](@ref), the default, keeps the entry of the covariance estimator, and a second `StatedCorrelation` states another number. The two numbers can be equal, and each unfitted pair of a block then takes the one number.
+
+A stated number is no evidence that two assets correlate, so it makes no link. An inferred pair with no fit is in a block only through the links of other assets. [`CompleteLinkage`](@ref), the default of [`CorrelationLinks`](@ref), asks for a link of each such pair, so `inferred` acts under another linkage alone. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the pairs of Known Groups, and no stated number.
 
 The repair of the block still runs. A stated number beside the fitted correlations of a block of three assets or more can give a block that is not positive definite. The repair then moves the stated number too. With `pdm = nothing` the number stays.
 
@@ -435,20 +437,32 @@ $(DocStringExtensions.TYPEDFIELDS)
 
 # Constructors
 
-    StatedCorrelation(; rho::Number) -> StatedCorrelation
+    StatedCorrelation(;
+        rho::Number,
+        inferred::AbstractUnfittedPairRule = KeepInnerEntry()
+    ) -> StatedCorrelation
 
 Keywords correspond to the struct's fields. `rho` has no default.
 
 ## Validation
 
   - `-1 <= rho <= 1`. A `DomainError` is thrown otherwise.
+  - If `inferred` is a `StatedCorrelation`, its own `inferred` is [`KeepInnerEntry`](@ref). No pair reads a third rule, so an `ArgumentError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
 julia> StatedCorrelation(; rho = 0.9)
 StatedCorrelation
-  rho ┴ Float64: 0.9
+       rho ┼ Float64: 0.9
+  inferred ┴ KeepInnerEntry()
+
+julia> StatedCorrelation(; rho = 0.9, inferred = StatedCorrelation(; rho = 0.5))
+StatedCorrelation
+       rho ┼ Float64: 0.9
+  inferred ┼ StatedCorrelation
+           │        rho ┼ Float64: 0.5
+           │   inferred ┴ KeepInnerEntry()
 ```
 
 # Related
@@ -459,16 +473,24 @@ StatedCorrelation
 """
 @concrete struct StatedCorrelation <: AbstractUnfittedPairRule
     """
-    Correlation of the pair, in the closed interval from minus one to one.
+    Correlation of an unfitted pair of a Known Group, in the closed interval from minus one to one.
     """
     rho
-    function StatedCorrelation(rho::Number)
+    """
+    Rule of an unfitted pair that no Known Group holds, an [`AbstractUnfittedPairRule`](@ref).
+    """
+    inferred
+    function StatedCorrelation(rho::Number, inferred::AbstractUnfittedPairRule)
         @argcheck(-one(rho) <= rho <= one(rho), DomainError(rho, "rho must lie in [-1, 1]"))
-        return new{typeof(rho)}(rho)
+        @argcheck(!isa(inferred, StatedCorrelation) ||
+                  isa(inferred.inferred, KeepInnerEntry),
+                  ArgumentError("the rule in `inferred` of a `StatedCorrelation` gives the correlation of each inferred pair, so no pair reads a rule inside it. Give the inner `StatedCorrelation` its `rho` alone."))
+        return new{typeof(rho), typeof(inferred)}(rho, inferred)
     end
 end
-function StatedCorrelation(; rho::Number)::StatedCorrelation
-    return StatedCorrelation(rho)
+function StatedCorrelation(; rho::Number,
+                           inferred::AbstractUnfittedPairRule = KeepInnerEntry())::StatedCorrelation
+    return StatedCorrelation(rho, inferred)
 end
 """
     unfitted_correlation(rule::KeepInnerEntry, r::Number, known::Bool) -> Number
@@ -481,13 +503,13 @@ Return the correlation of a pair that has no refit.
 The method that Julia selects is the algorithm.
 
  1. [`KeepInnerEntry`](@ref): return `r`.
- 2. [`StatedCorrelation`](@ref): return `rule.rho` for a pair of one Known Group, and `r` for another pair.
+ 2. [`StatedCorrelation`](@ref): return `rule.rho` for a pair of one Known Group. For another pair, ask the rule in `rule.inferred`, which speaks of that pair as `rule` speaks of a pair of a Known Group.
 
 # Arguments
 
   - `rule`: The rule of the unfitted pairs.
   - `r`: The entry of the covariance estimator for the pair, as a correlation.
-  - `known`: `true` when the two assets are in one Known Group at the last observation.
+  - `known`: `true` when `rule` states the correlation of the pair itself: a pair of one Known Group, or an inferred pair under the rule in `inferred`.
 
 # Returns
 
@@ -502,13 +524,13 @@ function unfitted_correlation(::KeepInnerEntry, r::Number, ::Bool)
     return r
 end
 function unfitted_correlation(rule::StatedCorrelation, r::Number, known::Bool)
-    return known ? oftype(r, rule.rho) : r
+    return known ? oftype(r, rule.rho) : unfitted_correlation(rule.inferred, r, true)
 end
 """
     stated_correlation(bcor::Option{<:AbstractBlockCorrelation}) -> nothing
     stated_correlation(bcor::Union{PairwiseRows, JointRows}) -> Option{<:Number}
 
-Return the number that a rule states for an unfitted pair, or `nothing` for a rule that states none.
+Return the number that a rule states for an unfitted pair of a Known Group, or `nothing` for a rule that states none.
 
 # Arguments
 
@@ -516,7 +538,7 @@ Return the number that a rule states for an unfitted pair, or `nothing` for a ru
 
 # Returns
 
-  - `rho::Option{<:Number}`: The number of a [`StatedCorrelation`](@ref), or `nothing`.
+  - `rho::Option{<:Number}`: The number that a [`StatedCorrelation`](@ref) gives a pair of a Known Group, or `nothing`.
 
 # Related
 
@@ -535,9 +557,9 @@ This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one as
 
 A pair whose two assets have the same valid rows keeps the entry of the covariance estimator, with no refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
 
-A pair with fewer shared observations than `min_obs` makes no inferred link, at any cutoff. The entry of the covariance estimator holds a few products there, and chance alone makes it large. A smaller `min_obs` admits such links. Two pairs are free of this rule: a pair of a Known Group, which needs no link, and a pair whose two assets have the same valid rows, whose entry reads the same rows as a refit.
+A pair with no refit makes no inferred link, at any cutoff. With few shared observations, the entry of the covariance estimator holds a few products, and chance alone makes it large. A smaller `min_obs` admits such links. Two pairs are free of this rule: a pair of a Known Group, which needs no link, and a pair whose two assets have the same valid rows, whose entry reads the same rows as a refit.
 
-The rule in `unfitted` gives the correlation of a pair with no refit. [`KeepInnerEntry`](@ref), the default, keeps the entry too, and [`StatedCorrelation`](@ref) gives a pair of a Known Group a number of the caller. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
+The rule in `unfitted` gives the correlation of a pair with no refit. [`KeepInnerEntry`](@ref), the default, keeps the entry too, and [`StatedCorrelation`](@ref) gives a pair of a Known Group a number of the caller. Its field `inferred` can give another pair a number too. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
 
 The default `min_obs` is `10`. At that count a refit is not worse than the entry of the covariance estimator for true correlations of `0`, `0.5` and `0.95`. A pair of a high correlation gains from three shared observations on. The `min_obs` of an exponentially weighted estimator does not refuse a refit that the `min_obs` of the rule admits, see [`refit_estimator`](@ref).
 
@@ -783,7 +805,7 @@ Return the correlation of the assets of one block.
 The method that Julia selects is the algorithm.
 
  1. `bcor` is `nothing`: return the block of `L`, which holds the entries of the covariance estimator.
- 2. [`PairwiseRows`](@ref): return the block of `L`, which holds the correlation of each fitted pair already. A pair that made no link for too few shared rows has `NaN` in `L`. A chain of links can still put it in the block, and it then takes [`unfitted_correlation`](@ref) of its entry in `R`.
+ 2. [`PairwiseRows`](@ref): return the block of `L`, which holds the correlation of each fitted pair already. An inferred pair with no fit has `NaN` in `L`. A chain of links can still put it in the block, and it then takes [`unfitted_correlation`](@ref) of its entry in `R`.
  3. [`JointRows`](@ref):
      1. Take the rows of [`joint_rows`](@ref). When there are enough, and they are all the valid rows of each asset of the block, return the block of `R`.
      2. With fewer rows than `bcor.min_obs` asks for, return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).
@@ -842,6 +864,8 @@ end
 
 Write the correlation of each pair of a block that shares fewer observations than a refit needs.
 
+An inferred pair whose two assets have the same valid rows keeps its entry, which reads the rows of a refit.
+
 # Arguments
 
   - `rule`: The rule of the unfitted pairs. [`KeepInnerEntry`](@ref) changes no entry.
@@ -869,9 +893,9 @@ function unfitted_pairs!(rule::AbstractUnfittedPairRule, B::MatNum, smp::SharedR
     rows = falses(size(smp.X, 1))
     for (q, j) in pairs(mem), p in 1:(q - 1)
         i = mem[p]
-        if shared_rows!(rows, smp, i, j) < m
-            B[p, q] = B[q, p] = unfitted_correlation(rule, B[p, q],
-                                                     in_one_group(code, i, j))
+        known = in_one_group(code, i, j)
+        if shared_rows!(rows, smp, i, j) < m && (known || !shares_every_row(smp, i, j))
+            B[p, q] = B[q, p] = unfitted_correlation(rule, B[p, q], known)
         end
     end
     return B
@@ -939,10 +963,9 @@ Refit the correlation of the pairs of assets that `takes` selects, each on the o
 
 For each pair `(i, j)` where `takes(i, j)` is `true`:
 
- 1. Keep the entry of `R` when [`shares_every_row`](@ref) answers `true` and the pair has as many rows as `bcor.min_obs` asks for. A fraction is a part of the observations of the sample, and rounds up.
+ 1. Keep the entry of `R` when [`shares_every_row`](@ref) answers `true`. A pair of a Known Group also needs as many rows as `bcor.min_obs` asks for. A fraction is a part of the observations of the sample, and rounds up.
  2. Mark the shared rows with [`shared_rows!`](@ref). With enough rows, fit `ce` on the pair with [`shared_row_correlation`](@ref), and write a finite result, clamped to the closed interval from minus one to one.
- 3. With too few rows, write `NaN`, which makes no link. A pair of one Known Group and a pair of [`shares_every_row`](@ref) take the next step instead.
- 4. With a result that is not finite, write [`unfitted_correlation`](@ref) of the entry under `bcor.unfitted`.
+ 3. With too few rows, or a result that is not finite, write [`unfitted_correlation`](@ref) of the entry under `bcor.unfitted` for a pair of one Known Group. Write `NaN` for another pair, which then makes no link.
 
 # Arguments
 
@@ -970,23 +993,22 @@ function refit_pairs(takes, bcor::Union{PairwiseRows, JointRows},
     enough = [count(view(smp.V, :, i)) >= m for i in axes(smp.V, 2)]
     rows = falses(T)
     for j in axes(L, 2), i in 1:(j - 1)
-        if !takes(i, j) || (enough[i] && shares_every_row(smp, i, j))
+        known = in_one_group(code, i, j)
+        if !takes(i, j) || ((enough[i] || !known) && shares_every_row(smp, i, j))
             continue
         end
-        n = shared_rows!(rows, smp, i, j)
-        r = if n < m
+        r = if shared_rows!(rows, smp, i, j) < m
             oftype(L[i, j], NaN)
         else
             oftype(L[i, j], shared_row_correlation(ce, smp, rows, i, j))
         end
-        known = in_one_group(code, i, j)
         L[i, j] = L[j, i] = if isfinite(r)
             clamp(r, -one(r), one(r))
-        elseif known || n >= m || shares_every_row(smp, i, j)
-            unfitted_correlation(bcor.unfitted, L[i, j], known)
+        elseif known
+            unfitted_correlation(bcor.unfitted, L[i, j], true)
         else
-            # Too few shared rows are no evidence for a link, and `NaN` exceeds no cutoff.
-            r
+            # A pair with no fit is no evidence for a link, and `NaN` exceeds no cutoff.
+            oftype(r, NaN)
         end
     end
     return L
