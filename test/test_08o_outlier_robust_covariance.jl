@@ -1541,7 +1541,8 @@ end
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
         @test POR.show_fields(MinimumCovarianceDeterminant()) ==
               (:me, :alg, :exact_fit, :exact_fit_test, :iters, :alpha, :shr, :ssc, :rw, :q)
-        @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :iters, :w, :q)
+        @test POR.show_fields(TylerCovariance()) ==
+              (:me, :ve, :shr, :share_test, :iters, :w, :q)
         w = eweights(1:200, 0.05)
         @test POR.factory(MinimumCovarianceDeterminant(; me = MedianExpectedReturns()),
                           w).me.w === w

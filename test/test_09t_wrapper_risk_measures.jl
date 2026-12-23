@@ -714,13 +714,13 @@ end
                   fl, nothing),
                  (RiskRatio(; r1 = ConditionalValueatRisk(), r2 = Variance()), tn, nothing),
                  (RiskRatio(; r1 = ConditionalValueatRiskRange(), r2 = Variance()), tn, -1),
-                 (OrderedWeightsArray(; w = owa_gmd(200)), tn, 1),
-                 (OrderedWeightsArray(; w = owa_cvar(200, 0.05)), tn, nothing),
+                 (OrderedWeightsArray(; owa = owa_gmd(200)), tn, 1),
+                 (OrderedWeightsArray(; owa = owa_cvar(200, 0.05)), tn, nothing),
                  (RiskRatio(; r1 = OrderedWeightsArray(), r2 = Variance()), tn, -1),
                  (RiskRatio(; r1 = OrderedWeightsArrayRange(), r2 = Variance()), tn, -1),
                  (RiskRatio(;
                             r1 = OrderedWeightsArray(;
-                                                     w = OrderedWeightsArrayConditionalValueatRisk()),
+                                                     owa = OrderedWeightsArrayConditionalValueatRisk()),
                             r2 = Variance()), tn, nothing), (ExpectedReturn(), fl, nothing),
                  (ExpectedReturn(;
                                  rt = ArithmeticReturn(;
@@ -778,18 +778,18 @@ end
         @test !PO.sums_to_zero(PO.resolve_owa_weights(owa_wr, T))
         @test PO.cancels_constant_fee(OrderedWeightsArray(), T)
         @test !PO.cancels_constant_fee(OrderedWeightsArray(;
-                                                           w = OrderedWeightsArrayConditionalValueatRisk()),
+                                                           owa = OrderedWeightsArrayConditionalValueatRisk()),
                                        T)
-        @test PO.cancels_constant_fee(OrderedWeightsArrayRange(; w1 = owa_tg(200)))
+        @test PO.cancels_constant_fee(OrderedWeightsArrayRange(; owa_lo = owa_tg(200)))
         @test PO.cancels_constant_fee(OrderedWeightsArrayRange(;
-                                                               w1 = OrderedWeightsArrayTailGini()),
+                                                               owa_lo = OrderedWeightsArrayTailGini()),
                                       T)
         # `owa_tg` and `owa_wr` both sum to -1, so their range does not move. Without `T`,
         # the sum of a builder is not known.
-        @test PO.cancels_constant_fee(OrderedWeightsArrayRange(; w1 = owa_tg, w2 = owa_wr),
-                                      T)
-        @test !PO.cancels_constant_fee(OrderedWeightsArrayRange(; w1 = owa_tg,
-                                                                w2 = owa_gmd), T)
+        @test PO.cancels_constant_fee(OrderedWeightsArrayRange(; owa_lo = owa_tg,
+                                                               owa_hi = owa_wr), T)
+        @test !PO.cancels_constant_fee(OrderedWeightsArrayRange(; owa_lo = owa_tg,
+                                                                owa_hi = owa_gmd), T)
         @test !PO.cancels_constant_fee(OrderedWeightsArrayRange())
         @test PO.cancels_constant_fee(GenericValueatRiskRange())
         @test !PO.reads_fees(ValueatRisk(; alg = DistributionValueatRisk()))
@@ -815,13 +815,13 @@ end
         T = size(_X607, 1)
         prh = prior(HighOrderPriorEstimator(), _X607)
         tn = Fees(; tn = Turnover(; w = fill(0.2, 5), val = 0.001))
-        rr = factory(RiskRatio(; r1 = OrderedWeightsArray(; w = t -> owa_gmd(t)),
+        rr = factory(RiskRatio(; r1 = OrderedWeightsArray(; owa = t -> owa_gmd(t)),
                                r2 = Variance()), prh)
         @test isnothing(hd(rr, tn))
         @test hd(rr, tn, T) == -1
         @test sum(risk_contribution(rr, _w607, prh, tn)) ≈ expected_risk(rr, _w607, prh, tn) rtol = 1e-5
-        @test PO.cancels_constant_fee(OrderedWeightsArray(; w = LinearMoment()), T)
-        lm3 = OrderedWeightsArray(; w = LinearMoment(; k = 3))
+        @test PO.cancels_constant_fee(OrderedWeightsArray(; owa = LinearMoment()), T)
+        lm3 = OrderedWeightsArray(; owa = LinearMoment(; k = 3))
         @test !PO.cancels_constant_fee(lm3, T)
         rr = factory(RiskRatio(; r1 = lm3, r2 = Variance()), prh)
         @test isnothing(hd(rr, tn, T))
@@ -829,8 +829,8 @@ end
         @test risk_contribution(rr, _w607, prh, tn) ≈ _w607 .* g rtol = 1e-6
         # A range of two builders reads both tails at `T`, so a vector tail and a builder
         # tail with the same sum cancel.
-        @test PO.cancels_constant_fee(OrderedWeightsArrayRange(; w1 = owa_tg(T),
-                                                               w2 = t -> reverse(owa_tg(t))),
+        @test PO.cancels_constant_fee(OrderedWeightsArrayRange(; owa_lo = owa_tg(T),
+                                                               owa_hi = t -> reverse(owa_tg(t))),
                                       T)
     end
 

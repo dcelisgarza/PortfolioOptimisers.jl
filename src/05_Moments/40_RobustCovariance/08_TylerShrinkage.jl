@@ -183,7 +183,7 @@ About a centre off the hull, the method also reads the lines through the centre.
 
 Let ``w_L`` be the largest weight of a line, see [`line_weight`](@ref), and ``W'`` the weight of the observations away from the centre. The line holds ``w_L`` of ``W'``, so the bound is at least ``1 - W'/(p w_L)``. In general position the line holds one observation, and the bound is that of the weights.
 
-The method reads three subspaces alone: the line of one observation, the span of the observations, and the lines through a centre off the hull. It reads the last two with ``n \\le p`` only. A plane that holds more than its share of the weight raises the bound further. Equal rows with ``n > p`` or about a centre in the hull also raise it. The bound is then below the intensity at which the shape exists.
+The method reads three subspaces alone: the line of one observation, the span of the observations, and the lines through a centre off the hull. It reads the last two with ``n \\le p`` only. A plane that holds more than its share of the weight raises the bound further. Equal rows with ``n > p`` or about a centre in the hull also raise it. The bound is then below the intensity at which the shape exists. A test of [`AbstractSubspaceShareTest`](@ref) reads these subspaces.
 
 [`line_intensity_bound`](@ref) also reads the lines through the centre with ``n > p``. The rules of the intensity that read the shape at the centre zero read that bound.
 
@@ -249,108 +249,15 @@ function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = t
     return max(lo, one(lo) - sum(v) / (p * line_weight(view(Y, away, :), v)))
 end
 """
-    line_weight(Y::MatNum, v::VecNum, s::Option{<:VecNum} = nothing) -> Number
-
-Returns the largest weight of a line through the centre, over the directions of the observations away from the centre.
-
-The shape of Tyler reads the direction of each centred observation alone, and its sign does not matter. The observations of equal or opposite directions thus lie on one line through the centre, a subspace of dimension one. Equal rows have one direction. Positive and negative multiples of one centred row lie on its line too, such as the days on which one asset moves alone.
-
-Two unit directions lie on one line when the squared gap between them is at most `4 eps`. The function reads the gap to the second direction and to its opposite, and takes the smaller. Their angle is then below `2 sqrt(eps)`, and the rank of [`tyler_intensity_bound`](@ref) reads them as one dimension. The weight of the line of a direction is the sum of the weights of the directions on it. The function returns the largest such sum.
-
-The function sorts the directions by the absolute value of their projection on a fixed unit vector. Two directions on one line have projections within `2 sqrt(eps)`, plus a rounding error. The function thus reads the gap of each direction only to the directions whose projections lie within `4 sqrt(eps)` of its own. A sort costs ``O(k \\log k)`` for ``k`` directions, and in general position each direction then reads few others. A line of ``m`` directions costs ``O(m^2 p)``.
-
-The function divides each row by its length where it reads the row, so it builds no matrix of the directions.
-
-# Arguments
-
-  - `Y`: The centred observations away from the centre, `observations × assets`.
-  - `v`: The weight of each observation.
-  - `s`: The length of each row of `Y`, or `nothing` when the rows have the length one.
-
-# Returns
-
-  - `wl::Number`: The largest weight of a line.
-
-# Related
-
-  - [`tyler_intensity_bound`](@ref)
-  - [`line_intensity_bound`](@ref)
-"""
-function line_weight(Y::MatNum, v::VecNum, s::Option{<:VecNum} = nothing)
-    T = real(eltype(Y))
-    tol2 = 4 * eps(T)
-    del = 2 * sqrt(tol2)
-    # The entry `k` of the direction of row `i`, with no copy of the rows.
-    z(k, i) = isnothing(s) ? Y[i, k] : Y[i, k] / s[i]
-    # The vector has the entries `sqrt(j)`, which differ, so the directions of the axes have
-    # distinct projections. Its squared norm is `p (p + 1)/2`.
-    p = size(Y, 2)
-    gn = sqrt(p * (p + 1) * one(T) / 2)
-    t = [abs(sum(j -> z(j, i) * sqrt(j * one(T)), axes(Y, 2))) / gn for i in axes(Y, 1)]
-    ord = sortperm(t)
-    ts = view(t, ord)
-    gap(i, j) = min(sum(k -> abs2(z(k, i) - z(k, j)), axes(Y, 2)),
-                    sum(k -> abs2(z(k, i) + z(k, j)), axes(Y, 2)))
-    return maximum(eachindex(ord)) do a
-        i = ord[a]
-        near = searchsortedfirst(ts, ts[a] - del):searchsortedlast(ts, ts[a] + del)
-        return sum(b -> gap(i, ord[b]) <= tol2 ? v[ord[b]] : zero(eltype(v)), near)
-    end
-end
-"""
-    line_intensity_bound(W::MatNum, wt::VecNum) -> Number
-
-Returns the intensity above which the shape of [`PenalisedShrinkage`](@ref) at the centre zero exists, read with the lines through the centre for every ``n``.
-
-The bound is the one of [`tyler_intensity_bound`](@ref) about a centre off the hull. With more observations than assets, that bound reads no line. The function then also reads the largest weight ``w_L`` of a line through the centre, see [`line_weight`](@ref).
-
-Let ``W'`` be the weight of the observations away from the centre. A line holds a subspace of dimension one, so Theorem 3 of [ollila2014](@cite) needs the intensity above ``1 - W'/(p \\, w_L)``. A run of equal rows away from the centre gives such a line, such as days with no return about a centre at the median. It needs an intensity above zero once it holds a share ``1/p`` of the weight. In general position each line holds one observation, and the bound is that of [`tyler_intensity_bound`](@ref).
-
-Each rule of the intensity that reads a shape at the centre zero reads this bound. These are the pilot of [`OracleIntensity`](@ref), and the search of [`penalised_intensity`](@ref) for [`SphericityIntensity`](@ref) and [`AsymptoticIntensity`](@ref). The bound that refuses a fixed intensity is the one of [`tyler_intensity_bound`](@ref).
-
-# Arguments
-
-  - `W`: The centred data, `observations × assets`, with the centre of the fit at zero.
-  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
-
-# Returns
-
-  - `lo::Number`: The bound, at most one.
-
-# Related
-
-  - [`tyler_intensity_bound`](@ref)
-  - [`line_weight`](@ref)
-  - [`tyler_intensity`](@ref)
-
-# References
-
-  - $(ref_dict[:ollila2014]) Section V, Theorem 3.
-"""
-function line_intensity_bound(W::MatNum, wt::VecNum)
-    lo = tyler_intensity_bound(W, wt)
-    p = size(W, 2)
-    if count(!iszero, wt) <= p
-        return lo
-    end
-    nrm = vec(sum(abs2, W; dims = 2))
-    nrm .= sqrt.(nrm)
-    away = findall(i -> !iszero(wt[i]) && !iszero(nrm[i]), eachindex(wt, nrm))
-    if isempty(away)
-        return lo
-    end
-    v = wt[away]
-    # The read of the lines takes views of the rows and their lengths, and copies no row.
-    wl = line_weight(view(W, away, :), v, view(nrm, away))
-    return max(lo, one(lo) - sum(v) / (p * wl))
-end
-"""
     assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number, W::MatNum,
-                           wt::VecNum, off_hull::Option{Bool})
+                           wt::VecNum, off_hull::Option{Bool},
+                           test::Option{<:AbstractSubspaceShareTest})
 
 Refuses a shrinkage intensity at which the shape does not exist.
 
 The function reads the bound of the weights first, and then the bound of the span of the data, see [`tyler_intensity_bound`](@ref). The weights are known before the fit, so a prior reads the first cause before it, see [`tyler_fit_message`](@ref). The second cause depends on the values of the data, as the cause of a [`SingularFitError`](@ref) does, and a prior catches it from the fit.
+
+With a `test` and a fixed centre, the function reads the bound of [`subspace_intensity_bound`](@ref) in place of the bound of the span. It skips the test when no bound can refuse the intensity, as for [`TraceNormalisedShrinkage`](@ref) above zero.
 
 # Arguments
 
@@ -359,11 +266,12 @@ The function reads the bound of the weights first, and then the bound of the spa
   - `W`: The centred data, `observations × assets`, with the centre of the fit at zero.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref).
+  - `test`: The test of the subspaces of the fit, or `nothing`.
 
 # Validation
 
   - The intensity meets the condition of [`tyler_intensity_message`](@ref) at the bound of the weights. Otherwise, the function raises a `DomainError` with its cause.
-  - The intensity meets the same condition at the bound of the span of the data. Otherwise, the function raises a [`SingularFitError`](@ref) that names the bound.
+  - The intensity meets the same condition at the bound of the span of the data, or of `test`. Otherwise, the function raises a [`SingularFitError`](@ref) that names the bound.
 
 # Returns
 
@@ -375,15 +283,23 @@ The function reads the bound of the weights first, and then the bound of the spa
   - [`tyler_intensity_message`](@ref)
 """
 function assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number,
-                                W::MatNum, wt::VecNum, off_hull::Option{Bool})
+                                W::MatNum, wt::VecNum, off_hull::Option{Bool},
+                                test::Option{<:AbstractSubspaceShareTest})
     msg = tyler_intensity_message(alg, rho, tyler_intensity_bound(wt, size(W, 2), off_hull),
                                   off_hull)
     if !isnothing(msg)
         throw(DomainError(rho, msg))
     end
-    lo = tyler_intensity_bound(W, wt, off_hull)
+    lo = if isnothing(test) ||
+            isnothing(off_hull) ||
+            isnothing(tyler_intensity_message(alg, rho, one(rho), off_hull))
+        tyler_intensity_bound(W, wt, off_hull)
+    else
+        # The equal rows with `n > p`, and any other subspace (#2722).
+        subspace_intensity_bound(test, W, wt, off_hull, rho)
+    end
     @argcheck(isnothing(tyler_intensity_message(alg, rho, lo, off_hull)),
-              SingularFitError("the observations of positive weight, centred at the centre of the fit, span fewer dimensions than in general position, so the Tyler shape needs an intensity above $lo on this sample, got $rho. Use a larger shrinkage intensity or a longer window"))
+              SingularFitError("the observations of positive weight, centred at the centre of the fit, span fewer dimensions than in general position, or a subspace such as a line of equal rows holds too much of their weight, so the Tyler shape needs an intensity above $lo on this sample, got $rho. Use a larger shrinkage intensity or a longer window"))
     return nothing
 end
 """
@@ -1370,10 +1286,12 @@ end
 """
     tyler_fit(shr::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
               w::Option{<:StatsBase.AbstractWeights}, wt::VecNum, centre::Option{<:VecNum},
-              off_hull::Option{Bool}, iters::Integer; kwargs...)
+              off_hull::Option{Bool}, test::Option{<:AbstractSubspaceShareTest},
+              iters::Integer; kwargs...)
     tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
               w::Option{<:StatsBase.AbstractWeights}, wt::VecNum, centre::Option{<:VecNum},
-              off_hull::Option{Bool}, iters::Integer; kwargs...)
+              off_hull::Option{Bool}, test::Option{<:AbstractSubspaceShareTest},
+              iters::Integer; kwargs...)
 
 Returns the location, the covariance and the shrinkage intensity of a [`TylerCovariance`](@ref).
 
@@ -1381,7 +1299,7 @@ Returns the location, the covariance and the shrinkage intensity of a [`TylerCov
 
 The caller checks the rows. Before it computes the centre, the fit of [`TylerCovariance`](@ref) refuses a sample with too few observations of positive weight. It raises the cause of [`tyler_fit_message`](@ref). This function reads no limit of the rows.
 
-The `nothing` method solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
+With a fixed centre and a `test`, the `nothing` method first refuses a window whose shape does not exist, with [`assert_tyler_share`](@ref). It then solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
 
 The [`TylerShrinkage`](@ref) method does these steps:
 
@@ -1389,7 +1307,7 @@ The [`TylerShrinkage`](@ref) method does these steps:
  2. Build the pilot covariance from these variances and from the correlations of the [`spatial_sign_scatter`](@ref) of the scaled data. Build the target with [`robust_target`](@ref).
  3. Multiply the centred data by the inverse of the symmetric root of the target, so that the target is the identity matrix.
  4. Find the intensity with [`joint_fit_floor`](@ref), which reads [`tyler_intensity`](@ref). With no fixed centre, it raises the intensity to the smallest one at which the fit with the joint location converges. For [`ConditionNumberIntensity`](@ref), the rule of its field `joint_fit` gives the intensity, see [`joint_rule_fit`](@ref). That step can also return the fit at the intensity.
- 5. When step 4 returned no fit, refuse an intensity at which the shape does not exist, with [`assert_tyler_intensity`](@ref). It reads the bounds of [`tyler_intensity_bound`](@ref) at the centre of the fit, with `off_hull`. Then solve the shape and the location in these coordinates with [`tyler_fixed_point`](@ref). Map both back.
+ 5. When step 4 returned no fit, refuse an intensity at which the shape does not exist, with [`assert_tyler_intensity`](@ref). It reads the bounds of [`tyler_intensity_bound`](@ref) at the centre of the fit, with `off_hull`, or the bound of `test`. Then solve the shape and the location in these coordinates with [`tyler_fixed_point`](@ref). Map both back.
  6. Scale the shape with [`tyler_scale`](@ref) and the robust variances. Under [`FixPilotCentre`](@ref), a fit at the pilot centre has that centre as its location.
 
 # Arguments
@@ -1398,9 +1316,10 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - `ve`: The variance estimator of the scale, or `nothing`.
   - `X`: The data matrix, `observations × assets`.
   - `w`: The observation weights, or `nothing`.
-  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref). The `nothing` method does not read it.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref). The `nothing` method reads it with a `test` alone.
   - `centre`: The fixed centre, or `nothing`.
-  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method does not read it.
+  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method reads it with a `test` alone.
+  - `test`: The test of the subspaces, the field `share_test` of [`TylerCovariance`](@ref), or `nothing`.
   - `iters`: The largest number of iterations of a fit, the field of [`TylerCovariance`](@ref).
   - `kwargs...`: More keyword arguments for `ve`.
 
@@ -1414,15 +1333,19 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - [`TylerShrinkage`](@ref)
 """
 function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-                   w::Option{<:StatsBase.AbstractWeights}, ::VecNum,
-                   centre::Option{<:VecNum}, ::Option{Bool}, iters::Integer; kwargs...)
+                   w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                   centre::Option{<:VecNum}, off_hull::Option{Bool},
+                   test::Option{<:AbstractSubspaceShareTest}, iters::Integer; kwargs...)
+    if !(isnothing(test) || isnothing(centre))
+        assert_tyler_share(test, X, wt, centre, off_hull)
+    end
     mu, V = tyler_fixed_point(X, w, centre, nothing, iters)
     return mu, tyler_scale(ve, X, mu, V, w, nothing; kwargs...), nothing
 end
 function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator},
                    X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
-                   centre::Option{<:VecNum}, off_hull::Option{Bool}, iters::Integer;
-                   kwargs...)
+                   centre::Option{<:VecNum}, off_hull::Option{Bool},
+                   test::Option{<:AbstractSubspaceShareTest}, iters::Integer; kwargs...)
     m = if isnothing(centre)
         [observation_median(view(X, :, j), w) for j in axes(X, 2)]
     else
@@ -1439,7 +1362,7 @@ function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimat
     counts = TylerCounts(iters, shr.n_steps)
     rho, fit = joint_fit_floor(shr.intensity, shr.alg, W, w, z, counts)
     mw, V = if isnothing(fit)
-        assert_tyler_intensity(shr.alg, rho, W, wt, off_hull)
+        assert_tyler_intensity(shr.alg, rho, W, wt, off_hull, test)
         tyler_fixed_point(W, w, z, ShapeShrinkage(shr.alg, rho), iters)
     else
         fit

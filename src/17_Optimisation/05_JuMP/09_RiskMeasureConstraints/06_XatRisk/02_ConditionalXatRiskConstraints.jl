@@ -369,6 +369,8 @@ The norm holds entry by entry and does not read ``t``. Let every entry of ``\\ma
 
 Let ``P_{kt}`` be the left side of piece ``k``, and write ``s_{t} = P_{1t} + e_{t}`` with ``e_{t} \\geq \\max(0, P_{2t} - P_{1t})``. The first piece then enters the objective through the weighted means of the series and of the rows of ``\\mathbf{A}``. One row for each observation remains.
 
+A ball with ``\\varepsilon = 0`` holds the empirical measure alone. ``\\lambda`` then costs nothing, so each norm bound is slack and ``\\boldsymbol{\\gamma}_{k} = \\boldsymbol{0}`` is optimal. [`set_dr_conditional_empirical_constraints!`](@ref) writes the programme without them.
+
 Where:
 
   - ``\\mathrm{DR}(\\boldsymbol{w})``: Is the robust conditional risk of the portfolio.
@@ -386,17 +388,17 @@ Where:
 ## Variables
 
   - `w`: read, the portfolio weights.
-  - `lb` (the name in `keys.lb`): created, ``\\lambda``, the bound of the infinity norms.
+  - `lb` (the name in `keys.lb`): created when the radius is positive, ``\\lambda``, the bound of the infinity norms.
   - `tau` (the name in `keys.tau`): created, ``\\tau``.
 
 ## Expressions
 
-  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``.
+  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``, and ``m`` alone when the radius is zero.
 
 Where:
 
   - ``\\varepsilon``: The radius that [`set_robust_tail_projection!`](@ref) returns: `r.r`, less the mean distance of the sample to the support when an observation lies outside it.
-  - ``m``: The weighted mean of ``s_{t}`` over the observations, the mean term that [`set_dr_conditional_compact_constraints!`](@ref) returns.
+  - ``m``: The weighted mean of ``s_{t}`` over the observations, the mean term that [`set_dr_conditional_compact_constraints!`](@ref) returns, or [`set_dr_conditional_empirical_constraints!`](@ref) when the radius is zero.
 
 # Arguments
 
@@ -423,6 +425,7 @@ Where:
 
   - [`set_robust_tail_projection!`](@ref): the projection of a sample outside the support.
   - [`set_dr_conditional_compact_constraints!`](@ref): the form of the programme.
+  - [`set_dr_conditional_empirical_constraints!`](@ref): the form for a radius of zero.
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
@@ -430,16 +433,24 @@ function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::Risk
                                               opt::RiskConstraintOwner,
                                               pr::AbstractPriorResult, w, series, ambiguity,
                                               keys::NamedTuple; prefix::Symbol = Symbol(""))
-    lb = state_set!(model, prefix, keys.lb, i, JuMP.@variable(model))
-    tau = state_set!(model, prefix, keys.tau, i, JuMP.@variable(model))
     wi = nothing_scalar_array_selector(r.w, pr.w)
     wi = checked_observation_weights(wi, pr.X)
     series, ambiguity, radius = set_robust_tail_projection!(model, i, r, w, series,
                                                             ambiguity, wi, keys;
                                                             prefix = prefix)
-    mean_s = set_dr_conditional_compact_constraints!(model, i, r, w, series, ambiguity, wi,
-                                                     lb, tau, keys; prefix = prefix)
-    risk = JuMP.@expression(model, radius * lb + mean_s)
+    risk = if iszero(radius)
+        # The bound costs nothing on a ball of no width, so it is a free direction of the
+        # programme. Without it and the dual vectors the programme is exact and bounded.
+        tau = state_set!(model, prefix, keys.tau, i, JuMP.@variable(model))
+        set_dr_conditional_empirical_constraints!(model, i, r, series, wi, tau, keys;
+                                                  prefix = prefix)
+    else
+        lb = state_set!(model, prefix, keys.lb, i, JuMP.@variable(model))
+        tau = state_set!(model, prefix, keys.tau, i, JuMP.@variable(model))
+        mean_s = set_dr_conditional_compact_constraints!(model, i, r, w, series, ambiguity,
+                                                         wi, lb, tau, keys; prefix = prefix)
+        JuMP.@expression(model, radius * lb + mean_s)
+    end
     state_set!(model, prefix, keys.risk, i, risk)
     set_risk_bounds_and_expression!(model, opt, risk, r.settings, keys.risk, i;
                                     prefix = prefix)
@@ -654,6 +665,70 @@ function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, r::R
         Statistics.mean(e, wi)
     end
     return b1 * tau + a1 * mseries + LinearAlgebra.dot(abar, gu) + me
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write the robust conditional programme for a ball of no width, and return its value.
+
+[`set_dr_conditional_risk_constraints!`](@ref) calls it when the radius is zero. The ball then holds the empirical measure alone, so the value is the mean loss plus `l` times the conditional risk of `series`. The programme is that of [`set_dr_conditional_compact_constraints!`](@ref) with ``\\boldsymbol{\\gamma}_{1} = \\boldsymbol{\\gamma}_{2} = \\boldsymbol{0}`` and no norm bound. A bound of cost zero can grow with no limit. An interior-point solver can fail on the full form, because the dual has no interior.
+
+# JuMP formulation
+
+## Variables
+
+  - `tau`: read, ``\\tau``.
+  - `e` (the name in `keys.e`): created, ``\\boldsymbol{e} \\geq \\boldsymbol{0}``, ``T \\times 1``.
+
+## Constraints
+
+  - `ce` (the name in `keys.ce`): ``s_c \\left((b_{2} - b_{1}) \\tau + (a_{2} - a_{1}) \\hat{r}_{t} - e_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - ``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` that [`robust_tail_pieces`](@ref) returns.
+  - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
+  - $(math_dict[:T])
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha` and `l`.
+  - `series`: The per-observation return series, after the projection of [`set_robust_tail_projection!`](@ref).
+  - `wi`: The checked observation weights, or `nothing` for none.
+  - `tau`: The variable ``\\tau``.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `e` and `ce`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - The value ``b_{1} \\tau + a_{1} \\bar{r} + \\bar{e}``, where a bar is the mean over the observations, weighted by `wi` when it holds weights.
+
+# Related
+
+  - [`set_dr_conditional_risk_constraints!`](@ref)
+  - [`set_dr_conditional_compact_constraints!`](@ref)
+  - [`robust_tail_pieces`](@ref)
+"""
+function set_dr_conditional_empirical_constraints!(model::JuMP.Model, i::Any,
+                                                   r::RiskMeasure, series, wi, tau,
+                                                   keys::NamedTuple;
+                                                   prefix::Symbol = Symbol(""))
+    sc = get_constraint_scale(model)
+    a1, b1, a2, b2 = robust_tail_pieces(r)
+    e = state_set!(model, prefix, keys.e, i,
+                   JuMP.@variable(model, [1:length(series)], lower_bound = 0))
+    state_set!(model, prefix, keys.ce, i,
+               JuMP.@constraint(model,
+                                sc * ((b2 - b1) * tau .+ ((a2 - a1) * series - e)) <= 0))
+    mseries, me = if isnothing(wi)
+        Statistics.mean(series), Statistics.mean(e)
+    else
+        Statistics.mean(series, wi), Statistics.mean(e, wi)
+    end
+    return JuMP.@expression(model, b1 * tau + a1 * mseries + me)
 end
 """
     set_robust_tail_difference!(model::JuMP.Model, i::Any, alg::RobustTailFormulation,

@@ -37,6 +37,8 @@ glm_weights
 glm_fit_kwargs
 assert_target_kwargs_weights
 PortfolioOptimisers.assert_finite_factor_rows
+constant_response_row
+intercept_fit_coefficients
 asset_fit_coefficients
 is_saturated_fit
 ```

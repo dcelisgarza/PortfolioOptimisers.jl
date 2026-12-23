@@ -172,7 +172,7 @@ A Choice Rule is a pair of library-wide singleton types under one abstract type:
 | Rule | Meaning |
 | --- | --- |
 | `BatchChoice()` | The default. The fit chooses again over every row, so the online call with no data equals the batch fit. |
-| `PinnedChoice()` | The choice of the first fit is kept. The oracle's rule for the dropped member. |
+| `PinnedChoice()` | The choice of the first fit is kept. The oracle's rule for the dropped member. For a stepwise regression, its `constant` field states the factor set of an asset that is constant at the first fit (#2975). |
 
 The field sits on the estimator that makes the choice: `CrossSectionalFactorPrior` for the dropped
 member of each family, `StepwiseRegression` for its factor set, and `DimensionReductionRegression` for

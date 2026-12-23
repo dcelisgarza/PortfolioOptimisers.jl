@@ -700,7 +700,7 @@ abstract type RangeRiskMeasure <: RiskMeasure end
 
 Decompose a range risk measure into the two point measures it is the sum of.
 
-A range measure is its base measure applied twice: once to the losses at level `alpha`, and once to the gains at the second level the range carries (`beta`, `w2`, …). The two point measures are the whole content of that statement, so a range declares them here once and both of its consumers read them from this one place:
+A range measure is its base measure applied twice: once to the losses at level `alpha`, and once to the gains at the second level the range carries (`beta`, `owa_hi`, …). The two point measures are the whole content of that statement, so a range declares them here once and both of its consumers read them from this one place:
 
   - The method of [`set_risk_constraints!`](@ref) for a [`RangeRiskMeasure`](@ref) builds `loss` with `loss = true` and `gain` with `loss = false`, then sums the two expressions. When the range is itself a gain tail, it exchanges the two sides.
   - The measure's own `r(x::VecNum)` functor is the value-level twin of the same sum, `loss(x) + gain(-x)`.

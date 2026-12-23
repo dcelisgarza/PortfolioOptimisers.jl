@@ -1699,7 +1699,7 @@ The keywords are the fields of the struct.
   - `!isempty(sigma)`.
   - `size(sigma, 1) == size(sigma, 2)`.
   - `!(k isa Bool)`, else an `ArgumentError`. The converter to [`NormBallUncertaintySet`](@ref) puts `k` in its radius `kappa`, which also refuses a `Bool`.
-  - `k > 0`.
+  - `k >= 0`. A radius of zero is the nominal value alone, which is the set of a sample of constant assets.
   - If `val` is an array, `length(val) == size(sigma, 1)`. The rule reads a length and not a size, so it holds on the two axes. On the mean axis, `val` is a vector of length ``N`` beside an ``N \\times N`` shape matrix. On the covariance axis, it is an ``N \\times N`` covariance matrix beside an ``N^{2} \\times N^{2}`` shape matrix.
   - If `chol` is a matrix, `!isempty(chol)` and `size(chol, 2) == size(sigma, 1)`. The constructor does not check that `transpose(chol) * chol` is `sigma`, because that check costs as much as the root.
 
@@ -1755,7 +1755,7 @@ EllipsoidalUncertaintySet
         assert_matrix_issquare(sigma, :sigma)
         @argcheck(!isa(k, Bool),
                   ArgumentError("k is a radius, so it must be a number and not a Bool. Got\nk => $k."))
-        @argcheck(k > zero(k), DomainError(k, "k must be positive"))
+        @argcheck(k >= zero(k), DomainError(k, "k must be >= 0"))
         if isa(val, ArrNum)
             @argcheck(length(val) == size(sigma, 1),
                       DimensionMismatch("val ($(length(val))) must match sigma ($(size(sigma, 1)))"))

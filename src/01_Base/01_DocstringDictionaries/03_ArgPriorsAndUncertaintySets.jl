@@ -36,6 +36,12 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :tau => "`tau`: The scale of the uncertainty of the prior mean, `tau > 0`. If `nothing`, the estimator uses `1/T`, where `T` is the number of observations.",#
                  :views => "`views`: The views, a [`LinearConstraintEstimator`](@ref) of view equations or a precomputed [`BlackLittermanViews`](@ref).",#
                  :views_conf => "`views_conf`: The confidence of the views, in `(0, 1)`, or `nothing`. A number is one confidence for all the views, and a vector holds one confidence for each view that the caller wrote. If `nothing`, the view uncertainty has no confidence scale, see [`calc_omega`](@ref).",#
+                 :bl_constant => "`constant`: The [`AbstractConstantViewRule`](@ref) for a view that reads several constants, such as `cash1 - cash2 == 0.001`. It states the relative variances of the constants, which the data do not give. A view on one constant alone does not read it. A [`VarianceRatioConstants`](@ref) names assets, and a view of the estimator slices its vector of ratios.",#
+                 :bl_constant_f => "`constant`: The rule for a view that reads several constant factors, an [`AbstractConstantViewRule`](@ref). It states the relative variances of the factors, which the data do not give. A view on one constant factor alone does not read it. A [`VarianceRatioConstants`](@ref) names factors, so a view over the assets does not change it.",#
+                 :a_constant => "`a_constant`: The rule for an asset view that reads several constant assets, an [`AbstractConstantViewRule`](@ref). A [`VarianceRatioConstants`](@ref) names assets, and a view of the estimator slices its vector of ratios.",#
+                 :f_constant => "`f_constant`: The rule for a factor view that reads several constant factors, an [`AbstractConstantViewRule`](@ref). A [`VarianceRatioConstants`](@ref) names factors, so a view over the assets does not change it.",#
+                 :cvr_val => "`val`: The relative variance of each constant. It is a number, or a vector with one ratio for each variable of the axis. It can also be a [`VectorAbstractEstimatorValueAlgorithm`](@ref). A pair, a dictionary or a vector of pairs gives the ratio of each variable or group by its name.",#
+                 :cvr_dval => "`dval`: The ratio of each variable that `val` does not name.",#
                  :a_pe => "`a_pe`: Asset prior estimator.",#
                  :f_pe => "`f_pe`: Factor prior estimator.",#
                  :a_views => "`a_views`: Asset views estimator or result.",#
@@ -123,7 +129,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :dmu => "`dmu`: Fraction of the absolute value of each expected return that sets the half-width of the mean box.",#
                  :dsigma => "`dsigma`: Fraction of the absolute value of each covariance entry that sets the half-width of the covariance box.",#
                  :dist => "`dist`: Probability distribution.",#
-                 :k_ucs => "`k`: Radius of the ellipsoid. It must be positive.",#
+                 :k_ucs => "`k`: Radius of the ellipsoid. It must not be negative, and a radius of zero leaves the nominal value alone.",#
                  :class_ucs => "`class`: Axis tag of the set, which sets the row count of the shape matrix or of the geometry map.",#
                  :val_ucs => "`val`: Quantity that the set is a neighbourhood of. It is a vector on the mean axis and a covariance matrix on the covariance axis. `nothing` lets the consumer use its own quantity. A value has priority over the field of the returns estimator and over the prior.",#
                  :method_ucs => "`method`: Radius algorithm of the set, or the radius as a `Number`.",#

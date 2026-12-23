@@ -419,15 +419,15 @@ A target is the model that a regression estimator fits. The family has two branc
 
 To add a regression target, subtype [`AbstractUnpenalisedRegressionTarget`](@ref) or [`AbstractPenalisedRegressionTarget`](@ref), keep its parameters in the fields of the struct, and add the methods below. Each estimator reads only some of them, so a target needs only the methods of the estimators that it runs under. [`StepwiseRegression`](@ref) accepts a penalised target under `:aic`, `:aicc` and `:bic` alone, and its docstring states the reason of each refused pair.
 
-| Estimator                                | Methods it reads                                                                                                                                                                                               |
-|:---------------------------------------- |:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`CrossSectionalTargetRegression`](@ref) | `factory`, `StatsAPI.fit`, `StatsAPI.coef`, `is_basis_invariant`, `residual_count`                                                                                                                             |
-| [`TargetReturnForecast`](@ref)           | `StatsAPI.fit`, `StatsAPI.predict`, and `factory` with an [`InterceptColumn`](@ref) under `intercept = true`                                                                                                   |
-| [`ImpliedVolatilityRegression`](@ref)    | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.predict`                                                                                                                                |
-| [`StepwiseRegression`](@ref)             | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`, and `StatsAPI.coeftable` under [`PValue`](@ref) or the score verb of its criterion under every other criterion |
-| [`DimensionReductionRegression`](@ref)   | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`, `regression_target_weights`                                                                                    |
-| [`TargetRegression`](@ref)               | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`                                                                                                                 |
-| [`KernelTrendPattern`](@ref)             | `StatsAPI.fit`, `StatsAPI.predict`                                                                                                                                                                             |
+| Estimator                                | Methods it reads                                                                                                                                                                                                                         |
+|:---------------------------------------- |:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`CrossSectionalTargetRegression`](@ref) | `factory`, `StatsAPI.fit`, `StatsAPI.coef`, `is_basis_invariant`, `residual_count`                                                                                                                                                       |
+| [`TargetReturnForecast`](@ref)           | `StatsAPI.fit`, `StatsAPI.predict`, and `factory` with an [`InterceptColumn`](@ref) under `intercept = true`                                                                                                                             |
+| [`ImpliedVolatilityRegression`](@ref)    | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.predict`                                                                                                                                                          |
+| [`StepwiseRegression`](@ref)             | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`, `is_constant_preserving`, and `StatsAPI.coeftable` under [`PValue`](@ref) or the score verb of its criterion under every other criterion |
+| [`DimensionReductionRegression`](@ref)   | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`, `regression_target_weights`, `is_constant_preserving`                                                                                    |
+| [`TargetRegression`](@ref)               | `factory` with an [`InterceptColumn`](@ref), `StatsAPI.fit`, `StatsAPI.coef`, `residual_count`, `is_constant_preserving`                                                                                                                 |
+| [`KernelTrendPattern`](@ref)             | `StatsAPI.fit`, `StatsAPI.predict`                                                                                                                                                                                                       |
 
 The time-series estimators carry their target through [`factory`](@ref), so each of them also reads `factory` when it gets observation weights.
 
@@ -573,6 +573,22 @@ A fit that minimises a loss of the fitted values alone, such as the weighted squ
 
   - `flag::Bool`: `true` when the coefficients of the fit do not depend on the basis of the design.
 
+## `is_constant_preserving`
+
+  - `is_constant_preserving(tgt::MyRegressionTarget) -> Bool`: Return whether the fit of `tgt` gives a constant response back: the constant as the intercept, and zero as every other coefficient. The first column of the design is a column of ones.
+
+The time-series estimators read it for an asset whose returns are constant, such as cash. A target that returns `true` gives the exact coefficients, and the solver of the fit does not run on the factors. The default returns `false`, and the fit of the target then gives the coefficients with the rounding of its solver.
+
+A fit can return `true` when its loss has its least value at a residual of zero, and no penalty and no offset acts on the intercept. A target that returns `true` also needs `regression_target_weights`, because an observation of weight zero does not count for the constant.
+
+### Arguments
+
+  - `tgt`: The new regression target, with its first column named by `factory(tgt, InterceptColumn(1))`.
+
+### Returns
+
+  - `flag::Bool`: `true` when the fit gives a constant response back exactly.
+
 # Related
 
   - [`AbstractRegressionAlgorithm`](@ref)
@@ -592,6 +608,7 @@ A fit that minimises a loss of the fitted values alone, such as the weighted squ
   - [`factory`](@ref)
   - [`regression_target_weights`](@ref)
   - [`is_basis_invariant`](@ref)
+  - [`is_constant_preserving`](@ref)
   - [`residual_count`](@ref)
 """
 abstract type AbstractRegressionTarget <: AbstractRegressionAlgorithm end
@@ -1330,6 +1347,107 @@ function is_basis_invariant(::Union{LinearModel, GeneralisedLinearModel})::Bool
 end
 function is_basis_invariant(::AbstractRegressionTarget)::Bool
     return false
+end
+"""
+    is_constant_preserving(tgt::LinearModel) -> Bool
+    is_constant_preserving(tgt::GeneralisedLinearModel) -> Bool
+    is_constant_preserving(tgt::AbstractRegressionTarget) -> Bool
+
+Return whether the fit of a regression target gives a constant response back.
+
+Such a fit has the constant as its intercept and zero as every other coefficient. The first column of the design is a column of ones.
+
+These coefficients leave no residual, so they minimise each loss that has its least value at a residual of zero. [`LinearModel`](@ref) returns `true`, because its loss is the sum of squared residuals. A [`GeneralisedLinearModel`](@ref) fits the constant through its link. The intercept is the constant itself only when the link is the identity and the fit has no offset. The method returns `true` for that model alone. Every other target returns `false`, because this method cannot know its loss.
+
+[`asset_fit_coefficients`](@ref) and [`stepwise_factor_set`](@ref) read the method through [`constant_response_row`](@ref). A target of the caller states its answer with its own method, as the `# Interfaces` section of [`AbstractRegressionTarget`](@ref) states.
+
+# Arguments
+
+  - `tgt`: The regression target, with its first column named by `factory(tgt, InterceptColumn(1))`.
+
+# Returns
+
+  - `flag::Bool`: `true` when the fit gives a constant response back exactly.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.is_constant_preserving(LinearModel())
+true
+
+julia> PortfolioOptimisers.is_constant_preserving(GeneralisedLinearModel())
+true
+
+julia> using PortfolioOptimisers.GLM: Gamma, LogLink
+
+julia> PortfolioOptimisers.is_constant_preserving(GeneralisedLinearModel(;
+                                                                         args = (Gamma(),
+                                                                                 LogLink())))
+false
+```
+
+# Related
+
+  - [`AbstractRegressionTarget`](@ref)
+  - [`LinearModel`](@ref)
+  - [`GeneralisedLinearModel`](@ref)
+  - [`ElasticNet`](@ref)
+  - [`InterceptColumn`](@ref)
+  - [`constant_response_row`](@ref)
+"""
+function is_constant_preserving(::LinearModel)::Bool
+    return true
+end
+function is_constant_preserving(tgt::GeneralisedLinearModel)::Bool
+    args = tgt.args
+    if isempty(args) || haskey(tgt.kwargs, :offset)
+        return false
+    end
+    # `GLM` takes the canonical link of the family when the caller states none.
+    link = length(args) > 1 ? args[2] : GLM.canonicallink(args[1])
+    return isa(link, GLM.IdentityLink)
+end
+function is_constant_preserving(::AbstractRegressionTarget)::Bool
+    return false
+end
+"""
+    constant_response_row(tgt::AbstractRegressionTarget, x::VecNum) -> Option{Int}
+
+Return an observation that holds the value of a constant response, when the fit of `tgt` gives that constant back exactly.
+
+The coefficients of the fit are then known without a fit: the constant as the intercept, and zero for each factor. A fit gives them with the rounding of its solver. The residual variance is then about `1e-38` and not zero, and a stepwise search ranks the factors by that rounding.
+
+# Algorithm
+
+ 1. Return `nothing` when [`is_constant_preserving`](@ref) is `false` for `tgt`.
+ 2. Read the weights of `tgt` with [`regression_target_weights`](@ref). Resolve a [`DynamicAbstractWeights`](@ref) against `x` as a matrix of one column with [`get_observation_weights`](@ref), because the fit resolves it against a matrix. An observation of weight zero does not count.
+ 3. Return the result of [`constant_row`](@ref) for `x` under those weights.
+
+# Arguments
+
+  - `tgt`: Regression target, with its first column named by `factory(tgt, InterceptColumn(1))`.
+  - `x`: Returns of one asset, `observations × 1`.
+
+# Returns
+
+  - `t::Option{Int}`: An observation that counts, when `x` is constant. `nothing` when `x` moves, and when `tgt` does not give a constant back exactly.
+
+# Related
+
+  - [`is_constant_preserving`](@ref)
+  - [`constant_row`](@ref)
+  - [`asset_fit_coefficients`](@ref)
+  - [`stepwise_factor_set`](@ref)
+"""
+function constant_response_row(tgt::AbstractRegressionTarget, x::VecNum)::Option{Int}
+    if !is_constant_preserving(tgt)
+        return nothing
+    end
+    w = regression_target_weights(tgt)
+    if isa(w, DynamicAbstractWeights)
+        w = get_observation_weights(w, reshape(x, :, 1))
+    end
+    return constant_row(x, w)
 end
 """
     residual_count(m, A::MatNum) -> Integer
@@ -2330,10 +2448,42 @@ function is_saturated_fit(fri, x1::MatNum)::Bool
     return nu < one(nu)
 end
 """
+    intercept_fit_coefficients(tgt::AbstractRegressionTarget, x1::MatNum,
+                               x::VecNum) -> Tuple{Vector, Real}
+
+Fits the first column of a design, the column of ones, and gives every other column a coefficient of zero.
+
+# Arguments
+
+  - `tgt`: Regression target, with its first column named by `factory(tgt, InterceptColumn(1))`.
+  - `x1`: The design of the asset, with the column of ones first, `observations × parameters`.
+  - `x`: Returns of the asset, `observations × 1`.
+
+# Returns
+
+  - `params::Vector`: One coefficient for each column of `x1`, with the intercept first and zeros after it.
+  - `nu::Real`: The residual count of the fit of the intercept, from [`residual_count`](@ref).
+
+# Related
+
+  - [`asset_fit_coefficients`](@ref)
+  - [`residual_count`](@ref)
+"""
+function intercept_fit_coefficients(tgt::AbstractRegressionTarget, x1::MatNum, x::VecNum)
+    x0 = x1[:, 1:1]
+    f0 = StatsAPI.fit(tgt, x0, x)
+    c0 = StatsAPI.coef(f0)
+    params = zeros(eltype(c0), size(x1, 2))
+    params[1] = c0[1]
+    return params, residual_count(f0, x0)
+end
+"""
     asset_fit_coefficients(tgt::AbstractRegressionTarget, x1::MatNum, x::VecNum,
                            i::Integer) -> Tuple{Vector, Real}
 
-Fits the model of one asset of a time-series regression, and refits a Saturated Fit on the intercept alone.
+Fits the model of one asset of a time-series regression. A constant asset gets its constant as the intercept, and a Saturated Fit is fitted again on the intercept alone.
+
+The returns of a constant asset, such as cash, leave no residual under an intercept equal to the constant and factor coefficients of zero. [`constant_response_row`](@ref) finds such an asset under a target whose fit gives a constant back. The function then writes the constant itself, so the loadings and the residual variance of the asset are exactly zero. A fit gives them with the rounding of its solver.
 
 A Saturated Fit leaves less than one residual degree of freedom: an asset with fewer cells in the fit than the parameters of its model plus one. Its coefficients interpolate the returns and are not an estimate, and its residual variance is zero, so a factor prior reads the asset as a pure factor bet. The function tests the fit with [`is_saturated_fit`](@ref). On a Saturated Fit, it warns, names the asset, and fits the intercept column alone. Each factor column then gets a coefficient of zero, as a column that the pivot of `GLM` drops. A fit that leaves a residual does not change. A penalised target states its own count, so a penalised fit on more columns than rows keeps its coefficients while its count is at least one.
 
@@ -2341,9 +2491,9 @@ A Saturated Fit leaves less than one residual degree of freedom: an asset with f
 
 # Algorithm
 
- 1. Fit `tgt` to `x1` and `x`. Return the coefficients and the residual count `nu` of the fit when [`is_saturated_fit`](@ref) is `false`.
- 2. Otherwise warn, and fit `tgt` to the first column of `x1`, the column of ones, and `x`.
- 3. Return a vector of zeros of the width of `x1` with the intercept of step 2 first, and the residual count of the fit of step 2.
+ 1. When [`constant_response_row`](@ref) gives an observation `t`, fit the intercept alone with [`intercept_fit_coefficients`](@ref), write `x[t]` over the intercept, and return the coefficients and the residual count.
+ 2. Otherwise fit `tgt` to `x1` and `x`. Return the coefficients and the residual count `nu` of the fit when [`is_saturated_fit`](@ref) is `false`.
+ 3. Otherwise warn, and return the result of [`intercept_fit_coefficients`](@ref).
 
 # Arguments
 
@@ -2360,6 +2510,8 @@ A Saturated Fit leaves less than one residual degree of freedom: an asset with f
 # Related
 
   - [`residual_count`](@ref)
+  - [`constant_response_row`](@ref)
+  - [`intercept_fit_coefficients`](@ref)
   - [`asset_fit_rows`](@ref)
   - [`StepwiseRegression`](@ref)
   - [`DimensionReductionRegression`](@ref)
@@ -2367,18 +2519,19 @@ A Saturated Fit leaves less than one residual degree of freedom: an asset with f
 """
 function asset_fit_coefficients(tgt::AbstractRegressionTarget, x1::MatNum, x::VecNum,
                                 i::Integer)
+    t = constant_response_row(tgt, x)
+    if !isnothing(t)
+        params, nu = intercept_fit_coefficients(tgt, x1, x)
+        params[1] = x[t]
+        return params, nu
+    end
     fri = StatsAPI.fit(tgt, x1, x)
     if !is_saturated_fit(fri, x1)
         return StatsAPI.coef(fri), residual_count(fri, x1)
     end
     @warn("Asset $i: the fit spends every one of its $(size(x1, 1)) observations on its $(size(x1, 2)) parameters, and leaves less than one residual degree of freedom. The asset gets an intercept-only model, and its row of the loadings matrix is all zeros.",
           maxlog = log_limit(:warn), _id = @log_id())
-    x0 = x1[:, 1:1]
-    f0 = StatsAPI.fit(tgt, x0, x)
-    c0 = StatsAPI.coef(f0)
-    params = zeros(eltype(c0), size(x1, 2))
-    params[1] = c0[1]
-    return params, residual_count(f0, x0)
+    return intercept_fit_coefficients(tgt, x1, x)
 end
 """
     pin_regression_choice(re::AbstractTimeSeriesRegressionEstimator, X::MatNum, F::MatNum,
@@ -2425,9 +2578,10 @@ public AbstractOrthogonalityMetric, orthogonality_weights, cs_diagnostic_weights
 # The `# Interfaces`-marked type of #1397 (ADR 0154): a caller's own regression target. The
 # verbs its section names are `factory`, which is exported, `StatsAPI` verbs, and
 # `regression_target_weights`, which #1441 added for the time-series estimators, and
-# `is_basis_invariant`, which #1614 added for the carry fold of the cross-sectional prior.
+# `is_basis_invariant`, which #1614 added for the carry fold of the cross-sectional prior, and
+# `is_constant_preserving`, which #2975 added for a constant asset.
 public AbstractRegressionTarget, regression_target_weights, is_basis_invariant,
-       residual_count
+       is_constant_preserving, residual_count
 # The two branches of #1885 (ADR 0223): a caller's own target subtypes one of them.
 public AbstractUnpenalisedRegressionTarget, AbstractPenalisedRegressionTarget
 export InterceptColumn

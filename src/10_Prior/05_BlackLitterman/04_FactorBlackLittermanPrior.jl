@@ -23,6 +23,7 @@ $(DocStringExtensions.FIELDS)
         views::Lc_BLV,
         sets::Option{<:UniverseSets} = nothing,
         views_conf::Option{<:Num_VecNum} = nothing,
+        constant::AbstractConstantViewRule = EqualVarianceConstants(),
         w::Option{<:VecNum} = nothing,
         rf::Number = 0.0,
         l::Option{<:Number} = nothing,
@@ -54,6 +55,7 @@ This estimator **lifts** a prior on the factor axis onto the asset axis, and it 
 
   - If `views` is a [`LinearConstraintEstimator`](@ref), `!isnothing(sets)`.
   - If `views_conf` is not `nothing`, [`assert_bl_views_conf`](@ref) checks `views_conf`.
+  - If `constant` names its ratios, `!isnothing(sets)`.
   - If `tau` is not `nothing`, `tau > 0`.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pe`, `re` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
@@ -158,6 +160,7 @@ FactorBlackLittermanPrior
              │    nikey ┼ String: "ni"
              │     dict ┴ Dict{String, Vector{String}}: Dict("nf" => ["F1", "F2"], "nx" => ["A", "B", "C"])
   views_conf ┼ nothing
+    constant ┼ EqualVarianceConstants()
            w ┼ nothing
           rf ┼ Float64: 0.0
            l ┼ nothing
@@ -227,6 +230,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     views_conf
     """
+    $(field_dict[:bl_constant_f])
+    """
+    constant
+    """
     $(field_dict[:eqw])
     """
     @vprop w
@@ -261,6 +268,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                        ve::StatsBase.CovarianceEstimator, rsd::Bool,
                                        views::Lc_BLV, sets::Option{<:UniverseSets},
                                        views_conf::Option{<:Num_VecNum},
+                                       constant::AbstractConstantViewRule,
                                        w::Option{<:VecNum}, rf::Number, l::Option{<:Number},
                                        tau::Option{<:Number},
                                        mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
@@ -269,15 +277,18 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :FactorBlackLittermanPrior)
         assert_inner_reader(pe, :pe, :FactorBlackLittermanPrior)
         assert_inner_reader(re, :re, :FactorBlackLittermanPrior)
-        assert_bl(views, sets, views_conf, tau)
+        assert_bl(views, sets, views_conf, constant, tau)
         if rsd
             assert_matrix_processing_posdef(mp)
         end
         return new{typeof(pe), typeof(f_mp), typeof(mp), typeof(re), typeof(ve),
-                   typeof(rsd), typeof(views), typeof(sets), typeof(views_conf), typeof(w),
-                   typeof(rf), typeof(l), typeof(tau), typeof(mtx_sqrt), typeof(cache),
-                   typeof(x_src)}(pe, f_mp, mp, re, ve, rsd, views, sets, views_conf, w, rf,
-                                  l, tau, mtx_sqrt, cache, x_src)
+                   typeof(rsd), typeof(views), typeof(sets), typeof(views_conf),
+                   typeof(constant), typeof(w), typeof(rf), typeof(l), typeof(tau),
+                   typeof(mtx_sqrt), typeof(cache), typeof(x_src)}(pe, f_mp, mp, re, ve,
+                                                                   rsd, views, sets,
+                                                                   views_conf, constant, w,
+                                                                   rf, l, tau, mtx_sqrt,
+                                                                   cache, x_src)
     end
 end
 function FactorBlackLittermanPrior(;
@@ -289,14 +300,15 @@ function FactorBlackLittermanPrior(;
                                    rsd::Bool = true, views::Lc_BLV,
                                    sets::Option{<:UniverseSets} = nothing,
                                    views_conf::Option{<:Num_VecNum} = nothing,
+                                   constant::AbstractConstantViewRule = EqualVarianceConstants(),
                                    w::Option{<:VecNum} = nothing, rf::Number = 0.0,
                                    l::Option{<:Number} = nothing,
                                    tau::Option{<:Number} = nothing,
                                    mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
                                    cache::Option{<:AbstractPartialFitState} = nothing,
                                    x_src::Option{<:AbstractReturnsSource} = nothing)::FactorBlackLittermanPrior
-    return FactorBlackLittermanPrior(pe, f_mp, mp, re, ve, rsd, views, sets, views_conf, w,
-                                     rf, l, tau, mtx_sqrt, cache, x_src)
+    return FactorBlackLittermanPrior(pe, f_mp, mp, re, ve, rsd, views, sets, views_conf,
+                                     constant, w, rf, l, tau, mtx_sqrt, cache, x_src)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -311,7 +323,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :w, :rf, :l, :tau, :mtx_sqrt, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :constant, :w, :rf, :l, :tau, :mtx_sqrt, :x_src)`.
 
 # Related
 
@@ -320,8 +332,8 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(::FactorBlackLittermanPrior)
-    return (:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :w, :rf, :l, :tau,
-            :mtx_sqrt, :x_src)
+    return (:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :constant, :w, :rf,
+            :l, :tau, :mtx_sqrt, :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -394,7 +406,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
  5. Regress `Xi` on `F` under `pe.re` with [`factor_determined_fit`](@ref), as [`FactorPrior`](@ref) does. The results are the regression result `rr` and the reconstructed returns `posterior_X`, at the assets whose moments the factor moments determine. When the regression cannot fit the window, or when it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
  6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over `prior_sigma` and the count of the factor mean from [`moment_observation_count`](@ref). The result is `blp`. The axis is `:tfkey`, so a departed asset drops no view row. The list `fdrops` takes each row that a factor with no moment drops.
  7. Put the prior mean on the total-return scale of the views. The result is `prior_total_mu`. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref) plus `pe.rf` from [`apply_rf`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref). When `pe.l` is `nothing`, it is `prior_mu`, which is on that scale already.
- 8. Run the master equations with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Step 10 lifts them as it lifts a posterior pair.
+ 8. Move the views on constant factors alone into that mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the master equations over the other views with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Step 10 lifts them as it lifts a posterior pair.
  9. Process the posterior factor covariance in place with [`sample_matrix_processing!`](@ref) under `pe.f_mp`. It reads the columns of `F` at the ready factors and the count of the factor covariance from [`moment_observation_count`](@ref). Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 10. Lift the posterior factor pair onto the reduced assets with [`factor_lift`](@ref), with the same count. The results are `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. [`FactorPrior`](@ref) applies the same lift, to different factor moments. The lift adds the residual block when `pe.rsd` is `true`. It takes the square root of the posterior factor covariance for `chol` under `pe.mtx_sqrt`, and it processes `sigma` under `pe.mp`. When the residual variances of the lift cannot fit the window, the lift warns and returns `nothing`. Return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X` then, as in step 5.
 11. Write `esigma`, `edof` and `ediv` onto `rr` with [`set_idiosyncratic_covariance`](@ref). Under `pe.rsd = true`, the fields hold the residual variances that the lift measured and their counts. Under `pe.rsd = false`, `esigma` and `ediv` hold `nothing`, because the lift added no residual block.
@@ -532,6 +544,12 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # algebra is not the answer here: `vanilla_posteriors` would add `tau * prior_sigma` and
     # widen the factor covariance on the strength of views that are not there. See
     # [`vanilla_posteriors`](@ref).
+    #
+    # A view on constant factors alone has no variance to solve against, so it moves the
+    # prior mean before the update (#2973).
+    blp, prior_total_mu = constant_view_update(positive_variance_mask(prior_sigma), blp,
+                                               prior_total_mu, pe.constant, pe.sets, :tfkey;
+                                               msk = rdy, strict = strict)
     f_posterior_mu, f_posterior_sigma = vanilla_posteriors(blp, prior_total_mu, prior_sigma)
     sample_matrix_processing!(pe.f_mp, f_posterior_sigma, reduce_columns(F, fmsk), T_sigma)
     # The posterior states no moment for a factor that the prior does not state, so the

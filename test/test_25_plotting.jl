@@ -292,7 +292,7 @@ end
                             for s in p.series_list if occursin("Tail Gini", s[:label]))
         for alpha in (0.05, 0.1, 0.25)
             @test tail_gini(plot_histogram(ret; alpha = alpha)) ≈
-                  -OrderedWeightsArray(; w = owa_tg(T; alpha = alpha))(ret)
+                  -OrderedWeightsArray(; owa = owa_tg(T; alpha = alpha))(ret)
         end
         @test tail_gini(plot_histogram(ret; alpha = 0.1)) >
               tail_gini(plot_histogram(ret; alpha = 0.05))
@@ -301,10 +301,11 @@ end
         @test_throws DomainError plot_histogram(ret; alpha = 1e-4)
         @test_throws DomainError OrderedWeightsArrayTailGini(; alpha = 1e-4)
         @test tail_gini(plot_histogram(ret; alpha = 1e-4, alpha_i = 1e-6)) ≈
-              -OrderedWeightsArray(; w = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
+              -OrderedWeightsArray(; owa = owa_tg(T; alpha = 1e-4, alpha_i = 1e-6))(ret)
         # Each method passes the two keywords of the line, and the line reads both.
-        tg = -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)
-        @test !(tg ≈ -OrderedWeightsArray(; w = owa_tg(T; alpha = 0.25))(ret))
+        tg = -OrderedWeightsArray(;
+                                  owa = owa_tg(T; alpha = 0.25, alpha_i = 0.1, a_sim = 7))(ret)
+        @test !(tg ≈ -OrderedWeightsArray(; owa = owa_tg(T; alpha = 0.25))(ret))
         kw = (; alpha = 0.25, alpha_i = 0.1, a_sim = 7)
         @test tail_gini(plot_histogram(ret; kw...)) ≈ tg
         @test tail_gini(plot_histogram(w, X; kw...)) ≈ tg
@@ -351,11 +352,13 @@ end
             s2 = sum(v .* (fin .- mu_w) .^ 2) / sum(v)
             nl = line(p, "Normal")
             @test nl[:y] ≈ exp.(-(nl[:x] .- mu_w) .^ 2 ./ (2 * s2)) ./ sqrt(2 * pi * s2)
-            # The labels of the two measures with no observation weights say so.
-            @test at(p, "Mean - unweighted GMD") ≈ mu_w - OrderedWeightsArray()(fin)
-            @test count(s -> occursin("unweighted", s[:label]), p.series_list) == 2
+            # The two ordered weights arrays read the weights, as every other line does (#2875).
+            @test at(p, "Mean - GMD") ≈ mu_w - OrderedWeightsArray(; w = v)(fin)
+            @test !(at(p, "Mean - GMD") ≈ mu_w - OrderedWeightsArray()(fin))
+            @test at(p, "Tail Gini") ≈
+                  -OrderedWeightsArray(; owa = OrderedWeightsArrayTailGini(), w = v)(fin)
+            @test !any(s -> occursin("unweighted", s[:label]), p.series_list)
         end
-        @test !any(s -> occursin("unweighted", s[:label]), plot_histogram(ret).series_list)
         # A plain `Weights`, which `eweights` also gives, has no bias correction, so the figure
         # raises, as every other moment of the library does (ADR 0087).
         @test_throws ArgumentError plot_histogram(ret; rw = eweights(T, 0.05))

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Estimates the covariance of the returns from the shape matrix of Tyler's M-estimator, which resists heavy tails.
 
-The shape ``\\mathbf{V}`` of [tyler1987](@cite) solves a fixed-point equation in which each observation has the weight ``p / d^2``, where ``d^2`` is its squared distance from the centre in the metric of ``\\mathbf{V}``. So an observation far from the centre has a small weight, and its direction alone enters the shape. The estimator is distribution-free over the elliptical distributions, and it exists when the data are in general position with ``n > p``. It does not exist when a subspace of dimension ``r`` through the centre holds a share of the observations of ``r/p`` or more, for example when half of the returns of one of two assets are zero. The fixed point then does not converge, and the fit warns. A cluster of outliers at one place can hold such a share when ``p`` is large, so this estimator and its shrunk form resist heavy tails and scattered outliers, and [`MinimumCovarianceDeterminant`](@ref) resists a cluster. The equation fixes the shape and not the scale.
+The shape ``\\mathbf{V}`` of [tyler1987](@cite) solves a fixed-point equation in which each observation has the weight ``p / d^2``, where ``d^2`` is its squared distance from the centre in the metric of ``\\mathbf{V}``. So an observation far from the centre has a small weight, and its direction alone enters the shape. The estimator is distribution-free over the elliptical distributions, and it exists when the data are in general position with ``n > p``. It does not exist when a subspace of dimension ``r`` through the centre holds a share of the observations of ``r/p`` or more, for example when half of the returns of one of two assets are zero. The fixed point then does not converge, and the fit warns, or it converges to a shape that is almost singular. About a fixed centre, `share_test` refuses such a window, see [`AbstractSubspaceShareTest`](@ref). A cluster of outliers at one place can hold such a share when ``p`` is large, so this estimator and its shrunk form resist heavy tails and scattered outliers, and [`MinimumCovarianceDeterminant`](@ref) resists a cluster. The equation fixes the shape and not the scale.
 
 No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so the two equations below follow the code of the R package `ICSNP`, version 1.2-0.
 
@@ -54,6 +54,7 @@ $(DocStringExtensions.FIELDS)
         me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
         ve::TD_Option{<:StatsBase.CovarianceEstimator} = nothing,
         shr::TD_Option{<:TylerShrinkage} = nothing,
+        share_test::TD_Option{<:AbstractSubspaceShareTest} = nothing,
         iters::TD{<:Integer} = 1000,
         w::Option{<:ObsWeights} = nothing,
         q::TD{<:Number} = 0.975,
@@ -99,12 +100,13 @@ Each entry of a schedule meets the rules, see [`assert_time_dependent_substituti
 ```jldoctest
 julia> TylerCovariance()
 TylerCovariance
-     me ┼ nothing
-     ve ┼ nothing
-    shr ┼ nothing
-  iters ┼ Int64: 1000
-      w ┼ nothing
-      q ┴ Float64: 0.975
+          me ┼ nothing
+          ve ┼ nothing
+         shr ┼ nothing
+  share_test ┼ nothing
+       iters ┼ Int64: 1000
+           w ┼ nothing
+           q ┴ Float64: 0.975
 ```
 
 # Related
@@ -136,6 +138,10 @@ TylerCovariance
     """
     @vprop shr
     """
+    $(field_dict[:tyler_share_test])
+    """
+    share_test
+    """
     $(field_dict[:tyler_iters])
     """
     iters
@@ -153,26 +159,29 @@ TylerCovariance
     @fprop @vprop cache
     function TylerCovariance(me::TD_Option{<:AbstractExpectedReturnsEstimator},
                              ve::TD_Option{<:StatsBase.CovarianceEstimator},
-                             shr::TD_Option{<:TylerShrinkage}, iters::TD{<:Integer},
-                             w::Option{<:ObsWeights}, q::TD{<:Number},
+                             shr::TD_Option{<:TylerShrinkage},
+                             share_test::TD_Option{<:AbstractSubspaceShareTest},
+                             iters::TD{<:Integer}, w::Option{<:ObsWeights}, q::TD{<:Number},
                              cache::Option{<:AbstractPartialFitState})
         assert_nonempty_gt0_finite_val(iters, :iters)
         assert_nonempty_nonneg_finite_val(w, :w)
         assert_open_probability(q, :q)
         assert_time_dependent_substitution(TylerCovariance,
-                                           (; me, ve, shr, iters, w, q, cache),
+                                           (; me, ve, shr, share_test, iters, w, q, cache),
                                            time_dependent_field_defaults(TylerCovariance))
-        return new{typeof(me), typeof(ve), typeof(shr), typeof(iters), typeof(w), typeof(q),
-                   typeof(cache)}(me, ve, shr, iters, w, q, cache)
+        return new{typeof(me), typeof(ve), typeof(shr), typeof(share_test), typeof(iters),
+                   typeof(w), typeof(q), typeof(cache)}(me, ve, shr, share_test, iters, w,
+                                                        q, cache)
     end
 end
 function TylerCovariance(; me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
                          ve::TD_Option{<:StatsBase.CovarianceEstimator} = nothing,
                          shr::TD_Option{<:TylerShrinkage} = nothing,
+                         share_test::TD_Option{<:AbstractSubspaceShareTest} = nothing,
                          iters::TD{<:Integer} = 1000, w::Option{<:ObsWeights} = nothing,
                          q::TD{<:Number} = 0.975,
                          cache::Option{<:AbstractPartialFitState} = nothing)::TylerCovariance
-    return TylerCovariance(me, ve, shr, iters, w, q, cache)
+    return TylerCovariance(me, ve, shr, share_test, iters, w, q, cache)
 end
 function time_dependent_field_defaults(::Type{<:TylerCovariance})::NamedTuple
     return (; iters = 1000, q = 0.975)
@@ -190,14 +199,14 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The names of the fields to render, `(:me, :ve, :shr, :iters, :w, :q)`.
+  - `fields::Tuple`: The names of the fields to render, `(:me, :ve, :shr, :share_test, :iters, :w, :q)`.
 
 # Related
 
   - [`TylerCovariance`](@ref)
   - [`show_fields`](@ref)
 """
-show_fields(::TylerCovariance) = (:me, :ve, :shr, :iters, :w, :q)
+show_fields(::TylerCovariance) = (:me, :ve, :shr, :share_test, :iters, :w, :q)
 """
     StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
         -> RobustCovarianceResult
@@ -230,6 +239,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
   - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - With `shr = nothing`, more than `p` observations of positive weight. Otherwise, the method raises a `DomainError` that names `n`, `p` and the limit.
   - With a `shr`, two observations of positive weight or more, and an intensity above the one at which the shape exists, see [`assert_tyler_intensity`](@ref).
+  - With a `share_test` and a fixed centre, no subspace that the test reads holds too much weight. Otherwise, the method raises a [`SingularFitError`](@ref), see [`assert_tyler_share`](@ref).
 
 # Returns
 
@@ -257,8 +267,8 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
         throw(DomainError((n, p), msg))
     end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
-    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, wt, centre, off_hull, ce.iters;
-                               kwargs...)
+    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, wt, centre, off_hull, ce.share_test,
+                               ce.iters; kwargs...)
     d2 = squared_distances(X, mu, sigma)
     return RobustCovarianceResult(mu, sigma, d2,
                                   ifelse.(away_from_centre(d2), p ./ d2, zero(eltype(d2))),

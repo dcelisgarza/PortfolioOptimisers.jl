@@ -102,8 +102,8 @@ OnlinePortfolioSelection = { 8 = ["fb"], 11 = ["cache"] }
 OpinionPoolingPrior = { 2 = ["pe1"] }
 OptimEntropyPooling = { 5 = ["alg"] }
 OptimalNumberClusters = { 2 = ["alg"] }
-OrderedWeightsArray = { 3 = ["alg"] }
-OrderedWeightsArrayRange = { 4 = ["alg"] }
+OrderedWeightsArray = { 4 = ["alg"] }
+OrderedWeightsArrayRange = { 5 = ["alg"] }
 PathLength = { 1 = ["dmax"] }
 PerCandidate = { 1 = ["sca"] }
 PhylogenyResult = { 1 = ["X"] }

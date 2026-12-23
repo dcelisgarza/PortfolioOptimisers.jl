@@ -357,6 +357,30 @@ function regression_target_weights(tgt::ElasticNet)
     return tgt.w
 end
 """
+    is_constant_preserving(tgt::ElasticNet) -> Bool
+
+Return whether the fit of the elastic net to a constant response is that constant as the intercept and zero as every other coefficient.
+
+The loss is the sum of squared residuals, and the penalty is zero at factor coefficients of zero. When an [`InterceptColumn`](@ref) names the column of ones, the fit leaves the intercept out of the penalty, and the answer is `true`. A target with `ic = nothing` shrinks each coefficient, and the answer is `false`.
+
+# Arguments
+
+  - `tgt`: The regression target.
+
+# Returns
+
+  - `flag::Bool`: `true` when `tgt.ic` names the intercept.
+
+# Related
+
+  - [`ElasticNet`](@ref)
+  - [`InterceptColumn`](@ref)
+  - [`AbstractRegressionTarget`](@ref)
+"""
+function is_constant_preserving(tgt::ElasticNet)::Bool
+    return !isnothing(tgt.ic)
+end
+"""
     obs_weights_view(tgt::ElasticNet, i) -> ElasticNet
 
 Return an [`ElasticNet`](@ref) whose observation weights, and the weights of its variance estimator, are cut to the observations `i`.
