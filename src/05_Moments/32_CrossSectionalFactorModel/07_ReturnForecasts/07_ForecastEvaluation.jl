@@ -109,7 +109,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PanelFieldTarget(; fields = \"excess_return\")
+julia> PanelFieldTarget(; fields = "excess_return")
 PanelFieldTarget
   fields ┴ String: "excess_return"
 ```

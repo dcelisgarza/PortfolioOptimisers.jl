@@ -746,7 +746,7 @@ A fitted member regresses the scores of an observation on the forward mean retur
 # Examples
 
 ```jldoctest
-julia> ds = DescriptorScores(; descriptors = [Passthrough(; field = \"a\")]);
+julia> ds = DescriptorScores(; descriptors = [Passthrough(; field = "a")]);
 
 julia> PortfolioOptimisers.forecast_target_gap(ExpWeightedReturnForecast(; scores = ds,
                                                                          horizon = 3, lag = 2))

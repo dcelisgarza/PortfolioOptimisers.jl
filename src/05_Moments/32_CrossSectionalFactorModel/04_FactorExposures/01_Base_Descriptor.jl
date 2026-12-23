@@ -128,24 +128,24 @@ Every Descriptor Estimator reads its Panel Fields through this function, and so 
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"mcap\", vals = [1.0 2.0; NaN 4.0],
+julia> pnl = asset_panel([NumericPanelInput(; name = "mcap", vals = [1.0 2.0; NaN 4.0],
                                             alg = ForwardPanelFill(; val = 0.0)),
-                          NumericPanelInput(; name = \"debt\", vals = [0.5 1.0; 1.5 2.0])];
+                          NumericPanelInput(; name = "debt", vals = [0.5 1.0; 1.5 2.0])];
                          amsk = [true false; true true], emsk = [true false; true true]);
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = zeros(2, 2), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = zeros(2, 2), pnl = pnl);
 
-julia> PortfolioOptimisers.descriptor_field_values(rd, \"mcap\")
+julia> PortfolioOptimisers.descriptor_field_values(rd, "mcap")
 2×2 Matrix{Float64}:
    1.0  NaN
  NaN      4.0
 
-julia> PortfolioOptimisers.descriptor_field_values(rd, [\"mcap\" => 1, \"debt\" => 1])
+julia> PortfolioOptimisers.descriptor_field_values(rd, ["mcap" => 1, "debt" => 1])
 2×2 Matrix{Float64}:
    1.5  NaN
  NaN      6.0
 
-julia> PortfolioOptimisers.descriptor_field_values(rd, [\"mcap\", \"debt\"])
+julia> PortfolioOptimisers.descriptor_field_values(rd, ["mcap", "debt"])
 2×2 Matrix{Float64}:
    0.5  NaN
  NaN      8.0
@@ -436,7 +436,7 @@ Every Descriptor Estimator ends with this call, so the library states the conven
 # Examples
 
 ```jldoctest
-julia> pnl = AssetPanel(; pf = [NumericPanelField(; name = \"a\", vals = [1.0 2.0; 3.0 4.0])],
+julia> pnl = AssetPanel(; pf = [NumericPanelField(; name = "a", vals = [1.0 2.0; 3.0 4.0])],
                         amsk = [true false; true true], emsk = [true false; true true]);
 
 julia> D = [1.0 2.0; 3.0 4.0];
@@ -570,12 +570,12 @@ Where:
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"market_cap\", vals = [1.0 3.0; 2.0 2.0])];
+julia> pnl = asset_panel([NumericPanelInput(; name = "market_cap", vals = [1.0 3.0; 2.0 2.0])];
                          amsk = trues(2, 2), emsk = trues(2, 2));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; -0.1 0.3], pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; -0.1 0.3], pnl = pnl);
 
-julia> PortfolioOptimisers.market_return_series(rd, \"market_cap\")
+julia> PortfolioOptimisers.market_return_series(rd, "market_cap")
 2-element Vector{Float64}:
  0.17500000000000002
  0.09999999999999999
@@ -1612,7 +1612,7 @@ The look-back of the prior counts the Asset Panel rows that its Factor Exposures
 julia> PortfolioOptimisers.lookback(RollingMomentum())
 273
 
-julia> PortfolioOptimisers.lookback(GrowthRate(; field = \"sales_ttm\", lag = 252))
+julia> PortfolioOptimisers.lookback(GrowthRate(; field = "sales_ttm", lag = 252))
 253
 
 julia> isnothing(PortfolioOptimisers.lookback(ExpWeightedMomentum()))
@@ -1622,7 +1622,7 @@ julia> PortfolioOptimisers.lookback(CompositeExposure(; descriptors = [Reversal(
 21
 
 julia> PortfolioOptimisers.lookback(CrossSectionalFactorPrior(;
-                                                              factors = [\"momentum\" =>
+                                                              factors = ["momentum" =>
                                                                              CompositeExposure(;
                                                                                                descriptors = [RollingMomentum()])],
                                                               lag = 2))

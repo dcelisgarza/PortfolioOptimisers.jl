@@ -455,7 +455,7 @@ julia> PortfolioOptimisers.first_error_line(PortfolioOptimisers.JuMP.MOI.INFEASI
 julia> PortfolioOptimisers.first_error_line(PortfolioOptimisers.JuMP.MOI.ITERATION_LIMIT, 200)
 "ITERATION_LIMIT"
 
-julia> PortfolioOptimisers.first_error_line(ErrorException(\"boom\\nsecond line\"), 200)
+julia> PortfolioOptimisers.first_error_line(ErrorException("boom\\nsecond line"), 200)
 "boom"
 ```
 

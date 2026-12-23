@@ -31,7 +31,7 @@ julia> struct KeepFirst <: PortfolioOptimisers.AbstractMissingDataFilterAlgorith
 julia> PortfolioOptimisers.fit_universe(::KeepFirst, ::MissingDataFilter, ::PricesResult) = [1];
 
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 2), [100.0 50.0; 101.0 51.0],
-                     [\"A\", \"B\"]);
+                     ["A", "B"]);
 
 julia> fit_preprocessing(MissingDataFilter(; alg = KeepFirst()), PricesResult(; X = X)).nx
 1-element Vector{Symbol}:
@@ -143,7 +143,7 @@ The column filter changes only the universe. A stepped filter counts the missing
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 3), [100.0 NaN; 102.0 NaN; 104.0 105.0],
-                     [\"A\", \"B\"]);
+                     ["A", "B"]);
 
 julia> pr = PricesResult(; X = X);
 
@@ -162,7 +162,7 @@ julia> M = [NaN NaN 70; NaN NaN 71; NaN NaN 72; 100 50 NaN; 101 51 NaN; 102 52 N
 
 julia> pr = PricesResult(;
                          X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 10), M,
-                                       [\"A\", \"B\", \"C\"]));
+                                       ["A", "B", "C"]));
 
 julia> fit_preprocessing(MissingDataFilter(; col_t = 0.4, row_t = 1 // 3), pr).nx
 2-element Vector{Symbol}:
@@ -794,7 +794,7 @@ The method of a [`PricesResult`](@ref) calls the other method with its prices an
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 4),
-                     [100.0 50.0; NaN 51.0; 19.0 52.0; 20.0 53.0], [\"A\", \"B\"]);
+                     [100.0 50.0; NaN 51.0; 19.0 52.0; 20.0 53.0], ["A", "B"]);
 
 julia> jumps = price_jumps(X);
 
@@ -877,7 +877,7 @@ The filter changes only the universe. A stepped filter marks the assets of every
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 4),
-                     [100.0 50.0; NaN 51.0; 19.0 52.0; 20.0 53.0], [\"A\", \"B\"]);
+                     [100.0 50.0; NaN 51.0; 19.0 52.0; 20.0 53.0], ["A", "B"]);
 
 julia> pr = PricesResult(; X = X);
 
