@@ -260,6 +260,11 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
                                                                                                                    30,
                                                                                                                    3)) ≈
               PO.ncrra_coefficients(Float64, 2, 0.5)
+        # The element type reaches the loop, so no coefficient is boxed: 18 numbers take 208
+        # bytes, and one box for each took 544.
+        ncrra(m) = PO.ncrra_coefficients(Float64, m, 0.5)
+        ncrra(18)
+        @test @allocated(ncrra(18)) < 400
     end
     @testset "No weights and equal weights" begin
         for f in builders
