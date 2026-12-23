@@ -674,7 +674,7 @@ end
 
 Returns the least number of members of a set of `n` members that a floor of a Cross-Sectional Factor Prior asks for.
 
-The floors `minra` of [`CrossSectionalFactorPrior`](@ref) and `minobs` of [`PairwiseCompletion`](@ref) take a [`CountOf`](@ref) or a [`FractionOf`](@ref). A count gives its number, and is not clamped to the set, so a count above `n` admits no member. A fraction rounds with [`fraction_count`](@ref) to at least one member. The default direction is up, because a floor that rounds down can ask for less than the stated part.
+The floors `minra` of [`CrossSectionalFactorPrior`](@ref) and `minobs` of [`PairwiseCompletion`](@ref) take a [`CountOf`](@ref) or a [`FractionOf`](@ref). A count gives its number, and is not clamped to the set, so a count above `n` admits no member. A fraction rounds with [`fraction_count`](@ref) to at least one member, also on a set with no member. So when the core of a joint fit has no asset, and thus no row, a fraction in `minobs` asks for one shared row, and a pair with no shared row is not fitted. The default direction is up, because a floor that rounds down can ask for less than the stated part.
 
 # Arguments
 

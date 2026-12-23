@@ -112,9 +112,9 @@
             n_checked += 1
         end
     end
-    # 27 docstrings state one or two tuples, and eight state the rule without `:cache`. Their
-    # signatures name 55 types. The floor keeps the census from passing on an empty read.
-    @test n_checked >= 55
+    # 33 docstrings state one or two tuples, and seven state the rule without `:cache`. Their
+    # signatures name 60 types. The floor keeps the census from passing on an empty read.
+    @test n_checked >= 60
     # An exemption whose docstring now states a tuple, or is gone, leaves the list.
     @test Set(keys(PROSE)) == prose_seen
 end

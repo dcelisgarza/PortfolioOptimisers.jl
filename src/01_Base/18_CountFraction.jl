@@ -85,7 +85,7 @@ The reader takes the part `val` of the size of its set. Where it needs a whole n
 
 The field `rounding` states the `RoundingMode` of that count. The default `nothing` leaves the direction to the reader, and the docstring of each field that takes a fraction states it. A stated mode replaces the direction of the reader, and it does not replace a limit such as the least count of one member.
 
-The mode acts only where the reader needs a whole number of the set. A reader that needs a real number does not read it. Examples are the significance level of a tail, the effective number of assets of a norm ceiling, the least share `min_solved` of a meta-optimiser, and the quantile of a [`HopCount`](@ref) or a [`PathLength`](@ref).
+The mode acts only where the reader needs a whole number of the set. A reader that needs a real number does not read it. Examples are the significance level of a tail, the effective number of assets of a norm ceiling, the least share `min_solved` of a meta-optimiser, and the quantile of a [`PathLength`](@ref). A [`HopCount`](@ref) rounds its quantile to a number of hops, which is not a count of the members of a set, so it reads its own `rounding` alone.
 
 # Fields
 
@@ -441,7 +441,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the number of members of a set of size `n` that the fraction `f` states.
 
-This is the one place that picks the mode. A mode that the fraction states wins, and `default`, the direction of the reader, acts for a fraction that states none. Each reader that needs a whole number calls this function, and applies its own limits to the result.
+This function picks the mode. A mode that the fraction states wins, and `default`, the direction of the reader, acts for a fraction that states none. A reader that needs a whole number calls this function, and applies its own limits to the result. The one exception is [`cross_sectional_core_rows`](@ref), which reads the mode itself, because its bound with no mode is strict and no `default` gives a strict bound.
 
 # Algorithm
 

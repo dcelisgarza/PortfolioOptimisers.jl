@@ -235,7 +235,7 @@ whole number and rounds by its own mode.
 
 The other form puts a `rounding` field on each struct that holds a fraction. It needs a field, a
 keyword and a forward at eleven more owners, and one mode then rounds every fraction of the owner.
-The field on the fraction needs one reader, `fraction_count`, and each fraction has its own mode. So
+The field on the fraction needs one reader, `fraction_count`, beside the Core Bound, and each fraction has its own mode. So
 `best` can round up and `worst` down, one cap of a vector can differ from the next, and a search
 grid can hold one fraction under two modes. The mode also sits beside the number that it rounds, and
 a reader that needs no whole number does not read it.
@@ -246,6 +246,8 @@ because an odd `CountOf` states a half number of long and short pairs and a coun
 mode that the fraction states wins over that field. `HopCount` keeps its field, because it rounds a
 quantile of the separations and not a fraction of a set.
 
-A fraction with no mode gives the count that it gave before at every reader. The Core Bound `mincore`
+A fraction with no mode gives the count that it gave before at every reader on a set with a member.
+A floor of a Cross-Sectional Factor Prior now asks for one member of an empty set, where it asked for
+none, so a pair with no shared row is not fitted. The Core Bound `mincore`
 is the one site where `nothing` is not a mode: it is a strict bound, and a stated mode gives the
 rounded fraction in its place.

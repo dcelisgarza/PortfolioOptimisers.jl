@@ -2472,6 +2472,18 @@ end
     @test PairwiseCompletion().minobs === CountOf(30)
     @test PairwiseCompletion(; minobs = 0.25).minobs === FractionOf(0.25)
     @test PairwiseCompletion(; minobs = FractionOf(1)).minobs === FractionOf(1)
+    # With no asset in the core, a fraction is a part of no row. It still asks for one shared
+    # row, so a pair with no shared row is not fitted on no row, which would warn (#3018).
+    @test PO.cross_sectional_least_count(FractionOf(0.5), 0) == 1
+    Se = [0.1 NaN; NaN 0.2; 0.3 NaN; NaN 0.4]
+    idio() = PO.cross_sectional_idiosyncratic_covariance(0.5,
+                                                         MinimumCovarianceDeterminant(),
+                                                         PositiveDefinite(),
+                                                         PairwiseCompletion(; minobs = 0.5),
+                                                         FractionOf(1), Se, [1.0, 2.0],
+                                                         trues(4, 2))
+    De = @test_logs min_level = Base.CoreLogging.Warn idio()
+    @test LinearAlgebra.isdiag(De) && LinearAlgebra.diag(De) ≈ [1.0, 2.0]
     # Under the default, an asset outside the core takes the diagonal. Under the pairwise
     # rule it correlates with the assets that it trades beside, the fold equals the batch
     # fit, and a window with no listing reads every asset, so the rule changes nothing.
