@@ -613,7 +613,7 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
     idx = setdiff(1:length(variables), idx_rm)
     variables_new = variables[idx]
     coeffs_new = coeffs[idx]
-    eqn = replace(join(string.(coeffs_new) .* "*" .* variables_new, " + "))
+    eqn = join(string.(coeffs_new) .* "*" .* variables_new, " + ")
     return RhoParsingResult(variables_new, coeffs_new, res.op, rhs,
                             "$(eqn) $(res.op) $(rhs)", jk_idx)
 end
