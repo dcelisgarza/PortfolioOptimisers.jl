@@ -449,7 +449,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fit the correlation of each pair on the observations that the pair shares.
 
-This is the default rule of a [`BlockDiagonalCovariance`](@ref).  A gap of one asset changes no refit of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
+This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one asset changes no refit of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
 
 A pair whose two assets have the same valid rows keeps the entry of the covariance estimator, with no refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
 
@@ -495,7 +495,7 @@ A plain number in `min_obs` passes [`count_or_fraction`](@ref), and the field th
 ```jldoctest
 julia> PairwiseRows(; min_obs = 20)
 PairwiseRows
-    min_obs ┼ CountOf
+   min_obs ┼ CountOf
            │   val ┴ Int64: 20
   unfitted ┴ KeepInnerEntry()
 ```
@@ -557,7 +557,7 @@ A plain number in `min_obs` passes [`count_or_fraction`](@ref), and the field th
 ```jldoctest
 julia> JointRows(; min_obs = 0.25)
 JointRows
-    min_obs ┼ FractionOf
+   min_obs ┼ FractionOf
            │   val ┴ Float64: 0.25
    maxrows ┼ nothing
   unfitted ┴ KeepInnerEntry()
