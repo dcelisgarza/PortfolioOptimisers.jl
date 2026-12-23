@@ -252,6 +252,18 @@ end
         @test PO.shrink_eigenvalues(QuadraticInverseShrinkage(; bandwidth_exponent = 0.2),
                                     vals, law) != PO.shrink_eigenvalues(alg, vals, law)
     end
+    @testset "The quadratic inverse of a sample with a rank below both of its sizes" begin
+        # Forty assets with a rank of 38 over 500 observations. The rounding of an eigenvalue solver
+        # leaves the two zero eigenvalues some units of precision above zero.
+        vals = [4 * eps(); 8 * eps(); range(0.5, 1.5; length = 38)]
+        d = PO.shrink_eigenvalues(QuadraticInverseShrinkage(), vals,
+                                  PO.shrinkage_law(500, Float64))
+        # The variance there is zero, so the value is small, and it is far above the rounding.
+        @test d[1] == d[2]
+        @test 1e-4 < d[1] < 0.1 * d[3]
+        # The other directions have the formula of 38 assets, but for the bandwidth, which reads 40.
+        @test d[3:end] ≈ ticket2983_quadratic_inverse(vals[3:end], 499) rtol = 0.02
+    end
     @testset "The quadratic inverse is better with a very small count" begin
         rng = StableRNG(29838)
         N, T = 60, 300
