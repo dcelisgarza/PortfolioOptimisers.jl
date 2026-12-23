@@ -1758,7 +1758,7 @@ end
                                                           purged_size = 1), 12),
                             (IndexWalkForward(6, 1), 7), (IndexWalkForward(6, 4), 10),
                             (IndexWalkForward(6, 4; reduce_test = true), 7),
-                            (Online(IndexWalkForward(6, 4)), 10), (HindsightSplit(; start = 5), 5),
+                            (OnlineIndexWalkForward(6, 4), 10), (HindsightSplit(; start = 5), 5),
                             (mrc, 24), (randomised(), 12), (randomised(; w = 0.5), 23),
                             (randomised(; w = half), 24))
                 @test first_fit(cv) == m
@@ -1790,7 +1790,8 @@ end
             rf = hand(IndexWalkForward(2, 1))
             @test rf.calib ≈ 76 / 53.5 / (1 + 1e-6) rtol = 1e-10
             @test rf.mu ≈ fill(rf.calib * 1.75, 2) rtol = 1e-10
-            @test hand(Online(IndexWalkForward(2, 1))).calib == rf.calib
+            @test hand(OnlineIndexWalkForward(2, 1)).calib ==
+                  hand(IndexWalkForward(2, 1; expand_train = true)).calib
             # A window that the six samples do not fill is a warm-up and not an error.
             for tr in (6, 7)
                 @test isnan(hand(IndexWalkForward(tr, 1)).calib)
@@ -1830,8 +1831,9 @@ end
                 @test isfinite(rfd.calib)
                 @test rfd.calib ≈ rfi.calib rtol = 1e-12
                 @test rfd.mu ≈ rfi.mu rtol = 1e-12
-                @test fit_dated(Online(d)).calib == rfd.calib
             end
+            @test fit_dated(OnlineDateWalkForward(3, 2; reduce_test = true)).calib ==
+                  fit_dated(daily(3, 2; expand_train = true)).calib
             # The scheme of the samples reads no timestamp.
             i = IndexWalkForward(3N, 2N)
             @test fit_dated(i).calib == fit_dated(i, rdp).calib

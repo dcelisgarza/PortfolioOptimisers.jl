@@ -302,7 +302,7 @@ end
         # The matrix method reads the timestamps from its keyword.
         r1 = rows(rdt, 1:60)
         b = prior(prior_of(weekly), r1)
-        m = prior(prior_of(weekly), r1.X, r1.F; pnl = r1.pnl, ts = r1.ts, iv = r1.iv,
+        m = prior(prior_of(weekly), r1.X, r1.F, r1.pnl; ts = r1.ts, iv = r1.iv,
                   ivpa = r1.ivpa)
         @test isequal(m.mu, b.mu)
         # Every other forecast carries no timestamp.
