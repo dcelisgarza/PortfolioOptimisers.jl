@@ -30,12 +30,37 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     res = optimise(MeanRisk(; opt = opt))
     @test res.jor.cbr.card == 3
     @test count(res.w .> 1e-10) <= 3
-    # `RoundUp` gives the model of the integer four (#3018).
-    res = optimise(MeanRisk(;
-                            opt = JuMPOptimiser(; pe = pr, slv = mip_slv,
-                                                card = FractionOf(0.17; rounding = RoundUp))))
-    @test res.jor.cbr.card == 4
-    @test count(res.w .> 1e-10) <= 4
+    # `RoundUp` gives the model of the integer four (#3018). The default absolute gap of Pajarito,
+    # `1e-4`, is as large as a daily variance, so the solvers of `mip_slv` can stop at the first
+    # portfolio that meets the cap (#2690). A relative gap makes the fourth asset show: the solve
+    # holds four, at less variance than the best three.
+    gap_slv = Solver(; name = :mip_gap,
+                     solver = optimizer_with_attributes(Pajarito.Optimizer,
+                                                        "verbose" => false,
+                                                        "tol_abs_gap" => 1e-10,
+                                                        "tol_rel_gap" => 1e-2,
+                                                        "oa_solver" =>
+                                                            optimizer_with_attributes(HiGHS.Optimizer,
+                                                                                      JuMP.MOI.Silent() =>
+                                                                                          true),
+                                                        "conic_solver" =>
+                                                            optimizer_with_attributes(Clarabel.Optimizer,
+                                                                                      "verbose" =>
+                                                                                          false)),
+                     check_sol = (; allow_local = true, allow_almost = true))
+    down, up, four = map((FractionOf(0.17), FractionOf(0.17; rounding = RoundUp), 4)) do card
+        return optimise(MeanRisk(;
+                                 opt = JuMPOptimiser(; pe = pr, slv = gap_slv, card = card)))
+    end
+    for (res, k) in ((down, 3), (up, 4), (four, 4))
+        @test isa(res.retcode, OptimisationSuccess)
+        @test res.jor.cbr.card == k
+        @test JuMP.normalized_rhs(res.model[:card]) == k
+        @test round(Int, sum(JuMP.value.(res.model[:ib]))) == k
+        @test count(res.w .> 1e-10) == k
+    end
+    @test isapprox(up.w, four.w; rtol = 1e-6)
+    @test JuMP.objective_value(up.model) < 0.99 * JuMP.objective_value(down.model)
     @test_throws DomainError JuMPOptimiser(; slv = mip_slv, card = 1.0)
     @test_throws DomainError JuMPOptimiser(; slv = mip_slv, card = 3.0)
 
