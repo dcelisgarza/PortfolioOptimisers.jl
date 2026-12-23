@@ -1143,7 +1143,7 @@ The pool has the element type of `X`. A rule reads `pr.X` from an [`AbstractPrio
   - [`constant_row`](@ref)
 """
 function hill_tail_pool(series::AbstractCalibrationSeries, X::MatNum, s::Integer)
-    cols = [calibration_series_vec(series, x) for x in eachcol(X)]
+    cols = [calibration_series_vec(series, view(X, :, j)) for j in axes(X, 2)]
     filter!(col -> isnothing(constant_row(col)), cols)
     pool = Matrix{eltype(X)}(undef, size(X, 1), length(cols))
     for (p, col) in zip(eachcol(pool), cols)
