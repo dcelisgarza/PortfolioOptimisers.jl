@@ -67,7 +67,7 @@ The view keeps `score` unchanged. The score reads the returns of the fit, and th
 # Examples
 
 ```jldoctest
-julia> ScoreWeightBounds(; score = PanelFieldScorer(; fields = \"volume\"), val = 0.5)
+julia> ScoreWeightBounds(; score = PanelFieldScorer(; fields = "volume"), val = 0.5)
 ScoreWeightBounds
       score ┼ PanelFieldScorer
             │    fields ┼ String: \"volume\"
@@ -302,16 +302,16 @@ Resolve a [`ScoreWeightBounds`](@ref) on the returns of a fit.
 # Examples
 
 ```jldoctest
-julia> pnl = asset_panel([NumericPanelInput(; name = \"volume\",
+julia> pnl = asset_panel([NumericPanelInput(; name = "volume",
                                             vals = [1.0 0.5 0.25; 2.0 1.0 0.5; 0.5 0.25 NaN],
                                             alg = ForwardPanelFill())]; amsk = trues(3, 3),
                          emsk = trues(3, 3));
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"], X = zeros(3, 3), pnl = pnl);
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = zeros(3, 3), pnl = pnl);
 
-julia> sets = UniverseSets(; dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"]));
+julia> sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]));
 
-julia> wb = ScoreWeightBounds(; score = PanelFieldScorer(; fields = \"volume\", min_obs = 3),
+julia> wb = ScoreWeightBounds(; score = PanelFieldScorer(; fields = "volume", min_obs = 3),
                               val = 0.5);
 
 julia> weight_bounds_constraints(wb, sets; rd = rd)

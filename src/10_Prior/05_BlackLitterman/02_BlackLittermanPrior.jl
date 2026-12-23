@@ -70,10 +70,10 @@ The views update the **assets**. The estimator forwards the full result of the w
 
 ```jldoctest
 julia> BlackLittermanPrior(;
-                           sets = UniverseSets(; xkey = \"nx\",
-                                               dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"])),
+                           sets = UniverseSets(; xkey = "nx",
+                                               dict = Dict("nx" => ["A", "B", "C"])),
                            views = LinearConstraintEstimator(;
-                                                             val = [\"A == 0.03\", \"B + C == 0.04\"]))
+                                                             val = ["A == 0.03", "B + C == 0.04"]))
 BlackLittermanPrior
           pe ┼ EmpiricalPrior
              │           ce ┼ PortfolioOptimisersCovariance

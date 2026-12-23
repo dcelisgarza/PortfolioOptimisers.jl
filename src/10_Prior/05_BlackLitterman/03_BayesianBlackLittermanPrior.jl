@@ -91,11 +91,11 @@ The inversion **raises no error** on such a matrix. It returns entries of the or
 ```jldoctest
 julia> BayesianBlackLittermanPrior(;
                                    sets = UniverseSets(;
-                                                       dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"],
-                                                                   \"nf\" => [\"F1\", \"F2\"])),
+                                                       dict = Dict("nx" => ["A", "B", "C"],
+                                                                   "nf" => ["F1", "F2"])),
                                    views = LinearConstraintEstimator(;
-                                                                     val = [\"F1 == 0.03\",
-                                                                            \"F2 == 0.04\"]))
+                                                                     val = ["F1 == 0.03",
+                                                                            "F2 == 0.04"]))
 BayesianBlackLittermanPrior
           pe ┼ FactorPrior
              │         pe ┼ EmpiricalPrior

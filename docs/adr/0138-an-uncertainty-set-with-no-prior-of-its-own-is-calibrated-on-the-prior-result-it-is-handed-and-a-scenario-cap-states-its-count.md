@@ -194,9 +194,13 @@ states is a property of those rows:
   `max_scenarios = 250` over 1250 observations, `n = 25` held 5.
 - **`EntropyBudget`** states the coefficient `kappa_log(inv(alpha * T), kappa)` that the model of a
   relativistic measure pays, and the model forms that coefficient with the `T` of its own rows. On
-  the same cap, `target = -5` solved at `T = 1250` and the model paid `-2.716`.
+  the same cap, `target = -5` solved at `T = 1250` and the model paid `-2.716`. Since
+  [#2953](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2953), that `T` is the sum
+  of the weights under `FrequencyWeights`, in the model, the functor and this rule, because such a
+  weight counts observations.
 
-With weights, `ScenarioCount` still reads the Kish count of the weights. The sweep of
+With weights, `ScenarioCount` still reads the Kish count of the weights, and the sum of the weights
+under `FrequencyWeights`, as `observation_weight_count` does. The sweep of
 `06_CalibrationRules.jl`, [#638](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/638),
 found both defects.
 

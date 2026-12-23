@@ -154,7 +154,7 @@ $(val_dict[:count_fraction_grid])
 # Examples
 
 ```jldoctest
-julia> GridSearchCrossValidation(Dict(\"alpha\" => [0.1, 0.2], \"beta\" => [1.0, 2.0]))
+julia> GridSearchCrossValidation(Dict("alpha" => [0.1, 0.2], "beta" => [1.0, 2.0]))
 GridSearchCrossValidation
                 p ┼ Dict{String, Vector{Float64}}: Dict("alpha" => [0.1, 0.2], "beta" => [1.0, 2.0])
                cv ┼ KFold
@@ -377,8 +377,8 @@ $(val_dict[:count_fraction_grid])
 # Examples
 
 ```jldoctest
-julia> RandomisedSearchCrossValidation(Dict(\"alpha\" => [0.1, 0.2, 0.3],
-                                            \"beta\" => Normal(1.0, 0.5)))
+julia> RandomisedSearchCrossValidation(Dict("alpha" => [0.1, 0.2, 0.3],
+                                            "beta" => Normal(1.0, 0.5)))
 RandomisedSearchCrossValidation
                 p ┼ Dict{String, Any}: Dict{String, Any}("alpha" => [0.1, 0.2, 0.3], "beta" => Normal(1.0, 0.5))
                cv ┼ KFold

@@ -70,7 +70,7 @@ julia> function PortfolioOptimisers.fold_weight_matrix(predictions, u::Halves, f
            return W
        end
 
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\", \"D\"],
+julia> rd = ReturnsResult(; nx = ["A", "B", "C", "D"],
                           X = [0.5 0.25 -0.25 0.125; -0.5 0.75 0.25 0.375]);
 
 julia> res = [optimise(EqualWeighted(), PortfolioOptimisers.port_opt_view(rd, cl))

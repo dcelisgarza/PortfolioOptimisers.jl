@@ -511,7 +511,7 @@ $(val_dict[:count_fraction_grid])
 # Examples
 
 ```jldoctest
-julia> rd = ReturnsResult(; nx = [\"A\", \"B\", \"C\"],
+julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.01 0.02 -0.01; -0.02 0.01 0.03; 0.03 -0.01 0.02;
                                0.01 0.0 -0.02; -0.01 0.02 0.01; 0.02 0.01 0.0]);
 

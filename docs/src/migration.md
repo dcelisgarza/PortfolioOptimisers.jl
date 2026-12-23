@@ -2894,3 +2894,62 @@ The mean of a constant is that constant, but the sum of the observations divided
 - `DualNormRadius` over a universe where every asset is constant. The radius is exactly zero, and the slot that takes it raises a `DomainError`, because a radius must be positive. State a number for the radius there. The sampled radius of an ellipsoidal `NormalUncertaintySet` raises the same error there.
 
 **These numbers move on a constant series.** A standardised third moment is `NaN`, where it was a value such as `-0.99`. `StandardisedValue` divides by `sqrt(eps())`, where it divided by the noise. `HacineGharbiRavier` gives one bin to a pair with a constant. `CorrelationMatch` reads a correlation of zero for a constant window. A factor attribution gives a constant factor a volatility of zero and a correlation of `NaN`.
+
+## From v0.68.2 to v0.68.3
+
+### [The scale of a test portfolio in the covariance forecast evaluation](@id migration-next-forecast-gross-exposure)
+
+`covariance_forecast_evaluation`, `covariance_forecast_step` and `covariance_forecast_portfolio` divide each test portfolio `w` by its gross exposure over the active assets, `sum(abs, w)`. Before, they divided it by its net exposure, `sum(w)`.
+
+- **A long-only portfolio and the default inverse volatility portfolio** keep their values.
+- **A long-short portfolio with a positive net exposure** keeps its standardised return. Its portfolio QLIKE moves by `2 * log(net / gross)`. For example, the portfolio `[1.3, -0.3]` moves by `2 * log(1 / 1.6)`, which is `-0.94`. A comparison of two forecasts on one portfolio does not change, because the two losses move by the same number at each step at which the two forecasts have the same active assets. Do not compare the level with one that an earlier version gave.
+- **A net short portfolio** has a standardised return with the sign of the portfolio. Before, the sign was the opposite.
+- **A dollar-neutral portfolio** has finite values. Before, they were `NaN`, or a loss that a rounding error moved by about 74.
+
+A portfolio that holds no active asset at a step has `NaN` for its two values of the step, as before.
+
+## From v0.68.4 to v0.69.0
+
+### [The algorithm of an `ElasticNet`](@id migration-next-target-regression-lasso)
+
+**`ElasticNet` takes `alg` in place of `iters` and `tol`.** The two keywords are now the fields `max_iters` and `tol` of the algorithm, `CoordinateDescent`. Each default keeps its value, `10_000` and `1e-10`, and each fit keeps its coefficients, but for the fits that the last paragraph names.
+
+| Before | Now |
+| --- | --- |
+| `ElasticNet(; iters = 1000, tol = 1e-8)` | `ElasticNet(; alg = CoordinateDescent(; max_iters = 1000, tol = 1e-8))` |
+| `tgt.iters`, `tgt.tol` | `tgt.alg.max_iters`, `tgt.alg.tol` |
+
+`KernelTrendPatternTracking` keeps its keywords `iters` and `tol`. The positional constructor of `ElasticNet` takes its arguments in the order of its fields, `theta`, `strength`, `alg`, `gap_tol`, `sdiv`, `ve`, `w` and `ic`.
+
+**The fit of an `ElasticNet` warns when it stops before the optimum.** The fit measures its duality gap, an upper bound on the distance between the objective and its minimum. The warning comes when the gap is above `gap_tol` times the sum of squares of the response around its intercept. Before, such a fit gave no message. The check does not change the coefficients. Give the algorithm more sweeps, or raise `gap_tol` when the gap that the warning states is small enough. The default of `1e-8` is for `Float64`. Over `Float32` at `theta = 1`, the rounding of the coefficients leaves a gap above it, and most fits warn at their optimum. Pass `Float64` data there, or a larger `gap_tol`.
+
+**The walk of the return frames sees each time-series regression.** An optimiser warns when one of its readers reads the raw returns, states no source, and stands beside a reader of the returns in excess of the risk-free rate. `reader_frames` now also finds a regression type of your own that subtypes `AbstractTimeSeriesRegressionEstimator`. The optimiser can therefore warn about that regression for the first time. The fit does not change. To state the source of your type, add a method of `returns_source` to it.
+
+**A factor of zeros and a constant factor get a loading of zero.** At `theta = 1`, a column of zeros gave `NaN` in each coefficient. Beside the intercept, a constant column gave a coefficient near `1e12`, and the intercept cancelled it. Both columns have the coefficient zero now, and the others are those of the fit without the column. When the constant is large beside the factors, the sweeps can stop before that, and the fit warns. The same defect gave coefficients of `1e6` to `1e14` in some fits with more columns than observations, and those fits now return the optimum.
+
+## From v0.69.0 to v0.69.1
+
+### [A correlation view on a constant asset](@id migration-next-correlation-view-constant-asset)
+
+The correlation of a constant asset, such as cash, is not defined. A view of `rho_views` that names an asset with no prior variance now raises a `DomainError` that names the asset. The skewness and kurtosis views do the same.
+
+Before, [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) accepted a view such as `(A, CASH) == 0.5` when `CASH` had one constant return that is not zero. The posterior did not have that correlation. Remove the constant asset from the view, and from each group that the view names. A view on two other assets works in a universe with a constant asset.
+
+## From v0.69.3 to v0.69.4
+
+### [The mean of a callable custom value](@id migration-next-custom-callable-mean)
+
+`mean(CustomValueExpectedReturns(; val), X; dims)` returned a `1 × N` matrix at `dims = 1` and an `N × 1` matrix at `dims = 2` when `val` was a number or a vector. When `val` was a callable, it returned the vector of the callable. The moment estimators read such a vector as one centre for each observation. `cov(Covariance(; me), X)` then raised a `DimensionMismatch`, or gave a wrong matrix with no error when there were as many observations as assets.
+
+Before, the three forms gave two shapes. Now each form gives the `1 × N` or the `N × 1` matrix.
+
+**This call changes.** Code that reads the mean of a callable as a vector takes `vec` of it:
+
+```julia
+me = CustomValueExpectedReturns(; val = (X; dims = 1, kwargs...) -> fill(0.01, size(X, 3 - dims)))
+mu = vec(mean(me, X))
+```
+
+Before, `mean(me, X)` alone gave the vector.
+
+**These numbers move.** A covariance, a coskewness, a cokurtosis and a Gerber covariance with a callable centre are now correct with as many observations as assets. With another number of observations they raised, and now they run. A variance raised for each sample, and now it runs. A `ShrunkExpectedReturns` with `BodnarOkhrinParolya` over a callable gave an `N × N` matrix, and now gives the shrunk mean. The priors, the uncertainty sets and the portfolio rules read the mean as a vector, and keep their results. The callable itself still returns a vector.

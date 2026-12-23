@@ -88,11 +88,11 @@ The constructor does **not** check `w`. The length of `w` is a property of the r
 ```jldoctest
 julia> FactorBlackLittermanPrior(;
                                  sets = UniverseSets(;
-                                                     dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"],
-                                                                 \"nf\" => [\"F1\", \"F2\"])),
+                                                     dict = Dict("nx" => ["A", "B", "C"],
+                                                                 "nf" => ["F1", "F2"])),
                                  views = LinearConstraintEstimator(;
-                                                                   val = [\"F1 == 0.03\",
-                                                                          \"F2 == 0.04\"]))
+                                                                   val = ["F1 == 0.03",
+                                                                          "F2 == 0.04"]))
 FactorBlackLittermanPrior
           pe ┼ EmpiricalPrior
              │           ce ┼ PortfolioOptimisersCovariance

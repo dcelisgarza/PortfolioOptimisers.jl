@@ -82,7 +82,7 @@ These two functions hold every difference between the conditional, the entropic 
  3. Replace every `prior(...)` reference with the prior value of the measure, through [`replace_prior_views`](@ref), under the tuple that [`ep_tail_view_prior_args`](@ref) gives.
  4. Expand the formulation setting to one formulation for each view with [`ep_view_formulations`](@ref). The result is `algs`.
  5. For each view in turn, resolve its terms with [`ep_view_terms`](@ref). Drop the view when the universe holds no name of the view.
- 6. Lower the view with [`ep_add_tail_view!`](@ref).
+ 6. When the level of the group is one, write one row on the posterior mean loss with [`ep_add_mean_loss_view!`](@ref). That row reads no formulation. Otherwise, lower the view with [`ep_add_tail_view!`](@ref).
 
 # Arguments
 
@@ -103,6 +103,7 @@ These two functions hold every difference between the conditional, the entropic 
 
   - [`ep_tail_view_prior_args`](@ref)
   - [`ep_add_tail_view!`](@ref)
+  - [`ep_add_mean_loss_view!`](@ref)
   - [`ConditionalValueatRiskView`](@ref)
   - [`EntropicValueatRiskView`](@ref)
   - [`RelativisticValueatRiskView`](@ref)
@@ -132,7 +133,13 @@ function ep_tail_views!(tail_views::AbstractEntropyPoolingTailViewEstimator,
         if isnothing(terms)
             continue
         end
-        ep_add_tail_view!(epc, tvs, tail_views, algi, X, terms, res.eqn, w)
+        if isone(tail_views.alpha)
+            # The three measures are the mean loss at level one, which one row states.
+            (; idx, coef, op, rhs) = terms
+            ep_add_mean_loss_view!(epc, X, idx, coef, op, rhs, res.eqn, w)
+        else
+            ep_add_tail_view!(epc, tvs, tail_views, algi, X, terms, res.eqn, w)
+        end
     end
     return nothing
 end
@@ -178,7 +185,7 @@ Reweights the observations of a prior so that its moments and its tails meet a s
 
 `EntropyPoolingPrior` is a low order prior estimator. It calculates the mean and the covariance of the asset returns with entropy pooling. It takes views on the mean, the variance, the covariance, the correlation, the skewness and the kurtosis. It also takes views on the value at risk, the conditional and entropic value at risk views of [EPTail](@cite), and the relativistic value at risk views of [EPRLVaR](@cite).
 
-The tail views are the difference from [`MeucciEntropyPoolingPrior`](@ref). That estimator finds a CVaR view with the recursive algorithm of [meucciardiakeel2011](@citet), which solves the whole entropy pooling problem again for each candidate value at risk. That route takes only equality views. This estimator writes each tail view as constraints of the one entropy pooling problem, so one solve meets every view. It takes the operators `==`, `>=` and `<=`, views on the entropic and the relativistic value at risk, and views over several assets of every measure.
+The tail views are the difference from [`MeucciEntropyPoolingPrior`](@ref). That estimator finds a CVaR view with the recursive algorithm of [meucciardiakeel2011](@citet), which solves the whole entropy pooling problem again for each candidate value at risk. At a level below one, that route takes only equality views. This estimator writes each tail view as constraints of the one entropy pooling problem, so one solve meets every view. It takes the operators `==`, `>=` and `<=`, views on the entropic and the relativistic value at risk, and views over several assets of every measure.
 
 A positive combination of measures is convex, and its formulation is exact. A relative view, with coefficients of both signs, uses the integer formulation or a sequential convex formulation. [EPTail](@cite) states the views on one asset, and the relative CVaR view on two assets. The views on several assets of the other measures, the upper-bound and equality views of the relativistic value at risk, and the sequential convex formulation are the library's own.
 
@@ -197,9 +204,11 @@ The posterior `sigma` is then uncorrected too. [`H0_EntropyPooling`](@ref) has n
 
 A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic of the scenarios under the observation weights of the prior of the stage, as a value at risk reference does. The statistic standardises by its own variance estimator, not by the variance that the row reads.
 
-A tail view needs auxiliary variables, so the estimator writes it in the JuMP model, not as rows that multiply the posterior probabilities. This has three effects on the solver:
+At `alpha = 1` the CVaR, the EVaR and the RLVaR are all the mean loss. The estimator writes each view of a group at that level as one linear row. The row is exact for every operator and for coefficients of both signs. Both optimisers take it, and the estimator does not read the `alg` of the group.
 
-  - `opt` must be a [`JuMPEntropyPooling`](@ref) when `cvar_views` is set. It must also be one when an `evar_views` or `rlvar_views` entry is not a lower bound under [`GridTailView`](@ref). The grid formulation of a lower bound is the only tail formulation that is linear in the posterior probabilities alone.
+A tail view at a level below one needs auxiliary variables. The estimator writes it in the JuMP model, not as rows that multiply the posterior probabilities. This has three effects on the solver:
+
+  - `opt` must be a [`JuMPEntropyPooling`](@ref) when `cvar_views` holds such a view. It must also be one when an `evar_views` or `rlvar_views` entry is not a lower bound under [`GridTailView`](@ref). At these levels, only the grid formulation of a lower bound is linear in the posterior probabilities alone.
   - A view that needs a binary variable needs a solver for mixed-integer exponential cone programmes. Every [`IntegerConditionalValueatRiskView`](@ref) view needs a binary variable, and so does an upper bound or an equality under [`GridTailView`](@ref).
   - [`ConicRelativisticValueatRiskView`](@ref), and the dual side of a relativistic value-at-risk view under [`SequentialTailView`](@ref), write power cones. So their solver must also take the power cone, together with the exponential cone of the objective.
 
@@ -264,7 +273,7 @@ Keywords correspond to the struct's fields.
 
   - If a view field is not `nothing`, `sets` must not be `nothing`. A schedule in a view field counts as a view.
   - Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
-  - If `cvar_views` is not `nothing`, `opt` must be a [`JuMPEntropyPooling`](@ref).
+  - If `cvar_views` holds a group whose `alpha` is below one, `opt` must be a [`JuMPEntropyPooling`](@ref). [`assert_ep_cvar_levels`](@ref) checks it. The rule holds for each entry of a schedule too.
   - If a view field is a vector, it must not be empty.
   - If `diagnose` is a vector, it must not be empty.
   - If `w` is not `nothing`, it must not be empty. At solve time, its length must equal the number of observations of the wrapped result.
@@ -299,11 +308,11 @@ Keywords correspond to the struct's fields.
 
 ```jldoctest
 julia> EntropyPoolingPrior(;
-                           sets = UniverseSets(; xkey = \"nx\",
-                                               dict = Dict(\"nx\" => [\"A\", \"B\", \"C\"])),
+                           sets = UniverseSets(; xkey = "nx",
+                                               dict = Dict("nx" => ["A", "B", "C"])),
                            mu_views = LinearConstraintEstimator(;
-                                                                val = [\"A == 0.03\",
-                                                                       \"B + C == 0.04\"]))
+                                                                val = ["A == 0.03",
+                                                                       "B + C == 0.04"]))
 EntropyPoolingPrior
            pe ┼ EmpiricalPrior
               │           ce ┼ PortfolioOptimisersCovariance
@@ -487,6 +496,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :EntropyPoolingPrior)
         assert_inner_reader(pe, :pe, :EntropyPoolingPrior)
         assert_scenario_refit(pe)
+        # The substitution below checks each entry of a schedule.
+        isa(cvar_views, TimeDependent) || assert_ep_cvar_levels(opt, cvar_views)
         if !isnothing(w)
             @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
             # Weights with no entry above zero have no normalisation. A view can cut fixed
@@ -506,10 +517,6 @@ This prior has no exact incremental recursion, and it takes the online step by a
            !isnothing(cov_views) ||
            !isnothing(rho_views)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
-        end
-        if !isnothing(cvar_views)
-            @argcheck(isa(opt, JuMPEntropyPooling),
-                      ArgumentError("A CVaR view needs auxiliary variables, which the dual formulation `OptimEntropyPooling` solves has no room for. Use `JuMPEntropyPooling` in `opt`."))
         end
         if isa(diagnose, VecSlv)
             @argcheck(!isempty(diagnose), IsEmptyError("diagnose cannot be empty"))
@@ -665,6 +672,39 @@ function prior(pe::EntropyPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
                                      @log_id(), X)
     end
     return ep_prior(pe.alg, pe, X, F, pnl; strict = strict, kwargs...)
+end
+"""
+    assert_ep_cvar_levels(opt::NonCVaREP, cvar_views::Option{<:CVV_VecCVV})
+
+Refuse a conditional value at risk view whose level needs an optimiser that `opt` is not.
+
+A view at a level below one needs auxiliary variables, and the dual that [`OptimEntropyPooling`](@ref) solves holds none. A view at `alpha = 1` is one linear row, which both optimisers take.
+
+# Arguments
+
+  - `opt`: Entropy pooling optimiser.
+  - `cvar_views`: Conditional value at risk view group or groups, or `nothing`.
+
+# Validation
+
+  - `opt` is a [`JuMPEntropyPooling`](@ref), or `alpha = 1` in each group of `cvar_views`. Raises an `ArgumentError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`EntropyPoolingPrior`](@ref)
+  - [`ConditionalValueatRiskView`](@ref)
+  - [`ep_add_mean_loss_view!`](@ref)
+"""
+function assert_ep_cvar_levels(opt::NonCVaREP, cvar_views::Option{<:CVV_VecCVV})::Nothing
+    @argcheck(isnothing(cvar_views) ||
+              isa(opt, JuMPEntropyPooling) ||
+              all(v -> isone(v.alpha), cvar_views),
+              ArgumentError("A CVaR view at a level below one needs auxiliary variables, which the dual formulation `OptimEntropyPooling` solves has no room for. Use `JuMPEntropyPooling` in `opt`."))
+    return nothing
 end
 """
     assert_ep_views_axis(::Nothing, ::MatNum)

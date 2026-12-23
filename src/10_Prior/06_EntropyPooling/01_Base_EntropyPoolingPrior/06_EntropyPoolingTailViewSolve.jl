@@ -34,7 +34,7 @@ const VecEPTV = AbstractVector{<:AbstractEntropyPoolingTailView}
 
 Solve an entropy pooling problem that has tail view constraints.
 
-This form of `entropy_pooling` adds two kinds of views to the three-argument form of [`OptimEntropyPooling`](@ref). They are the conditional and entropic value-at-risk views of [EPTail](@cite), and the relativistic value-at-risk views of [EPRLVaR](@cite). A tail view needs auxiliary variables, so [`add_ep_tail_view!`](@ref) builds it into the model, and it does not become rows of `epc`.
+This form of `entropy_pooling` adds two kinds of views to the three-argument form of [`OptimEntropyPooling`](@ref). They are the conditional and entropic value-at-risk views of [EPTail](@cite), and the relativistic value-at-risk views of [EPRLVaR](@cite). Such a view needs auxiliary variables, so [`add_ep_tail_view!`](@ref) builds it into the model, and it does not become rows of `epc`. A view at `alpha = 1` is one row of `epc`, which [`ep_add_mean_loss_view!`](@ref) adds.
 
 These methods hold the body of the [`JuMPEntropyPooling`](@ref) optimiser. Its method takes `tvs` as a defaulted slot, so a problem that states no tail view passes three arguments, and the slot holds an empty vector. The [`OptimEntropyPooling`](@ref) method solves the dual problem, which cannot hold an auxiliary variable. So it accepts only an empty `tvs`, and calls the three-argument form.
 
@@ -314,7 +314,7 @@ Where:
 
   - Maximise `t`.
 
-The programme leaves out four kinds of row. A `:feq` row fixes a moment of an earlier stage, and the solve relaxes it with a penalised slack, so it cannot make the solve infeasible. A `:cvar_eq` row is a trial of the root search of [`ep_cvar_views_solve!`](@ref), not a view. A `:cvar_ineq` row is a CVaR view that the same function writes only during the solve, and the diagnosis reads no CVaR view. A tail view constraint that is a restriction of its view can be infeasible where the view is not, so [`ep_diagnose_tail_view!`](@ref) adds only the exact ones.
+The programme leaves out four kinds of row. A `:feq` row fixes a moment of an earlier stage, and the solve relaxes it with a penalised slack, so it cannot make the solve infeasible. A `:cvar_eq` row is a trial of the root search of [`ep_cvar_views_solve!`](@ref), not a view. A `:cvar_ineq` row is a CVaR view at the worst loss, which the same function writes only during the solve. A view at `alpha = 1` is a row of the `:eq` or the `:ineq` block, and the programme reads it. A tail view constraint that is a restriction of its view can be infeasible where the view is not, so [`ep_diagnose_tail_view!`](@ref) adds only the exact ones.
 
 # Algorithm
 

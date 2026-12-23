@@ -403,7 +403,7 @@ The conversion applies the same rule to a benchmark ``B``, and carries the bench
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 3), [100 101; 102 103; 104 105],
-                     [\"A\", \"B\"])
+                     ["A", "B"])
 3×2 TimeSeries.TimeArray{Int64, 2, Dates.Date, Matrix{Int64}} 2020-01-01 to 2020-01-03
 ┌────────────┬─────┬─────┐
 │            │ A   │ B   │
@@ -625,11 +625,11 @@ A cash total-return index has a value at every observation from its first value 
 ```jldoctest
 julia> ts = Date(2020, 1, 1):Day(1):Date(2020, 1, 2);
 
-julia> fx = TimeArray(ts, [2.0 0.5; 3.0 0.75], [\"EUR\", \"JPY\"]);
+julia> fx = TimeArray(ts, [2.0 0.5; 3.0 0.75], ["EUR", "JPY"]);
 
-julia> cash = TimeArray(ts, [1.0 1.0; 1.0 1.25], [\"JPY\", \"EUR\"]);
+julia> cash = TimeArray(ts, [1.0 1.0; 1.0 1.25], ["JPY", "EUR"]);
 
-julia> base = TimeArray(ts, [1.0; 1.5;;], [\"USD\"]);
+julia> base = TimeArray(ts, [1.0; 1.5;;], ["USD"]);
 
 julia> values(currency_excess_index(fx, cash, base))
 2×2 Matrix{Float64}:
@@ -642,11 +642,11 @@ The cash index of the base currency has no value on a holiday of its market. It 
 ```jldoctest
 julia> ts = Date(2020, 1, 1):Day(1):Date(2020, 1, 3);
 
-julia> fx = TimeArray(ts, [2.0; 2.5; 3.0;;], [\"EUR\"]);
+julia> fx = TimeArray(ts, [2.0; 2.5; 3.0;;], ["EUR"]);
 
-julia> cash = TimeArray(ts, [1.0; 1.0; 1.0;;], [\"EUR\"]);
+julia> cash = TimeArray(ts, [1.0; 1.0; 1.0;;], ["EUR"]);
 
-julia> base = TimeArray(ts, [1.0; NaN; 1.5;;], [\"USD\"]);
+julia> base = TimeArray(ts, [1.0; NaN; 1.5;;], ["USD"]);
 
 julia> values(currency_excess_index(fx, cash, base))
 3×1 Matrix{Float64}:
@@ -779,7 +779,7 @@ A return reads two consecutive prices. So [`partial_fit_transform`](@ref) conver
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 3),
-                     [100.0 101.0; 102.0 103.0; 104.0 105.0], [\"A\", \"B\"]);
+                     [100.0 101.0; 102.0 103.0; 104.0 105.0], ["A", "B"]);
 
 julia> pr = PricesResult(; X = X);
 

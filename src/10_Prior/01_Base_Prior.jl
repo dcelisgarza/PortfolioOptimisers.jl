@@ -1354,7 +1354,7 @@ The function does not read the entries of `sigma` outside the diagonal. A non-in
 
 ```jldoctest
 julia> pr = prior(EmpiricalPrior(),
-                  ReturnsResult(; nx = [\"a\", \"b\"], X = [0.1 -0.2; -0.1 0.2; 0.05 0.1]));
+                  ReturnsResult(; nx = ["a", "b"], X = [0.1 -0.2; -0.1 0.2; 0.05 0.1]));
 
 julia> isnothing(PortfolioOptimisers.investable_mask(pr))
 true

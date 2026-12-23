@@ -151,7 +151,7 @@ julia> struct MyWeights{T} <: PortfolioOptimisers.DynamicAbstractWeights
            half_life::T
            function MyWeights(half_life::Integer)
                if half_life < one(half_life)
-                   throw(DomainError(half_life, \"half_life must be an integer greater than zero\"))
+                   throw(DomainError(half_life, "half_life must be an integer greater than zero"))
                end
                return new{typeof(half_life)}(half_life)
            end
@@ -606,7 +606,7 @@ julia> function PortfolioOptimisers.unpriced_asset_mask(::SilentDrop, keep::BitV
                                                         strict::Bool, msg::AbstractString,
                                                         remedy::AbstractString,
                                                         empty::AbstractString; id,
-                                                        what::AbstractString = \"them\")
+                                                        what::AbstractString = "them")
            return keep
        end;
 
@@ -616,8 +616,8 @@ julia> function PortfolioOptimisers.unpriced_step_hold!(::SilentDrop,
            return false
        end;
 
-julia> PortfolioOptimisers.unpriced_asset_mask(SilentDrop(), BitVector([1, 0, 1]), false, \"\", \"\",
-                                               \"\"; id = :silent)
+julia> PortfolioOptimisers.unpriced_asset_mask(SilentDrop(), BitVector([1, 0, 1]), false, "", "",
+                                               ""; id = :silent)
 3-element BitVector:
  1
  0

@@ -25,7 +25,7 @@ ConditionalValueatRiskRange = { 4 = ["w"] }
 ConstantRebalancedPortfolio = { 1 = ["w"] }
 CorrelationCovariance = { 2 = ["cache"] }
 Coskewness = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
-Covariance = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
+Covariance = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 7 = ["cache"] }
 CrossSectionalFactorModel = { 2 = ["L"] }
 CustomValueExpectedReturns = { 1 = ["val"] }
 DataBenchmarkTracking = { 1 = ["B"] }

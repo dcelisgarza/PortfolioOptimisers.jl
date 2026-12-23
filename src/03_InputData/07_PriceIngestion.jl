@@ -454,7 +454,7 @@ Keywords correspond to the struct's fields.
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 3),
-                     [NaN 101.0; 102.0 103.0; 104.0 105.0], [\"A\", \"B\"]);
+                     [NaN 101.0; 102.0 103.0; 104.0 105.0], ["A", "B"]);
 
 julia> pr = price_ingestion(PriceIngestion(), X);
 
@@ -577,7 +577,7 @@ Under the default join the emitted clock is the asset table's, so `timestamp(pr.
 
 ```jldoctest
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 4),
-                     [100.0 missing; 102.0 103.0; 101.0 104.0; 103.0 102.0], [\"A\", \"B\"]);
+                     [100.0 missing; 102.0 103.0; 101.0 104.0; 103.0 102.0], ["A", "B"]);
 
 julia> pr = price_ingestion(PriceIngestion(), X);
 
