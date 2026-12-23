@@ -30,7 +30,7 @@ To implement a new weight builder, subtype `AbstractOrderedWeightsArrayFunction`
 
 ## Callable interface
 
-  - `(r::MyOWAFunction)(T::Integer) -> VecNum`: Computes the OWA weight vector for `T` observations. A nondecreasing vector gives a convex risk measure, and [`SortingNetworkOrderedWeightsArray`](@ref) refuses any other vector.
+  - `(r::MyOWAFunction)(T::Integer) -> VecNum`: Computes the OWA weight vector for `T` observations. A nondecreasing vector gives a convex risk measure, and [`SortingNetworkOrderedWeightsArray`](@ref) refuses any other vector. Under observation weights that differ, the piecewise linear function through the cumulative sums of the vector extends it to the weights. With `StatsBase.FrequencyWeights`, `T` is the sum of the weights.
 
 ### Arguments
 
@@ -715,6 +715,43 @@ function owa_objective_scale(::Nothing, ::MaximumEntropy)
     return 1e-3
 end
 """
+    ncrra_coefficients(::Type{F}, M::Integer, g::Number = 0.5) where {F}
+
+Compute the `M` normalised constant relative risk aversion coefficients of `g`.
+
+Coefficient `j` is that of the L-moment of order `j + 1`. The coefficients depend on `g` and `M` alone, and not on the number of observations. [`ncrra_weights`](@ref) states them.
+
+# Arguments
+
+  - `F`: Type of the coefficients.
+  - `M`: Number of coefficients.
+  - `g`: Relative risk aversion.
+
+# Returns
+
+  - `phis::VecNum`: The coefficients, which sum to one.
+
+# Related
+
+  - [`NormalisedConstantRelativeRiskAversion`](@ref)
+  - [`ncrra_weights`](@ref)
+  - [`owa_moment_coefficients`](@ref)
+
+# References
+
+  - $(ref_dict[:owa2]) Section 3.2, Equation 12.
+"""
+function ncrra_coefficients(::Type{F}, M::Integer, g::Number = 0.5) where {F}
+    phis = Vector{F}(undef, M)
+    e = 1
+    for i in eachindex(phis)
+        e *= g + i - 1
+        phis[i] = e / factorial(i + 1)
+    end
+    phis ./= sum(phis)
+    return phis
+end
+"""
     ncrra_weights(weights::MatNum, g::Number = 0.5)
 
 Compute the OWA weight vector of the normalised constant relative risk aversion coefficients of `g`.
@@ -742,10 +779,9 @@ Where:
 
 # Algorithm
 
- 1. Set the running product `e = 1`. For each column `i` of `weights`, multiply `e` by `g + i - 1`, and set `phis[i] = e / factorial(i + 1)`.
- 2. Divide `phis` by its sum.
- 3. Compute the combination `a = weights * phis`.
- 4. Set `w[i]` to the largest entry of `a[1:i]`, for each `i`.
+ 1. Compute `phis`, one coefficient for each column of `weights`, with [`ncrra_coefficients`](@ref).
+ 2. Compute the combination `a = weights * phis`.
+ 3. Set `w[i]` to the largest entry of `a[1:i]`, for each `i`.
 
 # Arguments
 
@@ -773,6 +809,7 @@ julia> PortfolioOptimisers.ncrra_weights(w, 0.5)
 # Related
 
   - [`NormalisedConstantRelativeRiskAversion`](@ref)
+  - [`ncrra_coefficients`](@ref)
   - [`owa_l_moment_crm`](@ref)
   - [`MatNum`](@ref)
 
@@ -781,15 +818,7 @@ julia> PortfolioOptimisers.ncrra_weights(w, 0.5)
   - $(ref_dict[:owa2]) Section 3.2, Equation 12.
 """
 function ncrra_weights(weights::MatNum, g::Number = 0.5)
-    N = size(weights, 2)
-    phis = Vector{eltype(weights)}(undef, N)
-    e = 1
-    for i in eachindex(phis)
-        e *= g + i - 1
-        phis[i] = e / factorial(i + 1)
-    end
-    phis ./= sum(phis)
-    a = weights * phis
+    a = weights * ncrra_coefficients(eltype(weights), size(weights, 2), g)
     w = similar(a)
     w[1] = a[1]
     for i in 2:length(a)
@@ -924,16 +953,52 @@ end
 
 Combine the columns of a signed L-moment weight matrix into one OWA weight vector, with the risk aversion coefficients that `method` finds.
 
-[`NormalisedConstantRelativeRiskAversion`](@ref) states the coefficients in closed form, through [`ncrra_weights`](@ref). [`OWAJuMP`](@ref) builds the feasible set with [`owa_model_setup`](@ref), adds the rows and the objective of its `alg`, and solves the model with [`owa_model_solve`](@ref). The docstrings of [`MaximumEntropy`](@ref), [`MinimumSquaredDistance`](@ref) and [`MinimumSumSquares`](@ref) state the three programmes.
+[`NormalisedConstantRelativeRiskAversion`](@ref) states the coefficients in closed form, through [`ncrra_weights`](@ref). [`OWAJuMP`](@ref) builds the programme with [`owa_l_moment_model`](@ref), and solves it with [`owa_model_solve`](@ref). The docstrings of [`MaximumEntropy`](@ref), [`MinimumSquaredDistance`](@ref) and [`MinimumSumSquares`](@ref) state the three programmes.
 
 # Algorithm
 
 For an [`OWAJuMP`](@ref) `method`:
 
- 1. Build `model`, the feasible set, with [`owa_model_setup`](@ref).
- 2. Add the variables and the rows of the objective of `method.alg`, as `# JuMP formulation` states. Under [`MaximumEntropy`](@ref), [`owa_l_moment_crm_entropy`](@ref) adds them.
- 3. Set the objective, with [`owa_l_moment_crm_entropy`](@ref) for [`MaximumEntropy`](@ref) and with [`owa_l_moment_crm_sumsq_obj`](@ref) otherwise.
- 4. Solve `model` and return its OWA weights, with [`owa_model_solve`](@ref).
+ 1. Build `model`, the programme with its objective, with [`owa_l_moment_model`](@ref).
+ 2. Solve `model` and return its OWA weights, with [`owa_model_solve`](@ref).
+
+# Arguments
+
+  - `method`: Estimator of the risk aversion coefficients.
+  - `weights`: Signed L-moment weight matrix ``T \\times (K - 1)``. Column `k - 1` holds the weights of the L-moment of order `k`, times ``(-1)^{k}``.
+
+# Returns
+
+  - `w::VecNum`: Vector of OWA weights of length `size(weights, 1)`.
+
+# Related
+
+  - [`NormalisedConstantRelativeRiskAversion`](@ref)
+  - [`OWAJuMP`](@ref)
+  - [`MaximumEntropy`](@ref)
+  - [`MinimumSquaredDistance`](@ref)
+  - [`MinimumSumSquares`](@ref)
+  - [`MatNum`](@ref)
+  - [`ncrra_weights`](@ref)
+  - [`owa_l_moment_model`](@ref)
+  - [`owa_model_solve`](@ref)
+
+# References
+
+  - $(ref_dict[:owa2]) Section 3.2, Equations 11 to 15.
+"""
+function owa_l_moment_crm(method::NormalisedConstantRelativeRiskAversion, weights::MatNum)
+    return ncrra_weights(weights, method.g)
+end
+function owa_l_moment_crm(method::OWAJuMP, weights::MatNum)
+    return owa_model_solve(owa_l_moment_model(method, weights), method, weights)
+end
+"""
+    owa_l_moment_model(method::OWAJuMP, weights::MatNum)
+
+Build the L-moment programme of [`OWAJuMP`](@ref), with its objective, in a new JuMP model.
+
+[`owa_model_setup`](@ref) builds the feasible set. The method then adds the variables, the rows and the objective of `method.alg`, with [`owa_l_moment_crm_entropy`](@ref) for [`MaximumEntropy`](@ref), and with [`owa_l_moment_crm_sumsq_obj`](@ref) otherwise. It does not solve the model.
 
 # JuMP formulation
 
@@ -962,31 +1027,30 @@ Where:
 
 # Arguments
 
-  - `method`: Estimator of the risk aversion coefficients.
+  - `method`: Programme of the coefficients.
   - `weights`: Signed L-moment weight matrix ``T \\times (K - 1)``. Column `k - 1` holds the weights of the L-moment of order `k`, times ``(-1)^{k}``.
 
 # Returns
 
-  - `w::VecNum`: Vector of OWA weights of length `size(weights, 1)`.
+  - `model::JuMP.Model`: The model of the programme.
 
 # Related
 
-  - [`NormalisedConstantRelativeRiskAversion`](@ref)
   - [`OWAJuMP`](@ref)
-  - [`MaximumEntropy`](@ref)
-  - [`MinimumSquaredDistance`](@ref)
-  - [`MinimumSumSquares`](@ref)
   - [`MatNum`](@ref)
-  - [`ncrra_weights`](@ref)
+  - [`owa_l_moment_crm`](@ref)
   - [`owa_model_setup`](@ref)
-  - [`owa_model_solve`](@ref)
+  - [`owa_moment_coefficients`](@ref)
 
 # References
 
-  - $(ref_dict[:owa2]) Section 3.2, Equations 11 to 15.
+  - $(ref_dict[:owa2]) Section 3.2, Equations 13 to 15.
 """
-function owa_l_moment_crm(method::NormalisedConstantRelativeRiskAversion, weights::MatNum)
-    return ncrra_weights(weights, method.g)
+function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any, <:MaximumEntropy},
+                            weights::MatNum)
+    model = owa_model_setup(method, weights)
+    owa_l_moment_crm_entropy(method, model)
+    return model
 end
 """
     owa_l_moment_crm_entropy(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any, <:MaximumEntropy},
@@ -1076,12 +1140,6 @@ function owa_l_moment_crm_entropy(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
     JuMP.@objective(model, Max, so * sum(t))
     return nothing
 end
-function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any, <:MaximumEntropy},
-                          weights::MatNum)
-    model = owa_model_setup(method, weights)
-    owa_l_moment_crm_entropy(method, model)
-    return owa_model_solve(model, method, weights)
-end
 """
     owa_l_moment_crm_sumsq_obj(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                                                <:SquaredOrderedWeightsArrayAlgorithm},
@@ -1142,9 +1200,9 @@ function owa_l_moment_crm_sumsq_obj(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
     t = model[:t]
     JuMP.@objective(model, Min, so * t^2)
 end
-function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                          <:MinimumSquaredDistance{<:UnionSOCRiskExpression}},
-                          weights::MatNum)
+function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
+                                            <:MinimumSquaredDistance{<:UnionSOCRiskExpression}},
+                            weights::MatNum)
     sc = owa_constraint_scale(method.sc, method.alg)
     model = owa_model_setup(method, weights)
     theta = model[:theta]
@@ -1153,11 +1211,11 @@ function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                      [sc * t; sc * (theta[2:end] - theta[1:(end - 1)])] in
                      JuMP.SecondOrderCone())
     owa_l_moment_crm_sumsq_obj(method, model)
-    return owa_model_solve(model, method, weights)
+    return model
 end
-function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                          <:MinimumSquaredDistance{<:RSOCRiskExpression}},
-                          weights::MatNum)
+function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
+                                            <:MinimumSquaredDistance{<:RSOCRiskExpression}},
+                            weights::MatNum)
     sc = owa_constraint_scale(method.sc, method.alg)
     model = owa_model_setup(method, weights)
     theta = model[:theta]
@@ -1166,29 +1224,29 @@ function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                      [sc * t; sc * 0.5; sc * (theta[2:end] - theta[1:(end - 1)])] in
                      JuMP.RotatedSecondOrderCone())
     owa_l_moment_crm_sumsq_obj(method, model)
-    return owa_model_solve(model, method, weights)
+    return model
 end
-function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                          <:MinimumSumSquares{<:UnionSOCRiskExpression}},
-                          weights::MatNum)
+function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
+                                            <:MinimumSumSquares{<:UnionSOCRiskExpression}},
+                            weights::MatNum)
     sc = owa_constraint_scale(method.sc, method.alg)
     model = owa_model_setup(method, weights)
     theta = model[:theta]
     JuMP.@variable(model, t)
     JuMP.@constraint(model, [sc * t; sc * theta] in JuMP.SecondOrderCone())
     owa_l_moment_crm_sumsq_obj(method, model)
-    return owa_model_solve(model, method, weights)
+    return model
 end
-function owa_l_moment_crm(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                          <:MinimumSumSquares{<:RSOCRiskExpression}},
-                          weights::MatNum)
+function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
+                                            <:MinimumSumSquares{<:RSOCRiskExpression}},
+                            weights::MatNum)
     sc = owa_constraint_scale(method.sc, method.alg)
     model = owa_model_setup(method, weights)
     theta = model[:theta]
     JuMP.@variable(model, t)
     JuMP.@constraint(model, [sc * t; sc * 0.5; sc * theta] in JuMP.RotatedSecondOrderCone())
     owa_l_moment_crm_sumsq_obj(method, model)
-    return owa_model_solve(model, method, weights)
+    return model
 end
 """
     owa_gmd(T::Integer)
@@ -1495,6 +1553,31 @@ function owa_tg(T::Integer; alpha_i::Number = 1e-4, alpha::Number = 0.05,
                           "`alpha_i` is $alpha_i and `alpha` is $alpha. The tail Gini integrates the CVaR from the inner level `alpha_i` to the outer level `alpha`, so `0 < alpha_i < alpha <= 1` must hold."))
     @argcheck(2 <= a_sim,
               DomainError(a_sim, "`a_sim` is $a_sim, and the grid needs `a_sim >= 2`."))
+    return owa_wcvar(T, tail_gini_levels(alpha_i, alpha, a_sim)...)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Compute the levels and the weights of the conditional values at risk whose sum is the tail Gini.
+
+# Arguments
+
+  - `alpha_i`: Inner level, where the grid starts.
+  - `alpha`: Outer level, where the grid ends.
+  - `a_sim`: Number of levels of the grid.
+
+# Returns
+
+  - `alphas::VecNum`: Levels, in ascending order.
+  - `w::VecNum`: Quadrature weight of each level. They sum to one.
+
+# Related
+
+  - [`owa_tg`](@ref)
+  - [`owa_wcvar`](@ref)
+  - [`owa_distortion`](@ref)
+"""
+function tail_gini_levels(alpha_i::Number, alpha::Number, a_sim::Integer)
     alphas = range(alpha_i, alpha; length = a_sim)
     n = length(alphas)
     w = Vector{eltype(alphas)}(undef, n)
@@ -1503,7 +1586,7 @@ function owa_tg(T::Integer; alpha_i::Number = 1e-4, alpha::Number = 0.05,
         w[i] = (alphas[i + 1] - alphas[i - 1]) * alphas[i] / alphas[n]^2
     end
     w[n] = (alphas[n] - alphas[n - 1]) / alphas[n]
-    return owa_wcvar(T, alphas, w)
+    return alphas, w
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1652,7 +1735,7 @@ The vector weights the largest return by ``1`` and the smallest by ``-1``, so th
 
 !!! note
 
-    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than the two tails of `OrderedWeightsArrayRange(; w1 = owa_wr)`, which [`OWA_RG`](@ref) builds. In a minimum-risk [`MeanRisk`](@ref) on seeded returns with ``T = 100`` and ``N = 8``, the fused optimum has an exact risk 9.6 % above the exact optimum, and the two tails reach the exact optimum. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
+    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than the two tails of `OrderedWeightsArrayRange(; owa_lo = owa_wr)`, which [`OWA_RG`](@ref) builds. In a minimum-risk [`MeanRisk`](@ref) on seeded returns with ``T = 100`` and ``N = 8``, the fused optimum has an exact risk 9.6 % above the exact optimum, and the two tails reach the exact optimum. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
 
 # Mathematical definition
 
@@ -1763,7 +1846,7 @@ The vector is the loss-tail vector of [`owa_wcvar`](@ref) at `alphas` and `weigh
 
 !!! note
 
-    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than an [`OrderedWeightsArrayRange`](@ref) with `w1 = T -> owa_wcvar(T, alphas, weights_a)` and `w2 = reverse ∘ (T -> owa_wcvar(T, betas, weights_b))`. The note of [`owa_cvarrg`](@ref) gives the measured gap of the same mechanism. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
+    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than an [`OrderedWeightsArrayRange`](@ref) with `owa_lo = T -> owa_wcvar(T, alphas, weights_a)` and `owa_hi = reverse ∘ (T -> owa_wcvar(T, betas, weights_b))`. The note of [`owa_cvarrg`](@ref) gives the measured gap of the same mechanism. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
 
 # Mathematical definition
 
@@ -1951,6 +2034,41 @@ function owa_l_moment(T::Integer, k::Integer = 2)
     return w
 end
 """
+    owa_l_moment_matrix(T::Integer, k::Integer)
+
+Build the signed L-moment weight matrix of the orders `2` to `k`.
+
+# Arguments
+
+  - `T`: Number of observations.
+  - `k`: Highest L-moment order.
+
+# Validation
+
+  - `k <= T`, through [`owa_l_moment`](@ref). Raises a `DomainError`.
+
+# Returns
+
+  - `weights::MatNum`: Matrix ``T \\times (k - 1)``. Its column `i - 1` is ``(-1)^{i}`` times [`owa_l_moment`](@ref)`(T, i)`.
+
+# Related
+
+  - [`owa_l_moment`](@ref)
+  - [`owa_l_moment_crm`](@ref)
+  - [`owa_moment_coefficients`](@ref)
+
+# References
+
+  - $(ref_dict[:owa2]) Equation 11.
+"""
+function owa_l_moment_matrix(T::Integer, k::Integer)
+    weights = Matrix{typeof(inv(T * k))}(undef, T, length(2:k))
+    for i in 2:k
+        weights[:, i - 1] = (-1)^i * owa_l_moment(T, i)
+    end
+    return weights
+end
+"""
     owa_l_moment_crm(T::Integer,
                      method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion();
                      k::Integer = 2)
@@ -1985,7 +2103,7 @@ Where:
 # Algorithm
 
  1. Check that `k >= 2`.
- 2. Build `weights`, the signed L-moment weight matrix ``T \\times (k - 1)``. Its column `i - 1` is ``(-1)^{i}`` times [`owa_l_moment`](@ref)`(T, i)`, for `i` from `2` to `k`.
+ 2. Build `weights`, the signed L-moment weight matrix ``T \\times (k - 1)``, with [`owa_l_moment_matrix`](@ref).
  3. Return `owa_l_moment_crm(method, weights)`, which finds the coefficients and combines the columns.
 
 # Arguments
@@ -2022,19 +2140,227 @@ function owa_l_moment_crm(T::Integer,
     @argcheck(2 <= k,
               DomainError(k,
                           "`k` is $k, and the L-moment risk measure spans the orders `2:k`, so it needs at least the second. State an integer greater than or equal to `2`."))
-    weights = Matrix{typeof(inv(T * k))}(undef, T, length(2:k))
-    for i in 2:k
-        wi = (-1)^i * owa_l_moment(T, i)
-        weights[:, i - 1] = wi
-    end
-    return owa_l_moment_crm(method, weights)
+    return owa_l_moment_crm(method, owa_l_moment_matrix(T, k))
 end
+"""
+    owa_moment_coefficients(method::NormalisedConstantRelativeRiskAversion, n::Number, k::Integer)
+    owa_moment_coefficients(method::OWAJuMP, T::Integer, k::Integer)
+    owa_moment_coefficients(method::OWAJuMP, n::Number, k::Integer)
+
+Return the risk aversion coefficients that `method` finds for the L-moments of the orders `2` to `k`.
+
+[`NormalisedConstantRelativeRiskAversion`](@ref) states the coefficients for every count. The programme of [`OWAJuMP`](@ref) exists at a whole count alone. Another count takes the mean of the coefficients of its two neighbours, weighted as in [`owa_count_distortion`](@ref). [`PolynomialCount`](@ref) reads the function, so an estimator of your own needs a method for a number `n` there.
+
+# Arguments
+
+  - `method`: Estimator of the risk aversion coefficients.
+  - `T`, `n`: Number of observations.
+  - `k`: Highest L-moment order.
+
+# Returns
+
+  - `phi::VecNum`: The coefficients, one for each order. When the solve of [`OWAJuMP`](@ref) fails, the function warns, and returns those of `NormalisedConstantRelativeRiskAversion(; g = 0.5)`, as [`owa_model_solve`](@ref) does.
+
+# Related
+
+  - [`owa_moment_polynomial`](@ref)
+  - [`owa_l_moment_model`](@ref)
+  - [`ncrra_coefficients`](@ref)
+  - [`owa_l_moment_matrix`](@ref)
+"""
+function owa_moment_coefficients(method::NormalisedConstantRelativeRiskAversion, n::Number,
+                                 k::Integer)
+    return ncrra_coefficients(typeof(inv(n)), k - 1, method.g)
+end
+function owa_moment_coefficients(method::OWAJuMP, T::Integer, k::Integer)
+    weights = owa_l_moment_matrix(T, k)
+    model = owa_l_moment_model(method, weights)
+    if optimise_JuMP_model!(model, method.slv).success
+        return JuMP.value.(model[:phi])
+    end
+    @warn("Type: $method\nReverting to ncrra_coefficients.", maxlog = log_limit(:warn),
+          _id = @log_id(typeof(method)))
+    return ncrra_coefficients(eltype(weights), k - 1, 0.5)
+end
+function owa_moment_coefficients(method::OWAJuMP, n::Number, k::Integer)
+    m = round(Int, n)
+    if isapprox(n, m)
+        return owa_moment_coefficients(method, m, k)
+    end
+    m = floor(Int, n)
+    t = n - m
+    return (1 - t) * owa_moment_coefficients(method, m, k) +
+           t * owa_moment_coefficients(method, m + 1, k)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype for the rules that give the L-moments a distortion at a count of observations that is not whole.
+
+The field `fractional_count` of [`LinearMoment`](@ref) holds the rule. Observation weights are worth a number of observations, which [`owa_moment_count`](@ref) gives. The weights of an L-moment exist at a whole number of observations alone, and the Kish count of `StatsBase.AnalyticWeights` is seldom whole. The rule states the value between two whole numbers.
+
+| Rule                         | Distortion                                    | Programmes of an [`OWAJuMP`](@ref) | Moves with no jump | Linear programme |
+|:---------------------------- |:--------------------------------------------- |:---------------------------------- |:------------------ |:---------------- |
+| [`NeighbourMeanCount`](@ref) | The mean of those of the two whole neighbours | 2                                  | Yes                | Yes              |
+| [`RoundedCount`](@ref)       | That of the count rounded to a whole number   | 1                                  | No                 | Yes              |
+| [`PolynomialCount`](@ref)    | The polynomial of the L-moments in the count  | 2                                  | Yes                | No               |
+
+A rule acts only at `k > 2`. At `k = 2` the distortion of [`owa_l_moment`](@ref) holds at every count, so the rules give one result. They also give one result with no observation weights, and with whole `StatsBase.FrequencyWeights`.
+
+# Interfaces
+
+To implement a new rule, subtype `AbstractFractionalCountRule` and implement the following method:
+
+## fractional_count_distortion
+
+  - `fractional_count_distortion(rule::MyRule, owa::LinearMoment, w::StatsBase.AbstractWeights, n::Number, sym::Symbol) -> OWA_Form`: The distortion of `owa` at the count `n`.
+
+### Arguments
+
+  - `rule`: The concrete subtype instance.
+  - `owa`: The weight builder that holds the rule.
+  - `w`: Observation weights.
+  - `n`: Number of observations that `w` is worth, `owa.k` or more.
+  - `sym`: The name of the slot, for the message of a check.
+
+### Returns
+
+  - `d`: The distortion, such as the [`owa_interpolant`](@ref) of a weight vector.
+
+### Examples
+
+```jldoctest
+julia> struct FloorCount <: PortfolioOptimisers.AbstractFractionalCountRule end
+
+julia> function PortfolioOptimisers.fractional_count_distortion(::FloorCount, owa::LinearMoment, w,
+                                                                n::Number, sym::Symbol)
+           return PortfolioOptimisers.owa_interpolant(owa(floor(Int, n)))
+       end
+
+julia> w = StatsBase.AnalyticWeights([1, 2, 1, 1, 1]);
+
+julia> x = [0.02, -0.01, 0.03, -0.04, 0.01];
+
+julia> r = OWA_LMoment(; k = 3, fractional_count = FloorCount(), w = w);
+
+julia> s = OWA_LMoment(; k = 3, fractional_count = RoundedCount(), w = w);
+
+julia> r(x) == s(x)
+false
+```
+
+# Related
+
+  - [`NeighbourMeanCount`](@ref)
+  - [`RoundedCount`](@ref)
+  - [`PolynomialCount`](@ref)
+  - [`LinearMoment`](@ref)
+  - [`fractional_count_distortion`](@ref)
+"""
+abstract type AbstractFractionalCountRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Takes the mean of the distortions of the two whole neighbours of the count.
+
+The mean weighs each neighbour by the distance of the count to the other one. It is the default rule of [`LinearMoment`](@ref). The risk moves with no jump when the observation weights move. It is convex, so every formulation that takes observation weights takes the rule. An [`OWAJuMP`](@ref) solves one programme for each neighbour. [`owa_count_distortion`](@ref) states the formula.
+
+# Examples
+
+```jldoctest
+julia> NeighbourMeanCount()
+NeighbourMeanCount()
+```
+
+# Related
+
+  - [`AbstractFractionalCountRule`](@ref)
+  - [`RoundedCount`](@ref)
+  - [`PolynomialCount`](@ref)
+  - [`owa_count_distortion`](@ref)
+"""
+struct NeighbourMeanCount <: AbstractFractionalCountRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Rounds the count to a whole number, and takes the distortion of that number.
+
+The field `rounding` rounds the count. The default gives the nearest whole number, and an exact half rounds up, so the count 4.5 gives 5. A count that is a multiple of one half but for the rounding of the arithmetic is read as that multiple. A whole count thus stays as it is under each mode.
+
+The test of an exact half has the tolerance of the number type of the weights. With `Float32` weights, a count of one hundred or more that is near a half can thus round to the other neighbour. `Float64` weights cure it.
+
+An [`OWAJuMP`](@ref) solves one programme. The risk is convex. It has a jump where the rounded count changes, which is at each half under the default. A small change of the observation weights can then move it by the whole difference of the two neighbours.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    RoundedCount(; rounding::RoundingMode = RoundNearestTiesUp) -> RoundedCount
+    RoundedCount(rounding::RoundingMode) -> RoundedCount
+
+Keywords correspond to the struct's fields.
+
+# Examples
+
+```jldoctest
+julia> RoundedCount()
+RoundedCount
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
+```
+
+# Related
+
+  - [`AbstractFractionalCountRule`](@ref)
+  - [`NeighbourMeanCount`](@ref)
+  - [`PolynomialCount`](@ref)
+  - [`fractional_count_distortion`](@ref)
+"""
+@concrete struct RoundedCount <: AbstractFractionalCountRule
+    """
+    $(field_dict[:rounding])
+    """
+    rounding
+    function RoundedCount(rounding::RoundingMode)
+        return new{typeof(rounding)}(rounding)
+    end
+end
+function RoundedCount(; rounding::RoundingMode = RoundNearestTiesUp)::RoundedCount
+    return RoundedCount(rounding)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Takes the weights of the L-moments at the count itself.
+
+The weights are ratios of polynomials in the number of observations, so they have a value at each count. The rule needs no neighbour, and the risk moves with no jump. [`owa_moment_polynomial`](@ref) states the formula. When each observation weight is worth a whole number of observations, the distortion is that of the other two rules, bit for bit.
+
+The distortion has no linear programme at `k > 2`. The functor of the risk measure takes the rule, and thus [`expected_risk`](@ref) does. An optimisation raises an `ArgumentError`, see [`owa_model_form`](@ref), except where the distortion is that of the other two rules.
+
+# Examples
+
+```jldoctest
+julia> PolynomialCount()
+PolynomialCount()
+```
+
+# Related
+
+  - [`AbstractFractionalCountRule`](@ref)
+  - [`NeighbourMeanCount`](@ref)
+  - [`RoundedCount`](@ref)
+  - [`owa_moment_polynomial`](@ref)
+"""
+struct PolynomialCount <: AbstractFractionalCountRule end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Builds the OWA weight vector of the L-moment convex risk measure of the orders `2` to `k`.
 
 Called as `lm(T)`, it returns [`owa_l_moment_crm`](@ref)`(T, method; k)`, whose docstring states the measure. `method` finds the risk aversion coefficients of the L-moments.
+
+Under observation weights, an [`OrderedWeightsArray`](@ref) calls it at the count of [`owa_moment_count`](@ref) and not at the number of rows. The weights must hold `k` observations or more. `fractional_count` states the distortion at a count that is not whole, see [`AbstractFractionalCountRule`](@ref).
 
 # Fields
 
@@ -2044,7 +2370,8 @@ $(DocStringExtensions.FIELDS)
 
     LinearMoment(;
         method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
-        k::Integer = 2
+        k::Integer = 2,
+        fractional_count::AbstractFractionalCountRule = NeighbourMeanCount()
     ) -> LinearMoment
 
 Keywords correspond to the struct's fields.
@@ -2058,9 +2385,10 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> LinearMoment()
 LinearMoment
-  method ┼ NormalisedConstantRelativeRiskAversion
-         │   g ┴ Float64: 0.5
-       k ┴ Int64: 2
+            method ┼ NormalisedConstantRelativeRiskAversion
+                   │   g ┴ Float64: 0.5
+                 k ┼ Int64: 2
+  fractional_count ┴ NeighbourMeanCount()
 ```
 
 # Related
@@ -2068,6 +2396,7 @@ LinearMoment
   - [`AbstractOrderedWeightsArrayEstimator`](@ref)
   - [`NormalisedConstantRelativeRiskAversion`](@ref)
   - [`OWAJuMP`](@ref)
+  - [`AbstractFractionalCountRule`](@ref)
   - [`owa_l_moment_crm`](@ref)
   - [`OWA_Func_VecNum`](@ref)
 
@@ -2085,17 +2414,24 @@ LinearMoment
     $(field_dict[:lm_k])
     """
     k
-    function LinearMoment(method::AbstractOrderedWeightsArrayEstimator, k::Integer)
+    """
+    $(field_dict[:fractional_count])
+    """
+    fractional_count
+    function LinearMoment(method::AbstractOrderedWeightsArrayEstimator, k::Integer,
+                          fractional_count::AbstractFractionalCountRule)
         @argcheck(2 <= k,
                   DomainError(k,
                               "`LinearMoment.k` is $k, and the L-moment risk measure spans the orders `2:k`, so it needs at least the second. State an integer greater than or equal to `2`."))
-        return new{typeof(method), typeof(k)}(method, k)
+        return new{typeof(method), typeof(k), typeof(fractional_count)}(method, k,
+                                                                        fractional_count)
     end
 end
 function LinearMoment(;
                       method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
-                      k::Integer = 2)
-    return LinearMoment(method, k)
+                      k::Integer = 2,
+                      fractional_count::AbstractFractionalCountRule = NeighbourMeanCount())
+    return LinearMoment(method, k, fractional_count)
 end
 function (r::LinearMoment)(T::Integer)
     return owa_l_moment_crm(T, r.method; k = r.k)
@@ -2147,6 +2483,8 @@ The programme is the dual of the assignment problem that pairs each weight with 
 
 The programme pairs the largest weight with the largest sorted return, so it attains ``\\mathrm{sort}(\\boldsymbol{\\omega})^{\\intercal} \\mathrm{sort}(\\hat{\\boldsymbol{r}})``. This is the OWA risk when, and only when, the weight vector is nondecreasing, which is also the condition for the risk measure to be convex. Every weight builder in this package returns such a vector. The programme sorts a weight vector that is out of order, so the model and the functor then disagree.
 
+Observation weights that differ keep the formulation exact. The programme is then the dual of a transport problem. Pair rows state the Gini mean difference, and a scalar bound states the worst or the best return. [`set_exact_owa!`](@ref) states it.
+
 # Related
 
   - [`OrderedWeightsArrayFormulation`](@ref)
@@ -2170,6 +2508,8 @@ Encodes an upper bound on the OWA risk with one power cone block for each p-norm
 It relaxes the dual representation of the OWA risk, and does not sort. It replaces the `T × T` block of [`ExactOrderedWeightsArray`](@ref) by one p-norm row for each entry of `p`. It keeps only the properties of the weight vector that a reordering leaves unchanged: the minimum, the maximum, the sum, and one p-norm for each entry of `p`. Every reordering of the weight vector meets those properties, so the model risk lies at or above the exact OWA risk of the same portfolio. The method of [`set_risk_constraints!`](@ref) for this formulation states the model and its `## Relaxation`.
 
 The bound is exact when at most one entry of the weight vector lies strictly between its minimum and its maximum, as the vectors of [`owa_wr`](@ref) and of [`owa_cvar`](@ref) at every ``\\alpha`` do. The box and the sum then describe the convex hull of the reorderings, so the model omits the p-norm cones and is a linear programme. There the cones are redundant, and they put the optimum at the apex of every cone, where an interior point solver can stall. For other vectors the gap closes as the weight vector approaches a line. [owa3](@citet) studies the linear case. For the Gini mean difference and the tail Gini over samples of 500 to 10,000 observations, [owa3](@cite) reports the same objective value as the exact formulation, to the printed precision. Measured against the functor at `T = 100`, `N = 8` with the default `p`, the Gini mean difference is 0.06 % high, the tail Gini is 1.7e-5 % high, and the tail Gini range is 0.37 % high. A fourth-order L-moment weight vector, which is not linear, is 4.5 % high. This formulation is the fastest of the three. For a weight vector that is far from a line, prefer an exact formulation: [`SortingNetworkOrderedWeightsArray`](@ref) for a long sample, and [`ExactOrderedWeightsArray`](@ref) for a short one.
+
+Under observation weights that differ, each observation has a box of its own, and the norms are those of the distortion. The risk stays at or above the exact one, as [`set_approximate_owa!`](@ref) states.
 
 # Fields
 
@@ -2226,14 +2566,14 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuse an OWA weight vector `w` that the formulation `alg` cannot optimise.
+Refuse an OWA weight vector `owa` that the formulation `alg` cannot optimise.
 
 The exact and the approximate formulations accept every weight vector, so this method returns `nothing`. A formulation that needs a property of the vector adds a method that checks it.
 
 # Arguments
 
   - `alg`: OWA formulation of the risk measure.
-  - `w`: OWA weight vector, after the range measure reverses its second vector.
+  - `owa`: OWA weight vector, after the range measure reverses its second vector.
 
 # Returns
 
@@ -2251,23 +2591,33 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures risk as a weighted sum of the sorted portfolio returns, the ordered weights array (OWA) risk.
 
-`w` holds the OWA weights, as a vector, a function of the sample size or a weight builder. The weight builders of this library give the Gini mean difference, the conditional value at risk, the tail Gini, the worst realisation and the L-moment convex risk measure. A nondecreasing weight vector gives a convex risk measure. `alg` selects the JuMP encoding, and the functor does not read it.
+`owa` holds the OWA weights, as a vector, a function of the sample size or a weight builder. The weight builders of this library give the Gini mean difference, the conditional value at risk, the tail Gini, the worst realisation and the L-moment convex risk measure. A nondecreasing weight vector gives a convex risk measure. `alg` selects the JuMP encoding, and the functor does not read it.
+
+`w` holds the observation weights. With `w = nothing`, or with weights that are all equal and are not frequency weights, each sorted return takes its OWA weight. Other weights go through a distortion ``G``, a function on ``[0,\\, 1]``. A return takes the difference of ``G`` between the cumulative observation weight below it and the one that includes it.
+
+Each weight builder of the library has the distortion of the measure that it states. [`OrderedWeightsArrayConditionalValueatRisk`](@ref) thus gives the risk of [`ConditionalValueatRisk`](@ref) under the same `w`. A weight vector and a plain function state no distortion, and they take the piecewise linear function through their cumulative weights. [`owa_distortion`](@ref) lists them all.
+
+A builder or a function gives the weights of a number of observations. With `StatsBase.FrequencyWeights` it takes the sum of the weights, and the risk is that of the sample with each observation repeated. A [`LinearMoment`](@ref) takes the number of observations that the type of the weights states, as the Gini mean difference does. A weight vector holds one weight for each row, so it cannot follow such a number.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\mathrm{OWA}_{\\boldsymbol{w}}(\\boldsymbol{x}) &= \\sum_{t=1}^{T} w_{t} x_{(t)}\\,.
+\\mathrm{OWA}_{\\boldsymbol{\\omega}}(\\boldsymbol{x}) &= \\sum_{t=1}^{T} \\omega_{t} x_{(t)}\\,,\\\\
+\\mathrm{OWA}_{G}(\\boldsymbol{x}) &= \\sum_{t=1}^{T} \\left(G(P_{t}) - G(P_{t-1})\\right) x_{(t)}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``\\mathrm{OWA}_{\\boldsymbol{w}}(\\boldsymbol{x})``: Ordered weights array risk.
+  - ``\\mathrm{OWA}_{\\boldsymbol{\\omega}}(\\boldsymbol{x})``: Ordered weights array risk.
   - $(math_dict[:xret])
   - $(math_dict[:T])
-  - ``\\boldsymbol{w}``: OWA weight vector ``T \\times 1``, the field `w` or its value at ``T``.
+  - ``\\boldsymbol{\\omega}``: OWA weight vector ``T \\times 1``, the field `owa` or its value at ``T``.
   - $(math_dict[:x_t_asc])
+  - ``\\mathrm{OWA}_{G}(\\boldsymbol{x})``: Ordered weights array risk under observation weights that are not all equal.
+  - ``G``: Distortion of `owa`, from [`owa_distortion`](@ref).
+  - ``P_{t}``: Sum of the normalised observation weights of the ``t`` smallest returns, with ``P_{0} = 0``.
 
 # Fields
 
@@ -2277,7 +2627,8 @@ $(DocStringExtensions.FIELDS)
 
     OrderedWeightsArray(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        w::OWA_Func_VecNum = owa_gmd,
+        owa::OWA_Func_VecNum = owa_gmd,
+        w::Option{<:ObsWeights} = nothing,
         alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()
     ) -> OrderedWeightsArray
 
@@ -2285,14 +2636,27 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `w` is a `VecNum`: `!isempty(w)`. Raises an `IsEmptyError`.
-  - If `w` is a `VecNum` and `alg` is a [`SortingNetworkOrderedWeightsArray`](@ref): `issorted(w)`. Raises a `DomainError`. A callable `w` is checked when the model is built.
+  - If `owa` is a `VecNum`: `!isempty(owa)`. Raises an `IsEmptyError`.
+  - $(val_dict[:oow_rm])
+  - If `owa` is a `VecNum` and `alg` is a [`SortingNetworkOrderedWeightsArray`](@ref): `issorted(owa)`. Raises a `DomainError`. A callable `owa` is checked when the model is built.
+
+## Propagated parameters
+
+[`factory`](@ref) passes its arguments on to these `@fprop` fields:
+
+  - `w`: Replaced with the incoming [`ObsWeights`](@ref).
+
+## Observation weight parameters
+
+[`obs_weights_view`](@ref) indexes these fields to the selected observations:
+
+  - `w`: Indexed to the selected observations through [`obs_weights_view`](@ref).
 
 # Functor
 
     (r::OrderedWeightsArray)(x::VecNum)
 
-Computes the OWA risk of a portfolio returns vector `x`. A `w` that is a callable is evaluated at `length(x)` first, so the weight vector always matches the sample.
+Computes the OWA risk of a portfolio returns vector `x`. An `owa` that is a callable is evaluated at `length(x)` first, so the weight vector always matches the sample. Observation weights need one entry for each return.
 
 ## Arguments
 
@@ -2307,7 +2671,8 @@ OrderedWeightsArray
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
-         w ┼ typeof(owa_gmd): PortfolioOptimisers.owa_gmd
+       owa ┼ typeof(owa_gmd): PortfolioOptimisers.owa_gmd
+         w ┼ nothing
        alg ┼ ApproximateOrderedWeightsArray
            │   p ┴ Vector{Float64}: [2.0, 3.0, 4.0, 10.0, 50.0]
 ```
@@ -2325,9 +2690,10 @@ OrderedWeightsArray
 
   - $(ref_dict[:owaog])
   - $(ref_dict[:owa1])
+  - $(ref_dict[:wowa])
   - $(ref_dict[:cajas2025]) Section 7.1.5.
 """
-@concrete struct OrderedWeightsArray <: RiskMeasure
+@propagatable @concrete struct OrderedWeightsArray <: RiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -2335,35 +2701,43 @@ OrderedWeightsArray
     """
     $(field_dict[:owa_w])
     """
-    w
+    owa
+    """
+    $(field_dict[:oow])
+    """
+    @pprop @wprop w
     """
     $(field_dict[:alg])
     """
     alg
-    function OrderedWeightsArray(settings::RiskMeasureSettings, w::OWA_Func_VecNum,
+    function OrderedWeightsArray(settings::RiskMeasureSettings, owa::OWA_Func_VecNum,
+                                 w::Option{<:ObsWeights},
                                  alg::OrderedWeightsArrayFormulation)
-        if isa(w, VecNum)
-            @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
-            assert_owa_formulation_weights(alg, w)
+        if isa(owa, VecNum)
+            @argcheck(!isempty(owa), IsEmptyError("owa cannot be empty"))
+            assert_owa_formulation_weights(alg, owa)
         end
-        return new{typeof(settings), typeof(w), typeof(alg)}(settings, w, alg)
+        assert_nonempty_nonneg_finite_val(w, :w)
+        return new{typeof(settings), typeof(owa), typeof(w), typeof(alg)}(settings, owa, w,
+                                                                          alg)
     end
 end
 function OrderedWeightsArray(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                             w::OWA_Func_VecNum = owa_gmd,
+                             owa::OWA_Func_VecNum = owa_gmd,
+                             w::Option{<:ObsWeights} = nothing,
                              alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArray(settings, w, alg)
+    return OrderedWeightsArray(settings, owa, w, alg)
 end
 # Deferrable slots — see `deferred_slots`. The weight builder carries them, so both the
 # check and the derived recursion in `resolve_deferred_quantities` reach a builder's own
-# `alpha` through `w`. A weight vector and a plain function defer nothing, so the recursion
+# `alpha` through `owa`. A weight vector and a plain function defer nothing, so the recursion
 # is the identity for them.
-deferred_slots(r::OrderedWeightsArray) = (; w = r.w)
+deferred_slots(r::OrderedWeightsArray) = (; owa = r.owa)
 """
     const OWA_RevFunc = ComposedFunction{typeof(reverse),
                                          <:AbstractOrderedWeightsArrayFunction}
 
-The reversal of an ordered-weights builder, which is what [`OrderedWeightsArrayRange`](@ref) stores in `w2` under the approximate formulation.
+The reversal of an ordered-weights builder, which is what [`OrderedWeightsArrayRange`](@ref) stores in `owa_hi` under the approximate formulation.
 
 It is a `Function` and it computes no quantity, so it is the one occupant of a weight slot that a reader of the calibration channel must part from a **Calibration Rule**. The name is written once here, because the type is long and three sites read it.
 
@@ -2397,10 +2771,12 @@ is_calibration_rule(::OWA_CalOccupant)::Bool = false
 # only a builder is named: a weight vector and a caller's own plain function carry none, and
 # a plain function standing in a calibration slot IS a rule everywhere else in the library.
 # The occupant's type is a type parameter, so the branch folds.
-calibration_slots(r::OrderedWeightsArray) = isa(r.w, OWA_CalOccupant) ? (; w = r.w) : (;)
+function calibration_slots(r::OrderedWeightsArray)
+    return isa(r.owa, OWA_CalOccupant) ? (; owa = r.owa) : (;)
+end
 function (r::OrderedWeightsArray)(x::VecNum)
-    w = owa_weights(r.w, length(x), :w)
-    return LinearAlgebra.dot(w, sort(x))
+    w = checked_observation_weights(r.w, x)
+    return owa_risk(owa_form(r.owa, w, length(x), :owa), x, w)
 end
 
 export MaximumEntropy, ExponentialConeEntropy, RelativeEntropy, MinimumSquaredDistance,
@@ -2408,5 +2784,6 @@ export MaximumEntropy, ExponentialConeEntropy, RelativeEntropy, MinimumSquaredDi
        owa_cvar, owa_wcvar, owa_tg, owa_wr, owa_rg, owa_cvarrg, owa_wcvarrg, owa_tgrg,
        owa_l_moment, owa_l_moment_crm, ExactOrderedWeightsArray,
        ApproximateOrderedWeightsArray, OrderedWeightsArray, LinearMoment,
-       OrderedWeightsArrayConditionalValueatRisk, OrderedWeightsArrayTailGini
-public AbstractOrderedWeightsArrayFunction
+       OrderedWeightsArrayConditionalValueatRisk, OrderedWeightsArrayTailGini,
+       NeighbourMeanCount, RoundedCount, PolynomialCount
+public AbstractOrderedWeightsArrayFunction, AbstractFractionalCountRule

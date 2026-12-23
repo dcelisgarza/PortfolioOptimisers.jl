@@ -35,6 +35,225 @@ function set_owa_constraints!(model::JuMP.Model, X::MatNum; prefix::Symbol = Sym
     end
 end
 """
+    set_exact_owa!(model, i, owa, owa_w::VecNum, w, keys; prefix)
+    set_exact_owa!(model, i, owa, d::OrderedWeightsArrayDistortion, w, keys; prefix)
+
+Add the exact linear programme of an OWA risk to `model`, and return the risk expression.
+
+A weight vector gives the dual of the assignment problem, at `T × T` rows. A distortion is the sum of three convex parts, and each part that is not zero adds its own block.
+
+  - The step function gives the dual of a transport problem, which sends the observation weights to the segments of the step function.
+  - The quadratic part is a weighted sum of the absolute differences of the pairs of returns.
+  - Each jump multiplies the smallest or the largest return, which one scalar variable bounds.
+
+Observations with the weight zero have no row.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\rho &= \\begin{cases}
+\\underset{\\boldsymbol{a},\\, \\boldsymbol{b},\\, \\boldsymbol{d},\\, v_{0},\\, v_{1}}{\\min} & \\sum\\limits_{m=1}^{M} T\\, h_{m} a_{m} + \\sum\\limits_{i} T\\, p_{i} b_{i} + \\lvert q \\rvert \\sum\\limits_{i > j} p_{i} p_{j} d_{ij} + v_{0} + v_{1}\\\\
+\\text{s.t.} & \\hat{r}_{i} s_{m} / T - a_{m} - b_{i} \\leq 0 \\quad \\forall i,\\, m\\\\
+ & d_{ij} \\geq \\lvert \\hat{r}_{i} - \\hat{r}_{j} \\rvert \\quad \\forall i > j\\\\
+ & v_{0} \\geq \\Delta_{0} \\hat{r}_{i},\\; v_{1} \\geq \\Delta_{1} \\hat{r}_{i} \\quad \\forall i\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``\\rho``: The weighted OWA risk.
+  - ``\\hat{r}_{i}``: The net portfolio return of the observation ``i``, over the observations of positive weight.
+  - ``p_{i}``: The normalised weight of the observation ``i``.
+  - ``s_{m}``, ``h_{m}``: The value and the width of the segment ``m`` of the step function.
+  - ``q``: The quadratic coefficient of the distortion.
+  - ``\\Delta_{0},\\, \\Delta_{1}``: The jumps of the distortion at zero and at one.
+  - $(math_dict[:T])
+  - ``M``: The number of segments.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `owa`: The variable of [`set_owa_constraints!`](@ref).
+  - `owa_w`, `d`: The weights, in the form of [`owa_form`](@ref).
+  - `w`: The observation weights. The method of a weight vector does not read them.
+  - `keys`: The bare names of the Model State entries of the measure.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `risk`: The risk expression.
+
+# Related
+
+  - [`ExactOrderedWeightsArray`](@ref)
+  - [`set_owa_transport!`](@ref)
+  - [`set_owa_pairs!`](@ref)
+  - [`set_owa_jump!`](@ref)
+
+# References
+
+  - $(ref_dict[:wowa])
+"""
+function set_exact_owa!(model::JuMP.Model, i::Any, owa::VecNum, owa_w::VecNum, ::Any,
+                        keys::NamedTuple; prefix::Symbol = Symbol(""))
+    sc = get_constraint_scale(model)
+    T = length(owa_w)
+    ovec = range(one(eltype(owa_w)), one(eltype(owa_w)); length = T)
+    owa_a = state_set!(model, prefix, keys.a, i, JuMP.@variable(model, [1:T]))
+    owa_b = state_set!(model, prefix, keys.b, i, JuMP.@variable(model, [1:T]))
+    owa_risk = state_set!(model, prefix, keys.risk, i,
+                          JuMP.@expression(model, sum(owa_a + owa_b)))
+    state_set!(model, prefix, keys.rows, i,
+               JuMP.@constraint(model,
+                                sc * (owa * transpose(owa_w) - ovec * transpose(owa_a) -
+                                      owa_b * transpose(ovec)) in JuMP.Nonpositives()))
+    return owa_risk
+end
+function set_exact_owa!(model::JuMP.Model, i::Any, owa::VecNum,
+                        d::OrderedWeightsArrayDistortion, w::StatsBase.AbstractWeights,
+                        keys::NamedTuple; prefix::Symbol = Symbol(""))
+    idx = findall(!iszero, w)
+    x = owa[idx]
+    p = w[idx] / sum(w)
+    step = set_owa_transport!(model, i, x, d, p, length(w), keys; prefix = prefix)
+    pairs = set_owa_pairs!(model, i, x, d.q, p, keys; prefix = prefix)
+    lo = set_owa_jump!(model, i, x, d.lo, keys.lo, keys.lo_rows; prefix = prefix)
+    hi = set_owa_jump!(model, i, x, d.hi, keys.hi, keys.hi_rows; prefix = prefix)
+    return state_set!(model, prefix, keys.risk, i,
+                      JuMP.@expression(model, step + pairs + lo + hi))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Add the transport block of the step function of a distortion to `model`, and return its risk expression.
+
+A step function that is zero adds nothing.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `x`: Net portfolio returns of the observations of positive weight.
+  - `d`: Distortion.
+  - `p`: Normalised weights of the same observations.
+  - `T`: Number of observations.
+  - `keys`: The bare names of the Model State entries: `a`, `b` and `rows`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `risk::JuMP.AffExpr`: The risk of the step function.
+
+# Related
+
+  - [`set_exact_owa!`](@ref)
+"""
+function set_owa_transport!(model::JuMP.Model, i::Any, x::VecNum,
+                            d::OrderedWeightsArrayDistortion, p::VecNum, T::Integer,
+                            keys::NamedTuple; prefix::Symbol = Symbol(""))
+    if all(iszero, d.s)
+        return zero(JuMP.AffExpr)
+    end
+    sc = get_constraint_scale(model)
+    N = length(x)
+    M = length(d.s)
+    # The factor `T` gives the variables the scale of the unweighted block.
+    s = d.s / T
+    h = T * diff(pushfirst!(copy(d.u), zero(eltype(d.u))))
+    pT = T * p
+    on = range(one(eltype(s)), one(eltype(s)); length = N)
+    om = range(one(eltype(s)), one(eltype(s)); length = M)
+    a = state_set!(model, prefix, keys.a, i, JuMP.@variable(model, [1:M]))
+    b = state_set!(model, prefix, keys.b, i, JuMP.@variable(model, [1:N]))
+    state_set!(model, prefix, keys.rows, i,
+               JuMP.@constraint(model,
+                                sc *
+                                (x * transpose(s) - on * transpose(a) - b * transpose(om)) in
+                                JuMP.Nonpositives()))
+    return JuMP.@expression(model, LinearAlgebra.dot(h, a) + LinearAlgebra.dot(pT, b))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Add the pair block of the quadratic part of a distortion to `model`, and return its risk expression.
+
+A coefficient of zero adds nothing.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `x`: Net portfolio returns of the observations of positive weight.
+  - `q`: Quadratic coefficient of the distortion.
+  - `p`: Normalised weights of the same observations.
+  - `keys`: The bare names of the Model State entries: `d`, `delta`, `d_pos` and `d_neg`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `risk::JuMP.AffExpr`: The risk of the quadratic part.
+
+# Related
+
+  - [`set_exact_owa!`](@ref)
+"""
+function set_owa_pairs!(model::JuMP.Model, i::Any, x::VecNum, q::Number, p::VecNum,
+                        keys::NamedTuple; prefix::Symbol = Symbol(""))
+    if iszero(q)
+        return zero(JuMP.AffExpr)
+    end
+    sc = get_constraint_scale(model)
+    N = length(x)
+    I = [m for n in 1:(N - 1) for m in (n + 1):N]
+    J = [n for n in 1:(N - 1) for m in (n + 1):N]
+    c = abs(q) * p[I] .* p[J]
+    d = state_set!(model, prefix, keys.d, i, JuMP.@variable(model, [1:length(I)]))
+    delta = state_set!(model, prefix, keys.delta, i, JuMP.@expression(model, x[I] - x[J]))
+    state_set!(model, prefix, keys.d_pos, i,
+               JuMP.@constraint(model, sc * (d - delta) in JuMP.Nonnegatives()))
+    state_set!(model, prefix, keys.d_neg, i,
+               JuMP.@constraint(model, sc * (d + delta) in JuMP.Nonnegatives()))
+    return JuMP.@expression(model, LinearAlgebra.dot(c, d))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Add the bound of one jump of a distortion to `model`, and return its risk expression.
+
+The variable lies at or above the jump times each return. A negative jump thus reads the smallest return, and a positive one reads the largest return. A jump of zero adds nothing.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `x`: Net portfolio returns of the observations of positive weight.
+  - `jump`: Jump of the distortion.
+  - `key`, `rows`: The bare names of the Model State entries of the variable and its rows.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `risk::JuMP.AffExpr`: The risk of the jump.
+
+# Related
+
+  - [`set_exact_owa!`](@ref)
+  - [`set_approximate_owa!`](@ref)
+"""
+function set_owa_jump!(model::JuMP.Model, i::Any, x::VecNum, jump::Number, key::Symbol,
+                       rows::Symbol; prefix::Symbol = Symbol(""))
+    if iszero(jump)
+        return zero(JuMP.AffExpr)
+    end
+    sc = get_constraint_scale(model)
+    v = state_set!(model, prefix, key, i, JuMP.@variable(model))
+    state_set!(model, prefix, rows, i, JuMP.@constraint(model, sc * (jump * x .- v) <= 0))
+    return convert(JuMP.AffExpr, v)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add Ordered Weights Array (OWA) risk constraints to `model` using the exact formulation.
@@ -50,6 +269,8 @@ The programme pairs the largest weight with the largest sorted return, so it att
 risk when, and only when, ``\\boldsymbol{\\omega}`` is monotonic non-decreasing, which is also the
 condition for the risk measure to be convex. Every weight builder in this package returns
 such a vector.
+
+The observation weights are those of the measure, `r.w`, or those of the prior, `pr.w`, when the measure holds none. The programme below is that of equal weights, and [`set_exact_owa!`](@ref) states the one of weights that differ.
 
 # Mathematical definition
 
@@ -67,7 +288,7 @@ such a vector.
 Where:
 
   - ``\\mathrm{OWA}(\\boldsymbol{w})``: Is the ordered weighted average risk of the portfolio.
-  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.w` if it is a vector, `r.w(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.owa` if it is a vector, `r.owa(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, which ``\\mathrm{sort}`` places in ascending order.
   - ``\\boldsymbol{x}_{t}``: Is the `N × 1` vector of asset returns at time ``t``.
   - ``\\boldsymbol{w}``: Is the `N × 1` vector of portfolio weights.
@@ -78,7 +299,7 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::OrderedWeightsArray{<:Any, <:Any, <:ExactOrderedWeightsArray}`: The OWA risk measure
+  - `r::OrderedWeightsArray{<:Any, <:Any, <:Any, <:ExactOrderedWeightsArray}`: The OWA risk measure
     with the exact formulation.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -106,26 +327,21 @@ Where:
   - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
-                               r::OrderedWeightsArray{<:Any, <:Any,
+                               r::OrderedWeightsArray{<:Any, <:Any, <:Any,
                                                       <:ExactOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    sc = get_constraint_scale(model)
     X = pr.X
     T = get_T(model)
     owa = set_owa_constraints!(model, X; prefix = prefix)
-    ovec = range(one(eltype(X)), one(eltype(X)); length = T)
-    owa_a = state_set!(model, prefix, :owa_a_, i, JuMP.@variable(model, [1:T]))
-    owa_b = state_set!(model, prefix, :owa_b_, i, JuMP.@variable(model, [1:T]))
-    owa_risk = state_set!(model, prefix, :owa_risk_, i,
-                          JuMP.@expression(model, sum(owa_a + owa_b)))
-    owa_w = owa_weights(r.w, T, :w)
+    w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), X)
+    owa_w = owa_model_form(r.owa, w, T, :owa)
     # The gain tail reads the negated returns, whose sorted vector is the negated reversal.
     owa_w = loss ? owa_w : -reverse(owa_w)
-    state_set!(model, prefix, :cowa_, i,
-               JuMP.@constraint(model,
-                                sc * (owa * transpose(owa_w) - ovec * transpose(owa_a) -
-                                      owa_b * transpose(ovec)) in JuMP.Nonpositives()))
+    keys = (; a = :owa_a_, b = :owa_b_, risk = :owa_risk_, rows = :cowa_, d = :owa_d_,
+            delta = :owa_delta_, d_pos = :cowa_d_pos_, d_neg = :cowa_d_neg_, lo = :owa_lo_,
+            hi = :owa_hi_, lo_rows = :cowa_lo_, hi_rows = :cowa_hi_)
+    owa_risk = set_exact_owa!(model, i, owa, owa_w, w, keys; prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, owa_risk, r.settings, :owa_risk_, i;
                                     prefix = prefix)
     return owa_risk
@@ -137,17 +353,19 @@ Add JuMP risk constraints for `OrderedWeightsArrayRange` using the exact OWA for
 to `model`.
 
 The exact formulation fuses the two tails rather than duplicating them. It forms the single
-weight vector ``\\boldsymbol{\\omega}_{1} - \\boldsymbol{\\omega}_{2}`` and builds one assignment dual
+weight vector ``\\boldsymbol{\\omega}_{\\mathrm{lo}} - \\boldsymbol{\\omega}_{\\mathrm{hi}}`` and builds one assignment dual
 over it, so the range costs the same `T × T` block as a single tail. [`OrderedWeightsArrayRange`](@ref)
-holds `r.w2` reversed, so the difference is the
+holds `r.owa_hi` reversed, so the difference is the
 range weight vector.
+
+The observation weights are those of the measure, `r.w`, or those of the prior, `pr.w`, when the measure holds none. Weights that differ give the programme of [`set_exact_owa!`](@ref) over the difference of the two distortions.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
 \\hat{r}_{t} &= \\boldsymbol{x}_{t}^{\\intercal} \\boldsymbol{w}\\\\
-\\boldsymbol{\\omega} &= \\boldsymbol{\\omega}_{1} - \\boldsymbol{\\omega}_{2}\\\\
+\\boldsymbol{\\omega} &= \\boldsymbol{\\omega}_{\\mathrm{lo}} - \\boldsymbol{\\omega}_{\\mathrm{hi}}\\\\
 \\mathrm{OWA}_{\\mathrm{rg}}(\\boldsymbol{w}) &= \\boldsymbol{\\omega}^{\\intercal} \\mathrm{sort}\\left(\\hat{\\boldsymbol{r}}\\right)\\\\
 &= \\begin{cases}
 \\underset{\\boldsymbol{a},\\, \\boldsymbol{b}}{\\min} & \\sum\\limits_{t=1}^{T} \\left(a_{t} + b_{t}\\right)\\\\
@@ -159,8 +377,8 @@ range weight vector.
 Where:
 
   - ``\\mathrm{OWA}_{\\mathrm{rg}}(\\boldsymbol{w})``: Is the ordered weighted average range risk of the portfolio.
-  - ``\\boldsymbol{\\omega}_{1}``: Is the loss-tail OWA weight vector, `r.w1` if it is a vector, `r.w1(T)` if it is a callable.
-  - ``\\boldsymbol{\\omega}_{2}``: Is the reversed gain-tail OWA weight vector, `r.w2` if it is a vector, `r.w2(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}_{\\mathrm{lo}}``: Is the loss-tail OWA weight vector, `r.owa_lo` if it is a vector, `r.owa_lo(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}_{\\mathrm{hi}}``: Is the reversed gain-tail OWA weight vector, `r.owa_hi` if it is a vector, `r.owa_hi(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, which ``\\mathrm{sort}`` places in ascending order.
   - ``\\boldsymbol{a},\\, \\boldsymbol{b}``: Are the two `T × 1` auxiliary variables of the assignment dual.
   - ``T``: Is the total number of observations.
@@ -169,7 +387,7 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:ExactOrderedWeightsArray}`: The
+  - `r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any, <:ExactOrderedWeightsArray}`: The
     OWA range risk measure with exact formulation.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -197,29 +415,192 @@ Where:
   - [`set_risk_constraints!`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
-                               r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any,
+                               r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any,
                                                            <:ExactOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    sc = get_constraint_scale(model)
     X = pr.X
     T = get_T(model)
     owa = set_owa_constraints!(model, X; prefix = prefix)
-    ovec = range(one(eltype(X)), one(eltype(X)); length = T)
-    owa_a = state_set!(model, prefix, :owa_range_a_, i, JuMP.@variable(model, [1:T]))
-    owa_b = state_set!(model, prefix, :owa_range_b_, i, JuMP.@variable(model, [1:T]))
-    owa_range_risk = state_set!(model, prefix, :owa_range_risk_, i,
-                                JuMP.@expression(model, sum(owa_a + owa_b)))
-    owa_w1 = owa_weights(r.w1, T, :w1)
-    owa_w2 = owa_weights(r.w2, T, :w2)
-    owa_w = loss ? owa_w1 - owa_w2 : reverse(owa_w2 - owa_w1)
-    state_set!(model, prefix, :cowa_range_, i,
-               JuMP.@constraint(model,
-                                sc * (owa * transpose(owa_w) - ovec * transpose(owa_a) -
-                                      owa_b * transpose(ovec)) in JuMP.Nonpositives()))
+    w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), X)
+    owa_lo = owa_model_form(r.owa_lo, w, T, :owa_lo)
+    owa_hi = owa_model_form(r.owa_hi, w, T, :owa_hi)
+    owa_w = loss ? owa_lo - owa_hi : reverse(owa_hi - owa_lo)
+    keys = (; a = :owa_range_a_, b = :owa_range_b_, risk = :owa_range_risk_,
+            rows = :cowa_range_, d = :owa_range_d_, delta = :owa_range_delta_,
+            d_pos = :cowa_range_d_pos_, d_neg = :cowa_range_d_neg_, lo = :owa_range_lo_,
+            hi = :owa_range_hi_, lo_rows = :cowa_range_lo_, hi_rows = :cowa_range_hi_)
+    owa_range_risk = set_exact_owa!(model, i, owa, owa_w, w, keys; prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, owa_range_risk, r.settings,
                                     :owa_range_risk_, i; prefix = prefix)
     return owa_range_risk
+end
+"""
+    set_approximate_owa!(model, i, net_X, owa_w::VecNum, w, p; loss, prefix)
+    set_approximate_owa!(model, i, net_X, d::OrderedWeightsArrayDistortion, w, p; loss, prefix)
+
+Add the p-norm relaxation of an OWA risk to `model`, and return the risk expression.
+
+The weight of each observation varies inside a box. The relaxation holds the sum of the weights and bounds one norm for each order in `p`. A weight vector gives one box for the sample. A distortion gives each observation a box of its own, from [`owa_box`](@ref), and the norms of its density, from [`owa_density_norm`](@ref).
+
+The weights that the distortion gives to any order of the returns satisfy all of them. The risk is thus at or above the exact one. At equal weights the two methods agree.
+
+The two jumps of a distortion have no finite density. Each one has the exact bound of [`set_owa_jump!`](@ref). Observations with the weight zero have no row.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `net_X`: Net portfolio returns.
+  - `owa_w`, `d`: The weights, in the form of [`owa_form`](@ref).
+  - `w`: The observation weights. The method of a weight vector does not read them.
+  - `p`: The orders of the norms.
+  - `loss::Bool`: If `true` (default), the returns are read as they are, and if `false`, negated.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `aowa_risk`: The risk expression.
+
+# Related
+
+  - [`ApproximateOrderedWeightsArray`](@ref)
+  - [`set_owa_norm_block!`](@ref)
+  - [`arrange_distortion`](@ref)
+
+# References
+
+  - $(ref_dict[:owa3])
+"""
+function set_approximate_owa!(model::JuMP.Model, i::Any, net_X::VecNum, owa_w::VecNum,
+                              ::Any, p::VecNum; loss::Bool = true,
+                              prefix::Symbol = Symbol(""))
+    owa_w = -owa_w
+    owa_s = sum(owa_w)
+    owa_l, owa_h = extrema(owa_w)
+    # With at most one entry strictly inside the box, the box and the sum describe the convex
+    # hull of the reorderings. The p-norm cones are then redundant, and they put the optimum
+    # at the apex of every cone, where the interior point solver can stall (#1895).
+    owa_p = count(x -> owa_l < x < owa_h, owa_w) <= 1 ? empty(p) : p
+    owa_t, owa_nu, owa_eta, owa_y = set_owa_norm_block!(model, i, net_X, owa_p, nothing;
+                                                        loss = loss, prefix = prefix)
+    owa_d = [LinearAlgebra.norm(owa_w, k) for k in owa_p]
+    return state_set!(model, prefix, :aowa_risk_, i,
+                      JuMP.@expression(model,
+                                       owa_s * owa_t - owa_l * sum(owa_nu) +
+                                       owa_h * sum(owa_eta) +
+                                       LinearAlgebra.dot(owa_d, owa_y)))
+end
+function set_approximate_owa!(model::JuMP.Model, i::Any, net_X::VecNum,
+                              d::OrderedWeightsArrayDistortion,
+                              w::StatsBase.AbstractWeights, p::VecNum; loss::Bool = true,
+                              prefix::Symbol = Symbol(""))
+    idx = findall(!iszero, w)
+    x = net_X[idx]
+    pw = w[idx] / sum(w)
+    T = length(w)
+    d = arrange_distortion(d)
+    # The gain tail reads the negated returns.
+    jump = loss ? 1 : -1
+    lo = set_owa_jump!(model, i, x, jump * d.lo, :aowa_lo_, :caowa_lo_; prefix = prefix)
+    hi = set_owa_jump!(model, i, x, jump * d.hi, :aowa_hi_, :caowa_hi_; prefix = prefix)
+    if iszero(d.q) && all(iszero, d.s)
+        return state_set!(model, prefix, :aowa_risk_, i, JuMP.@expression(model, lo + hi))
+    end
+    owa_s = -distortion_value(d, one(eltype(pw)))
+    owa_h, owa_l = owa_box(d, pw)
+    # With two values of the density, the box and the sum describe the convex hull of the
+    # weights, as in the method of a weight vector.
+    owa_p = iszero(d.q) && length(unique(d.s)) <= 2 ? empty(p) : p
+    owa_t, owa_nu, owa_eta, owa_y = set_owa_norm_block!(model, i, x, owa_p, T * pw;
+                                                        loss = loss, prefix = prefix)
+    owa_d = [owa_density_norm(d, k, T) for k in owa_p]
+    return state_set!(model, prefix, :aowa_risk_, i,
+                      JuMP.@expression(model,
+                                       owa_s * owa_t + LinearAlgebra.dot(owa_l, owa_nu) -
+                                       LinearAlgebra.dot(owa_h, owa_eta) +
+                                       LinearAlgebra.dot(owa_d, owa_y) +
+                                       lo +
+                                       hi))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Add the variables and the rows of the p-norm relaxation of an OWA risk to `model`.
+
+# JuMP formulation
+
+The docstring of the method of [`set_risk_constraints!`](@ref) for an [`OrderedWeightsArray`](@ref) under [`ApproximateOrderedWeightsArray`](@ref) states the variables, the rows and their keys. Under observation weights the row `ca2_owa_` weighs each entry of ``\\boldsymbol{\\psi}_{k}`` by `mass`.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `net_X`: Net portfolio returns.
+  - `owa_p`: The orders of the norms, empty when the box is enough.
+  - `mass`: `T` times the normalised weight of each observation, or `nothing` for a weight of one.
+  - `loss::Bool`: If `true` (default), the returns are read as they are, and if `false`, negated.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `owa_t`: The scalar variable of the sum of the weights.
+  - `owa_nu`: The variables of the upper bounds of the box.
+  - `owa_eta`: The variables of the lower bounds of the box.
+  - `owa_y`: The variables of the norms.
+
+# Related
+
+  - [`set_approximate_owa!`](@ref)
+"""
+function set_owa_norm_block!(model::JuMP.Model, i::Any, net_X::VecNum, owa_p::VecNum,
+                             mass::Option{<:VecNum}; loss::Bool = true,
+                             prefix::Symbol = Symbol(""))
+    sc = get_constraint_scale(model)
+    T = length(net_X)
+    M = length(owa_p)
+    owa_t = state_set!(model, prefix, :owa_t_, i, JuMP.@variable(model))
+    owa_nu = state_set!(model, prefix, :owa_nu_, i,
+                        JuMP.@variable(model, [1:T], lower_bound = 0))
+    owa_eta = state_set!(model, prefix, :owa_eta_, i,
+                         JuMP.@variable(model, [1:T], lower_bound = 0))
+    owa_epsilon = state_set!(model, prefix, :owa_epsilon_, i,
+                             JuMP.@variable(model, [1:T, 1:M]))
+    owa_psi = state_set!(model, prefix, :owa_psi_, i, JuMP.@variable(model, [1:T, 1:M]))
+    owa_z = state_set!(model, prefix, :owa_z_, i, JuMP.@variable(model, [1:M]))
+    owa_y = state_set!(model, prefix, :owa_y_, i,
+                       JuMP.@variable(model, [1:M], lower_bound = 0))
+    neg_owa_z_owa_p = state_set!(model, prefix, :neg_owa_z_owa_p_, i,
+                                 JuMP.@expression(model, -owa_z .* owa_p))
+    owa_p_o_owa_pm1 = state_set!(model, prefix, :owa_p_o_owa_pm1_, i,
+                                 JuMP.@expression(model,
+                                                  owa_p ./ (owa_p .- one(eltype(owa_p)))))
+    # A sum over one axis of a JuMP array is one `sum(view(…))` for each row or column.
+    # `sum(owa_psi; dims = 1)` reduces with a plain `+` and copies each partial sum, which
+    # cost 144 MiB on 1000 × 3 (#2062).
+    eps_sum = [sum(view(owa_epsilon, t, :)) for t in 1:T]
+    psi_sum = if isnothing(mass)
+        [sum(view(owa_psi, :, j)) for j in 1:M]
+    else
+        [LinearAlgebra.dot(mass, view(owa_psi, :, j)) for j in 1:M]
+    end
+    # The gain tail negates `net_X` inside the macro, which builds the row on one copy of the
+    # series. A negated copy made before the macro costs a second copy (#2062).
+    ca1_owa = if loss
+        JuMP.@constraint(model, sc * ((net_X - owa_nu + owa_eta - eps_sum) .+ owa_t) == 0)
+    else
+        JuMP.@constraint(model, sc * ((-net_X - owa_nu + owa_eta - eps_sum) .+ owa_t) == 0)
+    end
+    state_set!(model, prefix, :ca1_owa_, i, ca1_owa)
+    state_set!(model, prefix, :ca2_owa_, i,
+               JuMP.@constraint(model, sc * (owa_z + owa_y - psi_sum) == 0))
+    state_set!(model, prefix, :ca_owa_pcone_, i,
+               JuMP.@constraint(model, [i = 1:M, j = 1:T],
+                                [sc * neg_owa_z_owa_p[i],
+                                 sc * owa_psi[j, i] * owa_p_o_owa_pm1[i],
+                                 sc * owa_epsilon[j, i]] in
+                                JuMP.MOI.PowerCone(inv(owa_p[i]))))
+    return owa_t, owa_nu, owa_eta, owa_y
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -247,6 +628,8 @@ Gini mean difference is 0.06 % high, the tail Gini is 1.7e-5 % high, and the tai
 is 0.37 % high. A fourth-order L-moment weight vector, which is not linear, is 4.5 % high, so
 prefer [`SortingNetworkOrderedWeightsArray`](@ref) for a weight vector that is far from a line.
 
+The observation weights are those of the measure, `r.w`, or those of the prior, `pr.w`, when the measure holds none. The programme below is that of equal weights. Weights that differ change the coefficients, as [`set_approximate_owa!`](@ref) states. A distortion with a jump adds the scalar variable `aowa_lo_` or `aowa_hi_`, and its rows `caowa_lo_` or `caowa_hi_`.
+
 # Mathematical definition
 
 ```math
@@ -269,7 +652,7 @@ d_{k} &= \\lVert -\\boldsymbol{\\omega} \\rVert_{k} \\quad \\forall k \\in S\\\\
 
 Where:
 
-  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.w` if it is a vector, `r.w(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.owa` if it is a vector, `r.owa(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, negated when `loss` is `false`.
   - ``S``: Is the set of p-norm orders, `r.alg.p`, or the empty set when at most one entry of ``\\boldsymbol{\\omega}`` lies strictly between its minimum and its maximum. `## Relaxation` gives the reason.
   - ``t``: Is the scalar auxiliary variable, `owa_t`.
@@ -318,7 +701,7 @@ $(val_dict[:relax])
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::OrderedWeightsArray{<:Any, <:Any, <:ApproximateOrderedWeightsArray}`: The OWA risk
+  - `r::OrderedWeightsArray{<:Any, <:Any, <:Any, <:ApproximateOrderedWeightsArray}`: The OWA risk
     measure with approximate formulation.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -350,65 +733,16 @@ $(val_dict[:relax])
   - $(ref_dict[:owa3]) Sections 2.3 and 2.4, Equations 4 and 5; Section 3, Equation 7; Section 4, Tables 1 and 3.
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
-                               r::OrderedWeightsArray{<:Any, <:Any,
+                               r::OrderedWeightsArray{<:Any, <:Any, <:Any,
                                                       <:ApproximateOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    sc = get_constraint_scale(model)
     X = pr.X
-    T = get_T(model)
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
-    owa_w = -owa_weights(r.w, T, :w)
-    owa_s = sum(owa_w)
-    owa_l, owa_h = extrema(owa_w)
-    # With at most one entry strictly inside the box, the box and the sum describe the convex
-    # hull of the reorderings. The p-norm cones are then redundant, and they put the optimum
-    # at the apex of every cone, where the interior point solver can stall (#1895).
-    owa_p = count(x -> owa_l < x < owa_h, owa_w) <= 1 ? empty(r.alg.p) : r.alg.p
-    M = length(owa_p)
-    owa_t = state_set!(model, prefix, :owa_t_, i, JuMP.@variable(model))
-    owa_nu = state_set!(model, prefix, :owa_nu_, i,
-                        JuMP.@variable(model, [1:T], lower_bound = 0))
-    owa_eta = state_set!(model, prefix, :owa_eta_, i,
-                         JuMP.@variable(model, [1:T], lower_bound = 0))
-    owa_epsilon = state_set!(model, prefix, :owa_epsilon_, i,
-                             JuMP.@variable(model, [1:T, 1:M]))
-    owa_psi = state_set!(model, prefix, :owa_psi_, i, JuMP.@variable(model, [1:T, 1:M]))
-    owa_z = state_set!(model, prefix, :owa_z_, i, JuMP.@variable(model, [1:M]))
-    owa_y = state_set!(model, prefix, :owa_y_, i,
-                       JuMP.@variable(model, [1:M], lower_bound = 0))
-    owa_d = [LinearAlgebra.norm(owa_w, p) for p in owa_p]
-    aowa_risk = state_set!(model, prefix, :aowa_risk_, i,
-                           JuMP.@expression(model,
-                                            owa_s * owa_t - owa_l * sum(owa_nu) +
-                                            owa_h * sum(owa_eta) +
-                                            LinearAlgebra.dot(owa_d, owa_y)))
-    neg_owa_z_owa_p = state_set!(model, prefix, :neg_owa_z_owa_p_, i,
-                                 JuMP.@expression(model, -owa_z .* owa_p))
-    owa_p_o_owa_pm1 = state_set!(model, prefix, :owa_p_o_owa_pm1_, i,
-                                 JuMP.@expression(model,
-                                                  owa_p ./ (owa_p .- one(eltype(owa_p)))))
-    # A sum over one axis of a JuMP array is one `sum(view(…))` for each row or column.
-    # `sum(owa_psi; dims = 1)` reduces with a plain `+` and copies each partial sum, which
-    # cost 144 MiB on 1000 × 3 (#2062).
-    eps_sum = [sum(view(owa_epsilon, t, :)) for t in 1:T]
-    psi_sum = [sum(view(owa_psi, :, j)) for j in 1:M]
-    # The gain tail negates `net_X` inside the macro, which builds the row on one copy of the
-    # series. A negated copy made before the macro costs a second copy (#2062).
-    ca1_owa = if loss
-        JuMP.@constraint(model, sc * ((net_X - owa_nu + owa_eta - eps_sum) .+ owa_t) == 0)
-    else
-        JuMP.@constraint(model, sc * ((-net_X - owa_nu + owa_eta - eps_sum) .+ owa_t) == 0)
-    end
-    state_set!(model, prefix, :ca1_owa_, i, ca1_owa)
-    state_set!(model, prefix, :ca2_owa_, i,
-               JuMP.@constraint(model, sc * (owa_z + owa_y - psi_sum) == 0))
-    state_set!(model, prefix, :ca_owa_pcone_, i,
-               JuMP.@constraint(model, [i = 1:M, j = 1:T],
-                                [sc * neg_owa_z_owa_p[i],
-                                 sc * owa_psi[j, i] * owa_p_o_owa_pm1[i],
-                                 sc * owa_epsilon[j, i]] in
-                                JuMP.MOI.PowerCone(inv(owa_p[i]))))
+    w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), X)
+    owa_w = owa_model_form(r.owa, w, get_T(model), :owa)
+    aowa_risk = set_approximate_owa!(model, i, net_X, owa_w, w, r.alg.p; loss = loss,
+                                     prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, aowa_risk, r.settings, :aowa_risk_, i;
                                     prefix = prefix)
     return aowa_risk
@@ -419,25 +753,25 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Add JuMP risk constraints for `OrderedWeightsArrayRange` using the approximate OWA
 formulation to `model`.
 
-[`range_tails`](@ref) gives the loss tail from `w1` on the net portfolio returns and the gain tail from `w2` on their negation. Each tail brings its own power cone block.
+[`range_tails`](@ref) gives the loss tail from `owa_lo` on the net portfolio returns and the gain tail from `owa_hi` on their negation. Each tail brings its own power cone block.
 
 # Algorithm
 
- 1. Check `w1` and `w2` with [`owa_weights`](@ref), under their own names. Each tail checks its weights again, but under the name `w` of the tail.
+ 1. Check `owa_lo` and `owa_hi` with [`owa_weights`](@ref), under their own names. Each tail checks its weights again, but under the name `owa` of the tail.
  2. Build the two tails, register their sum under `aowa_range_risk_` and bound it, as steps 1 to 5 of the method of `set_risk_constraints!` for a [`RangeRiskMeasure`](@ref) do. This copy of the steps agrees with that method, but it records no owner of a frontier entry, because the tails hold no bound.
 
 # Arguments
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:ApproximateOrderedWeightsArray}`: The
+  - `r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any, <:ApproximateOrderedWeightsArray}`: The
     OWA range risk measure with approximate formulation.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
 
 # Validation
 
-  - Each tail weight vector has one entry for each observation, through [`owa_weights`](@ref). Raises a `DimensionMismatch` that names `w1` or `w2`.
+  - Each tail weight vector has one entry for each observation, through [`owa_weights`](@ref). Raises a `DimensionMismatch` that names `owa_lo` or `owa_hi`.
 
 # Keyword arguments
 
@@ -457,15 +791,15 @@ formulation to `model`.
   - [`RangeRiskMeasure`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
-                               r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any,
+                               r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any,
                                                            <:ApproximateOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    # Each tail checks its own weights, but under the name `w` of the tail. Check them here
+    # Each tail checks its own weights, but under the name `owa` of the tail. Check them here
     # under the names that the caller gave.
     T = get_T(model)
-    owa_weights(r.w1, T, :w1)
-    owa_weights(r.w2, T, :w2)
+    owa_weights(r.owa_lo, T, :owa_lo)
+    owa_weights(r.owa_hi, T, :owa_hi)
     tails = range_tails(r)
     name = range_risk_key(r)
     loss_risk = set_risk_constraints!(model, nested_index(:loss_, i), tails.loss, opt, pr,
@@ -478,7 +812,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                     prefix = prefix)
     return range_risk
 end
-function range_risk_key(::OrderedWeightsArrayRange{<:Any, <:Any, <:Any,
+function range_risk_key(::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any,
                                                    <:ApproximateOrderedWeightsArray})
     return :aowa_range_risk_
 end
@@ -544,6 +878,7 @@ The network reads the `owa` variable of [`set_owa_constraints!`](@ref), so the f
 # Validation
 
   - `issorted(owa_w)`, through [`assert_owa_formulation_weights`](@ref). Raises a `DomainError`.
+  - `owa_w` is a vector. An [`OrderedWeightsArrayDistortion`](@ref), the form of observation weights that differ, raises an `ArgumentError`.
 
 # Keyword arguments
 
@@ -566,7 +901,9 @@ The network reads the `owa` variable of [`set_owa_constraints!`](@ref), so the f
   - $(ref_dict[:goemans2015])
 """
 function set_sorting_network_owa!(model::JuMP.Model, alg::SortingNetworkOrderedWeightsArray,
-                                  X::MatNum, owa_w::VecNum; prefix::Symbol = Symbol(""))
+                                  X::MatNum,
+                                  owa_w::Union{VecNum, OrderedWeightsArrayDistortion};
+                                  prefix::Symbol = Symbol(""))
     assert_owa_formulation_weights(alg, owa_w)
     sc = get_constraint_scale(model)
     T = get_T(model)
@@ -619,7 +956,7 @@ The formulation is exact for a nondecreasing weight vector, as [`ExactOrderedWei
 
 Where:
 
-  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.w` if it is a vector, `r.w(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.owa` if it is a vector, `r.owa(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns.
   - ``s``: Is the largest absolute asset return.
   - ``K``: Is the number of comparators of `r.alg.merge` for `T` values.
@@ -631,7 +968,7 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::OrderedWeightsArray{<:Any, <:Any, <:SortingNetworkOrderedWeightsArray}`: The OWA risk
+  - `r::OrderedWeightsArray{<:Any, <:Any, <:Any, <:SortingNetworkOrderedWeightsArray}`: The OWA risk
     measure with the sorting-network formulation.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -664,12 +1001,13 @@ Where:
   - $(ref_dict[:goemans2015])
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
-                               r::OrderedWeightsArray{<:Any, <:Any,
+                               r::OrderedWeightsArray{<:Any, <:Any, <:Any,
                                                       <:SortingNetworkOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     T = get_T(model)
-    owa_w = owa_weights(r.w, T, :w)
+    w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), pr.X)
+    owa_w = owa_model_form(r.owa, w, T, :owa)
     # The negated reversal of a nondecreasing vector is nondecreasing, so the network is exact
     # on each side.
     owa_w = loss ? owa_w : -reverse(owa_w)
@@ -688,13 +1026,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add JuMP risk constraints for `OrderedWeightsArrayRange` using the sorting-network formulation to `model`.
 
-The formulation fuses the two tails, as [`ExactOrderedWeightsArray`](@ref) does. It forms the single weight vector ``\\boldsymbol{\\omega}_{1} - \\boldsymbol{\\omega}_{2}`` and builds one network over it. [`OrderedWeightsArrayRange`](@ref) holds `r.w2` reversed, so the difference is the range weight vector, and it is nondecreasing when both tails are.
+The formulation fuses the two tails, as [`ExactOrderedWeightsArray`](@ref) does. It forms the single weight vector ``\\boldsymbol{\\omega}_{\\mathrm{lo}} - \\boldsymbol{\\omega}_{\\mathrm{hi}}`` and builds one network over it. [`OrderedWeightsArrayRange`](@ref) holds `r.owa_hi` reversed, so the difference is the range weight vector, and it is nondecreasing when both tails are.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\boldsymbol{\\omega} &= \\boldsymbol{\\omega}_{1} - \\boldsymbol{\\omega}_{2}\\\\
+\\boldsymbol{\\omega} &= \\boldsymbol{\\omega}_{\\mathrm{lo}} - \\boldsymbol{\\omega}_{\\mathrm{hi}}\\\\
 \\mathrm{OWA}_{\\mathrm{rg}}(\\boldsymbol{w}) &= \\boldsymbol{\\omega}^{\\intercal} \\mathrm{sort}\\left(\\hat{\\boldsymbol{r}}\\right)\\,.
 \\end{align}
 ```
@@ -704,15 +1042,15 @@ The formulation fuses the two tails, as [`ExactOrderedWeightsArray`](@ref) does.
 Where:
 
   - ``\\mathrm{OWA}_{\\mathrm{rg}}(\\boldsymbol{w})``: Is the ordered weighted average range risk of the portfolio.
-  - ``\\boldsymbol{\\omega}_{1}``: Is the loss-tail OWA weight vector, `r.w1` if it is a vector, `r.w1(T)` if it is a callable.
-  - ``\\boldsymbol{\\omega}_{2}``: Is the reversed gain-tail OWA weight vector, `r.w2` if it is a vector, `r.w2(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}_{\\mathrm{lo}}``: Is the loss-tail OWA weight vector, `r.owa_lo` if it is a vector, `r.owa_lo(T)` if it is a callable.
+  - ``\\boldsymbol{\\omega}_{\\mathrm{hi}}``: Is the reversed gain-tail OWA weight vector, `r.owa_hi` if it is a vector, `r.owa_hi(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, which ``\\mathrm{sort}`` places in ascending order.
 
 # Arguments
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:SortingNetworkOrderedWeightsArray}`: The
+  - `r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any, <:SortingNetworkOrderedWeightsArray}`: The
     OWA range risk measure with the sorting-network formulation.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -745,14 +1083,15 @@ Where:
   - $(ref_dict[:goemans2015])
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
-                               r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any,
+                               r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any,
                                                            <:SortingNetworkOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     T = get_T(model)
-    owa_w1 = owa_weights(r.w1, T, :w1)
-    owa_w2 = owa_weights(r.w2, T, :w2)
-    owa_w = loss ? owa_w1 - owa_w2 : reverse(owa_w2 - owa_w1)
+    w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), pr.X)
+    owa_lo = owa_model_form(r.owa_lo, w, T, :owa_lo)
+    owa_hi = owa_model_form(r.owa_hi, w, T, :owa_hi)
+    owa_w = loss ? owa_lo - owa_hi : reverse(owa_hi - owa_lo)
     net = set_sorting_network_owa!(model, r.alg, pr.X, owa_w; prefix = prefix)
     state_set!(model, prefix, :sowa_range_z_, i, net.z)
     state_set!(model, prefix, :csowa_range_eq_, i, net.c_eq)

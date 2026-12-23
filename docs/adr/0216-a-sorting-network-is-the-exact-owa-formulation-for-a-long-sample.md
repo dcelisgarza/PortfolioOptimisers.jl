@@ -117,3 +117,14 @@ The maintainer decided on 2026-10-14.
 - Under MKL Pardiso the network beats `ExactOrderedWeightsArray`, which was also solved under MKL
   Pardiso, by 6.4 to 6.8 times at `T = 500`, so decision 3 holds more strongly than under QDLDL.
 - A new network or a new order is one subtype and one method.
+
+## Amendment (2026-12-22) — from [#2875](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2875)
+
+The OWA measures take observation weights in a new field `w` (ADR 0202). The fields that hold the
+OWA weights are now `owa` on `OrderedWeightsArray`, and `owa_lo` and `owa_hi` on
+`OrderedWeightsArrayRange`, in place of `w`, `w1` and `w2`.
+
+`SortingNetworkOrderedWeightsArray` refuses observation weights that differ, when the model is
+built. An output of the network is a place in the sorted sample, and the observation weight of the
+return at that place is not known in the model. The error names the two other formulations. Weights
+that are all equal give the unweighted model, so the network takes them.

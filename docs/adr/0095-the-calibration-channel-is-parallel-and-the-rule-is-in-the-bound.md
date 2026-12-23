@@ -603,3 +603,24 @@ A plain number keeps its reading in each slot: the level in a significance slot,
 in a ceiling slot. So these slots take no plain shorthand of `count_or_fraction`. The naming rule
 of the rule list loses two of its six method names, and the rule with no default keyword is now
 `EntropyBudget` alone.
+
+## Amendment (2026-12-22): a radius of zero is a radius (#2974)
+
+A radius slot takes a number that is zero or more, stated or calibrated. Before, each slot of the
+radius family refused a zero, and `DualNormRadius` gives an exact zero on a sample where every asset
+is constant. That sample supports the empirical measure alone, so a ball of no width is the right
+answer for it. `resolve_calibration_slot` checks a radius with `assert_nonempty_nonneg_finite_val`,
+and so do the constructors of the owners: `r` of the distributionally robust measures, `l1`, `linf`,
+and `val` of `L2Regularisation` and `LpRegularisation`. The radius `k` of `EllipsoidalUncertaintySet`
+takes a zero too, as the radii of the other uncertainty sets already did.
+
+The model at a radius of zero is the model of the empirical measure, and it is exact. The builder
+leaves out the epigraph variable of the penalty and its cone, because a variable of cost zero is a
+free direction of the programme and its dual has no interior. So a penalty of zero gives the model
+that `nothing` gives, and a robust tail measure gives the mean loss plus `l` times the conditional
+risk.
+
+A norm ceiling is not a radius (ADR 0097). A ceiling of zero leaves no weight, so `l2c`, `linfc` and
+`lpc` still refuse a zero. `LpRegularisation.val` serves both readings, so its constructor takes a
+zero, and `assert_norm_ceiling_role` refuses it in `lpc`. The tail weight `l` and the scale and the
+constants of the rules stay positive.

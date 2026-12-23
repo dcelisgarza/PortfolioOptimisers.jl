@@ -963,8 +963,9 @@ end
         included = Int[]
         @test_logs PO.add_best_factor_after_pval_failure!(tgt, included, F, zeros(T))
         @test isempty(included)
-        rz = @test_logs((:warn, r"Asset 2: the stepwise"),
-                        regression(StepwiseRegression(), [y zeros(T)], F))
+        # The regression fits a constant asset with its intercept, so it runs no search and
+        # has nothing to warn about (#2975).
+        rz = @test_logs(regression(StepwiseRegression(), [y zeros(T)], F))
         @test iszero(rz.M[2, :]) && iszero(rz.b[2])
     end
 
@@ -1080,8 +1081,8 @@ end
         # On 4 rows the forward search stops at the largest set that leaves a residual. It
         # selected [2, 3, 1] before the fix.
         r4 = (Ts - 3):Ts
-        @test PO.stepwise_factor_set(StepwiseRegression(; crit = :aic), Xr[r4, 2],
-                                     Fs[r4, :], 2) == [2, 3]
+        @test PO.stepwise_factor_set(StepwiseRegression(; crit = :aic), LinearModel(),
+                                     Xr[r4, 2], Fs[r4, :], 2) == [2, 3]
 
         # On 3 and 4 rows every search selects a set that leaves a residual, and the asset
         # keeps the loadings of that set. A backward search on 3 rows has no set of one
