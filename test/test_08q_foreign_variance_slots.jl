@@ -78,7 +78,8 @@ end
             coefs(ve) = FVS.StatsAPI.coef(FVS.StatsAPI.fit(ElasticNet(; ve = ve, ic = 1), D,
                                                            y))
             @test isapprox(coefs(fc), coefs(sv); rtol = 1e-10)
-            @test ElasticNet(; ve = fc, w = w).ve === fc
+            @test ElasticNet(; ve = fc).ve === fc
+            @test ElasticNet(; ve = fc, w = w).ve.ce === fc
         end
         @testset "ImpliedVolatilityRegression" begin
             @test isapprox(FVS.realised_vol(fc, X, 20), FVS.realised_vol(sv, X, 20);
@@ -141,7 +142,7 @@ end
     @testset "The weights of the fit" begin
         # They reach the scale and the statistic, as with `SimpleVariance` (#3001).
         sc = StatsBase.SimpleCovariance(; corrected = true)
-        aw = aweights(range(0.1, 1.5; length = T))
+        aw = aweights(collect(range(0.1, 1.5; length = T)))
         for mk in (ve -> KendallCovariance(; ve = ve), ve -> SpearmanCovariance(; ve = ve),
                    ve -> MutualInformationCovariance(; ve = ve),
                    ve -> LowerTailDependenceCovariance(; ve = ve))

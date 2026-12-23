@@ -381,8 +381,10 @@ The checks of the `WoodburyEstimator` pass some weights that give a variance far
   - [`fit_rows_message`](@ref)
   - [`SingularFitError`](@ref)
 """
-function assert_covariance_rows(::StatsBase.CovarianceEstimator, ::MatNum,
-                                ::Option{<:StatsBase.AbstractWeights}, mean; dims::Int = 1)
+function assert_covariance_rows(::StatsBase.CovarianceEstimator, ::Any, ::Any, ::Any;
+                                dims::Int = 1)
+    # The other arguments have no type, so a method of an estimator can bound them as it likes
+    # and is not ambiguous with this one.
     return nothing
 end
 """

@@ -329,8 +329,9 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
             @test !near(S, cov(slot(ls), X); rtol = 1e-3)
         end
         # The second estimator of each pair has weights in its centre alone.
-        for (slot, centre) in ((e -> ShrunkExpectedReturns(; ce = e),
-                                ShrunkExpectedReturns(; me = SimpleExpectedReturns(; w = aw), ce = ls)),
+        for (slot, centre) in ((e -> ShrunkExpectedReturns(; ce = e, alg = BayesStein()),
+                                ShrunkExpectedReturns(; me = SimpleExpectedReturns(; w = aw), ce = ls,
+                                                      alg = BayesStein())),
                                (e -> EquilibriumExpectedReturns(; ce = e), EquilibriumExpectedReturns(; ce = ls)))
             m = mean(factory(slot(ls), aw), X)
             @test isapprox(m, mean(factory(slot(gl), aw), X); rtol = 1e-10)
