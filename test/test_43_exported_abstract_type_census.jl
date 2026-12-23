@@ -266,6 +266,7 @@
         :AbstractMissingDataFilterAlgorithm,
         :AbstractNetworkScope,
         :AbstractNeutralisationWeights,
+        :AbstractNonlinearShrinkageAlgorithm,
         :AbstractNormCeilingCalibrationAlgorithm,
         :AbstractObservationCountAlgorithm,
         :AbstractObservedExposureEstimator,
