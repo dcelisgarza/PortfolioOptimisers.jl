@@ -739,7 +739,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits each response by ordinary least squares through `GLM.LinearModel`.
 
-The target passes its `kwargs` field to `GLM`, so every option that `GLM` accepts reaches the fit, and the observation weights too. The target changes one entry, `weights`. [`glm_weights`](@ref) scales it to the count that `GLM` reads, and the scale does not change the coefficients. `LinearModel()` is the default target of every estimator in the library that takes a regression target.
+The target passes its `kwargs` field to `GLM`, so every option that `GLM` accepts reaches the fit, and the observation weights too. The target changes one entry, `weights`. [`kish_frequency_weights`](@ref) scales it to the count that `GLM` reads, and the scale does not change the coefficients. `LinearModel()` is the default target of every estimator in the library that takes a regression target.
 
 # Fields
 
@@ -807,56 +807,6 @@ function factory(re::LinearModel, w::ObsWeights)::LinearModel
     return LinearModel(; kwargs = (; re.kwargs..., weights = w))
 end
 """
-    glm_weights(w::StatsBase.AbstractWeights) -> StatsBase.FrequencyWeights
-    glm_weights(w::Nothing) -> Nothing
-
-Return the frequency weights that `GLM` reads as the observation weights `w`, or `nothing` for a fit with no weights.
-
-`GLM` reads every weight vector as frequency weights, so the number of observations of a weighted fit is ``\\sum_t w_t``. `StatsBase.FrequencyWeights` state a count, so the method returns them unchanged. Every other kind of weights states the relative weight of each observation and no count. For example, `GLM` reads probability weights that sum to one as one observation. The fit then has a residual degree of freedom at or below zero, and a p-value of one for every coefficient. To prevent this, the method scales the other kinds to sum to their Kish effective sample size.
-
-The scale does not change the coefficients, because a weighted fit does not change under a constant scale of its weights. The Kish count is the correct count for observations that are drawn alike and then reweighted. The scenario probabilities and the decay weights of the library are such weights. The count is ``T`` under uniform weights, so the fit equals the unweighted fit. It is ``k`` under equal weights on ``k`` of the rows, so the fit equals the fit of those rows alone.
-
-A caller who wants another count states it with `StatsBase.fweights`.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-T_{e} &= \\frac{\\left(\\sum_{t} w_{t}\\right)^2}{\\sum_{t} w_{t}^2}\\,,\\\\
-\\tilde{w}_{t} &= w_{t} \\frac{T_{e}}{\\sum_{s} w_{s}} = w_{t} \\frac{\\sum_{s} w_{s}}{\\sum_{s} w_{s}^2}\\,.
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:w_t_obs])
-  - $(math_dict[:cal_T_e])
-  - ``\\tilde{w}_{t}``: Frequency weight of observation ``t``. The frequency weights sum to ``T_{e}``.
-
-# Arguments
-
-  - `w`: The resolved observation weights, one per row of the design, or `nothing`.
-
-# Returns
-
-  - `w::Option{StatsBase.FrequencyWeights}`: `w` itself when it is `StatsBase.FrequencyWeights` or `nothing`, otherwise ``\\tilde{w}``.
-
-# Related
-
-  - [`glm_fit_kwargs`](@ref)
-  - [`StatsAPI.fit(::LinearModel, ::MatNum, ::VecNum)`](@ref)
-  - [`StatsAPI.fit(::GeneralisedLinearModel, ::MatNum, ::VecNum)`](@ref)
-"""
-function glm_weights(w::StatsBase.FrequencyWeights)
-    return w
-end
-function glm_weights(w::StatsBase.AbstractWeights)
-    return StatsBase.fweights(w .* (sum(w) / sum(abs2, w)))
-end
-function glm_weights(::Nothing)
-    return nothing
-end
-"""
     glm_fit_kwargs(kwargs::NamedTuple, X::MatNum) -> NamedTuple
 
 Return the keyword arguments that a library regression target passes to `GLM`.
@@ -866,7 +816,7 @@ Return the keyword arguments that a library regression target passes to `GLM`.
 # Algorithm
 
  1. Read the `weights` entry of `kwargs`. When it is not an [`ObsWeights`](@ref), return `kwargs` unchanged.
- 2. Resolve the entry against `X` with [`fit_observation_weights`](@ref), and scale it with [`glm_weights`](@ref).
+ 2. Resolve the entry against `X` with [`fit_observation_weights`](@ref), and scale it with [`kish_frequency_weights`](@ref).
  3. Return `kwargs` with the scaled weights under the `weights` key.
 
 # Arguments
@@ -884,7 +834,7 @@ Return the keyword arguments that a library regression target passes to `GLM`.
 
 # Related
 
-  - [`glm_weights`](@ref)
+  - [`kish_frequency_weights`](@ref)
   - [`StatsAPI.fit(::LinearModel, ::MatNum, ::VecNum)`](@ref)
   - [`StatsAPI.fit(::GeneralisedLinearModel, ::MatNum, ::VecNum)`](@ref)
 """
@@ -893,7 +843,7 @@ function glm_fit_kwargs(kwargs::NamedTuple, X::MatNum)
     if !isa(w, ObsWeights)
         return kwargs
     end
-    return (; kwargs..., weights = glm_weights(fit_observation_weights(w, X)))
+    return (; kwargs..., weights = kish_frequency_weights(fit_observation_weights(w, X)))
 end
 """
     StatsAPI.fit(tgt::LinearModel, X::MatNum, y::VecNum)

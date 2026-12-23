@@ -101,3 +101,40 @@ A caller who wants the row count passes `fweights(w .* (T / sum(w)))`.
 - [ADR 0127](0127-the-compact-covariance-radius-is-sized-in-family-not-through-the-calibration-channel.md)
   and [ADR 0190](0190-a-regime-statistic-divides-by-the-bias-its-method-reads.md): the Kish count of
   observation weights elsewhere in the library.
+
+## Amendment (2026-12-23)
+
+[#3001](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3001): the estimators of
+CovarianceEstimation.jl read their weights as GLM does. They take `StatsBase.FrequencyWeights`
+alone, and they read the sum as the number of observations. The count sets the intensity of
+`LinearShrinkage`, and the edge of `WoodburyEstimator` and of `AnalyticalNonlinearShrinkage`.
+
+**The rule of this ADR now holds for a covariance estimator too.** `glm_weights` is
+`kish_frequency_weights`, in `src/01_Base/09_ObservationWeights.jl`. `covariance_fit_weights(ce, w)`
+gives a covariance estimator the form of the weights that it reads. It returns `w` for every
+estimator that adds no method, and the extension for CovarianceEstimation.jl adds the methods. The
+weighted `robust_cov` and `robust_cor` call it.
+
+The scale comes last, after a window, a fold, a view or a sample buffer cut the weights. The Kish
+count of a cut is not the sum of the scaled weights of the cut: with 200 weights of one decay, the
+last 60 scaled weights sum to 54.98, and the Kish count of those 60 rows is 47.47.
+
+The measurement of [#2999](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2999), with
+`LinearShrinkage` to the common variance and the intensity `:lw`. Each cell is the true variance of
+the minimum variance portfolio over that of the optimal one:
+
+| Assets, half-life of 1000 rows | Sum of the rows | Kish count | Term by term |
+| --- | --- | --- | --- |
+| 100, 126 | 1.283 | 1.252 | 1.252 |
+| 100, 40 | 1.919 | 1.461 | 1.455 |
+| 300, 60 | 2.492 | 1.711 | 1.738 |
+
+- **A whole count stays whole.** `AnalyticalNonlinearShrinkage` rounds the sum down. The rounded sum
+  of equal weights is below the number of rows in about half of all cases, in `Float32`, `Float64`
+  and `BigFloat` alike, so a wider type does not cure it. The extension reads a count that is whole
+  but for rounding as that number, with the default tolerance of `isapprox`. A count that is not
+  whole keeps the rounding of the package.
+- **A field for the rounding.** Rejected: one estimator of another package reads an integer, and its
+  package fixes the direction. A caller who wants another count states it with `fweights`.
+- **A term by term intensity.** Rejected: the table shows no gain, and it copies the formula of the
+  package for each target.

@@ -70,14 +70,13 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         S = cov(Covariance(; me = me, ce = ans), X)
         @test isapprox(S, fitted_centre_reference(ans, X, mean(me, X)); rtol = 1e-6)
         @test least(S) > 0.1 * least(ref)
-        # The package takes frequency weights alone, and the error names its estimator.
-        err = try
-            cov(Covariance(; w = ew, ce = GeneralCovariance(; ce = ans)), X)
-        catch e
-            sprint(showerror, e)
+        # Weights that are not counts reach the package at their Kish count, here 30.1. The
+        # package rounds it down, and the fitted centre takes one observation.
+        Sw = cov(SimpleCovariance(), X, ew; mean = mean(me, X))
+        ref_w = cov(AnalyticalNonlinearShrinkage(eigen(Sw)), zeros(1, 60), fweights([30]))
+        for ce in (GeneralCovariance(; ce = ans), ans)
+            @test isapprox(cov(Covariance(; w = ew, ce = ce), X), ref_w; rtol = 1e-6)
         end
-        @test occursin("AnalyticalNonlinearShrinkage", err)
-        @test !occursin("FittedCentreShrinkage", err)
     end
     @testset "A fitted centre off the affine hull" begin
         # A small shift from the sample mean leaves a very small eigenvalue under the full count.

@@ -62,12 +62,12 @@ Some estimators read `mean === nothing` as an estimated mean, and use the answer
 
  1. A `mean` of the caller is a known centre, and so is the centre of a `ce.me` for which [`centre_is_fitted`](@ref) answers `false`. The method of three arguments then returns `cel` without change, and nothing reads `ce.ddof`. Otherwise it calls the method of two arguments on `cel` and `ce.ddof`.
  2. On an estimator that passes its `mean` keyword to its field `ce`, apply the method of two arguments to that field. Rebuild the estimator only when the type of the field changed. The outer [`Covariance`](@ref) fits the centre, so its `ddof` counts. The `ddof` of an inner one is not read.
- 3. On an `AnalyticalNonlinearShrinkage`, return the form that the extension for CovarianceEstimation.jl declares. It takes the sample covariance about `mean`, and gives its eigendecomposition to the estimator with a count of `n - ddof`. Here `n` is the number of observations, or the sum of the frequency weights. With at most `n - ddof` assets, the sample keeps its full rank. The estimator then gets the call without change, and counts `n`, as the package does for a mean of its own.
+ 3. On an `AnalyticalNonlinearShrinkage`, return the form that the extension for CovarianceEstimation.jl declares. It takes the sample covariance about `mean`, and gives its eigendecomposition to the estimator with a count of `n - ddof`. Here `n` is the number of observations, or the count of the weights that [`covariance_fit_weights`](@ref) states, rounded down. With at most `n - ddof` assets, the sample keeps its full rank. The estimator then gets the call without change, and counts `n`, as the package does for a mean of its own.
  4. On every other estimator, return it without change.
 
 # Arguments
 
-  - `cel`: The inner estimator of `ce`, from [`covariance_inner_estimator`](@ref).
+  - `cel`: The inner estimator of `ce`, from [`covariance_centre_and_estimator`](@ref).
   - `ce`: The [`Covariance`](@ref) that fits the centre. In the method of two arguments, the estimator that gets it.
   - $(arg_dict[:omean])
   - `ddof`: The number of degrees of freedom that the fitted centre takes, from the field of the [`Covariance`](@ref).

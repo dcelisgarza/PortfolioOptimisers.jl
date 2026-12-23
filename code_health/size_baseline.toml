@@ -6,10 +6,10 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "e94dc4ce6b"
+commit = "cdecaa1703"
 
 [file]
-"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 41 }
+"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 65 }
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { code = 300 }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 311 }
@@ -47,7 +47,7 @@ commit = "e94dc4ce6b"
 "src/01_Base/06_Messages.jl" = { code = 109 }
 "src/01_Base/07_Errors.jl" = { code = 47 }
 "src/01_Base/08_TypeAliases.jl" = { code = 54 }
-"src/01_Base/09_ObservationWeights.jl" = { code = 155 }
+"src/01_Base/09_ObservationWeights.jl" = { code = 222 }
 "src/01_Base/10_Assertions.jl" = { code = 207 }
 "src/01_Base/11_VecScalar.jl" = { code = 15 }
 "src/01_Base/12_NormError.jl" = { code = 107 }
@@ -106,7 +106,7 @@ commit = "e94dc4ce6b"
 "src/04_MatrixProcessing/06_NonlinearShrinkage.jl" = { code = 278 }
 "src/05_Moments/01_Base_Moments.jl" = { code = 456 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { code = 202 }
-"src/05_Moments/03_Covariance_a.jl" = { code = 286 }
+"src/05_Moments/03_Covariance_a.jl" = { code = 295 }
 "src/05_Moments/03_Covariance_b.jl" = { code = 218 }
 "src/05_Moments/04_SimpleVariance.jl" = { code = 291 }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { code = 100 }
@@ -127,7 +127,7 @@ commit = "e94dc4ce6b"
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { code = 21 }
 "src/05_Moments/18_Coskewness.jl" = { code = 142 }
 "src/05_Moments/19_Cokurtosis.jl" = { code = 99 }
-"src/05_Moments/20_Base_Regression.jl" = { code = 322 }
+"src/05_Moments/20_Base_Regression.jl" = { code = 323 }
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { code = 387 }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { code = 188 }
 "src/05_Moments/21_TimeSeriesRegression/03_TargetRegression.jl" = { code = 39 }
@@ -140,7 +140,7 @@ commit = "e94dc4ce6b"
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { code = 32 }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { code = 31 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { code = 31 }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 220 }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { code = 223 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { code = 31 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { code = 50 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { code = 156 }
@@ -209,8 +209,8 @@ commit = "e94dc4ce6b"
 "src/05_Moments/38_ElasticNet/01_PenaltyStrength.jl" = { code = 47 }
 "src/05_Moments/38_ElasticNet/02_ElasticNet.jl" = { code = 230 }
 "src/05_Moments/38_ElasticNet/03_CoordinateDescent.jl" = { code = 72 }
-"src/05_Moments/39_WeightedAvailableCase.jl" = { code = 212 }
-"src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 151 }
+"src/05_Moments/39_WeightedAvailableCase.jl" = { code = 214 }
+"src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 169 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 133 }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 117 }
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { code = 257 }

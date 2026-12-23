@@ -1,5 +1,5 @@
 """
-Reads the centre that a [`Covariance`](@ref) fits as an estimated mean, for the estimators of CovarianceEstimation.jl.
+Gives the estimators of CovarianceEstimation.jl the centre that a [`Covariance`](@ref) fits as an estimated mean, and the observation weights as counts.
 """
 module PortfolioOptimisersCovarianceEstimationExt
 
@@ -10,7 +10,8 @@ module PortfolioOptimisersCovarianceEstimationExt
 # is, so the default mean centre of a `Covariance` costs it its robustness, and a median restores
 # it. That is the choice of `me`, and not a count, so no estimator but the first has a form here.
 using PortfolioOptimisers: PortfolioOptimisers, DocStringExtensions, @concrete
-using CovarianceEstimation: AnalyticalNonlinearShrinkage
+using CovarianceEstimation: AnalyticalNonlinearShrinkage, BiweightMidcovariance,
+                            LinearShrinkage, WoodburyEstimator
 using LinearAlgebra, Statistics, StatsBase
 
 """
@@ -66,10 +67,62 @@ function Statistics.cov(ce::FittedCentreShrinkage, X::AbstractMatrix,
                                             warn_if_small_eigenvalue = est.warn_if_small_eigenvalue),
                zeros(eltype(F), 1, p), StatsBase.fweights([n - ddof + 1]); mean = nothing)
 end
-# The package takes frequency weights alone, and its own estimator names the refusal.
-function Statistics.cov(ce::FittedCentreShrinkage, X::AbstractMatrix,
-                        w::StatsBase.AbstractWeights; kwargs...)
-    return cov(ce.ce, X, w; kwargs...)
+"""
+    shrinkage_weights(w::StatsBase.FrequencyWeights) -> StatsBase.FrequencyWeights
+    shrinkage_weights(w::StatsBase.AbstractWeights) -> StatsBase.FrequencyWeights
+
+Return the observation weights `w` as the frequency weights that the shrinkage estimators of CovarianceEstimation.jl read.
+
+[`PortfolioOptimisers.covariance_fit_weights`](@ref) states the rule of the count.
+
+# Algorithm
+
+ 1. Return frequency weights without change.
+ 2. Scale the other weights to sum to their Kish count `n`, with [`PortfolioOptimisers.kish_frequency_weights`](@ref).
+ 3. When `n` is a whole number but for its rounding, scale the weights to sum to that number, and store the number as their sum.
+
+# Arguments
+
+  - `w`: The resolved observation weights, one for each row that the fit reads.
+
+# Returns
+
+  - `w::StatsBase.FrequencyWeights`: The weights, whose sum is a count of observations.
+
+# Related
+
+  - [`PortfolioOptimisers.covariance_fit_weights`](@ref)
+  - [`PortfolioOptimisers.kish_frequency_weights`](@ref)
+"""
+function shrinkage_weights(w::StatsBase.FrequencyWeights)
+    return w
+end
+function shrinkage_weights(w::StatsBase.AbstractWeights)
+    v = PortfolioOptimisers.kish_frequency_weights(w)
+    n = sum(v)
+    r = round(n)
+    # `AnalyticalNonlinearShrinkage` reads the floor of the stored sum. About half of all equal
+    # weights have a rounded count just below their number, in each floating-point type.
+    return isapprox(n, r) ? StatsBase.FrequencyWeights(v .* (r / n), r) : v
+end
+function PortfolioOptimisers.covariance_fit_weights(::Union{LinearShrinkage,
+                                                            AnalyticalNonlinearShrinkage,
+                                                            FittedCentreShrinkage},
+                                                    w::StatsBase.AbstractWeights)
+    return shrinkage_weights(w)
+end
+function PortfolioOptimisers.covariance_fit_weights(ce::WoodburyEstimator,
+                                                    w::StatsBase.AbstractWeights)
+    v = shrinkage_weights(w)
+    n = sum(v)
+    if isnothing(ce.σ²) && n < ce.rank + 1
+        throw(PortfolioOptimisers.SingularFitError("the observation weights are worth $n observations, and a `WoodburyEstimator` of rank $(ce.rank) needs at least $(ce.rank + 1) to estimate its common variance `σ²` from the residuals. Give weights that are closer to equal, a longer window, a smaller `rank` or a value of `σ²`."))
+    end
+    return v
+end
+function PortfolioOptimisers.covariance_fit_weights(::BiweightMidcovariance,
+                                                    ::StatsBase.AbstractWeights)
+    return throw(ArgumentError("`BiweightMidcovariance` of CovarianceEstimation.jl has no weighted form, so it cannot read the observation weights. Use `TylerCovariance`, a robust estimator that takes them, or remove the weights."))
 end
 
 end

@@ -260,3 +260,18 @@ cancels from all of them.
   one kernel, and the rule is the kernel's.
 - **`calc_pairwise_dists` loses its weighted method.** Its signature is
   `calc_pairwise_dists(ce, v1, v2)`, and the API page entry moves with it.
+
+## Amendment (2026-12-23)
+
+The decision says that `ce.w` of a `Covariance` weights the whole estimate, and that a
+`StatsBase.CovarianceEstimator` that the library does not own passes through unchanged. The two
+disagree when `ce.ce` is such an estimator: the centre had the weights and the deviations did not
+([#3001](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3001)).
+
+**The first statement wins.** An estimator with a `w` of its own gives it to a bare `ce` of another
+package in a `GeneralCovariance`, whose `w` field holds the weights. `Covariance` and
+`WindowedCovariance` do so, through `library_covariance_estimator(ce, w)`.
+
+The leaf of `factory` does not change. A slot of an estimator that has no `w` of its own, such as the
+`ce` of a `PortfolioOptimisersCovariance`, still keeps a bare estimator of another package without
+weights. A `GeneralCovariance` in the slot takes them.

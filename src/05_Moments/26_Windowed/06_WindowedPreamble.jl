@@ -10,7 +10,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
  1. Check `dims` with [`assert_dims`](@ref).
  2. Resolve `window` to `win` with [`get_window`](@ref). `nothing` resolves to a `Colon`, an `Int` to the range of the last `window` observations, and an index vector to itself.
  3. Cut `X` to `win`, and resolve the observation weights `w_new` over the cut `X`, with [`moment_window_and_weights`](@ref).
- 4. Make `inner`, the inner estimator of the window, with [`windowed_inner`](@ref). It holds `w_new` when the wrapper holds weights. Otherwise it holds its own weights, cut to `win`. [`library_covariance_estimator`](@ref) then wraps a covariance estimator of another package, which takes no weights.
+ 4. Make `inner`, the inner estimator of the window, with [`windowed_inner`](@ref). It holds `w_new` when the wrapper holds weights. Otherwise it holds its own weights, cut to `win`. [`library_covariance_estimator`](@ref) then wraps a covariance estimator of another package that got no weights.
  5. Cut `iv` to `win` with [`windowed_rows`](@ref).
  6. Cut the two universe masks in `kwargs` to `win` with [`windowed_keywords`](@ref). The result is `kw`.
  7. Return `inner`, the cut `X`, the cut `iv` and `kw`.
@@ -101,6 +101,7 @@ function windowed_preamble(est, w::Option{<:ObsWeights}, window::Option{<:Int_Ve
 end
 """
     windowed_inner(est, w::ObsWeights, win) -> typeof(est)
+    windowed_inner(est::StatsBase.CovarianceEstimator, w::ObsWeights, win) -> AbstractCovarianceEstimator
     windowed_inner(est, w::Nothing, win::Colon) -> typeof(est)
     windowed_inner(est, w::Nothing, win::VecInt) -> typeof(est)
 
@@ -112,7 +113,7 @@ A window cuts the returns to the observations `win`. Each observation weight of 
 
 The method that Julia selects is the algorithm.
 
- 1. `w` holds weights: return `est` with `w` in each weights field, through [`factory`](@ref). The weights of the wrapper replace the weights of the inner estimator, as [`factory`](@ref) does on all other paths.
+ 1. `w` holds weights: return `est` with `w` in each weights field, through [`factory`](@ref). The weights of the wrapper replace the weights of the inner estimator, as [`factory`](@ref) does on all other paths. A covariance estimator of another package has no weights field, so [`library_covariance_estimator`](@ref) puts it in a [`GeneralCovariance`](@ref) that holds `w`.
  2. `w` is `nothing` and `win` is a `Colon`: return `est` unchanged, because the window keeps every observation.
  3. `w` is `nothing` and `win` is an index vector: return `est` with each of its own weights fields indexed to `win`, through [`obs_weights_view`](@ref).
 
@@ -133,10 +134,14 @@ Step 3 does not normalise the weights again. The fit on the window is the weight
   - [`windowed_preamble`](@ref)
   - [`obs_weights_view`](@ref)
   - [`factory`](@ref)
+  - [`library_covariance_estimator`](@ref)
   - [`variance_series`](@ref)
 """
 function windowed_inner(est, w::ObsWeights, ::Any)
     return factory(est, w)
+end
+function windowed_inner(est::StatsBase.CovarianceEstimator, w::ObsWeights, ::Any)
+    return library_covariance_estimator(est, w)
 end
 function windowed_inner(est, ::Nothing, ::Colon)
     return est
