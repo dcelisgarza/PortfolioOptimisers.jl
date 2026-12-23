@@ -167,6 +167,41 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         @test abs(below - above) > 1e-4
         @test risk(3, mean_rule, f(0), y) ≈ (below + above) / 2
         @test risk(3, polynomial, f(0), y) ≈ dot([-28, 18, 18] .// 105, y)
+        # An exact half rounds up. The quotient gives this Kish count of 4.5 a last bit below
+        # it. Each mode keeps a whole count, also one that the quotient gives a last bit off.
+        hw = AnalyticWeights([1, 2, 1, 1, 1])
+        hy = [0.02, -0.01, 0.03, -0.04, 0.01]
+        at(m, w, v) = PO.owa_risk(PO.owa_interpolant(owa_l_moment_crm(m; k = 3)), v, w)
+        @test PO.owa_moment_count(hw) ≈ 4.5
+        for (rule, m) in ((rounded, 5), (RoundedCount(; rounding = RoundDown), 4),
+                          (RoundedCount(; rounding = RoundUp), 5),
+                          (RoundedCount(; rounding = RoundNearest), 4))
+            @test risk(3, rule, hw, hy) ≈ at(m, hw, hy)
+            @test risk(3, rule, ProbabilityWeights([1, 2, 1, 3, 1]), hy) ≈
+                  at(5, ProbabilityWeights([1, 2, 1, 3, 1]), hy)
+        end
+        @test !(at(4, hw, hy) ≈ at(5, hw, hy))
+        # A count of 5.5 gives six with both nearest modes.
+        gw = AnalyticWeights([5, 5, 4, 3, 3, 2])
+        gy = [0.02, -0.01, 0.03, -0.04, 0.01, 0.0]
+        @test PO.owa_moment_count(gw) ≈ 5.5
+        for (mode, m) in ((RoundNearestTiesUp, 6), (RoundNearest, 6), (RoundDown, 5))
+            @test risk(3, RoundedCount(mode), gw, gy) ≈ at(m, gw, gy)
+        end
+        # The check of the order reads the count before the rounding, so no mode lifts a
+        # count above the order, and none takes a count at the order below it.
+        down, up = RoundedCount(; rounding = RoundDown), RoundedCount(; rounding = RoundUp)
+        for rule in (down, up)
+            @test_throws SingularFitError risk(5, rule, hw, hy)
+        end
+        @test risk(4, down, hw, hy) ≈
+              PO.owa_risk(PO.owa_interpolant(owa_l_moment_crm(4; k = 4)), hy, hw)
+        @test risk(5, down, ProbabilityWeights([1, 2, 1, 3, 1]), hy) ≈
+              risk(5, mean_rule, ProbabilityWeights([1, 2, 1, 3, 1]), hy)
+        # The mode keeps its type through each constructor.
+        @test RoundedCount(; rounding = RoundDown) === RoundedCount(RoundDown)
+        @test lm(3, down).fractional_count.rounding === RoundDown
+        @test OWA_LMoment(; k = 3, fractional_count = down).owa.fractional_count === down
         # The other two have no jump where the rounded count has one, and none at a whole
         # count.
         for k in (3, 4, 5), rule in (mean_rule, polynomial), c in (7.5, 8)

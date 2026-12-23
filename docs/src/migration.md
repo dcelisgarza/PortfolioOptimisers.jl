@@ -2980,7 +2980,7 @@ The keyword constructor of `LinearMoment` needs no change.
 A Kish count is seldom whole. The new field `fractional_count` of `LinearMoment`, also a keyword of `OWA_LMoment`, holds the rule for such a count at `k > 2`:
 
 - `NeighbourMeanCount()`, the default, takes the mean of the two whole neighbours.
-- `RoundedCount()` takes the nearest whole number. It needs one solve of an `OWAJuMP` in place of two, and the risk jumps where the count passes a half.
+- `RoundedCount()` takes the nearest whole number, and an exact half rounds up. It needs one solve of an `OWAJuMP` in place of two, and the risk jumps where the count passes a half.
 - `PolynomialCount()` takes the L-moments at the count itself. It serves `expected_risk`. An optimisation raises an `ArgumentError`, because the rule has no linear programme.
 
 **Frequency weights give the repeated sample.** With `FrequencyWeights`, each builder and each function of the number of observations gives the risk of the sample with each observation repeated, also when all counts are equal. A weight vector does not, because it holds one weight for each row. Give the function in place of its vector, for example `owa = T -> owa_l_moment_crm(T; k = 4)` in place of `owa = owa_l_moment_crm(T; k = 4)`. Counts that sum to less than one raise a `SingularFitError`, except for the builders that read no count, such as `owa_cvar`.

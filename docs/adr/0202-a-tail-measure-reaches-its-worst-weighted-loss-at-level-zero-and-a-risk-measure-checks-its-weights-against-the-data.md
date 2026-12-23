@@ -178,7 +178,8 @@ for each amount of probability. A distortion `G` gives it: the sorted return `k`
   - `NeighbourMeanCount`, the default, takes the mean of the two neighbours, weighted by its
     distance to each. The risk has no jump when the observation weights move, and it stays convex.
     An `OWAJuMP` solves two programmes.
-  - `RoundedCount` takes the nearest whole number. An `OWAJuMP` solves one programme, but the risk
+  - `RoundedCount` takes the nearest whole number, and its field `rounding` sends an exact half
+    up. An `OWAJuMP` solves one programme, but the risk
     jumps where the count crosses a half.
   - `PolynomialCount` takes the weights of the L-moments at the count itself, which are ratios of
     polynomials in it. It moves with no jump and needs no neighbour for the weights. The running

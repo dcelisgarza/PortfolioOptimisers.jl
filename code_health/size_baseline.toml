@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "308df8db79"
+commit = "0ba4e95111"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -333,9 +333,9 @@ commit = "308df8db79"
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { code = 312 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { code = 234 }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { code = 139 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 492 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { code = 500 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { code = 176 }
-"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 324 }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { code = 326 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { code = 41 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { code = 41 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { code = 31 }

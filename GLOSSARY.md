@@ -1474,7 +1474,7 @@ The function `G` on `[0, 1]` that turns observation weights into the weight of e
 *Avoid*: OWA weights for the observation weights, and probability weighting function.
 
 **Fractional Count Rule**
-The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFractionalCountRule`. It gives the distortion of an L-moment at a count of observations that is not whole, such as a Kish count. `NeighbourMeanCount`, the default, takes the mean of the two whole neighbours. `RoundedCount` takes the nearest whole number, so the risk has a jump. `PolynomialCount` takes the L-moments at the count itself, and an optimisation refuses it at `k > 2`. The rules agree where each weight is worth a whole number of observations.
+The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFractionalCountRule`. It gives the distortion of an L-moment at a count of observations that is not whole, such as a Kish count. `NeighbourMeanCount`, the default, takes the mean of the two whole neighbours. `RoundedCount` takes the nearest whole number, by its `rounding` field, so the risk has a jump. `PolynomialCount` takes the L-moments at the count itself, and an optimisation refuses it at `k > 2`. The rules agree where each weight is worth a whole number of observations.
 *Avoid*: rounding rule, because one rule of the three rounds.
 
 ### Drawdown measures

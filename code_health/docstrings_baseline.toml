@@ -292,7 +292,7 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { long_sentence = 5, so_opener = 5, summary_long = 3, unknown_section = 4, words = 1923 }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { long_sentence = 11, so_opener = 2, private_word = 1, summary_long = 3, unknown_section = 4, words = 2941 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 2, summary_long = 3, unknown_section = 4, words = 2114 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { long_sentence = 24, long_paragraph = 2, so_opener = 5, rationale = 1, private_word = 3, summary_link = 8, summary_long = 1, unknown_section = 1, words = 6584 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { long_sentence = 24, long_paragraph = 2, so_opener = 5, rationale = 1, private_word = 3, summary_link = 8, summary_long = 1, unknown_section = 1, words = 6642 }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { long_sentence = 9, so_opener = 3, summary_link = 2, summary_long = 1, unknown_section = 1, words = 2372 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { long_sentence = 1, unknown_section = 2, words = 666 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { long_sentence = 2, unknown_section = 2, words = 649 }

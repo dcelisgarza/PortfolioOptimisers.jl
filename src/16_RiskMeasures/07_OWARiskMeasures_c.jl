@@ -407,7 +407,7 @@ end
 """
     fractional_count_distortion(::NeighbourMeanCount, owa::LinearMoment,
                                 w::StatsBase.AbstractWeights, n::Number, sym::Symbol)
-    fractional_count_distortion(::RoundedCount, owa::LinearMoment,
+    fractional_count_distortion(rule::RoundedCount, owa::LinearMoment,
                                 w::StatsBase.AbstractWeights, n::Number, sym::Symbol)
     fractional_count_distortion(::PolynomialCount, owa::LinearMoment,
                                 w::StatsBase.AbstractWeights, n::Number, sym::Symbol)
@@ -416,7 +416,7 @@ Return the distortion of the L-moment builder `owa` at the count `n` of the weig
 
 The first argument is the rule for a count that is not whole.
 
-[`NeighbourMeanCount`](@ref) takes [`owa_count_distortion`](@ref). [`RoundedCount`](@ref) takes the [`owa_interpolant`](@ref) at the nearest whole number. [`PolynomialCount`](@ref) takes [`owa_moment_polynomial`](@ref). When each weight is worth a whole number of observations, the polynomial and the interpolant have one value at each cumulative weight. [`PolynomialCount`](@ref) then takes the interpolant, which has a linear programme.
+[`NeighbourMeanCount`](@ref) takes [`owa_count_distortion`](@ref). [`RoundedCount`](@ref) takes the [`owa_interpolant`](@ref) at the count that its `rounding` gives. [`PolynomialCount`](@ref) takes [`owa_moment_polynomial`](@ref). When each weight is worth a whole number of observations, the polynomial and the interpolant have one value at each cumulative weight. [`PolynomialCount`](@ref) then takes the interpolant, which has a linear programme.
 
 # Arguments
 
@@ -440,9 +440,12 @@ function fractional_count_distortion(::NeighbourMeanCount, owa::LinearMoment,
                                      ::StatsBase.AbstractWeights, n::Number, sym::Symbol)
     return owa_count_distortion(owa, n, sym)
 end
-function fractional_count_distortion(::RoundedCount, owa::LinearMoment,
+function fractional_count_distortion(rule::RoundedCount, owa::LinearMoment,
                                      ::StatsBase.AbstractWeights, n::Number, sym::Symbol)
-    return owa_interpolant(owa_weights(owa, round(Int, n), sym))
+    # The count comes from a quotient, so a half can lie a last bit below or above itself.
+    h = round(2 * n)
+    n = isapprox(2 * n, h) ? h / 2 : n
+    return owa_interpolant(owa_weights(owa, round(Int, n, rule.rounding), sym))
 end
 function fractional_count_distortion(::PolynomialCount, owa::LinearMoment,
                                      w::StatsBase.AbstractWeights, n::Number, sym::Symbol)

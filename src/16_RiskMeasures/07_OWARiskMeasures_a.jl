@@ -2202,7 +2202,7 @@ The field `fractional_count` of [`LinearMoment`](@ref) holds the rule. Observati
 | Rule                         | Distortion                                    | Programmes of an [`OWAJuMP`](@ref) | Moves with no jump | Linear programme |
 |:---------------------------- |:--------------------------------------------- |:---------------------------------- |:------------------ |:---------------- |
 | [`NeighbourMeanCount`](@ref) | The mean of those of the two whole neighbours | 2                                  | Yes                | Yes              |
-| [`RoundedCount`](@ref)       | That of the nearest whole number              | 1                                  | No                 | Yes              |
+| [`RoundedCount`](@ref)       | That of the count rounded to a whole number   | 1                                  | No                 | Yes              |
 | [`PolynomialCount`](@ref)    | The polynomial of the L-moments in the count  | 2                                  | Yes                | No               |
 
 A rule acts only at `k > 2`. At `k = 2` the distortion of [`owa_l_moment`](@ref) holds at every count, so the rules give one result. They also give one result with no observation weights, and with whole `StatsBase.FrequencyWeights`.
@@ -2237,7 +2237,7 @@ julia> function PortfolioOptimisers.fractional_count_distortion(::FloorCount, ow
            return PortfolioOptimisers.owa_interpolant(owa(floor(Int, n)))
        end
 
-julia> w = StatsBase.AnalyticWeights([2, 3, 2, 2, 2]);
+julia> w = StatsBase.AnalyticWeights([1, 2, 1, 1, 1]);
 
 julia> x = [0.02, -0.01, 0.03, -0.04, 0.01];
 
@@ -2283,15 +2283,29 @@ struct NeighbourMeanCount <: AbstractFractionalCountRule end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Rounds the count to the nearest whole number, and takes the distortion of that number.
+Rounds the count to a whole number, and takes the distortion of that number.
 
-A count that ends in one half goes to the even neighbour, as `round` does. An [`OWAJuMP`](@ref) solves one programme. The risk is convex. It has a jump where the count passes a half. A small change of the observation weights can then move it by the whole difference of the two neighbours.
+The field `rounding` rounds the count. The default gives the nearest whole number, and an exact half rounds up, so the count 4.5 gives 5. A count that is a multiple of one half but for the rounding of the arithmetic is read as that multiple. A whole count thus stays as it is under each mode.
+
+An [`OWAJuMP`](@ref) solves one programme. The risk is convex. It has a jump where the rounded count changes, which is at each half under the default. A small change of the observation weights can then move it by the whole difference of the two neighbours.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    RoundedCount(; rounding::RoundingMode = RoundNearestTiesUp) -> RoundedCount
+    RoundedCount(rounding::RoundingMode) -> RoundedCount
+
+Keywords correspond to the struct's fields.
 
 # Examples
 
 ```jldoctest
 julia> RoundedCount()
-RoundedCount()
+RoundedCount
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
 ```
 
 # Related
@@ -2299,8 +2313,20 @@ RoundedCount()
   - [`AbstractFractionalCountRule`](@ref)
   - [`NeighbourMeanCount`](@ref)
   - [`PolynomialCount`](@ref)
+  - [`fractional_count_distortion`](@ref)
 """
-struct RoundedCount <: AbstractFractionalCountRule end
+@concrete struct RoundedCount <: AbstractFractionalCountRule
+    """
+    $(field_dict[:rounding])
+    """
+    rounding
+    function RoundedCount(rounding::RoundingMode)
+        return new{typeof(rounding)}(rounding)
+    end
+end
+function RoundedCount(; rounding::RoundingMode = RoundNearestTiesUp)::RoundedCount
+    return RoundedCount(rounding)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
