@@ -5,11 +5,15 @@ Estimates a covariance matrix by an exponentially weighted recursion in which ea
 
 An entry for a pair of assets steps only at an observation where both assets are valid. A holiday of one asset thus holds its variance and each of its covariances, because it carries no information about them. The state starts at zero, and a second state holds the weight that each pair has gained. The estimate divides each entry by that weight, so each entry is the exponentially weighted mean of the product over the common observations of its pair.
 
-The variance of an asset reads every observation of that asset, and the cross product of a pair reads the common ones alone. After a late listing or a holiday the two cover different periods, and a change of volatility between them moves the ratio of the two with no change of the correlation. The `pair_variance` field names the variances that the correlation of a pair divides by. [`SharedRowVariance`](@ref), the default, reads the squares of the common observations, and the covariance is that correlation times the two volatilities of the report. [`OwnRowVariance`](@ref) reports the weighted mean of the product as it is. Where every asset has the same valid observations, the two rules give one matrix.
+The variance of an asset reads every observation of that asset, and the cross product of a pair reads the common ones alone. After a late listing or a holiday the two cover different periods. A change of volatility between them then moves their ratio, although the correlation is the same.
+
+The `pair_variance` field names the variances that the correlation of a pair divides by. [`SharedRowVariance`](@ref), the default, reads the squares of the common observations, and the covariance is that correlation times the two volatilities of the report. [`OwnRowVariance`](@ref) reports the weighted mean of the product as it is. Where every asset has the same valid observations, the two rules give one matrix.
 
 A matrix whose entries each read their own observations need not be positive semidefinite. Where the assets do not share one history, for example after a holiday or a late listing, and the matrix is not positive semidefinite, the estimate clips the negative eigenvalues of its correlation to zero and keeps its variances. The congruence that held the correlation on a holiday is positive semidefinite by construction, but it shrinks every correlation of a pair with different histories towards zero, and a simulation measured the cost. Where every asset has the same valid observations, the two rules agree.
 
-The `holiday` field acts on the state at each step, before any read. By default it is `nothing`, and the step holds each pair of an asset on a holiday. The state itself can then fail to be positive semidefinite, and only the read repairs it. [`ScaleHolidayPairs`](@ref) scales those pairs by the root of the decay where the state fails. A consumer of the state, such as a fit that goes on online, then reads a positive semidefinite state. Under [`OwnRowVariance`](@ref) that rule shrinks the correlations of the scaled pairs. Under [`SharedRowVariance`](@ref) the squares of a pair take the same scale, and the correlation keeps its size.
+The `holiday` field acts on the state at each step, before any read. By default it is `nothing`, and the step holds each pair of an asset on a holiday. The state itself can then fail to be positive semidefinite, and only the read repairs it. [`ScaleHolidayPairs`](@ref) scales those pairs by the root of the decay where the state fails. A consumer of the state, such as a fit that goes on online, then reads a positive semidefinite state.
+
+Under [`OwnRowVariance`](@ref) that rule shrinks the correlations of the scaled pairs. Under [`SharedRowVariance`](@ref) the squares of a pair take the same scale, and the correlation keeps its size.
 
 A young asset that stays investable has a cost for the prior. A prior fitted with this estimator fills the rows that the asset lacks with zeros through [`scenario_fill`](@ref), because every consumer of a Prior Result reads its returns matrix. A scenario-based measure then reads a zero return where the asset had none, and it understates the risk of that asset over those rows. The covariance stays the estimate that this recursion made from the rows it saw. The fill is silent at or below the `fill_limit` field of the fitting prior, which is a share of the observations of that asset. Above the limit it warns, and under `strict` it refuses every fill. `fill_limit` defaults to `nothing`, and this family has no `CoveragePolicy` to derive a limit from, so the prior names every fill.
 
@@ -81,9 +85,13 @@ Where:
 
 For returns that are independent in time, ``\\mathbb{E}[e_{t,\\,i} e_{t,\\,j}] = \\sigma_{ij} (1 + q_{t,\\,ij})``, so each term of ``S_{ij}`` has the mean ``\\sigma_{ij}``, and ``S_{ij} / W_{ij}`` is unbiased from the second return of each asset, whatever the mean. Under `PreCentred` it is too large by the product of the two means. [`ZeroStartCentring`](@ref) keeps the uncorrected rule: ``\\mathcal{D}_i = \\mathcal{V}_i``, ``q_{t,\\,ij} = 0``, and the location is the recursion ``m \\leftarrow \\lambda m + (1 - \\lambda) x`` from zero, not divided by its weight.
 
-The weights of ``S_{ij}`` sum to ``W_{ij}``, so ``S_{ij} / W_{ij}`` is a weighted mean of products whose weights sum to one, over the common observations of the pair. That mean holds the covariance of those observations. With ``\\bar{v}_{i\\mid j} = V_{i\\mid j} / W_{ij}``, the estimate is that mean times ``\\sqrt{(\\hat{\\Sigma}_{ii} / \\bar{v}_{i\\mid j}) (\\hat{\\Sigma}_{jj} / \\bar{v}_{j\\mid i})}``, which carries it from the variances of the common observations to those of the report. Under ``\\boldsymbol{x}_{t} = \\operatorname{diag}(s_{t}) \\boldsymbol{z}_{t}``, with one correlation for ``\\boldsymbol{z}_{t}`` and a volatility ``s_{t}`` that moves over time, ``\\hat{\\rho}_{ij}`` reads the two volatilities of the same observations as ``S_{ij}``. At each observation the recursion is ``S_{\\mathcal{V}\\mathcal{V}} \\leftarrow \\lambda S_{\\mathcal{V}\\mathcal{V}} + (1 - \\lambda) e_{\\mathcal{V}} e_{\\mathcal{V}}^\\intercal`` on the block of the valid assets, and ``W`` takes the same step with every product one. Every other entry holds.
+The weights of ``S_{ij}`` sum to ``W_{ij}``, so ``S_{ij} / W_{ij}`` is a weighted mean of products whose weights sum to one, over the common observations of the pair. That mean holds the covariance of those observations. With ``\\bar{v}_{i\\mid j} = V_{i\\mid j} / W_{ij}``, the estimate is that mean times ``\\sqrt{(\\hat{\\Sigma}_{ii} / \\bar{v}_{i\\mid j}) (\\hat{\\Sigma}_{jj} / \\bar{v}_{j\\mid i})}``, which carries it from the variances of the common observations to those of the report. Take ``\\boldsymbol{x}_{t} = \\operatorname{diag}(s_{t}) \\boldsymbol{z}_{t}``, with one correlation for ``\\boldsymbol{z}_{t}`` and a volatility ``s_{t}`` that moves over time. Then ``\\hat{\\rho}_{ij}`` reads the volatilities of the observations that ``S_{ij}`` reads.
 
-Where every asset has the same valid observations, ``V_{i\\mid j} = S_{ii}`` and ``W_{ij} = \\sqrt{W_{ii} W_{jj}}``, so the estimate is the congruence ``D S D`` with ``D = \\operatorname{diag}(1 / \\sqrt{1 - \\lambda^{n_i}})``. ``S`` is then a sum of positive semidefinite outer products, and so is the estimate. Where the histories differ, ``n_{ij} \\le \\min(n_i, n_j)``, so ``W_{ij} \\le \\sqrt{W_{ii} W_{jj}}``, and the congruence would divide ``S_{ij}`` by more than its weight and shrink the correlation of the pair towards zero. The division by ``W_{ij}`` does not, but its matrix can fail to be positive semidefinite. Under [`OwnRowVariance`](@ref), a variance that falls while the covariances of its asset hold can imply a correlation above one. Under [`SharedRowVariance`](@ref) no pair can, but three pairs that read different observations can still give a negative eigenvalue. Where the smallest eigenvalue of the correlation is below ``-n\\,\\varepsilon`` times its largest, the estimate clips the negative eigenvalues to zero, restores the unit diagonal, and keeps the variances.
+At each observation the recursion is ``S_{\\mathcal{V}\\mathcal{V}} \\leftarrow \\lambda S_{\\mathcal{V}\\mathcal{V}} + (1 - \\lambda) e_{\\mathcal{V}} e_{\\mathcal{V}}^\\intercal`` on the block of the valid assets, and ``W`` takes the same step with every product one. Every other entry holds.
+
+Where every asset has the same valid observations, ``V_{i\\mid j} = S_{ii}`` and ``W_{ij} = \\sqrt{W_{ii} W_{jj}}``, so the estimate is the congruence ``D S D`` with ``D = \\operatorname{diag}(1 / \\sqrt{1 - \\lambda^{n_i}})``. ``S`` is then a sum of positive semidefinite outer products, and so is the estimate. Where the histories differ, ``n_{ij} \\le \\min(n_i, n_j)``, so ``W_{ij} \\le \\sqrt{W_{ii} W_{jj}}``, and the congruence would divide ``S_{ij}`` by more than its weight and shrink the correlation of the pair towards zero. The division by ``W_{ij}`` does not, but its matrix can fail to be positive semidefinite.
+
+Under [`OwnRowVariance`](@ref), a variance that falls while the covariances of its asset hold can imply a correlation above one. Under [`SharedRowVariance`](@ref) no pair can, but three pairs that read different observations can still give a negative eigenvalue. Where the smallest eigenvalue of the correlation is below ``-n\\,\\varepsilon`` times its largest, the estimate clips the negative eigenvalues to zero, restores the unit diagonal, and keeps the variances.
 
 # Examples
 
@@ -172,7 +180,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the running state of an incremental exponentially weighted covariance fit.
 
-The struct is immutable, and each of its fields is an array that the recursion writes in place, or `nothing`. [`partial_fit!`](@ref) stores the state in the `cache` field of [`ExpWeightedCovariance`](@ref), and `cov(ce, state)` reads the estimate out of it.
+The struct is immutable, and each of its fields is an array or a `Ref` that the recursion writes in place, or `nothing`. [`partial_fit!`](@ref) stores the state in the `cache` field of [`ExpWeightedCovariance`](@ref), and `cov(ce, state)` reads the estimate out of it.
 
 # Fields
 
@@ -229,7 +237,7 @@ The term is an outer product where the factors of [`centring_pair_factor`](@ref)
 
 The weight state takes no scaling, because it counts the common observations of each pair. Under [`OwnRowVariance`](@ref) the read divides each pair by its weight, and it shrinks the correlation of each scaled pair by ``\\sqrt{\\lambda}``. Under [`SharedRowVariance`](@ref) the squares of the pair take the scale of its product, and the read cancels it. The rule keeps the state positive semidefinite where a consumer reads the state, and the read still repairs a report that is not positive semidefinite.
 
-The state with HAC lags of [`RegimeAdjustedExpWeightedCovariance`](@ref) takes no test. The rule scales the pairs at each holiday, and it adds the product of the new deviation with the earlier deviations of the held asset. That state is then positive semidefinite at each step, and the read shrinks more pairs under [`OwnRowVariance`](@ref). A simulation took a true covariance of 0.6, three lags and a half-life of 4. With a holiday in a quarter of the cells, the mean of the read was 0.48.
+The state with HAC lags of [`RegimeAdjustedExpWeightedCovariance`](@ref) takes no test. The rule scales the pairs at each holiday, and it adds the product of the new deviation with the earlier deviations of the held asset. That state is then positive semidefinite at each step, and the read shrinks more pairs under [`OwnRowVariance`](@ref). A simulation took a true covariance of 0.6, three lags and a half-life of 4. With a holiday in a quarter of the cells, the mean of the read was 0.48 under that rule.
 
 The test is a Cholesky factor of the state with each variance ``S_{ii}`` raised to ``S_{ii} (1 + n \\varepsilon)``, where ``n`` is the count of assets. The raised variance has a floor at the least positive normal number of the type. The shift of ``n \\varepsilon`` on the scale of the correlation is the threshold of the eigenvalue test of [`restore_psd!`](@ref), so the two tests agree. The floor lets an asset with no history pass. The rule tests nothing, and holds the state, where every entry between the two sets of assets is zero.
 
@@ -313,9 +321,11 @@ Normalises the cross product of each pair by the variances of the observations t
 
 The correlation of a pair is that of a fit of the two assets on their shared observations. A change of volatility outside those observations does not move it. The covariance is the correlation times the two volatilities of the report, and each of those reads all the observations of its asset.
 
-The rule holds the squares of each asset over the shared observations of each pair, one more `N × N` array. The state makes that array at the first observation where the histories of two assets differ, so a sample with no gap does not pay for it.
+The rule holds the squares of each asset over the shared observations of each pair, one more `N × N` array. The state makes that array at the first observation where the histories of two assets differ, so a sample with no gap has none.
 
-The correlation is a ratio of three estimates, and it is not unbiased in a short sample. With one shared observation it is one in size. In simulations of a late listing and of holidays, its root-mean-square error was at or below that of [`OwnRowVariance`](@ref) in every case, and far below it where the volatility fell after the listing.
+The correlation is a ratio of three estimates, and it is not unbiased in a short sample. With one shared observation it is one in size. Nine simulations took late listings and holidays. The root-mean-square error of the correlations was below that of [`OwnRowVariance`](@ref) in each one, and far below it where the volatility fell after a listing.
+
+The covariance reads the volatilities of the report. After a fall of the volatility those are too large, and in three of the simulations the covariance matrix had an error up to 10% above that of `OwnRowVariance`.
 
 # Mathematical definition
 
@@ -360,7 +370,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Normalises the cross product of each pair by the variance of each asset over all its own observations.
 
-The covariance of a pair is the weighted mean of the product over the shared observations, and the report divides it by nothing else. That mean is an unbiased estimate where the moments do not change over time. The correlation that it implies divides by variances of other observations. After a late listing or a holiday, a change of volatility then moves the correlation, although the true one did not change, and the implied correlation can exceed one.
+The covariance of a pair is the weighted mean of the product over the shared observations, and the report divides it by nothing else. That mean is an unbiased estimate where the moments do not change over time. The correlation that it implies divides by variances of other observations. After a late listing or a holiday, a change of volatility then moves the correlation, although the true one did not change. The implied correlation can exceed one.
 
 The rule holds no array beside the sum and the weight of each pair, so it costs less on a sample with gaps.
 
@@ -389,7 +399,7 @@ struct OwnRowVariance <: AbstractPairVarianceRule end
 
 Makes the cold state of the squares of each asset over the observations that it shares with each other asset.
 
-While every asset has the same observations, the squares of an asset are its variance in the state of the pairs, whatever the other asset is. The state holds `nothing` until then, and [`shared_row_split!`](@ref) makes the matrix at the first observation that breaks it.
+While every asset has the same observations, the squares of an asset are its entry on the diagonal of the state of the pairs. The state holds `nothing` until then, and [`shared_row_split!`](@ref) makes the matrix at the first observation that breaks it.
 
 # Arguments
 
@@ -777,7 +787,7 @@ The variance of each asset of a block over the observations that it shares with 
 # Arguments
 
   - `V`: The squares of [`shared_row_squares`](@ref).
-  - `W`: The weight of each entry of the squares. It is the weight of each pair where every term has a weight of one, and the `Ref` of the field `shared_weight` of [`HacState`](@ref) for a HAC moment.
+  - `W`: The weight of each entry of the squares. It is the weight of each pair where every term has a weight of one. A HAC moment takes the `Ref` of the field `shared_weight` of [`HacState`](@ref).
   - `idx`: Index of the assets of the block.
 
 # Returns

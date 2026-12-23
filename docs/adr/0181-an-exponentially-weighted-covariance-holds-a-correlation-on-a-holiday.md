@@ -209,3 +209,66 @@ its row still counts as one lag. Under `ScaleHolidayPairs()` the step of the sta
 full congruence at each holiday, with no Cholesky test: the pair of a stepped asset and a held asset
 is scaled by the root of the decay, and it takes the product of the new deviation with the earlier
 deviations of the held asset. Its weight holds, as in the state with no lags.
+
+## Amendment (2026-12-23)
+
+**The correlation of a pair reads the variances of its common observations (#3005).** Under the
+amendment of 2026-09-29, the product of a pair is a mean over its common observations, and the
+report divides it by variances that read all the observations of each asset. The two read different
+rows. After a late listing or a holiday, a change of volatility outside the common observations
+thus moves the correlation, although the true one did not change. With a volatility that falls to
+a third and a listing 60 observations ago, the implied correlation exceeds one, and the repair then
+changes the pairs of the other assets too.
+
+A field `pair_variance` of both estimators names the rule, one type for each form:
+
+```text
+V[i, j] <- λ V[i, j] + (1 - λ) e_i² / (1 + C[i, i])      where i and j both step, else hold
+ρ[i, j]  = S[i, j] / sqrt(V[i, j] V[j, i])
+Σ[i, j]  = ρ[i, j] sqrt(Σ[i, i] Σ[j, j])                  SharedRowVariance(), the default
+Σ[i, j]  = S[i, j] / W[i, j]                              OwnRowVariance(), the earlier rule
+```
+
+- `V[i, j]` is the square of asset `i` over the observations that it shares with asset `j`, so `V`
+  is not symmetric, and one array holds both squares of a pair. It takes the diagonal of the term
+  that `S` takes, on each path: the plain state, the correlation state at `cor_decay`, and the
+  state with HAC lags. With lags its expected weight differs from that of the product, so `HacState`
+  holds a second array for it.
+- The diagonal of the report reads all the observations of each asset under both rules. The first
+  decision of this record and the later ones keep their variances.
+- While every asset has the same observations, `V[i, j]` is `S[i, i]`. The state makes the array at
+  the first observation that breaks this, from the diagonal of `S`, and the start is exact. A
+  sample with one history thus keeps its bits and pays for no array.
+- `ScaleHolidayPairs()` scales the squares of a pair with its product, so the read cancels the
+  scale. The rule keeps the state positive semidefinite and no longer shrinks a correlation. The
+  other choice, a scale of the product alone, would shrink a correlation that the shared
+  observations measure with no bias from the holiday. `OwnRowVariance()` keeps the shrink.
+- The regime statistic reads the pairs of the report, so it takes the same rule.
+- `OwnRowVariance()` stays because it is a trade-off and not an error. Its covariance is unbiased
+  where the moments are constant, and a ratio is not. It also holds one array less.
+
+The simulation of the issue took 400 observations, a half-life of 40 where the row names no other,
+`PreCentred()`, and a change of volatility in the last 150 observations. It took 150 draws, and 60
+with holidays. Each cell gives `OwnRowVariance()` and then `SharedRowVariance()`. The first column
+is the root-mean-square error of the correlations, and the second is the mean relative error of the
+variance of 100 random portfolios.
+
+| Scenario | Correlation | Portfolio variance |
+| --- | --- | --- |
+| 2 assets at 0.95, one listed 60 observations ago, constant volatility | 0.034 / 0.011 | 0.176 / 0.141 |
+| the same, volatility times 3 | 0.037 / 0.011 | 0.192 / 0.149 |
+| the same, volatility over 3 | 0.196 / 0.011 | 0.984 / 0.490 |
+| the same, volatility over 3, half-life 126 | 0.469 / 0.010 | 4.720 / 2.702 |
+| 10 assets at 0.5, three listed 60 observations ago, constant volatility | 0.089 / 0.085 | 0.132 / 0.128 |
+| the same, volatility times 3 | 0.092 / 0.087 | 0.143 / 0.137 |
+| the same, volatility over 3 | 0.104 / 0.080 | 0.446 / 0.413 |
+| 10 assets at 0.5, holidays 10%, constant volatility | 0.074 / 0.071 | 0.115 / 0.112 |
+| the same, volatility over 3 | 0.078 / 0.052 | 0.705 / 0.757 |
+
+The correlation is better in every row. The portfolio error of the last row is larger, and the
+matrix error is up to 10% larger in three rows with a falling volatility (0.476 against 0.495,
+0.346 against 0.380, 1.513 against 1.657). Under both rules the variances of the report still read
+the older and larger volatility. `SharedRowVariance()` carries the covariance of a pair to those
+variances. After a late listing, the covariance of `OwnRowVariance()` reads the new observations
+alone, so it can be nearer to the true one beside variances that are too large. Its correlation is
+then wrong.

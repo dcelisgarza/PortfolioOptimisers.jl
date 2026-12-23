@@ -528,8 +528,9 @@ end
                         PO.regime_covariance_block(c, ce, idx)]
             if PO.has_separate_cor_decay(ce) && !isempty(idx)
                 push!(reads,
-                      PO.pair_weighted_correlation(c.cor_state, c.cor_weight, idx,
-                                                   ce.min_val))
+                      PO.pair_weighted_correlation(PO.reported_pairs(nothing, c.cor_state,
+                                                                     c.cor_weight, c.shared,
+                                                                     idx)..., ce.min_val))
             end
             exact &= all(symmetric, reads)
         end

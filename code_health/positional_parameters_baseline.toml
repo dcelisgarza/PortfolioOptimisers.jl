@@ -43,7 +43,7 @@ EvenMoment = { 3 = ["alg"] }
 ExogenousGraphSeries = { 1 = ["ts"] }
 ExogenousNetwork = { 5 = ["len"] }
 ExpGerberIQDecay = { 1 = ["e"], 2 = ["y"] }
-ExpWeightedCovariance = { 5 = ["cache"] }
+ExpWeightedCovariance = { 6 = ["cache"] }
 ExpWeightedExpectedReturns = { 4 = ["cache"] }
 ExpWeightedVariance = { 4 = ["cache"] }
 ExpertMixture = { 3 = ["eset"], 6 = ["p0"] }
@@ -117,7 +117,7 @@ PredictionReturnsResult = { 2 = ["X"] }
 PreviousWeights = { 3 = ["fb"] }
 PriceLevelExpectedReturns = { 2 = ["cache"] }
 RadialityCentrality = { 1 = ["ov"] }
-RegimeAdjustedExpWeightedCovariance = { 7 = ["regime_method"], 16 = ["cache"] }
+RegimeAdjustedExpWeightedCovariance = { 7 = ["regime_method"], 17 = ["cache"] }
 RegimeAdjustedExpWeightedVariance = { 11 = ["cache"] }
 RegimeTermMoments = { 1 = ["method"] }
 Regression = { 2 = ["L"] }

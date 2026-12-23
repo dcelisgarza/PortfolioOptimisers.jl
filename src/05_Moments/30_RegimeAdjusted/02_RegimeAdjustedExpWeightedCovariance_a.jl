@@ -182,6 +182,7 @@ on the null direction is large.
 
 A second simulation took a correlation that falls from 0.9 to zero while one asset is on a
 holiday for 60 rows. The default read 0.11 and 1.8, and the clip read ``10^{13}`` and ``10^{7}``.
+Both simulations took the variances of [`OwnRowVariance`](@ref).
 
 # Fields
 
