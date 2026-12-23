@@ -244,7 +244,7 @@ commit = "b0bd54d7d67"
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { long_sentence = 1, long_paragraph = 1, words = 2954 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { long_sentence = 19, long_paragraph = 1, so_opener = 4, rationale = 2, summary_link = 4, summary_long = 1, section_order = 2, words = 5043 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { long_sentence = 5, so_opener = 8, words = 2476 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { long_sentence = 8, so_opener = 15, rationale = 2, words = 6115 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { long_sentence = 8, so_opener = 15, rationale = 2, words = 6133 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { long_sentence = 12, long_paragraph = 1, so_opener = 3, summary_long = 2, section_order = 1, field_prose_repeat = 8, words = 3323 }
 "src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { long_sentence = 21, long_paragraph = 3, so_opener = 10, private_word = 12, words = 7000 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { long_sentence = 16, long_paragraph = 1, so_opener = 6, bold_label = 6, summary_long = 6, section_order = 7, words = 7004 }

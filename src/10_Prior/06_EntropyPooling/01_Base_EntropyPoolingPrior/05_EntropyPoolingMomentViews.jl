@@ -865,7 +865,7 @@ Refuse a view on a standardised moment of an asset with no prior variance.
 
 The correlation, the skewness and the kurtosis divide a central moment by a power of the variance. A constant asset has none of them. No posterior meets a view that states one.
 
-The test for zero is exact. The variance of a constant series that is not zero can be rounding noise above zero, and the function then accepts the asset.
+The test for zero is exact. [`EmpiricalPrior`](@ref) gives a constant series a variance of exactly zero. [`FactorPrior`](@ref) calculates the variance from the loadings of a regression. For a constant that is not zero, that variance can be rounding noise above zero. The function then accepts the asset.
 
 # Arguments
 
