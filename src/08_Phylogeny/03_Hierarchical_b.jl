@@ -747,27 +747,39 @@ function cophenetic_order(res::Clustering.Hclust)
 end
 """
     cut_dendrogram(res::Clustering.Hclust, k::Integer)
+    cut_dendrogram(res::Clustering.Hclust; h::Real)
 
-Cut a dendrogram into `k` clusters, and label each asset with its cluster.
+Cut a dendrogram into `k` clusters, or at the height `h`, and label each asset with its cluster.
 
 The cut does the first `N - k` merges of [`cophenetic_order`](@ref), so it removes the `k - 1` merges of largest cophenetic height, and a tie goes to the later merge. A parent comes after its children in that order, so the cut always gives exactly `k` clusters, also on a tree with an inversion. The labels are `1:k`, in the order of the lowest asset of each cluster.
 
 On a tree with no inversion, the result is the result of `Clustering.cutree(res; k = k)`. On a tree with an inversion, `Clustering.cutree` replays a parent before its child and throws a `BoundsError`.
 
+The cut at a height does each merge whose cophenetic height is `h` or less. Two assets then share a cluster when the tree joins them at `h` or below it. The number of clusters is a result of that cut, and not an input.
+
 # Algorithm
+
+The method with `k`:
 
  1. Make a union-find forest over the `N` assets.
  2. For each merge of the first `N - k` merges of [`cophenetic_order`](@ref), join the trees of one asset of each child.
  3. Walk the assets in order. Give the root of each asset a new label the first time that the walk reaches it, and give the asset the label of its root.
 
+The method with `h`:
+
+ 1. Count the merges whose height in [`cophenetic_heights`](@ref) is `h` or less, giving `m`. They are the first `m` merges of [`cophenetic_order`](@ref).
+ 2. Return the cut into `N - m` clusters.
+
 # Arguments
 
   - `res`: The dendrogram.
   - `k`: The number of clusters.
+  - `h`: The height of the cut. A height below each merge leaves each asset alone, and `Inf` gives one cluster.
 
 # Validation
 
   - `1 <= k <= N`. A `DomainError` names `k` otherwise.
+  - `h` is not `NaN`. A `DomainError` is thrown otherwise.
 
 # Returns
 
@@ -785,6 +797,12 @@ julia> cut_dendrogram(res, 2)
  1
  1
  2
+
+julia> cut_dendrogram(res; h = 1.5)
+3-element Vector{Int64}:
+ 1
+ 2
+ 3
 ```
 
 # Related
@@ -823,6 +841,13 @@ function cut_dendrogram(res::Clustering.Hclust, k::Integer)
         idx[i] = label[r]
     end
     return idx
+end
+function cut_dendrogram(res::Clustering.Hclust; h::Real)
+    @argcheck(!isnan(h),
+              DomainError(h,
+                          "a dendrogram has a cut at each height `h` that has a place in the order of the merge heights, and `NaN` has none."))
+    m = count(<=(h), cophenetic_heights(res))
+    return cut_dendrogram(res, length(res.order) - m)
 end
 """
     tall_first_nodes(res::Clustering.Hclust)

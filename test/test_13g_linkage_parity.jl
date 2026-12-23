@@ -186,6 +186,13 @@ end
             @test maximum(idx) == k
             @test lnk_same_partition(idx, lnk_sequence_cut(res, k))
         end
+        # A cut at a height does each merge whose cophenetic height is not above it. Merge 4
+        # has a raw height below `h[3]`, and it waits for its child.
+        for t in (0.0, h[1], (h[3] + h[4]) / 2, h[3], prevfloat(h[6]), h[6], Inf)
+            @test cut_dendrogram(res; h = t) == cut_dendrogram(res, 7 - count(<=(t), c))
+        end
+        @test maximum(cut_dendrogram(res; h = (h[3] + h[4]) / 2)) == 5
+        @test_throws DomainError cut_dendrogram(res; h = NaN)
         # `Clustering.cutree` replays merge 4 before merge 3, its child.
         @test_throws BoundsError Clustering.cutree(res; k = 2)
         @test_throws DomainError cut_dendrogram(res, 0)
@@ -363,6 +370,8 @@ end
             @test sort(a.heights) == sort(b.heights)
             # No inversion: the cut is the cut of Clustering.jl.
             @test all(k -> cut_dendrogram(a, k) == Clustering.cutree(a; k = k), 1:12)
+            @test all(t -> cut_dendrogram(a; h = t) == Clustering.cutree(a; h = t),
+                      a.heights)
         end
         @test PortfolioOptimisers.branch_ordered_hclust(D, l, BarJosephOrder()).merges ==
               b.merges
