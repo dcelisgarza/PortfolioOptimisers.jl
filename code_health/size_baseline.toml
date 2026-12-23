@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "297ee5a994"
+commit = "701e089c09"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 40 }
@@ -28,7 +28,7 @@ commit = "297ee5a994"
 "ext/PortfolioOptimisersPlotsExt/15_ExogenousGraphPlots.jl" = { code = 191 }
 "ext/PortfolioOptimisersPlotsExt/PortfolioOptimisersPlotsExt.jl" = { code = 44 }
 "src/01_Base/01_DocstringDictionaries/01_Tables.jl" = { code = 17 }
-"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { code = 303 }
+"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { code = 304 }
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 147 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { code = 171 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 122 }
@@ -39,7 +39,7 @@ commit = "297ee5a994"
 "src/01_Base/01_DocstringDictionaries/10_MathPriorsAndNetworks.jl" = { code = 58 }
 "src/01_Base/01_DocstringDictionaries/11_MathRiskAndOptimisation.jl" = { code = 235 }
 "src/01_Base/01_DocstringDictionaries/12_MathOnlineSelection.jl" = { code = 91 }
-"src/01_Base/01_DocstringDictionaries/13_References.jl" = { code = 335 }
+"src/01_Base/01_DocstringDictionaries/13_References.jl" = { code = 337 }
 "src/01_Base/02_TypeRoots.jl" = { code = 33 }
 "src/01_Base/03_PrettyShow.jl" = { code = 121 }
 "src/01_Base/04_ScopedConfig.jl" = { code = 215 }
@@ -212,17 +212,18 @@ commit = "297ee5a994"
 "src/05_Moments/39_WeightedAvailableCase.jl" = { code = 214 }
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 169 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 133 }
-"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 145 }
+"src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 150 }
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { code = 363 }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { code = 45 }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { code = 92 }
 "src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 356 }
-"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 497 }
-"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 252 }
+"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 474 }
+"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 256 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { code = 53 }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 183 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 344 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 137 }
+"src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { code = 240 }
 "src/05_Moments/41_FittedCentre.jl" = { code = 28 }
 "src/05_Moments/42_ObservationLaw.jl" = { code = 48 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }

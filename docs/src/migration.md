@@ -3038,3 +3038,17 @@ A Kish count is seldom whole. The new field `fractional_count` of `LinearMoment`
 **A sorting network refuses weights that are not all equal.** `SortingNetworkOrderedWeightsArray` raises an `ArgumentError` when the model is built. Use `ExactOrderedWeightsArray`, or the default `ApproximateOrderedWeightsArray`. To keep the unweighted risk of the last release, give the measure equal weights of its own, for example `w = StatsBase.AnalyticWeights(ones(T))` for a sample of `T` observations.
 
 **The figure of `plot_histogram` reads `rw` in two more lines.** The Gini mean difference and the tail Gini read the weights, and their labels no longer say `unweighted`. An `rw` that holds fewer than two observations, such as analytic weights with one positive entry, raises a `SingularFitError`, because the Gini mean difference has no value there. An `rw` of the plain type `StatsBase.Weights` that is not all equal raises an `ArgumentError`.
+
+## From v0.70.0 to v0.70.1
+
+### [A test of the subspaces of the Tyler shape](@id migration-next-tyler-subspace-share)
+
+The shape of `TylerCovariance` does not exist when a subspace through the centre holds too much of the weight of the observations. A run of equal rows, such as days with no return, puts its observations on one line. With more observations than assets, the fit did not read that. It returned a covariance that was almost singular, at times with no warning.
+
+The new field `share_test` refuses such a window about a fixed centre with a `SingularFitError`, and a prior over it falls back.
+
+- **`LineShareTest()`** reads the lines through the centre, such as a run of equal rows.
+- **`SubspaceShareTest()`** reads every subspace, so its answer is exact. It costs more.
+- **`nothing`**, the default, keeps the answers and the cost of the version before.
+
+**The positional constructor of `TylerCovariance`** takes `share_test` after `shr`. A call with the seven old arguments raises a `MethodError`. The keyword constructor is unchanged.
