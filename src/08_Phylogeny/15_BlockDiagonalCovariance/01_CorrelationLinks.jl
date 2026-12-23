@@ -99,7 +99,9 @@ Counts the observations of each asset of a pair, and takes the smaller count, fo
 
 Two assets with long histories and few shared observations keep a low cutoff under this rule. It finds the links of two calendars that share few observations, where [`SharedObservationCount`](@ref) finds none. It is the better rule where the caller expects such links, also after a rise of the volatility.
 
-The cost is false links. The count does not see that the correlation comes from a few shared observations, so chance can exceed the cutoff. In a simulation of two assets with no correlation and 200 observations each, 13 % of the pairs were linked at 10 shared observations. The share was 3 % at 20 of them, and [`SharedObservationCount`](@ref) linked none.
+The cost is false links. The count does not see that the correlation comes from a few shared observations, so chance can exceed the cutoff. In a simulation of two assets with no correlation and 200 observations each, 14 % of the pairs were linked at 10 shared observations. The share was 3 % at 20 of them, and [`SharedObservationCount`](@ref) linked none.
+
+A pair with fewer shared observations than the `min_obs` of the rule `bcor` makes no link, see [`PairwiseRows`](@ref). A smaller `min_obs` admits such pairs and more false links with them: 40 % at 5 shared observations with `min_obs = 5`.
 
 For a late listing, the observations of the younger asset are the shared ones, so the two rules give one cutoff.
 
@@ -236,7 +238,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Infer the blocks of a block-diagonal covariance from the correlations of the assets.
 
-Two assets link where their absolute correlation exceeds the cutoff `t`. A linkage then makes blocks from the links. The assets that a Known Group holds together are one unit, which no linkage splits.
+Two assets link where their absolute correlation exceeds the cutoff `t`. A pair with fewer shared observations than the `min_obs` of the rule `bcor` of [`BlockDiagonalCovariance`](@ref) makes no link at any cutoff, see [`PairwiseRows`](@ref). With `bcor = nothing` there is no such count, and one shared observation can link a pair under a cutoff that is a number. A linkage then makes blocks from the links. The assets that a Known Group holds together are one unit, which no linkage splits.
 
 Under [`CompleteLinkage`](@ref), the default, each pair of assets from two units of one block is a link. Another linkage gives no such guarantee. [`SingleLinkage`](@ref) needs one link between two blocks to join them, so its blocks are the connected components of the links. A chain of links can then hold two assets that do not correlate.
 

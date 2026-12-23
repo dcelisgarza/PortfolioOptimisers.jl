@@ -350,7 +350,7 @@ Two assets with different histories share only a part of their observations. A c
 
 ## `link_correlation`
 
-  - `link_correlation(bcor::MyBlockCorrelation, links::Option{<:CorrelationLinks}, ce::StatsBase.CovarianceEstimator, R::MatNum, smp::SharedRowSample, unit::VecInt) -> MatNum`: The correlation that decides the links.
+  - `link_correlation(bcor::MyBlockCorrelation, links::Option{<:CorrelationLinks}, ce::StatsBase.CovarianceEstimator, R::MatNum, smp::SharedRowSample, unit::VecInt) -> MatNum`: The correlation that decides the links. An entry of `NaN` makes no link.
 
 ## `block_correlation`
 
@@ -396,7 +396,7 @@ Abstract supertype for the rules that give the correlation of a pair with too fe
 
   - `rule`: The concrete subtype instance.
   - `r`: The entry of the covariance estimator for the pair, as a correlation.
-  - `known`: `true` when the two assets are in one Known Group at the last observation.
+  - `known`: `true` when the two assets are in one Known Group at the last observation. Another pair with too few shared observations makes no link, so it is in a block only through the links of other assets.
 
 # Related
 
@@ -425,7 +425,7 @@ Give each unfitted pair of a Known Group a correlation that the caller states.
 
 Two share classes of one issuer have a known relation before their returns show it. The caller can state that relation as a number, and `rho = 0` gives the pair no covariance.
 
-The number acts for a pair of one Known Group alone. An inferred pair keeps the entry of the covariance estimator, for the decision of the link and inside the block. A stated number is no evidence that two assets correlate, so it makes no link. The check of `weak` in [`BlockDiagonalCovariance`](@ref) does not read a stated number.
+The number acts for a pair of one Known Group alone. A stated number is no evidence that two assets correlate, so it makes no link, and an inferred pair inside a block keeps the entry of the covariance estimator. The check of `weak` in [`BlockDiagonalCovariance`](@ref) does not read a stated number.
 
 The repair of the block still runs. A stated number beside the fitted correlations of a block of three assets or more can give a block that is not positive definite. The repair then moves the stated number too. With `pdm = nothing` the number stays.
 
@@ -535,6 +535,8 @@ This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one as
 
 A pair whose two assets have the same valid rows keeps the entry of the covariance estimator, with no refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
 
+A pair with fewer shared observations than `min_obs` makes no inferred link, at any cutoff. The entry of the covariance estimator holds a few products there, and chance alone makes it large. A smaller `min_obs` admits such links. Two pairs are free of this rule: a pair of a Known Group, which needs no link, and a pair whose two assets have the same valid rows, whose entry reads the same rows as a refit.
+
 The rule in `unfitted` gives the correlation of a pair with no refit. [`KeepInnerEntry`](@ref), the default, keeps the entry too, and [`StatedCorrelation`](@ref) gives a pair of a Known Group a number of the caller. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
 
 The default `min_obs` is `10`. At that count a refit is not worse than the entry of the covariance estimator for true correlations of `0`, `0.5` and `0.95`. A pair of a high correlation gains from three shared observations on. The `min_obs` of an exponentially weighted estimator does not refuse a refit that the `min_obs` of the rule admits, see [`refit_estimator`](@ref).
@@ -613,7 +615,7 @@ Fit the correlations of each block on the observations that all its assets share
 
 One fit gives the whole block, so its matrix is a matrix that the covariance estimator returns. An estimator that gives positive definite matrices needs no repair. The price is the sample. One asset with a gap or a late listing takes its missing rows from each pair of the block.
 
-A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite. Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`.
+A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`, and a pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite. Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`.
 
 # Fields
 
@@ -738,7 +740,7 @@ The method that Julia selects is the algorithm. Each refit is the one of [`refit
 
 # Returns
 
-  - `L::MatNum`: The correlation, `assets × assets`.
+  - `L::MatNum`: The correlation, `assets × assets`. An entry of `NaN` makes no link.
 
 # Related
 
@@ -770,7 +772,8 @@ function link_correlation(bcor::JointRows, ::CorrelationLinks,
     return refit_pairs((i, j) -> unit[i] != unit[j], bcor, ce, R, smp)
 end
 """
-    block_correlation(bcor::Option{<:PairwiseRows}, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
+    block_correlation(bcor::Nothing, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
+    block_correlation(bcor::PairwiseRows, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
     block_correlation(bcor::JointRows, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
 
 Return the correlation of the assets of one block.
@@ -779,8 +782,9 @@ Return the correlation of the assets of one block.
 
 The method that Julia selects is the algorithm.
 
- 1. `bcor` is `nothing` or a [`PairwiseRows`](@ref): return the block of `L`, which holds the correlation of each pair already.
- 2. [`JointRows`](@ref):
+ 1. `bcor` is `nothing`: return the block of `L`, which holds the entries of the covariance estimator.
+ 2. [`PairwiseRows`](@ref): return the block of `L`, which holds the correlation of each fitted pair already. A pair that made no link for too few shared rows has `NaN` in `L`. A chain of links can still put it in the block, and it then takes [`unfitted_correlation`](@ref) of its entry in `R`.
+ 3. [`JointRows`](@ref):
      1. Take the rows of [`joint_rows`](@ref). When there are enough, and they are all the valid rows of each asset of the block, return the block of `R`.
      2. With fewer rows than `bcor.min_obs` asks for, return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).
      3. Fit `ce` on the assets of the block over those rows with [`refit_correlation`](@ref). When each entry of the fit is finite, return it, and otherwise return the block of `R`.
@@ -803,9 +807,19 @@ The method that Julia selects is the algorithm.
   - [`AbstractBlockCorrelation`](@ref)
   - [`link_correlation`](@ref)
 """
-function block_correlation(::Option{<:PairwiseRows}, ::StatsBase.CovarianceEstimator,
-                           ::MatNum, L::MatNum, ::SharedRowSample, mem::VecInt)
+function block_correlation(::Nothing, ::StatsBase.CovarianceEstimator, ::MatNum, L::MatNum,
+                           ::SharedRowSample, mem::VecInt)
     return L[mem, mem]
+end
+function block_correlation(bcor::PairwiseRows, ::StatsBase.CovarianceEstimator, R::MatNum,
+                           L::MatNum, ::SharedRowSample, mem::VecInt)
+    B = L[mem, mem]
+    for (q, j) in pairs(mem), p in 1:(q - 1)
+        if isnan(B[p, q])
+            B[p, q] = B[q, p] = unfitted_correlation(bcor.unfitted, R[mem[p], j], false)
+        end
+    end
+    return B
 end
 function block_correlation(bcor::JointRows, ce::StatsBase.CovarianceEstimator, R::MatNum,
                            ::MatNum, smp::SharedRowSample, mem::VecInt)
@@ -927,7 +941,8 @@ For each pair `(i, j)` where `takes(i, j)` is `true`:
 
  1. Keep the entry of `R` when [`shares_every_row`](@ref) answers `true` and the pair has as many rows as `bcor.min_obs` asks for. A fraction is a part of the observations of the sample, and rounds up.
  2. Mark the shared rows with [`shared_rows!`](@ref). With enough rows, fit `ce` on the pair with [`shared_row_correlation`](@ref), and write a finite result, clamped to the closed interval from minus one to one.
- 3. With too few rows, or a result that is not finite, write [`unfitted_correlation`](@ref) of the entry under `bcor.unfitted`.
+ 3. With too few rows, write `NaN`, which makes no link. A pair of one Known Group and a pair of [`shares_every_row`](@ref) take the next step instead.
+ 4. With a result that is not finite, write [`unfitted_correlation`](@ref) of the entry under `bcor.unfitted`.
 
 # Arguments
 
@@ -939,7 +954,7 @@ For each pair `(i, j)` where `takes(i, j)` is `true`:
 
 # Returns
 
-  - `L::Matrix`: A copy of `R` with the refitted entries.
+  - `L::Matrix`: A copy of `R` with the refitted entries, and `NaN` at a pair that makes no link.
 
 # Related
 
@@ -958,15 +973,20 @@ function refit_pairs(takes, bcor::Union{PairwiseRows, JointRows},
         if !takes(i, j) || (enough[i] && shares_every_row(smp, i, j))
             continue
         end
-        r = if shared_rows!(rows, smp, i, j) < m
+        n = shared_rows!(rows, smp, i, j)
+        r = if n < m
             oftype(L[i, j], NaN)
         else
             oftype(L[i, j], shared_row_correlation(ce, smp, rows, i, j))
         end
+        known = in_one_group(code, i, j)
         L[i, j] = L[j, i] = if isfinite(r)
             clamp(r, -one(r), one(r))
+        elseif known || n >= m || shares_every_row(smp, i, j)
+            unfitted_correlation(bcor.unfitted, L[i, j], known)
         else
-            unfitted_correlation(bcor.unfitted, L[i, j], in_one_group(code, i, j))
+            # Too few shared rows are no evidence for a link, and `NaN` exceeds no cutoff.
+            r
         end
     end
     return L

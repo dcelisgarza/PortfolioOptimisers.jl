@@ -47,8 +47,13 @@ samples.
    refit reads shared rows inside it.
    A pair with no refit takes the rule of the field `unfitted`. `KeepInnerEntry()`, the default,
    keeps the entry of `ce`. `StatedCorrelation(; rho)` gives the pair a number of the caller, for a
-   pair of a Known Group alone. An inferred pair keeps its entry, because a stated number is no
-   evidence for a link. The repair of the block runs after it.
+   pair of a Known Group alone. The repair of the block runs after it.
+   A pair with fewer shared rows than `min_obs` makes no Correlation Link, under each count rule and
+   under a fixed cutoff. Its entry is a few products over the variances of two whole histories, and a
+   stated number is no evidence. A smaller `min_obs` admits such a link. The rule moves no pair of a
+   Known Group, and no pair whose two assets have the same valid rows, because the entry of that pair
+   reads the rows of a refit. `bcor = nothing` has no `min_obs`, so it refuses no pair. The refit
+   already counts the shared rows, so it takes this decision, with no second pass.
 6. **The history of a Known Group pair starts at its label.** The rows before the last stretch in
    which the two assets share a label are left out. A new code that the two take together ends no
    history, so a rename of a group and a new listing beside it reset nothing.
@@ -110,8 +115,10 @@ volatility and a half-life of 40:
 | 60 | 0.0 % | 0.0 % | 22.5 % | 87.0 % | 100.0 % | 100.0 % |
 | 120 | 0.0 % | 0.0 % | 84.0 % | 91.2 % | 100.0 % | 100.0 % |
 
-At 10 rows the refit is not worse at any of the three correlations. The adaptive cutoff of a link is
-one or more for fewer than 26 rows, so such a refit makes no link of its own.
+At 10 rows the refit is not worse at any of the three correlations. Under `SharedObservationCount()`,
+the adaptive cutoff of a link is one or more for fewer than 26 rows, so such a refit makes no link of
+its own there. The rule that a pair below `min_obs` makes no link then changes no result of the
+default estimator.
 
 With 500 observations of 500 assets and no gap, the wrapper and `ce` take the same time, about one
 second, and the wrapper allocates 0.4 % more. With gaps in each asset, each pair is refitted, and the
@@ -123,6 +130,20 @@ time doubles.
   it reads no label.
 - **A threshold on each entry, with no blocks.** The result is not positive definite, and its repair
   moves every asset.
+- **The entry of `ce` makes the link of a pair below `min_obs`.** It finds a true link from a few
+  shared rows, and it links by chance. The table gives the share of the pairs with a true correlation
+  of zero that link, over 2000 draws of the library with the two calendars above, under
+  `OwnObservationCount()`. A fixed cutoff of 0.5 gives the same numbers. A larger `min_obs` does not
+  help, because more pairs keep the entry: at 10 shared rows and the higher volatility, `min_obs = 40`
+  gives 41.3 %, and the refit 14.3 %.
+
+  | Shared rows | Constant volatility | Three times higher in the last 60 rows |
+  | --- | --- | --- |
+  | 1 | 44.5 % | 64.4 % |
+  | 3 | 32.4 % | 60.9 % |
+  | 5 | 23.6 % | 54.5 % |
+  | 8 | 16.6 % | 44.6 % |
+
 - **Average linkage as the default.** The mean distance of two groups can be under the cut when one
   pair of them is no link.
 - **A label with no observation as its own group.** It is the rule of a categorical field for a

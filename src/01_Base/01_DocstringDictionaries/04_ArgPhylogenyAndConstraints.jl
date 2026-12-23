@@ -10,7 +10,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ser_res => "`ser`: The seriation result whose order the bisection split, a member of [`AbstractSeriationResult`](@ref).",#
                  :known_group_codes => "`groups`: Codes of the Known Groups, one for each asset, or one for each observation and asset in the shape of `X`. A code of `0` is no group. The codes take the place of the Panel Field that `ce.group` names. `nothing` gives no codes.",#
                  :block_unfitted => "`unfitted`: The [`AbstractUnfittedPairRule`](@ref) that gives the correlation of a pair with too few shared observations for a refit.",#
-                 :block_min_obs => "`min_obs`: The fewest shared observations for a refit, a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows of the sample.",#
+                 :block_min_obs => "`min_obs`: The fewest shared observations for a refit, a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows of the sample. A pair with fewer makes no inferred link, unless its two assets have the same valid rows.",#
                  :ser_order => "`order`: The assets in their order, a permutation of the assets.",#
                  :plr => "`plr`: Phylogeny result.",#
                  :nte => "`nte`: Network estimator.",#
