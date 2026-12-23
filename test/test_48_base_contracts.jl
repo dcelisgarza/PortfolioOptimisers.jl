@@ -775,9 +775,12 @@ end
     # fields.
     for flag in (true, false)
         pe.with_show_nothing_fields(flag) do
-            @test sprint(show, FractionOf(0.2)) == "FractionOf\n  val ┴ Float64: 0.2\n"
-            @test sprint(show, up) ==
-                  "FractionOf\n       val ┼ Float64: 0.2\n  rounding ┴ RoundingMode{:Up}: RoundingMode{:Up}()\n"
+            # The module of the caller decides the prefix of the type name, so the end of
+            # the print is the claim.
+            @test endswith(sprint(show, FractionOf(0.2)),
+                           "FractionOf\n  val ┴ Float64: 0.2\n")
+            @test endswith(sprint(show, up),
+                           "FractionOf\n       val ┼ Float64: 0.2\n  rounding ┴ RoundingMode{:Up}: RoundingMode{:Up}()\n")
         end
     end
     # A rebuild by the fields keeps the mode, and can replace it.
@@ -797,7 +800,9 @@ end
     @test isconcretetype(typeof(up)) && isbits(up)
     @test @inferred(FractionOf(0.2, RoundUp)) === up
     # The default path allocates nothing.
-    f0, count_down = FractionOf(0.2), f -> pe.fraction_count(f, 18, RoundDown)
+    # The closure names the module, because a captured `pe` makes the call dynamic.
+    f0 = FractionOf(0.2)
+    count_down = f -> PortfolioOptimisers.fraction_count(f, 18, RoundDown)
     count_down(f0)
     @test iszero(@allocated count_down(f0))
 end
