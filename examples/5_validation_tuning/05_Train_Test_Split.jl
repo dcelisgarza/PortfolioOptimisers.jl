@@ -76,9 +76,10 @@ DataFrame(; window = ["train", "test"],
 
 A size is a `CountOf` of rows or a `FractionOf` of the rows. `test_size = CountOf(250)` means the
 last 250 rows, and `test_size = FractionOf(0.25)` means the last quarter. A fraction rounds down
-to a whole number of rows. A plain number is a shorthand: an `Integer` is a count, and any other
-real number is a fraction. Prefer the wrapper. A search grid promotes `[250, 0.25]` to
-`[250.0, 0.25]`, and the plain `250.0` then reads as a fraction, which the split refuses.
+to a whole number of rows, and `rounding` states another direction, such as `RoundNearest`. A plain
+number is a shorthand: an `Integer` is a count, and any other real number is a fraction. Prefer the
+wrapper. A search grid promotes `[250, 0.25]` to `[250.0, 0.25]`, and the plain `250.0` then reads
+as a fraction, which the split refuses.
 
 If you give one size, the other window takes the remaining rows. If you give neither, the
 training window takes 75 % of the rows. The cell prints the window sizes of five calls. A fraction

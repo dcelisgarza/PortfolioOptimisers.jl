@@ -518,7 +518,7 @@ This is the nearest-neighbour rule of [gyorfi2008](@citet), in the Euclidean nor
 ```math
 \\begin{align}
 C_t &= \\left\\lbrace w < i \\leq t : \\boldsymbol{x}_{i-w}^{i-1} \\text{ is one of the } \\ell \\text{ windows nearest to } \\boldsymbol{x}_{t-w+1}^{t} \\right\\rbrace\\,, \\\\
-\\ell &= \\begin{cases} \\min(k,\\, t - w) & \\text{for a count } k\\,, \\\\ \\operatorname{round}(p\\, (t - w)) & \\text{for a fraction } p\\,. \\end{cases}
+\\ell &= \\begin{cases} \\min(k,\\, t - w) & \\text{for a count } k\\,, \\\\ \\mathrm{round}\\left(p\\, (t - w)\\right) & \\text{for a fraction } p\\,. \\end{cases}
 \\end{align}
 ```
 
@@ -530,10 +530,9 @@ Where:
   - ``\\ell``: Neighbour count at period ``t``.
   - ``k``: Count, the `val` of the `neighbours` field when it is a [`CountOf`](@ref).
   - ``p``: Fraction, the `val` of the `neighbours` field when it is a [`FractionOf`](@ref).
-  - ``\\operatorname{round}``: Rounding to an integer by the `rounding` field. The default `RoundDown` is the ``\\lfloor \\cdot \\rfloor`` of [gyorfi2008](@cite).
   - $(math_dict[:t_period])
 
-The distance between two windows is the Euclidean norm of their difference.
+``\\mathrm{round}`` rounds by the field `rounding`. The default `RoundDown` is the floor of [gyorfi2008](@cite). The distance between two windows is the Euclidean norm of their difference.
 
 # Fields
 

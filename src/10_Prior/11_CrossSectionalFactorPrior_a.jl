@@ -653,9 +653,8 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         # One tuple of the fields gives both the type parameters and the values.
         fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, pdm, scomp,
               mincore, f_mp, mp, srep, t, bp, mcap, bw, lag, minra, rfe, lambda, c, ofit,
-              l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry, cache)
-        return new{map(typeof, fs)..., typeof(x_src), typeof(rounding)}(fs..., x_src,
-                                                                        rounding)
+              l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry, cache, x_src, rounding)
+        return new{map(typeof, fs)...}(fs...)
     end
 end
 function CrossSectionalFactorPrior(; factors::Dict_VecPair,

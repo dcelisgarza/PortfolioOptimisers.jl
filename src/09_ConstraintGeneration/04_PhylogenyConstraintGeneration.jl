@@ -532,7 +532,7 @@ IntegerPhylogenyEstimator
     """
     x_src
     """
-    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `B` reads it when [`phylogeny_constraints`](@ref) builds the [`IntegerPhylogeny`](@ref). A [`CountOf`](@ref) and a plain `Integer` are whole numbers, so no mode changes them. The default `RoundDown` holds no more than the stated fraction of the related assets. `RoundUp` and the nearest modes can round a cap up, and the portfolio can then hold more of them than the fraction states, by less than one asset. A fraction that rounds to zero gives a cap of one asset in each mode.
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `B` reads it when [`phylogeny_constraints`](@ref) builds the [`IntegerPhylogeny`](@ref). A [`CountOf`](@ref) and a plain `Integer` are whole numbers, so no mode changes them. The default `RoundDown` holds no more than the stated fraction of the related assets. `RoundUp` and the nearest modes can round a cap up. The portfolio can then hold more of them than the fraction states, by less than one asset. A fraction that rounds to zero gives a cap of one asset in each mode.
     """
     rounding
     function IntegerPhylogenyEstimator(pl::NwE_ClE,

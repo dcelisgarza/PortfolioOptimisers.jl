@@ -397,7 +397,9 @@ end
 
 Returns the least number of the `n` kept rows at which a robust idiosyncratic scatter needs the column of an asset to be finite.
 
-This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction asks for more than its part of the kept rows. The column of an asset that is finite at exactly half of them holds one value at the other half. An estimator of breakdown point one half can fit those rows on a hyperplane. It asks for every kept row at `FractionOf(1)`. The bound is strict by its definition, so it takes no rounding mode. Each mode keeps a whole number, so each would admit the asset at exactly half. State a [`CountOf`](@ref) for another number of rows. A count clamps to the kept rows, so a count above `n` asks for every kept row too.
+This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction asks for more than its part of the kept rows. The column of an asset that is finite at exactly half of them holds one value at the other half. An estimator of breakdown point one half can fit those rows on a hyperplane. It asks for every kept row at `FractionOf(1)`. A count clamps to the kept rows, so a count above `n` asks for every kept row too.
+
+The bound is strict by its definition, so it takes no rounding mode. A mode leaves a whole number as it is, and half of an even `n` is one. State a [`CountOf`](@ref) for another number of rows.
 
 # Algorithm
 

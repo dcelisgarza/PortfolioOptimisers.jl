@@ -248,7 +248,7 @@ RoundingMode{:Up}()
     """
     xbgt
     """
-    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `card` or in `scard` reads it, and no other slot does. A [`CountOf`](@ref) and a plain `Integer` are whole numbers, so no mode changes them. The default `RoundDown` holds no more than the stated fraction. `RoundUp` and the nearest modes can round a cap up, and the portfolio can then hold more members than the fraction states, by less than one member. A fraction that rounds to zero gives a cap of one member in each mode.
+    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `card` or in `scard` reads it, and no other slot does. A [`CountOf`](@ref) and a plain `Integer` are whole numbers, so no mode changes them. The default `RoundDown` holds no more than the stated fraction. `RoundUp` and the nearest modes can round a cap up. The portfolio can then hold more members than the fraction states, by less than one member. A fraction that rounds to zero gives a cap of one member in each mode.
     """
     rounding
     function ConstraintBlock(wb::TD_Option{<:WbE_Wb}, sbgt::TD_Option{<:Num_BgtRg},
@@ -313,32 +313,19 @@ RoundingMode{:Up}()
         assert_norm_ceiling_role(lpc)
         assert_subgroup_mip_fields(scard, smtx, slt, sst)
         assert_subgrouped_mip_fields(sgcarde, sgmtx, sglt, sgst)
-        assert_time_dependent_substitution(ConstraintBlock,
-                                           (; wb, sbgt, gbgt, lt, st, lcse, cte, gcarde,
-                                            sgcarde, smtx, sgmtx, slt, sst, sglt, sgst,
-                                            conc, tn, sets, tr, ple, ccnt, cobj, ss, card,
-                                            scard, l2c, lpc, linfc, l1, l2, lp, linf, xbgt,
-                                            rounding), constraint_block_td_defaults())
+        # One list of the slots serves the substitution test and the fields.
+        slots = (; wb, sbgt, gbgt, lt, st, lcse, cte, gcarde, sgcarde, smtx, sgmtx, slt,
+                 sst, sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, ss, card, scard, l2c,
+                 lpc, linfc, l1, l2, lp, linf, xbgt, rounding)
+        assert_time_dependent_substitution(ConstraintBlock, slots,
+                                           constraint_block_td_defaults())
         return new{typeof(wb), typeof(sbgt), typeof(gbgt), typeof(lt), typeof(st),
                    typeof(lcse), typeof(cte), typeof(gcarde), typeof(sgcarde), typeof(smtx),
                    typeof(sgmtx), typeof(slt), typeof(sst), typeof(sglt), typeof(sgst),
                    typeof(conc), typeof(tn), typeof(sets), typeof(tr), typeof(ple),
                    typeof(ccnt), typeof(cobj), typeof(ss), typeof(card), typeof(scard),
                    typeof(l2c), typeof(lpc), typeof(linfc), typeof(l1), typeof(l2),
-                   typeof(lp), typeof(linf), typeof(xbgt), typeof(rounding)}(wb, sbgt, gbgt,
-                                                                             lt, st, lcse,
-                                                                             cte, gcarde,
-                                                                             sgcarde, smtx,
-                                                                             sgmtx, slt,
-                                                                             sst, sglt,
-                                                                             sgst, conc, tn,
-                                                                             sets, tr, ple,
-                                                                             ccnt, cobj, ss,
-                                                                             card, scard,
-                                                                             l2c, lpc,
-                                                                             linfc, l1, l2,
-                                                                             lp, linf, xbgt,
-                                                                             rounding)
+                   typeof(lp), typeof(linf), typeof(xbgt), typeof(rounding)}(values(slots)...)
     end
 end
 function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
