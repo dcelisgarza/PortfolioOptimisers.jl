@@ -124,3 +124,11 @@ missing `ts` only where it is load-bearing.
   `apply_fitted_step` therefore needs its own method of the mirror.
 - **The key on `LowOrderPrior`**, so that every prior records its rows. It changes a core result
   type and every reader of it, for one consumer. The block is what the attribution reads.
+
+## Amendment (2026-12-24)
+
+**A refit whose prior reads the timestamps records them in the row key.** Issue #3063. The sample
+buffer now records the timestamps for a prior whose `reads_timestamps` answers `true`, see the
+amendment of ADR 0200 of the same date. The block of such a refit carries `ts`, as the block of the
+batch fit does. Under a `max_history` cap the refit still removes the positions, and the attribution
+matches the rows by the timestamps. For any other prior, point 9 holds without change.
