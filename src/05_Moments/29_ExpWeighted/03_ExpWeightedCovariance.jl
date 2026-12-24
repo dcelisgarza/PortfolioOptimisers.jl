@@ -321,9 +321,9 @@ Normalises the cross product of each pair by the variances of the observations t
 
 The correlation of a pair is that of a fit of the two assets on their shared observations. A change of volatility outside those observations does not move it. The covariance is the correlation times the two volatilities of the report, and each of those reads all the observations of its asset.
 
-The rule holds the squares of each asset over the shared observations of each pair, one more `N × N` array, and two more with HAC lags. [`ScaleHolidayPairs`](@ref) with HAC lags holds a further one. The state makes that array at the first observation where the histories of two assets differ, so a sample with no gap has none.
+The rule holds the squares of each asset over the shared observations of each pair, one more `N × N` array, and two more with HAC lags. An available-case [`Covariance`](@ref) holds one more too. [`ScaleHolidayPairs`](@ref) with HAC lags holds a further one. The state makes that array at the first observation where the histories of two assets differ, so a sample with no gap has none.
 
-The correlation is a ratio of three estimates, and it is not unbiased in a short sample. With one shared observation it is one in size. Nine simulations took late listings and holidays. The root-mean-square error of the correlations was below that of [`OwnRowVariance`](@ref) in each one, and far below it where the volatility fell after a listing.
+The correlation is a ratio of three estimates, and it is not unbiased in a short sample. With one shared observation it is one in size, and with two under a mean that the pair fits. Nine simulations of an exponentially weighted covariance took late listings and holidays. The root-mean-square error of the correlations was below that of [`OwnRowVariance`](@ref) in each one, and far below it where the volatility fell after a listing.
 
 The covariance reads the volatilities of the report. After a fall of the volatility those are too large, and in three of the simulations the covariance matrix had an error up to 10% above that of `OwnRowVariance`.
 
@@ -344,7 +344,7 @@ Where:
   - $(math_dict[:lambda_ew])
   - ``u_{i}^{2}``: Squared deviation of asset ``i``, divided by its factor of [`centring_pair_factor`](@ref).
 
-With HAC lags the squares hold the lagged products of asset ``i`` too, and their weight is a sum of its own. A sum of squares that is not above zero gives a correlation of zero.
+An available-case [`Covariance`](@ref) takes plain sums in place of the recursion, about the centre of the pair. With HAC lags the squares hold the lagged products of asset ``i`` too, and their weight is a sum of its own. A sum of squares that is not above zero gives a correlation of zero.
 
 Under [`ScaleHolidayPairs`](@ref) the squares of a pair take the scale of its product, so that rule does not shrink the correlation. [`OwnRowVariance`](@ref) with `ScaleHolidayPairs` gives the correlation that shrinks at a holiday.
 
@@ -365,6 +365,7 @@ SharedRowVariance()
   - [`OwnRowVariance`](@ref)
   - [`ExpWeightedCovariance`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+  - [`CoveragePolicy`](@ref)
 """
 struct SharedRowVariance <: AbstractPairVarianceRule end
 """
@@ -372,7 +373,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Normalises the cross product of each pair by the variance of each asset over all its own observations.
 
-The covariance of a pair is the weighted mean of the product over the shared observations, and the report divides it by nothing else. That mean is an unbiased estimate where the moments do not change over time. The correlation that it implies divides by variances of other observations. After a late listing or a holiday, a change of volatility then moves the correlation, although the true one did not change. The implied correlation can exceed one.
+The covariance of a pair is the weighted mean of the product over the shared observations, and the report divides it by nothing else. In an available-case [`Covariance`](@ref) it is the sample covariance of the pair. That mean is an unbiased estimate where the moments do not change over time. The correlation that it implies divides by variances of other observations. After a late listing or a holiday, a change of volatility then moves the correlation, although the true one did not change. The implied correlation can exceed one.
 
 The rule holds no array beside the sum and the weight of each pair, so it costs less on a sample with gaps.
 
@@ -395,6 +396,7 @@ OwnRowVariance()
   - [`SharedRowVariance`](@ref)
   - [`ExpWeightedCovariance`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+  - [`CoveragePolicy`](@ref)
 """
 struct OwnRowVariance <: AbstractPairVarianceRule end
 """
@@ -418,6 +420,7 @@ While every asset has the same observations, the squares of an asset are its ent
   - [`AbstractPairVarianceRule`](@ref)
   - [`shared_row_step!`](@ref)
   - [`shared_row_variance`](@ref)
+  - [`CoverageCounts`](@ref)
 """
 function shared_row_squares(::OwnRowVariance, ::Type)
     return nothing
@@ -801,7 +804,7 @@ A state of [`SharedRowVariance`](@ref) holds all that [`OwnRowVariance`](@ref) r
 
   - `rule`: Rule of the estimator.
   - `V`: The squares of [`shared_row_squares`](@ref).
-  - `W`: The weight of each entry of the squares. It is the weight of each pair where every term has a weight of one. A HAC moment takes the `Ref` of the field `shared_weight` of [`HacState`](@ref).
+  - `W`: The weight of each entry of the squares. It is the weight of each pair where every term has a weight of one. An available-case fit takes the divisor of each pair, from [`coverage_pair_covariance`](@ref). A HAC moment takes the `Ref` of the field `shared_weight` of [`HacState`](@ref).
   - `idx`: Index of the assets of the block.
 
 # Validation
@@ -815,6 +818,7 @@ A state of [`SharedRowVariance`](@ref) holds all that [`OwnRowVariance`](@ref) r
 # Related
 
   - [`pair_covariance`](@ref)
+  - [`coverage_pair_covariance`](@ref)
   - [`pair_weighted_correlation`](@ref)
   - [`pair_weighted_block`](@ref)
 """
