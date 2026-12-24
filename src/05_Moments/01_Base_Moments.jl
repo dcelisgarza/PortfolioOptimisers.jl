@@ -609,11 +609,18 @@ To implement a new concrete type, subtype `AbstractReturnForecastEstimator` and 
 
   - `rf::AbstractReturnForecastResult`: The member's own Result.
 
+## `reads_timestamps` (optional)
+
+  - `reads_timestamps(rfe::MyReturnForecastEstimator) -> Bool`: Returns `true` when the member reads the timestamps `rd.ts`.
+
+A [`CrossSectionalFactorPrior`](@ref) then gives `rd` its timestamps, in the batch fit and in the online step. The fallback returns `false`, and the member receives `rd.ts = nothing`. A member that holds another Return Forecast Estimator returns the answer of that estimator.
+
 # Related
 
   - [`AbstractEstimator`](@ref)
   - [`AbstractReturnForecastResult`](@ref)
   - [`return_forecast`](@ref)
+  - [`reads_timestamps`](@ref)
   - [`CustomValueReturnForecast`](@ref)
   - [`FixedWeightedReturnForecast`](@ref)
   - [`DescriptorScores`](@ref)

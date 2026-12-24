@@ -437,6 +437,55 @@ function fraction_round(f::Number, n::Real,
     return fraction_ceil(f, n)
 end
 """
+    round_count(x::Real, r::RoundingMode) -> Int
+    round_count(x::Real, r::Union{RoundingMode{:NearestTiesUp}, RoundingMode{:NearestTiesAway}}) -> Int
+
+Returns the real number `x`, at least zero, rounded to a count by the mode `r`.
+
+The result is `round(Int, x, r)`, for each type of `x`. `BigFloat` has no `round` for the two modes that send a half up, and Base raises a `MethodError` there. `RoundNearestTiesUp` is the default mode of the library. This function thus gives each of those two modes a form that needs `floor` alone. Use [`fraction_round`](@ref) for a fraction of a set, because the product of the fraction and the size can hide a half.
+
+# Algorithm
+
+ 1. For `RoundNearestTiesUp` or `RoundNearestTiesAway`, take the floor `c` of `x`. Return `c` when `x - c` is less than one half, and `c + 1` otherwise. The difference is exact, and the two modes agree because `x` is not negative.
+ 2. For each other mode, return `round(Int, x, r)`.
+
+# Arguments
+
+  - `x`: The number, `x >= 0`.
+  - `r`: The `RoundingMode`.
+
+# Returns
+
+  - `c::Int`: The count.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.round_count(6.5, RoundNearestTiesUp)
+7
+
+julia> PortfolioOptimisers.round_count(big"6.5", RoundNearestTiesUp)
+7
+
+julia> PortfolioOptimisers.round_count(big"6.5", RoundNearest)
+6
+```
+
+# Related
+
+  - [`fraction_round`](@ref)
+  - [`bin_rounding`](@ref)
+  - [`decay_half_life`](@ref)
+"""
+function round_count(x::Real, r::RoundingMode)::Int
+    return round(Int, x, r)
+end
+function round_count(x::Real,
+                     ::Union{RoundingMode{:NearestTiesUp}, RoundingMode{:NearestTiesAway}})::Int
+    c = floor(Int, x)
+    return 2 * (x - c) < 1 ? c : c + 1
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the number of members of a set of size `n` that the fraction `f` states.
@@ -479,6 +528,7 @@ julia> PortfolioOptimisers.fraction_count(FractionOf(0.2; rounding = RoundUp), 1
   - [`cross_sectional_least_count`](@ref)
   - [`l1_active_count`](@ref)
   - [`get_subset_size`](@ref)
+  - [`window_row_count`](@ref)
   - [`get_window_size`](@ref)
   - [`ep_sbar`](@ref)
 """

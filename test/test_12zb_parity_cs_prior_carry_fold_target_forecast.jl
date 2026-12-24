@@ -272,4 +272,47 @@ end
             @test size(x.pe.cache.hist, 1) == size(x.pe.cache.fh, 1) - 1
         end
     end
+
+    @testset "A walk-forward calibration in the batch prior and in the carry (#2984, #3013)" begin
+        ind = grid_config("FamOne", rd).factors
+        ds = DescriptorScores(; descriptors = [Passthrough(; field = "net_income_ttm")],
+                              group = "industry")
+        ts = collect(Date(2024, 1, 1):Day(1):(Date(2024, 1, 1) + Day(size(rd.X, 1) - 1)))
+        rdt = po.rebuild_struct(rd, (; ts = ts))
+        fk = (; factors = ind, lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE, ve = GRID_VE)
+        prior_of(cv; kw...) = CrossSectionalFactorPrior(; fk...,
+                                                        rfe = TargetReturnForecast(;
+                                                                                   scores = ds,
+                                                                                   half_life = 10.0,
+                                                                                   cv = cv,
+                                                                                   kw...))
+        weekly = DateWalkForward(2, 1; period = Week(1))
+        e = (0, 60, 61, 90)
+        # One sample tests each fold, so the rule of two samples for each fold never ended the
+        # warm-up of the first scheme. The second one needs the timestamps of every step.
+        for pe in (prior_of(IndexWalkForward(400, 1)), prior_of(weekly),
+                   prior_of(weekly; whole_history = false))
+            for (k, x) in enumerate(stream(pe, rdt, e))
+                b = batch(pe, k, rdt, e)
+                @test isfinite(b.rr.rf.calib)
+                @test isapprox(x.pr.rr.rf.calib, b.rr.rf.calib; rtol = 1e-12)
+                @test near(x.pr, b)
+            end
+        end
+        # The matrix method reads the timestamps from its keyword.
+        r1 = rows(rdt, 1:60)
+        b = prior(prior_of(weekly), r1)
+        m = prior(prior_of(weekly), r1.X, r1.F, r1.pnl; ts = r1.ts, iv = r1.iv,
+                  ivpa = r1.ivpa)
+        @test isequal(m.mu, b.mu)
+        # Every other forecast carries no timestamp.
+        pq = partial_fit!(prior_of(PrequentialCalibration()), rows(rdt, 1:60))
+        @test isnothing(pq.cache.win.ts)
+        # A step with no timestamp is refused by name.
+        pd = partial_fit!(prior_of(weekly), rows(rdt, 1:60))
+        @test length(pd.cache.win.ts) == 60
+        @test occursin("timestamps", message(() -> partial_fit!(pd, rows(rd, 61:62))))
+        @test occursin("carries no timestamps `ts`",
+                       message(() -> prior(prior_of(weekly), rows(rd, 1:60))))
+    end
 end

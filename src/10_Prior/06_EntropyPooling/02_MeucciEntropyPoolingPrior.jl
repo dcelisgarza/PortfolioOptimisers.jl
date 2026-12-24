@@ -17,7 +17,7 @@ The comparison operators that a view accepts depend on the moment that it constr
 
 A skewness, kurtosis or correlation view divides by the variance of an asset. A staged algorithm holds that variance at its value from the stage before. Both read the variance from the diagonal of the `sigma` that `pe` fits, but the rows state the uncorrected moment of the scenarios. The default covariance estimator is corrected. So under [`H1_EntropyPooling`](@ref) or [`H2_EntropyPooling`](@ref), a skewness or kurtosis view moves the variance of the scenarios up by the correction factor of the stage before. To hold the uncorrected variance and divide by it, give `pe` an uncorrected covariance estimator, as [`EntropyPoolingPrior`](@ref) shows.
 
-A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic under the observation weights of the prior of the stage.
+A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic under the observation weights of the prior of the stage. A view can apply a function to prior values, such as `A == sqrt(prior(A))`, as [`EntropyPoolingPrior`](@ref) states.
 
 !!! warning
 
@@ -581,7 +581,7 @@ Where:
  3. Replace every group name by the assets of the group. Replace every `prior(...)` reference by the prior conditional value at risk at `alpha` under `w`, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the equality block `lcs`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the loop goes to the next group.
  5. Check that each row of `lcs` names one asset, and that each target is not negative.
- 6. For each row of the block, add the asset that it names to `cols`, its target to `B`, its level to `alphas` and its text to `eqns`. All the groups go into one search, because each level is only the divisor of the positive part of its own view.
+ 6. For each row of the block, add the asset that it names to `cols`, its target to `B` and its level to `alphas`. All the groups go into one search, because each level is only the divisor of the positive part of its own view.
  7. Read the worst realisation of every named asset on the support of `w` into `min_X`. Raise an error when a target is larger than it.
  8. Write each view whose target is at least `min_X * (1 - sqrt(eps))` as one row of the block `edge`. The row is `-sum(p[W]) <= -alpha`, where `W` holds the scenarios of the support at that loss. Keep the other views for the search.
  9. Select the search `d_opt` from the number of kept views. No kept view takes `nothing`. One kept view takes `ds_opt`, or a default [`ConditionalValueatRiskEntropyPooling`](@ref). More than one kept view takes `dm_opt`, or a default [`OptimEntropyPooling`](@ref) over `Optim.Fminbox`.
@@ -637,7 +637,6 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
     cols = Vector{Int}(undef, 0)
     B = Vector{eltype(X0)}(undef, 0)
     alphas = Vector{eltype(X0)}(undef, 0)
-    eqns = Vector{String}(undef, 0)
     for cvar_view in cvar_views
         @argcheck(isnothing(cvar_view.alg),
                   ArgumentError("The recursive CVaR route of `MeucciEntropyPoolingPrior` writes no constraint formulation, so a view group carrying `alg` has nothing to apply it to. Leave `alg` as `nothing`, or use `EntropyPoolingPrior`."))
@@ -649,7 +648,7 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
         views = parse_equation(cvar_view.views.val; ops1 = ("==",), ops2 = (:call, :(==)),
                                datatype = eltype(X0))
         views = replace_group_by_assets(views, sets, false, true, false; ledger = ledger)
-        views = replace_prior_views(views, pr, sets, :cvar, alpha, w; strict = strict)
+        views = replace_prior_views(views, pr, sets, :cvar, alpha, w)
         lcs = get_linear_constraints(views, sets; datatype = eltype(X0), strict = strict,
                                      ledger = ledger)
         #! Under `strict = false` a view that names no asset is warned about and dropped,
@@ -663,15 +662,11 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
         @argcheck(!any(x -> x < zero(eltype(x)), lcs.A_eq .* lcs.B_eq),
                   DomainError(views,
                               "A `cvar_view` states a loss magnitude, so its target is non-negative, and one of these is negative:\n$(views)"))
-        if !isa(views, AbstractVector)
-            views = [views]
-        end
         for i in axes(lcs.A_eq, 1)
             j = findfirst(!iszero, view(lcs.A_eq, i, :))
             push!(cols, j)
             push!(B, lcs.B_eq[i] / lcs.A_eq[i, j])
             push!(alphas, alpha)
-            push!(eqns, views[i].eqn)
         end
     end
     #! Every group dropped every row, so there is no value at risk to search over. `nothing`
@@ -688,8 +683,8 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
     invalid = B .> min_X
     if any(invalid)
         msg = "The following views are too extreme, the maximum viable view for a given asset is its worst realisation:"
-        for (v, m) in zip(eqns[invalid], min_X[invalid])
-            msg *= "\n$v\t(> $m)."
+        for (j, b, m) in zip(cols[invalid], B[invalid], min_X[invalid])
+            msg *= "\n$(sets.dict[sets.xkey][j]) == $b\t(> $m)."
         end
         msg *= "\nPlease lower the views or use a different prior with fatter tails."
         throw(DomainError(B[invalid], msg))

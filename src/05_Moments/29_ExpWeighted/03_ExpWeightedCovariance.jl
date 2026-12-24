@@ -5,9 +5,15 @@ Estimates a covariance matrix by an exponentially weighted recursion in which ea
 
 An entry for a pair of assets steps only at an observation where both assets are valid. A holiday of one asset thus holds its variance and each of its covariances, because it carries no information about them. The state starts at zero, and a second state holds the weight that each pair has gained. The estimate divides each entry by that weight, so each entry is the exponentially weighted mean of the product over the common observations of its pair.
 
+The variance of an asset reads every observation of that asset, and the cross product of a pair reads the common ones alone. After a late listing or a holiday the two cover different periods. A change of volatility between them then moves their ratio, although the correlation is the same.
+
+The `pair_variance` field names the variances that the correlation of a pair divides by. [`SharedRowVariance`](@ref), the default, reads the squares of the common observations, and the covariance is that correlation times the two volatilities of the report. [`OwnRowVariance`](@ref) reports the weighted mean of the product as it is. Where every asset has the same valid observations, the two rules give one matrix.
+
 A matrix whose entries each read their own observations need not be positive semidefinite. Where the assets do not share one history, for example after a holiday or a late listing, and the matrix is not positive semidefinite, the estimate clips the negative eigenvalues of its correlation to zero and keeps its variances. The congruence that held the correlation on a holiday is positive semidefinite by construction, but it shrinks every correlation of a pair with different histories towards zero, and a simulation measured the cost. Where every asset has the same valid observations, the two rules agree.
 
-The `holiday` field acts on the state at each step, before any read. By default it is `nothing`, and the step holds each pair of an asset on a holiday. The state itself can then fail to be positive semidefinite, and only the read repairs it. [`ScaleHolidayPairs`](@ref) scales those pairs by the root of the decay where the state fails. A consumer of the state, such as a fit that goes on online, then reads a positive semidefinite state. That rule shrinks the correlations of the scaled pairs, so the default keeps the read of the pair-weighted state.
+The `holiday` field acts on the state at each step, before any read. By default it is `nothing`, and the step holds each pair of an asset on a holiday. The state itself can then fail to be positive semidefinite, and only the read repairs it. [`ScaleHolidayPairs`](@ref) scales those pairs by the root of the decay where the state fails. A consumer of the state, such as a fit that goes on online, then reads a positive semidefinite state.
+
+Under [`OwnRowVariance`](@ref) that rule shrinks the correlations of the scaled pairs. Under [`SharedRowVariance`](@ref) the squares of a pair take the same scale. The pair stays a correlation of its shared observations, and those before the holiday have less weight.
 
 A young asset that stays investable has a cost for the prior. A prior fitted with this estimator fills the rows that the asset lacks with zeros through [`scenario_fill`](@ref), because every consumer of a Prior Result reads its returns matrix. A scenario-based measure then reads a zero return where the asset had none, and it understates the risk of that asset over those rows. The covariance stays the estimate that this recursion made from the rows it saw. The fill is silent at or below the `fill_limit` field of the fitting prior, which is a share of the observations of that asset. Above the limit it warns, and under `strict` it refuses every fill. `fill_limit` defaults to `nothing`, and this family has no `CoveragePolicy` to derive a limit from, so the prior names every fill.
 
@@ -24,6 +30,7 @@ $(DocStringExtensions.FIELDS)
         min_obs::Option{<:Integer} = nothing,
         centring::AbstractCentring = EstimatedCentring(),
         holiday::Option{<:AbstractHolidayPairRule} = nothing,
+        pair_variance::AbstractPairVarianceRule = SharedRowVariance(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         rounding::RoundingMode = RoundNearestTiesUp
     ) -> ExpWeightedCovariance
@@ -31,6 +38,7 @@ $(DocStringExtensions.FIELDS)
     ExpWeightedCovariance(decay::Number, min_obs::Option{<:Integer},
                           centring::AbstractCentring,
                           holiday::Option{<:AbstractHolidayPairRule},
+                          pair_variance::AbstractPairVarianceRule,
                           cache::Option{<:AbstractPartialFitState},
                           rounding::RoundingMode = RoundNearestTiesUp)
 
@@ -49,7 +57,10 @@ m_{t,\\,i} &= \\frac{\\sum_{u \\in \\mathcal{V}_i,\\, u < t} \\lambda^{c_i(u,\\,
 e_{t,\\,i} &= x_{t,\\,i} - m_{t,\\,i}\\,, \\\\
 S_{ij} &= (1 - \\lambda) \\sum_{t \\in \\mathcal{D}_i \\cap \\mathcal{D}_j} \\lambda^{c_{ij}(t)} \\frac{e_{t,\\,i} e_{t,\\,j}}{1 + q_{t,\\,ij}}\\,, \\\\
 W_{ij} &= (1 - \\lambda) \\sum_{t \\in \\mathcal{D}_i \\cap \\mathcal{D}_j} \\lambda^{c_{ij}(t)} = 1 - \\lambda^{n_{ij}}\\,, \\\\
-\\hat{\\Sigma}_{ij} &= \\frac{S_{ij}}{W_{ij}}\\,.
+V_{i\\mid j} &= (1 - \\lambda) \\sum_{t \\in \\mathcal{D}_i \\cap \\mathcal{D}_j} \\lambda^{c_{ij}(t)} \\frac{e_{t,\\,i}^{2}}{1 + q_{t,\\,ii}}\\,, \\\\
+\\hat{\\Sigma}_{ii} &= \\frac{S_{ii}}{W_{ii}}\\,, \\\\
+\\hat{\\rho}_{ij} &= \\frac{S_{ij}}{\\sqrt{V_{i\\mid j} V_{j\\mid i}}}\\,, \\\\
+\\hat{\\Sigma}_{ij} &= \\hat{\\rho}_{ij} \\sqrt{\\hat{\\Sigma}_{ii} \\hat{\\Sigma}_{jj}}\\,, \\quad i \\neq j\\,.
 \\end{align}
 ```
 
@@ -68,13 +79,19 @@ Where:
   - ``q_{t,\\,ij}``: The overlap of the two locations, the sum over their common returns of the products of their normalised weights, so ``1 + q_{t,\\,ij}`` is the factor of [`centring_pair_factor`](@ref). It is zero under `PreCentred`.
   - ``S_{ij}``: Entry of the internal state.
   - ``W_{ij}``: Weight that the pair holds in ``S_{ij}``, the entry of the second state.
-  - ``\\hat{\\Sigma}_{ij}``: Entry of the estimate, before the repair below. It is `NaN` where asset ``i`` or asset ``j`` has fewer than `min_obs` valid observations, or no deviation, or where the active mask excludes it at the last observation.
+  - ``V_{i\\mid j}``: Squares of asset ``i`` over the common observations of the pair, at the weights of ``S_{ij}``.
+  - ``\\hat{\\rho}_{ij}``: Correlation of the pair, clamped to ``[-1, 1]``. It is zero where one of the two squares is zero. Under `PreCentred` the Cauchy-Schwarz inequality holds it inside the bounds.
+  - ``\\hat{\\Sigma}_{ij}``: Entry of the estimate, before the repair below. Under [`OwnRowVariance`](@ref) an entry off the diagonal is ``S_{ij} / W_{ij}``. It is `NaN` where asset ``i`` or asset ``j`` has fewer than `min_obs` valid observations, or no deviation, or where the active mask excludes it at the last observation.
 
-For returns that are independent in time, ``\\mathbb{E}[e_{t,\\,i} e_{t,\\,j}] = \\sigma_{ij} (1 + q_{t,\\,ij})``, so each term of ``S_{ij}`` has the mean ``\\sigma_{ij}``, and the estimate is unbiased from the second return of each asset, whatever the mean. Under `PreCentred` it is too large by the product of the two means. [`ZeroStartCentring`](@ref) keeps the uncorrected rule: ``\\mathcal{D}_i = \\mathcal{V}_i``, ``q_{t,\\,ij} = 0``, and the location is the recursion ``m \\leftarrow \\lambda m + (1 - \\lambda) x`` from zero, not divided by its weight.
+For returns that are independent in time, ``\\mathbb{E}[e_{t,\\,i} e_{t,\\,j}] = \\sigma_{ij} (1 + q_{t,\\,ij})``, so each term of ``S_{ij}`` has the mean ``\\sigma_{ij}``, and ``S_{ij} / W_{ij}`` is unbiased from the second return of each asset, whatever the mean. Under `PreCentred` it is too large by the product of the two means. [`ZeroStartCentring`](@ref) keeps the uncorrected rule: ``\\mathcal{D}_i = \\mathcal{V}_i``, ``q_{t,\\,ij} = 0``, and the location is the recursion ``m \\leftarrow \\lambda m + (1 - \\lambda) x`` from zero, not divided by its weight.
 
-The weights of ``S_{ij}`` sum to ``W_{ij}``, so ``\\hat{\\Sigma}_{ij}`` is a weighted mean of products whose weights sum to one, over the common observations of the pair. At each observation the recursion is ``S_{\\mathcal{V}\\mathcal{V}} \\leftarrow \\lambda S_{\\mathcal{V}\\mathcal{V}} + (1 - \\lambda) e_{\\mathcal{V}} e_{\\mathcal{V}}^\\intercal`` on the block of the valid assets, and ``W`` takes the same step with every product one. Every other entry holds.
+The weights of ``S_{ij}`` sum to ``W_{ij}``, so ``S_{ij} / W_{ij}`` is a weighted mean of products whose weights sum to one, over the common observations of the pair. That mean holds the covariance of those observations. With ``\\bar{v}_{i\\mid j} = V_{i\\mid j} / W_{ij}``, the estimate is that mean times ``\\sqrt{(\\hat{\\Sigma}_{ii} / \\bar{v}_{i\\mid j}) (\\hat{\\Sigma}_{jj} / \\bar{v}_{j\\mid i})}``, which carries it from the variances of the common observations to those of the report. Take ``\\boldsymbol{x}_{t} = \\operatorname{diag}(s_{t}) \\boldsymbol{z}_{t}``, with one correlation for ``\\boldsymbol{z}_{t}`` and a volatility ``s_{t}`` that moves over time. Then ``\\hat{\\rho}_{ij}`` reads the volatilities of the observations that ``S_{ij}`` reads.
 
-Where every asset has the same valid observations, ``W_{ij} = \\sqrt{W_{ii} W_{jj}}``, so the estimate is the congruence ``D S D`` with ``D = \\operatorname{diag}(1 / \\sqrt{1 - \\lambda^{n_i}})``. ``S`` is then a sum of positive semidefinite outer products, and so is the estimate. Where the histories differ, ``n_{ij} \\le \\min(n_i, n_j)``, so ``W_{ij} \\le \\sqrt{W_{ii} W_{jj}}``, and the congruence would divide ``S_{ij}`` by more than its weight and shrink the correlation of the pair towards zero. The division by ``W_{ij}`` does not, but its matrix can fail to be positive semidefinite: a variance that falls while the covariances of its asset hold can imply a correlation above one. Where the smallest eigenvalue of the correlation is below ``-n\\,\\varepsilon`` times its largest, the estimate clips the negative eigenvalues to zero, restores the unit diagonal, and keeps the variances.
+At each observation the recursion is ``S_{\\mathcal{V}\\mathcal{V}} \\leftarrow \\lambda S_{\\mathcal{V}\\mathcal{V}} + (1 - \\lambda) e_{\\mathcal{V}} e_{\\mathcal{V}}^\\intercal`` on the block of the valid assets, and ``W`` takes the same step with every product one. Every other entry holds.
+
+Where every asset has the same valid observations, ``V_{i\\mid j} = S_{ii}`` and ``W_{ij} = \\sqrt{W_{ii} W_{jj}}``, so the estimate is the congruence ``D S D`` with ``D = \\operatorname{diag}(1 / \\sqrt{1 - \\lambda^{n_i}})``. ``S`` is then a sum of positive semidefinite outer products, and so is the estimate. Where the histories differ, ``n_{ij} \\le \\min(n_i, n_j)``, so ``W_{ij} \\le \\sqrt{W_{ii} W_{jj}}``, and the congruence would divide ``S_{ij}`` by more than its weight and shrink the correlation of the pair towards zero. The division by ``W_{ij}`` does not, but its matrix can fail to be positive semidefinite.
+
+Under [`OwnRowVariance`](@ref), a variance that falls while the covariances of its asset hold can imply a correlation above one. Under [`SharedRowVariance`](@ref) no pair can, but three pairs that read different observations can still give a negative eigenvalue. Where the smallest eigenvalue of the correlation is below ``-n\\,\\varepsilon`` times its largest, the estimate clips the negative eigenvalues to zero, restores the unit diagonal, and keeps the variances.
 
 # Examples
 
@@ -98,6 +115,8 @@ julia> pe.ce.window
   - [`WindowedCovariance`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
   - [`ExpWeightedCovarianceState`](@ref)
+  - [`AbstractPairVarianceRule`](@ref)
+  - [`AbstractHolidayPairRule`](@ref)
   - [`ExpWeightedExpectedReturns`](@ref)
   - [`ExpWeightedVariance`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
@@ -123,37 +142,45 @@ julia> pe.ce.window
     """
     holiday
     """
+    $(field_dict[:ew_pair_variance])
+    """
+    pair_variance
+    """
     $(field_dict[:ew_cache])
     """
     cache
     function ExpWeightedCovariance(decay::Number, min_obs::Option{<:Integer},
                                    centring::AbstractCentring,
                                    holiday::Option{<:AbstractHolidayPairRule},
+                                   pair_variance::AbstractPairVarianceRule,
                                    cache::Option{<:AbstractPartialFitState},
                                    rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
         if isnothing(min_obs)
-            min_obs = round(Int, max(1, decay_half_life(decay)), rounding)
+            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
         end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(holiday),
-                   typeof(cache)}(decay, min_obs, centring, holiday, cache)
+                   typeof(pair_variance), typeof(cache)}(decay, min_obs, centring, holiday,
+                                                         pair_variance, cache)
     end
 end
 function ExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                min_obs::Option{<:Integer} = nothing,
                                centring::AbstractCentring = EstimatedCentring(),
                                holiday::Option{<:AbstractHolidayPairRule} = nothing,
+                               pair_variance::AbstractPairVarianceRule = SharedRowVariance(),
                                cache::Option{<:AbstractPartialFitState} = nothing,
                                rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedCovariance
-    return ExpWeightedCovariance(decay, min_obs, centring, holiday, cache, rounding)
+    return ExpWeightedCovariance(decay, min_obs, centring, holiday, pair_variance, cache,
+                                 rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Holds the running state of an incremental exponentially weighted covariance fit.
 
-The struct is immutable, and each of its fields is an array that the recursion writes in place, or `nothing`. [`partial_fit!`](@ref) stores the state in the `cache` field of [`ExpWeightedCovariance`](@ref), and `cov(ce, state)` reads the estimate out of it.
+The struct is immutable, and each of its fields is an array or a `Ref` that the recursion writes in place, or `nothing`. [`partial_fit!`](@ref) stores the state in the `cache` field of [`ExpWeightedCovariance`](@ref), and `cov(ce, state)` reads the estimate out of it.
 
 # Fields
 
@@ -172,6 +199,10 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:ew_weight])
     """
     weight
+    """
+    $(field_dict[:ew_shared])
+    """
+    shared
     """
     $(field_dict[:ra_location])
     """
@@ -204,9 +235,9 @@ A congruence keeps a positive semidefinite matrix so, and the term of the step i
 
 The term is an outer product where the factors of [`centring_pair_factor`](@ref) are equal, as under [`PreCentred`](@ref). On the separate path of [`RegimeAdjustedExpWeightedCovariance`](@ref), the rule acts on the correlation state at `cor_decay`.
 
-The weight state takes no scaling, because it counts the common observations of each pair. The read divides each pair by its weight, and it thus shrinks the correlation of each scaled pair by ``\\sqrt{\\lambda}``. This is the shrink that the default read avoids. The rule keeps the state positive semidefinite where a consumer reads the state, and the read still repairs a report that is not positive semidefinite.
+The weight state takes no scaling, because it counts the common observations of each pair. Under [`OwnRowVariance`](@ref) the read divides each pair by its weight, and it shrinks the correlation of each scaled pair by ``\\sqrt{\\lambda}``. Under [`SharedRowVariance`](@ref) the squares of the pair take the scale of its product. The read is then a weighted correlation of the shared observations, with no shrink, and the observations before the holiday have less weight in it. The rule keeps the state positive semidefinite where a consumer reads the state, and the read still repairs a report that is not positive semidefinite.
 
-The state with HAC lags of [`RegimeAdjustedExpWeightedCovariance`](@ref) takes no test. The rule scales the pairs at each holiday, and it adds the product of the new deviation with the earlier deviations of the held asset. That state is then positive semidefinite at each step, and the read shrinks more pairs. A simulation took a true covariance of 0.6, three lags and a half-life of 4. With a holiday in a quarter of the cells, the mean of the read was 0.48.
+The state with HAC lags of [`RegimeAdjustedExpWeightedCovariance`](@ref) takes no test. The rule scales the pairs at each holiday, and it adds the product of the new deviation with the earlier deviations of the held asset. That state is then positive semidefinite at each step, and the read shrinks more pairs under [`OwnRowVariance`](@ref). A simulation took a true covariance of 0.6, three lags and a half-life of 4. With a holiday in a quarter of the cells, the mean of the read was 0.48 under that rule. Under [`SharedRowVariance`](@ref) the read takes the products of the shared observations alone, with no scale, so it is the read of a `holiday` of `nothing`.
 
 The test is a Cholesky factor of the state with each variance ``S_{ii}`` raised to ``S_{ii} (1 + n \\varepsilon)``, where ``n`` is the count of assets. The raised variance has a floor at the least positive normal number of the type. The shift of ``n \\varepsilon`` on the scale of the correlation is the threshold of the eigenvalue test of [`restore_psd!`](@ref), so the two tests agree. The floor lets an asset with no history pass. The rule tests nothing, and holds the state, where every entry between the two sets of assets is zero.
 
@@ -230,8 +261,8 @@ ScaleHolidayPairs()
 """
 struct ScaleHolidayPairs <: AbstractHolidayPairRule end
 """
-    holiday_step!(::Nothing, S::MatNum, stepped::AbstractVector{<:Bool}, decay::Number)
-    holiday_step!(::ScaleHolidayPairs, S::MatNum, stepped::AbstractVector{<:Bool}, decay::Number)
+    holiday_step!(::Nothing, S::MatNum, V::Option{<:Base.RefValue}, stepped::AbstractVector{<:Bool}, decay::Number)
+    holiday_step!(::ScaleHolidayPairs, S::MatNum, V::Option{<:Base.RefValue}, stepped::AbstractVector{<:Bool}, decay::Number)
 
 Repairs the state of an exponentially weighted covariance after a step, under the rule of the `holiday` field of the estimator.
 
@@ -240,11 +271,12 @@ Repairs the state of an exponentially weighted covariance after a step, under th
  1. Under `nothing`, return `S`.
  2. Under [`ScaleHolidayPairs`](@ref), return `S` where no asset stepped or where every asset stepped. Also return it where each entry between the two sets of assets is zero.
  3. Copy `S`, raise each diagonal entry to `max(S[i, i] * (1 + n * eps), floatmin)`, and return `S` where the copy has a Cholesky factor.
- 4. Multiply each entry between an asset that stepped and an asset that did not by `sqrt(decay)`. Do it on both sides of the diagonal, so `S` stays exactly symmetric.
+ 4. Multiply each entry between an asset that stepped and an asset that did not by `sqrt(decay)`. Do it on both sides of the diagonal, so `S` stays exactly symmetric. Multiply the same entries of the squares of `V` with [`shared_row_scale!`](@ref), so a pair keeps the ratio of its product to its squares.
 
 # Arguments
 
   - `S::MatNum`: The state after the step. The method writes it in place.
+  - `V::Option{<:Base.RefValue}`: The squares over the shared observations of [`shared_row_squares`](@ref), after the step, or `nothing`. The method writes them in place.
   - `stepped::AbstractVector{<:Bool}`: Mask of the assets whose block the step moved.
   - `decay::Number`: Decay of the step.
 
@@ -258,11 +290,12 @@ Repairs the state of an exponentially weighted covariance after a step, under th
   - [`ScaleHolidayPairs`](@ref)
   - [`process_observation!`](@ref)
 """
-function holiday_step!(::Nothing, S::MatNum, ::AbstractVector{<:Bool}, ::Number)
+function holiday_step!(::Nothing, S::MatNum, ::Option{<:Base.RefValue},
+                       ::AbstractVector{<:Bool}, ::Number)
     return S
 end
-function holiday_step!(::ScaleHolidayPairs, S::MatNum, stepped::AbstractVector{<:Bool},
-                       decay::Number)
+function holiday_step!(::ScaleHolidayPairs, S::MatNum, V::Option{<:Base.RefValue},
+                       stepped::AbstractVector{<:Bool}, decay::Number)
     held = .!stepped
     if !any(stepped) || !any(held) || all(iszero, view(S, stepped, held))
         return S
@@ -278,7 +311,289 @@ function holiday_step!(::ScaleHolidayPairs, S::MatNum, stepped::AbstractVector{<
     r = sqrt(decay)
     view(S, stepped, held) .*= r
     view(S, held, stepped) .*= r
+    shared_row_scale!(V, stepped, r)
     return S
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Normalises the cross product of each pair by the variances of the observations that both assets share. This is the default rule.
+
+The correlation of a pair is that of a fit of the two assets on their shared observations. A change of volatility outside those observations does not move it. The covariance is the correlation times the two volatilities of the report, and each of those reads all the observations of its asset.
+
+The rule holds the squares of each asset over the shared observations of each pair, one more `N × N` array, and two more with HAC lags. [`ScaleHolidayPairs`](@ref) with HAC lags holds a further one. The state makes that array at the first observation where the histories of two assets differ, so a sample with no gap has none.
+
+The correlation is a ratio of three estimates, and it is not unbiased in a short sample. With one shared observation it is one in size. Nine simulations took late listings and holidays. The root-mean-square error of the correlations was below that of [`OwnRowVariance`](@ref) in each one, and far below it where the volatility fell after a listing.
+
+The covariance reads the volatilities of the report. After a fall of the volatility those are too large, and in three of the simulations the covariance matrix had an error up to 10% above that of `OwnRowVariance`.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\hat{\\rho}_{ij} &= \\frac{S_{ij}}{\\sqrt{V_{i\\mid j} V_{j\\mid i}}}\\,, \\\\
+V_{i\\mid j} &\\leftarrow \\begin{cases} \\lambda V_{i\\mid j} + (1 - \\lambda) u_{i}^{2} & \\text{where } i \\text{ and } j \\text{ step}\\,, \\\\ V_{i\\mid j} & \\text{otherwise}\\,. \\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``\\hat{\\rho}_{ij}``: Correlation of the pair.
+  - ``S_{ij}``: Weighted sum of the cross product of the pair.
+  - ``V_{i\\mid j}``: Weighted sum of the squares of asset ``i`` over the observations that it shares with asset ``j``.
+  - $(math_dict[:lambda_ew])
+  - ``u_{i}^{2}``: Squared deviation of asset ``i``, divided by its factor of [`centring_pair_factor`](@ref).
+
+With HAC lags the squares hold the lagged products of asset ``i`` too, and their weight is a sum of its own. A sum of squares that is not above zero gives a correlation of zero.
+
+Under [`ScaleHolidayPairs`](@ref) the squares of a pair take the scale of its product, so that rule does not shrink the correlation. [`OwnRowVariance`](@ref) with `ScaleHolidayPairs` gives the correlation that shrinks at a holiday.
+
+# Constructors
+
+    SharedRowVariance() -> SharedRowVariance
+
+# Examples
+
+```jldoctest
+julia> ExpWeightedCovariance().pair_variance
+SharedRowVariance()
+```
+
+# Related
+
+  - [`AbstractPairVarianceRule`](@ref)
+  - [`OwnRowVariance`](@ref)
+  - [`ExpWeightedCovariance`](@ref)
+  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+"""
+struct SharedRowVariance <: AbstractPairVarianceRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Normalises the cross product of each pair by the variance of each asset over all its own observations.
+
+The covariance of a pair is the weighted mean of the product over the shared observations, and the report divides it by nothing else. That mean is an unbiased estimate where the moments do not change over time. The correlation that it implies divides by variances of other observations. After a late listing or a holiday, a change of volatility then moves the correlation, although the true one did not change. The implied correlation can exceed one.
+
+The rule holds no array beside the sum and the weight of each pair, so it costs less on a sample with gaps.
+
+With [`ScaleHolidayPairs`](@ref) it gives a correlation that shrinks towards zero at a holiday, because the scale reaches the product and not the variances. Under [`SharedRowVariance`](@ref) the squares take the scale too, and the correlation does not shrink.
+
+# Constructors
+
+    OwnRowVariance() -> OwnRowVariance
+
+# Examples
+
+```jldoctest
+julia> ExpWeightedCovariance(; pair_variance = OwnRowVariance()).pair_variance
+OwnRowVariance()
+```
+
+# Related
+
+  - [`AbstractPairVarianceRule`](@ref)
+  - [`SharedRowVariance`](@ref)
+  - [`ExpWeightedCovariance`](@ref)
+  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+"""
+struct OwnRowVariance <: AbstractPairVarianceRule end
+"""
+    shared_row_squares(::OwnRowVariance, ::Type{T})
+    shared_row_squares(::SharedRowVariance, ::Type{T})
+
+Makes the cold state of the squares of each asset over the observations that it shares with each other asset.
+
+While every asset has the same observations, the squares of an asset are its entry on the diagonal of the state of the pairs. The state holds `nothing` until then, and [`shared_row_split!`](@ref) makes the matrix at the first observation that breaks it.
+
+# Arguments
+
+  - `T`: Element type of the state.
+
+# Returns
+
+  - `V::Option{<:Base.RefValue}`: `nothing` under [`OwnRowVariance`](@ref), which reads no shared observation. A `Ref` that holds `nothing` or an `N × N` matrix of `T` under [`SharedRowVariance`](@ref).
+
+# Related
+
+  - [`AbstractPairVarianceRule`](@ref)
+  - [`shared_row_step!`](@ref)
+  - [`shared_row_variance`](@ref)
+"""
+function shared_row_squares(::OwnRowVariance, ::Type)
+    return nothing
+end
+function shared_row_squares(::SharedRowVariance, ::Type{T}) where {T}
+    return Ref{Option{Matrix{T}}}(nothing)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the matrix of `V`, and makes it where `mask` splits the assets for the first time.
+
+Until that observation every asset has the same history. The squares of asset `i` with every other asset are then the diagonal entry `S[i, i]`, so the matrix starts with that entry along row `i`.
+
+The products of the pairs over their shared observations are then `S` itself, and they take `start = copy`.
+
+# Arguments
+
+  - `V::Base.RefValue`: The squares, or `nothing` inside the `Ref`. The method writes it in place.
+  - `S::MatNum`: State of the pairs before the observation.
+  - `mask::AbstractVector{<:Bool}`: Mask of the assets that the observation moves or resets.
+  - `start`: Function that makes the first matrix from `S`. The default repeats the diagonal of `S` along each row.
+
+# Returns
+
+  - `A::Option{<:MatNum}`: The matrix of the squares, or `nothing` where the assets still have one history.
+
+# Related
+
+  - [`shared_row_squares`](@ref)
+  - [`shared_row_step!`](@ref)
+  - [`shared_row_reset!`](@ref)
+"""
+function shared_row_split!(V::Base.RefValue, S::MatNum, mask::AbstractVector{<:Bool};
+                           start = A -> repeat(LinearAlgebra.diag(A), 1, size(A, 2)))
+    if isnothing(V[]) && any(mask) && !all(mask)
+        V[] = start(S)
+    end
+    return V[]
+end
+"""
+    shared_row_step!(term, ::Nothing, S::ArrNum, stepped::AbstractVector{<:Bool}, decay::Number; kwargs...)
+    shared_row_step!(term, V::Base.RefValue, S::MatNum, stepped::AbstractVector{<:Bool}, decay::Number; kwargs...)
+
+Folds one observation into the squares of each asset over its shared observations.
+
+The step moves the entry `[i, j]` only where asset `i` and asset `j` both step, as the state of the pairs does. The new term of the entry is the square of asset `i`. Call the method before `S` takes the observation, because the squares can start from `S`.
+
+# Arguments
+
+  - `term`: Function called as `term(idx)`, with `idx` the index of the assets that step. It returns the new square of each of those assets, one number for all of them, or the new product of each pair. The method calls it only where the squares have a matrix.
+  - `V::Option{<:Base.RefValue}`: The squares of [`shared_row_squares`](@ref). The method writes them in place.
+  - `S::ArrNum`: State of the pairs before the observation.
+  - `stepped::AbstractVector{<:Bool}`: Mask of the assets that step.
+  - `decay::Number`: Decay of the step.
+  - `kwargs`: Passed to [`shared_row_split!`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`shared_row_squares`](@ref)
+  - [`shared_row_split!`](@ref)
+  - [`process_observation!`](@ref)
+  - [`hac_step!`](@ref)
+"""
+function shared_row_step!(::Any, ::Nothing, ::ArrNum, ::AbstractVector{<:Bool}, ::Number;
+                          kwargs...)
+    return nothing
+end
+function shared_row_step!(term, V::Base.RefValue, S::MatNum,
+                          stepped::AbstractVector{<:Bool}, decay::Number; kwargs...)
+    A = shared_row_split!(V, S, stepped; kwargs...)
+    if isnothing(A)
+        return nothing
+    end
+    idx = findall(stepped)
+    block = view(A, idx, idx)
+    block .= decay .* block .+ term(idx)
+    return nothing
+end
+"""
+    shared_row_reset!(::Nothing, S::ArrNum, idx::AbstractVector{<:Bool})
+    shared_row_reset!(V::Base.RefValue, S::MatNum, idx::AbstractVector{<:Bool})
+
+Clears the squares over the shared observations of the assets that leave the active universe.
+
+An asset that lists again shares no observation with any other asset, so its row and its column are zero. Call the method before the reset of `S`, because the squares can start from `S`.
+
+# Arguments
+
+  - `V`: The squares of [`shared_row_squares`](@ref). The method writes them in place.
+  - `S`: State of the pairs before the reset.
+  - `idx`: Mask of the assets to clear.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`shared_row_squares`](@ref)
+  - [`shared_row_split!`](@ref)
+"""
+function shared_row_reset!(::Nothing, ::ArrNum, ::AbstractVector{<:Bool})
+    return nothing
+end
+function shared_row_reset!(V::Base.RefValue, S::MatNum, idx::AbstractVector{<:Bool})
+    A = shared_row_split!(V, S, idx)
+    if !isnothing(A)
+        view(A, idx, :) .= zero(eltype(A))
+        view(A, :, idx) .= zero(eltype(A))
+    end
+    return nothing
+end
+"""
+    shared_row_scale!(::Nothing, stepped::AbstractVector{<:Bool}, r::Number)
+    shared_row_scale!(V::Base.RefValue, stepped::AbstractVector{<:Bool}, r::Number)
+
+Multiplies the squares of each pair of an asset that stepped and an asset that did not by `r`.
+
+[`ScaleHolidayPairs`](@ref) multiplies the product of such a pair by `r`. The two squares of the pair take the same factor, so the correlation of the pair does not move.
+
+# Arguments
+
+  - `V`: The squares of [`shared_row_squares`](@ref). The method writes them in place.
+  - `stepped`: Mask of the assets that stepped.
+  - `r`: Factor of the held pairs.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`holiday_step!`](@ref)
+  - [`shared_row_squares`](@ref)
+"""
+function shared_row_scale!(::Nothing, ::AbstractVector{<:Bool}, ::Number)
+    return nothing
+end
+function shared_row_scale!(V::Base.RefValue, stepped::AbstractVector{<:Bool}, r::Number)
+    A = V[]
+    if !isnothing(A)
+        A .= ifelse.(stepped .== transpose(stepped), A, r .* A)
+    end
+    return nothing
+end
+"""
+    pair_diagonal(F::Number, idx::Union{Colon, AbstractVector{<:Integer}})
+    pair_diagonal(F::MatNum, idx::Union{Colon, AbstractVector{<:Integer}})
+
+Entries of a pair quantity on the pairs of an asset with itself.
+
+A quantity that is equal for every pair is one number, such as the factor of [`centring_pair_factor`](@ref) under [`PreCentred`](@ref), and the method returns it.
+
+# Arguments
+
+  - `F`: The quantity of each pair.
+  - `idx`: Index of the assets to read.
+
+# Returns
+
+  - `f::Num_VecNum`: The entries `F[i, i]` of `idx`, or the number.
+
+# Related
+
+  - [`shared_row_step!`](@ref)
+"""
+function pair_diagonal(F::Number, ::Union{Colon, AbstractVector{<:Integer}})
+    return F
+end
+function pair_diagonal(F::MatNum, idx::Union{Colon, AbstractVector{<:Integer}})
+    return F[LinearAlgebra.diagind(F)[idx]]
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -290,13 +605,14 @@ An asset is valid when its return is finite and the active mask admits it. An ac
 # Algorithm
 
  1. Add one to `cache.rows`, because every row counts. Mark as `valid` each asset whose return in `X` is finite and that `active_mask` admits.
- 2. When `active_mask` is not `nothing`, take `newly_inactive` as the assets that the mask excludes and that `cache.active` admits. Set their rows and columns of `cache.covariance`, `cache.weight` and `cache.overlap`, and their counts in `cache.obs_count`, to zero, and their entries of `cache.location` to `NaN`.
+ 2. When `active_mask` is not `nothing`, take `newly_inactive` as the assets that the mask excludes and that `cache.active` admits. Set their rows and columns of `cache.covariance`, `cache.weight`, `cache.shared` and `cache.overlap`, and their counts in `cache.obs_count`, to zero, and their entries of `cache.location` to `NaN`.
  3. Copy the mask into `cache.active`, or set every entry to `true` when the mask is `nothing`.
  4. Return `cache` when no asset is valid.
  5. Take the factor of each pair from the overlap and the counts before the observation with [`centring_pair_factor`](@ref). Take the deviations and the mask `dvalid` of the assets that give a deviation with [`centring_location!`](@ref), which also moves the location of each valid asset.
- 6. Take `e` as the deviations of the assets of `dvalid`. On their block, move `cache.covariance` to `ce.decay * block + (1 - ce.decay) * (e * e') ./ F`, with `F` the block of the factors, and `cache.weight` to `ce.decay * block + (1 - ce.decay)`. Every other entry holds. An entry of `e * e'` is one product, and the block of the factors is symmetric, so the entries ``(i, j)`` and ``(j, i)`` of each state are one number, and each state stays exactly symmetric.
- 7. Repair `cache.covariance` under the rule of `ce.holiday` with [`holiday_step!`](@ref), with `dvalid` as the assets that stepped.
- 8. Fold the valid assets into the overlap with [`centring_overlap!`](@ref), and add one to the count of each valid asset in `cache.obs_count`.
+ 6. Move the squares of `cache.shared` with [`shared_row_step!`](@ref) on the diagonal of the term below.
+ 7. Take `e` as the deviations of the assets of `dvalid`. On their block, move `cache.covariance` to `ce.decay * block + (1 - ce.decay) * (e * e') ./ F`, with `F` the block of the factors, and `cache.weight` to `ce.decay * block + (1 - ce.decay)`. Every other entry holds. An entry of `e * e'` is one product, and the block of the factors is symmetric, so the entries ``(i, j)`` and ``(j, i)`` of each state are one number, and each state stays exactly symmetric.
+ 8. Repair `cache.covariance` under the rule of `ce.holiday` with [`holiday_step!`](@ref), with `dvalid` as the assets that stepped.
+ 9. Fold the valid assets into the overlap with [`centring_overlap!`](@ref), and add one to the count of each valid asset in `cache.obs_count`.
 
 # Arguments
 
@@ -324,6 +640,7 @@ function process_observation!(cache::ExpWeightedCovarianceState, ce::ExpWeighted
     if !isnothing(active_mask)
         newly_inactive = .!active_mask .& cache.active
         if any(newly_inactive)
+            shared_row_reset!(cache.shared, cache.covariance, newly_inactive)
             cache.covariance[newly_inactive, :] .= zero(eltype(cache.covariance))
             cache.covariance[:, newly_inactive] .= zero(eltype(cache.covariance))
             cache.weight[newly_inactive, :] .= zero(eltype(cache.weight))
@@ -350,11 +667,15 @@ function process_observation!(cache::ExpWeightedCovarianceState, ce::ExpWeighted
                                 ce.decay)
     e = view(dev, idx)
     step = one(ce.decay) - ce.decay
+    # The squares take the diagonal of the term, before the state that they start from moves.
+    shared_row_step!(cache.shared, cache.covariance, dvalid, ce.decay) do i
+        return step .* abs2.(view(dev, i)) ./ pair_diagonal(F, :)
+    end
     block = view(cache.covariance, idx, idx)
     block .= ce.decay .* block .+ step .* (e * transpose(e)) ./ F
     wblock = view(cache.weight, idx, idx)
     wblock .= ce.decay .* wblock .+ step
-    holiday_step!(ce.holiday, cache.covariance, dvalid, ce.decay)
+    holiday_step!(ce.holiday, cache.covariance, cache.shared, dvalid, ce.decay)
     centring_overlap!(cache.overlap, valid, ce.decay)
     cache.obs_count[valid] .+= 1
 
@@ -369,7 +690,7 @@ Covariance method of [`exp_weighted_pass!`](@ref). Runs one forward pass of the 
 
  1. Check `dims`, and check that `active_mask` has the size of `X` when it is not `nothing`.
  2. Take `N` as the number of assets.
- 3. When `state` is `nothing`, make a zero state of `N` assets in the type `T` of `X`. Its `covariance`, `weight` and `obs_count` are zero, its `active` entries are `true`, its `location` is `NaN`, its `rows` is a `Ref` of zero, and its `overlap` is [`centring_overlap`](@ref) of `est.centring`. When `state` is given, check that it holds `N` assets and take it as it is.
+ 3. When `state` is `nothing`, make a zero state of `N` assets in the type `T` of `X`. Its `covariance`, `weight` and `obs_count` are zero, its `shared` is [`shared_row_squares`](@ref) of `est.pair_variance`, its `active` entries are `true`, its `location` is `NaN`, its `rows` is a `Ref` of zero, and its `overlap` is [`centring_overlap`](@ref) of `est.centring`. When `state` is given, check that it holds `N` assets and take it as it is.
  4. For each observation `i`, fold the observation and its row of `active_mask` into the state with [`process_observation!`](@ref), then call `f(i, cache)`.
  5. Return the state.
 
@@ -415,7 +736,9 @@ function exp_weighted_pass!(f, est::ExpWeightedCovariance, X::MatNum, dims::Int,
     # The location starts as `NaN`, which marks an asset with no valid observation.
     T = eltype(X)
     cache = if isnothing(state)
-        ExpWeightedCovarianceState(zeros(T, N, N), zeros(T, N, N), fill(convert(T, NaN), N),
+        ExpWeightedCovarianceState(zeros(T, N, N), zeros(T, N, N),
+                                   shared_row_squares(est.pair_variance, T),
+                                   fill(convert(T, NaN), N),
                                    centring_overlap(est.centring, T, N), zeros(Int, N),
                                    trues(N), Ref(0))
     else
@@ -463,6 +786,110 @@ function pair_weighted_block(S::MatNum, W::MatNum, idx::AbstractVector{<:Integer
     Sb = S[idx, idx]
     Wb = view(W, idx, idx)
     return ifelse.(Wb .> zero(eltype(Wb)), Sb ./ Wb, zero(eltype(Sb)))
+end
+"""
+    shared_row_variance(::OwnRowVariance, V::Option{<:Base.RefValue}, W::Option{<:Union{MatNum, Base.RefValue}}, idx::AbstractVector{<:Integer})
+    shared_row_variance(::SharedRowVariance, V::Base.RefValue, W::MatNum, idx::AbstractVector{<:Integer})
+    shared_row_variance(::SharedRowVariance, V::Base.RefValue, W::Base.RefValue, idx::AbstractVector{<:Integer})
+    shared_row_variance(::SharedRowVariance, ::Nothing, W::Option{<:Union{MatNum, Base.RefValue}}, idx::AbstractVector{<:Integer})
+
+The variances that normalise each pair of a block, under the rule of the estimator that reads the state.
+
+A state of [`SharedRowVariance`](@ref) holds all that [`OwnRowVariance`](@ref) reads, so that rule reads either state. A state of `OwnRowVariance` holds no square of a shared observation, so `SharedRowVariance` refuses it.
+
+# Arguments
+
+  - `rule`: Rule of the estimator.
+  - `V`: The squares of [`shared_row_squares`](@ref).
+  - `W`: The weight of each entry of the squares. It is the weight of each pair where every term has a weight of one. A HAC moment takes the `Ref` of the field `shared_weight` of [`HacState`](@ref).
+  - `idx`: Index of the assets of the block.
+
+# Validation
+
+  - Under [`SharedRowVariance`](@ref), `V` is not `nothing`. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `D::Option{<:MatNum}`: The variances, with the entry `[i, j]` for asset `i` over the observations that it shares with asset `j`. It is `nothing` under [`OwnRowVariance`](@ref), and where every asset has the same observations.
+
+# Related
+
+  - [`pair_covariance`](@ref)
+  - [`pair_weighted_correlation`](@ref)
+  - [`pair_weighted_block`](@ref)
+"""
+function shared_row_variance(::OwnRowVariance, ::Option{<:Base.RefValue},
+                             ::Option{<:Union{MatNum, Base.RefValue}},
+                             ::AbstractVector{<:Integer})
+    return nothing
+end
+function shared_row_variance(::SharedRowVariance, ::Nothing,
+                             ::Option{<:Union{MatNum, Base.RefValue}},
+                             ::AbstractVector{<:Integer})
+    return throw(ArgumentError("the state holds no squares over the shared observations, because an estimator with `pair_variance = OwnRowVariance()` made it. Read it with that rule, or fold the observations again with `pair_variance = SharedRowVariance()`."))
+end
+function shared_row_variance(::SharedRowVariance, V::Base.RefValue, W::MatNum,
+                             idx::AbstractVector{<:Integer})
+    A = V[]
+    return isnothing(A) ? nothing : pair_weighted_block(A, W, idx)
+end
+function shared_row_variance(rule::SharedRowVariance, V::Base.RefValue, W::Base.RefValue,
+                             idx::AbstractVector{<:Integer})
+    B = W[]
+    return isnothing(B) ? nothing : shared_row_variance(rule, V, B, idx)
+end
+"""
+    pair_covariance(C::MatNum, ::Nothing)
+    pair_covariance(C::MatNum, D::MatNum)
+
+The covariance block of a set of assets, with each pair normalised by the variances of its shared observations.
+
+The method makes no repair. The matrix need not be positive semidefinite, and [`restore_psd!`](@ref) restores it.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\Sigma_{ii} &= C_{ii}\\,, \\\\
+\\Sigma_{ij} &= C_{ij} \\sqrt{\\frac{C_{ii}}{D_{ij}}} \\sqrt{\\frac{C_{jj}}{D_{ji}}}\\,, \\quad i \\neq j\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\Sigma``: The covariance block.
+  - ``C_{ij}``: Weighted mean of the product of the pair over its shared observations.
+  - ``D_{ij}``: Variance of asset ``i`` over the observations that it shares with asset ``j``.
+
+An entry off the diagonal is clamped to ``\\sqrt{C_{ii} C_{jj}}`` in size. It is zero where ``D_{ij}`` or ``D_{ji}`` is not above zero, because the shared observations then give no correlation. Where two assets have the same observations, ``D_{ij} = C_{ii}`` and ``\\Sigma_{ij} = C_{ij}``.
+
+# Arguments
+
+  - `C`: Block of the weighted means, from [`pair_weighted_block`](@ref).
+  - `D`: Variances of [`shared_row_variance`](@ref), or `nothing`.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance block. It is `C` itself where `D` is `nothing`.
+
+# Related
+
+  - [`shared_row_variance`](@ref)
+  - [`SharedRowVariance`](@ref)
+  - [`pair_weighted_correlation`](@ref)
+"""
+function pair_covariance(C::MatNum, ::Nothing)
+    return C
+end
+function pair_covariance(C::MatNum, D::MatNum)
+    T = eltype(C)
+    d = LinearAlgebra.diag(C)
+    v = max.(d, zero(T))
+    R = ifelse.(D .> zero(T), sqrt.(max.(v ./ D, zero(T))), zero(T))
+    b = sqrt.(v) .* transpose(sqrt.(v))
+    sigma = clamp.(C .* (R .* transpose(R)), .-b, b)
+    sigma[LinearAlgebra.diagind(sigma)] = d
+    return sigma
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -582,8 +1009,9 @@ The method reads the state and does not write it, so a forward pass can call it 
 
  1. Fill `sigma` with `NaN`, and take `ready` as the assets that `cache.active` admits and that [`centring_ready`](@ref) finds ready at `est.min_obs`.
  2. On the block of the ready assets, divide each entry of `cache.covariance` by its entry of `cache.weight` with [`pair_weighted_block`](@ref). The update keeps both states exactly symmetric, see [`process_observation!`](@ref), so the block is exactly symmetric and the read does not symmetrise it.
- 3. Where `repair` is `true`, restore a positive semidefinite block with [`restore_psd!`](@ref). The repair keeps the diagonal.
- 4. Write the block into `sigma`.
+ 3. Take the variances of the shared observations of each pair with [`shared_row_variance`](@ref), and normalise the pairs by them with [`pair_covariance`](@ref).
+ 4. Where `repair` is `true`, restore a positive semidefinite block with [`restore_psd!`](@ref). The repair keeps the diagonal.
+ 5. Write the block into `sigma`.
 
 # Arguments
 
@@ -609,7 +1037,9 @@ function exp_weighted_moment(cache::ExpWeightedCovarianceState, est::ExpWeighted
     ready = cache.active .& centring_ready.(Ref(est.centring), cache.obs_count, est.min_obs)
     if any(ready)
         idx = findall(ready)
-        block = pair_weighted_block(cache.covariance, cache.weight, idx)
+        block = pair_covariance(pair_weighted_block(cache.covariance, cache.weight, idx),
+                                shared_row_variance(est.pair_variance, cache.shared,
+                                                    cache.weight, idx))
         if repair
             restore_psd!(block)
         end
@@ -716,7 +1146,7 @@ end
 
 Compute the exponentially weighted correlation matrix.
 
-This is the covariance of the same call, rescaled to a unit diagonal. That covariance divides each pair of the internal state by its own weight. It then restores a positive semidefinite matrix where the assets do not share one history, as the struct docstring of [`ExpWeightedCovariance`](@ref) states. The correlation is thus the correlation of the repaired covariance, and not the correlation of the internal state. The state need not be positive semidefinite after a holiday.
+This is the covariance of the same call, rescaled to a unit diagonal. That covariance normalises each pair by the rule of `ce.pair_variance`. It then restores a positive semidefinite matrix where the assets do not share one history, as the struct docstring of [`ExpWeightedCovariance`](@ref) states. The correlation is thus the correlation of the repaired covariance, and not the correlation of the internal state. The state need not be positive semidefinite after a holiday.
 
 # Mathematical definition
 
@@ -730,7 +1160,7 @@ This is the covariance of the same call, rescaled to a unit diagonal. That covar
 Where:
 
   - ``\\rho_{ij}``: Entry of the correlation matrix.
-  - ``\\Sigma_{ij}``: Entry of the covariance of the same call: the pair-weighted estimate ``\\hat{\\Sigma}_{ij}`` of the struct docstring, after the repair of [`restore_psd!`](@ref).
+  - ``\\Sigma_{ij}``: Entry of the covariance of the same call: the estimate ``\\hat{\\Sigma}_{ij}`` of the struct docstring, after the repair of [`restore_psd!`](@ref).
 
 The repaired covariance is positive semidefinite, so every ratio lies in ``[-1, 1]`` up to round-off, and the clamp bounds what the repair leaves. A blanked asset has `NaN` in its row, in its column and on the diagonal.
 
@@ -779,7 +1209,7 @@ The fallback cannot serve this estimator. It slices `X` once per row and passes 
 # Algorithm
 
  1. Check `dims`, and allocate `val` with one row per observation and one column per asset.
- 2. Run one forward pass over `X` with [`exp_weighted_pass!`](@ref). After the observation `i`, write the diagonal of [`exp_weighted_moment`](@ref) of the state into row `i` of `val`, with `repair = false`, because the repair keeps the diagonal.
+ 2. Run one forward pass over `X` with [`exp_weighted_pass!`](@ref) under [`OwnRowVariance`](@ref), because the diagonal is the same under each rule of the pairs. After the observation `i`, write the diagonal of [`exp_weighted_moment`](@ref) of the state into row `i` of `val`, with `repair = false`, because the repair keeps the diagonal.
  3. Return `val`, transposed when `dims == 2`.
 
 # Arguments
@@ -810,8 +1240,10 @@ function variance_series(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     val = Matrix{eltype(X)}(undef, size(X, dims), size(X, setdiff((1, 2), (dims,))[1]))
-    exp_weighted_pass!(ce, X, dims, active_mask) do i, cache
-        val[i, :] = LinearAlgebra.diag(exp_weighted_moment(cache, ce; repair = false))
+    # The diagonal reads no rule of the pairs, so the pass takes the one that holds no squares.
+    own = rebuild_struct(ce, (; pair_variance = OwnRowVariance(), cache = nothing))
+    exp_weighted_pass!(own, X, dims, active_mask) do i, cache
+        val[i, :] = LinearAlgebra.diag(exp_weighted_moment(cache, own; repair = false))
         return nothing
     end
 
@@ -1062,7 +1494,7 @@ The estimator keeps the state in its `cache` field, so a second call continues t
   - [`ExpWeightedCovarianceState`](@ref)
   - [`Statistics.cov(ce::ExpWeightedCovariance; kwargs...)`](@ref)
 """
-function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
+function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any, <:Any,
                                                 <:Option{<:ExpWeightedCovarianceState}},
                       X::MatNum; dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
@@ -1115,7 +1547,7 @@ true
   - [`partial_fit!(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`ExpWeightedCovariance`](@ref)
 """
-function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
+function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any, <:Any,
                                                 <:Option{<:ExpWeightedCovarianceState}},
                       x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
                       kwargs...)
@@ -1277,7 +1709,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Copies an [`ExpWeightedCovarianceState`](@ref), so the copy shares no array with the original.
 
-It is the `copy` method of the [`AbstractPartialFitState`](@ref) interface, which [`partial_fit`](@ref) calls before it folds. It copies each array, and keeps an `overlap` of `nothing`. It puts the row count in a new `Ref`, so a fold of the copy does not count in the original.
+It is the `copy` method of the [`AbstractPartialFitState`](@ref) interface, which [`partial_fit`](@ref) calls before it folds. It copies each array, the squares inside the `Ref` of `shared` among them, and keeps a `shared` or an `overlap` of `nothing`. It puts the row count in a new `Ref`, so a fold of the copy does not count in the original.
 
 # Arguments
 
@@ -1294,7 +1726,8 @@ It is the `copy` method of the [`AbstractPartialFitState`](@ref) interface, whic
   - [`AbstractPartialFitState`](@ref)
 """
 function Base.copy(x::ExpWeightedCovarianceState)
-    return ExpWeightedCovarianceState(copy(x.covariance), copy(x.weight), copy(x.location),
+    return ExpWeightedCovarianceState(copy(x.covariance), copy(x.weight),
+                                      deepcopy(x.shared), copy(x.location),
                                       isnothing(x.overlap) ? nothing : copy(x.overlap),
                                       copy(x.obs_count), copy(x.active), Ref(x.rows[]))
 end
@@ -1432,5 +1865,5 @@ end
 function supports_partial_fit(::ExpWeightedCovariance)
     return true
 end
-export ExpWeightedCovariance, ScaleHolidayPairs
-public holiday_step!
+export ExpWeightedCovariance, ScaleHolidayPairs, SharedRowVariance, OwnRowVariance
+public holiday_step!, shared_row_squares, shared_row_variance

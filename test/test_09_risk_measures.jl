@@ -3552,7 +3552,8 @@ end
                  ConditionalDrawdownatRisk, DistributionallyRobustConditionalDrawdownatRisk,
                  RelativeConditionalDrawdownatRisk, AverageDrawdown,
                  RelativeAverageDrawdown, UlcerIndex, RelativeUlcerIndex, LowOrderMoment,
-                 HighOrderMoment, MeanReturn, ThirdCentralMoment)
+                 HighOrderMoment, MeanReturn, ThirdCentralMoment, OrderedWeightsArray,
+                 OrderedWeightsArrayRange, BrownianDistanceVariance)
         slv_ctors = (EntropicValueatRisk, EntropicValueatRiskRange, EntropicDrawdownatRisk,
                      RelativeEntropicDrawdownatRisk, RelativisticValueatRisk,
                      RelativisticValueatRiskRange, RelativisticDrawdownatRisk,
@@ -3581,7 +3582,8 @@ end
                  ConditionalDrawdownatRisk, DistributionallyRobustConditionalDrawdownatRisk,
                  RelativeConditionalDrawdownatRisk, AverageDrawdown,
                  RelativeAverageDrawdown, UlcerIndex, RelativeUlcerIndex, LowOrderMoment,
-                 HighOrderMoment, MeanReturn, ThirdCentralMoment)
+                 HighOrderMoment, MeanReturn, ThirdCentralMoment, OrderedWeightsArray,
+                 OrderedWeightsArrayRange, BrownianDistanceVariance)
         slv_ctors = (EntropicValueatRisk, EntropicValueatRiskRange, EntropicDrawdownatRisk,
                      RelativeEntropicDrawdownatRisk, RelativisticValueatRisk,
                      RelativisticValueatRiskRange, RelativisticDrawdownatRisk,
