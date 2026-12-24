@@ -284,6 +284,7 @@ end
                                                         (:override_fee_amortisation, :rebuild_struct) => "(b) a constructor owns no default, so the `Nothing` arms stay in front of `Fees` (#2109, #2111). The value arm copies every field but `fa`, so it calls `rebuild_struct` (rule 6), and the `Nothing` arms hold the policy of the fold: no fees, or no amortisation to override (#2111, #2099)",
                                                         # src/16_RiskMeasures (#2100).
                                                         (:calc_moment_target, :sample_mean) => "(interface) one method for each form of a target: many functions share the callee `sample_mean` (rule 3, #2869)",
+                                                        (:round_root, :round_count) => "(interface) the fallback of `round_root` for a rounding mode of the user, which has no sign rule: many functions share the callee `round_count` (rule 3, #3053)",
                                                         (:risk_measure_nothing_scalar_array_view, :nothing_scalar_array_view) => "(b) a `Nothing` arm throws when both variables are `nothing`, and the other selects the prior variable: a policy of the risk measure (#2111)",
                                                         (:tail_worst_case_risk, :worst_case_risk) => "(b) case 3: `linearised_risk` and `difference_linearised_risk` reject `nothing`, because `worst_case_risk` reads the series alone and a measure of kind `WeightsInput` reads the weights (#2111)",
                                                         (:fractional_count_distortion, :owa_count_distortion) => "(interface) the type of the rule gives the answer: the default takes the mean of the two whole neighbours, which a plain function takes too, and the two other rules have a body of their own (#2875)",
@@ -465,6 +466,8 @@ end
                                                :optimiser_coverage_flags => "one method for each kind of optimiser: an optimiser with no prior, or a result, calls `window_coverage_flags`, which 3 functions share, on the raw rows, and the other methods read the frame of the prior of the fit (rule 3, #2503)",
                                                # src/18_ExpectedReturns (#2104).
                                                :difference_risk => "its method of `ExpectedReturn` calls `resolved_expected_return`, which 5 functions share (rule 3, #2104)",
+                                               # src/18_ExpectedReturns (#2990).
+                                               :believed_true_count => "one method for each form of the belief: zero, a `CountOf` and a `FractionOf`, whose method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2990)",
                                                # src/17_Optimisation outside the JuMP and the online optimisers (#2103).
                                                :with_position_id => "its callee is the constructor of a type, `MultiPeriodPredictionResult` (rule 3, #2103)",
                                                :fold_evaluation => "one method for each scheme: each builds the record `FoldEvaluation`, the constructor of a type (rule 3, #2103)",

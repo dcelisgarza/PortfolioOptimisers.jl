@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "1cf545e30c"
+commit = "9f32a47389"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -116,7 +116,7 @@ commit = "1cf545e30c"
 "src/05_Moments/06_DistanceCovariance.jl" = { code = 119 }
 "src/05_Moments/07_LowerTailDependenceCovariance.jl" = { code = 88 }
 "src/05_Moments/08_RankCovariance.jl" = { code = 148 }
-"src/05_Moments/09_Histogram.jl" = { code = 290 }
+"src/05_Moments/09_Histogram.jl" = { code = 356 }
 "src/05_Moments/10_MutualInfoCovariance.jl" = { code = 36 }
 "src/05_Moments/11_DenoiseCovariance.jl" = { code = 12 }
 "src/05_Moments/12_DetoneCovariance.jl" = { code = 12 }
@@ -480,6 +480,7 @@ commit = "1cf545e30c"
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 476 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { code = 91 }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { code = 303 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { code = 470 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { code = 55 }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { code = 472 }
