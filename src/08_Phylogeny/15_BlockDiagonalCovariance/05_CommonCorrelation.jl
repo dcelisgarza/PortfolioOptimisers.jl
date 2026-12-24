@@ -11,11 +11,13 @@ Use it for a block of alike assets with few shared observations. [`BlockAverageC
 
 The rule treats the pairs as follows:
 
-  - An unfitted pair is left out of the mean, and it takes the number of its block. An unfitted pair shares fewer observations than the `min_obs` of `bcor`. Under [`PairwiseRows`](@ref), a pair whose fit gives no finite correlation is one too. With `bcor = nothing`, it is a pair for which the covariance estimator gives no finite entry.
-  - A block with no fitted pair has nothing to reduce. Each pair then takes the rule in the field `unfitted` of `bcor`.
+  - An unfitted pair is left out of the mean, and it takes the number of its block. Under [`PairwiseRows`](@ref) and [`JointRows`](@ref), the unfitted pairs are those of [`BlockAverageCorrelation`](@ref).
+  - With `bcor = nothing`, a pair is unfitted when the covariance estimator gives it no finite entry. It is also unfitted when one of the two assets has a single value over the observations that they share. Such a pair has no correlation, and one shared observation or none is such a case. An estimator can write zero for the pair, as [`ExpWeightedCovariance`](@ref) does, and that zero is no measurement.
+  - A block with no fitted pair has nothing to reduce. Each pair then takes the rule in the field `unfitted` of `bcor`, or the entry of the covariance estimator with `bcor = nothing`.
   - A block of two assets has one pair, so its mean is the correlation of that pair.
+  - A measure with fixed weights takes one weight for each pair, so ``N (N - 1) / 2`` weights for a block of ``N`` assets. The pairs go down the columns of the upper triangle: ``(1, 2)``, ``(1, 3)``, ``(2, 3)``, ``(1, 4)``. The weights of the unfitted pairs are cut. Such a measure thus fits blocks of one size alone.
 
-The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the measured correlations of the fitted pairs, before the mean hides a wrong label. It reads no stated number.
+The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the measured correlations of the fitted pairs, before the mean hides a wrong label. It reads no stated number. A block with no fitted pair thus gives no warning, also when its pairs then take small entries. [`PairwiseRows`](@ref) alone, with its default rule for the unfitted pairs, warns there.
 
 The repair of the block still runs. A block of ``N`` assets with one correlation is positive definite when the number is above ``-1 / (N - 1)`` and below one. The size of a block is not known before the fit, so the constructor cannot refuse a smaller number. [`ClippedNearestCorrelation`](@ref), the default repair, gives such a block ``-1 / (N - 1)`` up to its tolerance. The pairs of [`PairwiseRows`](@ref) read different observations, so their mean can need the repair too. With `pdm = nothing` the number stays.
 
@@ -157,6 +159,20 @@ function block_correlation(bcor::CommonCorrelation{<:Number},
                            ::SharedRowSample, mem::VecInt)
     return fill_correlation!(similar(R, length(mem), length(mem)), bcor.rho)
 end
+function block_correlation(::CommonCorrelation{<:Union{VectorToScalarMeasure, Function},
+                                               Nothing}, ::StatsBase.CovarianceEstimator,
+                           ::MatNum, L::MatNum, smp::SharedRowSample, mem::VecInt)
+    # The entries read every shared row, so the start of a Known Group cuts none.
+    B = L[mem, mem]
+    rows = falses(size(smp.X, 1))
+    for (q, j) in pairs(mem), p in 1:(q - 1)
+        rows .= view(smp.V, :, mem[p]) .& view(smp.V, :, j)
+        if !both_vary(smp, rows, mem[p], j)
+            B[p, q] = B[q, p] = eltype(B)(NaN)
+        end
+    end
+    return B
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -181,12 +197,12 @@ function fill_correlation!(P::MatNum, r::Number)
     return P
 end
 """
-    complete_block!(bcor::Option{<:AbstractBlockCorrelation}, P::MatNum, sigma::MatNum,
-                    R::MatNum, code::VecInt, idx::VecInt, mem::VecInt) -> MatNum
-    complete_block!(bcor::Union{PairwiseRows, JointRows}, P::MatNum, sigma::MatNum,
-                    R::MatNum, code::VecInt, idx::VecInt, mem::VecInt) -> MatNum
-    complete_block!(bcor::CommonCorrelation, P::MatNum, sigma::MatNum, R::MatNum,
-                    code::VecInt, idx::VecInt, mem::VecInt) -> MatNum
+    complete_block!(bcor::Option{<:AbstractBlockCorrelation}, P::MatNum, R::MatNum,
+                    code::VecInt, mem::VecInt) -> MatNum
+    complete_block!(bcor::Union{PairwiseRows, JointRows}, P::MatNum, R::MatNum,
+                    code::VecInt, mem::VecInt) -> MatNum
+    complete_block!(bcor::CommonCorrelation, P::MatNum, R::MatNum, code::VecInt,
+                    mem::VecInt) -> MatNum
 
 Finish the correlation of a block with the numbers that need the whole block.
 
@@ -198,8 +214,8 @@ The method that Julia selects is the algorithm.
 
  1. Another rule, or a [`CommonCorrelation`](@ref) with a number: [`block_correlation`](@ref) gave each number, so return `P`.
  2. A [`CommonCorrelation`](@ref) with a reduction:
-     1. Collect the correlations of the fitted pairs: the finite entries of `P`. With `bcor.bcor = nothing`, collect the entries of `P` where `sigma` is finite, because `P` holds zero elsewhere.
-     2. Reduce them with [`common_correlation`](@ref), and write the number at each pair.
+     1. Reduce the finite entries of `P`, the correlations of the fitted pairs, with [`common_correlation`](@ref).
+     2. Write the number at each pair.
      3. With no fitted pair, write each pair with [`write_unfitted!`](@ref) under `bcor.bcor`.
  3. [`PairwiseRows`](@ref) or [`JointRows`](@ref) with a rule of [`BkA_StcBkA`](@ref) in `unfitted`: when `P` holds no `NaN`, return it. Otherwise reduce its finite entries with [`common_correlation`](@ref), and write the unfitted pairs with [`write_unfitted!`](@ref).
 
@@ -207,10 +223,8 @@ The method that Julia selects is the algorithm.
 
   - `bcor`: The rule of the correlation inside a block, or `nothing`.
   - `P`: The correlation of the block, mutated in place. An entry of `NaN` is an unfitted pair.
-  - `sigma`: The covariance of all the assets, with the entries of the covariance estimator at the pairs of the block.
-  - `R`: The correlation from the entries of the covariance estimator, over the assets of positive finite variance.
+  - `R`: The correlation from the entries of the covariance estimator, over the assets of positive finite variance, see [`mark_gaps!`](@ref).
   - `code`: The code of the Known Group of each of these assets.
-  - `idx`: Their positions in `sigma`.
   - `mem`: The assets of the block, as positions in `R`.
 
 # Returns
@@ -223,16 +237,14 @@ The method that Julia selects is the algorithm.
   - [`block_correlation`](@ref)
 """
 function complete_block!(::Option{<:AbstractBlockCorrelation}, P::MatNum, ::MatNum,
-                         ::MatNum, ::VecInt, ::VecInt, ::VecInt)
+                         ::VecInt, ::VecInt)
     return P
 end
 function complete_block!(bcor::CommonCorrelation{<:Union{VectorToScalarMeasure, Function}},
-                         P::MatNum, sigma::MatNum, R::MatNum, code::VecInt, idx::VecInt,
-                         mem::VecInt)
-    F = isnothing(bcor.bcor) ? view(sigma, idx[mem], idx[mem]) : P
-    r = common_correlation(bcor.rho, P, F)
+                         P::MatNum, R::MatNum, code::VecInt, mem::VecInt)
+    r = common_correlation(bcor.rho, P)
     return if isnan(r)
-        write_unfitted!(bcor.bcor, P, r, R, code, mem)
+        write_unfitted!(unfitted_rule(bcor.bcor), P, r, R, code, mem)
     else
         fill_correlation!(P, r)
     end
@@ -242,11 +254,12 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Reduce the correlations of the fitted pairs of a block to one number.
 
+[`finite_vec_to_real_measure`](@ref) cuts fixed weights of the reduction to the fitted pairs.
+
 # Arguments
 
   - `rho`: The reduction, a [`VectorToScalarMeasure`](@ref) or a function.
-  - `P`: The correlation of the block.
-  - `F`: Matrix of the size of `P`. It is finite at a fitted pair.
+  - `P`: The correlation of the block. An entry of `NaN` is an unfitted pair.
 
 # Validation
 
@@ -259,37 +272,56 @@ Reduce the correlations of the fitted pairs of a block to one number.
 # Related
 
   - [`complete_block!`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`finite_vec_to_real_measure`](@ref)
 """
-function common_correlation(rho::Union{VectorToScalarMeasure, Function}, P::MatNum,
-                            F::MatNum)
+function common_correlation(rho::Union{VectorToScalarMeasure, Function}, P::MatNum)
     T = eltype(P)
-    v = T[P[p, q] for q in axes(P, 2) for p in 1:(q - 1) if isfinite(F[p, q])]
-    if isempty(v)
+    v = T[P[p, q] for q in axes(P, 2) for p in 1:(q - 1)]
+    if !any(isfinite, v)
         return T(NaN)
     end
-    r = vec_to_real_measure(rho, v)
+    r = finite_vec_to_real_measure(rho, v)
     @argcheck(-one(r) <= r <= one(r),
               DomainError(r,
                           "the reduction `rho` of the correlations of a block must give a number in [-1, 1]"))
     return T(r)
 end
 """
-    write_unfitted!(bcor::Option{<:AbstractBlockCorrelation}, P::MatNum, a::Number,
-                    R::MatNum, code::VecInt, mem::VecInt) -> MatNum
-    write_unfitted!(bcor::Union{PairwiseRows, JointRows}, P::MatNum, a::Number,
-                    R::MatNum, code::VecInt, mem::VecInt) -> MatNum
+    unfitted_rule(bcor::Option{<:AbstractBlockCorrelation}) -> KeepInnerEntry
+    unfitted_rule(bcor::Union{PairwiseRows, JointRows}) -> AbstractUnfittedPairRule
 
-Write the number of each unfitted pair of a block under the rule in the field `unfitted` of `bcor`.
-
-A rule with no such field leaves no pair unfitted, so its method returns `P`.
+Return the rule of an unfitted pair under a rule of the correlation inside a block.
 
 # Arguments
 
   - `bcor`: The rule that measured the correlations, or `nothing`.
+
+# Returns
+
+  - `rule::AbstractUnfittedPairRule`: The field `unfitted` of `bcor`. A rule with no such field keeps the entry of the covariance estimator, so its rule is [`KeepInnerEntry`](@ref).
+
+# Related
+
+  - [`complete_block!`](@ref)
+  - [`write_unfitted!`](@ref)
+"""
+function unfitted_rule(::Option{<:AbstractBlockCorrelation})
+    return KeepInnerEntry()
+end
+function unfitted_rule(bcor::Union{PairwiseRows, JointRows})
+    return bcor.unfitted
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write the number of each unfitted pair of a block.
+
+# Arguments
+
+  - `rule`: The rule of the unfitted pairs.
   - `P`: The correlation of the block, mutated in place. An entry of `NaN` is an unfitted pair.
   - `a`: The average of the fitted pairs of the block, or `NaN` for a block with none.
-  - `R`: The correlation from the entries of the covariance estimator.
+  - `R`: The correlation from the entries of the covariance estimator. An entry of `NaN` stands for zero, see [`mark_gaps!`](@ref).
   - `code`: The code of the Known Group of each asset of `R`.
   - `mem`: The assets of the block, as positions in `R`.
 
@@ -302,16 +334,13 @@ A rule with no such field leaves no pair unfitted, so its method returns `P`.
   - [`complete_block!`](@ref)
   - [`block_unfitted_correlation`](@ref)
 """
-function write_unfitted!(::Option{<:AbstractBlockCorrelation}, P::MatNum, ::Number,
-                         ::MatNum, ::VecInt, ::VecInt)
-    return P
-end
-function write_unfitted!(bcor::Union{PairwiseRows, JointRows}, P::MatNum, a::Number,
-                         R::MatNum, code::VecInt, mem::VecInt)
+function write_unfitted!(rule::AbstractUnfittedPairRule, P::MatNum, a::Number, R::MatNum,
+                         code::VecInt, mem::VecInt)
     for (q, j) in pairs(mem), p in 1:(q - 1)
         i = mem[p]
         if isnan(P[p, q])
-            P[p, q] = P[q, p] = block_unfitted_correlation(bcor.unfitted, a, R[i, j],
+            r = ifelse(isnan(R[i, j]), zero(R[i, j]), R[i, j])
+            P[p, q] = P[q, p] = block_unfitted_correlation(rule, a, r,
                                                            in_one_group(code, i, j))
         end
     end

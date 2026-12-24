@@ -39,9 +39,8 @@ end
     in9 = BlockAverageCorrelation(; unfitted = StatedCorrelation(; rho = 0.9))
     @test f(in9, NaN, 0.3, true) === 0.9 && f(in9, NaN, 0.3, false) === 0.3
     @test f(in9, 0.4, 0.3, true) === 0.4
-    # A rule that states numbers for the two kinds of pair, with the average inside.
-    nest = BlockAverageCorrelation(; unfitted = st)
-    @test f(nest, NaN, 0.3, true) === 0.9 && f(nest, NaN, 0.3, false) === 0.3
+    # No pair would read a second average, also inside a stated number.
+    @test_throws ArgumentError BlockAverageCorrelation(; unfitted = st)
 end
 
 @testset "2. The unfitted pairs take the average, and the fitted pairs do not move" begin
@@ -168,4 +167,44 @@ end
     # The simulation of ADR 0256 gives 0.344 and 0.025.
     rmse = sqrt.(e ./ 900)
     @test 0.2 < rmse[1] < 0.5 && rmse[2] < 0.06
+end
+
+@testset "6. A pair that no fit determines is unfitted" begin
+    # Asset 1 has the last 12 rows, and asset 3 is flat there.
+    X = bac_returns(StableRNG(4), 100, 4, 0.6)
+    X[1:88, 1] .= NaN
+    X[89:100, 3] .= 0
+    X[1:95, 4] .= NaN
+    keep = cor(Covariance(; cvg = CoveragePolicy()), X)
+    @test abs(keep[1, 3]) < 1e-12 && keep[1, 2] > 0.2 && keep[2, 3] > 0.2
+    average(rule) = rule(; unfitted = BlockAverageCorrelation())
+    # The joint fit of the first three assets has 12 rows, and it determines the pair (1, 2) alone.
+    Y, g = X[:, 1:3], ones(Int, 3)
+    a = keep[1, 2]
+    @test bac_off(cor(bac_block(JointRows()), Y; groups = g)) ≈ bac_off(keep[1:3, 1:3])
+    @test bac_off(cor(bac_block(average(JointRows)), Y; groups = g)) ≈ fill(a, 3)
+    c = CommonCorrelation(; bcor = JointRows())
+    @test bac_off(cor(bac_block(c), Y; groups = g)) ≈ fill(a, 3)
+    # The default rule keeps the zero, and the check of `weak` warns on it. The average does not.
+    @test_logs (:warn, r"below 0.2: 1\.") cov(bac_block(JointRows(); weak = 0.2), Y;
+                                              groups = g)
+    @test_logs cov(bac_block(average(JointRows); weak = 0.2), Y; groups = g)
+    # The fourth asset has 5 rows, so no joint fit runs. The pair (1, 3) has 12 rows, and still
+    # no correlation.
+    g = ones(Int, 4)
+    a = (keep[1, 2] + keep[2, 3]) / 2
+    R = cor(bac_block(average(JointRows)), X; groups = g)
+    @test bac_off(R) ≈ [keep[1, 2], a, keep[2, 3], a, a, a]
+    @test bac_off(cor(bac_block(c), X; groups = g)) ≈ fill(a, 6)
+    # The rule of each pair leaves out the same pairs.
+    P = cor(bac_block(average(PairwiseRows)), X; groups = g)
+    @test P[1, 3] ≈ P[1, 4] ≈ P[2, 4] ≈ P[3, 4] ≈ (P[1, 2] + P[2, 3]) / 2
+    # A measured correlation of zero stays in the mean.
+    x, y, w = repeat([1.0, -1, 1, -1], 5), repeat([1.0, 1, -1, -1], 5),
+              repeat([1.0, -1, -1, 1], 5)
+    O = [x y x + y + w [fill(NaN, 16); 1.0; 2; 4; 3]]
+    for rule in (PairwiseRows, JointRows)
+        R = cor(bac_block(average(rule)), O; groups = g)
+        @test abs(R[1, 2]) < 1e-12 && R[1:3, 4] ≈ fill(2 / (3 * sqrt(3)), 3)
+    end
 end

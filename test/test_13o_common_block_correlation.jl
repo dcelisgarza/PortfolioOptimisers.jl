@@ -16,6 +16,13 @@ cbc_off(R) = [R[i, j] for j in axes(R, 2) for i in 1:(j - 1)]
 function cbc_returns(rng, T, N, rho)
     return 0.01 * (sqrt(rho) * randn(rng, T) .+ sqrt(1 - rho) * randn(rng, T, N))
 end
+# Assets 1 and 2 share no row, and each of them shares 40 rows with asset 3.
+function cbc_disjoint(rng)
+    Z = cbc_returns(rng, 80, 3, 0.6)
+    Z[41:80, 1] .= NaN
+    Z[1:40, 2] .= NaN
+    return Z
+end
 # One Known Group, no link and no repair, so that a test reads the numbers of the rule.
 function cbc_block(bcor; ce = Covariance(; cvg = CoveragePolicy()), pdm = nothing,
                    weak = nothing)
@@ -26,9 +33,18 @@ end
 struct CBCCounted <: CBC.AbstractCovarianceEstimator
     n::Base.RefValue{Int}
 end
-function Statistics.cov(ce::CBCCounted, X::AbstractMatrix; dims::Int = 1, kwargs...)
+function CBC.Statistics.cov(ce::CBCCounted, X::AbstractMatrix; dims::Int = 1, kwargs...)
     ce.n[] += 1
     return cov(Covariance(; cvg = CoveragePolicy()), X; dims = dims, kwargs...)
+end
+# A covariance estimator that gives the pair of the first two assets no entry, unless it is alone.
+struct CBCGap <: CBC.AbstractCovarianceEstimator end
+function CBC.Statistics.cov(::CBCGap, X::AbstractMatrix; dims::Int = 1, kwargs...)
+    S = cov(Covariance(), X; dims = dims)
+    if size(S, 1) > 2
+        S[1, 2] = S[2, 1] = NaN
+    end
+    return S
 end
 
 @testset "1. The constructor" begin
@@ -42,7 +58,7 @@ end
     @test_throws ArgumentError CommonCorrelation(; bcor = c)
     # The rule passes a view and a factory with no change.
     ce = BlockDiagonalCovariance(; bcor = CommonCorrelation(; rho = 0.3))
-    @test port_opt_view(ce, 1:2).bcor === ce.bcor
+    @test CBC.port_opt_view(ce, 1:2).bcor === ce.bcor
     @test factory(ce, StatsBase.AnalyticWeights(ones(4))).bcor === ce.bcor
     # The `min_obs` of a refit is that of the rule that measures.
     @test CBC.refit_min_obs(CommonCorrelation(; bcor = JointRows(; min_obs = 7))) ===
@@ -117,8 +133,8 @@ end
     # The rule of `unfitted` reads whether the pair is in one Known Group.
     two = StatedCorrelation(; rho = 0.9, inferred = StatedCorrelation(; rho = 0.5))
     n = NaN
-    P = CBC.write_unfitted!(PairwiseRows(; unfitted = two), [1 n n; n 1 0.2; n 0.2 1], n,
-                            fill(0.3, 4, 4), [5, 0, 0, 5], [1, 4, 2])
+    P = CBC.write_unfitted!(two, [1 n n; n 1 0.2; n 0.2 1], n, fill(0.3, 4, 4),
+                            [5, 0, 0, 5], [1, 4, 2])
     @test P == [1 0.9 0.5; 0.9 1 0.2; 0.5 0.2 1]
     # The joint fit of a block with a late asset that has enough rows.
     rng = StableRNG(3036)
@@ -129,17 +145,6 @@ end
     c = cbc_block(CommonCorrelation())
     r = [cbc_pair(Y, i, j) for j in 1:4 for i in 1:(j - 1)]
     @test cbc_off(cor(c, Y; groups = g)) ≈ fill(sum(r) / 6, 6)
-    # With `bcor = nothing`, a pair with no finite entry is left out. Assets 1 and 2 share no row.
-    Z = cbc_returns(rng, 40, 3, 0.6)
-    Z[1:20, 1] .= NaN
-    Z[21:40, 2] .= NaN
-    ce = Covariance(; cvg = CoveragePolicy())
-    S = cov(ce, Z)
-    @test !isfinite(S[1, 2]) && isfinite(S[1, 3]) && isfinite(S[2, 3])
-    a = (S[1, 3] / sqrt(S[1, 1] * S[3, 3]) + S[2, 3] / sqrt(S[2, 2] * S[3, 3])) / 2
-    c = cbc_block(CommonCorrelation(; bcor = nothing))
-    @test cbc_off(cor(c, Z; groups = [1, 1, 1])) ≈ fill(a, 3)
-    @test iszero(cov(c, Z; groups = [1, 1, 0])[1, 2])
 end
 
 @testset "4. The repair of a number that no positive definite block has" begin
@@ -211,4 +216,72 @@ end
     # The simulation of ADR 0256 gives 0.243 and 0.142.
     rmse = sqrt.(e ./ 4500)
     @test 0.2 < rmse[1] < 0.29 && rmse[2] < 0.75 * rmse[1]
+end
+
+@testset "7. A placeholder of the covariance estimator is no measurement" begin
+    g = [1, 1, 1]
+    c = CommonCorrelation(; bcor = nothing)
+    # Assets 1 and 2 share no row. One estimator gives the pair zero, and the other `NaN`.
+    Z = cbc_disjoint(StableRNG(3036))
+    for (ce, gap) in ((ExpWeightedCovariance(), iszero),
+                      (Covariance(; cvg = CoveragePolicy(; peel = nothing)), isnan))
+        S = cov(ce, Z)
+        @test gap(S[1, 2])
+        a = (S[1, 3] / sqrt(S[1, 1] * S[3, 3]) + S[2, 3] / sqrt(S[2, 2] * S[3, 3])) / 2
+        @test a > 0.4
+        # The check of `weak` does not read the pair.
+        b = cbc_block(c; ce = ce, weak = 0.2)
+        @test_logs @test cbc_off(cor(b, Z; groups = g)) ≈ fill(a, 3)
+        # Alone in its block, the pair has the entry of the estimator, and `NaN` counts as zero.
+        @test iszero(cov(b, Z; groups = [1, 1, 0])[1, 2])
+        # The links are those of the entries.
+        links(bcor) = BlockDiagonalCovariance(; ce = ce, bcor = bcor, weak = nothing)
+        @test covariance_blocks(links(c), Z) == covariance_blocks(links(nothing), Z)
+    end
+    # Asset 2 has one value over the rows that it shares with asset 1.
+    F = cbc_returns(StableRNG(7), 80, 3, 0.6)
+    F[1:60, 1] .= NaN
+    F[61:80, 2] .= 0
+    ce = Covariance(; cvg = CoveragePolicy())
+    R = cor(ce, F)
+    @test abs(R[1, 2]) < 1e-12
+    @test cbc_off(cor(cbc_block(c; ce = ce), F; groups = g)) ≈
+          fill((R[1, 3] + R[2, 3]) / 2, 3)
+    # An entry reads each shared row, so a label that starts at the last row leaves out no pair.
+    X = cbc_returns(StableRNG(8), 50, 3, 0.6)
+    codes = [ones(Int, 50, 2) [zeros(Int, 49); 1]]
+    @test cbc_off(cor(cbc_block(c; ce = Covariance()), X; groups = codes)) ≈
+          fill(sum(cbc_off(cor(X))) / 3, 3)
+    # An estimator that gives a pair no entry, over assets with the same rows.
+    r = cbc_off(cor(X))
+    for bcor in (nothing, PairwiseRows(), JointRows())
+        b = cbc_block(CommonCorrelation(; bcor = bcor); ce = CBCGap(), weak = 0.2)
+        @test_logs @test cbc_off(cor(b, X; groups = g)) ≈ fill((r[2] + r[3]) / 2, 3)
+    end
+    # A measured correlation of zero stays in the mean.
+    x, y, w = repeat([1.0, -1, 1, -1], 5), repeat([1.0, 1, -1, -1], 5),
+              repeat([1.0, -1, -1, 1], 5)
+    O = [x y x + y + w]
+    @test abs(cor(x, y)) < 1e-15
+    for bcor in (nothing, PairwiseRows(), JointRows()),
+        ce in (Covariance(), Covariance(; cvg = CoveragePolicy()))
+
+        b = cbc_block(CommonCorrelation(; bcor = bcor); ce = ce)
+        @test cbc_off(cor(b, O; groups = g)) ≈ fill(2 / (3 * sqrt(3)), 3)
+    end
+end
+
+@testset "8. The weights of a reduction" begin
+    # One weight for each pair, down the columns of the upper triangle.
+    X = [1.0 2 1 NaN; 2 1 3 NaN; 3 4 2 1; 4 3 5 3]
+    r = [0.6, 5.5 / sqrt(43.75), 0.5 / sqrt(43.75)]
+    rho = MeanValue(; w = aweights([1.0, 2, 3, 40, 50, 60]))
+    want = (r[1] + 2 * r[2] + 3 * r[3]) / 6
+    for rule in (PairwiseRows, JointRows)
+        # The pairs of the fourth asset are unfitted, so their weights are cut.
+        b = cbc_block(CommonCorrelation(; rho = rho, bcor = rule(; min_obs = 3)))
+        @test cbc_off(cor(b, X; groups = ones(Int, 4))) ≈ fill(want, 6)
+        # The weights fit a block of four assets alone.
+        @test_throws DimensionMismatch cov(b, X; groups = [1, 1, 1, 0])
+    end
 end

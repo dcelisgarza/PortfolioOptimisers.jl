@@ -212,7 +212,10 @@ pair.
    that measures the pairs and decides the links, `PairwiseRows()` by default. One struct holds the two
    forms, because both need the measuring rule for the links.
 2. **An unfitted pair is left out of the reduction and takes the number of its block.** A block with no
-   fitted pair takes the rule in the field `unfitted` of `bcor`.
+   fitted pair takes the rule in the field `unfitted` of `bcor`. With `bcor = nothing`, a pair is
+   unfitted when `ce` gives it no finite entry, or when one of the two assets has a single value over the
+   rows that they share. `ExpWeightedCovariance` writes zero for a pair with no shared row, and the mean
+   of 0, 0.6 and 0.6 would be 0.4. A pair with one shared row is unfitted by the same rule.
 3. **The check of `weak` reads the measured correlations.** The mean would hide the one low correlation
    that a wrong label gives. So the rule writes its number after the check, in `complete_block!`, and
    before the repair.
@@ -265,15 +268,23 @@ Refused forms:
    returns `NaN` for it, and `complete_block!` writes the number when the block is known. For each other
    rule that step does nothing.
 3. **A block with no fitted pair takes the rule in the field `unfitted` of the rule**, `KeepInnerEntry()`
-   by default. A second block average there is refused, because it has no pairs to read either.
+   by default. A second block average there is refused, also inside a `StatedCorrelation`, because it has
+   no pairs to read either.
 4. **`StatedCorrelation(; rho, inferred = BlockAverageCorrelation())` works.** The stated number of a
    Known Group does not enter the mean.
 5. **Under `JointRows()` the rule acts in a block with too few joint rows.** Such a block keeps the entries
    of `ce`. A pair that itself shares `min_obs` rows counts as fitted, and the mean of these entries goes
-   to the other pairs. A block whose joint fit runs has no unfitted pair.
+   to the other pairs. A pair where one asset has a single value over the shared rows is unfitted there. A
+   joint fit that is not finite leaves the entries of `ce`, and each pair that it does not determine is
+   unfitted. A block whose joint fit is finite has no unfitted pair.
 6. **The check of `weak` reads the fitted pairs alone.** An average of other pairs says nothing about the
    label of an unfitted pair. A block with no fitted pair gives no warning, also when `KeepInnerEntry()`
    then gives a small number.
+7. **An entry that `ce` does not give is `NaN` for the rules that average, and zero for the others.** The
+   verb `mark_gaps!` separates the placeholder from a measured zero, which stays in the mean. The other
+   rules keep the numbers of the decision above.
+8. **Fixed weights of a reduction hold one weight for each pair of a block.** The weights of the unfitted
+   pairs are cut, as `PairwiseCorrelation` does for an undefined correlation.
 
 The root mean squared error of the correlations over 400 draws with the true correlations above. Half of
 the block has `n` rows and the other half has 400, and `min_obs` is 10:

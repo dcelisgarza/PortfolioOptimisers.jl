@@ -385,7 +385,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that give the correlation of a pair with too few shared observations.
 
-[`PairwiseRows`](@ref) and [`JointRows`](@ref) refit a correlation on shared observations. A pair is unfitted when it shares fewer observations than their `min_obs`. Under [`PairwiseRows`](@ref), a pair whose own fit gives no finite correlation is unfitted too.
+[`PairwiseRows`](@ref) and [`JointRows`](@ref) refit a correlation on shared observations. A pair is unfitted when it shares fewer observations than their `min_obs`. Under [`PairwiseRows`](@ref), a pair whose own fit gives no finite correlation is unfitted too. [`BlockAverageCorrelation`](@ref) states the pairs that are unfitted for its average.
 
 # Interfaces
 
@@ -651,7 +651,9 @@ Fit the correlations of each block on the observations that all its assets share
 
 One fit gives the whole block, so its matrix is a matrix that the covariance estimator returns. An estimator that gives positive definite matrices needs no repair. The price is the sample. One asset with a gap or a late listing takes its missing rows from each pair of the block.
 
-A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite. Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`. The other pairs keep their entries, and [`BlockAverageCorrelation`](@ref) takes the mean of those.
+A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite.
+
+Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`. The other pairs keep their entries. [`BlockAverageCorrelation`](@ref) takes the mean of those, and leaves out a pair with no correlation in the data.
 
 # Fields
 
@@ -828,7 +830,7 @@ The method that Julia selects is the algorithm.
  3. [`JointRows`](@ref):
      1. Take the rows of [`joint_rows`](@ref). When there are enough, and they are all the valid rows of each asset of the block, return the block of `R`.
      2. With fewer rows than `bcor.min_obs` asks for, return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).
-     3. Fit `ce` on the assets of the block over those rows with [`refit_correlation`](@ref). When each entry of the fit is finite, return it, and otherwise return the block of `R`.
+     3. Fit `ce` on the assets of the block over those rows with [`refit_correlation`](@ref). When each entry of the fit is finite, return it, and otherwise the matrix of [`failed_joint_fit!`](@ref).
  4. [`CommonCorrelation`](@ref): with a number in `rho`, return the matrix with that number at each pair. Otherwise return the correlation of the rule in `bcor.bcor`, with `NaN` at an unfitted pair. [`complete_block!`](@ref) then reduces it to one number, after the check of `weak`.
 
 # Arguments
@@ -876,13 +878,51 @@ function block_correlation(bcor::JointRows, ce::StatsBase.CovarianceEstimator, R
     end
     C = refit_correlation(obs_weights_view(ce, rows), smp.X[rows, mem];
                           refit_keywords(smp.kw, rows, mem)...)
-    return all(isfinite, C) ? convert(typeof(B), clamp.(C, -1, 1)) : B
+    return if all(isfinite, C)
+        convert(typeof(B), clamp.(C, -1, 1))
+    else
+        failed_joint_fit!(bcor.unfitted, B, C)
+    end
+end
+"""
+    failed_joint_fit!(rule::AbstractUnfittedPairRule, B::MatNum, C::MatNum) -> MatNum
+    failed_joint_fit!(rule::BkA_StcBkA, B::MatNum, C::MatNum) -> MatNum
+
+Return the correlation of a block whose joint fit gives a correlation that is not finite.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A rule that reads one pair: return `B`, so each pair keeps the entry of the covariance estimator.
+ 2. A rule of [`BkA_StcBkA`](@ref): write `NaN` at each pair whose correlation in `C` is not finite. The pair is then unfitted, and it does not enter the average.
+
+# Arguments
+
+  - `rule`: The rule of the unfitted pairs.
+  - `B`: The correlation of the block from the entries of the covariance estimator.
+  - `C`: The correlation of the joint fit.
+
+# Returns
+
+  - `B::MatNum`: The correlation of the block.
+
+# Related
+
+  - [`block_correlation`](@ref)
+  - [`JointRows`](@ref)
+"""
+function failed_joint_fit!(::AbstractUnfittedPairRule, B::MatNum, ::MatNum)
+    return B
 end
 """
     unfitted_pairs!(rule::KeepInnerEntry, B::MatNum, smp, mem::VecInt, m::Integer) -> MatNum
     unfitted_pairs!(rule::AbstractUnfittedPairRule, B::MatNum, smp, mem::VecInt, m::Integer) -> MatNum
+    unfitted_pairs!(rule::BkA_StcBkA, B::MatNum, smp, mem::VecInt, m::Integer) -> MatNum
 
 Write the correlation of each pair of a block that shares fewer observations than a refit needs.
+
+A rule of [`BkA_StcBkA`](@ref) reads the block, so its method writes `NaN`. It also writes `NaN` at a pair whose shared observations give no correlation, see [`both_vary`](@ref).
 
 # Arguments
 

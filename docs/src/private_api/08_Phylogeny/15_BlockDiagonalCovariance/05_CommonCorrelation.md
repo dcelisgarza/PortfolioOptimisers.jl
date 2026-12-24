@@ -1,5 +1,5 @@
 ```@meta
-Description = "Common correlation, private API of PortfolioOptimisers.jl: leave_unfitted, fill_correlation!, complete_block!, common_correlation, write_unfitted!."
+Description = "Common correlation, private API of PortfolioOptimisers.jl: leave_unfitted, fill_correlation!, complete_block!, common_correlation, unfitted_rule, …"
 ```
 
 # Common correlation: private API
@@ -11,5 +11,6 @@ PortfolioOptimisers.leave_unfitted
 PortfolioOptimisers.fill_correlation!
 PortfolioOptimisers.complete_block!
 PortfolioOptimisers.common_correlation
+PortfolioOptimisers.unfitted_rule
 PortfolioOptimisers.write_unfitted!
 ```

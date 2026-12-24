@@ -192,7 +192,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 
  1. Put the observations of the returns, the mask, the codes and the keywords on the rows. The active mask is the keyword, or the mask of the panel when the call gives none.
  2. Resolve the Known Groups and the window of the inner estimator with [`block_frame`](@ref). Cut the sample to the window. Warn with the assets that lose a label, see [`warn_lost_labels`](@ref).
- 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero.
+ 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero, or `NaN` under a rule that averages a block, see [`mark_gaps!`](@ref).
  4. Collect the valid rows of these assets with [`shared_row_sample`](@ref), and number the units with [`known_group_units`](@ref).
  5. Take the correlation that decides the links from [`link_correlation`](@ref), the cutoffs from [`link_cutoffs`](@ref), and the blocks from [`linked_blocks`](@ref).
  6. Number the blocks with [`block_labels`](@ref), and clear each pair outside them with [`clear_pairs!`](@ref). The diagonal stays.
@@ -244,7 +244,8 @@ function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
     v = LinearAlgebra.diag(sigma)
     idx = findall(x -> isfinite(x) && x > zero(x), v)
     s = sqrt.(view(v, idx))
-    R = scaled_correlation(view(sigma, idx, idx), s)
+    S = view(sigma, idx, idx)
+    R = mark_gaps!(ce.bcor, scaled_correlation(S, s), S)
     if !isnothing(amsk)
         @argcheck(size(amsk) == size(Xo),
                   DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(amsk)) for returns of the size $(size(Xo))."))
@@ -378,7 +379,7 @@ function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
     for mem in filter(m -> length(m) > 1, members)
         P = block_correlation(ce.bcor, inner, R, L, smp, mem)
         weak_groups!(bad, ce.weak, P, view(code, mem), stated_correlation(ce.bcor))
-        complete_block!(ce.bcor, P, sigma, R, code, idx, mem)
+        complete_block!(ce.bcor, P, R, code, mem)
         posdef!(ce.pdm, P)
         for (q, j) in pairs(mem), p in 1:(q - 1)
             i = mem[p]
