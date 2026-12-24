@@ -1,10 +1,10 @@
 ```@meta
-Description = "A Tyler fit leaves an observation at the centre out of the bound of its shrinkage, out of the sample size of the intensity rules and out of the test that a shape exists."
+Description = "A Tyler fit leaves an observation at the centre out of its bound and its sample size, and it refuses a sample that does not fix one location and one shape."
 ```
 
 # [An observation at the centre of a Tyler fit](@id migration-next-tyler-centre-rows)
 
-An observation at the centre has no direction, so the shape of a `TylerCovariance` does not read it. A day with no return about a centre of zero is such an observation. Three readers of the same fit counted it. They now read the observations away from the centre alone. A sample with no observation at the centre keeps every bit of its result.
+An observation at the centre has no direction, so the shape of a `TylerCovariance` does not read it. A day with no return about a centre of zero is such an observation. Three readers of the same fit counted it. They now read the observations away from the centre alone. The fit with the joint location also refuses a window that does not fix one location and one shape. A fit about a fixed centre with no observation at the centre keeps every bit of its result. So does a joint fit over `p + 3` different observations of `p` assets or more, when no observation lies at its location.
 
 **This fit now has an answer.** The largest weight on an observation at the centre no longer refuses the fit:
 
@@ -16,23 +16,36 @@ cov(TylerCovariance(; w), X; mean = zeros(1, 5))
 
 The scale of the covariance still counts every observation. With no shrinkage and no `ve`, it is the weighted median of all the squared distances, and an observation at the centre has the distance zero. The observations at the centre thus lower the covariance. With about half of the weight at the centre or more, the scale is zero, and the fit raises a `SingularFitError` that names this cause. Set `ve`, or use a shrinkage, for such a sample.
 
-**These fits now raise a `SingularFitError`.** With no shrinkage, the observations away from the centre must number more than the assets `p`, and none of them can hold `1/p` of their weight or more. The fit counted the observations at the centre too, and returned a shape that does not exist or is not unique:
+**A default fit on a short window now raises.** This is the change that you are most likely to meet. `TylerCovariance()` has no shrinkage and the joint location, `me = nothing`. On a window of `p + 1` or `p + 2` observations of `p` assets, it returned a covariance that depended on the start of its iterations. Another start gave a covariance 30 % to 40 % away in a typical case.
+
+- With `p + 1` observations of positive weight, no location and no shape is unique. The fit raises a `DomainError` before it starts, as it did with `p` observations.
+- With `p + 2` observations, the fit is unique only when its location lies on one of them. Otherwise it raises a `SingularFitError`. In 200 normal windows, 183 raise.
+- Equal observations count as one. A window of `p + 2` different observations raises too, whatever its length.
+- When the location lies on an observation, the others must fix the shape, as about a fixed centre below. On some short windows, the fit also left out an observation far from its location, and returned a wrong covariance with no message. It now leaves out the observations at the location alone, or raises.
+
+Use `shr = TylerShrinkage()` or a longer window. A fixed centre, such as `me = MedianExpectedReturns()`, fits when more than `p` observations lie away from it.
+
+**A fit about a fixed centre now raises a `SingularFitError` on some windows.** With no shrinkage, the observations away from the centre must number more than the assets `p`, and none of them can hold `1/p` of their weight or more. The fit counted the observations at the centre too, and returned a shape that does not exist or is not unique:
 
 - With exactly `p` observations away from the centre and equal weights, the shape depended on the start of the iterations.
 - With one heavy observation away from the centre, the covariance was almost singular.
-- The joint location, `me = nothing`, can converge on a run of equal observations. The same condition then holds for the others.
 
-Use `shr = TylerShrinkage()` or a longer window. A prior over the estimator gives its `NaN` estimate with a warning, where it gave these numbers.
+Use `shr = TylerShrinkage()` or a longer window.
+
+A prior over the estimator gives its `NaN` estimate with a warning, where it gave these numbers. `Covariance(; ce = TylerCovariance(), alg = SemiMoment())` reads the days with a negative return alone, so it raises when `p` days or fewer have one. An `SCovariance` or an `MMCovariance` with `RobustStartS(; ce = TylerCovariance())`, and a `RobustExpectedReturns(; ce = TylerCovariance())`, raise with the fit that they read.
 
 **These numbers move**, on a sample with observations at the centre:
 
 - The intensity of `SphericityIntensity`, `OracleIntensity` and `AsymptoticIntensity` in a `TylerShrinkage`. Their sample size counts the other observations. With no weights or with frequency weights it falls, so the intensity rises. With probability or analytic weights, a heavy observation at the centre made the effective count too small, and the intensity falls.
 - The intensity of `SphericityIntensity` in a `MinimumCovarianceDeterminantShrinkage`, for the same reason. About a fixed centre, the count of the subset leaves out its observations at the centre too, so the intensity rises.
 - The intensity of `ConditionNumberIntensity` with `PenalisedShrinkage`, whose search starts at the bound.
+- The intensity of `ConditionNumberIntensity(; joint_fit = BisectJointFit())` on `p + 1` or `p + 2` observations, on some windows. The search accepted the intensity zero, where the joint fit is not unique. It now gives a small positive intensity.
 
 **These errors change.**
 
 - Weights such as `[10, 1, 1, 1, 1]` on three assets, with a fixed centre, admit a shape only when the heavy observation lies at the centre. When it does not, the fit raises a `SingularFitError` in place of a `DomainError`. The fit raises it after it computes the centre.
+- A fixed intensity of zero in a `TylerShrinkage` meets the conditions of a fit with no shrinkage.
+- With the joint location on observations, a fixed intensity meets the bound of the other observations. Below it, the fit gave a warning or an almost singular covariance, and it now raises a `SingularFitError`.
 - With `PenalisedShrinkage`, a fixed intensity at or below the bound of the observations away from the centre raises a `SingularFitError`. Many observations at the centre raise that bound.
 - The `DomainError` of a fixed intensity with unequal weights names two bounds: the smallest one of any fixed centre, and the one with no observation at the centre.
 

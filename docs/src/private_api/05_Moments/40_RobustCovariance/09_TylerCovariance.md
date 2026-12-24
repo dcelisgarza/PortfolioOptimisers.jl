@@ -14,6 +14,11 @@ PortfolioOptimisers.away_shape_exists
 PortfolioOptimisers.away_weights
 PortfolioOptimisers.away_observation_count
 PortfolioOptimisers.vertex_fit
+PortfolioOptimisers.vertex_run_fit
+PortfolioOptimisers.run_fit
+PortfolioOptimisers.run_at_location
+PortfolioOptimisers.run_shape_exists
+PortfolioOptimisers.joint_rows_suffice
 PortfolioOptimisers.vardi_zhang_holds
 PortfolioOptimisers.converged_steps
 PortfolioOptimisers.stalled_steps

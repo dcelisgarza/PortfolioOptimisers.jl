@@ -167,7 +167,7 @@ The location equation is ``\\sum_t w_t \\boldsymbol{z}_t = \\mathbf{0}``. The sh
 
 The bound holds for every ``n``, and it is at least as high as both bounds above. With equal weights it is ``1 - (n - 1)/p``. The bound is necessary, not sufficient. The exact intensity at which the joint fit exists also reads the values of the data, and it can lie above ``\\rho_J``. A search over the joint fit then climbs above the bound, see [`joint_rule_fit`](@ref).
 
-With no shrinkage, the equality ``W - w_{\\max} = p \\, w_{\\max}`` admits a fixed point. The regular simplex of ``p + 1`` observations of equal weight is one. A bound ``\\rho_J`` at or below zero thus gives the bound of a fixed centre, which is negative.
+With more than ``p + 1`` observations of positive weight, the equality ``W - w_{\\max} = p \\, w_{\\max}`` admits a joint fit with no shrinkage. A bound ``\\rho_J`` at or below zero then gives the bound of a fixed centre, which is negative. With ``p + 1`` observations or fewer, ``\\rho_J`` is not below zero, and it is the bound. At zero, the ``p + 1`` observations have equal weights. Each point between them is then a location of the fit, so the intensity zero gives no unique fit. [`joint_rows_suffice`](@ref) holds that rule for the end of the iterations.
 
 [`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound.
 
@@ -223,6 +223,7 @@ The method reads three subspaces alone: the line of one observation, the span of
   - [`assert_tyler_intensity`](@ref)
   - [`least_intensity_bound`](@ref)
   - [`away_weights`](@ref)
+  - [`joint_rows_suffice`](@ref)
 
 # References
 
@@ -240,7 +241,14 @@ function tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool} = 
     # The joint location (#2632). The weights in units of the largest sum to `n` exactly when
     # they are equal, so the bound is then `1 - (n - 1)/p` to the bit.
     lj = one(lo) - (sum(x -> x / wmax, wt) - one(lo)) / p
-    return lj > zero(lj) ? lj : lo
+    # With `n <= p + 1`, `lj` is not negative, and no fit with no shrinkage is unique (#2994).
+    return if lj > zero(lj)
+        lj
+    elseif n <= p + 1 && !isone(p)
+        zero(lj)
+    else
+        lo
+    end
 end
 function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = true)
     p = size(W, 2)
@@ -368,7 +376,7 @@ function tyler_intensity_message(::TraceNormalisedShrinkage, rho::Number, lo::Nu
     return if rho > zero(rho) || lo < zero(lo)
         nothing
     else
-        "the Tyler shape does not exist with no shrinkage on this sample. Use an intensity above zero, a longer window or fewer assets"
+        "the Tyler shape does not exist or is not unique with no shrinkage on this sample. Use an intensity above zero, a longer window or fewer assets"
     end
 end
 function tyler_intensity_message(::PenalisedShrinkage, rho::Number, lo::Number,
@@ -1288,18 +1296,23 @@ function tyler_intensity(::AsymptoticIntensity, alg::TraceNormalisedShrinkage, W
     return first(bisect_unit_interval(t -> reaches(t) || nothing, zero(r), counts.n_steps))
 end
 """
-    tyler_rows_message(shr::Nothing, n::Integer, p::Integer) -> Option{String}
-    tyler_rows_message(shr::TylerShrinkage, n::Integer, p::Integer) -> Option{String}
+    tyler_rows_message(shr::Nothing, n::Integer, p::Integer, off_hull::Option{Bool})
+        -> Option{String}
+    tyler_rows_message(shr::TylerShrinkage, n::Integer, p::Integer, off_hull::Option{Bool})
+        -> Option{String}
 
 Return the cause when a sample has too few observations of positive weight for the shape of a [`TylerCovariance`](@ref), and `nothing` otherwise.
 
-With no shrinkage, the shape of `p` assets needs more than `p` such observations, see [`robust_rows_message`](@ref). With a shrinkage, it needs two or more. [`tyler_fit_message`](@ref) reads it. The fit of the estimator thus raises the cause before it computes the centre. The method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+With no shrinkage, the shape of `p` assets about a fixed centre needs more than `p` such observations, see [`robust_rows_message`](@ref). With the joint location, it needs more than ``p + 1``. No fit over fewer observations is unique, see [`joint_rows_suffice`](@ref), which also reads the values. One asset has the shape one, and needs two observations. With a shrinkage, the shape needs two or more.
+
+[`tyler_fit_message`](@ref) reads it. The fit of the estimator thus raises the cause before it computes the centre. The method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
 
 # Arguments
 
   - `shr`: The shrinkage, or `nothing`.
   - `n`: The number of observations of positive weight.
   - `p`: The number of assets.
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). `nothing` reads the joint location.
 
 # Returns
 
@@ -1309,12 +1322,19 @@ With no shrinkage, the shape of `p` assets needs more than `p` such observations
 
   - [`tyler_fit`](@ref)
   - [`robust_rows_message`](@ref)
+  - [`joint_rows_suffice`](@ref)
   - [`fit_rows_message`](@ref)
 """
-function tyler_rows_message(::Nothing, n::Integer, p::Integer)
-    return robust_rows_message(n, p, "the number n of observations of positive weight")
+function tyler_rows_message(::Nothing, n::Integer, p::Integer, off_hull::Option{Bool})
+    return if !isnothing(off_hull) || isone(p)
+        robust_rows_message(n, p, "the number n of observations of positive weight")
+    elseif n > p + 1
+        nothing
+    else
+        "a robust scatter of p assets with the joint location needs the number n of observations of positive weight to be larger than p + 1, got n = $n and p = $p. With p + 1 observations, each point between them is a location of the fit, so the fit is not unique. Use a shrinkage, such as `shr = TylerShrinkage()`, a longer window or fewer assets. A fixed centre `me` needs more than p observations away from it"
+    end
 end
-function tyler_rows_message(::TylerShrinkage, n::Integer, ::Integer)
+function tyler_rows_message(::TylerShrinkage, n::Integer, ::Integer, ::Option{Bool})
     return if n > 1
         nothing
     else

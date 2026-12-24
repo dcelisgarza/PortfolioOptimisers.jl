@@ -185,18 +185,73 @@ observation at the centre, by the rule of the fit, `away_from_centre`.
 5. **The joint location keeps its bound.** That location moves in the fit. The rules of the intensity
    read their scatter at the pilot centre, so their count leaves out the observations at that centre.
 
-6. **The default refuses a sample that fixes no shape.** With no shrinkage, the shape exists and is
-   unique only when more than `p` observations lie away from the centre and `W' > p w'`.
-   `away_shape_exists` reads both from the distances of the last iterate, with no allocation. It is the
-   bound that the default already enforced, over the observations that the fit reads. It reads no
-   subspace, so the ruling of #2722 stands: a search over subspaces needs a `share_test`. A joint
-   location on observations reads it too, because its shape is the one about that location.
+6. **The default refuses a sample that fixes no shape.** With no shrinkage, the shape about a given
+   point exists and is unique only when more than `p` observations lie away from that point and
+   `W' > p w'`. `away_shape_exists` reads both from the distances of the last iterate, with no
+   allocation. It is the bound that the default already enforced, over the observations that the fit
+   reads. It reads no subspace, so the ruling of #2722 stands: a search over subspaces needs a
+   `share_test`. A joint location on observations reads it too, because its shape is the one about that
+   location. The next section states when the location itself is unique.
 7. **The subset of an MCD about a fixed centre.** Its observations at the centre add no direction to
    its scatter, so `SphericityIntensity` counts the others alone.
 
 `effective_observation_count` of a `TylerCovariance` does not change. It is the count of the
 covariance, whose scale reads the distance of every observation, the zero distances too. A scale of
 zero raises a `SingularFitError` that names the weight at the centre.
+
+### The joint fit with no shrinkage needs `p + 3` different observations (2026-12-24)
+
+With `me = nothing`, the location and the shape solve two equations together. On a few observations more
+than assets, these equations have a continuous family of solutions, and the iterations returned the one
+that their start reaches. No source states the condition, so this section proves it. The proof assumes
+`p > 1`, observations that span the space of the assets, and a location on no observation.
+
+Merge equal observations, and add their weights. Let `m` be the number of different observations,
+`pi_t` the share of the weight of each, `d_t > 0` its distance from the location `mu`, and `z_t` its unit
+direction in the metric of the shape `V`, so `x_t - mu = d_t V^(1/2) z_t`. The equations are
+`sum pi_t z_t = 0` and `p sum pi_t z_t z_t' = I`. They state that the `m × (p + 1)` matrix `Q` with the
+rows `sqrt(pi_t) (sqrt(p) z_t', 1)` has orthonormal columns. The squared length of row `t` is
+`(p + 1) pi_t`, and it is at most one. That is the bound of #2632, `W - w_max >= p w_max`.
+
+- **`m <= p`.** `Q` has more columns than rows, so no fit exists.
+- **`m = p + 1`.** `Q` is square and orthogonal, so each row has the length one and the weights are equal.
+  Take any `mu` inside the simplex of the observations, with the barycentric coordinates `b_t > 0`. The
+  vectors `b_t (x_t - mu)` sum to zero, so a linear map sends them to the vertices of the regular
+  simplex, and these solve both equations. Each interior point is thus the location of a fit.
+- **`m = p + 2`.** One unit vector `c` completes `Q`, with `c_t^2 = 1 - (p + 1) pi_t`. The linear
+  dependences of the `z_t` are the combinations of `pi_t` and `g_t = sqrt(pi_t) c_t`. The observations have
+  one affine dependence `l`, with `sum l_t = 0` and `sum l_t x_t = 0`, up to a factor. So
+  `l_t d_t = a pi_t + b g_t` for some `a` and `b`. Now move the ratio of `a` and `b` a little. The new
+  distances stay positive, and the points `d_t z_t` keep the dependence `l`. An affine map thus sends them
+  to the observations, and that map gives another location and another shape that solve the equations. When
+  some `l_t` is zero, the distance of that observation is free, with the same result. A fit is thus one of
+  a continuous family. With equal weights, `sum c_t = 0` and `c_t^2 = 1/(p + 2)` leave no fit at all for
+  an odd `p`.
+- **`m >= p + 3`.** The number of free parameters equals the number of equations, and the fits are
+  isolated. No proof states that there is one. A search from eight starts over 4,500 normal windows of 2 to
+  5 assets found two windows with two such fits, both of 6 observations of 2 assets. No test on the count
+  finds them. The iterations start at the coordinatewise median, so the result is reproducible.
+
+A location on observations is another case. Its shape is the one about a fixed point, which needs more than
+`p` other observations, so `m >= p + 2`. The iterations find the observations at the location in the metric
+of their last shape. That shape can be almost singular, and an observation far from the location then reads
+as near it. `run_at_location` thus reads the observations that the fit left out again, in the metric of the
+fit. When one of them is away from the location, or when the fit fails, `vertex_run_fit` puts the location
+on each near observation in turn.
+
+`joint_rows_suffice` holds the rule for the end of the iterations, and every reader of `tyler_steps` meets
+it. The number of observations of positive weight is known before the fit. `tyler_rows_message` and
+`tyler_intensity_bound` thus refuse `p + 1` of them before it, and a prior reads that cause. An intensity
+of zero is the same case as no shrinkage. A positive intensity fixes one shape about each location. In a
+search over 2,000 windows of `p` to `p + 2` observations, from the intensity 0.05 up, no fit depends on
+the start. One asset has the shape one, so no rule applies.
+
+This reverses a part of #2632, which accepted `n = p + 1` because a fixed point exists there. The
+equality `W - w_max = p w_max` stays accepted with `m >= p + 3`, where isolated fits exist, for example
+with the weights `[2, 1, 1, 1, 1]` on two assets.
+
+Rejected: a warning in place of the refusal. The value has no meaning, because another start gives a shape
+30 % to 40 % away. A prior would then use it, where a refusal gives its `NaN` estimate.
 
 Rejected: the largest weight of the observations away from the centre with the total weight of all.
 With one observation of weight 10 at the centre and four of weight one, in five dimensions, it gives

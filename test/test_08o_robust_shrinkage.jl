@@ -771,9 +771,18 @@ end
         for (n, p) in ((2, 5), (5, 10), (10, 10)), c in (1.0, 0.3, 0.1)
             @test POR.tyler_intensity_bound(fill(c, n), p, nothing) === 1 - (n - 1) / p
         end
-        # With equal weights and more observations than assets, it is the bound of a fixed
-        # centre: negative, and the fixed point exists with no shrinkage at n = p + 1.
-        for (n, p) in ((11, 10), (30, 10)), c in (1.0, 0.1)
+        # With equal weights and more than p + 1 observations, it is the bound of a fixed
+        # centre, which is negative. With p + 1 observations it is zero, because no fit with no
+        # shrinkage is unique (#2994).
+        for (n, p) in ((11, 10), (3, 2)), c in (1.0, 0.1)
+            @test iszero(POR.tyler_intensity_bound(fill(c, n), p, nothing))
+            @test POR.tyler_fit_message(nothing, pweights(fill(c, n)), fill(c, n), p,
+                                        nothing) ==
+                  POR.tyler_fit_message(nothing, nothing, ones(n), p, nothing)
+            @test isnothing(POR.tyler_fit_message(nothing, pweights(fill(c, n)), fill(c, n),
+                                                  p, true))
+        end
+        for (n, p) in ((12, 10), (30, 10)), c in (1.0, 0.1)
             @test POR.tyler_intensity_bound(fill(c, n), p, nothing) ===
                   POR.tyler_intensity_bound(fill(c, n), p, true) <
                   0
@@ -781,9 +790,12 @@ end
                                                   p, nothing))
         end
         # With no observation weights, the message reads the rows alone (#2746): it refuses
-        # n <= p as the weighted method does with equal weights, and passes n = p + 1.
+        # n <= p as the weighted method does with equal weights. It passes n = p + 1 about a
+        # fixed centre, and n = p + 2 with the joint location.
         for o in (nothing, true, false)
-            @test isnothing(POR.tyler_fit_message(nothing, nothing, ones(11), 10, o))
+            @test isnothing(POR.tyler_fit_message(nothing, nothing, ones(12), 10, o))
+            @test isnothing(POR.tyler_fit_message(nothing, nothing, ones(11), 10, o)) ==
+                  !isnothing(o)
             @test POR.tyler_fit_message(nothing, nothing, ones(10), 10, o) ==
                   POR.tyler_fit_message(nothing, pweights(ones(10)), ones(10), 10, o)
         end
@@ -953,28 +965,31 @@ end
         # raises. Before, the fit warned and returned a shape 10 % from the shape without it.
         tn5 = TylerCovariance(; w = w12, shr = TylerShrinkage(; alg = tn, intensity = 0.5))
         @test_throws "converged on one observation" cov(tn5, X12)
-        # On 40 x 10 with `eweights(1:40, 0.5)`, they hold it in balance at 0.8, and the fit
-        # takes the shape fitted without the observation. The bound of that shape is 0.8 and
-        # some ulps, so it does not exist, its iterations stall too, and the fit has not
-        # converged. The 3 x 10 window below stalls on an observation whose shape converges.
+        # On 40 x 10 with `eweights(1:40, 0.5)`, the location goes to the last observation at
+        # 0.8. The bound of the shape without that observation is 0.8 and some ulps, so the
+        # shape does not exist, and the fit fails. Before, the fit gave the last iterate of
+        # that shape with a warning. A step above the bound, the others hold the observation
+        # in balance, and the fit takes the shape fitted without it. The 3 x 10 window below
+        # stalls on an observation whose shape converges.
         X40 = randn(StableRNG(12), 40, 10) ./ 100
         w40 = eweights(1:40, 0.5)
         W40 = target_coordinates(X40, w40)
-        reg40 = POR.ShapeShrinkage(pn, 0.8)
-        mu, V, done = POR.tyler_steps(W40, w40, nothing, reg40, 1000)
         wk = POR.observation_weight_vector(W40, w40)
         wk[40] = 0
         @test POR.tyler_intensity_bound(wk, 10) > 0.8
-        @test !done && isapprox(mu, W40[40, :]; rtol = 1e-4)
+        @test isnothing(POR.tyler_steps(W40, w40, nothing, POR.ShapeShrinkage(pn, 0.8),
+                                        1000))
+        reg40 = POR.ShapeShrinkage(pn, 0.82)
+        mu, V, _ = POR.tyler_steps(W40, w40, nothing, reg40, 1000)
+        @test isapprox(mu, W40[40, :]; rtol = 1e-4)
         @test V == POR.tyler_steps(W40, StatsBase.Weights(wk), mu, reg40, 1000)[2]
         @test isnothing(POR.converged_joint_fit(pn, W40, w40, 0.8, 1000))
-        # The read takes the distances in the coordinates of the data. On 5 x 3 with no
-        # weights and no shrinkage, the joint fit does not exist, and the last shape tends to
-        # a singular matrix (condition about 1e4). In its metric observation 5 reads as on the
-        # location, which is 7 % of the median distance away from it in the data.
+        # On 5 x 3 with no weights and no shrinkage, the joint fit does not exist, and the last
+        # shape tends to a singular matrix. The fit gave that iterate with a warning. It now
+        # fails, because 5 observations of 3 assets fix no fit off the observations (#2994).
         W53 = target_coordinates(randn(StableRNG(2), 5, 3) ./ 100)
-        @test !last(POR.tyler_steps(W53, nothing, nothing, POR.ShapeShrinkage(pn, 0.0),
-                                    1000))
+        @test isnothing(POR.tyler_steps(W53, nothing, nothing, POR.ShapeShrinkage(pn, 0.0),
+                                        1000))
         # With no shrinkage, a joint fit needs W - w_max >= p w_max, and a fixed centre needs
         # W > p w_max. Weights that break either are refused before the fit, with the cause.
         X60 = randn(StableRNG(12), 60, 10) ./ 100
@@ -2362,10 +2377,13 @@ end
         end
         @test relerr(corr(fixed_point(Matrix(Diagonal(1.0:5)))),
                      corr(fixed_point(Matrix(1.0I, 5, 5)))) > 0.01
-        # A joint location on a run of equal rows leaves the run out of its shape.
+        # A joint location on a run of equal rows leaves the run out of its shape. The message
+        # names a remedy that works.
         run_of(k) = [zeros(4, 2); [1.0 0.2; -0.3 1.0; -0.8 -1.1; 0.4 -0.6][1:k, :]]
         @test_throws SingularFitError cov(TylerCovariance(; ve = SimpleVariance()),
                                           run_of(2))
+        @test_throws "p + 1 others are enough" cov(TylerCovariance(), run_of(2))
+        @test isposdef(cov(TylerCovariance(; shr = TylerShrinkage()), run_of(2)))
         res = StatsAPI.fit(TylerCovariance(; ve = SimpleVariance()), run_of(4))
         @test norm(res.mu) < 1e-6 && isposdef(res.sigma)
         # One asset has one shape, and no proper subspace refuses it.
@@ -2381,6 +2399,165 @@ end
             @test_throws SingularFitError cov(TylerCovariance(; share_test = test),
                                               zero(x1); mean = z(1))
         end
+    end
+    @testset "A joint fit with no shrinkage that is not unique" begin
+        ce = TylerCovariance()
+        # Each point between three observations of two assets solves both equations of the fit,
+        # with a shape of its own.
+        T3 = [0.0 0; 1 0; 0 1]
+        function residual(X, mu, w = ones(size(X, 1)))
+            # The barycentric coordinates give the shape at `mu` for `p + 1` observations.
+            b = [transpose(X); ones(1, 3)] \ [mu; 1]
+            D = X .- transpose(mu)
+            V = transpose(D) * Diagonal(abs2.(b)) * D
+            d = sqrt.(sqdist(X, mu, V))
+            S = 2 .* transpose(D) * Diagonal(w ./ abs2.(d)) * D ./ sum(w)
+            return norm(S - V .* (dot(S, V) / dot(V, V))) + norm(transpose(D) * (w ./ d)), V
+        end
+        r1, V1 = residual(T3, [1 / 3, 1 / 3])
+        r2, V2 = residual(T3, [0.3, 0.1])
+        @test r1 < 1e-12 && r2 < 1e-12
+        @test relerr(V1 ./ tr(V1), V2 ./ tr(V2)) > 0.1
+        # `p + 1` observations raise before the fit, with the cause that a prior reads.
+        @test_throws DomainError cov(ce, T3)
+        @test_throws "each point between them is a location of the fit" cov(ce, T3)
+        @test isposdef(cov(TylerCovariance(; me = SimpleExpectedReturns()), T3))
+        for p in 2:6
+            X = randn(StableRNG(p), p + 1, p)
+            for w in (nothing, pweights(fill(0.1, p + 1)), fweights(fill(2, p + 1)),
+                      pweights(1 .+ rand(StableRNG(p), p + 1)))
+                @test occursin("larger than p + 1",
+                               POR.fit_rows_message(TylerCovariance(; w), X))
+                @test_throws DomainError cov(TylerCovariance(; w), X)
+                @test isposdef(cov(TylerCovariance(; w, shr = TylerShrinkage()), X))
+            end
+            # Equal observations count as one, and a weight of zero counts as none.
+            @test_throws SingularFitError cov(ce, [X; X])
+            @test_throws DomainError cov(TylerCovariance(;
+                                                         w = pweights([ones(p + 1); 0.0])),
+                                         [X; ones(1, p)])
+            @test_throws DomainError cov(ce, Float32.(X))
+            # The intensity zero is no shrinkage, and a positive one fixes the fit.
+            for alg in (pn, tn)
+                shr(r) = TylerShrinkage(; alg, intensity = r)
+                @test_throws DomainError cov(TylerCovariance(; shr = shr(0.0)), X)
+                @test_throws SingularFitError cov(TylerCovariance(; shr = shr(0.0)), [X; X])
+                @test isposdef(cov(TylerCovariance(; shr = shr(0.3)), X))
+            end
+            rows = ReturnsResult(; nx = string.(1:p), X = X)
+            pr = @test_logs (:warn, r"larger than p \+ 1") match_mode = :any prior(EmpiricalPrior(;
+                                                                                                  ce),
+                                                                                   rows)
+            @test all(isnan, pr.sigma)
+        end
+        # One asset has the shape one, and its location is the median.
+        @test only(cov(ce, reshape([-1, 3.0], :, 1))) ≈
+              4 / quantile(POR.Distributions.Chisq(1), 0.5)
+        # With `p + 2` observations, the equations fix a fit only on an observation that lies
+        # between the others. The signs of the affine dependence of the rows state which one.
+        function between(X)
+            l = nullspace(transpose([X ones(size(X, 1))]))[:, 1]
+            k = [findall(>(0), l), findall(<(0), l)]
+            i = findfirst(x -> length(x) == 1, k)
+            return isnothing(i) ? 0 : only(k[i])
+        end
+        fits = 0
+        for p in 2:6, seed in 1:15, F in (Float64, Float32)
+            X = F.(randn(StableRNG(100p + seed), p + 2, p))
+            k = between(Float64.(X))
+            if iszero(k)
+                @test_throws SingularFitError cov(ce, X)
+            else
+                fits += 1
+                res = StatsAPI.fit(ce, X)
+                S = cov(ce, X; mean = X[k:k, :])
+                rtol = F == Float64 ? 1e-5 : 1e-2
+                @test isapprox(res.sigma, S; rtol)
+            end
+        end
+        @test fits > 4
+        # The rule with weights, and a run of equal observations with `p + 3` different ones.
+        Xc = [1.0 0; 0 1; -1 0.1; 0.1 -1]
+        @test iszero(between(Xc))
+        for w in (nothing, pweights([0.3, 0.3, 0.3, 0.3]), fweights([2, 2, 2, 2]))
+            @test_throws "p + 3 different observations" cov(TylerCovariance(; w), Xc)
+        end
+        rows(X, k, wt = ones(size(X, 1))) = POR.joint_rows_suffice(nothing, X, wt, k)
+        @test !rows(Xc, 3) && rows(Xc, 2)
+        @test !rows([Xc; Xc[2:3, :]], 3) && rows([Xc; Xc[2:3, :]; 5 5], 3)
+        @test !rows([Xc; 5 5], 3, [ones(4); 0.0])
+        @test POR.joint_rows_suffice(POR.ShapeShrinkage(tn, 0.1), Xc, ones(4), 3)
+        @test !POR.joint_rows_suffice(POR.ShapeShrinkage(tn, 0.0), Xc, ones(4), 3)
+        w4 = ones(4)
+        POR.joint_rows_suffice(nothing, Xc, w4, 3)
+        @test iszero(@allocated POR.joint_rows_suffice(nothing, Xc, w4, 3))
+        # An equal share of the largest weight, W - w_max = p w_max, keeps its fit on five
+        # observations. The heavy one is the location.
+        Xe = [0.0 0; 1 0.2; -0.8 0.9; -0.4 -1; 0.7 -0.8]
+        we = fweights([2, 1, 1, 1, 1])
+        @test isposdef(cov(TylerCovariance(; w = we), Xe))
+        # The search of `BisectJointFit` took the intensity zero on such a window.
+        shr = TylerShrinkage(;
+                             intensity = ConditionNumberIntensity(;
+                                                                  joint_fit = BisectJointFit()))
+        res = StatsAPI.fit(TylerCovariance(; shr), randn(StableRNG(41), 5, 4))
+        @test 0 < res.intensity < 0.1
+    end
+    @testset "A joint location near two observations" begin
+        # The last shape is almost singular, and in its metric a far observation reads as near
+        # the location. The fit about the observation between the others exists.
+        X = [-1.05328 -0.185757 -0.361419; -1.26711 -0.0100555 -0.496044;
+             -0.517499 -0.679515 1.72275; 0.182431 0.831251 -0.382908;
+             -0.331517 -2.04521 -1.45295]
+        ce = TylerCovariance()
+        res = StatsAPI.fit(ce, X)
+        @test res.mu ≈ X[1, :] rtol = 1e-6
+        @test res.sigma ≈ cov(ce, X; mean = X[1:1, :]) rtol = 1e-6
+        # The same with the near observations named, for each count of tries. The nearest one
+        # first, and a run of equal observations is one try.
+        for Y in (X, [X; X[1:1, :]])
+            n = size(Y, 1)
+            d2 = fill(10.0, n)
+            d2[[1, 4]] .= (0.2, 0.1)
+            n > 5 && (d2[6] = 0.2)
+            fit = POR.vertex_run_fit(Y, Y[1, :], d2, ones(n), 1.0, nothing, 1000)
+            @test fit[1] == Y[1, :] && fit[3]
+            @test cond(fit[2]) < 20
+        end
+        # Here the fit left out an observation at 14 % of the median distance from the location.
+        # It converged, and its covariance was 0.2 % and 1.4 % away with no message.
+        for (seed, k) in ((3029, 4), (3031, 3))
+            Y = randn(StableRNG(seed), 5, 3)
+            @test cov(ce, Y) ≈ cov(ce, Y; mean = Y[k:k, :]) rtol = 1e-6
+        end
+        C = cholesky(Matrix(1.0I, 3, 3))
+        D = [zeros(1, 3); 1 0 0; 0 1 0; 0 0 1; 0.1 0 0]
+        @test POR.run_at_location(D, [true, false, false, false, false], C)
+        @test !POR.run_at_location(D, [true, false, false, false, true], C)
+        # No observation near the location holds a fit.
+        @test isnothing(POR.vertex_run_fit(X, X[2, :], [9, 0, 9, 0, 9.0], ones(5), 1.0,
+                                           nothing, 1000))
+    end
+    @testset "The intensity of a joint location on observations meets the bound of the others" begin
+        # Four zero rows are the location, and two others do not fix a shape of two assets.
+        X = [zeros(4, 2); 1 0.2; -0.3 1]
+        for alg in (pn, tn)
+            ce(r) = TylerCovariance(; shr = TylerShrinkage(; alg, intensity = r))
+            @test_throws SingularFitError cov(ce(0.0), X)
+            @test isposdef(cov(ce(0.2), X))
+        end
+        # Four others of five assets have the bound 0.2, for each precision and weight.
+        for F in (Float64, Float32), w in (nothing, pweights(fill(0.5, 14)))
+            Y = F.([zeros(10, 5); randn(StableRNG(3), 4, 5)])
+            reg(r) = POR.ShapeShrinkage(pn, F(r))
+            steps(r) = POR.tyler_steps(Y, w, nothing, reg(r), 1000)
+            @test isnothing(steps(0.19)) && isnothing(steps(0.1))
+            mu, V, done = steps(0.3)
+            @test done && norm(mu) < 1e-4 && isposdef(V)
+        end
+        @test !POR.run_shape_exists(POR.ShapeShrinkage(tn, 0.5), X, zeros(6))
+        @test POR.run_shape_exists(POR.ShapeShrinkage(tn, 0.0), reshape([0.0, 1], :, 1),
+                                   [0.0, 1])
     end
     @testset "Half of the weight at the centre gives no scale" begin
         Y = randn(rng, 19, 5)
