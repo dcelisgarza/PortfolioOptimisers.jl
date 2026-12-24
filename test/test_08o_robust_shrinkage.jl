@@ -2515,12 +2515,17 @@ end
                 cn = ConditionNumberIntensity(; joint_fit)
                 return TylerCovariance(; shr = TylerShrinkage(; alg, intensity = cn), kw...)
             end
-            pilot = StatsAPI.fit(ruled(nothing; me = MedianExpectedReturns()), X)
+            # Two pairs of the 4 x 2 window lie almost on two lines through its median, so the
+            # shape there drifts for more than 200,000 iterations. The fit at the pilot centre
+            # is that last iterate, under a fixed centre and under `FixPilotCentre`.
+            slow = p == 2 ? ((:warn, r"did not converge in 1000 iterations"),) : ()
+            pilot = @test_logs slow... StatsAPI.fit(ruled(nothing;
+                                                          me = MedianExpectedReturns()), X)
             @test iszero(pilot.intensity)
             climbed = @test_logs CLIMBS StatsAPI.fit(ruled(ClimbJointFit()), X)
             @test 0 < climbed.intensity < 0.1
-            kept = @test_logs (:info, r"`FixPilotCentre` of `joint_fit`") StatsAPI.fit(ruled(FixPilotCentre()),
-                                                                                       X)
+            fixed = (:info, r"`FixPilotCentre` of `joint_fit`")
+            kept = @test_logs slow... fixed StatsAPI.fit(ruled(FixPilotCentre()), X)
             @test iszero(kept.intensity)
             @test kept.mu == pilot.mu && kept.sigma ≈ pilot.sigma
             @test_throws "fewer than p + 3 different observations" cov(ruled(nothing), X)
@@ -2549,7 +2554,7 @@ end
             d2 = fill(10.0, n)
             d2[[1, 4]] .= (0.2, 0.1)
             n > 5 && (d2[6] = 0.2)
-            fit = POR.vertex_run_fit(Y, Y[1, :], d2, ones(n), 1.0, nothing, 1000)
+            fit = POR.vertex_run_fit(Y, d2, ones(n), 1.0, nothing, 1000)
             @test fit[1] == Y[1, :] && fit[3]
             @test cond(fit[2]) < 20
         end
@@ -2564,8 +2569,8 @@ end
         @test POR.run_at_location(D, [true, false, false, false, false], C)
         @test !POR.run_at_location(D, [true, false, false, false, true], C)
         # No observation near the location holds a fit.
-        @test isnothing(POR.vertex_run_fit(X, X[2, :], [9, 0, 9, 0, 9.0], ones(5), 1.0,
-                                           nothing, 1000))
+        @test isnothing(POR.vertex_run_fit(X, [9, 0, 9, 0, 9.0], ones(5), 1.0, nothing,
+                                           1000))
     end
     @testset "The intensity of a joint location on observations meets the bound of the others" begin
         # Four zero rows are the location, and two others do not fix a shape of two assets.
@@ -2709,6 +2714,23 @@ end
             v = fill(c, 4)
             @test POR.joint_intensity_bound(pn, 0.1, W4, v) ===
                   POR.tyler_intensity_bound(W4, v, nothing)
+        end
+    end
+    @testset "A joint location on half of the weight gives no scale (#3051)" begin
+        # The iterations approach the heavy row to a rounding error. The location is that row,
+        # so the scale is zero, as with the repeated rows, and not the square of the error.
+        for seed in 1:4
+            r = StableRNG(seed)
+            Y = randn(r, 19, 5) .+ 0.3
+            x = 0.2 .* randn(r, 1, 5)
+            for (X, w) in
+                (([x; Y], fweights([20; ones(Int, 19)])), ([repeat(x, 20); Y], nothing))
+                @test_throws "the scale of the Tyler covariance is zero" cov(TylerCovariance(;
+                                                                                             w),
+                                                                             X)
+            end
+            res = StatsAPI.fit(TylerCovariance(; w = fweights([12; ones(Int, 19)])), [x; Y])
+            @test res.mu == vec(x) && isposdef(res.sigma)
         end
     end
     @testset "Two heavy observations with the joint location (#3051)" begin

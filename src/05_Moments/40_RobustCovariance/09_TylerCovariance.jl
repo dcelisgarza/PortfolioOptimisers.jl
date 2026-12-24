@@ -683,7 +683,7 @@ Returns the joint fit of [`TylerCovariance`](@ref) at its last location, or `not
 
 The shape then depends on rounding, and the step of the location holds it on the observation in that shape. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
 
-A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. The function thus fits the shape about the location with these observations left out, and reads the condition in its metric. [`vertex_run_fit`](@ref) does this. It returns `nothing` when the condition fails there.
+A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. The function thus puts the location on the nearest of these observations, fits the shape about it with these observations left out, and reads the condition in its metric. [`vertex_run_fit`](@ref) does this. It returns `nothing` when the condition fails there.
 
 When the condition holds, the location and that shape are the fixed point of the joint fit, and the function returns them. The flag of that fit is `false` when `iters` iterations do not reach that shape. The last iterate can hold the terms of the observations at the location, because the iterations stop with their distances above `eps` times the median. These terms keep the direction from which the location came, so the shape of the iterate depends on rounding.
 
@@ -739,23 +739,24 @@ Equal observations have one direction from the location, so their weights count 
         end
     end
     # Not inlined, because few fits take this path and its code would stand in every fit.
-    fit = @noinline vertex_run_fit(X, mu, d2, wt, tol, reg, iters)
+    fit = @noinline vertex_run_fit(X, d2, wt, tol, reg, iters)
     # A new tuple, and not `fit`, whose box would cost every fit 32 bytes.
     return isnothing(fit) ? nothing : (fit[1], fit[2], fit[3])
 end
 """
-    vertex_run_fit(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, tol::Number,
+    vertex_run_fit(X::MatNum, d2::VecNum, wt::VecNum, tol::Number,
                    reg::Option{<:ShapeShrinkage}, iters::Integer)
         -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the joint fit of [`TylerCovariance`](@ref) at the observations near its last location, or `nothing` when no such fit exists.
 
-`d2` reads the metric of the last shape. That shape can be almost singular, and an observation far from the location then reads as near it. The fit with every near observation left out then does not exist, although the fit about one of them can. After such a failure, the function puts the location exactly on each near observation in turn, the nearest first. It leaves out that observation and the ones equal to it, and it returns the first fit that exists.
+The function puts the location exactly on the nearest observation. The last iterate only approaches it, so its distance to that observation is a rounding error or the tolerance of the iterations. With half of the weight there or more, the scale of the covariance is zero, and [`tyler_scale`](@ref) raises. The distance of the iterate would give a covariance near zero with no error.
+
+`d2` reads the metric of the last shape. That shape can be almost singular, and an observation far from the location then reads as near it. The fit with every near observation left out then does not exist, although the fit about one of them can. After such a failure, the function puts the location on each near observation in turn, the nearest first. It leaves out that observation and the ones equal to it, and it returns the first fit that exists.
 
 # Arguments
 
   - `X`: The data matrix of the iterations, `observations × assets`.
-  - `mu`: The location of the last iterate.
   - `d2`: The squared distance of each observation at the last iterate.
   - `wt`: The weight of each observation.
   - `tol`: The largest squared distance of a near observation.
@@ -771,12 +772,15 @@ Returns the joint fit of [`TylerCovariance`](@ref) at the observations near its 
   - [`vertex_fit`](@ref)
   - [`run_fit`](@ref)
 """
-function vertex_run_fit(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, tol::Number,
+function vertex_run_fit(X::MatNum, d2::VecNum, wt::VecNum, tol::Number,
                         reg::Option{<:ShapeShrinkage}, iters::Integer)
     near = .!iszero.(wt) .& (d2 .<= tol)
+    order = sort!(findall(near); by = i -> d2[i])
+    # A copy, because the fit returns it as its location.
+    mu = X[first(order), :]
     fit = run_fit(X, mu, wt, near, reg, iters)
     left = copy(near)
-    for i in sort!(findall(near); by = i -> d2[i])
+    for i in order
         if !isnothing(fit)
             break
         elseif left[i]

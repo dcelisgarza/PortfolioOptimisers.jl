@@ -97,7 +97,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits the shape at the pilot centre when the Tyler fit with the joint location fails at the intensity.
 
-The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The fit then logs one `@info`. The shape of that fit exists at the intensity, and its condition number meets `max_cond`.
+The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The fit then logs one `@info`. The shape of that fit exists at the intensity, and its condition number meets `max_cond`. Its iterations can still stop at `iters`, and the fit then warns, as a fit about that centre does.
 
 # Examples
 
