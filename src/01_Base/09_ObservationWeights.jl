@@ -255,7 +255,7 @@ function kish_frequency_weights(w::StatsBase.AbstractWeights)
     s = sum(w)
     # A quotient by a `BigInt` is a `BigFloat`, and a fit in it is slow. The scale takes the type
     # of the sum of the weights in floating point.
-    return StatsBase.fweights(w .* convert(typeof(s / one(s)),
+    return StatsBase.fweights(w .* convert(float_if_integer(typeof(s)),
                                            s / sum(abs2, widen_if_integer(w))))
 end
 function kish_frequency_weights(::Nothing)
@@ -430,7 +430,7 @@ function weighted_moment_correction(w::StatsBase.ProbabilityWeights{<:Integer},
     end
     n = count(!iszero, w)
     s = sum(w)
-    return convert(typeof(s / one(s)), n / (widen_if_integer(s) * (n - 1)))
+    return convert(float_if_integer(typeof(s)), n / (widen_if_integer(s) * (n - 1)))
 end
 """
     weight_product_root(a::Number, b::Number) -> Number
@@ -652,7 +652,7 @@ function weight_observation_count(::KishObservationCount, w::AbstractVector)
     # The conversion stays out of the function that `sum` maps. A function of the package there
     # stops the vector loop of a coverage run, and the sum of floats then moves its last bits.
     s = sum(w)
-    return convert(typeof(one(s) / one(s)),
+    return convert(float_if_integer(typeof(one(s))),
                    widen_if_integer(s)^2 / sum(abs2, widen_if_integer(w)))
 end
 function weight_observation_count(alg::AbstractObservationCountAlgorithm, ::AbstractVector)
