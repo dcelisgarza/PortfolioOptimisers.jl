@@ -882,7 +882,10 @@ function reads_timestamps(pe::AugmentedBlackLittermanPrior)::Bool
     return reads_timestamps(pe.a_pe)
 end
 function reads_timestamps(pe::OpinionPoolingPrior)::Bool
-    return any(reads_timestamps, (pe.pe1, pe.pe2, pe.pes...))
+    # Each batch fit asks, so the answer builds no tuple of the priors.
+    return reads_timestamps(pe.pe1) ||
+           reads_timestamps(pe.pe2) ||
+           any(reads_timestamps, pe.pes)
 end
 """
     ts_kwargs(est::AbstractEstimator, rd::ReturnsResult) -> NamedTuple
