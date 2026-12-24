@@ -40,6 +40,60 @@ function PortfolioOptimisers.fitted_centre_estimator(ce::Union{AnalyticalNonline
                                                      ddof::Integer)
     return FittedCentreShrinkage(ce, ddof)
 end
+"""
+    fitted_centre_count(ce::FittedCentreShrinkage, n::Integer) -> Integer
+
+Return the count of observations that `n` observations leave beside the fitted centre of `ce`.
+
+# Arguments
+
+  - `ce`: The adapter that holds the degrees of freedom of the centre.
+  - `n`: The count of observations.
+
+# Returns
+
+  - `m::Integer`: `n` less the degrees of freedom of the centre.
+
+# Related
+
+  - [`assert_fitted_centre_count`](@ref)
+"""
+function fitted_centre_count(ce::FittedCentreShrinkage, n::Integer)
+    return n - ce.ddof
+end
+"""
+    assert_fitted_centre_count(ce::FittedCentreShrinkage, n::Integer) -> Integer
+
+Refuse a count of observations that the fitted centre of `ce` leaves too small for `AnalyticalNonlinearShrinkage`, and return the count beside the centre.
+
+# Arguments
+
+  - `ce`: The adapter that holds the degrees of freedom of the centre.
+  - `n`: The count of observations.
+
+# Validation
+
+  - The degrees of freedom of the centre are fewer than `n`. Otherwise, the function raises a `DomainError`.
+  - The count beside the centre passes [`assert_shrinkage_count`](@ref).
+
+# Returns
+
+  - `m::Integer`: The count of [`fitted_centre_count`](@ref).
+
+# Related
+
+  - [`fitted_centre_count`](@ref)
+  - [`assert_shrinkage_count`](@ref)
+"""
+function assert_fitted_centre_count(ce::FittedCentreShrinkage, n::Integer)
+    if ce.ddof >= n
+        throw(DomainError(ce.ddof,
+                          "the degrees of freedom `ddof` that the fitted centre of a `Covariance` takes must be fewer than its $n observations."))
+    end
+    m = fitted_centre_count(ce, n)
+    assert_shrinkage_count(m)
+    return m
+end
 # `assert_covariance_rows` alone reads the centre of this one.
 function Statistics.cov(ce::FittedCentreShrinkage{<:WoodburyEstimator}, X::AbstractMatrix,
                         w::StatsBase.FrequencyWeights...; dims::Int = 1, mean = nothing)
@@ -48,20 +102,17 @@ end
 function Statistics.cov(ce::FittedCentreShrinkage{<:AnalyticalNonlinearShrinkage},
                         X::AbstractMatrix, w::StatsBase.FrequencyWeights...; dims::Int = 1,
                         mean = nothing)
-    est, ddof = ce.ce, ce.ddof
+    est = ce.ce
     n = isempty(w) ? size(X, dims) : floor(Int, sum(only(w)))
     p = size(X, 3 - dims)
-    # A centre that takes no degree of freedom is a known mean. With at most `n - ddof` assets the
+    m = fitted_centre_count(ce, n)
+    # A centre that takes no degree of freedom is a known mean. With at most `m` assets the
     # package counts `n` observations for an estimated mean too. Fewer than two observations can
     # give `S` no finite entry, and the package refuses them and names its limit.
-    if isnothing(mean) || iszero(ddof) || n < 2 || p <= n - ddof
+    if isnothing(mean) || m == n || n < 2 || p <= m
         return cov(est, X, w...; dims = dims, mean = mean)
     end
-    if ddof >= n
-        throw(DomainError(ddof,
-                          "the degrees of freedom `ddof` that the fitted centre of a `Covariance` takes must be fewer than its $n observations."))
-    end
-    assert_shrinkage_count(n - ddof)
+    assert_fitted_centre_count(ce, n)
     F = if isnothing(est.decomp)
         S = cov(StatsBase.SimpleCovariance(; corrected = est.corrected), X, w...;
                 dims = dims, mean = mean)
@@ -74,7 +125,7 @@ function Statistics.cov(ce::FittedCentreShrinkage{<:AnalyticalNonlinearShrinkage
     # count, and `mean = nothing` lowers it by one.
     return cov(AnalyticalNonlinearShrinkage(F; alpha = est.alpha,
                                             warn_if_small_eigenvalue = est.warn_if_small_eigenvalue),
-               zeros(eltype(F), 1, p), StatsBase.fweights([n - ddof + 1]); mean = nothing)
+               zeros(eltype(F), 1, p), StatsBase.fweights([m + 1]); mean = nothing)
 end
 """
     shrinkage_weights(w::StatsBase.FrequencyWeights) -> StatsBase.FrequencyWeights
