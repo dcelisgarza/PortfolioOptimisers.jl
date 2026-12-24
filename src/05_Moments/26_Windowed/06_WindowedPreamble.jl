@@ -395,12 +395,14 @@ A plain estimator reduces the window to its Coverage Universe, and the panel met
 
 The function reads `pnl` through the panel route also when `pnl` is `nothing`. That route then reduces the window to the assets whose returns are finite, as it does for a matrix call. So the expanding series of a [`PortfolioOptimisersCovariance`](@ref) and the windowed series share this row.
 
-The first method holds a leaf estimator. A mask-aware leaf, by [`reads_active_mask`](@ref), takes the panel method of `var`. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. So a plain leaf pays no scan more than one fit of the root. The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. It asks [`covers_an_asset`](@ref), which follows the wrapper to the rows that the innermost fit reads, and then it fits the panel method of `var`.
+The first method holds every other estimator. An estimator that reads the window itself, for which [`reduces_each_window`](@ref) answers `false`, takes the panel method of `var`. A mask-aware leaf is one, and so is a composite over a windowed estimator. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. So a plain leaf pays no scan more than one fit of the root.
+
+The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. It asks [`covers_an_asset`](@ref), which follows the wrapper to the rows that the innermost fit reads, and then it fits the panel method of `var`.
 
 # Algorithm
 
  1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`.
- 2. A mask-aware leaf: return `Statistics.var(inner, Xt, pt; dims, iv = ivt, kw...)` as a vector.
+ 2. An inner estimator that reads the window itself, for which [`reduces_each_window`](@ref) answers `false`: when [`covers_an_asset`](@ref) answers `true`, return `Statistics.var(inner, Xt, pt; dims, iv = ivt, kw...)` as a vector.
  3. A plain leaf: flag the covered assets with [`coverage_keyword_flags`](@ref). Return a `NaN` vector with one entry for each asset when no flag is `true`. Otherwise slice `Xt`, `iv` and `ivpa` with [`coverage_keyword_columns`](@ref), fit the matrix method of `var` on the slice, and expand it with [`expand_moment`](@ref).
  4. A wrapper: return the `NaN` vector when [`covers_an_asset`](@ref) answers `false`, and the panel method of `var` as a vector otherwise.
 
@@ -432,7 +434,8 @@ function panel_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                           pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
     pt = windowed_mask_panel(pnl, rows)
-    if reads_active_mask(inner)
+    if !reduces_each_window(inner) &&
+       covers_an_asset(inner, Xt, pt; dims = dims, iv = ivt, kw...)
         return vec(Statistics.var(inner, Xt, pt; dims = dims, iv = ivt, kw...))
     end
     # The root of `var` reads `active_mask` itself and does not pass it on, so the slice and

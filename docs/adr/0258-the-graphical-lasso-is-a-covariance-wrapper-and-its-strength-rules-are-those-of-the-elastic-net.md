@@ -16,10 +16,13 @@ that the elastic net and the graphical lasso share one family of strength rules.
    `GeodesicShrinkageCovariance`. The gaps, the weights, the masks and the centre are the affair of
    its `ce`. The cross-validated form is a value of its `strength` field, `CrossValidatedStrength`, and not
    a second estimator.
-2. **The penalty leaves out the diagonal.** The variances then stay those of `ce`, so `var`, `std` and
-   `variance_series` solve nothing. The problem has a solution at each positive strength, because
-   `(1 - t) S + t Diag(S)` is a positive definite point of the dual. A penalty on the diagonal is the same
-   problem on `S + γ I`, so it needs no option.
+2. **The penalty of the diagonal is a rule, and the default leaves the diagonal out.** The maintainer ruled
+   on 2026-12-24 that both forms are offered behind a type. `OffDiagonalPenalty()`, the default, keeps the
+   variances of `ce`, so `var`, `std` and `variance_series` solve nothing. The problem has a solution at each
+   positive strength, because `(1 - t) S + t Diag(S)` is a positive definite point of the dual.
+   `FullMatrixPenalty()` is the same problem on `S + γ I`. Its variances follow the strength, so the three
+   verbs read the fit. The strengths of a path are the same in both forms, because only the entries off
+   the diagonal set the largest one. The table under *Measurements* holds the losses.
 3. **The scale is a rule.** `CorrelationScale()`, the default, solves on the correlations, so the answer
    moves with the units of the assets. `nothing` solves the published problem on the covariances, where
    a pair of two quiet assets is cut first. A rule of the user adds a method of `penalty_scale`.
@@ -38,9 +41,37 @@ that the elastic net and the graphical lasso share one family of strength rules.
    comes from the whole sample.
 7. **A sample with no fold to score takes the largest strength and warns.** The estimate is then diagonal, the
    answer with the fewest parameters. The same rule holds for the elastic net by the design of #2926.
-8. **A rule that reads the observations says so.** `reads_observations(strength)` is `false` by
+8. **The default strength is `MiddleOfPath(; ratio = 1e-2)`,** by the ruling of the maintainer on 2026-12-24.
+   The ratio of `1e-3` of `ElasticNet` gives a strength that is too weak here: its loss is almost two times
+   as high on 24 observations. The cross validation is better still on a short sample, and it costs a path
+   for each fold. `ElasticNet` keeps its own default.
+9. **A rule that reads the observations says so.** `reads_observations(strength)` is `false` by
    default. An incremental fit keeps the folded matrix alone, so it refuses such a rule, and `Online`
    carries it. `ElasticNet` refuses it until #2933 gives it a score.
+
+## Measurements
+
+A simulation of 12 assets draws normal samples from known covariance matrices of three kinds: one factor,
+blocks, and a sparse precision matrix. The loss is the Gaussian loss for each asset against the known
+matrix, less the loss of that matrix. Each cell is the mean over the kinds, with ten samples for each.
+
+| Observations | `ratio = 1e-3` | `ratio = 1e-2` | Cross validation |
+| --- | --- | --- | --- |
+| 24 | 0.452 | 0.248 | 0.171 |
+| 60 | 0.101 | 0.065 | 0.060 |
+| 250 | 0.019 | 0.017 | 0.017 |
+
+The two forms of the diagonal, each at its best strength:
+
+| Observations | `OffDiagonalPenalty` | `FullMatrixPenalty` |
+| --- | --- | --- |
+| 8 | 0.418 | 0.340 |
+| 24 | 0.155 | 0.149 |
+| 60 | 0.055 | 0.057 |
+| 250 | 0.016 | 0.018 |
+
+Under cross validation, `CorrelationScale()` had a lower loss than the covariances in each of the nine
+cases, so it stays the default scale.
 
 ## Consequences
 

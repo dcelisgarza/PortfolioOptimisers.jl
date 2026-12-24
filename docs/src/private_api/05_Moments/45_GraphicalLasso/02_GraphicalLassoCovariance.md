@@ -1,5 +1,5 @@
 ```@meta
-Description = "Graphical lasso covariance, private API of PortfolioOptimisers.jl: GraphicalLassoCovariance_NoCache, graphical_lasso_fit!, graphical_lasso_assets, …"
+Description = "Graphical lasso covariance, private API of PortfolioOptimisers.jl: GraphicalLassoCovariance_NoCache, OffDiagonalGraphicalLasso, graphical_lasso_fit!, …"
 ```
 
 # Graphical lasso covariance: private API
@@ -8,6 +8,7 @@ These are the helpers of [`GraphicalLassoCovariance`](@ref). `graphical_lasso_fi
 
 ```@docs
 PortfolioOptimisers.GraphicalLassoCovariance_NoCache
+PortfolioOptimisers.OffDiagonalGraphicalLasso
 PortfolioOptimisers.graphical_lasso_fit!
 PortfolioOptimisers.graphical_lasso_assets
 PortfolioOptimisers.graphical_lasso_problem

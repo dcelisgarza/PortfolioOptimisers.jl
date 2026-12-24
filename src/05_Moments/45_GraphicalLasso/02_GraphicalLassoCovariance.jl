@@ -86,19 +86,130 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules that state which entries of the precision matrix a graphical lasso penalises.
+
+Every rule penalises the entries off the diagonal. A rule states the penalty of the diagonal alone. The `penalty` field of [`GraphicalLassoCovariance`](@ref) holds the rule.
+
+# Interfaces
+
+To add a rule, subtype `AbstractMatrixPenalty`, keep its parameters in the fields of the struct, and add the method below.
+
+## `diagonal_penalty`
+
+  - `diagonal_penalty(penalty::MyMatrixPenalty, g::Number) -> Number`: Return the strength of the penalty on the diagonal.
+
+### Arguments
+
+  - `penalty`: The new rule.
+  - `g`: The strength of the penalty off the diagonal.
+
+### Returns
+
+  - `delta::Number`: The strength on the diagonal, finite and not negative.
+
+# Related
+
+  - [`OffDiagonalPenalty`](@ref)
+  - [`FullMatrixPenalty`](@ref)
+  - [`GraphicalLassoCovariance`](@ref)
+  - [`diagonal_penalty`](@ref)
+"""
+abstract type AbstractMatrixPenalty <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Penalises the entries of the precision matrix off its diagonal alone.
+
+The variances of a [`GraphicalLassoCovariance`](@ref) are then those of its inner estimator.
+
+# Examples
+
+```jldoctest
+julia> OffDiagonalPenalty()
+OffDiagonalPenalty()
+```
+
+# Related
+
+  - [`AbstractMatrixPenalty`](@ref)
+  - [`FullMatrixPenalty`](@ref)
+  - [`GraphicalLassoCovariance`](@ref)
+"""
+struct OffDiagonalPenalty <: AbstractMatrixPenalty end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Penalises every entry of the precision matrix, with the diagonal.
+
+The problem is that of [`OffDiagonalPenalty`](@ref) on ``\\mathbf{S} + \\gamma \\mathbf{I}``. Each variance rises by the strength times the square of the scale of its asset. Under a [`CorrelationScale`](@ref) it is ``1 + \\gamma`` times the variance of the inner estimator. The higher variances lower the loss out of sample when the sample is short for its number of assets.
+
+# Examples
+
+```jldoctest
+julia> FullMatrixPenalty()
+FullMatrixPenalty()
+```
+
+# Related
+
+  - [`AbstractMatrixPenalty`](@ref)
+  - [`OffDiagonalPenalty`](@ref)
+  - [`GraphicalLassoCovariance`](@ref)
+"""
+struct FullMatrixPenalty <: AbstractMatrixPenalty end
+"""
+    diagonal_penalty(penalty::OffDiagonalPenalty, g::Number) -> Number
+    diagonal_penalty(penalty::FullMatrixPenalty, g::Number) -> Number
+
+Return the strength of the penalty on the diagonal of the precision matrix of a graphical lasso.
+
+A graphical lasso adds it to the diagonal of its matrix before it solves the problem.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`OffDiagonalPenalty`](@ref): zero.
+ 2. [`FullMatrixPenalty`](@ref): `g`.
+
+# Arguments
+
+  - `penalty`: The rule.
+  - `g`: The strength of the penalty off the diagonal.
+
+# Returns
+
+  - `delta::Number`: The strength on the diagonal.
+
+# Related
+
+  - [`AbstractMatrixPenalty`](@ref)
+  - [`GraphicalLassoCovariance`](@ref)
+"""
+function diagonal_penalty(::OffDiagonalPenalty, g::Number)
+    return zero(g)
+end
+function diagonal_penalty(::FullMatrixPenalty, g::Number)
+    return g
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Estimates a covariance matrix with a sparse inverse, through an ``L_1`` penalty on the inverse.
 
 A zero in the inverse, the precision matrix, states that two assets have no partial correlation given all the others. [friedman2008](@citet) name the method the graphical lasso. [banerjee2008](@citet) state the problem and its dual. `ce` computes the matrix that the method starts from, so any covariance estimator can supply it.
 
-`strength` sets the penalty. [`MiddleOfPath`](@ref), the default, reads it off that matrix. [`FixedStrength`](@ref) takes it from the caller, and [`CrossValidatedStrength`](@ref) picks it by a cross validation. [`graphical_lasso`](@ref) returns the precision matrix, the strength and the duality gap beside the covariance matrix.
+`strength` sets the penalty. [`MiddleOfPath`](@ref) reads it off that matrix. [`FixedStrength`](@ref) takes it from the caller, and [`CrossValidatedStrength`](@ref) picks it by a cross validation. [`graphical_lasso`](@ref) returns the precision matrix, the strength and the duality gap beside the covariance matrix.
 
-The penalty leaves out the diagonal of the precision matrix, so the variances are those of `ce`. A penalty on the diagonal is the same problem on ``\\mathbf{S} + \\gamma \\mathbf{I}``.
+The default strength is `MiddleOfPath(; ratio = 1e-2)`, one tenth of the largest strength. The ratio of `1e-3` of an [`ElasticNet`](@ref) is too weak here. A simulation of 12 assets gave it a higher loss at 24, 60 and 250 observations.
+
+`penalty` states the entries that take the penalty. [`OffDiagonalPenalty`](@ref), the default, leaves out the diagonal of the precision matrix, so the variances are those of `ce`. [`FullMatrixPenalty`](@ref) penalises the diagonal too, so each variance rises with the strength.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\hat{\\mathbf{\\Theta}} &= \\underset{\\mathbf{\\Theta} \\succ 0}{\\arg\\min}\\, -\\ln \\det \\mathbf{\\Theta} + \\operatorname{tr}(\\mathbf{S} \\mathbf{\\Theta}) + \\gamma \\sum_{i \\neq j} \\lvert \\Theta_{i j} \\rvert\\,,\\\\
+\\hat{\\mathbf{\\Theta}} &= \\underset{\\mathbf{\\Theta} \\succ 0}{\\arg\\min}\\, -\\ln \\det \\mathbf{\\Theta} + \\operatorname{tr}(\\mathbf{S} \\mathbf{\\Theta}) + \\gamma \\sum_{i \\neq j} \\lvert \\Theta_{i j} \\rvert + \\delta \\sum_{i} \\Theta_{i i}\\,,\\\\
 S_{i j} &= \\frac{\\hat{\\Sigma}_{i j}}{d_{i} d_{j}}\\,,\\\\
 \\Sigma_{i j} &= d_{i} d_{j} \\left(\\hat{\\mathbf{\\Theta}}^{-1}\\right)_{i j}\\,.
 \\end{align}
@@ -108,12 +219,13 @@ Where:
 
   - $(math_dict[:S_glasso])
   - $(math_dict[:gamma_glasso])
+  - ``\\delta``: Strength on the diagonal, zero for an [`OffDiagonalPenalty`](@ref) and ``\\gamma`` for a [`FullMatrixPenalty`](@ref).
   - ``\\mathbf{\\Theta}``: Precision matrix of the scaled assets.
   - ``\\hat{\\mathbf{\\Sigma}}``: Covariance matrix of `ce`.
   - ``\\mathbf{\\Sigma}``: Covariance matrix of the estimator.
   - ``d_{i}``: Scale of asset ``i``, which `scale` sets.
 
-The inverse ``\\mathbf{W} = \\hat{\\mathbf{\\Theta}}^{-1}`` obeys the conditions of the optimum. On the diagonal, ``W_{i i} = S_{i i}``. Off it, ``W_{i j} = S_{i j} + \\gamma \\operatorname{sign}(\\hat{\\Theta}_{i j})`` for an entry that is not zero, and ``\\lvert W_{i j} - S_{i j} \\rvert \\leq \\gamma`` for a zero. For two assets, ``W_{1 2} = \\operatorname{sign}(S_{1 2}) \\max(\\lvert S_{1 2} \\rvert - \\gamma, 0)``. Every pair is zero at and above ``\\gamma_{\\max} = \\max_{i \\neq j} \\lvert S_{i j} \\rvert``, and the estimate is then diagonal.
+The inverse ``\\mathbf{W} = \\hat{\\mathbf{\\Theta}}^{-1}`` obeys the conditions of the optimum. On the diagonal, ``W_{i i} = S_{i i} + \\delta``. Off it, ``W_{i j} = S_{i j} + \\gamma \\operatorname{sign}(\\hat{\\Theta}_{i j})`` for an entry that is not zero, and ``\\lvert W_{i j} - S_{i j} \\rvert \\leq \\gamma`` for a zero. For two assets, ``W_{1 2} = \\operatorname{sign}(S_{1 2}) \\max(\\lvert S_{1 2} \\rvert - \\gamma, 0)``. Every pair is zero at and above ``\\gamma_{\\max} = \\max_{i \\neq j} \\lvert S_{i j} \\rvert``, and the estimate is then diagonal.
 
 # Fields
 
@@ -124,8 +236,9 @@ $(DocStringExtensions.FIELDS)
     GraphicalLassoCovariance(;
         ce::StatsBase.CovarianceEstimator = Covariance(),
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-        strength::AbstractPenaltyStrength = MiddleOfPath(),
+        strength::AbstractPenaltyStrength = MiddleOfPath(; ratio = 1e-2),
         scale::Option{<:AbstractPenaltyScale} = CorrelationScale(),
+        penalty::AbstractMatrixPenalty = OffDiagonalPenalty(),
         alg::CoordinateDescent = CoordinateDescent(),
         gap_tol::Real = 1e-12,
         max_iters::Integer = 1_000,
@@ -172,6 +285,7 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
 
   - [`AbstractPenaltyStrength`](@ref)
   - [`AbstractPenaltyScale`](@ref)
+  - [`AbstractMatrixPenalty`](@ref)
   - [`GraphicalLassoResult`](@ref)
   - [`graphical_lasso`](@ref)
   - [`GeodesicShrinkageCovariance`](@ref)
@@ -189,7 +303,7 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
     """
     @fprop @vprop ce
     """
-    $(field_dict[:opdm]) It repairs the matrix that `ce` computes before the penalty applies. The variances stay those of `ce`.
+    $(field_dict[:opdm]) It repairs the matrix that `ce` computes before the penalty applies. The repair leaves the variances as they are.
     """
     pdm
     """
@@ -200,6 +314,10 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
     The rule that scales the assets before the penalty applies, or `nothing` to penalise the covariances as they are.
     """
     scale
+    """
+    The rule that states whether the diagonal of the precision matrix takes the penalty.
+    """
+    penalty
     """
     The algorithm that solves the lasso of each column.
     """
@@ -220,6 +338,7 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
                                       pdm::Option{<:AbstractPositiveDefiniteEstimator},
                                       strength::AbstractPenaltyStrength,
                                       scale::Option{<:AbstractPenaltyScale},
+                                      penalty::AbstractMatrixPenalty,
                                       alg::CoordinateDescent, gap_tol::Real,
                                       max_iters::Integer,
                                       cache::Option{<:AbstractPartialFitState})
@@ -227,19 +346,21 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
         @argcheck(gap_tol >= zero(gap_tol),
                   DomainError(gap_tol, "gap_tol must not be negative"))
         @argcheck(max_iters >= 1, DomainError(max_iters, "max_iters must be at least 1"))
-        fs = (ce, pdm, strength, scale, alg, gap_tol, max_iters, cache)
+        fs = (ce, pdm, strength, scale, penalty, alg, gap_tol, max_iters, cache)
         return new{map(typeof, fs)...}(fs...)
     end
 end
 function GraphicalLassoCovariance(; ce::StatsBase.CovarianceEstimator = Covariance(),
                                   pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-                                  strength::AbstractPenaltyStrength = MiddleOfPath(),
+                                  strength::AbstractPenaltyStrength = MiddleOfPath(;
+                                                                                   ratio = 1e-2),
                                   scale::Option{<:AbstractPenaltyScale} = CorrelationScale(),
+                                  penalty::AbstractMatrixPenalty = OffDiagonalPenalty(),
                                   alg::CoordinateDescent = CoordinateDescent(),
                                   gap_tol::Real = 1e-12, max_iters::Integer = 1_000,
                                   cache::Option{<:AbstractPartialFitState} = nothing)::GraphicalLassoCovariance
-    return GraphicalLassoCovariance(ce, pdm, strength, scale, alg, gap_tol, max_iters,
-                                    cache)
+    return GraphicalLassoCovariance(ce, pdm, strength, scale, penalty, alg, gap_tol,
+                                    max_iters, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -263,11 +384,11 @@ Renders every field of a [`GraphicalLassoCovariance`](@ref) except `cache`.
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(::GraphicalLassoCovariance)
-    return (:ce, :pdm, :strength, :scale, :alg, :gap_tol, :max_iters)
+    return (:ce, :pdm, :strength, :scale, :penalty, :alg, :gap_tol, :max_iters)
 end
 """
     const GraphicalLassoCovariance_NoCache = GraphicalLassoCovariance{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                                      <:Any, Nothing}
+                                                                      <:Any, <:Any, Nothing}
 
 A [`GraphicalLassoCovariance`](@ref) with no partial-fit state of its own, which folds through its `ce`.
 
@@ -278,7 +399,19 @@ A [`GraphicalLassoCovariance`](@ref) with no partial-fit state of its own, which
 """
 const GraphicalLassoCovariance_NoCache = GraphicalLassoCovariance{<:Any, <:Any, <:Any,
                                                                   <:Any, <:Any, <:Any,
-                                                                  <:Any, Nothing}
+                                                                  <:Any, <:Any, Nothing}
+"""
+    const OffDiagonalGraphicalLasso = GraphicalLassoCovariance{<:Any, <:Any, <:Any, <:Any, <:OffDiagonalPenalty}
+
+A [`GraphicalLassoCovariance`](@ref) whose variances are those of its `ce`, so `var`, `std` and [`variance_series`](@ref) read `ce` alone.
+
+# Related
+
+  - [`GraphicalLassoCovariance`](@ref)
+  - [`OffDiagonalPenalty`](@ref)
+"""
+const OffDiagonalGraphicalLasso = GraphicalLassoCovariance{<:Any, <:Any, <:Any, <:Any,
+                                                           <:OffDiagonalPenalty}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -425,9 +558,10 @@ Solve the graphical lasso of a covariance matrix, and write the solution into it
  1. Find the assets `idx` with [`graphical_lasso_assets`](@ref). Without one, return a fit with a strength and a gap of zero.
  2. Build the scaled block `S` and the scales `d` with [`graphical_lasso_problem`](@ref).
  3. Read the strength `g` and its curve with [`graphical_lasso_strength`](@ref).
- 4. Solve the problem with [`graphical_lasso_solve`](@ref) from the start of [`graphical_lasso_start`](@ref), in the wider number type of `S` and `g`.
- 5. Warn with [`warn_graphical_lasso_gap`](@ref) when the gap is above its limit.
- 6. Write the covariance matrix on the scales of the assets, and keep the diagonal of `sigma`. Set the rows and the columns of each zero variance to zero, and leave each `NaN` row and column.
+ 4. Add the strength of [`diagonal_penalty`](@ref) to the diagonal of `S`.
+ 5. Solve the problem with [`graphical_lasso_solve`](@ref) from the start of [`graphical_lasso_start`](@ref), in the wider number type of `S` and `g`.
+ 6. Warn with [`warn_graphical_lasso_gap`](@ref) when the gap is above its limit.
+ 7. Write the covariance matrix on the scales of the assets. Keep the diagonal of `sigma`, plus the penalty of step 4 on the scales. Set the rows and the columns of each zero variance to zero, and leave each `NaN` row and column.
 
 # Arguments
 
@@ -458,13 +592,16 @@ function graphical_lasso_fit!(ce::GraphicalLassoCovariance, sigma::MatNum,
               DomainError(g,
                           "the strength of a GraphicalLassoCovariance must be finite and not negative"))
     S, g = graphical_lasso_promote(S, g)
-    sol = graphical_lasso_solve(ce.alg, S, g, graphical_lasso_start(S), ce.gap_tol,
-                                ce.max_iters)
+    delta = diagonal_penalty(ce.penalty, g)
+    start = graphical_lasso_start(S)
+    view(S, LinearAlgebra.diagind(S)) .+= delta
+    sol = graphical_lasso_solve(ce.alg, S, g, start, ce.gap_tol, ce.max_iters)
     warn_graphical_lasso_gap(sol.gap, sol.lim)
     v = LinearAlgebra.diag(sigma)
-    sigma[idx, idx] = sol.W .* d .* transpose(d)
+    v[idx] .+= delta .* abs2.(d)
+    sigma[idx, idx] = sol.W .* (d .* transpose(d))
     sigma[LinearAlgebra.diagind(sigma)] = v
-    theta[idx, idx] = sol.Th ./ d ./ transpose(d)
+    theta[idx, idx] = sol.Th ./ (d .* transpose(d))
     return GraphicalLassoResult(sigma, theta, g, sol.gap, curve)
 end
 """
@@ -660,20 +797,36 @@ function Statistics.cor(ce::GraphicalLassoCovariance; kwargs...)
     return cov2cor_nan!(graphical_lasso(ce; kwargs...).sigma)
 end
 """
-    Statistics.var(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
     Statistics.var(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                    dims::Int = 1, kwargs...)
-    Statistics.var(ce::GraphicalLassoCovariance_NoCache; kwargs...)
-    Statistics.std(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
+    Statistics.var(ce::OffDiagonalGraphicalLasso, X::MatNum; dims::Int = 1, kwargs...)
+    Statistics.var(ce::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:AssetPanel};
+                   dims::Int = 1, kwargs...)
     Statistics.std(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                    dims::Int = 1, kwargs...)
-    variance_series(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
+    Statistics.std(ce::OffDiagonalGraphicalLasso, X::MatNum; dims::Int = 1, kwargs...)
+    Statistics.std(ce::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:AssetPanel};
+                   dims::Int = 1, kwargs...)
     variance_series(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                     dims::Int = 1, kwargs...)
+    variance_series(ce::OffDiagonalGraphicalLasso, X::MatNum; dims::Int = 1, kwargs...)
+    variance_series(ce::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:AssetPanel};
+                    dims::Int = 1, kwargs...)
 
-Return the variances, the standard deviations or the variance series of `ce.ce`.
+Return the variances, the standard deviations or the variance series of a graphical lasso.
 
-The penalty leaves the variances as they are, so the methods solve no graphical lasso.
+Under an [`OffDiagonalPenalty`](@ref) the penalty leaves the variances as they are. The methods then return the answers of `ce.ce`, and solve no graphical lasso. Under another rule the variances hold the penalty of the diagonal. The methods then read the diagonal of the fitted covariance matrix, and each row of the series fits its own strength.
+
+# Algorithm
+
+For an [`OffDiagonalPenalty`](@ref):
+
+ 1. Return the answer of the same verb on `ce.ce`.
+
+For another rule:
+
+ 1. `var` returns the diagonal of the covariance matrix of the fit, and `std` its square root.
+ 2. `variance_series` fits the observations `1` to `t` for row `t`. When [`reduces_each_window`](@ref) answers `true`, it runs [`coverage_variance_series`](@ref). Otherwise each row reads the panel method of `var`.
 
 # Arguments
 
@@ -685,37 +838,52 @@ The penalty leaves the variances as they are, so the methods solve no graphical 
 
 # Returns
 
-  - `val::ArrNum`: The answer of `ce.ce`.
+  - `val::ArrNum`: The variances, the standard deviations or the series.
 
 # Related
 
   - [`GraphicalLassoCovariance`](@ref)
+  - [`AbstractMatrixPenalty`](@ref)
   - [`library_covariance_estimator`](@ref)
 """
-function Statistics.var(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
+function Statistics.var(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, kwargs...)
+    val = LinearAlgebra.diag(Statistics.cov(ce, X, pnl; dims = dims, kwargs...))
+    return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
+end
+function Statistics.var(ce::OffDiagonalGraphicalLasso, X::MatNum; dims::Int = 1, kwargs...)
     return Statistics.var(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)
 end
-function Statistics.var(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+function Statistics.var(ce::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
     return Statistics.var(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
                           kwargs...)
 end
-function Statistics.var(ce::GraphicalLassoCovariance_NoCache; kwargs...)
-    return Statistics.var(ce.ce; kwargs...)
+function Statistics.std(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, kwargs...)
+    return sqrt.(Statistics.var(ce, X, pnl; dims = dims, kwargs...))
 end
-function Statistics.std(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
+function Statistics.std(ce::OffDiagonalGraphicalLasso, X::MatNum; dims::Int = 1, kwargs...)
     return Statistics.std(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)
 end
-function Statistics.std(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+function Statistics.std(ce::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
     return Statistics.std(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
                           kwargs...)
 end
-function variance_series(ce::GraphicalLassoCovariance, X::MatNum; dims::Int = 1, kwargs...)
-    return variance_series(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)
-end
 function variance_series(ce::GraphicalLassoCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
+    return if reduces_each_window(ce)
+        coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
+    else
+        variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)
+    end
+end
+function variance_series(ce::OffDiagonalGraphicalLasso, X::MatNum; dims::Int = 1, kwargs...)
+    return variance_series(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)
+end
+function variance_series(ce::OffDiagonalGraphicalLasso, X::MatNum,
+                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     return variance_series(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
                            kwargs...)
 end
@@ -838,5 +1006,7 @@ function fitted_centre_estimator(ce::GraphicalLassoCovariance, ddof::Integer)
     return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner))
 end
 
-export CorrelationScale, GraphicalLassoCovariance, graphical_lasso
-public AbstractPenaltyScale, GraphicalLassoResult, penalty_scale
+export CorrelationScale, FullMatrixPenalty, GraphicalLassoCovariance, OffDiagonalPenalty,
+       graphical_lasso
+public AbstractMatrixPenalty, AbstractPenaltyScale, GraphicalLassoResult, diagonal_penalty,
+       penalty_scale

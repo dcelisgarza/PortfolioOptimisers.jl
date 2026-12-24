@@ -279,6 +279,7 @@
         :AbstractLowOrderPriorEstimator_AssetFactor,
         :AbstractLowOrderPriorEstimator_Factor,
         :AbstractMinimumCovarianceDeterminantAlgorithm,
+        :AbstractMatrixPenalty,
         :AbstractMatrixProcessingAlgorithm,
         :AbstractMatrixProcessingEstimator,
         :AbstractMatrixSquareRootAlgorithm,

@@ -152,7 +152,7 @@ The loss is the negative log-likelihood of a normal sample with the covariance m
 # Algorithm
 
  1. Build the scaled matrix of each part of the fold with [`graphical_lasso_problem`](@ref), each on its own scales. Only the training matrix needs the repair of `ce.pdm`.
- 2. Take the strengths in descending order. Solve each one with [`graphical_lasso_solve`](@ref) from the solution of the strength before it.
+ 2. Take the strengths in descending order. Add the strength of [`diagonal_penalty`](@ref) to the diagonal of the training matrix. Solve each problem with [`graphical_lasso_solve`](@ref) from the solution of the strength before it.
  3. Compute the loss of each solution on the test matrix.
 
 # Arguments
@@ -179,9 +179,11 @@ function graphical_lasso_fold_losses(ce::GraphicalLassoCovariance, train::MatNum
     St, _ = graphical_lasso_problem(nothing, ce.scale, test, idx)
     S, gamma = graphical_lasso_promote(S, gamma)
     sol = graphical_lasso_start(S)
+    v = LinearAlgebra.diag(S)
     excess = typemin(eltype(S))
     loss = similar(gamma)
     for (m, g) in pairs(gamma)
+        S[LinearAlgebra.diagind(S)] .= v .+ diagonal_penalty(ce.penalty, g)
         sol = graphical_lasso_solve(ce.alg, S, g, sol, ce.gap_tol, ce.max_iters)
         excess = max(excess, sol.gap - sol.lim)
         F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(sol.Th); check = false)

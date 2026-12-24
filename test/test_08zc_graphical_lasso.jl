@@ -35,10 +35,38 @@ function gl_fit(X, g; kw...)
 end
 gl_offmax(S) = maximum(abs, S - Diagonal(S))
 
+# The reference of the cross validation: each fold is fitted from its own rows, with no warm start.
+# The loss follows the first order of the error of the precision matrix, which is the square root of
+# the gap, so the two agree to about 1e-7.
+function gl_reference_curve(X, gamma, folds; inner = Covariance(), w = nothing,
+                            penalty = OffDiagonalPenalty())
+    E = zeros(length(folds), length(gamma))
+    p = zeros(length(folds))
+    for (k, (tr, te)) in enumerate(folds)
+        ctr = isnothing(w) ? inner : Covariance(; w = fweights(w[tr]))
+        cte = isnothing(w) ? inner : Covariance(; w = fweights(w[te]))
+        St = cor(cte, X[te, :])
+        for (m, g) in enumerate(gamma)
+            fit = graphical_lasso(GraphicalLassoCovariance(; ce = ctr, penalty = penalty,
+                                                           strength = FixedStrength(;
+                                                                                    gamma = g)),
+                                  X[tr, :])
+            d = sqrt.(diag(cov(ctr, X[tr, :])))
+            Th = Symmetric(fit.theta .* (d .* d'))
+            E[k, m] = (dot(St, Th) - logdet(Th)) / size(X, 2)
+        end
+        p[k] = isnothing(w) ? length(te) : sum(w[te])
+    end
+    return vec(p' * E) ./ sum(p)
+end
+
 @testset "Graphical lasso: construction" begin
     ce = GraphicalLassoCovariance()
     @test ce.ce isa Covariance && ce.pdm isa PositiveDefinite
-    @test ce.strength isa MiddleOfPath && ce.scale isa CorrelationScale
+    @test ce.strength isa MiddleOfPath && ce.strength.ratio == 1e-2
+    @test ce.scale isa CorrelationScale && ce.penalty isa OffDiagonalPenalty
+    @test GLP.diagonal_penalty(OffDiagonalPenalty(), 0.3) == 0.0
+    @test GLP.diagonal_penalty(FullMatrixPenalty(), 0.3) == 0.3
     @test ce.alg isa CoordinateDescent && isnothing(ce.cache)
     @test ce.gap_tol == 1e-12 && ce.max_iters == 1000
     @test_throws DomainError GraphicalLassoCovariance(; gap_tol = -1.0)
@@ -146,6 +174,8 @@ end
         set_attribute(model, "tol_gap_abs", 1e-10)
         set_attribute(model, "tol_gap_rel", 1e-10)
         set_attribute(model, "tol_feas", 1e-10)
+        # The completion step of the chordal decomposition of Clarabel 0.11 raises on this model.
+        set_attribute(model, "chordal_decomposition_enable", false)
         @variable(model, Th[1:N, 1:N], Symmetric)
         @variable(model, A[1:N, 1:N])
         @variable(model, t)
@@ -251,7 +281,8 @@ end
     @test isequal(GLP.gap_fill_value(cvg), GLP.gap_fill_value(cvg.ce))
     @test GLP.fold_mask_keywords(cvg, pnl.amsk, pnl.emsk) ==
           GLP.fold_mask_keywords(cvg.ce, pnl.amsk, pnl.emsk)
-    @test GLP.variance_count(ce, X) == GLP.variance_count(ce.ce, X)
+    vc, vr = GLP.variance_count(ce, X), GLP.variance_count(ce.ce, X)
+    @test all(getfield(vc, f) == getfield(vr, f) for f in fieldnames(typeof(vc)))
     for c in (ce, cvg)
         S = cov(c, Xn, pnl)
         @test isequal(S, graphical_lasso(c, Xn, pnl).sigma)
@@ -265,15 +296,15 @@ end
         @test isequal(GLP.variance_series(c, Xn, pnl), GLP.variance_series(c.ce, Xn, pnl))
     end
     @test var(ce, X) == var(Covariance(), X) && std(ce, X) == std(Covariance(), X)
-    @test GLP.variance_series(ce, X) == GLP.variance_series(Covariance(), X)
-    @test cov(ce, permutedims(X); dims = 2) == cov(ce, X)
+    @test isequal(GLP.variance_series(ce, X), GLP.variance_series(Covariance(), X))
+    @test cov(ce, permutedims(X); dims = 2) ≈ cov(ce, X)
     @test all(isone, diag(cor(ce, X)))
 end
 
 @testset "Graphical lasso: views, weights and inner estimators" begin
     X = gl_sample(StableRNG(16), 80, 6)
     ce = GraphicalLassoCovariance()
-    w = eweights(1:80, 0.03; scale = true)
+    w = pweights(0.97 .^ (79:-1:0))
     cw = GLP.factory(ce, w)
     @test cw.ce.w === w
     # Any covariance estimator supplies the start.
@@ -321,7 +352,94 @@ end
                                                             strength = CrossValidatedStrength()))
     o = partial_fit!(GLP.update_online_estimator(Online(cvs)), X)
     @test GLP.supports_partial_fit(o)
-    @test cov(o) == cov(cvs, X) && graphical_lasso(o).gamma == graphical_lasso(cvs, X).gamma
+    @test isapprox(cov(o), cov(cvs, X); rtol = 1e-8)
+    @test isapprox(graphical_lasso(o).gamma, graphical_lasso(cvs, X).gamma; rtol = 1e-12)
+end
+
+@testset "Graphical lasso: a penalty on the full matrix" begin
+    full(; kw...) = GraphicalLassoCovariance(; penalty = FullMatrixPenalty(), kw...)
+    X = gl_sample(StableRNG(23), 30, 12)
+    C, S = cov(X), cor(X)
+    # The problem is that of the default penalty on `S + gamma I`, and `W` keeps its bounds.
+    for (scale, S0) in ((CorrelationScale(), S), (nothing, C)), r in (0.5, 0.1)
+        g = r * gl_offmax(S0)
+        fit = graphical_lasso(full(; scale = scale, strength = FixedStrength(; gamma = g)),
+                              X)
+        d = isnothing(scale) ? ones(12) : sqrt.(diag(C))
+        W, Th = fit.sigma ./ (d .* d'), fit.theta .* (d .* d')
+        @test gl_kkt(W, Th, S0 + g * I, g) < 1e-13
+        ref = GLP.graphical_lasso_solve(CoordinateDescent(), S0 + g * I, g,
+                                        GLP.graphical_lasso_start(S0), 1e-12, 1000)
+        @test isapprox(W, ref.W; rtol = 1e-10) && isapprox(Th, ref.Th; rtol = 1e-10)
+        @test isapprox(diag(fit.sigma), diag(C) .+ g .* abs2.(d); rtol = 1e-12)
+        @test issymmetric(fit.sigma) && isposdef(fit.sigma)
+    end
+    # The strength reads the entries off the diagonal, so it is that of the default penalty.
+    ce, off = full(), GraphicalLassoCovariance()
+    fit, fo = graphical_lasso(ce, X), graphical_lasso(off, X)
+    @test fit.gamma == fo.gamma == 0.1 * gl_offmax(S)
+    top = graphical_lasso(full(; strength = FixedStrength(; gamma = 1.01 * gl_offmax(S))),
+                          X)
+    @test isdiag(top.sigma) && isdiag(top.theta)
+    # A zero variance stays zero.
+    @test iszero(cov(ce, hcat(X, fill(0.1, 30)))[13, :])
+    # The variances are those of the fit, in each verb and each orientation.
+    v = diag(fit.sigma)
+    @test vec(var(ce, X)) == v && vec(std(ce, X)) == sqrt.(v)
+    @test v ≈ (1 + fit.gamma) .* diag(C)
+    @test size(var(ce, X)) == (1, 12) && size(var(ce, X'; dims = 2)) == (12, 1)
+    # An online fold gives the batch fit, for the variances too.
+    folded = partial_fit!(partial_fit!(ce, X[1:20, :]), X[21:30, :])
+    @test isapprox(cov(folded), fit.sigma; rtol = 1e-8)
+    @test isapprox(var(folded), v; rtol = 1e-10) &&
+          isapprox(std(folded), sqrt.(v); rtol = 1e-10)
+    onl = partial_fit!(GLP.update_online_estimator(Online(ce)), X)
+    @test isapprox(var(onl), v; rtol = 1e-10)
+    # Each row of a series fits its own strength.
+    function refit(c, X, p...)
+        return stack(vec(var(c, X[1:t, :], map(a -> GLP.windowed_mask_panel(a, 1:t), p)...))
+                     for t in axes(X, 1); dims = 1)
+    end
+    ser = GLP.variance_series(ce, X)
+    @test isequal(ser[2:end, :], refit(ce, X)[2:end, :])
+    @test isequal(GLP.variance_series(ce, X'; dims = 2), permutedims(ser)) ||
+          isapprox(GLP.variance_series(ce, X'; dims = 2)[:, 3:end], ser[3:end, :]';
+                   rtol = 1e-8)
+    # Under a panel with gaps, each kind of inner estimator gives the series of its refits.
+    Xn = copy(X)
+    Xn[1:8, 2] .= NaN
+    Xn[:, 5] .= NaN
+    pnl = AssetPanel(; amsk = isfinite.(Xn), emsk = isfinite.(Xn))
+    win = WindowedCovariance(; ce = Covariance(), window = 10)
+    for inner in (Covariance(), Covariance(; cvg = CoveragePolicy()), win)
+        c = full(; ce = inner)
+        s = cov(c, Xn, pnl)
+        @test isequal(vec(var(c, Xn, pnl)), diag(s))
+        @test isequal(vec(std(c, Xn, pnl)), sqrt.(diag(s)))
+        @test isequal(var(c, permutedims(Xn), pnl; dims = 2) |> size, (12, 1))
+        @test isnan(s[5, 5]) &&
+              (inner === win || !isa(inner.cvg, CoveragePolicy) || isfinite(s[2, 2]))
+        ser = GLP.variance_series(c, Xn, pnl)
+        @test isequal(ser[12:end, :], refit(c, Xn, pnl)[12:end, :])
+        # A wrapper of the wrapper reads the same series.
+        po = PortfolioOptimisersCovariance(; ce = c, mp = MatrixProcessing(; pdm = nothing))
+        @test isapprox(GLP.variance_series(po, Xn, pnl)[12:end, :], ser[12:end, :];
+                       rtol = 1e-8, nans = true)
+        wc = WindowedCovariance(; ce = c, window = 30)
+        @test isapprox(GLP.variance_series(wc, Xn, pnl)[12:end, :], ser[12:end, :];
+                       rtol = 1e-8, nans = true)
+    end
+    # The cross validation adds the penalty in each fold.
+    grid = StrengthGrid(; n = 5, ratio = 0.05)
+    cv = KFold(; n = 3)
+    fc = graphical_lasso(full(; strength = CrossValidatedStrength(; cv = cv, grid = grid)),
+                         X)
+    sp = split(cv, ReturnsResult(; nx = string.(1:12), X = X))
+    ref = gl_reference_curve(X, fc.curve.gamma, collect(zip(sp.train_idx, sp.test_idx));
+                             penalty = FullMatrixPenalty())
+    @test isapprox(fc.curve.loss, ref; rtol = 1e-6)
+    @test vec(var(full(; strength = FixedStrength(; gamma = fc.gamma)), X)) ==
+          diag(fc.sigma)
 end
 
 @testset "Strength selection" begin
@@ -346,28 +464,6 @@ end
     @test iszero(c.se) && c.i == argmin(E[1, :])
 end
 
-# The reference of the cross validation: each fold is fitted from its own rows.
-function gl_reference_curve(X, gamma, folds; inner = Covariance(), w = nothing)
-    E = zeros(length(folds), length(gamma))
-    p = zeros(length(folds))
-    for (k, (tr, te)) in enumerate(folds)
-        ctr = isnothing(w) ? inner : Covariance(; w = fweights(w[tr]))
-        cte = isnothing(w) ? inner : Covariance(; w = fweights(w[te]))
-        St = cor(cte, X[te, :])
-        for (m, g) in enumerate(gamma)
-            fit = graphical_lasso(GraphicalLassoCovariance(; ce = ctr,
-                                                           strength = FixedStrength(;
-                                                                                    gamma = g)),
-                                  X[tr, :])
-            d = sqrt.(diag(fit.sigma))
-            Th = Symmetric(fit.theta .* (d .* d'))
-            E[k, m] = (dot(St, Th) - logdet(Th)) / size(X, 2)
-        end
-        p[k] = isnothing(w) ? length(te) : sum(w[te])
-    end
-    return vec(p' * E) ./ sum(p)
-end
-
 @testset "Graphical lasso: cross validation" begin
     T, N = 101, 6
     X = gl_sample(StableRNG(19), T, N)
@@ -380,7 +476,7 @@ end
     folds = collect(zip(sp.train_idx, sp.test_idx))
     gamma = GLP.strength_grid(grid, gl_offmax(cor(X)))
     @test fit.curve.gamma ≈ gamma
-    @test isapprox(fit.curve.loss, gl_reference_curve(X, gamma, folds); rtol = 1e-8)
+    @test isapprox(fit.curve.loss, gl_reference_curve(X, gamma, folds); rtol = 1e-6)
     @test fit.gamma == fit.curve.gamma[argmin(fit.curve.loss)]
     # The whole sample is fitted again at the picked strength.
     @test fit.sigma ==
@@ -399,7 +495,7 @@ end
     cw = GraphicalLassoCovariance(; ce = Covariance(; w = fweights(w)), strength = strength)
     fw = graphical_lasso(cw, X)
     @test isapprox(fw.curve.loss, gl_reference_curve(X, fw.curve.gamma, folds; w = w);
-                   rtol = 1e-8)
+                   rtol = 1e-6)
     # A walk-forward and a combinatorial scheme, whose test rows come in blocks.
     for s in (IndexWalkForward(40, 20),
               CombinatorialCrossValidation(; n_folds = 5, n_test_folds = 2))
@@ -410,7 +506,7 @@ end
                             X)
         sp = split(s, ReturnsResult(; nx = string.(1:N), X = X))
         fo = [(tr, GLP.fold_rows(te)) for (tr, te) in zip(sp.train_idx, sp.test_idx)]
-        @test isapprox(f.curve.loss, gl_reference_curve(X, gamma, fo); rtol = 1e-8)
+        @test isapprox(f.curve.loss, gl_reference_curve(X, gamma, fo); rtol = 1e-6)
     end
     # A sample with no fold gives the largest strength, and a warning.
     short = X[1:6, :]

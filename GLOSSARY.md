@@ -498,9 +498,14 @@ In code the rule subtypes `AbstractPenaltyStrength`: `MiddleOfPath` reads the st
 The Graphical Lasso reads the same rules. `CrossValidatedStrength` picks the strength by a cross validation over a `StrengthGrid`, and an `AbstractStrengthSelection` names the pick: `LowestError`, or `StandardErrorRule`, the largest strength within some standard errors of the lowest loss. ADR 0258.
 
 **Graphical Lasso**
-The estimate of a covariance matrix whose inverse, the Precision Matrix, minimises the Gaussian loss plus a penalty on the absolute values of its entries off the diagonal. A zero of the Precision Matrix states that two assets have no partial correlation given the others. The penalty leaves the variances as they are. ADR 0258.
+The estimate of a covariance matrix whose inverse, the Precision Matrix, minimises the Gaussian loss plus a penalty on the absolute values of its entries. A zero of the Precision Matrix states that two assets have no partial correlation given the others. ADR 0258.
 In code `GraphicalLassoCovariance` is the estimator, and `graphical_lasso` returns the covariance matrix, the Precision Matrix, the Penalty Strength and the Duality Gap.
 *Avoid*: sparse covariance, because the covariance matrix itself has zeros only between assets that no path of links joins.
+
+**Matrix Penalty**
+The rule that states which entries of the Precision Matrix a Graphical Lasso penalises. With the entries off the diagonal alone, the variances stay as they are. With the full matrix, each variance rises with the Penalty Strength. ADR 0258.
+In code it is the `penalty` field of `GraphicalLassoCovariance`: `OffDiagonalPenalty()`, the default, or `FullMatrixPenalty()`. A rule of the user subtypes `AbstractMatrixPenalty`.
+*Avoid*: shrinkage of the variances, because the penalty raises them.
 
 **Precision Matrix**
 The inverse of a covariance matrix. In code it is the field `theta` of a `GraphicalLassoResult`.
