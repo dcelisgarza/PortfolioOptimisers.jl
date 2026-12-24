@@ -129,6 +129,15 @@ Base.round(::Type{Int}, x::Float64, ::RoundingMode{:HistogramBinCounts}) = ceil(
             @test PO.calc_num_bins(down, z, z, 1, 1, T, wn) === k
             @test PO.calc_num_bins(up, z, z, 1, 1, T, wn) === k
         end
+        # Weights of two number types, all equal. The partial sums are `Float32`, and the count
+        # is `Float64`, so the unit of the count does not bound the rounding of the sums.
+        for (n, k) in ((60, 6), (300, 10))
+            z = randn(StableRNG(n), n)
+            wn = aweights(Real[fill(0.1f0, n - 1); Float64(0.1f0)])
+            T = PO.observation_weight_count(wn, n)
+            @test PO.calc_num_bins(down, z, z, 1, 1, T, wn) === k
+            @test PO.calc_num_bins(up, z, z, 1, 1, T, wn) === k
+        end
         # The count of these weights is 100 / 3 or 448 / 3, which no float holds.
         for (v, k) in (([ones(12); fill(2.0, 24)], 5), ([ones(16); fill(4.0, 26)], 5),
                        ([ones(112); fill(2.0, 56)], 8), ([ones(196); fill(4.0, 35)], 8))

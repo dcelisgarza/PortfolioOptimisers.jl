@@ -689,8 +689,8 @@ Without weights, and with frequency weights, `T` is the count itself. The count 
 
  1. For no weights or frequency weights, return `side(T)`.
  2. For other weights on ``n`` rows, take the bound ``\\delta = 2 (n + 1) \\epsilon`` of the relative rounding of `T`, where ``\\epsilon`` is the result of [`round_off_unit`](@ref). The two sums and the square give less than ``3 (n + 1) \\epsilon / 2``.
- 3. Return the sign when `side` gives the same one at ``T (1 - \\delta)`` and ``T (1 + \\delta)`` and it is not zero. The sign is then right for each count between the two.
- 4. Otherwise, return the sign at the exact count. Equal weights are worth ``n`` observations. The count of other weights is their quotient in `Rational{BigInt}`. This step runs only when `T` is next to a whole root or a half.
+ 3. Return the sign when `side` gives the same one at ``T (1 - \\delta)`` and ``T (1 + \\delta)`` and it is not zero. The sign is then right for each count between the two. The bound holds for one number type, so weights with an abstract element type go to step 4.
+ 4. Otherwise, return the sign at the exact count. Equal weights are worth ``n`` observations. The count of other weights is their quotient in `Rational{BigInt}`. For a concrete element type, this step runs only when `T` is next to a whole root or a half.
 
 # Arguments
 
@@ -713,7 +713,8 @@ end
 function count_side(side, T::Number, w::StatsBase.AbstractWeights)
     d = 2 * (length(w) + 1) * round_off_unit(typeof(T))
     s = side(T * (1 - d))
-    if !iszero(s) && s == side(T * (1 + d))
+    # The bound holds for sums in one number type, and an abstract element type can mix two.
+    if isconcretetype(eltype(w)) && !iszero(s) && s == side(T * (1 + d))
         return s
     end
     if allequal(w)
