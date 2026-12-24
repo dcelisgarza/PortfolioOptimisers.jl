@@ -204,7 +204,7 @@ zero raises a `SingularFitError` that names the weight at the centre.
 With `me = nothing`, the location and the shape solve two equations together. On a few observations more
 than assets, these equations have a continuous family of solutions, and the iterations returned the one
 that their start reaches. No source states the condition, so this section proves it. The proof assumes
-`p > 1`, observations that span the space of the assets, and a location on no observation.
+`p > 1`, observations in general position, and a location on no observation.
 
 Merge equal observations, and add their weights. Let `m` be the number of different observations,
 `pi_t` the share of the weight of each, `d_t > 0` its distance from the location `mu`, and `z_t` its unit
@@ -227,24 +227,38 @@ rows `sqrt(pi_t) (sqrt(p) z_t', 1)` has orthonormal columns. The squared length 
   some `l_t` is zero, the distance of that observation is free, with the same result. A fit is thus one of
   a continuous family. With equal weights, `sum c_t = 0` and `c_t^2 = 1/(p + 2)` leave no fit at all for
   an odd `p`.
-- **`m >= p + 3`.** The number of free parameters equals the number of equations, and the fits are
-  isolated. No proof states that there is one. A search from eight starts over 4,500 normal windows of 2 to
-  5 assets found two windows with two such fits, both of 6 observations of 2 assets. No test on the count
-  finds them. The iterations start at the coordinatewise median, so the result is reproducible.
+- **`m >= p + 3`.** The number of free parameters equals the number of equations. That is a count and no
+  proof. In 144 fits built at `p + 3` and `p + 4` in general position, the equations left no direction free,
+  so each fit was isolated. Nothing states that a window has one fit alone. A search from eight starts over
+  4,500 normal windows of 2 to 5 assets found two windows with two fits off the observations, both of 6
+  observations of 2 assets. A fit on an observation can also stand beside a fit off the observations. That
+  is the case in 10 of 300 normal windows of 5 observations of 2 assets, in 0 to 7 of 300 windows of 6 to
+  10 observations of 2 assets, and in 1 of 300 windows of 7 observations of 3 assets. The start decided
+  between the two in 3 of these windows. No test on the count finds them. The iterations start at the
+  coordinatewise median, so the result is reproducible.
+
+The rule reads no subspace, by the ruling of #2722. Outside general position, `p + 3` observations can
+have a continuous family too. Take the six observations `±a e_1`, `±b e_2` and `±c e_3` of three assets, and
+the location zero. Every diagonal shape then solves both equations. Each line holds `1/p` of the weight, so
+the subspace condition of a unique shape fails. The fit accepts this sample, and returns the shape of its
+start.
 
 A location on observations is another case. Its shape is the one about a fixed point, which needs more than
 `p` other observations, so `m >= p + 2`. The iterations find the observations at the location in the metric
 of their last shape. That shape can be almost singular, and an observation far from the location then reads
 as near it. `run_at_location` thus reads the observations that the fit left out again, in the metric of the
 fit. When one of them is away from the location, or when the fit fails, `vertex_run_fit` puts the location
-on each near observation in turn.
+on each near observation in turn. With unequal weights, the shape of an iterate can become singular first.
+The fit then raises on a sample of `p + 2` observations that has a fit on one of them. With equal weights,
+no such sample was found. A search over every observation would find these fits. It is a feature of its own.
 
 `joint_rows_suffice` holds the rule for the end of the iterations, and every reader of `tyler_steps` meets
 it. The number of observations of positive weight is known before the fit. `tyler_rows_message` and
 `tyler_intensity_bound` thus refuse `p + 1` of them before it, and a prior reads that cause. An intensity
 of zero is the same case as no shrinkage. A positive intensity fixes one shape about each location. In a
 search over 2,000 windows of `p` to `p + 2` observations, from the intensity 0.05 up, no fit depends on
-the start. One asset has the shape one, so no rule applies.
+the start. An intensity near the rounding of the iterations, such as `1e-9`, moves the shape so slowly that
+they can stop before they reach it. One asset has the shape one, so no rule applies.
 
 This reverses a part of #2632, which accepted `n = p + 1` because a fixed point exists there. The
 equality `W - w_max = p w_max` stays accepted with `m >= p + 3`, where isolated fits exist, for example

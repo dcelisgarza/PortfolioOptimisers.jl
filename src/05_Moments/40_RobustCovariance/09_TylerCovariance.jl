@@ -22,7 +22,9 @@ No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so th
 
     With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a [`SingularFitError`](@ref) that names this cause. An example is 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise.
 
-    With no shrinkage, `p + 1` observations of `p` assets do not fix one location and one shape. With `p + 2` observations, they do so only when the location lies on one of them. The fit raises on the other samples, because their result depends on the start of the iterations. A longer window can also have more than one joint fit, in rare cases. The fit is then the one that the iterations reach from the coordinatewise median. Use `shr = TylerShrinkage()` or a fixed centre on a short window.
+    With no shrinkage, `p + 1` observations of `p` assets do not fix one location and one shape. With `p + 2` observations, they do so only when the location lies on one of them. The fit raises on the other samples, because their result depends on the start of the iterations. With unequal weights, it can raise on `p + 2` observations that have a fit too.
+
+    A longer window can also have more than one joint fit, in rare cases. The fit is then the one that the iterations reach from the coordinatewise median. Use `shr = TylerShrinkage()` or a fixed centre on a short window.
 
     A prior over such a window catches the error and returns the `NaN` estimate with a warning, so a solve over the prior falls back.
 
@@ -837,9 +839,9 @@ A location on no observation needs `k = 3`. Equal observations count as one, bec
   - With ``m \\le p`` no such matrix exists.
   - With ``m = p + 1`` the matrix is square, so each ``\\pi_t`` is ``1/(p + 1)``. Each point between the observations is then the location of a fit.
   - With ``m = p + 2`` one unit vector completes the matrix. The directions follow from the weights, and the distances keep one free parameter. A sample thus has no fit, or a continuous family of them.
-  - With ``m \\ge p + 3`` the equations fix isolated fits. A short window can have more than one, and the iterations return the one that they reach from the coordinatewise median.
+  - With ``m \\ge p + 3`` there are as many equations as unknowns. In general position, every fit that was tried is isolated. A window can have more than one fit, and a fit on an observation can stand beside a fit off the observations. The iterations return the one that they reach from the coordinatewise median.
 
-ADR 0229 holds the proof.
+ADR 0229 holds the proof of the first three cases. The function reads no subspace. Outside general position, more observations can also have a continuous family of fits. An example is the six observations ``\\pm a_i \\boldsymbol{e}_i`` of three assets, where ``\\boldsymbol{e}_i`` is the unit vector of asset ``i``.
 
 A location on observations needs `k = 1` over the others. The shape is then the one about a fixed centre, which `p` different observations do not fix, see [`away_shape_exists`](@ref).
 
@@ -1145,7 +1147,7 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
     fit = tyler_steps(X, w, centre, reg, iters)
     @argcheck(!isnothing(fit),
               SingularFitError(if isnothing(centre)
-                                   "the Tyler shape became singular in its fixed point, or the joint location converged on one observation, or the sample does not fix one location and one shape. A window short against the number of assets p, equal observations, or observation weights that give one observation a large share, can give each cause. With no shrinkage, the fit needs p + 3 different observations or more. When the location lies on an observation, p + 1 others are enough, and none of them can hold 1/p of their weight. Use a shrinkage, such as `shr = TylerShrinkage()`, with a larger intensity, or a longer window. A fixed centre `me` needs more than p observations away from it"
+                                   "the Tyler shape became singular in its fixed point, or the joint location converged on one observation, or the sample does not fix one location and one shape. The observations lie on a hyperplane, or the location approaches an observation, or the different observations are too few. A window short against the number of assets p, equal observations, or observation weights that give one observation a large share, can give each cause. With no shrinkage, the fit needs p + 3 different observations or more. When the location lies on an observation, p + 1 others are enough, and none of them can hold 1/p of their weight. Use a shrinkage, such as `shr = TylerShrinkage()`, with a larger intensity, or a longer window. Fix the centre with `me` when more than p observations lie away from it"
                                else
                                    "the Tyler shape became singular in its fixed point, or it does not exist or is not unique on this sample. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give, or one heavy observation holds too much of the weight. Observations at the centre leave the fit, and the others can then be too few. Use a shrinkage, such as `shr = TylerShrinkage()`, with a larger intensity, flatter observation weights or a longer window"
                                end))

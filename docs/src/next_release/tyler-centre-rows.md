@@ -19,7 +19,7 @@ The scale of the covariance still counts every observation. With no shrinkage an
 **A default fit on a short window now raises.** This is the change that you are most likely to meet. `TylerCovariance()` has no shrinkage and the joint location, `me = nothing`. On a window of `p + 1` or `p + 2` observations of `p` assets, it returned a covariance that depended on the start of its iterations. Another start gave a covariance 30 % to 40 % away in a typical case.
 
 - With `p + 1` observations of positive weight, no location and no shape is unique. The fit raises a `DomainError` before it starts, as it did with `p` observations.
-- With `p + 2` observations, the fit is unique only when its location lies on one of them. Otherwise it raises a `SingularFitError`. In 200 normal windows, 183 raise.
+- With `p + 2` observations, the fit is unique only when its location lies on one of them. Otherwise it raises a `SingularFitError`. In 200 normal windows, 183 raise. With unequal weights, it can also raise when such a fit exists.
 - Equal observations count as one. A long window of `p + 2` different observations thus follows the same rule.
 - When the location lies on an observation, the others must fix the shape, as about a fixed centre below. On some short windows, the fit also left out an observation far from its location, and returned a wrong covariance with no message. It now leaves out the observations at the location alone, or raises.
 
@@ -39,7 +39,11 @@ A prior over the estimator gives its `NaN` estimate with a warning, where it gav
 - The intensity of `SphericityIntensity`, `OracleIntensity` and `AsymptoticIntensity` in a `TylerShrinkage`. Their sample size counts the other observations. With no weights or with frequency weights it falls, so the intensity rises. With probability or analytic weights, a heavy observation at the centre made the effective count too small, and the intensity falls.
 - The intensity of `SphericityIntensity` in a `MinimumCovarianceDeterminantShrinkage`, for the same reason. About a fixed centre, the count of the subset leaves out its observations at the centre too, so the intensity rises.
 - The intensity of `ConditionNumberIntensity` with `PenalisedShrinkage`, whose search starts at the bound.
-- The intensity of `ConditionNumberIntensity(; joint_fit = BisectJointFit())` on some short windows, mostly of `p + 1` or `p + 2` observations. The search accepted the intensity zero, where the joint fit is not unique. It now gives a small positive intensity.
+- The fit of `ConditionNumberIntensity`, the default `joint_fit = ClimbJointFit()` included, with the joint location on some short windows. These are mostly windows of `p + 1` or `p + 2` observations. The rule kept the intensity zero, where the joint fit is not unique.
+  - `ClimbJointFit()` now gives a small positive intensity, with its `@info`.
+  - `BisectJointFit()` now gives a small positive intensity.
+  - `FixPilotCentre()` now gives the fit at the coordinatewise median, with its `@info`.
+  - `joint_fit = nothing` now raises a `SingularFitError`. Use one of the three rules.
 
 **These errors change.**
 

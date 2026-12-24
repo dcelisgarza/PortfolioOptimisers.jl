@@ -2496,6 +2496,25 @@ end
         Xe = [0.0 0; 1 0.2; -0.8 0.9; -0.4 -1; 0.7 -0.8]
         we = fweights([2, 1, 1, 1, 1])
         @test isposdef(cov(TylerCovariance(; w = we), Xe))
+        # Each rule of `ConditionNumberIntensity` read the joint fit at the intensity zero of
+        # the pilot centre, and kept it on such a window. That fit now fails, and each rule acts
+        # as on another joint fit that fails.
+        for (seed, n, p) in ((2, 4, 3), (2, 4, 2)), alg in (pn, tn)
+            X = randn(StableRNG(seed), n, p)
+            function ruled(joint_fit; kw...)
+                cn = ConditionNumberIntensity(; joint_fit)
+                return TylerCovariance(; shr = TylerShrinkage(; alg, intensity = cn), kw...)
+            end
+            pilot = StatsAPI.fit(ruled(nothing; me = MedianExpectedReturns()), X)
+            @test iszero(pilot.intensity)
+            climbed = @test_logs CLIMBS StatsAPI.fit(ruled(ClimbJointFit()), X)
+            @test 0 < climbed.intensity < 0.1
+            kept = @test_logs (:info, r"`FixPilotCentre` of `joint_fit`") StatsAPI.fit(ruled(FixPilotCentre()),
+                                                                                       X)
+            @test iszero(kept.intensity)
+            @test kept.mu == pilot.mu && kept.sigma ≈ pilot.sigma
+            @test_throws "fewer than p + 3 different observations" cov(ruled(nothing), X)
+        end
         # The search of `BisectJointFit` took the intensity zero on such a window.
         shr = TylerShrinkage(;
                              intensity = ConditionNumberIntensity(;

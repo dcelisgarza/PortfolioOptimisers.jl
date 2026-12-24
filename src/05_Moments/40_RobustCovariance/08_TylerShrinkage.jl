@@ -167,7 +167,7 @@ The location equation is ``\\sum_t w_t \\boldsymbol{z}_t = \\mathbf{0}``. The sh
 
 The bound holds for every ``n``, and it is at least as high as both bounds above. With equal weights it is ``1 - (n - 1)/p``. The bound is necessary, not sufficient. The exact intensity at which the joint fit exists also reads the values of the data, and it can lie above ``\\rho_J``. A search over the joint fit then climbs above the bound, see [`joint_rule_fit`](@ref).
 
-With more than ``p + 1`` observations of positive weight, the equality ``W - w_{\\max} = p \\, w_{\\max}`` admits a joint fit with no shrinkage. A bound ``\\rho_J`` at or below zero then gives the bound of a fixed centre, which is negative. With ``p + 1`` observations or fewer, ``\\rho_J`` is not below zero, and it is the bound. At zero, the ``p + 1`` observations have equal weights. Each point between them is then a location of the fit, so the intensity zero gives no unique fit. [`joint_rows_suffice`](@ref) holds that rule for the end of the iterations.
+With more than ``p + 1`` observations of positive weight, the equality ``W - w_{\\max} = p \\, w_{\\max}`` admits a joint fit with no shrinkage. A bound ``\\rho_J`` at or below zero then gives the bound of a fixed centre, which is negative. With ``p + 1`` observations or fewer of two assets or more, ``\\rho_J`` is not below zero, and it is the bound. At zero, the ``p + 1`` observations have equal weights. Each point between them is then a location of the fit, so the intensity zero gives no unique fit. [`joint_rows_suffice`](@ref) holds that rule for the end of the iterations.
 
 [`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound.
 
@@ -192,7 +192,7 @@ Where:
 
 A large weight at the centre thus does not raise the bound, and many observations at the centre do. With an observation at the centre, the span is the one of the other observations about any fixed centre. With no observation away from the centre, no shape exists, and the bound is one.
 
-With one asset, no proper subspace exists, and the shape is one at every intensity. The bound of all the weights is then negative, and the function returns it.
+With one asset, no proper subspace exists, and the shape is one at every intensity. About a fixed centre, the bound of all the weights is then negative, and the function returns it. With the joint location, it returns ``\\rho_J``, which is above zero when one observation holds more than half of the weight.
 
 The shape reads the direction of each centred observation alone. The rank thus reads the rows scaled to the length one, with the relative tolerance `sqrt(eps)` of `LinearAlgebra.rank`. The test of a singular shape in [`scatter_cholesky`](@ref) reads a squared pivot to the relative tolerance `(n + p) * eps`, for `n` observations. A singular value of the data thus counts to about the root of that tolerance.
 
@@ -559,7 +559,7 @@ Returns the intensity of [`ConditionNumberIntensity`](@ref) with no fixed centre
 # Validation
 
   - [`ClimbJointFit`](@ref) and [`BisectJointFit`](@ref): the joint fit converges and meets `max_cond` at an intensity below one.
-  - `nothing`: the joint fit converges at the intensity of the pilot centre. With [`PenalisedShrinkage`](@ref), it does not when that intensity is at or below the bound of the joint fit.
+  - `nothing`: the joint fit converges at the intensity of the pilot centre. With [`PenalisedShrinkage`](@ref), it does not when that intensity is at or below the bound of the joint fit. At the intensity zero, it also needs the observations of [`joint_rows_suffice`](@ref).
 
 Otherwise, the function raises a [`SingularFitError`](@ref).
 
@@ -571,6 +571,7 @@ Otherwise, the function raises a [`SingularFitError`](@ref).
 
   - [`AbstractJointFitRule`](@ref)
   - [`joint_fit_floor`](@ref)
+  - [`joint_rows_suffice`](@ref)
   - [`tyler_intensity`](@ref)
 """
 function joint_rule_fit(::ClimbJointFit, cn::ConditionNumberIntensity,
@@ -630,7 +631,7 @@ function joint_rule_fit(::Nothing, cn::ConditionNumberIntensity,
     rho = tyler_intensity(cn, alg, W, w, nothing, counts)
     fit = converged_joint_fit(alg, W, w, rho, counts.iters)
     @argcheck(!isnothing(fit),
-              SingularFitError("the Tyler fit with the joint location does not exist or does not converge at the intensity $rho that `ConditionNumberIntensity` finds at the pilot centre. The location approaches an observation, or the window has no more observations than assets. Use `joint_fit = ClimbJointFit()`, `FixPilotCentre()` or `BisectJointFit()`, or fix the centre with `me`"))
+              SingularFitError("the Tyler fit with the joint location does not exist or does not converge at the intensity $rho that `ConditionNumberIntensity` finds at the pilot centre. The location approaches an observation, or the window has no more observations than assets. At the intensity zero, the window can also have fewer than p + 3 different observations, which do not fix one location and one shape. Use `joint_fit = ClimbJointFit()`, `FixPilotCentre()` or `BisectJointFit()`, or fix the centre with `me`"))
     return rho, fit
 end
 """
@@ -903,7 +904,7 @@ end
 
 Returns the location and the shape of the Tyler fit with the joint location at the intensity `rho`, when that fit converges.
 
-The fit is the one of [`tyler_steps`](@ref), and the test of convergence is the one of [`converged_fit`](@ref). The function returns `nothing` when a shape of the fit becomes singular, or when the fit does not converge. With [`PenalisedShrinkage`](@ref), the shape does not exist at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). The fit then becomes singular or does not converge.
+The fit is the one of [`tyler_steps`](@ref), and the test of convergence is the one of [`converged_fit`](@ref). The function returns `nothing` when a shape of the fit becomes singular, or when the fit does not converge. At the intensity zero, it also returns `nothing` when the sample does not fix one location and one shape, see [`joint_rows_suffice`](@ref). With [`PenalisedShrinkage`](@ref), the shape does not exist at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). The fit then becomes singular or does not converge.
 
 # Arguments
 
@@ -1331,7 +1332,7 @@ function tyler_rows_message(::Nothing, n::Integer, p::Integer, off_hull::Option{
     elseif n > p + 1
         nothing
     else
-        "a robust scatter of p assets with the joint location needs the number n of observations of positive weight to be larger than p + 1, got n = $n and p = $p. With p + 1 observations, each point between them is a location of the fit, so the fit is not unique. Use a shrinkage, such as `shr = TylerShrinkage()`, a longer window or fewer assets. A fixed centre `me` needs more than p observations away from it"
+        "a robust scatter of p assets with the joint location needs the number n of observations of positive weight to be larger than p + 1, got the number n of observations of positive weight = $n and p = $p. With p + 1 observations, each point between them is a location of the fit, so the fit is not unique. Use a shrinkage, such as `shr = TylerShrinkage()`, a longer window or fewer assets. A fixed centre `me` needs more than p observations away from it"
     end
 end
 function tyler_rows_message(::TylerShrinkage, n::Integer, ::Integer, ::Option{Bool})
