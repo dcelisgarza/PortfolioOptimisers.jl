@@ -51,6 +51,7 @@ FactorRiskBudgeting = { 2 = ["rkb"] }
 FactorSpace = { 1 = ["re"] }
 FeatureDistance = { 2 = ["alg"], 4 = ["ape"] }
 FollowTheLeader = { 2 = ["opt"] }
+FractionOf = { 2 = ["rounding"] }
 FourthMoment = { 1 = ["alg"] }
 GeneralCovariance = { 1 = ["ce"], 3 = ["cache"] }
 GenericValueatRiskRange = { 2 = ["loss"], 3 = ["gain"] }

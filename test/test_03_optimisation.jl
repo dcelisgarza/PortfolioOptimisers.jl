@@ -2507,10 +2507,36 @@ end
         jg = PO.resolve_jump_optimiser(oc, ReturnsResult(; nx = rd.nx, X = Xg))
         @test (jg.cbr.card, jg.cbr.scard) == (1, 1)
         @test PO.constraint_block_from_resolved(oc.cbe, jg.cbr).card === 1
+        # Each cap rounds by its own mode, 2.5 assets and 2.01 sub-groups, and 1.5 and 1.34 of
+        # them at the mask, to at least one member (#3018).
+        rg = ReturnsResult(; nx = rd.nx, X = Xg)
+        for (r, full, cut) in ((RoundDown, (2, 2), (1, 1)), (RoundNearest, (2, 2), (2, 1)),
+                               (RoundNearestTiesUp, (3, 2), (2, 1)), (RoundUp, (3, 3), (2, 2)))
+            or = JuMPOptimiser(; slv, card = FractionOf(0.5; rounding = r),
+                               scard = FractionOf(0.67; rounding = r), smtx = S3)
+            jr = PO.resolve_jump_optimiser(or, rd)
+            @test (jr.cbr.card, jr.cbr.scard) == full
+            jr = PO.resolve_jump_optimiser(or, rg)
+            @test (jr.cbr.card, jr.cbr.scard) == cut
+        end
+        om = JuMPOptimiser(; slv, card = FractionOf(0.5; rounding = RoundUp),
+                           scard = FractionOf(0.67), smtx = S3)
+        jm = PO.resolve_jump_optimiser(om, rd)
+        @test (jm.cbr.card, jm.cbr.scard) == (3, 2)
+        # The caps of one vector can state different modes: 1.5 sub-groups of three.
+        ov = JuMPOptimiser(; slv, smtx = [S3, S3],
+                           scard = [FractionOf(0.5), FractionOf(0.5; rounding = RoundUp)])
+        @test PO.resolve_jump_optimiser(ov, rd).cbr.scard == [1, 2]
+        # A view keeps the fraction and its mode.
+        ou = JuMPOptimiser(; slv, card = om.card)
+        @test PO.port_opt_view(ou, 1:3, rd.X).card === om.card
         # A block with no prior takes its number of assets from its rows, or from its caller.
         bc = ConstraintBlock(; wb = nothing, card = FractionOf(0.5))
         @test PO.resolve_constraint_block(bc, nothing, rd).card == 2
         @test PO.resolve_constraint_block(bc, nothing, 7).card == 3
+        bu = ConstraintBlock(; wb = nothing, card = FractionOf(0.5; rounding = RoundUp))
+        @test PO.resolve_constraint_block(bu, nothing, rd).card == 3
+        @test PO.resolve_constraint_block(bu, nothing, 7).card == 4
         @test_throws IsNothingError PO.resolve_constraint_block(bc, nothing, nothing)
         @test_throws IsNothingError PO.resolve_constraint_block(bc, pr, 5; slv = slv)
         @test_throws DimensionMismatch PO.resolve_constraint_block(ConstraintBlock(;
