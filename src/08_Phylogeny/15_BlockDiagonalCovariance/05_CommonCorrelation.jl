@@ -253,7 +253,7 @@ function complete_block!(bcor::CommonCorrelation{<:Union{VectorToScalarMeasure, 
                          P::MatNum, R::MatNum, code::VecInt, mem::VecInt)
     r = common_correlation(bcor.measure, P)
     return if isnan(r)
-        write_unfitted!(unfitted_rule(bcor.bcor), P, r, R, code, mem)
+        write_unfitted!(unfitted_rule(bcor), P, r, R, code, mem)
     else
         fill_correlation!(P, r)
     end
@@ -298,6 +298,7 @@ end
 """
     unfitted_rule(bcor::Option{<:AbstractBlockCorrelation}) -> KeepInnerEntry
     unfitted_rule(bcor::Union{PairwiseRows, JointRows}) -> AbstractUnfittedPairRule
+    unfitted_rule(bcor::CommonCorrelation) -> AbstractUnfittedPairRule
 
 Return the rule of an unfitted pair under a rule of the correlation inside a block.
 
@@ -307,7 +308,7 @@ Return the rule of an unfitted pair under a rule of the correlation inside a blo
 
 # Returns
 
-  - `rule::AbstractUnfittedPairRule`: The field `unfitted` of `bcor`. A rule with no such field keeps the entry of the covariance estimator, so its rule is [`KeepInnerEntry`](@ref).
+  - `rule::AbstractUnfittedPairRule`: The field `unfitted` of `bcor`, or of the rule in the field `bcor` of a [`CommonCorrelation`](@ref). Another rule keeps the entry of the covariance estimator, so its rule is [`KeepInnerEntry`](@ref).
 
 # Related
 
@@ -319,6 +320,9 @@ function unfitted_rule(::Option{<:AbstractBlockCorrelation})
 end
 function unfitted_rule(bcor::Union{PairwiseRows, JointRows})
     return bcor.unfitted
+end
+function unfitted_rule(bcor::CommonCorrelation)
+    return unfitted_rule(bcor.bcor)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
