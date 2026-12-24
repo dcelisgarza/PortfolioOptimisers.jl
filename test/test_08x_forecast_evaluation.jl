@@ -1411,6 +1411,22 @@ end
 
             @test all(isnan, mean_test_values(PO.mean_test(t, v, 1, PO.mean_test_rng(t))))
         end
+        # `sample_mean_std` reads the same rule, and an empty series and one entry keep `NaN`.
+        for v in (u, u32, ub, fill(0.03, 100), fill(3 // 10, 40))
+            m, s = PO.sample_mean_std(v)
+            @test minimum(v) <= m <= maximum(v)
+            @test iszero(s)
+        end
+        @test all(isnan, PO.sample_mean_std(Float64[]))
+        @test isequal(PO.sample_mean_std([0.2]), (0.2, NaN))
+        @test isnan(PO.sample_mean_std([0.2, NaN, 0.2])[2])
+        for v in (0.3 .+ repeat([0.0, 1e-13], 20), repeat([3 // 10, 301 // 1000], 20))
+            @test all(isapprox.(PO.sample_mean_std(v), (mean(v), std(v)); rtol = 1e-12))
+            @test PO.sample_mean_std(v)[2] > 0
+        end
+        # A greater scale is the scale of the terms of a difference.
+        @test iszero(PO.sample_mean_std(0.3 .+ repeat([0.0, 1e-13], 20), 1e3)[2])
+        @test !PO.is_round_off_spread(NaN, 1.0, 10)
         a = 0.3 .+ repeat([0.0, 1e-13], 20)
         for t in (mt, OverlapMeanTest())
             @test isfinite(PO.mean_test(t, a, 1, PO.mean_test_rng(t)).t_stat)
@@ -4726,6 +4742,18 @@ end
             @test iszero(sm.ann_vol)
             @test isnan(sm.ann_ir)
         end
+        # Two values one unit in the last place apart are constant to round-off (#3071).
+        sm = PO.forecast_series_summary(repeat([0.3, 0.1 + 0.2], 20), 12)
+        @test sm.ann_mean ≈ 3.6
+        @test iszero(sm.ann_vol) && isnan(sm.ann_ir)
+        # The coefficient series of a factor reads the same rule.
+        ic = [repeat([0.3, 0.1 + 0.2], 20) fill(0.1, 40) repeat([0.1, 0.2], 20)]
+        ic[1, :] .= NaN
+        sf = exposure_ic_summary(ic; mt = OverlapMeanTest())
+        @test iszero(sf.std_ic[1]) && iszero(sf.std_ic[2])
+        @test isnan(sf.ic_ir[1]) && isnan(sf.ic_ir[2])
+        @test sf.ic_ir[3] ≈ mean(ic[2:end, 3]) / std(ic[2:end, 3])
+        @test sf.hit_rate == ones(3)
         se = PO.forecast_series_summary(Float64[], 12)
         @test se isa PO.SeriesFigures
         @test all(isnan, (se.ann_mean, se.ann_vol, se.ann_ir, se.hit_rate))

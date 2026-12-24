@@ -1574,11 +1574,12 @@ Set every entry of a centred series to zero when its spread is round-off of its 
 
 # Returns
 
-  - `d::VecNum`: The series, all zero when its largest absolute entry is at most `n` times the [`round_off_unit`](@ref) of the type of `m` times the largest absolute entry of the series before the centring.
+  - `d::VecNum`: The series, all zero when [`is_round_off_spread`](@ref) is `true` for its largest absolute entry and the largest absolute entry of the series before the centring.
 
 # Related
 
   - [`mean_test_centred`](@ref)
+  - [`is_round_off_spread`](@ref)
 """
 function zero_round_off_spread!(d::VecNum, f::AbstractVector{Bool}, m::Number, n::Integer)
     dmax = zero(m)
@@ -1587,10 +1588,95 @@ function zero_round_off_spread!(d::VecNum, f::AbstractVector{Bool}, m::Number, n
         dmax = max(dmax, abs(d[i]))
         cmax = f[i] ? max(cmax, abs(d[i] + m)) : cmax
     end
-    if dmax <= n * round_off_unit(typeof(m)) * cmax
+    if is_round_off_spread(dmax, cmax, n)
         fill!(d, zero(m))
     end
     return d
+end
+"""
+    is_round_off_spread(d::Number, c::Number, n::Integer) -> Bool
+
+Return whether the spread of a series is round-off, so that the series is constant.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+d &\\leq n \\epsilon c\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``d``: Largest absolute deviation of an entry from the mean of the series.
+  - ``n``: Number of entries.
+  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
+  - ``c``: Largest absolute entry of the series.
+
+The bound comes from the data and from their number type. [`mean_test_centred`](@ref) states why a smaller spread cannot be told apart from the error of the mean. A `NaN` deviation gives `false`.
+
+# Arguments
+
+  - `d`: The largest absolute deviation from the mean.
+  - `c`: The largest absolute entry. For a difference of two series, it is the largest absolute entry of the two, because the difference has the round-off of its terms.
+  - `n`: The number of entries.
+
+# Returns
+
+  - `flag::Bool`: `true` when the spread is round-off.
+
+# Related
+
+  - [`zero_round_off_spread!`](@ref)
+  - [`sample_mean_std`](@ref)
+  - [`round_off_unit`](@ref)
+"""
+function is_round_off_spread(d::Number, c::Number, n::Integer)
+    return d <= n * round_off_unit(typeof(d)) * c
+end
+"""
+    sample_mean_std(x::VecNum, c::Number = zero(eltype(x))) -> Tuple
+
+Return the sample mean of a series and its corrected sample standard deviation, which is exactly zero when the series is constant to round-off.
+
+A statistic that divides by the standard deviation of a series has no value for a constant series. Two entries one unit in the last place apart, such as `0.3 / 1000` and `(0.1 + 0.2) / 1000`, have a standard deviation of round-off. The statistic is then of the order of ``1 / \\epsilon``. This function reads such a series as [`mean_test`](@ref) does, so each caller tests for a zero alone.
+
+# Algorithm
+
+ 1. Return two `NaN` values when `x` is empty.
+ 2. Take the least and the greatest entry of `x`, and clamp the mean of `x` to them, giving `m`. The clamp changes nothing in exact arithmetic. It makes the mean of an exactly constant series its common value.
+ 3. Take the corrected standard deviation `s` of `x` about `m`.
+ 4. When [`is_round_off_spread`](@ref) is `true` for the largest deviation from `m`, set `s` to zero. The scale is the largest absolute entry of `x`, or `c` when `c` is greater.
+
+# Arguments
+
+  - `x`: The series.
+  - `c`: The largest absolute term of a series that is a difference. It defaults to zero, for a series of data.
+
+# Returns
+
+  - `m::Number`: The mean, `NaN` for an empty series.
+  - `s::Number`: The standard deviation. It is `NaN` for fewer than two entries, and for a series with an entry that is not finite.
+
+# Related
+
+  - [`is_round_off_spread`](@ref)
+  - [`sample_mean`](@ref)
+  - [`sharpe_ratio_moments`](@ref)
+  - [`performance_summary`](@ref)
+"""
+function sample_mean_std(x::VecNum, c::Number = zero(eltype(x)))
+    m = mean(x)
+    if isempty(x)
+        return m, m
+    end
+    lo, hi = extrema(x)
+    m = clamp(m, lo, hi)
+    s = std(x; mean = m)
+    # One entry has a `NaN` standard deviation, which the first check keeps.
+    flat = s > zero(s) &&
+           is_round_off_spread(max(hi - m, m - lo), max(abs(lo), abs(hi), c), length(x))
+    return m, flat ? zero(s) : s
 end
 """
     round_off_unit(::Type{T}) where {T <: Real} -> Real
@@ -1609,6 +1695,7 @@ Return the relative round-off of one operation in a number type: `eps(T)`, and z
 # Related
 
   - [`mean_test_centred`](@ref)
+  - [`is_round_off_spread`](@ref)
   - [`zero_round_off_sum`](@ref)
   - [`zero_round_off_row!`](@ref)
 """

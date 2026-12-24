@@ -448,14 +448,14 @@ The expression corrects for the third and fourth moments and **not** for serial 
 Every method checks its keywords with [`SummaryOptions`](@ref) first, so no figure is computed for a call that is not valid. Then it makes one entry for each series of the input with [`input_entries`](@ref). A method that takes weights filters the gaps of the returns with [`filter_held_gaps`](@ref), and then makes the net returns with [`calc_net_returns`](@ref). A method that takes a prediction reads each member, and a population reads each path in turn. [`summarise_entries`](@ref) does the steps below on each entry. It gives scalar fields for one entry, or stacks the entries with [`stack_summaries`](@ref).
 
  1. Check `alpha`, `ppy`, `rf` and `measures`, as `# Validation` states.
- 2. Take `T`, the number of periods. Take `m`, the sample mean of `ret`, and clamp it to the least and the greatest entry of `ret`. Take `s`, the corrected sample standard deviation of `ret` about `m`. The clamp changes nothing in exact arithmetic. The rounded mean of a constant `ret` can differ from its common value, and the clamp makes `m` equal to that value, so `s` is exactly zero.
+ 2. Take `T`, the number of periods. Take `m` and `s`, the sample mean and the corrected sample standard deviation of `ret`, with [`sample_mean_std`](@ref). A `ret` that is constant to round-off has an `s` of exactly zero.
  3. Annualise `m` and `s`, to get `ann_ret` and `ann_vol`.
  4. Annualise `m - rf`, to get `ann_ex`. Divide `ann_ex` by `ann_vol`, to get `sharpe`. When `ann_vol` is not positive, `sharpe` is `NaN`.
  5. Subtract `rf` from each entry of `ret`, and set every positive difference to zero. Square the entries, average them over all `T` periods, annualise, and take the square root, to get the downside deviation `ddev`. Divide `ann_ex` by `ddev`, to get `sortino`. When `ddev` is not positive, `sortino` is `NaN`.
  6. Build the cumulative wealth series with [`cumulative_returns`](@ref), and take its drawdown path with [`drawdowns`](@ref). Read `max_dd`, the minimum of that path. Divide `ann_ret` by the absolute value of `max_dd`, to get `calmar`. When `max_dd` is not negative, `calmar` is `NaN`.
  7. Compute [`ConditionalValueatRisk`](@ref) at `alpha` on `ret`, and change its sign, to get `cvar_val` in return space.
  8. Make the Sharpe ratio per period `sr_p`, from `m - rf` and `s`. Correct its variance `var_sr` for the sample skewness and the sample excess kurtosis of `ret`. Annualise the square root, to get `sharpe_se`. When `var_sr` is not positive, `sharpe_se` is `NaN`.
- 9. Compute the three excess statistics with [`excess_statistics`](@ref). With a `benchmark`, the function checks its length and takes `e = ret - benchmark`. It annualises the mean of `e`, clamped as in step 2, and the standard deviation of `e` about that mean, to get `excess_ret` and `tracking_error`. It divides them, to get `information_ratio`, which is `NaN` when `tracking_error` is not positive. With no benchmark, all three are `NaN`.
+ 9. Compute the three excess statistics with [`excess_statistics`](@ref). With a `benchmark`, the function checks its length and takes `e = ret - benchmark`. It annualises the mean and the standard deviation of `e`, read as in step 2 at the scale of `ret` and `benchmark`, to get `excess_ret` and `tracking_error`. It divides them, to get `information_ratio`, which is `NaN` when `tracking_error` is not positive. With no benchmark, all three are `NaN`.
 10. Take the turnover that the entry carries, from [`held_path_turnover`](@ref). A `nothing` from that function, and every input that holds no prediction, gives a `NaN`.
 11. Take the effective number of assets and the four exposures that the entry carries, with [`entry_weight_statistics`](@ref). An entry with no weights gives a `NaN` for each.
 12. Evaluate each extra measure on `ret` with [`expected_risk_from_returns`](@ref), to get `risk`.
@@ -542,7 +542,7 @@ The closed forms are the `excess_ret`, `tracking_error` and `information_ratio` 
 
 # Returns
 
-  - `(excess_ret, tracking_error, information_ratio)`: Annualised mean and standard deviation of `ret - benchmark`, and their ratio. The ratio is `NaN` when the tracking error is not positive, that is when the tracking error is zero or `NaN`.
+  - `(excess_ret, tracking_error, information_ratio)`: Annualised mean and standard deviation of `ret - benchmark`, and their ratio. The ratio is `NaN` when the tracking error is not positive, that is when the tracking error is zero or `NaN`. An excess series that is constant to the round-off of its terms has a tracking error of zero.
 
 # Related
 
@@ -559,11 +559,10 @@ function excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, ::Number
     @argcheck(length(benchmark) == length(ret),
               DimensionMismatch("`length(benchmark) == length(ret)` must hold.\nlength(benchmark) => $(length(benchmark))\nlength(ret) => $(length(ret))"))
     e = ret .- benchmark
-    # The clamp moves nothing in exact arithmetic. On a constant excess series it makes the
-    # mean the common value, so the tracking error is exactly zero and the guard fires.
-    me = clamp(mean(e), extrema(e)...)
+    # The difference has the round-off of its two terms, which can be larger than that of `e`.
+    me, se = sample_mean_std(e, max(maximum(abs, ret), maximum(abs, benchmark)))
     excess_ret = me * ann
-    tracking_error = std(e; mean = me) * sqrt(ann)
+    tracking_error = se * sqrt(ann)
     information_ratio = if tracking_error > zero(tracking_error)
         excess_ret / tracking_error
     else
@@ -826,10 +825,7 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     compound = opts.compound
     T = length(ret)
     ann = opts.ppy
-    # The clamp moves nothing in exact arithmetic. On a constant series it makes the mean the
-    # common value, so `s` is exactly zero and every guard below fires.
-    m = clamp(mean(ret), extrema(ret)...)
-    s = std(ret; mean = m)
+    m, s = sample_mean_std(ret)
     ann_ret = m * ann
     ann_vol = s * sqrt(ann)
     # The excess over the risk-free rate. At `rf = 0` it is `m` exactly, so no figure moves.

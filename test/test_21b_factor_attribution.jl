@@ -551,6 +551,40 @@ end
     @test fa.sys.mu_se < 1
 end
 
+@testset "#3071: a series that is constant to round-off has no volatility" begin
+    PO = PortfolioOptimisers
+    pr, rd = fa_prior()
+    w = fa_weights(pr)
+    ulp(T) = [isodd(t) ? 0.3 / 1000 : (0.1 + 0.2) / 1000 for t in 1:T]
+    # A portfolio with no volatility has no attribution, as an exactly constant one.
+    T = size(rd.X, 1)
+    @test std(ulp(T)) > 0
+    @test_throws DomainError factor_attribution(w, pr, fill(3e-4, T))
+    @test_throws DomainError factor_attribution(w, pr, ulp(T))
+    # A factor and an asset with no volatility have no correlation with the portfolio.
+    blk = PO.attribution_block_arrays(pr.rr, pr)
+    al = PO.attribution_align(blk, T)
+    n = length(al.rows)
+    i = findfirst(!iszero, w)
+    k = 2
+    al.f[:, k] .= ulp(n)
+    al.B[i, :, :] .= 0
+    al.eps[:, i] .= ulp(n)
+    ret = fa_net_returns(w, pr, rd)[al.rows]
+    fa = PO.realised_attribution(w, ret, al, blk.fam, true, false, 1,
+                                 PO.attribution_weight_moments(w, 1, n),
+                                 PO.EntrywiseUnknown())
+    @test iszero(fa.fbd.vol[k]) && isnan(fa.fbd.corr[k])
+    @test count(isnan, fa.fbd.corr) == 1
+    @test iszero(fa.abd.vol[i]) && isnan(fa.abd.corr[i])
+    @test fa.abd.mu[i] ≈ 3e-4
+    # A component with no volatility has no covariance and no correlation either.
+    c = PO.attribution_series_component(ulp(n), ret .- mean(ret), std(ret),
+                                        PO.attribution_scale(12), nothing)
+    @test iszero(c.vol) && iszero(c.vol_contrib) && iszero(c.pct_var) && isnan(c.corr)
+    @test c.mu_contrib ≈ 12 * 3e-4
+end
+
 @testset "The remainder holds the intercept, the fee and the drift" begin
     PO = PortfolioOptimisers
     pr, rd = fa_prior()

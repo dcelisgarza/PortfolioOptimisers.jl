@@ -2529,6 +2529,18 @@ using Statistics
             @test isnan(s[1])
             @test isnan(PortfolioOptimisers.factor_summary_autocorrelation(fill(c, T, 1))[1])
         end
+        # Two values one unit in the last place apart are constant to round-off (#3071). The
+        # alternating series had a Sharpe ratio of 1e16 and an autocorrelation of zero.
+        u = reshape(repeat([0.3, 0.1 + 0.2], 20), :, 1)
+        r, v, s = PortfolioOptimisers.factor_summary_return_stats(u, 252)
+        @test r[1] ≈ 0.3 * 252
+        @test iszero(v[1]) && isnan(s[1])
+        @test isnan(PortfolioOptimisers.factor_summary_autocorrelation(u)[1])
+        # One observation that moves the last half alone leaves the first half constant.
+        @test isnan(PortfolioOptimisers.factor_summary_autocorrelation([u; 0.5])[1])
+        # A real spread keeps its coefficient.
+        z = reshape([0.3 + 1e-6 * (-1)^t for t in 1:40], :, 1)
+        @test PortfolioOptimisers.factor_summary_autocorrelation(z)[1] ≈ -1
         for N in 3:7, c in (0.1, 0.3, 1e8, 0.123456789)
             @test iszero(PortfolioOptimisers.factor_summary_exposure_variance(fill(c, 1, N,
                                                                                    1), 1,

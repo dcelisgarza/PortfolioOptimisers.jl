@@ -184,6 +184,39 @@ end
                                                                                  rf = NaN)
 end
 
+@testset "#3071: a series that is constant to round-off has no Sharpe ratio" begin
+    PO = PortfolioOptimisers
+    # Two values one unit in the last place apart. The standard deviation is round-off, and
+    # the Sharpe ratio over it read 7.8e15, so the probability read 1.
+    a, b = 0.3 / 1000, (0.1 + 0.2) / 1000
+    @test b == nextfloat(a)
+    x = [isodd(t) ? a : b for t in 1:250]
+    @test std(x) > 0
+    a32 = 3.0f-4
+    x32 = [isodd(t) ? a32 : nextfloat(a32) for t in 1:250]
+    xb = [isodd(t) ? big(a) : nextfloat(big(a)) for t in 1:250]
+    for y in (x, -x, x32, xb, vcat(x, NaN))
+        T, sr, v = PO.sharpe_ratio_moments(y, 0)
+        @test T == 250
+        @test isnan(sr) && isnan(v)
+        @test isnan(probabilistic_sharpe_ratio(y))
+        @test isnan(minimum_track_record_length(y))
+        @test isnan(deflated_sharpe_ratio(y, [0.1, 0.2]))
+    end
+    @test probabilistic_sharpe_ratio(x32) isa Float32
+    # A risk-free rate gives a constant series no spread.
+    @test isnan(probabilistic_sharpe_ratio(x; rf = 1e-4))
+    # The two values have a real spread in a wider type.
+    @test isfinite(PO.sharpe_ratio_moments(big.(x), 0)[2])
+    # A small spread that the data hold keeps its number.
+    q = 1e-4 .+ 1e-9 .* randn(StableRNG(3071), 250)
+    @test PO.sharpe_ratio_moments(q, 0)[2] ≈ mean(q) / std(q) rtol = 1e-12
+    @test isfinite(minimum_track_record_length(q))
+    # The matrix method drops the number of that column alone.
+    p = probabilistic_sharpe_ratio([x q])
+    @test isnan(p[1]) && p[2] ≈ probabilistic_sharpe_ratio(q)
+end
+
 @testset "probabilistic_sharpe_ratio: the type follows the data" begin
     _, y, _, _ = sr_panel()
     @test probabilistic_sharpe_ratio(y) isa Float64

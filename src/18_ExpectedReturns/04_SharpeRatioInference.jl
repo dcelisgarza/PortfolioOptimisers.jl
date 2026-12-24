@@ -60,7 +60,7 @@ Return the number of observations, the sample Sharpe ratio and its variance fact
 
  1. Drop the `NaN` entries of `x`.
  2. Take `T`, the number of entries that remain. When `T < 3`, the Sharpe ratio and the factor are `NaN`. Two observations always have a skewness of zero and a kurtosis of one, so they give no data about the shape of the distribution.
- 3. Take `m`, the sample mean of `x`, clamped to the least and the greatest entry, and `s`, the corrected sample standard deviation about `m`. The clamp moves nothing in exact arithmetic. On a constant series it makes `s` exactly zero. When `s` is not positive, the Sharpe ratio and the factor are `NaN`.
+ 3. Take `m` and `s`, the sample mean and the corrected sample standard deviation of `x`, with [`sample_mean_std`](@ref). A series that is constant to round-off has an `s` of exactly zero. When `s` is not positive, the Sharpe ratio and the factor are `NaN`.
  4. Divide the excess `m - rf` by `s`, to get `sr`.
  5. Read the sample skewness and the sample excess kurtosis of `x` about `m`. Give them with `sr` to [`sharpe_ratio_variance_factor`](@ref), to get `v`. When `v` is not positive, it is `NaN`.
 
@@ -78,6 +78,7 @@ Return the number of observations, the sample Sharpe ratio and its variance fact
   - [`sharpe_ratio_variance_factor`](@ref)
   - [`probabilistic_sharpe_ratio`](@ref)
   - [`minimum_track_record_length`](@ref)
+  - [`sample_mean_std`](@ref)
 """
 function sharpe_ratio_moments(x::VecNum, rf::Number)
     if any(isnan, x)
@@ -91,10 +92,7 @@ function sharpe_ratio_moments(x::VecNum, rf::Number)
     if T < 3
         return T, nan, nan
     end
-    # The clamp moves nothing in exact arithmetic. On a constant series it makes the mean the
-    # common value, so `s` is exactly zero.
-    m = clamp(mean(x), extrema(x)...)
-    s = std(x; mean = m)
+    m, s = sample_mean_std(x)
     if !(s > zero(s))
         return T, nan, nan
     end
@@ -151,7 +149,7 @@ The denominator is the square root of the variance factor of [`sharpe_ratio_vari
 
 # Returns
 
-  - `psr::Number`: The probability, for a vector `x`. It is `NaN` when `x` has fewer than three entries that are not `NaN`, when its standard deviation is zero, or when its variance factor is not positive.
+  - `psr::Number`: The probability, for a vector `x`. It is `NaN` when `x` has fewer than three entries that are not `NaN`, when its standard deviation is zero, or when its variance factor is not positive. The standard deviation of a series that is constant to round-off counts as zero.
   - `psr::Vector`: One probability for each column, for a matrix `X`.
 
 # Examples

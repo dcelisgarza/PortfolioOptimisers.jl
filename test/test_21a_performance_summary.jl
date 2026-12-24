@@ -148,6 +148,34 @@ end
     end
 end
 
+@testset "#3071: a series that is constant to round-off has no volatility" begin
+    x = [isodd(t) ? 0.3 / 1000 : (0.1 + 0.2) / 1000 for t in 1:250]
+    ps = performance_summary(x; ppy = 252)
+    @test ps.ann_return ≈ 252 * 3e-4
+    @test iszero(ps.ann_volatility)
+    @test isnan(ps.sharpe) && isnan(ps.sharpe_stderr)
+    ps32 = performance_summary([isodd(t) ? 3.0f-4 : nextfloat(3.0f-4) for t in 1:250])
+    @test iszero(ps32.ann_volatility) && isnan(ps32.sharpe) && ps32.sharpe isa Float32
+    # One observation still has no volatility at all.
+    @test isnan(performance_summary([0.01]).ann_volatility)
+    # A fund that beats its benchmark by a constant has no tracking error. The difference has
+    # the round-off of the two returns, which is larger than that of the constant.
+    b = [0.02, -0.03, 0.01, 0.05, -0.04]
+    f = b .+ 1e-6
+    e = f .- b
+    @test maximum(abs, e .- mean(e)) > length(e) * eps() * maximum(abs, e)
+    pe = performance_summary(f; ppy = 252, benchmark = b)
+    @test pe.excess_ret ≈ 252e-6
+    @test iszero(pe.tracking_error)
+    @test isnan(pe.information_ratio)
+    # A small spread that the data hold keeps its number.
+    q = 1e-4 .+ 1e-9 .* sin.(1:250)
+    pq = performance_summary(q; benchmark = zeros(250))
+    @test pq.sharpe ≈ mean(q) / std(q) rtol = 1e-12
+    @test pq.information_ratio ≈ pq.sharpe
+    @test isfinite(pq.sharpe_stderr)
+end
+
 @testset "performance_summary: a guarded statistic keeps the number type of the series" begin
     # #1193. A guard's `NaN` must take the number type its finite branch lands in. A bare
     # `NaN` literal is `Float64`, so a `Float32` series came back with a `Float64` Sortino,

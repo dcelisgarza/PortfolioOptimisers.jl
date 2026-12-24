@@ -169,7 +169,7 @@ end
 
 Return the annualised mean, the annualised volatility and the Sharpe ratio of every factor return series.
 
-An absent factor return takes no part in the mean or the volatility, so a series with a gap still has a summary. The volatility is the corrected sample standard deviation, which needs two observations, and a series with fewer reads `NaN`. A constant series has a zero volatility, so its Sharpe ratio reads `NaN`.
+An absent factor return takes no part in the mean or the volatility, so a series with a gap still has a summary. The volatility is the corrected sample standard deviation, which needs two observations, and a series with fewer reads `NaN`. A series that is constant to round-off has a zero volatility, so its Sharpe ratio reads `NaN`.
 
 # Mathematical definition
 
@@ -198,9 +198,9 @@ The mean is not defined for ``T_{k} = 0``, the volatility is not defined for ``T
 For each factor `k`:
 
  1. Drop the absent returns of column `k` with [`factor_summary_finite_column`](@ref), giving `v`.
- 2. Take the mean of `v` and clamp it to the least and the greatest entry of `v`, giving `m`. The clamp changes nothing in exact arithmetic. The rounded mean of a constant `v` can differ from its common value, and the clamp makes `m` equal to that value, so every deviation in step 4 is exactly zero.
+ 2. Take the mean `m` and the corrected sample standard deviation `sd` of `v` with [`sample_mean_std`](@ref). A `v` that is constant to round-off has an `sd` of exactly zero.
  3. Multiply `m` by `ppy`, giving `ann_return[k]`. An empty `v` gives `NaN`.
- 4. Take the corrected sample standard deviation of `v` about `m` and multiply it by the square root of `ppy`, giving `ann_volatility[k]`. A `v` with fewer than two entries gives `NaN`.
+ 4. Multiply `sd` by the square root of `ppy`, giving `ann_volatility[k]`. A `v` with fewer than two entries gives `NaN`.
  5. Divide the two with [`factor_summary_ratio`](@ref), giving `sharpe[k]`.
 
 # Arguments
@@ -218,6 +218,7 @@ For each factor `k`:
 
   - [`factor_summary_ratio`](@ref)
   - [`factor_model_summary`](@ref)
+  - [`sample_mean_std`](@ref)
 """
 function factor_summary_return_stats(f::MatNum, ppy::Number)
     K = size(f, 2)
@@ -229,11 +230,9 @@ function factor_summary_return_stats(f::MatNum, ppy::Number)
     s = sqrt(Tr(ppy))
     for k in 1:K
         v = factor_summary_finite_column(f, k)
-        # The clamp moves nothing in exact arithmetic. On a constant series it makes the mean
-        # the common value, so the volatility is exactly zero and the Sharpe ratio is `NaN`.
-        m = isempty(v) ? Tr(NaN) : Tr(clamp(mean(v), extrema(v)...))
-        ann_return[k] = m * Tr(ppy)
-        ann_volatility[k] = length(v) < 2 ? Tv(NaN) : Tv(std(v; mean = m)) * s
+        m, sd = sample_mean_std(v)
+        ann_return[k] = Tr(m) * Tr(ppy)
+        ann_volatility[k] = Tv(sd) * s
         sharpe[k] = factor_summary_ratio(ann_return[k], ann_volatility[k])
     end
     return ann_return, ann_volatility, sharpe
@@ -268,10 +267,10 @@ The coefficient is not defined for ``T < 2``, nor for a series with a constant h
 # Algorithm
 
  1. Return `NaN` for every factor when `T < 2`.
- 2. For each factor `k`, sum each half and track the least and the greatest entry of each half.
- 3. Divide each sum by `T - 1` and clamp it to the least and the greatest entry of its half, giving `ma` and `mb`. The clamp changes nothing in exact arithmetic. It makes the mean of a constant half equal to its common value, so the deviations of that half are exactly zero and the coefficient is `NaN`.
- 4. Accumulate the cross product `cab` and the two sums of squares `caa` and `cbb` of the deviations.
- 5. Divide `cab` by the square root of `caa * cbb`, giving `ac[k]`.
+ 2. For each factor `k`, take the mean and the corrected sample standard deviation of each half with [`sample_mean_std`](@ref), giving `ma`, `sa`, `mb` and `sb`. A half that is constant to round-off has a deviation of exactly zero.
+ 3. When `sa` or `sb` is not positive, leave `ac[k]` at `NaN`.
+ 4. Divide the sum of the products of the deviations by `T - 2`, giving the covariance `cab` of the `T - 1` pairs.
+ 5. Divide `cab` by `sa * sb`, giving `ac[k]`.
 
 # Arguments
 
@@ -279,11 +278,12 @@ The coefficient is not defined for ``T < 2``, nor for a series with a constant h
 
 # Returns
 
-  - `autocorr::Vector{<:Real}`: One entry per factor, and `NaN` for a series of one observation, a series with a constant half and a series with an absent return.
+  - `autocorr::Vector{<:Real}`: One entry per factor, and `NaN` for a series of one observation, a series with a half that is constant to round-off and a series with an absent return.
 
 # Related
 
   - [`factor_model_summary`](@ref)
+  - [`sample_mean_std`](@ref)
 """
 function factor_summary_autocorrelation(f::MatNum)
     T, K = size(f)
@@ -293,33 +293,15 @@ function factor_summary_autocorrelation(f::MatNum)
         return ac
     end
     for k in 1:K
-        sa = zero(Tf)
-        sb = zero(Tf)
-        la = ha = Tf(f[1, k])
-        lb = hb = Tf(f[2, k])
-        for t in 1:(T - 1)
-            a = Tf(f[t, k])
-            b = Tf(f[t + 1, k])
-            sa += a
-            sb += b
-            la, ha = min(la, a), max(ha, a)
-            lb, hb = min(lb, b), max(hb, b)
+        a = view(f, 1:(T - 1), k)
+        b = view(f, 2:T, k)
+        ma, sa = sample_mean_std(a)
+        mb, sb = sample_mean_std(b)
+        # A `NaN` deviation, of one pair or of an absent return, fails the test too.
+        if sa > zero(sa) && sb > zero(sb)
+            cab = sum((x - ma) * (y - mb) for (x, y) in zip(a, b)) / (T - 2)
+            ac[k] = cab / (sa * sb)
         end
-        # The clamp moves nothing in exact arithmetic. On a constant half it makes the mean
-        # the common value, so the deviations of that half are exactly zero.
-        ma = clamp(sa / (T - 1), la, ha)
-        mb = clamp(sb / (T - 1), lb, hb)
-        cab = zero(Tf)
-        caa = zero(Tf)
-        cbb = zero(Tf)
-        for t in 1:(T - 1)
-            da = Tf(f[t, k]) - ma
-            db = Tf(f[t + 1, k]) - mb
-            cab += da * db
-            caa += da * da
-            cbb += db * db
-        end
-        ac[k] = cab / sqrt(caa * cbb)
     end
     return ac
 end

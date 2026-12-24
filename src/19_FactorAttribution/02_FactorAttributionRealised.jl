@@ -662,7 +662,7 @@ Where:
 
 # Validation
 
-  - The portfolio volatility is positive, else a `DomainError` is raised.
+  - The portfolio volatility is positive, else a `DomainError` is raised. A net return series that is constant to round-off, by [`sample_mean_std`](@ref), has a volatility of zero.
   - `ppy > 0`, else a `DomainError` is raised.
 
 # Returns
@@ -682,8 +682,7 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     f, eps = al.f, al.eps
     T, K = size(f)
     N = size(eps, 2)
-    total_mu = sample_mean(ret)
-    total_vol = std(ret; mean = total_mu)
+    total_mu, total_vol = sample_mean_std(ret)
     @argcheck(total_vol > zero(total_vol),
               DomainError(total_vol,
                           "the portfolio return series must have a positive volatility for an attribution to divide by it"))
@@ -710,7 +709,7 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     idio_pnl = [LinearAlgebra.dot(attribution_weights(W, t), view(eps, t, :)) for t in 1:T]
     unattr_pnl = attribution_remainder(ret .- sys_pnl .- idio_pnl, mag, N + K + 2)
     f_mu, g_mu = sample_mean(f), sample_mean(g)
-    f_vol = vec(std(f; dims = 1, mean = f_mu))
+    f_vol = [last(sample_mean_std(view(f, :, k))) for k in 1:K]
     f_cov = [attribution_cov(view(f, :, k), retc) for k in 1:K]
     f_var_contrib = [attribution_cov(view(fpnl, :, k), retc) for k in 1:K]
     sers = se ? attribution_standard_errors(g, al, fam, sc.s1, T, kinds) : nothing
@@ -815,7 +814,7 @@ The systematic, the idiosyncratic and the unattributed series are decomposed ali
 \\end{align}
 ```
 
-``\\rho(c)`` is `NaN` when ``\\operatorname{sd}(c)`` is zero. A series whose entries are all equal has a volatility and a covariance of exactly zero: the sample formulas would give round-off, because the mean of equal floating-point numbers need not equal them. For series that sum to ``r``, the covariances sum to ``\\sigma_{P}^{2}``, so the volatility contributions sum to ``\\sqrt{p}\\, \\sigma_{P}`` and the variance shares sum to ``1``.
+``\\rho(c)`` is `NaN` when ``\\operatorname{sd}(c)`` is zero. A series that is constant to round-off, by [`sample_mean_std`](@ref), has a volatility and a covariance of exactly zero: the sample formulas would give round-off. For series that sum to ``r``, the covariances sum to ``\\sigma_{P}^{2}``, so the volatility contributions sum to ``\\sqrt{p}\\, \\sigma_{P}`` and the variance shares sum to ``1``.
 
 Where:
 
@@ -847,11 +846,9 @@ Where:
 """
 function attribution_series_component(pnl::VecNum, retc::VecNum, total_vol::Number,
                                       sc::AnnualisationScale, mu_se)
-    vol = std(pnl)
+    _, vol = sample_mean_std(pnl)
     cv = attribution_cov(pnl, retc)
-    if all(==(first(pnl)), pnl)
-        vol, cv = zero(vol), zero(cv)
-    end
+    cv = iszero(vol) ? zero(cv) : cv
     return AttributionComponent(vol * sc.s2, cv / total_vol * sc.s2, cv / total_vol^2,
                                 mean(pnl) * sc.s1,
                                 attribution_safe_corr(cv, vol, total_vol), mu_se)
@@ -1585,11 +1582,10 @@ function realised_attribution_assets(assets::Bool, W::VecNum_MatNum,
         a = attribution_standalone_pairs(unknown, view(al.act, :, i))
         x = ar[a, i]
         y = ret[a]
-        mx, my = sample_mean(x), sample_mean(y)
-        v = std(x; mean = mx)
+        mx, v = sample_mean_std(x)
+        my, sy = sample_mean_std(y)
         return (; vol = v, mu = mx,
-                corr = attribution_safe_corr(attribution_cov(x, y .- my), v,
-                                             std(y; mean = my)))
+                corr = attribution_safe_corr(attribution_cov(x, y .- my), v, sy))
     end
     abd = AssetAttributionBreakdown(wm.weight, wm.weight_std, svc .* sc.s2,
                                     vec(mean(syspnl; dims = 1)) .* sc.s1, ivc .* sc.s2,

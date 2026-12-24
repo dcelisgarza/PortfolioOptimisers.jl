@@ -105,10 +105,9 @@ Where:
 # Algorithm
 
  1. Drop the non-finite entries of `x`, giving `s`.
- 2. Take the mean of `s` and clamp it to the least and the greatest entry of `s`, giving `m`. An empty `s` gives a `NaN`. The clamp moves nothing in exact arithmetic. The rounded mean of a constant `s` can differ from its common value, and the clamp makes `m` equal that value.
- 3. Take the corrected standard deviation of `s` about `m`, giving `v`. Fewer than two entries give a `NaN`, and a constant `s` gives exactly zero.
- 4. Annualise `m` and `v` by `ppy`, and divide. A non-positive volatility gives a `NaN` ratio.
- 5. Read the hit rate of `x` with [`forecast_hit_rate`](@ref).
+ 2. Take the mean `m` and the corrected standard deviation `v` of `s` with [`sample_mean_std`](@ref). An empty `s` gives two `NaN` values, and one entry gives a `NaN` in `v`. An `s` that is constant to round-off gives a `v` of exactly zero.
+ 3. Annualise `m` and `v` by `ppy`, and divide. A non-positive volatility gives a `NaN` ratio.
+ 4. Read the hit rate of `x` with [`forecast_hit_rate`](@ref).
 
 # Arguments
 
@@ -125,12 +124,12 @@ Where:
   - [`forecast_quantile_spread`](@ref)
   - [`forecast_hit_rate`](@ref)
   - [`performance_summary`](@ref)
+  - [`sample_mean_std`](@ref)
 """
 function forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real)
     Tf = eltype(x)
     s = x[isfinite.(x)]
-    m = isempty(s) ? Tf(NaN) : clamp(sum(s) / length(s), extrema(s)...)
-    v = length(s) > 1 ? Statistics.std(s; mean = m, corrected = true) : Tf(NaN)
+    m, v = sample_mean_std(s)
     ann_mean = m * ppy
     ann_vol = v * sqrt(Tf(ppy))
     ann_ir = ann_vol > zero(Tf) ? ann_mean / ann_vol : Tf(NaN)
