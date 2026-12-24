@@ -112,7 +112,7 @@ Read the weights `w` of a solved model, with the violation of its long-only rows
 
 A solver meets a row to its feasibility tolerance. A weight that the model holds at zero can therefore solve to `-1e-7`. The measure that wrote the row is infinite there, although the model has a finite value. The function raises each weight by the violation of the rows that [`register_long_only_row!`](@ref) registered. A model with no such row gives the values of the solver as they are.
 
-The raise moves the sum of the weights by the same amount. There is no cap on it, and the function does not redistribute it over the other weights, because that can break a row of an active weight.
+The raise moves the sum of the weights by the same amount. There is no cap on it. The function does not redistribute it over the other weights, because that can break a row of an active weight.
 
 # Mathematical definition
 
