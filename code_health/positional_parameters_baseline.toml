@@ -111,6 +111,7 @@ Pipeline = { 3 = ["cache"] }
 PipelineContext = { 3 = ["prior"], 4 = ["phylogeny"], 5 = ["uncertainty"], 6 = ["constraints"] }
 PipelineStep = { 1 = ["est"] }
 PortfolioOptimisersCovariance = { 1 = ["ce"], 2 = ["mp"], 3 = ["cache"] }
+"PortfolioOptimisersCovarianceEstimationExt.FittedCentreShrinkage" = { 1 = ["ce"] }
 PositionConstraint = { 2 = ["pos"] }
 PredictionResult = { 1 = ["rd"], 2 = ["hw"] }
 PredictionReturnsResult = { 2 = ["X"] }
