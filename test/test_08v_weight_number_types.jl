@@ -199,15 +199,17 @@ end
             end
             @test tau[1, 4] < 0
             # The divisor of frequency weights reads their scale, so the thresholds are those of
-            # the same weights in `Float64`.
+            # the same weights in `Float64`. The statistic centres each column on its weighted
+            # mean before it reads the thresholds.
+            vf = Float64.(v)
+            Xc = X .- vf' * X / sum(vf)
             for alg in (Gerber0(), Gerber1(), Gerber2())
                 ce = PO.factory(GerberCovariance(; alg = alg, pdm = nothing), w)
-                th = ce.t *
-                     std(PO.factory(GerberCovariance(), kind(Float64.(v))).ve, X; dims = 1)
+                th = ce.t * std(PO.factory(GerberCovariance(), kind(vf)).ve, X; dims = 1)
                 g = cor(ce, X)
                 @test g[1, 4] < 0
                 for j in 1:4, i in 1:4
-                    @test g[i, j] ≈ exact_gerber(alg, X[:, i], X[:, j], th[i], th[j], v)
+                    @test g[i, j] ≈ exact_gerber(alg, Xc[:, i], Xc[:, j], th[i], th[j], v)
                 end
             end
             A = PO.calc_centred_dists(abs.(X[:, 1] .- X[:, 1]'), aweights(Float64.(v)))
