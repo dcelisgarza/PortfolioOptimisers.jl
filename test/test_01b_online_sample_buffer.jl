@@ -864,6 +864,112 @@ end
 end
 
 using InteractiveUtils: subtypes
+@testset "The sample buffer carries the timestamps (#3063)" begin
+    using Dates
+    po = PortfolioOptimisers
+    rng = StableRNG(3063)
+    T, N = 9, 3
+    Y = randn(rng, T, N)
+    # The spacing is not regular, so a wrong row shows.
+    ts = Date(2024, 1, 1) .+ Day.(cumsum(1:T))
+    blk(st, r; t = ts[r], kw...) = partial_fit!(st, Y[r, :]; ts = t, kw...)
+    held(st) = po.timestamp_buffer_kwargs(st).ts
+    fresh(; kw...) = po.SampleBufferState(; kw...)
+    @testset "Append, growth, cap and read back" begin
+        st = blk(blk(fresh(), 1:4), 5:T)
+        @test held(st) == ts && eltype(st.ts) == Date
+        # The timestamps drop with the rows that a cap drops, through growth and compaction.
+        st = fresh(; max_history = 3)
+        for t in 1:T
+            st = blk(st, t:t)
+            @test held(st) == ts[max(1, t - 2):t]
+            @test po.sample_buffer(st) == Y[max(1, t - 2):t, :]
+        end
+        # A block longer than the cap keeps its last rows, on an empty buffer and on a full one.
+        @test held(blk(fresh(; max_history = 2), 1:T)) == ts[(T - 1):T]
+        @test held(blk(blk(fresh(; max_history = 2), 1:3), 4:T)) == ts[(T - 1):T]
+        # `dims = 2` transposes the returns and not the timestamps.
+        st = partial_fit!(fresh(), permutedims(Y[1:4, :]); dims = 2, ts = ts[1:4])
+        @test held(st) == ts[1:4] && po.sample_buffer(st) == Y[1:4, :]
+        # The buffer owns its timestamps.
+        own = ts[1:2]
+        st = blk(fresh(), 1:2; t = own)
+        own[1] = Date(1999)
+        @test held(st) == ts[1:2]
+        # A buffer with no timestamp reads out no keyword, and an empty block changes nothing.
+        @test po.timestamp_buffer_kwargs(partial_fit!(fresh(), Y)) == (;)
+        @test blk(st, 3:2) === st
+        # The masks of the asset universe that a later step brings keep the timestamps.
+        A = trues(2, N)
+        A[2, 1] = false
+        st = blk(blk(fresh(), 1:4), 5:6; active_mask = A, estimation_mask = A)
+        @test held(st) == ts[1:6] && size(po.sample_buffer_kwargs(st).active_mask) == (6, N)
+    end
+    @testset "A gap of a Shared Series drops the timestamp of its row" begin
+        marks = falses(5)
+        marks[2] = true
+        st = blk(blk(fresh(), 1:4), 5:T; gaps = marks)
+        kept = setdiff(1:T, 6)
+        @test held(st) == ts
+        @test held(po.shared_series_buffer(st)) == ts[kept]
+        @test po.sample_buffer(po.shared_series_buffer(st)) == Y[kept, :]
+    end
+    @testset "Refusals" begin
+        st = blk(fresh(), 1:4)
+        @test_throws ArgumentError partial_fit!(st, Y[5:6, :])
+        @test_throws ArgumentError blk(partial_fit!(fresh(), Y[1:2, :]), 3:4)
+        # The timestamps increase inside a block and from one block to the next.
+        @test_throws ArgumentError blk(fresh(), 1:2; t = ts[[2, 1]])
+        @test_throws ArgumentError blk(fresh(), 1:2; t = ts[[1, 1]])
+        @test_throws ArgumentError blk(st, 4:5)
+        @test_throws ArgumentError blk(st, 5:6; t = ts[1:2])
+        # A cap does not hide a wrong order in the rows that it drops.
+        @test_throws ArgumentError blk(fresh(; max_history = 1), 1:3; t = ts[[2, 1, 3]])
+        @test held(st) == ts[1:4] && held(blk(st, 5:T)) == ts
+        @test_throws DimensionMismatch blk(fresh(), 1:2; t = ts[1:3])
+        @test_throws DimensionMismatch fresh(; n = 2, X = Y[1:2, :], ts = ts[1:3])
+        @test held(fresh(; n = 1, off = 1, X = Y[1:2, :], ts = ts[1:2])) == ts[2:2]
+    end
+    @testset "A block of a wider type keeps its time of day" begin
+        # `Date` and then `DateTime`, as the concatenation of the two blocks promotes them.
+        late = DateTime(ts[4]) .+ Hour.(9:3:21)
+        both = vcat(ts[1:4], late)
+        for cap in (nothing, 7)
+            st = blk(fresh(; max_history = cap), 1:4)
+            wide = blk(blk(st, 5:6; t = late[1:2]), 7:T; t = late[3:5])
+            @test held(wide) == last(both, something(cap, T))
+            @test eltype(wide.ts) == DateTime
+            # The state before the step keeps its type and its rows.
+            @test held(st) == ts[1:4] && eltype(st.ts) == Date
+            @test_throws ArgumentError blk(wide, 5:5; t = late[5:5])
+        end
+        # A block of a narrower type takes the type of the buffer.
+        st = blk(blk(fresh(), 1:4; t = DateTime.(ts[1:4])), 5:T)
+        @test held(st) == ts && eltype(st.ts) == DateTime
+        st = blk(fresh(), 1:4)
+        @test po.buffer_time_state(st, ts) === st
+        @test po.buffer_time_state(st, nothing) === st
+        @test held(po.merge_states(st, blk(fresh(), 5:T; t = late))) == both
+    end
+    @testset "merge_states, copy and port_opt_view" begin
+        a = blk(fresh(), 1:4)
+        b = blk(fresh(), 5:T)
+        @test held(po.merge_states(a, b)) == ts
+        ac = blk(fresh(; max_history = 3), 1:4)
+        bc = blk(fresh(; max_history = 3), 5:6)
+        @test held(po.merge_states(ac, bc)) == ts[4:6]
+        @test_throws ArgumentError po.merge_states(b, a)
+        @test_throws ArgumentError po.merge_states(a, partial_fit!(fresh(), Y))
+        @test held(po.merge_states(fresh(), b)) == ts[5:T]
+        # The copy owns its timestamps. The asset view keeps every one, and owns them too.
+        for c in (copy(a), po.port_opt_view(a, [1, 3]))
+            @test c.ts !== a.ts && held(c) == ts[1:4]
+            @test held(partial_fit!(c, Y[5:5, axes(c.X, 2)]; ts = ts[5:5])) == ts[1:5]
+            @test held(a) == ts[1:4]
+        end
+    end
+end
+
 @testset "Every covariance estimator of the library carries a buffer (#1653)" begin
     po = PortfolioOptimisers
     X = randn(StableRNG(1653), 120, 5) ./ 100
