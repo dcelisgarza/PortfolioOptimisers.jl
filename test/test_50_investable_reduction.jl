@@ -1356,9 +1356,11 @@ end
           v -> RelativisticValueatRiskView(; views = lce(v), alpha = 0.1), lin)), E in Es,
         v in vs, strict in (false, true)
 
+        # The dual solve of `EntropyPoolingPrior` takes no tail view below level one.
+        opt = E === EP ? (; opt = JuMPEntropyPooling(; slv = slv)) : (;)
+        pe = E(; pe = EmpiricalPrior(), sets = setsd, fam => group(v), opt...)
         logs, pr = Test.collect_test_logs() do
-            return prior(E(; pe = EmpiricalPrior(), sets = setsd, fam => group(v)), rdd;
-                         strict = strict)
+            return prior(pe, rdd; strict = strict)
         end
         @test pr.kld == 0
         @test pr.w == fill(1 / T, T)

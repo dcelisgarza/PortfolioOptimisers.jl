@@ -509,7 +509,7 @@ Report why a covariance or correlation view is dropped.
 function report_dropped_pair_view(res::ParsingResult, sets::UniverseSets, strict::Bool,
                                   ledger::Option{<:AbstractVector})::Nothing
     names = [m.match for v in res.vars
-             for m in eachmatch(r"[A-Za-z0-9_]+", something(prior_reference(v), v))]
+             for m in eachmatch(r"[A-Za-z0-9_]+", String(something(prior_reference(v), v)))]
     universe = constraint_row_universe(nothing, sets, sets.xkey)
     k, nx, axis = universe
     if !all(in(nx), names)
