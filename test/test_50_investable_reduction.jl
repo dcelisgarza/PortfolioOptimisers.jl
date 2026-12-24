@@ -1313,11 +1313,18 @@ end
                                      sets = setsd), rdd)
     @test mref.kld == 0
     @test mref.w == fill(1 / T, T)
+    # A second reference that resolves is no unknown name (#3021).
+    mref2 = prior(EntropyPoolingPrior(; pe = EmpiricalPrior(),
+                                      mu_views = LinearConstraintEstimator(;
+                                                                           val = "a == prior(b) + prior(c)"),
+                                      sets = setsd), rdd; strict = true)
+    @test mref2.kld == 0
     # So does a correlation view whose prior reference names one, singly or as a group.
-    for v in ("(a, b) == 0.5*prior(a, c)",)
+    # A plain pair that names one does too, and `strict = true` refuses none of them (#3021).
+    for v in ("(a, b) == 0.5*prior(a, c)", "(a, c) == 0.5"), strict in (false, true)
         cref = prior(EntropyPoolingPrior(; pe = EmpiricalPrior(),
                                          rho_views = LinearConstraintEstimator(; val = v),
-                                         sets = setsd), rdd)
+                                         sets = setsd), rdd; strict = strict)
         @test cref.kld == 0
         @test cref.w == fill(1 / T, T)
     end
@@ -1330,6 +1337,37 @@ end
                                      sets = setsgd), rdd)
     @test gref.kld == 0
     @test gref.w == fill(1 / T, T)
+    # So does a view of references alone, in each family. A departure never raises, and the
+    # one report names the row once (#3021).
+    lce(v) = LinearConstraintEstimator(; val = v)
+    lin = ("prior(c) == 0.01", "prior(a) + prior(c) == 0.01")
+    pairs = ("prior(a, c) == 0.1", "prior(a, b) + prior(b, c) == 0.1")
+    EP, MEP = EntropyPoolingPrior, MeucciEntropyPoolingPrior
+    for (Es, fam, group, vs) in
+        (((EP, MEP), :mu_views, lce, lin), ((EP, MEP), :sigma_views, lce, lin),
+         ((EP, MEP), :sk_views, lce, lin), ((EP, MEP), :kt_views, lce, lin),
+         ((EP, MEP), :cov_views, lce, pairs), ((EP, MEP), :rho_views, lce, pairs),
+         ((EP, MEP), :var_views, v -> ValueatRiskView(; views = lce(v), alpha = 0.1), lin),
+         ((EP, MEP), :cvar_views,
+          v -> ConditionalValueatRiskView(; views = lce(v), alpha = 0.1), lin),
+         ((EP,), :evar_views, v -> EntropicValueatRiskView(; views = lce(v), alpha = 0.1),
+          lin),
+         ((EP,), :rlvar_views,
+          v -> RelativisticValueatRiskView(; views = lce(v), alpha = 0.1), lin)), E in Es,
+        v in vs, strict in (false, true)
+
+        # The dual solve of `EntropyPoolingPrior` takes no tail view below level one.
+        opt = E === EP ? (; opt = JuMPEntropyPooling(; slv = slv)) : (;)
+        pe = E(; pe = EmpiricalPrior(), sets = setsd, fam => group(v), opt...)
+        logs, pr = Test.collect_test_logs() do
+            return prior(pe, rdd; strict = strict)
+        end
+        @test pr.kld == 0
+        @test pr.w == fill(1 / T, T)
+        @test length(logs) == 1
+        @test logs[1].level == Logging.Warn
+        @test count("the row `prior(", string(logs[1].message)) == 1
+    end
 end
 
 @testset "The door reports once, naming its own process and what the departure cost" begin

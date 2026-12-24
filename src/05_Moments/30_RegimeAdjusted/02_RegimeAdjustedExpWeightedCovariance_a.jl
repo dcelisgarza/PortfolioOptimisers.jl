@@ -812,14 +812,27 @@ true
         if !isnothing(hac_lags)
             assert_nonempty_gt0_finite_val(hac_lags, :hac_lags)
         end
-        fs = (decay, cor_decay, min_obs, hac_lags, hac_vol, cor_vol, regime_method,
-              regime_decay, regime_min_obs, regime_target, regime_lohi_mult, min_val,
-              centring, debias, holiday, pair_variance, cache)
         return new{typeof(decay), typeof(cor_decay), typeof(min_obs), typeof(hac_lags),
                    typeof(hac_vol), typeof(cor_vol), typeof(regime_method),
                    typeof(regime_decay), typeof(regime_min_obs), typeof(regime_target),
                    typeof(regime_lohi_mult), typeof(min_val), typeof(centring),
-                   typeof(debias), typeof(holiday), typeof(pair_variance), typeof(cache)}(fs...)
+                   typeof(debias), typeof(holiday), typeof(pair_variance), typeof(cache)}(decay,
+                                                                                          cor_decay,
+                                                                                          min_obs,
+                                                                                          hac_lags,
+                                                                                          hac_vol,
+                                                                                          cor_vol,
+                                                                                          regime_method,
+                                                                                          regime_decay,
+                                                                                          regime_min_obs,
+                                                                                          regime_target,
+                                                                                          regime_lohi_mult,
+                                                                                          min_val,
+                                                                                          centring,
+                                                                                          debias,
+                                                                                          holiday,
+                                                                                          pair_variance,
+                                                                                          cache)
     end
 end
 # The pair bound reads `Tuple{Number, Number}` for the reason that the keyword constructor of
@@ -1905,83 +1918,6 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
     end
 
     return cache
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Reads the regime-adjusted covariance out of a cache, as it stands.
-
-The function reads the cache and never writes it, so the same cache answers this call after
-every observation of a forward pass.
-
-Where `ce.regime_method` is `nothing`, [`process_observation!`](@ref) advances no regime state.
-Then `cache.n_regime_obs` stays at zero, which is below every valid `regime_min_obs`, so the
-multiplier is one and the covariance is the plain recursion.
-
-The clamp bounds an estimate. The multiplier of one before `regime_min_obs` is no estimate, so it
-holds even where `lo > 1` or `hi < 1`.
-
-# Algorithm
-
- 1. Remove the damping of the zero seed with [`bias_corrected_covariance`](@ref).
- 2. Set to `NaN` the row and the column of every asset that is not ready under `min_obs`.
- 3. Where `repair` is `true`, restore a positive semidefinite block of the assets with a
-    finite variance with [`restore_psd!`](@ref), which keeps the diagonal. The update keeps the
-    state exactly symmetric, so the block is exactly symmetric and the read does not symmetrise
-    it.
- 4. Find the multiplier: one while `cache.n_regime_obs < ce.regime_min_obs`, else
-    [`regime_multiplier`](@ref) of the regime state, clamped to `ce.regime_lohi_mult` where it is
-    not `nothing`.
- 5. Return the matrix times the square of the multiplier.
-
-# Arguments
-
-  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
-  - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
-  - `repair::Bool`: Whether to restore a positive semidefinite matrix. A caller that reads the
-    diagonal alone passes `false`.
-
-# Returns
-
-  - `sigma::MatNum`: Regime-adjusted covariance matrix. An asset with fewer than `ce.min_obs`
-    observations, or one that is not active, is `NaN` in its own row and column.
-
-# Related
-
-  - [`RegimeAdjustedCovarianceState`](@ref)
-  - [`bias_corrected_covariance`](@ref)
-  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
-"""
-function regime_adjusted_covariance(cache::RegimeAdjustedCovarianceState,
-                                    ce::RegimeAdjustedExpWeightedCovariance;
-                                    repair::Bool = true)
-    T = eltype(cache.covariance)
-    sigma = bias_corrected_covariance(cache, ce)
-    not_ready = .!centring_ready.(Ref(ce.centring), cache.obs_count, ce.min_obs)
-    if any(not_ready)
-        sigma[not_ready, :] .= T(NaN)
-        sigma[:, not_ready] .= T(NaN)
-    end
-    # The repair reads the ready block alone, so an asset in its warm-up moves nothing.
-    ready = isfinite.(LinearAlgebra.diag(sigma))
-    if repair && any(ready)
-        idx = findall(ready)
-        block = sigma[idx, idx]
-        restore_psd!(block)
-        sigma[idx, idx] = block
-    end
-
-    # The clamp bounds an estimate; the warm-up factor of one is no estimate, so it holds.
-    factor = if cache.n_regime_obs < ce.regime_min_obs
-        one(T)
-    elseif isnothing(ce.regime_lohi_mult)
-        regime_multiplier(ce.regime_method, cache.regime_state)
-    else
-        clamp(regime_multiplier(ce.regime_method, cache.regime_state),
-              ce.regime_lohi_mult[1], ce.regime_lohi_mult[2])
-    end
-
-    return sigma * factor^2
 end
 
 export RegimeAdjustedTarget, MahalanobisTarget, DiagonalTarget, PortfolioTarget,

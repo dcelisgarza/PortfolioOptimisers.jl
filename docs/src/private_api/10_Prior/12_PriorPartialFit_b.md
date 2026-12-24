@@ -11,5 +11,6 @@ PortfolioOptimisers.update_online_estimator(pe::Union{HighOrderPriorEstimator, B
 PortfolioOptimisers.pin_buffer_choice
 PortfolioOptimisers.pin_prior_choice
 PortfolioOptimisers.pending_choice
+PortfolioOptimisers.keeps_series
 PortfolioOptimisers.adopt_pinned_choice
 ```

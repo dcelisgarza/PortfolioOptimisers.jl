@@ -206,6 +206,7 @@ end
 """
     state_key(prefix::Symbol, name::Symbol)
     state_key(prefix::Symbol, name::Symbol, i)
+    state_key(prefix::Symbol, name::Symbol, i::Integer)
 
 Compose the Model State key of the entry `name` under `prefix`, and at the measure index `i` when it is given.
 
@@ -231,6 +232,11 @@ function state_key(prefix::Symbol, name::Symbol)
 end
 function state_key(prefix::Symbol, name::Symbol, i)
     return Symbol(prefix, name, i)
+end
+function state_key(prefix::Symbol, name::Symbol, i::Integer)
+    # `Symbol` prints a part that is no string and no symbol. The string of the index gives the
+    # same key at half the bytes.
+    return Symbol(prefix, name, string(i))
 end
 """
     assert_state_key_free(model::JuMP.Model, key::Symbol)
