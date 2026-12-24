@@ -1410,7 +1410,7 @@ function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::Ma
         assert_tyler_share(test, X, wt, centre, off_hull)
     end
     mu, V = tyler_fixed_point(X, w, centre, nothing, iters)
-    return mu, tyler_scale(ve, X, mu, V, w, nothing; kwargs...), nothing
+    return mu, tyler_scale(ve, X, mu, V, w, nothing, centre; kwargs...), nothing
 end
 function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator},
                    X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
@@ -1437,10 +1437,10 @@ function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimat
     else
         fit
     end
-    mu = isnothing(centre) ? m + root * mw : centre
+    mu = isnothing(centre) ? data_location(X, W, m, root, mw) : centre
     # A product of one matrix with itself is exactly symmetric.
     A = root * Matrix(LinearAlgebra.cholesky(LinearAlgebra.Symmetric(V)).L)
-    return mu, tyler_scale(ve, X, mu, A * transpose(A), w, v; kwargs...), rho
+    return mu, tyler_scale(ve, X, mu, A * transpose(A), w, v, centre; kwargs...), rho
 end
 
 public TylerCounts, tyler_intensity, shrink_shape!, joint_rule_fit, fixed_rule_fit

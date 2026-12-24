@@ -291,6 +291,21 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
    `eps^(1/4)`, and the comparison allows the same relative excess. The step tolerance `sqrt(eps)` of the
    shape is too small: its error is larger than its last step. In 703 balanced windows, the largest excess
    was `5e-6`. The tolerance `sqrt(eps)` accepted 265 of them, and `eps^(1/4)` accepts all.
+6. **A near observation is the location only when the others hold it in balance in the metric of the
+   iterate.** The tolerance `eps^(1/4)` finds the observations to read, and it decides nothing. It is 1.9 %
+   of the median distance in `Float32`, where a long window of few assets often has an observation near a
+   location off it. For a fixed shape the location minimises a convex function, so the balance states exactly
+   whether the minimum lies on the observation (`off_every_run`). When it does not, the iterate is the fit.
+   When it does, `vertex_run_fit` puts the location exactly on the observation, and item 5 reads the
+   balance in the metric of the shape without it. The fit about the observation can exist beside the fit off
+   it. The iterations return the one that they reach.
+7. **The iterate must have settled.** `shape_converged` reads a step relative to the norm of the shape. It
+   accepts a shape whose smallest eigenvalue still goes to zero, and a location that still leaves an
+   observation by a share of its distance. `settled_iterate` goes on until both steps are small in the
+   metric of the shape. Only a fit with an observation near its location pays for these reads.
+8. **Half of the weight at the location has no scale.** `scale_at_location` reads the scale as zero when
+   that weight lies on `p` different observations or fewer, nearer to the location than the fit resolves, or
+   when a rounding error of the data alone separates it from the location.
 
 In 1,080 normal windows with one heavy observation, the fit existed exactly when a fit about one of the
 observations met both equations, and it was that fit. On the same windows with repeated rows, the
@@ -300,6 +315,17 @@ iterations stalled, and the repeated rows raise too. Iterations that converge do
 On random windows, a converged iterate that no fit supports was always almost singular: a second heavy run
 lies on one line with too much weight. That read is the one of `share_test` (#2722), which does not act with
 the joint location.
+
+Over 300 normal windows of each size, `main` refused up to 18 windows in `Float32` that `Float64` fits, all
+of them with two assets. The rule of items 6 and 7 refuses none, for 100 to 1,000 observations of one to five
+assets, and each shape is within `8e-4` of the one of `Float64`.
+
+Light equal observations that are half of the window made the median distance their own. None of them then
+read as near the location, and the shape kept them: it was up to 76 % away from the fit of one observation
+with their total weight. `near_scale` reads the weighted median there.
+
+Rejected: a limit on the distance, such as a multiple of `sqrt(eps)`, in place of the balance. A limit that
+accepts the fits near an observation also accepts some windows of eight observations that have no fit.
 
 Rejected: the bound of the weights alone with no read at the end. A heavy observation that the others do not
 hold in balance gave the last iterate with a warning, where `main` raises.

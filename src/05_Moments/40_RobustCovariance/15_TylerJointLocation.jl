@@ -1,0 +1,597 @@
+"""
+    vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
+               reg::Option{<:ShapeShrinkage}, iters::Integer, done::Bool)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
+
+Returns the joint fit of [`TylerCovariance`](@ref) at its last location, or `nothing` at observations that the others do not hold in balance.
+
+[`tyler_steps`](@ref) reads the fit through [`converged_steps`](@ref) when the iterations converge, and through [`stalled_steps`](@ref) when they stall. A `nothing` is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
+
+The shape then depends on rounding, and the step of the location holds it on the observation in that shape. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
+
+A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. [`vertex_run_fit`](@ref) thus puts the location on the observation near it. It fits the shape about it with that observation left out, and reads the condition in its metric. It returns `nothing` when the condition fails there.
+
+An observation can also be near the location and not be the location. The iterate is then the fit, and [`off_every_run`](@ref) finds that case.
+
+When the condition holds, the location and that shape are the fixed point of the joint fit, and the function returns them. The flag of that fit is `false` when `iters` iterations do not reach that shape. The last iterate can hold the terms of the observations at the location, because the iterations stop with their distances above `eps` times the median. These terms keep the direction from which the location came, so the shape of the iterate depends on rounding.
+
+Equal weights on a window of two assets give a location that meets it often, at every intensity. A run of equal rows, such as days with no return, is a point mass that gives one too. An observation with a large share of the weight can give one on a short window.
+
+The test is the same for every number of observations. The condition holds at the location, or the location is not a fixed point of the joint fit.
+
+The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times the scale of [`near_scale`](@ref). That scale is `m`, unless `m` is small. With no such observation, it fits nothing and returns the last iterate. With no shrinkage, it first reads the number of different observations with [`joint_rows_suffice`](@ref). With too few, the iterate is one of a family of fits, and the start decides which one, so the function returns `nothing`.
+
+The function then reads the largest weight with [`joint_weights_suffice`](@ref). When that weight takes too large a share, no fit has its location off the observations. The iterate is then not a fit, and the function returns `nothing` too.
+
+Equal observations have one direction from the location, so their weights count as one. When the iterations stalled, the function thus reads the weights of [`run_weights`](@ref) too. Iterations that converge do not pay for that search. A converged shape that is almost singular, because a run of equal observations lies on one line, is a case of `share_test`, see [`AbstractSubspaceShareTest`](@ref).
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
+  - `V`: The shape of the last iterate.
+  - `d2`: The squared distance of each observation at the last iterate.
+  - `wt`: The weight of each observation.
+  - `m`: The median of `d2`.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `iters`: The largest number of iterations of the shape about the location.
+  - `done`: Whether the iterations converged to the last iterate.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation, one near it included. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit. The condition then does not hold, or the other observations do not fix one shape, see [`run_fit`](@ref). The sample can also not fix one location, see [`joint_rows_suffice`](@ref) and [`joint_weights_suffice`](@ref).
+
+# Related
+
+  - [`tyler_steps`](@ref)
+  - [`away_from_centre`](@ref)
+  - [`vertex_run_fit`](@ref)
+  - [`joint_rows_suffice`](@ref)
+  - [`joint_weights_suffice`](@ref)
+  - [`run_weights`](@ref)
+"""
+@inline function vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
+                            m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
+                            done::Bool)
+    # Inlined, as `tyler_steps` is, so that its result is not boxed.
+    tol = sqrt(eps(eltype(d2))) * near_scale(d2, wt, m)
+    # The common path allocates nothing: a location on no observation.
+    if !any(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt))
+        # The rows of a run share one direction, so the read at stalled iterations merges them.
+        return if joint_rows_suffice(reg, X, wt, 3) &&
+                  joint_weights_suffice(reg, wt, size(X, 2)) &&
+                  (done || joint_weights_suffice(reg, run_weights(X, wt), size(X, 2)))
+            mu, V, done
+        else
+            nothing
+        end
+    end
+    # Not inlined, because few fits take this path and its code would stand in every fit.
+    fit = @noinline vertex_run_fit(X, mu, V, d2, wt, tol, reg, iters, done)
+    # A new tuple, and not `fit`, whose box would cost every fit 32 bytes.
+    return isnothing(fit) ? nothing : (fit[1], fit[2], fit[3])
+end
+"""
+    near_scale(d2::VecNum, wt::VecNum, m::Number) -> Number
+
+Returns the squared distance that a joint fit compares with the one of an observation near its location.
+
+It is the median `m` of the squared distances. Light equal observations can be half of the sample and hold less than half of the weight. When the location approaches them, `m` is their own distance, and no observation reads as near. The weighted median is then the scale. The function reads it only when `m` is small against the largest distance, and it allocates nothing otherwise.
+
+# Arguments
+
+  - `d2`: The squared distance of each observation from the location.
+  - `wt`: The weight of each observation.
+  - `m`: The median of `d2`.
+
+# Returns
+
+  - `m::Number`: The scale.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`vertex_run_fit`](@ref)
+"""
+function near_scale(d2::VecNum, wt::VecNum, m::Number)
+    return if m > sqrt(eps(eltype(d2))) * maximum(d2)
+        m
+    else
+        oftype(m, max(m, Statistics.median(d2, StatsBase.Weights(wt))))
+    end
+end
+"""
+    vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, tol::Number,
+                   reg::Option{<:ShapeShrinkage}, iters::Integer, done::Bool)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
+
+Returns the joint fit of [`TylerCovariance`](@ref) with observations near its last location, or `nothing` when no such fit exists.
+
+The function decides whether a near observation is the location, or is only near it. When the iterations converged, it first takes the iterate of [`settled_iterate`](@ref), which is the last one in most cases. When its location lies on none of the near observations, see [`off_every_run`](@ref), that iterate is the fit, with the near observations in it. In `Float32`, `tol` is a distance of 1.9 % of the median distance, so a long window of few assets often has such an observation. With one asset and an even number of equal weights, the median is such an iterate too. It is the midpoint of the two middle observations.
+
+Otherwise, the location is an observation that the iterations approach. The function tries each run of [`near_runs`](@ref), the nearest first, and returns the first fit that exists. The location is then the observation to the bit. With half of the weight there or more, the scale of the covariance is zero, and [`tyler_scale`](@ref) raises. When no run gives a fit, the function tries the first location with every near observation left out.
+
+`d2` reads the metric of the last shape. That shape can be almost singular, and an observation far from the location then reads as near it. The fit about one of the near observations can thus exist when the fit about the nearest one does not.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
+  - `V`: The shape of the last iterate.
+  - `d2`: The squared distance of each observation at the last iterate.
+  - `wt`: The weight of each observation.
+  - `tol`: The largest squared distance of a near observation.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `iters`: The largest number of iterations of a shape.
+  - `done`: Whether the iterations converged to the last iterate.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The settled iterate and `true`, the result of [`run_fit`](@ref), or `nothing`.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`settled_iterate`](@ref)
+  - [`off_every_run`](@ref)
+  - [`near_runs`](@ref)
+  - [`run_fit`](@ref)
+"""
+function vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
+                        tol::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
+                        done::Bool)
+    near = .!iszero.(wt) .& (d2 .<= tol)
+    runs = near_runs(X, mu, d2, wt, near)
+    if done &&
+       joint_rows_suffice(reg, X, wt, 3) &&
+       joint_weights_suffice(reg, wt, size(X, 2))
+        settled = settled_iterate(X, mu, V, wt, reg, iters)
+        if !isnothing(settled)
+            mu, V, e2 = settled
+            tol = sqrt(eps(eltype(e2))) * near_scale(e2, wt, Statistics.median(e2))
+            near = .!iszero.(wt) .& (e2 .<= tol)
+            runs = near_runs(X, mu, e2, wt, near)
+            if off_every_run(X, V, wt, runs)
+                return mu, V, done
+            end
+        end
+    end
+    # The location is an observation. The fit leaves out the ones at it.
+    for (x, run) in runs
+        fit = run_fit(X, x, wt, run, reg, iters)
+        if !isnothing(fit)
+            return fit
+        end
+    end
+    x, run = first(runs)
+    return run == near ? nothing : run_fit(X, x, wt, near, reg, iters)
+end
+"""
+    near_runs(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, near::AbstractVector{Bool})
+        -> Vector{Tuple{VecNum, BitVector}}
+
+Returns the runs of the observations near the last location of a joint fit, the nearest first, each with its location.
+
+A run holds the observations at one point, by the rule of [`away_from_centre`](@ref) on the distances from it. Its location is the observation in the element type of `mu`, which the weights can make wider than the one of `X`. A run can hold different observations, whose distance is below the resolution of the fit. When `mu` lies at them too, it stays the location. With one asset, it is thus the median of the sample, and not one of the two middle observations.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
+  - `d2`: The squared distance of each observation at the last iterate.
+  - `wt`: The weight of each observation.
+  - `near`: The observations near the location.
+
+# Returns
+
+  - `runs::Vector{Tuple{VecNum, BitVector}}`: The location of each run, and its observations of positive weight.
+
+# Related
+
+  - [`vertex_run_fit`](@ref)
+  - [`off_every_run`](@ref)
+"""
+function near_runs(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum,
+                   near::AbstractVector{Bool})
+    left = copy(near)
+    runs = Tuple{typeof(mu), BitVector}[]
+    for i in sort!(findall(near); by = i -> d2[i])
+        if left[i]
+            # A copy in the type of the iterate, which the weights can widen.
+            x = convert(typeof(mu), X[i, :])
+            e2 = vec(sum(abs2, X .- transpose(x); dims = 2))
+            m = Statistics.median(e2)
+            run = .!iszero.(wt) .& .!away_from_centre(e2, m)
+            left[run] .= false
+            same = all(j -> view(X, j, :) == view(X, i, :), findall(run))
+            at = sum(abs2, mu - x) <= eps(typeof(m)) * m
+            push!(runs, (!same && at ? mu : x, run))
+        end
+    end
+    return runs
+end
+"""
+    settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
+                    reg::Option{<:ShapeShrinkage}, iters::Integer)
+        -> Option{Tuple{VecNum, MatNum, VecNum}}
+
+Returns a converged iterate of a joint fit that has also settled near the observations, or `nothing`.
+
+The function goes on until two steps are small, each to `eps^(1/4)`.
+
+ 1. The step of the shape, in the metric of the shape. [`shape_converged`](@ref) reads that step relative to the norm of the shape. It does not see a small eigenvalue that still moves. Such an eigenvalue can go to zero. The iterate is then no fit, and in its metric the observations read as near the location. It can also be a fit of assets with very different scales in `Float32`, which stopped too early. On short windows with unequal weights, that step was 0.2 to 0.6 for a shape that collapses, and below `1e-6` for a fit in `Float64`. A shape that collapses becomes singular, and the function returns `nothing`.
+ 2. The step of the location, relative to its distance from the nearest observation. Near an observation, each step is a share of that distance. The iterations thus stop there also when the location still goes to the observation or away from it.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
+  - `V`: The shape of the last iterate.
+  - `wt`: The weight of each observation.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `iters`: The largest number of iterations.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, VecNum}}`: The location, the shape, and the squared distance of each observation in that shape. The location and the shape are `mu` and `V` when these have settled.
+
+# Related
+
+  - [`vertex_run_fit`](@ref)
+  - [`off_every_run`](@ref)
+  - [`tyler_steps`](@ref)
+"""
+function settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
+                         reg::Option{<:ShapeShrinkage}, iters::Integer)
+    for _ in 1:iters
+        C = scatter_cholesky(V, size(X, 1))
+        if isnothing(C)
+            return nothing
+        end
+        D = X .- transpose(mu)
+        d2 = vec(sum(abs2, D / C.U; dims = 2))
+        pos = away_from_centre(d2)
+        Vs = tyler_shape_step(D, d2, wt, pos)
+        Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.alg, Vs, reg.rho)
+        mun = spatial_median_step(X, mu, C, d2, wt, pos)
+        near2 = minimum(i -> pos[i] && !iszero(wt[i]) ? d2[i] : oftype(d2[i], Inf),
+                        eachindex(d2, wt, pos))
+        # The tolerance `eps^(1/4)` of each step, squared for the location.
+        if LinearAlgebra.norm(C.L \ (Vn - V) / C.U) <= eps(eltype(d2))^(1 / 4) &&
+           only(squared_distances(transpose(mun), mu, C)) <= sqrt(eps(eltype(d2))) * near2
+            return mu, V, d2
+        end
+        mu, V = mun, Vn
+    end
+    return nothing
+end
+"""
+    off_every_run(X::MatNum, V::MatNum, wt::VecNum,
+                  runs::AbstractVector{<:Tuple{VecNum, AbstractVector{Bool}}}) -> Bool
+
+Answer whether the location of a joint fit of shape `V` lies on none of the observations near it.
+
+For a fixed shape, the location is the minimum of a convex function, the weighted sum of the distances. The minimum lies on a run of observations exactly when the others hold the run in balance. This is the condition of Vardi and Zhang in the metric of the shape. When no run is in balance there, the minimum lies off each of them, however near it is. The condition reads no distance to the location, so the function needs no limit on that distance.
+
+A run whose others sum to its weight exactly is not the only minimum, and the location stays off it. With one asset and an even number of equal weights, the two middle observations are such runs. The comparison allows the relative error `sqrt(eps)` of the shape.
+
+[`run_fit`](@ref) reads the same condition in the metric of the shape without the run. That is the test of a fit on the run, and not of the iterate.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `V`: The shape of the iterate.
+  - `wt`: The weight of each observation.
+  - `runs`: The runs of observations near the location, see [`near_runs`](@ref).
+
+# Returns
+
+  - `flag::Bool`: `true` when no run is in balance.
+
+# Related
+
+  - [`vertex_run_fit`](@ref)
+  - [`direction_sum_length`](@ref)
+  - [`vardi_zhang_holds`](@ref)
+"""
+function off_every_run(X::MatNum, V::MatNum, wt::VecNum,
+                       runs::AbstractVector{<:Tuple{VecNum, AbstractVector{Bool}}})
+    C = scatter_cholesky(V, size(X, 1))
+    return !isnothing(C) && all(runs) do (x, run)
+    r = direction_sum_length(X .- transpose(x), ifelse.(run, zero(eltype(wt)), wt), C)
+    return r >= sum(wt[run]) * (1 - sqrt(eps(typeof(r))))
+end
+end
+"""
+    run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
+            reg::Option{<:ShapeShrinkage}, iters::Integer)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
+
+Returns the joint fit of [`TylerCovariance`](@ref) with the location on the observations of `run`, or `nothing` when it does not exist.
+
+The shape is the one about the location with these observations left out. [`tyler_shape_step`](@ref) leaves them out of the sums and of the total weight in the same way. The fit exists on three conditions.
+
+ 1. The others fix a shape. With no shrinkage, [`joint_rows_suffice`](@ref) reads their number, and [`away_shape_exists`](@ref) their weights. With a shrinkage, the intensity meets the bound of [`tyler_intensity_bound`](@ref) over their weights, as about a fixed centre.
+ 2. The observations of `run` lie at the location in the metric of that shape, see [`run_at_location`](@ref).
+ 3. The others hold the location in balance in that metric, see [`vardi_zhang_holds`](@ref).
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location.
+  - `wt`: The weight of each observation.
+  - `run`: The observations at the location.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `iters`: The largest number of iterations of the shape.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether its iterations converged, or `nothing`.
+
+# Related
+
+  - [`vertex_run_fit`](@ref)
+  - [`tyler_steps`](@ref)
+"""
+function run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
+                 reg::Option{<:ShapeShrinkage}, iters::Integer)
+    wk = ifelse.(run, zero(eltype(wt)), wt)
+    if !run_shape_exists(reg, X, wk)
+        return nothing
+    end
+    # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
+    fit = tyler_steps(X, StatsBase.Weights(wk), mu, reg, iters)
+    if isnothing(fit)
+        return nothing
+    end
+    C = scatter_cholesky(fit[2], size(X, 1))
+    D = X .- transpose(mu)
+    held = !isnothing(C) &&
+           run_at_location(D, run, C) &&
+           vardi_zhang_holds(D, wk, sum(wt[run]), C)
+    return held ? (mu, fit[2], fit[3]) : nothing
+end
+"""
+    run_at_location(D::MatNum, run::AbstractVector{Bool}, C::LinearAlgebra.Cholesky) -> Bool
+
+Answer whether the observations of `run` lie at the location in the metric of a shape.
+
+[`vertex_fit`](@ref) finds the observations near the location in the metric of the last iterate. The fit leaves them out, and its shape gives the metric of the answer. An observation away from the location in that metric has a direction, and the fit without it is the fit of another sample.
+
+# Arguments
+
+  - `D`: The observations less the location, `observations × assets`.
+  - `run`: The observations that the fit leaves out.
+  - `C`: The Cholesky factorisation of the shape of the fit.
+
+# Returns
+
+  - `flag::Bool`: `true` when no squared distance of `run` is above `sqrt(eps)` times the median of the others. This is the tolerance of [`vertex_fit`](@ref).
+
+# Related
+
+  - [`run_fit`](@ref)
+  - [`vardi_zhang_holds`](@ref)
+"""
+function run_at_location(D::MatNum, run::AbstractVector{Bool}, C::LinearAlgebra.Cholesky)
+    d2 = vec(sum(abs2, D / C.U; dims = 2))
+    tol = sqrt(eps(eltype(d2))) * Statistics.median(d2[.!run])
+    return all(<=(tol), d2[run])
+end
+"""
+    run_shape_exists(reg::Option{<:ShapeShrinkage}, X::MatNum, wk::VecNum) -> Bool
+
+Answer whether the observations away from a joint location on others can fix a shape, before the iterations.
+
+With one asset, one observation away from the location is enough.
+
+# Arguments
+
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `wk`: The weight of each observation, zero for the observations at the location.
+
+# Returns
+
+  - `flag::Bool`: `false` when no weight is left, or when [`joint_rows_suffice`](@ref) refuses the observations. `false` too when the intensity does not meet the bound of [`tyler_intensity_bound`](@ref) over `wk`, see [`tyler_intensity_message`](@ref).
+
+# Related
+
+  - [`run_fit`](@ref)
+  - [`away_shape_exists`](@ref)
+"""
+function run_shape_exists(reg::Option{<:ShapeShrinkage}, X::MatNum, wk::VecNum)
+    p = size(X, 2)
+    if all(iszero, wk) || !joint_rows_suffice(reg, X, wk, 1)
+        return false
+    end
+    # With no shrinkage, `away_shape_exists` reads the weights at the end of the iterations.
+    return isnothing(reg) ||
+           isone(p) ||
+           isnothing(tyler_intensity_message(reg.alg, reg.rho, tyler_intensity_bound(wk, p),
+                                             true))
+end
+"""
+    joint_rows_suffice(reg::Option{<:ShapeShrinkage}, X::MatNum, wt::VecNum, k::Integer)
+        -> Bool
+
+Answer whether a sample of `p` assets holds `p + k` different observations or more, the number that a unique joint fit needs.
+
+The rule holds with no shrinkage and at the intensity zero. A positive intensity fixes the shape about each location, so the function answers `true`. One asset has the shape one, and the function answers `true` too.
+
+A location on no observation needs `k = 3`. Equal observations count as one, because they have one direction from every location. Let ``m`` be the number of different observations, and let ``\\pi_t`` be the share of the weight of observation ``t``. Let ``\\boldsymbol{z}_t`` be its unit direction from the location in the metric of the shape. The equations of the fit state that the ``m \\times (p + 1)`` matrix with the rows ``\\sqrt{\\pi_t} \\, (\\sqrt{p} \\, \\boldsymbol{z}_t^\\intercal, 1)`` has orthonormal columns.
+
+  - With ``m \\le p`` no such matrix exists.
+  - With ``m = p + 1`` the matrix is square, so each ``\\pi_t`` is ``1/(p + 1)``. Each point between the observations is then the location of a fit.
+  - With ``m = p + 2`` one unit vector completes the matrix. The directions follow from the weights, and the distances keep one free parameter. A sample thus has no fit, or a continuous family of them.
+  - With ``m \\ge p + 3`` there are as many equations as unknowns. In general position, every fit that was tried is isolated. A window can have more than one fit, and a fit on an observation can stand beside a fit off the observations. The iterations return the one that they reach from the coordinatewise median.
+
+ADR 0229 holds the proof of the first three cases. The function reads no subspace. Outside general position, more observations can also have a continuous family of fits. An example is the six observations ``\\pm a_i \\boldsymbol{e}_i`` of three assets, where ``\\boldsymbol{e}_i`` is the unit vector of asset ``i``.
+
+A location on observations needs `k = 1` over the others. The shape is then the one about a fixed centre, which `p` different observations do not fix, see [`away_shape_exists`](@ref).
+
+The function stops at the observation that decides the answer, and it allocates nothing. On a sample with no equal observations it reads the first `p + k` observations alone.
+
+# Arguments
+
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `wt`: The weight of each observation, zero for one that the count leaves out.
+  - `k`: The number of observations above the number of assets.
+
+# Returns
+
+  - `flag::Bool`: `true` when the observations suffice.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`run_shape_exists`](@ref)
+  - [`tyler_rows_message`](@ref)
+"""
+function joint_rows_suffice(reg::Option{<:ShapeShrinkage}, X::MatNum, wt::VecNum,
+                            k::Integer)
+    p = size(X, 2)
+    if isone(p) || !(isnothing(reg) || iszero(reg.rho))
+        return true
+    end
+    n = 0
+    for i in axes(X, 1)
+        # From the row before, so a run of equal rows ends its search at once.
+        if !iszero(wt[i]) &&
+           !any(j -> !iszero(wt[j]) && view(X, i, :) == view(X, j, :), (i - 1):-1:1)
+            n += 1
+        end
+        if n >= p + k
+            return true
+        end
+    end
+    return false
+end
+"""
+    joint_weights_suffice(reg::Nothing, wt::VecNum, p::Integer) -> Bool
+    joint_weights_suffice(reg::ShapeShrinkage, wt::VecNum, p::Integer) -> Bool
+
+Answer whether the weights admit a joint fit whose location lies on no observation.
+
+Such a fit needs an intensity above the bound of [`tyler_intensity_bound`](@ref) with `off_hull = nothing`. With no shrinkage, the largest weight can be at most ``1/(p + 1)`` of the total weight. The check before the fit admits heavier weights, because the location can lie on the heaviest observations, see [`least_intensity_bound`](@ref). The iterations can also stop off the observations, and their last iterate then solves no equation of the fit.
+
+The function reads the weights alone, and it allocates nothing when it answers `true`. [`TraceNormalisedShrinkage`](@ref) at a positive intensity has no such bound.
+
+# Arguments
+
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `wt`: The weight of each observation.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `flag::Bool`: `true` when the weights admit the fit.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`joint_rows_suffice`](@ref)
+  - [`joint_intensity_bound`](@ref)
+"""
+function joint_weights_suffice(::Nothing, wt::VecNum, p::Integer)
+    return tyler_intensity_bound(wt, p, nothing) < 0
+end
+function joint_weights_suffice(reg::ShapeShrinkage, wt::VecNum, p::Integer)
+    return isnothing(tyler_intensity_message(reg.alg, reg.rho,
+                                             tyler_intensity_bound(wt, p, nothing),
+                                             nothing))
+end
+"""
+    run_weights(X::MatNum, wt::VecNum) -> VecNum
+
+Returns the weights `wt` with the weight of each run of equal observations on its first one.
+
+Equal observations have one direction from every location, as in [`joint_rows_suffice`](@ref). The sample with the weights of this function is the same sample. The sum of integer weights is exact, see [`widen_if_integer`](@ref).
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `wt`: The weight of each observation.
+
+# Returns
+
+  - `v::VecNum`: The weights, zero for each observation that equals an earlier one of positive weight.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`joint_weights_suffice`](@ref)
+  - [`joint_rows_suffice`](@ref)
+"""
+function run_weights(X::MatNum, wt::VecNum)
+    v = zeros(widen_if_integer(eltype(wt)), length(wt))
+    for i in eachindex(wt)
+        if !iszero(wt[i])
+            # Only the first row of each run before `i` holds a weight in `v`.
+            j = findfirst(k -> !iszero(v[k]) && view(X, i, :) == view(X, k, :), 1:(i - 1))
+            v[something(j, i)] += wt[i]
+        end
+    end
+    return v
+end
+"""
+    vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
+                      C::Option{<:LinearAlgebra.Cholesky}) -> Bool
+
+Answer whether the observations hold a location in balance, the condition of Vardi and Zhang for a weighted spatial median on observations.
+
+Take the unit directions from the location to the other observations. The condition compares the length of their weighted sum with the weight `eta` at the location. [`spatial_median_step`](@ref) reads the same length in the metric of the shape, and keeps the location when the length is at most `eta`.
+
+The two can be equal exactly. With `p + 1` other observations of equal weight, the unit directions are the ones of a regular simplex up to their signs. One change of sign gives a sum of length two, and a frequency weight of two at the location is then in balance. The iterations stop when a step moves the shape by less than `sqrt(eps)`, and the error of the shape is larger than that step. The comparison thus has a tolerance.
+
+[`vertex_fit`](@ref) reads an observation as one near the location up to the relative distance `eps^(1/4)`. With two assets or more, an excess of the length by that relative amount moves the location by about that distance. The function thus uses the same tolerance. With one asset, the directions are signs, and an excess moves the location to the next observation at any distance.
+
+# Arguments
+
+  - `D`: The observations less the location, `observations × assets`.
+  - `wk`: The weight of each observation, zero for the observations at the location.
+  - `eta`: The weight of the observations at the location.
+  - `C`: The Cholesky factorisation of the shape of the metric, or `nothing` for the identity matrix.
+
+# Returns
+
+  - `flag::Bool`: `true` when the length is at most `eta`, to the relative tolerance `eps^(1/4)`.
+
+# Related
+
+  - [`run_fit`](@ref)
+  - [`spatial_median_step`](@ref)
+"""
+function vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
+                           C::Option{<:LinearAlgebra.Cholesky})
+    r = direction_sum_length(D, wk, C)
+    # The tolerance of `vertex_fit` on a distance, whose square it compares with `sqrt(eps)`.
+    return r <= eta * (1 + eps(typeof(r))^(1 / 4))
+end
+"""
+    direction_sum_length(D::MatNum, wk::VecNum, C::Option{<:LinearAlgebra.Cholesky}) -> Number
+
+Returns the length of the weighted sum of the unit directions from a location to the observations.
+
+# Arguments
+
+  - `D`: The observations less the location, `observations × assets`.
+  - `wk`: The weight of each observation, zero for the observations at the location.
+  - `C`: The Cholesky factorisation of the shape of the metric, or `nothing` for the identity matrix.
+
+# Returns
+
+  - `r::Number`: The length, in the metric of the shape.
+
+# Related
+
+  - [`vardi_zhang_holds`](@ref)
+  - [`off_every_run`](@ref)
+"""
+function direction_sum_length(D::MatNum, wk::VecNum, C::Option{<:LinearAlgebra.Cholesky})
+    Z = isnothing(C) ? D : D / C.U
+    u = vec(sqrt.(sum(abs2, Z; dims = 2)))
+    a = ifelse.(iszero.(wk) .| iszero.(u), zero(eltype(u)), wk ./ u)
+    return LinearAlgebra.norm(transpose(Z) * a)
+end

@@ -2554,7 +2554,9 @@ end
             d2 = fill(10.0, n)
             d2[[1, 4]] .= (0.2, 0.1)
             n > 5 && (d2[6] = 0.2)
-            fit = POR.vertex_run_fit(Y, d2, ones(n), 1.0, nothing, 1000)
+            I3 = Matrix(1.0I, 3, 3)
+            fit = POR.vertex_run_fit(Y, zeros(3), I3, d2, ones(n), 1.0, nothing, 1000,
+                                     false)
             @test fit[1] == Y[1, :] && fit[3]
             @test cond(fit[2]) < 20
         end
@@ -2569,8 +2571,9 @@ end
         @test POR.run_at_location(D, [true, false, false, false, false], C)
         @test !POR.run_at_location(D, [true, false, false, false, true], C)
         # No observation near the location holds a fit.
-        @test isnothing(POR.vertex_run_fit(X, [9, 0, 9, 0, 9.0], ones(5), 1.0, nothing,
-                                           1000))
+        @test isnothing(POR.vertex_run_fit(X, zeros(3), Matrix(1.0I, 3, 3),
+                                           [9, 0, 9, 0, 9.0], ones(5), 1.0, nothing, 1000,
+                                           false))
     end
     @testset "The intensity of a joint location on observations meets the bound of the others" begin
         # Four zero rows are the location, and two others do not fix a shape of two assets.
@@ -2732,6 +2735,156 @@ end
             res = StatsAPI.fit(TylerCovariance(; w = fweights([12; ones(Int, 19)])), [x; Y])
             @test res.mu == vec(x) && isposdef(res.sigma)
         end
+    end
+    @testset "A joint location near an observation is not on it (#3051)" begin
+        ce = TylerCovariance()
+        # In `Float32`, an observation lies within 1.9 % of the median distance. The others do
+        # not hold it in balance, so the fit off it is the fit of `Float64`.
+        for seed in (4, 12, 14, 21, 25, 29)
+            X = randn(StableRNG(seed), Float32, 500, 2)
+            res = StatsAPI.fit(ce, X)
+            @test res.sigma ≈ cov(ce, Float64.(X)) rtol = 1e-3
+            @test eltype(res.mu) == eltype(res.sigma) == Float32
+            d2 = res.d2 ./ median(res.d2)
+            @test 0 < minimum(d2) <= sqrt(eps(Float32))
+        end
+        # Assets of very different scales stop the iterations before the shape has settled. The
+        # step in the direction of the small scale is then 10 % of it, so the fit is rough.
+        S = [1 0.95; 0 sqrt(1 - 0.95^2)] .* [1 1 / 30] ./ 100
+        X = Float32.(randn(StableRNG(15), 1000, 2) * S)
+        @test cov(ce, X) ≈ cov(ce, Float64.(X)) rtol = 0.05
+        # A shape that collapses is no fit, although its location lies off each observation.
+        for (seed, n, p) in ((54, 5, 2), (158, 5, 2), (66, 6, 3), (179, 6, 3), (276, 6, 3))
+            r = StableRNG(seed)
+            X = randn(r, n, p)
+            @test isnothing(POR.tyler_steps(X, aweights(rand(r, n) .+ 0.1), nothing,
+                                            nothing, 1000))
+        end
+        # The parts. The second row has the length sqrt(2) of the others about it, above its
+        # weight one and below two.
+        X = [1.0 0; 0 0; 0 1; 5 5]
+        wt = [1.0, 1, 1, 0]
+        I2 = Matrix(1.0I, 2, 2)
+        run = [(zeros(2), BitVector([0, 1, 0, 0]))]
+        @test POR.direction_sum_length(X, [1.0, 0, 1, 0], nothing) ≈ sqrt(2)
+        @test POR.off_every_run(X, I2, wt, run)
+        @test !POR.off_every_run(X, I2, [1.0, 2, 1, 0], run)
+        @test !POR.off_every_run(X, zeros(2, 2), wt, run)
+        # A settled iterate is the same one, and one iteration does not settle the identity.
+        Y = randn(StableRNG(1), 60, 2) * [1 0.9; 0 0.1]
+        mu, V, _ = POR.tyler_steps(Y, nothing, nothing, nothing, 1000)
+        settled = POR.settled_iterate(Y, mu, V, ones(60), nothing, 1)
+        @test settled[1] === mu && settled[2] === V
+        @test isnothing(POR.settled_iterate(Y, zeros(2), I2, ones(60), nothing, 1))
+        @test POR.settled_iterate(Y, zeros(2), I2, ones(60), nothing, 1000)[2] ≈ V rtol = 0.02
+        @test isnothing(POR.settled_iterate(Y, mu, zeros(2, 2), ones(60), nothing, 1000))
+    end
+    @testset "The joint location of one asset is the median (#3051)" begin
+        # The midpoint of the two middle observations, however near they are.
+        for F in (Float64, Float32), n in (4, 100, 101, 1000), seed in 1:20
+            X = randn(StableRNG(seed), F, n, 1)
+            mu = StatsAPI.fit(TylerCovariance(), X).mu
+            @test only(mu) ≈ median(X) atol = 10 * eps(F)
+        end
+        # Different observations at one point keep the iterate, and equal ones do not.
+        X = reshape([-1, 0, 1e-12, 1], :, 1)
+        d2 = vec(abs2.(X .- 5e-13))
+        near = BitVector([0, 1, 1, 0])
+        @test only(POR.near_runs(X, [5e-13], d2, ones(4), near)) == ([5e-13], near)
+        @test only(POR.near_runs(X, [0.3], d2, ones(4), near))[1] in ([0.0], [1e-12])
+        @test only(POR.near_runs([-1.0; 0; 0; 1;;], [5e-13], d2, ones(4), near)) ==
+              ([0.0], near)
+    end
+    @testset "Float32 data with Float64 weights keep the precision (#3051)" begin
+        for seed in 1:4
+            r = StableRNG(seed)
+            X = [0.1f0 .* randn(r, Float32, 1, 5); randn(r, Float32, 19, 5)]
+            ce = TylerCovariance(; w = aweights([8.0; ones(19)]))
+            res = StatsAPI.fit(ce, X)
+            @test eltype(res.mu) == Float64 && res.mu == X[1, :]
+            @test res.sigma ≈ cov(ce, Float64.(X)) rtol = 1e-6
+        end
+    end
+    @testset "Half of the weight near the location gives no scale (#3051)" begin
+        zero_scale = "the scale of the Tyler covariance is zero"
+        for seed in 1:3, gap in (1e-9, 1e-6)
+            r = StableRNG(seed)
+            Y = randn(r, 19, 5) .+ 0.3
+            x = 0.2 .* randn(r, 1, 5)
+            # Two heavy observations, whose distance the fit does not resolve.
+            X = [x; x .+ gap; Y]
+            @test_throws zero_scale cov(TylerCovariance(;
+                                                        w = fweights([10; 10;
+                                                                      ones(Int, 19)])), X)
+            # Twenty observations that a rounding error alone separates. Some of these windows
+            # have no fit at all.
+            X = [x .+ 1e-17 .* randn(r, 20, 5); Y]
+            @test_throws SingularFitError cov(TylerCovariance(), X)
+        end
+        # The scale of a cluster is its own. The rule needs `p` observations or fewer there.
+        r = StableRNG(1)
+        Y = randn(r, 19, 2)
+        X = [1e-6 .* randn(r, 30, 2); Y]
+        C = cov(TylerCovariance(), X)
+        @test isposdef(C) && 1e-14 < tr(C) < 1e-10
+        at(md, d2, X, centre) = POR.scale_at_location(md, d2, X, zeros(2), nothing, centre)
+        X = [1e-5 0; 1e-5 0; 1e-5 0; 1 0; 0 1]
+        d2 = vec(sum(abs2, X; dims = 2))
+        @test at(d2[1], d2, X, nothing)
+        # A fixed centre is exact, so only a rounding error lies at it.
+        @test !at(d2[1], d2, X, zeros(2))
+        @test at(0.0, d2, X, zeros(2))
+        @test !at(1.0, d2, X, nothing)
+        X[1:3, 1] .= 1e-17
+        d2 = vec(sum(abs2, X; dims = 2))
+        @test at(d2[1], d2, X, zeros(2))
+    end
+    @testset "Light equal observations that are half of the window (#3051)" begin
+        # They fit as one observation of their total weight. The median distance is then their
+        # own, so they did not read as near the location, and the shape kept them.
+        moved = 0
+        for seed in 1:12, c in (0.5, 0.3), reg in (nothing, POR.ShapeShrinkage(tn, 0.5))
+            r = StableRNG(seed)
+            x = 0.2 .* randn(r, 1, 3)
+            Y = randn(r, 19, 3) .+ 0.3
+            one_row = POR.tyler_steps([x; Y], aweights([20c; ones(19)]), nothing, reg, 1000)
+            rows = POR.tyler_steps([repeat(x, 20); Y], aweights([fill(c, 20); ones(19)]),
+                                   nothing, reg, 1000)
+            if isnothing(one_row)
+                @test isnothing(rows)
+            elseif one_row[3]
+                moved += 1
+                @test rows[2] ≈ one_row[2] rtol = 1e-3
+            end
+        end
+        @test moved >= 10
+        # The scale is the median, unless the median is small against the largest distance.
+        @test POR.near_scale([1.0, 2, 3], ones(3), 2.0) == 2
+        @test POR.near_scale([1e-20, 1e-20, 1, 2, 3], [0.1, 0.1, 1, 1, 1], 1e-20) >= 1
+        @test iszero(POR.near_scale([0.0, 0, 0, 2, 3], ones(5), 0.0))
+        d2, wt = collect(1.0:9), ones(9)
+        POR.near_scale(d2, wt, 5.0)
+        @test iszero(@allocated POR.near_scale(d2, wt, 5.0))
+    end
+    @testset "A shrunk joint location on an observation is that observation (#3051)" begin
+        # Half of the observations are equal, and they hold less than half of the weight. The
+        # pilot centre is then off them, and the location on them. Their weights in the result
+        # were up to `1e35`.
+        w = aweights([fill(0.5, 20); ones(19)])
+        for seed in (6, 14, 20, 21), alg in (tn, pn)
+            r = StableRNG(seed)
+            x = 0.2 .* randn(r, 1, 3)
+            X = [repeat(x, 20); randn(r, 19, 3) .+ 0.3]
+            shr = TylerShrinkage(; alg, intensity = 0.5)
+            res = StatsAPI.fit(TylerCovariance(; w, shr), X)
+            @test res.mu == vec(x)
+            @test all(iszero, res.w[1:20]) && all(>(0), res.w[21:39])
+        end
+        W = [1.0 2; 3 4]
+        X = 2 .* W .+ 1
+        root = Matrix(2.0I, 2, 2)
+        @test POR.data_location(X, W, ones(2), root, [3.0, 4]) == [7, 9]
+        @test POR.data_location(X, W, ones(2), root, [3.0, 5]) == [7, 11]
     end
     @testset "Two heavy observations with the joint location (#3051)" begin
         Y = randn(StableRNG(1), 19, 5)

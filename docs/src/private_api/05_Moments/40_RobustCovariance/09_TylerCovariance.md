@@ -14,15 +14,6 @@ PortfolioOptimisers.away_from_centre
 PortfolioOptimisers.away_shape_exists
 PortfolioOptimisers.away_weights
 PortfolioOptimisers.away_observation_count
-PortfolioOptimisers.vertex_fit
-PortfolioOptimisers.vertex_run_fit
-PortfolioOptimisers.run_fit
-PortfolioOptimisers.run_at_location
-PortfolioOptimisers.run_shape_exists
-PortfolioOptimisers.joint_rows_suffice
-PortfolioOptimisers.joint_weights_suffice
-PortfolioOptimisers.run_weights
-PortfolioOptimisers.vardi_zhang_holds
 PortfolioOptimisers.converged_steps
 PortfolioOptimisers.stalled_steps
 PortfolioOptimisers.tyler_steps
@@ -32,6 +23,8 @@ PortfolioOptimisers.trace_normalise!
 PortfolioOptimisers.tyler_shape_step
 PortfolioOptimisers.spatial_median_step
 PortfolioOptimisers.tyler_scale
+PortfolioOptimisers.scale_at_location
+PortfolioOptimisers.data_location
 ```
 
 ## References
