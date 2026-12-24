@@ -634,8 +634,10 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
            amr = amr, bwr = bwr, Xo = Xw[r, :], r = r, hist = nothing, S = nothing,
            Sc = nothing, ce = nothing, idx = rw[r],
            ts = isnothing(ts) ? nothing : ts[rw[r]], rf = nothing)
+    tf = forecast_timestamps(pe.rfe, ts)
+    rdf = isnothing(tf) ? rde : rebuild_struct(rde, (; ts = tf))
     # An Observed Factor carries the return the caller observed, so it is never empty.
-    return RegressionStage(ca, vcat(lv, trues(size(ca.f, 2) - length(lv))), fit, rde)
+    return RegressionStage(ca, vcat(lv, trues(size(ca.f, 2) - length(lv))), fit, rdf)
 end
 """
     cross_sectional_factor_scenarios(pe::CrossSectionalFactorPrior, X::MatNum,
@@ -1519,6 +1521,8 @@ end
 """
     mean_with_count(me::AbstractExpectedReturnsEstimator, X::MatNum,
                     pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    mean_with_count(me::WindowedExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel};
+                    dims::Int = 1, kwargs...)
     mean_with_count(me::AbstractExpectedReturnsEstimator; kwargs...)
 
 Fit the mean of `me` as a vector, and return it with the count of the mean that the fit states.
@@ -1533,6 +1537,7 @@ The method that Julia selects is the algorithm.
 
  1. On a mean estimator with no method of its own, fit `mu` with `Statistics.mean`, and return `vec(mu)` with the count `nothing`.
  2. On [`PriorExpectedReturns`](@ref), fit the prior result `pr` with [`prior`](@ref), with no factor returns. Return `vec(pr.mu)` with the count of the mean of `pr`, from [`moment_observation_count`](@ref). The form with no data reads `prior(me.pe)`.
+ 3. On [`WindowedExpectedReturns`](@ref), cut the data to the window with [`windowed_panel`](@ref) and [`windowed_preamble`](@ref), and run this function on the inner estimator. A [`PriorExpectedReturns`](@ref) in the window thus fits once, on the Asset Panel of the window.
 
 # Arguments
 

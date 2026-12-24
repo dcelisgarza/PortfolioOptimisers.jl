@@ -812,8 +812,7 @@ end
           BigFloat
     # An empty group stays empty when the counterpart axis is not empty.
     @test PO.shed_departed_members(String[], ["D"], nothing, "e", "e == 1") == String[]
-    @test PO.shed_departed_members(String[], String[], ["D"], nothing, "(e, e)", "x") ==
-          (String[], String[])
+    @test PO.shed_departed_members(String[], String[], [true]) == (String[], String[])
     # A group that sheds every member keeps its first member, and the row that then names
     # a departed asset is dropped in silence, with one entry in the ledger.
     sets2 = UniverseSets(;
