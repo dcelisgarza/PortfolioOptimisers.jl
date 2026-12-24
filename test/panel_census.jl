@@ -185,6 +185,10 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :panel_series_row => "a step of variance_series on a windowed estimator or a composite",
                                            :windowed_mask_panel => "a cut of the two masks to the rows of a window, with no Panel Field",
                                            :covers_an_asset => "a step of panel_series_row: the masks alone, through coverage_keyword_flags",
+                                           :wrapper_series_row => "a step of panel_series_row for a wrapper",
+                                           :block_diagonal! => "a step of cov on a BlockDiagonalCovariance, whose case is below",
+                                           :block_frame => "a step of cov on a BlockDiagonalCovariance",
+                                           :warn_lost_labels => "a step of cov on a BlockDiagonalCovariance: it warns and gives no value",
                                            :prior_forecast_location => "a step of forecast_location on a prior",
                                            # Steps of the fit of the Cross-Sectional Factor Prior, whose `prior` has a case below.
                                            :cross_sectional_benchmark_stage => "a step of prior on a CrossSectionalFactorPrior",
