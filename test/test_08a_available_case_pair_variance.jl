@@ -31,6 +31,15 @@ function APV.get_observation_weights(::DecayProbe3035, X::APV.MatNum; dims::Int 
                                      kwargs...)
     return aweights(0.95 .^ ((size(X, dims) - 1):-1:0))
 end
+# A dynamic weight of a caller's that reads the values: a row with large returns weighs less.
+struct ValueProbe3035 <: APV.DynamicAbstractWeights end
+function APV.get_observation_weights(::ValueProbe3035, X::APV.VecNum; kwargs...)
+    return aweights(inv.(1 .+ abs2.(X)))
+end
+function APV.get_observation_weights(::ValueProbe3035, X::APV.MatNum; dims::Int = 1,
+                                     kwargs...)
+    return aweights(vec(inv.(1 .+ sum(abs2, X; dims = 3 - dims))))
+end
 
 function pair_policy(rule; kwargs...)
     return CoveragePolicy(; pair_variance = rule, kwargs...)
@@ -111,9 +120,23 @@ end
             end
             @test !isapprox(S, O; rtol = 1e-3)
             # Assets 4 and 5 have one history, so the gaps of the other assets do not reach them.
-            @test S[4:5, 4:5] == O[4:5, 4:5]
+            # A dynamic weight resolves on each pair, so its two fits can round differently.
+            @test isapprox(S[4:5, 4:5], O[4:5, 4:5];
+                           rtol = isa(w, DecayProbe3035) ? 1e-12 : 0)
         end
     end
+end
+
+@testset "A dynamic weight that reads the values keeps the variances of the pair" begin
+    # Asset 1 shares all its rows with asset 2, and its variance under the weights of the pair
+    # is not its variance under its own.
+    X = [NaN 1.0; 0.5 3.0; -0.5 -3.0; 0.2 1.0; -0.2 -0.5]
+    ce = Covariance(; w = ValueProbe3035(), cvg = CoveragePolicy())
+    x, y = X[2:5, 1], X[2:5, 2]
+    w = aweights(inv.(1 .+ x .^ 2 .+ y .^ 2))
+    ρ = cov([x y], w; corrected = true)
+    @test cor(ce, X)[1, 2] ≈ ρ[1, 2] / sqrt(ρ[1, 1] * ρ[2, 2])
+    @test cor(ce, X)[1, 2] ≈ 0.9712648023817375
 end
 
 @testset "The sample of the issue" begin

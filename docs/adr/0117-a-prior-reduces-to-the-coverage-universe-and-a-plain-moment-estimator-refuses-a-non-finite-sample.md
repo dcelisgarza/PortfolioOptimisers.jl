@@ -630,12 +630,15 @@ V[i, j] = Σ (x_i - m_i|j)²                      over the shared observations
   weighted mean of the pair under observation weights. An implied correlation above one is now a
   property of `OwnRowVariance()` alone.
 - **The diagonal does not move.** It reads all the observations of each asset under both rules. So
-  `var`, `std`, `variance_series` and the location of a forecast fit under `OwnRowVariance()`,
-  which holds less.
+  `var`, `std`, `variance_series` and the location of a forecast of a `Covariance` fit under
+  `OwnRowVariance()`, which holds less. A composite keeps its rule, because a step on the matrix can
+  read the pairs.
 - **The fold holds `V` in the coverage counts**, in a `Ref`. While every asset has the same
   observations, `V[i, j]` is `M[i, i]`. The state makes the matrix at the first observation that
   breaks this, from the diagonal of `M`, and the start is exact. A sample with no gap keeps every
   bit and makes no matrix. The batch arm of the full moment stays the fold.
+- **A dynamic weight keeps the variances of the pair.** It can read the values, so the weights of an
+  asset can differ from pair to pair.
 - **The arms with no fold** take `V` from the block. The semi-moment takes one matrix product more.
   The fit of a pair under weights already holds both variances. Each arm skips them where the counts
   of all the pairs are equal, which is exactly where every asset has the same observations.
@@ -646,8 +649,10 @@ V[i, j] = Σ (x_i - m_i|j)²                      over the shared observations
 - **The matrix can still be indefinite**, because three pairs can read three sets of observations.
   The composite repairs it, as before.
 
-A simulation took 400 observations and 40 to 150 draws for each row. A volatility changes in the
-last 150 observations, and a late asset has the last observations alone. Each cell gives
+A standalone script, `measure.jl` of the design of #3035, gave the table and the errors below it. It
+repeats the arithmetic of the two rules with the standard library, and does not load the package.
+Each row takes 400 observations of normal returns with one correlation, and 150 draws, or 40 with 30
+assets. A volatility changes in the last 150 observations, and a late asset has the last observations alone. Each cell gives
 `OwnRowVariance()` and then `SharedRowVariance()`. The first column is the root-mean-square error of
 the correlations. The second is the share of the draws with an indefinite matrix, and the third is
 the relative size of an eigenvalue clip of the correlation.

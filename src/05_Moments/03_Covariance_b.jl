@@ -933,7 +933,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Writes the own square of an asset into each entry of a pair that shares all the observations of that asset.
 
-The two sums hold the same terms there, and two matrix products can round them differently. One number for both keeps every bit of a pair of assets with one history. Its covariance is then that of a fit of the two, whatever the gaps of the other assets are. The fold of the full moment needs no such step, because its two recursions take the same operations.
+The two sums hold the same terms there, with the same weights, and two matrix products can round them differently. One number for both keeps every bit of a pair of assets with one history. Its covariance is then that of a fit of the two, whatever the gaps of the other assets are. The fold of the full moment needs no such step, because its two recursions take the same operations.
 
 # Arguments
 

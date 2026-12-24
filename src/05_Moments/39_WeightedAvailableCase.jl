@@ -410,7 +410,7 @@ Returns the weighted covariance of every pair of assets over its shared observat
 
  1. Compare the counts of the pairs. They are equal exactly where every asset has the same observations. The variances of a pair are then those of the diagonal, and `V` stays empty.
  2. Fit each pair of the upper triangle with [`weighted_pair_covariance`](@ref), and mirror the covariance.
- 3. Where `V` takes a matrix, write the variance of asset `i` in the entry `[i, j]` and that of asset `j` in the entry `[j, i]`. An asset that shares all its observations takes its own variance, with [`own_row_entries!`](@ref).
+ 3. Where `V` takes a matrix, write the variance of asset `i` in the entry `[i, j]` and that of asset `j` in the entry `[j, i]`. Under fixed weights, an asset that shares all its observations takes its own variance, with [`own_row_entries!`](@ref). A [`DynamicAbstractWeights`](@ref) can read the values of the pair, so its variances stay those of the pair.
 
 # Arguments
 
@@ -446,7 +446,8 @@ function weighted_pair_block!(V::Option{<:Base.RefValue}, D::MatNum, Xo::MatNum,
         end
     end
     if !isnothing(A)
-        V[] = own_row_entries!(A, sigma, nu)
+        # A dynamic weight can read the values, so one asset has a variance for each pair.
+        V[] = isa(w, DynamicAbstractWeights) ? A : own_row_entries!(A, sigma, nu)
     end
     return sigma
 end
