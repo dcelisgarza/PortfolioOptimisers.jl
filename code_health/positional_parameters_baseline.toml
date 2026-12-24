@@ -43,7 +43,7 @@ EvenMoment = { 3 = ["alg"] }
 ExogenousGraphSeries = { 1 = ["ts"] }
 ExogenousNetwork = { 5 = ["len"] }
 ExpGerberIQDecay = { 1 = ["e"], 2 = ["y"] }
-ExpWeightedCovariance = { 3 = ["centring"], 6 = ["cache"] }
+ExpWeightedCovariance = { 3 = ["centring"], 5 = ["pair_variance"], 6 = ["cache"] }
 ExpWeightedExpectedReturns = { 4 = ["cache"] }
 ExpWeightedResidualVolatility = { 2 = ["ce"] }
 ExpWeightedVariance = { 4 = ["cache"] }

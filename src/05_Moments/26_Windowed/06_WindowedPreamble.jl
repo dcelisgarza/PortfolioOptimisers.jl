@@ -344,7 +344,8 @@ Fit the variance of the inner estimator of a windowed estimator on the observati
 
  1. `pnl` is an Asset Panel: return the row of [`panel_series_row`](@ref), which reads the panel over `rows`.
  2. `pnl` is `nothing`: cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`.
- 3. Call `Statistics.var(inner, Xt; dims, iv = ivt, kw...)`, and return the result as a vector.
+ 3. A call with `groups`, the codes of Known Groups: return the `NaN` vector when [`covers_an_asset`](@ref) answers `false`. The codes can start later than the returns, and a window in which no asset has a group can have no fit.
+ 4. Call `Statistics.var(inner, Xt; dims, iv = ivt, kw...)`, and return the result as a vector.
 
 Step 2 passes `iv = ivt` also when `ivt` is `nothing`, as the generated `var` method of a windowed estimator does. So every row reads the implied volatility of its own observations.
 
@@ -360,17 +361,22 @@ Step 2 passes `iv = ivt` also when `ivt` is `nothing`, as the generated `var` me
 
 # Returns
 
-  - `v::VecNum`: The variance of each asset.
+  - `v::VecNum`: The variance of each asset. It is `NaN` in a window with no fit.
 
 # Related
 
   - [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref)
   - [`windowed_preamble`](@ref)
   - [`panel_series_row`](@ref)
+  - [`covers_an_asset`](@ref)
 """
 function windowed_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                              ::Nothing; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
+    if haskey(kw, :groups) &&
+       !covers_an_asset(inner, Xt, nothing; dims = dims, iv = ivt, kw...)
+        return coverage_nan_frame(similar(Xt, size(Xt, 3 - dims)))
+    end
     return vec(Statistics.var(inner, Xt; dims = dims, iv = ivt, kw...))
 end
 function windowed_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,

@@ -29,6 +29,15 @@ function bdc_shared(X, i, j)
 end
 
 struct BDCThreshold <: BDC.AbstractLinkThreshold end
+# A rule of a user for the variances of a pair, which divides each covariance by one number.
+struct BDCStatedVariance <: BDC.AbstractPairVarianceRule
+    val::Float64
+end
+BDC.shared_row_squares(::BDCStatedVariance, ::Type) = nothing
+function BDC.shared_row_variance(rule::BDCStatedVariance, ::Any, ::Any,
+                                 idx::AbstractVector{<:Integer})
+    return fill(rule.val, length(idx), length(idx))
+end
 
 @testset "1. The cutoffs and the constructors" begin
     t = AdaptiveLinkThreshold(; t = 0.4, c = 3)
@@ -268,6 +277,20 @@ end
     @test BDC.shares_every_row(smp, 1, 4) && !BDC.shares_every_row(smp, 1, 2)
     @test isnan(BDC.shared_row_correlation(ExpWeightedCovariance(; min_obs = 91), smp, rows,
                                            1, 2))
+    # A pair variance rule of a user takes the fit too. The fast recursion of a pair knows the
+    # two rules of the library alone, which agree on rows that the pair shares.
+    refit(rule) = cor(BlockDiagonalCovariance(;
+                                              ce = ExpWeightedCovariance(;
+                                                                         pair_variance = rule),
+                                              links = nothing, weak = nothing,
+                                              pdm = nothing), X;
+                      groups = [1, 1, 0, 0, 0, 0])[1, 2]
+    user = BDCStatedVariance(4e-4)
+    r = bdc_refit(ExpWeightedCovariance(; pair_variance = user), X, bdc_shared(X, 1, 2),
+                  1:2)[1, 2]
+    @test refit(user) ≈ r rtol = 1e-8
+    @test refit(SharedRowVariance()) ≈ refit(OwnRowVariance())
+    @test 2 * abs(r) < refit(SharedRowVariance())
     # `Float32` returns with gaps keep their type through each rule.
     for bcor in (PairwiseRows(), JointRows(), nothing)
         ce = rebuild_bdc(BlockDiagonalCovariance(), bcor)
@@ -391,6 +414,15 @@ end
     w = WindowedCovariance(; ce = only, window = 150)
     @test cov(w, X; groups = G) ≈ cov(only, X[51:T, :]; groups = G[51:T, :])
     @test cov(w, X; groups = g) ≈ cov(only, X[51:T, :]; groups = g)
+    # Codes that start later than the returns: a row before them has no fit, so it is `NaN`, with
+    # a panel and without one.
+    H = repeat(g', T)
+    H[1:60, :] .= 0
+    po = PortfolioOptimisersCovariance(; ce = only)
+    V = BDC.variance_series(po, X; groups = H)
+    @test all(isnan, V[1:60, :]) && all(isfinite, V[61:T, :])
+    @test V[T, :] ≈ vec(var(po, X; groups = H))
+    @test isapprox(V, BDC.variance_series(po, X, nothing; groups = H); nans = true)
     # A wrapper that leaves an asset out of the fit cuts the codes with the returns.
     A = trues(T, 6)
     A[1:90, 1] .= false
