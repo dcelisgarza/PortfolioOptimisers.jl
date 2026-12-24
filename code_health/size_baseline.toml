@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "e457a4cb2e"
+commit = "e43b221615"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 40 }
@@ -346,7 +346,7 @@ commit = "e457a4cb2e"
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { code = 41 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { code = 41 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { code = 31 }
-"src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { code = 36 }
+"src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { code = 58 }
 "src/16_RiskMeasures/12_WorstRealisation.jl" = { code = 15 }
 "src/16_RiskMeasures/13_NoRisk.jl" = { code = 49 }
 "src/16_RiskMeasures/14_Range.jl" = { code = 15 }
@@ -423,7 +423,7 @@ commit = "e457a4cb2e"
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_b.jl" = { code = 157 }
 "src/17_Optimisation/05_JuMP/07_RiskBudgeting.jl" = { code = 366 }
 "src/17_Optimisation/05_JuMP/08_RelaxedRiskBudgeting.jl" = { code = 219 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/01_BaseRiskConstraints.jl" = { code = 365 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/01_BaseRiskConstraints.jl" = { code = 362 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/02_VarianceConstraints.jl" = { code = 485 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/03_MomentRiskMeasureConstraints.jl" = { code = 311 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { code = 141 }
@@ -437,7 +437,7 @@ commit = "e457a4cb2e"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/08_AverageDrawdownConstraints.jl" = { code = 17 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/09_UlcerIndexConstraints.jl" = { code = 22 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/10_MaximumDrawdownConstraints.jl" = { code = 16 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { code = 152 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { code = 176 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/12_WorstRealisationConstraints.jl" = { code = 24 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/13_NoRiskConstraints.jl" = { code = 10 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/14_RangeConstraints.jl" = { code = 17 }

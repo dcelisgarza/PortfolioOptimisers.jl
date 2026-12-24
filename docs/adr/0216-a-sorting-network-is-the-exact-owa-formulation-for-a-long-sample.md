@@ -128,3 +128,17 @@ OWA weights are now `owa` on `OrderedWeightsArray`, and `owa_lo` and `owa_hi` on
 built. An output of the network is a place in the sorted sample, and the observation weight of the
 return at that place is not known in the model. The error names the two other formulations. Weights
 that are all equal give the unweighted model, so the network takes them.
+
+## Amendment (2026-12-23) — from [#2987](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2987)
+
+`BrownianDistanceVariance` takes observation weights too (ADR 0202), and the sorting network is its
+default formulation. The maintainer ruled that the default raises an `ArgumentError` under weights
+that differ. The error names the three formulations that are exact there:
+`InequalityBrownianDistanceVariance`, `NormOneConeBrownianDistanceVariance` and
+`ExactOrderedWeightsArray`. Two other rules were rejected:
+
+- **The default builds the pair rows in place of the network.** The call works, but at `T = 1000`
+  the model grows from about 48 000 variables to 499 500, and nothing says so.
+- **A pair formulation becomes the default.** Each user with no weights would pay for it.
+
+Weights that are all equal build the network, as they do for the other OWA measures.

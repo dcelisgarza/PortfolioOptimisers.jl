@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the pair formulations of the mean distance of a [`BrownianDistanceVariance`](@ref) model.
 
-A pair formulation holds one distance variable ``d_{p}`` for each pair ``p = (i, j)`` of observations with ``i > j``, and a member of this family selects the rows that bound each one from below, ``d_{p} \\geq |x_i - x_j|``. The mean distance of the model is then ``\\frac{2}{T^{2}} \\sum_{p} d_{p}``. Both members state the same feasible set, so both give the same optimum and the same risk. They differ in the type and the number of rows that the solver reads. The risk expression increases in each ``d_{p}``, so the rows are tight when the objective minimises the risk. The model costs ``T (T - 1) / 2`` variables, so [`SortingNetworkOrderedWeightsArray`](@ref) is the default formulation of the mean distance. [`set_brownian_distance_mean!`](@ref) states the rows and the relaxation.
+A pair formulation holds one distance variable ``d_{p}`` for each pair ``p = (i, j)`` of observations with ``i > j``, and a member of this family selects the rows that bound each one from below, ``d_{p} \\geq |x_i - x_j|``. The mean distance of the model is then ``\\frac{2}{T^{2}} \\sum_{p} d_{p}``. Observation weights that differ give each pair the product of its two normalised weights in place of ``1 / T^{2}``. An observation of weight zero has no pair. Both members state the same feasible set, so both give the same optimum and the same risk. They differ in the type and the number of rows that the solver reads. The risk expression increases in each ``d_{p}``, so the rows are tight when the objective minimises the risk. The model costs ``T (T - 1) / 2`` variables, so [`SortingNetworkOrderedWeightsArray`](@ref) is the default formulation of the mean distance. [`set_brownian_distance_mean!`](@ref) states the rows and the relaxation.
 
 All concrete types implementing a pair formulation should subtype `BrownianDistanceVarianceFormulation`.
 
@@ -103,7 +103,7 @@ const BDVarRkFormulations = Union{RSOCRiskExpression, QuadraticRiskExpression,
 
 Groups the formulations that [`BrownianDistanceVariance`](@ref) accepts for the rows of its mean distance.
 
-The mean pairwise distance of the returns is an ordered weighted average with nondecreasing weights, see [`brownian_distance_owa_weights`](@ref). So the two exact OWA formulations state it as they state any convex OWA, beside the two pair formulations of [`BrownianDistanceVarianceFormulation`](@ref). [`ApproximateOrderedWeightsArray`](@ref) is not a member, because it approximates the OWA. [`set_brownian_distance_mean!`](@ref) states the rows of each member.
+The mean pairwise distance of the returns is an ordered weighted average with nondecreasing weights, see [`brownian_distance_owa_weights`](@ref). So the two exact OWA formulations state it as they state any convex OWA, beside the two pair formulations of [`BrownianDistanceVarianceFormulation`](@ref). Under observation weights that differ, [`SortingNetworkOrderedWeightsArray`](@ref) has no exact form and raises, and the other three members stay exact. [`ApproximateOrderedWeightsArray`](@ref) is not a member, because it approximates the OWA. [`set_brownian_distance_mean!`](@ref) states the rows of each member.
 
 # Related
 
@@ -121,6 +121,8 @@ $(DocStringExtensions.TYPEDEF)
 Represents the Brownian Distance Variance (BDVar) risk measure.
 
 `BrownianDistanceVariance` measures the dispersion of the portfolio return series through its distance variance, the Brownian distance covariance of the series with itself. It is built from the pairwise distances between observations rather than from their deviations about the mean, so it reads non-linear structure that the variance cannot see. The functor and the optimisation model both return a disciplined-convex upper bound on that statistic, not the statistic itself.
+
+`w` holds the observation weights. When it is `nothing`, a prior with observation weights fills it. Weights that are all equal give the value with no weights.
 
 # Mathematical definition
 
@@ -185,6 +187,24 @@ Where:
 
 The gap is zero only when ``\\mathbf{D}`` is zero, that is, for a constant series, where both values are zero. Otherwise the bound is several times the statistic: on Gaussian returns at ``T = 50`` it is 6.9 times the distance variance.
 
+With observation weights, an average over the observations takes the normalised weights. An average over the pairs takes the product of the two weights:
+
+```math
+\\begin{align}
+\\mathrm{BDVar}_{w}(\\boldsymbol{x}) &= \\sum_{i,j} p_{i} p_{j} D_{ij}^2 + \\left( \\sum_{i,j} p_{i} p_{j} D_{ij} \\right)^2 = 2 \\sum_{i} p_{i} (x_i - \\mu_{w})^2 + \\left( 2 \\sum_{i > j} p_{i} p_{j} D_{ij} \\right)^2\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathrm{BDVar}_{w}(\\boldsymbol{x})``: The upper bound on the distance variance of the weighted sample.
+  - ``p_{i} = w_{i} / W_{T}``: Normalised weight of observation ``i``.
+  - $(math_dict[:w_t_obs])
+  - $(math_dict[:W_T_total])
+  - ``\\mu_{w} = \\sum_{i} p_{i} x_{i}``: Weighted mean of the portfolio returns.
+
+Neither average holds a bias correction, so each type of weights gives the same value. The scale of the weights has no effect, and an observation of weight zero has none either. `StatsBase.FrequencyWeights` thus give the value of the sample with each observation repeated.
+
 The functor and [`set_risk_constraints!`](@ref) compute the same bound, so a reported figure and the objective the optimiser minimised are the same quantity. The model states the closed form. The variance term reads the returns directly, and only the mean distance needs rows, which `alg2` selects.
 
 !!! info
@@ -198,6 +218,8 @@ The functor and [`set_risk_constraints!`](@ref) compute the same bound, so a rep
       - [`ExactOrderedWeightsArray`](@ref) adds ``T^{2}`` rows. At `1e-11` it stopped at `ALMOST_OPTIMAL` more often than the sorting network, and with [`RSOCRiskExpression`](@ref) under [`RiskBudgeting`](@ref) it stopped at `SLOW_PROGRESS`.
       - [`QuadraticRiskExpression`](@ref) with a linear formulation in `alg2` and no bound gives a quadratic programme with linear rows, so a solver with no cones can take it.
 
+    The default formulation refuses observation weights that differ, and the model then needs another `alg2`. [`ExactOrderedWeightsArray`](@ref) and [`InequalityBrownianDistanceVariance`](@ref) then state the same rows, two for each pair of observations of positive weight. The rows of the first read one variable for each return, and the rows of the second read every asset. Prefer the first one: on 20 assets at ``T = 150`` with [`MinimumRisk`](@ref) it solved in 0.4 s, and the second in 1.1 s.
+
     Under [`RiskBudgeting`](@ref) with a bound in `settings.ub`, Clarabel stopped at `SLOW_PROGRESS` in 30 of 36 cases, after the first few steps, and every formulation stopped in some of them. The row of the logarithm of that optimiser adds exponential cones, and Clarabel changes its scaling of those cones when a step is shorter than `min_switch_step_length`, `0.1` by default. With `"min_switch_step_length" => 1e-3` in the settings of the solver, all 36 cases solved, and the risk was within `1.1e-6` of the reference.
 
 # Fields
@@ -208,17 +230,34 @@ $(DocStringExtensions.FIELDS)
 
     BrownianDistanceVariance(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
+        w::Option{<:ObsWeights} = nothing,
         alg1::BDVarRkFormulations = QuadraticRiskExpression(),
         alg2::BDVarMeanDistanceFormulations = SortingNetworkOrderedWeightsArray()
     ) -> BrownianDistanceVariance
 
 Keywords correspond to the struct's fields.
 
+## Validation
+
+  - $(val_dict[:oow_rm])
+
+## Propagated parameters
+
+[`factory`](@ref) passes its arguments on to these `@fprop` fields:
+
+  - `w`: Replaced with the incoming [`ObsWeights`](@ref).
+
+## Observation weight parameters
+
+[`obs_weights_view`](@ref) indexes these fields to the selected observations:
+
+  - `w`: Indexed to the selected observations through [`obs_weights_view`](@ref).
+
 # Functor
 
     (r::BrownianDistanceVariance)(x::VecNum)
 
-Computes ``\\mathrm{BDVar}(\\boldsymbol{x})``, the upper bound on the distance variance of a portfolio returns vector `x`.
+Computes ``\\mathrm{BDVar}(\\boldsymbol{x})``, the upper bound on the distance variance of a portfolio returns vector `x`. When `w` holds weights that differ, it computes ``\\mathrm{BDVar}_{w}(\\boldsymbol{x})``. Observation weights need one entry for each return.
 
 ## Arguments
 
@@ -233,10 +272,23 @@ BrownianDistanceVariance
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
+         w ┼ nothing
       alg1 ┼ QuadraticRiskExpression()
       alg2 ┼ SortingNetworkOrderedWeightsArray
            │      merge ┼ BitonicMerge()
            │   ordering ┴ ComparatorOrdering()
+```
+
+The value under frequency weights is that of the repeated sample.
+
+```jldoctest
+julia> x = [0.01, -0.02, 0.03, 0.0];
+
+julia> BrownianDistanceVariance(; w = fweights([1, 2, 3, 1]))(x) ≈ 43 / 30625
+true
+
+julia> BrownianDistanceVariance()([0.01, -0.02, -0.02, 0.03, 0.03, 0.03, 0.0]) ≈ 43 / 30625
+true
 ```
 
 # Related
@@ -246,17 +298,24 @@ BrownianDistanceVariance
   - [`BDVarRkFormulations`](@ref)
   - [`BDVarMeanDistanceFormulations`](@ref)
   - [`set_risk_constraints!`](@ref)
+  - [`brownian_distance_variance`](@ref)
+  - [`factory`](@ref)
+  - [`obs_weights_view`](@ref)
 
 # References
 
   - $(ref_dict[:szekely2007])
   - $(ref_dict[:bdvar])
 """
-@concrete struct BrownianDistanceVariance <: RiskMeasure
+@propagatable @concrete struct BrownianDistanceVariance <: RiskMeasure
     """
     $(field_dict[:settings_rm])
     """
     settings
+    """
+    $(field_dict[:oow])
+    """
+    @pprop @wprop w
     """
     $(field_dict[:alg1])
     """
@@ -266,17 +325,119 @@ BrownianDistanceVariance
     """
     alg2
     function BrownianDistanceVariance(settings::RiskMeasureSettings,
-                                      alg1::BDVarRkFormulations,
+                                      w::Option{<:ObsWeights}, alg1::BDVarRkFormulations,
                                       alg2::BDVarMeanDistanceFormulations)
-        return new{typeof(settings), typeof(alg1), typeof(alg2)}(settings, alg1, alg2)
+        assert_nonempty_nonneg_finite_val(w, :w)
+        return new{typeof(settings), typeof(w), typeof(alg1), typeof(alg2)}(settings, w,
+                                                                            alg1, alg2)
     end
 end
 function BrownianDistanceVariance(; settings::RiskMeasureSettings = RiskMeasureSettings(),
+                                  w::Option{<:ObsWeights} = nothing,
                                   alg1::BDVarRkFormulations = QuadraticRiskExpression(),
                                   alg2::BDVarMeanDistanceFormulations = SortingNetworkOrderedWeightsArray())::BrownianDistanceVariance
-    return BrownianDistanceVariance(settings, alg1, alg2)
+    return BrownianDistanceVariance(settings, w, alg1, alg2)
 end
-function (::BrownianDistanceVariance)(x::VecNum)
+function (r::BrownianDistanceVariance)(x::VecNum)
+    return brownian_distance_variance(x, brownian_distance_weights(r.w, x))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Resolve the observation weights of a [`BrownianDistanceVariance`](@ref) against its data, and drop weights that are all equal.
+
+The measure has no bias correction, so weights that are all equal give the value and the model of no weights.
+
+# Arguments
+
+  - $(arg_dict[:oow])
+  - `X`: Returns matrix `observations × assets`, or a return series of length `observations`.
+
+# Validation
+
+  - The observation weights pass [`checked_observation_weights`](@ref).
+
+# Returns
+
+  - `w::Option{<:StatsBase.AbstractWeights}`: The resolved weights, or `nothing` when `w` is `nothing` or its entries are all equal.
+
+# Related
+
+  - [`brownian_distance_variance`](@ref)
+  - [`set_risk_constraints!`](@ref)
+"""
+function brownian_distance_weights(w::Option{<:ObsWeights}, X::VecNum_MatNum)
+    w = checked_observation_weights(w, X)
+    return isnothing(w) || allequal(w) ? nothing : w
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the distortion whose OWA of the returns is their mean pairwise distance under observation weights.
+
+It is the distortion of [`owa_gmd`](@ref) with no bias correction. At equal weights it gives the vector of [`brownian_distance_owa_weights`](@ref).
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\sum_{i, j} p_{i} p_{j} |x_{i} - x_{j}| &= \\sum_{t = 1}^{T} \\left(G(P_{t}) - G(P_{t-1})\\right) x_{(t)}\\,, \\quad G(u) = 2 \\left(u^{2} - u\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``G``: The distortion.
+  - ``p_{i}``: Normalised weight of observation ``i``.
+  - $(math_dict[:x_t_asc])
+  - ``P_{t}``: Sum of the normalised observation weights of the ``t`` smallest returns, with ``P_{0} = 0``.
+  - $(math_dict[:T])
+
+# Arguments
+
+  - `X`: The returns. The function reads their element type only.
+
+# Returns
+
+  - `d::OrderedWeightsArrayDistortion`: The distortion.
+
+# Related
+
+  - [`OrderedWeightsArrayDistortion`](@ref)
+  - [`owa_distortion`](@ref)
+  - [`brownian_distance_variance`](@ref)
+  - [`set_brownian_distance_mean!`](@ref)
+"""
+function brownian_distance_distortion(X::VecNum_MatNum)
+    q = 2 * one(eltype(X))
+    return OrderedWeightsArrayDistortion(q, [one(q)], [zero(q)], zero(q), zero(q))
+end
+"""
+    brownian_distance_variance(x::VecNum, ::Nothing)
+    brownian_distance_variance(x::VecNum, w::StatsBase.AbstractWeights)
+
+Compute the value of a [`BrownianDistanceVariance`](@ref) on the portfolio returns `x`.
+
+With no weights the function builds the ``T \\times T`` matrix of the distances. With weights it reads the closed form, twice the variance plus the square of the mean distance. The mean distance is an ordered weighted average of the returns, so the second method sorts them and costs ``O(T \\log T)``.
+
+The second method reads the observations of positive weight alone, and it measures each return from the first of them. A constant series thus gives zero with no rounding.
+
+# Arguments
+
+  - `x`: Portfolio returns vector, `T × 1`.
+  - `w`: Observation weights from [`brownian_distance_weights`](@ref), or `nothing`.
+
+# Returns
+
+  - `risk::Number`: The value.
+
+# Related
+
+  - [`BrownianDistanceVariance`](@ref)
+  - [`brownian_distance_distortion`](@ref)
+  - [`owa_risk`](@ref)
+"""
+function brownian_distance_variance(x::VecNum, ::Nothing)
     T = length(x)
     iT2 = inv(T^2)
     D = Matrix{eltype(x)}(undef, T, T)
@@ -285,6 +446,15 @@ function (::BrownianDistanceVariance)(x::VecNum)
     D .= abs.(D)
     val = iT2 * (LinearAlgebra.dot(D, D) + iT2 * sum(D)^2)
     return val
+end
+function brownian_distance_variance(x::VecNum, w::StatsBase.AbstractWeights)
+    rows = findall(!iszero, w)
+    y = x[rows] .- x[first(rows)]
+    v = w[rows]
+    md = owa_risk(brownian_distance_distortion(y), y, v)
+    p = v / sum(v)
+    mu = LinearAlgebra.dot(p, y)
+    return 2 * sum(p[i] * abs2(y[i] - mu) for i in eachindex(p, y)) + md^2
 end
 
 # Expected-risk input kind — see `risk_input_kind`.

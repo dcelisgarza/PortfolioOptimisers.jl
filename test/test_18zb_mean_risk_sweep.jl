@@ -892,6 +892,13 @@ MrsRange(; settings, loss, gain) = MrsRange(settings, loss, gain)
     @test isa(res.retcode, OptimisationSuccess)
     @test isapprox(bdv(X * res.w), hb; rtol = 1e-4)
     @test free(X * res.w) <= ub * (1 + 1e-5)
+    # The measure has one value on the two sides, and each tail builds its own rows.
+    res = solve(MrsRange(RiskMeasureSettings(), tail(), tail()), MinimumRisk())
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(JuMP.value(res.model[:mrs_range_risk_1]), 2 * bdv(X * res.w);
+                   rtol = 1e-4)
+    @test haskey(res.model, :bdvariance_risk_loss_1)
+    @test haskey(res.model, :bdvariance_risk_gain_1)
 end
 # A measure of a user's own whose builder states no bound, so it answers no request for one.
 struct MrsUnboundedRisk{T1} <: PO.RiskMeasure

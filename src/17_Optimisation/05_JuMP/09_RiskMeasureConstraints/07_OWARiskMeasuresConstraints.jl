@@ -105,7 +105,7 @@ function set_exact_owa!(model::JuMP.Model, i::Any, owa::VecNum, owa_w::VecNum, :
     owa_a = state_set!(model, prefix, keys.a, i, JuMP.@variable(model, [1:T]))
     owa_b = state_set!(model, prefix, keys.b, i, JuMP.@variable(model, [1:T]))
     owa_risk = state_set!(model, prefix, keys.risk, i,
-                          JuMP.@expression(model, sum(owa_a + owa_b)))
+                          JuMP.@expression(model, sum(owa_a) + sum(owa_b)))
     state_set!(model, prefix, keys.rows, i,
                JuMP.@constraint(model,
                                 sc * (owa * transpose(owa_w) - ovec * transpose(owa_a) -
