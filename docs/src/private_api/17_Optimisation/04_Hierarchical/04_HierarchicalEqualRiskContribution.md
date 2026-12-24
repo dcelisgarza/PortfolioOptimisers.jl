@@ -13,6 +13,7 @@ branch_level
 split_branch!
 herc_split!
 herc_levels
+zero_cluster_risk_unit
 herc_cluster_risk
 herc_risk
 PortfolioOptimisers.bind_data_benchmark(::HierarchicalEqualRiskContribution, ::ReturnsResult)

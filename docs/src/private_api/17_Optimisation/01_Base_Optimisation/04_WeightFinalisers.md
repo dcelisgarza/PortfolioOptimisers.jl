@@ -14,6 +14,7 @@ zero_weight_levels
 stated_weight_levels
 finalise_levelled_weights
 small_risk_moves_weights
+finalise_start_weights
 mixed_weight_levels
 finalise_mixed_weights
 exact_mix_levels

@@ -133,13 +133,14 @@ end
         rel(n) = jw(ErrorWeightFinaliser(; alg = n))
         # A failed solve warns, and the fallback also gives `row1`. So a solve must not warn.
         quiet(f) = @test_logs min_level = Base.CoreLogging.Warn f()
-        # The norm `p` of `x ./ c`, which the programme minimises on the active level.
+        # The norm `p` of `x ./ c` is least on the active level. Bounds alone have an exact
+        # minimiser, so no solver runs.
         for (n, p, w) in ((L2Norm(), 2, shares(c0 .^ 2, 3 => 0.2)),
                           (SquaredL2Norm(), 2, shares(c0 .^ 2, 3 => 0.2)), (LInfNorm(), Inf, row1),
                           (LpNorm(; p = 3), 3, shares(c0 .^ 1.5, 3 => 0.2)))
             res = quiet(() -> iv(V0, wb; wf = rel(n)))
             @test solved(res)
-            @test res.w ≈ w atol = 1e-4
+            @test res.w ≈ w atol = 1e-12
         end
         # The L1 norm fills the largest inverse risk first. Equal inverse risks share in any
         # ratio, so the test reads the objective and not the weights.
@@ -150,22 +151,35 @@ end
             res = quiet(() -> iv(V, cap; wf = rel(L1Norm())))
             @test solved(res)
             w = set(zeros(N), 3 => 0.2, 4 => 0.3, 6 => 0.3, 1 => 0.2)
-            @test sum(res.w[r] ./ c[r]) ≈ sum(w[r] ./ c[r]) rtol = 1e-4
+            @test sum(res.w[r] ./ c[r]) ≈ sum(w[r] ./ c[r]) rtol = 1e-12
+            @test iv(V, cap; wf = jw(LogBarrierProjection())).w ≈ res.w atol = 1e-12
         end
         # An absolute deviation is continuous in the weights.
         wa = jw(ErrorWeightFinaliser(; alg = L2Norm(), dev = AbsoluteWeightDeviation()))
         @test iv(V0, wb; wf = wa).w ≈ set(fill(0.8 / 7, N), 3 => 0.2) atol = 1e-4
         # The entropic geometry fixed each zero, and the programme had no feasible vector.
-        @test quiet(() -> iv(V0, wb; wf = jw(EntropicProjection()))).w ≈ row1 atol = 1e-4
+        @test quiet(() -> iv(V0, wb; wf = jw(EntropicProjection()))).w ≈ row1 atol = 1e-12
+        # The programme refuses a negative lower bound, and so does its exact form.
+        nb = WeightBounds(; lb = fill(-0.1, N), ub = wb.ub)
+        @test_throws DomainError iv(V0, nb; wf = jw(EntropicProjection()))
         for proj in (TsallisProjection(), LogBarrierProjection())
             @test PO.divides_by_target(proj)
         end
         # A slot can cut the asset of zero risk inside its bounds.
         sets = UniverseSets(; dict = Dict("nx" => ["a$i" for i in 1:N]))
-        lcse = LinearConstraintEstimator(; val = "a3 <= 0.2")
+        for u in (0.2, 0.6)
+            lcse = LinearConstraintEstimator(; val = "a3 <= $u")
+            for (alg, c) in ((EntropicProjection(), c0),
+                             (ErrorWeightFinaliser(; alg = L2Norm()), c0 .^ 2))
+                res = iv(V0, bounds(); sets = sets, wf = jw(alg; lcse = lcse))
+                @test solved(res)
+                @test res.w ≈ shares(c, 3 => u) atol = 1e-4
+            end
+        end
+        # A slot that cuts nothing keeps the book.
+        lcse = LinearConstraintEstimator(; val = "a3 <= 1")
         res = iv(V0, bounds(); sets = sets, wf = jw(EntropicProjection(); lcse = lcse))
-        @test solved(res)
-        @test res.w ≈ row1 atol = 1e-4
+        @test res.w ≈ set(zeros(N), 3 => 1) atol = 1e-4
     end
 
     @testset "HierarchicalEqualRiskContribution gives the limit" begin
@@ -220,22 +234,29 @@ end
                                                          opt = HierarchicalOptimiser(;
                                                                                      pe = prior_of(S),
                                                                                      wb = ub3)))
-        @test res.w ≈ herc(V0, two, c2, ub3).w atol = 1e-8
+        # The part of the second cluster is one minus a number near one, which rounds it.
+        @test res.w ≈ herc(V0, two, c2, ub3).w atol = 1e-6
         res = herc(V0, two, c2, ub3; r = StandardDeviation())
         @test res.w ≈
               [0.200431, 0.163651, 0.2, 0.217398, 0.044818, 0.075756, 0.040086, 0.057859] atol = 1e-6
         # One measure given two times is that measure under a sum, a maximum and a minimum.
+        # The scales move nothing, because each cluster risk holds them.
+        two_scales = [Variance(), Variance(; settings = RiskMeasureSettings(; scale = 3.0))]
+        for sca in (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser())
+            @test herc(V0, two, c2, ub3; r = two_scales, scai = sca, scao = sca).w ≈ A atol = 1e-6
+        end
         # One measure in a vector is that measure under a log-sum-exp.
         for sca in (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser())
             @test herc(V0, two, c2, ub3; r = [Variance(), Variance()], scai = sca).w ≈ A atol = 1e-6
         end
         lse = LogSumExpScalariser(; gamma = 50.0)
         @test herc(V0, two, c2, ub3; r = [Variance()], scai = lse, scao = nothing).w ≈ A atol = 1e-6
-        # A log-sum-exp of two measures gives no share of zero.
+        # A log-sum-exp of two measures gives no share of zero, and it shares the cluster of the
+        # asset of zero risk equally here. That cluster holds the budget.
         res = herc(V0, two, c2, ub3; r = [Variance(), Variance()], scai = lse,
                    scao = nothing)
         @test solved(res)
-        @test all(>(0), res.w)
+        @test res.w ≈ set(zeros(N), 1 => 0.8 / 3, 2 => 0.8 / 3, 3 => 0.2, 4 => 0.8 / 3) atol = 1e-8
     end
 
     @testset "The helpers" begin
@@ -268,7 +289,9 @@ end
         # `1e-15` for equal coefficients on one level above zero, and the ratio of the
         # threshold finaliser keeps the last level above an underflow.
         flat(T, K) = (T[1; zeros(T, K)], WL(ones(T, K + 1), collect(0:K)))
-        jf = JuMPWeightFinaliser(; slv = slv)
+        # A slot leaves the programme to the solver.
+        jf = JuMPWeightFinaliser(; slv = slv,
+                                 lcse = LinearConstraintEstimator(; val = "a1 <= 0.2"))
         tf = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1))
         least(wf, T, K) = minimum(PO.level_weights(wf, wb, flat(T, K)...))
         @test least(jf, Float64, 1) ≈ sqrt(eps()) rtol = 1e-6
@@ -277,6 +300,24 @@ end
         @test least(tf, Float64, 1) ≈ eps() rtol = 1e-6
         @test least(tf, Float64, 2) ≈ eps()^2 rtol = 1e-6
         @test least(tf, Float32, 8) >= floatmin(Float32)
+
+        # The levels of the minimiser of each objective.
+        ml = WL([0.5, 2, 3, 2, 1], [0, 1, 1, 1, 2])
+        rel(n) = ErrorWeightFinaliser(; alg = n)
+        @test PO.minimiser_levels(rel(LInfNorm()), ml) === ml
+        @test PO.minimiser_levels(rel(L2Norm()), ml).c == [0.25, 4, 9, 4, 1]
+        @test PO.minimiser_levels(rel(LpNorm(; p = 3)), ml).c ≈ ml.c .^ 1.5
+        for alg in (rel(L1Norm()), rel(LpNorm(; p = 1)), TsallisProjection())
+            ranked = PO.minimiser_levels(alg, ml)
+            @test ranked.c == ml.c && ranked.k == [0, 2, 1, 2, 3]
+        end
+        @test isnothing(PO.minimiser_levels(ErrorWeightFinaliser(; alg = L2Norm(),
+                                                                 dev = AbsoluteWeightDeviation()),
+                                            ml))
+        @test isnothing(PO.minimiser_levels(EuclideanProjection(), ml))
+        @test isnothing(PO.target_scale(EntropicProjection(), [1.0, 0],
+                                        WL([1.0, 0], [0, 1])))
+        @test isnothing(PO.target_scale(rel(L2Norm()), [1.0, 0], WL([1.0, 1], [0, 1])))
 
         @test PO.branch_level(0.0, 0.0) == (0.5, 0)
         @test PO.branch_level(0.0, 2.0) == (1, 0)
@@ -311,7 +352,8 @@ end
         @test isa(rc, OptimisationSuccess) && w == z && l === wl
         rc, w, l = PO.finalise_levelled_weights(wf, wb, p, nothing)
         @test w == p && isnothing(l)
-        PO.finaliser_moves_weights(wf, wb, p)
-        @test iszero(@allocated PO.finaliser_moves_weights(wf, wb, p))
+        bytes(args...) = @allocated PO.finaliser_moves_weights(args...)
+        bytes(wf, wb, p)
+        @test iszero(bytes(wf, wb, p))
     end
 end

@@ -703,7 +703,8 @@ function herc_split!(s::Union{VecNum, WeightLevels}, clr::AbstractClusteringResu
 end
 """
     herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
-                clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum) -> WeightLevels
+                clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum, u::Number)
+        -> WeightLevels
 
 Gives the coefficient and the level of each raw weight of HERC.
 
@@ -719,6 +720,7 @@ Each risk that is exactly zero counts as the same small number, at each ratio th
   - `clr`: The clustering result.
   - `cls`: Asset indices of each cluster, one entry per cluster.
   - `rkcl`: Risk of each cluster, from [`herc_risk`](@ref).
+  - `u`: The number of small risks that a cluster risk of zero stands for, from [`zero_cluster_risk_unit`](@ref).
 
 # Returns
 
@@ -732,7 +734,7 @@ Each risk that is exactly zero counts as the same small number, at each ratio th
   - [`zero_weight_levels`](@ref)
 """
 function herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
-                     clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum)
+                     clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum, u::Number)
     N = sum(length, cls)
     wl = WeightLevels(Vector{eltype(rkcl)}(undef, N), Vector{Int}(undef, N))
     for cl in cls
@@ -740,8 +742,36 @@ function herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::Abstract
         wl.c[cl] = s.c
         wl.k[cl] = s.k
     end
-    herc_split!(wl, clr, cls, rkcl)
+    herc_split!(wl, clr, cls, rkcl ./ u)
     return wl
+end
+"""
+    zero_cluster_risk_unit(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure) -> Integer
+    zero_cluster_risk_unit(sca::Option{<:Scalariser}, rs::VecOptRM) -> Number
+
+Gives the number of small risks that a cluster risk of exactly zero stands for.
+
+[`herc_cluster_risk`](@ref) combines the scaled risks of a vector of measures. With the small risk ``e`` in place of each zero, the cluster risk is ``e`` times the same combination of the scales alone. One measure has no scale there, and its number is one. A vector that holds one measure two times thus gives the weights of that measure.
+
+# Arguments
+
+  - `sca`: The scalariser of the cluster risks.
+  - `r`, `rs`: The outer risk measure, or a vector of them.
+
+# Returns
+
+  - `u::Number`: The combination of the scales.
+
+# Related
+
+  - [`herc_levels`](@ref)
+  - [`scalarise`](@ref)
+"""
+function zero_cluster_risk_unit(::Option{<:Scalariser}, ::OptimisationRiskMeasure)
+    return 1
+end
+function zero_cluster_risk_unit(sca::Option{<:Scalariser}, rs::VecOptRM)
+    return scalarise(r -> r.settings.scale, sca, rs)
 end
 """
     herc_cluster_risk(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,
@@ -960,7 +990,8 @@ function _optimise(hec::HierarchicalEqualRiskContribution,
     wb = weight_bounds_constraints(hec.opt.wb, hec.opt.sets; rd = rd, N = N,
                                    strict = hec.opt.strict, datatype = T)
     w /= sum(w)
-    wl = zero_weight_levels(w, herc_levels, hec.scai, ri, riku, clr, cls, rkcl)
+    wl = zero_weight_levels(w, herc_levels, hec.scai, ri, riku, clr, cls, rkcl,
+                            zero_cluster_risk_unit(hec.scao, ro))
     retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, hec.opt.sets, fees,
                                                hec.opt.strict)
     return HierarchicalEqualRiskContributionResult(;

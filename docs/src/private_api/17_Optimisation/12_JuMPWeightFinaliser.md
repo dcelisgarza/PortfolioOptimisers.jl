@@ -1,10 +1,13 @@
 ```@meta
-Description = "JuMP weight finaliser, private API of PortfolioOptimisers.jl: risk_contribution_constraints, reader_frames, programme_finalised_weights, finaliser_prior, …"
+Description = "JuMP weight finaliser, private API of PortfolioOptimisers.jl: minimiser_levels, target_scale, set_scaled_finaliser_alg!, risk_contribution_constraints, …"
 ```
 
 # JuMP weight finaliser: private API
 
 ```@docs
+minimiser_levels
+target_scale
+set_scaled_finaliser_alg!
 PortfolioOptimisers.risk_contribution_constraints(::Variance, ::JuMPWeightFinaliser, ::Any)
 PortfolioOptimisers.reader_frames(::JuMPWeightFinaliser, ::AbstractString, ::Bool)
 programme_finalised_weights

@@ -471,7 +471,7 @@ commit = "64c2aa1c90"
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { cyc = 6, cog = 7, arg = 8, macros = [] }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 10, cog = 14, arg = 8, macros = ["@propagatable"] }
-"src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 8, macros = ["@forward_properties", "@propagatable"] }
+"src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 9, macros = ["@forward_properties", "@propagatable"] }
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { cyc = 5, cog = 5, arg = 13, macros = ["@propagatable"] }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { cyc = 5, cog = 8, arg = 4, macros = [] }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { cyc = 6, cog = 10, arg = 7, macros = [] }

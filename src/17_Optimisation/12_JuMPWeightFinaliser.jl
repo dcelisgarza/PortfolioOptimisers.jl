@@ -768,7 +768,7 @@ Such an objective has no value at an input weight of zero, and it is not continu
 
 # Mathematical definition
 
-The targets of the assets with a positive risk go to zero together, in proportion to the inverse risks ``c_{i}``. When the active level of [`active_level_weights`](@ref) is above zero, the minimiser of the programme with no slots goes to this vector on that level:
+The targets of the assets with a positive risk go to zero together, in proportion to the inverse risks ``c_{i}``. The active level of [`active_level_weights`](@ref) can be above zero. The minimiser of the programme with no slots then goes to this vector on that level, and [`minimiser_levels`](@ref) gives it with no solve:
 
 ```math
 \\begin{align}
@@ -787,7 +787,9 @@ Where:
   - ``t``: The scale that restores the budget.
   - ``\\mathrm{clip}(x, l, u) = \\min(\\max(x, l), u)``: The clip of ``x`` to the interval ``[l, u]``.
 
-The L1 norm, the Tsallis divergence and the log-barrier divergence fill the assets one after the other to their upper bounds, the largest ``c_{i}`` first. The programme reads targets that are small and not zero. These two divergences thus miss that book by more when two ``c_{i}`` are close. The miss is about ``10^{-5}`` for a [`TsallisProjection`](@ref) with `alpha = 0.5` and a difference of 10 %. Under the L1 norm two assets with equal ``c_{i}`` can share in any ratio. Under the L-infinity norm the minimiser is not unique when a lower bound sets the norm, and the vector above is one of the minimisers.
+The L1 norm, the Tsallis divergence and the log-barrier divergence fill the assets one after the other to their upper bounds, the largest ``c_{i}`` first. Two assets with equal ``c_{i}`` share equally there. Under the L1 norm any other ratio of the two is also a minimiser.
+
+A programme with a slot has no closed form. It reads targets that are small and not zero, and its answer differs from the limit by the tolerance of the solver. Under the L-infinity norm the minimiser is not unique when a lower bound sets the norm, and the vector above is one of the minimisers.
 
 # Arguments
 
@@ -816,13 +818,172 @@ end
 function finaliser_moves_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum)::Bool
     return holds_block_slot(wf.cbe) || weights_break_bounds(wb, w)
 end
-function level_weights(wf::JuMPWeightFinaliser, ::WeightBounds, w::VecNum, wl::WeightLevels)
+function level_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
+                       wl::WeightLevels)
     if !divides_by_target(wf.alg)
         return w
+    end
+    ml = holds_block_slot(wf.cbe) ? nothing : minimiser_levels(wf.alg, wl)
+    if !isnothing(ml)
+        assert_geometry_admits_bounds(wf.alg, wb)
+        p = active_level_weights(wb, w, ml)
+        if p !== w
+            return p
+        end
     end
     # The smallest target sets the largest coefficient of the programme, which is `Float64`.
     d = max(eps(float(eltype(w))), eps(Float64)^inv(max(maximum(wl.k), 2)))
     return tail_level_weights(w, wl, d)
+end
+"""
+    minimiser_levels(alg::Any, wl::WeightLevels) -> Option{WeightLevels}
+    minimiser_levels(alg::ErrorWeightFinaliser, wl::WeightLevels)
+    minimiser_levels(alg::Union{EntropicProjection, LInfNorm}, wl::WeightLevels)
+    minimiser_levels(alg::Union{L2Norm, SquaredL2Norm}, wl::WeightLevels)
+    minimiser_levels(alg::LpNorm, wl::WeightLevels)
+    minimiser_levels(alg::Union{L1Norm, TsallisProjection, LogBarrierProjection},
+                     wl::WeightLevels)
+
+Gives the levels whose [`active_level_weights`](@ref) minimise an objective that divides by the input weights, under bounds alone.
+
+[`divides_by_target`](@ref) states the minimiser of each objective.
+
+# Algorithm
+
+ 1. `alg` is an [`EntropicProjection`](@ref) or an [`LInfNorm`](@ref): return `wl`.
+ 2. `alg` is an [`L2Norm`](@ref) or a [`SquaredL2Norm`](@ref): return `wl` with the square of each coefficient.
+ 3. `alg` is an [`LpNorm`](@ref): return `wl` with each coefficient to the power ``p / (p - 1)``. At ``p = 1`` it is the L1 norm.
+ 4. `alg` is an [`L1Norm`](@ref), a [`TsallisProjection`](@ref) or a [`LogBarrierProjection`](@ref): split each level above zero. Each coefficient gets a level of its own, the largest first, so the assets fill one after the other.
+ 5. `alg` is an [`ErrorWeightFinaliser`](@ref): return the levels of its norm for a [`RelativeWeightDeviation`](@ref), and `nothing` for another deviation.
+ 6. `alg` is any other objective: return `nothing`. The programme then reads the small targets of [`tail_level_weights`](@ref).
+
+# Arguments
+
+  - `alg`: The objective of the finaliser, or the norm of an [`ErrorWeightFinaliser`](@ref).
+  - `wl`: The levels of the raw book.
+
+# Returns
+
+  - `ml::Option{WeightLevels}`: The levels of the minimiser, or `nothing`.
+
+# Related
+
+  - [`level_weights`](@ref)
+  - [`JuMPWeightFinaliser`](@ref)
+"""
+function minimiser_levels(::Any, ::WeightLevels)::Nothing
+    return nothing
+end
+function minimiser_levels(alg::ErrorWeightFinaliser, wl::WeightLevels)
+    return isa(alg.dev, RelativeWeightDeviation) ? minimiser_levels(alg.alg, wl) : nothing
+end
+function minimiser_levels(::Union{EntropicProjection, LInfNorm}, wl::WeightLevels)
+    return wl
+end
+function minimiser_levels(::Union{L2Norm, SquaredL2Norm}, wl::WeightLevels)
+    return WeightLevels(abs2.(wl.c), wl.k)
+end
+function minimiser_levels(alg::LpNorm, wl::WeightLevels)
+    return if isone(alg.p)
+        minimiser_levels(L1Norm(), wl)
+    else
+        WeightLevels(wl.c .^ inv(one(alg.p) - inv(alg.p)), wl.k)
+    end
+end
+function minimiser_levels(::Union{L1Norm, TsallisProjection, LogBarrierProjection},
+                          wl::WeightLevels)
+    (; c, k) = wl
+    order = sort!(unique!([(k[i], -c[i]) for i in eachindex(c, k) if k[i] > 0]))
+    return WeightLevels(c,
+                        [iszero(k[i]) ? 0 : searchsortedfirst(order, (k[i], -c[i]))
+                         for i in eachindex(c, k)])
+end
+"""
+    target_scale(alg::Any, w::VecNum, wl::WeightLevels) -> Option{Number}
+    target_scale(alg::EntropicProjection, w::VecNum, wl::WeightLevels) -> Option{Number}
+
+Gives the largest small target of a programme, for an objective that a solver can read in units of it.
+
+A target ``q_{i} / g`` in place of ``q_{i}`` adds ``\\log(g)`` times the sum of the weights to the relative entropy. The objective subtracts that term again, so the unit ``g`` moves no minimiser. The solver needs the unit: beside a target of ``10^{-8}`` its exponential cone does not resolve a weight of 0.1.
+
+# Arguments
+
+  - `alg`: The objective of the finaliser.
+  - `w`: The start of [`level_weights`](@ref).
+  - `wl`: The levels of the raw book.
+
+# Returns
+
+  - `g::Option{Number}`: The scale, or `nothing` for any other objective, and when no target of a level above zero is positive.
+
+# Related
+
+  - [`set_scaled_finaliser_alg!`](@ref)
+  - [`tail_level_weights`](@ref)
+"""
+function target_scale(::Any, ::VecNum, ::WeightLevels)::Nothing
+    return nothing
+end
+function target_scale(::EntropicProjection, w::VecNum, wl::WeightLevels)
+    g = maximum(i -> wl.k[i] > 0 ? w[i] : zero(w[i]), eachindex(w, wl.k))
+    return iszero(g) ? nothing : g
+end
+function finalise_start_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
+                                wl::WeightLevels, ctx...)
+    w0 = level_weights(wf, wb, w, wl)
+    return finalise_weight_bounds(wf, wb, w0, ctx...; g = target_scale(wf.alg, w0, wl))
+end
+"""
+    set_scaled_finaliser_alg!(model::JuMP.Model, alg, wi::VecNum, g::Option{<:Number})
+    set_scaled_finaliser_alg!(model::JuMP.Model, proj::EntropicProjection, wi::VecNum,
+                              g::Number)
+
+Adds the objective of a [`JuMPWeightFinaliser`](@ref) to its programme, in units of the scale `g` of its small targets.
+
+The first method is [`set_clustering_weight_finaliser_alg!`](@ref), which reads no scale. The method for an [`EntropicProjection`](@ref) writes the rows for the targets `wi ./ g`.
+
+# JuMP formulation
+
+The entropic method, with the rows of [`set_projection_objective!`](@ref).
+
+## Objective
+
+  - `Min`: ``s_o (t + \\pi - \\log(g)\\, \\boldsymbol{1}^\\intercal \\boldsymbol{w})``. It equals the objective with no scale at each feasible vector.
+
+Where:
+
+  - ``t``: The relative entropy of the weights to the scaled targets.
+  - ``\\pi``: The Objective Penalty of the block, zero when the model holds none.
+  - ``g``: The scale of [`target_scale`](@ref).
+  - $(math_dict[:w_port])
+  - $(math_dict[:so_scale])
+
+# Arguments
+
+  - `model`: The JuMP model. It must already hold `w` and the two scales `sc` and `so`.
+  - `alg`, `proj`: The objective of the finaliser.
+  - `wi`: The start of the programme.
+  - `g`: The scale, or `nothing`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`programme_finalised_weights`](@ref)
+"""
+function set_scaled_finaliser_alg!(model::JuMP.Model, alg, wi::VecNum,
+                                   ::Option{<:Number})::Nothing
+    set_clustering_weight_finaliser_alg!(model, alg, wi)
+    return nothing
+end
+function set_scaled_finaliser_alg!(model::JuMP.Model, proj::EntropicProjection, wi::VecNum,
+                                   g::Number)::Nothing
+    set_projection_objective!(model, proj, wi ./ g)
+    shift = get_objective_scale(model) * log(g)
+    JuMP.@objective(model, Min, JuMP.objective_function(model) - shift * sum(get_w(model)))
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1012,6 +1173,7 @@ Where:
   - $(arg_dict[:sets]) It is `nothing` when the head holds none.
   - $(arg_dict[:fees_opt])
   - $(arg_dict[:strict])
+  - `g`: The scale of the small targets, from [`target_scale`](@ref), or `nothing`.
 
 # Returns
 
@@ -1028,7 +1190,7 @@ function programme_finalised_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, 
                                      pr::Option{<:AbstractPriorResult},
                                      rd::Option{<:ReturnsResult},
                                      sets::Option{<:UniverseSets}, fees::Option{<:Fees},
-                                     strict::Bool)
+                                     strict::Bool; g::Option{<:Number} = nothing)
     (; cbe, alg) = wf
     slotted = holds_block_slot(cbe)
     if !all(isfinite, wi) || !slotted && !weights_break_bounds(wb, wi)
@@ -1054,7 +1216,7 @@ function programme_finalised_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, 
     else
         set_finaliser_bounds!(model, wb, bgt)
     end
-    set_clustering_weight_finaliser_alg!(model, alg, wi)
+    set_scaled_finaliser_alg!(model, alg, wi, g)
     res, w = solve_projection_programme!(model, alg, wi, projection_solver(alg, wf))
     if !isnothing(w)
         return programme_answer(alg, w, wb), res
@@ -1100,7 +1262,7 @@ end
 """
     finalise_weight_bounds(wf::JuMPWeightFinaliser, wb::WeightBounds, wi::VecNum,
                            pr = nothing, rd = nothing, sets = nothing, fees = nothing,
-                           strict::Bool = false)
+                           strict::Bool = false; g::Option{<:Number} = nothing)
 
 Moves the weights into their bounds and into the feasible set of the block of `wf`, and gives the return code that states whether the move succeeded.
 
@@ -1120,6 +1282,7 @@ Moves the weights into their bounds and into the feasible set of the block of `w
   - $(arg_dict[:sets]) It is `nothing` when the head holds none.
   - $(arg_dict[:fees_opt])
   - $(arg_dict[:strict])
+  - `g`: The scale of the small targets, from [`target_scale`](@ref), or `nothing`.
 
 # Returns
 
@@ -1133,8 +1296,8 @@ Moves the weights into their bounds and into the feasible set of the block of `w
 """
 function finalise_weight_bounds(wf::JuMPWeightFinaliser, wb::WeightBounds, wi::VecNum,
                                 pr = nothing, rd = nothing, sets = nothing, fees = nothing,
-                                strict::Bool = false)
-    w, res = programme_finalised_weights(wf, wb, wi, pr, rd, sets, fees, strict)
+                                strict::Bool = false; g::Option{<:Number} = nothing)
+    w, res = programme_finalised_weights(wf, wb, wi, pr, rd, sets, fees, strict; g = g)
     retcode = if isnothing(res) || !holds_block_slot(wf.cbe)
         weight_bounds_retcode(wf, wb, w, sum(wi))
     elseif res.success

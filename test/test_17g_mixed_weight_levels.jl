@@ -234,8 +234,10 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         ser = FixedSeriationResult(; order = 1:N)
         opt(V, wb; kwargs...) = HierarchicalOptimiser(; pe = prior_of(diagm(V), rd.X),
                                                       wb = wb, kwargs...)
-        hrp(V, wb; r = Variance(), kw...) = HierarchicalRiskParity(; r = r, ser = ser,
-                                                                   opt = opt(V, wb; kw...))
+        function hrp(V, wb; r = Variance(), sca = SumScalariser(), kw...)
+            return HierarchicalRiskParity(; r = r, sca = sca, ser = ser,
+                                          opt = opt(V, wb; kw...))
+        end
         A = [0.133221, 0.088814, 0.2, 0.156731, 0.066611, 0.190316, 0.053289, 0.111018]
         inner = optimise(hrp(V0, nothing))
         @test inner.wl === inner.hr.wl
@@ -243,9 +245,16 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test stack([inner], ub3).w ≈ A atol = atol
         @test stack([hrp(small(V0, 1e-10), nothing)], ub3).w ≈ A atol = 1e-5
         # A vector of measures walks the same tree.
-        two = optimise(hrp(V0, nothing; r = [Variance(), Variance()]))
-        @test two.wl.k == inner.wl.k
-        @test two.wl.c ≈ inner.wl.c .* (0.5 .^ inner.wl.k)
+        # The number of measures and their scales move no coefficient, so a mix can compare the
+        # books.
+        scaled = Variance(; settings = RiskMeasureSettings(; scale = 3.0))
+        for r in ([Variance(), Variance()], [scaled], [Variance(), scaled]),
+            sca in (SumScalariser(), MaximumScalariser(), MinimumScalariser())
+
+            two = optimise(hrp(V0, nothing; r = r, sca = sca))
+            @test two.wl.k == inner.wl.k
+            @test two.wl.c ≈ inner.wl.c
+        end
         # A bound that clamps a split, against a small risk.
         for wb in
             (cap(3 => 0.2), WeightBounds(; lb = set(zeros(N), 5 => 0.1), ub = ones(N)),
@@ -263,7 +272,7 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         jf = JuMPWeightFinaliser(; slv = slv, alg = EntropicProjection(),
                                  lcse = LinearConstraintEstimator(; val = "c <= 0.2"))
         sets = UniverseSets(; dict = Dict("nx" => nx))
-        hs = optimise(hrp(V0, nothing; wf = jf, sets = sets))
+        hs = optimise(hrp(V0, cap(); wf = jf, sets = sets))
         @test solved(hs)
         @test hs.w[3] ≈ 0.2 atol = 1e-4
         @test hs.w[1] / hs.w[2] ≈ inner.wl.c[1] / inner.wl.c[2] rtol = 1e-2

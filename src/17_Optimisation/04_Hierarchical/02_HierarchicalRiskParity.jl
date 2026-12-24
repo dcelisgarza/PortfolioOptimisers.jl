@@ -417,7 +417,7 @@ function bisected_parts(items::AbstractVector)
 end
 """
     split_part!(w::VecNum, wl::Option{<:WeightLevels}, wb::WeightBounds, lc::VecNum,
-                rc::VecNum, lrisk::Number, rrisk::Number) -> Nothing
+                rc::VecNum, lrisk::Number, rrisk::Number, u::Number = one(lrisk)) -> Nothing
 
 Shares the weight of a part between its two halves, inside their bounds, in place.
 
@@ -430,6 +430,7 @@ The split factor is that of [`risk_split_factor`](@ref), and [`split_factor_weig
   - `wb`: Resolved weight bounds, one bound for each asset on each side.
   - `lc`, `rc`: Asset indices of the left and of the right half.
   - `lrisk`, `rrisk`: Risk of the left and of the right half.
+  - `u`: The number of small risks that a risk of zero stands for, from [`hrp_scalarised_risk`](@ref). The levels alone read it.
 
 # Returns
 
@@ -441,13 +442,14 @@ The split factor is that of [`risk_split_factor`](@ref), and [`split_factor_weig
   - [`SchurComplementHierarchicalRiskParity`](@ref)
 """
 function split_part!(w::VecNum, wl::Option{<:WeightLevels}, wb::WeightBounds, lc::VecNum,
-                     rc::VecNum, lrisk::Number, rrisk::Number)::Nothing
+                     rc::VecNum, lrisk::Number, rrisk::Number,
+                     u::Number = one(lrisk))::Nothing
     alpha = risk_split_factor(lrisk, rrisk)
     l, r = split_factor_weight_constraints(alpha, wb, w, lc, rc)
     if !isnothing(wl)
         c = w[lc[1]]
         clamped = l != alpha * c || r != (one(alpha) - alpha) * c
-        split_part_levels!(wl, wb, (lc, rc), (lrisk, rrisk), (l, r), clamped)
+        split_part_levels!(wl, wb, (lc, rc), (lrisk / u, rrisk / u), (l, r), clamped)
     end
     w[lc] .= l
     w[rc] .= r
@@ -688,7 +690,7 @@ The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`Minim
 
 # Returns
 
-  - `(lrisk, rrisk)::Tuple`: The combined left and right risk.
+  - `(lrisk, rrisk, u)::Tuple`: The combined left and right risk, and the value `u` of the same combination when each measure has the risk one. A combined risk of zero stands for `u` times the small risk of [`WeightLevels`](@ref).
 
 # Related
 
@@ -700,7 +702,7 @@ The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`Minim
 function hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rkus::VecVecNum,
                              lc::VecNum, rc::VecNum, rs::VecOptRM, X::MatNum,
                              fees::Option{<:Fees})
-    return scalarise(sca, zip(rs, rkus); by = sum) do (r, rku)
+    return scalarise(sca, zip(rs, rkus); by = p -> p[1] + p[2]) do (r, rku)
         return hrp_scalarised_risk(sca, wu, rku, lc, rc, r, X, fees) .* r.settings.scale
     end
 end
@@ -713,7 +715,7 @@ function hrp_scalarised_risk(::Option{<:Scalariser}, wu::MatNum, rku::VecNum, lc
     normalise_inverse_risks!(map!(inv, view(wu, lc, 1), lrk), lrk)
     normalise_inverse_risks!(map!(inv, view(wu, rc, 2), rrk), rrk)
     return expected_risk(r, view(wu, :, 1), X, fees),
-           expected_risk(r, view(wu, :, 2), X, fees)
+           expected_risk(r, view(wu, :, 2), X, fees), one(eltype(X))
 end
 """
     hrp_weights(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
@@ -761,8 +763,8 @@ function hrp_weights(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::Abstract
         for i in 1:2:length(items)
             lc = items[i]
             rc = items[i + 1]
-            lrisk, rrisk = hrp_scalarised_risk(sca, wu, rku, lc, rc, r, X, fees)
-            split_part!(w, wl, wb, lc, rc, lrisk, rrisk)
+            lrisk, rrisk, u = hrp_scalarised_risk(sca, wu, rku, lc, rc, r, X, fees)
+            split_part!(w, wl, wb, lc, rc, lrisk, rrisk, u)
         end
     end
     s = sum(w)

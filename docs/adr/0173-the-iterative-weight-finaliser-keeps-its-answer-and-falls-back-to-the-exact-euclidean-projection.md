@@ -108,17 +108,21 @@ on one of the other assets it did not reach the fallback: that asset took the wh
    finaliser can change the book (`finaliser_moves_weights`). Each other fit keeps its bits.
 2. **Each finaliser gives the limit of its own answer** (`level_weights`). The loop and the
    entropic projection start from the exact limit of the book that keeps the ratios
-   (`active_level_weights`). `ThresholdWeightFinaliser`, and a `JuMPWeightFinaliser` whose objective
-   divides by the input weights, start from a very small weight in place of each zero
-   (`tail_level_weights`). The threshold rule reads ratios alone, so its levels are the machine
+   (`active_level_weights`). So does a `JuMPWeightFinaliser` whose objective divides by the input
+   weights, when bounds alone hold it: its minimiser is the same book for other coefficients
+   (`minimiser_levels`), and no solver runs. `ThresholdWeightFinaliser`, and such a programme with a
+   slot, start from a very small weight in place of each zero (`tail_level_weights`). The threshold rule reads ratios alone, so its levels are the machine
    epsilon apart. The programme takes a larger ratio, about `1.5e-8` for one level, because a
-   solver refuses a coefficient near `1 / eps`. A finaliser that is continuous in the weights, such as
+   solver refuses a coefficient near `1 / eps`. The entropic programme also divides its targets by
+   the largest small one (`target_scale`), which moves no minimiser. Clarabel gave a weight of 0.79
+   in place of 0.15 without it. A finaliser that is continuous in the weights, such as
    `EuclideanWeightFinaliser`, keeps its input, because its answer there is its limit.
 3. **The loop gives the exact limit under a floor.** At a small positive risk the loop pins an asset
    at a floor under its share and never frees it, so it has no sharp limit there. The exact limit
    gives the asset its share.
 4. **Each risk that is exactly zero is the same small number, at each ratio that reads it.** This is
-   the rule of #2867, by which two branches of zero risk split at one half.
+   the rule of #2867, by which two branches of zero risk split at one half. A cluster risk that
+   combines a vector of measures is that number times the same combination of their scales.
 
 Refused: a second vector in the call of the finaliser, which breaks each method of a user and holds
 two levels only. A filled vector from the head, which gives the Euclidean finaliser a book that is

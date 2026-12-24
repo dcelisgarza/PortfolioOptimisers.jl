@@ -690,8 +690,9 @@ A small risk ``e`` gives each asset a positive weight, and the finaliser has an 
  1. `wf` is an [`IterativeWeightFinaliser`](@ref): return [`active_level_weights`](@ref), the exact limit of the book that keeps the ratios.
  2. `wf` is an [`EntropicWeightFinaliser`](@ref): return the same vector. Under a negative lower bound the entropic projection is not defined, so return `w`.
  3. `wf` is a [`ThresholdWeightFinaliser`](@ref): return [`tail_level_weights`](@ref), which its rule reads as held weights. When its rule is `nothing` on the long side, the mass goes to cash and not to the other assets, so return `w`.
- 4. `wf` is a [`JuMPWeightFinaliser`](@ref): return [`tail_level_weights`](@ref) when its objective divides by the weights, see [`divides_by_target`](@ref). Otherwise return `w`.
- 5. `wf` is any other finaliser: return `w`. The answer of a finaliser that is continuous in the weights, such as [`EuclideanWeightFinaliser`](@ref), is then its limit.
+ 4. `wf` is a [`JuMPWeightFinaliser`](@ref) whose objective does not divide by the weights, see [`divides_by_target`](@ref): return `w`.
+ 5. `wf` is a [`JuMPWeightFinaliser`](@ref) with no slot: return the exact minimiser, [`active_level_weights`](@ref) for the levels of [`minimiser_levels`](@ref). The programme then has nothing to solve. With a slot, with an objective of your own, or when level zero holds the budget, return [`tail_level_weights`](@ref).
+ 6. `wf` is any other finaliser: return `w`. The answer of a finaliser that is continuous in the weights, such as [`EuclideanWeightFinaliser`](@ref), is then its limit.
 
 A finaliser of your own that scales the weights adds a method that calls [`active_level_weights`](@ref).
 
@@ -984,7 +985,7 @@ Each head and each mix of books that can hold a level calls it in place of [`fin
 # Algorithm
 
  1. `wl` is `nothing`: finalise `w`, and give no levels.
- 2. [`finaliser_moves_weights`](@ref) is `true`: finalise the start of [`level_weights`](@ref), and give the levels of [`moved_weight_levels`](@ref).
+ 2. [`finaliser_moves_weights`](@ref) is `true`: finalise the book with [`finalise_start_weights`](@ref), and give the levels of [`moved_weight_levels`](@ref).
  3. Otherwise finalise `w`. When [`small_risk_moves_weights`](@ref) is `true`, give the levels of [`moved_weight_levels`](@ref), and otherwise keep `wl`.
 
 # Arguments
@@ -1011,10 +1012,43 @@ end
 function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
                                    wl::WeightLevels, ctx...)
     moves = finaliser_moves_weights(wf, wb, w)
-    w0 = moves ? level_weights(wf, wb, w, wl) : w
-    retcode, wn = finalise_weight_bounds(wf, wb, w0, ctx...)
+    retcode, wn = if moves
+        finalise_start_weights(wf, wb, w, wl, ctx...)
+    else
+        finalise_weight_bounds(wf, wb, w, ctx...)
+    end
     moves = moves || small_risk_moves_weights(wf, wb, w, wl)
     return retcode, wn, moves ? moved_weight_levels(wf, wb, w, wn, wl) : wl
+end
+"""
+    finalise_start_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+                           wl::WeightLevels, ctx...) -> Tuple
+    finalise_start_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
+                           wl::WeightLevels, ctx...) -> Tuple
+
+Finalises a book with [`WeightLevels`](@ref) from its start [`level_weights`](@ref).
+
+The method for a [`JuMPWeightFinaliser`](@ref) also gives the programme the scale of the small targets, see [`target_scale`](@ref).
+
+# Arguments
+
+  - `wf`: The weight finaliser, with resolved thresholds.
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w`: The limit book, before the bounds.
+  - `wl`: The levels of `w`.
+  - `ctx...`: The context of the head, see [`finalise_weight_bounds`](@ref).
+
+# Returns
+
+  - `(retcode, w)`: The return code and the final book.
+
+# Related
+
+  - [`finalise_levelled_weights`](@ref)
+"""
+function finalise_start_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+                                wl::WeightLevels, ctx...)
+    return finalise_weight_bounds(wf, wb, level_weights(wf, wb, w, wl), ctx...)
 end
 """
     small_risk_moves_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
