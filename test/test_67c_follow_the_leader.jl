@@ -125,6 +125,16 @@ end
                                      H))
         # The floor is exact: 0.29 * 100 is 28.999999999999996.
         @test all(k -> po.neighbour_count(FractionOf(k / 100), 100) == k, 1:100)
+        # The mode of the fraction rounds 0.8 and 1.2 of the four candidates. A fraction that
+        # rounds to zero gives the empty sample (#3018).
+        for (r, a, b) in ((nothing, 0, 1), (RoundDown, 0, 1), (RoundNearest, 1, 1),
+                          (RoundNearestTiesUp, 1, 1), (RoundUp, 1, 2))
+            nn(f) = NearestNeighbourMatch(; window = 2,
+                                          neighbours = FractionOf(f; rounding = r))
+            @test po.select_rows(nn(0.2), H) == sort((3:6)[order[1:a]])
+            @test po.select_rows(nn(0.3), H) == sort((3:6)[order[1:b]])
+            @test po.neighbour_count(FractionOf(0.5; rounding = r), 0) == 0
+        end
         # Correlation of the concatenated windows; the recurring window correlates with
         # the latest at one, so a threshold near one keeps row 3 of H8 alone.
         c = [cor(vec(H[(i - 2):(i - 1), :]), latest) for i in 3:6]
@@ -221,6 +231,15 @@ end
         # Views slice the held optimiser.
         v = po.port_opt_view(OPS(; alg = FollowTheLeader(; opt = logopt())), [1, 2])
         @test v.alg.sel === Prefix()
+        # The mode stays through a view and an online step, and the online step equals the
+        # batch fit (#3018).
+        sel = NearestNeighbourMatch(; window = 1,
+                                    neighbours = FractionOf(0.3; rounding = RoundUp))
+        nn = OPS(; alg = FollowTheLeader(; sel = sel))
+        @test po.port_opt_view(nn, [1, 2]).alg.sel === sel
+        o = po.partial_fit!(po.partial_fit!(nn, rows(rd, 1:5)), rows(rd, 6:9))
+        @test o.alg.sel === sel
+        @test optimise(o).w ≈ optimise(nn, rows(rd, 1:9)).w
         # The buffer holds returns; the selector reads relatives.
         st = po.partial_fit!(ftl, rows(rd, 1:5)).cache
         @test po.sample_buffer(st.X.X) == R[1:5, :]
