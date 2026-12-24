@@ -32,8 +32,8 @@ commit = "b0bd54d7d67"
 "src/01_Base/10_Assertions.jl" = { long_sentence = 5, so_opener = 2, section_order = 1, words = 2363 }
 "src/01_Base/13_KappaLog.jl" = { long_sentence = 1, words = 167 }
 "src/01_Base/14_PartialFit.jl" = { long_sentence = 4, so_opener = 9, rationale = 1, private_word = 1, words = 2791 }
-"src/01_Base/15_Online_a.jl" = { long_sentence = 62, long_paragraph = 9, modal = 11, so_opener = 15, rationale = 2, private_word = 1, notjust = 1, words = 8893 }
-"src/01_Base/15_Online_b.jl" = { long_sentence = 52, long_paragraph = 9, modal = 12, so_opener = 19, private_word = 5, notjust = 2, filler = 2, summary_long = 4, words = 8741 }
+"src/01_Base/15_Online_a.jl" = { long_sentence = 50, long_paragraph = 8, modal = 8, so_opener = 13, private_word = 1, notjust = 1, words = 8169 }
+"src/01_Base/15_Online_b.jl" = { long_sentence = 59, long_paragraph = 10, modal = 15, so_opener = 20, rationale = 2, private_word = 5, notjust = 2, filler = 2, summary_long = 4, words = 10737 }
 "src/01_Base/16_CoveragePolicy.jl" = { long_sentence = 27, long_paragraph = 2, modal = 4, so_opener = 3, history = 1, filler = 2, bold_label = 2, words = 5559 }
 "src/01_Base/17_ReturnsSource.jl" = { long_sentence = 14, modal = 1, so_opener = 2, filler = 1, no_typedef = 1, words = 2609 }
 "src/01_Base/18_CountFraction.jl" = { long_sentence = 7, so_opener = 1, private_word = 1, summary_link = 1, summary_long = 1, words = 2032 }
@@ -93,7 +93,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/06_DistanceCovariance.jl" = { so_opener = 1, private_word = 1, words = 1882 }
 "src/05_Moments/07_LowerTailDependenceCovariance.jl" = { long_sentence = 4, so_opener = 3, private_word = 1, notjust = 2, summary_long = 1, words = 1251 }
 "src/05_Moments/08_RankCovariance.jl" = { private_word = 1, words = 999 }
-"src/05_Moments/09_Histogram.jl" = { long_sentence = 20, long_paragraph = 2, rationale = 1, private_word = 1, words = 4873 }
+"src/05_Moments/09_Histogram.jl" = { long_sentence = 20, long_paragraph = 2, rationale = 1, private_word = 1, words = 5892 }
 "src/05_Moments/10_MutualInfoCovariance.jl" = { private_word = 1, words = 519 }
 "src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { long_sentence = 16, long_paragraph = 3, modal = 3, so_opener = 5, private_word = 17, words = 4091 }
 "src/05_Moments/15_ShrunkExpectedReturns.jl" = { long_sentence = 6, long_paragraph = 2, so_opener = 2, words = 4526 }
@@ -258,8 +258,8 @@ commit = "b0bd54d7d67"
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { long_sentence = 43, long_paragraph = 1, modal = 6, so_opener = 3, filler = 4, summary_link = 4, summary_long = 7, words = 7577 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { long_sentence = 96, long_paragraph = 3, modal = 6, semicolon = 26, so_opener = 8, private_word = 9, filler = 2, summary_link = 4, summary_long = 2, field_prose_repeat = 13, words = 11587 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { long_sentence = 22, semicolon = 3, so_opener = 3, private_word = 1, words = 2677 }
-"src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 39, long_paragraph = 3, modal = 5, so_opener = 13, rationale = 1, private_word = 34, words = 7881 }
-"src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 27, modal = 1, so_opener = 5, rationale = 1, private_word = 3, words = 3550 }
+"src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 39, long_paragraph = 3, modal = 5, so_opener = 13, rationale = 1, private_word = 33, words = 9090 }
+"src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 26, modal = 1, so_opener = 5, rationale = 1, private_word = 3, words = 4194 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { long_sentence = 5, words = 784 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { long_sentence = 2, so_opener = 1, endash = 1, summary_long = 1, words = 1205 }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 62, long_paragraph = 4, modal = 4, semicolon = 14, so_opener = 6, history = 1, private_word = 2, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7137 }

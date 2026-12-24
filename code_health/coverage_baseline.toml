@@ -114,7 +114,7 @@ commit = "391be5e"
 "src/05_Moments/06_DistanceCovariance.jl" = { lines = 63, misses = 0 }
 "src/05_Moments/07_LowerTailDependenceCovariance.jl" = { lines = 29, misses = 0 }
 "src/05_Moments/08_RankCovariance.jl" = { lines = 15, misses = 0 }
-"src/05_Moments/09_Histogram.jl" = { lines = 144, misses = 0 }
+"src/05_Moments/09_Histogram.jl" = { lines = 241, misses = 0 }
 "src/05_Moments/10_MutualInfoCovariance.jl" = { lines = 12, misses = 0 }
 "src/05_Moments/11_DenoiseCovariance.jl" = { lines = 4, misses = 0 }
 "src/05_Moments/12_DetoneCovariance.jl" = { lines = 4, misses = 0 }
