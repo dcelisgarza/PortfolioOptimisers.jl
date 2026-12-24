@@ -61,6 +61,7 @@ GerberIQCovariance = { 6 = ["oc"] }
 GerberIQKernel = { 1 = ["alg"] }
 GramProjection = { 2 = ["A"] }
 GraphUnion = { 1 = ["ng"] }
+GraphicalLassoCovariance = { 8 = ["cache"] }
 GridSearchCrossValidation = { 2 = ["cv"] }
 HeldWeightsResult = { 2 = ["U"], 3 = ["w0"] }
 HierarchicalRiskParity = { 2 = ["ser"], 3 = ["r"] }

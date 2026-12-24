@@ -1,9 +1,9 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the rules that set the regularisation strength of an elastic net.
+Abstract supertype for the rules that set the regularisation strength of an elastic net or a graphical lasso.
 
-The `strength` field of [`ElasticNet`](@ref) holds the rule. The strength scales the penalty against the weighted squared residuals. [`MiddleOfPath`](@ref) reads it off the data, as [lai2018ktpt](@citet) do. [`FixedStrength`](@ref) takes it from the caller.
+The `strength` field of [`ElasticNet`](@ref) or of [`GraphicalLassoCovariance`](@ref) holds the rule. The strength scales the penalty against the weighted squared residuals. [`MiddleOfPath`](@ref) reads it off the data, as [lai2018ktpt](@citet) do. [`FixedStrength`](@ref) takes it from the caller.
 
 # Interfaces
 
@@ -18,8 +18,8 @@ To add a strength rule, subtype `AbstractPenaltyStrength`, keep its parameters i
 ### Arguments
 
   - `s`: The new strength rule.
-  - `g`: The product of each penalised column with the residual of the start point, ``\\mathbf{P}_k^\\intercal \\mathbf{V} \\boldsymbol{r}_0`` for ``k \\in \\mathcal{K}``. It is empty when the design has no penalised column.
-  - `theta`: The share of the ``L_1`` penalty, the `theta` field of the target.
+  - `g`: The product of each penalised column with the residual of the start point, ``\\mathbf{P}_k^\\intercal \\mathbf{V} \\boldsymbol{r}_0`` for ``k \\in \\mathcal{K}``. It is empty when the design has no penalised column. A graphical lasso gives the entries of its matrix below the diagonal.
+  - `theta`: The share of the ``L_1`` penalty, the `theta` field of the target. A graphical lasso gives one.
 
 ### Returns
 
@@ -46,6 +46,8 @@ To add a strength rule, subtype `AbstractPenaltyStrength`, keep its parameters i
   - [`ElasticNet`](@ref)
   - [`MiddleOfPath`](@ref)
   - [`FixedStrength`](@ref)
+  - [`CrossValidatedStrength`](@ref)
+  - [`GraphicalLassoCovariance`](@ref)
   - [`penalty_strength`](@ref)
   - [`penalty_strength_gradient`](@ref)
   - [`StrengthDivergence`](@ref)

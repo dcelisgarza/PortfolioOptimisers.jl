@@ -434,6 +434,7 @@ Computes an asset covariance matrix and its correlation matrix. The core wrapper
 - **ImpliedVolatility** (covariance): scales the covariance with implied volatility.
 - **DenoiseCovariance / DetoneCovariance / ProcessedCovariance**: build a PortfolioOptimisersCovariance with one step of matrix processing.
 - **GeodesicShrinkageCovariance**: wraps another covariance estimator and applies Geodesic Shrinkage (§3.5) to the matrix it computes.
+- **GraphicalLassoCovariance**: wraps another covariance estimator and gives the covariance matrix whose inverse is sparse, the Graphical Lasso (below).
 - **PortfolioOptimisersCovariance**: a composite estimator that bundles covariance estimation with post-processing. It is the one place where Matrix Processing runs on the output of a covariance estimator, and it takes any covariance estimator, also one that another package defines. A covariance estimator has no Matrix Processing of its own.
 - **WindowedCovariance** / **WindowedVariance**: the Windowed Estimators for covariance and variance.
 - **Robust Covariance Estimator** (`AbstractRobustCovarianceEstimator`): a covariance estimator that gives each observation a weight that falls with its distance from the centre of the data, so a few bad rows cannot control the estimate. `fit(ce, X)` returns a **Robust Covariance Result** (`RobustCovarianceResult`): the robust location `mu`, the covariance `sigma`, and the squared robust distance `d2`, the weight `w` and the outlier flag of each observation. `cov(ce, X)` returns its `sigma`, and `RobustExpectedReturns` reads its `mu`. A rank correlation is robust in another sense: it estimates a different matrix.
@@ -494,9 +495,22 @@ In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the
 **Penalty Strength**
 The weight of the penalty of a Penalised Regression Target. A rule chooses it: the middle of the regularisation path, or a value that the user gives. ADR 0223.
 In code the rule subtypes `AbstractPenaltyStrength`: `MiddleOfPath` reads the strength off the data, and `FixedStrength` takes it from the user.
+The Graphical Lasso reads the same rules. `CrossValidatedStrength` picks the strength by a cross validation over a `StrengthGrid`, and an `AbstractStrengthSelection` names the pick: `LowestError`, or `StandardErrorRule`, the largest strength within some standard errors of the lowest loss. ADR 0258.
+
+**Graphical Lasso**
+The estimate of a covariance matrix whose inverse, the Precision Matrix, minimises the Gaussian loss plus a penalty on the absolute values of its entries off the diagonal. A zero of the Precision Matrix states that two assets have no partial correlation given the others. The penalty leaves the variances as they are. ADR 0258.
+In code `GraphicalLassoCovariance` is the estimator, and `graphical_lasso` returns the covariance matrix, the Precision Matrix, the Penalty Strength and the Duality Gap.
+*Avoid*: sparse covariance, because the covariance matrix itself has zeros only between assets that no path of links joins.
+
+**Precision Matrix**
+The inverse of a covariance matrix. In code it is the field `theta` of a `GraphicalLassoResult`.
+
+**Penalty Scale**
+The size that divides each asset before a Graphical Lasso applies its penalty. On the standard deviations the penalty reads correlations, and with no scale it reads covariances. ADR 0258.
+In code it is the `scale` field of `GraphicalLassoCovariance`: `CorrelationScale()`, the default, or `nothing`. A rule of the user subtypes `AbstractPenaltyScale`.
 
 **Duality Gap**
-An upper bound on the distance between the objective of a Penalised Regression Target at the coefficients of a fit and its minimum. It reads the coefficients alone, so it holds for every algorithm. ADR 0223.
+An upper bound on the distance between the objective of a Penalised Regression Target or a Graphical Lasso at the answer of a fit and its minimum. It reads the answer alone, so it holds for every algorithm. ADR 0223.
 In code the fit records it in `gap`, and warns when it is above the tolerance `gap_tol` of the target.
 *Avoid*: convergence tolerance, which names the rule that stops one algorithm.
 

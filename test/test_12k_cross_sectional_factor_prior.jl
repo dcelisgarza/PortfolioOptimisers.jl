@@ -1127,14 +1127,15 @@ scenario mean.
                                              mp = MatrixProcessing(; pdm = nothing))
         wc = WindowedCovariance(; ce = rc, rule = SeedWindow())
         wv = WindowedVariance(; ve = SimpleVariance(), rule = SeedWindow())
-        for ve in (wv, GeodesicShrinkageCovariance())
+        for ve in (wv, GeodesicShrinkageCovariance(), GraphicalLassoCovariance())
             @test same(csv(ve; wa = two), rd)
         end
         # A mask-aware `ve` reads the gaps of a panel, in the step as in the batch fit.
         rg = csfp_panel(; n_assets = 20, n_observations = 60, n_industries = 3,
                         seed = 782_001, late_listing_proba = 0.3, delisting_proba = 0.2).rd
         ge = GeodesicShrinkageCovariance(; ce = ExpWeightedCovariance(; min_obs = 5))
-        for ve in (rc, nopd, wc, ge, SimpleVariance(; cvg = cvg))
+        gl = GraphicalLassoCovariance(; ce = ExpWeightedCovariance(; min_obs = 5))
+        for ve in (rc, nopd, wc, ge, gl, SimpleVariance(; cvg = cvg))
             @test same(csv(ve), rg)
         end
         # A plain `ve` refuses a gap that arrives at a step, as its batch fit refuses it.
