@@ -1488,7 +1488,7 @@ end
                               rd)
         group = fit("(p, q) == $(replace(ref, "%" => "r, s"))", sp, rdd)
         named = fit("(a, b) == $(replace(ref, "%" => "a, d"))", spk, rddk)
-        @test named.kld > 0
+        @test named.kld > 1e-6
         @test group.w ≈ named.w rtol = 1e-10
     end
 end

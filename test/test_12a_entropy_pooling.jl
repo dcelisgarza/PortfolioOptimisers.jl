@@ -2897,8 +2897,8 @@ end
     end
     # A `NaN` has no use in a function, and the error names the view.
     for T in (Float64, Float32, BigFloat)
-        @test_throws r"of the view .*not a function that a view can call.*`NaN` is not a number" lin("A == max(prior(A), 0/0)",
-                                                                                                     T)
+        @test_throws r"of the view .*not a function of prior values that a view can call.*`NaN` is not a number" lin("A == max(prior(A), 0/0)",
+                                                                                                                     T)
     end
 
     # A group that lost every member to departures drops the row. It is not the declared empty
@@ -2938,7 +2938,7 @@ end
                                    (:kt_views, lce, "0.05 + prior(B)", (EP, MEP)),
                                    (:cov_views, lce, "1e-6 + prior(B, C)", (EP, MEP)),
                                    (:rho_views, lce, "0.01 + prior(B, C)", (EP, MEP)),
-                                   (:var_views, tail(ValueatRiskView, 0.1), "1.05*prior(B)", (EP, MEP)),
+                                   (:var_views, tail(ValueatRiskView, 0.1), "1.25*prior(B)", (EP, MEP)),
                                    (:cvar_views, tail(ConditionalValueatRiskView, 0.1), "1.05*prior(B)", (MEP,)),
                                    (:cvar_views, tail(ConditionalValueatRiskView, 1.0), "1.05*prior(B)", (EP, MEP)),
                                    (:evar_views, tail(EntropicValueatRiskView, 1.0), "1.05*prior(B)", (EP,)),
@@ -2948,7 +2948,7 @@ end
         name = fam in (:cov_views, :rho_views) ? "(B, C)" : "B"
         fit(v) = prior(E(; sets = s3, fam => views("$(name) == $(v)")), rd3)
         ref = fit(val)
-        @test ref.kld > 0
+        @test ref.kld > 1e-6
         @test fit("cbrt(($(val))^3)").w ≈ ref.w rtol = 1e-6
     end
     # The value of a tail statistic at its own level.
