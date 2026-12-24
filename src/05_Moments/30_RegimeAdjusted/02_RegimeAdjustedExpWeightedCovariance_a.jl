@@ -182,6 +182,7 @@ on the null direction is large.
 
 A second simulation took a correlation that falls from 0.9 to zero while one asset is on a
 holiday for 60 rows. The default read 0.11 and 1.8, and the clip read ``10^{13}`` and ``10^{7}``.
+Both simulations took the variances of [`OwnRowVariance`](@ref).
 
 # Fields
 
@@ -549,6 +550,8 @@ Where:
     product: ``1 - \\lambda_c^{n_{ij}}``.
   - ``\\rho_{ij,t}``: Correlation, the weighted mean of the standardised product over the
     common observations of the pair, over the root of the two weighted means of the squares.
+    Under [`SharedRowVariance`](@ref), the default, each square reads the common observations
+    too. The equation is that of [`OwnRowVariance`](@ref).
 
 Each observation scores the assets of ``\\mathcal{A}_{t}`` against the covariance that stands
 before it. The target gives one statistic ``d_{k,t}^{2}`` for each of its ``D_{t}`` directions,
@@ -585,14 +588,18 @@ weight before it reports:
 
 ```math
 \\begin{align}
-\\hat{\\Sigma}_{ij} &= \\mathrm{mult}(s_T)^{2}\\, \\frac{S_{ij,T}}{W_{ij,T}}\\,.
+\\hat{\\Sigma}_{ij} &= \\mathrm{mult}(s_T)^{2}\\, \\frac{S_{ij,T}}{W_{ij,T}}\\, r_{ij}\\,.
 \\end{align}
 ```
 
 Where:
 
   - $(math_dict[:Sigma_hat])
-  - ``\\mathrm{mult}(s_T)^{2}\\, S_{ij,T} / W_{ij,T}``: The entry where `cor_decay` is
+  - ``r_{ij}``: One on the diagonal and under [`OwnRowVariance`](@ref). Under
+    [`SharedRowVariance`](@ref) it is the ratio of the two volatilities of the report to those of
+    the common observations of the pair, as [`pair_covariance`](@ref) states. It is one where the
+    two assets have the same observations.
+  - ``\\mathrm{mult}(s_T)^{2}\\, S_{ij,T} r_{ij} / W_{ij,T}``: The entry where `cor_decay` is
     `nothing`. On the separate path it is ``\\mathrm{mult}(s_T)^{2}\\, \\rho_{ij,T} \\sqrt{\\hat{v}_{i} \\hat{v}_{j}}``, with ``\\hat{v}_{i} = v_{i,T} / (1 - \\lambda^{K_i})`` and ``K_i`` the count of the terms of asset ``i``.
   - ``\\mathrm{mult}(s_T)``: Regime multiplier of the smoothed regime state ``s_T``, clamped to
     `regime_lohi_mult` where that field is not `nothing`. It is one while fewer than
@@ -612,6 +619,9 @@ pair shares one history, the division is a congruence of a sum of outer products
 is positive semidefinite and the repair changes nothing. On different histories a congruence
 shrinks each correlation of the pair towards zero, so the report divides each pair by its own
 weight instead.
+
+The `pair_variance` field names the observations of the variances that normalise a pair, on both
+paths, with lags and without them. The report and the regime statistic read the same rule.
 
 # Fields
 
@@ -635,6 +645,7 @@ $(DocStringExtensions.FIELDS)
         centring::AbstractCentring                            = EstimatedCentring(),
         debias::Option{<:AbstractRegimeDebias}                = ExactDebias(),
         holiday::Option{<:AbstractHolidayPairRule}            = nothing,
+        pair_variance::AbstractPairVarianceRule               = SharedRowVariance(),
         cache::Option{<:AbstractPartialFitState}              = nothing,
         rounding::RoundingMode                                = RoundNearestTiesUp
     ) -> RegimeAdjustedExpWeightedCovariance
@@ -642,8 +653,8 @@ $(DocStringExtensions.FIELDS)
     RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol,
                                         cor_vol, regime_method, regime_decay,
                                         regime_min_obs, regime_target, regime_lohi_mult,
-                                        min_val, centring, debias, holiday, cache,
-                                        rounding::RoundingMode = RoundNearestTiesUp)
+                                        min_val, centring, debias, holiday, pair_variance,
+                                        cache, rounding::RoundingMode = RoundNearestTiesUp)
 
 Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` and `regime_min_obs = nothing` take the default warm-ups, which the constructor rounds by `rounding`.
 
@@ -752,6 +763,10 @@ true
     """
     holiday
     """
+    $(field_dict[:ew_pair_variance])
+    """
+    pair_variance
+    """
     Running state of an incremental fit, or `nothing` before the first call to [`partial_fit!`](@ref). It is the one Result this estimator holds, and its type bound is the enforcement of that exception. [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance)`](@ref) reads it, and a fit over a matrix ignores it.
     """
     cache
@@ -770,6 +785,7 @@ true
                                                  centring::AbstractCentring,
                                                  debias::Option{<:AbstractRegimeDebias},
                                                  holiday::Option{<:AbstractHolidayPairRule},
+                                                 pair_variance::AbstractPairVarianceRule,
                                                  cache::Option{<:AbstractPartialFitState},
                                                  rounding::RoundingMode = RoundNearestTiesUp)
         assert_unit_interval(decay, :decay)
@@ -800,16 +816,23 @@ true
                    typeof(hac_vol), typeof(cor_vol), typeof(regime_method),
                    typeof(regime_decay), typeof(regime_min_obs), typeof(regime_target),
                    typeof(regime_lohi_mult), typeof(min_val), typeof(centring),
-                   typeof(debias), typeof(holiday), typeof(cache)}(decay, cor_decay,
-                                                                   min_obs, hac_lags,
-                                                                   hac_vol, cor_vol,
-                                                                   regime_method,
-                                                                   regime_decay,
-                                                                   regime_min_obs,
-                                                                   regime_target,
-                                                                   regime_lohi_mult,
-                                                                   min_val, centring,
-                                                                   debias, holiday, cache)
+                   typeof(debias), typeof(holiday), typeof(pair_variance), typeof(cache)}(decay,
+                                                                                          cor_decay,
+                                                                                          min_obs,
+                                                                                          hac_lags,
+                                                                                          hac_vol,
+                                                                                          cor_vol,
+                                                                                          regime_method,
+                                                                                          regime_decay,
+                                                                                          regime_min_obs,
+                                                                                          regime_target,
+                                                                                          regime_lohi_mult,
+                                                                                          min_val,
+                                                                                          centring,
+                                                                                          debias,
+                                                                                          holiday,
+                                                                                          pair_variance,
+                                                                                          cache)
     end
 end
 # The pair bound reads `Tuple{Number, Number}` for the reason that the keyword constructor of
@@ -832,13 +855,14 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              centring::AbstractCentring = EstimatedCentring(),
                                              debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
                                              holiday::Option{<:AbstractHolidayPairRule} = nothing,
+                                             pair_variance::AbstractPairVarianceRule = SharedRowVariance(),
                                              cache::Option{<:AbstractPartialFitState} = nothing,
                                              rounding::RoundingMode = RoundNearestTiesUp)::RegimeAdjustedExpWeightedCovariance
     return RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol,
                                                cor_vol, regime_method, regime_decay,
                                                regime_min_obs, regime_target,
                                                regime_lohi_mult, min_val, centring, debias,
-                                               holiday, cache, rounding)
+                                               holiday, pair_variance, cache, rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -887,6 +911,10 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:ra_cor_weight])
     """
     cor_weight
+    """
+    $(field_dict[:ew_shared])
+    """
+    shared
     """
     $(field_dict[:ra_XXt])
     """
@@ -1299,11 +1327,14 @@ regime statistic reads.
     the standardised outer product, and the weight state by the same step with ``\\Delta_{ij}``
     one. Every other entry holds, so a holiday holds every entry of its asset. Repair the
     correlation state under the rule of `ce.holiday` at `cor_decay` with [`holiday_step!`](@ref).
+    Move the squares of `cache.shared` with [`shared_row_step!`](@ref) on the diagonal of
+    ``\\Delta``.
  4. Find the built assets: the active assets with a positive variance whose diagonal of the
     correlation state is above `min_val`. Set to zero the row and the column of `cache.covariance`
     of every other active asset with a positive variance, so that
     [`regime_block_built`](@ref) marks it as not built.
- 5. Normalise each pair of the built block by its weight with [`pair_weighted_correlation`](@ref),
+ 5. Normalise each pair of the built block under the rule of `ce.pair_variance` with
+    [`reported_pairs`](@ref) and [`pair_weighted_correlation`](@ref),
     and multiply the correlation by the running volatilities into `cache.covariance`. The
     product of the two volatilities of a pair comes first, and the correlation scales it.
     Then the entries ``(i, j)`` and ``(j, i)`` are one number, and the state stays exactly
@@ -1342,12 +1373,15 @@ function update_var_cor!(cache::RegimeAdjustedCovarianceState,
     outer_std = cache.XXt .* (inv_sigma .* transpose(inv_sigma))
     # Each pair ages on its common observations, and a holiday holds it (ADR 0181).
     step = one(ce.cor_decay) - ce.cor_decay
+    shared_row_step!(cache.shared, cache.cor_state, valid, ce.cor_decay) do i
+        return step .* pair_diagonal(outer_std, i)
+    end
     cache.cor_state .= ifelse.(pair_valid,
                                ce.cor_decay .* cache.cor_state .+ step .* outer_std,
                                cache.cor_state)
     cache.cor_weight .= ifelse.(pair_valid, ce.cor_decay .* cache.cor_weight .+ step,
                                 cache.cor_weight)
-    holiday_step!(ce.holiday, cache.cor_state, valid, ce.cor_decay)
+    holiday_step!(ce.holiday, cache.cor_state, cache.shared, valid, ce.cor_decay)
 
     # An asset whose correlation state has no diagonal above `min_val` is not built. Its row is
     # zeroed, so `regime_block_built` reads it so, and the other assets take this row (#631).
@@ -1361,7 +1395,9 @@ function update_var_cor!(cache::RegimeAdjustedCovarianceState,
     end
     # The regime statistic reads this block at every observation, and its Cholesky factor
     # refuses a block that is not positive definite, so the block takes no repair.
-    rho = pair_weighted_correlation(cache.cor_state, cache.cor_weight, idx, ce.min_val)
+    rho = pair_weighted_correlation(reported_pairs(nothing, ce.pair_variance,
+                                                   cache.cor_state, cache.cor_weight,
+                                                   cache.shared, idx)..., ce.min_val)
     sigma = sqrt.(view(cache.variance, idx))
     cache.covariance[idx, idx] = rho .* (sigma .* transpose(sigma))
 
@@ -1379,17 +1415,18 @@ the weight of each pair is then exact, where a congruence shrinks the correlatio
 can break positive semidefiniteness. [`regime_adjusted_covariance`](@ref) restores it on the
 block of the ready assets, so an asset in its warm-up moves nothing.
 
-Where `ce.hac_lags` is set, each step reads the sums and the weights of the HAC states, from
-[`reported_pairs`](@ref) and [`reported_variance`](@ref), in place of the plain ones.
+Where `ce.hac_lags` is set, each step reads the sums, the weights and the squares of the HAC
+states, from [`reported_pairs`](@ref) and [`reported_variance`](@ref), in place of the plain ones.
 
 # Algorithm
 
  1. Where one decay runs, divide each entry of the covariance state of the active assets by its
-    weight with [`pair_weighted_block`](@ref), and return it with `NaN` on every other entry.
+    weight, normalise each pair under the rule of `ce.pair_variance` with
+    [`pair_covariance`](@ref), and return it with `NaN` on every other entry.
  2. Else, on the active assets with at least one term, divide each variance by
     ``1 - \\lambda^{K_{i}}``, with ``K_{i}`` the count of its terms. Divide each pair of the
-    correlation state by its weight, and normalise it to a unit diagonal, with
-    [`pair_weighted_correlation`](@ref).
+    correlation state by its weight, and normalise it to a unit diagonal under the same rule,
+    with [`pair_weighted_correlation`](@ref).
  3. Return ``\\rho_{ij} \\sqrt{\\hat{v}_{i} \\hat{v}_{j}}`` on those assets, with `NaN` on every
     other entry. An asset whose ``\\hat{v}_{i}`` is not above `min_val` takes a zero on each
     off-diagonal entry of its row and column, and ``\\hat{v}_{i}`` on its diagonal.
@@ -1420,9 +1457,9 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
         sigma = fill(T(NaN), N, N)
         act = findall(cache.active)
         if !isempty(act)
-            sigma[act, act] = pair_weighted_block(reported_pairs(cache.hac,
-                                                                 cache.covariance,
-                                                                 cache.weight)..., act)
+            sigma[act, act] = pair_covariance(reported_pairs(cache.hac, ce.pair_variance,
+                                                             cache.covariance, cache.weight,
+                                                             cache.shared, act)...)
         end
         return sigma
     end
@@ -1440,8 +1477,9 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
     var_bc = max.(reported_variance(cache.hac_variance, cache.variance, correction)[idx],
                   zero(T))
     vol = sqrt.(var_bc) .* (var_bc .> ce.min_val)
-    rho = pair_weighted_correlation(reported_pairs(cache.hac, cache.cor_state,
-                                                   cache.cor_weight)..., idx, ce.min_val)
+    rho = pair_weighted_correlation(reported_pairs(cache.hac, ce.pair_variance,
+                                                   cache.cor_state, cache.cor_weight,
+                                                   cache.shared, idx)..., ce.min_val)
     sigma[idx, idx] = rho .* (vol .* transpose(vol))
     sigma[CartesianIndex.(idx, idx)] .= var_bc
 
@@ -1533,10 +1571,10 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
     c = cache
     rs = blend_regime_state(c.regime_state, transformed, ce.regime_decay)
     return RegimeAdjustedCovarianceState(c.covariance, c.weight, c.variance, c.cor_state,
-                                         c.cor_weight, c.XXt, c.Xi, c.location, c.obs_count,
-                                         c.active, rs, c.n_regime_obs + 1, c.bias,
-                                         c.overlap, c.hac, c.hac_variance, c.lag_records,
-                                         c.rows)
+                                         c.cor_weight, c.shared, c.XXt, c.Xi, c.location,
+                                         c.obs_count, c.active, rs, c.n_regime_obs + 1,
+                                         c.bias, c.overlap, c.hac, c.hac_variance,
+                                         c.lag_records, c.rows)
 end
 function update_regime!(cache::RegimeAdjustedCovarianceState,
                         ::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
@@ -1570,6 +1608,8 @@ state, so a later listing starts from zero.
     Else, on the pairs of which both assets have a deviation, take the step
     ``S_{ij} \\leftarrow \\lambda S_{ij} + (1 - \\lambda) \\Delta_{ij}`` on the covariance state
     and the same step with ``\\Delta_{ij} = 1`` on the weight state. Every other entry holds.
+    Move the squares of `cache.shared` with [`shared_row_step!`](@ref) on the diagonal of
+    ``\\Delta``.
     Repair the covariance state under the rule of `ce.holiday` with [`holiday_step!`](@ref).
  6. Where `hac_lags` is not `nothing`, step the HAC states with [`hac_covariance_step!`](@ref),
     and push the record of the lag.
@@ -1627,11 +1667,15 @@ function process_observation!(cache::RegimeAdjustedCovarianceState,
     else
         # Each pair ages on its common observations, and a holiday holds it (ADR 0181).
         step = one(ce.decay) - ce.decay
+        XXt = cache.XXt
+        shared_row_step!(cache.shared, cache.covariance, dvalid, ce.decay) do i
+            return step .* pair_diagonal(XXt, i)
+        end
         cache.covariance .= ifelse.(pair_valid,
                                     ce.decay .* cache.covariance .+ step .* cache.XXt,
                                     cache.covariance)
         cache.weight .= ifelse.(pair_valid, ce.decay .* cache.weight .+ step, cache.weight)
-        holiday_step!(ce.holiday, cache.covariance, dvalid, ce.decay)
+        holiday_step!(ce.holiday, cache.covariance, cache.shared, dvalid, ce.decay)
         nothing
     end
     hac_covariance_step!(cache.hac, cache, ce, inv_sigma, dvalid, f, F)
@@ -1653,7 +1697,7 @@ The type of `active_mask` selects the method. Without a mask every asset is acti
 # Algorithm
 
  1. `active_mask` is `nothing`: mark every asset active, and return `cache`.
- 2. Otherwise find the assets that were active and are now inactive. For each one, set its rows and columns of the covariance to zero, and of the weights and the correlation state when the state holds them. Set its count to zero and its location to `NaN`, and reset its overlap, its HAC states and its lag records.
+ 2. Otherwise find the assets that were active and are now inactive. For each one, set its rows and columns of the covariance to zero, and of the weights, the squares over the shared observations and the correlation state when the state holds them. Set its count to zero and its location to `NaN`, and reset its overlap, its HAC states and its lag records.
  3. Store `active_mask` as the active assets, and return `cache`.
 
 # Arguments
@@ -1676,6 +1720,10 @@ function apply_active_mask!(cache, ce, active_mask::AbstractVector{<:Bool})
     T = eltype(cache.covariance)
     newly_inactive = cache.active .& .!active_mask
     if any(newly_inactive)
+        # The squares can start from the state of the pairs, so they reset before it.
+        shared_row_reset!(cache.shared,
+                          has_separate_cor_decay(ce) ? cache.cor_state : cache.covariance,
+                          newly_inactive)
         cache.covariance[newly_inactive, :] .= zero(T)
         cache.covariance[:, newly_inactive] .= zero(T)
         cache.obs_count[newly_inactive] .= 0
@@ -1847,11 +1895,14 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
         RegimeAdjustedCovarianceState(zeros(Tf, N, N), separate ? nothing : zeros(Tf, N, N),
                                       separate ? zeros(Tf, N) : nothing,
                                       separate ? zeros(Tf, N, N) : nothing,
-                                      separate ? zeros(Tf, N, N) : nothing, zeros(Tf, N, N),
-                                      zeros(Tf, N), location, zeros(Int, N), trues(N),
-                                      nothing, 0, regime_bias_state(ce, Tf), overlap,
-                                      hac_state(ce.hac_lags, Tf, N, N, N),
-                                      hac_state(separate ? ce.hac_lags : nothing, Tf, N, N),
+                                      separate ? zeros(Tf, N, N) : nothing,
+                                      shared_row_squares(ce.pair_variance, Tf),
+                                      zeros(Tf, N, N), zeros(Tf, N), location,
+                                      zeros(Int, N), trues(N), nothing, 0,
+                                      regime_bias_state(ce, Tf), overlap,
+                                      hac_state(ce.hac_lags, ce.pair_variance, Tf, N, N, N),
+                                      hac_state(separate ? ce.hac_lags : nothing,
+                                                OwnRowVariance(), Tf, N, N),
                                       centring_lag_records(ce.centring, ce.hac_lags,
                                                            overlap), Ref(0))
     else
@@ -1867,83 +1918,6 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
     end
 
     return cache
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Reads the regime-adjusted covariance out of a cache, as it stands.
-
-The function reads the cache and never writes it, so the same cache answers this call after
-every observation of a forward pass.
-
-Where `ce.regime_method` is `nothing`, [`process_observation!`](@ref) advances no regime state.
-Then `cache.n_regime_obs` stays at zero, which is below every valid `regime_min_obs`, so the
-multiplier is one and the covariance is the plain recursion.
-
-The clamp bounds an estimate. The multiplier of one before `regime_min_obs` is no estimate, so it
-holds even where `lo > 1` or `hi < 1`.
-
-# Algorithm
-
- 1. Remove the damping of the zero seed with [`bias_corrected_covariance`](@ref).
- 2. Set to `NaN` the row and the column of every asset that is not ready under `min_obs`.
- 3. Where `repair` is `true`, restore a positive semidefinite block of the assets with a
-    finite variance with [`restore_psd!`](@ref), which keeps the diagonal. The update keeps the
-    state exactly symmetric, so the block is exactly symmetric and the read does not symmetrise
-    it.
- 4. Find the multiplier: one while `cache.n_regime_obs < ce.regime_min_obs`, else
-    [`regime_multiplier`](@ref) of the regime state, clamped to `ce.regime_lohi_mult` where it is
-    not `nothing`.
- 5. Return the matrix times the square of the multiplier.
-
-# Arguments
-
-  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
-  - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
-  - `repair::Bool`: Whether to restore a positive semidefinite matrix. A caller that reads the
-    diagonal alone passes `false`.
-
-# Returns
-
-  - `sigma::MatNum`: Regime-adjusted covariance matrix. An asset with fewer than `ce.min_obs`
-    observations, or one that is not active, is `NaN` in its own row and column.
-
-# Related
-
-  - [`RegimeAdjustedCovarianceState`](@ref)
-  - [`bias_corrected_covariance`](@ref)
-  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
-"""
-function regime_adjusted_covariance(cache::RegimeAdjustedCovarianceState,
-                                    ce::RegimeAdjustedExpWeightedCovariance;
-                                    repair::Bool = true)
-    T = eltype(cache.covariance)
-    sigma = bias_corrected_covariance(cache, ce)
-    not_ready = .!centring_ready.(Ref(ce.centring), cache.obs_count, ce.min_obs)
-    if any(not_ready)
-        sigma[not_ready, :] .= T(NaN)
-        sigma[:, not_ready] .= T(NaN)
-    end
-    # The repair reads the ready block alone, so an asset in its warm-up moves nothing.
-    ready = isfinite.(LinearAlgebra.diag(sigma))
-    if repair && any(ready)
-        idx = findall(ready)
-        block = sigma[idx, idx]
-        restore_psd!(block)
-        sigma[idx, idx] = block
-    end
-
-    # The clamp bounds an estimate; the warm-up factor of one is no estimate, so it holds.
-    factor = if cache.n_regime_obs < ce.regime_min_obs
-        one(T)
-    elseif isnothing(ce.regime_lohi_mult)
-        regime_multiplier(ce.regime_method, cache.regime_state)
-    else
-        clamp(regime_multiplier(ce.regime_method, cache.regime_state),
-              ce.regime_lohi_mult[1], ce.regime_lohi_mult[2])
-    end
-
-    return sigma * factor^2
 end
 
 export RegimeAdjustedTarget, MahalanobisTarget, DiagonalTarget, PortfolioTarget,

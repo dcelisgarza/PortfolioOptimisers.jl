@@ -350,7 +350,7 @@ Refuses a covariance block with a negative eigenvalue while the block is young, 
 
 The block is young while the gate that [`MahalanobisTarget`](@ref) reads under [`ExactDebias`](@ref) is closed for the same assets: [`regime_bias_open`](@ref) under `ExactDebias()` at the count of the youngest asset, under every `debias` of the estimator. The gate opens at ``n + 4`` terms for ``n`` assets. The block holds no lagged product, so it is positive semidefinite at every count where every asset has the same observations. A block of assets with different histories need not be positive definite at any count, and once the gate is open this rule scores it, so the steady state of a panel with a holiday or a late listing does not move.
 
-On a case of iid Normal returns at 8 assets, an equicorrelation of 0.9, a half-life of 10, `debias = nothing` and 30 seeds of 40 rows, with a holiday in a quarter of the cells, the largest root-mean-square regime state of the inverse-volatility direction was 9.3 where the block was scored as it is, and 7.2 under this rule. This rule scored 763 of 1043 rows. With no holiday the rules gave one result.
+On a case of iid Normal returns at 8 assets, an equicorrelation of 0.9, a half-life of 10, `debias = nothing` and 30 seeds of 40 rows, with a holiday in a quarter of the cells, the largest root-mean-square regime state of the inverse-volatility direction was 9.3 where the block was scored as it is, and 7.2 under this rule. This rule scored 763 of 1043 rows. With no holiday the rules gave one result. The case took the variances of [`OwnRowVariance`](@ref).
 
 # Constructors
 
