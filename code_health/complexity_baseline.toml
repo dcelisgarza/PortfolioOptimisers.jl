@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "7185accb41"
+commit = "b5f972c3fc"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -266,7 +266,7 @@ commit = "7185accb41"
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { cyc = 7, cog = 11, arg = 5, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { cyc = 4, cog = 4, arg = 4, macros = [] }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { cyc = 15, cog = 27, arg = 6, macros = ["@forward_properties"] }
-"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { cyc = 21, cog = 48, arg = 7, macros = [] }
+"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { cyc = 19, cog = 46, arg = 7, macros = [] }
 "src/09_ConstraintGeneration/03_RiskBudgetConstraintGeneration.jl" = { cyc = 2, cog = 1, arg = 0, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/04_PhylogenyConstraintGeneration.jl" = { cyc = 13, cog = 21, arg = 5, macros = [] }
 "src/09_ConstraintGeneration/05_WeightBoundsConstraintGeneration.jl" = { cyc = 7, cog = 6, arg = 3, macros = ["@propagatable"] }
@@ -281,16 +281,16 @@ commit = "7185accb41"
 "src/10_Prior/02_EmpiricalPrior.jl" = { cyc = 4, cog = 4, arg = 8, macros = ["@propagatable"] }
 "src/10_Prior/03_FactorPrior.jl" = { cyc = 7, cog = 11, arg = 13, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/04_HighOrderPrior.jl" = { cyc = 12, cog = 25, arg = 6, macros = ["@forward_properties", "@propagatable"] }
-"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { cyc = 11, cog = 21, arg = 6, macros = [] }
+"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { cyc = 9, cog = 16, arg = 6, macros = [] }
 "src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { cyc = 8, cog = 11, arg = 10, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { cyc = 2, cog = 1, arg = 11, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { cyc = 6, cog = 8, arg = 17, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { cyc = 8, cog = 11, arg = 17, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { cyc = 2, cog = 1, arg = 6, macros = [] }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 8, cog = 9, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { cyc = 3, cog = 2, arg = 7, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { cyc = 16, cog = 17, arg = 8, macros = [] }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { cyc = 20, cog = 44, arg = 7, macros = [] }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { cyc = 9, cog = 12, arg = 7, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { cyc = 8, cog = 7, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { cyc = 19, cog = 23, arg = 18, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { cyc = 8, cog = 13, arg = 16, macros = [] }
@@ -345,7 +345,7 @@ commit = "7185accb41"
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
-"src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { cyc = 1, cog = 1, arg = 3, macros = [] }
+"src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/16_RiskMeasures/12_WorstRealisation.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
 "src/16_RiskMeasures/13_NoRisk.jl" = { cyc = 4, cog = 4, arg = 1, macros = [] }
 "src/16_RiskMeasures/14_Range.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
@@ -436,7 +436,7 @@ commit = "7185accb41"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/08_AverageDrawdownConstraints.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/09_UlcerIndexConstraints.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/10_MaximumDrawdownConstraints.jl" = { cyc = 1, cog = 0, arg = 8, macros = [] }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { cyc = 1, cog = 0, arg = 8, macros = [] }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/12_WorstRealisationConstraints.jl" = { cyc = 2, cog = 3, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/13_NoRiskConstraints.jl" = { cyc = 1, cog = 0, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/14_RangeConstraints.jl" = { cyc = 1, cog = 0, arg = 8, macros = [] }

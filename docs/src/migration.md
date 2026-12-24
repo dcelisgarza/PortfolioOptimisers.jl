@@ -3143,3 +3143,93 @@ The type of a fraction has two parameters, so `FractionOf{Float64}` is no longer
 #### The odd count of long and short pairs
 
 An odd `CountOf` in `active` of [`ActiveAssetsUncertaintyAlgorithm`](@ref) states a half number of pairs in a long and short set. Before, it always rounded down, and the equal fraction rounded by the `rounding` field. Now both read the field, whose default rounds a half up. With 10 assets, `CountOf(7)` gives 4 pairs and not 3, as `FractionOf(0.7)` does. To keep the old number, state the even count below it, or `rounding = RoundDown`.
+
+## From v0.71.1 to v0.71.2
+
+### [An unknown asset in a prior reference or a pair of a view](@id migration-next-view-unknown-reference)
+
+Under `strict = false`, an entropy pooling view with a `prior(...)` reference, or a pair `(A, B)`, that names an asset outside the universe is now dropped, with a warning. Before, [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) dropped the one term and fitted the rest, which is a view that you did not write. A view with an unknown name in plain text was dropped before, and still is.
+
+**These numbers move**, for a universe that holds `A` and `B` and not `X`:
+
+| View | Before | Now |
+| --- | --- | --- |
+| `A == prior(X)` | the posterior of `A == 0` | no view |
+| `A == prior(B) + prior(X)` | the posterior of `A == prior(B)` | no view |
+| `(A, B) == prior(A, X)` | the posterior of `(A, B) == 0` | no view |
+| `(A, X) + (A, B) == 0.1` | the posterior of `(A, B) == 0.1` | no view |
+
+When no view of the fit is left, the result is the prior. Read the warning, which names the asset, and correct the name. With `strict = true`, the fit raises an `ArgumentError`, as before.
+
+**These errors go.**
+
+- A pair of groups with an unknown member, such as `(g, h) == 0.1`, raised a `MethodError`. The view is now dropped with a warning, and `strict = true` raises an `ArgumentError` that names the asset.
+- A pair of a group and an unknown name, such as `(g, X) == 0.1`, raised an `IsNothingError` with no name in it. The view is now dropped in the same way. A pair of a group and an asset still raises that error.
+- A pair of groups that hold no asset raised a `MethodError`. The view is now dropped with a warning, and `strict = true` raises an `IsEmptyError`.
+- A view of `prior(...)` references alone, such as `prior(A) == 0.01` or `prior(A, B) == 0.1`, raised an `ArgumentError` under both settings of `strict`. It states constants alone, so it is now dropped with a warning, and `strict = true` raises an `IsZeroError`. A view of this kind that names an unknown asset, or an asset that left the market, follows the rule of every other view.
+- A pair with an asset that has no estimate in the prior, such as an asset that left the market, raised an `ArgumentError` with `strict = true`. The view is now dropped, and the fit reports the asset once, as it does for every other view.
+
+**The report changes.** A constraint or a view that holds no name, such as `1 == 0.004`, is reported as a row that holds constants alone. A covariance or correlation view of that kind was dropped with no report. It now gives the warning, or the `IsZeroError` under `strict = true`. A row names each unknown asset once, in a constraint, in a Black-Litterman view and in an entropy pooling view. Before, `X == 1.05*prior(X)` gave two equal warnings. A row that holds both an unknown name and an asset that left the market is now always in the report of the departures.
+
+**These internal functions change.** `PortfolioOptimisers.replace_prior_views` takes no `strict` keyword, and gives a view of references alone back with no term. [`get_linear_constraints`](@ref) reports the unknown name of its result.
+
+## From v0.71.2 to v0.72.0
+
+### [Observation weights in `BrownianDistanceVariance`](@id migration-next-brownian-distance-weights)
+
+This change is for you when you use [`BrownianDistanceVariance`](@ref) with a prior that holds observation weights, put two of these measures in one model, or read its entries of the model.
+
+**The measure reads the observation weights.** It has the new field `w`, and a prior with weights fills it, as on the other risk measures. Before, the measure ignored them. The risk and the optimal weights thus move under a prior whose weights are not all equal, such as an [`EntropyPoolingPrior`](@ref). With no weights, or with weights that are all equal, no number moves.
+
+**The default formulation raises an `ArgumentError` under weights that differ.** A sorting network has no exact form of the weighted risk. Name another formulation in `alg2`:
+
+```julia
+BrownianDistanceVariance(; alg2 = ExactOrderedWeightsArray())
+```
+
+[`InequalityBrownianDistanceVariance`](@ref), [`NormOneConeBrownianDistanceVariance`](@ref) and [`ExactOrderedWeightsArray`](@ref) are all exact, and the last one solves fastest on many assets. Each one holds a variable for each pair of observations of positive weight, so the model of a long sample is larger: 499 500 variables at 1000 observations. [`expected_risk`](@ref) and the hierarchical optimisers need no change. To keep the unweighted risk of the last release, give the measure equal weights, `w = uweights(T)`.
+
+**Two measures in one model both count.** Before, the second one logged a warning, and its bound and its scale had no effect. Each measure now builds rows of its own, also with no weights, so a second one adds its variables to the model. With the default formulation that is about 54 000 variables at 1000 observations, so state the same measure one time in a model.
+
+**These names change.**
+
+| Before | Now |
+| --- | --- |
+| `BrownianDistanceVariance(settings, alg1, alg2)` | `BrownianDistanceVariance(settings, w, alg1, alg2)`. The keyword constructor needs no change. |
+| `model[:bdvariance_risk]`, `model[:Dt]` and each other entry of the measure | `model[:bdvariance_risk_1]`, `model[:Dt_1]`, with the index of the measure in the vector of risk measures |
+| `model[:bdvariance_risk_ub]` | `model[:bdvariance_risk_1_ub]` |
+
+**These internal functions change.** Each `PortfolioOptimisers.set_brownian_distance_*!` function takes the index of the measure after the model. `set_brownian_distance_mean!` and `set_brownian_distance_pairs!` take the observation weights in place of the number of observations. `set_brownian_distance_bounds_expr!` is gone. `set_unindexed_risk_bounds_and_expression!` takes no `bound_expr` and no `ub`, and `set_tracked_risk_bound!` takes no `bound_expr`.
+
+## From v0.72.0 to v0.73.0
+
+### [The correlation of a pair of assets with different histories](@id migration-next-shared-row-correlation)
+
+`ExpWeightedCovariance` and `RegimeAdjustedExpWeightedCovariance` divided the cross product of a pair by the variances of all the observations of each asset. The product itself holds the shared observations alone. After a late listing or a holiday, a change of volatility outside the shared observations moved the correlation, although the true one was the same. The correlation of a pair now reads the variances of the shared observations. The variances of the report do not change.
+
+**These numbers move.** Each covariance and correlation of two assets with different histories moves, and so does a regime multiplier that reads them. A sample in which every asset has the same observations keeps every bit. Write `pair_variance = OwnRowVariance()` for the numbers of the release before:
+
+```julia
+ExpWeightedCovariance(; decay = 0.98, pair_variance = OwnRowVariance())
+```
+
+**These calls change.**
+
+- **The positional constructors** of the two estimators take `pair_variance` after `holiday`. `ExpWeightedCovariance(decay, min_obs, centring, holiday, cache)` becomes `ExpWeightedCovariance(decay, min_obs, centring, holiday, pair_variance, cache)`. The keyword constructors keep every call.
+- **The type parameters** of the two estimators gain one, before the parameter of `cache`. A method that names the parameter of `cache` by its position needs one more `<:Any`.
+- **`PortfolioOptimisers.holiday_step!`** takes the squares of the shared observations after the state. A holiday rule of your own must change its method. `V` is `nothing` or a `Ref`. A rule that scales a pair of `S` scales the same pair of `V`, or the correlation of the pair moves. The method of the release before has this signature:
+
+  ```julia
+  PortfolioOptimisers.holiday_step!(rule::MyRule, S, stepped, decay)
+  ```
+
+  It becomes:
+
+  ```julia
+  PortfolioOptimisers.holiday_step!(rule::MyRule, S, V, stepped, decay)
+  ```
+
+- **A state and an estimator with different rules.** `cov(ce, state)` reads a state by the rule of `ce`. An estimator with `SharedRowVariance()` refuses a state that one with `OwnRowVariance()` made.
+- **A state that you saved** with an earlier release does not load, because the state has one more field.
+
+**These names are new.** `SharedRowVariance`, the default, and `OwnRowVariance` are the two rules of the field `pair_variance`. `AbstractPairVarianceRule` is their root. A rule of your own adds a method to `PortfolioOptimisers.shared_row_squares`, which makes the state of the rule, and one to `PortfolioOptimisers.shared_row_variance`, which reads it.
