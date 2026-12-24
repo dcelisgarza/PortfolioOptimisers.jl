@@ -427,7 +427,7 @@ using Accessors: Accessors
         @test GLM.coef(g_dyn) ≈ GLM.coef(g_res)
 
         # A plain weights vector of another kind over the same values gives the same
-        # coefficients: the scale `glm_weights` applies moves no coefficient.
+        # coefficients: the scale `kish_frequency_weights` applies moves no coefficient.
         pw = pweights(range(0.5, 1.5; length = T))
         m_pw = StatsAPI.fit(PO.LinearModel(; kwargs = (; weights = pw)), Xd, y)
         @test GLM.coef(m_pw) ≈ GLM.coef(m_dyn)
@@ -453,16 +453,17 @@ using Accessors: Accessors
         kish(w) = sum(w)^2 / sum(abs2, w)
         # A count passes unchanged, and every other kind sums to its Kish count.
         fw = fweights(fill(2.0, T))
-        @test PO.glm_weights(fw) === fw
+        @test PO.kish_frequency_weights(fw) === fw
         for w in (pweights(range(0.5, 1.5; length = T)), aweights(fill(1 / T, T)),
                   eweights(1:T, 0.05), pweights([fill(1 // 20, 20); zeros(Int, T - 20)]))
-            gw = PO.glm_weights(w)
+            gw = PO.kish_frequency_weights(w)
             @test isa(gw, StatsBase.FrequencyWeights)
             @test sum(gw) ≈ kish(w)
             @test gw ./ sum(gw) ≈ w ./ sum(w)
         end
         # A Rational stays Rational: the scale is read off the weights.
-        @test eltype(PO.glm_weights(pweights([1 // 2, 1 // 4, 1 // 4]))) == Rational{Int}
+        @test eltype(PO.kish_frequency_weights(pweights([1 // 2, 1 // 4, 1 // 4]))) ==
+              Rational{Int}
         # Only an entry of ObsWeights is touched.
         kw = (; dropcollinear = false)
         @test PO.glm_fit_kwargs(kw, Xd) === kw
@@ -701,7 +702,8 @@ function PortfolioOptimisers.StatsAPI.fit(tgt::CallerTestTarget, A::AbstractMatr
     end
     # GLM reads every weight vector as a count, so the caller states the count the library
     # states, the Kish count of its weights (ADR 0203), and its fit equals the library's.
-    return StatsAPI.fit(PO.GLM.LinearModel, A, y; weights = PO.glm_weights(tgt.w))
+    return StatsAPI.fit(PO.GLM.LinearModel, A, y;
+                        weights = PO.kish_frequency_weights(tgt.w))
 end
 function PortfolioOptimisers.regression_target_weights(tgt::CallerTestTarget)
     return tgt.w

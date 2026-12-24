@@ -352,7 +352,7 @@ end
                                                :attach_universe_masks => "rule 3: the callee of its method for a panel with no Panel Field is the constructor `AssetPanel`",
                                                # src/01_Base and src/20_AssetSelection.jl (#2876).
                                                :fraction_round => "one method for each `RoundingMode`: the floor modes call `fraction_floor` and the ceiling modes call `fraction_ceil`, which many readers of a fraction share (rule 3, #2876)",
-                                               :rule_tail_count => "one method for each form of a tail: the `FractionOf` method calls `fraction_round`, which five readers of a fraction share (rule 3, #2876)",
+                                               :rule_tail_count => "one method for each form of a tail: the `FractionOf` method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2876, #3018)",
                                                # src/01_Base (#2088).
                                                :observed_weights => "a per-form method sends a `DynamicAbstractWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
                                                :online_state_seed => "each form seeds a buffer through the constructor of its state type, `SampleBufferState`, `ReturnsBufferState` or `PipelineBufferState` (rule 3, #2088)",
@@ -360,7 +360,7 @@ end
                                                :online_entry_state => "its vector method walks the elements through `element_path`, which four walks share (rule 3, #2088)",
                                                :count_or_fraction => "its `Integer` method calls the constructor of `CountOf` (rule 3, #2088)",
                                                :cardinality_cap => "one method for each form of a cap: its method on a real number that is not an `Integer` calls `count_or_fraction`, which the constructor of each field of a part of a set shares (rule 3, #2305)",
-                                               :neighbour_count => "one method for each form of the count: its method on a fraction calls `fraction_floor`, which 5 functions share (rule 3, #2307)",
+                                               :neighbour_count => "one method for each form of the count: its method on a fraction calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2307, #3018)",
                                                # src/04_MatrixProcessing (#2091).
                                                :sample_matrix_processing! => "its method on every estimator other than `MatrixProcessing` calls `matrix_processing!`, an exported verb (rule 3, #2091)",
                                                :matrix_processing_step! => "one method for each step of `mp.order`: each step calls the declared verb of its field, `posdef!`, `denoise!`, `detone!` or `matrix_processing_algorithm!` (rule 3, #2091)",
@@ -417,7 +417,6 @@ end
                                                :range_tails => "an interface verb: each method builds `RangeTails`, the public type of its contract, and the method of `GenericValueatRiskRange` passes the two tails that the caller stated (rule 3, #2113, #2100)",
                                                # src/10_Prior (#2097).
                                                :dup_elim_sum_view => "4 functions share its callee `dup_elim_sum_matrices` (rule 3, #2097)",
-                                               :cross_sectional_least_count => "one method for each form of a floor of rows or assets: its method on a fraction calls `fraction_ceil`, which 4 functions share (rule 3, #2661)",
                                                :scenario_factory => "its callee `factory` is a shared public verb (rule 3, #2097)",
                                                :prior_probability_factory => "its callee `factory` is a shared public verb, and its other methods walk the composites of the prior tree (rule 3, #2116, #2097)",
                                                :regression_factor_names => "its callee `cs_diagnostic_factor_names` is a shared public verb (rule 3, #2097)",

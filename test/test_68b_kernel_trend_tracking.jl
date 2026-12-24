@@ -156,7 +156,7 @@ the worked step the paper prints for five assets at its defaults.
             b = S.coef(m)
             lam = m.gamma
             n = size(X, 2)
-            v = isnothing(tgt.w) ? ones(size(X, 1)) : po.glm_weights(tgt.w)
+            v = isnothing(tgt.w) ? ones(size(X, 1)) : po.kish_frequency_weights(tgt.w)
             s = ones(n)
             if !isnothing(tgt.ve)
                 s = map(x -> iszero(x) ? 1.0 : x, vec(std(tgt.ve, X; dims = 1)))
@@ -259,7 +259,7 @@ the worked step the paper prints for five assets at its defaults.
         fx = FixedStrength(; gamma = 4.0)
         # The objective of `ElasticNet` at the coefficients of a fit, written by hand.
         function objective(tgt, m, X, y)
-            v = isnothing(tgt.w) ? ones(length(y)) : po.glm_weights(tgt.w)
+            v = isnothing(tgt.w) ? ones(length(y)) : po.kish_frequency_weights(tgt.w)
             b = S.coef(m)
             p = [k for k in eachindex(b) if k != something(tgt.ic, 0)]
             return sum(v .* (y .- X * b) .^ 2) +
@@ -404,7 +404,7 @@ the worked step the paper prints for five assets at its defaults.
         sd = vec(std(tgt.ve, Xd; dims = 1))
         sd[1] = 1
         P = Xd ./ sd'
-        v = po.glm_weights(aw)
+        v = po.kish_frequency_weights(aw)
         A = findall(.!iszero.(S.coef(m)))
         DA = Diagonal([k == 1 ? 0.0 : 1.0 for k in A])
         H = P[:, A] *
