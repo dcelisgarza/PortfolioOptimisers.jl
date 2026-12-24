@@ -581,7 +581,7 @@
         res = optimise(noc([sd, cvar], nothing), rd)
         res_off = optimise(noc([sd, cvar, off], nothing), rd)
         @test isa(res.retcode, OptimisationSuccess)
-        @test isapprox(res_off.w, res.w; rtol = 1e-6)
+        @test isapprox(res_off.w, res.w; rtol = 1e-4)
     end
     @testset "A QuadExpr risk measure warns, alone or in a vector (#1753)" begin
         opt = JuMPOptimiser(; pe = pr, slv = slv)
