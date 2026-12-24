@@ -48,7 +48,7 @@ The coefficients are linear in the strength between two knots, and the fits of t
 
 The function reads neither the strength rule nor the `sdiv` field of `tgt`. Each fit states its effective degrees of freedom at a fixed strength. An information criterion of `StatsAPI` reads it.
 
-When the units of the columns are many orders of magnitude apart, the gap of a fit at a small strength can warn although the fit is right. The rounding of the largest column is then large against the strength. State a variance estimator in the `ve` field of `tgt`, which gives each penalised column the same scale.
+A fit at a small strength can warn although it is right, when the units of the columns are many orders of magnitude apart. The rounding of the largest column is then large against the strength. State a variance estimator in the `ve` field of `tgt`, which gives each penalised column the same scale.
 
 # Algorithm
 
