@@ -252,7 +252,7 @@ function kish_frequency_weights(w::StatsBase.FrequencyWeights)
     return w
 end
 function kish_frequency_weights(w::StatsBase.AbstractWeights)
-    return StatsBase.fweights(w .* (sum(w) / sum(abs2 ∘ widen_if_integer, w)))
+    return StatsBase.fweights(w .* (sum(w) / sum(abs2, widen_if_integer(w))))
 end
 function kish_frequency_weights(::Nothing)
     return nothing
@@ -644,7 +644,9 @@ Where:
   - $(ref_dict[:kish1965]) Whole book. $(ref_dict[:no_original_source])
 """
 function weight_observation_count(::KishObservationCount, w::AbstractVector)
-    return widen_if_integer(sum(w))^2 / sum(abs2 ∘ widen_if_integer, w)
+    # The conversion stays out of the function that `sum` maps. A function of the package there
+    # stops the vector loop of a coverage run, and the sum of floats then moves its last bits.
+    return widen_if_integer(sum(w))^2 / sum(abs2, widen_if_integer(w))
 end
 function weight_observation_count(alg::AbstractObservationCountAlgorithm, ::AbstractVector)
     return throw(ArgumentError("$(typeof(alg)) subtypes AbstractObservationCountAlgorithm but does not implement weight_observation_count. Extension authors: a count rule must implement weight_observation_count(alg, w) -> Real, the number of observations that the weights w are worth."))

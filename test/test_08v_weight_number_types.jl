@@ -275,6 +275,11 @@ end
         x = X[:, 1]
         @test PO.calc_num_bins(HacineGharbiRavier(), x, x, 1, 1, 60) === 6
         @test diag(cor(MutualInformationCovariance(), X)) ≈ ones(4)
+        # A constant second column asks for one bin, so the first column gives the count.
+        for bins in (Scott(), FreedmanDiaconis())
+            @test PO.calc_num_bins(bins, x, fill(0.01, T), 1, 2) ===
+                  PO.calc_num_bins(bins, x, x, 1, 1)
+        end
         for v in (b, UInt8.(b)), kind in WNT_KINDS
             ce = PO.factory(MutualInformationCovariance(), kind(v))
             @test cor(ce, X) ≈
