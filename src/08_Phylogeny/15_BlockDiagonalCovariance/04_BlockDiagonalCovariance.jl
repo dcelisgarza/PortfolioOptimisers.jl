@@ -171,6 +171,10 @@ Return the fields that the printer shows: each field but the partial-fit state.
 
 The state is a value of one sample, and not a part of the configuration.
 
+# Returns
+
+  - `fields::Tuple`: The field names to render, which is `(:ce, :group, :links, :bcor, :pdm, :weak)`.
+
 # Related
 
   - [`@define_pretty_show`](@ref)

@@ -183,7 +183,7 @@ end
                              scale = :array, name = "overlay sigma").ok
         @test parity_compare(Do, load(c, "IdioCov"); name = "overlay esigma").ok
         Qo = PO.matrix_square_root(EigenFallbackSquareRoot(), Do[rs, rs])
-        @test parity_compare(Qo, load(c, "InvSqrtIdio")[rs, :]; name = "overlay sqrt").ok
+        @test parity_compare(Qo, load(c, "InvSqrtIdio"); name = "overlay sqrt").ok
         @test count(!iszero, Do[rs, rs]) - length(rs) == 40
         @test LinearAlgebra.diag(pr.rr.esigma)[rs] == pr.rr.vs[end, rs]
         Sf = PO.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr)

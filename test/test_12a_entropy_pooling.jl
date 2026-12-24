@@ -769,7 +769,9 @@ end
              ((EP, MEP), :kt_views, lce, lin, "B == 0.05 + prior(B)"),
              ((EP, MEP), :cov_views, lce, pairs, "(B, C) == 1e-6 + prior(B, C)"),
              ((EP, MEP), :rho_views, lce, pairs, "(B, C) == 0.01 + prior(B, C)"),
-             ((EP, MEP), :var_views, tail(ValueatRiskView), lin, "B == 1.05*prior(B)"),
+             # The view must reach the next observation. At 1.05, the tail keeps the same 12 of
+             # 120 rows, and the posterior is the prior.
+             ((EP, MEP), :var_views, tail(ValueatRiskView), lin, "B == 1.25*prior(B)"),
              # The mean loss is one linear row, so no solver is necessary for it here.
              ((EP, MEP), :cvar_views, tail(ConditionalValueatRiskView, 1.0), lin,
               "B == 1.05*prior(B)"),
@@ -800,7 +802,7 @@ end
         end
         # The other views of the group stay.
         ref = fit(good)
-        @test ref.kld > 0
+        @test ref.kld > 1e-6
         for v in (first(bad), first(consts))
             both = with_logger(() -> fit([v, good]), NullLogger())
             @test both.w ≈ ref.w rtol = 1e-8

@@ -797,10 +797,10 @@ true
         if isnothing(min_obs)
             # The slower of the two decays sets the warm-up.
             slow = isnothing(cor_decay) ? 1 : decay_half_life(cor_decay, :cor_decay)
-            min_obs = round(Int, max(1, decay_half_life(decay), slow), rounding)
+            min_obs = round_count(max(1, decay_half_life(decay), slow), rounding)
         end
         if isnothing(regime_min_obs)
-            regime_min_obs = round(Int, max(1, decay_half_life(decay) / 2), rounding)
+            regime_min_obs = round_count(max(1, decay_half_life(decay) / 2), rounding)
         end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         assert_nonempty_gt0_finite_val(regime_min_obs, :regime_min_obs)
