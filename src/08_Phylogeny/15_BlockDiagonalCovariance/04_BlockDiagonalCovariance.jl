@@ -688,6 +688,10 @@ function covers_an_asset(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:A
            covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
                            kwargs...)
 end
+function fits_a_variance(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                         groups = nothing, kwargs...)
+    return fits_a_variance(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
+end
 function gap_fill_value(ce::BlockDiagonalCovariance)
     return gap_fill_value(ce.ce)
 end

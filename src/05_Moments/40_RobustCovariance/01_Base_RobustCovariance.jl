@@ -453,8 +453,9 @@ end
     assert_centre_rows(ce::AbstractRobustCovarianceEstimator, X::MatNum, dims::Int,
                        off_hull::Bool)
     assert_centre_rows(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
-                                 CorrelationCovariance, GeodesicShrinkageCovariance},
-                       X::MatNum, dims::Int, off_hull::Bool)
+                                 CorrelationCovariance, GeodesicShrinkageCovariance,
+                                 BlockDiagonalCovariance}, X::MatNum, dims::Int,
+                       off_hull::Bool)
     assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum, dims::Int,
                        off_hull::Bool)
     assert_centre_rows(ce, X::MatNum, dims::Int, off_hull::Bool)

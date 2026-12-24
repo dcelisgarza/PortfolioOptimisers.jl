@@ -415,7 +415,7 @@ The rule keeps the correlation that the covariance estimator states, and the est
   - An [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with [`SharedRowVariance`](@ref), their default, read the shared observations of the pair. The entry is then close to a refit. Under [`EstimatedCentring`](@ref), the default, it is not equal to one. The entry takes each deviation from a location that reads the whole history of its asset, and a refit from one over the shared observations. Under [`PreCentred`](@ref) no location is estimated, and the two are equal up to rounding, before the repair of the whole matrix. With one shared observation the entry is one in size, and its sign is the sign of one product.
   - The same estimators with [`OwnRowVariance`](@ref), and a [`Covariance`](@ref) with a [`CoveragePolicy`](@ref), read the variances of the two whole histories. A change of volatility outside the shared observations then moves the entry.
 
-The entry is a number from the data, and its error is large for few shared observations under each of them. [`StatedCorrelation`](@ref) gives a pair of a Known Group a number that chance does not move.
+The entry is a number from the data, and its error is large for few shared observations under each of them. [`StatedCorrelation(; rho)`](@ref StatedCorrelation) gives a pair of a Known Group a number that chance does not move.
 
 # Related
 
@@ -1030,7 +1030,7 @@ Return the correlation of two assets from a fit over the rows `rows`, or `NaN` w
 The method that Julia selects is the algorithm.
 
  1. Any estimator: cut each fixed observation weight of `ce` to the rows with [`obs_weights_view`](@ref), and fit it on the two columns with [`refit_correlation`](@ref).
- 2. [`ExpWeightedCovariance`](@ref) with a centring of the library: run the recursion of the pair as three numbers, with no matrix. The two locations, the two variances and the covariance each step at the shared rows alone. The factor of the centring and the weight of the zero seed are the same for the three. The correlation does not depend on them. The result is the correlation of the first method. A pair with fewer rows than `ce.min_obs` gives `NaN`, as the fit does. [`refit_estimator`](@ref) lowers that count to the `min_obs` of the rule.
+ 2. [`ExpWeightedCovariance`](@ref) with a centring of the library, and with [`SharedRowVariance`](@ref) or [`OwnRowVariance`](@ref): run the recursion of the pair as three numbers, with no matrix. The two locations, the two variances and the covariance each step at the shared rows alone. The factor of the centring and the weight of the zero seed are the same for the three. The correlation does not depend on them. Each row of the fit is a shared row, so the two rules of the variances agree. The result is the correlation of the first method. Another rule of `pair_variance` takes the first method. A pair with fewer rows than `ce.min_obs` gives `NaN`, as the fit does. [`refit_estimator`](@ref) lowers that count to the `min_obs` of the rule.
 
 # Arguments
 
@@ -1060,7 +1060,9 @@ end
 function shared_row_correlation(ce::ExpWeightedCovariance{<:Any, <:Any,
                                                           <:Union{EstimatedCentring,
                                                                   PreCentred,
-                                                                  ZeroStartCentring}},
+                                                                  ZeroStartCentring}, <:Any,
+                                                          <:Union{SharedRowVariance,
+                                                                  OwnRowVariance}},
                                 smp::SharedRowSample, rows::BitVector, i::Integer,
                                 j::Integer)
     d = ce.decay

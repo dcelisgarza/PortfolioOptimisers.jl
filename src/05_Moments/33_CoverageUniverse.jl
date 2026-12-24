@@ -1457,15 +1457,19 @@ end
                     kwargs...) -> Bool
     covers_an_asset(est::GeodesicShrinkageCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                     kwargs...) -> Bool
+    covers_an_asset(est::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                    dims::Int = 1, groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
+                    kwargs...) -> Bool
 
-Answer whether the panel method of `Statistics.var` of `est` can fit the window `X`, where a plain estimator refuses a window that covers no asset.
+Answer whether the panel method of `Statistics.cov` of `est` can fit the window `X`, where a plain estimator refuses a window that covers no asset.
 
-The method of [`panel_series_row`](@ref) for a wrapper reads the answer, so a variance series writes a `NaN` row for such a window and does not raise. The answer follows the panel method of `var`, so it is the rule of [`coverage_mask`](@ref) on the window that the innermost plain estimator fits:
+[`fits_a_variance`](@ref) reads the answer for a variance series, so the series writes a `NaN` row for such a window and does not raise. The answer follows the panel method of `cov`, so it is the rule of [`coverage_mask`](@ref) on the window that the innermost plain estimator fits:
 
   - A mask-aware estimator, by [`reads_active_mask`](@ref), reads the window itself, so the answer is `true`.
   - A plain estimator reads the window as [`coverage_keyword_reduction`](@ref) does. The answer is `true` when [`coverage_keyword_flags`](@ref) flags an asset.
-  - A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) cuts `X`, `pnl`, `iv` and the masks to its window, as its panel method of `var` does, and asks its inner estimator.
+  - A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) cuts `X`, `pnl`, `iv` and the masks to its window, as its panel method of `cov` does, and asks its inner estimator.
   - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) give the window to their inner estimator without change, so they ask it.
+  - A [`BlockDiagonalCovariance`](@ref) asks its inner estimator too. With `links = nothing`, the answer is `false` when no asset has a Known Group at the last observation, because the fit throws there.
 
 # Arguments
 
@@ -1475,6 +1479,7 @@ The method of [`panel_series_row`](@ref) for a wrapper reads the answer, so a va
   - $(arg_dict[:dims])
   - $(arg_dict[:cvg_active_mask])
   - `iv`: Implied volatility surface of the window, or `nothing`.
+  - $(arg_dict[:known_group_codes])
   - `kwargs...`: The other keywords of the fit.
 
 # Returns
@@ -1483,6 +1488,7 @@ The method of [`panel_series_row`](@ref) for a wrapper reads the answer, so a va
 
 # Related
 
+  - [`fits_a_variance`](@ref)
   - [`panel_series_row`](@ref)
   - [`coverage_flags`](@ref)
   - [`reads_active_mask`](@ref)
@@ -1770,6 +1776,7 @@ end
     coverage_floor(ce::Covariance)
     coverage_floor(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance})
     coverage_floor(ce::GeodesicShrinkageCovariance)
+    coverage_floor(ce::BlockDiagonalCovariance)
     coverage_floor(a::Nothing, b::Nothing)
     coverage_floor(a::Nothing, b::Real)
     coverage_floor(a::Real, b::Nothing)

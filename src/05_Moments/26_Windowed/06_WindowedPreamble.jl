@@ -344,7 +344,8 @@ Fit the variance of the inner estimator of a windowed estimator on the observati
 
  1. `pnl` is an Asset Panel: return the row of [`panel_series_row`](@ref), which reads the panel over `rows`.
  2. `pnl` is `nothing`: cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`.
- 3. Call `Statistics.var(inner, Xt; dims, iv = ivt, kw...)`, and return the result as a vector.
+ 3. A call with `groups`, the codes of Known Groups: return the `NaN` vector when [`fits_a_variance`](@ref) answers `false`. The codes can start later than the returns, and a window in which no asset has a group can have no fit.
+ 4. Call `Statistics.var(inner, Xt; dims, iv = ivt, kw...)`, and return the result as a vector.
 
 Step 2 passes `iv = ivt` also when `ivt` is `nothing`, as the generated `var` method of a windowed estimator does. So every row reads the implied volatility of its own observations.
 
@@ -360,17 +361,22 @@ Step 2 passes `iv = ivt` also when `ivt` is `nothing`, as the generated `var` me
 
 # Returns
 
-  - `v::VecNum`: The variance of each asset.
+  - `v::VecNum`: The variance of each asset. It is `NaN` in a window with no fit.
 
 # Related
 
   - [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref)
   - [`windowed_preamble`](@ref)
   - [`panel_series_row`](@ref)
+  - [`fits_a_variance`](@ref)
 """
 function windowed_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
                              ::Nothing; dims::Int = 1, kwargs...)
     inner, Xt, ivt, kw = windowed_preamble(est, w, rows, X; dims = dims, kwargs...)
+    if haskey(kw, :groups) &&
+       !fits_a_variance(inner, Xt, nothing; dims = dims, iv = ivt, kw...)
+        return coverage_nan_frame(similar(Xt, size(Xt, 3 - dims)))
+    end
     return vec(Statistics.var(inner, Xt; dims = dims, iv = ivt, kw...))
 end
 function windowed_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
@@ -393,14 +399,14 @@ The function reads `pnl` through the panel route also when `pnl` is `nothing`. T
 
 The first method takes a leaf estimator, a [`CorrelationCovariance`](@ref) or a [`GeodesicShrinkageCovariance`](@ref). A mask-aware one, by [`reads_active_mask`](@ref), takes the panel method of `var`. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. A plain leaf thus pays no scan more than one fit of the root.
 
-The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. It calls [`wrapper_series_row`](@ref), which asks [`covers_an_asset`](@ref) and then fits the panel method of `var`. That question follows the wrapper to the rows that the innermost fit reads. The first method makes the same call for a wrapper over a windowed plain estimator, for which [`reduces_each_window`](@ref) answers `false`.
+The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. It calls [`wrapper_series_row`](@ref), which asks [`fits_a_variance`](@ref) and then fits the panel method of `var`. That question follows the wrapper to the rows that the innermost fit reads. The first method makes the same call for a wrapper over a windowed plain estimator, for which [`reduces_each_window`](@ref) answers `false`.
 
 # Algorithm
 
  1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`. An estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), gets the whole panel, cut with [`windowed_panel`](@ref), and goes to step 4. A call with `groups`, the codes of Known Groups, goes to step 4 too. A window in which no asset has a group can have no fit.
  2. A mask-aware estimator: return `Statistics.var(inner, Xt, pt; dims, iv = ivt, kw...)` as a vector.
  3. A plain leaf: flag the covered assets with [`coverage_keyword_flags`](@ref). Return a `NaN` vector with one entry for each asset when no flag is `true`. Otherwise slice `Xt`, `iv` and `ivpa` with [`coverage_keyword_columns`](@ref), fit the matrix method of `var` on the slice, and expand it with [`expand_moment`](@ref).
- 4. A wrapper that cuts the window or passes it on goes to [`wrapper_series_row`](@ref). Return the `NaN` vector when [`covers_an_asset`](@ref) answers `false`, and the panel method of `var` as a vector otherwise.
+ 4. A wrapper that cuts the window or passes it on goes to [`wrapper_series_row`](@ref). Return the `NaN` vector when [`fits_a_variance`](@ref) answers `false`, and the panel method of `var` as a vector otherwise.
 
 # Arguments
 
@@ -423,7 +429,7 @@ The second method holds a wrapper, whose panel method of `var` cuts the window a
 # Related
 
   - [`windowed_series_row`](@ref)
-  - [`covers_an_asset`](@ref)
+  - [`fits_a_variance`](@ref)
   - [`coverage_nan_frame`](@ref)
 """
 function panel_series_row(est, w::Option{<:ObsWeights}, rows::VecInt, X::MatNum,
@@ -479,16 +485,16 @@ Fit the panel method of the variance of a wrapper on one window, or give the `Na
 
 # Returns
 
-  - `v::VecNum`: The variance of each asset. It is `NaN` when [`covers_an_asset`](@ref) answers `false`.
+  - `v::VecNum`: The variance of each asset. It is `NaN` when [`fits_a_variance`](@ref) answers `false`.
 
 # Related
 
   - [`panel_series_row`](@ref)
-  - [`covers_an_asset`](@ref)
+  - [`fits_a_variance`](@ref)
 """
 function wrapper_series_row(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
                             kwargs...)
-    return if covers_an_asset(est, X, pnl; dims = dims, kwargs...)
+    return if fits_a_variance(est, X, pnl; dims = dims, kwargs...)
         vec(Statistics.var(est, X, pnl; dims = dims, kwargs...))
     else
         coverage_nan_frame(similar(X, size(X, 3 - dims)))
@@ -499,6 +505,7 @@ end
     reads_panel_fields(est::Union{WindowedVariance, WindowedCovariance,
                                   PortfolioOptimisersCovariance, CorrelationCovariance,
                                   GeodesicShrinkageCovariance}) -> Bool
+    reads_panel_fields(est::BlockDiagonalCovariance) -> Bool
 
 Answer whether the covariance of `est` reads a Panel Field of the panel, and not its two masks alone.
 
@@ -586,6 +593,7 @@ end
     reduces_each_window(est::PortfolioOptimisersCovariance) -> Bool
     reduces_each_window(est::CorrelationCovariance) -> Bool
     reduces_each_window(est::GeodesicShrinkageCovariance) -> Bool
+    reduces_each_window(est::BlockDiagonalCovariance) -> Bool
 
 Answer whether the panel method of the variance of `est` is the fit over the Coverage Universe of the window that it is given.
 
@@ -595,6 +603,7 @@ The variance series of a [`PortfolioOptimisersCovariance`](@ref), of a [`Correla
   - A mask-aware leaf, by [`reads_active_mask`](@ref), answers `false`, because it reads the window itself.
   - A windowed estimator answers `false`. It fits a window inside the rows `1` to `t`, so an asset whose gap is before that window is in its fit. So the composite over it refits each row through [`panel_series_row`](@ref).
   - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) pass the window to their own inner estimator without a cut, so they answer for that estimator. A composite over a composite over a plain leaf takes the reduce-and-expand series too.
+  - A [`BlockDiagonalCovariance`](@ref) answers for its inner estimator, and `false` when it names a `group`, because that series passes no Panel Field.
 
 # Arguments
 
@@ -622,13 +631,90 @@ end
 function covers_an_asset(est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
                          iv::Option{<:MatNum} = nothing, kwargs...)
-    # The panel method of `var` cuts the window before it calls the inner estimator, so the
-    # probe reads the rows that the inner fit reads.
+    return windowed_probe(covers_an_asset, est, X, pnl; dims = dims, iv = iv, kwargs...)
+end
+"""
+    windowed_probe(probe, est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
+                   pnl::Option{<:AssetPanel}; dims::Int = 1, iv::Option{<:MatNum} = nothing,
+                   kwargs...) -> Bool
+
+Ask a question about the fit of the inner estimator of a windowed estimator on the rows of its window.
+
+The panel method of `var` cuts the window before it calls the inner estimator. The probe thus reads the rows that the inner fit reads.
+
+# Arguments
+
+  - `probe`: The question, [`covers_an_asset`](@ref) or [`fits_a_variance`](@ref).
+  - `est`: The windowed estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `iv`: Implied volatility surface of the sample, or `nothing`.
+  - `kwargs...`: The other keywords of the fit.
+
+# Returns
+
+  - `flag::Bool`: The answer for the inner estimator.
+
+# Related
+
+  - [`covers_an_asset`](@ref)
+  - [`fits_a_variance`](@ref)
+  - [`windowed_keywords`](@ref)
+"""
+function windowed_probe(probe, est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
+                        pnl::Option{<:AssetPanel}; dims::Int = 1,
+                        iv::Option{<:MatNum} = nothing, kwargs...)
     win = get_window(est.window, X, dims)
-    return covers_an_asset(getfield(est, 1), windowed_rows(X, win, dims),
-                           windowed_panel(pnl, win); dims = dims,
-                           iv = windowed_rows(iv, win, dims),
-                           windowed_keywords(win, dims; kwargs...)...)
+    return probe(getfield(est, 1), windowed_rows(X, win, dims), windowed_panel(pnl, win);
+                 dims = dims, iv = windowed_rows(iv, win, dims),
+                 windowed_keywords(win, dims; kwargs...)...)
+end
+"""
+    fits_a_variance(est::StatsBase.CovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel};
+                    kwargs...) -> Bool
+    fits_a_variance(est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
+                    pnl::Option{<:AssetPanel}; kwargs...) -> Bool
+    fits_a_variance(est::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
+                    groups = nothing, kwargs...) -> Bool
+
+Answer whether `Statistics.var` of `est` has a fit on the window `X`.
+
+[`covers_an_asset`](@ref) asks whether the covariance has one. The two answers differ where the variance is not read off that covariance. A [`BlockDiagonalCovariance`](@ref) with `links = nothing` has no covariance in a window with no Known Group, and its variances are those of its inner estimator. A variance series asks this question, so its last row is `var` of the same rows.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. An estimator whose variance is the diagonal of its covariance, or a leaf: return [`covers_an_asset`](@ref).
+ 2. A windowed estimator, whose variance is that of its inner estimator: ask the inner estimator with [`windowed_probe`](@ref).
+ 3. A [`BlockDiagonalCovariance`](@ref): ask its inner estimator, with no `groups`.
+
+# Arguments
+
+  - `est`: The variance estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - `groups`: The codes of the Known Groups, which no variance reads.
+  - `kwargs...`: Keywords of the fit, with `dims`.
+
+# Returns
+
+  - `flag::Bool`: `true` when the variance has an asset to fit.
+
+# Related
+
+  - [`covers_an_asset`](@ref)
+  - [`wrapper_series_row`](@ref)
+  - [`windowed_series_row`](@ref)
+"""
+function fits_a_variance(est::StatsBase.CovarianceEstimator, X::MatNum,
+                         pnl::Option{<:AssetPanel}; kwargs...)
+    return covers_an_asset(est, X, pnl; kwargs...)
+end
+function fits_a_variance(est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
+                         pnl::Option{<:AssetPanel}; kwargs...)
+    return windowed_probe(fits_a_variance, est, X, pnl; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

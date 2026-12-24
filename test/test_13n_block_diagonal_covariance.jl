@@ -32,6 +32,15 @@ struct BDCThreshold <: BDC.AbstractLinkThreshold end
 # The least that an estimator of a user can define: `cov` of a matrix, with no keyword.
 struct BDCMatrixOnly <: BDC.AbstractCovarianceEstimator end
 Statistics.cov(::BDCMatrixOnly, X::BDC.MatNum) = cov(Matrix(X); dims = 1)
+# A rule of a user for the variances of a pair, which divides each covariance by one number.
+struct BDCStatedVariance <: BDC.AbstractPairVarianceRule
+    val::Float64
+end
+BDC.shared_row_squares(::BDCStatedVariance, ::Type) = nothing
+function BDC.shared_row_variance(rule::BDCStatedVariance, ::Any, ::Any,
+                                 idx::AbstractVector{<:Integer})
+    return fill(rule.val, length(idx), length(idx))
+end
 
 @testset "1. The cutoffs and the constructors" begin
     t = AdaptiveLinkThreshold(; t = 0.4, c = 3)
@@ -271,6 +280,20 @@ end
     @test BDC.shares_every_row(smp, 1, 4) && !BDC.shares_every_row(smp, 1, 2)
     @test isnan(BDC.shared_row_correlation(ExpWeightedCovariance(; min_obs = 91), smp, rows,
                                            1, 2))
+    # A pair variance rule of a user takes the fit too. The fast recursion of a pair knows the
+    # two rules of the library alone, which agree on rows that the pair shares.
+    refit(rule) = cor(BlockDiagonalCovariance(;
+                                              ce = ExpWeightedCovariance(;
+                                                                         pair_variance = rule),
+                                              links = nothing, weak = nothing,
+                                              pdm = nothing), X;
+                      groups = [1, 1, 0, 0, 0, 0])[1, 2]
+    user = BDCStatedVariance(4e-4)
+    r = bdc_refit(ExpWeightedCovariance(; pair_variance = user), X, bdc_shared(X, 1, 2),
+                  1:2)[1, 2]
+    @test refit(user) ≈ r rtol = 1e-8
+    @test refit(SharedRowVariance()) ≈ refit(OwnRowVariance())
+    @test 2 * abs(r) < refit(SharedRowVariance())
     # `Float32` returns with gaps keep their type through each rule.
     for bcor in (PairwiseRows(), JointRows(), nothing)
         ce = rebuild_bdc(BlockDiagonalCovariance(), bcor)
@@ -425,10 +448,15 @@ end
         inner in (ew, Covariance())
 
         ce = wrap(BlockDiagonalCovariance(; ce = inner, links = nothing, weak = nothing))
-        V = BDC.variance_series(ce, X[1:70, :], nothing; groups = H[1:70, :])
+        Y, h = X[1:70, :], H[1:70, :]
+        V = BDC.variance_series(ce, Y, nothing; groups = h)
         @test all(isnan, V[1:60, :])
-        @test V[70, :] ≈ vec(var(ce, X[1:70, :], nothing; groups = H[1:70, :]))
+        @test V[70, :] ≈ vec(var(ce, Y, nothing; groups = h))
         @test all(isfinite, V[70, :])
+        # The matrix form gives the same rows, and turns the codes with the returns.
+        @test isapprox(BDC.variance_series(ce, Y; groups = h), V; nans = true)
+        @test isapprox(BDC.variance_series(ce, collect(Y'); dims = 2, groups = collect(h')),
+                       V'; nans = true)
     end
     # An estimator of a user whose `cov` takes the matrix alone fits and refits.
     ce = BlockDiagonalCovariance(; ce = BDCMatrixOnly(), links = nothing, weak = nothing)
@@ -729,6 +757,26 @@ end
                                 weak = nothing)
     V = BDC.variance_series(PortfolioOptimisersCovariance(; ce = c), X, pnl)
     @test all(isnan, V[1:10, :]) && all(isfinite, V[12:T, :])
+    # The variance of a window over the block estimator is the variance of `ew`, which reads no
+    # group. So its series has a number at those rows too, and the last row is `var`.
+    ten = BDC.windowed_panel(pnl, 1:10)
+    codes = repeat([1 1 2 2], T)
+    codes[1:10, :] .= 0
+    nog = BlockDiagonalCovariance(; ce = ew, links = nothing, weak = nothing)
+    for wrap in (b -> WindowedCovariance(; ce = b, window = 30),
+                 b -> WindowedCovariance(; ce = WindowedCovariance(; ce = b, window = 20), window = 30))
+        w = wrap(c)
+        V = BDC.variance_series(w, X, pnl)
+        @test all(isfinite, V[10, :])
+        @test V[10, :] ≈ vec(var(w, X[1:10, :], ten)) ≈ vec(var(wrap(ew), X[1:10, :], ten))
+        @test V[T, :] ≈ vec(var(w, X, pnl))
+        n = wrap(nog)
+        @test isapprox(BDC.variance_series(n, X, pnl; groups = codes), V; nans = true)
+        @test isapprox(BDC.variance_series(n, X; groups = codes), V; nans = true)
+        # The composite reads the diagonal of the covariance, which has no fit there.
+        po = PortfolioOptimisersCovariance(; ce = w)
+        @test all(isnan, BDC.variance_series(po, X, pnl)[1:10, :])
+    end
     # The codes of the panel reach the block estimator through each of these wrappers.
     for gs in (GeodesicShrinkageCovariance(; ce = c), CorrelationCovariance(; ce = c))
         @test BDC.reads_panel_fields(gs)

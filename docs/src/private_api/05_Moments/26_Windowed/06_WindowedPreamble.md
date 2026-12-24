@@ -17,6 +17,8 @@ windowed_series_rows
 windowed_series_row
 panel_series_row
 wrapper_series_row
+fits_a_variance
+windowed_probe
 expanding_panel_series
 reads_panel_fields
 reduces_each_window
