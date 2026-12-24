@@ -429,9 +429,21 @@ inside a function too, and each pair is cut to them. The statement at a position
 departed asset is in any part of it, as a row does. When no position survives, the view goes and joins the
 ledger. In the ledger, each pair of groups records the positions that it lost itself.
 
-Two pairs of groups with different stated numbers of members raise a `DimensionMismatch`, also when a
-departure makes their lengths equal. A view of single groups, such as `p == prior(r)`, sums over the
-survivors of each group and matches no positions, so it does not change.
+Before, two pairs that kept different numbers of positions raised a `DimensionMismatch`. The view now
+keeps the positions that survive in both, or goes.
+
+A name on neither axis is a typo, and a view of groups with an unknown member goes whole. So
+`surviving_pair_positions` cuts no position when a pair of groups holds such a name. The verb then reads the
+full groups and reports the typo, also when a departed asset is at the same position in another pair.
+
+Two pairs of plain groups with different stated numbers of members raise a `DimensionMismatch`, also when a
+departure makes their lengths equal. A key that starts with `xkey` is a partition of the universe, which the
+reduction has already cut to the investable assets, so its lost positions are not known. A view that pairs
+such a key with a plain group that holds a departed asset raises the same error, and the message states this
+cause.
+
+A view of single groups, such as `p == prior(r)`, sums over the survivors of each group and matches no
+positions, so it does not change.
 
 | Alternative | Why not |
 | --- | --- |

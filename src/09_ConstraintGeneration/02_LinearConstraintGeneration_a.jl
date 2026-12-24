@@ -967,7 +967,7 @@ end
 
 Record what a group shed to a departure, for the entry of the fit to report through [`announce_non_investable`](@ref).
 
-A group that loses some of its members still describes the rest, so its row stays, with the coefficient spread over the survivors. A group that loses all of its members describes nothing, and its row goes. The two cases tell the caller different things, so the function writes a different phrase for each, and no other function writes either phrase. [`shed_departed_members`](@ref) is the only caller, and [`replace_group_by_assets`](@ref) reaches it for a name, for a pair and for each `prior(...)` reference.
+A group that loses some of its members still describes the rest, so its row stays, with the coefficient spread over the survivors. A group that loses all of its members describes nothing, and its row goes. The two cases tell the caller different things, so the function writes a different phrase for each, and no other function writes either phrase. [`shed_departed_members`](@ref) calls it for one group, and [`surviving_pair_positions`](@ref) for each pair of groups.
 
 The phrases give counts and not names. The entry of the fit names the departed assets once, and a list per group makes the message longer than the facts that it reports.
 
@@ -990,6 +990,7 @@ A shed of nothing records nothing, so the all-investable path costs one comparis
   - [`record_non_investable_drop!`](@ref)
   - [`replace_group_by_assets`](@ref)
   - [`shed_departed_members`](@ref)
+  - [`surviving_pair_positions`](@ref)
   - [`announce_non_investable`](@ref)
 """
 function record_group_shed!(ledger::Option{<:AbstractVector}, group::AbstractString,
@@ -1146,6 +1147,41 @@ function factor_axis_key(sets::UniverseSets, ::CrossSectionalFactorModel)
 end
 function factor_axis_key(sets::UniverseSets, ::AbstractTimeSeriesRegressionEstimator)
     return sets.tfkey
+end
+"""
+    universe_axis(sets::UniverseSets, key::AbstractString) -> String
+
+Return the name of the axis of the universe under `key`, read from the key itself.
+
+A key that starts with `tfkey` or `cfkey` gives `"factor"`, and any other key gives `"asset"`. [`unknown_variable_msg`](@ref) and [`empty_row_msg`](@ref) read it to name the axis that the user wrote in.
+
+Both callers resolve names against `sets.dict[key]` alone, so the axis of that universe is the axis where a lookup failed, and the key is the right source. [`get_black_litterman_views`](@ref) takes the key from the estimator that owns the views, and [`get_linear_constraints`](@ref) takes it from the constraint space. [`FactorSpace`](@ref) resolves at the factor axis that [`factor_axis_key`](@ref) reads from the loadings, `sets.tfkey` for the time-series family and `sets.cfkey` for the cross-sectional family. The re-basis is the wrong source. A wrapped estimator with its own `key` replaces the key of the space, so a re-based row can resolve against a universe that the loadings do not use, and the message must name the universe that the lookup searched.
+
+The test is on the prefix and not on equality, so a factor group key such as `"nf_sector"` or `"ncf_sector"` also gives the factor axis. [`UniverseSets`](@ref) refuses a key prefix that starts with another, so the answer is unique.
+
+# Algorithm
+
+ 1. Return `"factor"` when `key` starts with `sets.tfkey` or with `sets.cfkey`.
+ 2. Return `"asset"` in every other case.
+
+# Arguments
+
+  - `sets`: The [`UniverseSets`](@ref) whose `tfkey` and `cfkey` name the two factor axes.
+  - `key`: The key the names were resolved against.
+
+# Returns
+
+  - `axis::String`: `"factor"` or `"asset"`, the word a diagnostic message uses to name the axis.
+
+# Related
+
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+  - [`UniverseSets`](@ref)
+  - [`factor_axis_key`](@ref)
+"""
+function universe_axis(sets::UniverseSets, key::AbstractString)::String
+    return startswith(key, sets.tfkey) || startswith(key, sets.cfkey) ? "factor" : "asset"
 end
 """
     counterpart_axis_names(sets::UniverseSets, nxkey::AbstractString) -> VecStr

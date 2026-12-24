@@ -3041,7 +3041,11 @@ end
     dict = Dict("nx" => nx, "p" => ["A", "Z", "C"], "q" => ["B", "A", "D"],
                 "r" => ["A", "B", "C"], "s" => ["C", "D", "Z"], "r2" => ["A", "B"],
                 "s2" => ["C", "D"], "l" => ["Z", "B", "Z"], "e1" => String[],
-                "e2" => String[], "u" => ["A", "B", "typo"])
+                "e2" => String[], "u" => ["A", "B", "typo"], "t1" => ["A", "typo", "C"],
+                "t2" => ["B", "A", "D"], "t3" => ["A", "Z", "B"], "t4" => ["C", "D", "D"],
+                "f1" => ["A", "typo"], "f2" => ["B", "A"], "f3" => ["Z", "Z"],
+                "f4" => ["B", "Z"], "nx_h" => ["B", "A", "D", "C"],
+                "w1" => ["A", "B", "C", "D", "Z"], "w2" => ["C", "D", "A", "B", "A"])
     s0 = UniverseSets(; dict = dict)
     sz = PO.non_investable_sets(s0, ["Z"])
     # Each pair has its own prior value, so the value names the pair that a row reads.
@@ -3097,11 +3101,28 @@ end
         @test occursin("`prior(l, s)`", ledger[findfirst(contains("2 departed"), ledger)])
         @test startswith(ledger[end], "the row")
     end
-    # Groups of different stated lengths raise, also when a departure makes them equal.
+    # Plain groups of different stated lengths raise, also when a departure makes them equal.
     for v in ("(p, q) == prior(r2, s2)", "(p, q) == max(prior(r, s), prior(r2, s2))"),
         strict in (false, true)
 
         @test_throws r"different numbers of pairs" pair(v; strict = strict)
+    end
+    # `nx` and `nx_h` hold the investable assets alone, so their positions do not match those
+    # of `w1`, which held the departed asset.
+    @test_throws r"starts with `nx` holds the investable assets" pair("(nx, nx_h) == prior(w1, w2)")
+    # A typo is reported and drops the view, also at a position that a departed asset cuts:
+    # in the view, in the reference, in a function, beside the departed asset in one pair, and
+    # when no position survives.
+    for v in ("(t1, t2) == prior(t3, t4)", "(t3, t4) == prior(t1, t2)",
+              "(t3, t4) == sqrt(prior(t1, t2))", "(f1, f4) == 0.1", "(f1, f4) == prior(r2, s2)",
+              "(f1, f2) == prior(f3, s2)"), key in (:cov, :rho)
+
+        ledger = String[]
+        r = @test_logs((:warn, r"`typo` not in asset universe.*; row dropped$"),
+                       pair(v; key = key, ledger = ledger))
+        @test isempty(r.vars) && isempty(r.ij)
+        @test length(ledger) == 1 && startswith(only(ledger), "the row")
+        @test_throws r"`typo` not in asset universe" pair(v; key = key, strict = true)
     end
     # A group with a typo and a pair of empty groups keep their reports.
     typo = r"`typo` not in asset universe.*; row dropped$"

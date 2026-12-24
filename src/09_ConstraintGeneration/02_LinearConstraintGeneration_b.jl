@@ -567,9 +567,10 @@ The pairs of groups of one view match by position. In `(p, q) == prior(r, s)`, r
 
  1. Return `nothing` when `rho_flag` is `false`, because a view over single assets holds no pair. Do the same when `other` is empty, because no asset departed.
  2. Find each pair of groups in the names of `res.vars` with [`pair_names_pattern`](@ref), also a pair inside a function of prior values. Leave out a pair of groups that hold no member. Leave out two groups of different lengths too, which [`pair_group_term`](@ref) refuses.
- 3. For each pair of groups, mark the positions at which one of the two names is on `other`. Record their count in the ledger with [`record_group_shed!`](@ref). Each pair records what it lost itself.
- 4. Return `nothing` when no position is marked.
- 5. Return the positions that no pair marks.
+ 3. For each pair of groups, mark the positions at which one of the two names is on `other`.
+ 4. Return `nothing` when no position is marked. Do the same when a group holds a name that is on neither axis, because that name is a typo. [`replace_coprior_views`](@ref) then reads the full groups, reports the typo and drops the view. A cut could remove the position of the typo, and the view would stay with no report.
+ 5. Record the count of the marked positions in the ledger with [`record_group_shed!`](@ref). Each pair records what it lost itself.
+ 6. Return the positions that no pair marks.
 
 # Arguments
 
@@ -581,7 +582,7 @@ The pairs of groups of one view match by position. In `(p, q) == prior(r, s)`, r
 
 # Validation
 
-  - When a position is marked, all the pairs of groups have the same number of members. Raises a `DimensionMismatch` otherwise. A view with no departed asset gets the same error from [`replace_coprior_views`](@ref) or from the verb that reads its rows.
+  - When a position is marked, all the pairs of groups have the same number of members. Raises a `DimensionMismatch` otherwise. A view with no departed asset gets the same error from [`replace_coprior_views`](@ref) or from the verb that reads its rows. The number of members is the stated one for a group whose key does not start with `sets.xkey`. A key that starts with `sets.xkey` is a partition of the universe, which [`port_opt_view`](@ref) has already cut to the investable assets, so its lost positions are not known here.
 
 # Returns
 
@@ -599,23 +600,27 @@ function surviving_pair_positions(res::ParsingResult, sets::UniverseSets, other:
     if !rho_flag || isempty(other)
         return nothing
     end
-    marks = Vector{Bool}[]
+    nx = sets.dict[sets.xkey]
+    marks = Pair{SubString{String}, Vector{Bool}}[]
+    known = true
     for v in res.vars, n in eachmatch(pair_names_pattern, v)
         ga = get(sets.dict, something(n.captures[1]), nothing)
         gb = get(sets.dict, something(n.captures[2]), nothing)
         if isnothing(ga) || isnothing(gb) || isempty(ga) || length(ga) != length(gb)
             continue
         end
-        mark = map((a, b) -> a in other || b in other, ga, gb)
-        record_group_shed!(ledger, n.match, count(mark), count(!, mark), res.eqn)
-        push!(marks, mark)
+        known &= all(x -> x in nx || x in other, Iterators.flatten((ga, gb)))
+        push!(marks, n.match => map((a, b) -> a in other || b in other, ga, gb))
     end
-    if !any(any, marks)
+    if !known || !any(any ∘ last, marks)
         return nothing
     end
-    @argcheck(allequal(length, marks),
-              DimensionMismatch("The view `$(res.eqn)` holds pairs of groups with different numbers of pairs."))
-    return [!any(mark -> mark[i], marks) for i in eachindex(first(marks))]
+    @argcheck(allequal(length ∘ last, marks),
+              DimensionMismatch("The view `$(res.eqn)` holds pairs of groups with different numbers of pairs. A key that starts with `$(sets.xkey)` holds the investable assets alone, so its positions do not match those of another group when an asset left."))
+    for (group, mark) in marks
+        record_group_shed!(ledger, group, count(mark), count(!, mark), res.eqn)
+    end
+    return [!any(mark -> last(mark)[i], marks) for i in eachindex(last(first(marks)))]
 end
 """
     pair_group_term(head::AbstractString, n::RegexMatch, eqn::AbstractString,
@@ -940,41 +945,6 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
 end
 function replace_group_by_assets(res::VecPR, sets::UniverseSets, args...; kwargs...)
     return [replace_group_by_assets(resi, sets, args...; kwargs...) for resi in res]
-end
-"""
-    universe_axis(sets::UniverseSets, key::AbstractString) -> String
-
-Return the name of the axis of the universe under `key`, read from the key itself.
-
-A key that starts with `tfkey` or `cfkey` gives `"factor"`, and any other key gives `"asset"`. [`unknown_variable_msg`](@ref) and [`empty_row_msg`](@ref) read it to name the axis that the user wrote in.
-
-Both callers resolve names against `sets.dict[key]` alone, so the axis of that universe is the axis where a lookup failed, and the key is the right source. [`get_black_litterman_views`](@ref) takes the key from the estimator that owns the views, and [`get_linear_constraints`](@ref) takes it from the constraint space. [`FactorSpace`](@ref) resolves at the factor axis that [`factor_axis_key`](@ref) reads from the loadings, `sets.tfkey` for the time-series family and `sets.cfkey` for the cross-sectional family. The re-basis is the wrong source. A wrapped estimator with its own `key` replaces the key of the space, so a re-based row can resolve against a universe that the loadings do not use, and the message must name the universe that the lookup searched.
-
-The test is on the prefix and not on equality, so a factor group key such as `"nf_sector"` or `"ncf_sector"` also gives the factor axis. [`UniverseSets`](@ref) refuses a key prefix that starts with another, so the answer is unique.
-
-# Algorithm
-
- 1. Return `"factor"` when `key` starts with `sets.tfkey` or with `sets.cfkey`.
- 2. Return `"asset"` in every other case.
-
-# Arguments
-
-  - `sets`: The [`UniverseSets`](@ref) whose `tfkey` and `cfkey` name the two factor axes.
-  - `key`: The key the names were resolved against.
-
-# Returns
-
-  - `axis::String`: `"factor"` or `"asset"`, the word a diagnostic message uses to name the axis.
-
-# Related
-
-  - [`get_linear_constraints`](@ref)
-  - [`get_black_litterman_views`](@ref)
-  - [`UniverseSets`](@ref)
-  - [`factor_axis_key`](@ref)
-"""
-function universe_axis(sets::UniverseSets, key::AbstractString)::String
-    return startswith(key, sets.tfkey) || startswith(key, sets.cfkey) ? "factor" : "asset"
 end
 """
     constraint_row_universe(rr::Option{<:AbstractLoadingsRegressionResult}, sets::UniverseSets,
