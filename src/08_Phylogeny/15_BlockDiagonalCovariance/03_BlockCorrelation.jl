@@ -23,6 +23,10 @@ $(DocStringExtensions.TYPEDFIELDS)
     """
     V
     """
+    Active mask, `observations × assets`, or `nothing`. [`known_group_start`](@ref) reads it, because `V` does not tell an inactive cell from a gap in the returns.
+    """
+    amsk
+    """
     Row pattern of each asset, over `1:K`. Two assets with one pattern have the same valid rows.
     """
     pattern
@@ -86,14 +90,14 @@ function shared_row_sample(ce::StatsBase.CovarianceEstimator, X::MatNum,
     end
     seen = Dict{BitVector, Int}()
     pattern = [get!(seen, V[:, i], length(seen) + 1) for i in axes(V, 2)]
-    return SharedRowSample(X, V, pattern, grp, kw)
+    return SharedRowSample(X, V, amsk, pattern, grp, kw)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Mark the observations that a pair of assets shares, and return their number.
 
-Both assets are valid at a shared observation. A pair in one Known Group shares no observation before the start that [`known_group_start`](@ref) gives.
+Both assets are valid at a shared observation. A pair in one Known Group shares no observation before the start that [`known_group_start`](@ref) gives. An inactive stretch does not move that start, so the pair then shares each row that the covariance estimator reads.
 
 # Arguments
 
@@ -113,7 +117,7 @@ Both assets are valid at a shared observation. A pair in one Known Group shares 
 """
 function shared_rows!(rows::BitVector, smp::SharedRowSample, i::Integer, j::Integer)
     rows .= view(smp.V, :, i) .& view(smp.V, :, j)
-    rows[1:(known_group_start(smp.grp, i, j) - 1)] .= false
+    rows[1:(known_group_start(smp.grp, smp.amsk, i, j) - 1)] .= false
     return count(rows)
 end
 """
@@ -140,7 +144,7 @@ The entry of the covariance estimator then reads the rows that a refit reads, so
 """
 function shares_every_row(smp::SharedRowSample, i::Integer, j::Integer)
     return smp.pattern[i] == smp.pattern[j] &&
-           !any(view(smp.V, 1:(known_group_start(smp.grp, i, j) - 1), i))
+           !any(view(smp.V, 1:(known_group_start(smp.grp, smp.amsk, i, j) - 1), i))
 end
 """
     refit_estimator(ce::StatsBase.CovarianceEstimator, rows::VecInt, min_obs) -> Tuple
@@ -689,6 +693,9 @@ A plain number in `min_obs` passes [`count_or_fraction`](@ref), and the field th
 
   - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `min_obs`.
   - If `maxrows` is not `nothing`, `maxrows > 0`.
+  - If `maxrows` is not `nothing` and `min_obs` is a [`CountOf`](@ref), `maxrows >= min_obs.val`. A `DomainError` is thrown otherwise, because no block could have a joint fit.
+
+A [`FractionOf`](@ref) in `min_obs` is a part of the rows of the sample, so its count is known at the fit alone. When it is more than `maxrows`, the constructor cannot refuse the two values, and no block of that sample has a joint fit. For a sample of `T` rows and the default rounding, take `min_obs` of at most `maxrows / T`.
 
 # Examples
 
@@ -713,7 +720,7 @@ JointRows
     """
     min_obs
     """
-    The most observations that a joint fit reads, the last ones, or `nothing` for no limit.
+    The most observations that a joint fit reads, the last ones, or `nothing` for no limit. It is at least the count of `min_obs`.
     """
     maxrows
     """
@@ -726,6 +733,11 @@ JointRows
             assert_nonempty_gt0_finite_val(maxrows, :maxrows)
         end
         min_obs = count_or_fraction(min_obs)
+        if !isnothing(maxrows) && isa(min_obs, CountOf)
+            @argcheck(maxrows >= min_obs.val,
+                      DomainError(maxrows,
+                                  "a joint fit reads at most `maxrows` observations and needs `min_obs` of them, so `maxrows` must be at least $(min_obs.val). Raise `maxrows`, or lower `min_obs`."))
+        end
         return new{typeof(min_obs), typeof(maxrows), typeof(unfitted)}(min_obs, maxrows,
                                                                        unfitted)
     end
@@ -1019,8 +1031,8 @@ Return the observations that all the assets of a block share.
   - [`SharedRowSample`](@ref)
 """
 function joint_rows(smp::SharedRowSample, mem::VecInt, maxrows::Option{<:Integer})
-    s = maximum(known_group_start(smp.grp, i, j) for j in mem for i in mem if i < j;
-                init = 1)
+    s = maximum(known_group_start(smp.grp, smp.amsk, i, j) for j in mem
+                for i in mem if i < j; init = 1)
     rows = filter(t -> t >= s && all(i -> smp.V[t, i], mem), axes(smp.V, 1))
     return isnothing(maxrows) ? rows : last(rows, maxrows)
 end

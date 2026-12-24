@@ -657,7 +657,7 @@ Add a method that returns `false` for an estimator of your own that keeps the hi
 
 The method that Julia selects is the algorithm.
 
- 1. Any other estimator: `true`. It is the answer of [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), whose recursion restarts at an inactive row. An estimator that reads no active mask refuses a sample with an inactive cell, or reduces an Asset Panel to its Coverage Universe. Each of its assets is then active at each row, and the two answers name the same rows.
+ 1. Any other estimator: `true`. It is the answer of [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), whose recursion restarts at an inactive row. An estimator that reads no active mask can refuse a sample with an inactive cell, or reduce an Asset Panel to its Coverage Universe. Each of its assets is then active at each row, and the two answers name the same rows. It can also ignore the keyword `active_mask`, as [`DistanceCovariance`](@ref) does, and read every row. The answer `true` then leaves out rows that it reads.
  2. [`Covariance`](@ref) or [`SimpleVariance`](@ref): the answer of its field `cvg`. `nothing` is an estimator that reads no active mask, as in step 1. A [`CoveragePolicy`](@ref) gives the answer of its field `alg`. It is `false` for [`DecayCoverage`](@ref) and [`ExpireCoverage`](@ref), which keep the history. It is `true` for [`ResetCoverage`](@ref) and for an algorithm of the caller.
  3. A wrapper: the answer of its inner estimator, which reads the rows.
 

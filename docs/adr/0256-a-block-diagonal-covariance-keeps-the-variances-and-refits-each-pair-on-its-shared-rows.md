@@ -81,6 +81,13 @@ a pair.
 6. **The history of a Known Group pair starts at its label.** The rows before the last stretch in
    which the two assets share a label are left out. A new code that the two take together ends no
    history, so a rename of a group and a new listing beside it reset nothing.
+   **An inactive row ends no stretch of a label.** An inactive cell gives no label (item 7), and the
+   pair shares no return there, so the row does not show that the two groups differ. The start passes
+   over each row at which one of the two assets is inactive. Item 5 then decides alone, through
+   `restarts_history(ce)`, whether the rows before an inactive stretch count. Known Groups from a Panel
+   Field that changes with time thus give the same rows as the same groups from a vector of codes. A
+   label that differs, or that is absent, at a row where both assets are active starts the pair after
+   that row, for each `ce`.
 7. **A label must come from the raw input.** An observed cell gives one, and so does a cell that a
    directional fill carried in one stretch of activity. The constant of a `ConstantPanelFill` and a
    Placeholder name no group. Each asset with a blank label would otherwise share one block. An

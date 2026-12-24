@@ -102,6 +102,12 @@ struct BDCKeepHistory <: BDC.AbstractCoverageAlgorithm end
     @test PairwiseRows(; min_obs = 0.1).min_obs === FractionOf(0.1)
     @test JointRows(; min_obs = 7, maxrows = 9).maxrows == 9
     @test_throws DomainError JointRows(; maxrows = 0)
+    # A joint fit reads at most `maxrows` rows, so a larger `min_obs` could give no fit. The count of
+    # a fraction is known at the fit alone.
+    @test_throws DomainError JointRows(; maxrows = 9)
+    @test_throws DomainError JointRows(; min_obs = 6, maxrows = 5)
+    @test JointRows(; min_obs = 5, maxrows = 5).maxrows == 5
+    @test JointRows(; min_obs = 0.5, maxrows = 5).min_obs === FractionOf(0.5)
     @test PairwiseRows().min_obs === CountOf(10) && JointRows().min_obs === CountOf(10)
     @test PairwiseRows().unfitted === JointRows().unfitted === KeepInnerEntry()
     @test StatedCorrelation(; rho = 0).rho === 0
@@ -388,7 +394,16 @@ end
     @test covariance_blocks(both, X; groups = G) == [1, 1, 2, 2, 3, 3]
     # A stretch with no label ends the history, and a group that ends leaves two units.
     G[180, 3] = 0
-    @test BDC.known_group_start(BDC.KnownGroups(G, nothing), 3, 4) == 181
+    @test BDC.known_group_start(BDC.KnownGroups(G, nothing), nothing, 3, 4) == 181
+    # An inactive row of one asset, or of the two, holds no label, so it ends no stretch.
+    let on = trues(T, 6), gr = BDC.KnownGroups(G, nothing)
+        @test BDC.known_group_start(gr, on, 3, 4) == 181
+        on[180, 4] = false
+        @test BDC.known_group_start(gr, on, 3, 4) == 1
+        # The labels of the pair (1, 2) differ up to row 120.
+        on[118:122, 1] .= false
+        @test BDC.known_group_start(gr, on, 1, 2) == 118
+    end
     # The 20 rows are above the floor of the default, and the `min_obs` of `ce`, 40, does not
     # refuse the refit. Below its own floor the pair keeps the entry of `ce`.
     few = ExpWeightedCovariance(; min_obs = 10)
@@ -418,7 +433,7 @@ end
           bdc_refit(fast, X, 181:T, 3:4)[1, 2]
     G[T, 4] = 0
     @test covariance_blocks(only, X; groups = G)[3:4] == [2, 3]
-    @test BDC.known_group_start(BDC.KnownGroups(G, nothing), 3, 4) == 1
+    @test BDC.known_group_start(BDC.KnownGroups(G, nothing), nothing, 3, 4) == 1
     # Shapes and signs.
     @test_throws DimensionMismatch cov(only, X; groups = [1, 1])
     @test_throws DimensionMismatch cov(only, X; groups = G[1:5, :])
@@ -479,8 +494,8 @@ end
     S = copy(M)
     S[1:(end - 1), 1] .= missing
     f = BDC.panel_field(pnl(S, BackwardPanelFill(; val = "none")), "issuer")
-    @test BDC.known_group_start(BDC.KnownGroups(BDC.panel_group_codes(f, A), f.levels), 1,
-                                2) == 1
+    @test BDC.known_group_start(BDC.KnownGroups(BDC.panel_group_codes(f, A), f.levels), A,
+                                1, 2) == 1
     # No label passes from one listing to the next, and an inactive cell holds none, also one
     # that reads as observed.
     omsk = trues(6, 1)
@@ -1181,6 +1196,50 @@ end
     smp = BDC.shared_row_sample(reset, X, A, nothing, (;))
     @test findall(smp.V[:, 1]) == new
     @test BDC.link_count(SharedObservationCount(), reset, smp, 1, 2) == 90
+
+    # A Panel Field that changes with time has no label at an inactive cell. The rows of the pair
+    # are still those of a vector of codes, and a label that differs at an active row cuts them.
+    # `off` holds the inactive rows, and asset 2 has another label in the rows `1:b`.
+    function field_panel(off, b)
+        on = trues(T, 2)
+        on[off, :] .= false
+        codes = ones(Int, T, 2)
+        codes[1:b, 2] .= 2
+        f = CategoricalPanelField(; name = "issuer", levels = ["a", "b"], codes = codes)
+        return AssetPanel(; pf = [f], amsk = on, emsk = on)
+    end
+    for (inner, keeps) in ((decay, true), (expire, true), (reset, false), (ew, false)),
+        (off, b) in ((101:110, 0), (101:110, 50), (101:110, 100), (193:193, 0))
+
+        # Seven rows after a restart are too few for a variance.
+        if !keeps && off == 193:193
+            continue
+        end
+        # The rows that the inner estimator reads, from the first one with the common label.
+        rows = keeps ? setdiff(1:T, off) : collect((last(off) + 1):T)
+        filter!(>(b), rows)
+        r = bdc_refit(inner, X, rows, 1:2)[1, 2]
+        p = field_panel(off, b)
+        for w in wrap, rule in (PairwiseRows, JointRows)
+            # An unfitted pair would take the stated number.
+            ce = BlockDiagonalCovariance(; ce = w(inner), group = "issuer", links = nothing,
+                                         weak = nothing, pdm = nothing,
+                                         bcor = rule(;
+                                                     unfitted = StatedCorrelation(;
+                                                                                  rho = 0.9)))
+            @test cor(ce, X, p)[1, 2] ≈ r
+            # The codes of a caller with `0` at the inactive rows agree, and so does a vector of
+            # codes where the label does not change.
+            G = BDC.panel_group_codes(only(p.pf), p.amsk)
+            @test cor(ce, X, p; groups = G)[1, 2] ≈ r
+            @test b != 0 || cor(ce, X, p; groups = [1, 1])[1, 2] ≈ r
+        end
+    end
+    # One inactive row near the end takes no shared row away but itself.
+    p = field_panel(193:193, 0)
+    smp = BDC.shared_row_sample(decay, X, p.amsk,
+                                BDC.known_groups("issuer", nothing, p, T, 2), (;))
+    @test BDC.shares_every_row(smp, 1, 2) && BDC.shared_rows!(falses(T), smp, 1, 2) == 199
 end
 
 @testset "16. A block with no joint fit judges each pair on its own shared rows" begin
