@@ -111,7 +111,9 @@ end
         # abstract type returns itself.
         @test PO.widen_if_integer(Real[1, 2]) isa Vector{Int128}
         @test PO.widen_if_integer(Real[1, 0.5]) == [1, 0.5]
-        for e in (Integer[], Real[], Float64[])
+        # A vector of an abstract type that holds no integer returns itself, so its sums keep their
+        # bits.
+        for e in (Integer[], Real[], Float64[], Real[0.5, 1.5], AbstractFloat[0.5f0, 1.5])
             @test PO.widen_if_integer(e) === e
         end
         @test @inferred(PO.widen_if_integer(Int[])) isa Vector{Int128}

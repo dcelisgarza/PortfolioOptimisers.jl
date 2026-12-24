@@ -312,7 +312,7 @@ The method that Julia selects is the algorithm.
  1. `T` is a subtype of `Integer`: promote `T` with `Int`, the type in which Julia sums a narrower integer. Return the signed type of `widen` of the result. It is `Int128` for `Int32`, `Int64` and `UInt64`, and `BigInt` for `BigInt`.
  2. `T` is any other type: return `T`.
  3. `x` is a number: return `x` in the type of step 1 or 2. A number that is not an `Integer` returns itself.
- 4. `X` has an `Integer` element type, or an abstract one that can hold an `Integer`, such as `Real`: return a new array of its elements, each converted as in step 3. `X` has any other element type, or is empty with an abstract one: return `X` itself, with no copy.
+ 4. `X` has an `Integer` element type, or it has an abstract one such as `Real` and holds an `Integer`: return a new array of its elements, each converted as in step 3. Else return `X` itself, with no copy. An empty `X` of an abstract type returns itself too.
 
 # Arguments
 
@@ -362,7 +362,7 @@ function widen_if_integer(X::AbstractArray{T}) where {T <: Integer}
     return isconcretetype(T) || !isempty(X) ? widen_if_integer.(X) : X
 end
 function widen_if_integer(X::AbstractArray{T}) where {T}
-    return isconcretetype(T) || isempty(X) ? X : widen_if_integer.(X)
+    return isconcretetype(T) || !any(x -> isa(x, Integer), X) ? X : widen_if_integer.(X)
 end
 """
     signed_if_integer(::Type{T}) -> Type

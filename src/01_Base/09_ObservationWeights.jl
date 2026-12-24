@@ -607,7 +607,7 @@ struct KishObservationCount <: AbstractObservationCountAlgorithm end
 
 Return the number of observations that the weights `w` are worth, under the rule `alg`.
 
-The square of the sum and the sum of the squares of integer weights are exact, because the type of [`widen_if_integer`](@ref) holds them. The count is in the floating-point type of the sum of the weights. Large integer weights, such as the traded volume of each day, thus give the count of the same weights in floating point.
+The square of the sum and the sum of the squares of integer weights are exact, because the type of [`widen_if_integer`](@ref) holds them. The count of integer weights is a `Float64`, or a `BigFloat` for `BigInt` weights. Large integer weights, such as the traded volume of each day, thus give the count of the same weights in floating point.
 
 # Mathematical definition
 
@@ -652,7 +652,7 @@ function weight_observation_count(::KishObservationCount, w::AbstractVector)
     # The conversion stays out of the function that `sum` maps. A function of the package there
     # stops the vector loop of a coverage run, and the sum of floats then moves its last bits.
     s = sum(w)
-    return convert(typeof(s / one(s)),
+    return convert(typeof(one(s) / one(s)),
                    widen_if_integer(s)^2 / sum(abs2, widen_if_integer(w)))
 end
 function weight_observation_count(alg::AbstractObservationCountAlgorithm, ::AbstractVector)
