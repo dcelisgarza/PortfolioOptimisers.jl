@@ -303,7 +303,7 @@ Where:
  3. Replace every `prior(...)` reference by the prior variance, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the linear constraint blocks `lcs`, one for `:ineq` and one for `:eq`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the call returns a `to_fix` that names no asset.
  5. Build `tmp`, the squared deviations of every observation from the prior mean, transposed so that a row of `lcs` multiplies it from the left. Read the residual variances `d` with [`scenario_residual_variances`](@ref).
- 6. For each block that `lcs` holds, refuse a row of `A * tmp` against `B - A * d` that no reweighting of the scenarios meets, with [`ep_assert_attainable_rows`](@ref).
+ 6. For each block that `lcs` holds, set a row of `A * tmp` that is round-off of its terms to zero, with [`zero_round_off_rows!`](@ref). Then refuse a row of `A * tmp` against `B - A * d` that no reweighting of the scenarios meets, with [`ep_assert_attainable_rows`](@ref).
  7. Add `A * tmp` against `B - A * d` under its key with [`add_ep_constraint!`](@ref). Mark the assets of its rows in `to_fix` with [`ep_mark_fixed!`](@ref).
 
 # Arguments
@@ -327,6 +327,7 @@ Where:
 # Related
 
   - [`add_ep_constraint!`](@ref)
+  - [`zero_round_off_rows!`](@ref)
   - [`replace_prior_views`](@ref)
   - [`get_pr_value`](@ref): reads the prior variance that a `prior(...)` reference resolves to.
   - [`fix_mu!`](@ref): reads the `to_fix` that this method returns.
@@ -365,6 +366,7 @@ function ep_sigma_views!(sigma_views::LinearConstraintEstimator, epc::AbstractDi
         # See the note at the same step in `ep_mu_views!` (#1920).
         lhs = A * tmp
         rhs = B - A * d
+        zero_round_off_rows!(lhs, rhs, A, tmp, d)
         ep_assert_attainable_rows(lhs, rhs, p, get_observation_weights(w, X),
                                   k -> ep_view_row_label(A, B, k, p, sets), "variance")
         add_ep_constraint!(epc, lhs, rhs, p)
@@ -468,11 +470,11 @@ Where:
 
 # Algorithm
 
- 1. Match the pattern `prior(<asset1>, <asset2>)` against the variable of each term in turn.
- 2. When a term does not match, read its own pair `(a, b)` instead. Raise when the term is not of the form `(a, b)`.
+ 1. Find whether the variable of each term in turn is a `prior(...)` reference, with [`prior_reference`](@ref).
+ 2. When a term is no reference, read its own pair `(a, b)` instead. Raise when the term is not of the form `(a, b)`.
  3. Find both names in the universe. A name in brackets is a group, and every other name is one asset. When the universe does not hold one of the names, report it through `strict_diagnostic`, record the term for removal, and take the next term.
  4. Record the index pair in `jk_idx`, and take the next term.
- 5. For a term that does match, find both names in the same way. If a name is on the Non-Investable Axis, record the drop in the Departure Ledger, and return a [`RhoParsingResult`](@ref) with no term.
+ 5. For a term that is a reference `prior(<asset1>, <asset2>)`, find both names in the same way. If a name is on the Non-Investable Axis, record the drop in the Departure Ledger, and return a [`RhoParsingResult`](@ref) with no term.
  6. Subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs` with the broadcasting operators, and record the term for removal.
  7. Return a [`RhoParsingResult`](@ref) over the unchanged terms when steps 3, 5 and 6 recorded no term.
  8. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`RhoParsingResult`](@ref) that holds the adjusted `rhs` and `jk_idx`.
@@ -488,7 +490,7 @@ Where:
 
 # Validation
 
-  - Every term that is not a `prior(...)` reference must be of the form `(a, b)`. Any other form raises an `ArgumentError`.
+  - Every term that is not a `prior(...)` reference must be of the form `(a, b)` as a whole. Any other form raises an `ArgumentError`, and `abs((a, b))` is one.
   - Every `prior(...)` reference must be of the form `prior(a, b)`. Any other form raises an `ArgumentError`.
   - A reference to an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the term in both cases.
   - At least one term of the view must keep a variable of its own. A view in which every term is a `prior(...)` reference raises an `ArgumentError`.
@@ -502,6 +504,7 @@ Where:
   - [`ParsingResult`](@ref)
   - [`RhoParsingResult`](@ref)
   - [`replace_prior_views`](@ref): the counterpart for single assets.
+  - [`prior_reference`](@ref)
   - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
   - [`LowOrderPrior`](@ref)
   - [`UniverseSets`](@ref)
@@ -510,9 +513,8 @@ Where:
 function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
                                sets::UniverseSets, key::Symbol; strict::Bool = false,
                                ledger::Option{<:AbstractVector} = nothing)
-    prior_pattern = r"prior\(([^()]*)\)"
     prior_corr_pattern = r"prior\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)"
-    corr_pattern = r"\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)"
+    corr_pattern = r"^\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)$"
     nx = sets.dict[sets.xkey]
     other = counterpart_axis_names(sets, sets.xkey)
     variables, coeffs = res.vars, res.coef
@@ -521,8 +523,7 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
     rhs = res.rhs
     non_prior = false
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        m = match(prior_pattern, v)
-        if isnothing(m)
+        if isnothing(prior_reference(v))
             non_prior = true
             n = match(corr_pattern, v)
             @argcheck(!isnothing(n),
@@ -612,7 +613,7 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
     idx = setdiff(1:length(variables), idx_rm)
     variables_new = variables[idx]
     coeffs_new = coeffs[idx]
-    eqn = replace(join(string.(coeffs_new) .* "*" .* variables_new, " + "))
+    eqn = join(string.(coeffs_new) .* "*" .* variables_new, " + ")
     return RhoParsingResult(variables_new, coeffs_new, res.op, rhs,
                             "$(eqn) $(res.op) $(rhs)", jk_idx)
 end
@@ -1182,7 +1183,7 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
  4. Turn the parsed views into the linear constraint blocks `lcs`, one for `:ineq` and one for `:eq`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the call returns a `to_fix` that names no asset.
  5. Read the prior variances of the scenarios into `sigma`. They are the diagonal of `pr.sigma`, less [`scenario_residual_variances`](@ref). Find the assets `idx` that a view names with [`ep_standardised_assets`](@ref).
  6. Build `tmp`, the contribution of every observation to the standardised third moment of the assets `idx`, transposed so that a row of `lcs` multiplies it from the left.
- 7. For each block that `lcs` holds, make `lhs`, the product of the columns `idx` of `A` and `tmp`. Refuse a row of `lhs` against `B` that no reweighting of the scenarios at a positive weight of `w` meets, with [`ep_assert_attainable_rows`](@ref).
+ 7. For each block that `lcs` holds, make `lhs`, the product of the columns `idx` of `A` and `tmp`. Set a row of `lhs` that is round-off of its terms to zero, with [`zero_round_off_rows!`](@ref). Refuse a row of `lhs` against `B` that no reweighting of the scenarios at a positive weight of `w` meets, with [`ep_assert_attainable_rows`](@ref).
  8. Add `lhs` against `B` under its key with [`add_ep_constraint!`](@ref). Mark the assets of its rows in `to_fix` with [`ep_mark_fixed!`](@ref).
 
 # Arguments
@@ -1207,6 +1208,7 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
 # Related
 
   - [`add_ep_constraint!`](@ref)
+  - [`zero_round_off_rows!`](@ref)
   - [`ep_standardised_assets`](@ref)
   - [`replace_prior_views`](@ref)
   - [`get_pr_value`](@ref): reads the prior skewness that a `prior(...)` reference resolves to.
@@ -1247,7 +1249,9 @@ function ep_sk_views!(skew_views::LinearConstraintEstimator, epc::AbstractDict,
         end
         (; A, B) = getproperty(lcs, p)
         # See the note at the same step in `ep_mu_views!` (#1920).
-        lhs = A[:, idx] * tmp
+        Ai = A[:, idx]
+        lhs = Ai * tmp
+        zero_round_off_rows!(lhs, B, Ai, tmp)
         ep_assert_attainable_rows(lhs, B, p, get_observation_weights(w, X),
                                   k -> ep_view_row_label(A, B, k, p, sets), "skewness")
         add_ep_constraint!(epc, lhs, B, p)
@@ -1339,7 +1343,7 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
  4. Turn the parsed views into the linear constraint blocks `lcs`, one for `:ineq` and one for `:eq`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the call returns a `to_fix` that names no asset.
  5. Read the prior variances of the scenarios into `sigma`. They are the diagonal of `pr.sigma`, less [`scenario_residual_variances`](@ref). Find the assets `idx` that a view names with [`ep_standardised_assets`](@ref).
  6. Build `tmp`, the contribution of every observation to the fourth moment of the assets `idx`, standardised by `sigma`. Transpose `tmp` so that a row of `lcs` multiplies it from the left.
- 7. For each block that `lcs` holds, make `lhs`, the product of the columns `idx` of `A` and `tmp`. Refuse a row of `lhs` against `B` that no reweighting of the scenarios at a positive weight of `w` meets, with [`ep_assert_attainable_rows`](@ref).
+ 7. For each block that `lcs` holds, make `lhs`, the product of the columns `idx` of `A` and `tmp`. Set a row of `lhs` that is round-off of its terms to zero, with [`zero_round_off_rows!`](@ref). Refuse a row of `lhs` against `B` that no reweighting of the scenarios at a positive weight of `w` meets, with [`ep_assert_attainable_rows`](@ref).
  8. Add `lhs` against `B` under its key with [`add_ep_constraint!`](@ref). Mark the assets of its rows in `to_fix` with [`ep_mark_fixed!`](@ref).
 
 # Arguments
@@ -1364,6 +1368,7 @@ The identity holds only while the posterior mean and variance of asset ``i`` equ
 # Related
 
   - [`add_ep_constraint!`](@ref)
+  - [`zero_round_off_rows!`](@ref)
   - [`ep_standardised_assets`](@ref)
   - [`replace_prior_views`](@ref)
   - [`get_pr_value`](@ref): reads the prior kurtosis that a `prior(...)` reference resolves to.
@@ -1407,7 +1412,9 @@ function ep_kt_views!(kurtosis_views::LinearConstraintEstimator, epc::AbstractDi
         end
         (; A, B) = getproperty(lcs, p)
         # See the note at the same step in `ep_mu_views!` (#1920).
-        lhs = A[:, idx] * tmp
+        Ai = A[:, idx]
+        lhs = Ai * tmp
+        zero_round_off_rows!(lhs, B, Ai, tmp)
         ep_assert_attainable_rows(lhs, B, p, get_observation_weights(w, X),
                                   k -> ep_view_row_label(A, B, k, p, sets), "kurtosis")
         add_ep_constraint!(epc, lhs, B, p)

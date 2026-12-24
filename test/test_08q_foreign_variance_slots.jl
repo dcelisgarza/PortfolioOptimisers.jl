@@ -43,8 +43,10 @@ end
                                cov(PortfolioOptimisersCovariance(; ce = mk(sv)), X,
                                    nothing); rtol = 1e-12)
             end
-            # The weights of the fit do not reach an estimator that the library does not own.
-            @test factory(KendallCovariance(; ve = fc), aweights(ones(T))).ve === fc
+            # The weights of the fit reach an estimator that the library does not own (#3001).
+            aw = aweights(range(0.5, 1.5; length = T))
+            fk = factory(KendallCovariance(; ve = fc), aw)
+            @test fk.ve.ce === fc && fk.ve.w === aw
         end
         @testset "The regressions" begin
             for choice in (BatchChoice(), PinnedChoice())
@@ -76,7 +78,8 @@ end
             coefs(ve) = FVS.StatsAPI.coef(FVS.StatsAPI.fit(ElasticNet(; ve = ve, ic = 1), D,
                                                            y))
             @test isapprox(coefs(fc), coefs(sv); rtol = 1e-10)
-            @test ElasticNet(; ve = fc, w = w).ve === fc
+            @test ElasticNet(; ve = fc).ve === fc
+            @test ElasticNet(; ve = fc, w = w).ve.ce === fc
         end
         @testset "ImpliedVolatilityRegression" begin
             @test isapprox(FVS.realised_vol(fc, X, 20), FVS.realised_vol(sv, X, 20);
@@ -135,6 +138,21 @@ end
             @test isapprox(FVS.variance_series(wf, X)[2:end, :],
                            FVS.variance_series(wv, X)[2:end, :]; rtol = 1e-12)
         end
+    end
+    @testset "The weights of the fit" begin
+        # They reach the scale and the statistic, as with `SimpleVariance` (#3001).
+        sc = StatsBase.SimpleCovariance(; corrected = true)
+        aw = aweights(collect(range(0.1, 1.5; length = T)))
+        for mk in (ve -> KendallCovariance(; ve = ve), ve -> SpearmanCovariance(; ve = ve),
+                   ve -> MutualInformationCovariance(; ve = ve),
+                   ve -> LowerTailDependenceCovariance(; ve = ve))
+            S = cov(factory(mk(sc), aw), X)
+            @test isapprox(S, cov(factory(mk(sv), aw), X); rtol = 1e-10)
+            @test !isapprox(S, cov(mk(sc), X); rtol = 1e-4)
+        end
+        # An estimator with no weighted method raises, and drops no weights in silence.
+        fk = factory(KendallCovariance(; ve = ForeignCovariance()), aw)
+        @test_throws "cov is not defined" cov(fk, X)
     end
     @testset "The count of the variance" begin
         sc = StatsBase.SimpleCovariance(; corrected = true)

@@ -621,7 +621,7 @@ Some fits make a choice that reads every observation, such as the dropped member
 
 # Interfaces
 
-A rule is a marker for dispatch, and it holds no data. An estimator that makes such a choice holds the rule in its `choice` field. The step of its online fold dispatches on the type of the rule. A new rule needs its own method of that step for each estimator that holds it.
+A rule is a marker for dispatch. An estimator that makes such a choice holds the rule in its `choice` field. The step of its online fold dispatches on the type of the rule. A new rule needs its own method of that step for each estimator that holds it.
 
 # Related
 
@@ -659,27 +659,174 @@ struct BatchChoice <: AbstractChoiceRule end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rule that states the factor set of a constant asset.
+
+A [`PinnedChoice`](@ref) reads the rule for an asset whose returns are constant at the fit that pins its factor set. The search for the factors of an asset has nothing to rank when the returns of the asset are constant, such as those of cash. The data do not say whether the asset stays constant, so a type states the answer.
+
+# Interfaces
+
+To add a rule, subtype `AbstractConstantChoiceRule` and add the method below:
+
+  - `constant_factor_set(rule::MyConstantChoiceRule) -> Option{Vector{Int}}`: Return the factor set that the step pins for a constant asset, or `nothing` to pin none and ask again at the next step.
+
+## Arguments
+
+  - `rule`: The rule.
+
+## Returns
+
+  - `set::Option{Vector{Int}}`: The indices of the factors in the factor matrix, or `nothing`.
+
+## Examples
+
+```jldoctest
+julia> struct MarketConstantChoice <: PortfolioOptimisers.AbstractConstantChoiceRule end
+
+julia> PortfolioOptimisers.constant_factor_set(::MarketConstantChoice) = [1]
+
+julia> PortfolioOptimisers.constant_factor_set(MarketConstantChoice())
+1-element Vector{Int64}:
+ 1
+```
+
+# Related
+
+  - [`PendingConstantChoice`](@ref)
+  - [`EmptyConstantChoice`](@ref)
+  - [`PinnedChoice`](@ref)
+  - [`StepwiseRegression`](@ref)
+"""
+abstract type AbstractConstantChoiceRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Pins no factor set for an asset while its returns are constant. This is the default rule.
+
+The first step after the asset moves searches for its factors and pins them. An asset that is flat at first, such as one with a stale price, thus gets the factors that explain it. Each step asks again while an asset is constant. This costs little in a [`FactorPrior`](@ref). An [`OpinionPoolingPrior`](@ref) with a `pe1` fits that prior again at each such step, which can take a third of the time of a full fit. [`EmptyConstantChoice`](@ref) has no such cost.
+
+# Constructors
+
+    PendingConstantChoice() -> PendingConstantChoice
+
+# Examples
+
+```jldoctest
+julia> PendingConstantChoice()
+PendingConstantChoice()
+```
+
+# Related
+
+  - [`AbstractConstantChoiceRule`](@ref)
+  - [`EmptyConstantChoice`](@ref)
+  - [`PinnedChoice`](@ref)
+"""
+struct PendingConstantChoice <: AbstractConstantChoiceRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Pins the empty factor set for an asset whose returns are constant at the first fit that covers it.
+
+Use this rule when each constant asset is cash. The asset has loadings of zero at that fit and at each later one, and no later step asks for its factors. A step then costs what it costs over a universe with no constant asset. An asset that moves later keeps the empty set, and its fit is the intercept alone. [`PendingConstantChoice`](@ref) gives such an asset its factors.
+
+# Constructors
+
+    EmptyConstantChoice() -> EmptyConstantChoice
+
+# Examples
+
+```jldoctest
+julia> EmptyConstantChoice()
+EmptyConstantChoice()
+```
+
+# Related
+
+  - [`AbstractConstantChoiceRule`](@ref)
+  - [`PendingConstantChoice`](@ref)
+  - [`PinnedChoice`](@ref)
+"""
+struct EmptyConstantChoice <: AbstractConstantChoiceRule end
+"""
+    constant_factor_set(rule::PendingConstantChoice) -> Nothing
+    constant_factor_set(rule::EmptyConstantChoice) -> Vector{Int}
+
+Return the factor set that a [`PinnedChoice`](@ref) pins for a constant asset, or `nothing` when it pins none.
+
+The method that Julia selects is the algorithm. [`pin_regression_choice`](@ref) calls it for each asset with no factor set whose returns are finite and constant.
+
+# Arguments
+
+  - `rule`: The rule for a constant asset.
+
+# Returns
+
+  - `set::Option{Vector{Int}}`: `nothing` under a [`PendingConstantChoice`](@ref), and the empty set under an [`EmptyConstantChoice`](@ref).
+
+# Related
+
+  - [`AbstractConstantChoiceRule`](@ref)
+  - [`PinnedChoice`](@ref)
+  - [`pin_regression_choice`](@ref)
+"""
+function constant_factor_set(::PendingConstantChoice)
+    return nothing
+end
+function constant_factor_set(::EmptyConstantChoice)
+    return Int[]
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Keeps the choice of the first fit. After the first fit, every later fit reads the same choice.
 
 In a batch fit the rule makes the same choice as [`BatchChoice`](@ref). An [`EntropyPoolingPrior`](@ref) and a [`MeucciEntropyPoolingPrior`](@ref) build their views on the fit under the prior probabilities, and refit under the posterior weights through [`scenario_factory`](@ref), which holds the regression of that fit, so each refit reads the choice of the fit that the views read under either rule. On the online step the rule holds no state. After the first step whose rows the fit accepts, the step writes the choice into the configuration of the estimator that it returns, for example the name of the dropped member of each Factor Family into the `families` of a [`CrossSectionalFactorPrior`](@ref), the factor set of each asset into `included` of a [`StepwiseRegression`](@ref), or the components into `proj` of a [`DimensionReductionRegression`](@ref). Each later step then reads that choice. The call with no data after a stream of blocks equals the batch fit over the same rows under the choice of the first fit, which differs from a batch fit when the choice of the whole sample moves.
 
+The search for the factor set of an asset has nothing to rank while the returns of the asset are constant. The `constant` field says what the step pins for such an asset. Only a [`StepwiseRegression`](@ref) reads it, because the other choices are not made for one asset.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
 # Constructors
 
-    PinnedChoice() -> PinnedChoice
+    PinnedChoice(;
+        constant::AbstractConstantChoiceRule = PendingConstantChoice()
+    ) -> PinnedChoice
+
+Keywords correspond to the struct's fields.
 
 # Examples
 
 ```jldoctest
 julia> PinnedChoice()
-PinnedChoice()
+PinnedChoice
+  constant ┴ PendingConstantChoice()
+
+julia> PinnedChoice(; constant = EmptyConstantChoice())
+PinnedChoice
+  constant ┴ EmptyConstantChoice()
 ```
 
 # Related
 
   - [`AbstractChoiceRule`](@ref)
   - [`BatchChoice`](@ref)
+  - [`AbstractConstantChoiceRule`](@ref)
 """
-struct PinnedChoice <: AbstractChoiceRule end
+@concrete struct PinnedChoice <: AbstractChoiceRule
+    """
+    The [`AbstractConstantChoiceRule`](@ref) for an asset whose returns are constant at the fit that pins its factor set.
+    """
+    constant
+    function PinnedChoice(constant::AbstractConstantChoiceRule)
+        return new{typeof(constant)}(constant)
+    end
+end
+function PinnedChoice(;
+                      constant::AbstractConstantChoiceRule = PendingConstantChoice())::PinnedChoice
+    return PinnedChoice(constant)
+end
 """
     seed_window_path(est)
     seed_window_path(v::AbstractVector)
@@ -1610,8 +1757,10 @@ end
 function online_wrapper_path(td::TimeDependent)
     return schedule_wrapper_path(online_wrapper_path, td)
 end
-export Online, RollingWindow, SeedWindow, BatchChoice, PinnedChoice
-public AbstractWindowRule, AbstractChoiceRule
+export Online, RollingWindow, SeedWindow, BatchChoice, PinnedChoice, PendingConstantChoice,
+       EmptyConstantChoice
+public AbstractWindowRule, AbstractChoiceRule, AbstractConstantChoiceRule,
+       constant_factor_set
 public AbstractProgrammeAllocationSet, risk_constraint_solver, supports_partial_fit
 export TimeDependent, PreviousWeightsFunction, NoDefault
 public TimeDependentCallable

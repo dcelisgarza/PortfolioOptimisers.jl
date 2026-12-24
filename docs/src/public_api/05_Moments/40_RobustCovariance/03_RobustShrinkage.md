@@ -13,6 +13,9 @@ FixPilotCentre
 BisectJointFit
 AbstractFixedFitRule
 TakePilotIntensity
+AbstractSubspaceShareTest
+LineShareTest
+SubspaceShareTest
 ConditionNumberIntensity
 SphericityIntensity
 OracleIntensity

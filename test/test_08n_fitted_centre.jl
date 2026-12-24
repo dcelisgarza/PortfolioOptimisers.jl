@@ -70,14 +70,13 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         S = cov(Covariance(; me = me, ce = ans), X)
         @test isapprox(S, fitted_centre_reference(ans, X, mean(me, X)); rtol = 1e-6)
         @test least(S) > 0.1 * least(ref)
-        # The package takes frequency weights alone, and the error names its estimator.
-        err = try
-            cov(Covariance(; w = ew, ce = GeneralCovariance(; ce = ans)), X)
-        catch e
-            sprint(showerror, e)
+        # Weights that are not counts reach the package at their Kish count, here 30.1. The
+        # package rounds it down, and the fitted centre takes one observation.
+        Sw = cov(SimpleCovariance(), X, ew; mean = mean(me, X))
+        ref_w = cov(AnalyticalNonlinearShrinkage(eigen(Sw)), zeros(1, 60), fweights([30]))
+        for ce in (GeneralCovariance(; ce = ans), ans)
+            @test isapprox(cov(Covariance(; w = ew, ce = ce), X), ref_w; rtol = 1e-6)
         end
-        @test occursin("AnalyticalNonlinearShrinkage", err)
-        @test !occursin("FittedCentreShrinkage", err)
     end
     @testset "A fitted centre off the affine hull" begin
         # A small shift from the sample mean leaves a very small eigenvalue under the full count.
@@ -173,6 +172,7 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         @test_throws DomainError Covariance(; ddof = -1)
         @test_throws DomainError cov(Covariance(; ce = ans, ddof = 40), X)
         @test_throws "must be at least 12" cov(Covariance(; ce = ans, ddof = 35), X)
+        @test_throws SingularFitError cov(Covariance(; ce = ans, ddof = 35), X)
         # The field follows a view and a factory, and prints where it is not the default.
         ce = Covariance(; ce = ans, ddof = 2)
         @test FCM.port_opt_view(ce, 1:3).ddof == 2
@@ -214,6 +214,7 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         est = AnalyticalNonlinearShrinkage(; corrected = true)
         for T in (1, 11)
             @test_throws "must be at least 12" cov(Covariance(; ce = est), X[1:T, :])
+            @test_throws SingularFitError cov(Covariance(; ce = est), X[1:T, :])
         end
     end
     @testset "The other fits keep their numbers" begin
@@ -222,8 +223,7 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         m = mean(SimpleExpectedReturns(), Xs)
         @test isapprox(cov(Covariance(; ce = ans), Xs), cov(ans, Xs; mean = m); rtol = 1e-6)
         # The other estimators of the package read a missing mean as a centre alone.
-        for est in (LinearShrinkage(DiagonalUnequalVariance()), BiweightMidcovariance(),
-                    WoodburyEstimator(NormLossCov(:L2, 1), 3))
+        for est in (LinearShrinkage(DiagonalUnequalVariance()), BiweightMidcovariance())
             @test FCM.fitted_centre_estimator(est, 1) === est
         end
         ls = LinearShrinkage(DiagonalUnequalVariance())

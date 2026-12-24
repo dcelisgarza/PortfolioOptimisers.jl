@@ -77,6 +77,31 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
               ("window", "prior", "opt")
     end
 
+    @testset "the rounding mode of a fraction (#3018)" begin
+        # 0.28 of 80 price rows is 22.4 rows, and 0.001 of them is one row in each mode.
+        rows_of(; kw...) = observation_window_rows(ObservationWindow(; kw...), pr)
+        for (r, k) in
+            ((nothing, 22), (RoundDown, 22), (RoundNearest, 22), (RoundNearestTiesUp, 22),
+             (RoundUp, 23), (RoundFromZero, 23))
+            len = FractionOf(0.28; rounding = r)
+            @test rows_of(; length = len) == (81 - k):80
+            @test rows_of(; start = 5, length = len) == 5:(4 + k)
+            @test rows_of(; stop = 40, length = len) == (41 - k):40
+            @test po.window_count(FractionOf(0.001; rounding = r), 80) == 1
+        end
+        up = FractionOf(0.28; rounding = RoundUp)
+        w = ObservationWindow(; length = up)
+        @test same_fit(w, pr) && same_fit(w, rd)
+        # A schedule keeps the mode of each entry and of its default.
+        w = ObservationWindow(;
+                              length = TimeDependent([FractionOf(0.28), up]; default = up))
+        ctx(i) = po.TimeDependentContext(; i = i, n = 2, rd = rd, train_idx = [1:9, 1:9],
+                                         test_idx = [10:12, 10:12])
+        @test po.update_time_dependent_estimator(w, ctx(1)).length === FractionOf(0.28)
+        @test po.update_time_dependent_estimator(w, ctx(2)).length === up
+        @test fit(Pipeline(; steps = (w, tail(pr)...)), pr).results[1].rows == 58:80
+    end
+
     @testset "the rows function is not the price-level `window_rows`" begin
         # `window_rows` counts the return rows that a price-level statistic reads. The rows
         # of a window are another function, so one generic function holds no two meanings.

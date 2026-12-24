@@ -192,6 +192,7 @@ commit = "391be5e"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration.jl" = { lines = 72, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/14_ForecastSummary.jl" = { lines = 128, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/15_TargetReturnForecastStep.jl" = { lines = 102, misses = 2 }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/16_TargetForecastPaths.jl" = { lines = 40, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl" = { lines = 335, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl" = { lines = 23, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { lines = 302, misses = 0 }
@@ -221,6 +222,7 @@ commit = "391be5e"
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { lines = 61, misses = 0 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { lines = 92, misses = 0 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { lines = 44, misses = 0 }
+"src/05_Moments/40_RobustCovariance/14_TylerSubspaceShare.jl" = { lines = 194, misses = 0 }
 "src/05_Moments/41_FittedCentre.jl" = { lines = 15, misses = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { lines = 21, misses = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { lines = 12, misses = 0 }
@@ -336,8 +338,9 @@ commit = "391be5e"
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { lines = 167, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { lines = 117, misses = 0 }
 "src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { lines = 90, misses = 0 }
-"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { lines = 239, misses = 0 }
-"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { lines = 90, misses = 0 }
+"src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { lines = 246, misses = 0 }
+"src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { lines = 89, misses = 0 }
+"src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { lines = 128, misses = 0 }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { lines = 18, misses = 0 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { lines = 18, misses = 0 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { lines = 14, misses = 0 }
@@ -428,7 +431,7 @@ commit = "391be5e"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { lines = 34, misses = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { lines = 49, misses = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { lines = 37, misses = 0 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { lines = 141, misses = 0 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { lines = 226, misses = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/08_AverageDrawdownConstraints.jl" = { lines = 11, misses = 1 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/09_UlcerIndexConstraints.jl" = { lines = 16, misses = 0 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/10_MaximumDrawdownConstraints.jl" = { lines = 11, misses = 0 }

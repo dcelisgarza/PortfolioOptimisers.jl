@@ -48,7 +48,7 @@ The objective is Equation (15) of [lai2018ktpt](@cite), the elastic net of [zouh
 
 The target adds no intercept and does not standardise the columns by default, as in the model of [lai2018ktpt](@cite). The glmnet package does both by default. An estimator that adds a column of ones names it with [`InterceptColumn`](@ref) through [`factory`](@ref), and the fit then leaves that coefficient out of the penalty. A variance estimator in `ve` divides each penalised column by its standard deviation before the fit, and the fit scales the coefficients back. A column whose standard deviation is zero has no scale, so it keeps its units. `ve` reads the observation weights of the target, so the scale and the fit weigh the rows alike.
 
-The observation weights enter as the frequency weights of [`glm_weights`](@ref), the weights that [`LinearModel`](@ref) passes to `GLM`. Weights that are not `StatsBase.FrequencyWeights` then sum to their Kish effective sample size. Uniform weights give the unweighted fit at the same strength. The scale of the weights moves the fit under [`FixedStrength`](@ref) alone, because [`MiddleOfPath`](@ref) scales with them.
+The observation weights enter as the frequency weights of [`kish_frequency_weights`](@ref), the weights that [`LinearModel`](@ref) passes to `GLM`. Weights that are not `StatsBase.FrequencyWeights` then sum to their Kish effective sample size. Uniform weights give the unweighted fit at the same strength. The scale of the weights moves the fit under [`FixedStrength`](@ref) alone, because [`MiddleOfPath`](@ref) scales with them.
 
 `alg` solves the problem at that strength, and [`CoordinateDescent`](@ref) is the default. The fit then measures the duality gap of the coefficients, which bounds the distance of their objective from its minimum. The fit warns when the gap is above `gap_tol` times the weighted sum of squares of the response. That sum is about the intercept, or about zero when the design has no intercept column. The limit adds one rounding unit of the element type, at the weighted sum of squares of the response about zero. [`ElasticNetFit`](@ref) records the gap.
 
@@ -77,7 +77,7 @@ Where:
   - $(math_dict[:P_enet])
   - $(math_dict[:y_enet])
   - $(math_dict[:z_enet])
-  - $(math_dict[:V_enet]) Its diagonal holds the frequency weights of [`glm_weights`](@ref).
+  - $(math_dict[:V_enet]) Its diagonal holds the frequency weights of [`kish_frequency_weights`](@ref).
   - $(math_dict[:K_enet])
   - $(math_dict[:gamma_enet])
   - $(math_dict[:theta_enet])
@@ -357,6 +357,30 @@ function regression_target_weights(tgt::ElasticNet)
     return tgt.w
 end
 """
+    is_constant_preserving(tgt::ElasticNet) -> Bool
+
+Return whether the fit of the elastic net to a constant response is that constant as the intercept and zero as every other coefficient.
+
+The loss is the sum of squared residuals, and the penalty is zero at factor coefficients of zero. When an [`InterceptColumn`](@ref) names the column of ones, the fit leaves the intercept out of the penalty, and the answer is `true`. A target with `ic = nothing` shrinks each coefficient, and the answer is `false`.
+
+# Arguments
+
+  - `tgt`: The regression target.
+
+# Returns
+
+  - `flag::Bool`: `true` when `tgt.ic` names the intercept.
+
+# Related
+
+  - [`ElasticNet`](@ref)
+  - [`InterceptColumn`](@ref)
+  - [`AbstractRegressionTarget`](@ref)
+"""
+function is_constant_preserving(tgt::ElasticNet)::Bool
+    return !isnothing(tgt.ic)
+end
+"""
     obs_weights_view(tgt::ElasticNet, i) -> ElasticNet
 
 Return an [`ElasticNet`](@ref) whose observation weights, and the weights of its variance estimator, are cut to the observations `i`.
@@ -436,7 +460,7 @@ The residual count follows from the mean of the weighted residual sum of squares
 
 When the bias term is small, ``\\mathrm{RSS} / \\sigma^{2}`` has the mean ``\\nu``, and ``\\nu`` is the count of the chi-squared law that [`ResidualInflation`](@ref) reads. For a projection, ``\\mathbf{S}^\\intercal \\mathbf{S} = \\mathbf{S}``, and ``\\nu = T - p``, the count of a fitted [`LinearModel`](@ref) with ``p`` columns. A ridge part shrinks ``\\mathbf{S}``, so ``\\nu`` is below ``T - \\operatorname{tr}(\\mathbf{H})``, and the count ``T - \\operatorname{tr}(\\mathbf{H})`` overstates the residual count. The term ``\\delta`` does not enter ``\\nu``, because no source states the residual law of a fit whose strength reads the response.
 
-The scores take the residual variance at its maximum-likelihood value ``\\mathrm{RSS} / n``, with ``n`` the sum of the frequency weights of [`glm_weights`](@ref). `StatsAPI.dof` adds one to ``\\widehat{\\mathrm{df}}`` for that variance, as `GLM` adds one to the rank of a fitted [`LinearModel`](@ref). Equation (2.5) of [hurvich1998](@cite) states AICc of a linear smoother with ``\\operatorname{tr}(\\mathbf{H})`` in place of the number of columns. `StatsAPI.aicc` with this `dof` is ``n`` times that form plus a constant. Equation (2.16) of [zou2007](@cite) proposes BIC with the effective degrees of freedom for the lasso, and does not derive it.
+The scores take the residual variance at its maximum-likelihood value ``\\mathrm{RSS} / n``, with ``n`` the sum of the frequency weights of [`kish_frequency_weights`](@ref). `StatsAPI.dof` adds one to ``\\widehat{\\mathrm{df}}`` for that variance, as `GLM` adds one to the rank of a fitted [`LinearModel`](@ref). Equation (2.5) of [hurvich1998](@cite) states AICc of a linear smoother with ``\\operatorname{tr}(\\mathbf{H})`` in place of the number of columns. `StatsAPI.aicc` with this `dof` is ``n`` times that form plus a constant. Equation (2.16) of [zou2007](@cite) proposes BIC with the effective degrees of freedom for the lasso, and does not derive it.
 
 # Fields
 
@@ -474,7 +498,7 @@ $(DocStringExtensions.FIELDS)
     """
     df
     """
-    The weighted residual sum of squares of the fit, under the frequency weights of [`glm_weights`](@ref).
+    The weighted residual sum of squares of the fit, under the frequency weights of [`kish_frequency_weights`](@ref).
     """
     rss
     """
@@ -644,7 +668,7 @@ Return the standardised design of an [`ElasticNet`](@ref), the design with each 
 
  1. When `tgt.ve` is `nothing`, set the scale `s` to `nothing`. Otherwise `s` is the standard deviation of each column of `X` under `tgt.ve`, through [`library_covariance_estimator`](@ref). Put one in place of a zero, and in place of the intercept column `tgt.ic`.
  2. Divide each column of `X` by its entry of `s`, which gives `P`. When `s` is `nothing`, `P` is `X`.
- 3. Resolve `tgt.w` against `X` with [`fit_observation_weights`](@ref), and scale it with [`glm_weights`](@ref), which gives `v`. When `v` is `nothing`, `Q` is `P`. Otherwise multiply each row of `P` by its entry of `v`, which gives `Q`.
+ 3. Resolve `tgt.w` against `X` with [`fit_observation_weights`](@ref), and scale it with [`kish_frequency_weights`](@ref), which gives `v`. When `v` is `nothing`, `Q` is `P`. Otherwise multiply each row of `P` by its entry of `v`, which gives `Q`.
 
 # Arguments
 
@@ -662,7 +686,7 @@ Return the standardised design of an [`ElasticNet`](@ref), the design with each 
 # Related
 
   - [`StatsAPI.fit(::ElasticNet, ::MatNum, ::VecNum)`](@ref)
-  - [`glm_weights`](@ref)
+  - [`kish_frequency_weights`](@ref)
 """
 function elastic_net_design(tgt::ElasticNet, X::MatNum)
     s = if isnothing(tgt.ve)
@@ -676,7 +700,7 @@ function elastic_net_design(tgt::ElasticNet, X::MatNum)
         sd
     end
     P = isnothing(s) ? X : X ./ transpose(s)
-    v = glm_weights(fit_observation_weights(tgt.w, X))
+    v = kish_frequency_weights(fit_observation_weights(tgt.w, X))
     Q = isnothing(v) ? P : v .* P
     return P, Q, s, v
 end
@@ -910,7 +934,7 @@ $(DocStringExtensions.FIELDS)
     """
     df
     """
-    `rss`: The weighted residual sum of squares of the fit, under the frequency weights of [`glm_weights`](@ref).
+    `rss`: The weighted residual sum of squares of the fit, under the frequency weights of [`kish_frequency_weights`](@ref).
     """
     rss
     """

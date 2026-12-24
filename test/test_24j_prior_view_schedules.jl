@@ -52,7 +52,7 @@ shifts every mean by one constant, which moves no weight.
     ep(; sets = sets, kw...) = EntropyPoolingPrior(; sets = sets, kw...)
     mep(; sets = sets, kw...) = MeucciEntropyPoolingPrior(; sets = sets, kw...)
     vv(v) = ValueatRiskView(; views = lc(v))
-    cv(v) = ConditionalValueatRiskView(; views = lc(v))
+    cv(v; kw...) = ConditionalValueatRiskView(; views = lc(v), kw...)
     ev(v) = EntropicValueatRiskView(; views = lc(v))
     rv(v) = RelativisticValueatRiskView(; views = lc(v))
     # One case for each field: a name, a builder of the prior from the value of the field, and
@@ -107,6 +107,12 @@ shifts every mean by one constant, which moves no weight.
               rv("A >= 1.05*prior(A)"), nothing),
              ("Meucci cvar_views", v -> mep(; cvar_views = v), cv("A == 1.05*prior(A)"),
               nothing)])
+    # At level one the view is one row on the mean loss, which the dual formulation takes.
+    for (name, mk) in (("EntropyPooling", ep), ("Meucci", mep))
+        push!(cases,
+              ("$name cvar_views at level one", v -> mk(; cvar_views = v),
+               cv("A == -0.001"; alpha = 1), [cv("B == -0.0005"; alpha = 1)]))
+    end
 
     host(pe) = InverseVolatility(; pe = pe)
     # A Black-Litterman prior steps its wrapped prior. The others refit from a sample buffer.
@@ -261,9 +267,25 @@ shifts every mean by one constant, which moves no weight.
             @test isa(mk(; mu_views = TimeDependent([lc("A == 0.001")]),
                          sets = TimeDependent(c -> sets)).sets, TimeDependent)
         end
-        # The dual formulation holds no conditional value at risk view, at any fold.
-        @test_throws ArgumentError ep(;
-                                      cvar_views = TimeDependent([cv("A == 1.05*prior(A)")]))
+        # The dual formulation takes a conditional value at risk view at level one alone, at
+        # each fold and outside every fold.
+        one_v, tail_v = cv("A == -0.001"; alpha = 1), cv("A == 0.02"; alpha = 0.05)
+        for sch in (TimeDependent([tail_v]), TimeDependent([one_v, tail_v]),
+                    TimeDependent([[one_v, tail_v]]), TimeDependent([one_v]; default = tail_v),
+                    TimeDependent([cv("A == -0.001"; alpha = prevfloat(1.0))]))
+            @test_throws ArgumentError ep(; cvar_views = sch)
+            # The other formulation, and the recursive route, take each level.
+            @test isa(ep(; cvar_views = sch, opt = jopt).cvar_views, TimeDependent)
+            @test isa(mep(; cvar_views = sch).cvar_views, TimeDependent)
+        end
+        for sch in (TimeDependent([one_v, [one_v], nothing]),
+                    TimeDependent([one_v]; default = one_v))
+            @test isa(ep(; cvar_views = sch).cvar_views, TimeDependent)
+        end
+        # A function schedule has no entry to check, so the rebuild at its fold refuses it.
+        late = ep(; cvar_views = TimeDependent(c -> c.i == 1 ? one_v : tail_v))
+        @test po.update_time_dependent_estimator(late, ctx(1)).cvar_views === one_v
+        @test_throws ArgumentError po.update_time_dependent_estimator(late, ctx(2))
         # A schedule with a wrong number of entries fails before the first fold.
         bad = host(bl(; tau = TimeDependent([0.1, 0.2, 0.3])))
         @test_throws DimensionMismatch cross_val_predict(bad, rd, batch_cv)

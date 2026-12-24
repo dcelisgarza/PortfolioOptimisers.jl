@@ -51,6 +51,7 @@ FactorRiskBudgeting = { 2 = ["rkb"] }
 FactorSpace = { 1 = ["re"] }
 FeatureDistance = { 2 = ["alg"], 4 = ["ape"] }
 FollowTheLeader = { 2 = ["opt"] }
+FractionOf = { 2 = ["rounding"] }
 FourthMoment = { 1 = ["alg"] }
 GeneralCovariance = { 1 = ["ce"], 3 = ["cache"] }
 GenericValueatRiskRange = { 2 = ["loss"], 3 = ["gain"] }
@@ -102,8 +103,8 @@ OnlinePortfolioSelection = { 8 = ["fb"], 11 = ["cache"] }
 OpinionPoolingPrior = { 2 = ["pe1"] }
 OptimEntropyPooling = { 5 = ["alg"] }
 OptimalNumberClusters = { 2 = ["alg"] }
-OrderedWeightsArray = { 3 = ["alg"] }
-OrderedWeightsArrayRange = { 4 = ["alg"] }
+OrderedWeightsArray = { 4 = ["alg"] }
+OrderedWeightsArrayRange = { 5 = ["alg"] }
 PathLength = { 1 = ["dmax"] }
 PerCandidate = { 1 = ["sca"] }
 PhylogenyResult = { 1 = ["X"] }
@@ -111,6 +112,7 @@ Pipeline = { 3 = ["cache"] }
 PipelineContext = { 3 = ["prior"], 4 = ["phylogeny"], 5 = ["uncertainty"], 6 = ["constraints"] }
 PipelineStep = { 1 = ["est"] }
 PortfolioOptimisersCovariance = { 1 = ["ce"], 2 = ["mp"], 3 = ["cache"] }
+"PortfolioOptimisersCovarianceEstimationExt.FittedCentreShrinkage" = { 1 = ["ce"] }
 PositionConstraint = { 2 = ["pos"] }
 PredictionResult = { 1 = ["rd"], 2 = ["hw"] }
 PredictionReturnsResult = { 2 = ["X"] }

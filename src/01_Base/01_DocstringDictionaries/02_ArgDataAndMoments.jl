@@ -25,7 +25,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ome => "`me`: Optional expected returns estimator. A vector method does not use it. If it is `nothing`, a matrix method uses a [`SimpleExpectedReturns`](@ref).",
                  :ce => "`ce`: Covariance estimator.",#
                  :ve => "`ve`: Variance estimator.",#
-                 :ve_slot => "`ve`: Variance estimator, or a covariance estimator, of which the fit reads the variances alone. An estimator of another package, such as `StatsBase.SimpleCovariance()`, is a valid value. It keeps its own configuration, so [`factory`](@ref) gives it no observation weights.",#
+                 :ve_slot => "`ve`: Variance estimator, or a covariance estimator, of which the fit reads the variances alone. An estimator of another package, such as `StatsBase.SimpleCovariance()`, is a valid value. It has no field for observation weights, so [`factory`](@ref) puts it in a [`GeneralCovariance`](@ref) that holds them.",#
                  :ske => "`ske`: Coskewness estimator.",
                  :kte => "`kte`: Cokurtosis estimator.",
                  :de => "`de`: Distance matrix estimator.",
@@ -304,6 +304,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :tyler_shr_alg => "`alg`: Form of the fixed point of the shrunk shape, a subtype of [`AbstractTylerShrinkageAlgorithm`](@ref). It states the scale on which `intensity` is read.",#
                  :mcd_shr => "`shr`: Optional shrinkage of the scatter of each subset, a [`MinimumCovarianceDeterminantShrinkage`](@ref). If `nothing`, the scatter is not shrunk.",#
                  :tyler_shr => "`shr`: Optional shrinkage of the shape, a [`TylerShrinkage`](@ref). If `nothing`, the shape is not shrunk.",#
+                 :tyler_share_test => "`share_test`: Test that reads whether a subspace through a fixed centre holds too much weight for the shape, a subtype of [`AbstractSubspaceShareTest`](@ref). [`LineShareTest`](@ref) reads the lines, and [`SubspaceShareTest`](@ref) reads every subspace. If `nothing`, the default, the fit reads the bound of [`tyler_intensity_bound`](@ref) alone. The joint location does not read it.",#
                  :tyler_iters => "`iters`: Largest number of iterations of the fixed point of the shape, positive. A fit that does not converge in them returns its last iterate with a warning. A step of a search of the shrinkage intensity whose fit does not converge can fail, which raises the intensity.",#
                  :tyler_n_steps => "`n_steps`: Number of bisection steps of a search of the shrinkage intensity, positive.",#
                  :bisect_n_steps => "`n_steps`: Number of bisection steps of the search, positive.",#

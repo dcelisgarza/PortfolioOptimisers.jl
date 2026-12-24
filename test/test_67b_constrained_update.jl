@@ -595,6 +595,12 @@ end
         @test po.project(EuclideanProjection(), fset, q, wh) ≈ wc atol = 1e-6
         @test last(po.resolve_projection_entry(fset, wh, nothing)).card == 1
         @test last(po.resolve_allocation_set_step(fset, wh, nothing, nothing)).card == 1
+        # The mode of the fraction rounds the 1.02 assets on both routes (#3018).
+        uset = resolve(ProgrammeAllocationSet(; slv = mip,
+                                              card = FractionOf(0.34; rounding = RoundUp)),
+                       3)
+        @test last(po.resolve_projection_entry(uset, wh, nothing)).card == 2
+        @test last(po.resolve_allocation_set_step(uset, wh, nothing, nothing)).card == 2
         # With no rows and a mask, a count cap resolves on the assets of the viewed set
         # (#2489): a half of four assets is two, and a half of the three in the mask is one.
         w4 = fill(0.25, 4)
