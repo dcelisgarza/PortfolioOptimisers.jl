@@ -606,7 +606,7 @@ function surviving_pair_positions(res::ParsingResult, sets::UniverseSets, other:
         if isnothing(ga) || isnothing(gb) || isempty(ga) || length(ga) != length(gb)
             continue
         end
-        mark = Bool[a in other || b in other for (a, b) in zip(ga, gb)]
+        mark = map((a, b) -> a in other || b in other, ga, gb)
         record_group_shed!(ledger, n.match, count(mark), count(!, mark), res.eqn)
         push!(marks, mark)
     end
