@@ -1345,7 +1345,7 @@ end
 function simple_variance_count(w::StatsBase.FrequencyWeights, corrected::Bool,
                                f::AbstractVector{Bool})
     wf = observed_weights(w, f)
-    n = sum(wf)
+    n = observation_weight_count(wf, length(wf))
     return VarianceCount(n, inv(weighted_moment_correction(wf, corrected)))
 end
 function simple_variance_count(w::StatsBase.AbstractWeights, corrected::Bool,

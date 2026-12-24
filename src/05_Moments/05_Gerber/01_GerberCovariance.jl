@@ -506,7 +506,7 @@ Where:
 The method that Julia selects on the type of `w` is the algorithm.
 
  1. When `w` is `nothing`, return `transpose(A) * A`. The product of integer matrices is exact.
- 2. Otherwise, convert `A` to the promoted type of its elements and of the sum of `w`. The product is then a product of matrices of one type. The sum of `Int32` weights is an `Int64`, so each count holds the sum of the weights. Return `transpose(A) * (w .* A)`.
+ 2. Otherwise, convert `A` to the promoted type of its elements and of the sum of `w`, which [`signed_if_integer`](@ref) keeps signed. The product is then a product of matrices of one type. The sum of `Int32` weights is an `Int64`, so each count holds the sum of the weights. The matrix `U - D` holds `-1`, which an unsigned type does not hold. Return `transpose(A) * (w .* A)`.
 
 # Arguments
 
@@ -527,7 +527,7 @@ function comovement_gram(A::AbstractMatrix, ::Nothing)
     return transpose(A) * A
 end
 function comovement_gram(A::AbstractMatrix, w::VecNum)
-    Aw = convert(Matrix{promote_type(eltype(A), typeof(sum(w)))}, A)
+    Aw = convert(Matrix{promote_type(eltype(A), typeof(signed_if_integer(sum(w))))}, A)
     return transpose(Aw) * (w .* Aw)
 end
 """
@@ -684,7 +684,7 @@ The entry of ``\\mathbf{N}^\\intercal \\mathbf{W} \\mathbf{N}`` counts the obser
 """
 function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum,
                 sd::ArrNum, w::Option{<:VecNum})
-    s = isnothing(w) ? size(X, 1) : sum(w)
+    s = isnothing(w) ? size(X, 1) : signed_if_integer(sum(w))
     U, D = gerber_updown(ce, X, sd)
     Nt = Matrix{Bool}(undef, size(X)...)
     Nt .= .!U .& .!D

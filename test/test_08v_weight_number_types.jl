@@ -2,12 +2,16 @@
 The number type of the observation weights, and of a number that the library rounds.
 
   - Integer weights whose sum squares above `typemax(Int)` gave a wrapped count and a wrapped
-    dependence, with no message (#3044).
+    dependence, with no message (#3044). A negative difference of two unsigned counts wrapped
+    at every scale.
   - Weights that store a range raised a `MethodError` where a mask cut them (#3047).
   - `BigFloat` has no `round` for the modes that send a half up, so an exponentially weighted
     estimator with a `BigFloat` decay did not construct (#3041).
 
-Each reference value comes from exact arithmetic, `Rational{BigInt}` or `BigFloat`.
+The references of the Kish count, the divisor of probability weights, Kendall, Spearman, the
+distance covariance, the Gerber statistics, the lower tail dependence and the bin rule come from
+exact arithmetic, `Rational{BigInt}` or `BigFloat`. The Smyth-Broby statistics, Gerber IQ and the
+mutual information read the same weights in `Float64` as their reference.
 =#
 using Test, PortfolioOptimisers, Statistics, StatsBase, StableRNGs, LinearAlgebra
 
@@ -15,7 +19,10 @@ const PO = PortfolioOptimisers
 
 const WNT_KINDS = (aweights, fweights, pweights)
 function wnt_returns()
-    X = randn(StableRNG(3044), 60, 3) * [1.0 0.5 0.2; 0.0 1.0 0.4; 0.0 0.0 1.0] ./ 100
+    # The last column depends on the first one with a negative sign, so the discordant pairs
+    # weigh more than the concordant ones.
+    X = randn(StableRNG(3044), 60, 4) *
+        [1.0 0.5 0.2 -0.8; 0.0 1.0 0.4 0.0; 0.0 0.0 1.0 0.0; 0.0 0.0 0.0 0.5] ./ 100
     # A tie in one column, and a tie in two columns at the same rows.
     X[7, 2] = X[9, 2]
     X[11, 1] = X[13, 1]
@@ -25,7 +32,10 @@ end
 # Weights of the scale of a count, and large weights of each machine type that are a multiple
 # of them. The square of the sum leaves `Int64` for each large vector.
 wnt_base() = rand(StableRNG(3047), 1:20, 60)
-wnt_large(b) = (Int32.(b .* 10^8), b .* 10^8, b .* 10^12)
+function wnt_large(b)
+    return (Int32.(b .* 10^8), UInt32.(b .* 10^8), b .* 10^8, UInt64.(b .* 10^8),
+            b .* 10^12)
+end
 exact_kish(w) = sum(big, w)^2 // sum(abs2 ∘ big, w)
 function exact_kendall(x, y, w)
     v = big.(w)
@@ -44,6 +54,36 @@ function exact_dcov2(A, B, w)
     M = big.(A) .* big.(B)
     return Float64(dot(v, M * v) / sum(v)^2)
 end
+# The midrank of an observation of weight `w` is the weight below it plus half the weight of its
+# ties.
+function exact_spearman(x, y, w)
+    v = big.(w) .// 1
+    s = sum(v)
+    ranks(z) = [sum(v[z .< a]; init = big(0) // 1) + sum(v[z .== a]) / 2 for a in z]
+    centred(q) = q .- dot(v, q) / s
+    rx, ry = centred(ranks(x)), centred(ranks(y))
+    return Float64(BigFloat(sum(v .* rx .* ry)) /
+                   sqrt(BigFloat(sum(v .* rx .^ 2)) * BigFloat(sum(v .* ry .^ 2))))
+end
+function exact_gerber(alg, x, y, tx, ty, w)
+    v = big.(w)
+    cx, cy = (x .>= tx) .- (x .<= -tx), (y .>= ty) .- (y .<= -ty)
+    d = dot(v, cx .* cy)
+    if alg isa Gerber2
+        return Float64(d / sqrt(BigFloat(dot(v, abs.(cx))) * dot(v, abs.(cy))))
+    end
+    den = alg isa Gerber0 ? dot(v, abs.(cx .* cy)) : dot(v, max.(abs.(cx), abs.(cy)))
+    return Float64(d // den)
+end
+function exact_tail(x, y, alpha, w)
+    v = big.(w)
+    function tail(z)
+        o = sortperm(z)
+        return z .<= z[o[findfirst(>=(alpha * sum(v)), cumsum(v[o]))]]
+    end
+    a, c = tail(x), tail(y)
+    return Float64(sum(v[a .& c]; init = big(0)) / sqrt(BigFloat(sum(v[a])) * sum(v[c])))
+end
 function mutual_info_of(bins, w, X)
     return cor(PO.factory(MutualInformationCovariance(; bins = bins), w), X)
 end
@@ -55,7 +95,8 @@ end
 
     @testset "the type of a product of two sums" begin
         @test PO.widen_if_integer(Int32) === PO.widen_if_integer(Int64) === Int128
-        @test PO.widen_if_integer(BigInt) === BigInt
+        @test PO.widen_if_integer(UInt32) === PO.widen_if_integer(UInt64) === Int128
+        @test PO.widen_if_integer(BigInt) === PO.widen_if_integer(UInt128) === BigInt
         @test PO.widen_if_integer(Float32) === Float32
         @test PO.widen_if_integer(Rational{Int}) === Rational{Int}
         @test PO.widen_if_integer(3) === Int128(3)
@@ -63,6 +104,14 @@ end
         x = [0.5, 1.5]
         @test PO.widen_if_integer(x) === x
         @test PO.widen_if_integer(Int32[1, 2]) isa Vector{Int128}
+        for S in (Bool, Int32, Int64, UInt8, UInt16, UInt32)
+            @test PO.signed_if_integer(S) === Int64
+        end
+        @test PO.signed_if_integer(UInt64) === Int128
+        @test PO.signed_if_integer(UInt128) === PO.signed_if_integer(BigInt) === BigInt
+        @test PO.signed_if_integer(Float32) === Float32
+        @test PO.signed_if_integer(0x03) === 3
+        @test PO.signed_if_integer(0.5) === 0.5
         @test PO.weight_product_root(0.5, 0.5) === 0.5
         @test PO.weight_product_root(3, 12) === 6.0
         @test PO.weight_product_root(Int128(10)^20, Int128(10)^20) ≈ 1e20
@@ -72,7 +121,7 @@ end
         for v in wnt_large(b), kind in WNT_KINDS
             w = kind(v)
             n = Float64(exact_kish(v))
-            @test sum(w) isa Int64
+            @test sum(w) isa Union{Int64, UInt64}
             @test PO.weight_observation_count(KishObservationCount(), w) ≈ n
             if kind !== fweights
                 @test PO.observation_weight_count(w, T) ≈ n
@@ -87,6 +136,27 @@ end
             @test PO.weight_observation_count(KishObservationCount(), w) === old(w)
         end
         @test PO.weight_observation_count(KishObservationCount(), b .// 7) === old(b .// 7)
+    end
+
+    @testset "a count of unsigned weights subtracts" begin
+        for S in (UInt8, UInt16, UInt32, UInt64)
+            w = fweights(S[1, 2, 3])
+            @test PO.observation_weight_count(w, 3) - 7 == -1
+            @test PO.replicated_observation_count(w, 3) - 7 == -1
+            @test PO.simple_variance_count(w, true, trues(3)).n - 7 == -1
+            for kind in WNT_KINDS
+                @test PO.comovement_gram([1 -1; 0 1; -1 0], kind(S[1, 2, 3])) ==
+                      [4 -1; -1 3]
+            end
+            x, y = [1.0, 2.0, 3.0, 4.0], [4.0, 3.0, 1.0, 2.0]
+            v = S[1, 2, 3, 4]
+            @test PO.kendall_tau([x y], v)[1, 2] ≈ exact_kendall(x, y, v)
+            @test PO.kendall_tau([x y], v)[1, 2] < 0
+        end
+        # The counts of `Int64` weights keep their type.
+        @test PO.observation_weight_count(fweights(b), T) === sum(b)
+        @test eltype(PO.comovement_gram([1 -1; 0 1], aweights([1, 2]))) === Int
+        @test eltype(PO.comovement_gram([1 -1; 0 1], aweights(Float32[1, 2]))) === Float32
     end
 
     @testset "the divisor of large integer weights" begin
@@ -115,8 +185,27 @@ end
             w = kind(v)
             tau = cor(PO.factory(KendallCovariance(), w), X)
             @test all(isone, diag(tau))
-            for j in 1:3, i in 1:3
-                @test tau[i, j] ≈ exact_kendall(X[:, i], X[:, j], v)
+            rs = cor(PO.factory(SpearmanCovariance(), w), X)
+            # A level of `1 // 5` has an exact product with the sum.
+            ld = cor(PO.factory(LowerTailDependenceCovariance(; alpha = 1 // 5), w), X)
+            for j in 1:4, i in 1:4
+                x, y = X[:, i], X[:, j]
+                @test tau[i, j] ≈ exact_kendall(x, y, v)
+                @test rs[i, j] ≈ exact_spearman(x, y, v)
+                @test ld[i, j] ≈ max(exact_tail(x, y, 1 // 5, v), sqrt(eps()))
+            end
+            @test tau[1, 4] < 0
+            # The divisor of frequency weights reads their scale, so the thresholds are those of
+            # the same weights in `Float64`.
+            for alg in (Gerber0(), Gerber1(), Gerber2())
+                ce = PO.factory(GerberCovariance(; alg = alg, pdm = nothing), w)
+                th = ce.t *
+                     std(PO.factory(GerberCovariance(), kind(Float64.(v))).ve, X; dims = 1)
+                g = cor(ce, X)
+                @test g[1, 4] < 0
+                for j in 1:4, i in 1:4
+                    @test g[i, j] ≈ exact_gerber(alg, X[:, i], X[:, j], th[i], th[j], v)
+                end
             end
             A = PO.calc_centred_dists(abs.(X[:, 1] .- X[:, 1]'), aweights(Float64.(v)))
             B = PO.calc_centred_dists(abs.(X[:, 2] .- X[:, 2]'), aweights(Float64.(v)))
@@ -125,7 +214,7 @@ end
             # reads their scale, so weights of another scale can move a threshold.
             wf = kind(Float64.(v))
             for ce in (DistanceCovariance(), SpearmanCovariance(), GerberCovariance(),
-                       GerberCovariance(; alg = Gerber1()), GerberCovariance(; alg = Gerber2()),
+                       GerberCovariance(; alg = Gerber0()), GerberCovariance(; alg = Gerber2()),
                        GerberIQCovariance(), SmythBrobyCovariance(),
                        SmythBrobyCovariance(; alg = SmythBrobyGerber1()),
                        SmythBrobyCovariance(; alg = SmythBrobyCount1()),
@@ -152,6 +241,16 @@ end
             z = cbrt(8 + 324 * n + 12 * sqrt(BigFloat(36 * n + 729 * n^2)))
             @test PO.calc_num_bins(HacineGharbiRavier(), x, x, 1, 1, sum(w), w) ==
                   round(Int, z / 6 + 2 / (3 * z) + big(1) / 3)
+        end
+        # The two forms of the rule near the end of the range of `Int64`.
+        y = X[:, 2]
+        for n in (4 * 10^17, 10^18)
+            z = cbrt(8 + 324 * big(n) + 12 * sqrt(BigFloat(36 * big(n) + 729 * big(n)^2)))
+            # The rounded count can differ by one at a scale of 1e6 bins.
+            @test abs(PO.calc_num_bins(HacineGharbiRavier(), x, x, 1, 1, n) -
+                      (z / 6 + 2 / (3 * z) + big(1) / 3)) <= 1
+            m = sqrt(1 + sqrt(1 + 24 * big(n) / (1 - big(cor(x, y))^2))) / sqrt(big(2))
+            @test abs(PO.calc_num_bins(HacineGharbiRavier(), x, y, 1, 2, n) - m) <= 1
         end
         H = [40 3 1; 2 50 7; 0 5 60]
         @test PO.intrinsic_mutual_info(H * 10^9) ≈ PO.intrinsic_mutual_info(H)
@@ -234,12 +333,23 @@ end
         net(q) = PO.resolve_separation(HopCount(; n = FractionOf(q)), NetworkEstimator(), X,
                                        g)
         @test net(big"0.5") == net(0.5) == HopCount(2)
+        # On a path of five nodes the hops from the first node are 1:4, with the median 2.5.
+        ape, g5, X5 = WalkProfilePanel(), PO.Graphs.path_graph(5), zeros(2, 5)
+        walk(q) = PO.resolve_separation(HopCount(; n = FractionOf(q)), ape, X5, g5, [1])
+        @test walk(big"0.5") == walk(0.5) == HopCount(3)
     end
 
     @testset "each reader of a stated mode takes a `BigFloat`" begin
         X = randn(StableRNG(3041), 40, 7) ./ 100
         rd = ReturnsResult(; nx = string.(1:7), X = X)
         @test PowerSubsetSize(; p = big"0.8")(rd) === PowerSubsetSize(; p = 0.8)(rd)
+        # A count of 6.5 observations of an L-moment.
+        lm, w = LinearMoment(; k = 3), aweights(ones(7))
+        for r in (RoundNearestTiesUp, RoundNearestTiesAway, RoundDown)
+            d(n) = PO.fractional_count_distortion(RoundedCount(; rounding = r), lm, w, n,
+                                                  :owa)
+            @test PO.distortion_value(d(big"6.5"), 0.3) ≈ PO.distortion_value(d(6.5), 0.3)
+        end
         for bins in (HacineGharbiRavier(), Scott(), FreedmanDiaconis())
             x, y = X[:, 1], X[:, 2]
             for (i, z) in ((1, x), (2, y))

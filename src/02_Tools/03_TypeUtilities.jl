@@ -293,9 +293,11 @@ float_if_integer(::Nothing) = nothing
     widen_if_integer(x::Number) -> Number
     widen_if_integer(X::AbstractArray) -> AbstractArray
 
-Numeric type that holds the product of two sums of numbers of type `T`, or the number `x` or the array `X` in that type. The type is an exact, wider integer type when `T` is an `Integer`, and `T` for every other type.
+Numeric type that holds the product of two sums of numbers of type `T`, or the number `x` or the array `X` in that type. The type is an exact, wider, signed integer type when `T` is an `Integer`, and `T` for every other type.
 
-An integer that leaves its type wraps, and Julia gives no message. Observation weights keep the integer type of the user, because the sum of frequency weights is a count. A statistic that squares their sum, or sums their squares, thus wraps from a sum of about ``3 \\times 10^{9}`` in `Int64`. A traded volume of each day as the weight reaches that sum. This function gives the type in which the statistic computes such a product.
+An integer that leaves its type wraps, and Julia gives no message. Observation weights keep the integer type of the user, because the sum of frequency weights is a count. A statistic that squares their sum, or sums their squares, thus wraps from a sum of about ``3 \\times 10^{9}`` in `Int64`. A product of two pair weights, as in [`kendall_tau`](@ref), wraps from a sum of about ``8 \\times 10^{4}``. A traded volume of each day as the weight reaches these sums.
+
+This function gives the type in which the statistic computes such a product. The type is signed because a statistic subtracts two of these products, and a negative difference wraps in an unsigned type.
 
 The product stays an integer, so the statistic is exact until its first division. It then rounds once, to the bits of the narrower integer type wherever that type holds the product. [`float_if_integer`](@ref) is the function for data that a floating-point type must hold.
 
@@ -305,7 +307,7 @@ The sum of the weights itself must be in the range of `Int64`. `StatsBase` compu
 
 The method that Julia selects is the algorithm.
 
- 1. `T` is a subtype of `Integer`: promote `T` with `Int`, the type in which Julia sums a narrower integer, and return `widen` of the result. It is `Int128` for `Int32` and `Int64`, and `BigInt` for `BigInt`.
+ 1. `T` is a subtype of `Integer`: promote `T` with `Int`, the type in which Julia sums a narrower integer. Return the signed type of `widen` of the result. It is `Int128` for `Int32`, `Int64` and `UInt64`, and `BigInt` for `BigInt`.
  2. `T` is any other type: return `T`.
  3. `x` is a number: return `x` in the type of step 1 or 2. A number that is not an `Integer` returns itself.
  4. `X` has an `Integer` element type: return a copy of `X` in the type of step 1. `X` has any other element type: return `X` itself, with no copy.
@@ -327,6 +329,9 @@ The method that Julia selects is the algorithm.
 julia> PortfolioOptimisers.widen_if_integer(Int32)
 Int128
 
+julia> PortfolioOptimisers.widen_if_integer(UInt64)
+Int128
+
 julia> PortfolioOptimisers.widen_if_integer(Float32)
 Float32
 
@@ -339,12 +344,15 @@ julia> PortfolioOptimisers.widen_if_integer(12_000_000_000)^2
 
 # Related
 
+  - [`signed_if_integer`](@ref)
   - [`float_if_integer`](@ref)
   - [`weight_observation_count`](@ref)
   - [`kish_frequency_weights`](@ref)
   - [`kendall_tau`](@ref)
 """
-widen_if_integer(::Type{T}) where {T <: Integer} = widen(promote_type(T, Int))
+function widen_if_integer(::Type{T}) where {T <: Integer}
+    return signed(widen(promote_type(T, Int)))
+end
 widen_if_integer(::Type{T}) where {T} = T
 widen_if_integer(x::Integer) = convert(widen_if_integer(typeof(x)), x)
 widen_if_integer(x::Number) = x
@@ -352,6 +360,59 @@ function widen_if_integer(X::AbstractArray{T}) where {T <: Integer}
     return convert(AbstractArray{widen_if_integer(T)}, X)
 end
 widen_if_integer(X::AbstractArray) = X
+"""
+    signed_if_integer(::Type{T}) -> Type
+    signed_if_integer(x::Number) -> Number
+
+Numeric type in which two sums of numbers of type `T` subtract, or the number `x` in that type. The type is a signed integer type that holds the sum when `T` is an `Integer`, and `T` for every other type.
+
+Julia sums the unsigned integers in `UInt64`, and a negative difference of two such sums wraps with no message. A count of the weighted observations is such a sum, and a statistic subtracts one count from another. A signed integer keeps the type of its sum, so a count of `Int64` weights has no cost. Use [`widen_if_integer`](@ref) for a product of two sums.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `T` is `UInt64` or `UInt128`: return the type of [`widen_if_integer`](@ref). No signed type of the same size holds each number of `T`.
+ 2. `T` is any other subtype of `Integer`: promote `T` with `Int`. It is `Int64` for `Int32` and `UInt32`.
+ 3. `T` is any other type: return `T`.
+ 4. `x` is a number: return `x` in the type of its step. A number that is not an `Integer` returns itself.
+
+# Arguments
+
+  - `T`: The type of the numbers.
+  - `x`: A number, such as the sum of the observation weights.
+
+# Returns
+
+  - `Ts::Type`: The signed integer type of `T` if `T <: Integer`, else `T`.
+  - `xs::Number`: `x` in that type, or `x` itself.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.signed_if_integer(UInt64)
+Int128
+
+julia> PortfolioOptimisers.signed_if_integer(Int32)
+Int64
+
+julia> PortfolioOptimisers.signed_if_integer(0.5)
+0.5
+```
+
+# Related
+
+  - [`widen_if_integer`](@ref)
+  - [`observation_weight_count`](@ref)
+  - [`replicated_observation_count`](@ref)
+  - [`comovement_gram`](@ref)
+  - [`gerber_comovement!`](@ref)
+"""
+signed_if_integer(::Type{T}) where {T <: Integer} = promote_type(T, Int)
+signed_if_integer(::Type{T}) where {T <: Union{UInt64, UInt128}} = widen_if_integer(T)
+signed_if_integer(::Type{T}) where {T} = T
+signed_if_integer(x::Integer) = convert(signed_if_integer(typeof(x)), x)
+signed_if_integer(x::Number) = x
 
 export concrete_typed_array
 public traverse_concrete_subtypes

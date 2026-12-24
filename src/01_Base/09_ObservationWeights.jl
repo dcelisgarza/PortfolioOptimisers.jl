@@ -157,7 +157,7 @@ end
 
 Return the number of observations that a sample of `T` rows under the weights `w` is worth.
 
-The function dispatches on the weight type, as [`simple_variance_count`](@ref) and [`kish_frequency_weights`](@ref) do. Frequency weights count replicated observations, so their count is their sum. Every other weight vector states the relative weight of each observation and no count, so its count is the Kish count. With no weights the count is `T`. A number is a count, and the function returns it.
+The function dispatches on the weight type, as [`simple_variance_count`](@ref) and [`kish_frequency_weights`](@ref) do. Frequency weights count replicated observations, so their count is their sum, in the type of [`signed_if_integer`](@ref). Every other weight vector states the relative weight of each observation and no count, so its count is the Kish count. With no weights the count is `T`. A number is a count, and the function returns it.
 
 # Mathematical definition
 
@@ -195,7 +195,7 @@ function observation_weight_count(::Nothing, T::Integer)
     return T
 end
 function observation_weight_count(w::StatsBase.FrequencyWeights, ::Integer)
-    return sum(w)
+    return signed_if_integer(sum(w))
 end
 function observation_weight_count(w::AbstractVector, ::Integer)
     return weight_observation_count(KishObservationCount(), w)
@@ -263,7 +263,7 @@ end
 
 Return the number of observations that a sample of `T` rows under the weights `w` holds.
 
-A frequency weight states how many times its row was observed. A sample with frequency weights then holds as many observations as the sum of the weights. Every other weight vector states a probability or a precision, and each row is one observation. A statistic that reads the sample size itself reads this count. Two examples are the radius of the Kaniadakis ball of [`RRM`](@ref) and the divisor of an [`EvenMoment`](@ref). With frequency weights, it then has the value of the sample that repeats each row by its weight.
+A frequency weight states how many times its row was observed. A sample with frequency weights then holds as many observations as the sum of the weights, in the type of [`signed_if_integer`](@ref). Every other weight vector states a probability or a precision, and each row is one observation. A statistic that reads the sample size itself reads this count. Two examples are the radius of the Kaniadakis ball of [`RRM`](@ref) and the divisor of an [`EvenMoment`](@ref). With frequency weights, it then has the value of the sample that repeats each row by its weight.
 
 The count is not the one of [`observation_weight_count`](@ref), which states how many equally weighted observations give the precision of the weighted sample. The two agree with no weights and with frequency weights. For every other type, this function counts the rows and that one gives the Kish count.
 
@@ -299,7 +299,7 @@ function replicated_observation_count(::Option{<:AbstractVector}, T::Integer)
     return T
 end
 function replicated_observation_count(w::StatsBase.FrequencyWeights, ::Integer)
-    return sum(w)
+    return signed_if_integer(sum(w))
 end
 """
     observation_weight(::Nothing, k::Integer) -> Int
