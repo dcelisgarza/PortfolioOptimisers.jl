@@ -5,7 +5,10 @@ drives each wrapper of the library over each kind of inner estimator:
 
   - a gap before the window of a windowed estimator, and a gap inside it;
   - the two orientations, with each keyword that has the axes of the sample;
-  - the location that the forecast is about.
+  - the location that the forecast is about;
+  - an inner estimator of a user, whose `cov` takes the matrix and no keyword.
+
+A mask that excludes no cell must give the bits that no mask gives, for each masked estimator.
 
 Issue #3031: a `GeodesicShrinkageCovariance` turned the sample and not the keywords, and its
 forecast location was the column means whatever its inner estimator was. Issue #3040: `var` and
@@ -41,6 +44,24 @@ const POLICY = Covariance(; cvg = CoveragePolicy())
 const REGIME = RegimeAdjustedExpWeightedCovariance(; min_obs = 5)
 const PLAIN = Covariance()
 const AWARE = (EW, POLICY, REGIME)
+# The panel states the masks that the keywords above state.
+const PNL_GAPS = AssetPanel(; amsk = AMSK, emsk = EMSK)
+const WTS = pweights(range(0.5, 1.5; length = T))
+const WEIGHTED = Covariance(; w = WTS, cvg = CoveragePolicy())
+
+# The least that an estimator of a user can define: `cov` of a matrix, with no keyword.
+struct MatrixOnlyCov <: PO.AbstractCovarianceEstimator end
+Statistics.cov(::MatrixOnlyCov, X::AbstractMatrix) = cov(Matrix(X); dims = 1)
+# The same estimator, which accepts each keyword and reads none, not even `dims`.
+struct DeafCov <: PO.AbstractCovarianceEstimator end
+Statistics.cov(::DeafCov, X::AbstractMatrix; kwargs...) = cov(Matrix(X); dims = 1)
+# Weights that resolve on the window, and refuse the centre of a fit.
+struct RampNoMean <: PO.DynamicAbstractWeights end
+function PO.get_observation_weights(::RampNoMean, X::AbstractMatrix; dims::Int = 1,
+                                    kwargs...)
+    @assert !haskey(kwargs, :mean)
+    return pweights(collect(1.0:size(X, dims)))
+end
 
 # Each entry is a wrapper, `true` when it cuts the sample to the window, and the inner
 # estimators. A nest of wrappers takes one gap-aware inner estimator, to compile less.
@@ -137,14 +158,50 @@ end
         @test same(verb(ce, turned(X), PNL; dims = 2, iv = turned(IV), ivpa = 1.1,
                         mean = turned(m)), ref)
     end
-    # The helper turns the four keywords that have the axes of the sample, and only matrices.
+    # The variance series turn the keywords of each fit too.
+    for ce in (PLAIN, processed(PLAIN), geodesic(PLAIN), geodesic(windowed(PLAIN)),
+               correlation(windowed(PLAIN)))
+        ref = PO.variance_series(ce, X, PNL; mean = m)
+        @test same(PO.variance_series(ce, turned(X), PNL; dims = 2, mean = turned(m)),
+                   turned(ref))
+    end
+    # The estimators that turn the sample themselves.
+    # `ve` and `me` read the mask, so asset 4 has the deviation of its active observations.
+    slots = (; ve = SimpleVariance(; cvg = CoveragePolicy()),
+             me = SimpleExpectedReturns(; cvg = CoveragePolicy()))
+    for ce in (GerberCovariance(; slots...), SmythBrobyCovariance(; slots...),
+               GerberIQCovariance(; slots...))
+        @test !same(cov(ce, X; active_mask = AMSK), cov(ce, X))
+        for verb in (cov, cor)
+            @test same(verb(ce, turned(X); dims = 2, active_mask = turned(AMSK)),
+                       verb(ce, X; active_mask = AMSK))
+        end
+    end
+    for est in (Coskewness(), Cokurtosis())
+        f = if isa(est, Coskewness)
+            (a...; k...) -> first(coskewness(a...; k...))
+        else
+            cokurtosis
+        end
+        @test same(f(est, turned(X); dims = 2, mean = turned(m)), f(est, X; mean = m))
+        @test same(f(est, turned(X); dims = 2, mean = m), f(est, X; mean = m))
+    end
+    # The helper turns the four keywords that have the axes of the sample.
     kw = (; active_mask = AMSK, estimation_mask = EMSK, iv = IV, mean = m, ivpa = 1.1,
           strict = true)
     @test PO.dims_oriented_keywords(1; kw...) === kw
     kt = PO.dims_oriented_keywords(2; kw...)
     @test keys(kt) == keys(kw)
     @test kt.active_mask == turned(AMSK) && kt.estimation_mask == turned(EMSK)
-    @test kt.iv == turned(IV) && kt.mean == turned(m)
+    @test kt.iv == turned(IV) && kt.mean == m
+    # The centre of the assets is one row, in each form that the caller can state it.
+    @test all(PO.dims_oriented_mean(2, x) == m for x in (m, turned(m), vec(m)))
+    @test PO.dims_oriented_mean(1, m) === m && isnothing(PO.dims_oriented_mean(2, nothing))
+    for ce in (processed(PLAIN), geodesic(PLAIN), correlation(processed(PLAIN))),
+        x in (m, turned(m), vec(m))
+
+        @test same(cov(ce, turned(X); dims = 2, mean = x), cov(ce, X; mean = m))
+    end
     @test kt.ivpa === 1.1 && kt.strict
     @test PO.dims_oriented_keywords(2; mean = 0, iv = nothing) == (; mean = 0, iv = nothing)
     @test PO.dims_oriented_keywords(2) == (;)
@@ -170,6 +227,48 @@ end
         end
     end
     @test iszero(PO.forecast_location(geodesic(PRE), X))
+    # Weights do not fold, so a weighted policy gives the weighted mean of each asset over its
+    # own valid observations.
+    function weighted_means(Z, w)
+        return map(axes(Z, 2)) do j
+            k = findall(isfinite, Z[:, j])
+            return sum(w[k] .* Z[k, j]) / sum(w[k])
+        end
+    end
+    Z = copy(X_IN)
+    Z[.!AMSK] .= NaN
+    c, cz = weighted_means(X_IN, WTS), weighted_means(Z, WTS)
+    for ce in (WEIGHTED, processed(WEIGHTED), geodesic(WEIGHTED), correlation(WEIGHTED))
+        @test same(PO.forecast_location(ce, X_IN), c)
+        @test same(PO.forecast_location(ce, X_IN, PNL), c)
+        @test same(PO.forecast_location(ce, X_IN; active_mask = AMSK), cz)
+        @test same(PO.forecast_location(ce, X_IN, PNL_GAPS), cz)
+        @test same(PO.forecast_location(ce, turned(X_IN); dims = 2,
+                                        active_mask = turned(AMSK)), cz)
+    end
+    iv = ImpliedVolatility(; ce = WEIGHTED, ppy = 252, alg = ImpliedVolatilityPremium())
+    @test same(PO.forecast_location(iv, X; iv = IV, ivpa = 1.1), weighted_means(X, WTS))
+    rows = (T - W + 1):T
+    for ce in (windowed(WEIGHTED), WindowedCovariance(; ce = POLICY, w = WTS, window = W))
+        @test same(PO.forecast_location(ce, X_IN), weighted_means(X_IN[rows, :], WTS[rows]))
+        @test same(PO.forecast_location(ce, X_IN, PNL),
+                   weighted_means(X_IN[rows, :], WTS[rows]))
+    end
+    # An asset whose observations have no weight has no mean, and a fit with no weight fails.
+    w0 = pweights([zeros(30); ones(T - 30)])
+    late = Covariance(; w = w0, cvg = CoveragePolicy())
+    @test isfinite.(PO.forecast_location(late,
+                                         [X[1:30, :]; X[31:T, 1:3] fill(NaN, T - 30)])) ==
+          [true, true, true, false]
+    @test_throws PO.SingularFitError PO.forecast_location(late,
+                                                          [X[1:30, :];
+                                                           fill(NaN, T - 30, N)])
+    # The window reads no `mean` of the caller, and the inner estimator answers it.
+    m = mean(X; dims = 1) .+ 0.001
+    ce = WindowedCovariance(; ce = PLAIN, w = RampNoMean(), window = W)
+    @test all(isfinite, cov(ce, X; mean = m))
+    @test same(PO.forecast_location(ce, X; mean = m), vec(m))
+    @test same(PO.forecast_location(ce, X, PNL; mean = m), vec(m))
     # The estimators that wrap the correlation of an inner one, or an estimator of the library.
     iv = ImpliedVolatility(; ce = PRE, ppy = 252, alg = ImpliedVolatilityPremium())
     @test iszero(PO.forecast_location(iv, X; iv = IV, ivpa = 1.1))
@@ -200,6 +299,105 @@ end
     ce = WindowedCovariance(; ce = PRE, window = 40)
     @test isapprox(covariance_forecast_evaluation(ce, rd, cv).qlike,
                    covariance_forecast_evaluation(PRE, rd, cv).qlike; rtol = 1e-10)
+    # A weighted policy has a location, so an evaluation of it runs.
+    ce = Covariance(; w = pweights(range(0.5, 1.5; length = 40)), cvg = CoveragePolicy())
+    @test all(isfinite, covariance_forecast_evaluation(ce, rd, cv).qlike)
+end
+
+@testset "A wrapper gives the matrix of its inner estimator over a panel with gaps" begin
+    for inner in (AWARE..., PLAIN, windowed(EW), windowed(PLAIN)), Z in (X_OUT, X_IN),
+        pnl in (PNL, PNL_GAPS)
+
+        rho = cor(inner, Z, pnl)
+        @test same(cov(correlation(inner), Z, pnl), rho)
+        @test same(cor(correlation(inner), Z, pnl), rho)
+        @test same(cov(correlation(inner), turned(Z), pnl; dims = 2), rho)
+        # No shrinkage and no repair leave the matrix of the inner estimator.
+        ce = GeodesicShrinkageCovariance(; ce = inner, pdm = nothing, alpha = 0)
+        @test same(cov(ce, Z, pnl), cov(inner, Z, pnl))
+        # The panel states the masks that a mask-aware estimator takes by keyword.
+        if inner in AWARE
+            kw = inner === REGIME ? (; estimation_mask = pnl.emsk) : (;)
+            @test same(cov(inner, Z, pnl), cov(inner, Z; active_mask = pnl.amsk, kw...))
+        end
+    end
+    # A regime window reads the estimation mask of its rows.
+    rows = (T - W + 1):T
+    @test same(vec(var(windowed(REGIME), X, PNL_GAPS)),
+               diag(cov(REGIME, X[rows, :]; active_mask = AMSK[rows, :],
+                        estimation_mask = EMSK[rows, :])))
+end
+
+@testset "An estimator whose `cov` takes the matrix alone is a valid inner estimator" begin
+    ref = cov(geodesic(PLAIN), X)
+    for inner in (MatrixOnlyCov(), DeafCov())
+        ce = geodesic(inner)
+        @test same(cov(ce, X), ref)
+        @test same(cov(ce, turned(X); dims = 2), ref)
+        @test same(cor(ce, turned(X); dims = 2), cor(ce, X))
+        @test same(cov(processed(inner), turned(X); dims = 2), cov(processed(PLAIN), X))
+    end
+    # The panel route names `dims = 1` for the sample that it turned.
+    ce = geodesic(DeafCov())
+    @test same(cov(ce, X, PNL), ref)
+    @test same(cov(ce, turned(X), PNL; dims = 2), ref)
+    @test size(cov(ce, turned(X_IN), PNL; dims = 2)) == (N, N)
+end
+
+@testset "A series with no panel reads the gaps as a series with one" begin
+    for inner in (windowed(PLAIN), windowed(EW), EW, PLAIN), Z in (X, X_OUT, X_IN)
+        for wrap in (geodesic, correlation, processed)
+            ce = wrap(inner)
+            vs = PO.variance_series(ce, Z, nothing)
+            @test same(vs, PO.variance_series(ce, Z, PNL))
+            @test same(PO.variance_series(ce, turned(Z), nothing; dims = 2), turned(vs))
+        end
+    end
+    # A gap drops its asset from the windows that hold it, and the series goes on.
+    vs = PO.variance_series(geodesic(windowed(PLAIN)), X_OUT, nothing)
+    @test all(isnan, vs[10:36, 2]) && all(isfinite, vs[37:T, 2])
+    @test all(isfinite, vs[10:T, [1, 3, 4]])
+end
+
+@testset "A mask that excludes no cell gives the bits of no mask" begin
+    full = trues(T, N)
+    part = copy(full)
+    part[25:30, 4] .= false
+    policies = [CoveragePolicy(; alg = alg)
+                for alg in (DecayCoverage(), ResetCoverage(), ExpireCoverage(; after = 3))]
+    covs = (EW, PRE, REGIME,
+            RegimeAdjustedExpWeightedCovariance(; min_obs = 5, hac_lags = 2),
+            (Covariance(; cvg = cvg) for cvg in policies)...,
+            Covariance(; alg = SemiMoment(), cvg = CoveragePolicy()), WEIGHTED)
+    vars = (ExpWeightedVariance(; min_obs = 5),
+            RegimeAdjustedExpWeightedVariance(; min_obs = 5),
+            (SimpleVariance(; cvg = cvg) for cvg in policies)...)
+    means = (ExpWeightedExpectedReturns(; min_obs = 5),
+             (SimpleExpectedReturns(; cvg = cvg) for cvg in policies)...)
+    for (verbs, ests) in (((cov, cor), covs), ((var, std), vars), ((mean,), means)),
+        est in ests, verb in verbs, Z in (X, X_OUT, X_IN)
+
+        ref = verb(est, Z)
+        @test isequal(verb(est, Z; active_mask = full), ref)
+        @test isequal(verb(est, Z, PNL), ref)
+        @test isequal(verb(est, turned(Z); dims = 2, active_mask = turned(full)),
+                      verb(est, turned(Z); dims = 2))
+        # The size of the mask is still checked.
+        @test_throws DimensionMismatch verb(est, Z; active_mask = trues(T, N + 1))
+        # A mask that excludes a cell is still read.
+        @test !isequal(verb(est, Z; active_mask = part), ref)
+    end
+    # An online step from a state in which an asset is inactive.
+    for est in (EW, REGIME, POLICY, first(vars), first(means))
+        a = partial_fit!(partial_fit(est, X[1:30, :]; active_mask = part[1:30, :]),
+                         X[31:T, :])
+        b = partial_fit!(partial_fit(est, X[1:30, :]; active_mask = part[1:30, :]),
+                         X[31:T, :]; active_mask = full[31:T, :])
+        verb = est === first(means) ? mean : est === first(vars) ? var : cov
+        @test isequal(verb(a), verb(b))
+    end
+    @test isnothing(PO.excluding_mask(nothing)) && isnothing(PO.excluding_mask(full))
+    @test PO.excluding_mask(part) === part
 end
 
 @testset "The other questions that a wrapper passes to its inner estimator" begin
@@ -208,14 +406,28 @@ end
                                                 cvg = CoveragePolicy(; min_coverage = 0.4)))) ==
               0.4
         @test isnothing(PO.coverage_floor(wrap(PLAIN)))
-        # The window of the inner estimator leaves the warm-up of the beta, or it does not.
-        @test isnothing(PO.assert_mask_aware_variance(wrap(windowed(PLAIN)), 10))
-        @test_throws ArgumentError PO.assert_mask_aware_variance(wrap(PLAIN), 10)
+        # The window of the inner estimator leaves the warm-up of the beta, or it does not. A
+        # correlation has no variance to read, whatever its window is.
+        @test_throws ArgumentError ExpWeightedResidualVolatility(; ce = wrap(PLAIN))
+        if wrap === correlation
+            @test_throws "holds a `CorrelationCovariance`" ExpWeightedResidualVolatility(;
+                                                                                         ce = wrap(EW))
+        else
+            @test ExpWeightedResidualVolatility(; ce = wrap(windowed(PLAIN))) isa
+                  ExpWeightedResidualVolatility
+        end
         # A robust inner estimator reads the row limit of a centre in the hull: three
         # observations of three assets are too few about their own mean.
         ce = Covariance(; ce = wrap(MinimumCovarianceDeterminant()))
         @test_throws DomainError cov(ce, X[1:3, 1:3])
         @test occursin("needs", PO.fit_rows_message(ce, X[1:3, 1:3]))
+    end
+    # The refusal of a correlation holds at each depth.
+    for wrap in (processed, geodesic, windowed, geodesic ∘ windowed,
+                 x -> Covariance(; ce = GeneralCovariance(; ce = x)))
+        @test PO.fits_correlation(wrap(correlation(EW))) && !PO.fits_correlation(wrap(EW))
+        @test_throws "holds a `CorrelationCovariance`" ExpWeightedResidualVolatility(;
+                                                                                     ce = wrap(correlation(EW)))
     end
     # The share of a window is no share of the sample, so a windowed policy states no floor.
     @test isnothing(PO.coverage_floor(windowed(POLICY)))

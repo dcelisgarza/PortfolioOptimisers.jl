@@ -621,6 +621,13 @@ rows `1` to `t`. So its series refits each row, and only a wrapper over a plain 
 reduce-and-expand series.
 
 **A wrapper gives its keywords the orientation that it gives the sample.** The masks, the implied
-volatilities and a matrix `mean` have the axes of the sample. A wrapper that turns the sample turns
-them with `dims_oriented_keywords`. A wrapper that reads the matrix of its inner estimator alone
-passes `dims` and turns nothing.
+volatilities and the `mean` have the axes of the sample. A wrapper that turns the sample, as
+`PortfolioOptimisersCovariance` and `GeodesicShrinkageCovariance` do, turns them with
+`dims_oriented_keywords`. The matrix verbs of these two name no `dims` in the inner call, so an
+estimator whose `cov` takes the matrix alone is a valid inner estimator. `CorrelationCovariance`
+gives the sample and `dims` to its inner estimator as they are, and turns nothing.
+
+**A mask that excludes no cell is read as no mask.** The panel of a universe with no gap has a mask
+that is `true` at every cell. The masked route gives the same bits for it as the route with no mask,
+and costs a pass over the mask at each observation. So each masked fit checks the size of the mask,
+and then drops it with `excluding_mask`. A panel with no gap then costs what the matrix costs.

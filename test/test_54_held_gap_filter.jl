@@ -1187,6 +1187,13 @@ end
     @test PO.plain_graph_reader(ClustersEstimator())
     @test !PO.plain_graph_reader(ClustersEstimator(; ce = cvg_ce))
     @test !PO.plain_graph_reader(ClustersEstimator(; ce = ExpWeightedCovariance()))
+    # A window reads no cell, so its `ce` decides. The direct call then reads the gap.
+    win_ce = WindowedCovariance(; ce = cvg_ce, window = size(X3, 1))
+    @test !PO.plain_graph_reader(ClustersEstimator(; ce = win_ce))
+    @test PO.plain_graph_reader(ClustersEstimator(; ce = WindowedCovariance()))
+    @test isa(clusterise(ClustersEstimator(; ce = win_ce), pr3; rd = rd3),
+              PO.AbstractClusteringResult)
+    @test isapprox(cor(win_ce, X3), cor(cvg_ce, X3); nans = true, rtol = 1e-10)
     @test !PO.plain_graph_reader(ClustersEstimator(; de = FeatureDistance()))
     @test PO.plain_graph_reader(NetworkClustersEstimator())
     @test !PO.plain_graph_reader(SemiDefinitePhylogenyEstimator(;

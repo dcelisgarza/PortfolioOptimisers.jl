@@ -355,6 +355,7 @@ Keywords correspond to the struct's fields, except `half_life` and `beta_half_li
 ## Validation
 
   - `mcap` is not empty.
+  - `ce` gives no correlation matrix, by [`fits_correlation`](@ref). Raises an `ArgumentError`.
   - `ce` is mask-aware, or a window of its series leaves the warm-up of the residual. Raises an `ArgumentError`, as [`assert_mask_aware_variance`](@ref) states.
   - `0 < beta_decay < 1`.
   - `beta_min_obs >= 1`.
@@ -419,6 +420,8 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), de.ce.min_obs, de.beta_decay ≈ exp2(-
         assert_panel_terms(mcap, :mcap)
         assert_ew_decay(beta_decay)
         assert_nonempty_gt0_finite_val(beta_min_obs, :beta_min_obs)
+        @argcheck(!fits_correlation(ce),
+                  ArgumentError("the `ce` of an ExpWeightedResidualVolatility holds a `CorrelationCovariance`, which gives a correlation matrix. The variance of each asset is then one at every observation, so the Descriptor would be constant. Pass the estimator inside the `CorrelationCovariance`"))
         assert_mask_aware_variance(ce, beta_min_obs)
         assert_finite(mar, :mar)
         return new{typeof(mcap), typeof(ce), typeof(beta_decay), typeof(beta_min_obs),
@@ -444,8 +447,7 @@ end
     assert_mask_aware_variance(ce::StatsBase.CovarianceEstimator, beta_min_obs::Integer)
     assert_mask_aware_variance(ce::Union{WindowedVariance, WindowedCovariance},
                                beta_min_obs::Integer)
-    assert_mask_aware_variance(ce::Union{PortfolioOptimisersCovariance,
-                                         CorrelationCovariance}, beta_min_obs::Integer)
+    assert_mask_aware_variance(ce::PortfolioOptimisersCovariance, beta_min_obs::Integer)
     assert_mask_aware_variance(ce::GeodesicShrinkageCovariance, beta_min_obs::Integer)
 
 Refuses a variance estimator whose [`variance_series`](@ref) over an Asset Panel is `NaN` at every cell of the residual, as the `ce` of an [`ExpWeightedResidualVolatility`](@ref).
@@ -456,7 +458,7 @@ Refuses a variance estimator whose [`variance_series`](@ref) over an Asset Panel
   - A windowed estimator with an integer window drops the first observations once its window is full, so it is admitted over any inner estimator. Its rows before the window leaves the warm-up are `NaN`.
   - A windowed estimator with an index window holds its first index at every row that keeps an observation. It is admitted when that index is past the warm-up, and otherwise it is admitted only when its inner estimator is.
   - A windowed estimator with no window is admitted only when its inner estimator is.
-  - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) pass each window to their inner estimator, so each is admitted when its inner estimator is.
+  - A [`PortfolioOptimisersCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) pass each window to their inner estimator, so each is admitted when its inner estimator is.
 
 A variance estimator of your own whose [`variance_series`](@ref) over an Asset Panel reads the active mask of each asset adds a method of [`reads_active_mask`](@ref) that returns `true`, as the admitted types do. Without that method the constructor refuses it, because the generic method cannot see the panel method of the type. The same method tells a windowed series and a [`PortfolioOptimisersCovariance`](@ref) that the type reads the window itself.
 
@@ -494,10 +496,47 @@ function assert_mask_aware_variance(ce::Union{WindowedVariance, WindowedCovarian
         assert_mask_aware_variance(getfield(ce, 1), beta_min_obs)
     end
 end
-function assert_mask_aware_variance(ce::Union{PortfolioOptimisersCovariance,
-                                              CorrelationCovariance},
+function assert_mask_aware_variance(ce::PortfolioOptimisersCovariance,
                                     beta_min_obs::Integer)::Nothing
     return assert_mask_aware_variance(ce.ce, beta_min_obs)
+end
+"""
+    fits_correlation(ce::StatsBase.CovarianceEstimator) -> Bool
+    fits_correlation(ce::CorrelationCovariance) -> Bool
+    fits_correlation(ce::Union{PortfolioOptimisersCovariance, WindowedCovariance, Covariance,
+                               GeneralCovariance}) -> Bool
+    fits_correlation(ce::GeodesicShrinkageCovariance) -> Bool
+
+Answer whether the covariance of an estimator is the correlation matrix of a [`CorrelationCovariance`](@ref), at any depth of its wrappers.
+
+The variance that such an estimator gives is one for each asset, so it states no scale. [`ExpWeightedResidualVolatility`](@ref) reads the answer, because its Descriptor would then be constant. The method that Julia selects is the rule:
+
+  - A [`CorrelationCovariance`](@ref) answers `true`.
+  - An estimator that gives the matrix of its inner estimator, or a transform of it, asks its inner estimator.
+  - Any other estimator answers `false`. An [`ImpliedVolatility`](@ref) is one, because it takes the variances from the implied volatilities.
+
+# Arguments
+
+  - `ce`: The variance or the covariance estimator.
+
+# Returns
+
+  - `flag::Bool`: `true` when the matrix is a correlation matrix.
+
+# Related
+
+  - [`assert_mask_aware_variance`](@ref)
+  - [`ExpWeightedResidualVolatility`](@ref)
+"""
+function fits_correlation(::StatsBase.CovarianceEstimator)
+    return false
+end
+function fits_correlation(::CorrelationCovariance)
+    return true
+end
+function fits_correlation(ce::Union{PortfolioOptimisersCovariance, WindowedCovariance,
+                                    Covariance, GeneralCovariance})
+    return fits_correlation(ce.ce)
 end
 """
     window_leaves_warmup(window::Nothing, beta_min_obs::Integer) -> Bool

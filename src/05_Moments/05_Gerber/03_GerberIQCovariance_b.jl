@@ -494,6 +494,7 @@ The standard deviations have two uses. They scale the thresholds through [`gerbe
 """
 function Statistics.cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
@@ -564,6 +565,7 @@ The covariance is the correlation of [`cor`](@ref), scaled by the standard devia
 """
 function Statistics.cov(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))

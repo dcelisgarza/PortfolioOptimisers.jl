@@ -896,9 +896,9 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:JamesStein}, 
         return convert.(promote_type(eltype(mu), eltype(sigma)), mu)
     end
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
-    # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
-    Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
-    kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
+    # The count reads the keywords of the fit, turned as `X` is (#1915).
+    Xo = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
     T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
     flag = isone(dims)
     b = target_mean(me.alg.tgt, mu, sigma; T = T)
@@ -997,9 +997,9 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BayesStein}, 
         return convert.(promote_type(eltype(mu), eltype(sigma)), mu)
     end
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
-    # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
-    Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
-    kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
+    # The count reads the keywords of the fit, turned as `X` is (#1915).
+    Xo = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
     T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
     flag = isone(dims)
     # A zero variance, as of cash, has no inverse, and the limit reads none (#2869).
@@ -1127,9 +1127,9 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     mu = Statistics.mean(me.me, X; dims = dims, kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
-    # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
-    Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
-    kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
+    # The count reads the keywords of the fit, turned as `X` is (#1915).
+    Xo = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
     T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
     msg = bop_rows_message(T, N)
     if !isnothing(msg)

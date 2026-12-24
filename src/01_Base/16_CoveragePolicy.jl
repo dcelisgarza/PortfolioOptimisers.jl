@@ -932,7 +932,7 @@ It is the block counterpart of [`coverage_valid`](@ref), [`fold_inactive!`](@ref
 
  1. Orient `X`, and the mask when there is one, to `observations × assets`.
  2. Take the valid entries, finite and active, giving `F`.
- 3. Take the active mask of the last observation, giving `active`, and the number of observations after the last valid entry of each asset, giving `stale`. An asset with no valid entry has a staleness of `T`, the number of observations.
+ 3. Take the active mask of the last observation, giving `active`, and the number of observations after the last valid entry of each asset, giving `stale`. An asset with no valid entry has a staleness of `T`, the number of observations. A mask that excludes no cell is read as no mask, by [`excluding_mask`](@ref).
  4. Apply the fold-time rule of `alg` to `F` with [`coverage_inactive_block!`](@ref).
  5. Take the available-case mean of each asset over its own entries of `F`, giving `mu`. It is zero for an asset with none.
 
@@ -968,6 +968,7 @@ function coverage_valid_block(X::MatNum, active_mask::Option{<:AbstractMatrix{<:
                   DimensionMismatch("size(X) ($(size(Xo))) must match size(active_mask) ($(size(amsk)))"))
         F .&= amsk
     end
+    amsk = excluding_mask(amsk)
     T, N = size(Xo)
     stale = [T - something(findlast(view(F, :, j)), 0) for j in axes(F, 2)]
     coverage_inactive_block!(alg, F, amsk)

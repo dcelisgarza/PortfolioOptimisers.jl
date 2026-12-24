@@ -1192,6 +1192,17 @@ end
                                                                    PortfolioOptimisers.DiagonalCompletion(),
                                                                    FractionOf(0.5), S, ev,
                                                                    amsk), Dg)
+        # A window over the gap-aware estimator keeps the gap too, and it cuts the mask.
+        for window in (T, 40)
+            w = WindowedCovariance(; ce = ce, window = window)
+            Dw = PO.cross_sectional_idiosyncratic_covariance(t, w, nothing,
+                                                             PortfolioOptimisers.DiagonalCompletion(),
+                                                             FractionOf(0.5), S, ev, amsk)
+            r = (T - window + 1):T
+            @test isapprox(Dw,
+                           overlay_tail(Statistics.cov(ce, S[r, :]; dims = 1,
+                                                       active_mask = amsk[r, :])))
+        end
     end
     @testset "The overlay block is exactly symmetric, so the clip keeps a square root (#1604)" begin
         # `R .* se .* se'` multiplies the two triangles in a different order. On this block the

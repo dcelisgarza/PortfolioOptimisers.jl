@@ -828,8 +828,8 @@ Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` alo
 
 # Algorithm
 
- 1. Check `dims` with [`assert_dims`](@ref).
- 2. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; dims = dims, kwargs...)`. `X` and its keywords keep the orientation of the caller, because the shrinkage reads the matrix alone.
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
+ 2. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. The call names no `dims`, so `ce.ce` can be an estimator whose `cov` takes the matrix alone.
  3. Copy `sigma` into a new `Matrix`, because step 4 writes in place and the inner estimator can return an immutable matrix.
  4. Repair and shrink the finite block of `sigma` with [`geodesic_shrinkage!`](@ref).
  5. `cov` returns `sigma`. `cor` rescales it to a correlation matrix with [`cov2cor_nan!`](@ref) and returns it, so the correlation is that of the shrunk covariance.
@@ -857,9 +857,9 @@ Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` alo
 """
 function Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1,
                         kwargs...)
-    assert_dims(dims)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; dims = dims,
-                                  kwargs...))
+    X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; kw...))
     return geodesic_shrinkage!(ce, sigma)
 end
 function Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1,
@@ -879,8 +879,8 @@ This method overrides the reduce-and-expand root. The inner estimator does the r
 
 # Algorithm
 
- 1. Check `dims` with [`assert_dims`](@ref).
- 2. Compute `sigma` with the inner estimator, forwarding `dims` and the keywords, and `pnl` as its third positional argument. `X` and its keywords keep the orientation of the caller.
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref). The masks of `pnl` have that orientation already.
+ 2. Compute `sigma` with the inner estimator, forwarding `pnl` as its third positional argument.
  3. Copy `sigma` into a new `Matrix`, because step 4 writes in place and the inner estimator can return an immutable matrix.
  4. Repair and shrink the finite block of `sigma` with [`geodesic_shrinkage!`](@ref).
  5. `cov` returns `sigma`. `cor` rescales it to a correlation matrix with [`cov2cor_nan!`](@ref) and returns it.
@@ -910,9 +910,10 @@ This method overrides the reduce-and-expand root. The inner estimator does the r
 """
 function Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    assert_dims(dims)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                                  kwargs...))
+    X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1,
+                                  kw...))
     return geodesic_shrinkage!(ce, sigma)
 end
 function Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum,
@@ -996,7 +997,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the point-in-time variance series of a [`GeodesicShrinkageCovariance`](@ref) or a [`CorrelationCovariance`](@ref) over an Asset Panel.
 
-When `ce.ce` is plain, by [`reduces_each_window`](@ref), the series is the reduce-and-expand series of [`coverage_variance_series`](@ref). When `ce.ce` is mask-aware or windowed, each row fits the panel method of `var` on the observations `1` to `t` with [`panel_series_row`](@ref). A mask-aware `ce.ce` then reads the gaps of the window, and a gap before the window of a windowed one removes no asset.
+When `ce.ce` is plain, by [`reduces_each_window`](@ref), the series is the reduce-and-expand series of [`coverage_variance_series`](@ref). When `ce.ce` is mask-aware or windowed, each row fits the panel method of `var` on the observations `1` to `t`, with [`expanding_panel_series`](@ref). A mask-aware `ce.ce` then reads the gaps of the window, and a gap before the window of a windowed one removes no asset.
 
 # Arguments
 
@@ -1015,19 +1016,18 @@ When `ce.ce` is plain, by [`reduces_each_window`](@ref), the series is the reduc
   - [`GeodesicShrinkageCovariance`](@ref)
   - [`CorrelationCovariance`](@ref)
   - [`reduces_each_window`](@ref)
-  - [`panel_series_row`](@ref)
-  - [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref)
+  - [`expanding_panel_series`](@ref)
 """
 function variance_series(ce::Union{CorrelationCovariance, GeodesicShrinkageCovariance},
                          X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     return if reduces_each_window(ce)
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
     else
-        variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)
+        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
     end
 end
-# The estimator passes the sample, the panel and the keywords to `ce.ce` without change, so
-# `ce.ce` answers each question about a gap, a window or a mask.
+# The estimator reads no cell of the sample, of the panel or of the keywords, so `ce.ce`
+# answers each question about a gap, a window or a mask.
 function reads_active_mask(ce::GeodesicShrinkageCovariance)
     return reads_active_mask(ce.ce)
 end
@@ -1044,6 +1044,9 @@ end
 function assert_mask_aware_variance(ce::GeodesicShrinkageCovariance,
                                     beta_min_obs::Integer)::Nothing
     return assert_mask_aware_variance(ce.ce, beta_min_obs)
+end
+function fits_correlation(ce::GeodesicShrinkageCovariance)
+    return fits_correlation(ce.ce)
 end
 # The shrinkage of the matrix moves no mean.
 function standardisation_mean(ce::GeodesicShrinkageCovariance, w::Option{<:ObsWeights})

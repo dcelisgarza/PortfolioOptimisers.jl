@@ -478,6 +478,53 @@ function wrapper_series_row(est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int
         coverage_nan_frame(similar(X, size(X, 3 - dims)))
     end
 end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Fit the variance series of a wrapper over an Asset Panel, one refit for each observation.
+
+Row `t` is the row of [`panel_series_row`](@ref) on the observations `1` to `t`. So each window takes the panel route, also when `pnl` is `nothing`, and an asset with a gap is `NaN` where the inner estimator gives it no variance.
+
+# Algorithm
+
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
+ 2. Allocate the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 3. Write [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
+ 4. Return the series, transposed when `dims == 2`.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: Keywords of each fit.
+
+# Validation
+
+  - $(val_dict[:dims])
+  - The active mask of `pnl` must have the size of the oriented `X`.
+
+# Returns
+
+  - `val::Matrix{<:Number}`: The variance series, shaped as `(T, N)` if `dims == 1` or `(N, T)` if `dims == 2`.
+
+# Related
+
+  - [`panel_series_row`](@ref)
+  - [`coverage_variance_series`](@ref)
+  - [`reduces_each_window`](@ref)
+"""
+function expanding_panel_series(ce::AbstractCovarianceEstimator, X::MatNum,
+                                pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
+    val, _ = coverage_series_frame(X, pnl)
+    for t in axes(X, 1)
+        val[t, :] = panel_series_row(ce, nothing, 1:t, X, pnl; dims = 1, kw...)
+    end
+    return isone(dims) ? val : permutedims(val)
+end
 function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance})
     return reads_active_mask(getfield(est, 1))
 end

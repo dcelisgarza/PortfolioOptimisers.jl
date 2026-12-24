@@ -1785,6 +1785,7 @@ The `me` and `ve` fields of the estimator compute the mean and the standard devi
 """
 function Statistics.cor(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
@@ -1832,6 +1833,7 @@ The method scales the correlation matrix by the same `sd` that the zones use. Th
 """
 function Statistics.cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))

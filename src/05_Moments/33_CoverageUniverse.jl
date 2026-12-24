@@ -1335,7 +1335,7 @@ A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and
 
 # Algorithm
 
- 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
  2. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref).
  3. For each observation `t`, take `Xt`, rows `1` to `t` of `X`.
  4. Set `cmsk` to the assets whose returns are finite at every row of `Xt` and, when `amsk` is not `nothing`, whose entries of `amsk` are `true` at every one of those rows.
@@ -1419,6 +1419,7 @@ The root method states the rule and the `# Algorithm`. The body is a function of
 function coverage_variance_series(ce::AbstractCovarianceEstimator, X::MatNum,
                                   pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
     val, amsk = coverage_series_frame(X, pnl)
     for t in axes(X, 1)
         Xt = view(X, 1:t, :)
@@ -1430,7 +1431,7 @@ function coverage_variance_series(ce::AbstractCovarianceEstimator, X::MatNum,
             continue
         end
         val[t, cmsk] = vec(Statistics.var(obs_weights_view(ce, 1:t), Xt[:, cmsk]; dims = 1,
-                                          kwargs...))
+                                          kw...))
     end
     return isone(dims) ? val : permutedims(val)
 end
@@ -1709,7 +1710,7 @@ It fits each window over the whole universe, and does not reduce it to its own C
 
 # Algorithm
 
- 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
  2. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). The active mask of an Asset Panel is `observations × assets` already.
  3. For each observation `t`, fit the variance of the estimator on rows `1` to `t` of `X`, with rows `1` to `t` of `amsk` as its active mask, and write it into row `t` of `val`. The fit reads the observation weights of the estimator at the same rows, cut with [`obs_weights_view`](@ref).
  4. Return `val`, transposed when `dims == 2`.
@@ -1742,6 +1743,7 @@ function variance_series(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:Cove
                                    SimpleVariance{<:Any, <:Any, <:Any, <:CoveragePolicy}},
                          X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
     val, amsk = coverage_series_frame(X, pnl)
     for t in axes(X, 1)
         val[t, :] = vec(Statistics.var(obs_weights_view(ce, 1:t), view(X, 1:t, :); dims = 1,
@@ -1749,7 +1751,7 @@ function variance_series(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:Cove
                                            nothing
                                        else
                                            view(amsk, 1:t, :)
-                                       end, kwargs...))
+                                       end, kw...))
     end
     return isone(dims) ? val : permutedims(val)
 end

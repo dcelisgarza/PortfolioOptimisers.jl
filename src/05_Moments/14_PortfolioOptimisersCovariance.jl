@@ -507,7 +507,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
  1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). The panel method orients its keywords with [`dims_oriented_keywords`](@ref). It allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
- 3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and otherwise it writes the row of [`panel_series_row`](@ref) on the rows `1` to `t` into each row `t`.
+ 3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and otherwise the series of [`expanding_panel_series`](@ref).
  4. Return the series, transposed when `dims == 2`.
 
 # Arguments
@@ -549,19 +549,18 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum; dims::Int
 end
 function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    if !series_folds(ce) && reduces_each_window(ce.ce)
-        return coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
+    if !series_folds(ce)
+        return if reduces_each_window(ce.ce)
+            coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
+        else
+            expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
+        end
     end
     X = dims_oriented(dims, X)
     kwargs = dims_oriented_keywords(dims; kwargs...)
-    val, _ = coverage_series_frame(X, pnl)
-    if series_folds(ce)
-        val = fold_variance_series(ce, X, panel_moment_masks(pnl)...; kwargs...)
-    else
-        for t in axes(X, 1)
-            val[t, :] = panel_series_row(ce, nothing, 1:t, X, pnl; dims = 1, kwargs...)
-        end
-    end
+    # The frame checks the size of the active mask.
+    coverage_series_frame(X, pnl)
+    val = fold_variance_series(ce, X, panel_moment_masks(pnl)...; kwargs...)
     return isone(dims) ? val : permutedims(val)
 end
 """

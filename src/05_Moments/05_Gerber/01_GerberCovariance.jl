@@ -831,6 +831,7 @@ Compute the Gerber correlation matrix with the algorithm in `ce.alg`.
 """
 function Statistics.cor(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
@@ -903,6 +904,7 @@ The Gerber statistic gives only the correlations. The variances come from `ce.ve
 """
 function Statistics.cov(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))

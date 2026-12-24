@@ -143,16 +143,18 @@ function variance_count(ce::WindowedCovariance, X::MatNum,
     return variance_count(inner, Xw, windowed_rows(amsk, get_window(ce.window, X, 1), 1))
 end
 # The forecast is about the centre of the inner estimator over the rows of the window.
+# The fit takes `mean` by name, so the window does not read it.
 # `forecast_location` documents every method.
-function forecast_location(ce::WindowedCovariance, X::MatNum; dims::Int = 1, kwargs...)
+function forecast_location(ce::WindowedCovariance, X::MatNum; dims::Int = 1, mean = nothing,
+                           kwargs...)
     inner, X, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, X; dims = dims, kwargs...)
-    return forecast_location(inner, X; dims = dims, iv = iv, kw...)
+    return forecast_location(inner, X; dims = dims, mean = mean, iv = iv, kw...)
 end
 function forecast_location(ce::WindowedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
-                           dims::Int = 1, kwargs...)
+                           dims::Int = 1, mean = nothing, kwargs...)
     pnl = windowed_panel(pnl, get_window(ce.window, X, dims))
     inner, X, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, X; dims = dims, kwargs...)
-    return forecast_location(inner, X, pnl; dims = dims, iv = iv, kw...)
+    return forecast_location(inner, X, pnl; dims = dims, mean = mean, iv = iv, kw...)
 end
 # Under a seed window the inner estimator holds the state of the fold.
 function forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow})

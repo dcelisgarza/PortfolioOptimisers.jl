@@ -833,13 +833,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the keywords of a moment call with the observations of each matrix along the rows.
 
-A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and a `mean` that is a matrix. Without this step the inner estimator reads them with their axes swapped.
+A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and the `mean`. Without this step the inner estimator reads them with their axes swapped.
 
 # Algorithm
 
  1. Check `dims` with [`assert_dims`](@ref).
  2. Return the keywords unchanged when `dims` is `1`.
- 3. Return the keywords with the `transpose` of each matrix among the four keywords above when `dims` is `2`. Every other keyword passes through unchanged, and so does a `mean` that is a vector or a number.
+ 3. When `dims` is `2`, take the `transpose` of each matrix among `active_mask`, `estimation_mask` and `iv`, and write the `mean` as one row with [`dims_oriented_mean`](@ref). Every other keyword passes through unchanged.
 
 # Arguments
 
@@ -857,6 +857,7 @@ A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its
 # Related
 
   - [`dims_oriented`](@ref)
+  - [`dims_oriented_mean`](@ref)
   - [`assert_dims`](@ref)
 """
 function dims_oriented_keywords(dims::Integer; kwargs...)
@@ -866,8 +867,56 @@ function dims_oriented_keywords(dims::Integer; kwargs...)
         return kw
     end
     # The names are in the type of `kw`, so the compiler knows which keywords turn.
-    names = filter(in((:active_mask, :estimation_mask, :iv, :mean)), keys(kw))
+    names = filter(in((:active_mask, :estimation_mask, :iv)), keys(kw))
     turned = map(x -> isa(x, AbstractMatrix) ? transpose(x) : x, kw[names])
-    return merge(kw, turned)
+    centre = map(x -> dims_oriented_mean(dims, x), kw[filter(==(:mean), keys(kw))])
+    return merge(kw, turned, centre)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the `mean` keyword of a moment call as one row, for a fit whose observations run along the rows.
+
+A fit with `dims = 1` reads a centre of `1 × assets`. A caller with `dims = 2` can state the centre of the assets as a column, as a vector, or as the row that an expected returns estimator gives under `dims = 1`. Each one holds one value for each asset, so each one gives the same row.
+
+# Arguments
+
+  - `dims`: The dimension that holds the observations in the call.
+  - `mean`: The centre of the caller. It can be an array, a number or `nothing`.
+
+# Returns
+
+  - `mean`: The centre as a `1 × assets` matrix when `dims` is `2` and `mean` is an array, and the input otherwise.
+
+# Related
+
+  - [`dims_oriented_keywords`](@ref)
+  - [`dims_oriented`](@ref)
+"""
+function dims_oriented_mean(dims::Integer, mean)
+    return isone(dims) || !isa(mean, AbstractArray) ? mean : reshape(mean, 1, :)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return a universe mask that excludes a cell, and `nothing` in place of one that excludes none.
+
+An Asset Panel with no gap carries a mask that is `true` at every cell. A mask-aware fit gives the same result for that mask and for `nothing`, and `nothing` costs no pass over the mask at each observation. So a fit over such a panel costs what the fit over the matrix alone costs. The caller checks the size of the mask first, because `nothing` has no size to check.
+
+# Arguments
+
+  - `mask`: A universe mask, or `nothing`.
+
+# Returns
+
+  - `mask::Option{<:AbstractArray{<:Bool}}`: The mask itself, or `nothing`.
+
+# Related
+
+  - [`dims_oriented`](@ref)
+  - [`panel_moment_masks`](@ref)
+"""
+function excluding_mask(mask::Option{<:AbstractArray{<:Bool}})
+    return isnothing(mask) || all(mask) ? nothing : mask
 end
 public resolve_rng
