@@ -493,7 +493,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     scomp
     """
-    Core Bound, the least part of the observations that the scatter keeps at which an asset must have a finite standardised return. A robust `ce` reads only an asset that meets it. The bound is a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of them, or `nothing` for no bound. An asset that the bound leaves out takes the diagonal, or the correlations of `scomp`. A fraction asks for more than its part of the kept observations, and `FractionOf(1)` for every one, see [`cross_sectional_core_rows`](@ref). The fit reads it only when `t` is positive and `ce` answers `true` to [`needs_general_position`](@ref).
+    Core Bound, the least part of the observations that the scatter keeps at which an asset must have a finite standardised return. A robust `ce` reads only an asset that meets it. The bound is a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of them, or `nothing` for no bound. An asset that the bound leaves out takes the diagonal, or the correlations of `scomp`. A fraction with no mode asks for more than its part, and one with a mode for its rounded part, see [`cross_sectional_core_rows`](@ref). The fit reads it only when `t` is positive and `ce` answers `true` to [`needs_general_position`](@ref).
 
     The default `FractionOf(0.5)` is safe for an estimator whose breakdown point is at most one half. Each robust scatter of the library has such a breakdown point at its default. The column of an asset holds one value at each kept observation at which it is not finite.
 
@@ -533,7 +533,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     lag
     """
-    Smallest eligible asset count an observation may carry. It is a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets of the window, or `nothing` for `max(2K, 30)` over the reduced factor count `K`. A fraction rounds up, see [`cross_sectional_minra`](@ref).
+    Smallest eligible asset count an observation may carry. It is a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets of the window, or `nothing` for `max(2K, 30)` over the reduced factor count `K`. A fraction rounds up by default, see [`cross_sectional_minra`](@ref).
     """
     minra
     """

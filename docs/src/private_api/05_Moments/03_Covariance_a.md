@@ -26,7 +26,6 @@ weighted_correlation_guard
 ```@docs
 show_fields(::Covariance)
 covariance_centre_and_estimator
-covariance_inner_estimator
 ```
 
 ## Available-case fit

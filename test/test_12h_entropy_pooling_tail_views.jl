@@ -901,6 +901,19 @@ end
           min(T, max(2 * s, ceil(Int, 2 * ep_a * T), 1))
     @test PO.ep_sbar(nothing, T, ep_a, ep_w0, ord) >= ceil(Int, 2 * ep_a * T)
     @test PO.ep_sbar(nothing, T, ep_a, ep_w0, ord) <= T
+    # The mode of the fraction rounds 2.5 and 0.1 of ten losses to at least one, and it reaches
+    # the window of the view (#3018).
+    x10 = collect(0.01:0.01:0.1)
+    for (r, k) in ((nothing, 3), (RoundUp, 3), (RoundNearestTiesUp, 3), (RoundNearest, 2),
+                   (RoundDown, 2))
+        quarter = FractionOf(0.25; rounding = r)
+        @test PO.ep_sbar(quarter, 10) == k
+        @test PO.ep_sbar(FractionOf(0.01; rounding = r), 10) == 1
+        tvs = Any[]
+        PO.ep_add_cvar_view!(tvs, IntegerConditionalValueatRiskView(; sbar = quarter),
+                             [x10], [1.0], :geq, 0.09, 0.1, fill(0.1, 10), 0.1, "A >= 0.09")
+        @test only(only(tvs).ord) == (11 - k):10
+    end
 end
 
 @testset "RLVaR view groups carry their own level and deformation" begin

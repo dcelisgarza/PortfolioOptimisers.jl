@@ -135,7 +135,11 @@ direct fit of the target on the rows of the asset.
             tgt = ElasticNet(; theta = th, ve = ve, w = wt,
                              strength = FixedStrength(; gamma = gam))
             rr = regression(TargetRegression(; tgt = tgt), X, Fv)
-            fw = isnothing(wt) ? fweights(ones(Int, T)) : fweights(PO.glm_weights(wt))
+            fw = if isnothing(wt)
+                fweights(ones(Int, T))
+            else
+                fweights(PO.kish_frequency_weights(wt))
+            end
             v(x) = var(x, fw; corrected = false)
             sd = isnothing(ve) ? ones(K) : vec(std(tgt.ve, Fv; dims = 1))
             for i in 1:N

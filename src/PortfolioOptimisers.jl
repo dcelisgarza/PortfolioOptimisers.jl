@@ -231,6 +231,7 @@ include("05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastF
 include("05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration.jl")
 include("05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/14_ForecastSummary.jl")
 include("05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/15_TargetReturnForecastStep.jl")
+include("05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/16_TargetForecastPaths.jl")
 include("05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl")
 include("05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl")
 include("05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl")

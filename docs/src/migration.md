@@ -3052,3 +3052,94 @@ The new field `share_test` refuses such a window about a fixed centre with a `Si
 - **`nothing`**, the default, keeps the answers and the cost of the version before.
 
 **The positional constructor of `TylerCovariance`** takes `share_test` after `shr`. A call with the seven old arguments raises a `MethodError`. The keyword constructor is unchanged.
+
+## From v0.70.1 to v0.70.2
+
+### [A function of a prior reference in a view](@id migration-next-view-reference-functions)
+
+An entropy pooling view is linear in its terms. A term is an asset, a group, a pair `(A, B)` or a `prior(...)` reference, with a number as its coefficient. A view that puts a pair or a reference inside a function, a power or a product now raises an `ArgumentError` that names the term.
+
+Before, [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) ignored the function and gave no message. The view `A == sqrt(prior(A))` had the same posterior as `A == prior(A)`, and `abs((A, B)) == 0.1` the same as `(A, B) == 0.1`. Every family of views had this defect.
+
+This view raises now, and had the posterior of `A == prior(A)` before:
+
+```julia
+EntropyPoolingPrior(; sets, sigma_views = LinearConstraintEstimator(; val = "A == prior(A)^2"))
+```
+
+Calculate the value first, and write it in the view:
+
+```julia
+v = prior(EmpiricalPrior(), rd).sigma[1, 1]
+EntropyPoolingPrior(; sets, sigma_views = LinearConstraintEstimator(; val = "A == $(v^2)"))
+```
+
+A linear use needs no change. `0.5*prior(A)`, `prior(A)/2`, `-prior(A)` and `prior(A) + prior(B)` give the same numbers as before.
+
+## From v0.70.2 to v0.70.3
+
+### [The test paths of a `TargetReturnForecast`](@id migration-next-target-forecast-paths)
+
+**`TargetReturnForecast` has a field `paths` after `warmup`, so its positional constructor takes one more argument.** The keyword constructor does not change. The default, `PooledPathCalibration()`, reads each out-of-fold prediction of a sample once. `MeanPathCalibration()` reads the mean of the predictions of a sample once, and its slope is often nearer to the right one for a least squares target.
+
+**`cv = CombinatorialCrossValidation(...)` now gives a calibrated forecast.** Before, it raised an `ArgumentError: invalid index`, or gave `NaN` on a small sample.
+
+**The forecast moves under `cv = MultipleRandomised(...)` with a `window_size`.** The windows can overlap, so a sample can have more than one prediction. Before, the calibration read the prediction of the last split alone. Now it reads each of them. `KFold` and the walk-forward schemes keep their values.
+
+**Under `cv = MultipleRandomised(...)`, with or without a `window_size`, the calibration leaves its warm-up on fewer samples.** It needs two valid samples for each test fold of one path. Before, it needed two for each split. A forecast that was `NaN` on a small sample can now be finite.
+
+## From v0.70.3 to v0.70.4
+
+### [Weights of a shrinkage covariance](@id migration-next-weights-of-a-shrinkage-covariance)
+
+This change is for you when you use an estimator of CovarianceEstimation.jl, or a bare `StatsBase.SimpleCovariance`, with observation weights.
+
+**Weights of every kind work.** `GeneralCovariance(; ce = LinearShrinkage(...), w = eweights(...))` raised an error, because the package takes `FrequencyWeights` alone. Now `LinearShrinkage`, `AnalyticalNonlinearShrinkage` and `WoodburyEstimator` read the weights as the number of equally weighted observations that they are worth, `sum(w)^2 / sum(abs2, w)`. `FrequencyWeights` still state their own count.
+
+**Each slot gives its weights to such an estimator.** Before, `Covariance(; ce = LinearShrinkage(...), w = w)` used `w` for the centre and not for the deviations, with no message. Now both use `w`, so the matrix moves. The same holds for a [`WindowedCovariance`](@ref), and for a bare estimator in any slot that gets weights from a prior, such as the `ce` of a [`PortfolioOptimisersCovariance`](@ref) or of an [`EmpiricalPrior`](@ref) under an [`EntropyPoolingPrior`](@ref). [`factory`](@ref) with weights now returns the estimator in a [`GeneralCovariance`](@ref) that holds them. To keep the deviations of a `Covariance` without weights, put the weights on the centre alone:
+
+```julia
+Covariance(; me = SimpleExpectedReturns(; w = w), ce = LinearShrinkage(DiagonalCommonVariance(), :lw))
+```
+
+**Four calls with weights now raise an error.** Each one ignored the weights of the deviations before.
+
+| Estimator in a slot that gets weights | What to write |
+| --- | --- |
+| `BiweightMidcovariance`, which has no weighted form | [`TylerCovariance`](@ref) in place of the `Covariance`, or no weights |
+| `WoodburyEstimator` without `σ²`, when the weights are worth fewer than `rank + 1` observations | A longer window, a smaller `rank`, or a value of `σ²` |
+| `AnalyticalNonlinearShrinkage`, when the weights are worth fewer than 12 observations, or fewer than `12 + ddof` with at least 12 assets and a fitted centre | A longer window, or weights that are closer to equal |
+| An estimator of your own with no method `cov(ce, X, w)` | Add the method, or drop the weights |
+
+**A sample that is too small raises a [`SingularFitError`](@ref), also with no weights.** A prior then gives its `NaN` estimate with a warning, and a covariance forecast evaluation leaves the step without a score.
+
+| Estimator | Smallest sample | Before |
+| --- | --- | --- |
+| `WoodburyEstimator` without `σ²` | `rank + 2` rows of positive weight, or `rank + 1` with a given `mean` | A common variance of zero, or one that is negative or not finite |
+| `AnalyticalNonlinearShrinkage` | 12 observations, or `12 + ddof` with at least 12 assets and a fitted centre, so 13 by default | An `ArgumentError` or a `DomainError`, which stopped the prior and the evaluation |
+
+## From v0.70.4 to v0.71.0
+
+### [A fraction states its rounding mode](@id migration-next-rounding-mode-of-a-fraction)
+
+[`FractionOf`](@ref) has a second field, `rounding`. It is a `RoundingMode`, or `nothing`, the default, for the direction of the field that takes the fraction. So `FractionOf(0.25)` and a plain `0.25` give the same counts as before, and `FractionOf(0.25; rounding = RoundUp)` states a mode.
+
+Before, [`RankRule`](@ref), [`MultipleRandomised`](@ref) and [`SubsetResampling`](@ref) held a `rounding` field for the fractions in their other fields. Now they have no such field, and the keyword raises a `MethodError`. State the mode in the fraction:
+
+| Before | Now |
+| --- | --- |
+| `RankRule(; best = 0.2, rounding = RoundDown)` | `RankRule(; best = FractionOf(0.2; rounding = RoundDown))` |
+| `RankRule(; best = 0.2, worst = 0.1, rounding = RoundDown)` | State the mode in each fraction. The two can now differ. |
+| `MultipleRandomised(cv; subset_size = 0.5, window_size = 0.8, rounding = RoundDown)` | State the mode in each fraction. |
+| `SubsetResampling(; opt, subset_size = 0.5, rounding = RoundDown)` | `SubsetResampling(; opt, subset_size = FractionOf(0.5; rounding = RoundDown))` |
+| `x.rounding` of one of the three | `x.best.rounding`, `x.worst.rounding`, `x.subset_size.rounding` or `x.window_size.rounding`, which is `nothing` for a fraction that states no mode |
+
+The positional constructors take one argument less: `RankRule(best, worst, action)`, and `MultipleRandomised` and `SubsetResampling` with no `rounding` after `seed`. A call that sets no `rounding` needs no change. A `CountOf`, and an estimator or a function that computes a size, never read the field.
+
+[`ActiveAssetsUncertaintyAlgorithm`](@ref) and [`HopCount`](@ref) keep their `rounding` field. A mode that the fraction states wins over the field of `ActiveAssetsUncertaintyAlgorithm`. `HopCount` rounds a quantile of the hop separations and not a fraction of a set, so it reads its own field alone.
+
+The type of a fraction has two parameters, so `FractionOf{Float64}` is no longer a concrete type. A method on `::FractionOf` or `::FractionOf{Float64}` still matches.
+
+#### The odd count of long and short pairs
+
+An odd `CountOf` in `active` of [`ActiveAssetsUncertaintyAlgorithm`](@ref) states a half number of pairs in a long and short set. Before, it always rounded down, and the equal fraction rounded by the `rounding` field. Now both read the field, whose default rounds a half up. With 10 assets, `CountOf(7)` gives 4 pairs and not 3, as `FractionOf(0.7)` does. To keep the old number, state the even count below it, or `rounding = RoundDown`.

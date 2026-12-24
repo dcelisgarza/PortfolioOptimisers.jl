@@ -101,3 +101,57 @@ A caller who wants the row count passes `fweights(w .* (T / sum(w)))`.
 - [ADR 0127](0127-the-compact-covariance-radius-is-sized-in-family-not-through-the-calibration-channel.md)
   and [ADR 0190](0190-a-regime-statistic-divides-by-the-bias-its-method-reads.md): the Kish count of
   observation weights elsewhere in the library.
+
+## Amendment (2026-12-23)
+
+[#3001](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3001): the estimators of
+CovarianceEstimation.jl read their weights as GLM does. They take `StatsBase.FrequencyWeights`
+alone, and they read the sum as the number of observations. The count sets the intensity of
+`LinearShrinkage`, and the edge of `WoodburyEstimator` and of `AnalyticalNonlinearShrinkage`.
+
+**The rule of this ADR now holds for a covariance estimator too.** `glm_weights` is
+`kish_frequency_weights`, in `src/01_Base/09_ObservationWeights.jl`. `covariance_fit_weights(ce, w)`
+gives a covariance estimator the form of the weights that it reads. It returns `w` for every
+estimator that adds no method, and the extension for CovarianceEstimation.jl adds the methods. The
+weighted `robust_cov` and `robust_cor` call it.
+
+The scale comes last, after a window, a fold, a view or a sample buffer cut the weights. The Kish
+count of a cut is not the sum of the scaled weights of the cut: with 200 weights of one decay, the
+last 60 scaled weights sum to 54.98, and the Kish count of those 60 rows is 47.47.
+
+The measurement of [#2999](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2999), with
+`LinearShrinkage` to the common variance and the intensity `:lw`. Each cell is the true variance of
+the minimum variance portfolio over that of the optimal one:
+
+| Assets, half-life of 1000 rows | Sum of the rows | Kish count | Term by term |
+| --- | --- | --- | --- |
+| 100, 126 | 1.283 | 1.252 | 1.252 |
+| 100, 40 | 1.919 | 1.461 | 1.455 |
+| 300, 60 | 2.492 | 1.711 | 1.738 |
+
+- **A whole count stays whole.** `AnalyticalNonlinearShrinkage` rounds the sum down. The rounded sum
+  of equal weights is below the number of rows in about half of all cases, in `Float32`, `Float64`
+  and `BigFloat` alike, so a wider type does not cure it. The extension reads a count that is whole
+  but for rounding as that number. The tolerance is 32 units of rounding of the type, because the
+  rounding of 60 to 20000 equal weights was at most 12.5 units in `Float32` and `Float64`. Julia
+  adds a `BigFloat` term by term, and there the rounding was 107 units at 1000 rows and 1265 at
+  20000. Each other type therefore gets one unit more for each row. A `Rational` count is exact and gets no
+  tolerance. The default tolerance of `isapprox`
+  is too wide in `Float32`: from a count of about 1450 it reads every count as whole. A count that is
+  not whole keeps the rounding of the package.
+- **A sample that is too small raises a `SingularFitError`**, through `assert_covariance_rows`, with
+  and without weights. A `WoodburyEstimator` of rank `r` with no `σ²` divides its residuals by the
+  count less `r`. Its count must be at least `r + 1`, and its rows of positive weight at least
+  `r + 2` about a fitted centre, or `r + 1` about a given one. `AnalyticalNonlinearShrinkage` needs a
+  count of 12. With at least as many assets as observations it needs 13 about a fitted centre,
+  because the package takes the degree of freedom after its own check, and then fails with a
+  `DomainError` at 12.
+- **A count of `r + 2` for the `WoodburyEstimator`.** Rejected: decay weights worth 4 to 5
+  observations at a rank of 3 give 1.03 to 0.86 for a true variance of 1. The two limits pass four
+  equal weights and a fifth of 0.01, which give about 0.01. The maintainer decided on 2026-12-23 that
+  the two limits stay as they are, and that a sentence in the docstring of `assert_covariance_rows`
+  states this sample. No field sets the limit.
+- **A field for the rounding.** Rejected: one estimator of another package reads an integer, and its
+  package fixes the direction. A caller who wants another count states it with `fweights`.
+- **A term by term intensity.** Rejected: the table shows no gain, and it copies the formula of the
+  package for each target.

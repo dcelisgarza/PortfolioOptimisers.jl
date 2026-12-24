@@ -1,4 +1,50 @@
 """
+    zero_round_off_sum(s::Number, a::Number, n::Integer) -> Number
+
+Return zero when a sum is round-off of its terms, and the sum itself in every other case.
+
+Terms that cancel in exact arithmetic leave a sum of the size of their rounding, such as `0.1 + 0.2 - 0.3`, which is `5.6e-17`. No digit of that sum is correct. The bound comes from the terms, so a small sum of small terms keeps its value.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\lvert s \\rvert &< n\\, u \\sum_{j = 1}^{n} \\lvert c_{j} \\rvert\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``s``: The computed sum of the terms.
+  - ``c_{j}``: Term ``j`` of the sum.
+  - ``n``: Number of terms.
+  - ``u``: The [`round_off_unit`](@ref) of the type of ``s``.
+
+A sum of one term never meets the bound, and neither does a sum of an exact type.
+
+# Arguments
+
+  - `s`: The sum.
+  - `a`: The sum of the absolute values of the terms.
+  - `n`: The number of terms.
+
+# Returns
+
+  - `s::Number`: The sum, or zero when it meets the bound.
+
+# Related
+
+  - [`round_off_unit`](@ref)
+  - [`add_constraint_row_term!`](@ref)
+  - [`_parse_equation`](@ref)
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+  - [`project_linear_constraint`](@ref)
+"""
+function zero_round_off_sum(s::Number, a::Number, n::Integer)
+    return abs(s) < n * round_off_unit(typeof(s)) * a ? zero(s) : s
+end
+"""
     _parse_equation(lhs, opstr::AbstractString, rhs, datatype::DataType = Float64)
 
 Parse and canonicalise a linear constraint equation from Julia expressions.
@@ -10,8 +56,8 @@ The function takes both sides of an equation as expressions, and the comparison 
  1. Fold the constant subexpressions of both sides with [`eval_numeric_functions`](@ref), giving `lexpr` and `rexpr`, and check each with [`rethrow_parse_error`](@ref).
  2. Build `diff_expr`, the expression `lexpr - (rexpr)`. This moves every term of the equation to the left-hand side.
  3. Walk `diff_expr` with [`_collect_terms`](@ref), giving `terms`, one `(coefficient, variable)` pair per term.
- 4. Accumulate `terms` into `varmap`, which holds the summed coefficient of each variable name, and into `constant`, the sum of the coefficients that carry no variable.
- 5. Read `variables` and `coefficients` off `varmap`, and take `rhs_val` as the negated `constant`. This moves the constant to the right-hand side.
+ 4. Accumulate `terms` into `varmap`, which holds the sum of the coefficients of each variable name, the sum of their absolute values and their count. Accumulate the coefficients that carry no variable into `constant`.
+ 5. Read `variables` and `coefficients` off `varmap`. A coefficient that is round-off of its terms is zero, as [`zero_round_off_sum`](@ref) states, so `0.1*A + 0.2*A - 0.3*A` gives the coefficient zero. Take `rhs_val` as the negated `constant`. This moves the constant to the right-hand side.
  6. Render each pair with [`format_term`](@ref), join the renderings with `+`, and fold `+ -` into `-`, giving the canonical string `formatted`.
  7. Return the [`ParsingResult`](@ref) built from `variables`, `coefficients`, `opstr`, `rhs_val` and `formatted`.
 
@@ -32,6 +78,7 @@ The function takes both sides of an equation as expressions, and the comparison 
   - [`parse_equation`](@ref)
   - [`eval_numeric_functions`](@ref)
   - [`_collect_terms`](@ref)
+  - [`zero_round_off_sum`](@ref)
   - [`format_term`](@ref)
 """
 function _parse_equation(lhs, opstr::AbstractString, rhs,
@@ -49,19 +96,22 @@ function _parse_equation(lhs, opstr::AbstractString, rhs,
     terms = _collect_terms(diff_expr, datatype)
 
     # 6. Separate variables and constant
-    varmap = Dict{String, datatype}()
+    # The sum of the coefficients of each variable, the sum of their absolute values, and
+    # their count: only the terms know the rounding of a coefficient that cancels (#2997).
+    varmap = Dict{String, Tuple{datatype, datatype, Int}}()
     constant = zero(datatype)
     for (coeff, var) in terms
         if isnothing(var)
             constant += coeff
         else
-            varmap[var] = get(varmap, var, zero(datatype)) + coeff
+            c, a, n = get(varmap, var, (zero(datatype), zero(datatype), 0))
+            varmap[var] = (c + coeff, a + abs(coeff), n + 1)
         end
     end
 
     # 7. Move constant to RHS, variables to LHS
     variables = collect(keys(varmap))
-    coefficients = [varmap[v] for v in variables]
+    coefficients = [zero_round_off_sum(varmap[v]...) for v in variables]
     rhs_val = -constant
 
     # 8. Format the simplified expression
@@ -337,6 +387,37 @@ function parse_equation(eqn::VecStr_Expr; ops1::Tuple = ("==", "<=", ">="),
     return parse_equation.(eqn; ops1 = ops1, ops2 = ops2, datatype = datatype)
 end
 """
+    prior_reference(v::AbstractString) -> Option{<:AbstractString}
+
+Return the text between the parentheses of a `prior(...)` reference, or `nothing` for a name that holds none.
+
+A view is linear in its terms, so the parser gives the coefficient of `0.5*prior(A)`, of `prior(A)/2` and of `-prior(A)` apart from the name `prior(A)`. It keeps any other expression as one name, such as `sqrt(prior(A))`, `prior(A)^2` or `prior(A)*prior(B)`. The function refuses such a name. A search for `prior(A)` inside it finds the prior value of `A`, which is not the value of the expression.
+
+# Arguments
+
+  - `v`: The name of a term of a [`ParsingResult`](@ref).
+
+# Validation
+
+  - `v` is a `prior(...)` reference as a whole, or it holds none. Raises an `ArgumentError` that names `v` otherwise. The text between the parentheses holds no other parentheses.
+
+# Returns
+
+  - `ref::Option{<:AbstractString}`: The name, the group or the pair that the reference names, or `nothing`.
+
+# Related
+
+  - [`replace_group_by_assets`](@ref)
+  - [`replace_prior_views`](@ref)
+  - [`replace_coprior_views`](@ref)
+"""
+function prior_reference(v::AbstractString)
+    m = match(r"^prior\(([^()]*)\)$", v)
+    @argcheck(!isnothing(m) || !occursin(r"\bprior\(", v),
+              ArgumentError("An entropy pooling view reads `prior(...)` as a term of its own, with a number as its coefficient, such as `0.5*prior(A)`. The term `$(v)` puts it in another expression, or puts an expression in it. Calculate the value of the term, and write it in the view as a number."))
+    return isnothing(m) ? nothing : m.captures[1]
+end
+"""
     replace_group_by_assets(res::PR_VecPR, sets::UniverseSets, bl_flag::Bool = false,
                             ep_flag::Bool = false, rho_flag::Bool = false;
                             ledger::Option{<:AbstractVector} = nothing)
@@ -366,7 +447,7 @@ The two lines are different operations. The first repeats the coefficient on eve
 # Algorithm
 
  1. Copy `res.vars` and `res.coef` into `variables_new` and `coeffs_new`, and open the empty accumulators `variables_tmp`, `coeffs_tmp` and `idx_rm`.
- 2. For each variable name of `res.vars`, match it against the prior pattern `prior(...)` and against the correlation pattern `(a, b)`. The four combinations of the two matches select steps 3 to 6.
+ 2. For each variable name of `res.vars`, match it against the prior pattern `prior(...)`, with [`prior_reference`](@ref), and against the correlation pattern `(a, b)`. A name that holds a pattern and something else raises. The four combinations of the two matches select steps 3 to 6.
  3. A name matching neither pattern, with `rho_flag` false, is a plain name. Look it up in `sets.dict`, and leave it where it stands when the dictionary does not hold it, because a name that is not a group is already the name of one column. A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
  4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. The two lists shed jointly, so a pair survives only when both of its names did.
  5. A name matching the prior pattern expands the name inside `prior(...)` exactly as step 3 does, and wraps each member back in `prior(...)`.
@@ -394,9 +475,11 @@ The three flags are not independent, and five guards hold the grammar they descr
   - The pattern `prior(a)` can only be used when `ep_flag` is `true`.
   - The pattern `prior(a, b)` can only be used when `rho_flag` is `true`.
 
+A `prior(...)` reference is a term of its own, as [`prior_reference`](@ref) states. A function of one, such as `sqrt(prior(a))`, raises an `ArgumentError`.
+
 Two further guards hold the shape of a correlation view.
 
-  - A correlation view is written `(a, b)`, and a correlation view prior is written `prior(a, b)`.
+  - A correlation view is written `(a, b)`, and a correlation view prior is written `prior(a, b)`. The whole term has that form, so a function of a pair, such as `abs((a, b))` or `max(a, b)`, raises an `ArgumentError`.
   - Both sides of a correlation view name a group that `sets.dict` holds, and the two groups have the same number of members. A view whose two sides are both absent from `sets.dict` is skipped instead of raised on.
 
 # Returns
@@ -433,6 +516,7 @@ ParsingResult
   - [`parse_equation`](@ref)
   - [`get_linear_constraints`](@ref)
   - [`linear_constraints`](@ref)
+  - [`prior_reference`](@ref)
   - [`shed_departed_members`](@ref)
   - [`record_group_shed!`](@ref)
 """
@@ -455,11 +539,10 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
     variables_tmp = Vector{eltype(variables)}(undef, 0)
     coeffs_tmp = Vector{eltype(coeffs)}(undef, 0)
     idx_rm = Vector{Int}(undef, 0)
-    prior_pattern = r"prior\(([^()]*)\)"
     corr_pattern = r"\(\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)\s*\)"
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        m = match(prior_pattern, v)
-        if isnothing(m)
+        grp = prior_reference(v)
+        if isnothing(grp)
             n = match(corr_pattern, v)
             if isnothing(n) && !rho_flag
                 asset = get(sets.dict, v, nothing)
@@ -474,7 +557,8 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
             else
                 @argcheck(ep_flag && rho_flag,
                           ArgumentError("The pattern '(a, b)' can only be used for rho_views (rho_flag is true) in entropy pooling (ep_flag is true). Got\nep_flag => $(ep_flag)\nrho_flag => $(rho_flag)."))
-                @argcheck(!isnothing(n),
+                # The pair is the whole term: `abs((a, b))` and `max(a, b)` hold one too (#3016).
+                @argcheck(!isnothing(n) && n.match == v,
                           ArgumentError("Correlation views can only be of the form '(a, b)'. Got\nv => $v"))
                 asset1 = n.captures[1]
                 asset2 = n.captures[2]
@@ -498,7 +582,6 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
                       ArgumentError("The pattern 'prior(a)' can only be used in entropy pooling (ep_flag is true). Got\nep_flag => $(ep_flag)."))
             n = match(corr_pattern, v)
             if isnothing(n) && !rho_flag
-                grp = @view v[7:(end - 1)]
                 asset = get(sets.dict, grp, nothing)
                 if isnothing(asset)
                     continue
@@ -720,6 +803,41 @@ function constraint_row_term(rr::RowBasis, Ai, c)
     return vec(sum(view(rr.M, :, Ai); dims = 2)) * c
 end
 """
+    add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum) -> Nothing
+
+Add one term to a constraint row, with the two values that show whether an entry is round-off.
+
+[`zero_round_off_sum`](@ref) reads the two values after the last term, and sets an entry whose terms cancel to zero. A row holds many zeros in each term, so the function skips them.
+
+# Arguments
+
+  - `At`: The row, the sum of the terms.
+  - `Sa`: The sum of the absolute values of the terms of each entry.
+  - `nt`: The number of nonzero terms of each entry.
+  - `term`: The term, one entry for each entry of the row.
+
+# Returns
+
+  - `nothing`: The function changes `At`, `Sa` and `nt` in place.
+
+# Related
+
+  - [`constraint_row_term`](@ref)
+  - [`zero_round_off_sum`](@ref)
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+"""
+function add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum)::Nothing
+    for (i, x) in pairs(term)
+        if !iszero(x)
+            At[i] += x
+            Sa[i] += abs(x)
+            nt[i] += 1
+        end
+    end
+    return nothing
+end
+"""
     get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
                            key::Option{<:AbstractString} = nothing;
                            datatype::DataType = Float64, strict::Bool = false,
@@ -737,11 +855,11 @@ The function drops whole rows and never single terms. A row is one statement ove
 # Algorithm
 
  1. Read the key `k`, the universe `nx`, the name of its axis and its counterpart axis with [`constraint_row_universe`](@ref).
- 2. Take `N`, the row length, from [`constraint_row_length`](@ref), and allocate the working row `At` of that length.
- 3. Zero `At` for each parsing result, and start that result not dropped.
+ 2. Take `N`, the row length, from [`constraint_row_length`](@ref), and allocate the working row `At` of that length, with `Sa` and `nt` beside it. `Sa` holds the sum of the absolute values of the terms of each entry, and `nt` holds their count.
+ 3. Zero the three for each parsing result, and start that result not dropped.
  4. Build the indicator of each variable name of the result over `nx`. A name that matches no entry marks the row dropped, and is reported through [`strict_diagnostic`](@ref) unless it names the counterpart axis. Every name of the row is still visited, so a row carrying two typos names both.
- 5. Add the contribution that [`constraint_row_term`](@ref) gives for the name and its coefficient to `At`. With `rr` the contribution is already projected, so `At` has one entry per asset.
- 6. Move to the next result when the row was marked dropped.
+ 5. Add the contribution that [`constraint_row_term`](@ref) gives for the name and its coefficient to `At`. With `rr` the contribution is already projected, so `At` has one entry per asset. [`add_constraint_row_term!`](@ref) adds it, and updates `Sa` and `nt`.
+ 6. Move to the next result when the row was marked dropped. Otherwise, set each entry of `At` that is round-off of its terms to zero, with [`zero_round_off_sum`](@ref).
  7. Report the row through [`strict_diagnostic`](@ref) and drop it when `At` is still zero. Every name resolved before this step, so the message says that the row sums to zero, because of the loadings under `rr`, because its coefficients cancel, or because it holds no name. It never says that a name has a typo.
  8. Read the sign and the inequality flag of the operator from [`comparison_sign_ineq_flag`](@ref), and scale the row and its right-hand side by the sign. That negates a `>=` row, so both senses of an inequality are written in the `<=` sense, which is the convention [`LinearConstraint`](@ref) states.
  9. Append the row to the inequality accumulator when the flag is `true`, and to the equality accumulator when it is `false`.
@@ -777,8 +895,10 @@ The function drops whole rows and never single terms. A row is one statement ove
   - [`parse_equation`](@ref)
   - [`replace_group_by_assets`](@ref)
   - [`constraint_row_term`](@ref)
+  - [`add_constraint_row_term!`](@ref)
   - [`constraint_row_length`](@ref)
   - [`constraint_row_universe`](@ref)
+  - [`zero_round_off_sum`](@ref)
   - [`comparison_sign_ineq_flag`](@ref)
   - [`counterpart_axis_names`](@ref)
   - [`shed_departed_members`](@ref)
@@ -798,8 +918,12 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
     k, nx, axis, other = constraint_row_universe(rr, sets, key)
     N = constraint_row_length(rr, nx)
     At = Vector{datatype}(undef, N)
+    Sa = similar(At)
+    nt = Vector{Int}(undef, N)
     for lc in lcs
         fill!(At, zero(eltype(At)))
+        fill!(Sa, zero(eltype(Sa)))
+        fill!(nt, 0)
         dropped = false
         for (v, c) in zip(lc.vars, lc.coef)
             Ai = (nx .== v)
@@ -822,11 +946,13 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
                 dropped = true
                 continue
             end
-            At .+= constraint_row_term(rr, Ai, c)
+            add_constraint_row_term!(At, Sa, nt, constraint_row_term(rr, Ai, c))
         end
         if dropped
             continue
         end
+        # Terms that cancel after a group became its assets leave their rounding (#2997).
+        At .= zero_round_off_sum.(At, Sa, nt)
         if !any(!iszero, At)
             # Every name of the row resolved — one that did not took the row with it above —
             # so what is left here is a row that resolved and still summed to zero: the

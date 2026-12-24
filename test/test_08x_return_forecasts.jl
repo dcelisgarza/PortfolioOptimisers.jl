@@ -1546,7 +1546,8 @@ end
                                                      false))
         @test PO.target_forecast_variances(IdiosyncraticReturnUnit(), csfm, true) == vs
         @test PO.target_forecast_variances(IdiosyncraticSharpeUnit(), csfm, false) == vs
-        @test PO.target_forecast_scatter([1.0, 2.0, 3.0, 4.0], 2, 2) == [1.0 2.0; 3.0 4.0]
+        @test PO.target_forecast_paths(PooledPathCalibration(), [1.0, 2.0, 3.0, 4.0], 2,
+                                       2) == [1.0 2.0; 3.0 4.0]
         @test isnothing(PO.target_forecast_latest_variances(nothing))
         @test PO.target_forecast_latest_variances([1.0 2.0; 3.0 4.0]) == [3.0 4.0]
         @test all(isnan, PO.target_forecast_latest(nothing, reshape([1.0, 2.0], 2, 1, 1)))
@@ -1559,6 +1560,204 @@ end
         @test yf == [0.1, 0.2]
         @test isnothing(PO.target_forecast_fit(TargetReturnForecast(; scores = ds), Sf, yf,
                                                falses(2)))
+    end
+
+    @testset "A scheme that tests a sample more than once pools its test paths (#2967)" begin
+        @test TargetReturnForecast(; scores = ds).paths === PooledPathCalibration()
+        rng = StableRNG(2967)
+        T, N, nt = 11, 4, 10
+        A, B = randn(rng, T, N), randn(rng, T, N)
+        E = 0.3 .* vcat(zeros(1, N), A[1:nt, :]) .+ 0.5 .* randn(rng, T, N)
+        V = 0.02 .+ 0.05 .* rand(rng, T, N)
+        rdp, blk, dsp = forecast_fit_panel(A, B, E, V)
+        kw = (; scores = dsp, target_outlier = nothing, decay = 0.8, min_obs = 1)
+        S = [vec(transpose(A[1:nt, :])) vec(transpose(B[1:nt, :]))]
+        y = vec(transpose(E[2:T, :]))
+        M = nt * N
+        rdm = ReturnsResult(; nx = ["sample"], X = zeros(M, 1))
+        # The predictions of each sample, one for each split that tests it, from the split
+        # itself and a least squares solve. The helpers declare their locals, because the
+        # test set around them holds `a` and `b`.
+        function sample_predictions(cv)
+            local fld, q, b
+            fld = split(cv, rdm)
+            q = [Float64[] for _ in 1:M]
+            for (tr, te) in zip(fld.train_idx, fld.test_idx)
+                b = S[tr, :] \ y[tr]
+                for j in reduce(vcat, te)
+                    push!(q[j], sum(S[j, :] .* b))
+                end
+            end
+            return q
+        end
+        # The slope by the sums over every prediction, written out.
+        function pooled_slope(q, g = ones(T, N))
+            local a, c, es, s
+            a, c = 0.0, 0.0
+            for t in 1:nt
+                es = [(i, x) for i in 1:N for x in q[(t - 1) * N + i]]
+                if length(unique(first.(es))) < 2
+                    continue
+                end
+                s = sum(1 / V[t, i] for (i, _) in es) / length(es)
+                a = 0.8 * a + 0.2 * sum((g[t, i] * x)^2 / V[t, i] / s for (i, x) in es)
+                c = 0.8 * c +
+                    0.2 * sum(g[t, i] * x * E[t + 1, i] / V[t, i] / s for (i, x) in es)
+            end
+            return c / (a * (1 + 1e-6))
+        end
+        sorted_predictions(ps) = [sort(filter(!isnan, [p[j] for p in ps])) for j in 1:M]
+        fit_uncalibrated(cv) = PO.target_forecast_uncalibrated(cv,
+                                                               TargetReturnForecast(;
+                                                                                    kw...),
+                                                               nothing, S, y, trues(M), N)
+        # Each sample is tested on three paths.
+        ccv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
+        # Windows of 24 of the 40 samples overlap, so the count varies between the samples.
+        mrc = MultipleRandomised(IndexWalkForward(8, 4); subset_size = 1, n_subsets = 5,
+                                 window_size = 24, seed = 7)
+        # The purge and the embargo take samples from the training folds alone.
+        pcv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2, purged_size = 1,
+                                           embargo_size = 1)
+        @test all(==(3), length.(sample_predictions(pcv)))
+        @test !isequal(fit_uncalibrated(pcv), fit_uncalibrated(ccv))
+        @testset "$(nameof(typeof(cv))) $i" for (i, cv) in enumerate((ccv, pcv, mrc))
+            q = sample_predictions(cv)
+            @test maximum(length, q) > 1
+            ps = fit_uncalibrated(cv)
+            @test isa(ps, PO.VecVecNum)
+            @test all(isapprox.(sorted_predictions(ps), sort.(q); rtol = 1e-8))
+            rf = return_forecast(TargetReturnForecast(; kw..., cv = cv), rdp, blk)
+            @test rf.calib ≈ pooled_slope(q) rtol = 1e-8
+            @test rf.mu ≈ rf.calib .* ([A[T, :] B[T, :]] * (S \ y)) rtol = 1e-8
+            # The mean rule reads each tested sample once.
+            rm = return_forecast(TargetReturnForecast(; kw..., cv = cv,
+                                                      paths = MeanPathCalibration()), rdp,
+                                 blk)
+            qm = [isempty(x) ? x : [mean(x)] for x in q]
+            @test rm.calib ≈ pooled_slope(qm) rtol = 1e-8
+            @test !isapprox(rm.calib, rf.calib; rtol = 1e-6)
+        end
+        q = sample_predictions(ccv)
+        @test all(==(3), length.(q))
+
+        @testset "Both rules on a scheme worked by hand" begin
+            # One score `x`, two assets, three matured observations, and one fold for each
+            # observation. Observation t has the target `t x`, so a model that trains on fold
+            # t alone has the slope t. Each split trains on one fold and tests the other two:
+            # observation 1 reads the slopes 3 and 2, observation 2 reads 3 and 1, and
+            # observation 3 reads 2 and 1. The sums of `x^2` are 5, 5 and 2, and the decay of
+            # one half weighs the observations 1 : 2 : 4.
+            #   pooled: a = 5 * 13 + 2 * 5 * 10 + 4 * 2 * 5 = 205
+            #           c = 5 * 1 * 5 + 2 * 5 * 2 * 4 + 4 * 2 * 3 * 3 = 177
+            #   mean:   a = 5 * 2.5^2 + 2 * 5 * 2^2 + 4 * 2 * 1.5^2 = 89.25, c = 177 / 2
+            x = [1.0 2.0; 2.0 1.0; 1.0 1.0; 1.0 1.0]
+            e = [0.0 0.0; 1.0 2.0; 4.0 2.0; 3.0 3.0]
+            rdh, bh, _ = forecast_fit_panel(x, x, e, ones(4, 2))
+            dh = DescriptorScores(; descriptors = [Passthrough(; field = "a")],
+                                  outlier = nothing, scoring = nothing)
+            kh = (; scores = dh, target_outlier = nothing, decay = 0.5, min_obs = 1,
+                  cv = CombinatorialCrossValidation(; n_folds = 3, n_test_folds = 2))
+            for (rule, k) in ((PooledPathCalibration(), 177 / 205),
+                              (MeanPathCalibration(), 88.5 / 89.25))
+                rf = return_forecast(TargetReturnForecast(; kh..., paths = rule), rdh, bh)
+                @test rf.calib ≈ k / (1 + 1e-6) rtol = 1e-10
+                # The fit on every sample has the slope 21 / 12.
+                @test rf.mu ≈ fill(rf.calib * 1.75, 2) rtol = 1e-10
+            end
+        end
+
+        @testset "The slope on the mean is never the smaller one under equal counts" begin
+            # The two rules share the cross product, and the square of a mean is at most the
+            # mean of the squares. The slope of either sign keeps the order.
+            for s in 1:20, sgn in (-1, 1)
+                r = StableRNG(s)
+                Ps = [randn(r, nt, N) for _ in 1:3]
+                F = sgn .* sum(Ps) .+ randn(r, nt, N)
+                flat = [vec(permutedims(P)) for P in Ps]
+                k = [PO.target_forecast_calibration(PO.target_forecast_paths(rule, flat, nt,
+                                                                             N), F, V,
+                                                    ones(nt, N), 0.8, 1)
+                     for rule in (PooledPathCalibration(), MeanPathCalibration())]
+                @test sign(k[1]) == sign(k[2])
+                @test abs(k[2]) >= abs(k[1])
+            end
+        end
+
+        @testset "The mean reads the finite predictions of a sample alone" begin
+            pa, pb = [1.0, NaN, NaN, Inf], [3.0, 2.0, NaN, 1.0]
+            @test isequal(PO.target_forecast_paths(MeanPathCalibration(), [pa, pb], 2, 2),
+                          [2.0 2.0; NaN 1.0])
+            p32 = PO.target_forecast_paths(MeanPathCalibration(),
+                                           [Float32[1, 2], Float32[2, 4]], 1, 2)
+            @test p32 == Float32[1.5 3] && eltype(p32) == Float32
+        end
+
+        @testset "The Sharpe unit converts each path" begin
+            g = sqrt.(V)
+            y .= vec(transpose(E[2:T, :] ./ g[1:nt, :]))
+            rf = return_forecast(TargetReturnForecast(; kw..., cv = ccv,
+                                                      unit = IdiosyncraticSharpeUnit()),
+                                 rdp, blk)
+            @test rf.calib ≈ pooled_slope(sample_predictions(ccv), g) rtol = 1e-8
+            y .= vec(transpose(E[2:T, :]))
+        end
+
+        @testset "A scheme that tests each sample once keeps its values to the last bit" begin
+            # The loop of the release before #2967.
+            function one_path(cv)
+                local fld, p
+                fld = split(cv, rdm)
+                p = fill(NaN, M)
+                for (tr, te) in zip(fld.train_idx, fld.test_idx)
+                    p[te] = PO.StatsAPI.predict(PO.StatsAPI.fit(LinearModel(), S[tr, :],
+                                                                y[tr]), S[te, :])
+                end
+                return p
+            end
+            for cv in (KFold(; n = 5), KFold(; n = 4, purged_size = 1, embargo_size = 1),
+                       IndexWalkForward(12, 4))
+                p = fit_uncalibrated(cv)
+                @test isa(p, Vector{Float64})
+                @test isequal(p, one_path(cv))
+                fits = [return_forecast(TargetReturnForecast(; kw..., cv = cv,
+                                                             paths = rule), rdp, blk)
+                        for rule in (PooledPathCalibration(), MeanPathCalibration())]
+                @test isequal(fits[1].calib, fits[2].calib)
+                @test isequal(fits[1].mu, fits[2].mu)
+            end
+            # One test fold for each split is a K-fold.
+            c1 = CombinatorialCrossValidation(; n_folds = 5, n_test_folds = 1)
+            @test isequal(fit_uncalibrated(c1), fit_uncalibrated(KFold(; n = 5)))
+            @test return_forecast(TargetReturnForecast(; kw..., cv = c1), rdp, blk).calib ==
+                  return_forecast(TargetReturnForecast(; kw..., cv = KFold(; n = 5)), rdp,
+                                  blk).calib
+        end
+
+        @testset "The warm-up counts the folds of one path" begin
+            @test PO.calibration_fold_count(KFold(; n = 5), rdm) == 5
+            @test PO.calibration_fold_count(ccv, rdm) == 4
+            @test PO.calibration_fold_count(mrc, rdm) == 4
+            # The default scheme has 45 splits and 10 folds, so 40 samples are enough.
+            dcv = CombinatorialCrossValidation()
+            @test isfinite(return_forecast(TargetReturnForecast(; kw..., cv = dcv), rdp,
+                                           blk).calib)
+            # Nineteen samples are fewer than two for each of the ten folds.
+            p = PO.target_forecast_uncalibrated(dcv, TargetReturnForecast(; kw...), nothing,
+                                                S, y, [j <= 19 for j in 1:M], N)
+            @test length(p) == M && all(isnan, p)
+        end
+
+        @testset "Two predictions of one asset are not a cross-section" begin
+            P1, P2 = [0.1 NaN], [0.2 NaN]
+            fwd, v1, w1 = [0.3 0.4], [0.5 0.25], [1.0 1.0]
+            a1, y1, u1 = PO.target_forecast_calibration_design([P1, P2], fwd, v1, w1, 1)
+            @test isempty(a1) && isempty(y1) && isempty(u1)
+            @test isnan(PO.target_forecast_calibration([P1, P2], fwd, v1, w1, 0.5, 1))
+            # One asset on each path makes two assets.
+            @test PO.target_forecast_calibration_design([P1, [NaN 0.2]], fwd, v1, w1, 1) ==
+                  ([0.1, 0.2], [0.3, 0.4], [2.0, 4.0])
+        end
     end
 
     @testset "The estimator and the Result refuse what states no fit" begin
