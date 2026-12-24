@@ -352,7 +352,6 @@ end
                                                # src/01_Base and src/20_AssetSelection.jl (#2876).
                                                :fraction_round => "one method for each `RoundingMode`: the floor modes call `fraction_floor` and the ceiling modes call `fraction_ceil`, which many readers of a fraction share (rule 3, #2876)",
                                                :rule_tail_count => "one method for each form of a tail: the `FractionOf` method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2876, #3018)",
-                                               :believed_true_count => "one method for each form of the belief: zero, a `CountOf` and a `FractionOf`, whose method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2990)",
                                                # src/01_Base (#2088).
                                                :observed_weights => "a per-form method sends a `DynamicAbstractWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
                                                :online_state_seed => "each form seeds a buffer through the constructor of its state type, `SampleBufferState`, `ReturnsBufferState` or `PipelineBufferState` (rule 3, #2088)",
@@ -464,6 +463,8 @@ end
                                                :optimiser_coverage_flags => "one method for each kind of optimiser: an optimiser with no prior, or a result, calls `window_coverage_flags`, which 3 functions share, on the raw rows, and the other methods read the frame of the prior of the fit (rule 3, #2503)",
                                                # src/18_ExpectedReturns (#2104).
                                                :difference_risk => "its method of `ExpectedReturn` calls `resolved_expected_return`, which 5 functions share (rule 3, #2104)",
+                                               # src/18_ExpectedReturns (#2990).
+                                               :believed_true_count => "one method for each form of the belief: zero, a `CountOf` and a `FractionOf`, whose method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2990)",
                                                # src/17_Optimisation outside the JuMP and the online optimisers (#2103).
                                                :with_position_id => "its callee is the constructor of a type, `MultiPeriodPredictionResult` (rule 3, #2103)",
                                                :fold_evaluation => "one method for each scheme: each builds the record `FoldEvaluation`, the constructor of a type (rule 3, #2103)",

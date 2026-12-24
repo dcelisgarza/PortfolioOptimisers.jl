@@ -71,6 +71,16 @@ function hurdle_trials(rng, T, N, K, mu)
     return X
 end
 
+# The factors `b` of the t-statistics of 20 resamples, zero where a trial has no spread.
+function resample_factors(st)
+    N = size(st.Z, 2)
+    A, B, C = ntuple(_ -> zeros(eltype(st.Z), N, 20), 3)
+    W = zeros(eltype(st.Z), size(st.Z, 1), 20)
+    PortfolioOptimisers.draw_resamples!(A, B, C, W, st, DoubleBootstrap(; p0 = 0),
+                                        StableRNG(1))
+    return B
+end
+
 @testset "Double bootstrap: the exact law of four periods" begin
     # In integers and fractions, so that no comparison rounds. No resample has a t-statistic
     # that equals an entry of the grid.
@@ -311,13 +321,26 @@ end
     long[7] = 0.1f0
     st = PortfolioOptimisers.StandardisedTrials(long, 0)
     @test eltype(st.Z) === Float32
-    A, B, C, W = ntuple(_ -> zeros(Float32, 1, 20), 3)..., zeros(Float32, T, 20)
-    PortfolioOptimisers.draw_resamples!(A, B, C, W, st, DoubleBootstrap(; p0 = 0),
-                                        StableRNG(1))
-    @test all(>(0), B)
-    # At this length the rounding error of a `Float16` variance is as large as the variance.
-    @test_throws DomainError multiple_testing_hurdle(DoubleBootstrap(; p0 = 0),
-                                                     Float16.(randn(StableRNG(73), 256, 3)))
+    @test all(>(0), resample_factors(st))
+
+    # At 504 periods the worst-case bound of the rounding error of a `Float16` variance is
+    # twice the variance. Returns with a spread keep it, and constant returns have none.
+    short_type = Float16.(randn(StableRNG(73), 1500, 3))
+    st = PortfolioOptimisers.StandardisedTrials(short_type[1:504, :], 0)
+    @test eltype(st.Z) === Float16
+    @test all(>(0), resample_factors(st))
+    Z = repeat(Float16.(0.1:0.1:0.9)', 504)
+    none = zeros(Float16, 9)
+    st = PortfolioOptimisers.StandardisedTrials(Z, abs2.(Z), nothing, none, none, none)
+    @test all(iszero, resample_factors(st))
+    # At 1500 periods the bound of the error of a mean is above the largest return.
+    db = DoubleBootstrap(; p0 = 0, n_perturb = 1, n_sim = 400, rng = StableRNG(1))
+    res = multiple_testing_hurdle(db, short_type)
+    @test !any(isnan, res.t_stats)
+    @test res.hurdle > 1.5
+    # `Float16` holds each count up to 2048, which is `2 / eps(Float16)`.
+    @test_throws DomainError multiple_testing_hurdle(db,
+                                                     Float16.(randn(StableRNG(73), 2048, 3)))
 end
 
 @testset "Double bootstrap: the batches of resamples" begin

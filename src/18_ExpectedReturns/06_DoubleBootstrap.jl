@@ -529,13 +529,16 @@ function StandardisedTrials(R::MatNum, rf::Number)
             # A column that is not tested leaves its place to the next one.
             z = view(Z, :, M + 1)
             z .= ifelse.(f, r .- m, zero(m))
-            zero_round_off_spread!(z, f, m, n)
+            # The bound of the rounding error of a mean grows with the count. It stops here at
+            # half of the largest return, so a long sample keeps its trials in a short type.
+            u = round_off_unit(typeof(m))
+            zero_round_off_spread!(z, f, m, floor(Int, min(n, inv(2 * u))))
             s = sqrt(sum(abs2, z) / (n - 1))
             if s > zero(s)
                 M += 1
                 z ./= s
                 sr[M] = (m - rf) / s
-                e[M] = round_off_unit(typeof(m)) * maximum(abs, x) / s
+                e[M] = u * maximum(abs, x) / s
                 t_stats[j] = sr[M] * sqrt(n)
             end
         end
@@ -683,15 +686,21 @@ function draw_resamples!(A::MatNum, B::MatNum, C::MatNum, W::MatNum, st::Standar
         q = B[k, j] / c
         v = q - a^2
         # The rounding error of `v` is at most `(3c + 5) u q / 2`, from the two sums of at most
-        # `c` terms. The other term is for returns that are one value `y` to round-off. Take
-        # `X`, the largest absolute return of the trial, `m` its mean and `s` its deviation, so
-        # that `e = u X / s`. An entry of `Z` is `(x - m) / s`. The errors of `m` and of `s`
-        # shift and scale all the entries alike, and they add no spread. Three errors differ
-        # between the entries: `x - y`, at most `u X`, the subtraction, at most
-        # `u |x - m| / 2 <= u X`, and the division, at most `u |z| / 2 <= e`. The entries lie
-        # within `3e` of one value, and `4e` also covers the products of the errors. The count
-        # `c` does not enter. With no return, `v` is `NaN`, and the comparison is false.
-        if v > 4 * c * u * q + abs2(4 * st.e[k])
+        # `c` terms. That bound is for the worst order of a sum, and it passes `q` itself in a
+        # long sample of a short type. It stops at `q / 2`, which parts the two cases. `Z` is
+        # centred, so `v / q` is near one for returns with a spread. For constant returns it
+        # was at most 0.35, measured up to `c u = 2`.
+        #
+        # The other term is for returns that are one value `y` to round-off. Take `X`, the
+        # largest absolute return of the trial, `m` its mean and `s` its deviation, so that
+        # `e = u X / s`. An entry of `Z` is `(x - m) / s`. The errors of `m` and of `s` shift
+        # and scale all the entries alike, and they add no spread. Three errors differ between
+        # the entries: `x - y`, at most `u X`, the subtraction, at most `u |x - m| / 2 <= u X`,
+        # and the division, at most `u |z| / 2 <= e`. The entries lie within `3e` of one value,
+        # and `4e` also covers the products of the errors. The count `c` does not enter.
+        #
+        # With no return, `v` is `NaN`, and the comparison is false.
+        if v > min(4 * c * u, one(u) / 2) * q + abs2(4 * st.e[k])
             A[k, j] = a
             B[k, j] = sqrt((c - 1) / v)
         else
@@ -910,7 +919,7 @@ A trial with fewer than three entries that are not `NaN`, or with a series that 
   - $(val_dict[:rf])
   - When `p0` is not zero, it takes one tested trial or more as true, and not all of them. Raises a `DomainError`.
   - The `block_size` of `db` is less than the number of observations. Raises a `DomainError`.
-  - The number of observations times four times the `eps` of the number type is less than one. Raises a `DomainError`. `Float32` returns reach this limit at about two million periods, and `Float64` returns do not reach it in practice.
+  - The number of observations times the `eps` of the number type is less than two, so that the type holds each count exactly. Raises a `DomainError`. The limit is about 16.8 million periods for `Float32`, and `Float64` returns do not reach it in practice.
   - The check of [`choose_true_trials!`](@ref).
 
 # Returns
@@ -956,9 +965,9 @@ function multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0)
                           "`block_size` must be less than the $T periods of `R`. A resample of so long a block is almost a copy of the sample, and the hurdle is then too low. State a block that is short against the number of periods."))
     st = StandardisedTrials(R, rf)
     M = size(st.Z, 2)
-    @argcheck(4 * T * eps(eltype(st.Z)) < 1,
+    @argcheck(T * eps(eltype(st.Z)) < 2,
               DomainError(T,
-                          "the $T periods of `R` are too many for the number type $(eltype(st.Z)). The bound of the rounding error of a variance in a resample is then as large as the variance, and no trial can be rejected. Give `R` in a wider type, such as `Float64`."))
+                          "the $T periods of `R` are too many for the number type $(eltype(st.Z)). The type does not hold each count of the periods exactly. Give `R` in a wider type, such as `Float64`."))
     K = believed_true_count(db.p0, M)
     @argcheck(db.p0 isa Real || 0 < K < M,
               DomainError(K,
