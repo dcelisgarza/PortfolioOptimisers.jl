@@ -851,6 +851,56 @@ function reads_risk_term(settings::RiskMeasureSettings)
     return settings.rke || (isa(ub, TrackedRiskBound) && ub.rke)
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the auxiliary variables and rows that the risks of one build share, and builds them the first time.
+
+Some blocks of variables and rows do not read the weights that a measure puts on them. The weights enter only in the risk expression of the measure. A sorting network and the distances of the pairs of observations are two such blocks. One block then serves each measure of the build that reads the same data with the same formulation.
+
+One block serves two risks when one point of it minimises both at each portfolio. In a sorting network, the true sort does this for each nondecreasing weight vector. In a block of pairs, the true distances do it for each vector of nonnegative coefficients. Each measure must also reach the model through terms and bounds that a lower risk only improves. A measure whose `scale` is negative breaks this condition, because the objective raises its risk. It then gets a block of its own, so it cannot move the block of another measure.
+
+# Algorithm
+
+ 1. When `term` is a term of the objective and its `scale` is negative, return `build()`, and register nothing.
+ 2. Read the list `name` of the build with [`state_build!`](@ref), or register an empty one. Each entry pairs an `id` with its block.
+ 3. When an entry has the same `id`, return its block.
+ 4. Otherwise call `build()`, append the pair of `id` and the block to the list, and return the block.
+
+# Arguments
+
+  - `build`: A function with no arguments. It adds the block to the model and returns it.
+  - $(arg_dict[:model])
+  - `name::Symbol`: The Model State name of the list of the blocks of one kind.
+  - `id`: What sets two blocks of one kind apart: the formulation, the observations, or both. Two values that are equal (`==`) name one block.
+  - $(arg_dict[:term_rm])
+  - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key). Two builds with different prefixes can read different weights, so they share no block.
+
+# Returns
+
+  - `block`: What `build` returned, now or in an earlier call.
+
+# Related
+
+  - [`state_build!`](@ref)
+  - [`set_sorting_network_owa!`](@ref)
+  - [`set_owa_pairs!`](@ref)
+  - [`set_brownian_distance_pairs!`](@ref)
+"""
+function share_risk_rows!(build, model::JuMP.Model, name::Symbol, id,
+                          term::RiskMeasureSettings; prefix::Symbol = Symbol(""))
+    if term.rke && term.scale < zero(term.scale)
+        return build()
+    end
+    blocks = state_build!(() -> Pair[], model, prefix, name)
+    j = findfirst(b -> first(b) == id, blocks)
+    if !isnothing(j)
+        return last(blocks[j])
+    end
+    block = build()
+    push!(blocks, id => block)
+    return block
+end
+"""
     risk_bound_level(ub::Number)
     risk_bound_level(ub::TrackedRiskBound)
     risk_bound_level(ub::Option{<:Front_NumVec})

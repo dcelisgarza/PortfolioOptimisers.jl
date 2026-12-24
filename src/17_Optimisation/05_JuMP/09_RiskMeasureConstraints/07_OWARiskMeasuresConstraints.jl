@@ -35,8 +35,8 @@ function set_owa_constraints!(model::JuMP.Model, X::MatNum; prefix::Symbol = Sym
     end
 end
 """
-    set_exact_owa!(model, i, owa, owa_w::VecNum, w, keys; prefix)
-    set_exact_owa!(model, i, owa, d::OrderedWeightsArrayDistortion, w, keys; prefix)
+    set_exact_owa!(model, i, owa, owa_w::VecNum, w, keys; prefix, term)
+    set_exact_owa!(model, i, owa, d::OrderedWeightsArrayDistortion, w, keys; prefix, term)
 
 Add the exact linear programme of an OWA risk to `model`, and return the risk expression.
 
@@ -47,6 +47,8 @@ A weight vector gives the dual of the assignment problem, at `T × T` rows. A di
   - Each jump multiplies the smallest or the largest return, which one scalar variable bounds.
 
 Observations with the weight zero have no row.
+
+Two measures of one build share the distances of the pairs, as [`set_owa_pairs!`](@ref) states, and no other block. The variables of the two duals and of a jump take values that depend on the weights. One set of them does not minimise two risks.
 
 # Mathematical definition
 
@@ -81,6 +83,7 @@ Where:
   - `w`: The observation weights. The method of a weight vector does not read them.
   - `keys`: The bare names of the Model State entries of the measure.
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+  - $(arg_dict[:term_rm]) The method of a weight vector does not read them.
 
 # Returns
 
@@ -98,7 +101,7 @@ Where:
   - $(ref_dict[:wowa])
 """
 function set_exact_owa!(model::JuMP.Model, i::Any, owa::VecNum, owa_w::VecNum, ::Any,
-                        keys::NamedTuple; prefix::Symbol = Symbol(""))
+                        keys::NamedTuple; prefix::Symbol = Symbol(""), kwargs...)
     sc = get_constraint_scale(model)
     T = length(owa_w)
     ovec = range(one(eltype(owa_w)), one(eltype(owa_w)); length = T)
@@ -114,13 +117,14 @@ function set_exact_owa!(model::JuMP.Model, i::Any, owa::VecNum, owa_w::VecNum, :
 end
 function set_exact_owa!(model::JuMP.Model, i::Any, owa::VecNum,
                         d::OrderedWeightsArrayDistortion, w::StatsBase.AbstractWeights,
-                        keys::NamedTuple; prefix::Symbol = Symbol(""))
+                        keys::NamedTuple; term::RiskMeasureSettings,
+                        prefix::Symbol = Symbol(""))
     idx = findall(!iszero, w)
     x = owa[idx]
     # The quotient first, because weights that hold a range take no vector of indices.
     p = (w / sum(w))[idx]
     step = set_owa_transport!(model, i, x, d, p, length(w), keys; prefix = prefix)
-    pairs = set_owa_pairs!(model, i, x, d.q, p, keys; prefix = prefix)
+    pairs = set_owa_pairs!(model, i, x, idx, d.q, p, keys; term = term, prefix = prefix)
     lo = set_owa_jump!(model, i, x, d.lo, keys.lo, keys.lo_rows; prefix = prefix)
     hi = set_owa_jump!(model, i, x, d.hi, keys.hi, keys.hi_rows; prefix = prefix)
     return state_set!(model, prefix, keys.risk, i,
@@ -177,20 +181,92 @@ function set_owa_transport!(model::JuMP.Model, i::Any, x::VecNum,
     return JuMP.@expression(model, LinearAlgebra.dot(h, a) + LinearAlgebra.dot(pT, b))
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+The distances of the pairs of observations in a JuMP model.
+
+This type is an implementation detail and is not intended for direct use. [`set_owa_pairs!`](@ref) and [`set_brownian_distance_pairs!`](@ref) make it, and register each part in the Model State under the keys of their measure.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`observation_pairs`](@ref)
+  - [`share_risk_rows!`](@ref)
+"""
+@concrete struct PairDistanceParts
+    """
+    `d`: The distance variables, one for each pair.
+    """
+    d
+    """
+    `delta`: The differences of the net portfolio returns of the pairs.
+    """
+    delta
+    """
+    `rows`: The rows that put each distance at or above the absolute value of its difference. They are the cones, or the tuple of the two blocks of inequalities.
+    """
+    rows
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the two observations of each pair, column by column of the strict lower triangle.
+
+# Arguments
+
+  - `rows`: The indices of the observations.
+
+# Returns
+
+  - `(I, J)::Tuple{Vector{Int}, Vector{Int}}`: For the pair `q`, `I[q]` is the later observation and `J[q]` is the earlier one. Each vector has the length `N (N - 1) / 2` for `N` observations.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.observation_pairs([1, 2, 4])
+([2, 4, 4], [1, 1, 2])
+```
+
+# Related
+
+  - [`set_owa_pairs!`](@ref)
+  - [`set_brownian_distance_pairs!`](@ref)
+"""
+function observation_pairs(rows::AbstractVector{<:Integer})
+    N = length(rows)
+    P = div(N * (N - 1), 2)
+    I = Vector{Int}(undef, P)
+    J = Vector{Int}(undef, P)
+    q = 0
+    for n in 1:(N - 1), m in (n + 1):N
+        q += 1
+        I[q] = rows[m]
+        J[q] = rows[n]
+    end
+    return I, J
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add the pair block of the quadratic part of a distortion to `model`, and return its risk expression.
 
 A coefficient of zero adds nothing.
 
+The observation weights enter in the coefficients of the risk expression alone, and each coefficient is positive. The true distances thus minimise the risk of each measure at once. The measures of one build share one block, through [`share_risk_rows!`](@ref), when their weights are positive on the same observations.
+
 # Arguments
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
   - `x`: Net portfolio returns of the observations of positive weight.
+  - `idx`: The indices of the same observations, which name the block.
   - `q`: Quadratic coefficient of the distortion.
   - `p`: Normalised weights of the same observations.
-  - `keys`: The bare names of the Model State entries: `d`, `delta`, `d_pos` and `d_neg`.
+  - `keys`: The bare names of the Model State entries: `d`, `delta`, `d_pos` and `d_neg`. Measures that share a block hold the same entries under their own index.
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
@@ -200,24 +276,31 @@ A coefficient of zero adds nothing.
 # Related
 
   - [`set_exact_owa!`](@ref)
+  - [`PairDistanceParts`](@ref)
+  - [`observation_pairs`](@ref)
+  - [`share_risk_rows!`](@ref)
 """
-function set_owa_pairs!(model::JuMP.Model, i::Any, x::VecNum, q::Number, p::VecNum,
-                        keys::NamedTuple; prefix::Symbol = Symbol(""))
+function set_owa_pairs!(model::JuMP.Model, i::Any, x::VecNum, idx::AbstractVector{Int},
+                        q::Number, p::VecNum, keys::NamedTuple; term::RiskMeasureSettings,
+                        prefix::Symbol = Symbol(""))
     if iszero(q)
         return zero(JuMP.AffExpr)
     end
-    sc = get_constraint_scale(model)
-    N = length(x)
-    I = [m for n in 1:(N - 1) for m in (n + 1):N]
-    J = [n for n in 1:(N - 1) for m in (n + 1):N]
+    I, J = observation_pairs(eachindex(p))
     c = abs(q) * p[I] .* p[J]
-    d = state_set!(model, prefix, keys.d, i, JuMP.@variable(model, [1:length(I)]))
-    delta = state_set!(model, prefix, keys.delta, i, JuMP.@expression(model, x[I] - x[J]))
-    state_set!(model, prefix, keys.d_pos, i,
-               JuMP.@constraint(model, sc * (d - delta) in JuMP.Nonnegatives()))
-    state_set!(model, prefix, keys.d_neg, i,
-               JuMP.@constraint(model, sc * (d + delta) in JuMP.Nonnegatives()))
-    return JuMP.@expression(model, LinearAlgebra.dot(c, d))
+    parts = share_risk_rows!(model, :owa_pairs, idx, term; prefix = prefix) do
+        sc = get_constraint_scale(model)
+        d = JuMP.@variable(model, [1:length(I)])
+        delta = JuMP.@expression(model, x[I] - x[J])
+        pos = JuMP.@constraint(model, sc * (d - delta) in JuMP.Nonnegatives())
+        neg = JuMP.@constraint(model, sc * (d + delta) in JuMP.Nonnegatives())
+        return PairDistanceParts(d, delta, (pos, neg))
+    end
+    state_set!(model, prefix, keys.d, i, parts.d)
+    state_set!(model, prefix, keys.delta, i, parts.delta)
+    state_set!(model, prefix, keys.d_pos, i, parts.rows[1])
+    state_set!(model, prefix, keys.d_neg, i, parts.rows[2])
+    return JuMP.@expression(model, LinearAlgebra.dot(c, parts.d))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -314,6 +397,7 @@ Where:
   - `loss::Bool`: If `true` (default), the measure is applied to the net portfolio returns; if
     `false`, to their negation. The sorted negated returns are the negated sorted returns in
     reverse, so the method builds the weight vector `-reverse(owa_w)` on the same `owa`.
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
@@ -331,7 +415,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::OrderedWeightsArray{<:Any, <:Any, <:Any,
                                                       <:ExactOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
-                               loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
+                               loss::Bool = true, term::RiskMeasureSettings = r.settings,
+                               prefix::Symbol = Symbol(""), kwargs...)
     X = pr.X
     T = get_T(model)
     owa = set_owa_constraints!(model, X; prefix = prefix)
@@ -342,7 +427,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     keys = (; a = :owa_a_, b = :owa_b_, risk = :owa_risk_, rows = :cowa_, d = :owa_d_,
             delta = :owa_delta_, d_pos = :cowa_d_pos_, d_neg = :cowa_d_neg_, lo = :owa_lo_,
             hi = :owa_hi_, lo_rows = :cowa_lo_, hi_rows = :cowa_hi_)
-    owa_risk = set_exact_owa!(model, i, owa, owa_w, w, keys; prefix = prefix)
+    owa_risk = set_exact_owa!(model, i, owa, owa_w, w, keys; term = term, prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, owa_risk, r.settings, :owa_risk_, i;
                                     prefix = prefix)
     return owa_risk
@@ -402,6 +487,7 @@ Where:
   - `loss::Bool`: If `true` (default), the measure is applied to the net portfolio returns; if
     `false`, to their negation. The sorted negated returns are the negated sorted returns in
     reverse, so the method builds the weight vector `-reverse(owa_w)` on the same `owa`.
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
@@ -419,7 +505,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any,
                                                            <:ExactOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
-                               loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
+                               loss::Bool = true, term::RiskMeasureSettings = r.settings,
+                               prefix::Symbol = Symbol(""), kwargs...)
     X = pr.X
     T = get_T(model)
     owa = set_owa_constraints!(model, X; prefix = prefix)
@@ -431,7 +518,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
             rows = :cowa_range_, d = :owa_range_d_, delta = :owa_range_delta_,
             d_pos = :cowa_range_d_pos_, d_neg = :cowa_range_d_neg_, lo = :owa_range_lo_,
             hi = :owa_range_hi_, lo_rows = :cowa_range_lo_, hi_rows = :cowa_range_hi_)
-    owa_range_risk = set_exact_owa!(model, i, owa, owa_w, w, keys; prefix = prefix)
+    owa_range_risk = set_exact_owa!(model, i, owa, owa_w, w, keys; term = term,
+                                    prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, owa_range_risk, r.settings,
                                     :owa_range_risk_, i; prefix = prefix)
     return owa_range_risk
@@ -820,9 +908,9 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-The parts of a relaxed sorting network in a JuMP model: the network variable, its three blocks of rows and the OWA risk expression.
+The parts of a relaxed sorting network in a JuMP model: the network variable, its three blocks of rows, its outputs and its scale.
 
-This type is an implementation detail and is not intended for direct use. [`set_sorting_network_owa!`](@ref) makes it, and the two sorting-network methods of [`set_risk_constraints!`](@ref) register each part in the Model State under the keys of their measure.
+The parts hold no weights, so one network serves each OWA risk of a build. This type is an implementation detail and is not intended for direct use. [`set_sorting_network_rows!`](@ref) makes it, and [`set_sorting_network_owa!`](@ref) registers its variable and its rows in the Model State under the keys of each measure.
 
 # Fields
 
@@ -830,6 +918,7 @@ $(DocStringExtensions.FIELDS)
 
 # Related
 
+  - [`set_sorting_network_rows!`](@ref)
   - [`set_sorting_network_owa!`](@ref)
   - [`SortingNetworkOrderedWeightsArray`](@ref)
 """
@@ -851,14 +940,18 @@ $(DocStringExtensions.FIELDS)
     """
     c_b
     """
-    `risk`: The OWA risk expression of the network.
+    `out`: The `T` outputs, the last value that the network writes to each position, in ascending position.
     """
-    risk
+    out
+    """
+    `s`: The scale of the network. An output times `s` is a net portfolio return.
+    """
+    s
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Add the relaxed sorting network of a [`SortingNetworkOrderedWeightsArray`](@ref) to `model`, and return the OWA risk expression of the weight vector `owa_w`.
+Add the relaxed sorting network of a [`SortingNetworkOrderedWeightsArray`](@ref) to `model`, and return its parts.
 
 The network reads the `owa` variable of [`set_owa_constraints!`](@ref), so the fees and the costs enter as they do for [`ExactOrderedWeightsArray`](@ref). The inputs are divided by the largest absolute asset return and the risk is multiplied by it, which keeps the network values near one. The OWA risk is positively homogeneous, so the scale does not change it.
 
@@ -867,32 +960,23 @@ The network reads the `owa` variable of [`set_owa_constraints!`](@ref), so the f
   - `z`: Vector variable of length `2K`, the two values that each of the `K` comparators writes, in the columns that `alg.ordering` gives.
   - `c_eq`: The `K` rows `sc * (z_l + z_h - z_a - z_b) == 0`, where comparator `k` reads `z_a` and `z_b`, and writes the smaller value `z_l` and the larger value `z_h`.
   - `c_a`, `c_b`: The `K` rows `sc * (z_h - z_a) >= 0` and the `K` rows `sc * (z_h - z_b) >= 0`.
-  - `risk`: The expression `s * dot(owa_w, z_out)`, where `z_out` holds the last value that the network writes to each position, in ascending position, and `s` is the largest absolute asset return.
 
 # Arguments
 
   - $(arg_dict[:model])
   - `alg`: The sorting-network formulation.
-  - $(arg_dict[:pr_X])
-  - `owa_w`: Nondecreasing OWA weight vector of length `T`.
-
-# Validation
-
-  - `issorted(owa_w)`, through [`assert_owa_formulation_weights`](@ref). Raises a `DomainError`.
-  - `owa_w` is a vector. An [`OrderedWeightsArrayDistortion`](@ref), the form of observation weights that differ, raises an `ArgumentError`.
-
-# Keyword arguments
-
+  - `X::MatNum`: Asset returns matrix (`T × N`).
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
 
-  - `net::SortingNetworkParts`: The network variable, the three blocks of rows and the risk expression, which the caller registers.
+  - `net::SortingNetworkParts`: The network variable, the three blocks of rows, the outputs and the scale.
 
 # Related
 
   - [`SortingNetworkOrderedWeightsArray`](@ref)
   - [`SortingNetworkParts`](@ref)
+  - [`set_sorting_network_owa!`](@ref)
   - [`sorting_network`](@ref)
   - [`sorting_network_columns`](@ref)
   - [`set_owa_constraints!`](@ref)
@@ -901,11 +985,9 @@ The network reads the `owa` variable of [`set_owa_constraints!`](@ref), so the f
 
   - $(ref_dict[:goemans2015])
 """
-function set_sorting_network_owa!(model::JuMP.Model, alg::SortingNetworkOrderedWeightsArray,
-                                  X::MatNum,
-                                  owa_w::Union{VecNum, OrderedWeightsArrayDistortion};
-                                  prefix::Symbol = Symbol(""))
-    assert_owa_formulation_weights(alg, owa_w)
+function set_sorting_network_rows!(model::JuMP.Model,
+                                   alg::SortingNetworkOrderedWeightsArray, X::MatNum;
+                                   prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
     T = get_T(model)
     owa = set_owa_constraints!(model, X; prefix = prefix)
@@ -927,13 +1009,112 @@ function set_sorting_network_owa!(model::JuMP.Model, alg::SortingNetworkOrderedW
         wire[i] = T + 2 * k - 1
         wire[j] = T + 2 * k
     end
-    l = (T + 1):2:(T + 2 * K)
-    h = (T + 2):2:(T + 2 * K)
-    c_eq = JuMP.@constraint(model, sc * (x[l] + x[h] - x[a] - x[b]) == 0)
-    c_a = JuMP.@constraint(model, sc * (x[h] - x[a]) in JuMP.Nonnegatives())
-    c_b = JuMP.@constraint(model, sc * (x[h] - x[b]) in JuMP.Nonnegatives())
-    risk = JuMP.@expression(model, s * LinearAlgebra.dot(owa_w, x[wire]))
-    return SortingNetworkParts(z, c_eq, c_a, c_b, risk)
+    xl = x[(T + 1):2:(T + 2 * K)]
+    xh = x[(T + 2):2:(T + 2 * K)]
+    xa = x[a]
+    xb = x[b]
+    c_eq = JuMP.@constraint(model, sc * (xl + xh - xa - xb) == 0)
+    c_a = JuMP.@constraint(model, sc * (xh - xa) in JuMP.Nonnegatives())
+    c_b = JuMP.@constraint(model, sc * (xh - xb) in JuMP.Nonnegatives())
+    return SortingNetworkParts(z, c_eq, c_a, c_b, x[wire], s)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Register the relaxed sorting network of a measure in `model`, and return the OWA risk expression of the weight vector `owa_w`.
+
+The weights enter in the risk expression alone, and the OWA measures of one build share one network, through [`share_risk_rows!`](@ref). The sharing is exact, because one point of the network is the best for each measure. The section `## Relaxation` gives the reason.
+
+Two measures with a different `merge` or `ordering` build two networks, and so do two builds with different prefixes. A measure whose `scale` is negative also builds its own network.
+
+# JuMP formulation
+
+## Variables
+
+  - `keys.z`: The variable of [`set_sorting_network_rows!`](@ref).
+
+## Expressions
+
+  - `keys.risk`: ``s\\, \\boldsymbol{\\omega}^{\\intercal} \\boldsymbol{z}``.
+  - `sorting_networks`: The list of the networks that the measures of the build share, each one with its formulation. It has the namespace `prefix` and no index.
+
+## Constraints
+
+  - `keys.eq`, `keys.a`, `keys.b`: The three blocks of rows of [`set_sorting_network_rows!`](@ref).
+
+Each name of `keys` carries the index `i` of the measure, and the namespace `prefix`. Measures that share a network hold the same variable and the same rows under their own index.
+
+Where:
+
+  - ``\\boldsymbol{\\omega}``: The OWA weight vector `owa_w`.
+  - ``\\boldsymbol{z}``: The outputs of the network, in ascending position.
+  - ``\\hat{\\boldsymbol{r}}``: The net portfolio returns, divided by ``s``.
+  - ``s``: The largest absolute asset return.
+
+## Relaxation
+
+$(val_dict[:relax])
+
+A relaxed comparator only spreads its two values apart. At each portfolio, the outputs thus satisfy the inequality below for each nondecreasing ``\\boldsymbol{\\omega}``:
+
+```math
+\\begin{align}
+\\boldsymbol{\\omega}^{\\intercal} \\boldsymbol{z} &\\geq \\boldsymbol{\\omega}^{\\intercal} \\mathrm{sort}\\left(\\hat{\\boldsymbol{r}}\\right)\\,.
+\\end{align}
+```
+
+The sorted returns are such outputs, and they give equality for each ``\\boldsymbol{\\omega}`` at once. One network thus gives two measures the values that two networks give, in a term of the objective and in an upper bound.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `alg`: The sorting-network formulation.
+  - `X::MatNum`: Asset returns matrix (`T × N`).
+  - `owa_w`: Nondecreasing OWA weight vector of length `T`.
+  - `keys`: The bare names of the Model State entries of the measure: `z`, `eq`, `a`, `b` and `risk`.
+
+# Validation
+
+  - `issorted(owa_w)`, through [`assert_owa_formulation_weights`](@ref). Raises a `DomainError`.
+  - `owa_w` is a vector. An [`OrderedWeightsArrayDistortion`](@ref), the form of observation weights that differ, raises an `ArgumentError`.
+
+# Keyword arguments
+
+  - $(arg_dict[:term_rm])
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `risk`: The OWA risk expression.
+
+# Related
+
+  - [`SortingNetworkOrderedWeightsArray`](@ref)
+  - [`set_sorting_network_rows!`](@ref)
+  - [`share_risk_rows!`](@ref)
+
+# References
+
+  - $(ref_dict[:goemans2015])
+"""
+function set_sorting_network_owa!(model::JuMP.Model, i::Any,
+                                  alg::SortingNetworkOrderedWeightsArray, X::MatNum,
+                                  owa_w::Union{VecNum, OrderedWeightsArrayDistortion},
+                                  keys::NamedTuple; term::RiskMeasureSettings,
+                                  prefix::Symbol = Symbol(""))
+    assert_owa_formulation_weights(alg, owa_w)
+    # The true sort minimises each risk with nondecreasing weights at once, so one network
+    # gives each measure its exact risk.
+    net = share_risk_rows!(model, :sorting_networks, alg, term; prefix = prefix) do
+        return set_sorting_network_rows!(model, alg, X; prefix = prefix)
+    end
+    state_set!(model, prefix, keys.z, i, net.z)
+    state_set!(model, prefix, keys.eq, i, net.c_eq)
+    state_set!(model, prefix, keys.a, i, net.c_a)
+    state_set!(model, prefix, keys.b, i, net.c_b)
+    return state_set!(model, prefix, keys.risk, i,
+                      JuMP.@expression(model, net.s * LinearAlgebra.dot(owa_w, net.out)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -984,6 +1165,7 @@ Where:
   - `loss::Bool`: If `true` (default), the measure is applied to the net portfolio returns; if
     `false`, to their negation. The sorted negated returns are the negated sorted returns in
     reverse, so the method builds the weight vector `-reverse(owa_w)` on the same `owa`.
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
@@ -1005,19 +1187,18 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::OrderedWeightsArray{<:Any, <:Any, <:Any,
                                                       <:SortingNetworkOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
-                               loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
+                               loss::Bool = true, term::RiskMeasureSettings = r.settings,
+                               prefix::Symbol = Symbol(""), kwargs...)
     T = get_T(model)
     w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), pr.X)
     owa_w = owa_model_form(r.owa, w, T, :owa)
     # The negated reversal of a nondecreasing vector is nondecreasing, so the network is exact
     # on each side.
     owa_w = loss ? owa_w : -reverse(owa_w)
-    net = set_sorting_network_owa!(model, r.alg, pr.X, owa_w; prefix = prefix)
-    state_set!(model, prefix, :sowa_z_, i, net.z)
-    state_set!(model, prefix, :csowa_eq_, i, net.c_eq)
-    state_set!(model, prefix, :csowa_a_, i, net.c_a)
-    state_set!(model, prefix, :csowa_b_, i, net.c_b)
-    sowa_risk = state_set!(model, prefix, :sowa_risk_, i, net.risk)
+    keys = (; z = :sowa_z_, eq = :csowa_eq_, a = :csowa_a_, b = :csowa_b_,
+            risk = :sowa_risk_)
+    sowa_risk = set_sorting_network_owa!(model, i, r.alg, pr.X, owa_w, keys; term = term,
+                                         prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, sowa_risk, r.settings, :sowa_risk_, i;
                                     prefix = prefix)
     return sowa_risk
@@ -1066,6 +1247,7 @@ Where:
   - `loss::Bool`: If `true` (default), the measure is applied to the net portfolio returns; if
     `false`, to their negation. The sorted negated returns are the negated sorted returns in
     reverse, so the method builds the weight vector `-reverse(owa_w)` on the same `owa`.
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
@@ -1087,18 +1269,17 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any,
                                                            <:SortingNetworkOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
-                               loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
+                               loss::Bool = true, term::RiskMeasureSettings = r.settings,
+                               prefix::Symbol = Symbol(""), kwargs...)
     T = get_T(model)
     w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), pr.X)
     owa_lo = owa_model_form(r.owa_lo, w, T, :owa_lo)
     owa_hi = owa_model_form(r.owa_hi, w, T, :owa_hi)
     owa_w = loss ? owa_lo - owa_hi : reverse(owa_hi - owa_lo)
-    net = set_sorting_network_owa!(model, r.alg, pr.X, owa_w; prefix = prefix)
-    state_set!(model, prefix, :sowa_range_z_, i, net.z)
-    state_set!(model, prefix, :csowa_range_eq_, i, net.c_eq)
-    state_set!(model, prefix, :csowa_range_a_, i, net.c_a)
-    state_set!(model, prefix, :csowa_range_b_, i, net.c_b)
-    sowa_range_risk = state_set!(model, prefix, :sowa_range_risk_, i, net.risk)
+    keys = (; z = :sowa_range_z_, eq = :csowa_range_eq_, a = :csowa_range_a_,
+            b = :csowa_range_b_, risk = :sowa_range_risk_)
+    sowa_range_risk = set_sorting_network_owa!(model, i, r.alg, pr.X, owa_w, keys;
+                                               term = term, prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, sowa_range_risk, r.settings,
                                     :sowa_range_risk_, i; prefix = prefix)
     return sowa_range_risk

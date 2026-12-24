@@ -5,6 +5,8 @@ Add one distance variable for each pair of observations, and register the differ
 
 A pair is ``(m, n)`` with ``m > n``, so ``T`` observations give ``P = T (T - 1) / 2`` pairs, column by column of the strict lower triangle. The diagonal of the distance matrix is zero, and the upper triangle repeats the lower one, so neither gets a variable. Under observation weights the pairs are those of the ``N`` observations of positive weight, so ``P = N (N - 1) / 2``. A pair with a weight of zero has no effect on the mean distance, so no objective pulls its variable to a value. The two pair formulations of [`set_brownian_distance_mean!`](@ref) call this function.
 
+The observation weights enter in the expression of the mean distance alone, and each coefficient is positive. The true distances thus minimise the mean distance of each measure at once. The measures of one build share the distances and their rows, through [`share_risk_rows!`](@ref), when two conditions hold. They have the same formulation, and their weights are positive on the same observations.
+
 # JuMP formulation
 
 ## Variables
@@ -15,8 +17,9 @@ A pair is ``(m, n)`` with ``m > n``, so ``T`` observations give ``P = T (T - 1) 
 
   - `Dx_`: ``\\boldsymbol{\\delta}``, with ``\\delta_{q} = \\hat{r}_{m} - \\hat{r}_{n}`` for the pair ``q = (m, n)``.
   - `bdvariance_md_ub_`: ``\\frac{2}{T^{2}} \\boldsymbol{1}^\\intercal \\boldsymbol{d}`` with no weights, and ``2 \\sum_{q} p_{m} p_{n} d_{q}`` with weights.
+  - `bdvariance_pairs`: The list of the blocks that the measures of the build share, each one with its formulation and its observations. It has the namespace `prefix` and no index.
 
-Each name carries the index `i` of the measure, and the namespace `prefix`.
+Each other name carries the index `i` of the measure, and the namespace `prefix`. Measures that share the distances hold the same entries under their own index.
 
 Where:
 
@@ -26,45 +29,55 @@ Where:
 
 # Arguments
 
+  - `build`: A function of the distances and the differences. It adds the rows of the formulation and returns them. A block that the model holds does not call it.
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
+  - `alg`: The pair formulation.
   - `net_X::VecNum`: The net portfolio returns ``\\hat{\\boldsymbol{r}}``.
   - `w`: The observation weights from [`brownian_distance_weights`](@ref), or `nothing`.
 
 # Keyword arguments
 
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
 
 # Returns
 
-  - `(Dt, Dx, md_ub)`: The distance variables and the differences, both of length ``P``, and the affine expression of the mean distance.
+  - `(rows, md_ub)`: What `build` returned, and the affine expression of the mean distance.
 
 # Related
 
   - [`set_brownian_distance_mean!`](@ref)
+  - [`PairDistanceParts`](@ref)
+  - [`observation_pairs`](@ref)
+  - [`share_risk_rows!`](@ref)
 """
-function set_brownian_distance_pairs!(model::JuMP.Model, i::Any, net_X::VecNum,
-                                      w::Option{<:StatsBase.AbstractWeights};
+function set_brownian_distance_pairs!(build, model::JuMP.Model, i::Any,
+                                      alg::BrownianDistanceVarianceFormulation,
+                                      net_X::VecNum, w::Option{<:StatsBase.AbstractWeights};
+                                      term::RiskMeasureSettings,
                                       prefix::Symbol = Symbol(""))
     # A pair of weight zero has no effect, and its variable would be free.
     rows = isnothing(w) ? eachindex(net_X) : findall(!iszero, w)
-    N = length(rows)
-    P = div(N * (N - 1), 2)
-    I = [rows[m] for n in 1:(N - 1) for m in (n + 1):N]
-    J = [rows[n] for n in 1:(N - 1) for m in (n + 1):N]
-    Dt = state_set!(model, prefix, :Dt_, i, JuMP.@variable(model, [1:P]))
-    Dx = state_set!(model, prefix, :Dx_, i,
-                    JuMP.@expression(model, [p = 1:P], net_X[I[p]] - net_X[J[p]]))
+    I, J = observation_pairs(rows)
+    parts = share_risk_rows!(model, :bdvariance_pairs, (alg, rows), term; prefix = prefix
+                             ) do
+        d = JuMP.@variable(model, [1:length(I)])
+        delta = JuMP.@expression(model, [p = 1:length(I)], net_X[I[p]] - net_X[J[p]])
+        return PairDistanceParts(d, delta, build(d, delta))
+    end
+    Dt = state_set!(model, prefix, :Dt_, i, parts.d)
+    state_set!(model, prefix, :Dx_, i, parts.delta)
     md_ub = if isnothing(w)
-        c2 = 2 * inv(N^2)
+        c2 = 2 * inv(length(rows)^2)
         JuMP.@expression(model, c2 * sum(Dt))
     else
         # The quotient first, because a product of integer weights can overflow.
-        p = w / sum(w)
-        c = 2 * p[I] .* p[J]
+        pw = w / sum(w)
+        c = 2 * pw[I] .* pw[J]
         JuMP.@expression(model, LinearAlgebra.dot(c, Dt))
     end
-    return Dt, Dx, state_set!(model, prefix, :bdvariance_md_ub_, i, md_ub)
+    return parts.rows, state_set!(model, prefix, :bdvariance_md_ub_, i, md_ub)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -95,11 +108,11 @@ Under observation weights that differ, the mean distance is ``\\bar{D} = 2 \\sum
   - `cp_bdvariance_`, `cn_bdvariance_`: under [`InequalityBrownianDistanceVariance`](@ref), ``s_c (\\boldsymbol{d} - \\boldsymbol{\\delta}) \\geq 0`` and ``s_c (\\boldsymbol{d} + \\boldsymbol{\\delta}) \\geq 0``.
   - `cbdvariance_owa_d_pos_`, `cbdvariance_owa_d_neg_`: under [`ExactOrderedWeightsArray`](@ref) with weights, the rows of `cp_bdvariance_` and `cn_bdvariance_` on its own distances.
   - `cbdvariance_owa_`: under [`ExactOrderedWeightsArray`](@ref) with no weights, ``s_c (\\hat{r}_{i} \\omega_{j} - a_{j} - b_{i}) \\leq 0`` for each ``i`` and ``j``.
-  - `cbdvariance_sowa_eq_`, `cbdvariance_sowa_a_`, `cbdvariance_sowa_b_`: under [`SortingNetworkOrderedWeightsArray`](@ref), the three blocks of rows of [`set_sorting_network_owa!`](@ref).
+  - `cbdvariance_sowa_eq_`, `cbdvariance_sowa_a_`, `cbdvariance_sowa_b_`: under [`SortingNetworkOrderedWeightsArray`](@ref), the three blocks of rows of [`set_sorting_network_rows!`](@ref).
 
 The two OWA formulations read the net returns from the `owa` variable of [`set_owa_constraints!`](@ref), which a [`OrderedWeightsArray`](@ref) in the same model shares.
 
-Each name carries the index `i` of the measure, and the namespace `prefix`.
+Each name carries the index `i` of the measure, and the namespace `prefix`. [`share_risk_rows!`](@ref) shares the network and the distances of the pairs with the other measures of the build. Each of them then holds the same entries under its own index. The rows `cbdvariance_owa_` hold the weights ``\\omega_{j}``, so no measure shares them.
 
 Where:
 
@@ -132,6 +145,7 @@ $(val_dict[:relax])
 
 # Keyword arguments
 
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
 
 # Returns
@@ -152,27 +166,30 @@ $(val_dict[:relax])
   - $(ref_dict[:goemans2015])
 """
 function set_brownian_distance_mean!(model::JuMP.Model, i::Any,
-                                     ::NormOneConeBrownianDistanceVariance, ::MatNum,
+                                     alg::NormOneConeBrownianDistanceVariance, ::MatNum,
                                      net_X::VecNum, w::Option{<:StatsBase.AbstractWeights};
-                                     prefix::Symbol = Symbol(""))
-    Dt, Dx, md_ub = set_brownian_distance_pairs!(model, i, net_X, w; prefix = prefix)
-    P = length(Dt)
+                                     term::RiskMeasureSettings, prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
-    state_set!(model, prefix, :cbdvariance_noc_, i,
-               JuMP.@constraint(model, [p = 1:P],
-                                [sc * Dt[p]; sc * Dx[p]] in JuMP.MOI.NormOneCone(2)))
+    noc, md_ub = set_brownian_distance_pairs!(model, i, alg, net_X, w; term = term,
+                                              prefix = prefix) do Dt, Dx
+        return JuMP.@constraint(model, [p = 1:length(Dt)],
+                                [sc * Dt[p]; sc * Dx[p]] in JuMP.MOI.NormOneCone(2))
+    end
+    state_set!(model, prefix, :cbdvariance_noc_, i, noc)
     return md_ub
 end
 function set_brownian_distance_mean!(model::JuMP.Model, i::Any,
-                                     ::InequalityBrownianDistanceVariance, ::MatNum,
+                                     alg::InequalityBrownianDistanceVariance, ::MatNum,
                                      net_X::VecNum, w::Option{<:StatsBase.AbstractWeights};
-                                     prefix::Symbol = Symbol(""))
-    Dt, Dx, md_ub = set_brownian_distance_pairs!(model, i, net_X, w; prefix = prefix)
+                                     term::RiskMeasureSettings, prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
-    state_set!(model, prefix, :cp_bdvariance_, i,
-               JuMP.@constraint(model, sc * (Dt - Dx) in JuMP.Nonnegatives()))
-    state_set!(model, prefix, :cn_bdvariance_, i,
-               JuMP.@constraint(model, sc * (Dt + Dx) in JuMP.Nonnegatives()))
+    (pos, neg), md_ub = set_brownian_distance_pairs!(model, i, alg, net_X, w; term = term,
+                                                     prefix = prefix) do Dt, Dx
+        return (JuMP.@constraint(model, sc * (Dt - Dx) in JuMP.Nonnegatives()),
+                JuMP.@constraint(model, sc * (Dt + Dx) in JuMP.Nonnegatives()))
+    end
+    state_set!(model, prefix, :cp_bdvariance_, i, pos)
+    state_set!(model, prefix, :cn_bdvariance_, i, neg)
     return md_ub
 end
 """
@@ -219,7 +236,7 @@ end
 function set_brownian_distance_mean!(model::JuMP.Model, i::Any, ::ExactOrderedWeightsArray,
                                      X::MatNum, ::VecNum,
                                      w::Option{<:StatsBase.AbstractWeights};
-                                     prefix::Symbol = Symbol(""))
+                                     term::RiskMeasureSettings, prefix::Symbol = Symbol(""))
     owa = set_owa_constraints!(model, X; prefix = prefix)
     owa_w = if isnothing(w)
         brownian_distance_owa_weights(X, size(X, 1))
@@ -233,23 +250,21 @@ function set_brownian_distance_mean!(model::JuMP.Model, i::Any, ::ExactOrderedWe
             d_neg = :cbdvariance_owa_d_neg_, lo = :bdvariance_owa_lo_,
             hi = :bdvariance_owa_hi_, lo_rows = :cbdvariance_owa_lo_,
             hi_rows = :cbdvariance_owa_hi_)
-    return set_exact_owa!(model, i, owa, owa_w, w, keys; prefix = prefix)
+    return set_exact_owa!(model, i, owa, owa_w, w, keys; term = term, prefix = prefix)
 end
 function set_brownian_distance_mean!(model::JuMP.Model, i::Any,
                                      alg::SortingNetworkOrderedWeightsArray, X::MatNum,
-                                     ::VecNum, ::Nothing; prefix::Symbol = Symbol(""))
+                                     ::VecNum, ::Nothing; term::RiskMeasureSettings,
+                                     prefix::Symbol = Symbol(""))
     owa_w = brownian_distance_owa_weights(X, size(X, 1))
-    net = set_sorting_network_owa!(model, alg, X, owa_w; prefix = prefix)
-    state_set!(model, prefix, :bdvariance_sowa_z_, i, net.z)
-    state_set!(model, prefix, :cbdvariance_sowa_eq_, i, net.c_eq)
-    state_set!(model, prefix, :cbdvariance_sowa_a_, i, net.c_a)
-    state_set!(model, prefix, :cbdvariance_sowa_b_, i, net.c_b)
-    return state_set!(model, prefix, :bdvariance_md_ub_, i, net.risk)
+    keys = (; z = :bdvariance_sowa_z_, eq = :cbdvariance_sowa_eq_, a = :cbdvariance_sowa_a_,
+            b = :cbdvariance_sowa_b_, risk = :bdvariance_md_ub_)
+    return set_sorting_network_owa!(model, i, alg, X, owa_w, keys; term = term,
+                                    prefix = prefix)
 end
 function set_brownian_distance_mean!(::JuMP.Model, ::Any,
                                      ::SortingNetworkOrderedWeightsArray, ::MatNum,
-                                     ::VecNum, ::StatsBase.AbstractWeights;
-                                     prefix::Symbol = Symbol(""))
+                                     ::VecNum, ::StatsBase.AbstractWeights; kwargs...)
     return throw(ArgumentError("a `BrownianDistanceVariance` with `alg2 = SortingNetworkOrderedWeightsArray()`, the default, takes no observation weights that differ. The place of a return in the sorted sample does not give its weight, so a sorting network has no exact form of the weighted mean distance. Set `alg2` to `InequalityBrownianDistanceVariance()`, `NormOneConeBrownianDistanceVariance()` or `ExactOrderedWeightsArray()`. Each one is exact, and its model holds one variable for each pair of observations of positive weight."))
 end
 """
@@ -500,7 +515,7 @@ Add the [`BrownianDistanceVariance`](@ref) bound of the net portfolio returns to
 
 The observation weights are those of the measure, `r.w`, or those of the prior, `pr.w`, when the measure holds none. Weights that are all equal build the model of no weights.
 
-Each measure registers its rows and its risk under its own index, so two measures in one model both count.
+Each measure registers its rows and its risk under its own index, so two measures in one model both count. Two measures can share the rows of the mean distance, as [`set_brownian_distance_mean!`](@ref) states.
 
 # Algorithm
 
@@ -552,6 +567,7 @@ $(val_dict[:relax])
 
 # Keyword arguments
 
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
 
 # Returns
@@ -569,12 +585,14 @@ $(val_dict[:relax])
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::BrownianDistanceVariance,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
+                               term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""), kwargs...)
     X = pr.X
     w = brownian_distance_weights(nothing_scalar_array_selector(r.w, pr.w), X)
     sc = get_constraint_scale(model)
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
-    md_expr = set_brownian_distance_mean!(model, i, r.alg2, X, net_X, w; prefix = prefix)
+    md_expr = set_brownian_distance_mean!(model, i, r.alg2, X, net_X, w; term = term,
+                                          prefix = prefix)
     md = state_set!(model, prefix, :bdvariance_md_, i, JuMP.@variable(model))
     state_set!(model, prefix, :cbdvariance_md_, i,
                JuMP.@constraint(model, sc * (md - md_expr) == 0))
