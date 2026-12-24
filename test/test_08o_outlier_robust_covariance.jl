@@ -1322,30 +1322,34 @@ end
         @test_throws SingularFitError StatsAPI.fit(MinimumCovarianceDeterminant(;
                                                                                 rw = BisquareReweighting()),
                                                    Xb)
-        # An asset within 1e-8 of another. The least pivot share, about 1e-16, is below the
-        # rounding of the raw covariance, and the factor of the raw fit keeps it. The M-step
-        # factorised the raw covariance, and raised (#2860).
+        # An asset within 1e-8, and within 1e-9, of another. The least pivot share, about the
+        # square of the offset, is below the rounding of the raw covariance, and the factor of
+        # the raw fit keeps it. The M-step factorised the raw covariance. It raised, or gave
+        # distances that were wrong by up to 80 % (#2860).
         Xc = randn(StableRNG(9), 400, 3)
         g = randn(StableRNG(1009), 400)
-        Xc[:, 3] .= Xc[:, 1] .+ 1e-8 .* g
-        rc = StatsAPI.fit(ce, Xc)
-        @test isnothing(rc.hyperplane)
-        @test all(isfinite, rc.d2)
-        @test count(>(0), rc.w) > 350
-        # The distances do not depend on the coordinates. The M-step with the difference in
-        # place of the asset has no small pivot, and gives the same ones from the same subset.
-        raw = StatsAPI.fit(MinimumCovarianceDeterminant(;
-                                                        exact_fit_test = DeviationRankTest(),
-                                                        rw = nothing), Xc)
-        Xg = [Xc[:, 1:2] (Xc[:, 3] .- Xc[:, 1]) ./ 1e-8]
-        sub = Xg[raw.w .> 0, :]
-        Sg = cov(sub) .* (raw.sigma[1, 1] / var(sub[:, 1]))
-        rg = POR.bisquare_mstep(BisquareReweighting(), Xg, vec(mean(sub; dims = 1)), Sg,
-                                cholesky(Sg), false, 0.975, nothing, PivotShareTest())
-        @test rc.outlier == rg.outlier
-        @test rc.d2 ≈ rg.d2 rtol = 1e-5
-        # A fixed centre stays at its value.
-        @test StatsAPI.fit(ce, Xc; mean = [0.1 0.2 0.1]).mu == [0.1, 0.2, 0.1]
+        for off in (1e-8, 1e-9)
+            Xc[:, 3] .= Xc[:, 1] .+ off .* g
+            rc = StatsAPI.fit(ce, Xc)
+            @test isnothing(rc.hyperplane)
+            @test all(isfinite, rc.d2)
+            @test count(>(0), rc.w) > 350
+            # The distances do not depend on the coordinates. The M-step with the difference in
+            # place of the asset has no small pivot, and gives the same ones from the same
+            # subset.
+            raw = StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                            exact_fit_test = DeviationRankTest(),
+                                                            rw = nothing), Xc)
+            Xg = [Xc[:, 1:2] (Xc[:, 3] .- Xc[:, 1]) ./ off]
+            sub = Xg[raw.w .> 0, :]
+            Sg = cov(sub) .* (raw.sigma[1, 1] / var(sub[:, 1]))
+            rg = POR.bisquare_mstep(BisquareReweighting(), Xg, vec(mean(sub; dims = 1)), Sg,
+                                    cholesky(Sg), false, 0.975, nothing, PivotShareTest())
+            @test rc.outlier == rg.outlier
+            @test rc.d2 ≈ rg.d2 rtol = 1e-5
+            # A fixed centre stays at its value.
+            @test StatsAPI.fit(ce, Xc; mean = [0.1 0.2 0.1]).mu == [0.1, 0.2, 0.1]
+        end
     end
     @testset "The hyperplanes of an exact fit far from zero" begin
         # Two hyperplanes, x3 = x1 + 1000 and x4 = x2 + 1000, of exact data near 1000 and
