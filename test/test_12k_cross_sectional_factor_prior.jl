@@ -305,6 +305,30 @@ end
                       prior(est(; minra = 5), rows).sigma)
         @test isequal(prior(partial_fit!(est(; minra = FractionOf(0.25)), rows)).sigma,
                       prior(partial_fit!(est(; minra = 5), rows)).sigma)
+        # The mode of the fraction rounds 2.5 assets of ten, to at least one asset (#3018).
+        for (r, k) in
+            ((nothing, 3), (RoundUp, 3), (RoundNearestTiesUp, 3), (RoundNearest, 2),
+             (RoundDown, 2))
+            ef(x) = est(; minra = FractionOf(x; rounding = r))
+            @test PO.cross_sectional_minra(ef(0.25), 4, 10) == k
+            @test PO.cross_sectional_minra(ef(0.01), 4, 10) == 1
+        end
+        # The batch fit and the carry fold read the mode: a floor of `N - 0.6` assets is `N`
+        # under `RoundUp` and `N - 1` under `RoundDown`.
+        answer(f) =
+            try
+                f().sigma
+            catch err
+                sprint(showerror, err)
+            end
+        for (r, k) in ((RoundUp, N), (RoundDown, N - 1))
+            pf = est(; minra = FractionOf((N - 0.6) / N; rounding = r))
+            pk = est(; minra = k)
+            @test PO.cross_sectional_minra(pf, 4, N) == k
+            @test isequal(answer(() -> prior(pf, rows)), answer(() -> prior(pk, rows)))
+            @test isequal(answer(() -> prior(partial_fit!(pf, rows))),
+                          answer(() -> prior(partial_fit!(pk, rows))))
+        end
     end
     @testset "A pin has nothing to read from a buffer that fits nothing or holds no panel (#1912)" begin
         # A pinned choice writes the dropped member of each family into `families` at the first
@@ -2371,6 +2395,21 @@ end
     @test core(FractionOf(0.6)) == [true, false, true, false]
     @test core(FractionOf(0.7)) == core(CountOf(5)) == [true, false, false, false]
     @test core(FractionOf(1)) == core(CountOf(40)) == falses(4)
+    # A fraction that states a mode is the part itself, rounded by that mode: three of the six
+    # rows at one half, where the strict bound asks for four, and 3.6 rows at 0.6 (#3018).
+    cr(f, r) = core(FractionOf(f; rounding = r))
+    for r in (RoundDown, RoundNearest, RoundNearestTiesUp, RoundUp)
+        @test cr(0.5, r) == core(CountOf(3))
+        @test cr(1, r) == core(CountOf(6))
+    end
+    @test cr(0.6, RoundDown) == core(CountOf(3)) == [true, true, true, false]
+    @test cr(0.6, RoundUp) == core(CountOf(4)) == [true, false, true, false]
+    crows(f, n, r) = PO.cross_sectional_core_rows(FractionOf(f; rounding = r), n)
+    @test crows(0.5, 10, nothing) == 6 && crows(0.5, 10, RoundUp) == 5
+    @test crows(0.5, 7, RoundDown) == 3 && crows(0.5, 7, RoundUp) == 4
+    @test crows(0.01, 10, RoundDown) == 1 && crows(1, 10, RoundUp) == 10
+    @test @inferred(PO.cross_sectional_core_rows(FractionOf(0.5), 10)) == 6
+    @test @inferred(PO.cross_sectional_core_rows(FractionOf(0.5, RoundUp), 10)) == 5
     @test PO.cross_sectional_core_rows(nothing, 10) == 0
     @test PO.cross_sectional_core_rows(FractionOf(0.5), 10) == 6
     @test PO.cross_sectional_core_rows(FractionOf(0.5), 7) == 4
@@ -2399,6 +2438,8 @@ end
     @test CrossSectionalFactorPrior(; factors = f, mincore = 0.75).mincore ===
           FractionOf(0.75)
     @test CrossSectionalFactorPrior(; factors = f, mincore = 20).mincore === CountOf(20)
+    fu = FractionOf(0.5; rounding = RoundUp)
+    @test CrossSectionalFactorPrior(; factors = f, mincore = fu).mincore === fu
     @test isnothing(CrossSectionalFactorPrior(; factors = f, mincore = nothing).mincore)
     @test_throws DomainError CrossSectionalFactorPrior(; factors = f, mincore = 1.0)
 end
@@ -2431,6 +2472,18 @@ end
     @test PairwiseCompletion().minobs === CountOf(30)
     @test PairwiseCompletion(; minobs = 0.25).minobs === FractionOf(0.25)
     @test PairwiseCompletion(; minobs = FractionOf(1)).minobs === FractionOf(1)
+    # With no asset in the core, a fraction is a part of no row. It still asks for one shared
+    # row, so a pair with no shared row is not fitted on no row, which would warn (#3018).
+    @test PO.cross_sectional_least_count(FractionOf(0.5), 0) == 1
+    Se = [0.1 NaN; NaN 0.2; 0.3 NaN; NaN 0.4]
+    idio() = PO.cross_sectional_idiosyncratic_covariance(0.5,
+                                                         MinimumCovarianceDeterminant(),
+                                                         PositiveDefinite(),
+                                                         PairwiseCompletion(; minobs = 0.5),
+                                                         FractionOf(1), Se, [1.0, 2.0],
+                                                         trues(4, 2))
+    De = @test_logs min_level = Base.CoreLogging.Warn idio()
+    @test LinearAlgebra.isdiag(De) && LinearAlgebra.diag(De) ≈ [1.0, 2.0]
     # Under the default, an asset outside the core takes the diagonal. Under the pairwise
     # rule it correlates with the assets that it trades beside, the fold equals the batch
     # fit, and a window with no listing reads every asset, so the rule changes nothing.
@@ -2514,6 +2567,18 @@ end
                                                      Covariance(), C, S9, cmsk)[1, 4])
     @test PO.cross_sectional_least_count(FractionOf(0.25), 10) == 3
     @test PO.cross_sectional_least_count(CountOf(30), 10) == 30
+    # The mode of the fraction rounds the floor to at least one row. The pair of assets 1 and 4
+    # shares three rows: `0.45` of the 8 rows asks for 4 under `RoundUp`, and for 3 under
+    # `RoundDown` (#3018).
+    least(f, r) = PO.cross_sectional_least_count(FractionOf(f; rounding = r), 10)
+    @test least(0.25, RoundDown) == 2 && least(0.25, RoundNearestTiesUp) == 3
+    @test least(0.01, RoundDown) == 1
+    for (r, k) in ((RoundUp, 4), (RoundNearest, 4), (RoundDown, 3))
+        pf = PairwiseCompletion(; minobs = FractionOf(0.45; rounding = r))
+        @test isequal(PO.cross_sectional_complete_scatter(pf, Covariance(), C, S9, cmsk),
+                      PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = k),
+                                                          Covariance(), C, S9, cmsk))
+    end
     # A pair whose fit warns or refuses its rows keeps `NaN`, and one warning names each such
     # pair. A message below the level of a warning reaches the logger of the caller, and an
     # error of another kind passes through.
