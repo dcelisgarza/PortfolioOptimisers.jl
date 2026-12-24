@@ -140,8 +140,12 @@
         must hold `Inf`.
       - `dependency_exposure` takes bare weights from the user, and a row with no graph in
         force must hold `NaN` (#2173).
+      - The sums of integer weights stay exact integers, wider than a machine integer. The
+        quotient of two of them takes the floating-point type of the narrow sum, and not a
+        `BigFloat` (#3044).
     =#
-    ENTRY = Dict("src/03_InputData/01_AssetPanel.jl" => 2,
+    ENTRY = Dict("src/01_Base/09_ObservationWeights.jl" => 3,
+                 "src/03_InputData/01_AssetPanel.jl" => 2,
                  "src/03_InputData/02_AssetPanelBuilder.jl" => 2,
                  "src/03_InputData/05_ExogenousGraph/01_ExogenousGraph.jl" => 1,
                  "src/03_InputData/06_PricesResult.jl" => 5,

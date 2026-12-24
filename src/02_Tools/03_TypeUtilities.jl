@@ -312,7 +312,7 @@ The method that Julia selects is the algorithm.
  1. `T` is a subtype of `Integer`: promote `T` with `Int`, the type in which Julia sums a narrower integer. Return the signed type of `widen` of the result. It is `Int128` for `Int32`, `Int64` and `UInt64`, and `BigInt` for `BigInt`.
  2. `T` is any other type: return `T`.
  3. `x` is a number: return `x` in the type of step 1 or 2. A number that is not an `Integer` returns itself.
- 4. `X` is an array: when its element type is an `Integer`, return a new array. Each element is converted as in step 3. An array of an abstract element type, such as `Real`, does the same when it holds an `Integer`. Each other array returns itself, with no copy. So does an empty array of an abstract element type.
+ 4. `X` is an array: when its element type is an `Integer`, return a new array. Each element is converted as in step 3. An array of an abstract element type, such as `Real`, does the same when it holds an `Integer`. Each other array returns itself, with no copy, and an empty array of an abstract element type does too.
 
 # Arguments
 
