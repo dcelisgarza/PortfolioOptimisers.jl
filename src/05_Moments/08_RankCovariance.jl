@@ -416,7 +416,7 @@ function kendall_tau(X::MatNum, w::VecNum)
     px = [untied_pair_weight(perms[j], ranks[j], v) for j in axes(X, 2)]
     s2 = sum(v)^2
     tree = Vector{eltype(v)}(undef, T)
-    rho = Matrix{promote_type(eltype(X), eltype(w))}(undef, N, N)
+    rho = Matrix{promote_type(eltype(X), typeof(sum(w)))}(undef, N, N)
     for j in axes(X, 2), i in 1:j
         d, c = kendall_pair_sums(perms[j], ranks[j], ranks[i], v, tree)
         # Twice the weight of the concordant pairs minus the discordant pairs.
@@ -660,7 +660,8 @@ function spearman_rho(X::MatNum, ::Nothing)
     return StatsBase.corspearman(X)
 end
 function spearman_rho(X::MatNum, w::VecNum)
-    R = Matrix{promote_type(eltype(X), eltype(w))}(undef, size(X))
+    s = sum(w)
+    R = Matrix{promote_type(eltype(X), typeof(s))}(undef, size(X))
     for j in axes(X, 2)
         x = view(X, :, j)
         perm = sortperm(x)
@@ -674,7 +675,7 @@ function spearman_rho(X::MatNum, w::VecNum)
             a = b + 1
         end
     end
-    Rc = R .- (transpose(w) * R) / sum(w)
+    Rc = R .- (transpose(w) * R) / s
     C = transpose(Rc) * (w .* Rc)
     return StatsBase.cov2cor!(C, sqrt.(LinearAlgebra.diag(C)))
 end

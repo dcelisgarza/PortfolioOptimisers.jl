@@ -231,6 +231,8 @@ end
         # An abstract element type gives the statistic of its values.
         bi = Integer[b...]
         @test PO.kendall_tau(X, bi) == k
+        @test eltype(PO.kendall_tau(X, bi)) === eltype(PO.spearman_rho(X, bi)) === Float64
+        @test PO.spearman_rho(X, bi) == PO.spearman_rho(X, b)
         for kind in WNT_KINDS, ce in (KendallCovariance(), LowerTailDependenceCovariance())
             @test cor(PO.factory(ce, kind(bi)), X) == cor(PO.factory(ce, kind(b)), X)
         end
