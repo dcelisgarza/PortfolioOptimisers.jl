@@ -1466,7 +1466,7 @@ Answer whether the panel method of `Statistics.cov` of `est` can fit the window 
 [`fits_a_variance`](@ref) reads the answer for a variance series, so the series writes a `NaN` row for such a window and does not raise. The answer follows the panel method of `cov`, so it is the rule of [`coverage_mask`](@ref) on the window that the innermost plain estimator fits:
 
   - A mask-aware estimator, by [`reads_active_mask`](@ref), reads the window itself, so the answer is `true`.
-  - A plain estimator reads the window as [`coverage_keyword_reduction`](@ref) does. The answer is `true` when [`coverage_keyword_flags`](@ref) flags an asset.
+  - A plain estimator reads the window as [`coverage_keyword_reduction`](@ref) does. The answer is `true` when [`coverage_keyword_flags`](@ref) flags an asset. In a call with `groups`, each estimator that it holds must also have a fit on those assets, see [`parts_fit`](@ref). A [`Covariance`](@ref), a [`GeneralCovariance`](@ref) and an [`ImpliedVolatility`](@ref) over a [`BlockDiagonalCovariance`](@ref) are examples.
   - A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) cuts `X`, `pnl`, `iv` and the masks to its window, as its panel method of `cov` does, and asks its inner estimator.
   - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) give the window to their inner estimator without change, so they ask it.
   - A [`BlockDiagonalCovariance`](@ref) asks its inner estimator too. With `links = nothing`, the answer is `false` when no asset has a Known Group at the last observation, because the fit throws there.
@@ -1489,6 +1489,7 @@ Answer whether the panel method of `Statistics.cov` of `est` can fit the window 
 # Related
 
   - [`fits_a_variance`](@ref)
+  - [`parts_fit`](@ref)
   - [`panel_series_row`](@ref)
   - [`coverage_flags`](@ref)
   - [`reads_active_mask`](@ref)
@@ -1497,7 +1498,8 @@ function covers_an_asset(est::StatsBase.CovarianceEstimator, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     return reads_active_mask(est) ||
-           any(coverage_keyword_flags(est, X, pnl, dims, active_mask; kwargs...))
+           parts_fit(est, coverage_keyword_flags(est, X, pnl, dims, active_mask; kwargs...),
+                     X, dims; kwargs...)
 end
 """
     coverage_panel_moment(f, est, cvg, X, pnl, expand; dims::Int = 1, kwargs...)
@@ -1535,19 +1537,19 @@ function coverage_panel_moment end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-`Nothing` method of [`coverage_panel_moment`](@ref), the Coverage Universe route. It reduces the window with [`coverage_reduction`](@ref), fits the plain estimator on the clean block, and frames the result with `expand`. The reduction reads the `active_mask` keyword in the place of the active mask of `pnl` when the caller gives one, and the clean block is active at every row, so the keyword stops here.
+`Nothing` method of [`coverage_panel_moment`](@ref), the Coverage Universe route. It reduces the window, and each keyword with one entry for each asset, with [`coverage_keyword_reduction`](@ref). It fits the plain estimator on the clean block, and frames the result with `expand`. The reduction reads the `active_mask` keyword in the place of the active mask of `pnl` when the caller gives one, and the clean block is active at every row, so the keyword stops here.
 
 # Related
 
   - [`coverage_panel_moment`](@ref)
-  - [`coverage_reduction`](@ref)
+  - [`coverage_keyword_reduction`](@ref)
 """
 function coverage_panel_moment(f::F, est, ::Nothing, X::MatNum, pnl::Option{<:AssetPanel},
                                expand::E; dims::Int = 1,
                                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                                kwargs...) where {F, E}
-    cmsk, Xc = coverage_reduction(X, pnl; dims = dims, active_mask = active_mask)
-    return expand(f(est, Xc; dims = dims, kwargs...), cmsk)
+    cmsk, Xc, kw = coverage_keyword_reduction(est, X, pnl, dims, active_mask; kwargs...)
+    return expand(f(est, Xc; dims = dims, kw...), cmsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

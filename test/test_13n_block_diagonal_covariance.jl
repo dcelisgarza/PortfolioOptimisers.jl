@@ -458,6 +458,46 @@ end
         @test isapprox(BDC.variance_series(ce, collect(Y'); dims = 2, groups = collect(h')),
                        V'; nans = true)
     end
+    # The same route cuts the implied volatilities of an inner estimator.
+    IV = 0.2 .+ 0.01 .* abs.(randn(StableRNG(66), T, 6))
+    cv = Covariance(; ce = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium()))
+    S = cov(cv, X, pnl; iv = IV, ivpa = 1.1)
+    @test all(isnan, S[1, :])
+    @test S[2:6, 2:6] ≈ cov(cv, X[:, 2:6]; iv = IV[:, 2:6], ivpa = 1.1)
+    # An estimator that gives the codes to an inner estimator asks that estimator too. The inner
+    # estimator is its `ce`, its `me`, or its `ve`, and a `ve` reads the variance alone.
+    b, po = only, PortfolioOptimisersCovariance(; ce = only)
+    eq = EquilibriumExpectedReturns(; ce = b)
+    fits(e, t) = BDC.fits_a_variance(e, X[1:t, :], nothing; groups = H[1:t, :])
+    for e in (Covariance(; ce = b), Covariance(; ce = b, alg = SemiMoment()),
+              Covariance(; ce = GeneralCovariance(; ce = b)), GeneralCovariance(; ce = b),
+              GerberCovariance(; ve = po), Covariance(; me = eq),
+              Covariance(; me = StandardDeviationExpectedReturns(; ce = po)),
+              SimpleVariance(; me = ExcessExpectedReturns(; me = eq)))
+        @test !fits(e, 60) && fits(e, 61)
+        @test_throws ArgumentError var(e, X[1:60, :]; groups = H[1:60, :])
+    end
+    premium = ImpliedVolatility(; ce = b, ppy = 252, alg = ImpliedVolatilityPremium())
+    @test !fits(premium, 60) && fits(premium, 61)
+    for e in
+        (GerberCovariance(; ve = b), Covariance(; me = VarianceExpectedReturns(; ce = b)))
+        @test fits(e, 60) && all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :]))
+    end
+    Y, h, iv = X[1:70, :], H[1:70, :], IV[1:70, :]
+    for (e, kw) in ((Covariance(; ce = b), (;)), (GeneralCovariance(; ce = b), (;)),
+                    (premium, (; iv = iv, ivpa = 1.1)),
+                    (PortfolioOptimisersCovariance(; ce = Covariance(; ce = b)), (;)),
+                    (WindowedCovariance(; ce = Covariance(; ce = b), window = 65), (;)))
+        V = BDC.variance_series(e, Y; groups = h, kw...)
+        @test all(isnan, V[1:60, :]) && all(isfinite, V[70, :])
+        @test V[70, :] ≈ vec(var(e, Y; groups = h, kw...))
+    end
+    # Over a panel, the wrapper leaves out the asset with no listing and cuts its codes.
+    e = PortfolioOptimisersCovariance(; ce = Covariance(; ce = b))
+    late = BDC.windowed_panel(pnl, 1:70)
+    V = BDC.variance_series(e, Y, late; groups = h)
+    @test all(isnan, V[1:60, :]) && all(isnan, V[:, 1]) && all(isfinite, V[70, 2:6])
+    @test V[70, 2:6] ≈ vec(var(e, Y[:, 2:6]; groups = h[:, 2:6]))
     # An estimator of a user whose `cov` takes the matrix alone fits and refits.
     ce = BlockDiagonalCovariance(; ce = BDCMatrixOnly(), links = nothing, weak = nothing)
     R = cor(ce, X; groups = G)

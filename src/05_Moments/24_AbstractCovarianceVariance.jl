@@ -253,7 +253,7 @@ Where:
   - $(arg_dict[:ce])
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the variance estimator. The method cuts `iv`, `active_mask` and `estimation_mask` to the rows of each fit. It passes every other keyword unchanged, so an estimator that takes another keyword with one entry for each observation must override this method.
+  - `kwargs...`: More keyword arguments for the variance estimator. The method cuts `iv`, `active_mask`, `estimation_mask` and a matrix `groups` to the rows of each fit. A call with `groups` gives a `NaN` row where the fit has no Known Group to read, with no message. It passes every other keyword unchanged, so an estimator that takes another keyword with one entry for each observation must override this method.
 
 # Validation
 

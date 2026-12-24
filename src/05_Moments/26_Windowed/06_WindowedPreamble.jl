@@ -640,7 +640,7 @@ end
 
 Ask a question about the fit of the inner estimator of a windowed estimator on the rows of its window.
 
-The panel method of `var` cuts the window before it calls the inner estimator. The probe thus reads the rows that the inner fit reads.
+The panel methods of `cov` and `var` cut the window before they call the inner estimator. The probe thus reads the rows that the inner fit reads.
 
 # Arguments
 
@@ -717,6 +717,98 @@ function fits_a_variance(est::Union{WindowedVariance, WindowedCovariance}, X::Ma
     return windowed_probe(fits_a_variance, est, X, pnl; kwargs...)
 end
 """
+    parts_fit(est, flags::BitVector, X::MatNum, dims::Int; kwargs...) -> Bool
+    parts_fit(est, X::MatNum, dims::Int; kwargs...) -> Bool
+    parts_fit(me::Union{StandardDeviationExpectedReturns, VarianceExpectedReturns}, X::MatNum,
+              dims::Int; kwargs...) -> Bool
+
+Answer whether a plain estimator, and each estimator that it holds, has a fit on the covered assets of a window.
+
+A plain estimator gives the codes `groups` of the Known Groups to the estimators in its fields. One of them can be a [`BlockDiagonalCovariance`](@ref) with `links = nothing`, which has no covariance where no asset has a Known Group. The window then has no fit, although its returns are finite.
+
+Only `groups` can give such a window. A call with no `groups` thus reads the flags alone, and it pays for no walk.
+
+# Algorithm
+
+ 1. With `flags`: return `false` when no asset is covered. Return `true` when the call has no `groups`. Otherwise cut `X` and the keywords to the covered assets with [`coverage_keyword_columns`](@ref), and take step 2.
+ 2. With no `flags`: ask each field of `est` with [`part_fits`](@ref). A field `ve` gives a variance, so its question is [`fits_a_variance`](@ref). Each other field takes [`covers_an_asset`](@ref).
+ 3. A [`StandardDeviationExpectedReturns`](@ref) or a [`VarianceExpectedReturns`](@ref) reads the variance of its `ce`, so its question is [`fits_a_variance`](@ref).
+
+# Arguments
+
+  - `est`, `me`: The estimator that holds the others.
+  - `flags`: The flag of each covered asset, from [`coverage_keyword_flags`](@ref).
+  - $(arg_dict[:X])
+  - $(arg_dict[:dims])
+  - `kwargs...`: The keywords of the fit.
+
+# Returns
+
+  - `flag::Bool`: `true` when the window has a fit.
+
+# Related
+
+  - [`covers_an_asset`](@ref)
+  - [`part_fits`](@ref)
+"""
+function parts_fit(est, flags::BitVector, X::MatNum, dims::Int; kwargs...)::Bool
+    # The names of the keywords are in their type, so the compiler decides the second test.
+    return if !any(flags) || !haskey(kwargs, :groups)
+        any(flags)
+    else
+        _, Xc, kw = coverage_keyword_columns(coverage_sentinel(flags), X, dims; kwargs...)
+        parts_fit(est, Xc, dims; kw...)
+    end
+end
+function parts_fit(est::T, X::MatNum, dims::Int; kwargs...)::Bool where {T}
+    fits = ntuple(Val(fieldcount(T))) do i
+        probe = fieldname(T, i) === :ve ? fits_a_variance : covers_an_asset
+        return part_fits(probe, getfield(est, i), X, dims; kwargs...)
+    end
+    return all(fits)
+end
+function parts_fit(me::Union{StandardDeviationExpectedReturns, VarianceExpectedReturns},
+                   X::MatNum, dims::Int; kwargs...)::Bool
+    return part_fits(fits_a_variance, me.ce, X, dims; kwargs...)
+end
+"""
+    part_fits(probe, ce::AbstractCovarianceEstimator, X::MatNum, dims::Int; kwargs...) -> Bool
+    part_fits(probe, me::AbstractExpectedReturnsEstimator, X::MatNum, dims::Int; kwargs...)
+        -> Bool
+    part_fits(probe, part, X::MatNum, dims::Int; kwargs...) -> Bool
+
+Ask one field of a plain estimator whether it has a fit on the window `X`.
+
+A covariance estimator of the library answers `probe`. An expected returns estimator asks its own fields with [`parts_fit`](@ref). Each other value reads no Known Group, so the answer is `true`. An estimator of another package is such a value.
+
+# Arguments
+
+  - `probe`: The question, [`covers_an_asset`](@ref) or [`fits_a_variance`](@ref).
+  - `ce`, `me`, `part`: The value of the field.
+  - $(arg_dict[:X])
+  - $(arg_dict[:dims])
+  - `kwargs...`: The keywords of the fit.
+
+# Returns
+
+  - `flag::Bool`: `true` when the field has a fit.
+
+# Related
+
+  - [`parts_fit`](@ref)
+"""
+function part_fits(probe, ce::AbstractCovarianceEstimator, X::MatNum, dims::Int;
+                   kwargs...)::Bool
+    return probe(ce, X, nothing; dims = dims, kwargs...)
+end
+function part_fits(::Any, me::AbstractExpectedReturnsEstimator, X::MatNum, dims::Int;
+                   kwargs...)::Bool
+    return parts_fit(me, X, dims; kwargs...)
+end
+function part_fits(::Any, ::Any, ::MatNum, ::Int; kwargs...)::Bool
+    return true
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the point-in-time variance series of a windowed estimator.
@@ -755,7 +847,7 @@ Where:
  2. Fit row `T`, the last observation, with [`windowed_series_row`](@ref) on the rows from [`windowed_series_rows`](@ref). The result is `vT`.
  3. If row `1` keeps no observation, refuse an `Integer` or a `Rational` element type of `vT`. The rows that a window keeps grow with `t`, so a row holds `NaN` only in this case.
  4. Allocate the series `val` with the element type of `vT`, and write `vT` into row `T`.
- 5. For each earlier observation `t`, fit row `t` the same way. A row that keeps no observation is `NaN`, and so is a row over an Asset Panel whose window covers no asset.
+ 5. For each earlier observation `t`, fit row `t` the same way. A row that keeps no observation is `NaN`, and so is a row over an Asset Panel whose window covers no asset. A row of a call with `groups` is `NaN` where the fit has no Known Group to read. The method gives no message, also when each row is `NaN`.
  6. Return `val`, transposed when `dims == 2`.
 
 # Arguments
