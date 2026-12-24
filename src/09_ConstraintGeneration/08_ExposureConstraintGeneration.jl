@@ -600,14 +600,14 @@ The estimator route projects term by term, and this function is the half of the 
 
 The function checks `size(A, 2) == size(M, 2)` and does not assume it. A precomputed constraint holds no names. Without this check, a matrix over the assets given to a [`FactorSpace`](@ref) wrapper goes through when the numbers of assets and factors differ.
 
-A re-based row whose coefficients are all zero does not depend on the weights, so the function drops it. The estimator route drops such a row in [`get_linear_constraints`](@ref) too. The loadings make such a row when every factor that the row weights has zero loadings.
+A re-based row whose coefficients are all zero does not depend on the weights, so the function drops it. The estimator route drops such a row in [`get_linear_constraints`](@ref) too. The loadings make such a row when every factor that the row weights has zero loadings, or when the loadings of the factors cancel.
 
 # Algorithm
 
 The [`PartialLinearConstraint`](@ref) method does the computation, and the [`LinearConstraint`](@ref) method applies it to the two halves.
 
  1. Check that `plc.A` has one column per factor, `size(plc.A, 2) == size(M, 2)`.
- 2. Project the coefficient matrix, `A = plc.A * transpose(M)`.
+ 2. Project the coefficient matrix, `A = plc.A * transpose(M)`. Set each entry that is round-off of its terms to zero, with [`zero_round_off_sum`](@ref).
  3. Report each row of `A` whose coefficients are all zero through [`strict_diagnostic`](@ref) with [`IsZeroError`](@ref), and drop it with its entry of `plc.B`.
  4. Return a [`PartialLinearConstraint`](@ref) of the rows that remain, with their entries of `plc.B` unchanged. Return `nothing` when no row remains.
  5. For a whole [`LinearConstraint`](@ref), apply steps 1 to 4 to `ineq` and to `eq`, and rebuild the constraint from the two. A half that is `nothing` stays `nothing`, through the `Nothing` method. Return `nothing` when both halves are `nothing`.
@@ -631,6 +631,7 @@ The [`PartialLinearConstraint`](@ref) method does the computation, and the [`Lin
 # Related
 
   - [`ExposureConstraintEstimator`](@ref)
+  - [`zero_round_off_sum`](@ref)
   - [`LinearConstraint`](@ref)
   - [`PartialLinearConstraint`](@ref)
 """
@@ -639,8 +640,11 @@ function project_linear_constraint(plc::PartialLinearConstraint, M::MatNum;
     @argcheck(size(plc.A, 2) == size(M, 2),
               DimensionMismatch("a precomputed constraint being re-based must have one column per factor. Got\nsize(A, 2) => $(size(plc.A, 2))\nsize(M, 2) => $(size(M, 2))"))
     A = plc.A * transpose(M)
+    # Terms that cancel leave their rounding, as in `get_linear_constraints` (#2997).
+    A .= zero_round_off_sum.(A, abs.(plc.A) * transpose(abs.(M)),
+                             count(!iszero, plc.A; dims = 2))
     keep = map(r -> any(!iszero, r), eachrow(A))
-    foreach(i -> strict_diagnostic("row $(i) of $(size(A, 1)) of a precomputed constraint projected to an all-zero row over $(size(A, 2)) assets: every factor it weights has zero loadings",
+    foreach(i -> strict_diagnostic("row $(i) of $(size(A, 1)) of a precomputed constraint projected to an all-zero row over $(size(A, 2)) assets: every factor it weights has zero loadings, or the loadings cancel",
                                    strict; id = @log_id(), exception = IsZeroError,
                                    consequence = "row dropped"), findall(!, keep))
     return any(keep) ? PartialLinearConstraint(; A = A[keep, :], B = plc.B[keep]) : nothing

@@ -377,11 +377,11 @@ end
     end
 end
 
-@testset "Stage 2 of the block refuses a coefficient that is not positive and finite" begin
+@testset "Stage 2 of the block refuses a coefficient out of its range" begin
     rdn = ReturnsResult(; nx = ["a", "b"], X = [0.1 -0.2; -0.1 0.2; 0.05 0.1])
     prn = prior(EmpiricalPrior(), rdn)
     @test_throws DomainError PortfolioOptimisers.resolve_constraint_block(ConstraintBlock(;
-                                                                                          l1 = (k, p, w, s, c) -> 0.0),
+                                                                                          l1 = (k, p, w, s, c) -> -0.1),
                                                                           prn, rdn;
                                                                           slv = nothing)
     @test_throws DomainError PortfolioOptimisers.resolve_constraint_block(ConstraintBlock(;

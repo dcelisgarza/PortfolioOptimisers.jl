@@ -356,7 +356,7 @@ Find the number of largest losses that the integer conditional value-at-risk for
 # Algorithm
 
  1. A [`CountOf`](@ref) is a number of losses. Return `sbar.val`, at most `T`.
- 2. A [`FractionOf`](@ref) is a fraction of `T`. Return [`fraction_ceil`](@ref)`(sbar.val, T)`, at most `T`. The fraction is positive, so the count is at least one.
+ 2. A [`FractionOf`](@ref) is a fraction of `T`. Return [`fraction_count`](@ref)`(sbar, T, RoundUp)`, at least one and at most `T`. The default direction is up, so the window holds at least the stated part of the losses.
  3. `nothing` uses the rule of thumb of [EPTail](@cite). Go through the losses from the largest down, and add their prior probabilities. Stop at the position `s` at which the sum first reaches `alpha`. A sum of `j` probabilities reaches `alpha` when it is below `alpha` by at most `j` units in its last place, the bound on its rounding error. The first ten of 100 equal probabilities add to `0.09999999999999999`, and they reach `0.1`.
  4. Return two times `s`, at least [`fraction_ceil`](@ref)`(2 * alpha, T)`, at least one and at most `T`.
 
@@ -379,6 +379,7 @@ Find the number of largest losses that the integer conditional value-at-risk for
   - [`IntegerConditionalValueatRiskView`](@ref)
   - [`ep_tail_views!`](@ref)
   - [`fraction_ceil`](@ref)
+  - [`fraction_count`](@ref)
 
 # References
 
@@ -400,7 +401,7 @@ function ep_sbar(sbar::CountOf, T::Integer, args...)
     return min(T, Int(sbar.val))
 end
 function ep_sbar(sbar::FractionOf, T::Integer, args...)
-    return min(T, fraction_ceil(sbar.val, T))
+    return clamp(fraction_count(sbar, T, RoundUp), 1, T)
 end
 """
     ep_assert_reachable_view(op::Symbol, rhs::Number, x::AbstractVector{<:VecNum},

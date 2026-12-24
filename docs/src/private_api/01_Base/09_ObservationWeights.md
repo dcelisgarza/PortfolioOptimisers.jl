@@ -9,6 +9,7 @@ ObsWeights
 ScenarioProbabilities
 scenario_probabilities
 observation_weight_count
+kish_frequency_weights
 replicated_observation_count
 observation_weight
 weighted_moment_correction
