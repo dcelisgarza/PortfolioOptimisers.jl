@@ -178,7 +178,8 @@ $(DocStringExtensions.FIELDS)
         pr::Option{<:Pr_RR},
         wb::Option{<:WeightBounds}, fees::Option{<:Fees} = nothing,
         retcode::OptimisationReturnCode, w::Option{<:VecNum},
-        imsk::Option{<:BitVector} = nothing, fb::Option{<:OptE_Opt_FbChain}
+        wl::Option{<:WeightLevels} = nothing, imsk::Option{<:BitVector} = nothing,
+        fb::Option{<:OptE_Opt_FbChain}
     ) -> NaiveOptimisationResult
 
 Keywords correspond to the struct's fields. The keyword constructor expands `w` from the assets of `imsk` onto the full asset universe with [`expand_investable_weights`](@ref), and every [`_optimise`](@ref) of the family builds its result through it. The positional constructor never expands. `fees` is the fee of the head, on the universe that it solved on. A walk-forward fold charges it through [`extract_fees`](@ref), as it charges the fee of a hierarchical head. It is `nothing` for a head that carries no fee.
@@ -195,6 +196,7 @@ NaiveOptimisationResult
   retcode ┼ OptimisationSuccess
           │   res ┴ nothing
         w ┼ Vector{Float64}: [0.5, 0.5]
+       wl ┼ nothing
      imsk ┼ nothing
        fb ┴ nothing
 ```
@@ -229,6 +231,10 @@ NaiveOptimisationResult
     """
     w
     """
+    $(field_dict[:wl])
+    """
+    wl::Option{WeightLevels}
+    """
     $(field_dict[:imsk])
     """
     imsk
@@ -238,19 +244,22 @@ NaiveOptimisationResult
     fb
     function NaiveOptimisationResult(pr::Option{<:Pr_RR}, wb::Option{<:WeightBounds},
                                      fees::Option{<:Fees}, retcode::OptimisationReturnCode,
-                                     w::Option{<:VecNum}, imsk::Option{<:BitVector},
+                                     w::Option{<:VecNum}, wl::Option{<:WeightLevels},
+                                     imsk::Option{<:BitVector},
                                      fb::Option{<:OptE_Opt_FbChain})
         return new{typeof(pr), typeof(wb), typeof(fees), typeof(retcode), typeof(w),
-                   typeof(imsk), typeof(fb)}(pr, wb, fees, retcode, w, imsk, fb)
+                   typeof(imsk), typeof(fb)}(pr, wb, fees, retcode, w, wl, imsk, fb)
     end
 end
 function NaiveOptimisationResult(; pr::Option{<:Pr_RR}, wb::Option{<:WeightBounds},
                                  fees::Option{<:Fees} = nothing,
                                  retcode::OptimisationReturnCode, w::Option{<:VecNum},
+                                 wl::Option{<:WeightLevels} = nothing,
                                  imsk::Option{<:BitVector} = nothing,
                                  fb::Option{<:OptE_Opt_FbChain})::NaiveOptimisationResult
     return NaiveOptimisationResult(pr, wb, fees, retcode,
-                                   expand_investable_weights(imsk, w), imsk, fb)
+                                   expand_investable_weights(imsk, w),
+                                   expand_investable_weights(imsk, wl), imsk, fb)
 end
 # The naive family carries the mask on the result itself, so the fold reads it directly.
 function result_investable_mask(res::NaiveOptimisationResult)
@@ -534,8 +543,8 @@ Run the inverse volatility portfolio optimisation.
  5. Read the variances off the diagonal of `pr.sigma`, and take their inverse square roots, or their inverses when `iv.sq` is `true`, giving `w`.
  6. Divide `w` by its sum with [`normalise_inverse_risks!`](@ref), which gives the limit at a variance of zero.
  7. Resolve the weight bounds `wb` over the reduced assets.
- 8. When a weight is zero and the finaliser `iv.wf` changes the book, replace `w` with the start of the finaliser, with [`levelled_weights`](@ref).
- 9. Impose `wb` on `w` with `iv.wf`, giving `retcode` and `w`.
+ 8. When a weight is zero, compute the levels `wl` of the book with [`inverse_risk_levels`](@ref), through [`zero_weight_levels`](@ref).
+ 9. Impose `wb` on `w` with the finaliser `iv.wf`, through [`finalise_levelled_weights`](@ref), giving `retcode`, `w` and its levels `wl`.
 10. Build the [`NaiveOptimisationResult`](@ref), which expands `w` onto the full universe.
 
 # Arguments
@@ -585,10 +594,11 @@ function _optimise(iv::InverseVolatility, rd::Option{<:ReturnsResult} = nothing;
     w = normalise_inverse_risks!(inv.(rk), rk)
     wb = weight_bounds_constraints(iv.wb, iv.sets; rd = rd, N = size(X, 2),
                                    strict = iv.strict, datatype = Tf)
-    w = levelled_weights(rwf, wb, w, inverse_risk_levels, rk)
-    retcode, w = finalise_weight_bounds(rwf, wb, w, pr, rd, iv.sets, fees, iv.strict)
+    wl = zero_weight_levels(w, inverse_risk_levels, rk)
+    retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, iv.sets, fees,
+                                               iv.strict)
     return NaiveOptimisationResult(; pr = pr, wb = wb, fees = fees, retcode = retcode,
-                                   w = w, imsk = imsk, fb = nothing)
+                                   w = w, wl = wl, imsk = imsk, fb = nothing)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1718,26 +1728,6 @@ function _optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; k
     return NaiveOptimisationResult(; pr = rd, wb = nothing,
                                    fees = investable_fees_view(pw.fees, nothing, nothing),
                                    retcode = retcode, w = w, fb = nothing)
-end
-"""
-    failed_hold_weights(X::Nothing)
-    failed_hold_weights(X::MatNum)
-
-Return the weights of a failed result that has no solve: a [`PreviousWeights`](@ref) that has nothing to hold, or the outer problem of a meta-optimiser that has no asset, see [`failed_outer_result`](@ref).
-
-The weights are `NaN` at every column of `X`, or `nothing` when `X` is `nothing`. They take the element type of `X`, which must hold `NaN`.
-
-# Related
-
-  - [`PreviousWeights`](@ref)
-  - [`_optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; kwargs...)`](@ref)
-  - [`failed_outer_result`](@ref)
-"""
-function failed_hold_weights(::Nothing)
-    return nothing
-end
-function failed_hold_weights(X::MatNum)
-    return fill(convert(eltype(X), NaN), size(X, 2))
 end
 export NaiveOptimisationResult, InverseVolatility, EqualWeighted, RandomWeighted,
        PreviousWeights, BestConstantRebalancedPortfolio

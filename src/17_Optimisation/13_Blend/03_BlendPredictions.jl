@@ -171,6 +171,10 @@ function blend_member_output(mws::AbstractWeightsSource, p::PredictionResult)
     # the weights of that view.
     return rc, investable_weights_view(result_investable_mask(p.res), w), p.rd.nx
 end
+function blend_member_levels(mws::AbstractWeightsSource, p::PredictionResult)
+    return investable_weights_view(result_investable_mask(p.res),
+                                   blend_member_levels(mws, p.res))
+end
 """
     prediction_fold_rows(ts, rts, idx)
 

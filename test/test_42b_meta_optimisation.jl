@@ -440,8 +440,8 @@ end
         @test res.w[keep] ≈ ref.w
         # The positional constructor does not expand the weights a second time.
         @test PO.StackingResult(res.pr, res.wb, res.fees, res.resi, res.reso, res.cv,
-                                res.scorer, res.retcode, res.w, res.imsk, res.fb).w ===
-              res.w
+                                res.scorer, res.retcode, res.w, res.wl, res.imsk,
+                                res.fb).w === res.w
     end
 
     @testset "a precomputed prior with no returns data refuses by name (#2823)" begin

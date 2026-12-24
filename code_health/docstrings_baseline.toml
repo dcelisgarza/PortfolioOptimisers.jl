@@ -339,7 +339,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { long_sentence = 33, long_paragraph = 1, so_opener = 4, endash = 2, summary_link = 1, summary_long = 2, words = 4476 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { long_sentence = 17, modal = 1, words = 2798 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { long_sentence = 38, long_paragraph = 1, modal = 3, so_opener = 2, bold_label = 3, words = 5833 }
-"src/17_Optimisation/03_NaiveOptimisation.jl" = { long_sentence = 19, long_paragraph = 5, so_opener = 5, summary_long = 2, words = 5492 }
+"src/17_Optimisation/03_NaiveOptimisation.jl" = { long_sentence = 18, long_paragraph = 5, so_opener = 5, summary_long = 2, words = 5433 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { long_sentence = 16, modal = 3, semicolon = 2, so_opener = 1, words = 3089 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { long_sentence = 4, long_paragraph = 1, modal = 2, private_word = 1, summary_long = 1, words = 2293 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { long_sentence = 10, long_paragraph = 1, modal = 1, so_opener = 2, summary_long = 1, words = 4396 }

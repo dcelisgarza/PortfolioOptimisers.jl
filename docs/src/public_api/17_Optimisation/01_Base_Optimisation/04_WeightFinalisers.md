@@ -19,4 +19,7 @@ finaliser_moves_weights
 level_weights
 active_level_weights
 tail_level_weights
+moved_weight_levels
+bounded_weight_levels
+weight_levels
 ```

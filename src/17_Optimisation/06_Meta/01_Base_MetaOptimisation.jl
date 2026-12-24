@@ -408,16 +408,41 @@ function failed_outer_result(rdo::ReturnsResult)::NaiveOptimisationResult
                                    w = failed_hold_weights(rdo.X), fb = nothing)
 end
 """
+    solved_weight_levels(res::NonFiniteAllocationOptimisationResult) -> Option{WL_VecWL}
+
+Gives the levels of a sub-portfolio that solved, or `nothing`.
+
+The column of a dropped sub-portfolio is zero in the combination, so it holds no level.
+
+# Arguments
+
+  - `res`: The result of the sub-portfolio.
+
+# Returns
+
+  - `wl::Option{WL_VecWL}`: The levels of [`weight_levels`](@ref), or `nothing`.
+
+# Related
+
+  - [`outer_optimisation_finaliser`](@ref)
+  - [`mixed_weight_levels`](@ref)
+"""
+function solved_weight_levels(res::NonFiniteAllocationOptimisationResult)
+    return any_solved(res.retcode) ? weight_levels(res) : nothing
+end
+"""
     outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                  rco::OptimisationReturnCode, w::VecNum, wi::MatNum,
                                  partial::Bool,
                                  ctx::FinaliserContext =
-                                     (nothing, nothing, nothing, nothing, false))
+                                     (nothing, nothing, nothing, nothing, false),
+                                 vl = nothing, idxs = fill(axes(wi, 1), length(resi)))
     outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                  rcos::VecOptRetCode, ws::VecVecNum, wi::MatNum,
                                  partial::Bool,
                                  ctx::FinaliserContext =
-                                     (nothing, nothing, nothing, nothing, false))
+                                     (nothing, nothing, nothing, nothing, false),
+                                 vl = nothing, idxs = fill(axes(wi, 1), length(resi)))
 
 Combine the inner and outer weights of a meta-optimiser, and finalise them under its weight bounds.
 
@@ -440,12 +465,12 @@ Where:
 
 # Algorithm
 
- 1. Combine the weights, giving `w = wi * w`.
- 2. Finalise `w` with `wf` under `wb` through [`finalise_weight_bounds`](@ref), giving `retcode` and the finalised `w`.
+ 1. Combine the weights, giving `w0 = wi * w`, and the levels `wl` of the mix with [`mixed_weight_levels`](@ref). A sub-portfolio that did not solve gives no levels.
+ 2. Finalise `w0` with `wf` under `wb` through [`finalise_levelled_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`.
  3. Read the return code of every inner result, giving `resi_retcodes`.
  4. When an inner return code, `rco` or `retcode` is a failure, build the payload `(; msg, opti, opto, wb)`. `msg` has one line for each stage that failed, in the order inner, outer, finalisation. `opti` is `resi_retcodes`, `opto` is `rco`, and `wb` is the return code of step 2.
  5. Replace `retcode` with a code whose `res` is the payload. It is an [`OptimisationSuccess`](@ref) when `partial` holds and the inner stage alone failed, and an [`OptimisationFailure`](@ref) otherwise.
- 6. Return `(retcode, w)`. The method returns the weights of step 2 when a stage fails too.
+ 6. Return `(retcode, w, wl)`. The method returns the weights of step 2 when a stage fails too.
 
 The method for an efficient frontier runs these steps once for each pair of `rcos` and `ws`.
 
@@ -460,10 +485,12 @@ The method for an efficient frontier runs these steps once for each pair of `rco
   - `wi`: Inner weights, `assets × sub-portfolios`.
   - `partial`: Whether the meta-optimiser dropped the sub-portfolios that failed, see [`dropped_sub_portfolios`](@ref). Their columns of `wi` are zero.
   - `ctx`: The context of the head, `(pr, rd, sets, fees, strict)`, which [`finalise_weight_bounds`](@ref) takes.
+  - `vl`: The [`WeightLevels`](@ref) of the outer weights, one entry for each point on an efficient frontier, or `nothing`.
+  - `idxs`: The positions of the assets of each sub-portfolio. The default gives each one all the assets.
 
 # Returns
 
-  - `(retcode, w)`: The return code and the finalised weights. The frontier method returns a vector of return codes and a vector of weight vectors.
+  - `(retcode, w, wl)`: The return code, the finalised weights, and their levels or `nothing`. The frontier method returns a vector of return codes, a vector of weight vectors, and the levels of each point or `nothing`.
 
 # Related
 
@@ -476,9 +503,16 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
                                       rco::OptimisationReturnCode, w::VecNum, wi::MatNum,
                                       partial::Bool,
                                       ctx::FinaliserContext = (nothing, nothing, nothing,
-                                                               nothing, false))
-    w = wi * w
-    retcode, w = finalise_weight_bounds(wf, wb, w, ctx...)
+                                                               nothing, false),
+                                      vl::Option{<:WeightLevels} = nothing,
+                                      idxs::AbstractVector = fill(axes(wi, 1),
+                                                                  length(resi)))
+    w0 = wi * w
+    books = ((idx, view(wi, idx, j), solved_weight_levels(res)) for (j, (idx, res)) in
+                                                                    enumerate(zip(idxs,
+                                                                                  resi)))
+    wl = mixed_weight_levels(w0, w, vl, books)
+    retcode, w, wl = finalise_levelled_weights(wf, wb, w0, wl, ctx...)
     wb_flag = !any_solved(retcode)
     opto_flag = !any_solved(rco)
     resi_retcodes = getproperty.(resi, :retcode)
@@ -501,16 +535,21 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
             OptimisationFailure(; res = res)
         end
     end
-    return retcode, w
+    return retcode, w, wl
 end
 function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                       rcos::VecOptRetCode, ws::VecVecNum, wi::MatNum,
                                       partial::Bool,
                                       ctx::FinaliserContext = (nothing, nothing, nothing,
-                                                               nothing, false))
-    retcode_w = [outer_optimisation_finaliser(wb, wf, resi, rco, w, wi, partial, ctx)
-                 for (rco, w) in zip(rcos, ws)]
-    return map(x -> x[1], retcode_w), map(x -> x[2], retcode_w)
+                                                               nothing, false),
+                                      vl::Option{<:WL_VecWL} = nothing,
+                                      idxs::AbstractVector = fill(axes(wi, 1),
+                                                                  length(resi)))
+    points = [outer_optimisation_finaliser(wb, wf, resi, rco, w, wi, partial, ctx,
+                                           member_weight_levels(vl, j), idxs)
+              for (j, (rco, w)) in enumerate(zip(rcos, ws))]
+    return map(x -> x[1], points), map(x -> x[2], points),
+           frontier_weight_levels(map(x -> x[3], points))
 end
 """
     combination_weights(scale::Nothing, w::VecNum_VecVecNum)
@@ -584,6 +623,66 @@ function combination_weights(scale::VecNum, w::VecNum)
 end
 function combination_weights(scale::VecNum, w::VecVecNum)
     return [combination_weights(scale, wi) for wi in w]
+end
+"""
+    combination_levels(scale::Option{<:VecNum}, w::VecNum_VecVecNum, vl::Nothing)
+    combination_levels(scale::Nothing, w::VecNum_VecVecNum, vl::WL_VecWL)
+    combination_levels(scale::VecNum, w::VecNum, vl::WeightLevels)
+    combination_levels(scale::VecNum, w::VecVecNum, vl::AbstractVector)
+
+Apply a Combination Weight to outer weights that can hold [`WeightLevels`](@ref).
+
+With no levels, or with no Combination Weight, the weights are those of [`combination_weights`](@ref). An outer weight of zero can hold a ratio to the others. A Combination Weight of zero on each sub-portfolio of level zero then leaves the next level. The rescale gives that level the total of the outer weights.
+
+# Algorithm
+
+The method for one book with levels does these steps.
+
+ 1. Multiply `scale` into the coefficients of `vl`, giving `c`.
+ 2. Find the lowest level `m` with a coefficient that is not zero. When there is none, return the weights of [`combination_weights`](@ref) and no levels.
+ 3. Take the products of `scale` and `w` when `m` is zero, and the coefficients of level `m` otherwise. Rescale them to the total of `w`, by the rule of [`combination_weights`](@ref).
+ 4. Rescale `c` by the same factor, and lower each level by `m`.
+
+The method for an efficient frontier does the steps for each point.
+
+# Arguments
+
+  - `scale`: Combination Weight, one entry for each sub-portfolio, or `nothing`.
+  - `w`: Outer weights, or a vector of them on an efficient frontier.
+  - `vl`: The levels of `w`, one entry for each point on an efficient frontier, or `nothing`.
+
+# Returns
+
+  - `(v, vl)`: The coefficients of the sub-portfolios, and their levels or `nothing`.
+
+# Related
+
+  - [`combination_weights`](@ref)
+  - [`mixed_weight_levels`](@ref)
+"""
+function combination_levels(scale::Option{<:VecNum}, w::VecNum_VecVecNum, ::Nothing)
+    return combination_weights(scale, w), nothing
+end
+function combination_levels(::Nothing, w::VecNum_VecVecNum, vl::WL_VecWL)
+    return w, vl
+end
+function combination_levels(scale::VecNum, w::VecNum, vl::WeightLevels)
+    c = scale .* vl.c
+    held = .!iszero.(c)
+    if !any(held)
+        return combination_weights(scale, w), nothing
+    end
+    m = minimum(view(vl.k, held))
+    v = iszero(m) ? scale .* w : ifelse.(held .& (vl.k .== m), c, zero(eltype(c)))
+    f = sum(w) / sum(v)
+    # As in `combination_weights`: a rescale that does not exist leaves the products.
+    f = iszero(f) || !isfinite(f) ? one(f) : f
+    return v * f, WeightLevels(c * f, ifelse.(held, vl.k .- m, 0))
+end
+function combination_levels(scale::VecNum, w::VecVecNum,
+                            vl::AbstractVector{<:Option{WeightLevels}})
+    points = [combination_levels(scale, wi, vi) for (wi, vi) in zip(w, vl)]
+    return map(first, points), frontier_weight_levels(map(last, points))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

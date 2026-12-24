@@ -393,6 +393,138 @@ function split_factor_weight_constraints(alpha::Number, wb::WeightBounds, w::Vec
     return r == r0 ? l : c - r, r
 end
 """
+    bisected_parts(items::AbstractVector) -> Vector
+
+Gives the two halves of each part that holds more than one asset, in order.
+
+# Arguments
+
+  - `items`: The parts, each a vector of asset indices.
+
+# Returns
+
+  - `items`: The halves. Two entries that follow each other are the halves of one part.
+
+# Related
+
+  - [`hrp_weights`](@ref)
+  - [`schur_split_weights`](@ref)
+"""
+function bisected_parts(items::AbstractVector)
+    return [i[j:k] for i in items
+            for (j, k) in ((1, div(length(i), 2)), (1 + div(length(i), 2), length(i)))
+            if length(i) > 1]
+end
+"""
+    split_part!(w::VecNum, wl::Option{<:WeightLevels}, wb::WeightBounds, lc::VecNum,
+                rc::VecNum, lrisk::Number, rrisk::Number) -> Nothing
+
+Shares the weight of a part between its two halves, inside their bounds, in place.
+
+The split factor is that of [`risk_split_factor`](@ref), and [`split_factor_weight_constraints`](@ref) clamps the two weights. When `wl` holds levels, [`split_part_levels!`](@ref) splits them too.
+
+# Arguments
+
+  - `w`: The weights. Every member of a part carries the weight of the part. The function changes them.
+  - `wl`: The levels of `w`, or `nothing`. The function changes them.
+  - `wb`: Resolved weight bounds, one bound for each asset on each side.
+  - `lc`, `rc`: Asset indices of the left and of the right half.
+  - `lrisk`, `rrisk`: Risk of the left and of the right half.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`HierarchicalRiskParity`](@ref)
+  - [`SchurComplementHierarchicalRiskParity`](@ref)
+"""
+function split_part!(w::VecNum, wl::Option{<:WeightLevels}, wb::WeightBounds, lc::VecNum,
+                     rc::VecNum, lrisk::Number, rrisk::Number)::Nothing
+    alpha = risk_split_factor(lrisk, rrisk)
+    l, r = split_factor_weight_constraints(alpha, wb, w, lc, rc)
+    if !isnothing(wl)
+        c = w[lc[1]]
+        clamped = l != alpha * c || r != (one(alpha) - alpha) * c
+        split_part_levels!(wl, wb, (lc, rc), (lrisk, rrisk), (l, r), clamped)
+    end
+    w[lc] .= l
+    w[rc] .= r
+    return nothing
+end
+"""
+    split_part_levels!(wl::WeightLevels, wb::WeightBounds, parts::Tuple, risks::Tuple,
+                       ws::Tuple, clamped::Bool) -> Nothing
+
+Shares the level of a part between its two halves, in place.
+
+# Mathematical definition
+
+With ``(c, k)`` the coefficient and the level of the part, half ``n`` gets:
+
+```math
+\\begin{align}
+\\left(c_{n},\\, k_{n}\\right) &= \\begin{cases}
+\\left(W_{n},\\, 0\\right) & \\textrm{a bound clamps the split}\\,,\\\\
+\\left(0,\\, 0\\right) & W_{n} = 0 \\textrm{ and the bounds hold it there}\\,,\\\\
+\\left(c,\\, k\\right) & \\textrm{the bounds hold the other half at zero}\\,,\\\\
+\\left(c\\, c_{b},\\, k + k_{b}\\right) & \\textrm{otherwise}\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``W_{n}``: Weight of the half after the split.
+  - ``c_{b}``, ``k_{b}``: The coefficient and the level of [`branch_level`](@ref) for the risks of the two halves.
+
+A bound does not go to zero with the small risk, so the two parts of a clamped split have the level zero. The bounds hold a half at zero when its upper bounds sum to zero. They also hold it there when the lower bounds of the other half take the whole weight of a part that is not zero. Such a zero is a true zero.
+
+# Arguments
+
+  - `wl`: The levels. The function changes them.
+  - `wb`: Resolved weight bounds, one bound for each asset on each side.
+  - `parts`: Asset indices of the left and of the right half.
+  - `risks`: Risk of the left and of the right half.
+  - `ws`: Weight of the left and of the right half after the split.
+  - `clamped`: Whether a bound clamps the split.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`split_part!`](@ref)
+  - [`split_factor_weight_constraints`](@ref)
+"""
+function split_part_levels!(wl::WeightLevels, wb::WeightBounds, parts::Tuple, risks::Tuple,
+                            ws::Tuple, clamped::Bool)::Nothing
+    i = first(parts[1])
+    c, k = wl.c[i], wl.k[i]
+    s = sum(ws)
+    shut = ntuple(2) do n
+        return iszero(ws[n]) && (iszero(sum(view(wb.ub, parts[n]))) ||
+                                 !iszero(s) && sum(view(wb.lb, parts[3 - n])) >= s)
+    end
+    for n in 1:2
+        cn, kn = if clamped
+            ws[n], 0
+        elseif shut[n]
+            zero(c), 0
+        elseif shut[3 - n]
+            c, k
+        else
+            cb, kb = branch_level(risks[n], risks[3 - n])
+            c * cb, k + kb
+        end
+        wl.c[parts[n]] .= cn
+        wl.k[parts[n]] .= kn
+    end
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Run the Hierarchical Risk Parity optimisation for a single risk measure.
@@ -412,13 +544,10 @@ Recursive bisection splits the leaf order of the dendrogram, so that order is an
  7. Resolve the risk measure `r` against `pr` and `opt.slv`, with [`resolve_ucs_measure`](@ref). An [`UncertaintySetVariance`](@ref) fits the estimator of its set on the reduced `rd`, so every risk below is the worst case over one fitted set.
  8. Compute the risk of each asset held alone, `rku`, with [`unitary_expected_risks`](@ref).
  9. Resolve the weight bounds `wb` from `opt.wb` and `opt.sets`. Expand a side that resolves to a scalar or to `nothing` to one bound per asset, because [`split_factor_weight_constraints`](@ref) sums the bounds of each half.
-10. Set every entry of `w` to one, and set `items` to the one part `ser.order`.
-11. Replace each part in `items` that holds more than one asset by its two halves. Stop when `items` is empty.
-12. For each pair of halves `lc` and `rc`, write their naive risk parity weights into the two columns of `wu` with [`normalise_inverse_risks!`](@ref). Compute their risks `lrisk` and `rrisk` with [`expected_risk`](@ref).
-13. Form the split factor `alpha` with [`risk_split_factor`](@ref). Split the weight of the part at it, and clamp the weights of the two halves to `wb`, with [`split_factor_weight_constraints`](@ref).
-14. Write the weight of the left half into `w[lc]` and the weight of the right half into `w[rc]`, then go back to step 12. An asset then carries the weight of its part, which is its own weight when the part holds one asset.
-15. Divide `w` by its sum, and apply the weight finaliser `opt.wf` with [`finalise_weight_bounds`](@ref), giving `retcode` and the final `w`.
-16. Return a [`HierarchicalRiskParityResult`](@ref). Its [`HierarchicalResult`](@ref) expands `w` back onto the full asset universe through `imsk`.
+10. Split the order with [`hrp_weights`](@ref), giving `w`. The naive risk parity weights of the halves come from [`normalise_inverse_risks!`](@ref), and [`split_factor_weight_constraints`](@ref) clamps each split to `wb`.
+11. When a weight is zero, compute the levels `wl` of the book with [`hrp_levels`](@ref), through [`zero_weight_levels`](@ref).
+12. Apply the weight finaliser `opt.wf` with [`finalise_levelled_weights`](@ref), giving `retcode`, the final `w` and its levels `wl`.
+13. Return a [`HierarchicalRiskParityResult`](@ref). Its [`HierarchicalResult`](@ref) expands `w` back onto the full asset universe through `imsk`.
 
 # Arguments
 
@@ -488,53 +617,34 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
     end
     assert_seriation_universe(ser, size(X, 2))
     r = resolve_ucs_measure(hrp.r, pr, hrp.opt.slv, rd)
-    wu = Matrix{T}(undef, size(X, 2), 2)
     rku = unitary_expected_risks(r, X, cfees)
     wb = weight_bounds_constraints(hrp.opt.wb, hrp.opt.sets; rd = rd, N = size(X, 2),
                                    strict = hrp.opt.strict, datatype = T)
     # The estimator method keeps a scalar or a `nothing` side. The split sums the bounds of
     # each half, so this call expands such a side to one bound per asset.
     wb = weight_bounds_constraints(wb; N = size(X, 2), datatype = T)
-    w = ones(T, size(X, 2))
-    items = [ser.order]
-    while length(items) > 0
-        items = [i[j:k] for i in items
-                 for (j, k) in ((1, div(length(i), 2)), (1 + div(length(i), 2), length(i)))
-                 if length(i) > 1]
-        for i in 1:2:length(items)
-            fill!(wu, zero(T))
-            lc = items[i]
-            rc = items[i + 1]
-            lrk = view(rku, lc)
-            rrk = view(rku, rc)
-            normalise_inverse_risks!(map!(inv, view(wu, lc, 1), lrk), lrk)
-            normalise_inverse_risks!(map!(inv, view(wu, rc, 2), rrk), rrk)
-            lrisk = expected_risk(r, view(wu, :, 1), X, cfees)
-            rrisk = expected_risk(r, view(wu, :, 2), X, cfees)
-            # Allocate weight to clusters.
-            alpha = risk_split_factor(lrisk, rrisk)
-            wl, wr = split_factor_weight_constraints(alpha, wb, w, lc, rc)
-            w[lc] .= wl
-            w[rc] .= wr
-        end
-    end
-    retcode, w = finalise_weight_bounds(rwf, wb, w / sum(w), pr, rd, hrp.opt.sets, fees,
-                                        hrp.opt.strict)
+    w = hrp_weights(hrp.sca, r, rku, wb, ser.order, X, cfees)
+    wl = zero_weight_levels(w, hrp_levels, hrp.sca, r, rku, wb, ser.order, X, cfees)
+    retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, hrp.opt.sets, fees,
+                                               hrp.opt.strict)
     return HierarchicalRiskParityResult(;
                                         hr = HierarchicalResult(; pr = pr, wb = wb,
                                                                 fees = fees,
                                                                 retcode = retcode, w = w,
-                                                                imsk = imsk), ser = ser,
-                                        r = r, sca = hrp.sca, fb = nothing)
+                                                                wl = wl, imsk = imsk),
+                                        ser = ser, r = r, sca = hrp.sca, fb = nothing)
 end
 """
     hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rkus::VecVecNum, lc::VecNum,
                         rc::VecNum, rs::VecOptRM, X::MatNum,
                         fees::Option{<:Fees}) -> Tuple
+    hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rku::VecNum, lc::VecNum,
+                        rc::VecNum, r::OptimisationRiskMeasure, X::MatNum,
+                        fees::Option{<:Fees}) -> Tuple
 
 Combine several risk measures into the one left and one right risk that a bisection step needs.
 
-Each measure builds its own naive risk parity sub-portfolio for the two halves, because the weights follow that measure's own unitary risks. The scalariser then combines the pairs of the measures into a single pair.
+Each measure builds its own naive risk parity sub-portfolio for the two halves, because the weights follow that measure's own unitary risks. The scalariser then combines the pairs of the measures into a single pair. The method for one measure gives the pair of that measure, with no scale.
 
 # Mathematical definition
 
@@ -569,10 +679,10 @@ The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`Minim
 
   - `sca`: Scalarisation strategy.
   - `wu`: Scratch weight matrix, of size `size(X, 2)` by two. It is refilled per measure.
-  - `rkus`: The unitary risks of each measure, from [`unitary_expected_risks`](@ref). `rkus[k]` belongs to `rs[k]`, and has length `size(X, 2)`.
+  - `rkus`, `rku`: The unitary risks of each measure, from [`unitary_expected_risks`](@ref). `rkus[k]` belongs to `rs[k]`, and has length `size(X, 2)`. `rku` belongs to the one measure `r`.
   - `lc`: Asset indices of the left half.
   - `rc`: Asset indices of the right half.
-  - `rs`: Vector of risk measures, already resolved by [`factory`](@ref).
+  - `rs`, `r`: Vector of risk measures, or one measure, already resolved by [`factory`](@ref).
   - `X`: Asset return matrix, observations by assets.
   - `fees`: Fees, or `nothing`.
 
@@ -591,15 +701,103 @@ function hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rkus::VecVec
                              lc::VecNum, rc::VecNum, rs::VecOptRM, X::MatNum,
                              fees::Option{<:Fees})
     return scalarise(sca, zip(rs, rkus); by = sum) do (r, rku)
-        fill!(wu, zero(eltype(wu)))
-        lrk = view(rku, lc)
-        rrk = view(rku, rc)
-        normalise_inverse_risks!(map!(inv, view(wu, lc, 1), lrk), lrk)
-        normalise_inverse_risks!(map!(inv, view(wu, rc, 2), rrk), rrk)
-        scale = r.settings.scale
-        return (expected_risk(r, view(wu, :, 1), X, fees) * scale,
-                expected_risk(r, view(wu, :, 2), X, fees) * scale)
+        return hrp_scalarised_risk(sca, wu, rku, lc, rc, r, X, fees) .* r.settings.scale
     end
+end
+function hrp_scalarised_risk(::Option{<:Scalariser}, wu::MatNum, rku::VecNum, lc::VecNum,
+                             rc::VecNum, r::OptimisationRiskMeasure, X::MatNum,
+                             fees::Option{<:Fees})
+    fill!(wu, zero(eltype(wu)))
+    lrk = view(rku, lc)
+    rrk = view(rku, rc)
+    normalise_inverse_risks!(map!(inv, view(wu, lc, 1), lrk), lrk)
+    normalise_inverse_risks!(map!(inv, view(wu, rc, 2), rrk), rrk)
+    return expected_risk(r, view(wu, :, 1), X, fees),
+           expected_risk(r, view(wu, :, 2), X, fees)
+end
+"""
+    hrp_weights(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+                wb::WeightBounds, order::VecInt, X::MatNum, fees::Option{<:Fees},
+                wl::Option{<:WeightLevels} = nothing) -> VecNum
+
+Runs the recursive bisection of Hierarchical Risk Parity, for one risk measure or a vector of them.
+
+# Algorithm
+
+ 1. Set every entry of `w` to one, and set `items` to the one part `order`.
+ 2. Replace each part in `items` that holds more than one asset by its two halves. Stop when `items` is empty.
+ 3. For each pair of halves, compute the risks `lrisk` and `rrisk` with [`hrp_scalarised_risk`](@ref), and share the weight of the part with [`split_part!`](@ref). Go back to step 2.
+ 4. Divide `w` by its sum, and the coefficients of `wl` by the same number.
+
+# Arguments
+
+  - `sca`: Scalarisation strategy. One measure does not read it.
+  - `r`: The risk measure, or a vector of them, already resolved.
+  - `rku`: The unitary risks of `r`, or of each measure of it, from [`unitary_expected_risks`](@ref).
+  - `wb`: Resolved weight bounds, one bound for each asset on each side.
+  - `order`: The leaf order to split.
+  - `X`: Asset return matrix, observations by assets.
+  - `fees`: Fees, or `nothing`.
+  - `wl`: The levels that the walk fills, or `nothing`.
+
+# Returns
+
+  - `w::VecNum`: The weights, which sum to one.
+
+# Related
+
+  - [`HierarchicalRiskParity`](@ref)
+  - [`hrp_levels`](@ref)
+"""
+function hrp_weights(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+                     wb::WeightBounds, order::VecInt, X::MatNum, fees::Option{<:Fees},
+                     wl::Option{<:WeightLevels} = nothing)
+    N = size(X, 2)
+    wu = Matrix{eltype(X)}(undef, N, 2)
+    w = ones(eltype(X), N)
+    items = [order]
+    while length(items) > 0
+        items = bisected_parts(items)
+        for i in 1:2:length(items)
+            lc = items[i]
+            rc = items[i + 1]
+            lrisk, rrisk = hrp_scalarised_risk(sca, wu, rku, lc, rc, r, X, fees)
+            split_part!(w, wl, wb, lc, rc, lrisk, rrisk)
+        end
+    end
+    s = sum(w)
+    if !isnothing(wl)
+        wl.c ./= s
+    end
+    return w / s
+end
+"""
+    hrp_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+               wb::WeightBounds, order::VecInt, X::MatNum, fees::Option{<:Fees})
+        -> WeightLevels
+
+Gives the coefficient and the level of each raw weight of Hierarchical Risk Parity.
+
+A second run of [`hrp_weights`](@ref) fills them. A head calls it through [`zero_weight_levels`](@ref), so a book with no weight of zero runs the bisection once.
+
+# Arguments
+
+  - `sca`, `r`, `rku`, `wb`, `order`, `X`, `fees`: The arguments of [`hrp_weights`](@ref).
+
+# Returns
+
+  - `wl::WeightLevels`: The levels, in the order of the columns of `X`.
+
+# Related
+
+  - [`split_part_levels!`](@ref)
+  - [`HierarchicalRiskParity`](@ref)
+"""
+function hrp_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+                    wb::WeightBounds, order::VecInt, X::MatNum, fees::Option{<:Fees})
+    wl = WeightLevels(ones(eltype(X), size(X, 2)), zeros(Int, size(X, 2)))
+    hrp_weights(sca, r, rku, wb, order, X, fees, wl)
+    return wl
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -612,9 +810,7 @@ Run the Hierarchical Risk Parity optimisation for a vector of risk measures, sca
 
  1. Run steps 1 to 8 of the single-measure method. `r` is now a vector of resolved measures.
  2. Compute the unitary risks of each measure once, `rkus`, with [`unitary_expected_risks`](@ref). They do not depend on the split.
- 3. Run steps 9 to 11 of the single-measure method.
- 4. For each pair of halves `lc` and `rc`, combine the measures into one pair `lrisk` and `rrisk`, with [`hrp_scalarised_risk`](@ref) and `sca`.
- 5. Run steps 13 to 16 of the single-measure method.
+ 3. Run steps 9 to 13 of the single-measure method. [`hrp_scalarised_risk`](@ref) combines the measures into one pair of risks at each split, with `sca`.
 
 # Arguments
 
@@ -684,37 +880,21 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
     end
     assert_seriation_universe(ser, size(X, 2))
     r = resolve_ucs_measure(hrp.r, pr, hrp.opt.slv, rd)
-    wu = Matrix{T}(undef, size(X, 2), 2)
     rkus = unitary_expected_risks(r, X, cfees)
     wb = weight_bounds_constraints(hrp.opt.wb, hrp.opt.sets; rd = rd, N = size(X, 2),
                                    strict = hrp.opt.strict, datatype = T)
     # As in the single-measure method: one bound per asset on each side.
     wb = weight_bounds_constraints(wb; N = size(X, 2), datatype = T)
-    w = ones(T, size(X, 2))
-    items = [ser.order]
-    while length(items) > 0
-        items = [i[j:k] for i in items
-                 for (j, k) in ((1, div(length(i), 2)), (1 + div(length(i), 2), length(i)))
-                 if length(i) > 1]
-        for i in 1:2:length(items)
-            lc = items[i]
-            rc = items[i + 1]
-            lrisk, rrisk = hrp_scalarised_risk(hrp.sca, wu, rkus, lc, rc, r, X, cfees)
-            # Allocate weight to clusters.
-            alpha = risk_split_factor(lrisk, rrisk)
-            wl, wr = split_factor_weight_constraints(alpha, wb, w, lc, rc)
-            w[lc] .= wl
-            w[rc] .= wr
-        end
-    end
-    retcode, w = finalise_weight_bounds(rwf, wb, w / sum(w), pr, rd, hrp.opt.sets, fees,
-                                        hrp.opt.strict)
+    w = hrp_weights(hrp.sca, r, rkus, wb, ser.order, X, cfees)
+    wl = zero_weight_levels(w, hrp_levels, hrp.sca, r, rkus, wb, ser.order, X, cfees)
+    retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, hrp.opt.sets, fees,
+                                               hrp.opt.strict)
     return HierarchicalRiskParityResult(;
                                         hr = HierarchicalResult(; pr = pr, wb = wb,
                                                                 fees = fees,
                                                                 retcode = retcode, w = w,
-                                                                imsk = imsk), ser = ser,
-                                        r = r, sca = hrp.sca, fb = nothing)
+                                                                wl = wl, imsk = imsk),
+                                        ser = ser, r = r, sca = hrp.sca, fb = nothing)
 end
 @pipe_delegates HierarchicalRiskParity opt
 @pipe_route_sigma_ucs HierarchicalRiskParity

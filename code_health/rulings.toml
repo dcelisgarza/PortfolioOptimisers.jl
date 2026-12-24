@@ -1459,18 +1459,6 @@ definition = "split"
 rationale = "an-allocation-the-loop-keeps"
 
 [[perf_dismissal]]
-file = "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl"
-rule = "loop_allocation"
-definition = "_optimise"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
-file = "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl"
-rule = "loop_allocation"
-definition = "schur_complement_weights"
-rationale = "an-allocation-the-loop-keeps"
-
-[[perf_dismissal]]
 file = "src/10_Prior/11_CrossSectionalFactorPrior_a.jl"
 rule = "slice_copy"
 definition = "cross_sectional_assemble"

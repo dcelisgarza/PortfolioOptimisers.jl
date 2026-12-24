@@ -465,6 +465,7 @@ end
                                                # src/18_ExpectedReturns (#2104).
                                                :difference_risk => "its method of `ExpectedReturn` calls `resolved_expected_return`, which 5 functions share (rule 3, #2104)",
                                                # src/17_Optimisation outside the JuMP and the online optimisers (#2103).
+                                               :moved_weight_levels => "the optional interface verb of `WeightFinaliser`: its default gives `nothing`, and the `IterativeWeightFinaliser` and `EntropicWeightFinaliser` methods each call a public seam that the `# Interfaces` section names, `bounded_weight_levels`, so a finaliser of a user calls the same seam (rule 3, #2985)",
                                                :with_position_id => "its callee is the constructor of a type, `MultiPeriodPredictionResult` (rule 3, #2103)",
                                                :fold_evaluation => "one method for each scheme: each builds the record `FoldEvaluation`, the constructor of a type (rule 3, #2103)",
                                                :reader_coverage_flags => "one method for each form of a reader of a split: any reader calls `coverage_flags`, which 7 functions share, an optimiser calls `optimiser_coverage_flags`, which 4 functions share, and a vector of candidates intersects their flags (rule 3, #2503)",

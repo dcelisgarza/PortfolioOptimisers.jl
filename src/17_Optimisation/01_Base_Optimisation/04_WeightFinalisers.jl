@@ -382,7 +382,7 @@ To add a method, subtype `WeightFinaliser` and implement the method below.
 
 ## `level_weights`, optional
 
-  - `level_weights(wf::MyFinaliser, wb::WeightBounds, w::VecNum, wl) -> VecNum`: Gives the start of the finaliser for a book in which a risk is exactly zero. [`InverseVolatility`](@ref) and [`HierarchicalEqualRiskContribution`](@ref) call it. The default returns `w`, which is correct for a finaliser that is continuous in the weights. A finaliser that scales the weights returns `active_level_weights(wb, w, wl)`.
+  - `level_weights(wf::MyFinaliser, wb::WeightBounds, w::VecNum, wl) -> VecNum`: Gives the start of the finaliser for a book in which a risk is exactly zero. Each head that allocates by the inverse of a risk calls it, and so does each optimiser that mixes such books. The default returns `w`, which is correct for a finaliser that is continuous in the weights. A finaliser that scales the weights returns `active_level_weights(wb, w, wl)`.
 
 ### Arguments
 
@@ -405,6 +405,20 @@ To add a method, subtype `WeightFinaliser` and implement the method below.
 ### Returns
 
   - `flag::Bool`: `true` when the finaliser can change `w`.
+
+## `moved_weight_levels`, optional
+
+  - `moved_weight_levels(wf::MyFinaliser, wb::WeightBounds, w0::VecNum, w::VecNum, wl::WeightLevels) -> Option{WeightLevels}`: The levels of the final book, which an optimiser that mixes books reads. The default is `nothing`. A finaliser that scales the weights calls [`bounded_weight_levels`](@ref).
+
+### Arguments
+
+  - `wf`, `wb`: As above.
+  - `w0`, `wl`: The limit book before the bounds, and its levels.
+  - `w`: The final book.
+
+### Returns
+
+  - `wl::Option{WeightLevels}`: The levels of `w`, or `nothing` when each zero of `w` is a true zero.
 
 # Related
 
@@ -606,7 +620,7 @@ The coefficient and the level of each raw weight of a book in which a risk is ex
 
 A book that allocates by the inverse of a risk has no value at a risk of zero, and it takes its limit there. Let ``e`` be the one small number that stands for each risk of zero. The raw weight of asset ``i`` is then ``c_{i} e^{k_{i}}`` to leading order. The limit book keeps the weights of level zero alone, so it holds no ratio of the other weights. The coefficients and the levels hold these ratios.
 
-This type is an implementation detail and is not intended for direct use. [`inverse_risk_levels`](@ref) and [`herc_levels`](@ref) make it, and [`level_weights`](@ref) reads it.
+This type is an implementation detail and is not intended for direct use. [`inverse_risk_levels`](@ref), [`herc_levels`](@ref), [`hrp_levels`](@ref) and [`schur_complement_levels`](@ref) make it, and [`level_weights`](@ref) reads it. A result holds the levels of its final book in the field `wl`, and [`mixed_weight_levels`](@ref) gives the levels of a mix of books.
 
 # Fields
 
@@ -617,10 +631,11 @@ $(DocStringExtensions.FIELDS)
   - [`level_weights`](@ref)
   - [`active_level_weights`](@ref)
   - [`tail_level_weights`](@ref)
+  - [`weight_levels`](@ref)
 """
-@concrete struct WeightLevels
+@concrete struct WeightLevels <: AbstractResult
     """
-    Coefficient of each raw weight. A coefficient that is not positive marks an asset that has no limit of its own.
+    Coefficient of each raw weight. A coefficient of zero marks a true zero, a weight that no small risk moves. An asset with a negative coefficient has no limit of its own.
     """
     c
     """
@@ -635,7 +650,7 @@ end
 
 Tests whether a weight finaliser can change the weights `w`.
 
-[`levelled_weights`](@ref) reads it, so that a book that no finaliser changes needs no [`WeightLevels`](@ref).
+[`finalise_levelled_weights`](@ref) reads it. A book that its finaliser does not change keeps its weights and its [`WeightLevels`](@ref).
 
 # Algorithm
 
@@ -694,7 +709,8 @@ A finaliser of your own that scales the weights adds a method that calls [`activ
 # Related
 
   - [`WeightLevels`](@ref)
-  - [`levelled_weights`](@ref)
+  - [`finalise_levelled_weights`](@ref)
+  - [`moved_weight_levels`](@ref)
   - [`opt_weight_bounds`](@ref)
 """
 function level_weights(::WeightFinaliser, ::WeightBounds, w::VecNum, ::WeightLevels)
@@ -738,11 +754,9 @@ Where:
 
 # Algorithm
 
- 1. Read the budget `s` as `sum(w)`. Read an absent bound with [`absent_weight_bound`](@ref).
- 2. Clip zero to the bounds, giving `lo`. The greatest weight `hi` of an asset is its upper bound. An asset whose coefficient is not positive keeps `lo`.
- 3. Find the active level. When it is zero, or when no level can hold the budget, return `w`. The finaliser then gives the answer, or reports the failure.
- 4. Set each asset under the active level to `hi`, and each asset above it to `lo`.
- 5. Share the rest between the assets of the active level by their coefficients, with [`entropic_weight_projection`](@ref).
+ 1. Read the least weight `lo` and the greatest weight `hi` of each asset with [`level_weight_bounds`](@ref).
+ 2. Find the active level and its book with [`active_level_book`](@ref), for the budget `sum(w)`.
+ 3. When the active level is zero, or when no level can hold the budget, return `w`. The finaliser then gives the answer, or reports the failure. Otherwise return the book.
 
 # Arguments
 
@@ -760,26 +774,80 @@ Where:
   - [`WeightLevels`](@ref)
 """
 function active_level_weights(wb::WeightBounds, w::VecNum, wl::WeightLevels)
-    (; c, k) = wl
+    p, m = active_level_book(level_weight_bounds(wb, w, wl)..., sum(w), wl)
+    return iszero(m) ? w : p
+end
+"""
+    level_weight_bounds(wb::WeightBounds, w::VecNum, wl::WeightLevels) -> Tuple
+
+Gives the least and the greatest weight of each asset of a book with [`WeightLevels`](@ref).
+
+The least weight `lo` is zero clipped to the bounds, the weight of an asset whose level gets no weight. The greatest weight `hi` is the upper bound. An asset whose coefficient is not positive keeps `lo`. An absent bound comes from [`absent_weight_bound`](@ref).
+
+# Arguments
+
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w`: The limit book, before the bounds.
+  - `wl`: The coefficient and the level of each weight.
+
+# Returns
+
+  - `(lo, hi)`: The two vectors.
+
+# Related
+
+  - [`active_level_book`](@ref)
+"""
+function level_weight_bounds(wb::WeightBounds, w::VecNum, wl::WeightLevels)
     T = eltype(w)
     lb = isnothing(wb.lb) ? absent_weight_bound(typemin, T) : wb.lb
     ub = isnothing(wb.ub) ? absent_weight_bound(typemax, T) : wb.ub
     lo = clamp.(zero(w), lb, ub)
-    hi = ifelse.(c .> zero(eltype(c)), zero(w) .+ ub, lo)
-    s = sum(w)
-    m = findfirst(j -> sum(i -> k[i] <= j ? hi[i] : lo[i], eachindex(k, hi, lo)) >= s,
+    return lo, ifelse.(wl.c .> zero(eltype(wl.c)), zero(w) .+ ub, lo)
+end
+"""
+    active_level_book(lo::VecNum, hi::VecNum, s::Number, wl::WeightLevels) -> Tuple
+
+Gives the bounded limit book and its active level.
+
+[`active_level_weights`](@ref) states the mathematics.
+
+# Algorithm
+
+ 1. Find the active level `m`, the first level at which the assets can hold the budget `s`. An asset counts at its greatest weight up to that level, and at its least weight above it. When no level does, or when the least weights hold more than `s`, return `lo` and the level zero.
+ 2. Set each asset under the active level to `hi`, and each asset above it to `lo`.
+ 3. Share the rest between the assets of the active level by their coefficients, with [`entropic_weight_projection`](@ref).
+
+# Arguments
+
+  - `lo`, `hi`: The least and the greatest weight of each asset, from [`level_weight_bounds`](@ref).
+  - `s`: The budget.
+  - `wl`: The coefficient and the level of each weight.
+
+# Returns
+
+  - `(p, m)`: The book, a new vector or `lo`, and the active level.
+
+# Related
+
+  - [`active_level_weights`](@ref)
+  - [`bounded_weight_levels`](@ref)
+"""
+function active_level_book(lo::VecNum, hi::VecNum, s::Number, wl::WeightLevels)
+    (; c, k) = wl
+    j = findfirst(m -> sum(i -> k[i] <= m ? hi[i] : lo[i], eachindex(k, hi, lo)) >= s,
                   0:maximum(k))
-    # Level zero can hold the budget, or no level can.
-    if isnothing(m) || isone(m)
-        return w
+    if isnothing(j) || sum(lo) >= s
+        return lo, 0
     end
-    p = ifelse.(k .< m - 1, hi, lo)
-    act = findall((k .== m - 1) .& (hi .> lo))
+    m = j - 1
+    p = ifelse.(k .< m, hi, lo)
+    act = findall((k .== m) .& (hi .> lo))
     ca = c[act]
     r = s - (sum(p) - sum(view(p, act)))
     p[act] = entropic_weight_projection(ca .* (r / sum(ca)),
                                         WeightBounds(; lb = lo[act], ub = hi[act]))
-    return p
+    return p, m
 end
 """
     tail_level_weights(w::VecNum, wl::WeightLevels, d::Number) -> VecNum
@@ -845,38 +913,387 @@ function tail_level_weights(w::VecNum, wl::WeightLevels, d::Number)
     return v .*= sum(w) / sum(v)
 end
 """
-    levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum, levels::Function,
-                     args...) -> VecNum
+    zero_weight_levels(w::VecNum, levels::Function, args...) -> Option{WeightLevels}
 
-Gives the weights that a head hands to its weight finaliser `wf`.
+Gives the [`WeightLevels`](@ref) of the raw book of a head, or `nothing` when the book holds no level above zero.
 
-A head that allocates by the inverse of a risk calls it before [`finalise_weight_bounds`](@ref). A book with no weight of exactly zero, and a book that the finaliser does not change, come back as they are. The function then computes no levels.
+A head that allocates by the inverse of a risk calls it on its raw weights. The function computes no levels for a book with no weight of exactly zero.
+
+# Arguments
+
+  - `w`: The raw weights of the head.
+  - `levels`: The function that gives the levels of the head, or `nothing`.
+  - `args...`: The arguments of `levels`.
+
+# Returns
+
+  - `wl::Option{WeightLevels}`: The levels, after the test of [`stated_weight_levels`](@ref), or `nothing`.
+
+# Related
+
+  - [`finalise_levelled_weights`](@ref)
+  - [`inverse_risk_levels`](@ref)
+  - [`herc_levels`](@ref)
+  - [`hrp_levels`](@ref)
+  - [`schur_complement_levels`](@ref)
+"""
+function zero_weight_levels(w::VecNum, levels::Function, args...)
+    return any(iszero, w) ? stated_weight_levels(levels(args...)) : nothing
+end
+"""
+    stated_weight_levels(wl::Option{<:WeightLevels}) -> Option{WeightLevels}
+
+Gives the levels back, or `nothing` when each level is zero.
+
+A book with no level above zero holds each of its ratios, so its levels state nothing more.
+
+# Arguments
+
+  - `wl`: The levels, or `nothing`.
+
+# Returns
+
+  - `wl::Option{WeightLevels}`: `wl` itself, or `nothing`.
+
+# Related
+
+  - [`zero_weight_levels`](@ref)
+  - [`mixed_weight_levels`](@ref)
+"""
+function stated_weight_levels(::Nothing)::Nothing
+    return nothing
+end
+function stated_weight_levels(wl::WeightLevels)
+    return all(iszero, wl.k) ? nothing : wl
+end
+"""
+    finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+                              wl::Option{<:WeightLevels}, ctx...) -> Tuple
+
+Finalises a raw book that can hold [`WeightLevels`](@ref), and gives the levels of the final book.
+
+Each head and each mix of books that can hold a level calls it in place of [`finalise_weight_bounds`](@ref). A book with no levels goes to `finalise_weight_bounds` unchanged.
+
+# Algorithm
+
+ 1. `wl` is `nothing`, or [`finaliser_moves_weights`](@ref) is `false`: finalise `w`, and keep `wl`.
+ 2. Otherwise finalise the start of [`level_weights`](@ref), and give the levels of [`moved_weight_levels`](@ref).
 
 # Arguments
 
   - `wf`: The weight finaliser, with resolved thresholds.
   - `wb`: The weight bounds. Either bound can be `nothing`.
-  - `w`: The raw weights of the head.
-  - `levels`: The function that gives the [`WeightLevels`](@ref) of the head.
-  - `args...`: The arguments of `levels`.
+  - `w`: The raw book, before the bounds.
+  - `wl`: The levels of `w`, or `nothing`.
+  - `ctx...`: The context of the head, see [`finalise_weight_bounds`](@ref).
 
 # Returns
 
-  - `w::VecNum`: `w` itself, or the start of [`level_weights`](@ref).
+  - `(retcode, w, wl)`: The return code, the final book, and its levels or `nothing`.
 
 # Related
 
-  - [`finaliser_moves_weights`](@ref)
-  - [`inverse_risk_levels`](@ref)
+  - [`zero_weight_levels`](@ref)
+  - [`mixed_weight_levels`](@ref)
+"""
+function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+                                   wl::Option{<:WeightLevels}, ctx...)
+    if isnothing(wl) || !finaliser_moves_weights(wf, wb, w)
+        retcode, w = finalise_weight_bounds(wf, wb, w, ctx...)
+        return retcode, w, wl
+    end
+    w0 = level_weights(wf, wb, w, wl)
+    retcode, wn = finalise_weight_bounds(wf, wb, w0, ctx...)
+    return retcode, wn, moved_weight_levels(wf, wb, w, wn, wl)
+end
+"""
+    moved_weight_levels(wf::WeightFinaliser, wb::WeightBounds, w0::VecNum, w::VecNum,
+                        wl::WeightLevels) -> Option{WeightLevels}
+
+Gives the levels of a book that its weight finaliser changed.
+
+A result keeps them, so that a mix of books reads the ratios that the zeros of an inner book do not show.
+
+# Algorithm
+
+ 1. `wf` is an [`IterativeWeightFinaliser`](@ref): return [`bounded_weight_levels`](@ref).
+ 2. `wf` is an [`EntropicWeightFinaliser`](@ref): return the same levels. Under a negative lower bound the finaliser gives the Euclidean projection, so return `nothing`.
+ 3. `wf` is any other finaliser: return `nothing`. The Euclidean projection makes true zeros, and a zero of a solver states no limit.
+
+A finaliser of your own that scales the weights adds a method that calls [`bounded_weight_levels`](@ref), beside its method of [`level_weights`](@ref).
+
+# Arguments
+
+  - `wf`: The weight finaliser.
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w0`: The limit book, before the bounds.
+  - `w`: The final book.
+  - `wl`: The levels of `w0`.
+
+# Returns
+
+  - `wl::Option{WeightLevels}`: The levels of `w`, or `nothing` when each zero of `w` is a true zero.
+
+# Related
+
+  - [`finalise_levelled_weights`](@ref)
+  - [`WeightLevels`](@ref)
+"""
+function moved_weight_levels(::WeightFinaliser, ::WeightBounds, ::VecNum, ::VecNum,
+                             ::WeightLevels)
+    return nothing
+end
+function moved_weight_levels(::IterativeWeightFinaliser, wb::WeightBounds, w0::VecNum,
+                             w::VecNum, wl::WeightLevels)
+    return bounded_weight_levels(wb, w0, w, wl)
+end
+"""
+    bounded_weight_levels(wb::WeightBounds, w0::VecNum, w::VecNum, wl::WeightLevels)
+        -> Option{WeightLevels}
+
+Gives the levels of the bounded book that keeps the ratios of its free weights.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+t &= \\max \\left\\{ \\dfrac{p_{i}}{c_{i}} : k_{i} = m,\\, p_{i} > o_{i} \\right\\}\\,, \\\\
+\\left(c'_{i},\\, k'_{i}\\right) &= \\begin{cases}
+\\left(t\\, c_{i},\\, k_{i} - m\\right) & w_{i} = 0,\\, k_{i} > m,\\, c_{i} > 0,\\, u_{i} > 0\\,,\\\\
+\\left(w_{i},\\, 0\\right) & \\textrm{otherwise}\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``p_{i}``, ``o_{i}``, ``m``: The weight of asset ``i`` in the limit of the bounded book, its weight when its level gets no weight, and the active level. [`active_level_weights`](@ref) states them.
+  - ``t``: The scale that restores the budget on the active level. A capped asset has a smaller ratio, and the maximum leaves out an asset at its floor. The scale is then that of a free asset.
+  - ``c_{i}``, ``k_{i}``: The coefficient and the level of asset ``i`` before the bounds.
+  - ``c'_{i}``, ``k'_{i}``: The coefficient and the level of asset ``i`` in the bounded book. A coefficient of zero marks a true zero, which no small risk moves.
+  - ``w_{i}``, ``u_{i}``: The final weight of asset ``i`` and its upper bound.
+
+One book alone does not need the scale ``t``, because it cancels. A mix adds two books, and each coefficient then needs the scale of its own book.
+
+# Arguments
+
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w0`: The limit book, before the bounds.
+  - `w`: The final book.
+  - `wl`: The levels of `w0`.
+
+# Returns
+
+  - `wl::Option{WeightLevels}`: The levels of `w`, or `nothing` when each zero of `w` is a true zero.
+
+# Related
+
+  - [`moved_weight_levels`](@ref)
+  - [`mixed_weight_levels`](@ref)
+"""
+function bounded_weight_levels(wb::WeightBounds, w0::VecNum, w::VecNum, wl::WeightLevels)
+    (; c, k) = wl
+    lo, hi = level_weight_bounds(wb, w0, wl)
+    p, m = active_level_book(lo, hi, sum(w0), wl)
+    free = findall((k .== m) .& (p .> lo) .& (c .> zero(eltype(c))))
+    # The floors hold the whole budget, or no level can hold it.
+    if isempty(free)
+        return nothing
+    end
+    t = maximum(i -> p[i] / c[i], free)
+    tail = iszero.(w) .& (k .> m) .& (c .> zero(eltype(c))) .& (hi .> zero(eltype(hi)))
+    return stated_weight_levels(WeightLevels(ifelse.(tail, t .* c, w),
+                                             ifelse.(tail, k .- m, 0)))
+end
+"""
+    mixed_weight_levels(w::VecNum, v, vl::Option{<:WeightLevels}, books)
+        -> Option{WeightLevels}
+
+Gives the levels of a mix of books, or `nothing` when each zero of the mix is a true zero.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+K_{i} &= \\min \\left\\{ k_{ij} + m_{j} : c_{ij} d_{j} \\neq 0 \\right\\}\\,, \\\\
+C_{i} &= \\sum_{j : k_{ij} + m_{j} = K_{i}} c_{ij} d_{j}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``c_{ij}``, ``k_{ij}``: The coefficient and the level of asset ``i`` in book ``j``. A book with no levels holds its weights at level zero.
+  - ``d_{j}``, ``m_{j}``: The coefficient and the level of the outer weight of book ``j``.
+  - ``C_{i}``, ``K_{i}``: The coefficient and the level of asset ``i`` in the mix.
+
+An entry with a coefficient of zero is a true zero. It has no level, so it does not enter the minimum. An asset with no other entry gets the coefficient zero.
+
+# Algorithm
+
+ 1. When no weight of `w` is zero, return `nothing`. The function then does not read `books`.
+ 2. When no book and not the outer book holds levels, return `nothing`.
+ 3. Add each book with [`add_book_levels!`](@ref).
+ 4. When the coefficients of two books cancel at the lowest level of an asset, return `nothing`. The next term of the asset is then not known. When a coefficient is negative, return `nothing` too. A short weight goes to zero from below, and [`active_level_weights`](@ref) has no limit for a long and short book.
+ 5. Otherwise return the levels after the test of [`stated_weight_levels`](@ref).
+
+# Arguments
+
+  - `w`: The mix, before its bounds.
+  - `v`: The outer weights, in the order of `books`.
+  - `vl`: The levels of the outer weights, or `nothing`.
+  - `books`: One entry `(idx, u, l)` for each book: the positions of its assets in `w`, its weights, and its levels or `nothing`.
+
+# Returns
+
+  - `wl::Option{WeightLevels}`: The levels of `w`, or `nothing`.
+
+# Related
+
+  - [`finalise_levelled_weights`](@ref)
+  - [`weight_levels`](@ref)
   - [`herc_levels`](@ref)
 """
-function levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
-                          levels::Function, args...)
-    return if any(iszero, w) && finaliser_moves_weights(wf, wb, w)
-        level_weights(wf, wb, w, levels(args...))
-    else
-        w
+function mixed_weight_levels(w::VecNum, v, vl::Option{<:WeightLevels}, books)
+    if !any(iszero, w)
+        return nothing
     end
+    books = collect(books)
+    if isnothing(vl) && all(book -> isnothing(book[3]), books)
+        return nothing
+    end
+    wl = WeightLevels(zeros(eltype(w), length(w)), fill(typemax(Int), length(w)))
+    outer = isnothing(vl) ? zip(v, Iterators.repeated(0)) : zip(vl.c, vl.k)
+    for ((d, m), (idx, u, l)) in zip(outer, books)
+        add_book_levels!(wl, idx, u, l, d, m)
+    end
+    held = wl.k .< typemax(Int)
+    if any(i -> held[i] && !(wl.c[i] > zero(wl.c[i])), eachindex(held))
+        return nothing
+    end
+    wl.k .= ifelse.(held, wl.k, 0)
+    return stated_weight_levels(wl)
+end
+"""
+    add_book_levels!(wl::WeightLevels, idx, u::VecNum, l::Option{<:WeightLevels},
+                     d::Number, m::Integer) -> Nothing
+
+Adds one book to the levels of a mix, in place.
+
+[`mixed_weight_levels`](@ref) states the rule. An asset that no book holds yet has the level `typemax(Int)`.
+
+# Arguments
+
+  - `wl`: The levels of the mix. The function changes them.
+  - `idx`: The positions of the assets of the book in the mix.
+  - `u`: The weights of the book.
+  - `l`: The levels of the book, or `nothing` when it holds its weights at level zero.
+  - `d`, `m`: The coefficient and the level of the outer weight of the book.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`mixed_weight_levels`](@ref)
+"""
+function add_book_levels!(wl::WeightLevels, idx, u::VecNum, l::Option{<:WeightLevels},
+                          d::Number, m::Integer)::Nothing
+    for (p, i) in enumerate(idx)
+        c, k = isnothing(l) ? (u[p], 0) : (l.c[p], l.k[p])
+        c, k = c * d, k + m
+        if iszero(c) || k > wl.k[i]
+            continue
+        end
+        wl.c[i] = k < wl.k[i] ? c : wl.c[i] + c
+        wl.k[i] = k
+    end
+    return nothing
+end
+"""
+    const WL_VecWL = Union{WeightLevels, AbstractVector{<:Option{WeightLevels}}}
+
+Alias for the [`WeightLevels`](@ref) of one book, or of each point of an efficient frontier. The entry of a point with no levels is `nothing`.
+
+# Related
+
+  - [`WeightLevels`](@ref)
+  - [`member_weight_levels`](@ref)
+"""
+const WL_VecWL = Union{WeightLevels, AbstractVector{<:Option{WeightLevels}}}
+"""
+    member_weight_levels(wl::Option{<:WeightLevels}, j::Integer) -> Option{WeightLevels}
+    member_weight_levels(wl::AbstractVector{<:Option{WeightLevels}}, j::Integer)
+        -> Option{WeightLevels}
+
+Gives the levels of member `j` of a population of books.
+
+One book stands for every member, as a single weight vector does in [`member_vector`](@ref).
+
+# Arguments
+
+  - `wl`: The levels of one book, one entry for each member, or `nothing`.
+  - `j`: The index of the member.
+
+# Returns
+
+  - `wl::Option{WeightLevels}`: The levels of member `j`, or `nothing`.
+
+# Related
+
+  - [`frontier_weight_levels`](@ref)
+  - [`member_vector`](@ref)
+"""
+function member_weight_levels(wl::Option{<:WeightLevels}, ::Integer)
+    return wl
+end
+function member_weight_levels(wl::AbstractVector{<:Option{WeightLevels}}, j::Integer)
+    return wl[j]
+end
+"""
+    frontier_weight_levels(wls::AbstractVector) -> Option{Vector{Option{WeightLevels}}}
+
+Gives the levels of the points of an efficient frontier, or `nothing` when no point holds levels.
+
+# Arguments
+
+  - `wls`: The levels of each point, or `nothing` at a point with none.
+
+# Returns
+
+  - `wls::Option{Vector{Option{WeightLevels}}}`: One entry for each point, or `nothing`.
+
+# Related
+
+  - [`member_weight_levels`](@ref)
+  - [`WL_VecWL`](@ref)
+"""
+function frontier_weight_levels(wls::AbstractVector)
+    return all(isnothing, wls) ? nothing : collect(Option{WeightLevels}, wls)
+end
+"""
+    weight_levels(res::OptimisationResult) -> Option{WL_VecWL}
+
+Gives the [`WeightLevels`](@ref) of the weights of a result, or `nothing` when each zero of the weights is a true zero.
+
+The results of the inverse-risk heads and of the optimisers that mix books hold their levels in the field `wl`. Any other result gives `nothing`: a zero of a solver states no limit. A result of your own that holds levels adds a method.
+
+# Arguments
+
+  - `res`: The result of an optimisation.
+
+# Returns
+
+  - `wl::Option{WL_VecWL}`: The levels, on the assets of `res.w`, or `nothing`.
+
+# Related
+
+  - [`mixed_weight_levels`](@ref)
+  - [`NaiveOptimisationResult`](@ref)
+  - [`HierarchicalResult`](@ref)
+"""
+function weight_levels(::OptimisationResult)::Nothing
+    return nothing
 end
 """
     finaliser_readers(wf::WeightFinaliser) -> Tuple
@@ -1040,4 +1457,5 @@ export IterativeWeightFinaliser, RelativeWeightDeviation, AbsoluteWeightDeviatio
        ErrorWeightFinaliser
 public JuMPWeightFinaliserFormulation, WeightFinaliser, opt_weight_bounds, WeightDeviation,
        weight_deviation, deviation_error_term, level_weights, active_level_weights,
-       tail_level_weights, finaliser_moves_weights
+       tail_level_weights, finaliser_moves_weights, moved_weight_levels,
+       bounded_weight_levels, weight_levels

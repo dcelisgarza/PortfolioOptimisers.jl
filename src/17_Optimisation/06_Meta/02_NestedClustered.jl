@@ -22,6 +22,7 @@ $(DocStringExtensions.FIELDS)
         scorer::Option{<:PredictionCrossValScorer},
         retcode::OptRetCode_VecOptRetCode,
         w::VecNum_VecVecNum,
+        wl::Option{<:WL_VecWL} = nothing,
         imsk::Option{<:BitVector} = nothing,
         fb::Option{<:OptE_Opt_FbChain}
     ) -> NestedClusteredResult
@@ -86,6 +87,10 @@ The keyword constructor expands `w` from the investable universe to the full ass
     """
     w
     """
+    $(field_dict[:wl])
+    """
+    wl::Option{WL_VecWL}
+    """
     $(field_dict[:imsk])
     """
     imsk
@@ -100,12 +105,12 @@ The keyword constructor expands `w` from the investable universe to the full ass
                                    reso::OptimisationResult, cv::Option{<:OptCVE_Onl},
                                    scorer::Option{<:PredictionCrossValScorer},
                                    retcode::OptRetCode_VecOptRetCode, w::VecNum_VecVecNum,
-                                   imsk::Option{<:BitVector},
+                                   wl::Option{<:WL_VecWL}, imsk::Option{<:BitVector},
                                    fb::Option{<:OptE_Opt_FbChain})
         return new{typeof(pr), typeof(clr), typeof(wb), typeof(fees), typeof(resi),
                    typeof(reso), typeof(cv), typeof(scorer), typeof(retcode), typeof(w),
                    typeof(imsk), typeof(fb)}(pr, clr, wb, fees, resi, reso, cv, scorer,
-                                             retcode, w, imsk, fb)
+                                             retcode, w, wl, imsk, fb)
     end
 end
 function NestedClusteredResult(; pr::Option{<:AbstractPriorResult},
@@ -115,10 +120,12 @@ function NestedClusteredResult(; pr::Option{<:AbstractPriorResult},
                                reso::OptimisationResult, cv::Option{<:OptCVE_Onl},
                                scorer::Option{<:PredictionCrossValScorer},
                                retcode::OptRetCode_VecOptRetCode, w::VecNum_VecVecNum,
+                               wl::Option{<:WL_VecWL} = nothing,
                                imsk::Option{<:BitVector} = nothing,
                                fb::Option{<:OptE_Opt_FbChain})::NestedClusteredResult
     return NestedClusteredResult(pr, clr, wb, fees, resi, reso, cv, scorer, retcode,
-                                 expand_investable_weights(imsk, w), imsk, fb)
+                                 expand_investable_weights(imsk, w),
+                                 expand_investable_weights(imsk, wl), imsk, fb)
 end
 # The nested-clustered family carries the mask on the result itself, so the fold reads it
 # directly. The inner results are of the reduced universe, so the outer mask is the one the
@@ -150,7 +157,8 @@ A vector of return codes holds one code for each point of an efficient frontier,
 """
 function set_retcode(res::NestedClusteredResult, retcode::OptRetCode_VecOptRetCode)
     return NestedClusteredResult(res.pr, res.clr, res.wb, res.fees, res.resi, res.reso,
-                                 res.cv, res.scorer, retcode, res.w, res.imsk, res.fb)
+                                 res.cv, res.scorer, retcode, res.w, res.wl, res.imsk,
+                                 res.fb)
 end
 """
     holds_precomputed(x, ::Type{T}) -> Bool
@@ -1061,7 +1069,7 @@ Run the nested clustered optimisation.
 12. Rebuild the asset sets of `nco.opto` over the names of the synthetic assets with [`_update_asset_sets`](@ref).
 13. Optimise `nco.opto` over `rdo`, giving `reso`. When `rdo` holds no finite return, `reso` is the failure of [`failed_outer_result`](@ref).
 14. Resolve the weight bounds of `nco.wb` over the investable assets with [`weight_bounds_constraints`](@ref), giving `wb`.
-15. Combine `wi` and `reso.w` and finalise them with `nco.wf` under `wb`, through [`outer_optimisation_finaliser`](@ref), giving `retcode` and `w`.
+15. Combine `wi` and `reso.w` and finalise them with `nco.wf` under `wb`, through [`outer_optimisation_finaliser`](@ref), giving `retcode`, `w` and its levels `wl`.
 16. Build the [`NestedClusteredResult`](@ref). Its keyword constructor expands `w` to the full asset universe.
 
 # Arguments
@@ -1167,12 +1175,14 @@ function _optimise(nco::NestedClustered, rd::Option{<:ReturnsResult};
     end
     wb = weight_bounds_constraints(nco.wb, nco.sets; rd = rdr, N = size(X, 2),
                                    strict = nco.strict, datatype = Tf)
-    retcode, w = outer_optimisation_finaliser(wb, rwf, resi, reso.retcode, reso.w, wi,
-                                              any(dropped),
-                                              (pr, rdr, nco.sets, fees, nco.strict))
+    retcode, w, wl = outer_optimisation_finaliser(wb, rwf, resi, reso.retcode, reso.w, wi,
+                                                  any(dropped),
+                                                  (pr, rdr, nco.sets, fees, nco.strict),
+                                                  weight_levels(reso), cls)
     return NestedClusteredResult(; pr = pr, clr = clr, wb = wb, fees = fees, resi = resi,
                                  reso = reso, cv = nco.cv, scorer = nco.scorer,
-                                 retcode = retcode, w = w, imsk = imsk, fb = nothing)
+                                 retcode = retcode, w = w, wl = wl, imsk = imsk,
+                                 fb = nothing)
 end
 
 export NestedClusteredResult, NestedClustered

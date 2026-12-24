@@ -41,6 +41,7 @@ $(DocStringExtensions.FIELDS)
         scorer::Option{<:PredictionCrossValScorer},
         retcode::OptRetCode_VecOptRetCode,
         w::VecNum_VecVecNum,
+        wl::Option{<:WL_VecWL} = nothing,
         imsk::Option{<:BitVector} = nothing,
         fb::Option{<:OptE_Opt_FbChain}
     ) -> StackingResult
@@ -97,6 +98,10 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
     """
     w
     """
+    $(field_dict[:wl])
+    """
+    wl::Option{WL_VecWL}
+    """
     $(field_dict[:imsk])
     """
     imsk
@@ -110,10 +115,12 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
                             reso::OptimisationResult, cv::Option{<:OptCVE_Onl},
                             scorer::Option{<:PredictionCrossValScorer},
                             retcode::OptRetCode_VecOptRetCode, w::VecNum_VecVecNum,
-                            imsk::Option{<:BitVector}, fb::Option{<:OptE_Opt_FbChain})
+                            wl::Option{<:WL_VecWL}, imsk::Option{<:BitVector},
+                            fb::Option{<:OptE_Opt_FbChain})
         return new{typeof(pr), typeof(wb), typeof(fees), typeof(resi), typeof(reso),
                    typeof(cv), typeof(scorer), typeof(retcode), typeof(w), typeof(imsk),
-                   typeof(fb)}(pr, wb, fees, resi, reso, cv, scorer, retcode, w, imsk, fb)
+                   typeof(fb)}(pr, wb, fees, resi, reso, cv, scorer, retcode, w, wl, imsk,
+                               fb)
     end
 end
 function StackingResult(; pr::Option{<:AbstractPriorResult}, wb::Option{<:WeightBounds},
@@ -122,10 +129,12 @@ function StackingResult(; pr::Option{<:AbstractPriorResult}, wb::Option{<:Weight
                         reso::OptimisationResult, cv::Option{<:OptCVE_Onl},
                         scorer::Option{<:PredictionCrossValScorer},
                         retcode::OptRetCode_VecOptRetCode, w::VecNum_VecVecNum,
+                        wl::Option{<:WL_VecWL} = nothing,
                         imsk::Option{<:BitVector} = nothing,
                         fb::Option{<:OptE_Opt_FbChain})::StackingResult
     return StackingResult(pr, wb, fees, resi, reso, cv, scorer, retcode,
-                          expand_investable_weights(imsk, w), imsk, fb)
+                          expand_investable_weights(imsk, w),
+                          expand_investable_weights(imsk, wl), imsk, fb)
 end
 # The stacking family carries the mask on the result itself, so the fold reads it directly.
 function result_investable_mask(res::StackingResult)
@@ -155,7 +164,7 @@ An outer efficient frontier gives the result one return code for each point, and
 """
 function set_retcode(res::StackingResult, retcode::OptRetCode_VecOptRetCode)
     return StackingResult(res.pr, res.wb, res.fees, res.resi, res.reso, res.cv, res.scorer,
-                          retcode, res.w, res.imsk, res.fb)
+                          retcode, res.w, res.wl, res.imsk, res.fb)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -733,8 +742,8 @@ Run the stacking optimisation.
  8. Build the returns of the synthetic assets, `rdo`, with [`predict_outer_returns`](@ref) under `st.cv`. Set the columns of the dropped inner optimisers to `NaN`.
  9. Solve `st.opto` on `rdo`, giving the outer result `reso`. When `rdo` holds no finite return, `reso` is the failure of [`failed_outer_result`](@ref).
 10. Resolve the weight bounds `wb` from `st.wb` and `st.sets`.
-11. Apply the Combination Weight `st.scale` to `reso.w` with [`combination_weights`](@ref).
-12. Combine the coefficients with `wi`, and finalise the weights under `wb` and `st.wf` with [`outer_optimisation_finaliser`](@ref), giving `retcode` and `w`.
+11. Apply the Combination Weight `st.scale` to `reso.w` and its levels with [`combination_levels`](@ref).
+12. Combine the coefficients with `wi`, and finalise the weights under `wb` and `st.wf` with [`outer_optimisation_finaliser`](@ref), giving `retcode`, `w` and its levels `wl`.
 13. Return a [`StackingResult`](@ref). Its keyword constructor expands `w` onto the full asset universe through `imsk`.
 
 # Arguments
@@ -826,12 +835,12 @@ function _optimise(st::Stacking, rd::Option{<:ReturnsResult}; str_names::Bool = 
     end
     wb = weight_bounds_constraints(st.wb, st.sets; rd = rdr, N = size(X, 2),
                                    strict = st.strict, datatype = Tf)
-    retcode, w = outer_optimisation_finaliser(wb, rwf, resi, reso.retcode,
-                                              combination_weights(st.scale, reso.w), wi,
-                                              any(dropped),
-                                              (pr, rdr, st.sets, fees, st.strict))
+    v, vl = combination_levels(st.scale, reso.w, weight_levels(reso))
+    retcode, w, wl = outer_optimisation_finaliser(wb, rwf, resi, reso.retcode, v, wi,
+                                                  any(dropped),
+                                                  (pr, rdr, st.sets, fees, st.strict), vl)
     return StackingResult(; pr = pr, wb = wb, fees = fees, resi = resi, reso = reso,
-                          cv = st.cv, scorer = st.scorer, retcode = retcode, w = w,
+                          cv = st.cv, scorer = st.scorer, retcode = retcode, w = w, wl = wl,
                           imsk = imsk, fb = nothing)
 end
 

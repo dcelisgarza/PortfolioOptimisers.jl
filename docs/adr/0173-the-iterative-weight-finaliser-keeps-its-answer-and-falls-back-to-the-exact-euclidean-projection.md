@@ -123,3 +123,32 @@ on one of the other assets it did not reach the fallback: that asset took the wh
 Refused: a second vector in the call of the finaliser, which breaks each method of a user and holds
 two levels only. A filled vector from the head, which gives the Euclidean finaliser a book that is
 not its limit. A very small weight for every finaliser, which leaves the loop with no sharp limit.
+
+## Amendment (2026-12-24): a mix of books keeps the Weight Levels of its members (#2985)
+
+A result kept the zeros of its book and not their ratios. When an outer bound then cut the asset of
+zero risk, `Stacking`, `NestedClustered`, `SubsetResampling` and `Blend` shared the rest equally.
+The product of an outer and an inner weight also lost the ratios of the outer book.
+
+1. **A result holds the levels of its final weights in the field `wl`**, on the scale of the weights
+   (`bounded_weight_levels`). The scale matters, because a mix adds two books. The field is `nothing`
+   for a book with no weight of zero. Its declared type does not depend on the value, so the
+   type of a result does not change with the data.
+2. **`HierarchicalRiskParity` and the Schur complement allocation state their levels too.** They
+   split with one function, `split_part!`. A bound that clamps a split does not go to zero with the
+   risk, so the two halves of that split have the level zero.
+3. **A mix multiplies coefficients and adds levels, then keeps the lowest level of each asset**
+   (`mixed_weight_levels`). `Stacking` with a Combination Weight of zero on each member of level zero
+   gives the total to the next level (`combination_levels`).
+4. **A zero that is no limit is a true zero.** A solver, a Euclidean projection, an upper bound of
+   zero and an asset outside the universe give such a zero, and it never wins over a level.
+5. **`moved_weight_levels` gives the levels after a finaliser changed the book.** The loop and the
+   entropic projection keep them, and every other finaliser gives `nothing`. `nothing` is the answer
+   for a finaliser of a user, which then acts as before.
+6. **A cancellation and a negative coefficient of a mix give `nothing`.** The next term of the
+   asset is not known, or the book is long and short, which has no limit of this form.
+
+Refused: a very small weight in place of each zero of a result, which changes the weights that a
+caller reads. A fourth value of `blend_member_output`, which breaks each Weights Source of a user;
+`blend_member_levels` has a default in its place. A type parameter for `wl`, which makes the type of
+a result depend on a value.

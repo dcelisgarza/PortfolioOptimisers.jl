@@ -729,7 +729,7 @@ Each risk that is exactly zero counts as the same small number, at each ratio th
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`herc_share_levels`](@ref)
   - [`herc_split!`](@ref)
-  - [`levelled_weights`](@ref)
+  - [`zero_weight_levels`](@ref)
 """
 function herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
                      clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum)
@@ -883,8 +883,8 @@ Run the Hierarchical Equal Risk Contribution optimisation.
  7. Compute the shares `w` and the cluster risks `rkcl` with [`herc_risk`](@ref).
  8. Scale the shares `w` by the split factors of the nodes above the cut, with [`herc_split!`](@ref).
  9. Resolve the weight bounds `wb` from `opt.wb` and `opt.sets`, and divide `w` by its sum.
-10. When a weight is zero and the finaliser `opt.wf` changes the book, replace `w` with the start of the finaliser, with [`levelled_weights`](@ref).
-11. Apply `opt.wf` with [`finalise_weight_bounds`](@ref), giving `retcode` and the final `w`.
+10. When a weight is zero, compute the levels `wl` of the book with [`herc_levels`](@ref), through [`zero_weight_levels`](@ref).
+11. Apply `opt.wf` with [`finalise_levelled_weights`](@ref), giving `retcode`, the final `w` and its levels `wl`.
 12. Return a [`HierarchicalEqualRiskContributionResult`](@ref). Its [`HierarchicalResult`](@ref) expands `w` back onto the full asset universe through `imsk`.
 
 # Arguments
@@ -959,16 +959,16 @@ function _optimise(hec::HierarchicalEqualRiskContribution,
     herc_split!(w, clr, cls, rkcl)
     wb = weight_bounds_constraints(hec.opt.wb, hec.opt.sets; rd = rd, N = N,
                                    strict = hec.opt.strict, datatype = T)
-    w = levelled_weights(rwf, wb, w / sum(w), herc_levels, hec.scai, ri, riku, clr, cls,
-                         rkcl)
-    retcode, w = finalise_weight_bounds(rwf, wb, w, pr, rd, hec.opt.sets, fees,
-                                        hec.opt.strict)
+    w /= sum(w)
+    wl = zero_weight_levels(w, herc_levels, hec.scai, ri, riku, clr, cls, rkcl)
+    retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, hec.opt.sets, fees,
+                                               hec.opt.strict)
     return HierarchicalEqualRiskContributionResult(;
                                                    hr = HierarchicalResult(; pr = pr,
                                                                            wb = wb,
                                                                            fees = fees,
                                                                            retcode = retcode,
-                                                                           w = w,
+                                                                           w = w, wl = wl,
                                                                            imsk = imsk),
                                                    clr = clr, ri = ri, ro = ro,
                                                    scai = hec.scai, scao = hec.scao,

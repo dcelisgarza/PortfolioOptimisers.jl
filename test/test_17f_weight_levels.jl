@@ -302,10 +302,15 @@ end
         wf = IterativeWeightFinaliser()
         p = fill(1 / N, N)
         z = set(zeros(N), 3 => 1)
-        # No weight is zero. Then a weight is zero, and the book is inside its bounds.
-        @test PO.levelled_weights(wf, wb, p, never) === p
-        @test PO.levelled_weights(wf, bounds(), z, never) === z
-        @test_throws ErrorException PO.levelled_weights(wf, wb, z, never)
+        # No weight is zero, so no level is computed.
+        @test isnothing(PO.zero_weight_levels(p, never))
+        @test_throws ErrorException PO.zero_weight_levels(z, never)
+        # A book with a zero that is inside its bounds keeps its weights and its levels.
+        wl = PO.WeightLevels(set(ones(N), 3 => 1), Int.((1:N) .!= 3))
+        rc, w, l = PO.finalise_levelled_weights(wf, bounds(), z, wl)
+        @test isa(rc, OptimisationSuccess) && w == z && l === wl
+        rc, w, l = PO.finalise_levelled_weights(wf, wb, p, nothing)
+        @test w == p && isnothing(l)
         PO.finaliser_moves_weights(wf, wb, p)
         @test iszero(@allocated PO.finaliser_moves_weights(wf, wb, p))
     end

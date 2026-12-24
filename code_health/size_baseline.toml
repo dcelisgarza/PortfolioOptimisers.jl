@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6406f6dbbd"
+commit = "64c2aa1c90"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
@@ -32,7 +32,7 @@ commit = "6406f6dbbd"
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 147 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { code = 171 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 122 }
-"src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 288 }
+"src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 289 }
 "src/01_Base/01_DocstringDictionaries/07_FieldDict.jl" = { code = 3 }
 "src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { code = 95 }
 "src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { code = 222 }
@@ -365,8 +365,8 @@ commit = "6406f6dbbd"
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { code = 136 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { code = 72 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { code = 492 }
-"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { code = 164 }
-"src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { code = 223 }
+"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { code = 249 }
+"src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { code = 243 }
 "src/17_Optimisation/01_Base_Optimisation/06_PanelCollapse.jl" = { code = 307 }
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { code = 78 }
 "src/17_Optimisation/01_Base_Optimisation/08_UniverseAxisOrder.jl" = { code = 104 }
@@ -387,10 +387,10 @@ commit = "6406f6dbbd"
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { code = 318 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { code = 151 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { code = 308 }
-"src/17_Optimisation/03_NaiveOptimisation.jl" = { code = 500 }
-"src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { code = 246 }
-"src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { code = 218 }
-"src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { code = 460 }
+"src/17_Optimisation/03_NaiveOptimisation.jl" = { code = 499 }
+"src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { code = 247 }
+"src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { code = 257 }
+"src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { code = 500 }
 "src/17_Optimisation/04_Hierarchical/04_HierarchicalEqualRiskContribution.jl" = { code = 285 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/01_JuMPOptimisationTypes.jl" = { code = 133 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/02_JuMPModelAccessors.jl" = { code = 103 }
@@ -445,10 +445,10 @@ commit = "6406f6dbbd"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/16_TrackingRiskMeasureConstraints.jl" = { code = 223 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/17_VarianceSkewKurtosisConstraints.jl" = { code = 80 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/18_GenericValueatRiskRangeConstraints.jl" = { code = 36 }
-"src/17_Optimisation/06_Meta/01_Base_MetaOptimisation.jl" = { code = 366 }
-"src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { code = 450 }
-"src/17_Optimisation/06_Meta/03_Stacking.jl" = { code = 291 }
-"src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { code = 323 }
+"src/17_Optimisation/06_Meta/01_Base_MetaOptimisation.jl" = { code = 404 }
+"src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { code = 456 }
+"src/17_Optimisation/06_Meta/03_Stacking.jl" = { code = 296 }
+"src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { code = 322 }
 "src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { code = 496 }
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { code = 216 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { code = 158 }
@@ -471,11 +471,11 @@ commit = "6406f6dbbd"
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 497 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 97 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { code = 305 }
-"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 484 }
+"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 489 }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { code = 377 }
-"src/17_Optimisation/13_Blend/01_Blend.jl" = { code = 341 }
+"src/17_Optimisation/13_Blend/01_Blend.jl" = { code = 378 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { code = 94 }
-"src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { code = 178 }
+"src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { code = 182 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 234 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 476 }
@@ -494,9 +494,9 @@ commit = "6406f6dbbd"
 "src/21_Pipeline/07_AssetScorers.jl" = { code = 304 }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { code = 81 }
 "src/21_Pipeline/09_ObservationWindow.jl" = { code = 327 }
-"src/21_Pipeline/10_BlendMembers.jl" = { code = 57 }
+"src/21_Pipeline/10_BlendMembers.jl" = { code = 60 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { code = 239 }
-"src/21_Pipeline/12_OnlineBlend.jl" = { code = 242 }
+"src/21_Pipeline/12_OnlineBlend.jl" = { code = 245 }
 "src/22_Plotting.jl" = { code = 193 }
 "src/23_Aliases.jl" = { code = 318 }
 "src/24_Report/01_PredictionWeights.jl" = { code = 37 }

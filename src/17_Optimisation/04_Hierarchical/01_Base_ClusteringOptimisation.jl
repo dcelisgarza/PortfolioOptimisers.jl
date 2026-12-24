@@ -168,6 +168,7 @@ $(DocStringExtensions.FIELDS)
         fees::Option{<:Fees},
         retcode::OptimisationReturnCode,
         w::Option{<:VecNum},
+        wl::Option{<:WeightLevels} = nothing,
         imsk::Option{<:BitVector} = nothing
     ) -> HierarchicalResult
 
@@ -205,23 +206,27 @@ The keyword constructor expands `w` from the investable assets to the full unive
     """
     w
     """
+    $(field_dict[:wl])
+    """
+    wl::Option{WeightLevels}
+    """
     $(field_dict[:imsk])
     """
     imsk
     function HierarchicalResult(pr::Option{<:AbstractPriorResult},
                                 wb::Option{<:WeightBounds}, fees::Option{<:Fees},
                                 retcode::OptimisationReturnCode, w::Option{<:VecNum},
-                                imsk::Option{<:BitVector})
+                                wl::Option{<:WeightLevels}, imsk::Option{<:BitVector})
         return new{typeof(pr), typeof(wb), typeof(fees), typeof(retcode), typeof(w),
-                   typeof(imsk)}(pr, wb, fees, retcode, w, imsk)
+                   typeof(imsk)}(pr, wb, fees, retcode, w, wl, imsk)
     end
 end
 function HierarchicalResult(; pr::Option{<:AbstractPriorResult}, wb::Option{<:WeightBounds},
                             fees::Option{<:Fees}, retcode::OptimisationReturnCode,
-                            w::Option{<:VecNum},
+                            w::Option{<:VecNum}, wl::Option{<:WeightLevels} = nothing,
                             imsk::Option{<:BitVector} = nothing)::HierarchicalResult
     return HierarchicalResult(pr, wb, fees, retcode, expand_investable_weights(imsk, w),
-                              imsk)
+                              expand_investable_weights(imsk, wl), imsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
