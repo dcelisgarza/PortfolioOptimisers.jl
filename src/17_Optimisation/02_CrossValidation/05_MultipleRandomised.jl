@@ -4,7 +4,7 @@ $(DocStringExtensions.TYPEDEF)
 Abstract supertype for estimators that determine the size of each asset subset.
 
 A subtype reaches a [`MultipleRandomised`](@ref) or a [`SubsetResampling`](@ref) through its `subset_size` field, and is called on the
-returns data to give the value. The `rounding` of the owner does not reach it. A subtype that rounds owns its mode, as [`PowerSubsetSize`](@ref) does. [`PowerSubsetSize`](@ref) is the default `subset_size` of `SubsetResampling`.
+returns data to give the value. A subtype that rounds owns its mode, as [`PowerSubsetSize`](@ref) does. [`PowerSubsetSize`](@ref) is the default `subset_size` of `SubsetResampling`.
 
 # Interfaces
 
@@ -101,7 +101,7 @@ $(DocStringExtensions.TYPEDEF)
 Abstract supertype for estimators that determine the rolling window size.
 
 A subtype reaches a [`MultipleRandomised`](@ref) through its `window_size` field, and is called on the
-returns data to give the value. The `rounding` of the owner does not reach it. A subtype that rounds owns its mode.
+returns data to give the value. A subtype that rounds owns its mode.
 
 # Interfaces
 
@@ -202,12 +202,11 @@ $(DocStringExtensions.FIELDS)
         max_comb::Integer = 1_000_000_000,
         window_size::Option{<:WindowSizeE} = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
-        seed::Option{<:Integer} = nothing,
-        rounding::RoundingMode = RoundNearestTiesUp
+        seed::Option{<:Integer} = nothing
     ) -> MultipleRandomised
     MultipleRandomised(; cv::WalkForward_Onl, kwargs...) -> MultipleRandomised
 
-`cv` is positional; remaining arguments are keyword and correspond to the struct's fields. `rounding` turns a [`FractionOf`](@ref) in `subset_size` or `window_size` into a count. It does not reach a [`SubsetSizeEstimator`](@ref) or a [`WindowSizeEstimator`](@ref). The second form takes `cv` as a keyword too, so every field is a keyword, as [`rebuild_struct`](@ref) needs. A plain number in `subset_size` or `window_size` is read through [`count_or_fraction`](@ref), so the field holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
+`cv` is positional; remaining arguments are keyword and correspond to the struct's fields. A [`FractionOf`](@ref) in `subset_size` or `window_size` becomes the nearest count by default, and an exact half rounds up. The second form takes `cv` as a keyword too, so every field is a keyword, as [`rebuild_struct`](@ref) needs. A plain number in `subset_size` or `window_size` is read through [`count_or_fraction`](@ref), so the field holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
 
 ## Validation
 
@@ -261,14 +260,10 @@ $(val_dict[:count_fraction_grid])
     $(field_dict[:seed])
     """
     seed
-    """
-    $(field_dict[:rounding]) A [`FractionOf`](@ref) in `subset_size` or `window_size` reads it. A [`SubsetSizeEstimator`](@ref) or a [`WindowSizeEstimator`](@ref) in either field does not.
-    """
-    rounding
     function MultipleRandomised(cv::WalkForward_Onl, subset_size::SubsetSizeE,
                                 n_subsets::NumberSubsetsE, max_comb::Integer,
                                 window_size::Option{<:WindowSizeE}, rng::Random.AbstractRNG,
-                                seed::Option{<:Integer}, rounding::RoundingMode)
+                                seed::Option{<:Integer})
         subset_size = count_or_fraction(subset_size)
         if isa(n_subsets, Integer)
             assert_nonempty_nonneg_finite_val(n_subsets - 2, "n_subsets - 2")
@@ -279,14 +274,9 @@ $(val_dict[:count_fraction_grid])
             assert_nonempty_nonneg_finite_val(window_size.val - 2, "window_size - 2")
         end
         return new{typeof(cv), typeof(subset_size), typeof(n_subsets), typeof(max_comb),
-                   typeof(window_size), typeof(rng), typeof(seed), typeof(rounding)}(cv,
-                                                                                     subset_size,
-                                                                                     n_subsets,
-                                                                                     max_comb,
-                                                                                     window_size,
-                                                                                     rng,
-                                                                                     seed,
-                                                                                     rounding)
+                   typeof(window_size), typeof(rng), typeof(seed)}(cv, subset_size,
+                                                                   n_subsets, max_comb,
+                                                                   window_size, rng, seed)
     end
 end
 function MultipleRandomised(cv::WalkForward_Onl; subset_size::SubsetSizeE = CountOf(1),
@@ -294,10 +284,8 @@ function MultipleRandomised(cv::WalkForward_Onl; subset_size::SubsetSizeE = Coun
                             max_comb::Integer = 1_000_000_000,
                             window_size::Option{<:WindowSizeE} = nothing,
                             rng::Random.AbstractRNG = Random.default_rng(),
-                            seed::Option{<:Integer} = nothing,
-                            rounding::RoundingMode = RoundNearestTiesUp)
-    return MultipleRandomised(cv, subset_size, n_subsets, max_comb, window_size, rng, seed,
-                              rounding)
+                            seed::Option{<:Integer} = nothing)
+    return MultipleRandomised(cv, subset_size, n_subsets, max_comb, window_size, rng, seed)
 end
 function MultipleRandomised(; cv::WalkForward_Onl, kwargs...)
     return MultipleRandomised(cv; kwargs...)
@@ -382,7 +370,7 @@ function n_splits(mre::MultipleRandomised, rd::Prices_RR)
     # documented non-integer form: a float or a callable `window_size` cannot index, and a
     # callable `n_subsets` cannot multiply.
     n_subsets = get_n_subsets(mre.n_subsets, rd)
-    window_size = get_window_size(mre.window_size, rd, mre.rounding)
+    window_size = get_window_size(mre.window_size, rd)
     if !isnothing(window_size)
         rd = port_opt_view(rd, 1:window_size, :)
     end
@@ -445,7 +433,7 @@ function calibrates_on_windows(window_size::CountOf, mre::MultipleRandomised,
 end
 function calibrates_on_windows(window_size::WindowSizeE, mre::MultipleRandomised,
                                rd::ReturnsResult)::Bool
-    n = window_row_count(window_size, rd, mre.rounding)
+    n = window_row_count(window_size, rd)
     # More rows cure a window that is too long. They do not cure a size below two.
     assert_nonempty_nonneg_finite_val(n - 2, "window_size - 2")
     return if n > cv_nobs(rd)
@@ -490,9 +478,9 @@ A scheme that cuts at dates can form its folds in one window and not in another 
 """
 function calibrates_on_draw(mre::MultipleRandomised, rd::ReturnsResult)::Bool
     rng = copy(resolve_rng(mre.rng, mre.seed))
-    subset_size = get_subset_size(mre.subset_size, rd, mre.rounding)
+    subset_size = get_subset_size(mre.subset_size, rd)
     n_subsets = get_n_subsets(mre.n_subsets, rd)
-    window_size = get_window_size(mre.window_size, rd, mre.rounding)
+    window_size = get_window_size(mre.window_size, rd)
     for i in 1:n_subsets
         rdi, _, _ = randomised_path(mre, rd, nothing, subset_size, window_size, rng, i)
         if calibrates_out_of_fold(mre.cv, rdi)
@@ -629,17 +617,16 @@ function sample_unique_assets(N::Integer, k::Integer, n_subsets::Integer;
     return subsets
 end
 """
-    get_subset_size(subset_size, rd, rounding::RoundingMode)
+    get_subset_size(subset_size, rd)
 
 Get the actual asset subset size for multiple-randomised cross-validation.
 
-Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. A fraction rounds to a count of assets by `rounding` with [`fraction_round`](@ref), and it gives at least one asset. A [`SubsetSizeEstimator`](@ref) or a plain function is called with `rd` alone.
+Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. [`fraction_count`](@ref) rounds a fraction to a count of assets, and the size is at least one asset. By default it takes the nearest count, and an exact half rounds up. A [`SubsetSizeEstimator`](@ref) or a plain function is called with `rd` alone.
 
 # Arguments
 
   - `subset_size`: A [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable.
   - `rd`: Returns result or prior.
-  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
 
 # Returns
 
@@ -649,19 +636,17 @@ Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@r
 
   - [`MultipleRandomised`](@ref)
   - [`sample_unique_assets`](@ref)
+  - [`fraction_count`](@ref)
 """
-function get_subset_size(subset_size::CountOf, rd::Union{Pr_RR, AbstractPricesResult},
-                         ::RoundingMode)
+function get_subset_size(subset_size::CountOf, rd::Union{Pr_RR, AbstractPricesResult})
     @argcheck(subset_size.val <= size(rd.X, 2),
               "subset_size must not be greater than the number of assets")
     return subset_size.val
 end
-function get_subset_size(subset_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult},
-                         rounding::RoundingMode)
-    return max(fraction_round(subset_size.val, size(rd.X, 2), rounding), 1)
+function get_subset_size(subset_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})
+    return max(fraction_count(subset_size, size(rd.X, 2), RoundNearestTiesUp), 1)
 end
-function get_subset_size(subset_size::SubsetSizeEC, rd::Union{Pr_RR, AbstractPricesResult},
-                         ::RoundingMode)
+function get_subset_size(subset_size::SubsetSizeEC, rd::Union{Pr_RR, AbstractPricesResult})
     res = subset_size(rd)
     assert_nonempty_nonneg_finite_val(res - 1, "subset_size - 1")
     @argcheck(res <= size(rd.X, 2),
@@ -669,17 +654,16 @@ function get_subset_size(subset_size::SubsetSizeEC, rd::Union{Pr_RR, AbstractPri
     return res
 end
 """
-    get_window_size(window_size, rd, rounding::RoundingMode)
+    get_window_size(window_size, rd)
 
 Get the actual rolling window size for multiple-randomised cross-validation.
 
-Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of the observations, or a callable. A fraction rounds to a count of observations by `rounding` with [`fraction_round`](@ref), and it gives at least two observations. A [`WindowSizeEstimator`](@ref) or a plain function is called with `rd` alone.
+Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of the observations, or a callable. [`fraction_count`](@ref) rounds a fraction to a count of observations, and the size is at least two observations. By default it takes the nearest count, and an exact half rounds up. A [`WindowSizeEstimator`](@ref) or a plain function is called with `rd` alone.
 
 # Arguments
 
   - `window_size`: Window size specification (`nothing`, a [`CountOf`](@ref), a [`FractionOf`](@ref), or a callable).
   - `rd`: Returns result or prior.
-  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
 
 # Returns
 
@@ -690,24 +674,24 @@ Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of o
   - [`MultipleRandomised`](@ref)
   - [`window_row_count`](@ref)
   - [`get_subset_size`](@ref)
+  - [`fraction_count`](@ref)
 """
-function get_window_size(::Nothing, ::Any, ::RoundingMode)
+function get_window_size(::Nothing, ::Any)
     return nothing
 end
-function get_window_size(window_size::WindowSizeE, rd::Union{Pr_RR, AbstractPricesResult},
-                         rounding::RoundingMode)
+function get_window_size(window_size::WindowSizeE, rd::Union{Pr_RR, AbstractPricesResult})
     # Every row count in this file is the whole sample a cross-validation window is cut out
     # of. It is not the model-wide `:T` of any one fit, which covers a single window.
-    res = window_row_count(window_size, rd, rounding)
+    res = window_row_count(window_size, rd)
     assert_nonempty_nonneg_finite_val(res - 2, "window_size - 2")
     @argcheck(res <= size(rd.X, 1),
               "window_size must not be greater than the number of observations")
     return res
 end
 """
-    window_row_count(window_size::CountOf, rd, rounding::RoundingMode)
-    window_row_count(window_size::FractionOf, rd, rounding::RoundingMode)
-    window_row_count(window_size::WindowSizeEC, rd, rounding::RoundingMode)
+    window_row_count(window_size::CountOf, rd)
+    window_row_count(window_size::FractionOf, rd)
+    window_row_count(window_size::WindowSizeEC, rd)
 
 Count the rows that a window size asks for, before any check against the rows of `rd`.
 
@@ -716,14 +700,13 @@ Count the rows that a window size asks for, before any check against the rows of
 The method that Julia selects is the algorithm.
 
  1. [`CountOf`](@ref): the count.
- 2. [`FractionOf`](@ref): the fraction of the rows, rounded by `rounding` with [`fraction_round`](@ref), and at least two.
+ 2. [`FractionOf`](@ref): the count of the rows from [`fraction_count`](@ref), and at least two. By default it is the nearest count, and an exact half rounds up.
  3. A [`WindowSizeEstimator`](@ref) or a function: its value at `rd`.
 
 # Arguments
 
   - `window_size`: The window size.
   - `rd`: Returns result, prior result or prices result.
-  - $(arg_dict[:rounding]) Only a [`FractionOf`](@ref) reads it.
 
 # Returns
 
@@ -732,18 +715,16 @@ The method that Julia selects is the algorithm.
 # Related
 
   - [`get_window_size`](@ref)
+  - [`fraction_count`](@ref)
   - [`calibrates_on_windows`](@ref)
 """
-function window_row_count(window_size::CountOf, ::Union{Pr_RR, AbstractPricesResult},
-                          ::RoundingMode)
+function window_row_count(window_size::CountOf, ::Union{Pr_RR, AbstractPricesResult})
     return window_size.val
 end
-function window_row_count(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult},
-                          rounding::RoundingMode)
-    return max(fraction_round(window_size.val, size(rd.X, 1), rounding), 2)
+function window_row_count(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})
+    return max(fraction_count(window_size, size(rd.X, 1), RoundNearestTiesUp), 2)
 end
-function window_row_count(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult},
-                          ::RoundingMode)
+function window_row_count(window_size::WindowSizeEC, rd::Union{Pr_RR, AbstractPricesResult})
     return window_size(rd)
 end
 """
@@ -942,9 +923,9 @@ function randomised_split(mrcv::MultipleRandomised, rd::Prices_RR, reader, keep)
     T = size(rd.X, 1)
     # Each resolved count takes a name of its own, so that no local holds a `Union` of a
     # field type and its count.
-    subset_size = get_subset_size(mrcv.subset_size, rd, mrcv.rounding)
+    subset_size = get_subset_size(mrcv.subset_size, rd)
     n_subsets = get_n_subsets(mrcv.n_subsets, rd)
-    window_size = get_window_size(mrcv.window_size, rd, mrcv.rounding)
+    window_size = get_window_size(mrcv.window_size, rd)
     # Resolve once: this single stream must serve BOTH the per-path window offsets and the
     # asset-subset sampling that follows each of them, so `seed` governs the whole split.
     # `sample_unique_assets` is therefore handed the already-resolved rng and no seed.
