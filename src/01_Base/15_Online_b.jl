@@ -672,7 +672,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Pins no factor set for an asset while its returns are constant. This is the default rule.
 
-The first step after the asset moves searches for its factors and pins them. An asset that is flat at first, such as one with a stale price, thus gets the factors that explain it. Each step asks again while an asset is constant. This costs little in a [`FactorPrior`](@ref). An [`OpinionPoolingPrior`](@ref) with a `pe1` fits that prior again at each such step, which can take a third of the time of a full fit. [`EmptyConstantChoice`](@ref) has no such cost.
+The first step after the asset moves searches for its factors and pins them. An asset that is flat at first, such as one with a stale price, thus gets the factors that explain it.
+
+Each step asks again while an asset is constant, which reads the returns of that asset in the buffer and costs little. In an [`OpinionPoolingPrior`](@ref), a step also fits `pe1` when `pe1` is not sure to give a constant back. One case is a `pe1` whose regression has a log link. The others are a [`CrossSectionalFactorPrior`](@ref) and a prior of the user. That fit can take a third of the time of a full fit. [`EmptyConstantChoice`](@ref) has no such cost.
 
 # Constructors
 
