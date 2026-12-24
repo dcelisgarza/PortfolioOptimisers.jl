@@ -352,6 +352,7 @@ end
                                                # src/01_Base and src/20_AssetSelection.jl (#2876).
                                                :fraction_round => "one method for each `RoundingMode`: the floor modes call `fraction_floor` and the ceiling modes call `fraction_ceil`, which many readers of a fraction share (rule 3, #2876)",
                                                :rule_tail_count => "one method for each form of a tail: the `FractionOf` method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2876, #3018)",
+                                               :believed_true_count => "one method for each form of the belief: zero, a `CountOf` and a `FractionOf`, whose method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2990)",
                                                # src/01_Base (#2088).
                                                :observed_weights => "a per-form method sends a `DynamicAbstractWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
                                                :online_state_seed => "each form seeds a buffer through the constructor of its state type, `SampleBufferState`, `ReturnsBufferState` or `PipelineBufferState` (rule 3, #2088)",
