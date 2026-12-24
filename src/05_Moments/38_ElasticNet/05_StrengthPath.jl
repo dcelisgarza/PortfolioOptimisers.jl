@@ -105,9 +105,10 @@ function strength_path(tgt::ElasticNet, X::MatNum, y::VecNum)
     prob, s, lim = elastic_net_problem(tgt, X, y)
     gammas, Z = elastic_net_knots(tgt.alg, prob)
     fixed = rebuild_struct(tgt, (; sdiv = nothing))
-    return [elastic_net_fit(fixed, prob, s, z, lam,
-                            (lam * (one(tgt.theta) - tgt.theta)) .* prob.pen, lim)
-            for (lam, z) in zip(gammas, Z)]
+    return map(gammas, Z) do lam, z
+        ridge = (lam * (one(tgt.theta) - tgt.theta)) .* prob.pen
+        return elastic_net_fit(fixed, prob, s, z, lam, ridge, lim)
+    end
 end
 
 export strength_path

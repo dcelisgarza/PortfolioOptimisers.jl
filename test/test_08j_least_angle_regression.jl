@@ -323,6 +323,76 @@ end
         end
     end
 
+    @testset "A column that depends on the active ones up to rounding" begin
+        # The last column is half of the first one plus a part of size `d` along `e`, a direction
+        # that the other columns do not hold. The response holds `e`, so the column reaches the
+        # strength near zero, where its part along `e` is within the rounding of the column.
+        function dependent(rng, T, K, d)
+            Qe = Matrix(qr([randn(rng, T, min(T - 1, K)) randn(rng, T)]).Q)
+            e = Qe[:, end]
+            X = randn(rng, T, K)
+            X .-= e * (e' * X)
+            return [X X[:, 1] ./ 2 .+ d .* norm(X[:, 1]) .* e], X[:, 1] .+ e, e
+        end
+        cases = [([1.0 0.5; 0 8eps(); 0 0], [1.0, 1, 0])]
+        for seed in 1:20, (T, K) in ((30, 4), (6, 4), (5, 9))
+            P, y, _ = dependent(StableRNG(seed), T, K, 4 * (K + 1) * eps())
+            push!(cases, (P, y))
+        end
+        for (P, y) in cases
+            K = size(P, 2)
+            prob = problem(Lasso(), P, y)
+            ms = @test_logs strength_path(Lasso(), P, y)
+            @test all(m -> worst(prob, m.b, m.gamma) < 1e-13, ms)
+            # The column gets no coefficient, and the active columns stay independent.
+            @test all(m -> iszero(m.b[K]), ms)
+            @test all(ms) do m
+                A = findall(!iszero, m.b)
+                return rank(P[:, A]; rtol = 1e-12) == length(A)
+            end
+            # In extended precision the column is independent. Its knot is at the rounding of
+            # `Float64`, and the two paths agree above it.
+            pb = problem(Lasso(), big.(P), big.(y))
+            gs, Z = PO.elastic_net_knots(LeastAngleRegression(), pb)
+            @test any(((g, z),) -> !iszero(z[K]) && g < 1e-12, zip(gs, Z))
+            obj(z, a) = sum(abs2, y - P * z) + 2a * sum(abs, z)
+            gmax = maximum(abs, prob.g)
+            for sh in (0.9, 0.5, 0.1, 1e-3)
+                a = sh * gmax
+                m = S.fit(at(a), P, y)
+                zb = PO.elastic_net_solve(LeastAngleRegression(), pb, fill(big(a), K),
+                                          zeros(BigFloat, K))
+                @test worst(pb, zb, big(a)) < 1e-70
+                @test isapprox(m.b, zb; atol = 1e-11)
+                cd = S.fit(sweeps(a), P, y)
+                @test obj(m.b, a) <= obj(cd.b, a) * (1 + 1e-12)
+                # The sweeps can stop early when the design has more columns than rows.
+                if size(P, 1) > K
+                    @test isapprox(obj(m.b, a), obj(cd.b, a); rtol = 1e-9)
+                end
+            end
+        end
+    end
+
+    @testset "A column whose squared norm rounds to zero" begin
+        # The square of `1e-170` is zero in `Float64`. Both algorithms leave such a column at
+        # zero, also when the design has more columns than rows.
+        for seed in 1:20, (T, K) in ((30, 4), (3, 2), (3, 6))
+            rng = StableRNG(seed)
+            X, y = design(rng, T, K)
+            C = 1e-170 .* randn(rng, T, 4)
+            ms = strength_path(Lasso(), X, y)
+            mc = @test_logs strength_path(Lasso(), [X C], y)
+            @test knots(mc) ≈ knots(ms)
+            @test all(((a, b),) -> isapprox(a.b, [b.b; zeros(4)]; rtol = 1e-10),
+                      zip(mc, ms))
+            @test iszero(only(strength_path(Lasso(), C, y)).b)
+            a = 0.1 * first(knots(ms))
+            m = S.fit(at(a), [X C], y)
+            @test isapprox(m.b, S.fit(sweeps(a), [X C], y).b; rtol = 1e-6)
+        end
+    end
+
     @testset "The scale and the element type of the data" begin
         rng = StableRNG(29324)
         X, y = design(rng, 60, 7)

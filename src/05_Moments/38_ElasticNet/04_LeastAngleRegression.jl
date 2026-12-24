@@ -194,9 +194,9 @@ $(DocStringExtensions.FIELDS)
     """
     out
     """
-    Whether each column is penalised.
+    Whether each column can never join: the intercept column, which is active from the start, and a column whose weighted squared norm is zero.
     """
-    pen
+    never
     """
     The rounding tolerance of a relative quantity, the rounding unit of the element type times the number of columns.
     """
@@ -293,10 +293,9 @@ Append a column to the active set of a lasso path, unless the column depends on 
 
 # Algorithm
 
- 1. When the basis has no column left, return `false`.
- 2. Remove the projection onto the basis from column `j` two times, which gives `x` and the coefficients `h` of the projection. The second pass removes the rounding of the first.
- 3. When the norm `rho` of `x` is at or below `16 tol` times the norm of the column, the column depends on the active columns. Return `false`.
- 4. Append `x / rho` to the basis, and `h` and `rho` to the triangular factor. Append the products of the new basis vector with the design and with the residual. Return `true`.
+ 1. Remove the projection onto the basis from column `j` two times, which gives `x` and the coefficients `h` of the projection. The second pass removes the rounding of the first.
+ 2. When the norm `rho` of `x` is at or below `16 tol` times the norm of the column, the column depends on the active columns. So does each column when the basis has no column left. Return `false` in both cases.
+ 3. Append `x / rho` to the basis, and `h` and `rho` to the triangular factor. Append the products of the new basis vector with the design and with the residual. Return `true`.
 
 # Arguments
 
@@ -316,20 +315,17 @@ Append a column to the active set of a lasso path, unless the column depends on 
 function lasso_path_add!(fct::LassoPathFactor, j::Integer, tol::Number)::Bool
     (; X, y, nrm, Q, R, W, b, A) = fct
     n = length(A) + 1
-    if n > size(Q, 2)
-        return false
-    end
     Qa = view(Q, :, 1:(n - 1))
     h = W[j, 1:(n - 1)]
     x = view(X, :, j) - Qa * h
     h2 = transpose(Qa) * x
     x .-= Qa * h2
     rho = LinearAlgebra.norm(x)
-    if rho <= 16 * tol * nrm[j]
+    if n > size(Q, 2) || rho <= 16 * tol * nrm[j]
         return false
     end
     x ./= rho
-    Q[:, n] .= x
+    copyto!(view(Q, :, n), x)
     R[1:(n - 1), n] .= h .+ h2
     R[n, n] = rho
     LinearAlgebra.mul!(view(W, :, n), transpose(X), x)
@@ -389,7 +385,7 @@ Return the state of a lasso path at its start point.
 # Algorithm
 
  1. Compute `tol` from the number of columns, and take the factor `fct` of the start point with [`lasso_path_factor`](@ref).
- 2. Set each sign to zero, and the direction of the intercept column to zero. The intercept column cannot join, because it is active from the start.
+ 2. Set each sign to zero, and the direction of the intercept column to zero. The intercept column cannot join, because it is active from the start. A column whose weighted squared norm is zero keeps a coefficient of zero, as it does with [`CoordinateDescent`](@ref). The square of a column near `1e-162` rounds to zero in `Float64`.
  3. Compute `eta` from the norm of the residual of the start point.
 
 # Arguments
@@ -406,15 +402,16 @@ Return the state of a lasso path at its start point.
   - [`lasso_path`](@ref)
 """
 function lasso_path_state(prob::ElasticNetProblem)
-    (; pen, z) = prob
+    (; pen, nrm2, z) = prob
     tol = length(z) * eps(eltype(z))
     fct = lasso_path_factor(prob, tol)
+    never = .!pen .| iszero.(nrm2)
     return LassoPathState(fct, zero(z), zeros(eltype(z), length(fct.A)),
-                          fill(false, length(z)), .!pen, pen, tol,
+                          fill(false, length(z)), copy(never), never, tol,
                           tol * LinearAlgebra.norm(fct.y))
 end
 """
-    lasso_path_join!(st::LassoPathState, j::Integer, sj::Number) -> Nothing
+    lasso_path_join!(st::LassoPathState, j::Integer, sj::Number) -> Bool
 
 Add a column to the active set of a lasso path with a coefficient of zero.
 
@@ -432,23 +429,24 @@ Add a column to the active set of a lasso path with a coefficient of zero.
 
 # Returns
 
-  - `nothing`.
+  - `flag::Bool`: Whether the column joined the active set.
 
 # Related
 
   - [`LassoPathState`](@ref)
   - [`lasso_path_leave!`](@ref)
 """
-function lasso_path_join!(st::LassoPathState, j::Integer, sj::Number)::Nothing
+function lasso_path_join!(st::LassoPathState, j::Integer, sj::Number)::Bool
     (; fct, s, d, pin, out, tol) = st
-    if lasso_path_add!(fct, j, tol)
+    flag = lasso_path_add!(fct, j, tol)
+    if flag
         pin[j] = true
         s[j] = sj
         push!(d, zero(eltype(d)))
     else
         out[j] = true
     end
-    return nothing
+    return flag
 end
 """
     lasso_path_leave!(st::LassoPathState, k::Integer) -> Nothing
@@ -458,7 +456,7 @@ Remove a column from the active set of a lasso path.
 # Algorithm
 
  1. Set the sign of the column to zero, and delete the column from the factor with [`lasso_path_drop!`](@ref) and from the direction.
- 2. Let each penalised column join again. A column that depended on the active columns can now be independent of them.
+ 2. Let each column join again but those of `never`. A column that depended on the active columns can now be independent of them.
 
 # Arguments
 
@@ -475,15 +473,15 @@ Remove a column from the active set of a lasso path.
   - [`lasso_path_join!`](@ref)
 """
 function lasso_path_leave!(st::LassoPathState, k::Integer)::Nothing
-    (; fct, s, d, out, pen) = st
+    (; fct, s, d, out, never) = st
     s[fct.A[k]] = zero(eltype(s))
     lasso_path_drop!(fct, k)
     deleteat!(d, k)
-    out .= .!pen
+    out .= never
     return nothing
 end
 """
-    lasso_path_move!(st::LassoPathState, j::Integer, sj::Number) -> Nothing
+    lasso_path_move!(st::LassoPathState, j::Integer, sj::Number) -> Bool
 
 Move a column into or out of the active set of a lasso path.
 
@@ -500,7 +498,7 @@ Move a column into or out of the active set of a lasso path.
 
 # Returns
 
-  - `nothing`.
+  - `flag::Bool`: Whether the active set moved. It does not when the column depends on the active columns.
 
 # Related
 
@@ -508,14 +506,13 @@ Move a column into or out of the active set of a lasso path.
   - [`lasso_path_join!`](@ref)
   - [`lasso_path_leave!`](@ref)
 """
-function lasso_path_move!(st::LassoPathState, j::Integer, sj::Number)::Nothing
+function lasso_path_move!(st::LassoPathState, j::Integer, sj::Number)::Bool
     k = findfirst(==(j), st.fct.A)
     if isnothing(k)
-        lasso_path_join!(st, j, sj)
-    else
-        lasso_path_leave!(st, k)
+        return lasso_path_join!(st, j, sj)
     end
-    return nothing
+    lasso_path_leave!(st, k)
+    return true
 end
 """
     lasso_path_line(st::LassoPathState) -> LassoPathLine
@@ -702,8 +699,9 @@ A response or a design with a `NaN` has no path, so each coefficient is `NaN`, a
  2. Compute the lines of the active set with [`lasso_path_line`](@ref).
  3. Move the direction with [`lasso_path_turn!`](@ref). When a column stops the move, delete it from the active set with [`lasso_path_leave!`](@ref), and go to step 2.
  4. Take the next strength `h`, the column `j` that moves there and its new sign `sj` with [`lasso_path_event`](@ref). When `h` is not above `a`, record `a` with its coefficients from [`lasso_path_coefficients`](@ref), and return the knots.
- 5. When the strength falls, record `h` with its coefficients, and clear the marks `pin`. No coefficient of an active column is then zero. When more than one column moves at a knot, the strength does not fall between their events.
- 6. Move the column `j` into or out of the active set with [`lasso_path_move!`](@ref), and go to step 2.
+ 5. Compute the coefficients at `h`. When `h` is below the strength of the last move, clear the marks `pin`, because no coefficient of an active column is then zero. When more than one column moves at a knot, the strength does not fall between their events.
+ 6. Move the column `j` into or out of the active set with [`lasso_path_move!`](@ref). When the active set does not move, because the column depends on the active columns, `h` is not a knot, so go to step 2.
+ 7. When the strength fell in step 5, record `h` with its coefficients. Go to step 2.
 
 # Arguments
 
@@ -742,15 +740,18 @@ function lasso_path(prob::ElasticNetProblem, a::Number)
             push!(Z, lasso_path_coefficients(st, line, z, last(gammas)))
             return gammas, Z
         end
+        zh = lasso_path_coefficients(st, line, z, h)
         if h < lam
-            if isempty(gammas) || last(gammas) - h > eta * fct.nrm[j]
-                push!(gammas, h)
-                push!(Z, lasso_path_coefficients(st, line, z, h))
-            end
-            lam = h
             fill!(pin, false)
         end
-        lasso_path_move!(st, j, sj)
+        if !lasso_path_move!(st, j, sj)
+            continue
+        end
+        if h < lam && (isempty(gammas) || last(gammas) - h > eta * fct.nrm[j])
+            push!(gammas, h)
+            push!(Z, zh)
+        end
+        lam = min(lam, h)
     end
 end
 function elastic_net_solve(::LeastAngleRegression, prob::ElasticNetProblem, a::VecNum,
