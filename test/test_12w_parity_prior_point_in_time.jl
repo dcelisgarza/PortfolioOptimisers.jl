@@ -15,8 +15,9 @@ both defaults floor at `1e-12`; that moves only a variance in `(0, 1e-12]`:
     scenarios, the exposure history, the regression and benchmark weights, the idiosyncratic
     variance history, the idiosyncratic block and the square root of the covariance on the
     investable assets.
-  - `PitSmallOverlay`: `PitSmall` with a correlation threshold of `0.1`. `PitLargeOverlayRaw`: `PitLarge` with
-    a correlation threshold of `0.1`, and the idiosyncratic block before its positive definite repair.
+  - `PitSmallOverlay`: `PitSmall` with a correlation threshold of `0.1`.
+    `PitLargeOverlayRaw`: `PitLarge` with that threshold, and the idiosyncratic block before
+    its positive definite repair.
   - `Split<Case>`: the split of a forecast against the latest loadings and weights of `PitSmall`.
   - `EntropyPoolingLarge`: the scenario weights of `PitLarge` under an entropy-pooling factor
     prior with two views.
@@ -197,7 +198,7 @@ end
         # relisting or a holiday, ours is the oracle's times `sqrt(W_ii W_jj) / W_ij`, up to
         # 1.124 here: measured 2.4e-15 on the 1303 pairs that both keep, and 4 pairs cross the
         # threshold. The thresholded block is not positive definite, so the repair binds. Ours
-        # clips the eigenvalues by default under the field `pdm` of `ThresholdedCovariance`, as the oracle does (#1604),
+        # clips the eigenvalues by default under the `pdm` of `ThresholdedCovariance`, as the oracle does (#1604),
         # and `test_07_linear_algebra.jl` measures the clip on this block at parity (#1412).
         # `pdm = PositiveDefinite()` takes the nearest correlation by Newton, and it gives the block from
         # before #1604 bit
@@ -438,7 +439,7 @@ The configuration maps one to one: a passthrough factor is `CompositeExposure` w
 step and no scoring; the benchmark power is `bp`; the regression power is `MarketCapWeights(; p)`;
 a sample factor prior is `EmpiricalPrior()`, and the default one is `PARITY_PE`, with
 `PARITY_VE` as the idiosyncratic variance; the constrained family is `families`, the
-neutralisation `neutralise`, the idiosyncratic correlation threshold a `ThresholdedCovariance` in `ce`, the inverse-variance
+neutralisation `neutralise`, a `ThresholdedCovariance` in `ce`, the inverse-variance
 weights `BlendedInverseVarianceWeights`, and the alpha a `CustomValueReturnForecast` under
 `lambda = 0` with the oracle's Orthogonal Forecast Fit.
 =#
