@@ -2622,6 +2622,52 @@ end
     @test PO.prior_reference("prior(A, B)") == "A, B"
 end
 
+# The least work of a view whose references are plain, for the test of its bytes in the set of
+# #3030. The functions stand outside the set, because a name of the package that a local module
+# gives costs a dynamic call.
+function plain_view_loop(res, pr, sets, key)
+    nx = sets.dict[sets.xkey]
+    idx_rm = Vector{Int}(undef, 0)
+    rhs::typeof(res.rhs) = res.rhs
+    for (i, (v, c)) in enumerate(zip(res.vars, res.coef))
+        name = PortfolioOptimisers.prior_reference(v)
+        if !isnothing(name)
+            j = something(findfirst(==(name), nx))
+            rhs -= PortfolioOptimisers.get_pr_value(pr, j, Val(key), nothing) * c
+            push!(idx_rm, i)
+        end
+    end
+    idx = setdiff(1:length(res.vars), idx_rm)
+    vars, coef = res.vars[idx], res.coef[idx]
+    eqn = join(string.(coef) .* "*" .* vars, " + ")
+    return PortfolioOptimisers.ParsingResult(vars, coef, res.op, rhs,
+                                             "$(eqn) $(res.op) $(rhs)")
+end
+function plain_pair_view_loop(res, pr, sets, key)
+    half(x) = PortfolioOptimisers.pair_half_indices(x, sets.dict[sets.xkey])
+    idx_rm = Vector{Int}(undef, 0)
+    jk_idx = Vector{Union{Tuple{Int, Int}, Tuple{Vector{Int}, Vector{Int}}}}(undef, 0)
+    rhs = res.rhs
+    for (i, (v, c)) in enumerate(zip(res.vars, res.coef))
+        n = match(PortfolioOptimisers.pair_term_pattern, v)
+        j, k = something(half(n.captures[1])), something(half(n.captures[2]))
+        if startswith(v, "(")
+            push!(jk_idx, (j, k))
+        else
+            rhs = rhs .- PortfolioOptimisers.get_pr_value(pr, j, k, Val(key)) .* c
+            push!(idx_rm, i)
+        end
+    end
+    idx = setdiff(1:length(res.vars), idx_rm)
+    vars, coef = res.vars[idx], res.coef[idx]
+    eqn = join(string.(coef) .* "*" .* vars, " + ")
+    return PortfolioOptimisers.RhoParsingResult(vars, coef, res.op, rhs,
+                                                "$(eqn) $(res.op) $(rhs)", jk_idx)
+end
+function view_bytes(f, args...)
+    f(args...)
+    return @allocated f(args...)
+end
 @testset "A view evaluates a function of prior values (#3030)" begin
     using StableRNGs, Logging, LinearAlgebra
     PO = PortfolioOptimisers
@@ -2805,61 +2851,20 @@ end
     @test r.vars == ["(A, B)"] && iszero(r.coef)
 
     # A view with no function pays nothing for one: it allocates the bytes of the one loop that
-    # reads each reference as it finds it. The slack is less than the cost of a second pass, and
-    # it covers a box that a coverage run or another version of Julia adds.
-    function one_loop(res, pr, nx)
-        idx_rm = Vector{Int}(undef, 0)
-        rhs::typeof(res.rhs) = res.rhs
-        for (i, (v, c)) in enumerate(zip(res.vars, res.coef))
-            name = PO.prior_reference(v)
-            if !isnothing(name)
-                rhs -= PO.get_pr_value(pr, findfirst(==(name), nx), Val(:mu), nothing) * c
-                push!(idx_rm, i)
-            end
-        end
-        idx = setdiff(1:length(res.vars), idx_rm)
-        vars, coef = res.vars[idx], res.coef[idx]
-        eqn = join(string.(coef) .* "*" .* vars, " + ")
-        return PO.ParsingResult(vars, coef, res.op, rhs, "$(eqn) $(res.op) $(rhs)")
-    end
-    function one_pair_loop(res, pr, nx)
-        idx_rm = Vector{Int}(undef, 0)
-        jk = Vector{Union{Tuple{Int, Int}, Tuple{Vector{Int}, Vector{Int}}}}(undef, 0)
-        rhs = res.rhs
-        for (i, (v, c)) in enumerate(zip(res.vars, res.coef))
-            plain = isnothing(PO.prior_reference(v))
-            n = match(r"^(?:prior)?\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)$",
-                      v)
-            j, k = PO.pair_half_indices(n.captures[1], nx),
-                   PO.pair_half_indices(n.captures[2], nx)
-            if plain
-                push!(jk, (j, k))
-            else
-                rhs = PO.:⊖(rhs, PO.:⊙(PO.get_pr_value(pr, j, k, Val(:cov)), c))
-                push!(idx_rm, i)
-            end
-        end
-        idx = setdiff(1:length(res.vars), idx_rm)
-        vars, coef = res.vars[idx], res.coef[idx]
-        eqn = join(string.(coef) .* "*" .* vars, " + ")
-        return PO.RhoParsingResult(vars, coef, res.op, rhs, "$(eqn) $(res.op) $(rhs)", jk)
-    end
-    function bytes(f, args...)
-        f(args...)
-        return @allocated f(args...)
-    end
+    # reads each reference as it finds it. The verb takes up to 48 bytes more than the loop, as it
+    # did before #3030, and a second pass for a plain view takes 176 bytes or more.
     for (v, flag) in (("A == prior(A)", false), ("A == prior(g)", false),
                       ("A + 2*B - C >= prior(A) + prior(B)", false), ("(A, B) == prior(A, B)", true),
                       ("(g, h) == prior(g, h)", true),
                       ("(A, B) == prior(A, B) + 0.5*prior(B, C)", true))
         res, pr = group(v, Float64, flag, nothing), lop(Float64)
         f, g, key = if flag
-            PO.replace_coprior_views, one_pair_loop, :cov
+            PO.replace_coprior_views, plain_pair_view_loop, :cov
         else
-            PO.replace_prior_views, one_loop, :mu
+            PO.replace_prior_views, plain_view_loop, :mu
         end
-        @test f(res, pr, se, key).rhs == g(res, pr, nx).rhs
-        @test bytes(f, res, pr, se, key) <= bytes(g, res, pr, nx) + 128
+        @test f(res, pr, se, key).rhs == g(res, pr, se, key).rhs
+        @test view_bytes(f, res, pr, se, key) <= view_bytes(g, res, pr, se, key) + 96
     end
 
     # A user cannot write the text of the empty group, and `[]` is the name of no asset.
