@@ -280,15 +280,26 @@ sample that repeats those rows had such a fit. The weighted sample raised a `Dom
    bound of #2632. The iterations can stop off the observations, and that iterate solves no equation of the
    fit. The read of the weights takes about 0.04 % of the time of a fit, and it allocates nothing.
 3. **One asset** has the shape one at every location, so it leaves the bound of the joint location.
-4. **The rules of the intensity keep their start** at the bound of #2632. They give a fit off the
-   observations or on them above it, as before. They do not search the intensities below it, at which only a
-   location on observations can fit.
+4. **The search of `ConditionNumberIntensity` starts at the smallest bound of any location**, the value of
+   `joint_intensity_bound`, under each rule of `joint_fit`. The other rules of the intensity read no bound of
+   the joint location. Every rule thus gives the intensity of the sample with the repeated rows. With equal
+   weights the start is the bound of #2632 to the bit.
+5. **The balance has the tolerance of the location.** `vardi_zhang_holds` compares the length of the
+   weighted directions with the weight at the location. With `p + 1` other observations of equal weight, the
+   directions are the ones of a regular simplex up to their signs, and a frequency weight of two is then in
+   exact balance. `vertex_fit` reads an observation as one at the location up to the relative distance
+   `eps^(1/4)`, and the comparison allows the same relative excess. The step tolerance `sqrt(eps)` of the
+   shape is too small: its error is larger than its last step. In 703 balanced windows, the largest excess
+   was `5e-6`. The tolerance `sqrt(eps)` accepted 265 of them, and `eps^(1/4)` accepts all.
 
 In 1,080 normal windows with one heavy observation, the fit existed exactly when a fit about one of the
 observations met both equations, and it was that fit. On the same windows with repeated rows, the
 iterations also return a last iterate that did not converge, with the warning of `iters`. The weighted fit
-raises there. The rows of a run each keep their weight in the bound, because a search for equal rows on
-every fit costs more than the read of the weights.
+raises there. Equal rows have one direction from every location, so `run_weights` counts them as one when the
+iterations stalled, and the repeated rows raise too. Iterations that converge do not search for equal rows.
+On random windows, a converged iterate that no fit supports was always almost singular: a second heavy run
+lies on one line with too much weight. That read is the one of `share_test` (#2722), which does not act with
+the joint location.
 
 Rejected: the bound of the weights alone with no read at the end. A heavy observation that the others do not
 hold in balance gave the last iterate with a warning, where `main` raises.

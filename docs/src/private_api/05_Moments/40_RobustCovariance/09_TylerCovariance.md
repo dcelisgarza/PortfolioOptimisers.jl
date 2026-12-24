@@ -21,6 +21,7 @@ PortfolioOptimisers.run_at_location
 PortfolioOptimisers.run_shape_exists
 PortfolioOptimisers.joint_rows_suffice
 PortfolioOptimisers.joint_weights_suffice
+PortfolioOptimisers.run_weights
 PortfolioOptimisers.vardi_zhang_holds
 PortfolioOptimisers.converged_steps
 PortfolioOptimisers.stalled_steps

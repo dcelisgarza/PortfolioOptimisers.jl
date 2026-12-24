@@ -995,9 +995,10 @@ end
         @test isnothing(POR.tyler_steps(W53, nothing, nothing, POR.ShapeShrinkage(pn, 0.0),
                                         1000))
         # With no shrinkage, a joint location on no observation needs W - w_max >= p w_max, and
-        # a fixed centre needs W > p w_max. Weights that no centre admits are refused before the
-        # fit, with the cause. Here the location could lie on the last observation alone, and
-        # the others do not hold it in balance, so the fit fails after the iterations (#3051).
+        # a fixed centre off them needs W > p w_max. Weights that no such location admits are
+        # refused before the fit, with the cause. Here the location could lie on the last
+        # observation alone, and the others do not hold it in balance, so the fit fails after
+        # the iterations (#3051).
         X60 = randn(StableRNG(12), 60, 10) ./ 100
         w60 = eweights(1:60, 0.093)
         wt60 = POR.observation_weight_vector(X60, w60)
@@ -2675,6 +2676,102 @@ end
         @test_throws "the scale of the Tyler covariance is zero" cov(TylerCovariance(;
                                                                                      w = w1),
                                                                      x1)
+    end
+    @testset "The rule of the condition number with a heavy observation (#3051)" begin
+        # The weights give the intensity and the fit of the repeated rows, for each rule of the
+        # joint fit. Off the observations, the penalised form needs an intensity above 0.62.
+        Y = randn(StableRNG(1), 19, 5)
+        X, Xr = [z(5); Y], [zeros(10, 5); Y]
+        w = fweights([10; ones(Int, 19)])
+        @test POR.tyler_intensity_bound(w, 5, nothing) ≈ 0.62
+        for rule in (ClimbJointFit(), BisectJointFit(), FixPilotCentre(), nothing),
+            alg in (pn, tn), max_cond in (1000, 3)
+
+            shr = TylerShrinkage(; alg,
+                                 intensity = ConditionNumberIntensity(; max_cond,
+                                                                      joint_fit = rule))
+            # No rule logs, because the joint fit converges at the intensity of the pilot.
+            res = @test_logs StatsAPI.fit(TylerCovariance(; w, shr), X)
+            rep = @test_logs StatsAPI.fit(TylerCovariance(; shr), Xr)
+            @test res.intensity ≈ rep.intensity atol = 1e-6
+            @test res.sigma ≈ rep.sigma rtol = 1e-6
+            @test norm(res.mu) < 1e-6
+            @test iszero(res.intensity) == (max_cond == 1000)
+            @test res.intensity < 0.62
+        end
+        # The start of the search. Equal weights keep the bound of no observation to the bit.
+        wt = collect(w)
+        @test POR.joint_intensity_bound(pn, 0.0, X, wt) ==
+              POR.least_intensity_bound(wt, 5, nothing) <
+              0
+        W4 = randn(StableRNG(2), 4, 5)
+        for c in (1.0, 3)
+            v = fill(c, 4)
+            @test POR.joint_intensity_bound(pn, 0.1, W4, v) ===
+                  POR.tyler_intensity_bound(W4, v, nothing)
+        end
+    end
+    @testset "Two heavy observations with the joint location (#3051)" begin
+        Y = randn(StableRNG(1), 19, 5)
+        X = [z(5); Y]
+        # The second one stays in the fit, whose others need W' > 5 w. Three admits a shape.
+        w = fweights([10; 3; ones(Int, 18)])
+        res = StatsAPI.fit(TylerCovariance(; w), X)
+        @test norm(res.mu) < 1e-6
+        @test res.sigma ≈ cov(TylerCovariance(), [zeros(9, 5); X; Y[[1, 1], :]]) rtol = 1e-6
+        # Five does not, at any location.
+        @test_throws SingularFitError cov(TylerCovariance(;
+                                                          w = fweights([10; 5;
+                                                                        ones(Int, 18)])), X)
+    end
+    @testset "Equal observations count as one in stalled iterations (#3051)" begin
+        X = [1.0 0; 2 0; 1 0; 1 0; 2 0; 3 0]
+        @test POR.run_weights(X, ones(6)) == [3, 2, 0, 0, 0, 1]
+        @test POR.run_weights(X, [0, 1, 2, 1, 0, 1]) == [0, 1, 3, 0, 0, 1]
+        @test POR.run_weights(X, fill(0x80, 6)) == [384, 256, 0, 0, 0, 128]
+        # A heavy run that the others do not hold in balance raises, as its weight does. The
+        # iterations stop off the observations, and the fit returned that iterate.
+        Y = randn(StableRNG(1), 19, 5)
+        ce = TylerCovariance(; iters = 3)
+        @test_throws SingularFitError cov(ce, [fill(10.0, 6, 5); Y])
+        # Three equal rows of 22 are light enough, so the fit warns of its iterations.
+        @test isposdef(@test_logs (:warn,) match_mode = :any cov(ce, [fill(10.0, 3, 5); Y]))
+        # Iterations that converge do not search for equal rows.
+        Yr = [Y[[1, 1, 1, 1], :]; Y[2:19, :]]
+        d2 = vec(sum(abs2, Yr; dims = 2))
+        I5 = Matrix(1.0I, 5, 5)
+        fit(done) = POR.vertex_fit(Yr, zeros(5), I5, d2, ones(22), median(d2), nothing,
+                                   1000, done)
+        @test fit(true) == (zeros(5), I5, true)
+        @test isnothing(fit(false))
+    end
+    @testset "A heavy observation in exact balance (#3051)" begin
+        # The unit directions of a regular simplex sum to zero. With the sign of the last one
+        # changed, they sum to the length two, the weight of the observation at the centre.
+        s2 = [1 0; -0.5 sqrt(0.75); 0.5 sqrt(0.75)]
+        s3 = [1 1 1; 1 -1 -1; -1 1 -1; 1 1 -1] ./ sqrt(3)
+        for S in (s2, s3), seed in 1:20
+            r = StableRNG(seed)
+            p = size(S, 2)
+            @test norm(sum(S; dims = 1)) ≈ 2
+            A = I + 0.5 * randn(r, p, p)
+            X = [z(p); (0.5 .+ rand(r, p + 1)) .* S * A]
+            run = [true; falses(p + 1)]
+            fit = POR.run_fit(X, zeros(p), [2; ones(p + 1)], run, nothing, 1000)
+            @test !isnothing(fit)
+            @test fit[2] ./ tr(fit[2]) ≈ A' * A ./ tr(A' * A) rtol = 1e-5
+            @test isnothing(POR.run_fit(X, zeros(p), [1.999; ones(p + 1)], run, nothing,
+                                        1000))
+        end
+    end
+    @testset "The cause of the weights names a fixed centre (#3051)" begin
+        # W = 4.05 is above 4 w_max, so a centre off the observations admits a shape.
+        X = randn(StableRNG(3), 6, 4)
+        w = aweights([1, 1, 1, 0.35, 0.35, 0.35])
+        @test_throws "a fixed centre with `me` when W is above p w_max" cov(TylerCovariance(;
+                                                                                            w),
+                                                                            X)
+        @test isposdef(cov(TylerCovariance(; w, me = MedianExpectedReturns()), X))
     end
     @testset "Half of the weight at the centre gives no scale" begin
         Y = randn(rng, 19, 5)

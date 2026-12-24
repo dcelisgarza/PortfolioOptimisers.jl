@@ -23,7 +23,9 @@ cov(TylerCovariance(; w), X)
 
 - When the other observations do not hold the heavy one in balance, no such fit exists. The fit then raises a `SingularFitError` after its iterations, in place of the `DomainError` before them. Weights that no location admits still raise the `DomainError`.
 - A fixed intensity of `PenalisedShrinkage` follows the same rule. The `DomainError` names two bounds: the smallest one of any location, and the one of a location on no observation.
-- The rules of the intensity, such as `ConditionNumberIntensity`, keep their results. One asset with an observation of more than half of the weight is the exception: the intensity can fall. Its covariance does not change.
+- `ConditionNumberIntensity` with `PenalisedShrinkage` and unequal weights can give a smaller intensity under `ClimbJointFit()`, the default, and `BisectJointFit()`. Its search started at the bound of a location on no observation. It now starts at the smallest bound of any location, and gives the intensity of the repeated observations. With one observation of weight 10 beside 19 others of five assets, it gave 0.62, and it gives 0. Exponential weights with a large decay can move too.
+- One asset with an observation of more than half of the weight has a smaller intensity too. Its covariance does not change.
+- Equal observations count as one here too. With a run of equal observations that the others do not hold in balance, the iterations can stop before they converge. The fit gave that last iterate with a warning. It now raises a `SingularFitError` when the weight of the run admits no fit, as the frequency weight does.
 
 The scale of the covariance still counts every observation. With no shrinkage and no `ve`, it is the weighted median of all the squared distances, and an observation at the centre has the distance zero. The observations at the centre thus lower the covariance. With about half of the weight at the centre or more, the scale is zero, and the fit raises a `SingularFitError` that names this cause. Set `ve`, or use a shrinkage, for such a sample.
 

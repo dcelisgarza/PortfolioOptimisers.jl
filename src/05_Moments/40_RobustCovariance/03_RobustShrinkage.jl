@@ -50,7 +50,9 @@ Abstract supertype for the rules of a Tyler fit with no fixed centre whose joint
 
 A [`TylerShrinkage`](@ref) with no fixed centre solves the location with the shape. [`ConditionNumberIntensity`](@ref) finds its intensity from the shapes at the pilot centre, the zero vector in the coordinates of the target.
 
-At that intensity the fit with the joint location can fail in more than one way. With [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit, with no more observations than assets, or with unequal weights. The shape then does not exist, see [`tyler_intensity_bound`](@ref). Above that bound, the location can approach an observation, and the fit becomes singular, converges on the observation, or does not converge. A location on observations, where the data do not put it, is a failed fit, see [`vertex_fit`](@ref). At the intensity zero, a window of `p + 1` or `p + 2` different observations can also fail because it does not fix one location, see [`joint_rows_suffice`](@ref).
+At that intensity the fit with the joint location can fail in more than one way. With [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit, with no more observations than assets, or with unequal weights. No shape then exists when the location lies on no observation, see [`tyler_intensity_bound`](@ref). A location on a heavy observation needs a lower bound, see [`joint_intensity_bound`](@ref).
+
+Above the bound, the location can approach an observation, and the fit becomes singular, converges on the observation, or does not converge. A location on observations, where the data do not put it, is a failed fit, see [`vertex_fit`](@ref). At the intensity zero, a window of `p + 1` or `p + 2` different observations can also fail because it does not fix one location, see [`joint_rows_suffice`](@ref).
 
 The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for each case. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) when the joint fit fails at the intensity. A fixed centre, and [`MinimumCovarianceDeterminantShrinkage`](@ref), do not read the rule.
 
@@ -73,7 +75,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Searches upward for an intensity at which the Tyler fit with the joint location converges.
 
-With [`PenalisedShrinkage`](@ref), the intensity at the pilot centre can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit.
+With [`PenalisedShrinkage`](@ref), the intensity at the pilot centre can be at or below the bound of the joint fit, see [`joint_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit.
 
 The rule then checks the joint fit at the intensity. When that fit does not converge, it takes the smallest larger intensity at which the fit converges and its shape meets `max_cond`, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the fit raises a [`SingularFitError`](@ref). A joint fit that converges at the intensity of the pilot centre keeps that intensity, and the fit logs nothing. When the rule raises the intensity, the fit logs one `@info` that names the two intensities and the rule. This is the default of [`ConditionNumberIntensity`](@ref).
 
@@ -115,7 +117,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Reads the Tyler fit with the joint location at each step of the search of the intensity.
 
-The rule bisects the interval above the bound of the joint fit, see [`tyler_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`bounded_joint_fit`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a [`SingularFitError`](@ref).
+The rule bisects the interval above the bound of the joint fit, see [`joint_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`bounded_joint_fit`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a [`SingularFitError`](@ref).
 
 # Examples
 
@@ -577,7 +579,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Blends each step of the shape equation with the target, with no normalisation, so the shape is the minimum of a penalised cost.
 
-[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre, the fit needs an intensity above ``1 - (W - w_{\\max})/(p \\, w_{\\max})``. ``W`` is the total weight of the observations and ``w_{\\max}`` the largest. With equal weights and ``n \\le p``, that is ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
+[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre, a fit whose location lies on no observation needs an intensity above ``1 - (W - w_{\\max})/(p \\, w_{\\max})``. ``W`` is the total weight of the observations and ``w_{\\max}`` the largest. With equal weights and ``n \\le p``, that is ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref).
+
+A location on a heavy observation leaves it out, and the fit then needs a lower intensity, see [`joint_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
 
 # Mathematical definition
 

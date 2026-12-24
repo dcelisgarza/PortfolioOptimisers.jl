@@ -371,7 +371,7 @@ function tyler_fit_message(::Nothing, ::StatsBase.AbstractWeights, wt::VecNum, p
     end
     W, wmax = sum(wt), maximum(wt)
     return if isnothing(off_hull)
-        "the Tyler fit with no shrinkage and the joint location needs the total weight W of the observations, less the largest weight w_max, to be at least p w_max, got W - w_max = $(W - wmax) and p w_max = $(p * widen_if_integer(wmax)). The observation of the largest weight takes too large a share. A location on the heaviest observations leaves them out, and the largest weight of the others then takes too large a share too. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
+        "the Tyler fit with no shrinkage and the joint location needs the total weight W of the observations, less the largest weight w_max, to be at least p w_max, got W - w_max = $(W - wmax) and p w_max = $(p * widen_if_integer(wmax)). The observation of the largest weight takes too large a share. A location on the heaviest observations leaves them out, and the largest weight of the others then takes too large a share too. Use a shrinkage, such as `shr = TylerShrinkage()`, a fixed centre with `me` when W is above p w_max, flatter observation weights or a longer window"
     else
         "the Tyler shape with no shrinkage needs the total weight W of the observations to be larger than p w_max, where w_max is the largest weight, got W = $W and p w_max = $(p * widen_if_integer(wmax)). The observation of the largest weight takes too large a share, and so does the largest weight of the others when the heaviest observations lie at the centre. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
     end
@@ -428,7 +428,7 @@ end
 
 Returns the smallest bound of the intensity that a centre can give over observations of the weights `wt`.
 
-An observation at the centre leaves the fit, see [`tyler_intensity_bound`](@ref). The weights alone do not state which observations lie there. For a given largest weight of the others, a larger total weight lowers the bound. The smallest bound thus leaves out the heaviest observations alone. A fit at or below it has no shape about any centre.
+An observation at the centre leaves the fit, see [`tyler_intensity_bound`](@ref). The weights alone do not state which observations lie there. For a given largest weight of the others, a larger total weight lowers the bound. The smallest bound thus leaves out the heaviest observations alone. A fit at or below it has no shape about any such centre.
 
 A fixed centre can also lie on no observation. With equal weights, and with exponential weights, a smaller set has a higher bound. The value is then the one of [`tyler_intensity_bound`](@ref).
 
@@ -500,8 +500,10 @@ A joint location on no observation needs the bound of [`tyler_intensity_bound`](
 
 # Algorithm
 
- 1. Read the bound of a location on no observation. When it admits `rho`, return it. A fit at such an intensity pays for no other bound.
+ 1. Read the bound of a location on no observation. When it admits `rho`, or when the weights are equal, return it. A fit at such an intensity pays for no other bound.
  2. Otherwise, return the larger of two bounds. The first is the one of [`least_intensity_bound`](@ref) over the weights. The second is the one of the dimensions that the observations span about a location in their hull. It is the bound of step 1 with equal weights, and it is negative with more than `p + 1` observations.
+
+The search of [`ConditionNumberIntensity`](@ref) starts at this bound too, see [`joint_rule_fit`](@ref). The rule thus finds a fit on a heavy observation below the bound of a location on no observation.
 
 # Arguments
 
@@ -519,11 +521,15 @@ A joint location on no observation needs the bound of [`tyler_intensity_bound`](
   - [`assert_tyler_intensity`](@ref)
   - [`least_intensity_bound`](@ref)
   - [`joint_weights_suffice`](@ref)
+  - [`joint_rule_fit`](@ref)
 """
 function joint_intensity_bound(alg::AbstractTylerShrinkageAlgorithm, rho::Number, W::MatNum,
                                wt::VecNum)
     lo = tyler_intensity_bound(W, wt, nothing)
-    if isnothing(tyler_intensity_message(alg, rho, lo, nothing))
+    wmax = maximum(wt)
+    # With equal weights, the two bounds below are `lo` to the bit.
+    if isnothing(tyler_intensity_message(alg, rho, lo, nothing)) ||
+       all(x -> iszero(x) || x == wmax, wt)
         return lo
     end
     eq = ifelse.(iszero.(wt), zero(eltype(W)), one(eltype(W)))
@@ -689,6 +695,8 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
 
 The function then reads the largest weight with [`joint_weights_suffice`](@ref). When that weight takes too large a share, no fit has its location off the observations. The iterate is then not a fit, and the function returns `nothing` too.
 
+Equal observations have one direction from the location, so their weights count as one. When the iterations stalled, the function thus reads the weights of [`run_weights`](@ref) too. Iterations that converge do not pay for that search. A converged shape that is almost singular, because a run of equal observations lies on one line, is a case of `share_test`, see [`AbstractSubspaceShareTest`](@ref).
+
 # Arguments
 
   - `X`: The data matrix of the iterations, `observations × assets`.
@@ -712,6 +720,7 @@ The function then reads the largest weight with [`joint_weights_suffice`](@ref).
   - [`vertex_run_fit`](@ref)
   - [`joint_rows_suffice`](@ref)
   - [`joint_weights_suffice`](@ref)
+  - [`run_weights`](@ref)
 """
 @inline function vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
                             m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
@@ -720,8 +729,10 @@ The function then reads the largest weight with [`joint_weights_suffice`](@ref).
     tol = sqrt(eps(eltype(d2))) * m
     # The common path allocates nothing: a location on no observation.
     if !any(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt))
+        # The rows of a run share one direction, so the read at stalled iterations merges them.
         return if joint_rows_suffice(reg, X, wt, 3) &&
-                  joint_weights_suffice(reg, wt, size(X, 2))
+                  joint_weights_suffice(reg, wt, size(X, 2)) &&
+                  (done || joint_weights_suffice(reg, run_weights(X, wt), size(X, 2)))
             mu, V, done
         else
             nothing
@@ -979,12 +990,49 @@ function joint_weights_suffice(reg::ShapeShrinkage, wt::VecNum, p::Integer)
                                              nothing))
 end
 """
+    run_weights(X::MatNum, wt::VecNum) -> VecNum
+
+Returns the weights `wt` with the weight of each run of equal observations on its first one.
+
+Equal observations have one direction from every location, as in [`joint_rows_suffice`](@ref). The sample with the weights of this function is the same sample. The sum of integer weights is exact, see [`widen_if_integer`](@ref).
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `wt`: The weight of each observation.
+
+# Returns
+
+  - `v::VecNum`: The weights, zero for each observation that equals an earlier one of positive weight.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`joint_weights_suffice`](@ref)
+  - [`joint_rows_suffice`](@ref)
+"""
+function run_weights(X::MatNum, wt::VecNum)
+    v = zeros(widen_if_integer(eltype(wt)), length(wt))
+    for i in eachindex(wt)
+        if !iszero(wt[i])
+            # Only the first row of each run before `i` holds a weight in `v`.
+            j = findfirst(k -> !iszero(v[k]) && view(X, i, :) == view(X, k, :), 1:(i - 1))
+            v[something(j, i)] += wt[i]
+        end
+    end
+    return v
+end
+"""
     vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
                       C::Option{<:LinearAlgebra.Cholesky}) -> Bool
 
 Answer whether the observations hold a location in balance, the condition of Vardi and Zhang for a weighted spatial median on observations.
 
 Take the unit directions from the location to the other observations. The condition compares the length of their weighted sum with the weight `eta` at the location. [`spatial_median_step`](@ref) reads the same length in the metric of the shape, and keeps the location when the length is at most `eta`.
+
+The two can be equal exactly. With `p + 1` other observations of equal weight, the unit directions are the ones of a regular simplex up to their signs. One change of sign gives a sum of length two, and a frequency weight of two at the location is then in balance. The iterations stop when a step moves the shape by less than `sqrt(eps)`, and the error of the shape is larger than that step. The comparison thus has a tolerance.
+
+[`vertex_fit`](@ref) reads an observation as one at the location up to the relative distance `eps^(1/4)`. An excess of the length by that relative amount moves the location by less than that distance, so the function uses the same tolerance.
 
 # Arguments
 
@@ -995,7 +1043,7 @@ Take the unit directions from the location to the other observations. The condit
 
 # Returns
 
-  - `flag::Bool`: `true` when the length is at most `eta`.
+  - `flag::Bool`: `true` when the length is at most `eta`, to the relative tolerance `eps^(1/4)`.
 
 # Related
 
@@ -1007,7 +1055,8 @@ function vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
     Z = isnothing(C) ? D : D / C.U
     u = vec(sqrt.(sum(abs2, Z; dims = 2)))
     a = ifelse.(iszero.(wk) .| iszero.(u), zero(eltype(u)), wk ./ u)
-    return LinearAlgebra.norm(transpose(Z) * a) <= eta
+    # The tolerance of `vertex_fit` on a distance, whose square it compares with `sqrt(eps)`.
+    return LinearAlgebra.norm(transpose(Z) * a) <= eta * (1 + eps(eltype(u))^(1 / 4))
 end
 """
     converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, d2::VecNum, wt::VecNum,
