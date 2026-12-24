@@ -206,6 +206,8 @@ The method reads three subspaces alone: the line of one observation, the span of
 
 [`line_intensity_bound`](@ref) also reads the lines through the centre with ``n > p``. The rules of the intensity that read the shape at the centre zero read that bound.
 
+The product of ``p`` and an integer weight is exact, see [`widen_if_integer`](@ref). Large integer weights thus give the bound of the same weights in floating point.
+
 # Arguments
 
   - `W`: The centred data, `observations × assets`, with the centre of the fit at zero.
@@ -233,7 +235,7 @@ The method reads three subspaces alone: the line of one observation, the span of
 function tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool} = true)
     n = count(!iszero, wt)
     wmax = maximum(wt)
-    lo = one(eltype(wt)) - sum(wt) / (p * wmax)
+    lo = one(eltype(wt)) - sum(wt) / (p * widen_if_integer(wmax))
     # One asset has no proper subspace, and its shape is one at every location (#3051).
     if isequal(off_hull, true) || isone(p)
         return lo
@@ -285,7 +287,7 @@ function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = t
     end
     # A line through the centre holds the rows of equal or opposite directions (#2722).
     vk = v[kept]
-    return max(lo, one(lo) - sum(vk) / (p * line_weight(Y, vk)))
+    return max(lo, one(lo) - sum(vk) / (p * widen_if_integer(line_weight(Y, vk))))
 end
 """
     assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number, W::MatNum,
@@ -1130,7 +1132,7 @@ function tyler_intensity(::OracleIntensity, ::TraceNormalisedShrinkage, W::MatNu
         return one(eltype(W))
     end
     wt = observation_weight_vector(W, w)
-    n = away_observation_count(W, w, wt)
+    n = widen_if_integer(away_observation_count(W, w, wt))
     t = sum(abs2, spatial_sign_scatter(W, wt))
     rho = (p^2 + (1 - 2 / p) * t) / (p^2 - n * p - 2 * n + (n + 1 + 2 * (n - 1) / p) * t)
     return clamp(rho, zero(rho), one(rho))
@@ -1230,7 +1232,7 @@ function penalised_oracle(W::MatNum, w::Option{<:StatsBase.AbstractWeights}, ite
         return one(eltype(W)), zero(eltype(W))
     end
     wt = observation_weight_vector(W, w)
-    n = away_observation_count(W, w, wt)
+    n = widen_if_integer(away_observation_count(W, w, wt))
     # The pilot exists only above the bound of the lines through the centre (#2744).
     lo = line_intensity_bound(W, wt)
     V = if lo < zero(lo)

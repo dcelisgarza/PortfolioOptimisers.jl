@@ -94,7 +94,7 @@ function line_intensity_bound(W::MatNum, wt::VecNum)
     v = va[away]
     # The read of the lines takes views of the rows and their lengths, and copies no row.
     wl = line_weight(view(W, away, :), v, view(nrm, away))
-    return max(lo, one(lo) - sum(v) / (p * wl))
+    return max(lo, one(lo) - sum(v) / (p * widen_if_integer(wl)))
 end
 """
     subspace_intensity_bound(test::LineShareTest, W::MatNum, wt::VecNum, off_hull::Bool,
@@ -367,7 +367,7 @@ The rows before the basis row `k + 1` of `b` lie in the span of the first `k` ba
 function leading_share(ord::AbstractVector{<:Integer}, b::AbstractVector{<:Integer},
                        v::VecNum)
     d = zero(eltype(v)) / 1
-    s, k = zero(eltype(v)), 0
+    s, k = zero(widen_if_integer(eltype(v))), 0
     for i in ord
         if i == b[k + 1]
             if k > 0

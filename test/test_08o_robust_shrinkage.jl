@@ -2747,3 +2747,85 @@ end
         @test rho ≈ 2 * (4 - 1) / (3 * 4)
     end
 end
+@testset "Large integer weights in the Tyler shrinkage (#3052)" begin
+    pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
+    b = rand(StableRNG(3052), 1:20, 40)
+    # The product of 60 assets and a weight near 2e17 leaves `Int64`. A sum of weights of a
+    # narrower type leaves that type much earlier.
+    large = (b .* 10^16, UInt64.(b .* 10^16), Int32.(b .* 10^8), UInt8.(b .* 12))
+    W = randn(StableRNG(3052), 40, 60)
+    # Twenty equal rows hold about half of the weight on one line.
+    L = randn(StableRNG(3053), 40, 5)
+    L[1:20, :] .= L[1:1, :]
+    @testset "the bounds" begin
+        for v in large, off in (true, false, nothing)
+            f = float.(v)
+            @test POR.tyler_intensity_bound(v, 60, off) ≈
+                  POR.tyler_intensity_bound(f, 60, off)
+            @test POR.least_intensity_bound(v, 60, off) ≈
+                  POR.least_intensity_bound(f, 60, off)
+            @test POR.least_intensity_bound(v, 5, off) ≈
+                  POR.least_intensity_bound(f, 5, off)
+            @test POR.tyler_intensity_bound(W, v, off) ≈
+                  POR.tyler_intensity_bound(W, f, off)
+        end
+        for v in large
+            f = float.(v)
+            @test POR.line_intensity_bound(W, v) ≈ POR.line_intensity_bound(W, f)
+            @test POR.line_intensity_bound(L, v) ≈ POR.line_intensity_bound(L, f) > 0
+            for test in (LineShareTest(), SubspaceShareTest()), X in (W, L)
+                @test POR.subspace_intensity_bound(test, X, v, true, 0.0) ≈
+                      POR.subspace_intensity_bound(test, X, f, true, 0.0)
+            end
+        end
+        # The arithmetic of the issue: 40 equal weights of 1000 assets.
+        @test POR.tyler_intensity_bound(fill(2 * 10^16, 40), 1000) ≈ 0.96
+        # Weights of the scale of a count, and weights in floating point, keep their bits.
+        for v in (b, b ./ 7, Float32.(b))
+            @test POR.tyler_intensity_bound(v, 60) ===
+                  one(eltype(v)) - sum(v) / (60 * maximum(v))
+        end
+    end
+    @testset "a shape with no shrinkage" begin
+        d2 = ones(40)
+        for v in (large..., fill(0xc8, 40))
+            @test POR.away_shape_exists(d2, v, 1.0, 5) ===
+                  POR.away_shape_exists(d2, float.(v), 1.0, 5) ===
+                  true
+        end
+        # One weight of 4e18 holds almost all of the total. Five times that weight wraps to
+        # 1.6e18, below the total.
+        v = [4 * 10^18; fill(10^10, 9)]
+        @test !POR.away_shape_exists(ones(10), v, 1.0, 5)
+        X = randn(StableRNG(1), 10, 5)
+        for (w, z) in ((fweights(v), X[1:1, :] .- 1), (aweights(v), zeros(1, 5)))
+            @test_throws SingularFitError cov(TylerCovariance(; w), X; mean = z)
+        end
+        # The cause names the exact product.
+        v = [2 .^ (0:9)...] .* 10^15 .* 8
+        msg = POR.fit_rows_message(TylerCovariance(; w = fweights(v)), X)
+        @test occursin("p w_max = $(5 * big(maximum(v)))", msg)
+    end
+    @testset "the intensity of the oracle" begin
+        for alg in (tn, pn), v in large
+            rho = POR.tyler_intensity(OracleIntensity(), alg, W, fweights(v), nothing, TYC)
+            ref = POR.tyler_intensity(OracleIntensity(), alg, W, fweights(float.(v)),
+                                      nothing, TYC)
+            @test 0 < rho < 1
+            @test rho ≈ ref
+        end
+        # The formula of the ordinary weights keeps its bits.
+        t = sum(abs2, POR.spatial_sign_scatter(W, b))
+        n, p = sum(b), 60
+        @test POR.tyler_intensity(OracleIntensity(), tn, W, fweights(b), nothing, TYC) ===
+              (p^2 + (1 - 2 / p) * t) /
+              (p^2 - n * p - 2 * n + (n + 1 + 2 * (n - 1) / p) * t)
+    end
+    @testset "a fit" begin
+        X = randn(StableRNG(3054), 40, 4)
+        for shr in (nothing, TylerShrinkage(; alg = pn), TylerShrinkage()), v in large
+            ce(w) = TylerCovariance(; shr, me = MedianExpectedReturns(), w)
+            @test cov(ce(aweights(v)), X) ≈ cov(ce(aweights(float.(v))), X)
+        end
+    end
+end

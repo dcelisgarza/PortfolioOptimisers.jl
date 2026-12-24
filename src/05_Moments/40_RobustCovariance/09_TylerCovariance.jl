@@ -371,9 +371,9 @@ function tyler_fit_message(::Nothing, ::StatsBase.AbstractWeights, wt::VecNum, p
     end
     W, wmax = sum(wt), maximum(wt)
     return if isnothing(off_hull)
-        "the Tyler fit with no shrinkage and the joint location needs the total weight W of the observations, less the largest weight w_max, to be at least p w_max, got W - w_max = $(W - wmax) and p w_max = $(p * wmax). The observation of the largest weight takes too large a share. A location on the heaviest observations leaves them out, and the largest weight of the others then takes too large a share too. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
+        "the Tyler fit with no shrinkage and the joint location needs the total weight W of the observations, less the largest weight w_max, to be at least p w_max, got W - w_max = $(W - wmax) and p w_max = $(p * widen_if_integer(wmax)). The observation of the largest weight takes too large a share. A location on the heaviest observations leaves them out, and the largest weight of the others then takes too large a share too. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
     else
-        "the Tyler shape with no shrinkage needs the total weight W of the observations to be larger than p w_max, where w_max is the largest weight, got W = $W and p w_max = $(p * wmax). The observation of the largest weight takes too large a share, and so does the largest weight of the others when the heaviest observations lie at the centre. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
+        "the Tyler shape with no shrinkage needs the total weight W of the observations to be larger than p w_max, where w_max is the largest weight, got W = $W and p w_max = $(p * widen_if_integer(wmax)). The observation of the largest weight takes too large a share, and so does the largest weight of the others when the heaviest observations lie at the centre. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
     end
 end
 function tyler_fit_message(shr::TylerShrinkage, ::Option{<:StatsBase.AbstractWeights},
@@ -483,10 +483,10 @@ function least_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool})
     end
     # In the order of the weights, the last of a run of equal weights has the largest ratio.
     # The heaviest observations are the bound of all the weights above.
-    s = zero(eltype(wt))
+    s = zero(widen_if_integer(eltype(wt)))
     for x in light
         s += x
-        lo = min(lo, one(lo) - s / (p * x))
+        lo = min(lo, one(lo) - s / (p * widen_if_integer(x)))
     end
     return isequal(off_hull, true) || n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
 end
@@ -563,7 +563,7 @@ An observation at the centre leaves the fit, and its weight with it. The others 
 
 The condition is necessary, and it is sufficient in general position. A test of [`AbstractSubspaceShareTest`](@ref) reads the subspaces too. With one asset, the shape is one for every sample with an observation away from the centre.
 
-The function reads the distances that the iterations hold, and it allocates nothing.
+The function reads the distances that the iterations hold, and it allocates nothing. The sum and the product of integer weights are exact, see [`widen_if_integer`](@ref).
 
 # Arguments
 
@@ -585,7 +585,7 @@ The function reads the distances that the iterations hold, and it allocates noth
 function away_shape_exists(d2::VecNum, wt::VecNum, m::Number, p::Integer)
     # The rule of `away_from_centre`, with no vector.
     tol = eps(eltype(d2)) * m
-    n, s, wmax = 0, zero(eltype(wt)), zero(eltype(wt))
+    n, s, wmax = 0, zero(widen_if_integer(eltype(wt))), zero(eltype(wt))
     for i in eachindex(d2, wt)
         if d2[i] > tol && !iszero(wt[i])
             n += 1
@@ -594,7 +594,7 @@ function away_shape_exists(d2::VecNum, wt::VecNum, m::Number, p::Integer)
         end
     end
     # The sum of equal weights can round above `p` of them, so the count is a condition too.
-    return isone(p) ? n > 0 : n > p && s > p * wmax
+    return isone(p) ? n > 0 : n > p && s > p * widen_if_integer(wmax)
 end
 """
     away_weights(W::MatNum, wt::VecNum) -> VecNum
