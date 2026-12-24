@@ -151,7 +151,7 @@ A subtype decides whether [`SchurComplementParameters`](@ref)`.gamma` is the val
 
 # Interfaces
 
-To implement a new way to choose ``\\gamma``, subtype `SchurComplementAlgorithm` and implement the following method:
+To implement a new way to choose ``\\gamma``, subtype `SchurComplementAlgorithm` and implement the first of the following methods. The second is optional:
 
 ## `schur_complement_weights`
 
@@ -168,7 +168,19 @@ To implement a new way to choose ``\\gamma``, subtype `SchurComplementAlgorithm`
 
   - `(w, gamma, r)::Tuple`: The weights, the value of ``\\gamma`` the allocation ran at, and the measure that [`factory`](@ref) resolved. `w` is `nothing` when the allocation fails. The usual implementation chooses ``\\gamma`` and calls the [`NonMonotonicSchurComplement`](@ref) method at it.
 
-### Examples
+## `schur_repair_flag`, optional
+
+  - `schur_repair_flag(alg::MySchurComplementAlgorithm, flag::Bool, gamma::Number) -> Option{Bool}`: The `flag` at which the [`NonMonotonicSchurComplement`](@ref) allocation has the weights of `alg`. That allocation runs at the value of ``\\gamma`` that `schur_complement_weights` returned. The default is `nothing`, and the zeros of the weights then hold no ratios. When a mix of books cuts an asset of zero risk, it shares the rest with no regard to the risks. An algorithm that calls the [`NonMonotonicSchurComplement`](@ref) method with the `pdm` of the bundle returns the `flag` that it gave to that call.
+
+### Arguments
+
+  - `alg`, `flag`, `gamma`: The fields of the bundle. `gamma` is the value of the bundle, and not the one that the algorithm chose.
+
+### Returns
+
+  - `flag::Option{Bool}`: Whether the allocation repairs its augmented blocks, or `nothing`.
+
+## Examples
 
 An algorithm that runs the allocation at half of `params.gamma`:
 
@@ -188,6 +200,8 @@ julia> function PortfolioOptimisers.schur_complement_weights(pr::PortfolioOptimi
                                           flag = params.flag)
            return PortfolioOptimisers.schur_complement_weights(pr, items, wb, nm)
        end
+
+julia> PortfolioOptimisers.schur_repair_flag(::MyHalfGamma, flag::Bool, ::Number) = flag
 
 julia> pr = LowOrderPrior(; X = zeros(2, 4), mu = zeros(4),
                           sigma = [4.0 1 1 0; 1 3 0 1; 1 0 2 0; 0 1 0 1] / 100);
@@ -216,6 +230,7 @@ julia> round.(w; digits = 4)
   - [`NonMonotonicSchurComplement`](@ref)
   - [`MonotonicSchurComplement`](@ref)
   - [`schur_complement_weights`](@ref)
+  - [`schur_repair_flag`](@ref)
 """
 abstract type SchurComplementAlgorithm <: AbstractAlgorithm end
 """
@@ -548,8 +563,8 @@ The fit of [`optimise`](@ref) runs these steps.
  6. Resolve the weight bounds `wb` on the investable universe, with one bound per asset on each side.
  7. Run [`schur_complement_weights`](@ref) with `params`, giving the weights `w`, the value `gamma` it ran at, and the resolved measure `r`. When `params` is a vector, run it once per bundle, add the weights of each bundle times the `r.settings.scale` of the bundle into `w`, and divide `w` by its sum.
  8. Check that the recursion produced weights, with [`assert_schur_weights`](@ref).
- 9. When a weight is zero, compute the levels `wl` of the book with [`schur_complement_levels`](@ref), and those of a blend of bundles with [`schur_mixed_levels`](@ref).
-10. Apply the weight finaliser `opt.wf` to `w` with `wb` through [`finalise_levelled_weights`](@ref), giving the return code `retcode`, the final weights and their levels.
+ 9. When a weight is zero, compute the levels `wl` of the book with [`schur_complement_levels`](@ref), and those of each book of a blend with [`schur_books`](@ref).
+10. Apply the weight finaliser `opt.wf` to `w` with `wb`, giving the return code `retcode`, the final weights and their levels. One bundle calls [`finalise_levelled_weights`](@ref), and a blend calls [`finalise_mixed_weights`](@ref).
 11. Build the result, which expands the weights back onto the full asset universe.
 
 # Fields
@@ -1185,7 +1200,7 @@ end
 
 Gives the coefficient and the level of each raw weight of a Schur complement allocation.
 
-A second run of [`schur_split_weights`](@ref) at the value of ``\\gamma`` of the allocation fills them. A head calls it through [`zero_weight_levels`](@ref), so a book with no weight of zero runs no second walk.
+A second run of [`schur_split_weights`](@ref) at the value of ``\\gamma`` of the allocation fills them. A head calls it through [`zero_weight_levels`](@ref), so a book with no weight of zero runs no second walk. A book whose zeros all come from upper bounds of zero runs none.
 
 # Arguments
 
@@ -1194,7 +1209,7 @@ A second run of [`schur_split_weights`](@ref) at the value of ``\\gamma`` of the
 
 # Returns
 
-  - `wl::Option{WeightLevels}`: The levels, or `nothing` when [`schur_walk_repairs`](@ref) does not know the walk of the algorithm.
+  - `wl::Option{WeightLevels}`: The levels, or `nothing` when [`schur_repair_flag`](@ref) gives `nothing` for the algorithm.
 
 # Related
 
@@ -1204,7 +1219,7 @@ A second run of [`schur_split_weights`](@ref) at the value of ``\\gamma`` of the
 function schur_complement_levels(pr::AbstractPriorResult, items::VecVecInt,
                                  wb::WeightBounds, params::SchurComplementParameters,
                                  gamma::Number, r::Sd_Var)
-    flag = schur_walk_repairs(params.alg, params.flag, params.gamma)
+    flag = schur_repair_flag(params.alg, params.flag, params.gamma)
     if isnothing(flag)
         return nothing
     end
@@ -1214,50 +1229,48 @@ function schur_complement_levels(pr::AbstractPriorResult, items::VecVecInt,
     return wl
 end
 """
-    schur_mixed_levels(w::VecNum, wis::VecVecNum, s::Number, pr::AbstractPriorResult,
-                       items::VecVecInt, wb::WeightBounds, params::AbstractVector,
-                       gammas::AbstractVector, rs::AbstractVector) -> Option{WeightLevels}
+    schur_books(wis::VecVecNum, pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds,
+                params::AbstractVector, gammas::AbstractVector, rs::AbstractVector)
 
-Gives the levels of the blend of the allocations of a vector of bundles.
+Gives the books of the blend of a vector of bundles, for [`finalise_mixed_weights`](@ref).
 
-A blend with no weight of zero reads no levels of its allocations.
+The answer is lazy, so a blend with no weight of zero computes no levels of its allocations.
 
 # Arguments
 
-  - `w`: The blend, which sums to one.
   - `wis`: The weights of each allocation.
-  - `s`: The sum of the blend before its rescale. The weight of an allocation in the blend is the scale of its measure divided by `s`.
   - `pr`, `items`, `wb`: The arguments of [`schur_complement_weights`](@ref).
   - `params`, `gammas`, `rs`: The bundles, and the value of ``\\gamma`` and the measure of each allocation.
 
 # Returns
 
-  - `wl::Option{WeightLevels}`: The levels of [`mixed_weight_levels`](@ref), or `nothing`.
+  - `books`: One entry `(idx, u, l)` for each allocation: the positions of its assets, its weights, and its levels or `nothing`.
 
 # Related
 
   - [`schur_complement_levels`](@ref)
+  - [`mixed_weight_levels`](@ref)
 """
-function schur_mixed_levels(w::VecNum, wis::VecVecNum, s::Number, pr::AbstractPriorResult,
-                            items::VecVecInt, wb::WeightBounds, params::AbstractVector,
-                            gammas::AbstractVector, rs::AbstractVector)
-    books = ((eachindex(w), wis[i],
-              zero_weight_levels(wis[i], schur_complement_levels, pr, items, wb, params[i],
-                                 gammas[i], rs[i])) for i in eachindex(wis))
-    return mixed_weight_levels(w, map(ps -> ps.r.settings.scale / s, params), nothing,
-                               books)
+function schur_books(wis::VecVecNum, pr::AbstractPriorResult, items::VecVecInt,
+                     wb::WeightBounds, params::AbstractVector, gammas::AbstractVector,
+                     rs::AbstractVector)
+    return ((eachindex(wis[i]), wis[i],
+             zero_weight_levels(wis[i], wb, schur_complement_levels, pr, items, wb,
+                                params[i], gammas[i], rs[i])) for i in eachindex(wis))
 end
 """
-    schur_walk_repairs(alg::SchurComplementAlgorithm, flag::Bool, gamma::Number)
+    schur_repair_flag(alg::SchurComplementAlgorithm, flag::Bool, gamma::Number)
         -> Option{Bool}
 
-Tests whether the walk that gave the weights of an allocation repairs its augmented blocks.
+Gives the `flag` at which a [`NonMonotonicSchurComplement`](@ref) allocation has the weights of `alg`, or `nothing`.
+
+The allocation runs at the value of ``\\gamma`` that [`schur_complement_weights`](@ref) returned, with the other fields of the bundle. The library runs it again to find the ratios of the weights that are exactly zero, see [`schur_complement_levels`](@ref). With `nothing` it does not, and the zeros then hold no ratios.
 
 # Algorithm
 
  1. `alg` is a [`NonMonotonicSchurComplement`](@ref): return `flag`.
  2. `alg` is a [`MonotonicSchurComplement`](@ref): its search runs with no repair, so return `false`. With `gamma` at zero there is no search, so return `flag`.
- 3. `alg` is any other algorithm: return `nothing`. The library does not know its walk.
+ 3. `alg` is any other algorithm: return `nothing`. An algorithm of your own adds a method, see the Interfaces section of [`SchurComplementAlgorithm`](@ref).
 
 # Arguments
 
@@ -1265,19 +1278,20 @@ Tests whether the walk that gave the weights of an allocation repairs its augmen
 
 # Returns
 
-  - `flag::Option{Bool}`: Whether the walk repairs the blocks, or `nothing`.
+  - `flag::Option{Bool}`: Whether the allocation repairs its augmented blocks, or `nothing`.
 
 # Related
 
-  - [`schur_complement_levels`](@ref)
+  - [`SchurComplementAlgorithm`](@ref)
+  - [`SchurComplementParameters`](@ref)
 """
-function schur_walk_repairs(::SchurComplementAlgorithm, ::Bool, ::Number)::Nothing
+function schur_repair_flag(::SchurComplementAlgorithm, ::Bool, ::Number)::Nothing
     return nothing
 end
-function schur_walk_repairs(::NonMonotonicSchurComplement, flag::Bool, ::Number)::Bool
+function schur_repair_flag(::NonMonotonicSchurComplement, flag::Bool, ::Number)::Bool
     return flag
 end
-function schur_walk_repairs(::MonotonicSchurComplement, flag::Bool, gamma::Number)::Bool
+function schur_repair_flag(::MonotonicSchurComplement, flag::Bool, gamma::Number)::Bool
     return iszero(gamma) && flag
 end
 """
@@ -1591,7 +1605,8 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any, <:Any
     wb = weight_bounds_constraints(wb; N = size(X, 2), datatype = T)
     w, gamma, r = schur_complement_weights(pr, items, wb, sh.params)
     assert_schur_weights(w, gamma)
-    wl = zero_weight_levels(w, schur_complement_levels, pr, items, wb, sh.params, gamma, r)
+    wl = zero_weight_levels(w, wb, schur_complement_levels, pr, items, wb, sh.params, gamma,
+                            r)
     retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, sh.opt.sets, fees,
                                                sh.opt.strict)
     return SchurComplementHierarchicalRiskParityResult(; pr = pr, wb = wb, ser = ser,
@@ -1706,10 +1721,10 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any,
         wis[i] = wi
     end
     s = sum(w)
-    w /= s
-    wl = schur_mixed_levels(w, wis, s, pr, items, wb, params, gammas, rs)
-    retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, sh.opt.sets, fees,
-                                               sh.opt.strict)
+    d = map(ps -> ps.r.settings.scale / s, params)
+    books = schur_books(wis, pr, items, wb, params, gammas, rs)
+    retcode, w, wl = finalise_mixed_weights(rwf, wb, w / s, d, nothing, books, pr, rd,
+                                            sh.opt.sets, fees, sh.opt.strict)
     return SchurComplementHierarchicalRiskParityResult(; pr = pr, wb = wb, ser = ser,
                                                        fees = fees, r = [rs...],
                                                        gamma = [gammas...],
@@ -1726,4 +1741,4 @@ end
 export SchurComplementHierarchicalRiskParityResult, SchurComplementParameters,
        SchurComplementHierarchicalRiskParity, NonMonotonicSchurComplement,
        MonotonicSchurComplement
-public SchurComplementAlgorithm, schur_complement_weights
+public SchurComplementAlgorithm, schur_complement_weights, schur_repair_flag

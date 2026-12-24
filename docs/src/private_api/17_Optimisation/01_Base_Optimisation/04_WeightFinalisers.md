@@ -13,7 +13,12 @@ WL_VecWL
 zero_weight_levels
 stated_weight_levels
 finalise_levelled_weights
+small_risk_moves_weights
 mixed_weight_levels
+finalise_mixed_weights
+exact_mix_levels
+loop_gives_book
+long_weight_levels
 add_book_levels!
 member_weight_levels
 frontier_weight_levels

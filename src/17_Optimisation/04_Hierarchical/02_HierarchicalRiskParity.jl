@@ -624,7 +624,7 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
     # each half, so this call expands such a side to one bound per asset.
     wb = weight_bounds_constraints(wb; N = size(X, 2), datatype = T)
     w = hrp_weights(hrp.sca, r, rku, wb, ser.order, X, cfees)
-    wl = zero_weight_levels(w, hrp_levels, hrp.sca, r, rku, wb, ser.order, X, cfees)
+    wl = zero_weight_levels(w, wb, hrp_levels, hrp.sca, r, rku, wb, ser.order, X, cfees)
     retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, hrp.opt.sets, fees,
                                                hrp.opt.strict)
     return HierarchicalRiskParityResult(;
@@ -778,7 +778,7 @@ end
 
 Gives the coefficient and the level of each raw weight of Hierarchical Risk Parity.
 
-A second run of [`hrp_weights`](@ref) fills them. A head calls it through [`zero_weight_levels`](@ref), so a book with no weight of zero runs the bisection once.
+A second run of [`hrp_weights`](@ref) fills them. A head calls it through [`zero_weight_levels`](@ref), so a book with no weight of zero runs the bisection once. A book whose zeros all come from upper bounds of zero also runs it once.
 
 # Arguments
 
@@ -886,7 +886,7 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
     # As in the single-measure method: one bound per asset on each side.
     wb = weight_bounds_constraints(wb; N = size(X, 2), datatype = T)
     w = hrp_weights(hrp.sca, r, rkus, wb, ser.order, X, cfees)
-    wl = zero_weight_levels(w, hrp_levels, hrp.sca, r, rkus, wb, ser.order, X, cfees)
+    wl = zero_weight_levels(w, wb, hrp_levels, hrp.sca, r, rkus, wb, ser.order, X, cfees)
     retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, hrp.opt.sets, fees,
                                                hrp.opt.strict)
     return HierarchicalRiskParityResult(;

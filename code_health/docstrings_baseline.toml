@@ -318,7 +318,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { long_sentence = 11, so_opener = 5, words = 3105 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { so_opener = 5, rationale = 1, words = 1049 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { long_sentence = 13, long_paragraph = 1, so_opener = 18, section_order = 1, words = 5636 }
-"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { long_sentence = 4, so_opener = 3, private_word = 1, summary_long = 1, words = 4129 }
+"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { long_sentence = 4, so_opener = 3, private_word = 1, summary_long = 1, words = 6392 }
 "src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { long_sentence = 22, modal = 5, so_opener = 5, rationale = 1, private_word = 3, words = 4517 }
 "src/17_Optimisation/01_Base_Optimisation/06_PanelCollapse.jl" = { long_sentence = 35, long_paragraph = 2, modal = 1, so_opener = 17, rationale = 1, summary_long = 2, words = 4981 }
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { long_sentence = 11, so_opener = 7, words = 1694 }
@@ -341,8 +341,8 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { long_sentence = 38, long_paragraph = 1, modal = 3, so_opener = 2, bold_label = 3, words = 5833 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { long_sentence = 18, long_paragraph = 5, so_opener = 5, summary_long = 2, words = 5433 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { long_sentence = 16, modal = 3, semicolon = 2, so_opener = 1, words = 3089 }
-"src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { long_sentence = 4, long_paragraph = 1, modal = 2, private_word = 1, summary_long = 1, words = 2293 }
-"src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { long_sentence = 10, long_paragraph = 1, modal = 1, so_opener = 2, summary_long = 1, words = 4396 }
+"src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { long_sentence = 4, long_paragraph = 1, modal = 2, private_word = 1, summary_long = 1, words = 2776 }
+"src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { long_sentence = 10, long_paragraph = 1, modal = 1, so_opener = 2, summary_long = 1, words = 4935 }
 "src/17_Optimisation/04_Hierarchical/04_HierarchicalEqualRiskContribution.jl" = { long_sentence = 10, long_paragraph = 1, modal = 4, summary_long = 1, words = 2931 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/01_JuMPOptimisationTypes.jl" = { long_sentence = 13, modal = 1, so_opener = 1, words = 3329 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/02_JuMPModelAccessors.jl" = { long_sentence = 12, long_paragraph = 3, modal = 1, words = 2798 }
@@ -392,10 +392,10 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/16_TrackingRiskMeasureConstraints.jl" = { long_sentence = 9, so_opener = 1, bold_label = 3, unknown_section = 3, words = 1589 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/17_VarianceSkewKurtosisConstraints.jl" = { long_sentence = 9, so_opener = 1, unknown_section = 1, words = 913 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/18_GenericValueatRiskRangeConstraints.jl" = { long_sentence = 2, unknown_section = 1, words = 405 }
-"src/17_Optimisation/06_Meta/01_Base_MetaOptimisation.jl" = { long_sentence = 39, semicolon = 2, so_opener = 8, rationale = 1, summary_long = 1, section_order = 1, words = 5697 }
+"src/17_Optimisation/06_Meta/01_Base_MetaOptimisation.jl" = { long_sentence = 39, semicolon = 2, so_opener = 8, rationale = 1, summary_long = 1, section_order = 1, words = 6057 }
 "src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { long_sentence = 15, long_paragraph = 1, so_opener = 3, words = 3734 }
 "src/17_Optimisation/06_Meta/03_Stacking.jl" = { long_sentence = 11, so_opener = 6, words = 2645 }
-"src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 2, summary_link = 2, words = 2597 }
+"src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 2, summary_link = 2, words = 2620 }
 "src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { long_sentence = 24, long_paragraph = 3, so_opener = 6, rationale = 1, summary_long = 2, unknown_section = 6, section_order = 1, words = 7784 }
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { long_sentence = 11, long_paragraph = 1, modal = 2, so_opener = 1, history = 1, summary_link = 1, section_order = 1, field_prose_repeat = 1, words = 2365 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { long_sentence = 4, so_opener = 2, history = 1, summary_link = 1, field_prose_repeat = 1, words = 1639 }

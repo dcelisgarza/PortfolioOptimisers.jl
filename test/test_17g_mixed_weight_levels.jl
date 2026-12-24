@@ -1,13 +1,32 @@
-# A Schur complement algorithm whose walk the library does not know.
-struct MySchur2985 <: PortfolioOptimisers.SchurComplementAlgorithm end
+# Two Schur complement algorithms of a user, which run the allocation at half of `gamma`. The
+# second one states its repair flag.
+abstract type HalfSchur2985 <: PortfolioOptimisers.SchurComplementAlgorithm end
+struct SilentSchur2985 <: HalfSchur2985 end
+struct StatedSchur2985 <: HalfSchur2985 end
+function PortfolioOptimisers.schur_complement_weights(pr::PortfolioOptimisers.AbstractPriorResult,
+                                                      items::PortfolioOptimisers.VecVecInt,
+                                                      wb::WeightBounds,
+                                                      params::SchurComplementParameters{<:Any,
+                                                                                        <:Any,
+                                                                                        <:Any,
+                                                                                        <:HalfSchur2985,
+                                                                                        <:Any})
+    nm = SchurComplementParameters(; r = params.r, gamma = params.gamma / 2,
+                                   pdm = params.pdm, alg = NonMonotonicSchurComplement(),
+                                   flag = params.flag)
+    return PortfolioOptimisers.schur_complement_weights(pr, items, wb, nm)
+end
+PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) = flag
 @testset "A mix of books keeps the ratios of the zeros of its members (#2985)" begin
     using PortfolioOptimisers, Test, StableRNGs, LinearAlgebra, Statistics, Clarabel
     #=
     An inner book with a risk of exactly zero holds zeros, and the ratios of these zeros are
     in its `WeightLevels`. The optimisers that mix books carry them to their own finaliser.
-    Each expected book is the limit of the mix as the risk of zero goes to zero. The values
-    come from a program on `BigFloat` that shares no code with the library, and the tests on
-    a small risk check the same limit again.
+    Each expected book is the limit of the mix as each risk of zero goes to zero as the same
+    small number. This is a convention when the risks of two members have a different degree,
+    such as the volatility and the variance of one asset in the `Blend` below. The values come
+    from a program on `BigFloat` that shares no code with the library, and the tests on a
+    small risk check the same limit again.
     =#
     PO = PortfolioOptimisers
     WL = PO.WeightLevels
@@ -63,6 +82,25 @@ struct MySchur2985 <: PortfolioOptimisers.SchurComplementAlgorithm end
         wb = cap(3 => 0.1, 5 => 0.2)
         @test stack(members(0.0), wb).w ≈ A atol = atol
         @test stack(members(1e-9), wb).w ≈ A atol = 1e-5
+
+        # A member excludes an asset with an upper bound of zero, and its finaliser does not
+        # move the book. The asset gets no weight from the mix.
+        V3 = [1.0, 3, 0]
+        X3 = randn(StableRNG(3), 20, 3)
+        iv3(V, wf) = InverseVolatility(;
+                                       pe = LowOrderPrior(; X = X3, mu = zeros(3),
+                                                          sigma = diagm(V)), sq = true,
+                                       wb = cap(1 => 0; n = 3), wf = wf)
+        out = cap(3 => 0.2; n = 3)
+        for wf in (IterativeWeightFinaliser(), EntropicWeightFinaliser())
+            for V in (V3, small(V3, 1e-12))
+                res = optimise(Stacking(; pe = iv3(V3, wf).pe, opti = [iv3(V, wf)],
+                                        opto = ew, wb = out),
+                               ReturnsResult(; nx = nx[1:3], X = X3))
+                @test solved(res)
+                @test res.w ≈ [0, 0.8, 0.2] atol = 1e-8
+            end
+        end
 
         # A finaliser that makes true zeros gives no levels.
         eu = stack([iv(; wb = ub3, wf = EuclideanWeightFinaliser())], ub3)
@@ -180,7 +218,16 @@ struct MySchur2985 <: PortfolioOptimisers.SchurComplementAlgorithm end
                                                             PO.FractionOf(1), [l], [l.w],
                                                             ctx)
         @test w[1] ≈ [0.36, 0.24, 0.2, 0.2] atol = atol
+        @test isnothing(wl) && !any(dropped)
+        # The point keeps two zeros when the second asset of zero risk can hold the rest.
+        rc, w, dropped, wl = PO.subset_resampling_finaliser(4, 1, idx, cap(3 => 0.2; n = 4),
+                                                            IterativeWeightFinaliser(),
+                                                            PO.FractionOf(1), [l], [l.w],
+                                                            ctx)
+        @test w[1] ≈ [0, 0, 0.2, 0.8] atol = atol
         @test length(wl) == 1 && !any(dropped)
+        @test wl[1].k == [1, 1, 0, 0]
+        @test wl[1].c ≈ [0.4, 0.4 / 1.5, 0.2, 0.8] atol = atol
     end
 
     @testset "HierarchicalRiskParity and the Schur complement" begin
@@ -244,9 +291,27 @@ struct MySchur2985 <: PortfolioOptimisers.SchurComplementAlgorithm end
         @test s.wl.k == inner.wl.k
         level = sum(p -> p.wl.c .* (p.wl.k .== inner.wl.k), parts) / 2
         @test s.wl.c ≈ level rtol = 1e-8
-        @test isnothing(PO.schur_walk_repairs(MySchur2985(), true, 0.0))
-        @test PO.schur_walk_repairs(MonotonicSchurComplement(), true, 0.0)
-        @test !PO.schur_walk_repairs(MonotonicSchurComplement(), true, 0.1)
+        @test PO.schur_repair_flag(MonotonicSchurComplement(), true, 0.0)
+        @test !PO.schur_repair_flag(MonotonicSchurComplement(), true, 0.1)
+        # An algorithm of a user gives no levels, until it states its repair flag. Without
+        # correlations `gamma` has no effect, so the allocation is the one of risk parity.
+        half(alg) = SchurComplementParameters(; gamma = 0.5, alg = alg)
+        silent, stated = schur(half(SilentSchur2985())), schur(half(StatedSchur2985()))
+        @test isnothing(PO.schur_repair_flag(SilentSchur2985(), true, 0.0))
+        @test silent.w ≈ inner.w atol = 1e-12
+        @test isnothing(silent.wl)
+        @test stack([silent], ub3).w ≈ set(fill(0.8 / 7, N), 3 => 0.2) atol = atol
+        @test stated.wl.k == inner.wl.k
+        @test stack([stated], ub3).w ≈ A atol = atol
+        # A blend in which one bundle has no levels.
+        @test schur([half(SilentSchur2985()), nm(; gamma = 0.0)]).wl.k == inner.wl.k
+        # Upper bounds of zero make true zeros, and the walk runs one time for them.
+        never(args...) = error("a second walk")
+        shut = cap(2 => 0; n = 3)
+        @test isnothing(PO.zero_weight_levels([0.5, 0.0, 0.5], shut, never))
+        @test_throws ErrorException PO.zero_weight_levels([1.0, 0.0, 0.0], shut, never)
+        z = optimise(hrp(small(V0, 1.0), cap(2 => 0)))
+        @test iszero(z.w[2]) && isnothing(z.wl)
         # A split that a bound clamps puts its halves at level zero. An asset that its
         # bounds hold at zero has a true zero, and the other half takes the whole part.
         w, l = [1.0, 1.0], WL([1.0, 1.0], [1, 1])
@@ -287,9 +352,90 @@ struct MySchur2985 <: PortfolioOptimisers.SchurComplementAlgorithm end
         lv(x) = WL([1.0, x, 1], [0, 1, 1])
         mix2(x, y) = PO.mixed_weight_levels(tz, [0.5, 0.5], nothing,
                                             ((1:3, tz, lv(x)), (1:3, tz, lv(y))))
-        @test isnothing(mix2(1.0, -1.0))
-        @test isnothing(mix2(1.0, -3.0))
+        # The level of a coefficient that cancels is higher, and the coefficient is not known.
+        m = mix2(1.0, -1.0)
+        @test m.c == [1, 0, 1] && m.k == [0, 2, 1]
+        @test mix2(1.0, -3.0).c == [1, -1, 1]
         @test mix2(1.0, 3.0).c == [1, 2, 1]
+        @test PO.long_weight_levels(mix2(1.0, 3.0))
+        @test !PO.long_weight_levels(m) && !PO.long_weight_levels(mix2(1.0, -3.0))
+    end
+
+    @testset "A negative or a cancelled coefficient in a mix" begin
+        # Each member is a book at the risk `e` of its asset of zero risk, with its levels at
+        # `e = 0`. The rational type has no rounding, so it shows the limit of the loop.
+        Rb = Rational{BigInt}
+        function member(c, k, e)
+            e > 0 || return (iszero.(k) .* c, WL(c, k))
+            r = c .* e .^ k
+            return (r ./ sum(r), nothing)
+        end
+        it = IterativeWeightFinaliser()
+        function mix(members, d, lb, ub, e; wf = it)
+            bs = [member(Rb.(c), k, Rb(e)) for (c, k) in members]
+            w = sum(d .* first.(bs))
+            return PO.finalise_mixed_weights(wf, WeightBounds(; lb = Rb.(lb), ub = Rb.(ub)),
+                                             w, Rb.(d), nothing,
+                                             [(eachindex(w), b...) for b in bs])
+        end
+        e9 = 1 // big(10)^9
+        same(args...; kw...) = isapprox(mix(args..., 0; kw...)[2],
+                                        mix(args..., e9; kw...)[2]; atol = 1e-7)
+        # Asset 4 is short, and no lower bound is negative. The other assets share.
+        A = [([3, 1, 1, 0], [1, 1, 0, 0]), ([0, 0, 0, 1], zeros(Int, 4))]
+        dA, ubA = [5 // 4, -1 // 4], [1, 1, 3 // 5, 1]
+        @test mix(A, dA, zeros(Int, 4), ubA, 0)[2] == [3 // 10, 1 // 10, 3 // 5, 0]
+        @test same(A, dA, zeros(Int, 4), ubA)
+        # Asset 1 and the cancelled asset 2 are on one level.
+        C = [([4, 1, 1, 1], [1, 1, 0, 2]), ([1, 2, 1, 0], [1, 1, 0, 0])]
+        ubC = [1, 1, 3 // 5, 1]
+        rc, w, l = mix(C, [2, -1], zeros(Int, 4), ubC, 0)
+        # The coefficients are 7, 0 and 1, and the terms of asset 2 cancel.
+        @test w == [2 // 5, 0, 3 // 5, 0]
+        @test same(C, [2, -1], zeros(Int, 4), ubC)
+        # The coefficient of asset 2 is not known, so an outer mix gets no levels.
+        @test isnothing(l)
+        rc, w, l = mix([C[1], ([1, 3, 1, 0], [1, 1, 0, 0])], [2, -1], zeros(Int, 4), ubC, 0)
+        @test w == [2 // 5, 0, 3 // 5, 0]
+        @test l.k == [0, 0, 0, 1] && l.c == [2 // 5, 0, 3 // 5, 2 // 5 * 2 // 7]
+        # Each other case keeps the answer with no levels.
+        function none(members, d, lb, ub; wf = it)
+            bs = [member(Rb.(c), k, Rb(0)) for (c, k) in members]
+            w = sum(d .* first.(bs))
+            wb = WeightBounds(; lb = isnothing(lb) ? nothing : Rb.(lb), ub = Rb.(ub))
+            ml = PO.mixed_weight_levels(w, Rb.(d), nothing,
+                                        [(eachindex(w), b...) for b in bs])
+            @test !PO.long_weight_levels(ml)
+            return isnothing(PO.exact_mix_levels(wf, wb, w, ml))
+        end
+        z4 = zeros(Int, 4)
+        @test !none(A, dA, z4, ubA)
+        # A lower bound that is negative or absent lets asset 4 stay short.
+        @test none(A, dA, [0, 0, 0, -1 // 4], ubA)
+        @test none(A, dA, nothing, ubA)
+        # Level zero holds the budget.
+        @test none(A, dA, z4, ones(Int, 4))
+        # The loop pins asset 2 at its lower bound, and the share of the levels is above it.
+        @test none(A, dA, [0, 1 // 20, 0, 0], ubA)
+        @test mix(A, dA, [0, 1 // 20, 0, 0], ubA, e9)[2] ≈ [0.35, 0.05, 0.6, 0] atol = 1e-7
+        # A lower bound above the share of asset 2 is its weight.
+        @test !none(A, dA, [0, 3 // 20, 0, 0], ubA)
+        @test mix(A, dA, [0, 3 // 20, 0, 0], ubA, 0)[2] == [1 // 4, 3 // 20, 3 // 5, 0]
+        @test same(A, dA, [0, 3 // 20, 0, 0], ubA)
+        # The level that shares is the one that can hold the asset of the cancelled terms.
+        @test none(C, [2, -1], z4, [1 // 10, 1, 3 // 5, 1])
+        # The entropic finaliser goes to the Euclidean projection on a negative weight.
+        for wf in (EntropicWeightFinaliser(), EuclideanWeightFinaliser())
+            @test none(A, dA, z4, ubA; wf = wf)
+            @test same(A, dA, z4, ubA; wf = wf)
+        end
+        # The whole optimiser, with a member that is short.
+        short = PreviousWeights(; w = set(zeros(N), 5 => 1))
+        opto = PreviousWeights(; w = [1.25, -0.25])
+        res = stack([iv(; sq = true), short], cap(3 => 0.6); opto = opto)
+        c = ifelse.(iszero.(V0) .| (1:N .== 5), 0.0, inv.(V0))
+        @test solved(res)
+        @test res.w ≈ set(0.4 * c / sum(c), 3 => 0.6) atol = 1e-8
     end
 
     @testset "The levels of a bounded book" begin
@@ -308,7 +454,25 @@ struct MySchur2985 <: PortfolioOptimisers.SchurComplementAlgorithm end
             @test isnothing(l)
             # The book does not move: the levels stay.
             @test fin(wf, cap(; n = 5))[3] === wl
+            # The book does not move, and a bound of zero shuts an asset at a small risk.
+            rc, w, l = fin(wf, cap(3 => 0; n = 5))
+            @test w == w0 && l.c == [1, 2, 0, 3, 0] && l.k == [0, 1, 0, 2, 0]
+            # A lower bound that holds the whole budget leaves nothing for the other levels.
+            hold = WeightBounds(; lb = w0, ub = ones(5))
+            @test isnothing(fin(wf, hold)[3])
         end
+        # At a small risk each of these finalisers changes the book in another way.
+        @test isnothing(fin(EuclideanWeightFinaliser(), cap(3 => 0; n = 5))[3])
+        @test fin(EuclideanWeightFinaliser(), cap(; n = 5))[3] === wl
+        # A threshold removes the small weights, so their zeros are true zeros.
+        th = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1))
+        @test isnothing(fin(th, cap(; n = 5))[3])
+        @test fin(ThresholdWeightFinaliser(), cap(; n = 5))[3] === wl
+        # A negative coefficient under a lower bound of zero.
+        neg = WL([1.0, 2, -1, 3, 0], [0, 1, 1, 2, 0])
+        rc, w, l = PO.finalise_levelled_weights(IterativeWeightFinaliser(), cap(; n = 5),
+                                                w0, neg)
+        @test l.c == [1, 2, 0, 3, 0] && l.k == [0, 1, 0, 2, 0]
         nb = WeightBounds(; lb = fill(-0.1, 5), ub = wb.ub)
         @test isnothing(fin(EntropicWeightFinaliser(), nb)[3])
         @test isnothing(fin(EuclideanWeightFinaliser(), wb)[3])

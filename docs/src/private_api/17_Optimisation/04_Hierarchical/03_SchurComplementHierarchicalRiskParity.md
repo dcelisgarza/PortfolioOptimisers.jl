@@ -19,6 +19,5 @@ schur_complement_binary_search(objective::Function, lgamma::Number, hgamma::Numb
 schur_complement_hrp_td_defaults
 schur_split_weights
 schur_complement_levels
-schur_mixed_levels
-schur_walk_repairs
+schur_books
 ```

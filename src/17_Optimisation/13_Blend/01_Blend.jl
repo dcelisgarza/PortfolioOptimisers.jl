@@ -1170,7 +1170,7 @@ Run the blend.
  6. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
  7. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
  8. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`investable_finaliser`](@ref), with no mask.
- 9. Take the mean `wi * c`, and its levels `wl` with [`mixed_weight_levels`](@ref). [`blend_member_levels`](@ref) gives the levels of each member, and [`placed_weight_levels`](@ref) puts them on the assets of `rd`. Finalise the mean under `wb` and `wf` with [`finalise_levelled_weights`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
+ 9. Take the mean `wi * c`. [`blend_member_levels`](@ref) gives the levels of each member, and [`placed_weight_levels`](@ref) puts them on the assets of `rd`. Finalise the mean under `wb` and `wf` with [`finalise_mixed_weights`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
 10. Return a [`BlendResult`](@ref).
 
 # Arguments
@@ -1245,9 +1245,8 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
     books = ((axes(wi, 1), view(wi, :, k),
               placed_weight_levels(blend_member_levels(mws, res[k]), outs[j][3], rd.nx,
                                    view(wi, :, k))) for (j, k) in pairs(act) if !dropped[k])
-    wl = mixed_weight_levels(w, view(c, used), nothing, books)
-    retcode, w, wl = finalise_levelled_weights(wf, wb, w, wl, nothing, rd, bl.sets, fees,
-                                               bl.strict)
+    retcode, w, wl = finalise_mixed_weights(wf, wb, w, view(c, used), nothing, books,
+                                            nothing, rd, bl.sets, fees, bl.strict)
     retcode = subset_resampling_retcode(rcs, retcode, any(dropped))
     return BlendResult(; pr = rd, wb = wb, fees = fees, res = res, wi = wi, scale = c,
                        retcode = retcode, w = w, wl = wl, fb = nothing)

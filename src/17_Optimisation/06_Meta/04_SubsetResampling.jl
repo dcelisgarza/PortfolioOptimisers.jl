@@ -736,7 +736,7 @@ The method for point `j` does these steps. One portfolio for each subset is the 
  2. Allocate `w`, a vector of ``N`` zeros with the element type of the weights of the first subset.
  3. For each subset `i` that is not in `dropped`, add the weights of point `j` of `ress[i]`, from [`member_vector`](@ref), into `w` at the asset indices `asset_idx[:, i]`.
  4. Divide `w` by the number of these subsets.
- 5. Give the levels `wl` of the average with [`mixed_weight_levels`](@ref). Finalise `w` with `wf` under `wb` through [`finalise_levelled_weights`](@ref), giving `retcode`, the finalised `w` and its levels.
+ 5. Finalise `w` with `wf` under `wb` through [`finalise_mixed_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`.
  6. Combine `retcode` with the return codes of step 1 through [`subset_resampling_retcode`](@ref).
 
 The method for a vector of vectors runs the steps once for each point. Its point `j` reads the codes of the subsets at `j` alone, so one point can drop a subset that another point keeps.
@@ -793,8 +793,8 @@ function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::
     w /= n
     books = ((view(asset_idx, :, i), member_vector(ress[i].w, j),
               member_weight_levels(weight_levels(ress[i]), j)) for i in 1:n_subsets if !dropped[i])
-    wl = mixed_weight_levels(w, Iterators.repeated(inv(n), n), nothing, books)
-    retcode, w, wl = finalise_levelled_weights(wf, wb, w, wl, ctx...)
+    retcode, w, wl = finalise_mixed_weights(wf, wb, w, Iterators.repeated(inv(n), n),
+                                            nothing, books, ctx...)
     return subset_resampling_retcode(resi_retcodes, retcode, any(dropped)), w, dropped, wl
 end
 function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::MatNum,

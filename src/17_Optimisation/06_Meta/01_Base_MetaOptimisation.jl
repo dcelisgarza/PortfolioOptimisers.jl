@@ -465,8 +465,8 @@ Where:
 
 # Algorithm
 
- 1. Combine the weights, giving `w0 = wi * w`, and the levels `wl` of the mix with [`mixed_weight_levels`](@ref). A sub-portfolio that did not solve gives no levels.
- 2. Finalise `w0` with `wf` under `wb` through [`finalise_levelled_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`.
+ 1. Combine the weights, giving `w0 = wi * w`, and read the levels of each sub-portfolio. A sub-portfolio that did not solve gives no levels.
+ 2. Finalise `w0` with `wf` under `wb` through [`finalise_mixed_weights`](@ref), giving `retcode`, the finalised `w` and its levels `wl`.
  3. Read the return code of every inner result, giving `resi_retcodes`.
  4. When an inner return code, `rco` or `retcode` is a failure, build the payload `(; msg, opti, opto, wb)`. `msg` has one line for each stage that failed, in the order inner, outer, finalisation. `opti` is `resi_retcodes`, `opto` is `rco`, and `wb` is the return code of step 2.
  5. Replace `retcode` with a code whose `res` is the payload. It is an [`OptimisationSuccess`](@ref) when `partial` holds and the inner stage alone failed, and an [`OptimisationFailure`](@ref) otherwise.
@@ -511,8 +511,7 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
     books = ((idx, view(wi, idx, j), solved_weight_levels(res)) for (j, (idx, res)) in
                                                                     enumerate(zip(idxs,
                                                                                   resi)))
-    wl = mixed_weight_levels(w0, w, vl, books)
-    retcode, w, wl = finalise_levelled_weights(wf, wb, w0, wl, ctx...)
+    retcode, w, wl = finalise_mixed_weights(wf, wb, w0, w, vl, books, ctx...)
     wb_flag = !any_solved(retcode)
     opto_flag = !any_solved(rco)
     resi_retcodes = getproperty.(resi, :retcode)

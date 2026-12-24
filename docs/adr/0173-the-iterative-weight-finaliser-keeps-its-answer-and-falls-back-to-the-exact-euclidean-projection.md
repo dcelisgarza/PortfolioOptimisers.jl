@@ -141,12 +141,25 @@ The product of an outer and an inner weight also lost the ratios of the outer bo
    (`mixed_weight_levels`). `Stacking` with a Combination Weight of zero on each member of level zero
    gives the total to the next level (`combination_levels`).
 4. **A zero that is no limit is a true zero.** A solver, a Euclidean projection, an upper bound of
-   zero and an asset outside the universe give such a zero, and it never wins over a level.
+   zero, a threshold and an asset outside the universe give such a zero, and it never wins over a
+   level. A book that its finaliser does not change can hold such a zero, so
+   `small_risk_moves_weights` asks the finaliser about the book at a very small risk.
 5. **`moved_weight_levels` gives the levels after a finaliser changed the book.** The loop and the
    entropic projection keep them, and every other finaliser gives `nothing`. `nothing` is the answer
    for a finaliser of a user, which then acts as before.
-6. **A cancellation and a negative coefficient of a mix give `nothing`.** The next term of the
-   asset is not known, or the book is long and short, which has no limit of this form.
+6. **A mix with a negative coefficient or a cancellation uses its levels only where they give the
+   limit of the finaliser** (`exact_mix_levels`). That is under the loop alone, with no negative
+   lower bound, an active level above zero, no positive lower bound that pins an asset under its
+   share, and each cancelled asset above the active level. The loop clips a short asset to its
+   lower bound in its first pass and does not free it, so the positive assets keep their ratios.
+   A census of random mixes in rational arithmetic compared the rule with the loop at a risk of
+   `1e-12`. The rule shared 3 006 mixes, and none missed the loop. Without the last two conditions,
+   710 more mixes shared and missed it. Each other mix has no levels.
+7. **Each risk of zero is one small number, also between the members of a mix.** The rule of
+   `herc_levels` goes on. The limit in the variance of the asset gives a member of degree one more
+   weight than a member of degree two, and a result does not know the degree of its risk.
+8. **An algorithm of `SchurComplementAlgorithm` of a user has no levels until it states its
+   `schur_repair_flag`.** The library runs the allocation again at that flag.
 
 Refused: a very small weight in place of each zero of a result, which changes the weights that a
 caller reads. A fourth value of `blend_member_output`, which breaks each Weights Source of a user;

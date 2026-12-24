@@ -1255,7 +1255,7 @@ The programme of `JuMPWeightFinaliser` minimises a Projection Geometry or an `Er
 
 **Weight Level**
 The power of a common small risk in a raw weight. A book that allocates by the inverse of a risk takes its limit at a risk of exactly zero, and the raw weight of an asset is then a coefficient times the small risk to its Weight Level. Level zero holds the whole book before the bounds. When an upper bound cuts that level, the rest goes to the next one, so the Weight Finaliser starts from the levels and not from the zeros. `HierarchicalEqualRiskContribution` can give more than two levels, because the levels of a cluster and of each node above it add. Issue #2946, ADR 0173.
-The Result of an inverse-risk optimiser holds the Weight Levels of its final weights in the field `wl`, on the scale of these weights. A zero with no level is a true zero, which no small risk moves. An optimiser that mixes books, such as `Stacking` or `Blend`, multiplies the coefficients and adds the levels of an outer weight and an inner one. At each asset it then keeps the lowest level and adds its coefficients. Issue #2985, ADR 0173.
+The Result of an inverse-risk optimiser holds the Weight Levels of its final weights in the field `wl`, on the scale of these weights. A zero with no level is a true zero, which no small risk moves. An optimiser that mixes books, such as `Stacking` or `Blend`, multiplies the coefficients and adds the levels of an outer weight and an inner one. At each asset it then keeps the lowest level and adds its coefficients. With a negative outer weight it uses the levels only where the share by them is the limit of the finaliser. Issue #2985, ADR 0173.
 *Avoid*: tier, and rank, which is an order and not a power.
 
 **Threshold Weight Finaliser**
