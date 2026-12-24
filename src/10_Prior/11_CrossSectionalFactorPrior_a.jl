@@ -480,7 +480,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
       - `nothing`, the default: the idiosyncratic covariance is diagonal, and the block carries a vector.
       - A [`ThresholdedCovariance`](@ref): each correlation above a threshold stays. Its `pdm` repairs the idiosyncratic covariance. `mp.pdm` repairs a different matrix: the asset covariance, which is the sum of the systematic block and this one.
       - A [`BlockDiagonalCovariance`](@ref): the correlations inside blocks stay, such as those of the share classes of one issuer. Its `group` names a Panel Field, and the fit reads the labels over the whole panel.
-      - Any other covariance estimator: every finite correlation stays, with no repair by the prior. The square root of the block refuses an indefinite matrix. `ThresholdedCovariance(; ce, t = 0)` keeps every correlation and repairs the matrix.
+      - Any other covariance estimator: every finite correlation stays, with no repair by the prior. An indefinite matrix has no square root, and the prior then warns and gives the `NaN` estimate. `ThresholdedCovariance(; ce, t = 0)` keeps every correlation and repairs the matrix.
 
     The standardised returns have a mean of zero, so `centring = PreCentred()` in an exponentially weighted estimator states the fact. They divide by the variance of [`warmup_variance`](@ref), so an asset in the warm-up of `ve` has a correlation as soon as it has rows. [`gap_fill_value`](@ref) gives the value of the cell of an inactive asset. An estimator that reads gaps gives `NaN`, so the fit passes the gap and the active mask of the panel to it. A plain moment estimator gives zero. The fit then leaves out each observation with no finite cell, and writes zero into each other gap.
 

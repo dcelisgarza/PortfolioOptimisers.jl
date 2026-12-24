@@ -22,7 +22,7 @@ ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing
 CrossSectionalFactorPrior(; factors, ce)
 ```
 
-Any other covariance estimator gives its correlations with no repair. The prior raises a [`SingularFitError`](@ref) when that block has no square root. `ThresholdedCovariance(; ce, t = 0)` keeps the correlations and repairs the block.
+Any other covariance estimator gives its correlations with no repair. When that block has no square root, the prior warns and gives the `NaN` estimate. `ThresholdedCovariance(; ce, t = 0)` keeps the correlations and repairs the block.
 
 **Results that move.** With an estimator in `ce`, the correlation now reads the idiosyncratic returns in the warm-up of the idiosyncratic variance. Before, it left them out, because the prior publishes no variance there. The numbers move for a sample in which an asset is in its warm-up, which includes the first rows of each sample. With `min_obs = 1` in `ve` they equal the numbers before, up to rounding. The variances, the expected returns and the scenarios do not move. The default prior does not move.
 

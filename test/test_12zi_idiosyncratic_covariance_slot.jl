@@ -32,7 +32,8 @@ function ics_issuers(rd, issuer)
     X = rd.X .+ [z[t, cld(i, 2)] for t in 1:T, i in 1:N]
     f = asset_panel([CategoricalPanelInput(; name = "issuer", vals = issuer)];
                     amsk = rd.pnl.amsk, emsk = rd.pnl.emsk)
-    pnl = AssetPanel(; pf = vcat(rd.pnl.pf, f.pf), amsk = rd.pnl.amsk, emsk = rd.pnl.emsk)
+    kept = filter(p -> p.name != "issuer", rd.pnl.pf)
+    pnl = AssetPanel(; pf = vcat(kept, f.pf), amsk = rd.pnl.amsk, emsk = rd.pnl.emsk)
     return ReturnsResult(; nx = rd.nx, X = X, ts = rd.ts, pnl = pnl)
 end
 ics_rows(rd, r) = ICS.port_opt_view(rd, r, :)
@@ -60,8 +61,10 @@ ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
     @testset "The risk of a pair of share classes reads their common part" begin
         # Assets 1 and 2 are two share classes: their idiosyncratic returns share one part, so
         # their correlation is 0.9. The variance of `x1 - x2` is `2 s^2 (1 - 0.9)`, and a
-        # diagonal gives `2 s^2`, ten times too much. The share classes load on the market
-        # alike, so the systematic part of the pair is zero.
+        # diagonal gives about `2 s^2`, ten times too much. The share classes load on the market
+        # alike, so the systematic part of the pair is zero. The market is the mean of the `N`
+        # returns, so the idiosyncratic return of asset 1 is `x1` less that mean. Its variance
+        # is `s^2 (1 - 2 (1 + rho) / N + (N + 2 rho) / N^2)`, and `x1 - x2` does not change.
         rng = StableRNG(5)
         T, N, s, rho = 3000, 24, 0.02, 0.9
         c = randn(rng, T)
@@ -83,7 +86,8 @@ ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
         end
         truth = 2 * s^2 * (1 - rho)
         v0, p0 = risk(nothing)
-        @test isapprox(v0, 2 * s^2; rtol = 0.1)
+        diagonal = 2 * s^2 * (1 - 2 * (1 + rho) / N + (N + 2 * rho) / N^2)
+        @test isapprox(v0, diagonal; rtol = 0.1)
         inner = Covariance()
         for ce in (BlockDiagonalCovariance(; ce = inner, group = "issuer", links = nothing,
                                            weak = nothing),
@@ -237,10 +241,13 @@ ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
         @test_throws Exception prior(ics_prior(bad), rd)
     end
 
-    @testset "A plain estimator with an indefinite correlation is refused by the square root" begin
+    @testset "A plain estimator with an indefinite block gives the `NaN` estimate, and a threshold of zero repairs it" begin
         # The pairwise weights of the late listings make the block of 40 assets over 60 rows
         # indefinite. The threshold of zero keeps every correlation and repairs the block.
         short = ics_panel(; n_observations = 60)
+        raw = @test_logs((:warn, r"has no square root"), match_mode = :any,
+                         prior(ics_prior(ew), short))
+        @test ICS.prices_no_asset(raw)
         fixed = prior(ics_prior(ThresholdedCovariance(; ce = ew, t = 0.0)), short)
         i = ics_investable(fixed)
         @test isposdef(fixed.rr.esigma[i, i])

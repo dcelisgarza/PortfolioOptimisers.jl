@@ -39,9 +39,10 @@ prior, and a fourth field would make the rule of `D` harder to read.
 6. **The prior reads the Known Groups of a `BlockDiagonalCovariance` over the whole panel**, and cuts
    them to the fitted observations, so the label of an asset does not depend on the warm-up of the
    factors. The constructor refuses a `group` inside another estimator, which would get no panel.
-7. **A plain covariance estimator gets no repair.** The square root of `D` refuses an indefinite
-   block with an error that names the repair. `ThresholdedCovariance(; ce, t = 0)` keeps every
-   correlation that is not zero, and repairs.
+7. **A plain covariance estimator gets no repair.** An indefinite block has no square root. The prior
+   then warns and gives the `NaN` estimate, as it does for each window that it cannot fit, and a solve
+   falls back. `ThresholdedCovariance(; ce, t = 0)` keeps every correlation that is not zero, and
+   repairs.
 8. **`BlockDiagonalCovariance` has no fold in the carry.** The labels and the links of a later
    observation can change a block, so the call with no data fits the blocks over every row.
    `FoldOrRefit()` does so, and `FoldOnly()` refuses it by name.
@@ -60,7 +61,7 @@ entry is 1.2e-3. With the default warm-up of `ve` it is 5.3e-5, from point 4.
   each new rule adds a field.
 - **The prior repairs each block, also that of a plain estimator.** The prior would then need a `pdm` of
   its own beside those of the two wrappers, and a repair with no message changes correlations that the
-  caller asked for. An error is louder than a silent change.
+  caller asked for. A warning is louder than a silent change.
 - **`ce` gives the variances too.** The scenarios, the weights of the regression and the diagonal
   would then read two variances of one asset.
 - **`t` with a default of zero.** `ThresholdedCovariance()` would then be the inner estimator with a

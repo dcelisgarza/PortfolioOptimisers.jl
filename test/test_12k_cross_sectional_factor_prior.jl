@@ -199,12 +199,8 @@ end
         @test isa(pe.ve, RegimeAdjustedExpWeightedVariance)
         @test isa(pe.ve.centring, PreCentred)
         @test pe.pe.me.decay == pe.pe.ce.decay == pe.ve.decay
-        # Issue #925. `EWCovariance(assume_centered=True, nearest=False)` is the oracle's
-        # own default, and `centring` is the whole residual against it.
-        @test isa(pe.ce, ExpWeightedCovariance)
-        @test isa(pe.ce.centring, PreCentred)
-        @test isnan(PO.gap_fill_value(pe.ce))
-        @test iszero(pe.t)
+        # The oracle's threshold is zero by default, which is the diagonal.
+        @test isnothing(pe.ce)
         @test isone(pe.bp)
         @test pe.mcap == "market_cap"
         @test pe.bw == "benchmark_weights"
@@ -1276,9 +1272,10 @@ end
         # `mp.pdm` repairs the sum alone, so it leaves the block where `pdm` put it.
         pm = prior(est(; mp = MatrixProcessing(; pdm = clip)), rd)
         @test isequal(pm.rr.esigma, pc.rr.esigma)
-        # With no repair, the square root of the block refuses the indefinite matrix, and the
-        # error names the repair.
-        @test_throws SingularFitError prior(est(; pdm = nothing), rd)
+        # With no repair the indefinite block has no square root, so the prior prices no asset.
+        pz = @test_logs((:warn, r"has no square root"), match_mode = :any,
+                        prior(est(; pdm = nothing), rd))
+        @test PO.prices_no_asset(pz)
     end
     @testset "A power of zero reads no market capitalisation" begin
         @test !PO.cross_sectional_needs_market_cap(0.0, MarketCapWeights(; p = 0.0))
@@ -2028,20 +2025,19 @@ end
 
 @testset "A robust idiosyncratic scatter that needs more observations than the window holds gives the `NaN` estimate, and a solve falls back (#2608)" begin
     PO = PortfolioOptimisers
-    # Under `t > 0` the prior fits `ce` over the standardised idiosyncratic returns. A robust
-    # scatter needs more observations than assets, and the prior read no such limit there, so
-    # 19 rows of 30 assets raised the `DomainError` of the scatter from `prior`, from the fold
-    # and from `optimise`, and no fallback ran. Each of the 19 rows lies in the warm-up of the
-    # default `ve`, so it holds no finite standardised return, and the scatter reads none of
-    # them (#2637): the count is 0. Before #2637 the fill made 19 rows of zeros, and the count
-    # was 19.
+    # The prior fits `ce` over the standardised idiosyncratic returns. A robust scatter needs
+    # more observations than assets, and the prior read no such limit there, so 19 rows of 30
+    # assets raised the `DomainError` of the scatter from `prior`, from the fold and from
+    # `optimise`, and no fallback ran. Each of the 19 rows lies in the warm-up of the default
+    # `ve`. The correlation reads the variances before their warm-up mask, so the scatter
+    # reads each of the 19 rows (#3006).
     rd = csfp_panel(; n_assets = 30, n_observations = 20, late_listing_proba = 0,
                     delisting_proba = 0, missing_ratio = 0).rd
     pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
                                    ce = ThresholdedCovariance(;
                                                               ce = MinimumCovarianceDeterminant(),
                                                               t = 0.5))
-    msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the number of observations to be larger than p, got the number of observations = 0 and p = 30"
+    msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the number of observations to be larger than p, got the number of observations = 19 and p = 30"
     pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd))
     @test PO.prices_no_asset(pr)
     @test size(pr.X) == (19, 30)
@@ -2075,13 +2071,13 @@ end
 
 @testset "The idiosyncratic scatter under a finite fill reads no observation that holds no finite standardised return (#2637)" begin
     PO = PortfolioOptimisers
-    # The default `ve` gives no variance over the first rows of the window, so each
-    # standardised idiosyncratic return of those rows is a gap. A `ce` with a finite fill
-    # value wrote that value into each gap, so each such row was the same point, the origin,
-    # and the subset of a robust scatter chose those rows. MCD, S and MM raised a
-    # `DomainError` from `prior` over 90 rows of 40 assets, above the row limit, and over 60
-    # rows every robust scatter raised, so no fallback ran. The scatter now reads only the
-    # rows with a finite standardised return, and the guard of #2608 counts those rows.
+    # A `ce` with a finite fill value writes that value into each gap. A row with no finite
+    # standardised return was then the origin, and the subset of a robust scatter chose such
+    # rows. MCD, S and MM raised a `DomainError` from `prior` over 90 rows of 40 assets, above
+    # the row limit, because the warm-up of the default `ve` made those rows. The scatter reads
+    # only the rows with a finite standardised return, and the guard of #2608 counts those
+    # rows. The rows of the warm-up are among them, because the correlation reads the variances
+    # before their warm-up mask (#3006).
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  check_sol = (; allow_local = true, allow_almost = true),
                  settings = Dict("verbose" => false))
@@ -2100,9 +2096,20 @@ end
         pro = prior(partial_fit!(pe, rd))
         @test isequal(pro.sigma, pr.sigma) && isequal(pro.mu, pr.mu)
     end
-    # Over 60 rows the window holds fewer rows with a finite standardised return than assets,
-    # so the prior gives the `NaN` estimate with the cause, and a solve falls back.
+    # Over 60 rows the scatter reads the 59 fitted rows, more than the assets. The rows after
+    # the warm-up of `ve` alone are fewer than the assets, and the prior priced no asset.
     rd60 = csfp_panel(; n_assets = 40, n_observations = 60, late_listing_proba = 0,
+                      delisting_proba = 0, missing_ratio = 0).rd
+    for ce in ces
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+                                       ce = ThresholdedCovariance(; ce = ce, t = 0.5))
+        pr = prior(pe, rd60)
+        @test count(!isfinite, pr.rr.vs[:, 1]) > 19
+        @test all(isfinite, pr.sigma)
+    end
+    # Over 40 rows the window holds fewer rows than assets, so the prior gives the `NaN`
+    # estimate with the cause, and a solve falls back.
+    rd40 = csfp_panel(; n_assets = 40, n_observations = 40, late_listing_proba = 0,
                       delisting_proba = 0, missing_ratio = 0).rd
     # Each scatter names its own count: the observations (MCD), the observations of positive
     # weight (Tyler) or the size of a start subset (S, MM).
@@ -2110,13 +2117,13 @@ end
     for ce in ces
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5))
-        pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd60))
+        pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd40))
         @test PO.prices_no_asset(pr)
-        pro = @test_logs((:warn, msg), match_mode = :any, prior(partial_fit!(pe, rd60)))
+        pro = @test_logs((:warn, msg), match_mode = :any, prior(partial_fit!(pe, rd40)))
         @test isequal(pro.mu, pr.mu) && isequal(pro.sigma, pr.sigma)
         res = with_logger(NullLogger()) do
             optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
-                              fb = EqualWeighted()), rd60)
+                              fb = EqualWeighted()), rd40)
         end
         @test isa(res.retcode, OptimisationSuccess)
         @test isa(res.fb[1][2].retcode, OptimisationFailure)
@@ -2148,16 +2155,19 @@ end
     # fold and the batch fit agree to round-off.
     pc = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
                                    ce = ThresholdedCovariance(; ce = Covariance(), t = 0.5))
+    cr = PO.cross_sectional_carry_correlation(pc.ce, pc.mincore, nothing, nothing,
+                                              zeros(2, 3), fill(NaN, 2, 3), trues(2, 3))
+    @test isnothing(cr.ce) && isnothing(cr.Sc)
+    # Over 20 rows no asset has a published variance. The correlation reads those rows, so the
+    # state carries the folded `ce` from the first step, and the prior prices no asset in the
+    # fold and in the batch fit.
     st = partial_fit!(pc, PO.port_opt_view(rd, 1:20, :))
-    @test isnothing(st.cache.ce) && isnothing(st.cache.Sc)
-    # The call with no data then gives the estimate of the batch fit. A state that carried
-    # the unfitted `ce` raised here, because that `ce` holds no partial-fit state.
+    @test PO.supports_partial_fit(st.cache.ce) && isnothing(st.cache.Sc)
     pb20, ps20 = with_logger(NullLogger()) do
         return prior(pc, PO.port_opt_view(rd, 1:20, :)), prior(st)
     end
     @test isequal(ps20.mu, pb20.mu) && isequal(ps20.sigma, pb20.sigma)
     st = partial_fit!(st, PO.port_opt_view(rd, 21:90, :))
-    @test !isnothing(st.cache.ce)
     pb = prior(pc, rd)
     ps = prior(st)
     i = csfp_investable(pb)
@@ -2192,8 +2202,8 @@ end
     @test !isnothing(PO.cross_sectional_scatter_message(MinimumCovarianceDeterminant(),
                                                         FractionOf(0.5), S, amsk))
     # Through the prior: an `EmpiricalPrior` of the factors has no warm-up, so over 30 rows
-    # the factors fit while every standardised return lies in the warm-up of `ve`. The prior
-    # prices no asset there, because no asset has a variance, and it raised before.
+    # the factors fit while no asset has a published variance. The prior prices no asset there,
+    # and it raised before.
     rd = csfp_panel(; n_assets = 40, n_observations = 30, late_listing_proba = 0,
                     delisting_proba = 0, missing_ratio = 0).rd
     for ce in
@@ -2362,15 +2372,18 @@ end
         end
     end
     # The Core Bound reaches the batch fit and the carry fold. With no bound the scatter
-    # reads the assets that are active at every row, and MCD cannot fit them on the first
-    # panel. The prior catches its `SingularFitError` and gives the `NaN` estimate, in the
+    # reads the assets that are active at every row, and MCD cannot fit them on the second
+    # panel, where the residual of a Leverage-One Pair is a gap at each row. The prior catches its `SingularFitError` and gives the `NaN` estimate, in the
     # batch fit and in the fold. `FractionOf(1)` asks for every kept row, as a count above the
     # kept rows does, and the fold reads the rows of the batch fit.
-    pb(b) = CrossSectionalFactorPrior(; lambda = 1, factors = mom, minra = 5,
-                                      ce = ThresholdedCovariance(;
-                                                                 ce = MinimumCovarianceDeterminant(),
-                                                                 t = 0.5), mincore = b)
-    for pn in (() -> prior(pb(nothing), rd1), () -> prior(partial_fit!(pb(nothing), rd1)))
+    function pb(b; factors = mom)
+        return CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
+                                         ce = ThresholdedCovariance(;
+                                                                    ce = MinimumCovarianceDeterminant(),
+                                                                    t = 0.5), mincore = b)
+    end
+    p0 = pb(nothing; factors = csfp_factors())
+    for pn in (() -> prior(p0, rd2), () -> prior(partial_fit!(p0, rd2)))
         pr0 = @test_logs((:warn,
                           r"CrossSectionalFactorPrior prices no asset of the window, and returns the `NaN` estimate: column \d+ of the data is constant"),
                          match_mode = :any, pn())
