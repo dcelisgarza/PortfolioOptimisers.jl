@@ -553,9 +553,11 @@ Write the bare names in place of each `prior(...)` term of a view.
   - [`get_linear_constraints`](@ref)
 """
 function row_with_bare_names(res::ParsingResult)
-    vars = eltype(res.vars)[n for v in res.vars for n in prior_term_names(v)]
-    coef = eltype(res.coef)[c for (v, c) in zip(res.vars, res.coef)
-                            for _ in prior_term_names(v)]
+    vars, coef = empty(res.vars), empty(res.coef)
+    for (v, c) in zip(res.vars, res.coef), n in prior_term_names(v)
+        push!(vars, n)
+        push!(coef, c)
+    end
     return rebuild_struct(res, (; vars = vars, coef = coef))
 end
 """
