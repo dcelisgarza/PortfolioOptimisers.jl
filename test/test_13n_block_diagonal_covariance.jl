@@ -427,12 +427,17 @@ end
     A = trues(T, 6)
     A[1:90, 1] .= false
     pnl = AssetPanel(; amsk = A, emsk = A)
-    cc = CorrelationCovariance(; ce = only)
-    for h in (g, G)
+    for cc in (CorrelationCovariance(; ce = only), Covariance(; ce = only)), h in (g, G)
         hc = isa(h, AbstractVector) ? h[2:6] : h[:, 2:6]
         S = cov(cc, X, pnl; groups = h)
         @test all(isnan, S[1, :]) && S[2:6, 2:6] ≈ cov(cc, X[:, 2:6]; groups = hc)
     end
+    # The same route cuts the implied volatilities of an inner estimator.
+    IV = 0.2 .+ 0.01 .* abs.(randn(StableRNG(66), T, 6))
+    cv = Covariance(; ce = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium()))
+    S = cov(cv, X, pnl; iv = IV, ivpa = 1.1)
+    @test all(isnan, S[1, :])
+    @test S[2:6, 2:6] ≈ cov(cv, X[:, 2:6]; iv = IV[:, 2:6], ivpa = 1.1)
 end
 
 @testset "7. Known Groups from a Panel Field" begin

@@ -619,7 +619,7 @@ Where:
  2. Fit row `T`, the last observation, with [`windowed_series_row`](@ref) on the rows from [`windowed_series_rows`](@ref). The result is `vT`.
  3. If row `1` keeps no observation, refuse an `Integer` or a `Rational` element type of `vT`. The rows that a window keeps grow with `t`, so a row holds `NaN` only in this case.
  4. Allocate the series `val` with the element type of `vT`, and write `vT` into row `T`.
- 5. For each earlier observation `t`, fit row `t` the same way. A row that keeps no observation is `NaN`, and so is a row over an Asset Panel whose window covers no asset.
+ 5. For each earlier observation `t`, fit row `t` the same way. A row that keeps no observation is `NaN`, and so is a row over an Asset Panel whose window covers no asset. A row of a call with `groups` is `NaN` where the fit has no Known Group to read. The method gives no message, also when each row is `NaN`.
  6. Return `val`, transposed when `dims == 2`.
 
 # Arguments

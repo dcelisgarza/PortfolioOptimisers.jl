@@ -1524,19 +1524,19 @@ function coverage_panel_moment end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-`Nothing` method of [`coverage_panel_moment`](@ref), the Coverage Universe route. It reduces the window with [`coverage_reduction`](@ref), fits the plain estimator on the clean block, and frames the result with `expand`. The reduction reads the `active_mask` keyword in the place of the active mask of `pnl` when the caller gives one, and the clean block is active at every row, so the keyword stops here.
+`Nothing` method of [`coverage_panel_moment`](@ref), the Coverage Universe route. It reduces the window, and each keyword with one entry for each asset, with [`coverage_keyword_reduction`](@ref). It fits the plain estimator on the clean block, and frames the result with `expand`. The reduction reads the `active_mask` keyword in the place of the active mask of `pnl` when the caller gives one, and the clean block is active at every row, so the keyword stops here.
 
 # Related
 
   - [`coverage_panel_moment`](@ref)
-  - [`coverage_reduction`](@ref)
+  - [`coverage_keyword_reduction`](@ref)
 """
 function coverage_panel_moment(f::F, est, ::Nothing, X::MatNum, pnl::Option{<:AssetPanel},
                                expand::E; dims::Int = 1,
                                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                                kwargs...) where {F, E}
-    cmsk, Xc = coverage_reduction(X, pnl; dims = dims, active_mask = active_mask)
-    return expand(f(est, Xc; dims = dims, kwargs...), cmsk)
+    cmsk, Xc, kw = coverage_keyword_reduction(est, X, pnl, dims, active_mask; kwargs...)
+    return expand(f(est, Xc; dims = dims, kw...), cmsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
