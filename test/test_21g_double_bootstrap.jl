@@ -303,6 +303,21 @@ end
     @test all(iszero, B[2, absent])
     @test all(>(0), B[2, setdiff(1:200, absent)])
     @test all(>(0), B[1, :])
+
+    # A long `Float32` trial with one large return keeps its spread in every resample. The
+    # round-off of an entry does not grow with the number of periods.
+    T = 100_000
+    long = randn(StableRNG(72), Float32, T, 1) ./ 1000
+    long[7] = 0.1f0
+    st = PortfolioOptimisers.StandardisedTrials(long, 0)
+    @test eltype(st.Z) === Float32
+    A, B, C, W = ntuple(_ -> zeros(Float32, 1, 20), 3)..., zeros(Float32, T, 20)
+    PortfolioOptimisers.draw_resamples!(A, B, C, W, st, DoubleBootstrap(; p0 = 0),
+                                        StableRNG(1))
+    @test all(>(0), B)
+    # At this length the rounding error of a `Float16` variance is as large as the variance.
+    @test_throws DomainError multiple_testing_hurdle(DoubleBootstrap(; p0 = 0),
+                                                     Float16.(randn(StableRNG(73), 256, 3)))
 end
 
 @testset "Double bootstrap: the batches of resamples" begin

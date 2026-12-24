@@ -683,10 +683,15 @@ function draw_resamples!(A::MatNum, B::MatNum, C::MatNum, W::MatNum, st::Standar
         q = B[k, j] / c
         v = q - a^2
         # The rounding error of `v` is at most `(3c + 5) u q / 2`, from the two sums of at most
-        # `c` terms. Returns that are constant to round-off lie within `c e` of their mean, and
-        # their variance is at most the square of it. With no return, `v` is `NaN`, and the
-        # comparison is false.
-        if v > 4 * c * u * q + abs2(c * st.e[k])
+        # `c` terms. The other term is for returns that are one value `y` to round-off. Take
+        # `X`, the largest absolute return of the trial, `m` its mean and `s` its deviation, so
+        # that `e = u X / s`. An entry of `Z` is `(x - m) / s`. The errors of `m` and of `s`
+        # shift and scale all the entries alike, and they add no spread. Three errors differ
+        # between the entries: `x - y`, at most `u X`, the subtraction, at most
+        # `u |x - m| / 2 <= u X`, and the division, at most `u |z| / 2 <= e`. The entries lie
+        # within `3e` of one value, and `4e` also covers the products of the errors. The count
+        # `c` does not enter. With no return, `v` is `NaN`, and the comparison is false.
+        if v > 4 * c * u * q + abs2(4 * st.e[k])
             A[k, j] = a
             B[k, j] = sqrt((c - 1) / v)
         else
@@ -875,9 +880,9 @@ A trial with fewer than three entries that are not `NaN`, or with a series that 
 
 !!! warning
 
-    Leave out the trials with a short history. A resample of a few returns can have almost no spread by chance, and its t-statistic is then very large. Several such trials raise the hurdle of all the trials, or make it `NaN`. [harveyliu2020](@cite) drops such trials too, in Section II.B.
+    Leave out the trials with a short history. A resample of a few returns can have almost no spread by chance, and its t-statistic is then very large. Several such trials raise the hurdle of all the trials, or make it `NaN`. [harveyliu2020](@cite) drops such trials too, in Section II.C.
 
-    For 60 trials with no skill and 250 periods, the hurdle at a Type I Rate of 5 % is 3.2. When 12 of the trials have 8 returns, it is 4.8 to 5.8 over four samples. When they have 24 returns, it is 3.3 to 3.5.
+    For 60 trials with no skill and 250 periods, the hurdle at a Type I Rate of 5 % is 3.2. When 12 of the trials have 8 returns, it goes from about 4.6 to more than 8 over ten samples. When they have 24 returns, it is 3.3 to 3.5.
 
 !!! note
 
@@ -905,6 +910,7 @@ A trial with fewer than three entries that are not `NaN`, or with a series that 
   - $(val_dict[:rf])
   - When `p0` is not zero, it takes one tested trial or more as true, and not all of them. Raises a `DomainError`.
   - The `block_size` of `db` is less than the number of observations. Raises a `DomainError`.
+  - The number of observations times four times the `eps` of the number type is less than one. Raises a `DomainError`. `Float32` returns reach this limit at about two million periods, and `Float64` returns do not reach it in practice.
   - The check of [`choose_true_trials!`](@ref).
 
 # Returns
@@ -947,9 +953,12 @@ function multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0)
     T = size(R, 1)
     @argcheck(db.block_size < T,
               DomainError(db.block_size,
-                          "`block_size` must be less than the $T periods of `R`. A resample of one block is a copy of the sample, and every hurdle then meets the target. State a block that is short against the number of periods."))
+                          "`block_size` must be less than the $T periods of `R`. A resample of so long a block is almost a copy of the sample, and the hurdle is then too low. State a block that is short against the number of periods."))
     st = StandardisedTrials(R, rf)
     M = size(st.Z, 2)
+    @argcheck(4 * T * eps(eltype(st.Z)) < 1,
+              DomainError(T,
+                          "the $T periods of `R` are too many for the number type $(eltype(st.Z)). The bound of the rounding error of a variance in a resample is then as large as the variance, and no trial can be rejected. Give `R` in a wider type, such as `Float64`."))
     K = believed_true_count(db.p0, M)
     @argcheck(db.p0 isa Real || 0 < K < M,
               DomainError(K,

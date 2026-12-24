@@ -63,7 +63,7 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :rf => "`isfinite(rf)`.",#
                  :bsr => "`isfinite(bsr)`.",#
                  :R_trials_finite => "No entry of `R` is infinite.",#
-                 :R_trials_one => "At least one column of `R` has a Sharpe ratio: three entries that are not `NaN`, and a positive standard deviation.",#
+                 :R_trials_one => "At least one column of `R` has a Sharpe ratio: three entries that are not `NaN`, and a spread above their round-off.",#
                  :q_scorer => "`0 <= q <= 1`.",#
                  :unit => "If `unit` is a [`LotUnitEstimator`](@ref), `sets` is not `nothing`, else an [`IsNothingError`](@ref). [`LotUnit`](@ref) checks that a stated lot unit is positive and finite.",#
                  :katz_alpha => "`alpha > 0`.",#
