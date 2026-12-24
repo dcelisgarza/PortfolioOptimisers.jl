@@ -311,4 +311,35 @@ end
         # The weights fit a block of four assets alone.
         @test_throws DimensionMismatch cov(b, X; groups = [1, 1, 1, 0])
     end
+    # The correlations of proportional returns are one up to the last bits. Their weighted mean
+    # rounds above one for some weights, and it stays in the range of the correlations.
+    reduce_pairs = CBC.common_correlation
+    rng = StableRNG(80)
+    over = 0
+    for T in (Float64, Float32), _ in 1:200
+        v = one(T) .- eps(T) / 2 .* rand(rng, (0, 1, 2), 45)
+        w = aweights(rand(rng, T, 45))
+        P = ones(T, 10, 10)
+        P[[CartesianIndex(p, q) for q in 1:10 for p in 1:(q - 1)]] .= v
+        over += mean(v, w) > 1
+        r = reduce_pairs(MeanValue(; w = w), P)
+        @test r isa T && minimum(v) <= r <= maximum(v)
+        @test r ≈ mean(v, w)
+        # The same holds near minus one.
+        @test reduce_pairs(MeanValue(; w = w), -P) == -r
+    end
+    @test over > 0
+    # Ten proportional return series through the estimator.
+    x = randn(rng, 60)
+    X = 0.01 * x .* (0.5 .+ rand(rng, 1, 10))
+    for _ in 1:20
+        b = cbc_block(CommonCorrelation(;
+                                        measure = MeanValue(; w = aweights(rand(rng, 45)))))
+        @test all(r -> 1 - 1e-12 < r <= 1 + 1e-12,
+                  cbc_off(cor(b, X; groups = ones(Int, 10))))
+    end
+    # A reduction that is no mean is still refused outside the interval, also by one bit.
+    P = [1 0.9; 0.9 1]
+    @test_throws DomainError reduce_pairs(v -> nextfloat(1.0), P)
+    @test_throws DomainError reduce_pairs(SumValue(), [1 0.9 0.9; 0.9 1 0.9; 0.9 0.9 1])
 end

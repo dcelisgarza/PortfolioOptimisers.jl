@@ -263,7 +263,12 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Reduce the correlations of the fitted pairs of a block to one number.
 
-[`finite_vec_to_real_measure`](@ref) cuts fixed weights of the reduction to the fitted pairs.
+# Algorithm
+
+ 1. Take the correlation of each pair of the block. With no finite one, return `NaN`.
+ 2. Reduce the finite ones with [`finite_vec_to_real_measure`](@ref), which cuts fixed weights of the reduction to the fitted pairs.
+ 3. Clamp the mean of a [`MeanValue`](@ref) to the range of the finite ones. The mean of numbers under weights that are not negative is in their range, and rounding can move it out by a few last bits. The weighted mean of correlations near one could then be above one.
+ 4. Refuse a number outside the closed interval from minus one to one.
 
 # Arguments
 
@@ -290,6 +295,9 @@ function common_correlation(measure::Union{VectorToScalarMeasure, Function}, P::
         return T(NaN)
     end
     r = finite_vec_to_real_measure(measure, v)
+    if isa(measure, MeanValue)
+        r = clamp(r, extrema(Iterators.filter(isfinite, v))...)
+    end
     @argcheck(-one(r) <= r <= one(r),
               DomainError(r,
                           "the reduction `measure` of the correlations of a block must give a number in [-1, 1]"))

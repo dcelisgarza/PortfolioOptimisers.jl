@@ -230,6 +230,8 @@ pair.
    reduction of the correlations of the fitted pairs, `MeanValue()` by default, or a number. `bcor` is the rule
    that measures the pairs and decides the links, `PairwiseRows()` by default. One struct holds the two
    forms, because both need the measuring rule for the links.
+   A reduction outside `[-1, 1]` is an error. A weighted mean of correlations near one can round above
+   one, so the mean of a `MeanValue` is clamped to the range of the correlations that it reads.
 2. **An unfitted pair is left out of the reduction and takes the number of its block.** A block with no
    fitted pair takes the rule in the field `unfitted` of `bcor`. With `bcor = nothing`, a pair is
    unfitted when `ce` gives it no finite entry, or when one of the two assets has a single value over the
