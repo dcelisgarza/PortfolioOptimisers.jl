@@ -25,8 +25,8 @@ prior, and a fourth field would make the rule of `D` harder to read.
    prior too. `t` has no default, because no one threshold fits each sample.
 3. **`ve` gives the variances, and `ce` gives the correlations alone.** The prior fits `ce` on the
    standardised idiosyncratic returns, takes the correlations, and scales them by the published
-   variances. The diagonal of `D` is those variances, bit for bit, so no choice of `ce` moves the risk
-   of one asset alone.
+   variances. The diagonal of `D` is those variances, so no choice of `ce` moves the risk of one asset
+   alone. It is exact under the default repair, and equal to rounding under `PositiveDefinite()`.
 4. **The correlation reads the variances before their warm-up mask.** `warmup_variance_series`
    (ADR 0256) gives them. The mask states when a variance is good enough to publish. A return in the
    warm-up is still an observation of the pair. The scenarios and the diagonal read the published

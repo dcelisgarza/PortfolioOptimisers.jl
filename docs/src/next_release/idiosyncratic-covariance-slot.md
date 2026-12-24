@@ -9,11 +9,17 @@ Description = "The Cross-Sectional Factor Prior takes any covariance estimator f
 | Before | Now |
 | --- | --- |
 | `CrossSectionalFactorPrior(; factors)` | The same call, with the same result |
-| `CrossSectionalFactorPrior(; factors, ce)`, where `t` is zero | `CrossSectionalFactorPrior(; factors)`: the prior did not read `ce` |
+| `CrossSectionalFactorPrior(; factors, ce)`, with no `t` | `CrossSectionalFactorPrior(; factors)`, with `ce = nothing`: the prior did not read `ce` |
+| `CrossSectionalFactorPrior(; factors, t = 0.0)` | `CrossSectionalFactorPrior(; factors)`, with `ce = nothing`: the diagonal |
+| `CrossSectionalFactorPrior(; factors, pdm)`, with no `t` | `CrossSectionalFactorPrior(; factors)`: with no `t` the block was diagonal, and `pdm` had nothing to repair |
 | `CrossSectionalFactorPrior(; factors, t = 0.5)` | `CrossSectionalFactorPrior(; factors, ce = ThresholdedCovariance(; ce = ExpWeightedCovariance(; centring = PreCentred()), t = 0.5))` |
 | `CrossSectionalFactorPrior(; factors, ce, t = 0.5, pdm)` | `CrossSectionalFactorPrior(; factors, ce = ThresholdedCovariance(; ce, t = 0.5, pdm))` |
 
 **A `ce` with no threshold changes meaning.** Before, the prior read `ce` only when `t` was above zero. Now a covariance estimator in `ce` gives the prior a full idiosyncratic covariance. Remove `ce` when you want the diagonal.
+
+**Zero changes meaning.** The old `t = 0` gave the diagonal, which is now `ce = nothing`. `ThresholdedCovariance(; t = 0)` keeps every correlation. So a grid such as `t = [0, 0.2, 0.5]` moved to `ce.t` gives a full matrix at zero with no message.
+
+**Moved paths.** `pe.t` is now `pe.ce.t`, and `pe.pdm` is now `pe.ce.pdm`, also in the keys of a tuning grid. Both paths need a [`ThresholdedCovariance`](@ref) in `ce`.
 
 **New choices.** [`ThresholdedCovariance`](@ref) is a covariance estimator, so you can also use it outside the prior. [`BlockDiagonalCovariance`](@ref) in `ce` keeps the correlations inside blocks, such as the share classes of one issuer:
 
