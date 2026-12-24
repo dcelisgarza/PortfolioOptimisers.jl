@@ -247,6 +247,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
   - With a `shr`, two observations of positive weight or more, and an intensity above the one at which the shape exists, see [`assert_tyler_intensity`](@ref).
   - With `shr = nothing`, the observations away from the centre meet the condition of [`away_shape_exists`](@ref). In general position, this is more than `p` observations, none of which holds `1/p` of their weight. Otherwise, the method raises a [`SingularFitError`](@ref).
   - With `shr = nothing` and the joint location, `p + 3` different observations or more, or `p + 1` others when the location lies on an observation, see [`joint_rows_suffice`](@ref). Otherwise, the method raises a [`SingularFitError`](@ref).
+  - With the joint location, no observation takes too large a share of the weight, see [`joint_weights_suffice`](@ref). An observation at the location can take more. Otherwise, the method raises a [`SingularFitError`](@ref). When no location on observations can leave one, it raises a `DomainError` before the fit, see [`least_intensity_bound`](@ref).
   - With `shr = nothing` and `ve = nothing`, the scale is positive, see [`tyler_scale`](@ref). Otherwise, the method raises a [`SingularFitError`](@ref).
   - With a `share_test` and a fixed centre, no subspace that the test reads holds too much weight. Otherwise, the method raises a [`SingularFitError`](@ref), see [`assert_tyler_share`](@ref).
 
@@ -323,9 +324,9 @@ Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over ob
 
 The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre can lie off the affine hull of the observations. A fit with no fixed centre solves the location too, which lies in the hull. A fixed centre such as the sample mean lies in the hull too, see [`centre_in_affine_hull`](@ref). With no more observations than assets its bound is then higher.
 
-With no shrinkage, the shape exists only where that bound is negative. About a fixed centre, the total weight ``W`` must be above ``p`` times the largest weight ``w_{\\max}``. About the joint location, ``W - w_{\\max}`` must be at least ``p \\, w_{\\max}``, over more than ``p + 1`` observations. With equal weights both conditions are the limit of the rows. Only unequal weights thus give this cause.
+With no shrinkage, the shape exists only where that bound is negative. About a fixed centre, the total weight ``W`` must be above ``p`` times the largest weight ``w_{\\max}``. About a joint location on no observation, ``W - w_{\\max}`` must be at least ``p \\, w_{\\max}``, over more than ``p + 1`` observations. With equal weights both conditions are the limit of the rows. Only unequal weights thus give this cause.
 
-An observation at a fixed centre leaves the fit, and its weight with it. The weights alone do not state which observations lie there. The method thus gives a cause only when no centre on the heaviest observations admits a shape, see [`least_intensity_bound`](@ref). When the centre does not lie on them, the fit raises a [`SingularFitError`](@ref) after it.
+An observation at the centre leaves the fit, and its weight with it. The joint location can lie on an observation too. The weights alone do not state which observations lie there. The method thus gives a cause only when no centre on the heaviest observations admits a shape, see [`least_intensity_bound`](@ref). When the centre does not lie on them, the fit raises a [`SingularFitError`](@ref) after it.
 
 With no observation weights, the method reads the rows alone. A fit with no weights thus reads no sum of its weights.
 
@@ -365,12 +366,12 @@ function tyler_fit_message(::Nothing, ::StatsBase.AbstractWeights, wt::VecNum, p
     # The bound of the weights at the intensity zero (#2632). With equal weights it is
     # negative whenever the rows suffice, so it adds a cause only with unequal weights.
     if tyler_intensity_bound(wt, p, off_hull) < 0 ||
-       (!isnothing(off_hull) && least_intensity_bound(wt, p, off_hull) < 0)
+       least_intensity_bound(wt, p, off_hull) < 0
         return nothing
     end
     W, wmax = sum(wt), maximum(wt)
     return if isnothing(off_hull)
-        "the Tyler fit with no shrinkage and the joint location needs the total weight W of the observations, less the largest weight w_max, to be at least p w_max, got W - w_max = $(W - wmax) and p w_max = $(p * wmax). The observation of the largest weight takes too large a share. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights, a fixed centre with `me`, or a longer window"
+        "the Tyler fit with no shrinkage and the joint location needs the total weight W of the observations, less the largest weight w_max, to be at least p w_max, got W - w_max = $(W - wmax) and p w_max = $(p * wmax). The observation of the largest weight takes too large a share. A location on the heaviest observations leaves them out, and the largest weight of the others then takes too large a share too. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
     else
         "the Tyler shape with no shrinkage needs the total weight W of the observations to be larger than p w_max, where w_max is the largest weight, got W = $W and p w_max = $(p * wmax). The observation of the largest weight takes too large a share, and so does the largest weight of the others when the heaviest observations lie at the centre. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
     end
@@ -391,7 +392,7 @@ end
 
 Return the cause when the weights alone refuse the intensity `rho` of a [`TylerShrinkage`](@ref), and `nothing` otherwise.
 
-The function reads the message of [`tyler_intensity_message`](@ref) at the bound of all the weights, the method of [`tyler_intensity_bound`](@ref) with no data. About a fixed centre, the heaviest observations can lie at the centre, and a lower bound can then hold. The function thus gives a cause only when the intensity is refused at [`least_intensity_bound`](@ref) too. The cause names both bounds when they differ. It reads that bound only on an intensity that the first bound refuses.
+The function reads the message of [`tyler_intensity_message`](@ref) at the bound of all the weights, the method of [`tyler_intensity_bound`](@ref) with no data. The heaviest observations can lie at a fixed centre or at the joint location, and a lower bound can then hold. The function thus gives a cause only when the intensity is refused at [`least_intensity_bound`](@ref) too. The cause names both bounds when they differ. It reads that bound only on an intensity that the first bound refuses.
 
 # Arguments
 
@@ -415,7 +416,7 @@ function tyler_weights_message(alg::AbstractTylerShrinkageAlgorithm,
                                wt::VecNum, p::Integer, off_hull::Option{Bool})
     hi = tyler_intensity_bound(wt, p, off_hull)
     msg = tyler_intensity_message(alg, rho, hi, off_hull)
-    return if isnothing(msg) || isnothing(off_hull)
+    return if isnothing(msg)
         msg
     else
         tyler_intensity_message(alg, rho, least_intensity_bound(wt, p, off_hull), off_hull,
@@ -423,19 +424,21 @@ function tyler_weights_message(alg::AbstractTylerShrinkageAlgorithm,
     end
 end
 """
-    least_intensity_bound(wt::VecNum, p::Integer, off_hull::Bool) -> Number
+    least_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool}) -> Number
 
-Returns the smallest bound of the intensity that a fixed centre can give over observations of the weights `wt`.
+Returns the smallest bound of the intensity that a centre can give over observations of the weights `wt`.
 
-An observation at a fixed centre leaves the fit, see [`tyler_intensity_bound`](@ref). The weights alone do not state which observations lie there. For a given largest weight of the others, a larger total weight lowers the bound. The smallest bound thus leaves out the heaviest observations alone. A fit at or below it has no shape about any fixed centre.
+An observation at the centre leaves the fit, see [`tyler_intensity_bound`](@ref). The weights alone do not state which observations lie there. For a given largest weight of the others, a larger total weight lowers the bound. The smallest bound thus leaves out the heaviest observations alone. A fit at or below it has no shape about any centre.
 
-With equal weights, and with exponential weights, a smaller set has a higher bound. The value is then the one of [`tyler_intensity_bound`](@ref).
+A fixed centre can also lie on no observation. With equal weights, and with exponential weights, a smaller set has a higher bound. The value is then the one of [`tyler_intensity_bound`](@ref).
+
+With `off_hull = nothing`, the function reads the joint location. On no observation, it needs the higher bound ``\\rho_J`` of [`tyler_intensity_bound`](@ref). The smallest bound is thus the one of a location on one observation or more. When the heaviest observations stay in the fit, the lightest one alone lies at the location. With equal weights the value is ``1 - (n - 1)/p``, the bound ``\\rho_J`` to the bit.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\rho_{\\min} &= 1 - \\frac{1}{p} \\max_{t} \\frac{1}{w_t} \\sum_{s \\colon w_s \\le w_t} w_s\\,.
+\\rho_{\\min} &= 1 - \\frac{1}{p} \\max_{t} \\frac{1}{w_t} \\left(\\sum_{s \\colon w_s \\le w_t} w_s - e_t\\right)\\,.
 \\end{align}
 ```
 
@@ -443,13 +446,14 @@ Where:
 
   - ``\\rho_{\\min}``: The smallest bound.
   - ``w_t``: The positive weight of observation ``t``.
+  - ``e_t``: The smallest positive weight for the joint location, when ``w_t`` is the largest weight. Otherwise, zero.
   - ``p``: The number of assets.
 
 # Arguments
 
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `off_hull`: `true` for a centre that can lie off the affine hull of the observations, and `false` for a centre in it. With `n` observations of positive weight and ``n \\le p``, a centre in the hull gives a bound of at least ``1 - (n - 1)/p``.
+  - `off_hull`: `true` for a centre that can lie off the affine hull of the observations, and `false` for a centre in it. `nothing` reads the joint location, which lies in the hull. With `n` observations of positive weight and ``n \\le p``, a centre in the hull gives a bound of at least ``1 - (n - 1)/p``.
 
 # Returns
 
@@ -458,6 +462,7 @@ Where:
 # Related
 
   - [`tyler_intensity_bound`](@ref)
+  - [`joint_intensity_bound`](@ref)
   - [`tyler_weights_message`](@ref)
   - [`tyler_fit_message`](@ref)
 
@@ -465,17 +470,65 @@ Where:
 
   - $(ref_dict[:ollila2014]) Section V, Theorem 3.
 """
-function least_intensity_bound(wt::VecNum, p::Integer, off_hull::Bool)
+function least_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool})
     n, wmax = count(!iszero, wt), maximum(wt)
-    lo = tyler_intensity_bound(wt, p)
+    light = sort!(filter(x -> !iszero(x) && x < wmax, wt))
+    lo = if isnothing(off_hull)
+        # The lightest observation leaves the fit. In units of the largest weight, as `lj` of
+        # `tyler_intensity_bound`, so equal weights give that bound to the bit (#3051).
+        e = isempty(light) ? wmax : first(light)
+        1 - (sum(x -> x / wmax, wt) - e / wmax) / p
+    else
+        tyler_intensity_bound(wt, p)
+    end
     # In the order of the weights, the last of a run of equal weights has the largest ratio.
     # The heaviest observations are the bound of all the weights above.
     s = zero(eltype(wt))
-    for x in sort!(filter(x -> !iszero(x) && x < wmax, wt))
+    for x in light
         s += x
         lo = min(lo, one(lo) - s / (p * x))
     end
-    return off_hull || n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
+    return isequal(off_hull, true) || n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
+end
+"""
+    joint_intensity_bound(alg::AbstractTylerShrinkageAlgorithm, rho::Number, W::MatNum,
+                          wt::VecNum) -> Number
+
+Returns the bound that refuses the intensity `rho` of a fit with the joint location before its iterations.
+
+A joint location on no observation needs the bound of [`tyler_intensity_bound`](@ref) with `off_hull = nothing`. The location can also lie on observations, such as one of a large frequency weight. The others then need the lower bound of a fixed centre. The iterations find the location, so only the smallest bound of the two cases refuses an intensity before them. The end of the iterations then refuses the rest, see [`vertex_fit`](@ref).
+
+# Algorithm
+
+ 1. Read the bound of a location on no observation. When it admits `rho`, return it. A fit at such an intensity pays for no other bound.
+ 2. Otherwise, return the larger of two bounds. The first is the one of [`least_intensity_bound`](@ref) over the weights. The second is the one of the dimensions that the observations span about a location in their hull. It is the bound of step 1 with equal weights, and it is negative with more than `p + 1` observations.
+
+# Arguments
+
+  - `alg`: The form of the shrinkage.
+  - `rho`: The intensity.
+  - `W`: The centred data, `observations × assets`.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
+
+# Returns
+
+  - `lo::Number`: The bound.
+
+# Related
+
+  - [`assert_tyler_intensity`](@ref)
+  - [`least_intensity_bound`](@ref)
+  - [`joint_weights_suffice`](@ref)
+"""
+function joint_intensity_bound(alg::AbstractTylerShrinkageAlgorithm, rho::Number, W::MatNum,
+                               wt::VecNum)
+    lo = tyler_intensity_bound(W, wt, nothing)
+    if isnothing(tyler_intensity_message(alg, rho, lo, nothing))
+        return lo
+    end
+    eq = ifelse.(iszero.(wt), zero(eltype(W)), one(eltype(W)))
+    return max(least_intensity_bound(wt, size(W, 2), nothing),
+               tyler_intensity_bound(W, eq, nothing))
 end
 """
     away_from_centre(d2::VecNum, m::Number = Statistics.median(d2)) -> BitVector
@@ -634,6 +687,8 @@ The test is the same for every number of observations. The condition holds at th
 
 The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`. With no such observation, it fits nothing and returns the last iterate. With no shrinkage, it first reads the number of different observations with [`joint_rows_suffice`](@ref). With too few, the iterate is one of a family of fits, and the start decides which one, so the function returns `nothing`.
 
+The function then reads the largest weight with [`joint_weights_suffice`](@ref). When that weight takes too large a share, no fit has its location off the observations. The iterate is then not a fit, and the function returns `nothing` too.
+
 # Arguments
 
   - `X`: The data matrix of the iterations, `observations × assets`.
@@ -648,7 +703,7 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit. The condition then does not hold, or the other observations do not fix one shape, see [`run_fit`](@ref). The sample can also not fix one location, see [`joint_rows_suffice`](@ref).
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit. The condition then does not hold, or the other observations do not fix one shape, see [`run_fit`](@ref). The sample can also not fix one location, see [`joint_rows_suffice`](@ref) and [`joint_weights_suffice`](@ref).
 
 # Related
 
@@ -656,6 +711,7 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
   - [`away_from_centre`](@ref)
   - [`vertex_run_fit`](@ref)
   - [`joint_rows_suffice`](@ref)
+  - [`joint_weights_suffice`](@ref)
 """
 @inline function vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
                             m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
@@ -664,7 +720,12 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
     tol = sqrt(eps(eltype(d2))) * m
     # The common path allocates nothing: a location on no observation.
     if !any(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt))
-        return joint_rows_suffice(reg, X, wt, 3) ? (mu, V, done) : nothing
+        return if joint_rows_suffice(reg, X, wt, 3) &&
+                  joint_weights_suffice(reg, wt, size(X, 2))
+            mu, V, done
+        else
+            nothing
+        end
     end
     # Not inlined, because few fits take this path and its code would stand in every fit.
     fit = @noinline vertex_run_fit(X, mu, d2, wt, tol, reg, iters)
@@ -882,6 +943,40 @@ function joint_rows_suffice(reg::Option{<:ShapeShrinkage}, X::MatNum, wt::VecNum
         end
     end
     return false
+end
+"""
+    joint_weights_suffice(reg::Nothing, wt::VecNum, p::Integer) -> Bool
+    joint_weights_suffice(reg::ShapeShrinkage, wt::VecNum, p::Integer) -> Bool
+
+Answer whether the weights admit a joint fit whose location lies on no observation.
+
+Such a fit needs an intensity above the bound of [`tyler_intensity_bound`](@ref) with `off_hull = nothing`. With no shrinkage, the largest weight can be at most ``1/(p + 1)`` of the total weight. The check before the fit admits heavier weights, because the location can lie on the heaviest observations, see [`least_intensity_bound`](@ref). The iterations can also stop off the observations, and their last iterate then solves no equation of the fit.
+
+The function reads the weights alone, and it allocates nothing when it answers `true`. [`TraceNormalisedShrinkage`](@ref) at a positive intensity has no such bound.
+
+# Arguments
+
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `wt`: The weight of each observation.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `flag::Bool`: `true` when the weights admit the fit.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`joint_rows_suffice`](@ref)
+  - [`joint_intensity_bound`](@ref)
+"""
+function joint_weights_suffice(::Nothing, wt::VecNum, p::Integer)
+    return tyler_intensity_bound(wt, p, nothing) < 0
+end
+function joint_weights_suffice(reg::ShapeShrinkage, wt::VecNum, p::Integer)
+    return isnothing(tyler_intensity_message(reg.alg, reg.rho,
+                                             tyler_intensity_bound(wt, p, nothing),
+                                             nothing))
 end
 """
     vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
@@ -1129,7 +1224,7 @@ The function iterates with [`tyler_steps`](@ref), and warns when `iters` iterati
 # Validation
 
   - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a [`SingularFitError`](@ref). With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular.
-  - With no shrinkage, the sample fixes one shape about a fixed centre, see [`away_shape_exists`](@ref). With no fixed centre, it holds enough different observations, see [`joint_rows_suffice`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too.
+  - With no shrinkage, the sample fixes one shape about a fixed centre, see [`away_shape_exists`](@ref). With no fixed centre, it holds enough different observations, and its weights admit the location, see [`joint_rows_suffice`](@ref) and [`joint_weights_suffice`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too.
   - With no fixed centre, the iterations do not converge on observations that the others do not hold in balance, see [`vertex_fit`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
 
 # Returns
@@ -1147,7 +1242,7 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
     fit = tyler_steps(X, w, centre, reg, iters)
     @argcheck(!isnothing(fit),
               SingularFitError(if isnothing(centre)
-                                   "the Tyler shape became singular in its fixed point, or the joint location converged on one observation, or the sample does not fix one location and one shape. The observations lie on a hyperplane, or the location approaches an observation, or the different observations are too few. A window short against the number of assets p, equal observations, or observation weights that give one observation a large share, can give each cause. With no shrinkage, the fit needs p + 3 different observations or more. When the location lies on an observation, p + 1 others are enough, and none of them can hold 1/p of their weight. Use a shrinkage, such as `shr = TylerShrinkage()`, with a larger intensity, or a longer window. Fix the centre with `me` when more than p observations lie away from it"
+                                   "the Tyler shape became singular in its fixed point, or the joint location converged on one observation, or the sample does not fix one location and one shape. The observations lie on a hyperplane, or the location approaches an observation, or the different observations are too few. A window short against the number of assets p, equal observations, or observation weights that give one observation a large share, can give each cause. With no shrinkage, the fit needs p + 3 different observations or more, none of them with more than 1/(p + 1) of the weight. When the location lies on an observation, p + 1 others are enough, and none of them can hold 1/p of their weight. Use a shrinkage, such as `shr = TylerShrinkage()`, with a larger intensity, or a longer window. Fix the centre with `me` when more than p observations lie away from it"
                                else
                                    "the Tyler shape became singular in its fixed point, or it does not exist or is not unique on this sample. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give, or one heavy observation holds too much of the weight. Observations at the centre leave the fit, and the others can then be too few. Use a shrinkage, such as `shr = TylerShrinkage()`, with a larger intensity, flatter observation weights or a longer window"
                                end))

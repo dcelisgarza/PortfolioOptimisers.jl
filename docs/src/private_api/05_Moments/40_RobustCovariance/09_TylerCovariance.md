@@ -1,5 +1,5 @@
 ```@meta
-Description = "Tyler covariance, private API of PortfolioOptimisers.jl: show_fields, tyler_fit_message, tyler_weights_message, least_intensity_bound, away_from_centre, …"
+Description = "Tyler covariance, private API of PortfolioOptimisers.jl: show_fields, tyler_fit_message, tyler_weights_message, least_intensity_bound, …"
 ```
 
 # Tyler covariance: private API
@@ -9,6 +9,7 @@ PortfolioOptimisers.show_fields(::TylerCovariance)
 PortfolioOptimisers.tyler_fit_message
 PortfolioOptimisers.tyler_weights_message
 PortfolioOptimisers.least_intensity_bound
+PortfolioOptimisers.joint_intensity_bound
 PortfolioOptimisers.away_from_centre
 PortfolioOptimisers.away_shape_exists
 PortfolioOptimisers.away_weights
@@ -19,6 +20,7 @@ PortfolioOptimisers.run_fit
 PortfolioOptimisers.run_at_location
 PortfolioOptimisers.run_shape_exists
 PortfolioOptimisers.joint_rows_suffice
+PortfolioOptimisers.joint_weights_suffice
 PortfolioOptimisers.vardi_zhang_holds
 PortfolioOptimisers.converged_steps
 PortfolioOptimisers.stalled_steps

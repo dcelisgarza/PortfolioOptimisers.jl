@@ -182,8 +182,9 @@ observation at the centre, by the rule of the fit, `away_from_centre`.
    weights of the observations away from the centre, with their type. `SphericityIntensity`,
    `OracleIntensity` and `AsymptoticIntensity` read it, and so does `SphericityIntensity` of a
    `MinimumCovarianceDeterminant`, whose sphericity comes from the same scatter.
-5. **The joint location keeps its bound.** That location moves in the fit. The rules of the intensity
-   read their scatter at the pilot centre, so their count leaves out the observations at that centre.
+5. **The joint location keeps its bound off the observations.** That location moves in the fit. The rules
+   of the intensity read their scatter at the pilot centre, so their count leaves out the observations at
+   that centre. A location on observations takes the bound of the others, see the last section (#3051).
 
 6. **The default refuses a sample that fixes no shape.** With no shrinkage, the shape about a given
    point exists and is unique only when more than `p` observations lie away from that point and
@@ -263,6 +264,34 @@ they can stop before they reach it. One asset has the shape one, so no rule appl
 This reverses a part of #2632, which accepted `n = p + 1` because a fixed point exists there. The
 equality `W - w_max = p w_max` stays accepted with `m >= p + 3`, where isolated fits exist, for example
 with the weights `[2, 1, 1, 1, 1]` on two assets.
+
+### A heavy observation admits a joint location on itself alone (2026-12-24, #3051)
+
+The bound `W - w_max >= p w_max` holds for a location on no observation. #2632 refused every sample below
+it before the fit. The location can also lie on the heaviest observation. That observation then leaves the
+fit, and the others need the bound of a fixed centre. A frequency weight is a number of equal rows, and the
+sample that repeats those rows had such a fit. The weighted sample raised a `DomainError`.
+
+1. **Before the fit**, `least_intensity_bound` with `off_hull = nothing` refuses only weights that no
+   location admits. It is the smallest bound over the sets of one observation or more that can lie at the
+   location. With equal weights it is the bound of #2632 to the bit, so a fit with no weights does not move.
+   `joint_intensity_bound` adds the dimensions that the observations span.
+2. **At the end of the iterations**, `joint_weights_suffice` refuses a location on no observation under the
+   bound of #2632. The iterations can stop off the observations, and that iterate solves no equation of the
+   fit. The read of the weights takes about 0.04 % of the time of a fit, and it allocates nothing.
+3. **One asset** has the shape one at every location, so it leaves the bound of the joint location.
+4. **The rules of the intensity keep their start** at the bound of #2632. They give a fit off the
+   observations or on them above it, as before. They do not search the intensities below it, at which only a
+   location on observations can fit.
+
+In 1,080 normal windows with one heavy observation, the fit existed exactly when a fit about one of the
+observations met both equations, and it was that fit. On the same windows with repeated rows, the
+iterations also return a last iterate that did not converge, with the warning of `iters`. The weighted fit
+raises there. The rows of a run each keep their weight in the bound, because a search for equal rows on
+every fit costs more than the read of the weights.
+
+Rejected: the bound of the weights alone with no read at the end. A heavy observation that the others do not
+hold in balance gave the last iterate with a warning, where `main` raises.
 
 Rejected: a warning in place of the refusal. The value has no meaning, because another start gives a shape
 30 % to 40 % away. A prior would then use it, where a refusal gives its `NaN` estimate.

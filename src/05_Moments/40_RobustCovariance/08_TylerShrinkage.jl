@@ -157,7 +157,7 @@ In general position a subspace of dimension ``r`` holds at most ``r`` observatio
 
 With `off_hull = false`, the fixed centre lies in the affine hull of the observations, see [`centre_in_affine_hull`](@ref). With ``n \\le p`` observations of positive weight, the centre then lies in the affine subspace of dimension ``n - 1`` that the observations span. That subspace holds all the weight, so the bound is at least ``1 - (n - 1)/p``.
 
-With `off_hull = nothing`, the fit solves the location too, as the weighted spatial median in the metric of the shape, see [`tyler_steps`](@ref). Whiten the data by the shape at a fixed point whose location lies on no observation. Let ``\\boldsymbol{z}_t`` be the unit direction of observation ``t``. Let ``\\pi_t = w_t / W`` be its share of the total weight ``W``, and ``c = (1 - \\rho) p``.
+With `off_hull = nothing`, the fit solves the location too, as the weighted spatial median in the metric of the shape, see [`tyler_steps`](@ref). The bound is then the one of a location on no observation. A location on observations leaves them out, and the bound of the others can be lower, see [`joint_intensity_bound`](@ref). Whiten the data by the shape at a fixed point whose location lies on no observation. Let ``\\boldsymbol{z}_t`` be the unit direction of observation ``t``. Let ``\\pi_t = w_t / W`` be its share of the total weight ``W``, and ``c = (1 - \\rho) p``.
 
 The location equation is ``\\sum_t w_t \\boldsymbol{z}_t = \\mathbf{0}``. The shape equation gives ``c \\sum_t \\pi_t (\\boldsymbol{z}_t^\\intercal \\boldsymbol{z}_k)^2 < 1`` for each ``k``. The location equation gives ``\\sum_{t \\ne k} \\pi_t \\boldsymbol{z}_t^\\intercal \\boldsymbol{z}_k = -\\pi_k``. The Cauchy-Schwarz inequality then gives ``c \\pi_k / (1 - \\pi_k) < 1``. The observation of the largest weight ``w_{\\max}`` binds, so the joint fit needs
 
@@ -192,7 +192,7 @@ Where:
 
 A large weight at the centre thus does not raise the bound, and many observations at the centre do. With an observation at the centre, the span is the one of the other observations about any fixed centre. With no observation away from the centre, no shape exists, and the bound is one.
 
-With one asset, no proper subspace exists, and the shape is one at every intensity. About a fixed centre, the bound of all the weights is then negative, and the function returns it. With the joint location, it returns ``\\rho_J``, which is above zero when one observation holds more than half of the weight.
+With one asset, no proper subspace exists, and the shape is one at every intensity. The function then returns ``1 - W/w_{\\max}``, the bound of all the weights, also for the joint location. It is negative with two observations or more.
 
 The shape reads the direction of each centred observation alone. The rank thus reads the rows scaled to the length one, with the relative tolerance `sqrt(eps)` of `LinearAlgebra.rank`. The test of a singular shape in [`scatter_cholesky`](@ref) reads a squared pivot to the relative tolerance `(n + p) * eps`, for `n` observations. A singular value of the data thus counts to about the root of that tolerance.
 
@@ -222,6 +222,7 @@ The method reads three subspaces alone: the line of one observation, the span of
   - [`PenalisedShrinkage`](@ref)
   - [`assert_tyler_intensity`](@ref)
   - [`least_intensity_bound`](@ref)
+  - [`joint_intensity_bound`](@ref)
   - [`away_weights`](@ref)
   - [`joint_rows_suffice`](@ref)
 
@@ -233,18 +234,19 @@ function tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool} = 
     n = count(!iszero, wt)
     wmax = maximum(wt)
     lo = one(eltype(wt)) - sum(wt) / (p * wmax)
-    if isequal(off_hull, true)
+    # One asset has no proper subspace, and its shape is one at every location (#3051).
+    if isequal(off_hull, true) || isone(p)
         return lo
     elseif !isnothing(off_hull)
         return n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
     end
-    # The joint location (#2632). The weights in units of the largest sum to `n` exactly when
-    # they are equal, so the bound is then `1 - (n - 1)/p` to the bit.
+    # A joint location on no observation (#2632). The weights in units of the largest sum to
+    # `n` exactly when they are equal, so the bound is then `1 - (n - 1)/p` to the bit.
     lj = one(lo) - (sum(x -> x / wmax, wt) - one(lo)) / p
     # With `n <= p + 1`, `lj` is not negative, and no fit with no shrinkage is unique (#2994).
     return if lj > zero(lj)
         lj
-    elseif n <= p + 1 && !isone(p)
+    elseif n <= p + 1
         zero(lj)
     else
         lo
@@ -292,7 +294,9 @@ end
 
 Refuses a shrinkage intensity at which the shape does not exist.
 
-The function reads the bound of the weights first, see [`tyler_weights_message`](@ref), and then the bound of the data, see [`tyler_intensity_bound`](@ref). The weights are known before the fit, so a prior reads the first cause before it, see [`tyler_fit_message`](@ref). The first cause names only an intensity that no fixed centre admits. The second reads the observations away from the centre of the fit. The second cause depends on the values of the data, as the cause of a [`SingularFitError`](@ref) does, and a prior catches it from the fit.
+The function reads the bound of the weights first, see [`tyler_weights_message`](@ref), and then the bound of the data, see [`tyler_intensity_bound`](@ref). The weights are known before the fit, so a prior reads the first cause before it, see [`tyler_fit_message`](@ref). The first cause names only an intensity that no centre admits. The second reads the observations away from the centre of the fit. The second cause depends on the values of the data, as the cause of a [`SingularFitError`](@ref) does, and a prior catches it from the fit.
+
+With the joint location, the function reads [`joint_intensity_bound`](@ref), because the fit has no location yet. The end of the iterations then reads the bound at the location, see [`vertex_fit`](@ref).
 
 With a `test` and a fixed centre, the function reads the bound of [`subspace_intensity_bound`](@ref) in place of the bound of the span. It skips the test when no bound can refuse the intensity, as for [`TraceNormalisedShrinkage`](@ref) above zero.
 
@@ -317,6 +321,7 @@ With a `test` and a fixed centre, the function reads the bound of [`subspace_int
 # Related
 
   - [`tyler_intensity_bound`](@ref)
+  - [`joint_intensity_bound`](@ref)
   - [`tyler_intensity_message`](@ref)
   - [`tyler_weights_message`](@ref)
 """
@@ -327,9 +332,10 @@ function assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Numbe
     if !isnothing(msg)
         throw(DomainError(rho, msg))
     end
-    lo = if isnothing(test) ||
-            isnothing(off_hull) ||
-            isnothing(tyler_intensity_message(alg, rho, one(rho), off_hull))
+    lo = if isnothing(off_hull)
+        joint_intensity_bound(alg, rho, W, wt)
+    elseif isnothing(test) ||
+           isnothing(tyler_intensity_message(alg, rho, one(rho), off_hull))
         tyler_intensity_bound(W, wt, off_hull)
     else
         # The equal rows with `n > p`, and any other subspace (#2722).
@@ -360,7 +366,7 @@ A fixed centre off the affine hull of the observations lowers the bound of [`Pen
   - `rho`: The intensity, or the rule that gives it.
   - `lo`: The bound of [`tyler_intensity_bound`](@ref), or the one of [`least_intensity_bound`](@ref).
   - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref).
-  - `hi`: The bound with no observation at the centre. When it is above `lo`, the cause states that `lo` is the smallest bound of a fixed centre, and names both.
+  - `hi`: The bound with no observation at the centre. When it is above `lo`, the cause states that `lo` is the smallest bound of any centre, and names both. The centre is a fixed one, or the joint location with `off_hull = nothing`.
 
 # Returns
 
@@ -384,7 +390,7 @@ function tyler_intensity_message(::PenalisedShrinkage, rho::Number, lo::Number,
     return if rho > lo
         nothing
     elseif hi > lo
-        "`PenalisedShrinkage` needs an intensity above $lo about every fixed centre with these observation weights, got $rho. That is the bound when the heaviest observations lie at the centre, and the bound can be higher. With no observation at the centre, it is $hi or more. Use `TraceNormalisedShrinkage`, a larger intensity, flatter observation weights or a longer window"
+        "`PenalisedShrinkage` needs an intensity above $lo about every $(isnothing(off_hull) ? "joint location" : "fixed centre") with these observation weights, got $rho. That is the bound when the heaviest observations lie at the centre, and the bound can be higher. With no observation at the centre, it is $hi or more. Use `TraceNormalisedShrinkage`, a larger intensity, flatter observation weights or a longer window"
     elseif isequal(off_hull, true)
         "`PenalisedShrinkage` needs an intensity above $lo on this sample, got $rho. Use `TraceNormalisedShrinkage`, a larger intensity or a longer window"
     else

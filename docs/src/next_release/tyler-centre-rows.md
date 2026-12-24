@@ -14,6 +14,17 @@ X = [zeros(1, 5); randn(19, 5)]
 cov(TylerCovariance(; w), X; mean = zeros(1, 5))
 ```
 
+**So does this one, with the joint location.** A joint location can lie on one heavy observation. The default fit refused each sample in which one observation held more than `1/(p + 1)` of the weight. It now gives the fit of the sample that repeats that observation, as the field `w` states for `StatsBase.FrequencyWeights`:
+
+```julia
+w = fweights([5; ones(Int, 19)])
+cov(TylerCovariance(; w), X)
+```
+
+- When the other observations do not hold the heavy one in balance, no such fit exists. The fit then raises a `SingularFitError` after its iterations, in place of the `DomainError` before them. Weights that no location admits still raise the `DomainError`.
+- A fixed intensity of `PenalisedShrinkage` follows the same rule. The `DomainError` names two bounds: the smallest one of any location, and the one of a location on no observation.
+- The rules of the intensity, such as `ConditionNumberIntensity`, keep their results. One asset with an observation of more than half of the weight is the exception: the intensity can fall. Its covariance does not change.
+
 The scale of the covariance still counts every observation. With no shrinkage and no `ve`, it is the weighted median of all the squared distances, and an observation at the centre has the distance zero. The observations at the centre thus lower the covariance. With about half of the weight at the centre or more, the scale is zero, and the fit raises a `SingularFitError` that names this cause. Set `ve`, or use a shrinkage, for such a sample.
 
 **A default fit on a short window now raises.** This is the change that you are most likely to meet. `TylerCovariance()` has no shrinkage and the joint location, `me = nothing`. On a window of `p + 1` or `p + 2` observations of `p` assets, it returned a covariance that depended on the start of its iterations. Another start gave a covariance 30 % to 40 % away in a typical case.
