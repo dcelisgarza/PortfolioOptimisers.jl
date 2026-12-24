@@ -2,8 +2,26 @@
 # network of the ordered weights arrays, and the distances of the pairs of observations. A second
 # measure with another `ordering`, or with the other pair formulation, states the same risk on
 # rows of its own, so it gives the unshared model to compare with.
+using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra, JuMP
+
+# A range of a user's own, because no range of the library takes an `OrderedWeightsArray` tail.
+struct SharedRowsRange{T1, T2, T3} <: PortfolioOptimisers.RangeRiskMeasure
+    settings::T1
+    loss::T2
+    gain::T3
+end
+# A range with a bound rebuilds each tail by keyword, a range in a tail too.
+SharedRowsRange(; settings, loss, gain) = SharedRowsRange(settings, loss, gain)
+function PortfolioOptimisers.risk_input_kind(::SharedRowsRange)
+    return PortfolioOptimisers.NetReturnsInput()
+end
+function PortfolioOptimisers.range_tails(r::SharedRowsRange)
+    return PortfolioOptimisers.RangeTails(r.loss, r.gain)
+end
+PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
+(r::SharedRowsRange)(x::PortfolioOptimisers.VecNum) = r.loss(x) + r.gain(-x)
+
 @testset "Shared rows of the ordered weights arrays" begin
-    using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra, JuMP
     PO = PortfolioOptimisers
     rng = StableRNG(3045)
     T, N = 24, 4
@@ -94,8 +112,9 @@
         lo, hi = solve([gmd(), tail()]), solve(NoRisk(); obj = MaximumReturn())
         ub(r) = (value_of(r, lo) + value_of(r, hi)) / 2
         ug, ut = ub(gmd()), ub(tail())
-        cases = [(alg -> [gmd(), tail(alg; scale = 0.7)], obj)
-                 for obj in (MinimumRisk(), MaximumUtility(; l = 0.5), MaximumRatio())]
+        # Each anonymous function has a type of its own, so the element type is `Tuple`.
+        cases = Tuple[(alg -> [gmd(), tail(alg; scale = 0.7)], obj)
+                      for obj in (MinimumRisk(), MaximumUtility(; l = 0.5), MaximumRatio())]
         append!(cases,
                 [(alg -> [gmd(), tail(alg; ub = ut, rke = false)], obj)
                  for obj in (MinimumRisk(), MaximumRatio(), MaximumReturn())])
@@ -152,6 +171,64 @@
                   length(m[Symbol(p, :sorting_networks)]) ==
                   1
             @test m[Symbol(p, :sowa_z_1)] !== m[:sowa_z_1]
+        end
+    end
+
+    @testset "The tails of a range read the scale of the range" begin
+        # The settings of a tail say `rke = false` and a scale of one. The keyword `term` alone
+        # tells its builder that the objective raises the range.
+        off = rs(; rke = false)
+        fw = FrequencyWeights(mod.(1:T, 3))
+        # The builders alone, because the square of a raised distance variance is not convex.
+        function build(r)
+            m = JuMP.Model()
+            PO.set_model_scales!(m, 1, 1)
+            m[:w] = JuMP.@variable(m, [1:N])
+            JuMP.@expression(m, k, 1)
+            PO.set_model_observations!(m, T)
+            head = MeanRisk(; r = r, opt = JuMPOptimiser(; pe = pr, slv = slv))
+            for (i, ri) in enumerate(r)
+                PO.set_risk_constraints!(m, i, ri, head, pr)
+            end
+            return m
+        end
+        exact = ExactOrderedWeightsArray()
+        bdv(st; kw...) = BrownianDistanceVariance(; settings = st, kw...)
+        forms = ((st -> OrderedWeightsArray(; alg = network, settings = st), :sowa_z_,
+                  :sorting_networks),
+                 (st -> OrderedWeightsArrayRange(; alg = network, settings = st),
+                  :sowa_range_z_, :sorting_networks),
+                 (st -> OrderedWeightsArray(; alg = exact, w = fw, settings = st), :owa_d_,
+                  :owa_pairs), (st -> bdv(st), :bdvariance_sowa_z_, :sorting_networks),
+                 (st -> bdv(st; w = fw, alg2 = exact), :bdvariance_owa_d_, :owa_pairs),
+                 (st -> bdv(st; w = fw, alg2 = InequalityBrownianDistanceVariance()), :Dt_,
+                  :bdvariance_pairs),
+                 (st -> bdv(st; w = fw, alg2 = NormOneConeBrownianDistanceVariance()), :Dt_,
+                  :bdvariance_pairs))
+        for (form, key, list) in forms, ub in (nothing, 1.0)
+            t = form(off)
+            # A range in the loss tail gives `term` to tails of its own.
+            nest(st) = SharedRowsRange(st, SharedRowsRange(off, t, t), t)
+            names = Symbol.(key, (1, :loss_loss_2, :gain_loss_2, :gain_2))
+            m = build([form(rs()), nest(rs(; ub = ub))])
+            @test all(n -> m[n] === m[names[1]], names)
+            @test length(m[list]) == 1
+            m = build([form(rs()), nest(rs(; scale = -1.0, ub = ub))])
+            @test allunique(objectid(m[n]) for n in names)
+            @test length(m[list]) == 1
+        end
+        # The raised tails stop at their bound, and the other measure keeps its optimum.
+        low = solve(gmd())
+        x = X * low.w
+        ul, ug = 1.5 * tail()(x), 1.5 * tail()(-x)
+        for r in (SharedRowsRange(rs(; scale = -1.0, ub = ul + ug), tail(; rke = false),
+                                  tail(; rke = false)),
+                  SharedRowsRange(rs(; scale = -1.0), tail(; rke = false, ub = ul),
+                                  tail(; rke = false, ub = ug)))
+            res = solve([gmd(), r])
+            @test isapprox(res.w, low.w; atol = 1e-4)
+            @test isapprox(JuMP.value(res.model[:sowa_risk_1]), value_of(gmd(), res);
+                           rtol = 5e-5)
         end
     end
 

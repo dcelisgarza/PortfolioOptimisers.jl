@@ -857,7 +857,7 @@ Returns the auxiliary variables and rows that the risks of one build share, and 
 
 Some blocks of variables and rows do not read the weights that a measure puts on them. The weights enter only in the risk expression of the measure. A sorting network and the distances of the pairs of observations are two such blocks. One block then serves each measure of the build that reads the same data with the same formulation.
 
-One block serves two risks when one point of it minimises both at each portfolio. In a sorting network, the true sort does this for each nondecreasing weight vector. In a block of pairs, the true distances do it for each vector of nonnegative coefficients. Each measure must also reach the model through terms and bounds that a lower risk only improves. A measure whose `scale` is negative breaks this condition, because the objective raises its risk. It then gets a block of its own, so it cannot move the block of another measure.
+One block serves two risks when one point of it minimises both at each portfolio. In a sorting network, the true sort does this for each nondecreasing weight vector. In a block of pairs, the true distances do it for each vector of nonnegative coefficients. Each measure must also reach the model through terms and bounds that a lower risk only improves. A measure whose `scale` is negative breaks this condition, because the objective raises its risk above the true one, on any block. The function gives it a block of its own, so the risk of each other measure stays exact.
 
 # Algorithm
 

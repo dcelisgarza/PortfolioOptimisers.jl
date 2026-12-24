@@ -147,7 +147,8 @@ Weights that are all equal build the network, as they do for the other OWA measu
 
 The measures of one build share one network, when their `merge` and `ordering` are the same. Before,
 each `OrderedWeightsArray`, `OrderedWeightsArrayRange` and `BrownianDistanceVariance` built its own.
-Two measures at 100 observations now hold 2 510 variables in place of 4 900.
+Two `BrownianDistanceVariance` at 100 observations and 20 assets now hold 2 512 variables in place of
+4 900.
 
 - **The weights enter only in the risk expression.** The rows read the net returns, the number of
   observations and the formulation.
@@ -156,8 +157,11 @@ Two measures at 100 observations now hold 2 510 variables in place of 4 900.
   in each of them. A sum, a maximum or a square of the risks, a term of the objective, an upper
   bound and the scale of a ratio only improve when a risk falls, so the optimum does not move.
 - **A measure whose `scale` is negative keeps its own network.** The objective raises its risk, and
-  the relaxed outputs then spread. On a shared network they would move the risk of the other
-  measures. The optimum of one test model moved from `-2.3e-4` to `-1.7e-4`.
+  the relaxed outputs then spread, so its risk in the model lies above the true one in either form.
+  A network of its own keeps the risk of the other measures exact, and it keeps the result of the
+  release before. In one test model of `gmd - cvar`, the relaxed optimum was `-2.33e-4` with two
+  networks and `-1.72e-4` with one. The least true value in 200 000 sampled portfolios was
+  `-1.01e-4`, so neither form is exact there.
 - **A build with another prefix keeps its own network**, because it reads other weights. A tracked
   risk is such a build.
 - **The distances of the pairs of observations are shared by the same rule**, under observation
