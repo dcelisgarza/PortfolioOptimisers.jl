@@ -50,4 +50,4 @@ The function of the `do` block runs one time for all the measures that share the
 | `set_owa_pairs!(model, i, x, q, p, keys; prefix)` | `set_owa_pairs!(model, i, x, idx, q, p, keys; term, prefix)`, where `idx` holds the observations of positive weight |
 | `set_exact_owa!(model, i, owa, owa_w, w, keys; prefix)` | `set_exact_owa!(model, i, owa, owa_w, w, keys; term, prefix)` |
 
-**A measure of your own that subtracts the risk of an inner measure** tells the builder of the inner measure so. Give it `term = RiskMeasureSettings(; scale = -1)`, or a `prefix` of its own. The inner measure then keeps rows of its own, and it cannot move the risk of the other measures.
+**A measure of your own that subtracts the risk of an inner measure** tells the builder of the inner measure so. Give it `term = RiskMeasureSettings(; scale = -1)`. The inner measure then keeps rows of its own, and it cannot move the risk of the other measures.
