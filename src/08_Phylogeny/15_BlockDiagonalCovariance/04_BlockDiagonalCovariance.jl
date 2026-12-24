@@ -128,7 +128,7 @@ julia> cov(ce, X)[3, 1:2]
     """
     pdm
     """
-    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. It reads no number of a [`BlockAverageCorrelation`](@ref) and no stated number. `nothing` skips the check.
+    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. It reads no average of a block and no stated number. `nothing` skips the check.
     """
     weak
     """
@@ -341,7 +341,7 @@ For each block of two assets or more:
 
  1. Take its correlation from [`block_correlation`](@ref).
  2. Collect the Known Groups of a small correlation with [`weak_groups!`](@ref), before the repair moves an entry.
- 3. Write the numbers that need the whole block with [`complete_block!`](@ref).
+ 3. Write the numbers that need the whole block with [`complete_block!`](@ref). When the block had no fitted pair, these are no average, so collect the Known Groups again.
  4. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
  5. Keep the entry of `sigma` for a pair whose correlation no rule and no repair moved. It is then the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
  6. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
@@ -380,7 +380,13 @@ function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
     for mem in filter(m -> length(m) > 1, members)
         P = block_correlation(ce.bcor, inner, R, L, smp, mem)
         weak_groups!(bad, ce.weak, P, view(code, mem), stated_correlation(ce.bcor))
+        fitted = any(!isnan(P[p, q]) for q in axes(P, 2) for p in 1:(q - 1))
         complete_block!(ce.bcor, P, R, code, mem)
+        if !fitted
+            # Each pair now has the number of its own rule, as under a rule with no average.
+            weak_groups!(bad, ce.weak, P, view(code, mem),
+                         stated_correlation(unfitted_rule(ce.bcor)))
+        end
         posdef!(ce.pdm, P)
         for (q, j) in pairs(mem), p in 1:(q - 1)
             i = mem[p]

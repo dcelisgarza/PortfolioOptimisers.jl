@@ -233,7 +233,9 @@ end
         b = cbc_block(c; ce = ce, weak = 0.2)
         @test_logs @test cbc_off(cor(b, Z; groups = g)) ≈ fill(a, 3)
         # Alone in its block, the pair has the entry of the estimator, and `NaN` counts as zero.
-        @test iszero(cov(b, Z; groups = [1, 1, 0])[1, 2])
+        # The estimate holds the zero, so the check of `weak` names the group.
+        S = @test_logs (:warn, r"below 0.2: 1\.") cov(b, Z; groups = [1, 1, 0])
+        @test iszero(S[1, 2])
         # The links are those of the entries.
         links(bcor) = BlockDiagonalCovariance(; ce = ce, bcor = bcor, weak = nothing)
         @test covariance_blocks(links(c), Z) == covariance_blocks(links(nothing), Z)

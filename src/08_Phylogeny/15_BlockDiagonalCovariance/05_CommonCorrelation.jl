@@ -17,7 +17,7 @@ The rule treats the pairs as follows:
   - A block of two assets has one pair, so its mean is the correlation of that pair.
   - A measure with fixed weights takes one weight for each pair, so ``N (N - 1) / 2`` weights for a block of ``N`` assets. The pairs go down the columns of the upper triangle: ``(1, 2)``, ``(1, 3)``, ``(2, 3)``, ``(1, 4)``. The weights of the unfitted pairs are cut. Such a measure thus fits blocks of one size alone.
 
-The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the measured correlations of the fitted pairs, before the mean hides a wrong label. It reads no stated number. A block with no fitted pair thus gives no warning, also when its pairs then take small entries. [`PairwiseRows`](@ref) alone, with its default rule for the unfitted pairs, warns there.
+The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the measured correlations of the fitted pairs, before the mean hides a wrong label. In a block with no fitted pair, it reads the numbers that the pairs then take, as it does under the rule in `bcor` alone. It reads no stated number.
 
 The repair of the block still runs. A block of ``N`` assets with one correlation is positive definite when the number is above ``-1 / (N - 1)`` and below one. The size of a block is not known before the fit, so the constructor cannot refuse a smaller number. [`ClippedNearestCorrelation`](@ref), the default repair, gives such a block ``-1 / (N - 1)`` up to its tolerance. The pairs of [`PairwiseRows`](@ref) read different observations, so their mean can need the repair too. With `pdm = nothing` the number stays.
 

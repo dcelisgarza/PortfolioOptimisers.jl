@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "becc783844"
+commit = "4f6d396019"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -268,7 +268,7 @@ commit = "becc783844"
 "src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { cyc = 4, cog = 6, arg = 4, macros = [] }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { cyc = 9, cog = 9, arg = 5, macros = [] }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { cyc = 9, cog = 12, arg = 6, macros = [] }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { cyc = 7, cog = 9, arg = 10, macros = ["@propagatable"] }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { cyc = 8, cog = 11, arg = 10, macros = ["@propagatable"] }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/06_BlockAverageCorrelation.jl" = { cyc = 2, cog = 3, arg = 5, macros = [] }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { cyc = 4, cog = 4, arg = 4, macros = [] }

@@ -13,7 +13,7 @@ The rule treats the pairs as follows:
   - Under [`JointRows`](@ref), a block with a joint fit has no unfitted pair. A block with too few joint observations, or with a joint fit that is not finite, has none. Each pair is then judged on the observations that it shares itself. A pair that the covariance estimator measured there keeps its entry, and the mean of these entries goes to the other pairs.
   - In the field `inferred` of a [`StatedCorrelation`](@ref), the rule acts for the inferred pairs, and the pairs of a Known Group take the stated number.
 
-The number makes no link, because the blocks form before the rule runs. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the fitted pairs alone, also in a block with none. The repair of the block runs after the rule.
+The number makes no link, because the blocks form before the rule runs. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the fitted pairs alone, and not the mean. In a block with no fitted pair, it reads the numbers of the rule in `unfitted`, and no stated number. The repair of the block runs after the rule.
 
 # Fields
 
@@ -118,6 +118,9 @@ function block_reduction(rule::BlockAverageCorrelation)
 end
 function block_reduction(rule::StatedCorrelation{<:Any, <:BlockAverageCorrelation})
     return block_reduction(rule.inferred)
+end
+function stated_correlation(rule::BlockAverageCorrelation)
+    return stated_correlation(rule.unfitted)
 end
 """
     block_unfitted_correlation(rule::AbstractUnfittedPairRule, a::Number, r::Number, known::Bool) -> Number

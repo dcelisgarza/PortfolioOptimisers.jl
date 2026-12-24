@@ -290,8 +290,9 @@ Refused forms:
    not finite. AC takes the mean of 0.558, and BC keeps its 0.650. A block with a finite joint fit has no
    unfitted pair.
 6. **The check of `weak` reads the fitted pairs alone.** An average of other pairs says nothing about the
-   label of an unfitted pair. A block with no fitted pair gives no warning, also when `KeepInnerEntry()`
-   then gives a small number.
+   label of an unfitted pair. A block with no fitted pair has no average. The check then reads the numbers
+   that the pairs take from the inner rule, so the same estimate gives the same warning as the default
+   rule. A stated number gives none. This holds for `CommonCorrelation` too.
 7. **A measured zero stays in the mean, and an entry that `ce` does not give does not enter it.** The verb
    `mark_gaps!` of the decision above tells the two apart. It also acts for a `CommonCorrelation` over
    `bcor = nothing`.

@@ -557,12 +557,16 @@ end
     stated_correlation(bcor::Option{<:AbstractBlockCorrelation}) -> nothing
     stated_correlation(bcor::Union{PairwiseRows, JointRows}) -> Option{<:Number}
     stated_correlation(bcor::CommonCorrelation) -> Option{<:Number}
+    stated_correlation(rule::AbstractUnfittedPairRule) -> Option{<:Number}
 
 Return the number that a rule states for a pair of a Known Group, or `nothing` for a rule that states none.
+
+A [`BlockAverageCorrelation`](@ref) as the argument answers for a block with no fitted pair, so with the number of its field `unfitted`.
 
 # Arguments
 
   - `bcor`: The rule of the correlation inside a block, or `nothing`.
+  - `rule`: The rule of the unfitted pairs.
 
 # Returns
 
@@ -575,6 +579,12 @@ Return the number that a rule states for a pair of a Known Group, or `nothing` f
 """
 function stated_correlation(::Option{<:AbstractBlockCorrelation})
     return nothing
+end
+function stated_correlation(::AbstractUnfittedPairRule)
+    return nothing
+end
+function stated_correlation(rule::StatedCorrelation)
+    return rule.rho
 end
 """
 $(DocStringExtensions.TYPEDEF)
