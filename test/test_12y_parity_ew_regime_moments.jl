@@ -57,12 +57,16 @@ function p1383_rv(; hl = 10, min_obs = 5, rhl = hl / 2, rmin = floor(Int, rhl), 
                                              regime_decay = p1383_dk(rhl),
                                              regime_min_obs = rmin, P1383_ORC..., kw...)
 end
+# The oracle normalises a pair by the variances of all the rows of each asset, which is not the
+# default since #3005.
+const P1383_OWN = (; pair_variance = OwnRowVariance())
 # The oracle scores a young block with a negative eigenvalue, which the default refuses (#1736).
 const P1383_PT = (; indefinite = ScoreIndefiniteBlock())
 function p1383_rc(; hl = 10, min_obs = 5, rhl = hl / 2, rmin = floor(Int, rhl), kw...)
     return RegimeAdjustedExpWeightedCovariance(; decay = p1383_dk(hl), min_obs = min_obs,
                                                regime_decay = p1383_dk(rhl),
                                                regime_min_obs = rmin, P1383_ORC...,
+                                               P1383_OWN...,
                                                regime_target = P1383.PortfolioTarget(;
                                                                                      P1383_PT...),
                                                kw...)
@@ -82,13 +86,14 @@ const P1383_VAR = ["VarDefault" =>
                        () -> ExpWeightedVariance(; decay = p1383_dk(10), min_obs = 5,
                                                  centring = ZeroStartCentring())]
 const P1383_COV = ["CovDefault" =>
-                       () -> ExpWeightedCovariance(; decay = p1383_dk(40),
+                       () -> ExpWeightedCovariance(; decay = p1383_dk(40), P1383_OWN...,
                                                    centring = PreCentred()),
                    "CovCentred" =>
                        () -> ExpWeightedCovariance(; decay = p1383_dk(10), min_obs = 5,
-                                                   centring = PreCentred()),
+                                                   P1383_OWN..., centring = PreCentred()),
                    "CovUncentred" =>
                        () -> ExpWeightedCovariance(; decay = p1383_dk(10), min_obs = 5,
+                                                   P1383_OWN...,
                                                    centring = ZeroStartCentring())]
 const P1383_RV = ["RVDefault" => () -> p1383_rv(; hl = 40, min_obs = 40),
                   "RVFirst" => () -> p1383_rv(),
@@ -295,7 +300,8 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
                 st = partial_fit!(make(N), X; active_mask = am, estimation_mask = em).cache
                 f = findall(isfinite, LinearAlgebra.diag(O))
                 # The report reads the state of the lagged products where the case has lags.
-                S, W = P1383.reported_pairs(st.hac, st.covariance, st.weight)
+                S = isnothing(st.hac) ? st.covariance : st.hac.total
+                W = isnothing(st.hac) ? st.weight : st.hac.weight
                 w = sqrt.(LinearAlgebra.diag(W))
                 # A sum of lagged products cancels in a small cell, so its round-off is measured
                 # against the largest entry (2.3e-15).

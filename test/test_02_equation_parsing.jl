@@ -246,6 +246,10 @@ end
     @test !occursin("matched no", pe.empty_row_msg("APL >= 0.05", nx, "nx"))
     @test occursin("view `", pe.empty_row_msg("APL == 0.02", nx, "nx"; noun = "view"))
     @test !occursin("did you mean", pe.empty_row_msg("APL >= 0.05", nx, "nx"))
+    # A row with no variable has no coefficients that cancel, and the text says so (#3021).
+    @test pe.empty_row_msg("prior(APL) == 0.05", nx, "nx"; noun = "view",
+                           constant = true) ==
+          "view `prior(APL) == 0.05` holds constants alone (numbers or prior values), so it constrains nothing"
     # Global default: threshold gates, metric is swappable (ScopedConfiguration setter).
     pe.set_string_distance!(min_score = 1.1)
     @test pe.did_you_mean("APL", nx) == ""   # suggestions disabled

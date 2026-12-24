@@ -430,3 +430,29 @@ The rule is a field of the prior, `carry::AbstractCarryRule`, with two singleton
 - ADR 0136 and ADR 0039 carry amendments that point here.
 - A pinned choice and a seed window are two routes on which the online call with no data equals no batch fit.
   Each is documented, and each is tested against the oracle.
+
+## Amendment (2026-12-23, a pending choice in an opinion pool)
+
+[#3002](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3002) states when the step of an
+`OpinionPoolingPrior` runs a fit to pin a choice. The regressions of `pes` and `pe2` read the returns
+of `pe1`, so the pin needs a fit of `pe1`, and the pin of `pe2` needs a fit of each opinion too. The
+step made these fits while a choice was pending. A constant asset under `PendingConstantChoice`, or an
+asset with a gap in the buffer under either rule, keeps its choice pending for many steps, and none of
+these fits pinned it.
+
+- **The step asks the rows of the buffer first.** `pending_choice(est, X, pe1s)` answers whether a fit
+  over `X` can pin a choice. A series waits when it has a gap, or when it is constant and its rule
+  pins no set, and when each `pe1` between `X` and the regression keeps the series.
+- **`keeps_series(pe1, x)` states what a prior keeps.** It is `true` when the prior is sure to give a
+  constant or a gap back for a constant, and a gap back for a gap. A prior with no method answers
+  `false`, and the step then makes the fit. A regression or a Choice Rule of a caller that states only
+  `pending_choice(est)` is fitted while it is pending. So a wrong answer can only cost a fit.
+- **No pinned choice moves, but for a constant of `-0.0`.** The step skips a fit only when the pin over
+  it would write nothing. The product of the loadings and the factor returns can give a constant of
+  `-0.0` back as zeros of both signs, and the pin then ranked the factors by those signs. That series
+  now waits. The warnings and the errors of a skipped fit do not come from the step. The call with no
+  data runs the same fit and gives them.
+
+Two other forms were rejected. A scan of `X` with no question to `pe1` pins later than the batch fit
+does under a `pe1` that fills a gap, or whose regression has a log link. A cache of the returns of
+`pe1` between the steps saves nothing, because each new row changes the fit.

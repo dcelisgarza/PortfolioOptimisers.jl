@@ -266,6 +266,7 @@
         :AbstractHighOrderPriorEstimator,
         :AbstractHighOrderPriorEstimator_Factor,
         :AbstractHolidayPairRule,
+        :AbstractPairVarianceRule,
         :AbstractIndefiniteBlockRule,
         :AbstractJointFitRule,
         :AbstractLearningRateSchedule,

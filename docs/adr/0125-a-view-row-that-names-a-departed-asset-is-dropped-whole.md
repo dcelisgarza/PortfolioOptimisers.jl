@@ -342,3 +342,49 @@ ends at the name and the suggestion. `strict_diagnostic` appends the `consequenc
 warning as `"<msg>; <consequence>"`. `unknown_variable_msg` no longer takes a `consequence`. The
 warning of `get_linear_constraints` still ends in "row dropped", and the warning of `name_to_val!`
 still ends in "term dropped". The error of either says neither.
+
+## Amendment (2026-12-24), from [#3021](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3021)
+
+### A `prior(...)` reference and a pair follow the rule of the row
+
+The rule of this ADR did not reach `replace_prior_views` and `replace_coprior_views`. Under
+`strict = false`, both dropped the one term of an unknown asset and kept the row. `A == prior(X)` was
+fitted as `A == 0`, and `(A, X) + (A, B) == 0.1` as `(A, B) == 0.1`.
+
+- `replace_prior_views` writes the bare name of each reference into the row when one of them does not
+  resolve. `get_linear_constraints` then drops the row, and it is the one place that reports the name.
+  The method takes no `strict` for this reason. The rule holds for the mean, variance, skewness,
+  kurtosis and tail views, and for a group with an unknown member inside a reference.
+- `replace_coprior_views` drops the whole view. A covariance or correlation view has no later step that
+  resolves names, so it reports there, through `report_dropped_pair_view`.
+- One function, `report_unresolved_names`, holds the rule of the report for a linear row, a
+  Black-Litterman view and a pair. It names each typo of a row once, also when the row holds the name two
+  times, as `X == 1.05*prior(X)` does. It records the row in the ledger when the row holds a departed name,
+  also beside a typo. Before, the ledger held such a row only when the departed name came first, and a
+  dictionary gives the order of the names.
+- A pair of groups with an unknown member raised a `MethodError` under both settings of `strict`. It now
+  drops the view, or raises the `ArgumentError` that names the asset. The view goes whole, although it
+  states one row for each pair, because the caller wrote one equation and the unknown name is a typo in a
+  group. A departed member is no typo, and its pair alone is shed, as before.
+- A pair of a group and a name that no axis holds, `(g, hh) == 0.1`, raised an `IsNothingError` that named
+  neither, under both settings. It now drops the view, or raises the `ArgumentError` that names `hh`. A
+  group beside an asset is a malformed pair and still raises, and the error now names both.
+- A pair of groups that hold no asset raised a `MethodError`. It now drops the view with a message that
+  names this cause, or raises an `IsEmptyError`.
+- A departed asset in a plain pair, `(A, C) == 0.5`, was reported as a typo, and raised under
+  `strict = true`. It now drops the view in silence and goes into the ledger. So does a departed asset in a
+  view that holds a second reference: `A == prior(B) + prior(C)` with `C` departed reported `prior(B)` as
+  an unknown name.
+- A view with no term but its references, such as `prior(A) == 0.01` or `prior(A, B) == 0.1`, raised under
+  both settings, whatever the universe held. The maintainer ruled on 2026-12-24 that it follows `strict` as
+  every other row does. A departed name drops the view in silence and goes into the ledger. A typo warns
+  and drops, or raises the `ArgumentError` that names the asset. When the universe holds each name, the view
+  states constants alone. It warns and drops, or raises an `IsZeroError`, as a row whose coefficients
+  cancel does. `replace_prior_views` gives such a row to `get_linear_constraints` with no term, so the one
+  place that drops a row reports this one too. `report_dropped_pair_view` reports it for a pair. A pair view
+  that holds no name at all, such as `1 == 0.1`, was dropped with no report, and takes the same rule.
+
+| Alternative | Why not |
+| --- | --- |
+| Report and drop the row in `replace_prior_views` | It is a second copy of the rule of `get_linear_constraints`, and the verb has no way to return a dropped row to a caller that reads a matrix of rows. |
+| Drop only the pair of a group with an unknown member | It keeps the rows that are correct, but a group with a typo then behaves in one way in a mean view and in another in a correlation view. |

@@ -141,7 +141,8 @@ end
     # `sqrt(W_ii W_jj) / W_ij`: measured to maxrel 2.2e-16 cell by cell.
     for (centring, lit) in
         ((PreCentred(), EW_COV_CENTRED), (ZeroStartCentring(), EW_COV_UNCENTRED))
-        ce = ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1, centring = centring)
+        ce = ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1, centring = centring,
+                                   pair_variance = OwnRowVariance())
         W = partial_fit!(ce, Xg; active_mask = amsk).cache.weight
         w = sqrt.(diag(W))
         ratio = (w * transpose(w)) ./ W
@@ -174,7 +175,9 @@ end
     amsk = oracle_active_mask()
     Xg = gapped(X, amsk)
 
-    cc = ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1, centring = PreCentred())
+    # The quotient is the report under the variances of all the rows of each asset (#3005).
+    cc = ExpWeightedCovariance(; decay = EW_DECAY, min_obs = 1, centring = PreCentred(),
+                               pair_variance = OwnRowVariance())
     fitted = partial_fit!(cc, Xg; active_mask = amsk)
     S = fitted.cache.covariance
     W = fitted.cache.weight
@@ -528,8 +531,10 @@ end
         @test ExpWeightedExpectedReturns(d162, nothing, zsd, nothing).min_obs == 163
         @test ExpWeightedExpectedReturns(d162, nothing, zsd, nothing, dn).min_obs == 162
         @test ExpWeightedVariance(d162, nothing, ctr, nothing, dn).min_obs == 162
-        @test ExpWeightedCovariance(d162, nothing, ctr, nothing, nothing, dn).min_obs == 162
-        @test ExpWeightedCovariance(d162, 9, ctr, nothing, nothing, dn).min_obs == 9
+        @test ExpWeightedCovariance(d162, nothing, ctr, nothing, SharedRowVariance(),
+                                    nothing, dn).min_obs == 162
+        @test ExpWeightedCovariance(d162, 9, ctr, nothing, SharedRowVariance(), nothing,
+                                    dn).min_obs == 9
         rv = RegimeAdjustedExpWeightedVariance(; decay = d5)
         rvd = RegimeAdjustedExpWeightedVariance(rv.decay, nothing, rv.hac_lags,
                                                 rv.regime_method, rv.regime_decay, nothing,
@@ -543,7 +548,7 @@ end
                                                   nothing, rc.regime_target,
                                                   rc.regime_lohi_mult, rc.min_val,
                                                   rc.centring, rc.debias, rc.holiday,
-                                                  rc.cache, dn)
+                                                  rc.pair_variance, rc.cache, dn)
         @test (rcd.min_obs, rcd.regime_min_obs) == (5, 2)
         @test (rc.min_obs, rc.regime_min_obs) == (5, 3)
     end
@@ -777,7 +782,7 @@ end
 # BigFloat: the valid set of each asset, the normalised location of the returns before each one,
 # the factor `1 + c_ij` of each product, and the mean of the two exponents of a pair, each
 # counted on the clock of its own asset. Under `PreCentred` the deviation is the return.
-function ew_cov_closed_form(X, amsk, λ, estimated, min_obs)
+function ew_cov_closed_form(X, amsk, λ, estimated, min_obs, shared)
     T, N = size(X)
     λ = big(λ)
     active = isnothing(amsk) ? trues(T, N) : amsk
@@ -812,6 +817,23 @@ function ew_cov_closed_form(X, amsk, λ, estimated, min_obs)
                           init = big(0))
         Σ[i, j] = isempty(common) ? big(0) : S / (1 - λ^length(common))
     end
+    # The amendment of 2026-12-23: the correlation of a pair divides by the squares of its
+    # common observations, and the diagonal gives the two volatilities.
+    if shared
+        d = diag(Σ)
+        for i in 1:N, j in 1:N
+            common = intersect(D[i], D[j])
+            if i == j || isempty(common)
+                continue
+            end
+            c(t) = count(>(t), common)
+            square(k) = (1 - λ) *
+                        sum(λ^c(t) * e[t, k]^2 / factor(k, k, t) for t in common) /
+                        (1 - λ^length(common))
+            ρ = Σ[i, j] / sqrt(square(i) * square(j))
+            Σ[i, j] = clamp(ρ, -1, 1) * sqrt(d[i] * d[j])
+        end
+    end
     bad = [n[i] < min_obs || n[i] < 1 + estimated || !active[T, i] for i in 1:N]
     Σ[bad, :] .= NaN
     Σ[:, bad] .= NaN
@@ -831,11 +853,13 @@ end
     X[[5, 17, 33], 1] .= NaN
     X[40, 4] = Inf
     for (centring, estimated) in ((PreCentred(), false), (EstimatedCentring(), true)),
-        mask in (amsk, nothing)
+        mask in (amsk, nothing), rule in (SharedRowVariance(), OwnRowVariance())
 
-        ce = ExpWeightedCovariance(; decay = 0.93, min_obs = 3, centring = centring)
+        ce = ExpWeightedCovariance(; decay = 0.93, min_obs = 3, centring = centring,
+                                   pair_variance = rule)
         sigma = cov(ce, X; active_mask = mask)
-        ref = Float64.(ew_cov_closed_form(X, mask, 0.93, estimated, 3))
+        ref = Float64.(ew_cov_closed_form(X, mask, 0.93, estimated, 3,
+                                          isa(rule, SharedRowVariance)))
         # The report repairs a block that the division leaves indefinite.
         f = findall(isfinite, diag(ref))
         ref[f, f] = PortfolioOptimisers.restore_psd!(ref[f, f])
@@ -866,7 +890,8 @@ end
     # the nearest positive semidefinite correlation, which is one, and keeps the variances.
     r = [0.02, -0.01, 0.015, -0.02, 0.01, 0.03, -0.025, 0.02]
     Xh = vcat(hcat(r, r), [zeros(5) fill(NaN, 5)])
-    ch = ExpWeightedCovariance(; decay = 0.7, min_obs = 1, centring = PreCentred())
+    ch = ExpWeightedCovariance(; decay = 0.7, min_obs = 1, centring = PreCentred(),
+                               pair_variance = OwnRowVariance())
     sh = cov(ch, Xh)
     sth = partial_fit!(ch, Xh).cache
     Ph = sth.covariance ./ sth.weight
@@ -875,6 +900,11 @@ end
     @test isapprox(sh[1, 2] / sqrt(sh[1, 1] * sh[2, 2]), 1; rtol = 1e-14)
     @test minimum(eigvals(Symmetric(sh))) > -1e-14 * maximum(abs, sh)
     @test isapprox(cor(ch, Xh)[1, 2], 1; rtol = 1e-14)
+    # The shared rows of the pair give a correlation of one before any repair.
+    cr = ExpWeightedCovariance(; decay = 0.7, min_obs = 1, centring = PreCentred())
+    Rr = PortfolioOptimisers.exp_weighted_moment(partial_fit!(cr, Xh).cache, cr;
+                                                 repair = false)
+    @test isapprox(Rr[1, 2] / sqrt(Rr[1, 1] * Rr[2, 2]), 1; rtol = 1e-14)
 
     # The report is positive semidefinite for every pattern of holidays, resets and listings.
     # The division by the weight of each pair need not be: on these panels the state divided by
@@ -886,14 +916,17 @@ end
     worst_raw = Inf
     n_chol = 0
     n_fixed = 0
-    for _ in 1:300
+    for k in 1:300
+        # Both rules of the pairs take turns (#3005).
+        rule = isodd(k) ? OwnRowVariance() : SharedRowVariance()
         T, N = rand(rng, 5:40), rand(rng, 2:6)
         Xr = randn(rng, T, N) / 100
         Xr[rand(rng, T, N) .< rand(rng) / 2] .= NaN
         ar = rand(rng, T, N) .> 0.05
         λr = 0.01 + 0.98 * rand(rng)
         for centring in (PreCentred(), EstimatedCentring()), mask in (ar, nothing)
-            er = ExpWeightedCovariance(; decay = λr, min_obs = 1, centring = centring)
+            er = ExpWeightedCovariance(; decay = λr, min_obs = 1, centring = centring,
+                                       pair_variance = rule)
             Sr = cov(er, Xr; active_mask = mask)
             f = findall(isfinite, diag(Sr))
             length(f) < 2 && continue
@@ -1195,10 +1228,13 @@ end
     rng = StableRNG(1508)
     est = Dict(c => zeros(6, R) for c in (:estimated, :pre, :hac))
     pairs = [(1, 1), (2, 2), (3, 3), (1, 2), (1, 3), (2, 3)]
-    ce = ExpWeightedCovariance(; decay = λ, min_obs = 1)
-    cp = ExpWeightedCovariance(; decay = λ, min_obs = 1, centring = PreCentred())
+    # The weighted mean of the product is unbiased, and the ratio of `SharedRowVariance` is not.
+    own = OwnRowVariance()
+    ce = ExpWeightedCovariance(; decay = λ, min_obs = 1, pair_variance = own)
+    cp = ExpWeightedCovariance(; decay = λ, min_obs = 1, centring = PreCentred(),
+                               pair_variance = own)
     ch = RegimeAdjustedExpWeightedCovariance(; decay = λ, min_obs = 1, hac_lags = 2,
-                                             regime_method = nothing)
+                                             regime_method = nothing, pair_variance = own)
     for r in 1:R
         X = transpose(μ .+ L * randn(rng, 3, T))
         X = ifelse.(V, X, NaN)
@@ -1310,13 +1346,17 @@ end
     # and where the state passes the test.
     S = [0.5 0.9; 0.9 1.0]
     for m in ([false, false], [true, true])
-        @test PortfolioOptimisers.holiday_step!(ScaleHolidayPairs(), copy(S), m, 0.5) == S
+        @test PortfolioOptimisers.holiday_step!(ScaleHolidayPairs(), copy(S), nothing, m,
+                                                0.5) == S
     end
     @test PortfolioOptimisers.holiday_step!(ScaleHolidayPairs(), [0.5 0.0; 0.0 1.0],
-                                            [true, false], 0.5) == [0.5 0.0; 0.0 1.0]
+                                            nothing, [true, false], 0.5) ==
+          [0.5 0.0; 0.0 1.0]
     @test PortfolioOptimisers.holiday_step!(ScaleHolidayPairs(), [1.0 0.5; 0.5 1.0],
-                                            [true, false], 0.5) == [1.0 0.5; 0.5 1.0]
-    @test PortfolioOptimisers.holiday_step!(nothing, copy(S), [true, false], 0.5) == S
+                                            nothing, [true, false], 0.5) ==
+          [1.0 0.5; 0.5 1.0]
+    @test PortfolioOptimisers.holiday_step!(nothing, copy(S), nothing, [true, false],
+                                            0.5) == S
     # The regime estimator takes the rule on the covariance state of one decay, and on the
     # correlation state of the separate path.
     rng = StableRNG(3)

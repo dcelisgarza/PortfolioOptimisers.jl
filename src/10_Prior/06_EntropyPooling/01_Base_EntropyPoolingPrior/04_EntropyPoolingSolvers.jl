@@ -158,7 +158,7 @@ function ep_var_views!(var_views::LinearConstraintEstimator, epc::AbstractDict,
                                ops2 = (:call, :(==), :(>=)), datatype = eltype(X))
     var_views = replace_group_by_assets(var_views, sets, false, true, false;
                                         ledger = ledger)
-    var_views = replace_prior_views(var_views, pr, sets, :var, alpha, w; strict = strict)
+    var_views = replace_prior_views(var_views, pr, sets, :var, alpha, w)
     lcs = get_linear_constraints(var_views, sets; datatype = eltype(X), strict = strict,
                                  ledger = ledger)
     #! Under `strict = false` a view that names no asset is warned about and dropped, and
@@ -199,7 +199,7 @@ function ep_var_views!(var_views::LinearConstraintEstimator, epc::AbstractDict,
             idx = findall(x -> x <= -abs(B[i]), view(X, :, j))
             @argcheck(!isempty(idx),
                       DomainError(abs(B[i]),
-                                  "View $(i) = $(var_views[i].eqn) is too extreme, the maximum viable for asset $(findfirst(x -> x == true, j)) is $(-minimum(X[:,j])). Please lower it or use a different prior with fatter tails."))
+                                  "The value at risk view `$(ep_view_row_label(A, B, i, p, sets))` is too extreme, the maximum viable for asset $(findfirst(x -> x == true, j)) is $(-minimum(X[:,j])). Please lower it or use a different prior with fatter tails."))
             #! An `:ineq` row reaches here normalised to `A * p <= B`, and the parser accepts
             #! `>=` alone, so `B[i]` is the negated target and never positive. A zero target
             #! must therefore take the same sign as a positive one; `>=` here read it as a

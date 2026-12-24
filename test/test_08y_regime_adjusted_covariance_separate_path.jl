@@ -503,8 +503,9 @@ correlation of one. Now that asset has a zero correlation.
     # A diagonal mean at the floor beside an off-diagonal mean that is not near zero.
     cache.cor_state[3, 3] = 1e-14
     cache.cor_state[1, 3] = cache.cor_state[3, 1] = 0.3 * cache.cor_weight[1, 3]
-    rho = PO.pair_weighted_correlation(cache.cor_state, cache.cor_weight, collect(1:3),
-                                       ce.min_val)
+    rho = PO.pair_weighted_correlation(PO.reported_pairs(nothing, ce.pair_variance,
+                                                         cache.cor_state, cache.cor_weight,
+                                                         cache.shared, 1:3)..., ce.min_val)
     @test iszero(rho[3, 1:2]) && iszero(rho[1:2, 3])
     @test rho[3, 3] == 1
     # A variance at or below `min_val` keeps its diagonal and loses its off-diagonals.
@@ -536,8 +537,12 @@ it as it is.
     X[rand(rng, 14, na) .< 0.35] .= NaN
     X = X[1:9, :]
     row = (randn(StableRNG(398), 14, na) * U)[10, :] .* sig
-    function sep(rule; target = PortfolioTarget(; indefinite = rule), kw...)
-        return RegimeAdjustedExpWeightedCovariance(; kw..., decay = 2.0^(-1 / 10),
+    # The blocks of this set are indefinite because each variance reads its own rows. A fit of
+    # each pair on its shared rows gives a block that is closer to a correlation matrix.
+    function sep(rule; target = PortfolioTarget(; indefinite = rule),
+                 pair_variance = OwnRowVariance(), kw...)
+        return RegimeAdjustedExpWeightedCovariance(; kw..., pair_variance = pair_variance,
+                                                   decay = 2.0^(-1 / 10),
                                                    cor_decay = 2.0^(-1 / 20), min_obs = 5,
                                                    regime_lohi_mult = nothing,
                                                    regime_decay = 2.0^(-1 / 6000),
@@ -559,6 +564,10 @@ it as it is.
     end
     lo, score = state(ScoreIndefiniteBlock())
     @test lo < -0.4 && score > 19
+    let ce = sep(ScoreIndefiniteBlock(); pair_variance = SharedRowVariance())
+        C = PO.regime_covariance_block(partial_fit!(ce, X).cache, ce, idx)
+        @test lo < eigmin(Symmetric(C)) < 0
+    end
     # The block is young and indefinite, so the default rule does not score the row.
     @test isnothing(state(RefuseIndefiniteWarmUp())[2])
     # The Mahalanobis target holds the same rule, and it refuses the same young block. The

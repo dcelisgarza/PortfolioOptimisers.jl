@@ -16,6 +16,7 @@ AbstractHacVolatility
 AbstractCorrelationVolatility
 AbstractIndefiniteBlockRule
 AbstractHolidayPairRule
+AbstractPairVarianceRule
 AbstractLevelRecursion
 AbstractUnpricedAssetAlgorithm
 CrossValidationEstimator
