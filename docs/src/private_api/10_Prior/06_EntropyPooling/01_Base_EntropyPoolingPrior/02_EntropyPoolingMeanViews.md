@@ -15,6 +15,10 @@ is_prior_function
 evaluate_prior_function
 prior_term_form
 prior_term_value
+own_terms_cancel
+row_with_bare_names
+row_without_references
+subtract_prior_functions
 replace_prior_views
 get_pr_value
 ep_mu_views!

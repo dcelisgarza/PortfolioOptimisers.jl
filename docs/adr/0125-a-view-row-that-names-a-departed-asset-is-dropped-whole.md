@@ -401,10 +401,14 @@ ledger. A group sheds its departed members before the function acts, so `sqrt(pr
 sum over the members that stay. A view that holds functions of prior values alone states a constant, as
 `prior(A) == 0.01` does.
 
-Both verbs find every name of the row, those of the posterior terms too, before they calculate a value. So
-a function with no real value, such as `log(prior(C))` at a negative prior value, raises only in a row that
+Both verbs find every name of the row, those of the posterior terms too, before they apply a function. The
+pass that finds the names also reads the value of each plain `prior(A)`, as it did before, so a view with no
+function pays nothing for this rule. A function waits for a second pass, which only a row that is kept
+reaches. So a function with no real value, such as `log(prior(C))` at a negative prior value, raises only in a row that
 is kept. `Z == log(prior(C))` with `Z` departed goes in silence. A row of constants alone, and a row whose
-own terms cancel, also go to their report before a value is calculated.
+own terms cancel, also go to their report before a function is applied. The terms of `g - A - B` over the
+members `A` and `B` of `g` cancel too, because `own_terms_cancel` sums the coefficients of each name as
+`get_linear_constraints` does.
 
 A group that is declared with no member has the value zero inside a function. A group that lost every
 member to a departure still drops the row. The expansion writes the declared empty group as `prior()` and

@@ -2737,7 +2737,7 @@ end
         r = @test_logs pair("(A, B) == sqrt(prior(A, Z))"; strict = strict, ledger = ledger)
         @test isempty(r.vars) && length(ledger) == 1
     end
-    # Every name of the row is found before a value is calculated, so a value that does not
+    # Every name of the row is found before a function is applied, so a value that does not
     # exist raises only in a row that is kept. The mean of `C` is negative.
     none = "log(prior(C))"
     pnone = "log(prior(A, B) - 1)"
@@ -2787,14 +2787,76 @@ end
     @test_throws DomainError pair("(A, C) == $(pnone) + prior(B, C)")
     @test_throws r"not linear in the posterior" lin("Z == B*prior(A)")
     @test_throws r"not linear in the posterior" pair("(A, Z) == (A, B)*prior(A, B)")
-    # A row of constants alone and a row whose own terms cancel are dropped too.
-    for v in ("$(none) == 0.1", "A - A == $(none)")
+    @test_throws DomainError lin("g - A == $(none)")
+    # A row of constants alone and a row whose own terms cancel are dropped too. A group writes
+    # its members as terms of their own, so its row cancels over more than one term of a name,
+    # and `0.3 - (0.1 + 0.2)` leaves the rounding of its terms.
+    for v in ("$(none) == 0.1", "A - A == $(none)", "g - A - B == $(none)",
+              "3*g - 3*A - 3*B == $(none)", "0.3*g - 0.1*A - 0.2*A - 0.3*B == $(none)")
         @test isnothing(@test_logs (:warn, r"row dropped$") glc(lin(v), se))
         @test_throws IsZeroError glc(lin(v), se; strict = true)
     end
     @test isempty(@test_logs((:warn, r"row dropped$"), pair("$(pnone) == 0.1")).vars)
     r = pair("(A, B) - (A, B) == $(pnone)")
     @test r.vars == ["(A, B)"] && iszero(r.coef)
+
+    # A view with no function pays nothing for one: it allocates the bytes of the one loop that
+    # reads each reference as it finds it. The slack is less than the cost of a second pass, and
+    # it covers a box that a coverage run or another version of Julia adds.
+    function one_loop(res, pr, nx)
+        idx_rm = Vector{Int}(undef, 0)
+        rhs::typeof(res.rhs) = res.rhs
+        for (i, (v, c)) in enumerate(zip(res.vars, res.coef))
+            name = PO.prior_reference(v)
+            if !isnothing(name)
+                rhs -= PO.get_pr_value(pr, findfirst(==(name), nx), Val(:mu), nothing) * c
+                push!(idx_rm, i)
+            end
+        end
+        idx = setdiff(1:length(res.vars), idx_rm)
+        vars, coef = res.vars[idx], res.coef[idx]
+        eqn = join(string.(coef) .* "*" .* vars, " + ")
+        return PO.ParsingResult(vars, coef, res.op, rhs, "$(eqn) $(res.op) $(rhs)")
+    end
+    function one_pair_loop(res, pr, nx)
+        idx_rm = Vector{Int}(undef, 0)
+        jk = Vector{Union{Tuple{Int, Int}, Tuple{Vector{Int}, Vector{Int}}}}(undef, 0)
+        rhs = res.rhs
+        for (i, (v, c)) in enumerate(zip(res.vars, res.coef))
+            plain = isnothing(PO.prior_reference(v))
+            n = match(r"^(?:prior)?\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)$",
+                      v)
+            j, k = PO.pair_half_indices(n.captures[1], nx),
+                   PO.pair_half_indices(n.captures[2], nx)
+            if plain
+                push!(jk, (j, k))
+            else
+                rhs = PO.:⊖(rhs, PO.:⊙(PO.get_pr_value(pr, j, k, Val(:cov)), c))
+                push!(idx_rm, i)
+            end
+        end
+        idx = setdiff(1:length(res.vars), idx_rm)
+        vars, coef = res.vars[idx], res.coef[idx]
+        eqn = join(string.(coef) .* "*" .* vars, " + ")
+        return PO.RhoParsingResult(vars, coef, res.op, rhs, "$(eqn) $(res.op) $(rhs)", jk)
+    end
+    function bytes(f, args...)
+        f(args...)
+        return @allocated f(args...)
+    end
+    for (v, flag) in (("A == prior(A)", false), ("A == prior(g)", false),
+                      ("A + 2*B - C >= prior(A) + prior(B)", false), ("(A, B) == prior(A, B)", true),
+                      ("(g, h) == prior(g, h)", true),
+                      ("(A, B) == prior(A, B) + 0.5*prior(B, C)", true))
+        res, pr = group(v, Float64, flag, nothing), lop(Float64)
+        f, g, key = if flag
+            PO.replace_coprior_views, one_pair_loop, :cov
+        else
+            PO.replace_prior_views, one_loop, :mu
+        end
+        @test f(res, pr, se, key).rhs == g(res, pr, nx).rhs
+        @test bytes(f, res, pr, se, key) <= bytes(g, res, pr, nx) + 128
+    end
 
     # A user cannot write the text of the empty group, and `[]` is the name of no asset.
     for v in ("A == prior([])", "A == 0.3 + prior([])", "A == sqrt(prior([]))")
