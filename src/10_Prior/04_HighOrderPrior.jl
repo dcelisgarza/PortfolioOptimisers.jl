@@ -814,7 +814,7 @@ The low order block can give the probabilities ``\\mathbf{w}`` of its scenarios.
 # Validation
 
   - `dims in (1, 2)`.
-  - Each condition that [`scenario_rows`](@ref) refuses.
+  - Each condition that [`scenario_rows`](@ref) and [`scenario_keywords`](@ref) refuse.
 
 # Returns
 
@@ -840,9 +840,9 @@ function prior(pe::HighOrderPriorEstimator, X::MatNum, F::Option{<:MatNum} = not
     # A prior result that answers `w` weighs its scenarios with it, so the co-moments are
     # those of the same distribution as `mu` and `sigma` (#1650).
     w = pr.w
-    t = size(X, 1)
-    X, pnl = scenario_rows(w, X, pnl)
-    kw = scenario_keywords(w, t; kwargs...)
+    Xa = X
+    X, pnl = scenario_rows(w, Xa, pnl)
+    kw = scenario_keywords(w, Xa; kwargs...)
     # A co-moment whose mean estimator needs more observations than the window holds gives the
     # `NaN` estimate with its cause, as a member of an `EmpiricalPrior` does (#2604, #2613).
     msg = high_order_rows_message(pe.kte, pe.ske, X, pnl; kw...)
@@ -1000,7 +1000,7 @@ A prior result gives `w` on the rows of its own `X`, and it can hold fewer rows 
  1. When `w` is `nothing`, return `X` and `pnl` with no change.
  2. Otherwise take `t = size(X, 1)` and `s = length(w)`, and refuse `s > t`.
  3. When `s == t`, return `X` and `pnl` with no change.
- 4. Otherwise take the rows `(t - s + 1):t`. Return the view of `X` over them, and the view of `pnl` over them from [`port_opt_view`](@ref).
+ 4. Otherwise check the rows of `pnl` with [`assert_panel_rows`](@ref), and take the rows `(t - s + 1):t`. Return the view of `X` over them, and the view of `pnl` over them from [`port_opt_view`](@ref).
 
 # Arguments
 
@@ -1011,6 +1011,7 @@ A prior result gives `w` on the rows of its own `X`, and it can hold fewer rows 
 # Validation
 
   - `length(w) <= size(X, 1)`. A `DimensionMismatch` is thrown otherwise.
+  - Each condition that [`assert_panel_rows`](@ref) refuses, when `w` weighs fewer rows than `X` holds.
 
 # Returns
 
@@ -1036,12 +1037,13 @@ function scenario_rows(w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel})
     if s == t
         return X, pnl
     end
+    assert_panel_rows(pnl, X, 1)
     idx = (t - s + 1):t
     return view(X, idx, :), port_opt_view(pnl, idx, :, nothing)
 end
 """
-    scenario_keywords(w::Nothing, t::Integer; kwargs...) -> NamedTuple
-    scenario_keywords(w::ObsWeights, t::Integer; kwargs...) -> NamedTuple
+    scenario_keywords(w::Nothing, X::MatNum; kwargs...) -> NamedTuple
+    scenario_keywords(w::ObsWeights, X::MatNum; kwargs...) -> NamedTuple
 
 Cut the keywords of a co-moment to the scenarios that the probabilities `w` of a prior result weigh.
 
@@ -1049,14 +1051,18 @@ Cut the keywords of a co-moment to the scenarios that the probabilities `w` of a
 
 # Algorithm
 
- 1. When `w` is `nothing`, or weighs each of the `t` rows, return the keywords with no change.
- 2. Otherwise cut the keywords to the last `length(w)` rows of the `t` rows, with [`windowed_keywords`](@ref).
+ 1. When `w` is `nothing`, or weighs each row of `X`, return the keywords with no change.
+ 2. Otherwise check the rows of the keywords with [`assert_keyword_rows`](@ref). Then cut the keywords to the last `length(w)` rows of `X`, with [`windowed_keywords`](@ref).
 
 # Arguments
 
   - `w`: The probabilities of the scenarios of the prior result, or `nothing`.
-  - `t`: Number of rows of the returns that the caller passed.
+  - `X`: The returns that the caller passed, before the cut (observations × assets).
   - `kwargs...`: The keywords of the call, with the observations on the rows.
+
+# Validation
+
+  - Each condition that [`assert_keyword_rows`](@ref) refuses, when `w` weighs fewer rows than `X` holds.
 
 # Returns
 
@@ -1069,14 +1075,16 @@ Cut the keywords of a co-moment to the scenarios that the probabilities `w` of a
   - [`HighOrderPriorEstimator`](@ref)
   - [`read_comoment`](@ref)
 """
-function scenario_keywords(::Nothing, ::Integer; kwargs...)
+function scenario_keywords(::Nothing, ::MatNum; kwargs...)
     return values(kwargs)
 end
-function scenario_keywords(w::ObsWeights, t::Integer; kwargs...)
+function scenario_keywords(w::ObsWeights, X::MatNum; kwargs...)
+    t = size(X, 1)
     s = length(w)
     if s == t
         return values(kwargs)
     end
+    assert_keyword_rows(X, 1; kwargs...)
     return windowed_keywords((t - s + 1):t, 1; kwargs...)
 end
 """
@@ -1229,9 +1237,8 @@ function read_comoment(f::F, est, ::Nothing, X::MatNum, pnl::Option{<:AssetPanel
 end
 function read_comoment(f::F, est, w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel};
                        kwargs...) where {F}
-    t = size(X, 1)
-    X, pnl = scenario_rows(w, X, pnl)
-    return f(factory(est, w), X, pnl; dims = 1, scenario_keywords(w, t; kwargs...)...)
+    Xw, pnl = scenario_rows(w, X, pnl)
+    return f(factory(est, w), Xw, pnl; dims = 1, scenario_keywords(w, X; kwargs...)...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1516,8 +1523,7 @@ function prior(pe::HighOrderPriorEstimator; kwargs...)
     kt = read_comoment(cokurtosis, kte, pr.w, X, pnl; kwargs...)
     sk, V = read_comoment(coskewness, ske, pr.w, X, pnl; kwargs...)
     eoc = high_order_moment_counts(ske, kte, pr.w, scenario_rows(pr.w, X, pnl)[1],
-                                   size(pr.X, 1);
-                                   scenario_keywords(pr.w, size(X, 1); kwargs...)...)
+                                   size(pr.X, 1); scenario_keywords(pr.w, X; kwargs...)...)
     return stamp_returns_source(assemble_high_order_prior(pe, pr, kt, sk, V, eoc), pe)
 end
 

@@ -13,6 +13,7 @@ windowed_rows
 windowed_keywords
 assert_keyword_rows
 windowed_panel
+assert_panel_rows
 windowed_mask_panel
 windowed_series_rows
 windowed_series_row

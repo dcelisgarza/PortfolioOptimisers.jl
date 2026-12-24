@@ -152,7 +152,7 @@ function forecast_location(ce::WindowedCovariance, X::MatNum; dims::Int = 1, mea
 end
 function forecast_location(ce::WindowedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                            dims::Int = 1, mean = nothing, kwargs...)
-    pnl = windowed_panel(pnl, get_window(ce.window, X, dims))
+    pnl = windowed_panel(pnl, get_window(ce.window, X, dims), X, dims)
     inner, X, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, X; dims = dims, kwargs...)
     return forecast_location(inner, X, pnl; dims = dims, mean = mean, iv = iv, kw...)
 end

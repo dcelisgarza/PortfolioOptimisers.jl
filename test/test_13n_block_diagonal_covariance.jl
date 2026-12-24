@@ -5,7 +5,7 @@ inside blocks alone.
 The reference of each check is a direct computation in this file: the blocks from the definition
 of the links, and each correlation from a fit of the inner estimator on the shared rows.
 =#
-using Clarabel
+using Clarabel, Statistics
 const BDC = PortfolioOptimisers
 
 # Returns of `length(load)` assets. Asset `i` holds the factor `load[i]` and noise of scale `e`.

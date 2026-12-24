@@ -771,7 +771,7 @@ Where:
   - ``\\hat{\\boldsymbol{\\rho}} = \\operatorname{cor}(\\mathbf{X})``: Correlation matrix of the asset returns, from `ce.ce`.
   - ``\\hat{\\boldsymbol{\\sigma}}^{\\mathrm{rv}}``: Predicted realised volatilities, from ``\\mathbf{iv} / \\sqrt{\\mathrm{ppy}}``. ``\\mathrm{ppy}`` is `ce.ppy`, the number of periods of `X` in one year.
 
-So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the predicted realised volatility of that asset, not one.
+So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the predicted realised volatility of that asset, not one. The exception is an asset whose correlation is not defined. Constant returns give such an asset, and in a sample of one row each asset is one. Its row and column are `NaN`, the diagonal entry included, see [`implied_covariance!`](@ref).
 
 # Algorithm
 
@@ -780,7 +780,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
  3. Call `Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean, iv = iv, kwargs...)`. The result is `sigma`, the base correlation matrix. The call forwards the oriented `iv`, so a base estimator that reads its own implied volatility series receives it. A nested [`ImpliedVolatility`](@ref) is such an estimator. Each other estimator of the library takes `iv` into its own `kwargs...` and does not read it.
  4. Divide `iv` by `sqrt(ce.ppy)`. This converts the annual implied volatility to the frequency of `X`.
  5. Call [`predict_realised_vols`](@ref) with `ce.alg`. The result replaces `iv`, and holds one predicted realised volatility for each asset. The implied volatilities are the second argument, and the returns are the third.
- 6. Scale `sigma` in place with `StatsBase.cor2cov!`, which applies the closed form above.
+ 6. Scale `sigma` in place with [`implied_covariance!`](@ref), which applies the closed form above. An asset with no defined correlation gets `NaN` on the diagonal too.
 
 # Arguments
 
@@ -816,7 +816,7 @@ function Statistics.cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = 
                         ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_implied_volatility(iv)
     X, iv = dims_oriented(dims, X, iv)
-    return implied_volatility_moment(StatsBase.cor2cov!, ce, X, nothing, iv, ivpa;
+    return implied_volatility_moment(implied_covariance!, ce, X, nothing, iv, ivpa;
                                      dims_oriented_keywords(dims; mean = mean,
                                                             kwargs...)...)
 end
@@ -897,7 +897,7 @@ The four methods of `cov` and `cor` share this function. A matrix method gives n
 
 # Arguments
 
-  - `finish`: The function that makes the result from the correlation and the predicted volatilities. It is `StatsBase.cor2cov!` for `cov`. For `cor` it normalises the correlation with [`cov2cor_nan!`](@ref) and does not read the volatilities.
+  - `finish`: The function that makes the result from the correlation and the predicted volatilities. It is [`implied_covariance!`](@ref) for `cov`. For `cor` it normalises the correlation with [`cov2cor_nan!`](@ref) and does not read the volatilities.
   - `ce`: Implied volatility covariance estimator.
   - `X`: Returns, `observations × assets`.
   - `pnl`: The panel for the inner estimator, or `nothing`.
@@ -927,6 +927,46 @@ function implied_volatility_moment(finish, ce::ImpliedVolatility, X::MatNum,
         Statistics.cor(est, X, pnl; dims = 1, iv = iv, kwargs...)
     end
     return finish(rho, predict_realised_vols(ce.alg, iv / sqrt(ce.ppy), X, ivpa))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Scale a correlation matrix to a covariance matrix in place, with a `NaN` variance for each asset whose correlation is not defined.
+
+An entry of the result is ``\\hat{\\rho}_{ij}\\,\\hat{\\sigma}_i\\,\\hat{\\sigma}_j``. The base estimator writes `NaN` on the diagonal entry of an asset that has no correlation, as [`cov2cor_nan!`](@ref) states. Constant returns give such an asset, and a sample of one row gives one for each asset.
+
+`StatsBase.cor2cov!` writes ``\\hat{\\sigma}_i^2`` on the diagonal and does not read ``\\hat{\\rho}_{ii}``. The volatility comes from the implied volatilities, so it is finite where the covariances are `NaN`. The asset then has a variance and no covariance. [`investable_mask`](@ref) and [`matrix_processing_block!`](@ref) read the diagonal, and they take it as an asset that the fit priced. This function keeps the `NaN` on the diagonal, so the fit does not price the asset.
+
+A predicted volatility of zero keeps its variance of zero. Every covariance with such an asset is zero whatever the correlation is, and [`zero_variance_rows!`](@ref) writes that row in the matrix processing.
+
+# Algorithm
+
+ 1. Find the assets whose diagonal entry of `rho` is `NaN` and whose volatility is not zero.
+ 2. Scale `rho` in place with `StatsBase.cor2cov!`.
+ 3. Write `NaN` on the diagonal entry of each asset of step 1.
+ 4. Return `rho`.
+
+# Arguments
+
+  - `rho`: The correlation matrix of the base estimator. It must be mutable.
+  - `s`: The predicted realised volatility of each asset.
+
+# Returns
+
+  - `sigma::MatNum`: The input matrix, scaled in place to a covariance matrix.
+
+# Related
+
+  - [`implied_volatility_moment`](@ref)
+  - [`cov2cor_nan!`](@ref)
+"""
+function implied_covariance!(rho::MatNum, s::VecNum)
+    undefined = findall(i -> isnan(rho[i, i]) && !iszero(s[i]), eachindex(s))
+    StatsBase.cor2cov!(rho, s)
+    for i in undefined
+        rho[i, i] = convert(eltype(rho), NaN)
+    end
+    return rho
 end
 """
     coverage_reduced_ivpa(ivpa::Option{<:Number}, cmsk) -> Option{<:Number}
@@ -1070,7 +1110,7 @@ The inner estimator can be a [`BlockDiagonalCovariance`](@ref) that names a `gro
 """
 function Statistics.cov(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
-    return implied_volatility_panel_moment(StatsBase.cor2cov!, ce, X, pnl; dims = dims,
+    return implied_volatility_panel_moment(implied_covariance!, ce, X, pnl; dims = dims,
                                            kwargs...)
 end
 function Statistics.cor(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
@@ -1088,7 +1128,7 @@ The panel methods of `cov` and `cor` state the rule and the `# Algorithm`, and t
 
 # Arguments
 
-  - `finish`: The function that makes the result from the correlation and the predicted volatilities. It is `StatsBase.cor2cov!` for `cov`. For `cor` it normalises the correlation with [`cov2cor_nan!`](@ref) and does not read the volatilities.
+  - `finish`: The function that makes the result from the correlation and the predicted volatilities. It is [`implied_covariance!`](@ref) for `cov`. For `cor` it normalises the correlation with [`cov2cor_nan!`](@ref) and does not read the volatilities.
   - `ce`: Implied volatility covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])

@@ -8,7 +8,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
 # Algorithm
 
  1. Check `dims` with [`assert_dims`](@ref).
- 2. Resolve `window` to `win` with [`get_window`](@ref). `nothing` resolves to a `Colon`, an `Int` to the range of the last `window` observations, and an index vector to itself.
+ 2. Resolve `window` to `win` with [`get_window`](@ref). `nothing` resolves to a `Colon`, an `Int` to the range of the last `window` observations, and an index vector to itself. When `win` is not a `Colon`, check the rows of the keywords with [`assert_keyword_rows`](@ref).
  3. Cut `X` to `win`, and resolve the observation weights `w_new` over the cut `X`, with [`moment_window_and_weights`](@ref).
  4. Make `inner`, the inner estimator of the window, with [`windowed_inner`](@ref). It holds `w_new` when the wrapper holds weights. Otherwise it holds its own weights, cut to `win`. [`library_covariance_estimator`](@ref) then wraps a covariance estimator of another package that got no weights.
  5. Cut `iv` to `win` with [`windowed_rows`](@ref).
@@ -28,7 +28,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
 # Validation
 
   - $(val_dict[:dims])
-  - Each condition that [`assert_keyword_rows`](@ref) refuses.
+  - Each condition that [`assert_keyword_rows`](@ref) refuses, when the window is not `nothing`.
 
 # Returns
 
@@ -52,8 +52,11 @@ function windowed_preamble(est, w::Option{<:ObsWeights}, window::Option{<:Int_Ve
                            X::MatNum; iv::Option{<:MatNum} = nothing, dims::Int = 1,
                            kwargs...)
     assert_dims(dims)
-    assert_keyword_rows(X, dims; iv = iv, kwargs...)
     win = get_window(window, X, dims)
+    # A window that keeps each row cuts nothing, so it pairs no rows.
+    if !isa(win, Colon)
+        assert_keyword_rows(X, dims; iv = iv, kwargs...)
+    end
     X, w_new = moment_window_and_weights(X, w, win; dims = dims, kwargs...)
     inner = windowed_inner(est, w_new, win)
     if isa(inner, StatsBase.CovarianceEstimator)
@@ -272,6 +275,8 @@ end
 """
     windowed_panel(pnl::Option{<:AssetPanel}, win::Colon) -> Option{<:AssetPanel}
     windowed_panel(pnl::Option{<:AssetPanel}, win::VecInt) -> Option{<:AssetPanel}
+    windowed_panel(pnl::Option{<:AssetPanel}, win, X::MatNum, dims::Int)
+        -> Option{<:AssetPanel}
 
 Cut an Asset Panel to the observations of a resolved window.
 
@@ -283,11 +288,18 @@ The method that Julia selects is the algorithm.
 
  1. `win` is a `Colon`: return `pnl` unchanged.
  2. `win` is an index vector: return the view of `pnl` over the rows in `win` and every asset, with [`port_opt_view`](@ref). A `nothing` panel stays `nothing`.
+ 3. The call holds the returns: when `win` is an index vector, check the rows of the panel with [`assert_panel_rows`](@ref). Then apply step 1 or 2.
 
 # Arguments
 
   - $(arg_dict[:pnl_moment])
   - `win`: The resolved window, from [`get_window`](@ref).
+  - `X`: The returns before the cut.
+  - $(arg_dict[:dims])
+
+# Validation
+
+  - Each condition that [`assert_panel_rows`](@ref) refuses, in the call with the returns and an index vector.
 
 # Returns
 
@@ -304,6 +316,48 @@ function windowed_panel(pnl::Option{<:AssetPanel}, ::Colon)
 end
 function windowed_panel(pnl::Option{<:AssetPanel}, win::VecInt)
     return port_opt_view(pnl, win, :, nothing)
+end
+function windowed_panel(pnl::Option{<:AssetPanel}, win, X::MatNum, dims::Int)
+    if !isa(win, Colon)
+        assert_panel_rows(pnl, X, dims)
+    end
+    return windowed_panel(pnl, win)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuse an Asset Panel that does not hold one row for each observation of the returns.
+
+A window and a Scenario Cap cut the returns and the panel to the same observations, and they pair the rows by position. A panel with more rows than the returns gives a cut of the right size, which can hold the wrong observations. [`assert_keyword_rows`](@ref) is the same check for a mask in a keyword. A fit that cuts no rows does not call the function, because [`coverage_mask`](@ref) accepts a panel with another number of rows.
+
+# Arguments
+
+  - $(arg_dict[:pnl_moment])
+  - `X`: The returns before the cut.
+  - $(arg_dict[:dims])
+
+# Validation
+
+  - A panel with an observation axis holds as many observations as `X` along `dims`. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`windowed_panel`](@ref)
+  - [`scenario_rows`](@ref)
+  - [`assert_keyword_rows`](@ref)
+  - [`panel_axes`](@ref)
+"""
+function assert_panel_rows(pnl::Option{<:AssetPanel}, X::MatNum, dims::Int)::Nothing
+    if !isnothing(pnl) && !panel_is_static(pnl)
+        t = panel_axes(pnl)[1]
+        @argcheck(t == size(X, dims),
+                  DimensionMismatch("the Asset Panel holds one row for each observation of the returns, and the fit cuts both to the same observations, got $t observations for the panel and $(size(X, dims)) for the returns"))
+    end
+    return nothing
 end
 """
     windowed_mask_panel(pnl::Union{Nothing, AssetPanel{<:Any, Nothing, Nothing}},
@@ -762,8 +816,9 @@ function windowed_probe(probe, est::Union{WindowedVariance, WindowedCovariance},
                         pnl::Option{<:AssetPanel}; dims::Int = 1,
                         iv::Option{<:MatNum} = nothing, kwargs...)
     win = get_window(est.window, X, dims)
-    return probe(getfield(est, 1), windowed_rows(X, win, dims), windowed_panel(pnl, win);
-                 dims = dims, iv = windowed_rows(iv, win, dims),
+    return probe(getfield(est, 1), windowed_rows(X, win, dims),
+                 windowed_panel(pnl, win, X, dims); dims = dims,
+                 iv = windowed_rows(iv, win, dims),
                  windowed_keywords(win, dims; kwargs...)...)
 end
 """
@@ -1112,7 +1167,7 @@ The vector method folds one observation as a matrix of one row. It also changes 
   - `est.w` is `nothing`, because a vector of observation weights gives a new weight to each past observation when a new observation arrives. The function throws an `ArgumentError` otherwise.
   - The inner estimator folds, by [`supports_partial_fit`](@ref). The function throws an `ArgumentError` otherwise.
   - $(val_dict[:dims])
-  - Each condition that [`assert_keyword_rows`](@ref) refuses.
+  - Each condition that [`assert_keyword_rows`](@ref) refuses, in the first fold.
 
 # Returns
 
@@ -1133,8 +1188,10 @@ function partial_fit!(est::SeedWindowed, X::MatNum; dims::Int = 1, kwargs...)
     @argcheck(supports_partial_fit(inner),
               ArgumentError("`$(typeof(est).name.name)` under a `SeedWindow` folds its inner estimator, and `$(typeof(inner).name.name)` does not fold. Use an inner estimator that folds, such as `ExpWeightedCovariance`, or set the rule to `RollingWindow()`, so that a prior that carries the observations refits the estimator over its carried rows."))
     assert_dims(dims)
-    assert_keyword_rows(X, dims; kwargs...)
     win = get_window(est.window, X, dims)
+    if !isa(win, Colon)
+        assert_keyword_rows(X, dims; kwargs...)
+    end
     inner = partial_fit!(inner, windowed_rows(X, win, dims); dims = dims,
                          windowed_keywords(win, dims; kwargs...)...)
     return typeof(est).name.wrapper(inner, est.w, nothing, est.rule, est.cache)
@@ -1431,6 +1488,7 @@ function fit_rows_message(est::Union{WindowedExpectedReturns, WindowedCovariance
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     win = get_window(est.window, X, 1)
-    return fields_rows_message(est, windowed_rows(X, win, 1), windowed_panel(pnl, win),
+    return fields_rows_message(est, windowed_rows(X, win, 1),
+                               windowed_panel(pnl, win, X, 1),
                                windowed_rows(active_mask, win, 1))
 end

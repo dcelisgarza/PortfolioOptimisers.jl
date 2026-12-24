@@ -75,6 +75,14 @@ function PO.get_observation_weights(::RampNoMean, X::AbstractMatrix; dims::Int =
     return pweights(collect(1.0:size(X, dims)))
 end
 
+# A correlation that reads the estimation mask. The library reads that mask in the regime factor of
+# a regime-adjusted estimator, which is one number for all assets, so it leaves the correlation.
+struct EstimatedRowsCor <: PO.AbstractCovarianceEstimator end
+function Statistics.cor(::EstimatedRowsCor, X::PO.MatNum; dims::Int = 1,
+                        estimation_mask = trues(size(X)), kwargs...)
+    return cor(X .* estimation_mask; dims = dims)
+end
+
 # Each entry is a wrapper, `true` when it cuts the sample to the window, and the inner
 # estimators. A nest of wrappers takes one gap-aware inner estimator, to compile less.
 const ALL = (AWARE..., PLAIN)
@@ -248,9 +256,11 @@ end
     # Weights do not fold, so a weighted policy gives the weighted mean of each asset over its
     # own valid observations.
     function weighted_means(Z, w)
+        # A cut of weights that store a range fails in `StatsBase`, so the cut is of the values.
+        u = collect(w)
         return map(axes(Z, 2)) do j
             k = findall(isfinite, Z[:, j])
-            return sum(w[k] .* Z[k, j]) / sum(w[k])
+            return sum(u[k] .* Z[k, j]) / sum(u[k])
         end
     end
     Z = copy(X_IN)
@@ -545,6 +555,44 @@ end
         seeded = WindowedCovariance(; ce = EW, window = W, rule = SeedWindow())
         @test_throws "the keyword `active_mask`" PO.partial_fit!(seeded, X; active_mask = A)
     end
+    # A window that keeps each row pairs no rows, so the fit answers as its inner estimator.
+    A = longer(AMSK)
+    whole = WindowedCovariance(; ce = PLAIN, window = nothing)
+    @test isequal(cov(whole, X, PNL; active_mask = A), cov(PLAIN, X, PNL; active_mask = A))
+    @test isequal(cov(whole, X, full_panel(T + 10)), cov(PLAIN, X, full_panel(T + 10)))
+    # A window cuts the rows of the panel by position too.
+    for t in (T - 10, T + 10)
+        pnl = full_panel(t)
+        for ce in (windowed(EW), windowed(PLAIN)), verb in (cov, cor, var, std)
+            @test_throws "the Asset Panel holds one row" verb(ce, X, pnl)
+            @test_throws "the Asset Panel holds one row" verb(ce, turned(X), pnl; dims = 2)
+        end
+        @test_throws "the Asset Panel holds one row" PO.forecast_location(windowed(EW), X,
+                                                                          pnl)
+        @test_throws "the Asset Panel holds one row" mean(WindowedExpectedReturns(;
+                                                                                  me = ExpWeightedExpectedReturns(),
+                                                                                  window = W),
+                                                          X, pnl)
+        @test_throws "the Asset Panel holds one row" PO.fits_a_variance(windowed(EW), X,
+                                                                        pnl)
+    end
+    # A static panel has no rows.
+    static = AssetPanel(; pf = [NumericPanelField(; name = "size", vals = collect(1.0:N))])
+    @test isnothing(PO.assert_panel_rows(static, X, 1))
+    # The Scenario Cap keeps the last rows of the returns, of the panel and of each keyword.
+    # The low order fit of a plain estimator accepts another number of rows, and cuts none.
+    capped = HighOrderPriorEstimator(;
+                                     pe = EntropyPoolingPrior(;
+                                                              pe = EmpiricalPrior(;
+                                                                                  max_scenarios = 40)))
+    for cut in (longer, shorter)
+        for (k, v) in
+            (:active_mask => cut(AMSK), :iv => cut(IV), :groups => cut(ones(Int, T, N)))
+            @test_throws "the keyword `$k`" prior(capped, X; k => v)
+        end
+        pnl = AssetPanel(; amsk = cut(AMSK), emsk = cut(AMSK))
+        @test_throws "the Asset Panel holds one row" prior(capped, X, nothing, pnl)
+    end
     # A vector of codes and a scalar have no rows, and a keyword of the right size passes.
     @test isnothing(PO.assert_keyword_rows(X, 1; groups = [1, 1, 2, 3], iv = IV, ivpa = 1.1,
                                            active_mask = nothing))
@@ -586,11 +634,50 @@ end
     kt = cokurtosis(Cokurtosis(), X_IN, PNL; mean = m)
     @test same(kt[idx, idx], cokurtosis(Cokurtosis(), X[:, KEEP]; mean = m[:, KEEP]))
     # A mask-aware estimator inside a reduced fit reads the estimation mask of its assets.
-    ce = implied(REGIME)
-    C = cor(ce, X_IN, PNL; estimation_mask = EMSK, kw...)
-    @test all(isfinite, C[KEEP, KEEP])
-    @test same(C[KEEP, KEEP], cor(ce, X[:, KEEP]; estimation_mask = EMSK[:, KEEP], kc...))
-    @test !same(C, cor(ce, X_IN, PNL; kw...))
+    for ce in (implied(REGIME), implied(EstimatedRowsCor()))
+        C = cor(ce, X_IN, PNL; estimation_mask = EMSK, kw...)
+        @test all(isfinite, C[KEEP, KEEP])
+        @test same(C[KEEP, KEEP],
+                   cor(ce, X[:, KEEP]; estimation_mask = EMSK[:, KEEP], kc...))
+        # The mask moves the correlation of the second estimator, so its comparison sees a
+        # cut to other columns. It moves no correlation of the first one.
+        @test same(C, cor(ce, X_IN, PNL; kw...)) == (ce.ce === REGIME)
+    end
+end
+
+@testset "An implied volatility gives no variance to an asset with no correlation" begin
+    # Asset 2 has constant returns, so its correlation is not defined, and its implied
+    # volatility is finite.
+    Z = copy(X)
+    Z[:, 2] .= 0.0005
+    live = [1, 3, 4]
+    kw = (; iv = IV, ivpa = 1.1)
+    kl = (; iv = IV[:, live], ivpa = 1.1)
+    for ce in (implied(PLAIN), processed(implied(PLAIN)), geodesic(implied(PLAIN)),
+               windowed(implied(PLAIN))), a in ((), (PNL,))
+
+        C = cov(ce, Z, a...; kw...)
+        @test all(isnan, C[2, :]) && all(isnan, C[:, 2])
+        @test same(C[live, live], cov(ce, Z[:, live]; kl...))
+        @test same(vec(var(ce, Z, a...; kw...)), diag(C))
+        # A sample of one row defines no correlation, so the first row of a series is `NaN`,
+        # and the row of asset 2 stays `NaN`.
+        @test all(isnan, cov(ce, Z[1:1, :]; iv = IV[1:1, :], ivpa = 1.1))
+        vs = PO.variance_series(ce, Z, a...; kw...)
+        @test all(isnan, vs[1, :]) && all(isnan, vs[:, 2])
+        @test all(isfinite, vs[2:T, live]) && same(vs[T, :], diag(C))
+    end
+    # The early rows of a mask-aware inner estimator have no correlation either.
+    vs = PO.variance_series(processed(implied(EW)), X, PNL; kw...)
+    @test all(isnan, vs[1:4, :]) && all(isfinite, vs[5:T, :])
+    # A volatility of zero is a variance of zero whatever the correlation is.
+    iv = copy(IV)
+    iv[T, 2] = 0
+    @test iszero(var(implied(PLAIN), Z; iv = iv, ivpa = 1.1)[2])
+    @test all(iszero, cov(processed(implied(PLAIN)), Z; iv = iv, ivpa = 1.1)[2, :])
+    # A correlation that every asset has gives the bits of `StatsBase`.
+    R = cor(X)
+    @test PO.implied_covariance!(copy(R), IV[T, :]) == StatsBase.cor2cov!(copy(R), IV[T, :])
 end
 
 @testset "A robust fit and a prior turn their keywords with the sample" begin

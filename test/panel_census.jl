@@ -155,6 +155,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :port_opt_view => "a view",
                                            :fold_asset_panel => "a cut to the rows of a fold",
                                            :windowed_panel => "a cut to the rows of a window",
+                                           :assert_panel_rows => "a check of the number of rows",
                                            :feature_row_indices => "reads the clock",
                                            :project_panel_clock => "moves a panel onto a new clock",
                                            :project_ingestion_clock => "a step of PriceIngestion that calls project_panel_clock at the rows of the emitted clock",

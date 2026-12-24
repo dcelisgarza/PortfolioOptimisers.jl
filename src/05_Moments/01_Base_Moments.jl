@@ -1751,7 +1751,7 @@ function windowed_method_def(gen, field::Symbol, name::Symbol, input::Symbol,
     args, cargs, cut, pre = if input === :AssetPanel
         push!(kws, :(kwargs...))
         Any[self, :(X::MatNum), :(pnl::Option{<:AssetPanel})], Any[:inner, :X, :pnl],
-        :(pnl = windowed_panel(pnl, get_window($window, X, dims))),
+        :(pnl = windowed_panel(pnl, get_window($window, X, dims), X, dims)),
         :(windowed_preamble($inner, $w, $window, X; dims = dims, kwargs...))
     else
         push!(kws, Expr(:kw, :(iv::Option{<:MatNum}), nothing), :(kwargs...))

@@ -645,7 +645,9 @@ the next such keyword has one place. `ImpliedVolatility` cut its own keywords be
 
 **Row `t` of a variance series is the fit of the rows `1` to `t`, in its keywords too.**
 `windowed_keywords` cuts the rows of `iv` as it cuts the rows of a mask. The cut pairs rows by position,
-so `assert_keyword_rows` refuses a keyword with another number of rows than the returns before any cut.
+so `assert_keyword_rows` refuses a keyword with another number of rows than the returns before any cut,
+and `assert_panel_rows` refuses a panel. A Scenario Cap makes the same two checks. A window of `nothing`
+cuts nothing, so it checks nothing.
 A longer keyword otherwise gives the wrong rows with no message. The Coverage Universe of
 the row reads the implied volatilities when the estimator does, and a keyword `active_mask` takes
 the place of the mask of the panel. A row whose codes give a part of the estimator no fit is `NaN`.
