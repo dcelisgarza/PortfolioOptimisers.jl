@@ -1200,7 +1200,7 @@ function date_walk_forward_rows(dwf::DateWalkForward, rd::Prices_RR)
     idx = date_index_positions(ts, date_range, previous, tt)
     N = length(idx)
     starts = date_walk_forward_train_starts(train_size, ts, date_range, idx)
-    train_lo, test_lo, test_hi = tt[], tt[], tt[]
+    train_lo, test_lo, test_hi = empty(idx), empty(idx), empty(idx)
     first_p = findfirst(!iszero, starts)
     if isnothing(first_p)
         return train_lo, test_lo, test_hi

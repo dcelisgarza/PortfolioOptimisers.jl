@@ -396,7 +396,7 @@ end
                           rd::ReturnsResult) -> Bool
     calibrates_on_windows(window_size::CountOf, cv::WalkForward_Onl,
                           rd::ReturnsResult) -> Bool
-    calibrates_on_windows(window_size::WindowSizeE, cv::WalkForward_Onl,
+    calibrates_on_windows(window_size::Union{FractionOf, WindowSizeEC}, cv::WalkForward_Onl,
                           rd::ReturnsResult) -> Bool
 
 Answer [`calibrates_out_of_fold`](@ref) for a [`MultipleRandomised`](@ref) scheme over a walk-forward that counts rows, from its window size.
@@ -438,8 +438,8 @@ function calibrates_on_windows(window_size::CountOf, ::WalkForward_Onl,
                                rd::ReturnsResult)::Bool
     return window_size.val <= cv_nobs(rd)
 end
-function calibrates_on_windows(window_size::WindowSizeE, cv::WalkForward_Onl,
-                               rd::ReturnsResult)::Bool
+function calibrates_on_windows(window_size::Union{FractionOf, WindowSizeEC},
+                               cv::WalkForward_Onl, rd::ReturnsResult)::Bool
     n = window_row_count(window_size, rd)
     # A size below two breaks the contract of a window size, so it is an error on every count
     # of rows. A window that is too long is not, because more rows cure it.
@@ -448,7 +448,8 @@ function calibrates_on_windows(window_size::WindowSizeE, cv::WalkForward_Onl,
 end
 """
     any_calibration_window(f, window_size::Nothing, rd::ReturnsResult) -> Bool
-    any_calibration_window(f, window_size::WindowSizeE, rd::ReturnsResult) -> Bool
+    any_calibration_window(f, window_size::Union{AbstractCountOrFraction, WindowSizeEC},
+                           rd::ReturnsResult) -> Bool
 
 Answer whether `f` is `true` on one of the windows that a [`MultipleRandomised`](@ref) scheme can draw.
 
@@ -484,7 +485,8 @@ The method that Julia selects is the algorithm.
 function any_calibration_window(f::F, ::Nothing, rd::ReturnsResult)::Bool where {F}
     return f(rd)
 end
-function any_calibration_window(f::F, window_size::WindowSizeE,
+function any_calibration_window(f::F,
+                                window_size::Union{AbstractCountOrFraction, WindowSizeEC},
                                 rd::ReturnsResult)::Bool where {F}
     n = window_row_count(window_size, rd)
     assert_nonempty_nonneg_finite_val(n - 2, "window_size - 2")
@@ -708,7 +710,8 @@ Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of o
 function get_window_size(::Nothing, ::Any)
     return nothing
 end
-function get_window_size(window_size::WindowSizeE, rd::Union{Pr_RR, AbstractPricesResult})
+function get_window_size(window_size::Union{AbstractCountOrFraction, WindowSizeEC},
+                         rd::Union{Pr_RR, AbstractPricesResult})
     # Every row count in this file is the whole sample a cross-validation window is cut out
     # of. It is not the model-wide `:T` of any one fit, which covers a single window.
     res = window_row_count(window_size, rd)

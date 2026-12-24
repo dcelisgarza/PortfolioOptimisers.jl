@@ -1999,8 +1999,8 @@ end
             randomised(p, w, m = 2; k...) = MultipleRandomised(weekly(p); subset_size = 1,
                                                                n_subsets = m,
                                                                window_size = w, k...)
-            # A fixed count and a function that gives the same count are one scheme.
-            for w in (4, rd -> 4), p in (0, 2)
+            # A count, a fraction and a function that give the same count are one scheme.
+            for w in (4, FractionOf(0.4), rd -> 4), p in (0, 2)
                 good = filter(s -> PO.calibrates_out_of_fold(weekly(p), window(s)), 1:7)
                 @test good == (p == 0 ? [1, 2, 3, 4, 5] : [1, 2, 3, 5])
                 fits = [window_folds(p, s) for s in good]
