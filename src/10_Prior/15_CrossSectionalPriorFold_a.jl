@@ -556,7 +556,7 @@ This is the verb of a factor prior that folds, and it is `public`. A prior that 
 
 The verb is not [`supports_partial_fit`](@ref). That verb answers `false` for an `EmpiricalPrior`, because the prior keeps its rows, and an outer estimator that holds the rows already refits it from them. The carry fold gives the factor prior its rows and reads its state, so it folds the prior.
 
-An `EmpiricalPrior` on its carry route answers `true` when `me` and `ce` both answer [`supports_partial_fit`](@ref). Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
+An `EmpiricalPrior` on its carry route answers `true` when [`mean_carry_folds`](@ref) answers `true` for `me`, and [`supports_partial_fit`](@ref) for `ce`. Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
 
 # Arguments
 
@@ -579,7 +579,7 @@ function carry_folds(::AbstractPriorEstimator)::Bool
 end
 function carry_folds(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                                         <:Option{<:PriorCarryState}})::Bool
-    return supports_partial_fit(pe.me) && supports_partial_fit(pe.ce)
+    return mean_carry_folds(pe.me) && supports_partial_fit(pe.ce)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1465,7 +1465,7 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref).
+  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref). The rules of [`assert_carry_members`](@ref) hold too.
   - For the carry fold, the rules of [`cross_sectional_carry_fold`](@ref). For the refit, the rules of [`refit_prior_fold`](@ref) and of [`cross_sectional_pinned_families`](@ref).
 
 # Returns
@@ -1484,6 +1484,7 @@ function fold_prior_step(pe::CrossSectionalFactorPrior,
                          cache::Option{<:CrossSectionalCarryState}, rd::ReturnsResult,
                          gaps::Option{<:AbstractVector{Bool}})
     assert_cold_carry_entry(pe, cache, "CrossSectionalFactorPrior")
+    assert_carry_members(pe, cache)
     st = if isnothing(cache)
         CrossSectionalCarryState()
     else

@@ -1,11 +1,193 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules that state what an online step does with a prior inside an expected returns estimator.
+
+The field `rule` of a [`PriorExpectedReturns`](@ref) holds one. It applies when the expected returns estimator is the `me` of an [`EmpiricalPrior`](@ref) that folds with no [`Online`](@ref) wrapper. A batch fit ignores it, and so does a fit under `Online`, which runs the batch fit over the rows of its buffer.
+
+# Interfaces
+
+A rule is a marker for dispatch, and it holds no data. A new rule needs these two methods.
+
+  - `folds_on_step(rule::MyRule) -> Bool`: `true` when the online step folds the prior, see [`folds_on_step`](@ref).
+  - `assert_prior_step_rule(rule::MyRule, pe::AbstractPriorEstimator) -> nothing`: Refuses a prior that the rule cannot take, see [`assert_prior_step_rule`](@ref).
+
+# Related
+
+  - [`RefitOnRead`](@ref)
+  - [`FoldOnStep`](@ref)
+  - [`PriorExpectedReturns`](@ref)
+"""
+abstract type AbstractPriorStepRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Fits the inner prior again at each call with no data, over the rows that the outer prior holds.
+
+This is the default. The step stores the new rows once, in the outer prior, and does no work for the inner prior. Each call `prior(pe)` then costs one batch fit of the inner prior over every row so far. The rule takes every prior, and the result is the batch fit over the same rows.
+
+# Constructors
+
+    RefitOnRead() -> RefitOnRead
+
+# Examples
+
+```jldoctest
+julia> RefitOnRead()
+RefitOnRead()
+```
+
+# Related
+
+  - [`AbstractPriorStepRule`](@ref)
+  - [`FoldOnStep`](@ref)
+  - [`PriorExpectedReturns`](@ref)
+"""
+struct RefitOnRead <: AbstractPriorStepRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Folds each new observation into the inner prior at the online step, so the call with no data fits nothing again.
+
+The inner prior keeps a state of its own, over the rows that it reads. These are the log-returns when the outer [`EmpiricalPrior`](@ref) has a horizon. The rule moves the cost of the inner prior from the call with no data to the step. It pays when the estimate is read at each step, and the batch fit of the inner prior is slow. The result is the batch fit over the same rows up to rounding.
+
+The rule has these limits.
+
+  - The rows are stored twice, because the outer prior and the inner prior each keep them.
+  - The inner prior must fold with no [`Online`](@ref) wrapper, see [`folds_unwrapped`](@ref). The constructor of [`PriorExpectedReturns`](@ref) refuses any other prior.
+  - The estimator must be the `me` of an [`EmpiricalPrior`](@ref) directly. A window, a shrinkage or a covariance around it fits it again, so the first step refuses the rule there.
+  - The state of a [`CrossSectionalFactorPrior`](@ref) has no merge and no view of the assets. An outer prior over it thus refuses a view of the assets after its first step.
+
+A [`PinnedChoice`](@ref) or a [`SeedWindow`](@ref) in the inner prior keeps its first value, because the inner prior holds its own state.
+
+# Constructors
+
+    FoldOnStep() -> FoldOnStep
+
+# Examples
+
+```jldoctest
+julia> FoldOnStep()
+FoldOnStep()
+```
+
+# Related
+
+  - [`AbstractPriorStepRule`](@ref)
+  - [`RefitOnRead`](@ref)
+  - [`PriorExpectedReturns`](@ref)
+  - [`folds_unwrapped`](@ref)
+"""
+struct FoldOnStep <: AbstractPriorStepRule end
+"""
+    folds_on_step(rule::RefitOnRead) -> false
+    folds_on_step(rule::FoldOnStep) -> true
+
+Answer whether a rule folds the inner prior at the online step.
+
+# Arguments
+
+  - `rule`: The rule of a [`PriorExpectedReturns`](@ref).
+
+# Returns
+
+  - `folds::Bool`: `true` when the online step folds the inner prior.
+
+# Related
+
+  - [`AbstractPriorStepRule`](@ref)
+  - [`fold_step_member`](@ref)
+"""
+function folds_on_step(::RefitOnRead)::Bool
+    return false
+end
+function folds_on_step(::FoldOnStep)::Bool
+    return true
+end
+"""
+    folds_unwrapped(pe::AbstractPriorEstimator) -> Bool
+    folds_unwrapped(pe::Union{EmpiricalPrior, CrossSectionalFactorPrior}) -> true
+    folds_unwrapped(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior}) -> Bool
+
+Answer whether [`partial_fit!`](@ref) folds a prior that no [`Online`](@ref) wraps.
+
+The question is not [`supports_partial_fit`](@ref). That one answers `false` for an [`EmpiricalPrior`](@ref), because an outer estimator that holds the rows can fit it again. An `EmpiricalPrior` folds all the same: it folds the members that fold, and it fits the other members over the rows that it keeps.
+
+A prior of your own that folds a [`ReturnsResult`](@ref) with no wrapper adds a method that returns `true`, and [`FoldOnStep`](@ref) then takes it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. An [`EmpiricalPrior`](@ref) or a [`CrossSectionalFactorPrior`](@ref): `true`.
+ 2. A prior that forwards its fold to the prior in `pe.pe`: the answer for `pe.pe`.
+ 3. Any other prior: the answer of [`supports_partial_fit`](@ref).
+
+# Arguments
+
+  - `pe`: The prior.
+
+# Returns
+
+  - `folds::Bool`: `true` when the prior folds with no wrapper.
+
+# Related
+
+  - [`FoldOnStep`](@ref)
+  - [`supports_partial_fit`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function folds_unwrapped(pe::AbstractPriorEstimator)::Bool
+    return supports_partial_fit(pe)
+end
+function folds_unwrapped(::Union{EmpiricalPrior, CrossSectionalFactorPrior})::Bool
+    return true
+end
+function folds_unwrapped(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior})::Bool
+    return folds_unwrapped(pe.pe)
+end
+"""
+    assert_prior_step_rule(rule::AbstractPriorStepRule, pe) -> nothing
+    assert_prior_step_rule(rule::FoldOnStep, pe) -> nothing
+
+Refuse a prior that the rule of a [`PriorExpectedReturns`](@ref) cannot take.
+
+# Arguments
+
+  - `rule`: The rule.
+  - `pe`: The inner prior.
+
+# Validation
+
+  - Under [`FoldOnStep`](@ref), [`folds_unwrapped`](@ref) answers `true` for `pe`. An `ArgumentError` that names [`RefitOnRead`](@ref) is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`AbstractPriorStepRule`](@ref)
+  - [`folds_unwrapped`](@ref)
+"""
+function assert_prior_step_rule(::AbstractPriorStepRule, ::Any)::Nothing
+    return nothing
+end
+function assert_prior_step_rule(::FoldOnStep, pe)::Nothing
+    @argcheck(folds_unwrapped(pe),
+              ArgumentError("`FoldOnStep()` folds each observation into the inner prior, and `$(nameof(typeof(pe)))` does not fold without `Online`. Set `rule = RefitOnRead()`, which fits the inner prior again over the rows of the outer prior."))
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Reads the mean of a Prior as an expected-returns vector, so that any `me` slot can hold a prior estimator.
 
 The adapter lets the posterior mean of a [`BlackLittermanPrior`](@ref) drive a [`ForecastReversion`](@ref) step, an [`ExpectedReturn`](@ref) risk measure or the `me` field of an [`EmpiricalPrior`](@ref). The adapter fits the prior on the returns it receives and keeps `mu` alone. It discards the covariance and the scenarios of the fit. No `me` slot in the library passes factor returns, so the constructor refuses a prior that requires them. A prior whose factor argument is optional is admitted, and the adapter fits it with no factor returns.
 
-[`supports_partial_fit`](@ref) gives for the adapter the answer it gives for the prior. [`partial_fit!`](@ref) forwards the rows to the prior, and `mean(me)` reads the `mu` of the folded prior. An [`EmpiricalPrior`](@ref) keeps its rows, so `supports_partial_fit` is `false` for it, and the estimator that holds the adapter refits it from the rows that estimator holds. For the online portfolio selection head, those rows are the head's own buffer. [`rows_needed`](@ref) is `nothing` for an adapter that does not fold, so the head keeps every row, and each step costs one prior fit over all the rows so far. To bound the rows, wrap the adapter in a [`WindowedExpectedReturns`](@ref).
+The field `rule` states what an online step does with the prior. [`RefitOnRead`](@ref), the default, fits the prior again over the rows of the outer [`EmpiricalPrior`](@ref) at each call with no data. [`FoldOnStep`](@ref) folds each new observation into the prior, so the call with no data fits nothing again. A batch fit ignores the rule.
+
+Under the default rule, [`supports_partial_fit`](@ref) gives for the adapter the answer it gives for the prior. [`partial_fit!`](@ref) forwards the rows to the prior, and `mean(me)` reads the `mu` of the folded prior. An [`EmpiricalPrior`](@ref) keeps its rows, so `supports_partial_fit` is `false` for it, and the estimator that holds the adapter refits it from the rows that estimator holds. For the online portfolio selection head, those rows are the head's own buffer. [`rows_needed`](@ref) is `nothing` for an adapter that does not fold, so the head keeps every row, and each step costs one prior fit over all the rows so far. To bound the rows, wrap the adapter in a [`WindowedExpectedReturns`](@ref).
 
 The mean is worth the count that the prior states for its mean, entry 1 of its `eoc`. [`effective_observation_count`](@ref) fits the prior to read that count, because a pooling prior knows it only after its fit. An [`EmpiricalPrior`](@ref) over the adapter reads the mean and the count from one fit, through [`mean_with_count`](@ref).
 
@@ -37,7 +219,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    PriorExpectedReturns(; pe::AbstractPriorEstimator = EmpiricalPrior()) -> PriorExpectedReturns
+    PriorExpectedReturns(;
+        pe::AbstractPriorEstimator = EmpiricalPrior(),
+        rule::AbstractPriorStepRule = RefitOnRead()
+    ) -> PriorExpectedReturns
 
 Keywords correspond to the struct's fields.
 
@@ -45,19 +230,20 @@ Keywords correspond to the struct's fields.
 
   - `needs_factor_returns(pe) !== true`. An `ArgumentError` is thrown otherwise.
   - The `x_src` of `pe` is `nothing`, because `pe` reads the returns matrix that the estimator receives, see [`assert_inner_reader`](@ref).
+  - The rules of [`assert_prior_step_rule`](@ref).
 
 ## View parameters
 
 `PriorExpectedReturns` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
-  - `pe` recurses through [`port_opt_view`](@ref), with the same arguments.
+  - `pe` recurses through [`port_opt_view`](@ref), with the same arguments. `rule` does not change.
 
 # Examples
 
 ```jldoctest
 julia> PriorExpectedReturns()
 PriorExpectedReturns
-  pe ┼ EmpiricalPrior
+    pe ┼ EmpiricalPrior
      │           ce ┼ PortfolioOptimisersCovariance
      │              │   ce ┼ Covariance
      │              │      │    me ┼ SimpleExpectedReturns
@@ -80,12 +266,14 @@ PriorExpectedReturns
      │      horizon ┼ nothing
      │   fill_limit ┼ nothing
      │        x_src ┴ nothing
+  rule ┴ RefitOnRead()
 ```
 
 # Related
 
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`AbstractPriorEstimator`](@ref)
+  - [`AbstractPriorStepRule`](@ref)
   - [`needs_factor_returns`](@ref)
   - [`PriceLevelExpectedReturns`](@ref)
   - [`ForecastReversion`](@ref)
@@ -95,19 +283,24 @@ PriorExpectedReturns
     The prior estimator whose `mu` is the expected return.
     """
     pe
-    function PriorExpectedReturns(pe::AbstractPriorEstimator)
+    """
+    The rule that states what an online step does with `pe`, an [`AbstractPriorStepRule`](@ref).
+    """
+    rule
+    function PriorExpectedReturns(pe::AbstractPriorEstimator, rule::AbstractPriorStepRule)
         assert_inner_reader(pe, :pe, :PriorExpectedReturns)
         @argcheck(needs_factor_returns(pe) !== true,
                   ArgumentError("`$(typeof(pe).name.name)` requires factor returns, and an expected-returns estimator is fitted on returns alone: no `me` slot in the library carries a factor matrix. Hand the adapter a prior that fits on returns, or one whose factor argument is optional."))
-        return new{typeof(pe)}(pe)
+        assert_prior_step_rule(rule, pe)
+        return new{typeof(pe), typeof(rule)}(pe, rule)
     end
 end
-function PriorExpectedReturns(;
-                              pe::AbstractPriorEstimator = EmpiricalPrior())::PriorExpectedReturns
-    return PriorExpectedReturns(pe)
+function PriorExpectedReturns(; pe::AbstractPriorEstimator = EmpiricalPrior(),
+                              rule::AbstractPriorStepRule = RefitOnRead())::PriorExpectedReturns
+    return PriorExpectedReturns(pe, rule)
 end
 function port_opt_view(me::PriorExpectedReturns, i, args...)
-    return PriorExpectedReturns(; pe = port_opt_view(me.pe, i, args...))
+    return PriorExpectedReturns(; pe = port_opt_view(me.pe, i, args...), rule = me.rule)
 end
 """
     obs_weights_view(me::PriorExpectedReturns, i) -> PriorExpectedReturns
@@ -132,7 +325,7 @@ The prior of the adapter fits on the returns of the fit that holds the adapter, 
   - [`shared_series_estimator`](@ref)
 """
 function obs_weights_view(me::PriorExpectedReturns, i)::PriorExpectedReturns
-    return PriorExpectedReturns(; pe = obs_weights_view(me.pe, i))
+    return PriorExpectedReturns(; pe = obs_weights_view(me.pe, i), rule = me.rule)
 end
 """
     Statistics.mean(me::PriorExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
@@ -213,7 +406,7 @@ end
 
 Folds the rows into the adapter's prior through the prior's own [`partial_fit!`](@ref), and returns an adapter that holds the folded prior.
 
-A direct call folds every prior whose own fold accepts the rows. An [`EmpiricalPrior`](@ref) is one of them, although [`supports_partial_fit`](@ref) is `false` for it. For the default [`EmpiricalPrior`](@ref), `mean(me)` then equals the batch mean over every row folded so far.
+A direct call folds every prior whose own fold accepts the rows. An [`EmpiricalPrior`](@ref) is one of them, although [`supports_partial_fit`](@ref) is `false` for it under the default rule. For the default [`EmpiricalPrior`](@ref), `mean(me)` then equals the batch mean over every row folded so far.
 
 # Arguments
 
@@ -235,10 +428,299 @@ A direct call folds every prior whose own fold accepts the rows. An [`EmpiricalP
   - [`supports_partial_fit`](@ref)
 """
 function partial_fit!(me::PriorExpectedReturns, X::VecNum_MatNum; kwargs...)
-    return PriorExpectedReturns(; pe = partial_fit!(me.pe, X; kwargs...))
+    return PriorExpectedReturns(; pe = partial_fit!(me.pe, X; kwargs...), rule = me.rule)
 end
-# The adapter folds exactly when its prior does (see [`supports_partial_fit`](@ref)).
+# The adapter folds when its rule folds the prior, and otherwise when the prior folds exactly
+# (see [`supports_partial_fit`](@ref)).
 function supports_partial_fit(me::PriorExpectedReturns)
-    return supports_partial_fit(me.pe)
+    return folds_on_step(me.rule) || supports_partial_fit(me.pe)
 end
-export PriorExpectedReturns
+"""
+    fold_step_member(est, rd::Option{<:ReturnsResult}, gaps::Option{<:AbstractVector{Bool}},
+                     rows::NamedTuple, X::VecNum_MatNum; kwargs...)
+    fold_step_member(me::PriorExpectedReturns, rd::Option{<:ReturnsResult},
+                     gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
+                     X::VecNum_MatNum; kwargs...)
+
+Folds a step of an [`EmpiricalPrior`](@ref) into its expected returns estimator.
+
+An expected returns estimator folds the returns and the active mask. A [`PriorExpectedReturns`](@ref) under [`FoldOnStep`](@ref) holds a prior. The batch fit of that prior also reads the Asset Panel, the implied volatilities, the Exogenous Series and the timestamps. The prior thus folds the returns data of the step, with the returns that the estimator reads in place of `rd.X`. The factor returns do not reach it, as in the batch fit.
+
+# Algorithm
+
+ 1. Any estimator but a [`PriorExpectedReturns`](@ref) that [`folds_on_step`](@ref): fold `X` and `kwargs`, less the estimation mask, through [`fold_member`](@ref).
+ 2. Such an estimator whose prior answers [`supports_partial_fit`](@ref): the same. That prior folds the returns alone.
+ 3. Such an estimator with no `rd`: fold `X`, `kwargs` and the implied volatilities of `rows` into the prior with [`partial_fit!`](@ref).
+ 4. Such an estimator with `rd`: drop the observations that `gaps` marks with [`shared_series_step`](@ref). When none remains, return `me`. Otherwise fold the data of [`inner_prior_step`](@ref) into the prior with [`fold_prior_step`](@ref).
+
+# Arguments
+
+  - `est`, `me`: The expected returns estimator of the prior.
+  - `rd`: The returns data of the step, or `nothing` for the matrix form of the step.
+  - `gaps`: One mark for each observation of the step, `true` at an observation with a Shared Series gap, or `nothing`.
+  - `rows`: The keywords that the outer prior records at the step. The method reads `iv` and `ivpa`.
+  - `X`: The observations that the estimator reads, with no marked observation, and in logarithms under a horizon.
+  - `kwargs...`: The keywords of the fold of a member, such as `active_mask`.
+
+# Returns
+
+  - `est`: The estimator after the step.
+
+# Related
+
+  - [`fold_carry_members`](@ref)
+  - [`FoldOnStep`](@ref)
+  - [`fold_member`](@ref)
+"""
+function fold_step_member(est, ::Option{<:ReturnsResult}, ::Option{<:AbstractVector{Bool}},
+                          ::NamedTuple, X::VecNum_MatNum; kwargs...)
+    return fold_member(est, X;
+                       Base.structdiff(values(kwargs), NamedTuple{(:estimation_mask,)})...)
+end
+function fold_step_member(me::PriorExpectedReturns, rd::Option{<:ReturnsResult},
+                          gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
+                          X::VecNum_MatNum; kwargs...)
+    if !folds_on_step(me.rule) || supports_partial_fit(me.pe)
+        return fold_member(me, X;
+                           Base.structdiff(values(kwargs),
+                                           NamedTuple{(:estimation_mask,)})...)
+    elseif isnothing(rd)
+        return partial_fit!(me, X; iv = unmarked_rows(rows.iv, gaps), ivpa = rows.ivpa,
+                            kwargs...)
+    end
+    step = shared_series_step(rd, gaps)
+    if isnothing(step)
+        return me
+    end
+    pe = fold_prior_step(me.pe, inner_prior_step(me.pe, step, X), nothing)
+    return PriorExpectedReturns(; pe = pe, rule = me.rule)
+end
+"""
+    unmarked_rows(iv, gaps::Nothing)
+    unmarked_rows(iv::Nothing, gaps::AbstractVector{Bool}) -> nothing
+    unmarked_rows(iv::MatNum, gaps::AbstractVector{Bool}) -> MatNum
+
+Cut the implied volatilities of a step at the observations with no Shared Series gap.
+
+# Arguments
+
+  - `iv`: The implied volatilities, `observations × assets`, or `nothing`.
+  - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
+
+# Returns
+
+  - `iv`: The rows of `iv` that `gaps` does not mark, or `iv` when there is no mark.
+
+# Related
+
+  - [`fold_step_member`](@ref)
+  - [`shared_series_member_rows`](@ref)
+"""
+function unmarked_rows(iv, ::Nothing)
+    return iv
+end
+function unmarked_rows(::Nothing, ::AbstractVector{Bool})
+    return nothing
+end
+function unmarked_rows(iv::MatNum, gaps::AbstractVector{Bool})
+    return view(iv, findall(!, gaps), :)
+end
+"""
+    inner_prior_step(pe::AbstractPriorEstimator, rd::ReturnsResult, X::MatNum) -> ReturnsResult
+
+Build the returns data that the prior inside a [`PriorExpectedReturns`](@ref) folds at a step.
+
+# Algorithm
+
+ 1. Put `X` in place of the returns of `rd`, and drop the factor returns and their names. The batch fit of the estimator gives its prior no factor returns.
+ 2. When the panel varies in time and [`reads_panel_fields`](@ref) answers `false` for `pe`, keep the masks of the panel alone. Another member of the outer prior can read the Panel Fields, and the fold of `pe` refuses a Panel Field that it does not read.
+
+# Arguments
+
+  - `pe`: The inner prior.
+  - `rd`: The returns data of the step, with no marked observation.
+  - `X`: The returns that the inner prior reads, `observations × assets`.
+
+# Returns
+
+  - `rd::ReturnsResult`: The returns data of the step of `pe`.
+
+# Related
+
+  - [`fold_step_member`](@ref)
+  - [`fold_prior_step`](@ref)
+"""
+function inner_prior_step(pe::AbstractPriorEstimator, rd::ReturnsResult, X::MatNum)
+    pnl = rd.pnl
+    if isa(pnl, AssetPanel) && !isnothing(pnl.amsk) && !reads_panel_fields(pe)
+        pnl = AssetPanel(; amsk = pnl.amsk, emsk = pnl.emsk)
+    end
+    return rebuild_struct(rd, (; X = X, nf = nothing, F = nothing, pnl = pnl))
+end
+"""
+    fold_rule_path(est) -> Option{String}
+
+Name the first field of an estimator tree that holds a [`FoldOnStep`](@ref), or answer `nothing`.
+
+The walk reads every field, the elements of a vector and the value of a Pair, as [`seed_window_path`](@ref) does.
+
+# Arguments
+
+  - `est`: The estimator, or any value that a field holds.
+
+# Returns
+
+  - `path::Option{<:String}`: The path of the first such rule, for example `"me.rule"`, or `nothing`.
+
+# Related
+
+  - [`FoldOnStep`](@ref)
+  - [`assert_member_rules`](@ref)
+  - [`tree_path`](@ref)
+"""
+function fold_rule_path(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})
+    for f in fieldnames(typeof(est))
+        path = fold_rule_path(getfield(est, f))
+        if !isnothing(path)
+            return tree_path(f, path)
+        end
+    end
+    return nothing
+end
+function fold_rule_path(rule::AbstractPriorStepRule)
+    return folds_on_step(rule) ? "" : nothing
+end
+function fold_rule_path(v::AbstractVector)
+    return element_path(fold_rule_path, v)
+end
+function fold_rule_path(p::Pair)
+    return fold_rule_path(p.second)
+end
+function fold_rule_path(::Any)
+    return nothing
+end
+"""
+    assert_carry_members(pe::EmpiricalPrior, cache::Nothing) -> nothing
+    assert_carry_members(pe::HighOrderPriorEstimator, cache::Nothing) -> nothing
+    assert_carry_members(pe::CrossSectionalFactorPrior, cache::Nothing) -> nothing
+    assert_carry_members(pe, cache) -> nothing
+
+Check, at the first online step of a prior, the rules of the members that the prior does not fold as a prior.
+
+Each prior that folds with no [`Online`](@ref) wrapper calls it before its first step. The type of `cache` selects the method, so a later step checks nothing.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `cache` is not `nothing`: return, because the first step made the check.
+ 2. An [`EmpiricalPrior`](@ref): check `ce` with [`assert_member_rules`](@ref). Check `me` in the same way, unless it is a [`PriorExpectedReturns`](@ref) that [`folds_on_step`](@ref). The fold of its prior makes its own check.
+ 3. A [`HighOrderPriorEstimator`](@ref): check `kte` and `ske`.
+ 4. A [`CrossSectionalFactorPrior`](@ref): check `ve` and `ce`, and `pe` when [`carry_folds`](@ref) answers `false` for it.
+
+# Arguments
+
+  - `pe`: The prior that starts its fold.
+  - `cache`: The state of the prior, `nothing` at its first step.
+
+# Validation
+
+  - The rules of [`assert_member_rules`](@ref) for each member that the method checks.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`assert_cold_carry_entry`](@ref)
+  - [`fold_prior_step`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function assert_carry_members(::Any, ::Any)::Nothing
+    return nothing
+end
+function assert_carry_members(pe::EmpiricalPrior, ::Nothing)::Nothing
+    me = pe.me
+    if !(isa(me, PriorExpectedReturns) && folds_on_step(me.rule))
+        assert_member_rules(me, :me, "EmpiricalPrior")
+    end
+    return assert_member_rules(pe.ce, :ce, "EmpiricalPrior")
+end
+function assert_carry_members(pe::HighOrderPriorEstimator, ::Nothing)::Nothing
+    assert_member_rules(pe.kte, :kte, "HighOrderPriorEstimator")
+    return assert_member_rules(pe.ske, :ske, "HighOrderPriorEstimator")
+end
+function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
+    assert_member_rules(pe.ve, :ve, "CrossSectionalFactorPrior")
+    assert_member_rules(pe.ce, :ce, "CrossSectionalFactorPrior")
+    if !carry_folds(pe.pe)
+        assert_member_rules(pe.pe, :pe, "CrossSectionalFactorPrior")
+    end
+    return nothing
+end
+"""
+    assert_member_rules(est, field::Symbol, name::AbstractString) -> nothing
+
+Refuse a rule in a member of a prior that the online step of the prior cannot keep.
+
+# Arguments
+
+  - `est`: The member.
+  - `field`: The field of the prior that holds the member.
+  - `name`: The name of the prior in the message.
+
+# Validation
+
+  - No estimator in the tree of `est` holds a [`FoldOnStep`](@ref), see [`fold_rule_path`](@ref). The step folds only the prior that the `me` of an [`EmpiricalPrior`](@ref) holds directly. An `ArgumentError` that names the path is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`assert_carry_members`](@ref)
+  - [`fold_rule_path`](@ref)
+"""
+function assert_member_rules(est, field::Symbol, name::AbstractString)::Nothing
+    path = fold_rule_path(est)
+    @argcheck(isnothing(path),
+              ArgumentError("`$name` holds a `FoldOnStep` at `$(tree_path(field, path))`, and its online step cannot fold that prior. The step folds the prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, with no other estimator between them. Set the rule to `RefitOnRead()`, which fits the prior again over the rows."))
+    return nothing
+end
+"""
+    mean_carry_folds(me) -> Bool
+    mean_carry_folds(me::PriorExpectedReturns) -> Bool
+
+Answer whether an expected returns estimator folds each observation at a cost that does not grow with the stream.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any other estimator: the answer of [`supports_partial_fit`](@ref).
+ 2. A [`PriorExpectedReturns`](@ref): `true` when its prior answers `true` to [`supports_partial_fit`](@ref). Under [`FoldOnStep`](@ref), also when its prior answers `true` to [`carry_folds`](@ref). An inner prior that fits a member again over its rows grows with the stream.
+
+# Arguments
+
+  - `me`: The expected returns estimator of a factor prior.
+
+# Returns
+
+  - `folds::Bool`: `true` when the cost of a step does not grow.
+
+# Related
+
+  - [`carry_folds`](@ref)
+  - [`FoldOnStep`](@ref)
+"""
+function mean_carry_folds(me)::Bool
+    return supports_partial_fit(me)
+end
+function mean_carry_folds(me::PriorExpectedReturns)::Bool
+    return supports_partial_fit(me.pe) || (folds_on_step(me.rule) && carry_folds(me.pe))
+end
+
+export PriorExpectedReturns, RefitOnRead, FoldOnStep
+public AbstractPriorStepRule, folds_on_step, folds_unwrapped, assert_prior_step_rule

@@ -1,7 +1,15 @@
 ```@meta
-Description = "Prior expected returns has no private API in PortfolioOptimisers.jl; its names are in the public API."
+Description = "Prior expected returns, private API of PortfolioOptimisers.jl: fold_step_member, unmarked_rows, inner_prior_step, fold_rule_path, assert_carry_members, …"
 ```
 
 # Prior expected returns: private API
 
-Every name of this topic is public. The [public page](@ref api-prior-expected-returns) documents them.
+```@docs
+PortfolioOptimisers.fold_step_member
+PortfolioOptimisers.unmarked_rows
+PortfolioOptimisers.inner_prior_step
+PortfolioOptimisers.fold_rule_path
+PortfolioOptimisers.assert_carry_members
+PortfolioOptimisers.assert_member_rules
+PortfolioOptimisers.mean_carry_folds
+```

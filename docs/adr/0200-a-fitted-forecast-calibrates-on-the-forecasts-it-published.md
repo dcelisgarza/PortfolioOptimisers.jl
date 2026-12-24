@@ -294,3 +294,29 @@ Rejected: the carry folds the prior in `me` with a state of its own, as `BlackLi
 the prior that it holds. The `EmpiricalPrior` already carries the rows, so a second state holds the
 rows, the panel and the series twice. A `WindowedExpectedReturns` between the two has no fold, so it
 needs the refit in any case.
+
+## Amendment (2026-12-24, #3074): a prior inside the expected returns takes a step rule
+
+The amendment above rejects a fold of the prior in `me`, because a second state holds the rows twice.
+That cost is real, and so is the cost of the refit: each call with no data fits a
+`CrossSectionalFactorPrior` again over every row. Which cost is larger depends on how often the caller
+reads the estimate. So the choice goes to the caller, behind a type.
+
+- **`PriorExpectedReturns` holds a `rule`.** `RefitOnRead()`, the default, is the form above. The step
+  stores nothing more, and no other estimator pays for the rule. `FoldOnStep()` folds the returns data
+  of the step into the prior, which keeps a state of its own. Both equal the batch fit up to rounding.
+- **The inner prior folds what its batch fit reads.** The step gives it the returns that the member
+  reads, `log1p` of them under a horizon, with the panel, the volatilities, the Exogenous Series and
+  the timestamps, and no factor returns. An observation with a Shared Series gap does not reach it.
+- **The constructor refuses a prior that does not fold with no `Online`**, with `folds_unwrapped`. The
+  message names `RefitOnRead()`. An inner `EmpiricalPrior` folds always, because it fits a member that
+  does not fold over its own rows.
+- **The rule acts in the `me` of an `EmpiricalPrior` alone.** A window, a shrinkage, a covariance or a
+  co-moment around the estimator fits it again, so the first step refuses `FoldOnStep()` there by name.
+  The forecaster of an online portfolio selection refuses it too. That head folds the returns alone and
+  gives its forecaster a first row at which no covariance exists. Under `Online`, and in a batch fit,
+  the rule has no effect, as `FoldOnly()` has none there.
+- **`carry_folds` stays strict.** A factor prior whose `me` folds a prior answers for that prior, so
+  `FoldOnly()` still refuses a step that grows.
+- The state of a `CrossSectionalFactorPrior` has no merge and no view of the assets, and an outer prior
+  over it under `FoldOnStep()` has neither.

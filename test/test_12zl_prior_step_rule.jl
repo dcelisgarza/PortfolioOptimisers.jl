@@ -1,0 +1,246 @@
+#=
+The rule of a prior inside the expected returns, under an online step (#3074).
+
+`RefitOnRead()` fits the inner prior again at each call with no data. `FoldOnStep()` folds each step
+into it. Each check folds a stream in several steps and compares the call with no data with the
+batch fit over the same rows, and with the other rule.
+=#
+using PortfolioOptimisers, Dates, LinearAlgebra, StableRNGs, Statistics, Test
+include(joinpath(@__DIR__, "test06c_setup.jl"))
+
+# A prior of a caller that does not fold with no wrapper.
+struct NoFoldProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
+    cache::T
+end
+NoFoldProbe(; cache = nothing) = NoFoldProbe(cache)
+# A prior of a caller that folds the returns alone, by an exact fold of its own.
+struct MeanProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
+    me::T
+end
+MeanProbe(; me = SimpleExpectedReturns()) = MeanProbe(me)
+PortfolioOptimisers.supports_partial_fit(::MeanProbe) = true
+function PortfolioOptimisers.partial_fit!(pe::MeanProbe,
+                                          X::PortfolioOptimisers.VecNum_MatNum, F = nothing;
+                                          kwargs...)
+    return MeanProbe(partial_fit!(pe.me, X; kwargs...))
+end
+function PortfolioOptimisers.prior(pe::MeanProbe; kwargs...)
+    mu = vec(mean(pe.me))
+    N = length(mu)
+    return LowOrderPrior(; X = zeros(2, N), mu = mu, sigma = Matrix(1.0I, N, N))
+end
+
+@testset "A prior in the expected returns takes a step rule (#3074)" begin
+    PO = PortfolioOptimisers
+    T, N = 120, 12
+    base = synthetic_asset_panel(; n_assets = N, n_observations = T, n_industries = 3,
+                                 rng = StableRNG(3_063), late_listing_proba = 0.0,
+                                 delisting_proba = 0.0, missing_ratio = 0.0).rd
+    m = 0.004 .* randn(StableRNG(3_064), T)
+    ts = collect(Date(2024, 1, 1):Day(1):(Date(2024, 1, 1) + Day(T - 1)))
+    # The estimation mask leaves one asset out for a part of the stream.
+    emsk = copy(base.pnl.amsk)
+    emsk[1:30, 4] .= false
+    full = PO.rebuild_struct(base,
+                             (; X = base.X .+ m, ne = ["SPX"], E = reshape(m, :, 1),
+                              ts = ts,
+                              pnl = AssetPanel(; pf = base.pnl.pf, amsk = base.pnl.amsk,
+                                               emsk = emsk)))
+    plain = ReturnsResult(; nx = full.nx, X = full.X, ts = ts,
+                          pnl = AssetPanel(; amsk = base.pnl.amsk, emsk = emsk))
+    size_factor = "size" =>
+        CompositeExposure(; descriptors = [LogMarketCap()], family = "style")
+    csfp = CrossSectionalFactorPrior(; minra = 5,
+                                     factors = [size_factor,
+                                                "mkt" => ObservedExposure(;
+                                                                          xe = ConstantExposure(),
+                                                                          series = "SPX")])
+    dated = CrossSectionalFactorPrior(; minra = 5,
+                                      factors = ["market" => ConstantExposure(),
+                                                 size_factor],
+                                      rfe = TargetReturnForecast(;
+                                                                 scores = DescriptorScores(;
+                                                                                           descriptors = [Reversal(;
+                                                                                                                   window = 5)]),
+                                                                 half_life = 10.0,
+                                                                 cv = DateWalkForward(2, 1;
+                                                                                      period = Week(1))))
+    sets = UniverseSets(; dict = Dict("nx" => full.nx))
+    views = LinearConstraintEstimator(; val = "$(full.nx[1]) == 0.002")
+    rows(rd, r) = PO.port_opt_view(rd, r, :)
+    function folded(pe, rd; cuts = (1:100, 101:117, 118:118, 119:T))
+        return foldl((e, r) -> partial_fit!(e, rows(rd, r)), cuts;
+                     init = PO.update_online_estimator(pe))
+    end
+    function agrees(a, b; rtol = 1e-8)
+        return isapprox(a.mu, b.mu; rtol = rtol, nans = true) &&
+               isapprox(a.sigma, b.sigma; rtol = rtol, nans = true) &&
+               isapprox(collect(a.eoc), collect(b.eoc); rtol = rtol)
+    end
+    message(f) =
+        try
+            f()
+            ""
+        catch e
+            sprint(showerror, e)
+        end
+    outer(p, rule; k...) = EmpiricalPrior(;
+                                          me = PriorExpectedReturns(; pe = p, rule = rule),
+                                          k...)
+
+    @testset "The two rules equal the batch fit" begin
+        semi = EmpiricalPrior(; ce = Covariance(; alg = SemiMoment()))
+        shrunk = EmpiricalPrior(; me = ShrunkExpectedReturns())
+        bl(p) = BlackLittermanPrior(; pe = p, sets = sets, views = views)
+        for (p, rd) in ((csfp, full), (dated, full), (bl(csfp), full),
+                        (HighOrderPriorEstimator(; pe = csfp), full), (EmpiricalPrior(), plain),
+                        (semi, plain), (shrunk, plain), (bl(EmpiricalPrior()), plain)),
+            horizon in (nothing, 5)
+
+            b = prior(outer(p, RefitOnRead(); horizon = horizon), rd)
+            # A batch fit ignores the rule.
+            @test agrees(prior(outer(p, FoldOnStep(); horizon = horizon), rd), b; rtol = 0)
+            r = folded(outer(p, RefitOnRead(); horizon = horizon), rd)
+            f = folded(outer(p, FoldOnStep(); horizon = horizon), rd)
+            @test agrees(prior(r), b)
+            @test agrees(prior(f), b)
+            # The default keeps no state in the member, and the other rule does.
+            @test isnothing(PO.online_entry_state(r.me))
+            @test !isnothing(PO.online_entry_state(f.me)) && f.me.rule === FoldOnStep()
+        end
+        # The rule has no effect under `Online`.
+        pe = outer(csfp, FoldOnStep())
+        o = folded(Online(pe), full)
+        @test isnothing(PO.online_entry_state(o.me))
+        @test agrees(prior(o), prior(pe, full))
+        # A host over the outer prior.
+        ho = HighOrderPriorEstimator(; pe = pe)
+        @test agrees(prior(folded(ho, full)), prior(ho, full))
+    end
+    @testset "The matrix form of the step" begin
+        X = Matrix(full.X)
+        iv = 0.15 .+ 0.1 .* rand(StableRNG(3_074), T, N)
+        vol = EmpiricalPrior(;
+                             ce = ImpliedVolatility(; ppy = 252,
+                                                    alg = ImpliedVolatilityPremium()))
+        for (p, kw) in ((EmpiricalPrior(), (;)), (vol, (; ivpa = 1.1))),
+            horizon in (nothing, 5)
+
+            pe = outer(p, FoldOnStep(); horizon = horizon)
+            surface(r) = isempty(kw) ? kw : (; kw..., iv = iv[r, :])
+            o = partial_fit!(partial_fit!(pe, X[1:70, :]; surface(1:70)...), X[71:T, :];
+                             surface(71:T)...)
+            @test agrees(prior(o), prior(pe, X; surface(1:T)...))
+        end
+        # One observation at a time.
+        for horizon in (nothing, 5)
+            pe = outer(EmpiricalPrior(), FoldOnStep(); horizon = horizon)
+            o = foldl((e, t) -> partial_fit!(e, X[t, :]), 1:40; init = pe)
+            @test agrees(prior(o), prior(pe, X[1:40, :]))
+        end
+        # A marked row reaches neither prior.
+        gaps = falses(T)
+        gaps[[7, 80]] .= true
+        kept = findall(!, gaps)
+        pe = outer(vol, FoldOnStep())
+        o = partial_fit!(pe, X; gaps = gaps, iv = iv, ivpa = 1.1)
+        @test agrees(prior(o), prior(pe, X[kept, :]; iv = iv[kept, :], ivpa = 1.1))
+        @test PO.prior_returns_buffer(o.me.pe).n == length(kept)
+        # A matrix carries no panel.
+        @test occursin("Panel Fields",
+                       message(() -> partial_fit!(outer(csfp, FoldOnStep()), X)))
+    end
+    @testset "A gap of a Shared Series" begin
+        B = 0.5 .* m .+ 0.001 .* randn(StableRNG(3_065), T)
+        B[[40, 105, 118]] .= NaN
+        rg = PO.rebuild_struct(full, (; nb = ["bench"], B = B))
+        for p in (csfp, dated)
+            pe = outer(p, FoldOnStep(); x_src = ExcessSource())
+            # The third step of the stream is one marked row, and the inner prior folds nothing.
+            @test agrees(prior(folded(pe, rg)), prior(pe, rg))
+        end
+    end
+    @testset "A member of the outer prior reads more than the inner prior" begin
+        step = PO.inner_prior_step(EmpiricalPrior(), full, full.X)
+        @test isnothing(step.pnl.pf) && step.pnl.emsk == emsk && isnothing(step.F)
+        @test PO.inner_prior_step(csfp, full, full.X).pnl === full.pnl
+        none = ReturnsResult(; nx = full.nx, X = full.X)
+        @test isnothing(PO.inner_prior_step(EmpiricalPrior(), none, full.X).pnl)
+    end
+    @testset "The constructor refuses a prior that does not fold" begin
+        for p in (EntropyPoolingPrior(; sets = sets, mu_views = views), NoFoldProbe(),
+                  HighOrderPriorEstimator(; pe = NoFoldProbe()))
+            msg = message(() -> PriorExpectedReturns(; pe = p, rule = FoldOnStep()))
+            @test occursin("does not fold without `Online`", msg) &&
+                  occursin("RefitOnRead()", msg)
+            @test PriorExpectedReturns(; pe = p).rule === RefitOnRead()
+        end
+        # A prior of the caller with an exact fold of its own takes both rules.
+        me = PriorExpectedReturns(; pe = MeanProbe(), rule = FoldOnStep())
+        @test PO.folds_unwrapped(me.pe)
+        o = folded(EmpiricalPrior(; me = me), plain)
+        @test isapprox(prior(o).mu, vec(mean(plain.X; dims = 1)); rtol = 1e-10)
+    end
+    @testset "The step refuses the rule where it cannot fold" begin
+        me = PriorExpectedReturns(; pe = csfp, rule = FoldOnStep())
+        refused(pe, path) = occursin("holds a `FoldOnStep` at `$path`",
+                                     message(() -> partial_fit!(pe, full)))
+        @test refused(EmpiricalPrior(;
+                                     me = WindowedExpectedReturns(; me = me, window = 90)),
+                      "me.me.rule")
+        @test refused(EmpiricalPrior(; ce = Covariance(; me = me)), "ce.me.rule")
+        inner = PriorExpectedReturns(; pe = EmpiricalPrior(; me = me))
+        @test refused(EmpiricalPrior(; me = inner), "me.pe.me.rule")
+        @test refused(HighOrderPriorEstimator(; pe = csfp, kte = Cokurtosis(; me = me)),
+                      "kte.me.rule")
+        @test refused(CrossSectionalFactorPrior(; minra = 5, factors = csfp.factors,
+                                                pe = EmpiricalPrior(;
+                                                                    ce = Covariance(;
+                                                                                    me = PriorExpectedReturns(;
+                                                                                                              rule = FoldOnStep())))),
+                      "pe.ce.me.rule")
+        # The walk reads a vector and a Pair, and the default rule is not a match.
+        @test PO.fold_rule_path([1, "a" => me]) == "[2].rule"
+        @test isnothing(PO.fold_rule_path(PriorExpectedReturns()))
+        # The forecaster of an online selection head.
+        @test occursin("holds a `FoldOnStep` at `rule`",
+                       message(() -> ForecastReversion(; me = me)))
+        # Two nested priors, each under the rule, fold.
+        nested = PriorExpectedReturns(; pe = EmpiricalPrior(; me = me), rule = FoldOnStep())
+        pe = EmpiricalPrior(; me = nested)
+        @test agrees(prior(folded(pe, full)), prior(pe, full))
+    end
+    @testset "The factor prior of a Cross-Sectional Factor Prior" begin
+        fold = PriorExpectedReturns(; rule = FoldOnStep())
+        grows = PriorExpectedReturns(;
+                                     pe = EmpiricalPrior(;
+                                                         ce = Covariance(;
+                                                                         alg = SemiMoment())),
+                                     rule = FoldOnStep())
+        @test PO.carry_folds(EmpiricalPrior(; me = fold))
+        @test !PO.carry_folds(EmpiricalPrior(; me = grows))
+        @test !PO.carry_folds(EmpiricalPrior(; me = PriorExpectedReturns()))
+        host(pe; k...) = CrossSectionalFactorPrior(; minra = 5, factors = csfp.factors,
+                                                   pe = pe, k...)
+        pe = host(EmpiricalPrior(; me = fold); carry = FoldOnly())
+        @test agrees(prior(folded(pe, full)), prior(pe, full))
+        @test_throws ArgumentError host(EmpiricalPrior(; me = grows); carry = FoldOnly())
+    end
+    @testset "The state follows the view, the copy and the weights" begin
+        i = 1:(N - 2)
+        ri = PO.port_opt_view(plain, :, i)
+        pe = outer(EmpiricalPrior(), FoldOnStep())
+        o = folded(pe, plain; cuts = (1:100,))
+        v = PO.port_opt_view(o, i)
+        @test v.me.rule === FoldOnStep()
+        @test agrees(prior(partial_fit!(v, rows(ri, 101:T))), prior(pe, ri))
+        # `partial_fit` leaves the estimator that it takes unchanged.
+        b = prior(o)
+        n = PO.partial_fit(o, rows(plain, 101:T))
+        @test agrees(prior(o), b; rtol = 0) && agrees(prior(n), prior(pe, plain))
+        @test PO.obs_weights_view(o.me, 1:5).rule === FoldOnStep()
+        # The state of a Cross-Sectional Factor Prior has no view of the assets.
+        @test_throws ArgumentError PO.port_opt_view(folded(outer(csfp, FoldOnStep()), full;
+                                                           cuts = (1:100,)), i)
+    end
+end

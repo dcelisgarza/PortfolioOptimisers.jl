@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "af68bce3bd"
+commit = "09f27e0822"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -304,7 +304,7 @@ commit = "af68bce3bd"
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 3, cog = 3, arg = 8, macros = [] }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { cyc = 9, cog = 12, arg = 6, macros = [] }
-"src/10_Prior/13_PriorExpectedReturns.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
+"src/10_Prior/13_PriorExpectedReturns.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { cyc = 4, cog = 3, arg = 7, macros = [] }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { cyc = 7, cog = 11, arg = 5, macros = [] }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { cyc = 8, cog = 10, arg = 5, macros = [] }

@@ -1314,7 +1314,7 @@ The estimator always passes the fold to `pe.pe`, because that member holds the r
 
 # Algorithm
 
- 1. At the first step, when `pe.pe` holds no state, refuse a member that holds one, with [`assert_cold_carry_entry`](@ref).
+ 1. At the first step, when `pe.pe` holds no state, refuse a member that holds one, with [`assert_cold_carry_entry`](@ref). Refuse a co-moment whose rule the step cannot keep, with [`assert_carry_members`](@ref).
  2. Fold the observations and `F` into `pe.pe` with [`partial_fit!`](@ref).
  3. Fold the observations into `pe.kte` and `pe.ske` with [`fold_member`](@ref).
  4. Rebuild the estimator with the three folded members through [`rebuild_struct`](@ref), and return it.
@@ -1330,6 +1330,7 @@ The estimator always passes the fold to `pe.pe`, because that member holds the r
 
   - `pe.pe` folds. Otherwise the embedded prior refuses the fold, with an error that names the wrapper that gives it a buffer.
   - At the first step, no member holds a partial-fit state. The embedded prior holds the rows, and it starts with no rows. So a co-moment that holds a state at this step reads rows that the embedded prior does not hold. An `ArgumentError` that names the path of the state is thrown otherwise, see [`assert_cold_carry_entry`](@ref).
+  - At the first step, the rules of [`assert_carry_members`](@ref).
 
 # Returns
 
@@ -1345,7 +1346,9 @@ The estimator always passes the fold to `pe.pe`, because that member holds the r
 """
 function partial_fit!(pe::HighOrderPriorEstimator, X::VecNum_MatNum,
                       F::Option{<:VecNum_MatNum} = nothing; kwargs...)
-    assert_cold_carry_entry(pe, online_entry_state(pe.pe), "HighOrderPriorEstimator")
+    cache = online_entry_state(pe.pe)
+    assert_cold_carry_entry(pe, cache, "HighOrderPriorEstimator")
+    assert_carry_members(pe, cache)
     return rebuild_struct(pe,
                           (; pe = partial_fit!(pe.pe, X, F; kwargs...),
                            kte = fold_member(pe.kte, X; kwargs...),
@@ -1361,7 +1364,7 @@ This is the method of [`fold_prior_step`](@ref) for an estimator that passes the
 
 # Algorithm
 
- 1. At the first step, when `pe.pe` holds no state, refuse a member that holds one, with [`assert_cold_carry_entry`](@ref).
+ 1. At the first step, when `pe.pe` holds no state, refuse a member that holds one, with [`assert_cold_carry_entry`](@ref). Refuse a co-moment whose rule the step cannot keep, with [`assert_carry_members`](@ref).
  2. Fold `rd` and `gaps` into `pe.pe` with [`fold_prior_step`](@ref).
  3. Take the rows of `rd.X` that `gaps` does not mark, and the same rows of the active mask of `rd.pnl`, with [`shared_series_member_rows`](@ref). Fold them into `pe.kte` and `pe.ske` with [`fold_member`](@ref).
  4. Rebuild the estimator with its folded members, with `rebuild_struct`, and return it.
@@ -1375,7 +1378,7 @@ This is the method of [`fold_prior_step`](@ref) for an estimator that passes the
 # Validation
 
   - Every condition that the fold of `pe.pe` over `rd` checks.
-  - The rule of [`assert_cold_carry_entry`](@ref) at the first step.
+  - The rules of [`assert_cold_carry_entry`](@ref) and of [`assert_carry_members`](@ref) at the first step.
 
 # Returns
 
@@ -1390,7 +1393,9 @@ This is the method of [`fold_prior_step`](@ref) for an estimator that passes the
 """
 function fold_prior_step(pe::HighOrderPriorEstimator, rd::ReturnsResult,
                          gaps::Option{<:AbstractVector{Bool}})
-    assert_cold_carry_entry(pe, online_entry_state(pe.pe), "HighOrderPriorEstimator")
+    cache = online_entry_state(pe.pe)
+    assert_cold_carry_entry(pe, cache, "HighOrderPriorEstimator")
+    assert_carry_members(pe, cache)
     X, kw = shared_series_member_rows(rd.X, gaps; step_active_kwargs(rd.pnl)...)
     return rebuild_struct(pe,
                           (; pe = fold_prior_step(pe.pe, rd, gaps),

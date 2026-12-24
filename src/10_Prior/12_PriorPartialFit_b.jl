@@ -447,6 +447,66 @@ function member_estimation_kwargs(rows::NamedTuple)
     return haskey(rows, :estimation_mask) ? (; estimation_mask = rows.estimation_mask) : (;)
 end
 """
+    fold_carry_members(pe::EmpiricalPrior, X::VecNum_MatNum, rd::Option{<:ReturnsResult},
+                       gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple; kwargs...)
+        -> EmpiricalPrior
+
+Folds observations into the two members of an [`EmpiricalPrior`](@ref) that carries its rows.
+
+Each step of the carry folds `pe.me` and `pe.ce` on the same observations, so the four methods of the carry fold them here. The first step of the carry also refuses a member that holds a state. The carried rows start empty, and that member reads rows that they do not hold.
+
+A covariance gets the masks that its batch fit reads, which [`fold_mask_keywords`](@ref) gives.
+
+# Algorithm
+
+ 1. Refuse a member that holds a state at the first step, when `pe.cache` is `nothing`, with [`assert_cold_carry_entry`](@ref). Refuse a rule that the step cannot keep with [`assert_carry_members`](@ref).
+ 2. Fold `pe.me` through [`fold_step_member`](@ref). It takes `X` with no estimation mask, and it folds the returns data of the step into a prior that a [`PriorExpectedReturns`](@ref) holds under [`FoldOnStep`](@ref).
+ 3. Fold `pe.ce` with `X` through [`fold_member`](@ref). When the step gives an estimation mask, the masks are those of [`fold_mask_keywords`](@ref).
+ 4. Return the estimator with both members rebound.
+
+# Arguments
+
+  - `pe`: Empirical prior estimator that carries its rows.
+  - `X`: The observations that the members fold, one observation as a vector or one per row of a matrix.
+  - `rd`: The returns data of the step, or `nothing` for the matrix form of the step.
+  - `gaps`: One mark for each observation of `rd` and of `rows`, `true` at an observation with a Shared Series gap, or `nothing`. `X` holds no marked observation.
+  - `rows`: The keywords that the carry state records, see [`fold_carry_block`](@ref).
+  - `kwargs...`: Additional keyword arguments, forwarded to the two folds.
+
+# Validation
+
+  - The rules of [`assert_cold_carry_entry`](@ref) and of [`assert_carry_members`](@ref).
+  - Every condition that the fold of `pe.me` or `pe.ce` checks.
+
+# Returns
+
+  - `pe`: The estimator, with its two members folded.
+
+# Related
+
+  - [`fold_step_member`](@ref)
+  - [`fold_member`](@ref)
+  - [`fold_mask_keywords`](@ref)
+  - [`assert_cold_carry_entry`](@ref)
+  - [`EmpiricalPrior`](@ref)
+"""
+function fold_carry_members(pe::EmpiricalPrior, X::VecNum_MatNum,
+                            rd::Option{<:ReturnsResult},
+                            gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple;
+                            kwargs...)
+    assert_cold_carry_entry(pe, pe.cache, "EmpiricalPrior")
+    assert_carry_members(pe, pe.cache)
+    kw = values(kwargs)
+    kwc = if haskey(kw, :estimation_mask)
+        (; Base.structdiff(kw, NamedTuple{(:estimation_mask,)})...,
+         fold_mask_keywords(pe.ce, get(kw, :active_mask, nothing), kw.estimation_mask)...)
+    else
+        kw
+    end
+    pe = rebuild_struct(pe, (; me = fold_step_member(pe.me, rd, gaps, rows, X; kw...)))
+    return rebuild_struct(pe, (; ce = fold_member(pe.ce, X; kwc...)))
+end
+"""
     partial_fit!(pe::BlackLittermanPrior, X, F = nothing; kwargs...)
 
 Folds observations into a [`BlackLittermanPrior`](@ref) by forwarding them to its embedded prior.
