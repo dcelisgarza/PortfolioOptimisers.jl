@@ -720,6 +720,7 @@ end
     parts_fit(est, flags::BitVector, X::MatNum, dims::Int; kwargs...) -> Bool
     parts_fit(est, X::MatNum, dims::Int; kwargs...) -> Bool
     parts_fit(ce::Covariance, X::MatNum, dims::Int; mean = nothing, kwargs...) -> Bool
+    parts_fit(ce::TylerCovariance, X::MatNum, dims::Int; mean = nothing, kwargs...) -> Bool
     parts_fit(me::WindowedExpectedReturns, X::MatNum, dims::Int;
               iv::Option{<:MatNum} = nothing, kwargs...) -> Bool
     parts_fit(me::Union{StandardDeviationExpectedReturns, VarianceExpectedReturns}, X::MatNum,
@@ -731,15 +732,16 @@ A plain estimator gives the codes `groups` of the Known Groups to the estimators
 
 Only `groups` can give such a window. A call with no `groups` thus reads the flags alone, and it pays for no walk.
 
-The question is on the fields that the fit reads. A field `me` is not asked when the caller gives a `mean`, unless [`reads_me_beside_mean`](@ref) answers `true`. One case is asked although the fit does not read it. The `cor` of a [`LowerTailDependenceCovariance`](@ref) or of a [`MutualInformationCovariance`](@ref) fits no `ve`, and an [`ImpliedVolatility`](@ref) or a [`CorrelationCovariance`](@ref) over it takes that `cor`. The answer is `false` when that `ve` has no fit.
+The question is on the fields that the fit reads. A field `me` is not asked when the caller gives a `mean`, unless [`reads_me_beside_mean`](@ref) answers `true`. One case is asked although the fit does not read it. The `cor` of a [`KendallCovariance`](@ref), a [`SpearmanCovariance`](@ref), a [`LowerTailDependenceCovariance`](@ref) or a [`MutualInformationCovariance`](@ref) reads the weights of its `ve` alone, and an [`ImpliedVolatility`](@ref) or a [`CorrelationCovariance`](@ref) over it takes that `cor`. The answer is `false` when that `ve` has no fit.
 
 # Algorithm
 
  1. With `flags`: return `false` when no asset is covered. Return `true` when the call has no `groups`. Otherwise cut `X` and the keywords to the covered assets with [`coverage_keyword_columns`](@ref), and take step 2.
  2. With no `flags`: ask each field of `est` with [`part_fits`](@ref). A field `ve` gives a variance, so its question is [`fits_a_variance`](@ref). Each other field takes [`covers_an_asset`](@ref).
  3. A [`Covariance`](@ref) gives its centre to its `ce` as a `mean`. Ask `me` when the caller gives no `mean`, and ask `ce` as in a call with a `mean`.
- 4. A [`WindowedExpectedReturns`](@ref) fits the rows of its window. Cut `X` and the keywords to them, and ask its `me`.
- 5. A [`StandardDeviationExpectedReturns`](@ref) or a [`VarianceExpectedReturns`](@ref) reads the variance of its `ce`, so its question is [`fits_a_variance`](@ref).
+ 4. A [`TylerCovariance`](@ref) reads the `mean` of the caller for its own centre, and does not give it to its `ve`. Ask `me` when the caller gives no `mean`, and ask `ve` as in a call with no `mean`.
+ 5. A [`WindowedExpectedReturns`](@ref) fits the rows of its window. Cut `X` and the keywords to them, and ask its `me`.
+ 6. A [`StandardDeviationExpectedReturns`](@ref) or a [`VarianceExpectedReturns`](@ref) reads the variance of its `ce`, so its question is [`fits_a_variance`](@ref).
 
 # Arguments
 

@@ -274,6 +274,13 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
                                   ifelse.(away_from_centre(d2), p ./ d2, zero(eltype(d2))),
                                   robust_outliers(rho, d2, p, ce.q), rho)
 end
+# The fit gives no `mean` to `ce.ve`, which then fits its own `me`. `parts_fit` documents every
+# method.
+function parts_fit(ce::TylerCovariance, X::MatNum, dims::Int; mean = nothing,
+                   kwargs...)::Bool
+    return (!isnothing(mean) || part_fits(covers_an_asset, ce.me, X, dims; kwargs...)) &&
+           part_fits(fits_a_variance, ce.ve, X, dims; kwargs...)
+end
 function effective_observation_count(ce::TylerCovariance, X::MatNum; kwargs...)
     return observation_weight_count(get_observation_weights(ce.w, X), size(X, 1))
 end
