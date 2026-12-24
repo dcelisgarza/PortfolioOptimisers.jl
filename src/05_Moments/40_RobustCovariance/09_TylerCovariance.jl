@@ -241,6 +241,8 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
   - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - With `shr = nothing`, more than `p` observations of positive weight. Otherwise, the method raises a `DomainError` that names `n`, `p` and the limit.
   - With a `shr`, two observations of positive weight or more, and an intensity above the one at which the shape exists, see [`assert_tyler_intensity`](@ref).
+  - With `shr = nothing`, the observations away from the centre meet the condition of [`away_shape_exists`](@ref). In general position, this is more than `p` observations, none of which holds `1/p` of their weight. Otherwise, the method raises a [`SingularFitError`](@ref).
+  - With `shr = nothing` and `ve = nothing`, the scale is positive, see [`tyler_scale`](@ref). Otherwise, the method raises a [`SingularFitError`](@ref).
   - With a `share_test` and a fixed centre, no subspace that the test reads holds too much weight. Otherwise, the method raises a [`SingularFitError`](@ref), see [`assert_tyler_share`](@ref).
 
 # Returns
@@ -383,7 +385,7 @@ end
 
 Return the cause when the weights alone refuse the intensity `rho` of a [`TylerShrinkage`](@ref), and `nothing` otherwise.
 
-The function reads the message of [`tyler_intensity_message`](@ref) at the bound of all the weights, the method of [`tyler_intensity_bound`](@ref) with no data. About a fixed centre, the heaviest observations can lie at the centre, and a lower bound can then hold. The function thus gives a cause only when the intensity is refused at [`least_intensity_bound`](@ref) too. It reads that bound only on an intensity that the first bound refuses.
+The function reads the message of [`tyler_intensity_message`](@ref) at the bound of all the weights, the method of [`tyler_intensity_bound`](@ref) with no data. About a fixed centre, the heaviest observations can lie at the centre, and a lower bound can then hold. The function thus gives a cause only when the intensity is refused at [`least_intensity_bound`](@ref) too. The cause names both bounds when they differ. It reads that bound only on an intensity that the first bound refuses.
 
 # Arguments
 
@@ -405,12 +407,13 @@ The function reads the message of [`tyler_intensity_message`](@ref) at the bound
 function tyler_weights_message(alg::AbstractTylerShrinkageAlgorithm,
                                rho::Union{Number, AbstractRobustShrinkageIntensity},
                                wt::VecNum, p::Integer, off_hull::Option{Bool})
-    msg = tyler_intensity_message(alg, rho, tyler_intensity_bound(wt, p, off_hull),
-                                  off_hull)
+    hi = tyler_intensity_bound(wt, p, off_hull)
+    msg = tyler_intensity_message(alg, rho, hi, off_hull)
     return if isnothing(msg) || isnothing(off_hull)
         msg
     else
-        tyler_intensity_message(alg, rho, least_intensity_bound(wt, p, off_hull), off_hull)
+        tyler_intensity_message(alg, rho, least_intensity_bound(wt, p, off_hull), off_hull,
+                                hi)
     end
 end
 """
@@ -491,6 +494,48 @@ An observation at the centre has the squared distance zero, so its term in the e
 """
 function away_from_centre(d2::VecNum, m::Number = Statistics.median(d2))
     return d2 .> eps(eltype(d2)) * m
+end
+"""
+    away_shape_exists(d2::VecNum, wt::VecNum, m::Number, p::Integer) -> Bool
+
+Answer whether the observations away from a fixed centre can fix a Tyler shape with no shrinkage.
+
+An observation at the centre leaves the fit, and its weight with it. The others fix a shape only when their total weight ``W'`` is above ``p`` times their largest weight ``w'_{\\max}``. This is the condition of [`tyler_intensity_bound`](@ref) at the intensity zero. With equal weights, more than ``p`` observations must lie away from the centre. With exactly ``p`` of them, the fixed point gives a shape for each start, so the shape is not unique. Without the condition, the iterations can also converge to a shape that is almost singular.
+
+The condition is necessary, and it is sufficient in general position. A test of [`AbstractSubspaceShareTest`](@ref) reads the subspaces too. With one asset, the shape is one for every sample with an observation away from the centre.
+
+The function reads the distances that the iterations hold, and it allocates nothing.
+
+# Arguments
+
+  - `d2`: The squared distance of each observation from the centre.
+  - `wt`: The weight of each observation.
+  - `m`: The median of `d2`.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `flag::Bool`: `true` when the condition holds.
+
+# Related
+
+  - [`converged_steps`](@ref)
+  - [`stalled_steps`](@ref)
+  - [`away_from_centre`](@ref)
+"""
+function away_shape_exists(d2::VecNum, wt::VecNum, m::Number, p::Integer)
+    # The rule of `away_from_centre`, with no vector.
+    tol = eps(eltype(d2)) * m
+    n, s, wmax = 0, zero(eltype(wt)), zero(eltype(wt))
+    for i in eachindex(d2, wt)
+        if d2[i] > tol && !iszero(wt[i])
+            n += 1
+            s += wt[i]
+            wmax = max(wmax, wt[i])
+        end
+    end
+    # The sum of equal weights can round above `p` of them, so the count is a condition too.
+    return isone(p) ? n > 0 : n > p && s > p * wmax
 end
 """
     away_weights(W::MatNum, wt::VecNum) -> VecNum
@@ -597,7 +642,7 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit: the condition does not hold, or the shape without these observations is singular.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit: the condition does not hold, or the shape without these observations is singular. With no shrinkage, it is also a failed fit when the other observations do not fix one shape, see [`away_shape_exists`](@ref).
 
 # Related
 
@@ -664,15 +709,20 @@ function vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
 end
 """
     converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, d2::VecNum, wt::VecNum,
-                    m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer)
+                    m::Number, reg::ShapeShrinkage, iters::Integer)
         -> Tuple{VecNum, MatNum, Bool}
+    converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, d2::VecNum, wt::VecNum,
+                    m::Number, reg::Nothing, iters::Integer)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
     converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Nothing, d2::VecNum, wt::VecNum,
                     m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer)
         -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the result of [`tyler_steps`](@ref) when its iterations converge.
 
-With a fixed centre, the result is the last iterate and the flag `true`. With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`vertex_fit`](@ref). The function returns `nothing`, as for a singular shape. With a location on no observation, it returns the fit and the flag `true`. A location on observations that the others hold in balance takes the shape fitted with these observations left out, the shape of the fixed point. Its flag is the one of that fit.
+With a fixed centre, the result is the last iterate and the flag `true`. With no shrinkage, the iterations also converge on a sample that fixes no shape, or that fixes more than one. The function then returns `nothing`, see [`away_shape_exists`](@ref).
+
+With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`vertex_fit`](@ref). The function returns `nothing`, as for a singular shape. With a location on no observation, it returns the fit and the flag `true`. A location on observations that the others hold in balance takes the shape fitted with these observations left out, the shape of the fixed point. Its flag is the one of that fit.
 
 # Arguments
 
@@ -688,7 +738,7 @@ With a fixed centre, the result is the last iterate and the flag `true`. With no
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` with a fixed centre. With no fixed centre, the result of [`vertex_fit`](@ref).
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` with a fixed centre, or `nothing` when the sample fixes no shape. With no fixed centre, the result of [`vertex_fit`](@ref).
 
 # Related
 
@@ -696,8 +746,12 @@ With a fixed centre, the result is the last iterate and the flag `true`. With no
   - [`vertex_fit`](@ref)
 """
 @inline function converged_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, ::VecNum,
-                                 ::VecNum, ::Number, ::Option{<:ShapeShrinkage}, ::Integer)
+                                 ::VecNum, ::Number, ::ShapeShrinkage, ::Integer)
     return mu, V, true
+end
+@inline function converged_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, d2::VecNum,
+                                 wt::VecNum, m::Number, ::Nothing, ::Integer)
+    return away_shape_exists(d2, wt, m, size(V, 1)) ? (mu, V, true) : nothing
 end
 @inline function converged_steps(X::MatNum, mu::VecNum, V::MatNum, ::Nothing, d2::VecNum,
                                  wt::VecNum, m::Number, reg::Option{<:ShapeShrinkage},
@@ -721,7 +775,7 @@ A search over the shrinkage intensity reads the result, so the function does not
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
      4. Stop when the relative change of the shape and the change of the location are both below `sqrt(eps)`. [`shape_converged`](@ref) measures the change of the location in the metric of the scatter ``s_0 \\mathbf{V}``. ``s_0`` is the mean of the squared robust scales of step 1, so ``s_0`` times the start shape is the start scatter. With observation weights, ``s_0`` reads the weighted scales of [`quantile_scale`](@ref) instead. These are the scales of the observations that carry the weight. The test does not change when the data are multiplied by a constant. ``s_0`` stays fixed, so a shape that becomes singular does not loosen the test.
-     5. When the iterations stop, read the result with [`converged_steps`](@ref). With no fixed centre, a location on observations that the others do not hold in balance gives `nothing`. The test reads the distances of step 2.1.
+     5. When the iterations stop, read the result with [`converged_steps`](@ref). With no fixed centre, a location on observations that the others do not hold in balance gives `nothing`. With no shrinkage, a sample that fixes no shape about the centre gives `nothing` too. The test reads the distances of step 2.1.
  3. Read the last iterate with [`stalled_steps`](@ref), which reads a location on observations in the same way.
 
 # Arguments
@@ -735,7 +789,7 @@ A search over the shrinkage intensity reads the result, so the function does not
 # Returns
 
   - `(mu, V, done)`: The location, the shape, and whether the iterations converged. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
-  - `nothing`: The shape of an iterate is singular, or the iterations converge on one observation, see step 2.5. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation. A short window, or weights that give one observation a large share, can give either.
+  - `nothing`: The shape of an iterate is singular, or step 2.5 finds a failed fit. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation. A short window, or weights that give one observation a large share, can give either.
 
 # Related
 
@@ -789,14 +843,18 @@ A search over the shrinkage intensity reads the result, so the function does not
 end
 """
     stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, wt::VecNum,
-                  reg::Option{<:ShapeShrinkage}, iters::Integer) -> Tuple{VecNum, MatNum, Bool}
+                  reg::ShapeShrinkage, iters::Integer) -> Tuple{VecNum, MatNum, Bool}
+    stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, wt::VecNum, reg::Nothing,
+                  iters::Integer) -> Option{Tuple{VecNum, MatNum, Bool}}
     stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Nothing, wt::VecNum,
                   reg::Option{<:ShapeShrinkage}, iters::Integer)
         -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the result of [`tyler_steps`](@ref) when its iterations do not converge.
 
-With a fixed centre, the result is the last iterate and the flag `false`. With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge.
+With a fixed centre, the result is the last iterate and the flag `false`. With no shrinkage, the function returns `nothing` on a sample that fixes no shape, see [`away_shape_exists`](@ref).
+
+With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge.
 
 The function reads the location as [`converged_steps`](@ref) does, see [`vertex_fit`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix. In its metric, an observation away from the location can read as near it.
 
@@ -814,7 +872,7 @@ A location on observations that the others do not hold in balance is a failed fi
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The result of [`vertex_fit`](@ref), or the last iterate with `false` at a location on no observation. A fixed centre gives the last iterate with `false` alone.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The result of [`vertex_fit`](@ref), or the last iterate with `false` at a location on no observation. A fixed centre gives the last iterate with `false`, or `nothing` when the sample fixes no shape.
 
 # Related
 
@@ -822,8 +880,18 @@ A location on observations that the others do not hold in balance is a failed fi
   - [`converged_steps`](@ref)
 """
 @inline function stalled_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, ::VecNum,
-                               ::Option{<:ShapeShrinkage}, ::Integer)
+                               ::ShapeShrinkage, ::Integer)
     return mu, V, false
+end
+@inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, ::VecNum, wt::VecNum,
+                               ::Nothing, ::Integer)
+    # The coordinates of the data, for the reason that the method of the joint location gives.
+    d2 = vec(sum(abs2, X .- transpose(mu); dims = 2))
+    return if away_shape_exists(d2, wt, Statistics.median(d2), size(V, 1))
+        mu, V, false
+    else
+        nothing
+    end
 end
 @inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, ::Nothing, wt::VecNum,
                                reg::Option{<:ShapeShrinkage}, iters::Integer)
@@ -854,6 +922,7 @@ The function iterates with [`tyler_steps`](@ref), and warns when `iters` iterati
 # Validation
 
   - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a [`SingularFitError`](@ref). With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular.
+  - With no shrinkage, the sample fixes one shape about the centre, see [`away_shape_exists`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too.
   - With no fixed centre, the iterations do not converge on observations that the others do not hold in balance, see [`vertex_fit`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
 
 # Returns
@@ -873,7 +942,7 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
               SingularFitError(if isnothing(centre)
                                    "the Tyler shape became singular in its fixed point, or the joint location converged on one observation. The observations lie on a hyperplane, or the location approaches an observation. A window short against the number of assets, or observation weights that give one observation a large share, can give either. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"
                                else
-                                   "the Tyler shape became singular in its fixed point. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give. Observations at the centre leave the fit, and the others can then be too few. Use a larger shrinkage intensity or a longer window"
+                                   "the Tyler shape became singular in its fixed point, or it does not exist or is not unique on this sample. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give, or one heavy observation holds too much of the weight. Observations at the centre leave the fit, and the others can then be too few. Use a shrinkage, such as `shr = TylerShrinkage()`, with a larger intensity, flatter observation weights or a longer window"
                                end))
     mu, V, done = fit
     if !done
@@ -1019,6 +1088,10 @@ The first `nothing` method multiplies the shape by the weighted median of the sq
   - `v`: The robust variance of each asset for a shrunk shape, or `nothing`.
   - `kwargs...`: More keyword arguments for `std(ve, X)`.
 
+# Validation
+
+  - The weighted median of the squared distances is positive, in the first method. An observation at the centre has the distance zero and counts in the median. The median is zero when about half of the weight or more lies at the centre. The function then raises a [`SingularFitError`](@ref). Below that share, the observations at the centre lower the median, and the covariance with it.
+
 # Returns
 
   - `sigma::Matrix`: The covariance matrix.
@@ -1030,6 +1103,8 @@ The first `nothing` method multiplies the shape by the weighted median of the sq
 function tyler_scale(::Nothing, X::MatNum, mu::VecNum, V::MatNum,
                      w::Option{<:StatsBase.AbstractWeights}, ::Nothing; kwargs...)
     md = observation_median(squared_distances(X, mu, V), w)
+    @argcheck(!iszero(md),
+              SingularFitError("the scale of the Tyler covariance is zero, because about half of the weight of the observations or more lies at the centre. The scale is the median of the squared distances of all the observations, and an observation at the centre has the distance zero. Use a variance estimator, such as `ve = SimpleVariance()`, a shrinkage, such as `shr = TylerShrinkage()`, less weight on the observations at the centre, or a longer window"))
     med = Distributions.quantile(Distributions.Chisq(size(X, 2)), 0.5)
     return V .* (md / convert(typeof(md), med))
 end

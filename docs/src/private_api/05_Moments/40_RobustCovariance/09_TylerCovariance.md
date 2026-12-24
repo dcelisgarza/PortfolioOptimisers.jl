@@ -10,6 +10,7 @@ PortfolioOptimisers.tyler_fit_message
 PortfolioOptimisers.tyler_weights_message
 PortfolioOptimisers.least_intensity_bound
 PortfolioOptimisers.away_from_centre
+PortfolioOptimisers.away_shape_exists
 PortfolioOptimisers.away_weights
 PortfolioOptimisers.away_observation_count
 PortfolioOptimisers.vertex_fit

@@ -176,7 +176,7 @@ observation at the centre, by the rule of the fit, `away_from_centre`.
    no centre admits. `least_intensity_bound` is the smallest bound over the sets that can lie at the
    centre. The heaviest observations alone give it, so one sort finds it.
 3. **The refusal after the centre.** Weights that only a centre on heavy observations admits pass the
-   first check. When the centre lies elsewhere, the fit raises a `SingularFitError` in place of the
+   first check, and its cause names both bounds. When the centre lies elsewhere, the fit raises a `SingularFitError` in place of the
    `DomainError`, and a prior falls back on it (ADR 0115).
 4. **The count.** `away_observation_count` gives the count of `observation_weight_count` over the
    weights of the observations away from the centre, with their type. `SphericityIntensity`,
@@ -185,8 +185,18 @@ observation at the centre, by the rule of the fit, `away_from_centre`.
 5. **The joint location keeps its bound.** That location moves in the fit. The rules of the intensity
    read their scatter at the pilot centre, so their count leaves out the observations at that centre.
 
+6. **The default refuses a sample that fixes no shape.** With no shrinkage, the shape exists and is
+   unique only when more than `p` observations lie away from the centre and `W' > p w'`.
+   `away_shape_exists` reads both from the distances of the last iterate, with no allocation. It is the
+   bound that the default already enforced, over the observations that the fit reads. It reads no
+   subspace, so the ruling of #2722 stands: a search over subspaces needs a `share_test`. A joint
+   location on observations reads it too, because its shape is the one about that location.
+7. **The subset of an MCD about a fixed centre.** Its observations at the centre add no direction to
+   its scatter, so `SphericityIntensity` counts the others alone.
+
 `effective_observation_count` of a `TylerCovariance` does not change. It is the count of the
-covariance, whose scale reads the distance of every observation, the zero distances too.
+covariance, whose scale reads the distance of every observation, the zero distances too. A scale of
+zero raises a `SingularFitError` that names the weight at the centre.
 
 Rejected: the largest weight of the observations away from the centre with the total weight of all.
 With one observation of weight 10 at the centre and four of weight one, in five dimensions, it gives

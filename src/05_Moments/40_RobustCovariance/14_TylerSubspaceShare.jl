@@ -65,7 +65,7 @@ Each rule of the intensity that reads a shape at the centre zero reads this boun
 
 # Returns
 
-  - `lo::Number`: The bound, at most one.
+  - `lo::Number`: The bound, at most one. With one asset, a line is the whole space, and the bound is the one of [`tyler_intensity_bound`](@ref).
 
 # Related
 
@@ -78,9 +78,13 @@ Each rule of the intensity that reads a shape at the centre zero reads this boun
   - $(ref_dict[:ollila2014]) Section V, Theorem 3.
 """
 function line_intensity_bound(W::MatNum, wt::VecNum)
+    p = size(W, 2)
+    # With one asset, a line is the whole space, and it refuses no fit.
+    if isone(p)
+        return tyler_intensity_bound(W, wt)
+    end
     va = away_weights(W, wt)
     lo = tyler_intensity_bound(W, va)
-    p = size(W, 2)
     away = findall(!iszero, va)
     if length(away) <= p
         return lo
@@ -168,18 +172,16 @@ function subspace_intensity_bound(::SubspaceShareTest, W::MatNum, wt::VecNum,
     return proper ? max(lo, one(lo) - share / d) : lo
 end
 """
-    assert_tyler_share(test::Option{<:AbstractSubspaceShareTest}, X::MatNum, wt::VecNum,
-                       centre::VecNum, off_hull::Bool)
+    assert_tyler_share(test::AbstractSubspaceShareTest, X::MatNum, wt::VecNum, centre::VecNum,
+                       off_hull::Bool)
 
 Refuses a window on which the Tyler shape with no shrinkage does not exist, or is not unique, about a fixed centre.
-
-With no `test`, the function reads the bound of [`tyler_intensity_bound`](@ref) over the observations away from the centre. [`tyler_fit`](@ref) takes this path when only an observation at the centre can make room for the largest weight.
 
 The function divides each centred column by its robust scale, see [`robust_column_scale`](@ref). A scale of a column does not change the subspaces that hold the observations, and the tolerance of the test then reads each asset alike.
 
 # Arguments
 
-  - `test`: The test of the subspaces, or `nothing`.
+  - `test`: The test of the subspaces.
   - `X`: The data matrix, `observations × assets`.
   - `wt`: The weight of each observation.
   - `centre`: The fixed centre.
@@ -187,7 +189,7 @@ The function divides each centred column by its robust scale, see [`robust_colum
 
 # Validation
 
-  - The bound of [`subspace_intensity_bound`](@ref) at the intensity zero, or the one of [`tyler_intensity_bound`](@ref) with no `test`, is negative. Otherwise, the function raises a [`SingularFitError`](@ref).
+  - The bound of [`subspace_intensity_bound`](@ref) at the intensity zero is negative. Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -198,16 +200,12 @@ The function divides each centred column by its robust scale, see [`robust_colum
   - [`tyler_fit`](@ref)
   - [`assert_tyler_intensity`](@ref)
 """
-function assert_tyler_share(test::Option{<:AbstractSubspaceShareTest}, X::MatNum,
-                            wt::VecNum, centre::VecNum, off_hull::Bool)
+function assert_tyler_share(test::AbstractSubspaceShareTest, X::MatNum, wt::VecNum,
+                            centre::VecNum, off_hull::Bool)
     D = X .- transpose(centre)
     s = map(robust_column_scale, eachcol(D))
     D ./= transpose(s)
-    lo = if isnothing(test)
-        tyler_intensity_bound(D, wt, off_hull)
-    else
-        subspace_intensity_bound(test, D, wt, off_hull, zero(eltype(D)))
-    end
+    lo = subspace_intensity_bound(test, D, wt, off_hull, zero(eltype(D)))
     @argcheck(lo < zero(lo),
               SingularFitError("the Tyler shape with no shrinkage does not exist or is not unique on this sample: a subspace through the fixed centre, such as the line of one heavy observation or of a run of equal rows, holds its share of the weight of the observations away from the centre or more. Use a shrinkage, such as `shr = TylerShrinkage()`, with an intensity above $lo for `PenalisedShrinkage`, or a longer window"))
     return nothing

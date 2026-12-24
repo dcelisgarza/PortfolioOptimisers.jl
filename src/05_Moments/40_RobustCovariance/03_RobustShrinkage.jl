@@ -180,9 +180,9 @@ Abstract supertype for the tests that read whether a subspace holds too much wei
 
 The shape of [`TylerCovariance`](@ref) exists only when each subspace through the centre holds less than its share of the weight of the observations. With no shrinkage, the share of a subspace of dimension ``r`` is ``r/p``. With [`PenalisedShrinkage`](@ref) at the intensity ``\\rho``, it is ``r / (p (1 - \\rho))``. At exactly its share, a fit with no shrinkage can have a shape that is not unique, and a test refuses it too. A run of equal rows, such as days with no return, puts its observations on one line. An asset with no return on most days puts them on a hyperplane.
 
-The field `share_test` of [`TylerCovariance`](@ref) holds the test. The default, `share_test = nothing`, reads the bound of [`tyler_intensity_bound`](@ref) alone. With more observations than assets, that bound reads no value of the data. A fit on a window whose shape does not exist then returns its last iterate. It can also converge to a shape that is almost singular, with no warning.
+The field `share_test` of [`TylerCovariance`](@ref) holds the test. The default, `share_test = nothing`, reads the number and the weights of the observations away from the centre alone, see [`away_shape_exists`](@ref). It does not read their directions. A fit on a window where a subspace holds too much weight then returns its last iterate. It can also converge to a shape that is almost singular, with no warning.
 
-The observations at the centre leave the fit. On a window with many of them, the others can be too few for a shape, and a test refuses that window too. The default reads the data for one cause alone: weights that admit a shape only with the heaviest observations at the centre.
+The observations at the centre leave the fit. On a window with many of them, the others can be too few for a shape. One of the others can also hold too much of their weight. The default refuses that window with no shrinkage, and a test refuses it too.
 
 A test raises a [`SingularFitError`](@ref) on such a window, and a prior over it falls back. [`LineShareTest`](@ref) reads the lines through the centre. [`SubspaceShareTest`](@ref) reads every subspace, so its answer is exact.
 
@@ -364,7 +364,7 @@ Where:
   - ``\\mathbf{S}``: The spatial sign covariance, the mean of the product moments of the unit vectors of the observations.
   - ``\\hat{\\gamma}``: The sphericity, clamped into ``[1, p]``.
   - ``n``: The number of observations away from the centre, or the effective count of their weights. An observation at the centre has no direction, so ``\\mathbf{S}`` leaves it out too.
-  - ``h``: The number of observations of the subset. A fixed centre gives ``h`` in place of ``h - 1``.
+  - ``h``: The number of observations of the subset. A fixed centre gives ``h`` in place of ``h - 1``, and ``h`` is then the number of observations of the subset away from the centre. With none of them, the intensity is one.
   - ``p``: The number of assets.
 
 # Examples

@@ -2219,6 +2219,13 @@ end
         for test in (LineShareTest(), SubspaceShareTest())
             @test shape(cov(TylerCovariance(; w, share_test = test), X; mean = z(5))) ≈ ref rtol = 1e-6
         end
+        # The covariance reads the zero distance of the row in its median. A frequency weight
+        # is a number of equal rows.
+        rep = cov(TylerCovariance(), [zeros(3, 5); Y]; mean = z(5))
+        @test cov(TylerCovariance(; w = fweights([3; ones(Int, 19)])), X; mean = z(5)) ≈ rep rtol = 1e-6
+        V = 5 .* ref
+        med(v) = median(v) / quantile(POR.Distributions.Chisq(5), 0.5)
+        @test rep ≈ V .* med([zeros(3); sqdist(Y, zeros(5), V)]) rtol = 1e-6
         # A fixed intensity below the bound of all the weights, 0.42.
         low = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = 0.1))
         @test isposdef(cov(low, X; mean = z(5)))
@@ -2317,7 +2324,7 @@ end
         @test least(ones(5), 8, false) ≈ 1 - 4 / 8
     end
     @testset "Too few observations away from the centre with no shrinkage" begin
-        for test in (LineShareTest(), SubspaceShareTest())
+        for test in (nothing, LineShareTest(), SubspaceShareTest())
             ce = TylerCovariance(; share_test = test)
             for k in (3, 5)
                 X = [zeros(5, 5); randn(rng, k, 5)]
@@ -2325,10 +2332,81 @@ end
             end
             @test isposdef(cov(ce, [zeros(5, 5); randn(rng, 9, 5)]; mean = z(5)))
         end
-        # The default reads no row, and the fixed point then finds the hyperplane.
         X = [zeros(5, 5); randn(rng, 3, 5)]
-        @test_throws "Observations at the centre leave the fit" cov(TylerCovariance(), X;
-                                                                    mean = z(5))
+        cause = "Observations at the centre leave the fit"
+        @test_throws cause cov(TylerCovariance(), X; mean = z(5))
+        # Light rows at the centre make room for the heavy row in the total weight alone, 32
+        # against 15. Away from the centre, the total is 12.
+        Y = randn(rng, 10, 5)
+        w = pweights([ones(20); 3; ones(9)])
+        X = [zeros(20, 5); Y]
+        for iters in (1000, 2)
+            ce = TylerCovariance(; w, iters, ve = SimpleVariance())
+            @test isnothing(POR.fixed_centre_rows_message(ce, X, nothing, nothing, true))
+            @test_throws cause cov(ce, X; mean = z(5))
+        end
+        # A weight of 1.9 gives the total 10.9, above 9.5, so the shape exists.
+        corr(C) = POR.StatsBase.cov2cor(C)
+        w = pweights([ones(20); 1.9; ones(9)])
+        ce = TylerCovariance(; w, ve = SimpleVariance())
+        @test corr(cov(ce, X; mean = z(5))) ≈
+              corr(cov(TylerCovariance(; w = pweights(w[21:30])), Y; mean = z(5))) rtol = 1e-6
+        # A sample that fixes a shape keeps its last iterate when the iterations run out.
+        @test last(POR.tyler_steps(X, w, zeros(5), nothing, 1)) === false
+        # With exactly `p` rows, each start gives a shape of its own.
+        Y = Y[1:5, :]
+        fixed_point(S) = Y' * Diagonal(inv.(sqdist(Y, zeros(5), S))) * Y
+        for S in (Matrix(1.0I, 5, 5), Matrix(Diagonal(1.0:5)))
+            V = fixed_point(S)
+            @test fixed_point(V) ≈ V
+        end
+        @test relerr(corr(fixed_point(Matrix(Diagonal(1.0:5)))),
+                     corr(fixed_point(Matrix(1.0I, 5, 5)))) > 0.01
+        # A joint location on a run of equal rows leaves the run out of its shape.
+        run_of(k) = [zeros(4, 2); [1.0 0.2; -0.3 1.0; -0.8 -1.1; 0.4 -0.6][1:k, :]]
+        @test_throws SingularFitError cov(TylerCovariance(; ve = SimpleVariance()),
+                                          run_of(2))
+        res = StatsAPI.fit(TylerCovariance(; ve = SimpleVariance()), run_of(4))
+        @test norm(res.mu) < 1e-6 && isposdef(res.sigma)
+        # One asset has one shape, and no proper subspace refuses it.
+        for test in (nothing, LineShareTest(), SubspaceShareTest()),
+            x in ([0, 0.01], [-1, 2, 3.0])
+
+            x1 = reshape(x, :, 1)
+            C = cov(TylerCovariance(; share_test = test), x1; mean = z(1))
+            @test only(C) ≈ median(abs2.(x)) / quantile(POR.Distributions.Chisq(1), 0.5)
+            pen = TylerShrinkage(; alg = pn, intensity = 0.0)
+            @test only(cov(TylerCovariance(; share_test = test, shr = pen), x1;
+                           mean = z(1))) > 0
+            @test_throws SingularFitError cov(TylerCovariance(; share_test = test),
+                                              zero(x1); mean = z(1))
+        end
+    end
+    @testset "Half of the weight at the centre gives no scale" begin
+        Y = randn(rng, 19, 5)
+        for (X, w) in
+            (([z(5); Y], fweights([20; ones(Int, 19)])), ([zeros(20, 5); Y], nothing))
+            @test_throws "the scale of the Tyler covariance is zero" cov(TylerCovariance(;
+                                                                                         w),
+                                                                         X; mean = z(5))
+            # A variance estimator gives the scale.
+            @test isposdef(cov(TylerCovariance(; w, ve = SimpleVariance()), X; mean = z(5)))
+        end
+    end
+    @testset "The first refusal names both bounds" begin
+        ce(r) = TylerCovariance(; w = pweights([10.0; ones(4)]),
+                                shr = TylerShrinkage(; alg = pn, intensity = r))
+        X = randn(rng, 5, 5)
+        err = try
+            cov(ce(0.15), X; mean = z(5))
+        catch e
+            e
+        end
+        @test err isa DomainError
+        @test occursin(r"above 0\.(2|19999)\d* about every fixed centre", err.msg)
+        @test occursin("With no observation at the centre, it is 0.72 or more", err.msg)
+        @test_throws SingularFitError cov(ce(0.3), X; mean = z(5))
+        @test isposdef(cov(ce(0.75), X; mean = z(5)))
     end
     @testset "The rules of the intensity give the intensity of the sample without the row" begin
         Y = randn(rng, 19, 5) * (I + 0.4 * randn(rng, 5, 5))
@@ -2352,8 +2430,13 @@ end
             r = POR.mcd_intensity(SphericityIntensity(), [zeros(3, 5); Ys], 1:12, 1.0,
                                   fixed)
             @test r < 1
-            @test r ≈ POR.mcd_intensity(SphericityIntensity(), [c; Ys], 1:12, 1.0, fixed)
+            # About a fixed centre, the subset holds nine rows with a direction. The mean of a
+            # subset is not on its rows, so the other subset counts each row.
+            idx = fixed ? (1:9) : (1:12)
+            @test r ≈ POR.mcd_intensity(SphericityIntensity(), [c; Ys], idx, 1.0, fixed)
         end
+        @test isone(POR.mcd_intensity(SphericityIntensity(), [zeros(8, 5); Y], 1:8, 1.0,
+                                      true))
         count_of(W, w) = POR.away_observation_count(W, w,
                                                     POR.observation_weight_vector(W, w))
         @test count_of(X, nothing) === 19
