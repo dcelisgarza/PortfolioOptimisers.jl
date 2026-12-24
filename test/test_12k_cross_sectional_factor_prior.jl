@@ -64,6 +64,34 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
 
 # The four factors every fast testset fits: a market intercept, the one-hot industry block and two
 # style composites. Seven factors over sixty assets keeps `minra` at thirty and the fit quick.
+# A prior of a caller that states each keyword of the returns-data method and takes no other.
+struct StatedKeywordPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset end
+function PortfolioOptimisers.prior(::StatedKeywordPrior, X::PortfolioOptimisers.MatNum, F,
+                                   pnl; iv, ivpa, ne, E, nx, strict, dims, cache_reg)
+    return LowOrderPrior(; X = X, mu = vec(mean(X; dims = 1)), sigma = cov(X))
+end
+# A prior and a Return Forecast Estimator of a caller that hold another one, and state its answer.
+struct HoldingPrior{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
+    pe::T
+end
+function PortfolioOptimisers.prior(p::HoldingPrior, X::PortfolioOptimisers.MatNum, args...;
+                                   kwargs...)
+    return prior(p.pe, X, args...; kwargs...)
+end
+function PortfolioOptimisers.reads_timestamps(p::HoldingPrior)
+    return PortfolioOptimisers.reads_timestamps(p.pe)
+end
+struct HoldingForecast{T} <: PortfolioOptimisers.AbstractReturnForecastEstimator
+    rfe::T
+end
+function PortfolioOptimisers.return_forecast(f::HoldingForecast, rd::ReturnsResult,
+                                             csfm::CrossSectionalFactorModel, cre = nothing)
+    return return_forecast(f.rfe, rd, csfm, cre)
+end
+function PortfolioOptimisers.reads_timestamps(f::HoldingForecast)
+    return PortfolioOptimisers.reads_timestamps(f.rfe)
+end
+
 function csfp_factors()
     return ["market" => ConstantExposure(),
             "industry" => OneHotExposure(; field = "industry", family = "industry"),
@@ -667,6 +695,57 @@ Neither wrapper here reweights observations. The testset below covers the three 
         @test isa(ho, HighOrderPrior)
         @test ho.pr.mu == pr.mu
         @test isa(ho.pr.rr, CrossSectionalFactorModel)
+    end
+    @testset "The timestamps reach a wrapped forecast that cuts its folds at dates (#3013)" begin
+        T = size(rd.X, 1)
+        ts = collect(Date(2024, 1, 1):Day(1):(Date(2024, 1, 1) + Day(T - 1)))
+        rdt, rdn = (PO.rebuild_struct(rd, (; ts = x)) for x in (ts, nothing))
+        weekly = DateWalkForward(2, 1; period = Week(1))
+        forecast(cv) = TargetReturnForecast(;
+                                            scores = DescriptorScores(;
+                                                                      descriptors = [Reversal(;
+                                                                                              window = 5)]),
+                                            half_life = 10.0, cv = cv)
+        over(rfe) = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5,
+                                              factors = csfp_factors(), rfe = rfe)
+        inner = over(forecast(weekly))
+        b = prior(inner, rdt)
+        @test isfinite(b.rr.rf.calib)
+        sets = UniverseSets(; dict = Dict("nx" => rd.nx))
+        views = LinearConstraintEstimator(; val = "$(rd.nx[1]) == 0.002")
+        bl(p) = BlackLittermanPrior(; pe = p, sets = sets, views = views)
+        ep(p) = EntropyPoolingPrior(; pe = p, sets = sets, mu_views = views)
+        pool(p) = OpinionPoolingPrior(; pe1 = p,
+                                      pes = [EntropyPoolingPrior(; sets = sets,
+                                                                 mu_views = views)])
+        @test prior(bl(inner), rdt).rr.rf.calib == b.rr.rf.calib
+        @test prior(HighOrderPriorEstimator(; pe = inner), rdt).pr.rr.rf.calib ==
+              b.rr.rf.calib
+        @test prior(HoldingPrior(inner), rdt).mu == b.mu
+        @test prior(over(HoldingForecast(forecast(weekly))), rdt).mu ≈ b.mu rtol = 1e-12
+        for wrap in (bl, ep, pool, HoldingPrior)
+            @test PO.reads_timestamps(wrap(inner))
+            @test all(isfinite, prior(wrap(inner), rdt).mu)
+            @test_throws PO.IsNothingError prior(wrap(inner), rdn)
+            # A forecast that cuts no fold at a date gets no timestamp and needs none.
+            counted = wrap(over(forecast(IndexWalkForward(200, 20))))
+            @test !PO.reads_timestamps(counted)
+            @test all(isfinite, prior(counted, rdn).mu)
+        end
+        # A prior that reads no timestamp gets no keyword, so it can refuse one.
+        @test !PO.reads_timestamps(StatedKeywordPrior())
+        @test prior(StatedKeywordPrior(), rdt).mu == vec(mean(rd.X; dims = 1))
+        # The online step of a Black-Litterman prior folds the prior that it holds.
+        @test prior(partial_fit!(bl(inner), rdt)).mu ≈ prior(bl(inner), rdt).mu rtol = 1e-8
+        # A refit keeps no timestamp, and says so.
+        @test PO.reads_timestamps(Online(inner))
+        err = try
+            prior(partial_fit!(PO.update_online_estimator(Online(inner)), rdt))
+        catch e
+            e
+        end
+        @test isa(err, PO.IsNothingError)
+        @test occursin("keep no timestamps", sprint(showerror, err))
     end
 end
 

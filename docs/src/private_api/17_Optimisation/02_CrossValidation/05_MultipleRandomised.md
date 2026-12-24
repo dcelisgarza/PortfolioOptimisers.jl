@@ -15,6 +15,9 @@ MRCVR
 path_fit_and_predict
 combination_by_index
 calibrates_on_windows
+calibrates_on_draw
+randomised_path
+randomised_split
 get_window_size
 window_row_count
 get_n_subsets

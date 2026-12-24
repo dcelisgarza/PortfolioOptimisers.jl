@@ -392,6 +392,11 @@
         cv = DateWalkForward(12, 3; period = Month(1), adjuster = x -> reverse(ldm(x)))
         @test_throws ArgumentError split(cv, rd)
         @test_throws ArgumentError n_splits(cv, rd)
+        # Timestamps out of order break the search for the rows of a date.
+        cv = DateWalkForward(12, 3; period = Month(1))
+        back = ReturnsResult(; nx = rd.nx, X = rd.X, ts = reverse(rd.ts))
+        @test_throws ArgumentError split(cv, back)
+        @test_throws ArgumentError n_splits(cv, back)
         cv = DateWalkForward(12, 3; period = Month(1), adjuster = ldm)
         (; train_idx, test_idx) = split(cv, rd)
         N = n_splits(cv, rd)

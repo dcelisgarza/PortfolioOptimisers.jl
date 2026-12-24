@@ -1173,6 +1173,7 @@ dropped. A fold that is kept must have at least one training observation after t
 # Validation
 
   - The timestamp vector ([`cv_timestamps`](@ref)) must not be `nothing`.
+  - The timestamp vector must be in increasing order, else an `ArgumentError` is thrown.
   - Every fold that is kept must have a training window that is not empty after `expand_train` and
     `purged_size`, else an [`IsEmptyError`](@ref) is thrown before a fold is returned.
 
@@ -1189,6 +1190,8 @@ dropped. A fold that is kept must have at least one training observation after t
 function date_walk_forward_bounds(dwf::DateWalkForward, rd::Prices_RR)
     ts = cv_timestamps(rd)
     @argcheck(!isnothing(ts), IsNothingError)
+    @argcheck(issorted(ts),
+              ArgumentError("a DateWalkForward finds the rows of a date by a search over the timestamps, so the timestamps (ts) must be in increasing order. Sort the observations from the oldest to the newest."))
     (; train_size, test_size, period, period_offset, purged_size, adjuster, previous, expand_train, reduce_test) = dwf
     T = cv_nobs(rd)
     tt = typeof(T)
@@ -1238,7 +1241,7 @@ computes the folds.
 
 # Validation
 
-  - The timestamp vector ([`cv_timestamps`](@ref)) must not be `nothing`.
+  - The timestamp vector ([`cv_timestamps`](@ref)) must not be `nothing`, and it must be in increasing order.
   - Every fold must have a training window that is not empty after `expand_train` and
     `purged_size`, else an [`IsEmptyError`](@ref) is thrown.
   - The data must hold at least one fold, else [`WalkForwardResult`](@ref) throws an

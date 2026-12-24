@@ -118,7 +118,7 @@ struct MeanPathCalibration <: AbstractPathCalibration end
 
 Answer whether the calibration rule of a [`TargetReturnForecast`](@ref) cuts its folds at dates.
 
-[`calibration_folds`](@ref) splits the observations under such a scheme, and the valid samples under any other scheme.
+[`calibration_folds`](@ref) splits the observations under such a scheme, and the valid samples under any other scheme. A scheme of a caller that cuts its folds at dates must define a method that answers `true`.
 
 # Algorithm
 
@@ -140,20 +140,18 @@ The method that Julia selects is the algorithm.
 # Related
 
   - [`calibration_folds`](@ref)
-  - [`forecast_timestamps`](@ref)
+  - [`reads_timestamps`](@ref)
 """
 function splits_by_date(::Any)::Bool
     return false
 end
 """
     forecast_timestamps(rfe::Option{<:AbstractReturnForecastEstimator},
-                        ts::Option{<:AbstractVector}) -> Nothing
-    forecast_timestamps(rfe::TargetReturnForecast,
                         ts::Option{<:AbstractVector}) -> Option{<:AbstractVector}
 
 Return the timestamps that a Return Forecast reads, or `nothing` when it reads none.
 
-A [`CrossSectionalFactorPrior`](@ref) gives its forecast these timestamps. A [`TargetReturnForecast`](@ref) reads them when it calibrates under a scheme that cuts its folds at dates, as [`splits_by_date`](@ref) answers. Every other member reads none.
+A [`CrossSectionalFactorPrior`](@ref) gives its forecast these timestamps. [`reads_timestamps`](@ref) states whether the forecast reads them.
 
 # Arguments
 
@@ -166,17 +164,13 @@ A [`CrossSectionalFactorPrior`](@ref) gives its forecast these timestamps. A [`T
 
 # Related
 
-  - [`splits_by_date`](@ref)
+  - [`reads_timestamps`](@ref)
   - [`TargetReturnForecast`](@ref)
   - [`cross_sectional_forecast_window`](@ref)
 """
-function forecast_timestamps(::Option{<:AbstractReturnForecastEstimator},
-                             ::Option{<:AbstractVector})::Nothing
-    return nothing
-end
-function forecast_timestamps(rfe::TargetReturnForecast,
+function forecast_timestamps(rfe::Option{<:AbstractReturnForecastEstimator},
                              ts::Option{<:AbstractVector})::Option{<:AbstractVector}
-    return rfe.calibrate && splits_by_date(rfe.cv) ? ts : nothing
+    return reads_timestamps(rfe) ? ts : nothing
 end
 """
     calibrates_out_of_fold(cv::CrossValidationEstimator, rd::ReturnsResult) -> Bool
@@ -204,7 +198,7 @@ The method that Julia selects is the algorithm. ``m`` is the number of rows of `
  6. [`HindsightSplit`](@ref): the rows reach `start`.
  7. An [`Online`](@ref) walk-forward, which a [`MultipleRandomised`](@ref) scheme can hold: the answer of the scheme that it wraps.
  8. [`MultipleRandomised`](@ref) with no `window_size`: the answer of its walk-forward on `rd`.
- 9. [`MultipleRandomised`](@ref) with a `window_size`: `false` when the window is longer than the rows. A [`CountOf`](@ref) window that fits gives `true`, because more data does not make that window longer. When such a window is too short for its walk-forward, the split raises. For any other window, the answer is that of the walk-forward on the first window. A scheme that cuts at dates is asked on every window.
+ 9. [`MultipleRandomised`](@ref) with a `window_size`: `false` when the window is longer than the rows. Under a scheme that cuts at dates, `true` when one of the windows that the split draws has a fold. Under any other scheme, a [`CountOf`](@ref) window that fits gives `true`, because more data does not make that window longer. When such a window is too short for its walk-forward, the split raises. A window of any other type gives the answer of the walk-forward on that count of rows.
 
 # Arguments
 
@@ -225,6 +219,38 @@ function calibrates_out_of_fold(cv::CrossValidationEstimator, rd::ReturnsResult)
     return cv_nobs(rd) >= 2 * n_splits(cv, rd)
 end
 """
+    calibration_split(cv::CrossValidationEstimator, rd::ReturnsResult) -> Tuple
+    calibration_split(cv::MultipleRandomised, rd::ReturnsResult) -> Tuple
+
+Split the rows that a [`TargetReturnForecast`](@ref) calibrates on.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any scheme: return the folds of `split(cv, rd)`.
+ 2. [`MultipleRandomised`](@ref): draw the windows that `split(cv, rd)` draws. When the scheme has a `window_size` and cuts at dates, leave out each window whose dates give no fold. `split` raises on such a window. The calibration reads the other windows.
+
+# Arguments
+
+  - `cv`: The cross-validation estimator, `rfe.cv`.
+  - `rd`: The rows to split, for which [`calibrates_out_of_fold`](@ref) answers `true`.
+
+# Returns
+
+  - `folds::Tuple`: The training rows and the test rows of each fold.
+
+# Related
+
+  - [`calibration_folds`](@ref)
+  - [`calibrates_out_of_fold`](@ref)
+  - [`randomised_split`](@ref)
+"""
+function calibration_split(cv::CrossValidationEstimator, rd::ReturnsResult)::Tuple
+    (; train_idx, test_idx) = Base.split(cv, rd)
+    return train_idx, test_idx
+end
+"""
     calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractVector{Bool},
                       N::Integer, ts::Option{<:AbstractVector}) -> Option{<:Tuple}
 
@@ -236,7 +262,7 @@ A sample is a pair of an observation and an asset, so the samples of one observa
 
  1. Ask [`splits_by_date`](@ref) for the rows that the scheme splits: the observations, with their timestamps, or the valid samples.
  2. Return `nothing` when [`calibrates_out_of_fold`](@ref) answers `false` on these rows.
- 3. Split the rows with [`Base.split`](@ref).
+ 3. Split the rows with [`calibration_split`](@ref).
  4. When the rows are observations, turn each fold into its valid samples through [`calibration_date_folds`](@ref).
 
 # Arguments
@@ -250,7 +276,7 @@ A sample is a pair of an observation and an asset, so the samples of one observa
 # Validation
 
   - `ts` is not `nothing` under a scheme that cuts at dates. Raises an [`IsNothingError`](@ref).
-  - The rules of [`Base.split`](@ref) for the scheme.
+  - The rules of [`Base.split`](@ref) for the scheme. A scheme that cuts at dates raises when `ts` is not in increasing order.
 
 # Returns
 
@@ -260,6 +286,7 @@ A sample is a pair of an observation and an asset, so the samples of one observa
 
   - [`target_forecast_uncalibrated`](@ref)
   - [`calibrates_out_of_fold`](@ref)
+  - [`calibration_split`](@ref)
   - [`calibration_date_folds`](@ref)
 """
 function calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractVector{Bool},
@@ -267,7 +294,7 @@ function calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractV
     dated = splits_by_date(cv)
     rd = if dated
         @argcheck(!isnothing(ts),
-                  IsNothingError("the `cv` of a TargetReturnForecast cuts its folds at dates, and the returns data of the forecast carries no timestamps `ts`. Give the ReturnsResult its `ts`, or calibrate with a scheme that counts samples, such as IndexWalkForward or KFold. A prior that wraps a CrossSectionalFactorPrior, and an Online wrapper that refits one, do not pass the timestamps on."))
+                  IsNothingError("the `cv` of a TargetReturnForecast cuts its folds at dates, and the returns data of the forecast carries no timestamps `ts`. Give the ReturnsResult its `ts`, or calibrate with a scheme that counts samples, such as IndexWalkForward or KFold. An Online prior, and an online step that refits a wrapping prior, keep no timestamps: fold the CrossSectionalFactorPrior without Online, or fit in one batch."))
         nt = target_forecast_observations(ok, N)
         ReturnsResult(; nx = ["sample"], X = zeros(Tf, nt, 1), ts = view(ts, 1:nt))
     else
@@ -276,7 +303,7 @@ function calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractV
     if !calibrates_out_of_fold(cv, rd)
         return nothing
     end
-    (; train_idx, test_idx) = Base.split(cv, rd)
+    train_idx, test_idx = calibration_split(cv, rd)
     return if dated
         calibration_date_folds(train_idx, test_idx, ok, N)
     else
@@ -439,4 +466,4 @@ function target_forecast_paths(paths::MeanPathCalibration, ps::VecVecNum, nt::In
 end
 
 export PooledPathCalibration, MeanPathCalibration
-public target_forecast_paths
+public target_forecast_paths, splits_by_date, calibrates_out_of_fold

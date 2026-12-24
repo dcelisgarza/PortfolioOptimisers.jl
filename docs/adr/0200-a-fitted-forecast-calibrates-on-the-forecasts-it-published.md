@@ -157,13 +157,15 @@ sample at most once keeps its values to the last bit.
 
 [#2984](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2984) and
 [#3013](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3013) found two walk-forward
-schemes that never calibrated.
+schemes that failed. A walk-forward with a small test window calibrated on a short history and lost
+its slope on a longer one. A walk-forward over dates always raised.
 
 **The warm-up ends when the folds of the scheme fit the samples.** The amendment above counted two
 valid samples for each fold. The fold count of a walk-forward grows with the samples. With a test
 window of one sample, `m` samples have `m - train_size` folds, so `m >= 2 (m - train_size)` is false
-for every `m` above `2 train_size`, and the slope was `NaN` for ever. `calibrates_out_of_fold` now
-replaces `calibration_fold_count`, and it asks each scheme for the samples that its own folds need:
+for every `m` above `2 train_size`. The slope was finite up to that count, and `NaN` for ever after
+it. `calibrates_out_of_fold` now replaces `calibration_fold_count`, and it asks each scheme for the
+samples that its own folds need:
 
 | Scheme | The folds fit when |
 | --- | --- |
@@ -172,13 +174,28 @@ replaces `calibration_fold_count`, and it asks each scheme for the samples that 
 | `IndexWalkForward` | one training window and one test window fit |
 | `DateWalkForward` | the dates give one fold |
 | `HindsightSplit` | the samples reach `start` |
-| `MultipleRandomised` | the window fits, and its walk-forward fits the window |
+| `MultipleRandomised`, no window size | its walk-forward fits the samples |
+| `MultipleRandomised` over a scheme that counts samples | the window fits, and its walk-forward fits the window |
+| `MultipleRandomised` over a scheme that cuts at dates | the window fits, and one of the windows that the split draws has a fold |
 | any other scheme | there are two samples for each split |
 
 A plain `KFold` and a plain `CombinatorialCrossValidation` keep the rule of two samples for each fold.
 A scheme that raised on a short sample, such as a purged `KFold` with small folds, is in its
-warm-up there. A configuration that no longer sample cures, such as a `CountOf` window that is
-shorter than the training window inside it, still raises.
+warm-up there. A configuration that no longer sample cures still raises. Examples are a `CountOf`
+window that is shorter than the training window inside it, a function that asks for a window of fewer
+than two samples, and a purge that empties the training window of a date fold.
+
+A purged `CombinatorialCrossValidation` with more test folds than training folds also moves the other
+way. Its short splits had an empty training set, and least squares gave them the coefficient zero. The
+slope was finite on such predictions, and it is `NaN` now until each training set holds a sample.
+
+**A window of dates is judged on the draw.** Two windows of the same length can differ under a
+calendar schedule: one holds a fold and the other holds none. The rule therefore reads the windows
+that the split draws, from a copy of the random number generator, so the generator of the caller does
+not move. The calibration leaves out a drawn window with no fold, and it is in its warm-up when none
+is left. To ask every window of the history was rejected. A longer history has more windows with no
+fold, so more data would end the calibration, which is the defect that this amendment repairs. The
+split of a backtest is unchanged: it raises on such a window.
 
 **A scheme that cuts at dates splits the observations.** A sample is a pair of an observation and an
 asset, so `N` samples share one timestamp, and a `ReturnsResult` refuses a repeated timestamp.
@@ -194,7 +211,30 @@ timestamp need a `ReturnsResult` that accepts duplicates, and the purge then cou
 
 **The prior gives the timestamps to a forecast that reads them.** `CrossSectionalFactorPrior` rebuilt
 the returns data of its forecast with no `ts`, in the batch fit and in the rows that its carry fold
-holds. `forecast_timestamps` returns the timestamps that the forecast reads, and `nothing` for any other
-forecast.
-So no other forecast has a new check or a new cost, and a stream with no timestamps keeps its steps.
+holds. `reads_timestamps` answers from the estimator tree whether a fit needs the timestamps, as
+`reads_exogenous_series` does for the Exogenous Series. The returns-data method of `prior` passes
+`ts` to a prior that answers `true`, so a prior that wraps a `CrossSectionalFactorPrior` works too.
+No other prior receives the keyword, because a prior of a caller can state its keywords and take no
+other. No other forecast has a new check, and a stream with no timestamps keeps its steps.
 The carry fold refuses a step whose timestamps are present on one side alone.
+
+The refit route of the online step keeps no timestamps. `SampleBufferState` has no slot for them, so
+`Online(CrossSectionalFactorPrior(…))` and an online step that refits a wrapping prior raise an error
+that says so. The slot is a change of its own, because every online estimator shares that buffer.
+
+**The purge of a causal calibration is stated, and the default stays zero.** The target of
+observation `s` matures at `s + lag + horizon - 1`. The last training observation of a date fold is
+`lo - purge - 1`, with `lo` the first test observation. So every training target has matured at `lo`
+when `purge >= lag + horizon - 2` observations. A scheme that counts samples can cut after the last
+asset of an observation, so it needs `purge >= N (lag + horizon - 1) - 1` samples. The docstring of
+`cv` states both counts. A default that depends on the lag and the horizon would give the scheme
+another meaning here than on returns data.
+
+**A caller can state the three answers.** `reads_timestamps`, `splits_by_date` and
+`calibrates_out_of_fold` are public, and the interfaces of `AbstractReturnForecastEstimator`,
+`AbstractPriorEstimator` and `CrossValidationEstimator` name them as optional methods, as
+`carry_folds` is. `CrossValidationEstimator` is public for that reason.
+
+`DateWalkForward` refuses timestamps that are not in increasing order, on returns data and in the
+calibration. It finds the rows of a date by a sorted search. `ReturnsResult` does not refuse them,
+because a scheme that counts rows reads no order, and such data works there today.

@@ -799,6 +799,99 @@ function reads_exogenous_series(pe::OpinionPoolingPrior,
     return any(p -> reads_exogenous_series(p, rd), (pe.pe1, pe.pe2, pe.pes...))
 end
 """
+    reads_timestamps(est::Option{<:AbstractEstimator}) -> Bool
+    reads_timestamps(rfe::TargetReturnForecast) -> Bool
+    reads_timestamps(pe::CrossSectionalFactorPrior) -> Bool
+    reads_timestamps(pe::Online) -> Bool
+    reads_timestamps(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior,
+                               BayesianBlackLittermanPrior, HighOrderFactorPriorEstimator,
+                               MeucciEntropyPoolingPrior, EntropyPoolingPrior}) -> Bool
+    reads_timestamps(pe::AugmentedBlackLittermanPrior) -> Bool
+    reads_timestamps(pe::OpinionPoolingPrior) -> Bool
+
+Answer whether the fit of an estimator needs the timestamps `rd.ts` of the returns data, from its estimator tree.
+
+The [`ReturnsResult`](@ref) method of [`prior`](@ref) passes the timestamps to a prior that answers `true`, and to no other prior. A [`CrossSectionalFactorPrior`](@ref) gives them to a Return Forecast Estimator that answers `true`. A Return Forecast Estimator that reads `rd.ts` must define a method that answers `true`. A prior or a forecast that holds another estimator must define a method that returns the answer of that estimator.
+
+A [`FactorPrior`](@ref) records the timestamps as the row key of its result, and its fit does not need them. It answers `false`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any estimator, or `nothing`: `false`.
+ 2. [`TargetReturnForecast`](@ref): `true` when it calibrates under a scheme that cuts its folds at dates, as [`splits_by_date`](@ref) answers.
+ 3. [`CrossSectionalFactorPrior`](@ref): the answer of its Return Forecast Estimator.
+ 4. [`Online`](@ref), and a prior that wraps one prior: the answer of the estimator that it holds.
+ 5. [`AugmentedBlackLittermanPrior`](@ref): the answer of its asset prior.
+ 6. [`OpinionPoolingPrior`](@ref): `true` when one of its priors answers `true`.
+
+# Arguments
+
+  - `est`: An estimator of the tree, or `nothing`.
+  - `rfe`: The fitted Return Forecast Estimator.
+  - `pe`: The prior estimator.
+
+# Returns
+
+  - `reads::Bool`: `true` when the tree holds a member that needs the timestamps.
+
+# Related
+
+  - [`reads_exogenous_series`](@ref)
+  - [`splits_by_date`](@ref)
+  - [`ts_kwargs`](@ref)
+  - [`forecast_timestamps`](@ref)
+"""
+function reads_timestamps(::Option{<:AbstractEstimator})::Bool
+    return false
+end
+function reads_timestamps(rfe::TargetReturnForecast)::Bool
+    return rfe.calibrate && splits_by_date(rfe.cv)
+end
+function reads_timestamps(pe::CrossSectionalFactorPrior)::Bool
+    return reads_timestamps(pe.rfe)
+end
+function reads_timestamps(pe::Online)::Bool
+    return reads_timestamps(pe.est)
+end
+function reads_timestamps(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior,
+                                    BayesianBlackLittermanPrior,
+                                    HighOrderFactorPriorEstimator,
+                                    MeucciEntropyPoolingPrior, EntropyPoolingPrior})::Bool
+    return reads_timestamps(pe.pe)
+end
+function reads_timestamps(pe::AugmentedBlackLittermanPrior)::Bool
+    return reads_timestamps(pe.a_pe)
+end
+function reads_timestamps(pe::OpinionPoolingPrior)::Bool
+    return any(reads_timestamps, (pe.pe1, pe.pe2, pe.pes...))
+end
+"""
+    ts_kwargs(pe::AbstractPriorEstimator, rd::ReturnsResult) -> NamedTuple
+
+Return the keyword argument that gives the timestamps of `rd` to the returns-matrix method of a prior.
+
+A prior that needs no timestamp gets no keyword. A prior that states each of its keywords, and takes no `kwargs...`, thus accepts returns data with timestamps.
+
+# Arguments
+
+  - `pe`: The prior estimator.
+  - `rd`: The returns data.
+
+# Returns
+
+  - `kwargs::NamedTuple`: `(; ts = rd.ts)` when [`reads_timestamps`](@ref) answers `true`, or an empty `NamedTuple`.
+
+# Related
+
+  - [`prior`](@ref)
+  - [`reads_timestamps`](@ref)
+"""
+function ts_kwargs(pe::AbstractPriorEstimator, rd::ReturnsResult)::NamedTuple
+    return reads_timestamps(pe) ? (; ts = rd.ts) : (;)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Refuses a missing factor matrix at a check at entry whose prior tree requires one.
@@ -1590,3 +1683,5 @@ end
 function step_active_kwargs(pnl::AssetPanel)
     return (; active_mask = pnl.amsk)
 end
+
+public reads_timestamps

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Target forecast paths, public API of PortfolioOptimisers.jl: PooledPathCalibration, MeanPathCalibration, target_forecast_paths."
+Description = "Target forecast paths, public API of PortfolioOptimisers.jl: PooledPathCalibration, MeanPathCalibration, target_forecast_paths, splits_by_date, …"
 ```
 
 # [Target forecast paths](@id api-target-forecast-paths)
@@ -15,4 +15,6 @@ MeanPathCalibration
 
 ```@docs
 target_forecast_paths
+splits_by_date
+calibrates_out_of_fold
 ```

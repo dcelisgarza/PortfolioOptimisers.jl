@@ -744,6 +744,17 @@ FOUR MORE CONVENTIONS SHAPE THESE PROBES.
      the default it was made under.
 =#
 
+# A scheme of a caller that holds another one, and states its answers.
+struct HeldScheme{T} <: PortfolioOptimisers.CrossValidationEstimator
+    cv::T
+end
+Base.split(h::HeldScheme, rd::ReturnsResult) = split(h.cv, rd)
+PortfolioOptimisers.n_splits(h::HeldScheme, rd::ReturnsResult) = n_splits(h.cv, rd)
+PortfolioOptimisers.splits_by_date(h::HeldScheme) = PortfolioOptimisers.splits_by_date(h.cv)
+function PortfolioOptimisers.calibrates_out_of_fold(h::HeldScheme, rd::ReturnsResult)
+    return PortfolioOptimisers.calibrates_out_of_fold(h.cv, rd)
+end
+
 function forecast_fit_panel(a::AbstractMatrix, b::AbstractMatrix, eps::AbstractMatrix,
                             vs::AbstractMatrix; emsk = trues(size(a)...))
     T, N = size(a)
@@ -1746,7 +1757,7 @@ end
             p = PO.target_forecast_uncalibrated(dcv, TargetReturnForecast(; kw...), nothing,
                                                 S, y, [j <= 19 for j in 1:M], N, nothing)
             @test length(p) == M && all(isnan, p)
-            half(rd) = div(size(rd.X, 1), 2)
+            half(rd) = max(2, div(size(rd.X, 1), 2))
             randomised(; w = nothing) = MultipleRandomised(IndexWalkForward(8, 4);
                                                            subset_size = 1, n_subsets = 2,
                                                            window_size = w, seed = 7)
@@ -1768,6 +1779,35 @@ end
             # A window longer than the samples is a wait, and one too short to split is not.
             @test !PO.calibrates_out_of_fold(randomised(; w = rd -> 99), samples(40))
             @test_throws DomainError fit_uncalibrated(randomised(; w = 6))
+            # No sample cures a function that asks for a window of one sample.
+            @test_throws DomainError PO.calibrates_out_of_fold(randomised(; w = rd -> 1),
+                                                               samples(40))
+        end
+
+        @testset "A purge that empties a training set gives no slope" begin
+            # Three of the four folds test each split. The purge takes one sample at each end
+            # of the training fold, so a fold of two samples leaves none to train on. The
+            # folds hold two samples from 8 to 11 samples, and three from 12.
+            cv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 3,
+                                              purged_size = 1)
+            for (T4, finite) in ((5, false), (6, false), (7, true))
+                x = [1.0 + mod(3t + 2i, 5) for t in 1:T4, i in 1:2]
+                e = [0.3 * mod(t * i, 4) - 0.2 for t in 1:T4, i in 1:2]
+                rd4, b4, _ = forecast_fit_panel(x, x, e, ones(T4, 2))
+                d4 = DescriptorScores(; descriptors = [Passthrough(; field = "a")],
+                                      outlier = nothing, scoring = nothing)
+                fit4(c) = return_forecast(TargetReturnForecast(; scores = d4,
+                                                               target_outlier = nothing,
+                                                               decay = 0.5, min_obs = 1,
+                                                               cv = c), rd4, b4).calib
+                # The panel has `2 (T4 - 1)` samples: 8, 10 and 12.
+                smp4 = ReturnsResult(; nx = ["sample"], X = zeros(2 * (T4 - 1), 1))
+                @test any(isempty, split(cv, smp4).train_idx) == !finite
+                @test isfinite(fit4(cv)) == finite
+                # The same folds with no purge give a slope at every count.
+                @test isfinite(fit4(CombinatorialCrossValidation(; n_folds = 4,
+                                                                 n_test_folds = 3)))
+            end
         end
 
         @testset "A walk-forward with a small test window worked by hand" begin
@@ -1869,14 +1909,116 @@ end
             tr, te = dated(mrd)
             @test all(r -> mod1(first(r), N) == 1 && mod(last(r), N) == 0, vcat(tr, te))
             @test isfinite(fit_dated(mrd).calib)
-            # Every window must form a fold. One of three dates starts at a gap of a week.
-            span = MultipleRandomised(weekly; subset_size = 1, n_subsets = 3,
-                                      window_size = rd -> 3, seed = 7)
-            smp(k) = ReturnsResult(; nx = ["sample"], X = zeros(k, 1), ts = weeks[1:k])
-            @test !PO.calibrates_out_of_fold(span, smp(4))
-            @test PO.calibrates_out_of_fold(MultipleRandomised(weekly; subset_size = 1,
-                                                               window_size = rd -> 9),
-                                            smp(10))
+
+            # Timestamps out of order give no schedule, so the scheme refuses them.
+            @test_throws ArgumentError dated(weekly, trues(M), reverse(weeks))
+
+            # A scheme of a caller states that it cuts at dates.
+            @test fit_dated(HeldScheme(daily(3, 2))).calib == fit_dated(daily(3, 2)).calib
+            @test !PO.splits_by_date(KFold())
+        end
+
+        @testset "A window of dates calibrates when the split draws one with a fold" begin
+            weeks = Date(2026, 1, 5) .+ Day.([0, 1, 3, 7, 9, 14, 15, 16, 18, 21, 22])
+            smp = ReturnsResult(; nx = ["sample"], X = zeros(10, 1), ts = weeks[1:10])
+            obs(r) = ((first(r) - 1) * N + 1):(last(r) * N)
+            weekly(p) = DateWalkForward(1, 1; period = Week(1), reduce_test = true,
+                                        purged_size = p)
+            fails(f) =
+                try
+                    f()
+                    false
+                catch err
+                    isa(err, PO.IsEmptyError) || rethrow()
+                    true
+                end
+            # Of the windows of four rows, those that start at the rows 6 and 7 hold one date
+            # of the schedule and no fold. With a purge of two rows, the window that starts at
+            # row 4 has an empty training window.
+            window(s) = PO.port_opt_view(smp, s:(s + 3), :)
+            @test [n_splits(weekly(0), window(s)) for s in 1:7] == [1, 1, 1, 1, 1, 0, 0]
+            @test [fails(() -> n_splits(weekly(2), window(s))) for s in 1:7] ==
+                  [s == 4 for s in 1:7]
+            # A fixed count and a function that gives the same count are one scheme.
+            for w in (4, rd -> 4), p in (0, 2)
+                seen = Set{Tuple{Bool, Bool}}()
+                for seed in 1:100
+                    kw4 = (; subset_size = 1, n_subsets = 2, window_size = w, seed = seed)
+                    cv = MultipleRandomised(weekly(p); kw4...)
+                    # The draw does not read the walk-forward, so this scheme has its windows.
+                    fld = split(MultipleRandomised(IndexWalkForward(1, 1); kw4...), smp)
+                    starts = [first(fld.train_idx[findfirst(==(i), fld.path_ids)])
+                              for i in 1:2]
+                    fold = starts .<= 5
+                    push!(seen, (any(fold), all(fold)))
+                    folds() = PO.calibration_folds(cv, Float64, trues(M), N, weeks)
+                    # The purge raises on a window that the split draws, and on no other.
+                    if p == 2 && 4 in starts
+                        @test fails(folds)
+                        continue
+                    end
+                    @test PO.calibrates_out_of_fold(cv, smp) == any(fold)
+                    if !any(fold)
+                        @test isnothing(folds())
+                        continue
+                    end
+                    tr, te = UnitRange{Int}[], UnitRange{Int}[]
+                    for s in starts[fold]
+                        f = split(weekly(p), window(s))
+                        append!(tr, [obs(r .+ (s - 1)) for r in f.train_idx])
+                        append!(te, [obs(r .+ (s - 1)) for r in f.test_idx])
+                    end
+                    @test folds() == (tr, te)
+                end
+                # The seeds draw two windows with a fold, one, and none.
+                @test seen == Set([(true, true), (true, false), (false, false)])
+            end
+            # The question moves no generator, and the split that follows draws its windows.
+            gen = Xoshiro(3)
+            cv = MultipleRandomised(weekly(0); subset_size = 1, n_subsets = 2,
+                                    window_size = 5, rng = gen)
+            start = copy(gen)
+            @test PO.calibrates_out_of_fold(cv, smp)
+            @test gen == start
+            sp = split(MultipleRandomised(weekly(0); subset_size = 1, n_subsets = 2,
+                                          window_size = 5, rng = start), smp)
+            tr, te = PO.calibration_folds(cv, Float64, trues(M), N, weeks)
+            @test tr == obs.(sp.train_idx) && te == obs.(sp.test_idx)
+            @test gen == start
+            # A backtest still raises on a drawn window with no fold.
+            @test_throws PO.IsEmptyError split(MultipleRandomised(weekly(0);
+                                                                  subset_size = 1,
+                                                                  n_subsets = 40,
+                                                                  window_size = 4,
+                                                                  seed = 1), smp)
+        end
+
+        @testset "The purge of a causal calibration under a longer horizon" begin
+            days = collect(Date(2026, 1, 5):Day(1):Date(2026, 1, 15))
+            rdt = PO.rebuild_struct(rdp, (; ts = days))
+            lag, h = 1, 3
+            # The panel has 11 observations, and the target of the last three has not matured.
+            Mh = (T - lag - h + 1) * N
+            folds(cv) = PO.calibration_folds(cv, Float64, trues(Mh), N, days)
+            row(j) = cld(j, N)
+            # The target of a training sample matures `lag + h - 1` rows after it.
+            causal(cv) = all(((tr, te),) -> maximum(row, tr) + lag + h - 1 <=
+                                            minimum(row, te), zip(folds(cv)...))
+            dcv(p) = DateWalkForward(5, 1; reduce_test = true, purged_size = p)
+            @test causal(dcv(lag + h - 2)) && !causal(dcv(lag + h - 3))
+            # One sample tests each fold, so the folds cut at every position of an observation.
+            icv(p) = IndexWalkForward(5N, 1; purged_size = p)
+            pN = N * (lag + h - 1) - 1
+            @test causal(icv(pN)) && !causal(icv(pN - 1))
+            # Folds that are cut between observations need fewer samples.
+            bcv = IndexWalkForward(5N, N; reduce_test = true,
+                                   purged_size = N * (lag + h - 2))
+            @test causal(bcv)
+            fit_h(cv) = return_forecast(TargetReturnForecast(; kw..., horizon = h, cv = cv),
+                                        rdt, blk)
+            @test isfinite(fit_h(dcv(lag + h - 2)).calib)
+            @test fit_h(dcv(lag + h - 2)).calib ≈ fit_h(bcv).calib rtol = 1e-12
+            @test isfinite(fit_h(icv(pN)).calib)
 
             # A block that is shorter than the returns data reads the dates of its own rows.
             v = 5:T

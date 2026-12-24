@@ -511,7 +511,11 @@ TargetReturnForecast
     """
     The rule that gives the uncalibrated predictions the calibration reads. [`PrequentialCalibration`](@ref), the default, reads the prediction of each observation from the model fitted on the targets that had matured at it. A cross-validation estimator reads the out-of-fold predictions of its folds, and `nothing` reads the in-sample predictions. The field takes an estimator and never an integer: `KFold(; n = k)` gives `k` consecutive folds with no shuffle, which is the split that an integer `k` means in a K-fold short form.
 
-    The sizes and the purge of the estimator count valid samples, which are pairs of an observation and an asset. [`DateWalkForward`](@ref) cuts between observations and never inside one, so its sizes count dates and its purge counts observations. It needs the timestamps `ts` of the returns data.
+    The sizes and the purge of the estimator count valid samples, which are pairs of an observation and an asset. [`DateWalkForward`](@ref) cuts between observations and never inside one, so its sizes count dates and its purge counts observations. It needs the timestamps `ts` of the returns data, in increasing order.
+
+    The calibration is causal when the target of each training sample has matured at the first test observation of its fold. The purge of the scheme decides this, and its default is zero. With ``N`` assets, lag ``\\ell`` and horizon ``h``, a [`DateWalkForward`](@ref) needs `purged_size` of at least ``\\ell + h - 2`` observations. Zero is enough at ``\\ell = h = 1``. An [`IndexWalkForward`](@ref) can cut inside an observation, and it needs `purged_size` of at least ``N (\\ell + h - 1) - 1`` samples. A smaller purge puts returns of the test period in the training targets, and biases the coefficient.
+
+    No purge makes [`KFold`](@ref) or [`CombinatorialCrossValidation`](@ref) causal, because they also train on the observations after the test fold. [`PrequentialCalibration`](@ref) is causal at every lag and horizon with no purge.
     """
     cv
     """
