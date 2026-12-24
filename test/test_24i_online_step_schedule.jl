@@ -102,7 +102,8 @@ The fixture is synthetic, because the identities are structural.
         # The entries of the carrier are compared by `===`, so a function that builds an equal
         # prior with no array again at each fold steps.
         same = iv(TimeDependent(ctx -> EmpiricalPrior()))
-        ctx(i) = TimeDependentContext(i, n, rd, cvr.train_idx, cvr.test_idx, nothing)
+        ctx(i) = TimeDependentContext(; i = i, n = n, rd = rd, train_idx = cvr.train_idx,
+                                      test_idx = cvr.test_idx)
         est = po.step_scheduled_estimator(same)
         @test isa(est, po.ScheduledOnlineEstimator)
         e1, l1 = po.swap_step_schedules(est, ctx(1), 99, nothing)
@@ -236,7 +237,7 @@ The fixture is synthetic, because the identities are structural.
         @test po.held_timestamps(o.opt) == ts[1:ends[n]]
         # The configuration of the caller holds no state after the run.
         @test isnothing(po.online_entry_state(sched))
-        @test all(x -> isnothing(x.me.cache), sched.pe.val)
+        @test all(x -> isnothing(po.online_entry_state(x)), sched.pe.val)
     end
 
     @testset "A resume steps the same entry, and fits a new one again" begin

@@ -183,7 +183,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Estimator that the online arm of the fold loop threads under a Step Schedule.
 
-[`thread_online_folds!`](@ref) threads it when a [`TimeDependent`](@ref) schedule sits in a slot that carries a partial-fit state. Three kinds of slot carry the state of an online walk-forward. The first is the `pe` of the optimiser that steps, and the second is the place of an optimiser itself. The third is a field that the step of an [`OnlinePortfolioSelection`](@ref) reads at every row, its `set` or a leader. A schedule in such a slot is a **Step Schedule**. The step of a fold needs the entry of the fold in the slot, and the next fold needs the schedule again. This carrier holds the two apart. `est` is the configuration with its schedules. `step` is the same estimator with the entries of the last fold in place of the Step Schedules, and it carries the state.
+[`thread_online_folds!`](@ref) threads it when a [`TimeDependent`](@ref) schedule sits in a slot that carries a partial-fit state. Three kinds of slot carry the state of an online walk-forward. The first is the `pe` of the optimiser that steps, and the second is the place of an optimiser itself. The third is a field that the step of an [`OnlinePortfolioSelection`](@ref) reads at every row, at any depth below its `set` or its rule. A schedule in such a slot is a **Step Schedule**. The step of a fold needs the entry of the fold in the slot, and the next fold needs the schedule again. This carrier holds the two apart. `est` is the configuration with its schedules. `step` is the same estimator with the entries of the last fold in place of the Step Schedules, and it carries the state.
 
 [`swap_step_schedules`](@ref) decides at each fold whether `step` goes on. It compares the entries of the fold with `entries` by `===`, which is the only test of sameness. Two priors that hold no array are the same when their types and their fields are the same. A function that builds such a prior again at each fold thus gives the same entry.
 
@@ -242,7 +242,7 @@ A Step Schedule is a [`TimeDependent`](@ref) in a slot that carries a state from
 Each family of estimators whose step has a slot that takes a schedule gives its own method:
 
   - An optimiser that holds a prior, in `pe`. A JuMP head and a hierarchical head pass the walk on to the optimiser in `opt`.
-  - An [`OnlinePortfolioSelection`](@ref), in its Allocation Set `set` and in each leader of its rule tree `alg`, see [`resolve_leader_schedules`](@ref). Its allocation at each row depends on the set and on the leaders, so its state describes a run under them.
+  - An [`OnlinePortfolioSelection`](@ref), in every field that its recursion reads and at any depth below it, see [`step_schedule_fields`](@ref). These are its Allocation Set `set` and its rule `alg`, with the leaders of the rule. Its allocation at each row depends on them, so its state describes a run under them.
   - A [`PreviousWeights`](@ref), in its fallback `fb`, which steps with it.
   - A [`Blend`](@ref), in its field `members`, in one member, and in each slot of a member.
   - A [`Pipeline`](@ref), in the step that owns the rows, see [`pipeline_row_owner`](@ref).
@@ -252,7 +252,7 @@ The generic method answers `est` and no entry. It takes every other estimator, `
 
 # Arguments
 
-  - `f`: The function that gives the value of one schedule. The walk does not go on in a value that is itself a schedule, so `f = identity` lists the Step Schedules and changes nothing.
+  - `f`: The function that gives the value of one schedule. The walk does not go on in a value that is itself a schedule, so `f = identity` lists the Step Schedules. It builds no estimator. The entry check passes a [`StepScheduleMask`](@ref).
   - `est`, `td`: The estimator.
 
 # Validation
@@ -275,30 +275,141 @@ function resolve_step_schedules(::Any, est)
     return est, ()
 end
 function resolve_step_schedules(f, td::TD_OptE_Opt)
-    est, entries = resolve_schedule_value(f, td)
+    est, entries = resolve_schedule_value(resolve_step_schedules, f, td)
     if !isa(est, TimeDependent)
         assert_time_dependent_optimiser(est)
     end
     return est, entries
 end
 """
-    resolve_schedule_value(f, td::TimeDependent) -> (est, entries)
+    resolve_schedule_value(walk, f, td::TimeDependent) -> (est, entries)
 
-Replaces one Step Schedule with its value under `f`, and goes on in that value.
+Replaces one Step Schedule with its value under `f`, and goes on in that value with `walk`.
 
-[`resolve_step_schedules`](@ref) calls it on a slot that holds a whole estimator, whose own prior can hold a schedule too. The value of `td` is the first of `entries`, and the entries that the walk finds in it follow. A value that is itself a schedule ends the walk.
+A value can hold schedules of its own, and they resolve at the same fold. The value of `td` is the first of `entries`, and the entries that `walk` finds in it follow. A value that is itself a schedule ends the walk.
+
+# Arguments
+
+  - `walk`: The walk of the slot of `td`, called as `walk(f, value)`. A slot that holds a whole estimator passes [`resolve_step_schedules`](@ref), and a field that the step reads passes [`resolve_slot_schedules`](@ref). The members of a [`Blend`](@ref) pass [`resolve_member_schedules`](@ref).
+  - `f`: The function that gives the value of one schedule.
+  - `td`: The schedule.
 
 # Related
 
   - [`resolve_step_schedules`](@ref)
 """
-function resolve_schedule_value(f, td::TimeDependent)
+function resolve_schedule_value(walk::W, f, td::TimeDependent) where {W}
     val = f(td)
     if isa(val, TimeDependent)
         return val, (val,)
     end
-    est, entries = resolve_step_schedules(f, val)
+    est, entries = walk(f, val)
     return est, (val, entries...)
+end
+"""
+    threaded_schedule(td::TimeDependent)
+
+Returns the schedule `td` with `bind = :threaded`, for a field beside a resolved Step Schedule.
+
+The online arm puts the value of fold `i` in a Step Schedule, and it leaves the other schedules of the estimator in place. A constructor checks a static value against every entry of a schedule beside it, see [`assert_time_dependent_substitution`](@ref). That rule is wrong here. The value of fold `i` meets entry `i` and never the other entries. A constructor makes no such check when a schedule binds `:threaded`. The per-fold copy puts the entry of the fold beside the value, and its constructor checks the pair, as in the batch run.
+
+The schedule resolves as one that binds `:outermost`. It keeps its entries and its `default`, so every other reader sees the schedule of the user. The constructor of a [`TimeDependent`](@ref) refuses `:threaded`, so this function is the one source of it. A view or a [`factory`](@ref) of such a schedule keeps the `bind`, because it rebuilds the schedule with [`rebuild_struct`](@ref).
+
+# Related
+
+  - [`rebuild_step_estimator`](@ref)
+  - [`time_dependent_stand_in`](@ref)
+  - [`TimeDependent`](@ref)
+"""
+function threaded_schedule(td::TimeDependent)
+    return typeof(td)(td.val, :threaded, td.default)
+end
+"""
+    rebuild_step_estimator(f, est, repl::NamedTuple)
+    rebuild_step_estimator(::typeof(identity), est, ::NamedTuple)
+
+Rebuilds `est` with the values `repl` of its Step Schedules in place, through [`rebuild_struct`](@ref).
+
+Each other schedule that this fold loop resolves in a field of `est` becomes a [`threaded_schedule`](@ref). The constructor then pairs no value of `repl` with the entry of another fold. A schedule of an inner fold loop stays as it is, see [`inner_fold_fields`](@ref). With `f = identity` every value is the schedule itself, so the second method returns `est` and builds nothing.
+
+# Arguments
+
+  - `f`: The function that gave the values.
+  - `est`: The estimator.
+  - `repl`: The values, under the names of [`time_dependent_candidate_fields`](@ref).
+
+# Validation
+
+  - Everything that the constructor of `est` refuses for the values of `repl`.
+
+# Related
+
+  - [`resolve_step_schedules`](@ref)
+  - [`time_dependent_fields`](@ref)
+"""
+function rebuild_step_estimator(::Any, est, repl::NamedTuple)
+    fns = filter(f -> !haskey(repl, f) && isa(time_dependent_slot(est, f), TimeDependent),
+                 time_dependent_fields(est))
+    rest = NamedTuple{fns}(map(f -> threaded_schedule(time_dependent_slot(est, f)), fns))
+    return rebuild_struct(est, merge(rest, repl))
+end
+function rebuild_step_estimator(::typeof(identity), est, ::NamedTuple)
+    return est
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Masks the slots of an estimator whose wrappers a fold resolves.
+
+The entry checks of the online arm look for an [`Online`](@ref) that nothing resolves. A Step Schedule and the fallback of a selection head are no such place. A fold resolves the wrappers of an entry there when it takes the entry. The mask takes them out at any depth, in a [`Blend`](@ref) and in a [`Pipeline`](@ref) too. The check then reads the rest of the tree.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    StepScheduleMask(f) -> StepScheduleMask
+
+# Related
+
+  - [`assert_online_entry`](@ref)
+  - [`mask_head_fallback`](@ref)
+  - [`resolve_step_schedules`](@ref)
+"""
+@concrete struct StepScheduleMask
+    """
+    The function that gives the value which stands in for one Step Schedule. The mask also calls it on a fallback that it takes out, and drops the answer.
+    """
+    f
+end
+function (mask::StepScheduleMask)(td::TimeDependent)
+    return mask.f(td)
+end
+"""
+    mask_head_fallback(f, fb) -> (fb′, entries)
+    mask_head_fallback(mask::StepScheduleMask, fb) -> (fb′, entries)
+
+Takes the fallback `fb` of an [`OnlinePortfolioSelection`](@ref) head out of the walk of a [`StepScheduleMask`](@ref), when it holds a Step Schedule.
+
+Such a fallback does not step. The head keeps its rows, and [`fallback_result`](@ref) resolves the wrappers of the entry at the fold that fits it. A fallback that steps with the head stays. The walk goes on in it, because its own fallback can hold such a schedule. For any other `f` the fallback is no Step Schedule of the head, so the first method changes nothing.
+
+# Related
+
+  - [`StepScheduleMask`](@ref)
+  - [`resolve_step_schedules`](@ref)
+  - [`holds_step_schedule`](@ref)
+  - [`fallback_result`](@ref)
+"""
+function mask_head_fallback(::Any, fb)
+    return fb, ()
+end
+function mask_head_fallback(mask::StepScheduleMask, fb)
+    if holds_step_schedule(fb)
+        mask.f(fb)
+        return nothing, (nothing,)
+    end
+    return resolve_step_schedules(mask, fb)
 end
 """
     step_scheduled_estimator(est)
@@ -321,7 +432,7 @@ end
 
 Answers whether an estimator holds a Step Schedule, so that its state is that of one entry.
 
-A schedule in the place of the estimator is one. In any other estimator, [`resolve_step_schedules`](@ref) finds them. An estimator with no schedule answers before that walk.
+A schedule in the place of the estimator is one. In any other estimator, [`resolve_step_schedules`](@ref) finds them. An estimator with no schedule answers before that walk, and the walk builds no estimator.
 
 Two callers read it. [`step_scheduled_estimator`](@ref) reads it at the root of an online walk-forward. An [`OnlinePortfolioSelection`](@ref) head reads it on its fallback, because a fallback with such a schedule does not step with the head, see [`step_fallback`](@ref).
 
@@ -355,13 +466,13 @@ The generic method changes nothing. It takes every estimator with no Step Schedu
 
 A state describes the rows that its own estimator folded. When a schedule swaps the estimator, the state of the old one says nothing about the new one. The new one starts cold and folds every row that the fold trains on. The fold then has the state of an online run of the new entry alone, and the weights of the batch fit. The refit is exact, and no other form is built. A buffer under `Online(pe; max_history)` keeps the last rows of that range, as it does in a run with one prior.
 
-The refit covers the whole estimator and not the one slot. The Fold Context of the optimiser and the prior of its weight finaliser take their cap and their columns from the prior in `pe`. In a [`Blend`](@ref) the swap of one member fits every member again. A swap of the `set` or of a leader of an [`OnlinePortfolioSelection`](@ref) runs its recursion again from the Start Allocation. The cost is one pass over the rows that the fold trains on, as in the batch walk-forward.
+The refit covers the whole estimator and not the one slot. The Fold Context of the optimiser and the prior of its weight finaliser take their cap and their columns from the prior in `pe`. In a [`Blend`](@ref) the swap of one member fits every member again. A swap in the `set` or in the rule of an [`OnlinePortfolioSelection`](@ref) runs its recursion again from the Start Allocation. The cost is one pass over the rows that the fold trains on, as in the batch walk-forward.
 
 A swap also starts the fold memory of [`carry_fold_state`](@ref) cold.
 
 # Algorithm
 
- 1. Resolve each Step Schedule of `est.est` at the fold of `ctx`, with [`resolve_step_schedules`](@ref), giving `step` and `entries`. Each schedule is called once in a fold.
+ 1. Resolve each Step Schedule of `est.est` at the fold of `ctx`, with [`resolve_step_schedules`](@ref), giving `step` and `entries`. Each schedule is called once in a fold. The other schedules stay in `step`, see [`rebuild_step_estimator`](@ref), and the per-fold copy resolves them.
  2. When `entries === est.entries`, return `est` and `last_end` unchanged.
  3. Refuse a `step` that is not configuration alone with [`assert_online_entry`](@ref), and a head whose fee has no source with [`assert_online_fee_source`](@ref). The entries of a function schedule meet these checks here for the first time.
  4. Resolve the [`Online`](@ref) wrappers of `step`, those of its entries among them, with [`update_online_estimator`](@ref).

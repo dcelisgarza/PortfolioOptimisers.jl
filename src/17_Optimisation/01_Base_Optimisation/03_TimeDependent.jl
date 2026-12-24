@@ -421,7 +421,7 @@ function port_opt_view(td::TimeDependent, i, args...)
     elseif isa(v, Base.Returns)
         v = Returns(port_opt_view(v.value, i, args...))
     end
-    return TimeDependent(v, td.bind; default = port_opt_view(td.default, i, args...))
+    return rebuild_struct(td, (; val = v, default = port_opt_view(td.default, i, args...)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -434,7 +434,7 @@ A function schedule is not sliced, because it reads the sliced universe from the
 
  1. When `td.val` is a vector, slice each entry with `nothing_scalar_array_view`. When it is a constant function `Returns(x)`, slice `x`.
  2. When `td.default` is not [`NoDefault`](@ref), slice it too.
- 3. Return a new schedule with the sliced values and the same `bind`.
+ 3. Return a new schedule with the sliced values and the same `bind`, see [`rebuild_struct`](@ref).
 
 # Related
 
@@ -452,7 +452,7 @@ function nothing_scalar_array_view(td::TimeDependent, i)
     if !isa(d, NoDefault)
         d = nothing_scalar_array_view(d, i)
     end
-    return TimeDependent(v, td.bind; default = d)
+    return rebuild_struct(td, (; val = v, default = d))
 end
 """
     inner_fold_fields(opt)
@@ -531,7 +531,7 @@ end
 
 Returns `true` when the current fold loop can resolve a schedule with `bind = :nearest` in the field `f` of `opt`.
 
-The answer is for each field, not for each optimiser. A loop with `all_binds = true` resolves such schedules in every field except the fields that the optimiser gives to its own inner fold loop, see [`inner_fold_fields`](@ref). For those fields, the inner loop is the nearest loop. A pass resolves a field when `entitled(opt, f, all_binds) || bind === :outermost` is `true`.
+The answer is for each field, not for each optimiser. A loop with `all_binds = true` resolves such schedules in every field except the fields that the optimiser gives to its own inner fold loop, see [`inner_fold_fields`](@ref). For those fields, the inner loop is the nearest loop. A pass resolves a field when `entitled(opt, f, all_binds) || bind !== :nearest` is `true`.
 
 # Related
 
@@ -557,7 +557,7 @@ So every ordinary fold loop passes `all_binds = true`. Such a loop is the outerm
 # Arguments
 
   - `opt`: The optimiser.
-  - `all_binds::Bool = true`: When `true`, return each field that holds a schedule, except the schedules with `:nearest` in the fields of [`inner_fold_fields`](@ref). When `false`, return only the fields whose schedule has `bind === :outermost`.
+  - `all_binds::Bool = true`: When `true`, return each field that holds a schedule, except the schedules with `:nearest` in the fields of [`inner_fold_fields`](@ref). When `false`, return only the fields whose schedule has `bind !== :nearest`.
 
 # Returns
 
@@ -591,7 +591,7 @@ Returns `true` when the current fold loop resolves a schedule in the value `x` o
 
 The method that Julia selects is the algorithm.
 
- 1. A [`TimeDependent`](@ref): `true` when `entitled` is `true` or its `bind` is `:outermost`.
+ 1. A [`TimeDependent`](@ref): `true` when `entitled` is `true` or its `bind` is not `:nearest`.
  2. An optimiser: `false`. The methods of its family walk its schedules.
  3. Another [`NestedScheduleHolder`](@ref), such as a prior or a covariance estimator: `true` when one of its own fields resolves, by [`time_dependent_fields`](@ref) with `all_binds = entitled`. The walk goes down one level for each estimator.
  4. A vector: `true` when [`schedule_reachable`](@ref) answers `true` for its type and one of its elements resolves. The type decides a vector of numbers, or of estimators with no schedule, at no cost.
@@ -603,7 +603,7 @@ The method that Julia selects is the algorithm.
   - [`nested_schedule_fields`](@ref)
 """
 function schedule_slot_resolves(td::TimeDependent, entitled::Bool)::Bool
-    return entitled || td.bind === :outermost
+    return entitled || td.bind !== :nearest
 end
 function schedule_slot_resolves(x::NestedScheduleHolder, entitled::Bool)::Bool
     return !isempty(time_dependent_fields(x, entitled))
@@ -1169,7 +1169,7 @@ Entry `i` can be an estimator or a precomputed result, so a mixed schedule optim
 
 # Algorithm
 
- 1. When `all_binds` is `false` and `td.bind` is not `:outermost`, return `td` unchanged. The fold loop that the optimiser opens resolves such a schedule, not the loop that reached the optimiser.
+ 1. When `all_binds` is `false` and `td.bind` is `:nearest`, return `td` unchanged. The fold loop that the optimiser opens resolves such a schedule, not the loop that reached the optimiser.
  2. Resolve `td` at the fold with [`time_dependent_value`](@ref), giving `opt`.
  3. Check `opt` with [`assert_time_dependent_optimiser`](@ref).
  4. Return `update_time_dependent_estimator(opt, ctx, all_binds)`.
@@ -1182,7 +1182,7 @@ Entry `i` can be an estimator or a precomputed result, so a mixed schedule optim
 """
 function update_time_dependent_estimator(td::TD_OptE_Opt, ctx::TimeDependentContext,
                                          all_binds::Bool = true)
-    if !all_binds && td.bind !== :outermost
+    if !all_binds && td.bind === :nearest
         return td
     end
     opt = time_dependent_value(td, ctx)
@@ -1196,7 +1196,7 @@ Checks that a [`TimeDependent`](@ref) in the place of an optimiser has one entry
 
 Entry `i` runs at fold `i` of this loop, so its own schedules with `:outermost` resolve against this loop too, see [`update_time_dependent_estimator`](@ref). The check does not read `default`, which runs only outside every fold loop, where its schedules reset.
 
-When `all_binds` is `false` and `td.bind` is not `:outermost`, the function checks nothing. The fold loop that the optimiser opens checks the schedule against its own fold count.
+When `all_binds` is `false` and `td.bind` is `:nearest`, the function checks nothing. The fold loop that the optimiser opens checks the schedule against its own fold count.
 
 # Validation
 
@@ -1210,7 +1210,7 @@ When `all_binds` is `false` and `td.bind` is not `:outermost`, the function chec
 """
 function assert_time_dependent_fold_count(td::TDO_OptE_Opt, n::Integer,
                                           all_binds::Bool = true)::Nothing
-    if !all_binds && td.bind !== :outermost
+    if !all_binds && td.bind === :nearest
         return nothing
     end
     v = td.val
@@ -1417,7 +1417,7 @@ A schedule can stay in place after the fold loop resolves the others, for exampl
 
  1. When `td.val` is a vector, apply `factory(x, args...)` to each entry `x`.
  2. When `td.default` is not [`NoDefault`](@ref), apply `factory` to it too.
- 3. Return a new schedule with the new values and the same `bind`.
+ 3. Return a new schedule with the new values and the same `bind`, see [`rebuild_struct`](@ref).
 
 # Related
 
@@ -1433,7 +1433,7 @@ function factory(td::TimeDependent, args...)
     if !isa(d, NoDefault)
         d = factory(d, args...)
     end
-    return TimeDependent(v, td.bind; default = d)
+    return rebuild_struct(td, (; val = v, default = d))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

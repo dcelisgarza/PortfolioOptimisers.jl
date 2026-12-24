@@ -1322,7 +1322,7 @@ false
     """
     val
     """
-    Fold loop that resolves the schedule. `:outermost`, the default, selects the outermost fold loop over the estimator. `:nearest` selects the nearest fold loop around the field. In an inner estimator of a meta-optimiser, that is the cross-validation of the meta-optimiser, also when an outer fold loop runs the meta-optimiser.
+    Fold loop that resolves the schedule. `:outermost`, the default, selects the outermost fold loop over the estimator. `:nearest` selects the nearest fold loop around the field. In an inner estimator of a meta-optimiser, that is the cross-validation of the meta-optimiser, also when an outer fold loop runs the meta-optimiser. A schedule that a running online fold loop holds beside a resolved one has a third value, `:threaded`. Only [`threaded_schedule`](@ref) writes it, and this constructor refuses it.
     """
     bind::Symbol
     """
@@ -1349,6 +1349,12 @@ false
                   ArgumentError("bind must be :outermost or :nearest, got :$bind"))
         return new{typeof(val), typeof(default)}(val, bind, default)
     end
+    # The path of a schedule that exists. Only `threaded_schedule` and the `rebuild_struct` of
+    # a schedule call it, with a `val` and a `default` that the constructor above checked, so
+    # no value is checked here. It admits the `:threaded` that a caller cannot write.
+    function TimeDependent{T1, T2}(val::T1, bind::Symbol, default::T2) where {T1, T2}
+        return new{T1, T2}(val, bind, default)
+    end
 end
 function TimeDependent(val::Online, bind::Symbol = :outermost; default = NoDefault())
     # One declaration for every fold is a constant function of the context, so every reader
@@ -1360,6 +1366,43 @@ function TimeDependent(;
                                   TimeDependentCallable, TimeDependent, Online},
                        bind::Symbol = :outermost, default = NoDefault())::TimeDependent
     return TimeDependent(val, bind; default = default)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Rebuilds a [`TimeDependent`](@ref) schedule with the `val` or the `default` of `repl`, and keeps its `bind`.
+
+Each function that copies a schedule with other values calls this method, such as [`port_opt_view`](@ref), [`factory`](@ref) and [`pipe_route`](@ref). A [`threaded_schedule`](@ref) binds `:threaded`, which the constructor of a schedule refuses, so the generic method cannot rebuild it.
+
+# Algorithm
+
+ 1. Build a schedule from `val` and `default` with the constructor, which checks them.
+ 2. Put the `bind` of `td` in it. No check reads `bind`, because the `bind` of a schedule that exists is valid.
+
+# Arguments
+
+  - `td`: The schedule.
+  - `repl`: The new values, under the names `val` and `default`.
+
+# Validation
+
+  - Everything that the constructor of a [`TimeDependent`](@ref) refuses for `val` and `default`.
+  - `repl` names no `bind`. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `td::TimeDependent`: The new schedule.
+
+# Related
+
+  - [`TimeDependent`](@ref)
+  - [`threaded_schedule`](@ref)
+"""
+function rebuild_struct(td::TimeDependent, repl::NamedTuple)
+    @argcheck(!haskey(repl, :bind),
+              ArgumentError("a rebuild of a TimeDependent keeps its bind: give val and default alone"))
+    new = TimeDependent(; merge((; val = td.val, default = td.default), repl)...)
+    return typeof(new)(new.val, td.bind, new.default)
 end
 """
     const TD_Option{X} = Union{Nothing, TimeDependent, X}
@@ -1584,7 +1627,7 @@ The constructor of an optimiser calls this function, so a type error or an error
 # Algorithm
 
  1. Collect the names `tdfs` of the arguments that hold a [`TimeDependent`](@ref). Return when there is none.
- 2. Find a static value for each of them with [`time_dependent_stand_in`](@ref). Return with no check when one of them has none. That is a function schedule in a required field, whose value exists only at a fold.
+ 2. Find a static value for each of them with [`time_dependent_stand_in`](@ref). Return with no check when one of them has none. That is a function schedule in a required field, whose value exists only at a fold, or a [`threaded_schedule`](@ref).
  3. Replace each schedule in `args` with its static value, giving `base`.
  4. When two or more of the schedules hold vectors of one length, they run in lockstep: fold `i` reads entry `i` of each. Call `T` once for each `i`, with entry `i` of each of them in `base`. Then two coupled fields, such as `shr` and `ssc` of [`MinimumCovarianceDeterminant`](@ref), can change together. No check pairs an entry with an entry of another fold.
  5. For each name in `tdfs`, call `T` with `base` as keywords. Call it once for each entry of the schedule that step 4 did not check, and once for its explicit `default`, see [`substitute_time_dependent_entries`](@ref).
@@ -1669,10 +1712,11 @@ Returns a valid static value for a field that holds a [`TimeDependent`](@ref), i
 
 # Algorithm
 
- 1. When `td.default` is not [`NoDefault`](@ref), return it.
- 2. Read the static default of `field` from `defaults`, which is `nothing` for a field that `defaults` does not list. Return it when it is not `NoDefault`.
- 3. When `td.val` is a vector, return its first entry.
- 4. Else return `nothing`. A function schedule in a required field has a value only at a fold.
+ 1. When `td` binds `:threaded`, return `nothing`. The static values beside it are those of one fold, so a check against its entries has no meaning, see [`threaded_schedule`](@ref).
+ 2. When `td.default` is not [`NoDefault`](@ref), return it.
+ 3. Read the static default of `field` from `defaults`, which is `nothing` for a field that `defaults` does not list. Return it when it is not `NoDefault`.
+ 4. When `td.val` is a vector, return its first entry.
+ 5. Else return `nothing`. A function schedule in a required field has a value only at a fold.
 
 # Related
 
@@ -1681,6 +1725,9 @@ Returns a valid static value for a field that holds a [`TimeDependent`](@ref), i
   - [`NoDefault`](@ref)
 """
 function time_dependent_stand_in(td::TimeDependent, defaults::NamedTuple, field::Symbol)
+    if td.bind === :threaded
+        return nothing
+    end
     d = td.default
     if !isa(d, NoDefault)
         return Some(d)

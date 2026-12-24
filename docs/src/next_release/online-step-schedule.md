@@ -8,7 +8,7 @@ Description = "Migration: an online walk-forward takes a schedule of priors or o
 
 **An entry of a schedule can be an `Online`.** `TimeDependent([Online(prior_1), Online(prior_2)])` states a refit prior for each fold, and `TimeDependent(Online(prior))` states one for every fold. Before, the constructor refused both.
 
-**The fallback of an `OnlinePortfolioSelection` takes the same schedules.** Before, `fb = TimeDependent([InverseVolatility(), EqualWeighted()])` raised an error at the first fold whose head failed, and a schedule in the prior of `fb` raised one before the first fold. Now a fold whose head fails gives the weights of the batch walk-forward. The head keeps its rows for such a fallback, and it fits an entry only at a fold that needs it.
+**The fallback of an `OnlinePortfolioSelection` takes the same schedules.** Before, `fb = TimeDependent([InverseVolatility(), EqualWeighted()])` raised an error at the first fold whose head failed, and a schedule in the prior of `fb` raised one before the first fold. Now a fold whose head fails gives the weights of the batch walk-forward. The head keeps its rows for such a fallback, and it fits an entry only at a fold that needs it. The head can also be a member of a `Blend`, or of a `Blend` in a `Pipeline`.
 
 Two things can touch your code:
 

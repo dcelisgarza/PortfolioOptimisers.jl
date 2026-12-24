@@ -82,7 +82,9 @@ $(DocStringExtensions.FIELDS)
 
 Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `alg`, `w0`, `relist`, `restart`, `unpriced`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `alg` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too.
 
-In a walk-forward, fold `i` runs its whole history under entry `i` of the schedule on `set` and of the schedules in the leaders. The step projects every row onto `set`, and a leader solves at every row, so each allocation depends on both. Fold `i` thus starts from the Start Allocation and runs over every row that it trains on. An Online Scheme does so at a fold whose entry changes, and it folds the new rows alone at every other fold, see [`swap_step_schedules`](@ref). Each fold gives the allocation of its batch fit, also when the head is a member of a [`Blend`](@ref) or the fallback of a [`PreviousWeights`](@ref). A schedule on `fees` or `fb` does not enter the recursion, and it starts nothing again.
+A field at any depth below `set` or `alg` can hold a schedule too, such as the views of the prior of a [`ProgrammeAllocationSet`](@ref).
+
+In a walk-forward, fold `i` runs its whole history under entry `i` of each schedule in `set` and in the rule tree. The recursion reads both at every row, so each allocation depends on them. Fold `i` thus starts from the Start Allocation and runs over every row that it trains on. An Online Scheme does so at a fold whose entry changes, and it folds the new rows alone at every other fold, see [`swap_step_schedules`](@ref). Each fold gives the allocation of its batch fit, also when the head is a member of a [`Blend`](@ref) or the fallback of a [`PreviousWeights`](@ref). A schedule on `fees` or `fb` does not enter the recursion, and it starts nothing again.
 
 A fallback runs at a fold whose Recursion Result fails. A schedule in `fb`, or in the prior of `fb`, gives the fallback of each fold. The head keeps its rows for it. A fold that needs the fallback fits its entry on every row that the fold trains on, see [`fallback_result`](@ref). A fallback with no such schedule steps with the head, and the head keeps no rows for it.
 
@@ -373,20 +375,23 @@ function update_time_dependent_estimator(opt::OnlinePortfolioSelection,
                           (; fb = update_time_dependent_estimator(opt.fb, ctx, all_binds),
                            alg = update_time_dependent_estimator(opt.alg, ctx, all_binds)))
 end
+function step_schedule_fields(opt::OnlinePortfolioSelection)
+    # The step reads no fee, and the fallback steps apart.
+    return (:alg,
+            filter(f -> !(f in (:alg, :fees, :fb)),
+                   time_dependent_candidate_fields(opt))...)
+end
 function resolve_step_schedules(f, opt::OnlinePortfolioSelection)
-    # The step reads the set and the leaders. It reads no fee, and the fallback steps apart.
-    set, sets = if isa(opt.set, TimeDependent)
-        resolve_schedule_value(f, opt.set)
-    else
-        (opt.set, ())
+    fns = step_schedule_fields(opt)
+    resolved = map(g -> resolve_slot_schedules(f, time_dependent_slot(opt, g)), fns)
+    fb, fbs = mask_head_fallback(f, opt.fb)
+    entries = (reduce((a, b) -> (a..., b...), map(last, resolved))..., fbs...)
+    if isempty(entries)
+        return opt, ()
     end
-    alg, leaders = resolve_leader_schedules(f, opt.alg)
-    entries = (sets..., leaders...)
-    return if isempty(entries)
-        (opt, ())
-    else
-        (rebuild_struct(opt, (; alg = alg, set = set)), entries)
-    end
+    repl = NamedTuple{fns}(map(first, resolved))
+    return rebuild_step_estimator(f, opt, isempty(fbs) ? repl : (; repl..., fb = fb)),
+           entries
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1399,27 +1404,6 @@ function update_online_estimator(opt::Union{OnlinePortfolioSelection{<:Any, <:An
     else
         rebuild_struct(opt, (; fb = update_online_estimator(opt.fb)))
     end
-end
-"""
-    assert_online_entry(opt::Union{OnlinePortfolioSelection, PreviousWeights})
-
-Refuses, at the entry of the online arm of the fold loop, a head or a fallback of it that is not the configuration alone.
-
-The two heads step their fallback, or keep its rows, so the fallback meets the checks of [`assert_online_entry`](@ref) as an estimator of its own. A schedule in the place of the fallback meets them in each entry of its vector, and a wrapper in an entry passes where the fit of the entry resolves it. The rest of the head meets the same checks with no fallback.
-
-# Validation
-
-  - Everything that [`assert_online_entry`](@ref) refuses, on `opt.fb` and on `opt` without it.
-
-# Related
-
-  - [`assert_online_entry`](@ref)
-  - [`update_online_estimator`](@ref)
-  - [`fallback_result`](@ref)
-"""
-function assert_online_entry(opt::Union{OnlinePortfolioSelection, PreviousWeights})
-    assert_online_entry(opt.fb)
-    return invoke(assert_online_entry, Tuple{Any}, rebuild_struct(opt, (; fb = nothing)))
 end
 """
     Online(::OnlinePortfolioSelection, args...; kwargs...)

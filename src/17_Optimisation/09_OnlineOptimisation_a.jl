@@ -1264,7 +1264,11 @@ function resolve_step_schedules(f,
                                            HierarchicalEqualRiskContribution,
                                            SchurComplementHierarchicalRiskParity})
     bundle, entries = resolve_step_schedules(f, opt.opt)
-    return isempty(entries) ? (opt, ()) : (rebuild_struct(opt, (; opt = bundle)), entries)
+    return if isempty(entries)
+        (opt, ())
+    else
+        (rebuild_step_estimator(f, opt, (; opt = bundle)), entries)
+    end
 end
 function resolve_step_schedules(f,
                                 opt::Union{JuMPOptimiser,
@@ -1276,17 +1280,21 @@ function resolve_step_schedules(f,
         return opt, ()
     end
     pe = f(opt.pe)
-    return rebuild_struct(opt, (; pe = pe)), (pe,)
+    return rebuild_step_estimator(f, opt, (; pe = pe)), (pe,)
 end
 function resolve_step_schedules(f, opt::PreviousWeights)
     # An entry `nothing` turns the fallback off at a fold, so the value of the schedule takes no
     # check for an optimiser here. The constructor checks it.
     (fb, entries) = if isa(opt.fb, TimeDependent)
-        resolve_schedule_value(f, opt.fb)
+        resolve_schedule_value(resolve_step_schedules, f, opt.fb)
     else
         resolve_step_schedules(f, opt.fb)
     end
-    return isempty(entries) ? (opt, ()) : (rebuild_struct(opt, (; fb = fb)), entries)
+    return if isempty(entries)
+        (opt, ())
+    else
+        (rebuild_step_estimator(f, opt, (; fb = fb)), entries)
+    end
 end
 function online_entry_state(::TimeDependent)
     # The entries of a schedule off the route of the step are batch configuration. The entry
@@ -1305,7 +1313,7 @@ The loop starts cold. It reads its argument as configuration, as the batch loop 
 
  1. For a [`TimeDependent`](@ref) schedule, check each entry of a vector with this function. The value of a function schedule does not exist yet, so the check of its first swap reads it.
  2. For any other estimator, find the first state in the tree of `est` with [`online_entry_state`](@ref), and refuse `est` when there is one.
- 3. Check the entries of each Step Schedule by step 1, and take these schedules out of `est` with [`resolve_step_schedules`](@ref). The loop resolves the wrappers in them at a swap.
+ 3. Check the entries of each Step Schedule by step 1, and take these schedules out of `est` with [`resolve_step_schedules`](@ref) and a [`StepScheduleMask`](@ref). The loop resolves the wrappers in them at a swap. Treat a fallback of a selection head that holds a Step Schedule in the same way, in each estimator that can hold the head.
  4. Find the first wrapper that is left and that the warm-up leaves unresolved with [`online_unreached_path`](@ref), and refuse `est` when there is one.
 
 # Arguments
@@ -1322,6 +1330,7 @@ The loop starts cold. It reads its argument as configuration, as the batch loop 
 
   - [`online_folds`](@ref)
   - [`resolve_step_schedules`](@ref)
+  - [`StepScheduleMask`](@ref)
   - [`online_entry_state`](@ref)
   - [`online_unreached_path`](@ref)
   - [`OnlineIndexWalkForward`](@ref)
@@ -1356,10 +1365,8 @@ function assert_online_entry(est)
               ArgumentError("`$(typeof(est).name.name)` enters the online arm of the fold loop carrying a partial-fit state at `$(path)`, and the loop starts cold: its argument is the configuration alone, and the warm-up folds the first training window into an estimator that has folded nothing. Hand the loop the estimator with every `cache` at `nothing`, or read the stepped estimator out by hand with `fit_and_predict(opt, rd, nothing, test_idx)`."))
     # An opaque function schedule stands in for each schedule that the loop resolves before a
     # step, so the walk below reads the rest of the tree alone.
-    rest = first(resolve_step_schedules(est) do td
-                     assert_online_entry(td)
-                     return TimeDependent(identity)
-                 end)
+    mask = StepScheduleMask(slot -> (assert_online_entry(slot); TimeDependent(identity)))
+    rest = first(resolve_step_schedules(mask, est))
     wpath = online_unreached_path(rest)
     @argcheck(isnothing(wpath),
               ArgumentError("`$(typeof(est).name.name)` enters the online arm of the fold loop holding an `Online` at `$(wpath)`, where the warm-up does not resolve it. The online step forwards each observation to the prior of the optimiser alone, so a wrapper in any other field never gets a buffer, and the batch fit of `optimise(opt)` with no returns would refuse it. Move the wrapper to the prior of the optimiser, or set `$(wpath)` to the estimator it wraps, and `optimise(opt)` with no returns refits it from the folded rows."))

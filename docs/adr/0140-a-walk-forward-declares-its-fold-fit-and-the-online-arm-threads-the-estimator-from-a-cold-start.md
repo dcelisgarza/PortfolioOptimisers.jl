@@ -235,7 +235,7 @@ in batch.
 
 **A swap starts cold and folds the training window.** A `TimeDependent` in a slot that carries a
 state is a Step Schedule. The slots are the `pe` of the optimiser that steps, the place of an
-optimiser itself, the `set` and the leaders of an `OnlinePortfolioSelection`, the fallback of
+optimiser itself, the `set` and the rule of an `OnlinePortfolioSelection`, the fallback of
 `PreviousWeights`, the members of a `Blend`, and the row owner of a `Pipeline`. At each fold the loop resolves the Step Schedules before the step. When the entries
 are the entries of the last fold, by `===`, the fold steps. Otherwise the loop starts the whole
 estimator cold and folds rows `1 : last(train_idx[i])`. The fold then has the state that a run of
@@ -243,10 +243,10 @@ the new entry alone has there, so the two identities of this ADR hold with a sch
 Fact 4 above stands: no state passes from one entry to another. What it does not give is a reason to
 refuse, because the rows of the fold are at hand and a refit is exact.
 
-**The `set` and the leaders of an `OnlinePortfolioSelection` are such slots**
+**The `set` and the rule of an `OnlinePortfolioSelection` are such slots, at any depth**
 ([#2992](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2992)). The step of the head
-projects every row onto `set`, and a leader of its rule tree solves at every row. So the state of
-the head describes a run under one set and one group of leaders, as the state of a prior describes
+projects every row onto `set`, and the rule reads its own fields and its leaders at every row. So
+the state of the head describes a run under one set and one rule, as the state of a prior describes
 its own rows. The amendment of 2026-12-24 to
 [ADR 0030](0030-time-dependent-constraints.md) gives the example and the alternatives. A leader is
 one entry, whatever number of its fields holds a schedule.
@@ -256,6 +256,16 @@ one entry, whatever number of its fields holds a schedule.
 start the recursion of the head again. The amendment of 2026-12-24 to
 [ADR 0155](0155-an-online-portfolio-selection-head-is-a-naive-optimiser-whose-batch-verb-is-a-causal-pass-and-whose-read-out-is-its-own-recursion.md)
 states the rule.
+
+**A swap pairs the entries of one fold alone.** Two fields can hold schedules whose entries fit
+together only fold by fold, such as a `set` and the `fees` that read its universe sets, or a prior
+and a benchmark. The swap resolves the Step Schedule and leaves the other schedule in place. A
+constructor checks a static value against every entry of the schedule beside it, which would refuse a
+run that the batch arm takes. The other schedule then binds `:threaded`, which `threaded_schedule`
+alone writes, and the constructor makes no such check. A caller cannot write it: the constructor of a
+schedule takes `:outermost` and `:nearest` alone, as [ADR 0030](0030-time-dependent-constraints.md)
+states. The copy of each fold holds both entries of the
+fold, and its constructor checks that pair.
 
 **An entry can be an `Online`.** Each entry resolves its own wrapper at the fold that takes it.
 `TimeDependent(Online(pe))` gives the same declaration at every fold.
@@ -275,6 +285,10 @@ refuses a Step Schedule, because it has no fold.
 
 Considered and not taken:
 
+- **Resolve every schedule at the swap.** The entries of `fees` can change at a fold where the `set`
+  does not, so the stepped estimator must keep them.
+- **A wrapper type around the entries of the other schedule.** Every reader of a schedule must then
+  see through it, and each copy of a schedule must keep it.
 - **The state in the slot**, in the `cache` of the schedule or beside it. A swap must also build the
   Fold Context again, with the cap of the new prior and the prior of the weight finaliser, and a
   `Pipeline` transforms the rows before its owner folds them. A slot cannot do either.

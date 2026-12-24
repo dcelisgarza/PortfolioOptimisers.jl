@@ -364,7 +364,7 @@ function allocation_input_view(td::TimeDependent, i)
     if isa(v, AbstractVector)
         v = [allocation_input_view(x, i) for x in v]
     end
-    return TimeDependent(v, td.bind; default = allocation_input_view(td.default, i))
+    return rebuild_struct(td, (; val = v, default = allocation_input_view(td.default, i)))
 end
 """
     is_time_dependent(s::WeightsToShares) -> Bool

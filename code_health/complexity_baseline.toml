@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "fcf9a29e02"
+commit = "4d73365bf9"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -489,7 +489,7 @@ commit = "fcf9a29e02"
 "src/21_Pipeline/03_Pipeline.jl" = { cyc = 7, cog = 12, arg = 10, macros = ["@forward_properties"] }
 "src/21_Pipeline/04_PredictionCV.jl" = { cyc = 4, cog = 5, arg = 13, macros = [] }
 "src/21_Pipeline/05_SearchCrossValidation.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
-"src/21_Pipeline/06_OnlinePipeline.jl" = { cyc = 6, cog = 9, arg = 4, macros = [] }
+"src/21_Pipeline/06_OnlinePipeline.jl" = { cyc = 6, cog = 7, arg = 4, macros = [] }
 "src/21_Pipeline/07_AssetScorers.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { cyc = 4, cog = 5, arg = 3, macros = ["@propagatable"] }
 "src/21_Pipeline/09_ObservationWindow.jl" = { cyc = 6, cog = 6, arg = 4, macros = [] }

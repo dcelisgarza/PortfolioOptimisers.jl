@@ -293,7 +293,7 @@ Names the first [`Online`](@ref) declaration under the steps of a [`Pipeline`](@
 
 Two refusals read this walk. Under `Online(pipe)` no member folds, so a wrapper below the root has no fold to seed and its cap would have no effect, and [`assert_online_entry`](@ref) refuses it with an error that names it. On the fold route the warm-up resolves every wrapper, so the fold refuses a wrapper that it still meets.
 
-A step after the row owner folds nothing. When it holds a schedule of the prior or of optimisers, the loop resolves the schedule on the copy that it fits. The prior of the owner replaces the prior of its entry, so the fold does not read the entries. It gives the function `declaration`, which puts a function schedule in the place of the schedule. The walk still reads each other field of the step.
+The fold passes [`fold_step_declaration`](@ref) as `declaration`, which takes out of a step the schedules whose wrappers another part of the run resolves. The walk still reads each other field of the step.
 
 # Related
 
@@ -322,7 +322,7 @@ function resolve_step_schedules(f, p::Pipeline)
     # A `PipelineStep` cannot hold a precomputed result, so the bare result takes its place,
     # and the entry check then refuses it by the name of the step.
     step = isa(est, OptimisationResult) ? est : rewrap_step(step, est)
-    return rebuild_struct(p, (; steps = replace_step(p.steps, step, k))), entries
+    return rebuild_step_estimator(f, p, (; steps = replace_step(p.steps, step, k))), entries
 end
 """
     step_online_member(step)
@@ -708,6 +708,29 @@ function assert_pipeline_entry(r::PipelineResume, cv)
     return nothing
 end
 """
+    fold_step_declaration(step, i::Integer, k::Integer)
+
+Returns the step `i` of a [`Pipeline`](@ref) as the fold reads it for an [`Online`](@ref) that nothing resolves, where `k` is the row owner.
+
+# Algorithm
+
+ 1. A step before the owner, and a step with no schedule: return `step`.
+ 2. The owner: take out the fallback of a selection head that holds a Step Schedule, with a [`StepScheduleMask`](@ref). The head resolves the wrappers of that fallback itself, see [`fallback_result`](@ref). A Step Schedule in the owner stays, because the swap of a fold puts its entry in place before the fold.
+ 3. A step after the owner: put a function schedule in the place of each Step Schedule. The step folds nothing, and the prior of the owner replaces the prior of an entry.
+
+# Related
+
+  - [`pipeline_online_member`](@ref)
+  - [`resolve_step_schedules`](@ref)
+"""
+function fold_step_declaration(step, i::Integer, k::Integer)
+    if i < k || !is_time_dependent(step)
+        return step
+    end
+    f = i == k ? StepScheduleMask(identity) : Returns(TimeDependent(identity))
+    return first(resolve_step_schedules(f, step_declaration(step)))
+end
+"""
     partial_fit!(pipe::Pipeline{<:Any, <:Any, <:Option{<:Union{PipelineBufferState, ReturnsBufferState}}}, data::Prices_RR)
 
 Folds a block of observations into a [`Pipeline`](@ref), without a fit.
@@ -769,14 +792,7 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any,
     @argcheck(k > 0,
               ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into."))
     assert_window_refit(pipe)
-    opaque = Returns(TimeDependent(identity))
-    member = pipeline_online_member(pipe) do i, step
-        return if i > k && is_time_dependent(step)
-            first(resolve_step_schedules(opaque, step_declaration(step)))
-        else
-            step
-        end
-    end
+    member = pipeline_online_member(pipe, (i, step) -> fold_step_declaration(step, i, k))
     @argcheck(isnothing(member),
               ArgumentError("the `$(member)` step holds an `Online` declaration that no warm-up resolved, and `partial_fit!(pipe, data)` would fold the estimator it wraps with no buffer, so its `max_history` would be ignored. Run the pipeline through an Online Scheme (`OnlineIndexWalkForward` or `OnlineDateWalkForward`), whose warm-up resolves the declaration, or hand the step the plain estimator."))
     # A fold can change the type of a step, so each fold replaces one entry through

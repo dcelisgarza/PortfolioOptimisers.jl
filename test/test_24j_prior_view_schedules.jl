@@ -314,7 +314,8 @@ shifts every mean by one constant, which moves no weight.
     end
 
     @testset "A prior with no schedule pays nothing" begin
-        reset_bytes(pe) = @allocated po.reset_time_dependent_fit(pe)
+        # `po` is a local of the testset, so a call through it boxes its answer.
+        reset_bytes(pe) = @allocated PortfolioOptimisers.reset_time_dependent_fit(pe)
         for pe in (bl(), bbl(), fbl(), abl(), ep(; mu_views = lc("A == 0.001")),
                    mep(; mu_views = lc("A == 0.001")))
             @test po.time_dependent_candidate_fields(pe) === ()

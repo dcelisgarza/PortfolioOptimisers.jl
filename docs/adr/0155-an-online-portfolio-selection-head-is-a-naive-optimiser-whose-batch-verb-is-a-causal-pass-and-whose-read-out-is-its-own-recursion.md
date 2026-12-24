@@ -303,7 +303,11 @@ takes every such entry, so
   instead, because the batch verb refuses a wrapper.
 - **The cost** is one buffer of rows, and one fit at each fold whose head fails. A fold whose head
   succeeds fits no fallback. A head with a static fallback pays one question of its type at each
-  step.
+  step. A fallback whose schedules are no Step Schedules, such as one with a schedule of fees, pays
+  a walk of its fields, which builds no estimator.
+- **The entry check** takes such a fallback out of the tree with a `StepScheduleMask`, in each
+  estimator that can hold the head. So an entry can hold an `Online` under a `Blend` and under a
+  `Pipeline` too.
 
 Considered and not taken:
 

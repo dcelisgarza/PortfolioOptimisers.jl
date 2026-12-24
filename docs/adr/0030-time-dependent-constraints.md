@@ -158,6 +158,7 @@ where the position is required and neither exists — throws a structured
   original estimator is never mutated and one `TimeDependent` object may be safely shared between
   hosts (e.g. a primary and its fallback).
 - **`bind` chooses the consuming fold loop**: `TimeDependent(val, bind::Symbol = :outermost)`.
+  The constructor takes these two values: `:outermost` and `:nearest`.
   The default `:outermost` is the composition rule above — the outermost fold loop consumes the
   schedule, so an inner estimator's schedule under an outer backtest is resolved against the
   *outer* folds. `:nearest` binds the schedule to the *nearest enclosing* fold loop instead:
@@ -487,8 +488,9 @@ the cap of fold 1.
 
 - **The schedule is a Step Schedule** of
   [ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md).
-  The head gives `resolve_step_schedules` its `set` and the leaders of its rule tree. The swap of
-  #2861 then starts the head cold at a fold whose entry changes, and folds every row that the fold
+  The head gives `resolve_step_schedules` every schedule that its recursion reads, at any depth in
+  its `set` and in its rule. These are the schedules that the batch fold resolves there, so the
+  prior of a programme set and the forecaster of a rule are among them. The swap of #2861 then starts the head cold at a fold whose entry changes, and folds every row that the fold
   trains on. A `Blend`, a `PreviousWeights`, a `Pipeline` and a schedule of optimisers forward that
   function already, so each host is right with no code of its own.
 - **`online_step_fold` takes no context.** The head was the one family with a method of its own, and
@@ -496,8 +498,18 @@ the cap of fold 1.
   whose online step reads a scheduled field names that field there.
 - **`rows_needed` answers for one set.** Another entry starts another state, so the seed sizes the
   buffer for the set of the fold. The method for a schedule is gone.
+- **`bind` has a third value that a caller cannot write.** The swap puts the entry of a fold beside
+  another schedule, and no constructor may pair that entry with the entries of other folds. So the
+  other schedule binds `:threaded`, and the check at construction leaves it out. A schedule that a
+  caller marks so would lose that check, and its error would come after the solves of the first
+  fold. The constructor therefore takes `:outermost` and `:nearest` alone. `threaded_schedule`
+  writes the mark through an inner constructor with no check, as `Online` does for an Online Scheme.
+  A copy with other values keeps the `bind`, because each one goes through the `rebuild_struct` of a
+  schedule. A wrapper type in place of the value was not taken: more than one hundred methods and
+  tests ask whether a value is a `TimeDependent`, and one that misses the wrapper reads a schedule
+  as a static value.
 - **The cost** is one pass over the rows at a fold whose entry changes, which is the cost of the
-  batch arm there. A head with a static `set` and static leaders pays nothing.
+  batch arm there. A head with no schedule in its `set` and its rule pays nothing.
 
 Considered and not taken:
 

@@ -311,7 +311,7 @@ end
 
 Read out the members of a folded [`Blend`](@ref), by the form that its state selects.
 
-After member steps, each member with a positive Combination Weight reads out its result through [`read_out_blend_member`](@ref) under `bl.ex`. A member with a zero Combination Weight stays as it is. Under `Online(blend)` no member folded, so the members are batch configuration and stay as they are.
+After member steps, each member with a positive Combination Weight reads out its result through [`read_out_blend_member`](@ref) under `bl.ex`. A member with a zero Combination Weight is read by no step of the batch path. Only its [`Online`](@ref) wrappers go, through [`update_online_estimator`](@ref), because the batch path refuses a wrapper. The entry of a schedule in the fallback of an [`OnlinePortfolioSelection`](@ref) member can hold one. Under `Online(blend)` no member folded, so the members are batch configuration and stay as they are.
 
 # Arguments
 
@@ -332,8 +332,10 @@ function read_out_blend_members(bl::Blend, ::ReturnsBufferState; kwargs...)
     scale = bl.scale
     out = Vector{Union{AbstractEstimator, AbstractResult}}(members)
     FLoops.@floop bl.ex for k in eachindex(members)
-        if is_blend_member_active(scale, k)
-            out[k] = read_out_blend_member(members[k]; kwargs...)
+        out[k] = if is_blend_member_active(scale, k)
+            read_out_blend_member(members[k]; kwargs...)
+        else
+            update_online_estimator(members[k])
         end
     end
     return out
@@ -576,19 +578,14 @@ function resolve_member_schedules(f, members::AbstractVector)
     return Union{AbstractEstimator, AbstractResult}[first(r) for r in resolved], entries
 end
 function resolve_member_schedules(f, members::TimeDependent)
-    val = f(members)
-    if isa(val, TimeDependent)
-        return val, (val,)
-    end
-    out, entries = resolve_member_schedules(f, val)
-    return out, (val, entries...)
+    return resolve_schedule_value(resolve_member_schedules, f, members)
 end
 function resolve_step_schedules(f, bl::Blend)
     members, entries = resolve_member_schedules(f, bl.members)
     return if isempty(entries)
         (bl, ())
     else
-        (rebuild_struct(bl, (; members = members)), entries)
+        (rebuild_step_estimator(f, bl, (; members = members)), entries)
     end
 end
 """
@@ -660,7 +657,7 @@ An estimator, a nested `Blend`, a [`Pipeline`](@ref) and an [`Online`](@ref) dec
 
   - [`assert_online_entry(bl::Blend)`](@ref)
 """
-function assert_online_blend_member(m::AbstractEstimator, ::Integer)::Nothing
+function assert_online_blend_member(m, ::Integer)::Nothing
     return assert_online_entry(m)
 end
 function assert_online_blend_member(p::Pipeline, k::Integer)::Nothing
