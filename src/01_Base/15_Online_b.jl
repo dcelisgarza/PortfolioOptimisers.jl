@@ -870,7 +870,7 @@ Keeps the last observations of the window at the first fit alone. After the firs
 
 In a batch fit the rule keeps the same window as [`RollingWindow`](@ref). On the online step the estimator folds. Its first fold cuts the first block to the window, folds the rows that remain into the inner estimator, and returns the estimator with `window = nothing`, so each later fold passes every row. The call with no data after a stream of blocks then gives the fit over the window of the first block, continued by the fold of every later row, and it equals no batch fit.
 
-The rule needs an inner estimator that folds exactly, such as [`ExpWeightedCovariance`](@ref), and a prior that folds, such as the carry of [`EmpiricalPrior`](@ref). [`Online`](@ref) refuses it, because the wrapper refits its estimator at each step, and a refit has no first fit to remember.
+The rule needs an inner estimator that folds exactly, such as [`ExpWeightedCovariance`](@ref), and a prior that folds, such as the carry of [`EmpiricalPrior`](@ref). [`Online`](@ref) refuses it, because the wrapper refits its estimator at each step, and a refit has no first fit to remember. The first step of a prior also refuses the rule in a member that it does not fold. A prior in the expected returns folds under [`FoldOnStep`](@ref).
 
 # Constructors
 
@@ -1062,6 +1062,8 @@ $(DocStringExtensions.TYPEDEF)
 Keeps the choice of the first fit. After the first fit, every later fit reads the same choice.
 
 In a batch fit the rule makes the same choice as [`BatchChoice`](@ref). An [`EntropyPoolingPrior`](@ref) and a [`MeucciEntropyPoolingPrior`](@ref) build their views on the fit under the prior probabilities, and refit under the posterior weights through [`scenario_factory`](@ref), which holds the regression of that fit, so each refit reads the choice of the fit that the views read under either rule. On the online step the rule holds no state. After the first step whose rows the fit accepts, the step writes the choice into the configuration of the estimator that it returns, for example the name of the dropped member of each Factor Family into the `families` of a [`CrossSectionalFactorPrior`](@ref), the factor set of each asset into `included` of a [`StepwiseRegression`](@ref), or the components into `proj` of a [`DimensionReductionRegression`](@ref). Each later step then reads that choice. The call with no data after a stream of blocks equals the batch fit over the same rows under the choice of the first fit, which differs from a batch fit when the choice of the whole sample moves.
+
+The rule also holds for a prior inside another prior, at each depth where the step fits it again.
 
 The search for the factor set of an asset has nothing to rank while the returns of the asset are constant. The `constant` field says what the step pins for such an asset. Only a [`StepwiseRegression`](@ref) reads it, because the other choices are not made for one asset.
 

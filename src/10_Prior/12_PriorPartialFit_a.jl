@@ -1191,7 +1191,7 @@ Takes the step of the refit route of a prior: the fold of [`refit_prior_fold`](@
 
 This is the verb of every route of the step of a prior. [`partial_fit!`](@ref) over a `ReturnsResult` marks the Shared Series gaps of the step and calls it, and the online step of an optimiser, [`fold_prior`](@ref), calls it with the marks of its own Shared Series. The step is a function of its own, and not a method of [`partial_fit!`](@ref), for two reasons. The marks are a fact of the returns data, and a prior at `x_src = ExcessSource()` folds the excess returns, which hold no benchmark, so the caller finds them from the returns data and not the prior. And every method of this verb that reads a family state narrows the `cache` of its estimator, so a buffer reaches the refit route alone.
 
-The marks `gaps` travel into the buffer of the prior, so every fit through it drops the marked observations with [`shared_series_buffer`](@ref). A prior that adds no work of its own folds `rd` with [`refit_prior_fold`](@ref), and applies the Choice Rule of a regression that it fits with [`pin_buffer_choice`](@ref), over the observations that a fit keeps. The carry of [`EmpiricalPrior`](@ref), [`CrossSectionalFactorPrior`](@ref), [`HighOrderPriorEstimator`](@ref) and [`BlackLittermanPrior`](@ref) have methods of their own. A Cross-Sectional Factor Prior selects its fold by the type of its state, with a method of this verb that takes the state. Its refit applies its Choice Rule after the fold, with [`cross_sectional_pin_choice`](@ref).
+The marks `gaps` travel into the buffer of the prior, so every fit through it drops the marked observations with [`shared_series_buffer`](@ref). A prior that adds no work of its own folds `rd` with [`refit_prior_fold`](@ref), and applies the Choice Rule of each fit in its tree with [`pin_buffer_choice`](@ref), over the observations that a fit keeps. The carry of [`EmpiricalPrior`](@ref), [`CrossSectionalFactorPrior`](@ref), [`HighOrderPriorEstimator`](@ref) and [`BlackLittermanPrior`](@ref) have methods of their own. A Cross-Sectional Factor Prior selects its fold by the type of its state, with a method of this verb that takes the state.
 
 # Algorithm
 
@@ -1655,6 +1655,7 @@ The matrix form of [`partial_fit!`](@ref) and the step over a [`ReturnsResult`](
  2. Append every arithmetic observation, with its marks `gaps` and with `rows`, to the carry state through [`fold_carry`](@ref). A member can fold in place, so the carry state checks the step first. A step that it refuses leaves `pe` as it was.
  3. Fold `pe.me` and `pe.ce` over the observations of step 1 through [`fold_carry_members`](@ref).
  4. Under the horizon method, join the Coverage Universe of the log-returns to the record of the carry state with [`fold_coverage`](@ref).
+ 5. Pin the first choice of a prior in `pe.me` under a [`PinnedChoice`](@ref), with [`pin_buffer_choice`](@ref).
 
 # Arguments
 
@@ -1688,7 +1689,7 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, Nothing}, X::MatNum,
     # The carry state refuses a step before a member folds in place.
     cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs..., rows...)
     pe = fold_carry_members(pe, Xm, rd, gaps, rows; dims = 1, kw...)
-    return rebuild_struct(pe, (; cache = cache))
+    return pin_buffer_choice(rebuild_struct(pe, (; cache = cache)))
 end
 function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, <:Number}, X::MatNum,
                           rd::Option{<:ReturnsResult}, gaps::Option{<:AbstractVector{Bool}},
@@ -1699,7 +1700,8 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, <:Number}, X::MatNum,
     cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs..., rows...)
     pe = fold_carry_members(pe, Xl, rd, gaps, rows; dims = 1, kw...)
     # The members fold the log-returns, and a return of -1 has no finite log.
-    return rebuild_struct(pe, (; cache = fold_coverage(cache, Xl; dims = 1, kw...)))
+    cache = fold_coverage(cache, Xl; dims = 1, kw...)
+    return pin_buffer_choice(rebuild_struct(pe, (; cache = cache)))
 end
 """
     fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,

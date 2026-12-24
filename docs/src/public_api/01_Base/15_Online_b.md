@@ -11,7 +11,7 @@ Online
 PortfolioOptimisers.partial_fit!(est::Union{PortfolioOptimisers.AbstractEstimator, StatsBase.CovarianceEstimator}, X::PortfolioOptimisers.VecNum_MatNum; dims::Int = 1)
 ```
 
-A window rule says which observations the window of a windowed moment estimator keeps on the online step. A choice rule says how a choice that a fit makes over its whole sample behaves on the online step.
+A window rule says which observations the window of a windowed moment estimator keeps on the online step. A choice rule says how a choice that a fit makes over its whole sample behaves on the online step. A prior that holds another prior keeps both rules of the inner one, or refuses the rule by name.
 
 ```@docs
 PortfolioOptimisers.AbstractWindowRule

@@ -643,24 +643,28 @@ end
 function assert_carry_members(pe::EmpiricalPrior, ::Nothing)::Nothing
     me = pe.me
     if !(isa(me, PriorExpectedReturns) && folds_on_step(me.rule))
-        assert_member_rules(me, :me, "EmpiricalPrior")
+        assert_member_rules(me, :me, "EmpiricalPrior", supports_partial_fit(me))
     end
-    return assert_member_rules(pe.ce, :ce, "EmpiricalPrior")
+    return assert_member_rules(pe.ce, :ce, "EmpiricalPrior", supports_partial_fit(pe.ce))
 end
 function assert_carry_members(pe::HighOrderPriorEstimator, ::Nothing)::Nothing
-    assert_member_rules(pe.kte, :kte, "HighOrderPriorEstimator")
-    return assert_member_rules(pe.ske, :ske, "HighOrderPriorEstimator")
+    assert_member_rules(pe.kte, :kte, "HighOrderPriorEstimator",
+                        supports_partial_fit(pe.kte))
+    return assert_member_rules(pe.ske, :ske, "HighOrderPriorEstimator",
+                               supports_partial_fit(pe.ske))
 end
 function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
-    assert_member_rules(pe.ve, :ve, "CrossSectionalFactorPrior")
-    assert_member_rules(pe.ce, :ce, "CrossSectionalFactorPrior")
+    name = "CrossSectionalFactorPrior"
+    assert_member_rules(pe.ve, :ve, name, supports_partial_fit(pe.ve))
+    # At a zero threshold the prior reads no correlation, so nothing fits `ce` again.
+    assert_member_rules(pe.ce, :ce, name, iszero(pe.t) || folds_correlation_rows(pe.ce))
     if !carry_folds(pe.pe)
-        assert_member_rules(pe.pe, :pe, "CrossSectionalFactorPrior")
+        assert_member_rules(pe.pe, :pe, name, false)
     end
     return nothing
 end
 """
-    assert_member_rules(est, field::Symbol, name::AbstractString) -> nothing
+    assert_member_rules(est, field::Symbol, name::AbstractString, folds::Bool) -> nothing
 
 Refuse a rule in a member of a prior that the online step of the prior cannot keep.
 
@@ -669,10 +673,12 @@ Refuse a rule in a member of a prior that the online step of the prior cannot ke
   - `est`: The member.
   - `field`: The field of the prior that holds the member.
   - `name`: The name of the prior in the message.
+  - `folds`: Whether the step folds the member. The call with no data fits any other member again over the stored rows.
 
 # Validation
 
   - No estimator in the tree of `est` holds a [`FoldOnStep`](@ref), see [`fold_rule_path`](@ref). The step folds only the prior that the `me` of an [`EmpiricalPrior`](@ref) holds directly. An `ArgumentError` that names the path is thrown otherwise.
+  - When `folds` is `false`, no windowed estimator in the tree of `est` holds a [`SeedWindow`](@ref), see [`seed_window_path`](@ref). A new fit has no first fit to remember, so it reads the last rows and not the window of the first fit. An `ArgumentError` that names the path is thrown otherwise. [`Online`](@ref) refuses such a tree too.
 
 # Returns
 
@@ -682,12 +688,33 @@ Refuse a rule in a member of a prior that the online step of the prior cannot ke
 
   - [`assert_carry_members`](@ref)
   - [`fold_rule_path`](@ref)
+  - [`seed_window_path`](@ref)
 """
-function assert_member_rules(est, field::Symbol, name::AbstractString)::Nothing
+function assert_member_rules(est, field::Symbol, name::AbstractString, folds::Bool)::Nothing
     path = fold_rule_path(est)
     @argcheck(isnothing(path),
               ArgumentError("`$name` holds a `FoldOnStep` at `$(tree_path(field, path))`, and its online step cannot fold that prior. The step folds the prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, with no other estimator between them. Set the rule to `RefitOnRead()`, which fits the prior again over the rows."))
+    if folds
+        return nothing
+    end
+    path = seed_window_path(est)
+    @argcheck(isnothing(path),
+              ArgumentError("`$name` holds a `SeedWindow` at `$(tree_path(field, path))`, and each call with no data fits that member again over the rows. A refit has no first fit to remember, so it cannot keep the window of the first fit alone. Set the rule to `RollingWindow()`. For a prior that a `PriorExpectedReturns` holds in the `me` of an `EmpiricalPrior`, `rule = FoldOnStep()` keeps the window."))
     return nothing
+end
+# The methods of `pending_choice`, `pin_prior_choice` and `adopt_pinned_choice`, which
+# `src/10_Prior/12_PriorPartialFit_b.jl` documents. They live here, beside the type they read.
+function pending_choice(me::PriorExpectedReturns)
+    return pending_choice(me.pe)
+end
+function pin_prior_choice(me::PriorExpectedReturns, X::MatNum, ::Any, ::Any = nothing,
+                          pnl::Option{<:AssetPanel} = nothing; kwargs...)
+    pe = pin_prior_choice(me.pe, X, nothing, nothing, pnl; kwargs...)
+    return pe === me.pe ? me : PriorExpectedReturns(; pe = pe, rule = me.rule)
+end
+function adopt_pinned_choice(me::PriorExpectedReturns, pinned)
+    pe = adopt_pinned_choice(me.pe, pinned.pe)
+    return pe === me.pe ? me : PriorExpectedReturns(; pe = pe, rule = me.rule)
 end
 """
     mean_carry_folds(me) -> Bool

@@ -456,3 +456,29 @@ these fits pinned it.
 Two other forms were rejected. A scan of `X` with no question to `pe1` pins later than the batch fit
 does under a `pe1` that fills a gap, or whose regression has a log link. A cache of the returns of
 `pe1` between the steps saves nothing, because each new row changes the fit.
+
+## Amendment (2026-12-24, #3072): a refit inside another prior keeps the first choice, and refuses a seed window
+
+`SeedWindow()` and `PinnedChoice()` state what a stream remembers of its first fit. A step that fits an
+inner prior again followed neither, with no message. `Online` refused a seed window in its whole tree,
+but the carry of a prior did not ask that of a member that it refits. The pin of a choice reached a
+`CrossSectionalFactorPrior` only through its own buffer.
+
+- **The pin walks to a `CrossSectionalFactorPrior` at each depth.** `pending_choice`, `pin_prior_choice`
+  and `adopt_pinned_choice` have methods for it, for the `me` of an `EmpiricalPrior`, for a
+  `PriorExpectedReturns`, for a `WindowedExpectedReturns` over one, and for the asset prior of an
+  `AugmentedBlackLittermanPrior`. An `OpinionPoolingPrior` pins with no factor returns too.
+- **The carry of an `EmpiricalPrior` pins after its step**, over the rows that its call with no data
+  reads. A tree with no open choice pays one question, which copies no row.
+- **The pin of the prior itself uses the same route.** `cross_sectional_pin_choice` is gone, and
+  `cross_sectional_pinned_families` takes the rows, the panel and the keywords of the fit.
+- **The batch fit of an entropy-pooling prior pins only a choice that reads the weights**, which
+  `choice_reads_weights` answers. The dropped member of a Factor Family reads none, so its refit under
+  the posterior weights drops the same member with no pin.
+- **The first step of a prior refuses a seed window in a member that it refits**, by the path of the
+  rule. This holds for the two members of an `EmpiricalPrior`, for the co-moments of a
+  `HighOrderPriorEstimator`, and for `ve`, `ce` and `pe` of a `CrossSectionalFactorPrior`. A refit has no
+  first fit to remember, so no exact repair exists there. `FoldOnStep()` keeps the window of a prior in
+  the expected returns, because that prior folds.
+- A seed window in a Descriptor is outside the rule. The carry reads the panel rows of each new
+  observation again, and the window of a Descriptor belongs to that observation.

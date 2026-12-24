@@ -12,6 +12,8 @@ PortfolioOptimisers.fold_carry_members
 PortfolioOptimisers.update_online_estimator(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior})
 PortfolioOptimisers.pin_buffer_choice
 PortfolioOptimisers.pin_prior_choice
+PortfolioOptimisers.choice_reads_weights
+PortfolioOptimisers.pin_weighted_choice
 PortfolioOptimisers.pending_choice
 PortfolioOptimisers.keeps_series
 PortfolioOptimisers.adopt_pinned_choice
