@@ -815,7 +815,11 @@ true
         fs = (decay, cor_decay, min_obs, hac_lags, hac_vol, cor_vol, regime_method,
               regime_decay, regime_min_obs, regime_target, regime_lohi_mult, min_val,
               centring, debias, holiday, pair_variance, cache)
-        return new{map(typeof, fs)...}(fs...)
+        return new{typeof(decay), typeof(cor_decay), typeof(min_obs), typeof(hac_lags),
+                   typeof(hac_vol), typeof(cor_vol), typeof(regime_method),
+                   typeof(regime_decay), typeof(regime_min_obs), typeof(regime_target),
+                   typeof(regime_lohi_mult), typeof(min_val), typeof(centring),
+                   typeof(debias), typeof(holiday), typeof(pair_variance), typeof(cache)}(fs...)
     end
 end
 # The pair bound reads `Tuple{Number, Number}` for the reason that the keyword constructor of
