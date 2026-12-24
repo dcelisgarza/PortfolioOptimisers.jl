@@ -19,7 +19,9 @@ Description = "The Cross-Sectional Factor Prior takes any covariance estimator f
 
 **Zero changes meaning.** The old `t = 0` gave the diagonal, which is now `ce = nothing`. `ThresholdedCovariance(; t = 0)` keeps every correlation. So a grid such as `t = [0, 0.2, 0.5]` moved to `ce.t` gives a full matrix at zero with no message.
 
-**Moved paths.** `pe.t` is now `pe.ce.t`, and `pe.pdm` is now `pe.ce.pdm`, also in the keys of a tuning grid. Both paths need a [`ThresholdedCovariance`](@ref) in `ce`.
+**Moved paths.** `pe.t` is now `pe.ce.t`, and `pe.pdm` is now `pe.ce.pdm`, also in the keys of a tuning grid. Both paths need a [`ThresholdedCovariance`](@ref) in `ce`. With a threshold, the old `pe.ce` is now `pe.ce.ce`. A grid that keeps the key `pe.ce` replaces the whole [`ThresholdedCovariance`](@ref), so each candidate gives a full matrix with no threshold and no repair, and with no message.
+
+**Calls by position, and saved states.** The positional constructor loses the argument `pdm` after `ce` and the argument `t` after `srep`. The type loses the two parameters of these fields. A state of the prior that an earlier release saved does not load.
 
 **New choices.** [`ThresholdedCovariance`](@ref) is a covariance estimator, so you can also use it outside the prior. [`BlockDiagonalCovariance`](@ref) in `ce` keeps the correlations inside blocks, such as the share classes of one issuer:
 

@@ -1791,7 +1791,7 @@ A rule is a marker for dispatch, and it holds no data. In order to implement a n
 ### Arguments
 
   - `carry`: The concrete subtype instance.
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `t`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `ce`, `choice` and `families`.
 
 ### Returns
 
