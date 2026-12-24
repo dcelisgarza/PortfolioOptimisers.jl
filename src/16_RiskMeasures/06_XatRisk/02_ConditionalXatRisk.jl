@@ -166,6 +166,8 @@ Selects how the compact form of a Wasserstein-robust tail programme writes its e
 
 All formulations give the same optimal value, and they differ in the size of the model. The time of the solve moves in opposite directions on an interior-point solver and on a simplex solver. An entry of the ambiguity matrix below zero puts its observation outside the support of the ball. The model then projects the sample onto the support first, see [`robust_tail_support_distance`](@ref), so the compact form and its formulation apply to every sample.
 
+At the significance level one the loss has one piece, and the programme has no exceedance row. [`set_robust_mean_loss!`](@ref) writes it, and the model does not read the formulation.
+
 A concrete type that states the difference of the dual vectors must subtype `RobustTailFormulation`.
 
 The table gives the build and the solve of a [`MinimumRisk`](@ref) model of a long-only portfolio, with ``\\alpha = 0.05``, ``l = 1`` and ``r = 10^{-3}``. Each time is the minimum of five builds or of three solves in one process. The optimal values of the two forms differ by at most ``7 \\times 10^{-10}`` on Clarabel and ``4 \\times 10^{-18}`` on HiGHS.
@@ -339,7 +341,7 @@ Three consequences follow. The first two contradict a reading of the measure as 
   - The loss carries a mean term that ``l`` does not scale. At ``r = 0`` the ball holds ``\\hat{\\mathbb{P}}`` alone, and the measure is ``-\\mathbb{E}_{\\hat{\\mathbb{P}}}[\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi}] + l \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi})``, not ``\\mathrm{CVaR}_{\\alpha}`` alone.
   - As ``r`` grows, the long-only, fully invested portfolio of minimum measure goes to the equally weighted portfolio. This is Proposition 7.2 of [drcvar](@cite), for this support.
 
-The level `alpha` cannot be zero, because the second piece of the loss divides by it. The library states no limit of the programme at that level.
+At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form. The level `alpha` cannot be zero, because the second piece of the loss divides by it. The library states no limit of the programme at that level.
 
 # Fields
 
@@ -748,7 +750,7 @@ Each radius is in the units of the returns, as the radius of [`DistributionallyR
 
 As both radii go to zero, the two mean terms cancel, and the measure goes to ``l_a \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{x}) + l_b \\, \\mathrm{CVaR}_{\\beta}(-\\boldsymbol{x})``, with ``\\boldsymbol{x}`` the portfolio returns of the scenarios.
 
-Neither level can be zero, because the second piece of the loss of each tail divides by its level. The library states no limit of the programme at that level.
+A tail at the level one is ``1 + l`` times the worst mean loss of its ball, with the ``l`` of the tail. Neither level can be zero, because the second piece of the loss of each tail divides by its level. The library states no limit of the programme at that level.
 
 # Fields
 
@@ -1220,7 +1222,7 @@ Three consequences follow.
   - The rows read ``d_{t}(\\boldsymbol{w})``, and the robust premium reads the linear function ``-\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``. For long-only weights ``d_{t}(\\boldsymbol{w}) \\leq -\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``, with equality when every asset with a positive weight has its peak in the same period as the portfolio.
   - The sample lies inside the support when no asset's cumulative return falls more than one below its running peak. Otherwise the measure projects the asset drawdowns onto the support, with the radius ``r - \\bar{d}``, and refuses ``r < \\bar{d}``, as [`DistributionallyRobustConditionalValueatRisk`](@ref) does.
 
-The level `alpha` cannot be zero, because the second piece of the loss divides by it. The library states no limit of the programme at that level.
+At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form. The level `alpha` cannot be zero, because the second piece of the loss divides by it. The library states no limit of the programme at that level.
 
 # Fields
 

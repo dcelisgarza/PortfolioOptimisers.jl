@@ -372,6 +372,8 @@ The norm holds entry by entry and does not read ``t``. Let every entry of ``\\ma
 
 Let ``P_{kt}`` be the left side of piece ``k``, and write ``s_{t} = P_{1t} + e_{t}`` with ``e_{t} \\geq \\max(0, P_{2t} - P_{1t})``. The first piece then enters the objective through the weighted means of the series and of the rows of ``\\mathbf{A}``. One row for each observation remains.
 
+At ``\\alpha = 1`` the coefficient ``b_{2}`` is zero, and ``b_{1} = l`` is positive. The first piece falls with ``\\tau`` and the second does not read it, so the infimum over ``\\tau`` leaves the second piece alone. The loss is then ``-(1 + l) \\hat{r}_{t}``, and [`set_robust_mean_loss!`](@ref) writes its worst mean, with no ``\\tau``, no exceedance and no use of `alg`.
+
 A ball with ``\\varepsilon = 0`` holds the empirical measure alone. ``\\lambda`` then costs nothing, so each norm bound is slack and ``\\boldsymbol{\\gamma}_{k} = \\boldsymbol{0}`` is optimal. [`set_dr_conditional_empirical_constraints!`](@ref) writes the programme without them.
 
 Where:
@@ -392,11 +394,11 @@ Where:
 
   - `w`: read, the portfolio weights.
   - `lb` (the name in `keys.lb`): created when the radius is positive, ``\\lambda``, the bound of the infinity norms.
-  - `tau` (the name in `keys.tau`): created, ``\\tau``.
+  - `tau` (the name in `keys.tau`): created below the level one, ``\\tau``.
 
 ## Expressions
 
-  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``, and ``m`` alone when the radius is zero.
+  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``, and ``m`` alone when the radius is zero. At the level one it is the value that [`set_robust_mean_loss!`](@ref) returns.
 
 Where:
 
@@ -429,6 +431,7 @@ Where:
   - [`set_robust_tail_projection!`](@ref): the projection of a sample outside the support.
   - [`set_dr_conditional_compact_constraints!`](@ref): the form of the programme.
   - [`set_dr_conditional_empirical_constraints!`](@ref): the form for a radius of zero.
+  - [`set_robust_mean_loss!`](@ref): the form at the level one.
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
@@ -441,7 +444,10 @@ function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::Risk
     series, ambiguity, radius = set_robust_tail_projection!(model, i, r, w, series,
                                                             ambiguity, wi, keys;
                                                             prefix = prefix)
-    risk = if iszero(radius)
+    risk = if isone(r.alpha)
+        set_robust_mean_loss!(model, i, -(one(r.l) + r.l), radius, w, series, ambiguity, wi,
+                              keys; prefix = prefix)
+    elseif iszero(radius)
         # The bound costs nothing on a ball of no width, so it is a free direction of the
         # programme. Without it and the dual vectors the programme is exact and bounded.
         tau = state_set!(model, prefix, keys.tau, i, JuMP.@variable(model))
@@ -632,6 +638,8 @@ Where:
 
   - [`set_dr_conditional_risk_constraints!`](@ref)
   - [`set_robust_tail_projection!`](@ref): the projection that makes the matrix non-negative.
+  - [`set_robust_tail_piece!`](@ref): the vector and the two rows of each piece.
+  - [`robust_tail_means`](@ref)
   - [`set_robust_tail_difference!`](@ref)
   - [`RobustTailFormulation`](@ref)
 """
@@ -641,33 +649,202 @@ function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, r::R
                                                  prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
     a1, b1, a2, b2 = robust_tail_pieces(r)
-    T, N = size(ambiguity)
-    gu = state_set!(model, prefix, keys.gu, i,
-                    JuMP.@variable(model, [1:N], lower_bound = 0))
-    gv = state_set!(model, prefix, keys.gv, i,
-                    JuMP.@variable(model, [1:N], lower_bound = 0))
+    T = size(ambiguity, 1)
+    gu = set_robust_tail_piece!(model, i, a1, w, lb,
+                                (; g = keys.gu, lb = keys.cgu_lb, ub = keys.cgu_ub);
+                                prefix = prefix)
+    gv = set_robust_tail_piece!(model, i, a2, w, lb,
+                                (; g = keys.gv, lb = keys.cgv_lb, ub = keys.cgv_ub);
+                                prefix = prefix)
     e = state_set!(model, prefix, keys.e, i, JuMP.@variable(model, [1:T], lower_bound = 0))
-    state_set!(model, prefix, keys.cgu_lb, i,
-               JuMP.@constraint(model, sc * ((gu + a1 * w) .+ lb) >= 0))
-    state_set!(model, prefix, keys.cgu_ub, i,
-               JuMP.@constraint(model, sc * ((gu + a1 * w) .- lb) <= 0))
-    state_set!(model, prefix, keys.cgv_lb, i,
-               JuMP.@constraint(model, sc * ((gv + a2 * w) .+ lb) >= 0))
-    state_set!(model, prefix, keys.cgv_ub, i,
-               JuMP.@constraint(model, sc * ((gv + a2 * w) .- lb) <= 0))
     d = set_robust_tail_difference!(model, i, r.alg, gu, gv, keys; prefix = prefix)
     state_set!(model, prefix, keys.ce, i,
                JuMP.@constraint(model,
                                 sc * ((b2 - b1) * tau .+
                                       ((a2 - a1) * series + ambiguity * d - e)) <= 0))
-    abar, mseries, me = if isnothing(wi)
-        vec(Statistics.mean(ambiguity; dims = 1)), Statistics.mean(series),
-        Statistics.mean(e)
-    else
-        vec(Statistics.mean(ambiguity, wi; dims = 1)), Statistics.mean(series, wi),
-        Statistics.mean(e, wi)
-    end
+    mseries, abar = robust_tail_means(series, ambiguity, wi)
+    me = isnothing(wi) ? Statistics.mean(e) : Statistics.mean(e, wi)
     return b1 * tau + a1 * mseries + LinearAlgebra.dot(abar, gu) + me
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the mean of `series` and the mean row of `ambiguity`, under the observation weights `wi`.
+
+The compact form of the robust tail programme and the robust mean loss read them.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\bar{r} &= \\sum_{t=1}^{T} q_{t} \\hat{r}_{t}\\,, \\\\
+\\bar{\\boldsymbol{A}} &= \\sum_{t=1}^{T} q_{t} \\boldsymbol{A}_{t}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\bar{r}``: The mean of the series.
+  - ``\\bar{\\boldsymbol{A}}``: The mean row of the ambiguity matrix, ``N \\times 1``.
+  - ``q_{t}``: The weight of observation ``t`` over the sum of the observation weights, ``1/T`` when there are none.
+  - $(math_dict[:r_hat_rtf])
+  - $(math_dict[:A_t_rtf])
+  - $(math_dict[:T])
+  - $(math_dict[:N])
+
+# Arguments
+
+  - `series`: The per-observation return series.
+  - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against.
+  - `wi`: The checked observation weights, or `nothing` for none.
+
+# Returns
+
+  - `(mseries, abar)::Tuple`: The mean of the series, and the mean row as a vector.
+
+# Related
+
+  - [`set_dr_conditional_compact_constraints!`](@ref)
+  - [`set_robust_mean_loss!`](@ref)
+"""
+function robust_tail_means(series, ambiguity, ::Nothing)
+    return Statistics.mean(series), vec(Statistics.mean(ambiguity; dims = 1))
+end
+function robust_tail_means(series, ambiguity, wi)
+    return Statistics.mean(series, wi), vec(Statistics.mean(ambiguity, wi; dims = 1))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Create the dual vector of one affine piece of the loss, with the two rows of its infinity norm, and return it.
+
+Each piece of the compact form takes one such vector, and the robust mean loss takes one.
+
+# JuMP formulation
+
+## Variables
+
+  - `w`: read, the portfolio weights.
+  - `lb`: read, ``\\lambda``, the bound of the norm.
+  - `g` (the name in `keys.g`): created, ``\\boldsymbol{\\gamma} \\geq \\boldsymbol{0}``, ``N \\times 1``.
+
+## Constraints
+
+  - `lb` (the name in `keys.lb`): ``s_c \\left(\\boldsymbol{\\gamma} + a \\boldsymbol{w} + \\lambda\\right) \\geq 0``
+  - `ub` (the name in `keys.ub`): ``s_c \\left(\\boldsymbol{\\gamma} + a \\boldsymbol{w} - \\lambda\\right) \\leq 0``
+
+The two rows and ``\\boldsymbol{\\gamma} \\geq \\boldsymbol{0}`` give ``\\lambda \\geq 0``.
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - ``a``: The slope of the piece in the series.
+  - $(math_dict[:w_port])
+  - $(math_dict[:N])
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `a::Number`: The slope of the piece in the series.
+  - `w`: The portfolio weight variables, read under the *outer* prefix.
+  - `lb`: The variable ``\\lambda``.
+  - `keys::NamedTuple`: Bare Model State entry names of the vector `g` and of the rows `lb` and `ub`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - `g`: The dual vector, ``N \\times 1``.
+
+# Related
+
+  - [`set_dr_conditional_compact_constraints!`](@ref)
+  - [`set_robust_mean_loss!`](@ref)
+"""
+function set_robust_tail_piece!(model::JuMP.Model, i::Any, a::Number, w, lb,
+                                keys::NamedTuple; prefix::Symbol = Symbol(""))
+    sc = get_constraint_scale(model)
+    g = state_set!(model, prefix, keys.g, i,
+                   JuMP.@variable(model, [1:length(w)], lower_bound = 0))
+    state_set!(model, prefix, keys.lb, i,
+               JuMP.@constraint(model, sc * ((g + a * w) .+ lb) >= 0))
+    state_set!(model, prefix, keys.ub, i,
+               JuMP.@constraint(model, sc * ((g + a * w) .- lb) <= 0))
+    return g
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write the worst mean of the linear loss `a * series` over the Wasserstein ball, and return its value.
+
+[`set_dr_conditional_risk_constraints!`](@ref) calls it on the output of [`set_robust_tail_projection!`](@ref). At the significance level one, the loss of a robust tail measure is linear, so this value is the measure. The programme is the first piece of [`set_dr_conditional_compact_constraints!`](@ref) alone. It has ``N + 1`` variables and ``2N`` rows, and no row for an observation.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\underset{\\mathbb{Q}}{\\sup}\\; \\mathbb{E}_{\\mathbb{Q}}\\left[a \\hat{r}\\right] &= \\begin{cases}
+\\underset{\\lambda,\\, \\boldsymbol{\\gamma}}{\\min} & \\varepsilon \\lambda + a \\bar{r} + \\bar{\\boldsymbol{A}}^{\\intercal} \\boldsymbol{\\gamma}\\\\
+\\text{s.t.} & \\left\\lVert \\boldsymbol{\\gamma} + a \\boldsymbol{w} \\right\\rVert_{\\infty} \\leq \\lambda\\,,\\quad \\boldsymbol{\\gamma} \\geq \\boldsymbol{0}\\,.
+\\end{cases}
+\\end{align}
+```
+
+At ``\\varepsilon = 0`` the ball holds the sample alone, and the value is ``a \\bar{r}``. The function then creates no entry, because ``\\lambda`` has no cost and no upper bound there.
+
+Where:
+
+  - ``\\mathbb{Q}``: A distribution of the ball on its support.
+  - ``a``: The slope of the loss in the series.
+  - ``\\varepsilon``: The radius of the ball about the projected sample.
+  - ``\\lambda``: The price of the radius, the bound of the infinity norm.
+  - ``\\boldsymbol{\\gamma}``: The dual vector of the support, ``N \\times 1``.
+  - ``\\bar{r}``, ``\\bar{\\boldsymbol{A}}``: The means that [`robust_tail_means`](@ref) returns.
+  - $(math_dict[:w_port])
+
+# JuMP formulation
+
+## Variables
+
+  - `w`: read, the portfolio weights.
+  - `lb` (the name in `keys.lb`): created when the radius is positive, ``\\lambda``.
+  - `gu` (the name in `keys.gu`): created when the radius is positive, ``\\boldsymbol{\\gamma}``, with the rows `cgu_lb` and `cgu_ub` of [`set_robust_tail_piece!`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `a::Number`: The slope of the loss in the series.
+  - `radius::Number`: The radius of the ball about the projected sample.
+  - `w`: The portfolio weight variables, read under the *outer* prefix.
+  - `series`: The per-observation return series, after the projection.
+  - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against, with no negative entry.
+  - `wi`: The checked observation weights, or `nothing` for none.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `lb`, `gu`, `cgu_lb` and `cgu_ub`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - The worst mean of the loss, an affine expression.
+
+# Related
+
+  - [`set_dr_conditional_risk_constraints!`](@ref)
+  - [`set_robust_tail_piece!`](@ref)
+  - [`robust_mean_loss`](@ref): the value at fixed weights.
+"""
+function set_robust_mean_loss!(model::JuMP.Model, i::Any, a::Number, radius::Number, w,
+                               series, ambiguity, wi, keys::NamedTuple;
+                               prefix::Symbol = Symbol(""))
+    mseries, abar = robust_tail_means(series, ambiguity, wi)
+    if iszero(radius)
+        return JuMP.@expression(model, a * mseries)
+    end
+    lb = state_set!(model, prefix, keys.lb, i, JuMP.@variable(model))
+    gu = set_robust_tail_piece!(model, i, a, w, lb,
+                                (; g = keys.gu, lb = keys.cgu_lb, ub = keys.cgu_ub);
+                                prefix = prefix)
+    return JuMP.@expression(model, radius * lb + a * mseries + LinearAlgebra.dot(abar, gu))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

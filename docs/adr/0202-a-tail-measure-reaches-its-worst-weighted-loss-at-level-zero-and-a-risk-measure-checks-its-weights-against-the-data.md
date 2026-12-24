@@ -241,3 +241,22 @@ row of the programme counts the binaries of the observations of positive weight,
 stays off. The count row starts where `(alpha + s) W` reaches the total weight `W` less the smallest
 positive weight. A row that starts at `alpha + s >= 1` alone was rejected: just below one, the
 integrality tolerance of a solver can still switch each binary on.
+
+## Amendment (2026-12-24) — from [#2980](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2980)
+
+The distributionally robust measures no longer keep their own form at level one. The research of
+[#2904](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2904) found the exact one, and
+this amendment replaces the last bullet of the amendment of #2880.
+
+- **At `alpha = 1` the measure is `1 + l` times the worst mean loss of the ball.** The second piece
+  of the loss does not read `tau` there, and the first piece falls with `tau` without a limit. One
+  linear loss is left. The general programme had the right value, but its set of optima held a ray
+  in `tau`.
+- **The programme is the first piece of the general one**, with the slope `-(1 + l)`: the bound `lb`,
+  one dual vector and its two rows. It has `N + 1` variables and `2N` rows, in place of `2N + T + 2`
+  and `4N + T`. The entries of `tau`, the second dual vector and the exceedances do not exist, and
+  `alg` is not read. `lb` stays the price of the radius.
+- **The rows keep `lb >= 0`.** The two rows of the norm imply it. A form with `lb >= -w` alone gives
+  a value that is too low when the radius is larger than the sum of the mean gross returns.
+- **The functor solves the primal**, a fractional knapsack: the ball spends its radius on the assets
+  in the order of their weights.

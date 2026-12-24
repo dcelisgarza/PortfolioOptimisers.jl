@@ -1,5 +1,5 @@
 ```@meta
-Description = "Robust Conditional X at Risk, private API of PortfolioOptimisers.jl: RobustTailDual, robust_tail_risk, robust_tail_support_distance, robust_tail_dual, …"
+Description = "Robust Conditional X at Risk, private API of PortfolioOptimisers.jl: RobustTailDual, robust_tail_risk, robust_tail_value, robust_mean_loss, …"
 ```
 
 # Robust Conditional X at Risk: private API
@@ -7,6 +7,8 @@ Description = "Robust Conditional X at Risk, private API of PortfolioOptimisers.
 ```@docs
 RobustTailDual
 robust_tail_risk
+robust_tail_value
+robust_mean_loss
 robust_tail_support_distance
 robust_tail_dual
 robust_tail_minimum

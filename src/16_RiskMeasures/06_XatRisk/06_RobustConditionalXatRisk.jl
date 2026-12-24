@@ -169,6 +169,8 @@ z_{t}(\\lambda) &= -y_{t} + \\dfrac{\\alpha}{l} \\left(\\phi_{t,2}(\\lambda) - \
 
 ``\\mathrm{CVaR}_{\\alpha}(\\boldsymbol{z})`` is the mean of the upper ``\\alpha`` tail of ``\\boldsymbol{z}`` under the probabilities ``p_{t}``, so it is the loss ``\\boldsymbol{z}`` itself and not its negation. ``g`` is the minimum of a linear programme over all its variables but ``\\lambda``, so it is convex and piecewise linear. Its slope changes where ``\\lambda = c_{i} w_{j}``, and where the order of the entries of ``\\boldsymbol{z}(\\lambda)`` changes at the boundary of the tail. The second set of points depends on the data, so ``g`` has no closed-form minimiser. Past ``\\lambda_{1} = \\max(\\lambda_{0}, c_{2} \\max_{j} w_{j})`` every positive part is zero, and ``g`` is affine with the slope ``r \\geq 0``.
 
+At ``\\alpha = 1`` the CVaR of the whole sample is its mean, so the loss is ``-(1 + l) y``. The value is then ``\\rho(\\boldsymbol{w}) = (1 + l) M(\\boldsymbol{w})``, with the worst mean loss ``M`` of [`robust_mean_loss`](@ref).
+
 Where:
 
   - ``\\rho(\\boldsymbol{w})``: Value of the robust tail programme.
@@ -190,7 +192,7 @@ Where:
 
  1. Read the probabilities `p` of the observations from the observation weights of `r`, with [`checked_observation_weights`](@ref).
  2. If an entry of the ambiguity matrix is below zero, build the matrix. Check the radius against the distance ``\\bar{d}`` of the sample to the support with [`robust_tail_support_distance`](@ref). Then project the matrix and the series onto the support. Otherwise keep `M` and `s`, and never build the matrix.
- 3. Build the [`RobustTailDual`](@ref) `d` of the programme, with the radius ``r - \\bar{d}``, or ``r`` on a sample inside the support.
+ 3. At the level one, return ``1 + l`` times [`robust_mean_loss`](@ref). Otherwise build the [`RobustTailDual`](@ref) `d` of the programme. Both read the radius ``r - \\bar{d}``, or ``r`` on a sample inside the support.
  4. Evaluate `d` at ``\\lambda_{0}``. A slope that is not below zero makes ``\\lambda_{0}`` the minimiser, so return its value.
  5. Evaluate `d` at ``\\lambda_{1}``. A slope of zero returns the value at ``\\lambda_{1}``.
  6. Otherwise the two slopes bracket the minimiser. Return the minimum of [`convex_line_minimum`](@ref) over the bracket.
@@ -215,6 +217,7 @@ The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the mini
 
 # Related
 
+  - [`robust_tail_value`](@ref)
   - [`RobustTailDual`](@ref)
   - [`robust_tail_support_distance`](@ref)
   - [`convex_line_minimum`](@ref)
@@ -234,17 +237,132 @@ function robust_tail_risk(r::RiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Nu
     n = length(y)
     ow = checked_observation_weights(r.w, y)
     p = isnothing(ow) ? fill(inv(convert(T, n)), n) : convert.(T, ow ./ sum(ow))
-    d = if any(x -> s * x < -1, M)
+    if any(x -> s * x < -1, M)
         # The projection onto the support moves each row to `max.(A, 0)`, and the series by
         # the weights times the distance of each entry, `-min.(A, 0)`.
         A = one(T) .+ s .* M
         dbar = robust_tail_support_distance(r.r, A, ow)
-        robust_tail_dual(r, y - min.(A, zero(T)) * w, w, max.(A, zero(T)), one(T), zero(T),
-                         r.r - dbar, p)
-    else
-        robust_tail_dual(r, y, w, M, s, one(T), r.r, p)
+        return robust_tail_value(r, y - min.(A, zero(T)) * w, w, max.(A, zero(T)), one(T),
+                                 zero(T), r.r - dbar, p)
     end
-    return robust_tail_minimum(d)
+    return robust_tail_value(r, y, w, M, s, one(T), r.r, p)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Compute the value of the robust tail programme of the measure `r` on a sample inside the support of its ball.
+
+[`robust_tail_risk`](@ref) calls it on the projected sample. At the level one the loss is linear, and the value is ``1 + l`` times [`robust_mean_loss`](@ref). At each other level it is the minimum of the [`RobustTailDual`](@ref).
+
+# Arguments
+
+  - `r::RiskMeasure`: The robust measure, read for `alpha` and `l`.
+  - `y::VecNum`: Series that the rows read, ``T \\times 1``.
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+  - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
+  - `s::Number`: Sign of `M` in the ambiguity matrix.
+  - `c::Number`: Constant of the ambiguity matrix, one or zero.
+  - `radius::Number`: The radius of the ball about the sample, `r.r` less the distance of the sample to the support.
+  - `p::VecNum`: Probabilities of the observations, ``T \\times 1``.
+
+# Returns
+
+  - `rk::Number`: The value of the programme.
+
+# Related
+
+  - [`robust_tail_risk`](@ref)
+  - [`robust_mean_loss`](@ref)
+  - [`robust_tail_minimum`](@ref)
+  - [`robust_tail_dual`](@ref)
+"""
+function robust_tail_value(r::RiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Number,
+                           c::Number, radius::Number, p::VecNum)
+    if isone(r.alpha)
+        return (one(r.l) + r.l) * robust_mean_loss(y, w, M, s, c, radius, p)
+    end
+    return robust_tail_minimum(robust_tail_dual(r, y, w, M, s, c, radius, p))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Compute the worst mean loss of a fixed portfolio over the Wasserstein ball, in closed form.
+
+[`robust_tail_value`](@ref) reads it at the level where the loss of the measure is linear. The ball spends its radius on the assets in the order of their weights. One sort of the ``N`` weights gives the value, and the observations need no sort.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+M(\\boldsymbol{w}) &= -\\sum_{t=1}^{T} p_{t} y_{t} + \\begin{cases}
+\\underset{\\boldsymbol{k},\\, k_{s}}{\\max} & \\boldsymbol{w}^{\\intercal} \\boldsymbol{k} + g_{s} k_{s}\\\\
+\\text{s.t.} & \\sum\\limits_{j=1}^{N} k_{j} + k_{s} \\leq r\\,,\\quad \\boldsymbol{0} \\leq \\boldsymbol{k} \\leq \\bar{\\boldsymbol{a}}\\,,\\quad k_{s} \\geq 0\\,,
+\\end{cases}\\\\
+\\bar{\\boldsymbol{a}} &= \\sum_{t=1}^{T} p_{t} \\boldsymbol{a}_{t}\\,,\\quad g_{s} = \\max\\left(0,\\, -\\min_{j} w_{j}\\right)\\,.
+\\end{align}
+```
+
+A unit of radius that moves asset ``j`` down raises the loss by ``w_{j}``. The mean of the asset can fall by at most ``\\bar{a}_{j}``, because an asset loses at most all of its value. A unit that moves a short asset up raises the loss by ``-w_{j}``, and that move has no limit. The maximum is a fractional knapsack, and the greedy order solves it.
+
+Where:
+
+  - ``M(\\boldsymbol{w})``: The worst mean loss.
+  - $(math_dict[:w_port])
+  - ``y_{t}``: Entry ``t`` of the series that the rows read.
+  - ``p_{t}``: Probability of observation ``t``.
+  - ``\\boldsymbol{a}_{t}``: Row ``t`` of the ambiguity matrix, ``N \\times 1``, with no negative entry.
+  - ``\\bar{\\boldsymbol{a}}``: The mean row of the ambiguity matrix, ``N \\times 1``.
+  - ``\\boldsymbol{k}``: The radius that each asset takes on its way down, ``N \\times 1``.
+  - ``k_{s}``: The radius that the largest short takes on its way up.
+  - ``g_{s}``: The size of the largest short, or zero.
+  - ``r``: The radius of the ball about the sample.
+  - $(math_dict[:T])
+  - $(math_dict[:N])
+
+# Algorithm
+
+ 1. Compute the mean row `abar` of the ambiguity matrix, and the size `short` of the largest short.
+ 2. Go through the assets from the largest weight to the smallest. Stop at a weight that is not above `short`, or when no radius is left.
+ 3. Each asset takes the smaller of its `abar` and of the radius that is left.
+ 4. The largest short takes the rest of the radius. With no short the rest gains nothing.
+
+# Arguments
+
+  - `y::VecNum`: Series that the rows read, ``T \\times 1``.
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+  - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
+  - `s::Number`: Sign of `M` in the ambiguity matrix.
+  - `c::Number`: Constant of the ambiguity matrix, one or zero.
+  - `radius::Number`: The radius of the ball about the sample.
+  - `p::VecNum`: Probabilities of the observations, ``T \\times 1``.
+
+# Returns
+
+  - `rk::Number`: The worst mean loss.
+
+# Related
+
+  - [`robust_tail_value`](@ref)
+  - [`robust_tail_risk`](@ref)
+  - [`set_robust_mean_loss!`](@ref): the programme of the same value.
+"""
+function robust_mean_loss(y::VecNum, w::VecNum, M::MatNum, s::Number, c::Number,
+                          radius::Number, p::VecNum)
+    T = eltype(p)
+    # The probabilities sum to one, so the mean row of the constant is the constant.
+    abar = c .+ s .* (transpose(M) * p)
+    short = max(zero(T), -minimum(w))
+    left = convert(T, radius)
+    gain = zero(T)
+    for j in sortperm(w; rev = true)
+        if !(w[j] > short && left > zero(T))
+            break
+        end
+        take = min(left, abar[j])
+        gain += take * w[j]
+        left -= take
+    end
+    return gain + left * short - LinearAlgebra.dot(p, y)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
