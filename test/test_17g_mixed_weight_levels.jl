@@ -422,6 +422,9 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test !none(A, dA, [0, 3 // 20, 0, 0], ubA)
         @test mix(A, dA, [0, 3 // 20, 0, 0], ubA, 0)[2] == [1 // 4, 3 // 20, 3 // 5, 0]
         @test same(A, dA, [0, 3 // 20, 0, 0], ubA)
+        # A lower bound under the raw weight of asset 3 does not hold it.
+        @test mix(A, dA, [0, 0, 1 // 10, 0], ubA, 0)[2] == [3 // 10, 1 // 10, 3 // 5, 0]
+        @test same(A, dA, [0, 0, 1 // 10, 0], ubA)
         # The level that shares is the one that can hold the asset of the cancelled terms.
         @test none(C, [2, -1], z4, [1 // 10, 1, 3 // 5, 1])
         # The entropic finaliser goes to the Euclidean projection on a negative weight.
