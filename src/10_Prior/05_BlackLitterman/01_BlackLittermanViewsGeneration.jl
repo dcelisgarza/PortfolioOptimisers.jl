@@ -244,7 +244,8 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
             # Every name of the row resolved — one that did not took the row with it above
             # — so this row resolved and still summed to zero, by its own cancelling
             # coefficients or by holding no name at all. It is not a typo.
-            msg = empty_row_msg(lc.eqn, nx, k; noun = "view", axis = axis)
+            msg = empty_row_msg(lc.eqn, nx, k; noun = "view", axis = axis,
+                                constant = isempty(lc.vars))
             strict_diagnostic(msg, strict; id = @log_id(lc.eqn, k), exception = IsZeroError,
                               consequence = "row dropped")
             push!(excl, i)

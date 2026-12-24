@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "6406f6dbbd"
+commit = "b1431674dd"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -287,7 +287,7 @@ commit = "6406f6dbbd"
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { cyc = 6, cog = 8, arg = 17, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { cyc = 8, cog = 11, arg = 17, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { cyc = 2, cog = 1, arg = 6, macros = [] }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 7, cog = 8, arg = 8, macros = [] }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 8, cog = 9, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { cyc = 3, cog = 2, arg = 7, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { cyc = 16, cog = 17, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { cyc = 9, cog = 12, arg = 7, macros = [] }

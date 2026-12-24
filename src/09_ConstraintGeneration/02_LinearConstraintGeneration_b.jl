@@ -914,7 +914,7 @@ The function records the row for a departed name also when the row holds a typo.
 
   - [`get_linear_constraints`](@ref)
   - [`get_black_litterman_views`](@ref)
-  - [`report_unresolved_pairs`](@ref)
+  - [`report_dropped_pair_view`](@ref)
   - [`unknown_variable_msg`](@ref)
 """
 function report_unresolved_names(names::VecStr, row::AbstractString, universe::Tuple,
@@ -955,7 +955,7 @@ The function drops whole rows and never single terms. A row is one statement ove
  4. Build the indicator of each variable name of the result over `nx`. A name that matches no entry marks the row dropped, and ends the reading of the row.
  5. Add the contribution that [`constraint_row_term`](@ref) gives for the name and its coefficient to `At`. With `rr` the contribution is already projected, so `At` has one entry per asset. [`add_constraint_row_term!`](@ref) adds it, and updates `Sa` and `nt`.
  6. When the row was marked dropped, report its names with [`report_unresolved_names`](@ref), and move to the next result. Otherwise, set each entry of `At` that is round-off of its terms to zero, with [`zero_round_off_sum`](@ref).
- 7. Report the row through [`strict_diagnostic`](@ref) and drop it when `At` is still zero. Every name resolved before this step, so the message says that the row sums to zero, because of the loadings under `rr`, because its coefficients cancel, or because it holds no name. It never says that a name has a typo.
+ 7. Report the row through [`strict_diagnostic`](@ref) and drop it when `At` is still zero. Every name resolved before this step, so the message says that the row sums to zero, because of the loadings under `rr` or because its coefficients cancel, or that the row holds constants alone, because it has no variable. A view of `prior(...)` references alone is such a row after [`replace_prior_views`](@ref). It never says that a name has a typo.
  8. Read the sign and the inequality flag of the operator from [`comparison_sign_ineq_flag`](@ref), and scale the row and its right-hand side by the sign. That negates a `>=` row, so both senses of an inequality are written in the `<=` sense, which is the convention [`LinearConstraint`](@ref) states.
  9. Append the row to the inequality accumulator when the flag is `true`, and to the equality accumulator when it is `false`.
 10. Reshape each accumulator that holds a row into a matrix of `N` columns, and build the [`PartialLinearConstraint`](@ref) of that half.
@@ -1043,12 +1043,13 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
         if !any(!iszero, At)
             # Every name of the row resolved — one that did not took the row with it above —
             # so what is left here is a row that resolved and still summed to zero: the
-            # loadings annihilated it, or its own coefficients cancelled. Reporting a typo
-            # for either would send a user hunting for one that is not there.
+            # loadings annihilated it, its own coefficients cancelled, or it holds constants
+            # alone. Reporting a typo for one of them would send a user hunting for one that
+            # is not there.
             msg = if !isnothing(rr)
                 empty_projected_row_msg(lc.eqn, nx, k, N; axis = axis)
             else
-                empty_row_msg(lc.eqn, nx, k; axis = axis)
+                empty_row_msg(lc.eqn, nx, k; axis = axis, constant = isempty(lc.vars))
             end
             strict_diagnostic(msg, strict; id = @log_id(lc.eqn, k), exception = IsZeroError,
                               consequence = "row dropped")

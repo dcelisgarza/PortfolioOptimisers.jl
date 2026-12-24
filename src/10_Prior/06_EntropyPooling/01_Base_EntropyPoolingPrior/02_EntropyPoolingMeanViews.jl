@@ -338,12 +338,13 @@ Where:
 # Algorithm
 
  1. Read the asset of the reference `prior(<asset>)` from the variable of each term in turn, with [`prior_reference`](@ref).
- 2. When a term is no reference, record that the view keeps a variable of its own, and take the next term.
+ 2. When a term is no reference, take the next term.
  3. Find the named asset in the universe. If the universe does not hold it, record that the view has an unresolved reference, and take the next term.
  4. Subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs`, and record the term for removal.
  5. Return `res` unchanged when the view has no reference.
  6. When the view has an unresolved reference, write the bare name in place of each reference. Return that row with the `rhs` and the `eqn` of `res`. [`get_linear_constraints`](@ref) then drops the whole row, and reports a name that is not on the Non-Investable Axis.
- 7. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`ParsingResult`](@ref) that holds the adjusted `rhs`.
+ 7. When every term is a reference, the view states only constants. Return a [`ParsingResult`](@ref) with no term, and with the `rhs` and the `eqn` of `res`. [`get_linear_constraints`](@ref) then reports the view and drops it.
+ 8. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`ParsingResult`](@ref) that holds the adjusted `rhs`.
 
 # Arguments
 
@@ -362,17 +363,16 @@ Where:
 # Validation
 
   - A `prior(...)` reference is the whole variable of its term. A function of one, such as `sqrt(prior(A))`, raises an `ArgumentError`.
-  - At least one term of the view must keep a variable of its own. A view in which every term is a `prior(...)` reference states only constants, and raises an `ArgumentError`.
 
 # Returns
 
-  - `res::ParsingResult`: The parsing result, with each prior reference replaced by its value. When the universe does not hold the asset of a reference, each reference is replaced by its bare name instead.
+  - `res::ParsingResult`: The parsing result, with each prior reference replaced by its value. When the universe does not hold the asset of a reference, each reference is replaced by its bare name instead. When every term is a reference, the result has no term.
 
 # Related
 
   - [`ParsingResult`](@ref)
   - [`prior_reference`](@ref)
-  - [`get_linear_constraints`](@ref): drops the row of an unresolved reference.
+  - [`get_linear_constraints`](@ref): drops the row of an unresolved reference, and a row with no term.
   - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
   - [`LowOrderPrior`](@ref)
   - [`UniverseSets`](@ref)
@@ -385,12 +385,10 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
     variables, coeffs = res.vars, res.coef
     idx_rm = Vector{Int}(undef, 0)
     rhs::typeof(res.rhs) = res.rhs
-    non_prior = false
     unresolved = false
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
         name = prior_reference(v)
         if isnothing(name)
-            non_prior = true
             continue
         end
         j = findfirst(==(name), nx)
@@ -404,8 +402,6 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
     if isempty(idx_rm) && !unresolved
         return res
     end
-    @argcheck(non_prior,
-              ArgumentError("Priors in views are replaced by their prior value, thus they are essentially part of the constant of the view, so you need a non-prior view to serve as the variable."))
     # A row is one statement, so a reference that the universe does not hold takes the row
     # with it: `A == prior(X)` without its reference states `A == 0` (#3021). The bare names
     # give the row to `get_linear_constraints`, which is the one place that drops a row and
@@ -413,6 +409,11 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
     if unresolved
         vars = eltype(variables)[something(prior_reference(v), v) for v in variables]
         return rebuild_struct(res, (; vars = vars, coef = copy(coeffs)))
+    end
+    # A view of references alone states constants, and it follows `strict` as every other
+    # row does (#3021). It keeps its equation, which the report of the drop names.
+    if length(idx_rm) == length(variables)
+        return rebuild_struct(res, (; vars = empty(variables), coef = empty(coeffs)))
     end
     idx = setdiff(1:length(variables), idx_rm)
     variables_new = variables[idx]

@@ -608,15 +608,45 @@ end
     # its row goes in silence, also when another reference of the row resolves.
     sni = PortfolioOptimisers.non_investable_sets(sets, ["ZZNI"])
     for s in ("AAPL - prior(ZZNI) == 0.001", "AAPL == prior(AMD) + prior(ZZNI)",
-              "AAPL == prior(ZZNI) + prior(AMD)"), strict in (false, true)
+              "AAPL == prior(ZZNI) + prior(AMD)", "prior(ZZNI) == 0.1",
+              "prior(AMD) + prior(ZZNI) == 0.1"), strict in (false, true)
 
         ledger = String[]
         @test isnothing(@test_logs glc(rpv(pe(s), pr0, sni, :mu), sni; strict = strict,
                                        ledger = ledger))
         @test length(ledger) == 1
     end
-    # A view of references alone is malformed whatever the universe holds.
-    @test_throws r"you need a non-prior view" rpv(pe("prior(NOPE) == 0.1"), pr0, sets, :mu)
+    # A view of references alone states constants. It has no term left, keeps its equation, and
+    # follows `strict` as every other row does.
+    consts = r"holds constants alone \(numbers or prior values\), so it constrains nothing"
+    dropped = r"holds constants alone \(numbers or prior values\), so it constrains nothing; row dropped$"
+    for s in ("prior(AAPL) == 0.1", "prior(AAPL) - 2*prior(AMD) == 0.1",
+              "prior(AAPL) - prior(AAPL) == 0.1", "1 == 0.004")
+        v = pe(s)
+        r = @test_logs rpv(v, pr0, sets, :mu)
+        @test isempty(r.vars) && isempty(r.coef)
+        @test (r.op, r.rhs, r.eqn) == (v.op, v.rhs, v.eqn)
+        for f in (glc, PortfolioOptimisers.get_black_litterman_views)
+            @test isnothing(@test_logs (:warn, dropped) f(r, sets))
+            e = @test_throws IsZeroError f(r, sets; strict = true)
+            @test occursin("`$(v.eqn)`", e.value.msg)
+        end
+        # A row with no variable is a number, and no reader of a pair resolves it.
+        x = replace(s, "(AAPL)" => "(AAPL, AMD)", "(AMD)" => "(AMD, BBY)")
+        for key in (:cov, :rho)
+            r = @test_logs (:warn, dropped) rcv(pe(x), pr0, sets, key)
+            @test isempty(r.vars) && isempty(r.coef) && isempty(r.ij)
+            @test_throws IsZeroError rcv(pe(x), pr0, sets, key; strict = true)
+            @test_throws consts rcv(pe(x), pr0, sets, key; strict = true)
+        end
+    end
+    # A typo in one is named, also beside a reference that resolves.
+    for s in ("prior(NOPE) == 0.1", "prior(AAPL) + prior(NOPE) == 0.1")
+        r = @test_logs rpv(pe(s), pr0, sets, :mu)
+        @test isnothing(@test_logs (:warn, r"`NOPE` not in asset universe.*; row dropped$") glc(r,
+                                                                                                sets))
+        @test_throws r"`NOPE` not in asset universe" glc(r, sets; strict = true)
+    end
 
     # The pair, the reference to a pair, and a group with an unknown member in each.
     sg = UniverseSets(;
@@ -627,7 +657,8 @@ end
         ("(NOPE, BAC) + (AAPL, BBY) == 0.0001", "(AAPL, NOPE) + (AAPL, BBY) == 0.0001",
          "(AAPL, BAC) - prior(NOPE, BBY) == 0.0001",
          "(AAPL, BAC) - prior(AMD, NOPE) - prior(AAPL, BBY) == 0.0001",
-         "(NOPE, BAC) == prior(NOPE, BBY)", "(g1, g2) == 0.0001",
+         "(NOPE, BAC) == prior(NOPE, BBY)", "(g1, g2) == 0.0001", "prior(NOPE, BAC) == 0.1",
+         "prior(AAPL, BAC) + prior(AMD, NOPE) == 0.1", "prior(g1, g2) == 0.1",
          "(g3, g2) == prior(g1, g2)"), key in (:cov, :rho)
 
         v = pairs(s)
@@ -662,7 +693,7 @@ end
     # A departed asset of a pair or of its reference goes in silence, and the ledger holds the
     # row once.
     vs = [pe("(AAPL, ZZNI) == 0.5"), pe("(AAPL, AMD) == prior(AMD, ZZNI)"),
-          pe("(AAPL, ZZNI) == prior(AMD, ZZNI)"),
+          pe("(AAPL, ZZNI) == prior(AMD, ZZNI)"), pe("prior(AAPL, ZZNI) == 0.1"),
           PortfolioOptimisers.ParsingResult(["([AAPL], [ZZNI])"], [1.0], "==", 0.5,
                                             "([AAPL], [ZZNI]) == 0.5")]
     @test any(x -> startswith(x, "prior("), vs[2].vars)
@@ -715,13 +746,22 @@ end
     using StableRNGs, Logging
     X3 = 0.01 .+ 0.01 .* randn(StableRNG(3021), 120, 3)
     rd3 = ReturnsResult(; nx = ["A", "B", "C"], X = X3)
-    s3 = UniverseSets(; dict = Dict("nx" => rd3.nx, "g" => ["A", "X"], "h" => ["B", "C"]))
+    s3 = UniverseSets(;
+                      dict = Dict("nx" => rd3.nx, "g" => ["A", "X"], "h" => ["B", "C"],
+                                  "k" => ["A", "B"]))
     lce(v) = LinearConstraintEstimator(; val = v)
     tail(View, a = 0.1) = v -> View(; views = lce(v), alpha = a)
     EP, MEP = EntropyPoolingPrior, MeucciEntropyPoolingPrior
-    lin = ("A == prior(X)", "A == prior(B) + prior(X)", "A == 0.5*prior(g)")
+    lin = ("A == prior(X)", "A == prior(B) + prior(X)", "A == 0.5*prior(g)",
+           "prior(X) == 0.01", "prior(A) + prior(X) == 0.01", "prior(g) == 0.01")
     pairs = ("(A, B) == prior(A, X)", "(A, B) == prior(A, C) + prior(B, X)",
-             "(A, X) + (A, B) == 1e-5", "(g, h) == 1e-5", "(h, X) == 1e-5")
+             "(A, X) + (A, B) == 1e-5", "(g, h) == 1e-5", "(h, X) == 1e-5",
+             "prior(A, X) == 1e-5", "prior(A, B) + prior(B, X) == 1e-5",
+             "prior(g, h) == 1e-5")
+    # Views of references alone, whose names the universe holds.
+    lin_consts = ("prior(A) == 0.01", "prior(A) == 2*prior(B)", "prior(h) == 0.01")
+    pair_consts = ("prior(A, B) == 0.1", "prior(A, B) == 2*prior(B, C)",
+                   "prior(h, k) == 0.1")
     # `(estimators, family, view group, bad views, good view)`
     cases = [((EP, MEP), :mu_views, lce, lin, "B == 1.05*prior(B)"),
              ((EP, MEP), :sigma_views, lce, lin, "B == 1.05*prior(B)"),
@@ -749,11 +789,41 @@ end
             @test pr.w == w0
             @test_throws r"`X` not in asset universe" fit(v; strict = true)
         end
+        # A view of references alone constrains nothing, and it follows `strict`.
+        consts = bad === pairs ? pair_consts : lin_consts
+        for v in consts
+            pr = @test_logs (:warn,
+                             r"prior\(.*holds constants alone \(numbers or prior values\), so it constrains nothing; row dropped$") fit(v)
+            @test iszero(pr.kld)
+            @test pr.w == w0
+            @test_throws IsZeroError fit(v; strict = true)
+        end
         # The other views of the group stay.
         ref = fit(good)
         @test ref.kld > 0
-        both = with_logger(() -> fit([first(bad), good]), NullLogger())
-        @test both.w ≈ ref.w rtol = 1e-8
+        for v in (first(bad), first(consts))
+            both = with_logger(() -> fit([v, good]), NullLogger())
+            @test both.w ≈ ref.w rtol = 1e-8
+        end
+    end
+
+    # A prior that holds the estimator gives `strict` to it, and reports the view as often as
+    # it reports a row of another kind.
+    warnings(pe) = count(l -> endswith(l.message, "; row dropped"),
+                         first(Test.collect_test_logs(() -> prior(pe, rd3))))
+    good = EP(; sets = s3, mu_views = lce("B == 1.05*prior(B)"))
+    for (fam, v, sibling) in ((:mu_views, "prior(A) == 0.01", "A - A == 0.01"),
+                              (:rho_views, "prior(A, B) == 0.1", "(A, B) - (A, B) == 0.1")),
+        E in (EP, MEP),
+        nest in (pe -> HighOrderPriorEstimator(; pe = pe),
+                 pe -> OpinionPoolingPrior(; pes = Union{EP, MEP}[pe, good]),
+                 pe -> EP(; pe = pe, sets = s3, mu_views = lce("B == 1.05*prior(B)")))
+
+        inner(x) = nest(E(; sets = s3, fam => lce(x)))
+        n = warnings(inner(v))
+        @test n > 0
+        @test n == warnings(inner(sibling))
+        @test_throws IsZeroError prior(inner(v), rd3; strict = true)
     end
 
     # A view too extreme is named by its own equation when an earlier view of its group drops.

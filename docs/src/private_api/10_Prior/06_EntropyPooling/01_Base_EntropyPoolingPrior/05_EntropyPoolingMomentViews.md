@@ -1,12 +1,12 @@
 ```@meta
-Description = "Entropy pooling moment views, private API of PortfolioOptimisers.jl: pair_half_indices, report_unresolved_pairs, replace_coprior_views, …"
+Description = "Entropy pooling moment views, private API of PortfolioOptimisers.jl: pair_half_indices, report_dropped_pair_view, replace_coprior_views, …"
 ```
 
 # Entropy pooling moment views: private API
 
 ```@docs
 pair_half_indices
-report_unresolved_pairs
+report_dropped_pair_view
 replace_coprior_views
 scenario_residual_variances
 ep_mark_fixed!

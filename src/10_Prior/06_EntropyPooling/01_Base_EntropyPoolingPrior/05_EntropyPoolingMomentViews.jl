@@ -460,7 +460,7 @@ A half is one asset name, or the names of a group in brackets, as [`replace_grou
 # Related
 
   - [`replace_coprior_views`](@ref)
-  - [`report_unresolved_pairs`](@ref)
+  - [`report_dropped_pair_view`](@ref)
 """
 function pair_half_indices(half::AbstractString, nx::VecStr)
     if !startswith(half, "[")
@@ -470,18 +470,19 @@ function pair_half_indices(half::AbstractString, nx::VecStr)
     return any(isnothing, idx) ? nothing : idx
 end
 """
-    report_unresolved_pairs(res::ParsingResult, sets::UniverseSets, strict::Bool,
-                            ledger::Option{<:AbstractVector}) -> Nothing
+    report_dropped_pair_view(res::ParsingResult, sets::UniverseSets, strict::Bool,
+                             ledger::Option{<:AbstractVector}) -> Nothing
 
 Report why a covariance or correlation view is dropped.
 
-[`replace_coprior_views`](@ref) calls it for a view with a pair that the universe does not hold. The rule is that of [`get_linear_constraints`](@ref) for a linear row.
+[`replace_coprior_views`](@ref) calls it for a view with a pair that the universe does not hold, and for a view with no pair of its own. The rule is that of [`get_linear_constraints`](@ref) for a linear row.
 
 # Algorithm
 
  1. Read each name of the pairs and of the `prior(a, b)` references of `res`.
- 2. When the universe holds each name, a pair of the view is over two groups that hold no asset. Report the row through [`strict_diagnostic`](@ref).
- 3. In the other case, report the names with [`report_unresolved_names`](@ref).
+ 2. When the universe does not hold each name, report the names with [`report_unresolved_names`](@ref).
+ 3. When it does, and every term is a `prior(a, b)` reference, the view states only constants. Report it through [`strict_diagnostic`](@ref) with [`empty_row_msg`](@ref).
+ 4. In the other case, a pair of the view is over two groups that hold no asset. Report the row through [`strict_diagnostic`](@ref).
 
 # Arguments
 
@@ -492,7 +493,7 @@ Report why a covariance or correlation view is dropped.
 
 # Validation
 
-  - Under `strict = true`, a name that is on neither axis raises an `ArgumentError`, and a view with a pair of empty groups raises an [`IsEmptyError`](@ref).
+  - Under `strict = true`, a name that is on neither axis raises an `ArgumentError`. A view of references alone raises an [`IsZeroError`](@ref), and a view with a pair of empty groups raises an [`IsEmptyError`](@ref).
 
 # Returns
 
@@ -503,18 +504,24 @@ Report why a covariance or correlation view is dropped.
   - [`replace_coprior_views`](@ref)
   - [`pair_half_indices`](@ref)
   - [`report_unresolved_names`](@ref)
+  - [`empty_row_msg`](@ref)
 """
-function report_unresolved_pairs(res::ParsingResult, sets::UniverseSets, strict::Bool,
-                                 ledger::Option{<:AbstractVector})::Nothing
+function report_dropped_pair_view(res::ParsingResult, sets::UniverseSets, strict::Bool,
+                                  ledger::Option{<:AbstractVector})::Nothing
     names = [m.match for v in res.vars
              for m in eachmatch(r"[A-Za-z0-9_]+", something(prior_reference(v), v))]
     universe = constraint_row_universe(nothing, sets, sets.xkey)
-    if all(in(universe[2]), names)
-        strict_diagnostic("view `$(res.eqn)` names a pair of groups that hold no asset, so it constrains nothing",
-                          strict; id = @log_id(res.eqn, sets.xkey),
-                          exception = IsEmptyError, consequence = "row dropped")
-    else
+    k, nx, axis = universe
+    if !all(in(nx), names)
         report_unresolved_names(names, "the row `$(res.eqn)`", universe, strict, ledger)
+    elseif all(!isnothing ∘ prior_reference, res.vars)
+        strict_diagnostic(empty_row_msg(res.eqn, nx, k; noun = "view", axis = axis,
+                                        constant = true), strict; id = @log_id(res.eqn, k),
+                          exception = IsZeroError, consequence = "row dropped")
+    else
+        strict_diagnostic("view `$(res.eqn)` names a pair of groups that hold no asset, so it constrains nothing",
+                          strict; id = @log_id(res.eqn, k), exception = IsEmptyError,
+                          consequence = "row dropped")
     end
     return nothing
 end
@@ -552,8 +559,8 @@ Where:
  3. Find both halves of the pair in the universe with [`pair_half_indices`](@ref). A name in brackets is a group, and every other name is one asset. When the universe does not hold one of the names, record that the view has an unresolved pair, and take the next term.
  4. For a pair of the view, record the index pair in `jk_idx`.
  5. For a reference, subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs` with the broadcasting operators, and record the term for removal.
- 6. Return a [`RhoParsingResult`](@ref) over the unchanged terms when every pair resolved and step 5 recorded no term.
- 7. When the view has an unresolved pair, report it with [`report_unresolved_pairs`](@ref), and return a [`RhoParsingResult`](@ref) with no term. The caller drops such a view.
+ 6. When the view has an unresolved pair, or no pair of its own, report it with [`report_dropped_pair_view`](@ref). Return a [`RhoParsingResult`](@ref) with no term, and the caller drops the view.
+ 7. Return a [`RhoParsingResult`](@ref) over the unchanged terms when step 5 recorded no term.
  8. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`RhoParsingResult`](@ref) that holds the adjusted `rhs` and `jk_idx`.
 
 # Arguments
@@ -563,14 +570,14 @@ Where:
   - `sets`: Universe sets that map the asset names to indices.
   - `key`: Tag of the statistic, `:rho` for a correlation view or `:cov` for a covariance view.
   - `strict`: If `true`, raise an error for an asset that the universe does not hold. If `false`, warn.
-  - $(arg_dict[:ledger]) The function records in it each row that it drops for a name on the counterpart axis, through [`report_unresolved_pairs`](@ref).
+  - $(arg_dict[:ledger]) The function records in it each row that it drops for a name on the counterpart axis, through [`report_dropped_pair_view`](@ref).
 
 # Validation
 
   - Every term that is not a `prior(...)` reference must be of the form `(a, b)` as a whole. Any other form raises an `ArgumentError`, and `abs((a, b))` is one.
   - Every `prior(...)` reference must be of the form `prior(a, b)`. Any other form raises an `ArgumentError`.
   - A pair or a reference with an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the whole view, and not the one term. An asset on the Non-Investable Axis drops the view with no error and no warning, whatever `strict` is.
-  - At least one term of the view must keep a variable of its own. A view in which every term is a `prior(...)` reference raises an `ArgumentError`.
+  - A view in which every term is a `prior(...)` reference states only constants. It raises an [`IsZeroError`](@ref) when `strict` is `true`, and warns and drops otherwise. A view with no term, such as `1 == 0.1`, does the same.
 
 # Returns
 
@@ -582,7 +589,7 @@ Where:
   - [`RhoParsingResult`](@ref)
   - [`replace_prior_views`](@ref): the counterpart for single assets.
   - [`pair_half_indices`](@ref)
-  - [`report_unresolved_pairs`](@ref)
+  - [`report_dropped_pair_view`](@ref)
   - [`prior_reference`](@ref)
   - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
   - [`LowOrderPrior`](@ref)
@@ -626,17 +633,16 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
             push!(idx_rm, i)
         end
     end
-    if isempty(idx_rm) && !unresolved
-        return RhoParsingResult(res.vars, res.coef, res.op, res.rhs, res.eqn, jk_idx)
-    end
-    @argcheck(non_prior,
-              ArgumentError("Priors in views are replaced by their prior value, thus they are essentially part of the constant of the view, so you need a non-prior view to serve as the variable."))
     # A row is one statement, so a pair that the universe does not hold takes the row with
-    # it (#3021). The emptied variable list tells the builder that the row is gone.
-    if unresolved
-        report_unresolved_pairs(res, sets, strict, ledger)
+    # it, and a view of references alone has no pair to constrain (#3021). The emptied
+    # variable list tells the builder that the row is gone.
+    if unresolved || !non_prior
+        report_dropped_pair_view(res, sets, strict, ledger)
         return RhoParsingResult(empty(variables), empty(coeffs), res.op, res.rhs, res.eqn,
                                 empty(jk_idx))
+    end
+    if isempty(idx_rm)
+        return RhoParsingResult(res.vars, res.coef, res.op, res.rhs, res.eqn, jk_idx)
     end
     idx = setdiff(1:length(variables), idx_rm)
     variables_new = variables[idx]
@@ -815,7 +821,7 @@ The identity holds only while the posterior means of assets ``i`` and ``j`` equa
 # Validation
 
   - $(val_dict[:ep_attainable_row])
-  - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. A view with a pair or a reference that the universe does not hold has no pair left after [`replace_coprior_views`](@ref). That function already reported the unknown names, or raised an error under `strict = true`, and the method drops the view with no second report.
+  - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. [`replace_coprior_views`](@ref) leaves no pair in a view that names an asset outside the universe, or that holds references alone. That function already reported the view, or raised an error under `strict = true`, and the method drops the view with no second report.
   - The coefficient of the pair is not zero. A pair whose coefficients cancel, as in `(A, B) - (A, B) == 0.1`, gives the row `0 == 0.1`, which no probabilities can meet. The method drops it, as [`get_linear_constraints`](@ref) drops a cancelled linear row: under `strict = false` it warns, and under `strict = true` it raises an [`IsZeroError`](@ref).
 
 # Returns
@@ -848,10 +854,10 @@ function ep_cov_views!(cov_views::LinearConstraintEstimator, epc::AbstractDict,
     ws = get_observation_weights(w, X)
     for cov_view in cov_views
         #! `replace_coprior_views` empties a view with an asset that the universe does not
-        #! hold, and that drops the row, as `get_linear_constraints` does for the linear
-        #! families. The drop is silent: `replace_coprior_views` already named an unknown
-        #! asset, and a departed one is silent by ADR 0125 and is already recorded in the
-        #! Departure Ledger.
+        #! hold, and a view of references alone. That drops the row, as
+        #! `get_linear_constraints` does for the linear families. The drop is silent:
+        #! `replace_coprior_views` already reported it, and a departed asset is silent by
+        #! ADR 0125 and is already recorded in the Departure Ledger.
         if isempty(cov_view.vars)
             continue
         end
@@ -999,7 +1005,7 @@ A pair with a constant asset has no correlation, because ``\\sigma_{i} \\sigma_{
 # Validation
 
   - $(val_dict[:ep_attainable_row])
-  - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. A view with a pair or a reference that the universe does not hold has no pair left after [`replace_coprior_views`](@ref). That function already reported the unknown names, or raised an error under `strict = true`, and the method drops the view with no second report.
+  - Every view names exactly one asset pair. A view that mixes pairs raises an `ArgumentError`. [`replace_coprior_views`](@ref) leaves no pair in a view that names an asset outside the universe, or that holds references alone. That function already reported the view, or raised an error under `strict = true`, and the method drops the view with no second report.
   - Each asset of the pair has a positive prior variance, because the correlation with a constant is not defined. [`ep_assert_varying_assets`](@ref) checks it.
   - Every target ``b / c`` lies in ``[-1, 1]``. The coefficient scales both sides, so `2*(A, B) == 1.5` targets `0.75` and `0.5*(A, B) == 0.9` targets `1.8`. A target outside that range raises an `ArgumentError`. The method compares ``|b|`` with ``|c|`` after the check of the coefficient, so it does no division.
   - The coefficient of the pair is not zero. A pair whose coefficients cancel, as in `(A, B) - (A, B) == 0.0`, gives a row that no probabilities can move. The method drops it, as [`get_linear_constraints`](@ref) drops a cancelled linear row: under `strict = false` it warns, and under `strict = true` it raises an [`IsZeroError`](@ref).
@@ -1035,8 +1041,8 @@ function ep_rho_views!(rho_views::LinearConstraintEstimator, epc::AbstractDict,
     E = LinearAlgebra.Diagonal(scenario_residual_variances(pr))
     ws = get_observation_weights(w, X)
     for rho_view in rho_views
-        #! See the twin note in `ep_cov_views!`: an asset that the universe does not
-        #! hold leaves the view with no pair, and that drops the row, in silence.
+        #! See the twin note in `ep_cov_views!`: a view that `replace_coprior_views`
+        #! reported has no pair, and that drops the row, in silence.
         if isempty(rho_view.vars)
             continue
         end

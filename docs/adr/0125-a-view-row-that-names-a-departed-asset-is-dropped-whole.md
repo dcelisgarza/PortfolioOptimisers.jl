@@ -343,7 +343,7 @@ warning as `"<msg>; <consequence>"`. `unknown_variable_msg` no longer takes a `c
 warning of `get_linear_constraints` still ends in "row dropped", and the warning of `name_to_val!`
 still ends in "term dropped". The error of either says neither.
 
-## Amendment (2026-12-23), from [#3021](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3021)
+## Amendment (2026-12-24), from [#3021](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3021)
 
 ### A `prior(...)` reference and a pair follow the rule of the row
 
@@ -356,7 +356,7 @@ fitted as `A == 0`, and `(A, X) + (A, B) == 0.1` as `(A, B) == 0.1`.
   The method takes no `strict` for this reason. The rule holds for the mean, variance, skewness,
   kurtosis and tail views, and for a group with an unknown member inside a reference.
 - `replace_coprior_views` drops the whole view. A covariance or correlation view has no later step that
-  resolves names, so it reports there, through `report_unresolved_pairs`.
+  resolves names, so it reports there, through `report_dropped_pair_view`.
 - One function, `report_unresolved_names`, holds the rule of the report for a linear row, a
   Black-Litterman view and a pair. It names each typo of a row once, also when the row holds the name two
   times, as `X == 1.05*prior(X)` does. It records the row in the ledger when the row holds a departed name,
@@ -375,8 +375,14 @@ fitted as `A == 0`, and `(A, X) + (A, B) == 0.1` as `(A, B) == 0.1`.
   `strict = true`. It now drops the view in silence and goes into the ledger. So does a departed asset in a
   view that holds a second reference: `A == prior(B) + prior(C)` with `C` departed reported `prior(B)` as
   an unknown name.
-- A view with no term but its references raises under both settings, also when a reference does not
-  resolve. It is malformed whatever the universe holds.
+- A view with no term but its references, such as `prior(A) == 0.01` or `prior(A, B) == 0.1`, raised under
+  both settings, whatever the universe held. The maintainer ruled on 2026-12-24 that it follows `strict` as
+  every other row does. A departed name drops the view in silence and goes into the ledger. A typo warns
+  and drops, or raises the `ArgumentError` that names the asset. When the universe holds each name, the view
+  states constants alone. It warns and drops, or raises an `IsZeroError`, as a row whose coefficients
+  cancel does. `replace_prior_views` gives such a row to `get_linear_constraints` with no term, so the one
+  place that drops a row reports this one too. `report_dropped_pair_view` reports it for a pair. A pair view
+  that holds no name at all, such as `1 == 0.1`, was dropped with no report, and takes the same rule.
 
 | Alternative | Why not |
 | --- | --- |

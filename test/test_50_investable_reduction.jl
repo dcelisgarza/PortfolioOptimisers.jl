@@ -1337,6 +1337,35 @@ end
                                      sets = setsgd), rdd)
     @test gref.kld == 0
     @test gref.w == fill(1 / T, T)
+    # So does a view of references alone, in each family. A departure never raises, and the
+    # one report names the row once (#3021).
+    lce(v) = LinearConstraintEstimator(; val = v)
+    lin = ("prior(c) == 0.01", "prior(a) + prior(c) == 0.01")
+    pairs = ("prior(a, c) == 0.1", "prior(a, b) + prior(b, c) == 0.1")
+    EP, MEP = EntropyPoolingPrior, MeucciEntropyPoolingPrior
+    for (Es, fam, group, vs) in
+        (((EP, MEP), :mu_views, lce, lin), ((EP, MEP), :sigma_views, lce, lin),
+         ((EP, MEP), :sk_views, lce, lin), ((EP, MEP), :kt_views, lce, lin),
+         ((EP, MEP), :cov_views, lce, pairs), ((EP, MEP), :rho_views, lce, pairs),
+         ((EP, MEP), :var_views, v -> ValueatRiskView(; views = lce(v), alpha = 0.1), lin),
+         ((EP, MEP), :cvar_views,
+          v -> ConditionalValueatRiskView(; views = lce(v), alpha = 0.1), lin),
+         ((EP,), :evar_views, v -> EntropicValueatRiskView(; views = lce(v), alpha = 0.1),
+          lin),
+         ((EP,), :rlvar_views,
+          v -> RelativisticValueatRiskView(; views = lce(v), alpha = 0.1), lin)), E in Es,
+        v in vs, strict in (false, true)
+
+        logs, pr = Test.collect_test_logs() do
+            return prior(E(; pe = EmpiricalPrior(), sets = setsd, fam => group(v)), rdd;
+                         strict = strict)
+        end
+        @test pr.kld == 0
+        @test pr.w == fill(1 / T, T)
+        @test length(logs) == 1
+        @test logs[1].level == Logging.Warn
+        @test count("the row `prior(", string(logs[1].message)) == 1
+    end
 end
 
 @testset "The door reports once, naming its own process and what the departure cost" begin

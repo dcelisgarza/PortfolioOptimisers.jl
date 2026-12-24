@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6406f6dbbd"
+commit = "b1431674dd"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
@@ -44,7 +44,7 @@ commit = "6406f6dbbd"
 "src/01_Base/03_PrettyShow.jl" = { code = 121 }
 "src/01_Base/04_ScopedConfig.jl" = { code = 215 }
 "src/01_Base/05_Preferences.jl" = { code = 152 }
-"src/01_Base/06_Messages.jl" = { code = 109 }
+"src/01_Base/06_Messages.jl" = { code = 112 }
 "src/01_Base/07_Errors.jl" = { code = 48 }
 "src/01_Base/08_TypeAliases.jl" = { code = 54 }
 "src/01_Base/09_ObservationWeights.jl" = { code = 222 }
@@ -282,16 +282,16 @@ commit = "6406f6dbbd"
 "src/10_Prior/02_EmpiricalPrior.jl" = { code = 171 }
 "src/10_Prior/03_FactorPrior.jl" = { code = 266 }
 "src/10_Prior/04_HighOrderPrior.jl" = { code = 366 }
-"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 133 }
+"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 134 }
 "src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { code = 327 }
 "src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { code = 139 }
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { code = 146 }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { code = 218 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { code = 70 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { code = 171 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { code = 170 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { code = 193 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { code = 231 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { code = 381 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { code = 384 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { code = 195 }
 "src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { code = 429 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { code = 488 }
