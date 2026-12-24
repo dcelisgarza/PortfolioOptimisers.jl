@@ -1073,7 +1073,7 @@ The policy object `pol` is a [`SmythBrobyKernel`](@ref) or a [`GerberIQKernel`](
  1. Read the observation count `T` from the first dimension of `X`.
  2. For every asset pair `(i, j)` with `i` at most `j`, run steps 3 to 6. The executor `ex` runs the outer index in parallel.
  3. Build the pair state `st` with [`comovement_pair_state`](@ref).
- 4. Open the accumulator `acc`, a [`ComovementSums`](@ref). The three counts start at the zero of the weight that [`observation_weight`](@ref) gives, an integer zero with no weights. The five scores start at the zero of the promoted type of that weight and `eltype(X)`. The type of each field thus stays the same over the loop. A policy reads the fields that its marker needs, and the other fields stay at zero. Only [`iq_add_diagonal`](@ref) writes the two diagonal projections `di` and `dj`.
+ 4. Open the accumulator `acc`, a [`ComovementSums`](@ref). The three counts start at a zero of the type of the sum of the weights, from [`signed_if_integer`](@ref), an integer zero with no weights. The five scores start at the zero of the promoted type of that sum and `eltype(X)`. The type of each field thus stays the same over the loop. A policy reads the fields that its marker needs, and the other fields stay at zero. Only [`iq_add_diagonal`](@ref) writes the two diagonal projections `di` and `dj`.
  5. Add each observation `k` of the pair into `acc` with [`comovement_step`](@ref). The step reads the weight of `k` from the `w` field of `pol`.
  6. Reduce `acc` with [`comovement_finalise`](@ref), and write the result into `rho[i, j]` and `rho[j, i]`.
 
@@ -1100,8 +1100,9 @@ function gerber_comovement!(rho::AbstractMatrix, ex::FLoops.Transducers.Executor
                             pol)
     T = size(X, 1)
     # With no weights, the counts are integers and the scores have the type of `X`, so the
-    # unweighted path keeps its values bit for bit.
-    c0 = zero(eltype(something(pol.w, 0:0)))
+    # unweighted path keeps its values bit for bit. A count of weights has the signed type of
+    # their sum, which holds it and the difference of two counts.
+    c0 = zero(signed_if_integer(sum(something(pol.w, 0:0))))
     z = zero(promote_type(eltype(X), typeof(c0)))
     FLoops.@floop ex for j in axes(X, 2)
         for i in 1:j

@@ -157,7 +157,7 @@ end
 
 Return the number of observations that a sample of `T` rows under the weights `w` is worth.
 
-The function dispatches on the weight type, as [`simple_variance_count`](@ref) and [`kish_frequency_weights`](@ref) do. Frequency weights count replicated observations, so their count is their sum. Every other weight vector states the relative weight of each observation and no count, so its count is the Kish count. With no weights the count is `T`. A number is a count, and the function returns it.
+The function dispatches on the weight type, as [`simple_variance_count`](@ref) and [`kish_frequency_weights`](@ref) do. Frequency weights count replicated observations, so their count is their sum, in the type of [`signed_if_integer`](@ref). Every other weight vector states the relative weight of each observation and no count, so its count is the Kish count. With no weights the count is `T`. A number is a count, and the function returns it.
 
 # Mathematical definition
 
@@ -195,7 +195,7 @@ function observation_weight_count(::Nothing, T::Integer)
     return T
 end
 function observation_weight_count(w::StatsBase.FrequencyWeights, ::Integer)
-    return sum(w)
+    return signed_if_integer(sum(w))
 end
 function observation_weight_count(w::AbstractVector, ::Integer)
     return weight_observation_count(KishObservationCount(), w)
@@ -215,7 +215,7 @@ The scale does not change a weighted mean, an uncorrected weighted covariance or
 
 Scale the weights of the rows that the fit reads, after a window or a fold cuts them. The Kish count of a part of the rows is not the sum of the scaled weights of that part.
 
-A caller who wants another count states it with `StatsBase.fweights`.
+A caller who wants another count states it with `StatsBase.fweights`. The squares of integer weights sum in the type of [`widen_if_integer`](@ref), so large integer weights give the count of the same weights in floating point.
 
 # Mathematical definition
 
@@ -252,7 +252,11 @@ function kish_frequency_weights(w::StatsBase.FrequencyWeights)
     return w
 end
 function kish_frequency_weights(w::StatsBase.AbstractWeights)
-    return StatsBase.fweights(w .* (sum(w) / sum(abs2, w)))
+    s = sum(w)
+    # A quotient by a `BigInt` is a `BigFloat`, and a fit in it is slow. The scale takes the type
+    # of the sum of the weights in floating point.
+    return StatsBase.fweights(w .* convert(float_if_integer(typeof(s)),
+                                           s / sum(abs2, widen_if_integer(w))))
 end
 function kish_frequency_weights(::Nothing)
     return nothing
@@ -263,7 +267,7 @@ end
 
 Return the number of observations that a sample of `T` rows under the weights `w` holds.
 
-A frequency weight states how many times its row was observed. A sample with frequency weights then holds as many observations as the sum of the weights. Every other weight vector states a probability or a precision, and each row is one observation. A statistic that reads the sample size itself reads this count. Two examples are the radius of the Kaniadakis ball of [`RRM`](@ref) and the divisor of an [`EvenMoment`](@ref). With frequency weights, it then has the value of the sample that repeats each row by its weight.
+A frequency weight states how many times its row was observed. A sample with frequency weights then holds as many observations as the sum of the weights, in the type of [`signed_if_integer`](@ref). Every other weight vector states a probability or a precision, and each row is one observation. A statistic that reads the sample size itself reads this count. Two examples are the radius of the Kaniadakis ball of [`RRM`](@ref) and the divisor of an [`EvenMoment`](@ref). With frequency weights, it then has the value of the sample that repeats each row by its weight.
 
 The count is not the one of [`observation_weight_count`](@ref), which states how many equally weighted observations give the precision of the weighted sample. The two agree with no weights and with frequency weights. For every other type, this function counts the rows and that one gives the Kish count.
 
@@ -299,7 +303,7 @@ function replicated_observation_count(::Option{<:AbstractVector}, T::Integer)
     return T
 end
 function replicated_observation_count(w::StatsBase.FrequencyWeights, ::Integer)
-    return sum(w)
+    return signed_if_integer(sum(w))
 end
 """
     observation_weight(::Nothing, k::Integer) -> Int
@@ -345,12 +349,16 @@ end
     weighted_moment_correction(w::StatsBase.AbstractWeights, corrected::Bool, f::Real) -> Number
     weighted_moment_correction(w::StatsBase.AnalyticWeights, corrected::Bool,
                                f::AbstractFloat) -> Number
+    weighted_moment_correction(w::StatsBase.ProbabilityWeights{<:Integer}, corrected::Bool,
+                               f::Real) -> Number
 
 Return the factor ``1 / D`` of a weighted sum of squares, with all its digits also when one analytic weight holds almost all of the total.
 
-The factor is `StatsBase.varcorrection(w, corrected)`, except for one case. `StatsBase` computes the divisor of corrected analytic weights as ``s r``, with ``r = 1 - \\sum_t (w_t / s)^2``. The subtraction loses a factor ``1 / r`` of the precision of ``D``. It gives ``D = 0`` when the other weights hold less than half of one unit in the last place of the total.
+The factor is `StatsBase.varcorrection(w, corrected)`, except for two cases. The first is a set of analytic weights. `StatsBase` computes the divisor of corrected analytic weights as ``s r``, with ``r = 1 - \\sum_t (w_t / s)^2``. The subtraction loses a factor ``1 / r`` of the precision of ``D``. It gives ``D = 0`` when the other weights hold less than half of one unit in the last place of the total.
 
 ``1 / (1 - r)`` is the Kish count of the weights, so ``r < 1/2`` when that count is below two. In that case the function computes ``D`` from the sum over the pairs of observations, which has no subtraction. Every other set of weights keeps the factor of `StatsBase`, bit for bit. One observation of positive weight still gives ``D = 0``, as the unweighted divisor of one observation does.
+
+The second case is a set of integer probability weights. `StatsBase` computes ``s (n_{+} - 1)`` in the type of the sum, and a large sum leaves that type. The function computes the product in the type of [`widen_if_integer`](@ref), which holds it. A product that `Int` holds gives the factor of `StatsBase`, bit for bit.
 
 # Mathematical definition
 
@@ -376,7 +384,7 @@ Where:
 # Algorithm
 
  1. Read the factor `f` of `StatsBase` with `StatsBase.varcorrection(w, corrected)`, unless the caller gives it.
- 2. Return `f` for weights that are not analytic, for an uncorrected moment, and for a factor that is not a floating-point number.
+ 2. Return `f` for an uncorrected moment. For integer probability weights, return ``n_{+} / (s (n_{+} - 1))`` with the exact product. For the other weights that are not analytic, and for a factor that is not a floating-point number, return `f`.
  3. Read ``r = 1 / (f s)``. Return `f` when ``r \\geq 1/2``.
  4. Otherwise sum ``w_j \\sum_{i < j} w_i`` over the observations in one pass, and return ``s`` over twice that sum.
 
@@ -414,6 +422,51 @@ function weighted_moment_correction(w::StatsBase.AnalyticWeights, corrected::Boo
         p += x
     end
     return s / (2 * acc)
+end
+function weighted_moment_correction(w::StatsBase.ProbabilityWeights{<:Integer},
+                                    corrected::Bool, f::Real)
+    if !corrected
+        return f
+    end
+    n = count(!iszero, w)
+    s = sum(w)
+    return convert(float_if_integer(typeof(s)), n / (widen_if_integer(s) * (n - 1)))
+end
+"""
+    weight_product_root(a::Number, b::Number) -> Number
+    weight_product_root(a::Integer, b::Integer) -> AbstractFloat
+
+Return the square root of the product of two sums of observation weights.
+
+A dependence measure that counts weighted observations divides by this root. [`kendall_tau`](@ref) and [`lower_tail_dependence`](@ref) are the two readers.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. For two numbers, return `sqrt(a * b)`.
+ 2. For two integers, convert each one to the type of its square root, and return the square root of the product. The product of two large sums of integer weights leaves every fixed integer type, and the floating-point product does not.
+
+# Arguments
+
+  - `a`, `b`: The two sums, at least zero.
+
+# Returns
+
+  - `r::Number`: The square root of the product.
+
+# Related
+
+  - [`kendall_tau`](@ref)
+  - [`lower_tail_dependence`](@ref)
+  - [`widen_if_integer`](@ref)
+"""
+function weight_product_root(a::Number, b::Number)
+    return sqrt(a * b)
+end
+function weight_product_root(a::Integer, b::Integer)
+    T = typeof(sqrt(one(promote_type(typeof(a), typeof(b)))))
+    return sqrt(convert(T, a) * convert(T, b))
 end
 """
     weighted_moment(moment, w::StatsBase.AbstractWeights, corrected::Bool) -> Num_ArrNum
@@ -554,6 +607,8 @@ struct KishObservationCount <: AbstractObservationCountAlgorithm end
 
 Return the number of observations that the weights `w` are worth, under the rule `alg`.
 
+The square of the sum and the sum of the squares of integer weights are exact, because the type of [`widen_if_integer`](@ref) holds them. The count of integer weights is a `Float64`, or a `BigFloat` for `BigInt` weights. Large integer weights, such as the traded volume of each day, thus give the count of the same weights in floating point.
+
 # Mathematical definition
 
 ```math
@@ -587,13 +642,18 @@ Where:
   - [`AbstractObservationCountAlgorithm`](@ref)
   - [`KishObservationCount`](@ref)
   - [`observation_weight_count`](@ref)
+  - [`widen_if_integer`](@ref)
 
 # References
 
   - $(ref_dict[:kish1965]) Whole book. $(ref_dict[:no_original_source])
 """
 function weight_observation_count(::KishObservationCount, w::AbstractVector)
-    return sum(w)^2 / sum(abs2, w)
+    # The conversion stays out of the function that `sum` maps. A function of the package there
+    # stops the vector loop of a coverage run, and the sum of floats then moves its last bits.
+    s = sum(w)
+    return convert(float_if_integer(typeof(one(s))),
+                   widen_if_integer(s)^2 / sum(abs2, widen_if_integer(w)))
 end
 function weight_observation_count(alg::AbstractObservationCountAlgorithm, ::AbstractVector)
     return throw(ArgumentError("$(typeof(alg)) subtypes AbstractObservationCountAlgorithm but does not implement weight_observation_count. Extension authors: a count rule must implement weight_observation_count(alg, w) -> Real, the number of observations that the weights w are worth."))
