@@ -517,13 +517,14 @@ end
 
 Return the risk of the three anchor portfolios of [`NearOptimalCentering`](@ref).
 
-The barrier compares these values with the model's `:risk` expression, so each value has the units of that expression. The model drops the combination weight `scale` of a single measure, so the method for one measure does not apply it. The model combines a vector of measures with their weights, so the method for a vector applies each `scale` and then the scalariser.
+The barrier compares these values with the model's `:risk` expression, so each value has the units of that expression. The model drops the combination weight `scale` of a single measure, so the method for one measure does not apply it. The model combines a vector of measures with their weights, so the method for a vector applies each `scale` and then the scalariser. The model leaves out a measure whose `settings.rke` is `false`, and so does the method for a vector.
 
 # Algorithm
 
- 1. Fit the measures to the prior and the solvers with [`factory`](@ref).
- 2. For one measure, return the risk of `w_min`, of `w_opt` and of `w_max` from [`expected_risk`](@ref).
- 3. For a vector of measures, compute the three risks of each measure times its `settings.scale`, and combine the measures with `scalariser`.
+ 1. For a vector of measures, leave out each measure whose `settings.rke` is `false`.
+ 2. Fit the measures to the prior and the solvers with [`factory`](@ref).
+ 3. For one measure, return the risk of `w_min`, of `w_opt` and of `w_max` from [`expected_risk`](@ref).
+ 4. For a vector of measures, compute the three risks of each measure times its `settings.scale`, and combine the measures with `scalariser`.
 
 # Arguments
 
@@ -563,7 +564,9 @@ function near_optimal_centering_risks(sca::Option{<:Scalariser}, rs::VecRM,
                                       slv::Option{<:Slv_VecSlv}, w_min::VecNum,
                                       w_opt::VecNum_VecVecNum, w_max::VecNum)
     X = pr.X
-    rs = factory(rs, pr, slv)
+    # The model leaves a measure with `rke = false` out of `:risk`. The constructor refuses a
+    # vector with no other measure, so one is left.
+    rs = factory(filter(r -> r.settings.rke, rs), pr, slv)
     return scalarise(sca, rs) do r
         scale = r.settings.scale
         return (expected_risk(r, w_min, X, fees) * scale,
