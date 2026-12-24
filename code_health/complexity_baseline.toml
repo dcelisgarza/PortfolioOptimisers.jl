@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "b5998b8742"
+commit = "af68bce3bd"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -479,6 +479,7 @@ commit = "b5998b8742"
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 2, cog = 1, arg = 7, macros = [] }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 29, macros = [] }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { cyc = 5, cog = 5, arg = 4, macros = [] }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { cyc = 7, cog = 10, arg = 9, macros = [] }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { cyc = 3, cog = 6, arg = 13, macros = [] }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { cyc = 3, cog = 3, arg = 11, macros = [] }

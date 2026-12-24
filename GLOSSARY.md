@@ -1517,6 +1517,21 @@ The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFraction
 - **MeanReturn**, **ThirdCentralMoment**: reporting statistics.
 - **ExpectedReturnRiskRatio** / **MeanReturnRiskRatio**: a configurable return-to-risk ratio. The choice of risk measure gives the Sharpe, Calmar and Sortino ratios.
 
+**Hurdle**
+The value that the t-statistic of a trial must exceed, when a search tests many trials on one sample. The test is one-sided, and its null is a mean of the risk-free rate. `multiple_testing_hurdle` finds it on a grid with a `DoubleBootstrap`, for a stated share `p0` of true trials and a member of `AbstractHurdleTarget`. The method measures the error rates under the belief `p0`, and it does not control them.
+*Avoid*: threshold and cutoff for this value. Also critical value, which belongs to the test of one series, `mean_test`.
+
+**Type I Rate**
+The expected share of the false trials among the trials that exceed the Hurdle, with zero for a sample that has none. It is a false discovery rate. With no true trial it is the probability that one trial or more exceeds the Hurdle.
+
+**Type II Rate**
+The expected share of the true trials among the trials that do not exceed the Hurdle, with zero for a sample that has none. It is a false omission rate.
+*Avoid*: one less the power, which divides the misses by the true trials.
+
+**Odds Ratio**
+The expected number of false discoveries for each miss at a Hurdle. A resample with no miss counts as zero, so the ratio can be small at a low Hurdle too. An `OddsRatioTarget` states the largest one that the caller accepts, the cost of a miss over the cost of a false discovery.
+*Avoid*: the ratio of two odds of a contingency table.
+
 **Probabilistic Sharpe Ratio**
 The probability that the true Sharpe ratio of a return series is greater than a benchmark Sharpe ratio, given the length of the series and the skewness and kurtosis of its returns. Every quantity is per period. `probabilistic_sharpe_ratio` computes it.
 
