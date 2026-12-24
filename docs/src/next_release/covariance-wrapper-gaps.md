@@ -25,7 +25,7 @@ With an inner estimator of the library and `dims = 1`, a sample with no gap and 
 
 - `cov` and `cor` of a `PortfolioOptimisersCovariance` around a `WindowedCovariance` over a gap-aware estimator, on returns with gaps.
 - `forecast_location` of a weighted `Covariance` with a `CoveragePolicy`, and an evaluation of it. The location is the weighted mean of each asset over its own valid observations.
-- `variance_series` of an estimator that gives a matrix `groups` to a `BlockDiagonalCovariance` with `links = nothing` in its `ce`, its `me` or its `ve`, such as a `Covariance`. A row with no group is `NaN`.
+- `variance_series` of an estimator that gives a matrix `groups` to a `BlockDiagonalCovariance` with `links = nothing` in its `ce`, its `me` or its `ve`, such as a `Covariance`. A row with no group is `NaN`. The call has no asset panel, or a `PortfolioOptimisersCovariance` or a `WindowedCovariance` holds the estimator.
 - A call with `dims = 2` and a keyword of the table below, with the axes of the returns matrix that you pass. When the number of observations is the number of assets, the call raised no error and read the keyword with its axes swapped.
 
 **With `dims = 2`, turn each mask, `iv` and a matrix `groups` as you turn the returns matrix.** The estimators of the table read them as `observations × assets` before, also with `dims = 2`. Such a call now raises a `DimensionMismatch`. When the number of observations is the number of assets, it raises no error and the result is wrong.

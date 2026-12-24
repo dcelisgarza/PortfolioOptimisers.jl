@@ -20,6 +20,7 @@ wrapper_series_row
 fits_a_variance
 windowed_probe
 parts_fit
+reads_me_beside_mean
 part_fits
 expanding_panel_series
 reads_panel_fields

@@ -468,7 +468,9 @@ end
     # estimator is its `ce`, its `me`, or its `ve`, and a `ve` reads the variance alone.
     b, po = only, PortfolioOptimisersCovariance(; ce = only)
     eq = EquilibriumExpectedReturns(; ce = b)
-    fits(e, t) = BDC.fits_a_variance(e, X[1:t, :], nothing; groups = H[1:t, :])
+    function fits(e, t; kw...)
+        return BDC.fits_a_variance(e, X[1:t, :], nothing; groups = H[1:t, :], kw...)
+    end
     for e in (Covariance(; ce = b), Covariance(; ce = b, alg = SemiMoment()),
               Covariance(; ce = GeneralCovariance(; ce = b)), GeneralCovariance(; ce = b),
               GerberCovariance(; ve = po), Covariance(; me = eq),
@@ -483,6 +485,29 @@ end
         (GerberCovariance(; ve = b), Covariance(; me = VarianceExpectedReturns(; ce = b)))
         @test fits(e, 60) && all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :]))
     end
+    # A fit at the `mean` of the caller reads no `me`, and `SmythBrobyCovariance` reads it anyway.
+    # A `Covariance` gives its centre to its `ce`, so the `me` of that `ce` is not read.
+    centre = (; mean = zeros(1, 6))
+    for (e, kw) in ((Covariance(; me = eq), centre), (SimpleVariance(; me = eq), centre),
+                    (GerberCovariance(; me = eq), centre),
+                    (Covariance(; ce = Covariance(; me = eq)), (;)))
+        @test fits(e, 60; kw...)
+        @test all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :], kw...))
+    end
+    V = BDC.variance_series(Covariance(; me = eq), X[1:70, :]; groups = H[1:70, :],
+                            centre...)
+    @test V[60, :] ≈
+          vec(var(Covariance(; me = eq), X[1:60, :]; groups = H[1:60, :], centre...))
+    e = SmythBrobyCovariance(; me = eq)
+    @test !fits(e, 60; centre...) && fits(e, 61; centre...)
+    @test_throws ArgumentError var(e, X[1:60, :]; groups = H[1:60, :], centre...)
+    # A window of indices can end before the codes start, and the question reads its rows.
+    e = Covariance(; me = WindowedExpectedReturns(; me = eq, window = collect(1:60)))
+    @test !fits(e, 70)
+    @test_throws ArgumentError var(e, X[1:70, :]; groups = H[1:70, :])
+    @test fits(Covariance(;
+                          me = WindowedExpectedReturns(; me = eq, window = collect(1:65))),
+               70)
     Y, h, iv = X[1:70, :], H[1:70, :], IV[1:70, :]
     for (e, kw) in ((Covariance(; ce = b), (;)), (GeneralCovariance(; ce = b), (;)),
                     (premium, (; iv = iv, ivpa = 1.1)),

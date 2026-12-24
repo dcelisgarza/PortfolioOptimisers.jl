@@ -719,6 +719,9 @@ end
 """
     parts_fit(est, flags::BitVector, X::MatNum, dims::Int; kwargs...) -> Bool
     parts_fit(est, X::MatNum, dims::Int; kwargs...) -> Bool
+    parts_fit(ce::Covariance, X::MatNum, dims::Int; mean = nothing, kwargs...) -> Bool
+    parts_fit(me::WindowedExpectedReturns, X::MatNum, dims::Int;
+              iv::Option{<:MatNum} = nothing, kwargs...) -> Bool
     parts_fit(me::Union{StandardDeviationExpectedReturns, VarianceExpectedReturns}, X::MatNum,
               dims::Int; kwargs...) -> Bool
 
@@ -728,18 +731,24 @@ A plain estimator gives the codes `groups` of the Known Groups to the estimators
 
 Only `groups` can give such a window. A call with no `groups` thus reads the flags alone, and it pays for no walk.
 
+The question is on the fields that the fit reads. A field `me` is not asked when the caller gives a `mean`, unless [`reads_me_beside_mean`](@ref) answers `true`. One case is asked although the fit does not read it. The `cor` of a [`LowerTailDependenceCovariance`](@ref) or of a [`MutualInformationCovariance`](@ref) fits no `ve`, and an [`ImpliedVolatility`](@ref) or a [`CorrelationCovariance`](@ref) over it takes that `cor`. The answer is `false` when that `ve` has no fit.
+
 # Algorithm
 
  1. With `flags`: return `false` when no asset is covered. Return `true` when the call has no `groups`. Otherwise cut `X` and the keywords to the covered assets with [`coverage_keyword_columns`](@ref), and take step 2.
  2. With no `flags`: ask each field of `est` with [`part_fits`](@ref). A field `ve` gives a variance, so its question is [`fits_a_variance`](@ref). Each other field takes [`covers_an_asset`](@ref).
- 3. A [`StandardDeviationExpectedReturns`](@ref) or a [`VarianceExpectedReturns`](@ref) reads the variance of its `ce`, so its question is [`fits_a_variance`](@ref).
+ 3. A [`Covariance`](@ref) gives its centre to its `ce` as a `mean`. Ask `me` when the caller gives no `mean`, and ask `ce` as in a call with a `mean`.
+ 4. A [`WindowedExpectedReturns`](@ref) fits the rows of its window. Cut `X` and the keywords to them, and ask its `me`.
+ 5. A [`StandardDeviationExpectedReturns`](@ref) or a [`VarianceExpectedReturns`](@ref) reads the variance of its `ce`, so its question is [`fits_a_variance`](@ref).
 
 # Arguments
 
-  - `est`, `me`: The estimator that holds the others.
+  - `est`, `ce`, `me`: The estimator that holds the others.
   - `flags`: The flag of each covered asset, from [`coverage_keyword_flags`](@ref).
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
+  - `mean`: The centre that the caller gives, or `nothing`.
+  - `iv`: Implied volatility surface of the window, or `nothing`.
   - `kwargs...`: The keywords of the fit.
 
 # Returns
@@ -750,6 +759,7 @@ Only `groups` can give such a window. A call with no `groups` thus reads the fla
 
   - [`covers_an_asset`](@ref)
   - [`part_fits`](@ref)
+  - [`reads_me_beside_mean`](@ref)
 """
 function parts_fit(est, flags::BitVector, X::MatNum, dims::Int; kwargs...)::Bool
     # The names of the keywords are in their type, so the compiler decides the second test.
@@ -761,15 +771,61 @@ function parts_fit(est, flags::BitVector, X::MatNum, dims::Int; kwargs...)::Bool
     end
 end
 function parts_fit(est::T, X::MatNum, dims::Int; kwargs...)::Bool where {T}
+    ask_me = reads_me_beside_mean(est) || isnothing(get(kwargs, :mean, nothing))
     fits = ntuple(Val(fieldcount(T))) do i
-        probe = fieldname(T, i) === :ve ? fits_a_variance : covers_an_asset
-        return part_fits(probe, getfield(est, i), X, dims; kwargs...)
+        name = fieldname(T, i)
+        probe = name === :ve ? fits_a_variance : covers_an_asset
+        return (name === :me && !ask_me) ||
+               part_fits(probe, getfield(est, i), X, dims; kwargs...)
     end
     return all(fits)
+end
+function parts_fit(ce::Covariance, X::MatNum, dims::Int; mean = nothing, kwargs...)::Bool
+    # The fit gives its centre to `ce.ce`. The question reads no value of it, so zero stands
+    # for the centre.
+    return (!isnothing(mean) || part_fits(covers_an_asset, ce.me, X, dims; kwargs...)) &&
+           part_fits(covers_an_asset, ce.ce, X, dims; mean = zero(eltype(X)), kwargs...)
+end
+function parts_fit(me::WindowedExpectedReturns, X::MatNum, dims::Int;
+                   iv::Option{<:MatNum} = nothing, kwargs...)::Bool
+    win = get_window(me.window, X, dims)
+    return part_fits(covers_an_asset, me.me, windowed_rows(X, win, dims), dims;
+                     iv = windowed_rows(iv, win, dims),
+                     windowed_keywords(win, dims; kwargs...)...)
 end
 function parts_fit(me::Union{StandardDeviationExpectedReturns, VarianceExpectedReturns},
                    X::MatNum, dims::Int; kwargs...)::Bool
     return part_fits(fits_a_variance, me.ce, X, dims; kwargs...)
+end
+"""
+    reads_me_beside_mean(est) -> Bool
+    reads_me_beside_mean(ce::AbstractCovarianceEstimator) -> Bool
+    reads_me_beside_mean(ce::SmythBrobyCovariance) -> Bool
+
+Answer whether the fit of `est` reads its field `me` also when the caller gives a `mean`.
+
+A covariance estimator fits at the `mean` of its caller and does not fit its `me`, so the answer is `false`. A [`SmythBrobyCovariance`](@ref) fits its `me` in each call. So does an expected returns estimator that holds another one, such as a [`ShrunkExpectedReturns`](@ref) or an [`ExcessExpectedReturns`](@ref).
+
+# Arguments
+
+  - `est`, `ce`: The estimator that holds the field `me`.
+
+# Returns
+
+  - `flag::Bool`: `true` when the fit always reads `me`.
+
+# Related
+
+  - [`parts_fit`](@ref)
+"""
+function reads_me_beside_mean(::Any)::Bool
+    return true
+end
+function reads_me_beside_mean(::AbstractCovarianceEstimator)::Bool
+    return false
+end
+function reads_me_beside_mean(::SmythBrobyCovariance)::Bool
+    return true
 end
 """
     part_fits(probe, ce::AbstractCovarianceEstimator, X::MatNum, dims::Int; kwargs...) -> Bool
@@ -779,7 +835,7 @@ end
 
 Ask one field of a plain estimator whether it has a fit on the window `X`.
 
-A covariance estimator of the library answers `probe`. An expected returns estimator asks its own fields with [`parts_fit`](@ref). Each other value reads no Known Group, so the answer is `true`. An estimator of another package is such a value.
+A covariance estimator of the library answers `probe`. An expected returns estimator asks its own fields with [`parts_fit`](@ref). Each other value is not asked, and the answer is `true`. An estimator of another package is such a value. The prior in a [`PriorExpectedReturns`](@ref) is one too, although it can hold a [`BlockDiagonalCovariance`](@ref). A row with no Known Group then raises the error of that fit.
 
 # Arguments
 
