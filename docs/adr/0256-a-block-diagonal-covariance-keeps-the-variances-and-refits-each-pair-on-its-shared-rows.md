@@ -199,3 +199,58 @@ time doubles.
   `StatedCorrelation(; rho)` is the rule for a caller who knows the relation of the group.
 - An online fit is not part of this decision. Until it exists, `Online` keeps a buffer of the rows
   and refits.
+
+## Amendment (2026-12-24)
+
+Issue #3036 adds one correlation for each block, and issue #3065 the block average for an unfitted
+pair.
+
+### One correlation for each block
+
+1. **`CommonCorrelation(; rho, bcor)` is a member of `AbstractBlockCorrelation`.** `rho` is a reduction
+   of the correlations of the fitted pairs, `MeanValue()` by default, or a number. `bcor` is the rule
+   that measures the pairs and decides the links, `PairwiseRows()` by default. One struct holds the two
+   forms, because both need the measuring rule for the links.
+2. **An unfitted pair is left out of the reduction and takes the number of its block.** A block with no
+   fitted pair takes the rule in the field `unfitted` of `bcor`.
+3. **The check of `weak` reads the measured correlations.** The mean would hide the one low correlation
+   that a wrong label gives. So the rule writes its number after the check, in `complete_block!`, and
+   before the repair.
+4. **The repair handles a number that no positive definite block has.** A block of `N` assets with the
+   correlation `rho` has the eigenvalue `1 + (N - 1) rho` on the vector of ones and `1 - rho` elsewhere.
+   The clip removes the first one when it is negative, and the unit diagonal then gives `-1 / (N - 1)`.
+   The constructor cannot refuse such a number, because the links make the blocks at the fit. The mean of
+   a joint fit is never below that limit. The mean of pairs that each read their own rows can be: three
+   assets on three disjoint sets of rows, each pair at -0.98978, have a least eigenvalue of -0.98.
+5. **`PairwiseRows()` stays the default.** The mean has a bias where the pairs of a block differ.
+
+The root mean squared error of the correlations over 400 draws (60 at 40 assets) of Normal returns, all
+assets with `n` rows. "Equal" has 0.6 at each pair, "range" has true correlations between 0.25 and 0.90,
+and "groups" has 0.9 inside two halves of the block and 0.4 between them. The first number is that of
+`PairwiseRows()` and `JointRows()`, which agree here, and the second is that of the mean:
+
+| Assets | `n` | Equal | Range | Groups |
+| --- | --- | --- | --- | --- |
+| 3 | 10 | 0.220, 0.173 | 0.254, 0.244 | 0.227, 0.298 |
+| 3 | 40 | 0.102, 0.080 | 0.119, 0.169 | 0.109, 0.252 |
+| 3 | 200 | 0.045, 0.036 | 0.052, 0.147 | 0.050, 0.239 |
+| 10 | 10 | 0.243, 0.142 | 0.276, 0.204 | 0.236, 0.297 |
+| 10 | 40 | 0.107, 0.065 | 0.123, 0.155 | 0.106, 0.259 |
+| 10 | 200 | 0.047, 0.029 | 0.052, 0.143 | 0.048, 0.251 |
+| 40 | 10 | 0.238, 0.131 | 0.280, 0.199 | 0.224, 0.292 |
+| 40 | 40 | 0.100, 0.047 | 0.118, 0.146 | 0.093, 0.257 |
+| 40 | 200 | 0.047, 0.026 | 0.053, 0.138 | 0.042, 0.251 |
+
+The error of one pair is near `(1 - rho^2) / sqrt(n)`, and the mean has an error near the standard
+deviation `d` of the true correlations. The mean thus has the smaller error below about
+`mean((1 - rho^2)^2) / d^2` rows: 26 to 28 for the range, 6 for the groups, and every count for equal
+correlations. The scripts of the tables use the standard library alone, and not the package.
+
+Refused forms:
+
+- **`shrinkage_target` of a `ConstantCorrelationTarget` on the block.** One pair with no fit makes the
+  whole target `NaN`. A test holds that the two agree on a block with no gap.
+- **A flag on `PairwiseRows` and `JointRows`.** It is one flag on each rule, and it has no place for a
+  number.
+- **A mean weighted by the shared rows.** It is better for a block of 10 assets of which half have 10
+  rows, and worse for a block of 3 assets with groups. It needs the counts in the reduction.

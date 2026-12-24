@@ -375,6 +375,7 @@ Two assets with different histories share only a part of their observations. A c
 
   - [`PairwiseRows`](@ref)
   - [`JointRows`](@ref)
+  - [`CommonCorrelation`](@ref)
   - [`BlockDiagonalCovariance`](@ref)
   - [`AbstractAlgorithm`](@ref)
 """
@@ -432,6 +433,8 @@ Give each unfitted pair of a Known Group a correlation that the caller states.
 Two share classes of one issuer have a known relation before their returns show it. The caller can state that relation as a number, and `rho = 0` gives the pair no covariance.
 
 The number `rho` acts for a pair of one Known Group. The field `inferred` holds the rule for an inferred pair, which is any other unfitted pair of a block. [`KeepInnerEntry`](@ref), the default, keeps the entry of the covariance estimator, and a second `StatedCorrelation` states another number. The two numbers can be equal, and each unfitted pair of a block then takes the one number.
+
+[`CommonCorrelation(; rho)`](@ref CommonCorrelation) states one number for every pair of a block, the fitted pairs too.
 
 A stated number is no evidence that two assets correlate, so it makes no link. An inferred pair with no fit is in a block only through the links of other assets. [`CompleteLinkage`](@ref), the default of [`CorrelationLinks`](@ref), asks for a link of each such pair, so `inferred` acts under another linkage alone. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the pairs of Known Groups, and no stated number.
 
@@ -535,8 +538,9 @@ end
 """
     stated_correlation(bcor::Option{<:AbstractBlockCorrelation}) -> nothing
     stated_correlation(bcor::Union{PairwiseRows, JointRows}) -> Option{<:Number}
+    stated_correlation(bcor::CommonCorrelation) -> Option{<:Number}
 
-Return the number that a rule states for an unfitted pair of a Known Group, or `nothing` for a rule that states none.
+Return the number that a rule states for a pair of a Known Group, or `nothing` for a rule that states none.
 
 # Arguments
 
@@ -544,7 +548,7 @@ Return the number that a rule states for an unfitted pair of a Known Group, or `
 
 # Returns
 
-  - `rho::Option{<:Number}`: The number that a [`StatedCorrelation`](@ref) gives a pair of a Known Group, or `nothing`.
+  - `rho::Option{<:Number}`: The number that a [`StatedCorrelation`](@ref) gives an unfitted pair of a Known Group, or that a [`CommonCorrelation`](@ref) gives every pair. `nothing` for a rule that states no number.
 
 # Related
 
@@ -716,6 +720,7 @@ end
 """
     refit_min_obs(bcor::Option{<:AbstractBlockCorrelation}) -> nothing
     refit_min_obs(bcor::Union{PairwiseRows, JointRows}) -> AbstractCountOrFraction
+    refit_min_obs(bcor::CommonCorrelation) -> Option{<:AbstractCountOrFraction}
 
 Return the fewest shared observations at which a rule refits, or `nothing` for a rule that states none.
 
@@ -725,7 +730,7 @@ Return the fewest shared observations at which a rule refits, or `nothing` for a
 
 # Returns
 
-  - `min_obs::Option{<:AbstractCountOrFraction}`: The field `min_obs` of the rule.
+  - `min_obs::Option{<:AbstractCountOrFraction}`: The field `min_obs` of the rule, or of the rule in the field `bcor` of a [`CommonCorrelation`](@ref).
 
 # Related
 
@@ -744,6 +749,7 @@ end
     link_correlation(bcor::PairwiseRows, links::CorrelationLinks, ce, R::MatNum, smp, unit) -> MatNum
     link_correlation(bcor::JointRows, links::Nothing, ce, R::MatNum, smp, unit) -> MatNum
     link_correlation(bcor::JointRows, links::CorrelationLinks, ce, R::MatNum, smp, unit) -> MatNum
+    link_correlation(bcor::CommonCorrelation, links, ce, R::MatNum, smp, unit) -> MatNum
 
 Return the correlation that decides the links of a [`BlockDiagonalCovariance`](@ref).
 
@@ -756,6 +762,8 @@ The method that Julia selects is the algorithm. Each refit is the one of [`refit
  3. [`PairwiseRows`](@ref) with links: refit each pair.
  4. [`JointRows`](@ref) with no links: return `R`. The units are the blocks, and the joint fit gives their correlations.
  5. [`JointRows`](@ref) with links: refit each pair of two different units. A pair of one unit takes no decision.
+ 6. [`CommonCorrelation`](@ref) with a number in `rho` and no links: return `R`. The units are the blocks, and the number gives their correlations.
+ 7. [`CommonCorrelation`](@ref) in each other case: the correlation under the rule in `bcor.bcor`, with `NaN` at an unfitted pair of one unit too, see [`leave_unfitted`](@ref).
 
 # Arguments
 
@@ -803,6 +811,7 @@ end
     block_correlation(bcor::Nothing, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
     block_correlation(bcor::PairwiseRows, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
     block_correlation(bcor::JointRows, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
+    block_correlation(bcor::CommonCorrelation, ce, R::MatNum, L::MatNum, smp, mem::VecInt) -> Matrix
 
 Return the correlation of the assets of one block.
 
@@ -816,6 +825,7 @@ The method that Julia selects is the algorithm.
      1. Take the rows of [`joint_rows`](@ref). When there are enough, and they are all the valid rows of each asset of the block, return the block of `R`.
      2. With fewer rows than `bcor.min_obs` asks for, return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).
      3. Fit `ce` on the assets of the block over those rows with [`refit_correlation`](@ref). When each entry of the fit is finite, return it, and otherwise return the block of `R`.
+ 4. [`CommonCorrelation`](@ref): with a number in `rho`, return the matrix with that number at each pair. Otherwise return the correlation of the rule in `bcor.bcor`, with `NaN` at an unfitted pair. [`complete_block!`](@ref) then reduces it to one number, after the check of `weak`.
 
 # Arguments
 

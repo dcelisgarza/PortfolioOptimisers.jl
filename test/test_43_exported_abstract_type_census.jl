@@ -177,6 +177,8 @@
     subtype the second, and the field `bcor` of a `BlockDiagonalCovariance` holds one of them
     or `nothing`. `AbstractUnfittedPairRule` joined with them: `KeepInnerEntry` and
     `StatedCorrelation` subtype it, and the field `unfitted` of the two rules holds one.
+    `CommonCorrelation` joined the subtypes of `AbstractBlockCorrelation` on 2026-12-24
+    (issue #3036), and its field `bcor` holds another member or `nothing`.
     `AbstractLinkCountRule` joined with them too: `SharedObservationCount` and
     `OwnObservationCount` subtype it, and the field `count` of an `AdaptiveLinkThreshold`
     holds one.

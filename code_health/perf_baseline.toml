@@ -5,7 +5,7 @@
 [provenance]
 julia = "1.13.5"
 rules = 2
-commit = "71d00b8cde"
+commit = "2a6fee3d74"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { slice_copy = 0, reduce_temporary = 0, unfused_broadcast = 0, search_temporary = 0, linalg_temporary = 0, repeated_call = 0, loop_allocation = 0, raw = 0 }
@@ -269,6 +269,7 @@ commit = "71d00b8cde"
 "src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { slice_copy = 0, reduce_temporary = 0, unfused_broadcast = 0, search_temporary = 0, linalg_temporary = 0, repeated_call = 0, loop_allocation = 0, raw = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { slice_copy = 0, reduce_temporary = 0, unfused_broadcast = 0, search_temporary = 0, linalg_temporary = 0, repeated_call = 0, loop_allocation = 0, raw = 0 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { slice_copy = 0, reduce_temporary = 0, unfused_broadcast = 0, search_temporary = 0, linalg_temporary = 0, repeated_call = 0, loop_allocation = 0, raw = 0 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/05_CommonCorrelation.jl" = { slice_copy = 0, reduce_temporary = 0, unfused_broadcast = 0, search_temporary = 0, linalg_temporary = 0, repeated_call = 0, loop_allocation = 0, raw = 0 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { slice_copy = 0, reduce_temporary = 0, unfused_broadcast = 0, search_temporary = 0, linalg_temporary = 0, repeated_call = 0, loop_allocation = 0, raw = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { slice_copy = 0, reduce_temporary = 0, unfused_broadcast = 0, search_temporary = 0, linalg_temporary = 0, repeated_call = 0, loop_allocation = 0, raw = 0 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { slice_copy = 0, reduce_temporary = 0, unfused_broadcast = 0, search_temporary = 0, linalg_temporary = 0, repeated_call = 0, loop_allocation = 0, raw = 0 }

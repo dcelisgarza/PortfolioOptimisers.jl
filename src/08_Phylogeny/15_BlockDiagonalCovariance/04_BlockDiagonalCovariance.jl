@@ -339,9 +339,10 @@ For each block of two assets or more:
 
  1. Take its correlation from [`block_correlation`](@ref).
  2. Collect the Known Groups of a small correlation with [`weak_groups!`](@ref), before the repair moves an entry.
- 3. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
- 4. Keep the entry of `sigma` for a pair whose correlation neither a refit nor the repair moved. It is then the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
- 5. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
+ 3. Write the numbers that need the whole block with [`complete_block!`](@ref).
+ 4. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
+ 5. Keep the entry of `sigma` for a pair whose correlation no rule and no repair moved. It is then the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
+ 6. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
 
 # Arguments
 
@@ -377,6 +378,7 @@ function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
     for mem in filter(m -> length(m) > 1, members)
         P = block_correlation(ce.bcor, inner, R, L, smp, mem)
         weak_groups!(bad, ce.weak, P, view(code, mem), stated_correlation(ce.bcor))
+        complete_block!(ce.bcor, P, sigma, R, code, idx, mem)
         posdef!(ce.pdm, P)
         for (q, j) in pairs(mem), p in 1:(q - 1)
             i = mem[p]
