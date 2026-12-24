@@ -6,10 +6,10 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "e274b0ba93"
+commit = "6406f6dbbd"
 
 [file]
-"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 119 }
+"ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
 "ext/PortfolioOptimisersPlotsExt/01_CumulativeReturnsPlots.jl" = { code = 306 }
 "ext/PortfolioOptimisersPlotsExt/02_DrawdownAndHistogramPlots.jl" = { code = 338 }

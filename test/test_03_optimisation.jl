@@ -2155,8 +2155,13 @@ end
              (:lpc, LpRegularisation[]))
             @test_throws IsEmptyError JuMPOptimiser(; slv, k => v)
         end
-        for k in (:card, :l2c, :linfc, :l1, :linf)
+        for k in (:card, :l2c, :linfc)
             @test_throws DomainError JuMPOptimiser(; slv, k => (k === :card ? 0 : 0.0))
+        end
+        # A penalty of zero is in range, and a negative one is not.
+        for k in (:l1, :linf)
+            @test_throws DomainError JuMPOptimiser(; slv, k => -0.1)
+            @test JuMPOptimiser(; slv, k => 0.0) isa JuMPOptimiser
         end
         # A schedule passes the direct check, and the substitution checks each entry.
         @test JuMPOptimiser(; slv, l1 = TimeDependent([0.1, 0.2])) isa JuMPOptimiser
@@ -2464,7 +2469,7 @@ end
         @test_throws TypeError PO.resolve_constraint_block(o.cbe, pr, rd; slv = slv)
         # A rule that gives a number out of range is refused at stage 2, where it resolves.
         @test_throws DomainError PO.resolve_jump_optimiser(JuMPOptimiser(; slv,
-                                                                         l1 = (k, p, w, s, c) -> 0.0),
+                                                                         l1 = (k, p, w, s, c) -> -0.1),
                                                            rd)
         @test_throws DomainError PO.resolve_jump_optimiser(JuMPOptimiser(; slv,
                                                                          linfc = (k, p, w, s, c) -> Inf),
