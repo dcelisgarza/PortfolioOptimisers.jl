@@ -346,7 +346,7 @@ At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the wo
 At ``\\alpha = 0`` the measure is the limit of the definition as ``\\alpha`` falls, which [`robust_worst_case_value`](@ref) gives. The tail then reads one point of the distribution. The ball moves a vanishing mass to the corner of its support, where each asset loses all of its value.
 
   - For ``r > \\bar{d}`` and no short position, the measure is the worst mean loss of the ball plus ``l`` times the tail term. The tail term is the sum of the weights plus the largest fee of a scenario with positive weight.
-  - For ``r > \\bar{d}`` and a short position, the measure is infinite, because an asset can rise with no limit. The model holds each weight at zero or above. A budget that forces a short makes it infeasible.
+  - For ``r > \\bar{d}`` and a short position, the measure is infinite, because an asset can rise with no limit. The model holds each weight at zero or above. A budget that forces a short makes it infeasible. This is also so for a measure with `rke = false` and no bound, which no objective reads. Take the measure out of the model when a short must stay legal.
   - For ``r = \\bar{d}``, the ball holds the projected sample alone. The measure is the mean loss plus ``l`` times the largest loss, for each sign of the weights.
 
 The value jumps where ``r`` reaches ``\\bar{d}``. Under a fixed budget and no fee the tail term is a constant, and ``l`` does not change the portfolio. The measure of the active weights of an [`IndependentVariableTracking`](@ref) is finite only where no asset is below the benchmark.
@@ -760,7 +760,7 @@ As both radii go to zero, the two mean terms cancel, and the measure goes to ``l
 
 A tail at the level one is ``1 + l`` times the worst mean loss of its ball, with the ``l`` of the tail.
 
-A tail at the level zero is the limit that [`DistributionallyRobustConditionalValueatRisk`](@ref) states, on the scenarios of the tail. The tail term of the loss tail is the sum of the weights plus the largest fee. The tail term of the gain tail is that sum less the smallest fee, because a fee lowers the gain. One tail at the level zero with a radius above its distance refuses each short position of the portfolio.
+A tail at the level zero is the limit that [`DistributionallyRobustConditionalValueatRisk`](@ref) states, on the scenarios of the tail. The tail term of the loss tail is the sum of the weights plus the largest fee. The tail term of the gain tail is that sum less the smallest fee, because a fee lowers the gain. One tail at the level zero with a radius above its distance refuses each short position of the portfolio. This is also so for a range with `rke = false` and no bound, which no objective reads.
 
 # Fields
 
@@ -1234,7 +1234,7 @@ Three consequences follow.
 
 At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form.
 
-At ``\\alpha = 0`` the measure is the limit of the program as ``\\alpha`` falls, with the three cases of [`DistributionallyRobustConditionalValueatRisk`](@ref). The tail term is the largest ``d_{t}(\\boldsymbol{w}) + \\boldsymbol{w}^{\\intercal} (\\mathbf{D}_{t} + \\boldsymbol{1})`` over the periods with positive weight. A short position has no finite value when ``r > \\bar{d}``.
+At ``\\alpha = 0`` the measure is the limit of the program as ``\\alpha`` falls, with the three cases of [`DistributionallyRobustConditionalValueatRisk`](@ref). The tail term is the largest ``d_{t}(\\boldsymbol{w}) + \\boldsymbol{w}^{\\intercal} (\\mathbf{D}_{t} + \\boldsymbol{1})`` over the periods with positive weight. A short position has no finite value when ``r > \\bar{d}``. The model then holds each weight at zero or above, also for a measure with `rke = false` and no bound, which no objective reads.
 
 # Fields
 

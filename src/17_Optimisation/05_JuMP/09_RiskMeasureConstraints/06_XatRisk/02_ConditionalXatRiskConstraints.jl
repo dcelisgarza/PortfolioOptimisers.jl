@@ -874,7 +874,7 @@ Write the largest loss that a robust tail measure reads at the significance leve
 \\end{align}
 ```
 
-A short position gains with no limit as its asset falls, and loses with no limit as its asset rises. For ``\\varepsilon > 0`` its loss at the level zero is infinite, so the rows of the weights refuse it.
+A short position gains with no limit as its asset falls, and loses with no limit as its asset rises. For ``\\varepsilon > 0`` its loss at the level zero is infinite, so the rows of the weights refuse it. [`register_long_only_row!`](@ref) registers those rows, and [`solved_weights`](@ref) takes the tolerance of the solver out of the weights. The rows do not depend on who reads the risk. A measure with `rke = false` and no bound writes them too, so its entry in the model stays an upper bound of its risk.
 
 Where:
 
@@ -921,6 +921,7 @@ Where:
 
   - [`set_dr_conditional_risk_constraints!`](@ref)
   - [`set_robust_mean_loss!`](@ref)
+  - [`register_long_only_row!`](@ref)
   - [`set_worst_loss_constraints!`](@ref): the largest loss of the measures with no ball.
   - [`robust_worst_case_value`](@ref): the value at fixed weights.
 """
@@ -937,6 +938,7 @@ function set_robust_worst_loss!(model::JuMP.Model, i::Any, radius::Number, w, se
     end
     A = view(ambiguity, rows, :)
     state_set!(model, prefix, keys.cw_lb, i, JuMP.@constraint(model, sc * w >= 0))
+    register_long_only_row!(model, w)
     state_set!(model, prefix, keys.ce, i,
                JuMP.@constraint(model, sc * ((A * w - y) .- tau) <= 0))
     return tau

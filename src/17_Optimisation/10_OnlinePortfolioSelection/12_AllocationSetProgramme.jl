@@ -1387,7 +1387,7 @@ Where:
 function solve_projection_programme!(model::JuMP.Model, ::WfF_ProjG, ::AbstractVector,
                                      slv::Slv_VecSlv)
     res = optimise_JuMP_model!(model, slv)
-    return res, res.success ? JuMP.value.(get_w(model)) : nothing
+    return res, res.success ? solved_weights(model) : nothing
 end
 """
     projection_scale(set::ProgrammeAllocationSet, f::Symbol)

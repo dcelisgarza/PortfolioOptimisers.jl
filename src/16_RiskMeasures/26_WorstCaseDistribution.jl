@@ -358,9 +358,11 @@ end
 """
     has_infinite_short_risk(r::AbstractBaseRiskMeasure) -> Bool
 
-Return whether the value of the risk measure `r` is infinite for each portfolio with a short position.
+Return whether the value of the risk measure `r` can be infinite for a portfolio with a short position.
 
 A distributionally robust tail measure is one at the significance level zero, when its radius is above zero. A range is one when one of its tails is. Each other measure answers `false`. [`worst_case_distribution`](@ref) reads the answer, because such a measure has a derivative at a zero weight on the long side alone.
+
+The answer reads the radius of the measure, and not the radius that is left after the projection of a sample outside the support. When the radius equals the distance of the sample to the support, a short position has a finite value and the answer is still `true`. The gradient at a zero weight is then the derivative of the long side at a kink, and not the chord across it.
 
 # Arguments
 
@@ -368,7 +370,7 @@ A distributionally robust tail measure is one at the significance level zero, wh
 
 # Returns
 
-  - `flag::Bool`: Whether each short position has an infinite value.
+  - `flag::Bool`: Whether a short position can have an infinite value.
 
 # Related
 

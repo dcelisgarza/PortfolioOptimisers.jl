@@ -509,6 +509,46 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     return tracking_risk
 end
 """
+    tracked_benchmark_risk(r::AbstractBaseRiskMeasure, wb::VecNum, opt::RiskConstraintOwner,
+                           pr::AbstractPriorResult, fees::Option{<:Fees}) -> Number
+
+Compute the risk of the benchmark that a model with [`DependentVariableTracking`](@ref) subtracts, and refuse a risk that is not finite.
+
+The model multiplies the risk by the budget variable ``k``, so a risk that is not finite gives a row that no solver reads. A measure can give one. A distributionally robust tail measure at the significance level zero is infinite for a benchmark with a short position.
+
+# Arguments
+
+  - `r::AbstractBaseRiskMeasure`: The tracked risk measure, resolved.
+  - `wb::VecNum`: The weights of the benchmark, ``N \\times 1``.
+  - $(arg_dict[:opt_rjumpe])
+  - $(arg_dict[:pr])
+  - $(arg_dict[:fees_opt])
+
+# Validation
+
+  - The risk of the benchmark is finite. Otherwise a `DomainError` names the measure and the benchmark.
+
+# Returns
+
+  - `rb::Number`: The risk of the benchmark.
+
+# Related
+
+  - [`RiskTrackingRiskMeasure`](@ref)
+  - [`RiskTrackingError`](@ref)
+  - [`DependentVariableTracking`](@ref)
+  - [`robust_worst_case_value`](@ref)
+"""
+function tracked_benchmark_risk(r::AbstractBaseRiskMeasure, wb::VecNum,
+                                opt::RiskConstraintOwner, pr::AbstractPriorResult,
+                                fees::Option{<:Fees})
+    rb = expected_risk(factory(r, pr, risk_constraint_solver(opt)), wb, pr.X, fees)
+    @argcheck(isfinite(rb),
+              DomainError(rb,
+                          "the benchmark weights of a dependent risk tracking have the risk $rb under `$(nameof(typeof(r)))`, and the model needs a finite one. A distributionally robust tail measure at `alpha = 0` is infinite for a benchmark with a short position."))
+    return rb
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add JuMP risk constraints for `RiskTrackingRiskMeasure` with `DependentVariableTracking`
@@ -613,7 +653,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     # therefore built from one resolution, not two.
     ri = r.r
     wb = r.tr.w
-    rb = expected_risk(factory(ri, pr, risk_constraint_solver(opt)), wb, pr.X, fees)
+    rb = tracked_benchmark_risk(ri, wb, opt, pr, fees)
     k = get_k(model)
     sc = get_constraint_scale(model)
     tracking_risk = state_set!(model, prefix, :tracking_risk_, i, JuMP.@variable(model))

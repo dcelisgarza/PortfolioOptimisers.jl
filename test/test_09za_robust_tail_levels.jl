@@ -275,4 +275,131 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
         # A true short has an infinite risk, and no gradient.
         @test all(isnan, risk_contribution(drc(0), ws, X4))
     end
+    @testset "The weights of a solve meet the long-only rows" begin
+        # A solver meets `w >= 0` to its tolerance, 1e-7 by default in HiGHS.
+        function fixed(w, rows...)
+            m = JuMP.Model(HiGHS.Optimizer)
+            JuMP.set_silent(m)
+            JuMP.@variable(m, x[1:3])
+            JuMP.@variable(m, y)
+            JuMP.@constraint(m, x .== 2 .* w)
+            JuMP.@constraint(m, y == 2)
+            PO.shared_set!(m, :w, x)
+            PO.shared_set!(m, :k, y)
+            for b in rows
+                PO.register_long_only_row!(m, JuMP.@expression(m, x - b * y))
+            end
+            JuMP.optimize!(m)
+            return m
+        end
+        weights(m) = PO.process_model(m, OptimisationSuccess()).w
+        wn = [0.6, 0.4 + 1e-7, -1e-7]
+        # A model with no such row keeps the values of the solver.
+        @test isapprox(weights(fixed(wn)), wn; atol = 1e-15)
+        @test drc(0)(wn, X4) == Inf
+        w = weights(fixed(wn, zeros(3)))
+        @test w[3] == 0
+        @test isapprox(w, [0.6, 0.4 + 1e-7, 0]; atol = 1e-15)
+        for r in (drc(0), drd(0), drr(0, 0))
+            @test isapprox(expected_risk(r, w, X4), expected_risk(r, [0.6, 0.4, 0], X4);
+                           atol = 1e-6)
+            @test all(isfinite, risk_contribution(r, w, X4))
+        end
+        # The row of an independent tracking holds the active weights. Each weight takes the
+        # largest violation of its rows.
+        wb = [0.6 + 2e-7, 0.1, 0.1]
+        w = weights(fixed(wn, zeros(3), wb))
+        @test isapprox(w, [0.6 + 2e-7, 0.4 + 1e-7, 0.1]; atol = 1e-15)
+        @test isfinite(drc(0)(w - wb, X4))
+        # A copy of a model, which the polish of a gate leak solves, keeps the entry.
+        c, _ = PO.quiet_copy_model(fixed(wn, zeros(3)))
+        JuMP.set_optimizer(c, HiGHS.Optimizer)
+        JuMP.set_silent(c)
+        JuMP.optimize!(c)
+        @test weights(c)[3] == 0
+    end
+    @testset "A solve at default tolerances gives a finite risk" begin
+        rng = StableRNG(2981)
+        X = 0.02 .* randn(rng, 60, 8) .+ range(-0.002, 0.002; length = 8)'
+        rd = ReturnsResult(; nx = string.('A':'H'), X = X)
+        pr = prior(EmpiricalPrior(), rd)
+        opt(slv; kw...) = JuMPOptimiser(; pe = pr, slv = slv, bgt = 1, sbgt = 1,
+                                        wb = WeightBounds(; lb = -1, ub = 1), kw...)
+        default = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                         settings = Dict("verbose" => false))
+        front = RiskMeasureSettings(; ub = Frontier(; N = 3))
+        for slv in (default, highs),
+            r in (drc(0), drd(0), drr(0, 0), drc(0; w = pweights(1:60)))
+
+            res = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt(slv)), rd)
+            @test minimum(res.w) >= 0
+            @test isfinite(expected_risk(r, res.w, pr))
+            @test all(isfinite, risk_contribution(r, res.w, pr))
+        end
+        for slv in (default, highs), f in (drc, drd)
+            res = optimise(MeanRisk(; r = f(0; settings = front), obj = MaximumReturn(),
+                                    opt = opt(slv)), rd)
+            @test all(rc -> isa(rc, OptimisationSuccess), res.retcode)
+            @test all(isfinite, expected_risk(f(0), res.w, pr))
+        end
+        res = optimise(NearOptimalCentering(; r = drc(0), obj = MinimumRisk(),
+                                            opt = opt(clarabel)), rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isfinite(expected_risk(drc(0), res.w, pr))
+        # The benchmark sums to less than the budget, so the active weights are free above it.
+        wb = [0.3, 0.2, 0.1, 0, 0, 0, 0, -0.1]
+        tr = RiskTrackingRiskMeasure(; r = drc(0), tr = WeightsTracking(; w = wb),
+                                     alg = IndependentVariableTracking())
+        for slv in (default, highs)
+            res = optimise(MeanRisk(; r = tr, obj = MaximumReturn(), opt = opt(slv)), rd)
+            @test minimum(res.w - wb) >= -1e-15
+            @test isfinite(expected_risk(tr, res.w, pr))
+        end
+    end
+    @testset "A measure that nothing reads still refuses a short" begin
+        short = (; wb = WeightBounds(; lb = -1, ub = 1), sbgt = 1, bgt = 1)
+        rng = StableRNG(5)
+        X = 0.02 .* randn(rng, 60, 1) .* [1.0 1.2 1.4] .+ 0.002 .* randn(rng, 60, 3)
+        rd = ReturnsResult(; nx = ["A", "B", "C"], X = X)
+        pr = prior(EmpiricalPrior(), rd)
+        unread = RiskMeasureSettings(; rke = false)
+        book(r) = optimise(MeanRisk(; r = r,
+                                    opt = JuMPOptimiser(; pe = pr, slv = clarabel,
+                                                        short...)), rd).w
+        @test minimum(book(Variance())) < -0.1
+        for r in (drc(0; settings = unread), drr(0.05, 0; settings = unread))
+            @test minimum(book([Variance(), r])) >= 0
+        end
+        # A measure at another level does not change the portfolio.
+        @test isapprox(book([Variance(), drc(0.05; settings = unread)]), book(Variance());
+                       atol = 1e-4)
+    end
+    @testset "A dependent tracking refuses a benchmark with an infinite risk" begin
+        rd = ReturnsResult(; nx = ["A", "B", "C"], X = X4)
+        pr = prior(EmpiricalPrior(), rd)
+        ws = WeightsTracking(; w = [0.8, 0.6, -0.4])
+        alg = DependentVariableTracking()
+        short = (; wb = WeightBounds(; lb = -1, ub = 1), sbgt = 1, bgt = 1)
+        book(r; kw...) = optimise(MeanRisk(; r = r,
+                                           opt = JuMPOptimiser(; pe = pr, slv = clarabel,
+                                                               short..., kw...)), rd)
+        for r in (drc(0), drd(0), drr(0.05, 0))
+            @test_throws DomainError book(RiskTrackingRiskMeasure(; r = r, tr = ws,
+                                                                  alg = alg))
+            @test_throws DomainError book(Variance();
+                                          tr = RiskTrackingError(; r = r, tr = ws,
+                                                                 err = 0.1, alg = alg))
+        end
+        err = try
+            book(RiskTrackingRiskMeasure(; r = drc(0), tr = ws, alg = alg))
+        catch e
+            e
+        end
+        @test occursin("benchmark", sprint(showerror, err))
+        # A finite risk of the benchmark still builds.
+        for r in (drc(0; r = 0), drc(0.05))
+            res = book(RiskTrackingRiskMeasure(; r = r, tr = ws, alg = alg))
+            @test isa(res.retcode, OptimisationSuccess)
+        end
+    end
 end

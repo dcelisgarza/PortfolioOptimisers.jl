@@ -65,6 +65,11 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # gross exposure of the head's weights, for the big-M
                                   # constant of the quantile programmes.
                                   :lw, :sw, :wp, :wn, :w1, :w2, :w_obj, :wip, :w_gross_ub,
+                                  # The weights that a risk measure holds at zero or above
+                                  # by a row of its own, of every build. `solved_weights`
+                                  # reads them after the solve, to take the violation of
+                                  # those rows out of the weights.
+                                  :long_only_w,
                                   # Returns and objective plumbing, outer level only. The
                                   # robust-cone scratch a return term raises (`bucs_w_i`,
                                   # `t_eucs_gw_i`) is index-suffixed and read by index, so

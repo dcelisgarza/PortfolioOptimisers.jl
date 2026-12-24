@@ -276,10 +276,19 @@ for the tail views of Entropy Pooling.
   the support, because an asset can rise with no limit. The functor returns infinity, and the model
   holds `w >= 0`. The value jumps where the radius reaches the distance: the ball then holds the
   projected sample alone, and a short has a finite value.
-- **The functor reads a short with `weights_bound_tolerance`.** A solver leaves a long-only weight at
-  about `-1e-10`. A strict test gave infinity there, where the model has a number, and a `Frontier`
-  then had an infinite span. The tolerance is the rule that the library has for a weight at its
-  bound, so no measure takes a field for it.
+- **The rows of the weights do not ask who reads the risk.** A measure with `rke = false` and no
+  bound writes `w >= 0` too, so it makes the portfolio long-only. To leave the rows out was
+  rejected. The entry of the risk in the model is then too low for a short, and a constraint of the
+  user can read that entry. A tracked measure with no bound also carries `rke = false`, and its
+  builder does not get the settings of the tracking measure, so the rows were missing there.
+- **The weights of a solve meet the rows exactly.** A solver meets `w >= 0` only to its feasibility
+  tolerance, `1e-7` by default in HiGHS, and a division by `k` can enlarge it. `solved_weights`
+  raises each weight by the violation of the rows. A `Frontier`, a centring, an online step and the
+  user then read a finite risk. The risk expression of the model does not replace the functor
+  there, because it is only an upper bound at the corner of maximum return.
+- **The functor reads a short with `weights_bound_tolerance`.** Weights that no such model solved can
+  hold a rounding error below zero. The tolerance is the rule that the library has for a weight at
+  its bound, so no measure takes a field for it.
 - **At a zero weight the gradient is the derivative of the long side** (ruled by the maintainer on
   2026-12-23). `worst_case_distribution` returns `LongSideDerivative()`, and `linearised_risk`
   continues the measure below zero by a reflection, `2 R(max(w, 0)) - R(|w|)`. The two-sided finite
