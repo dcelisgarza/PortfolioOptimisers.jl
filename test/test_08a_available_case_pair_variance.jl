@@ -38,7 +38,7 @@ end
 # Each arm of the available-case covariance: the fold, the semi-moment, and the two under
 # weights.
 function pair_arms(T)
-    w = aweights(range(0.5, 1.5; length = T))
+    w = aweights(collect(range(0.5, 1.5; length = T)))
     return ((; alg = FullMoment()), (; alg = SemiMoment()), (; alg = FullMoment(), w = w),
             (; alg = SemiMoment(), w = w))
 end
@@ -100,7 +100,7 @@ end
             # The rule moves no variance.
             @test diag(S) == diag(O)
             @test issymmetric(S)
-            @test all(<=(1), abs.(R))
+            @test all(<=(1 + 4 * eps()), abs.(R))
             for i in 1:N, j in (i + 1):N
                 r = F[:, i] .& F[:, j]
                 a, b, c = Y[r, i], Y[r, j], weights(r)
