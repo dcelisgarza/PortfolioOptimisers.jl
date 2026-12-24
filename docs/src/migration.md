@@ -3235,3 +3235,57 @@ ExpWeightedCovariance(; decay = 0.98, pair_variance = OwnRowVariance())
 - **A state that you saved** with an earlier release does not load, because the state has one more field.
 
 **These names are new.** `SharedRowVariance`, the default, and `OwnRowVariance` are the two rules of the field `pair_variance`. `AbstractPairVarianceRule` is their root. A rule of your own adds a method to `PortfolioOptimisers.shared_row_squares`, which makes the state of the rule, and one to `PortfolioOptimisers.shared_row_variance`, which reads it.
+
+## From v0.73.1 to v0.73.2
+
+### [A fitted forecast calibrates under every walk-forward](@id migration-next-forecast-short-folds)
+
+This change corrects the calibration of a `TargetReturnForecast` whose `cv` is a cross-validation estimator. The default, `PrequentialCalibration()`, and `cv = nothing` do not change.
+
+**A walk-forward with a small test window.** Before, the calibration needed two valid samples for each fold. An `IndexWalkForward` with a test window of one sample makes one more fold for each sample. The coefficient was thus finite on a short history, up to two times `train_size` samples, and `NaN` on every longer one, and so was the forecast. Now the calibration starts when the samples hold one training window and one test window, and it stays. The same holds for a `HindsightSplit` and a `MultipleRandomised` scheme. The expected returns of a `CrossSectionalFactorPrior` with such a forecast move from `NaN` to finite.
+
+**A scheme that raised on a short sample.** Before, these configurations raised an error while the samples were few. Now the calibration is in its warm-up, and `warmup` states its value, `NaN` by default:
+
+- A `KFold` or a `CombinatorialCrossValidation` whose purge and embargo take a whole fold.
+- An `IndexWalkForward` whose training window is longer than the samples, or whose training window and test window together are.
+- A `HindsightSplit` whose `start` is after the last sample.
+- A `MultipleRandomised` scheme whose window is longer than the samples.
+
+**A purged combinatorial scheme on a short sample.** A `CombinatorialCrossValidation` with more test folds than training folds can purge a training fold from both sides. Before, some training sets were then empty, and the coefficient was finite on predictions of zero. Now the coefficient is `NaN` until each training set holds a sample. For example, `CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 3, purged_size = 1)` moves from finite to `NaN` on 8 to 11 valid samples. From 12 samples on it does not change.
+
+**A walk-forward over dates.** Before, a `DateWalkForward` in `cv` always raised an `IsNothingError`. Now it works when the returns data carries its timestamps `ts`. Its folds are cut between observations, so its sizes count dates and its purge counts observations. A `CrossSectionalFactorPrior` gives the timestamps to the forecast, in the batch fit and in the online step. Each online step then needs `ts`. The batch fit of a prior that wraps a `CrossSectionalFactorPrior` gives them too, also when a `PriorExpectedReturns` in an `EmpiricalPrior` or in an online selection rule holds it.
+
+A gap in the calendar can leave a fold with no training observation. The calibration leaves that fold out and keeps the others. A `MultipleRandomised` scheme over dates draws its windows among those that hold a fold, so the coefficient does not go away on a longer history. The split of a backtest still raises on such a fold or window.
+
+**A windowed expected returns estimator over a prior.** A `WindowedExpectedReturns` that holds a `PriorExpectedReturns` now cuts the exogenous series and the timestamps to its window. Before, it gave the whole exogenous series to the prior.
+
+The refit route of `partial_fit!` keeps no timestamps. `Online(CrossSectionalFactorPrior(...))` with such a forecast raises an error that says so, and so does an online step that refits a prior around it. The online steps of `BlackLittermanPrior` and `HighOrderPriorEstimator` fold the prior that they hold, and they work.
+
+**The purge.** The default `purged_size` of a scheme is zero. With `horizon > 1`, state a purge, or the training targets hold returns of the test period. The docstring of `TargetReturnForecast` gives the count for each scheme.
+
+**Timestamps out of order.** A `DateWalkForward` now refuses timestamps that are not in increasing order, with an `ArgumentError`. Before, it searched them as if they were sorted, and gave wrong folds or an error that did not name the cause.
+
+**Your own estimators.** A forecast or a prior that needs `rd.ts` states it with a method of `PortfolioOptimisers.reads_timestamps`. A cross-validation scheme that cuts at dates adds a method of `PortfolioOptimisers.splits_by_date`, and one whose split count grows with the rows adds a method of `PortfolioOptimisers.calibrates_out_of_fold`. Estimators with no such method work as before.
+
+Every other coefficient that was finite before keeps every bit.
+
+## From v0.73.2 to v0.73.3
+
+### [The positions of the groups in a covariance or correlation view](@id migration-next-view-group-pair-positions)
+
+This change is for you when a covariance or correlation view of [`EntropyPoolingPrior`](@ref) or [`MeucciEntropyPoolingPrior`](@ref) has two or more pairs of groups, such as `(p, q) == prior(r, s)`, and an asset of a group can leave the investable universe.
+
+**The numbers of such a view can move.** The groups match by position. Before, each pair of groups dropped its departed positions by itself, so a row could read the prior value of another row. Now a position goes from every pair of the view when an asset at that position left in any of them.
+
+**A call that worked can now raise a `DimensionMismatch`.** The groups of one view must have the same number of members. Before, a departure could make groups of different lengths equal, and the fit gave numbers from the wrong rows. With `Z` departed, this view raises now:
+
+```julia
+sets = UniverseSets(;
+                    dict = Dict("nx" => ["A", "B", "C", "D", "Z"], "p" => ["A", "Z", "C"],
+                                "q" => ["B", "A", "D"], "r" => ["A", "B"], "s" => ["C", "D"]))
+EntropyPoolingPrior(; sets, cov_views = LinearConstraintEstimator(; val = "(p, q) == prior(r, s)"))
+```
+
+Write groups that match position by position. Here `r` and `s` take three members each, one for each member of `p`.
+
+The same error comes from a view that pairs `nx`, or a key that starts with `nx`, with a plain group that holds a departed asset. Such a key holds the investable assets alone. Write its assets as a plain group.

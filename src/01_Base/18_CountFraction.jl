@@ -528,6 +528,7 @@ julia> PortfolioOptimisers.fraction_count(FractionOf(0.2; rounding = RoundUp), 1
   - [`cross_sectional_least_count`](@ref)
   - [`l1_active_count`](@ref)
   - [`get_subset_size`](@ref)
+  - [`window_row_count`](@ref)
   - [`get_window_size`](@ref)
   - [`ep_sbar`](@ref)
 """

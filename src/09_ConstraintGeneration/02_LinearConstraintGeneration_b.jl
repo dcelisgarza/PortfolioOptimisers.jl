@@ -568,7 +568,7 @@ The pairs of groups of one view match by position. In `(p, q) == prior(r, s)`, r
  1. Return `nothing` when `rho_flag` is `false`, because a view over single assets holds no pair. Do the same when `other` is empty, because no asset departed.
  2. Find each pair of groups in the names of `res.vars` with [`pair_names_pattern`](@ref), also a pair inside a function of prior values. Leave out a pair of groups that hold no member. Leave out two groups of different lengths too, which [`pair_group_term`](@ref) refuses.
  3. For each pair of groups, mark the positions at which one of the two names is on `other`.
- 4. Return `nothing` when no position is marked. Do the same when a group holds a name that is on neither axis, because that name is a typo. [`replace_coprior_views`](@ref) then reads the full groups, reports the typo and drops the view. A cut could remove the position of the typo, and the view would stay with no report.
+ 4. Return `nothing` when no position is marked. Do the same when a group holds a name that is on neither axis, because that name is a typo. [`replace_coprior_views`](@ref) then reads the full groups, reports the typo and drops the view. A cut can remove the position of the typo, and the view then stays with no report.
  5. Record the count of the marked positions in the ledger with [`record_group_shed!`](@ref). Each pair records what it lost itself.
  6. Return the positions that no pair marks.
 
@@ -582,7 +582,7 @@ The pairs of groups of one view match by position. In `(p, q) == prior(r, s)`, r
 
 # Validation
 
-  - When a position is marked, all the pairs of groups have the same number of members. Raises a `DimensionMismatch` otherwise. A view with no departed asset gets the same error from [`replace_coprior_views`](@ref) or from the verb that reads its rows. The number of members is the stated one for a group whose key does not start with `sets.xkey`. A key that starts with `sets.xkey` is a partition of the universe, which [`port_opt_view`](@ref) has already cut to the investable assets, so its lost positions are not known here.
+  - When a position is marked, all the pairs of groups have the same number of members. Raises a `DimensionMismatch` otherwise. A view with no departed asset gets the same error from [`replace_coprior_views`](@ref) or from the verb that reads its rows. The number of members is the stated one for a group whose key does not start with `sets.xkey`. A key that starts with `sets.xkey` is a partition of the universe, and [`port_opt_view`](@ref) has already cut it to the investable assets. Its lost positions are thus not known here.
 
 # Returns
 

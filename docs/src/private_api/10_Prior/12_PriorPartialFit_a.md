@@ -18,6 +18,7 @@ PortfolioOptimisers.needs_factor_returns
 PortfolioOptimisers.combine_factor_answers
 PortfolioOptimisers.reads_panel_fields
 PortfolioOptimisers.reads_exogenous_series
+PortfolioOptimisers.ts_kwargs
 PortfolioOptimisers.assert_factor_returns
 PortfolioOptimisers.assert_prior_fold_returns
 PortfolioOptimisers.fold_prior_step(pe::PortfolioOptimisers.AbstractPriorEstimator, rd::ReturnsResult, gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})

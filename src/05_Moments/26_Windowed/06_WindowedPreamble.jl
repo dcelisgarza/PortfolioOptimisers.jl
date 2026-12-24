@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Cut the returns matrix, the observation weights and the per-observation arguments of a windowed moment call to its window.
 
-A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estimation_mask` to the rows that it keeps in `X`, or to the columns when `dims = 2`. These arguments then align with the windowed returns. A `window` of `nothing` cuts nothing.
+A window that is an `Int` or an index vector cuts `iv`, `active_mask`, `estimation_mask`, the Exogenous Series `E` and the timestamps `ts` to the observations that it keeps in `X`. These arguments then align with the windowed returns. A `window` of `nothing` cuts nothing.
 
 # Algorithm
 
@@ -12,7 +12,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
  3. Cut `X` to `win`, and resolve the observation weights `w_new` over the cut `X`, with [`moment_window_and_weights`](@ref).
  4. Make `inner`, the inner estimator of the window, with [`windowed_inner`](@ref). It holds `w_new` when the wrapper holds weights. Otherwise it holds its own weights, cut to `win`. [`library_covariance_estimator`](@ref) then wraps a covariance estimator of another package that got no weights.
  5. Cut `iv` to `win` with [`windowed_rows`](@ref).
- 6. Cut the two universe masks in `kwargs` to `win` with [`windowed_keywords`](@ref). The result is `kw`.
+ 6. Cut the keywords with one entry for each observation in `kwargs` to `win` with [`windowed_keywords`](@ref). The result is `kw`.
  7. Return `inner`, the cut `X`, the cut `iv` and `kw`.
 
 # Arguments
@@ -23,7 +23,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
   - $(arg_dict[:X])
   - $(arg_dict[:oiv]) The function cuts it to the window.
   - $(arg_dict[:dims])
-  - `kwargs...`: Keywords for [`moment_window_and_weights`](@ref). The function also returns them as `kw`, with the two universe masks cut to the window.
+  - `kwargs...`: Keywords for [`moment_window_and_weights`](@ref). The function also returns them as `kw`, with the keywords of [`windowed_keywords`](@ref) cut to the window.
 
 # Validation
 
@@ -31,7 +31,7 @@ A window that is an `Int` or an index vector cuts `iv`, `active_mask` and `estim
 
 # Returns
 
-  - `(inner, X, iv, kw)`: The copy of `est` with the windowed weights, the windowed returns, the windowed `iv` or `nothing`, and the keywords with the two masks cut to the window.
+  - `(inner, X, iv, kw)`: The copy of `est` with the windowed weights, the windowed returns, the windowed `iv` or `nothing`, and the cut keywords.
 
 # Related
 
@@ -146,12 +146,13 @@ function windowed_inner(est, ::Nothing, win::VecInt)
 end
 """
     windowed_rows(x::Nothing, win, dims::Int) -> nothing
-    windowed_rows(x::AbstractMatrix, win::Colon, dims::Int) -> AbstractMatrix
+    windowed_rows(x::AbstractArray, win::Colon, dims::Int) -> AbstractArray
+    windowed_rows(x::AbstractVector, win::VecInt, dims::Int) -> SubArray
     windowed_rows(x::AbstractMatrix, win::VecInt, dims::Int) -> SubArray
 
-Cut a matrix with one row for each observation, or one column when `dims = 2`, to the observations of a resolved window.
+Cut an array with one entry for each observation to the observations of a resolved window.
 
-The implied volatility matrix `iv` and the two universe masks have one entry for each observation. A window that cuts the returns must cut them too. If it does not, their rows do not align with the rows of the returns.
+The observations of a matrix are its rows, or its columns when `dims = 2`. The implied volatility matrix `iv`, the two universe masks, the Exogenous Series and the timestamps have one entry for each observation. A window that cuts the returns must cut them too. If it does not, their rows do not align with the rows of the returns.
 
 # Algorithm
 
@@ -159,11 +160,12 @@ The method that Julia selects is the algorithm.
 
  1. `x` is `nothing`: return `nothing`.
  2. `win` is a `Colon`: return `x` unchanged.
- 3. `win` is an index vector: return a view of the rows of `x` in `win`, or of its columns when `dims == 2`.
+ 3. `win` is an index vector and `x` is a vector: return a view of the entries of `x` in `win`. `dims` has no effect.
+ 4. `win` is an index vector and `x` is a matrix: return a view of the rows of `x` in `win`, or of its columns when `dims == 2`.
 
 # Arguments
 
-  - `x`: The matrix to cut, or `nothing`.
+  - `x`: The matrix or the vector to cut, or `nothing`.
   - `win`: The resolved window, from [`get_window`](@ref).
   - $(arg_dict[:dims])
 
@@ -180,8 +182,11 @@ The method that Julia selects is the algorithm.
 function windowed_rows(::Nothing, ::Any, ::Int)
     return nothing
 end
-function windowed_rows(x::AbstractMatrix, ::Colon, ::Int)
+function windowed_rows(x::AbstractArray, ::Colon, ::Int)
     return x
+end
+function windowed_rows(x::AbstractVector, win::VecInt, ::Int)
+    return view(x, win)
 end
 function windowed_rows(x::AbstractMatrix, win::VecInt, dims::Int)
     return isone(dims) ? view(x, win, :) : view(x, :, win)
@@ -189,14 +194,14 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Cut the two universe mask keywords of a windowed moment call to the observations of a resolved window.
+Cut the keywords of a windowed moment call that have one entry for each observation to the observations of a resolved window.
 
-A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. Each mask has the size of the returns. The windowed estimator cuts the returns to the window, so the function cuts the two masks with them. It passes every other keyword unchanged, and it adds no keyword that the caller did not give.
+A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `active_mask` keyword. A regime-adjusted estimator also takes an `estimation_mask` keyword. Each mask has the size of the returns. A [`PriorExpectedReturns`](@ref) gives the Exogenous Series `E` and the timestamps `ts` to its prior, and both have one entry for each observation. The windowed estimator cuts the returns to the window, so the function cuts these four keywords with them. It passes every other keyword unchanged, and it adds no keyword that the caller did not give.
 
 # Algorithm
 
  1. Read the keywords as the `NamedTuple` `kw`.
- 2. Cut the entries `active_mask` and `estimation_mask` with [`windowed_rows`](@ref). Keep every other entry.
+ 2. Cut the entries `active_mask`, `estimation_mask`, `E` and `ts` with [`windowed_rows`](@ref). Keep every other entry.
  3. Return the entries under the names of `kw`.
 
 # Arguments
@@ -207,7 +212,7 @@ A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `activ
 
 # Returns
 
-  - `kw::NamedTuple`: The keywords, with the two masks cut to the window.
+  - `kw::NamedTuple`: The keywords, with the four entries of step 2 cut to the window.
 
 # Related
 
@@ -217,7 +222,11 @@ A mask-aware estimator, such as [`ExpWeightedCovariance`](@ref), takes an `activ
 function windowed_keywords(win, dims::Int; kwargs...)
     kw = values(kwargs)
     cut = map(keys(kw), values(kw)) do k, v
-        return k in (:active_mask, :estimation_mask) ? windowed_rows(v, win, dims) : v
+        return if k in (:active_mask, :estimation_mask, :E, :ts)
+            windowed_rows(v, win, dims)
+        else
+            v
+        end
     end
     return NamedTuple{keys(kw)}(cut)
 end

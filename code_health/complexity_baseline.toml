@@ -134,7 +134,7 @@ commit = "dd0c83787f"
 "src/05_Moments/23_CorrelationCovariance.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/24_AbstractCovarianceVariance.jl" = { cyc = 3, cog = 6, arg = 6, macros = [] }
 "src/05_Moments/25_StandardDeviationExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
-"src/05_Moments/26_Windowed/01_WindowedExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 3, macros = ["@windowed_estimator"] }
+"src/05_Moments/26_Windowed/01_WindowedExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 5, macros = ["@windowed_estimator"] }
 "src/05_Moments/26_Windowed/02_WindowedCovariance.jl" = { cyc = 1, cog = 1, arg = 5, macros = ["@windowed_estimator"] }
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { cyc = 1, cog = 1, arg = 5, macros = ["@windowed_estimator"] }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@windowed_estimator"] }
@@ -374,7 +374,7 @@ commit = "dd0c83787f"
 "src/17_Optimisation/02_CrossValidation/02_KFold.jl" = { cyc = 6, cog = 9, arg = 7, macros = [] }
 "src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl" = { cyc = 11, cog = 21, arg = 9, macros = [] }
 "src/17_Optimisation/02_CrossValidation/04_WalkForward.jl" = { cyc = 7, cog = 12, arg = 14, macros = [] }
-"src/17_Optimisation/02_CrossValidation/05_MultipleRandomised.jl" = { cyc = 5, cog = 10, arg = 14, macros = [] }
+"src/17_Optimisation/02_CrossValidation/05_MultipleRandomised.jl" = { cyc = 6, cog = 14, arg = 14, macros = [] }
 "src/17_Optimisation/02_CrossValidation/06_Validation.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }
 "src/17_Optimisation/02_CrossValidation/07_Scoring.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/17_Optimisation/02_CrossValidation/08_SearchScorers.jl" = { cyc = 3, cog = 4, arg = 5, macros = [] }
