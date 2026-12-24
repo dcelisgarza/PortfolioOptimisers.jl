@@ -208,6 +208,8 @@ The caller states `p0`, the share of the trials that are believed to be true. Th
 
     The default `block_size` of one draws single periods, as [harveyliu2020](@cite) does. It breaks the dependence of the returns in time, and the hurdle is then too low for returns with a positive autocorrelation. For 60 trials with no skill, 500 periods and an autocorrelation of 0.3, the hurdle at a Type I Rate of 5 % is about 4.3. A block of 1 gives 3.2, a block of 5 gives 4.1 and a block of 10 gives 4.2. State a longer block for such returns.
 
+    A block must also be short against the number of periods. A resample of a few long blocks is almost a copy of the sample. Its null t-statistics are close to zero, and the hurdle is too low. For 20 trials with no skill and 250 independent periods, a block of 1 gives a hurdle of 2.9. A block of 125 gives 2.1. [`multiple_testing_hurdle`](@ref) refuses a block of as many periods as `R` has, or more.
+
 !!! note
 
     The rates hold for the belief `p0`. A trial with no skill can be among the best of a resample, and the method then takes it as true. The test is one-sided, and it finds trials with a positive mean only.
@@ -264,7 +266,7 @@ Keywords correspond to the struct's fields. `p0` is a belief of the caller, and 
 
   - `p0` is zero, or the constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) accept it.
   - `p0` is not zero under an [`OddsRatioTarget`](@ref). There is no miss without a true trial, and the ratio is zero at every hurdle. Raises a [`ConflictingArgumentError`](@ref).
-  - `hurdles` is not empty, its entries are finite, and each one is greater than the one before. Raises an [`IsEmptyError`](@ref), a `DomainError` or an `ArgumentError`.
+  - `hurdles` is not empty, its entries are finite and not below zero, and each one is greater than the one before. Raises an [`IsEmptyError`](@ref), a `DomainError` or an `ArgumentError`.
   - `n_perturb > 0`, `n_sim > 0` and `block_size > 0`. Raises a `DomainError`.
   - `n_perturb * n_sim` at most the `max_n_sim` of [`RESOURCE_LIMITS`](@ref). Raises a `DomainError`.
 
@@ -299,7 +301,7 @@ FractionOf
     """
     target
     """
-    Grid of the hurdles, in increasing order.
+    Grid of the hurdles, in increasing order from zero or more.
     """
     hurdles
     """
@@ -339,6 +341,9 @@ FractionOf
         assert_nonempty_finite_val(hurdles, :hurdles)
         @argcheck(issorted(hurdles; lt = <=),
                   ArgumentError("`hurdles` must be in increasing order with no equal entries, because the search reads the grid from its largest hurdle down."))
+        @argcheck(first(hurdles) >= zero(eltype(hurdles)),
+                  DomainError(first(hurdles),
+                              "`hurdles` must not hold an entry below zero. The test looks for a positive mean, and a trial with no spread in a resample has a t-statistic of zero there."))
         assert_gt0(n_perturb, :n_perturb)
         assert_gt0(n_sim, :n_sim)
         assert_gt0(block_size, :block_size)
@@ -460,7 +465,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the returns of the tested trials with a mean of zero and a standard deviation of one.
 
-A trial with fewer than three entries that are not `NaN`, or with a standard deviation that is not positive, is not tested. The type holds no column for it. [`sharpe_ratio_moments`](@ref) applies the same rule.
+A trial with fewer than three entries that are not `NaN`, or with a constant series, is not tested. The type holds no column for it. A series whose spread is the round-off of its entries is constant, by the rule of [`mean_test`](@ref) that [`zero_round_off_spread!`](@ref) applies.
 
 # Fields
 
@@ -499,6 +504,10 @@ $(DocStringExtensions.FIELDS)
     """
     sr
     """
+    Round-off of the largest return of each tested trial, over its standard deviation.
+    """
+    e
+    """
     t-statistic of each trial, with a `NaN` for a trial that is not tested.
     """
     t_stats
@@ -508,26 +517,35 @@ function StandardisedTrials(R::MatNum, rf::Number)
     Tf = promote_type(typeof(sqrt(one(eltype(R)))), typeof(rf))
     Z = zeros(Tf, size(R))
     sr = zeros(Tf, size(R, 2))
+    e = zeros(Tf, size(R, 2))
     t_stats = fill(Tf(NaN), size(R, 2))
     M = 0
     for (j, r) in enumerate(eachcol(R))
-        x = filter(!isnan, r)
-        if length(x) > 2
+        f = .!isnan.(r)
+        x = r[f]
+        n = length(x)
+        if n > 2
             m = sample_mean(x)
-            s = std(x; mean = m)
+            # A column that is not tested leaves its place to the next one.
+            z = view(Z, :, M + 1)
+            z .= ifelse.(f, r .- m, zero(m))
+            zero_round_off_spread!(z, f, m, n)
+            s = sqrt(sum(abs2, z) / (n - 1))
             if s > zero(s)
                 M += 1
-                view(Z, :, M) .= ifelse.(isnan.(r), zero(s), (r .- m) ./ s)
+                z ./= s
                 sr[M] = (m - rf) / s
-                t_stats[j] = sr[M] * sqrt(length(x))
+                e[M] = round_off_unit(typeof(m)) * maximum(abs, x) / s
+                t_stats[j] = sr[M] * sqrt(n)
             end
         end
     end
     @argcheck(M > 0,
-              IsEmptyError("R must hold at least one trial with a t-statistic, a column with three entries that are not NaN and a positive standard deviation"))
+              IsEmptyError("R must hold at least one trial with a t-statistic, a column with three entries that are not NaN and a spread above their round-off"))
     Z = Z[:, 1:M]
     G = isnan.(view(R, :, findall(!isnan, t_stats)))
-    return StandardisedTrials(Z, abs2.(Z), any(G) ? Tf.(.!G) : nothing, sr[1:M], t_stats)
+    return StandardisedTrials(Z, abs2.(Z), any(G) ? Tf.(.!G) : nothing, sr[1:M], e[1:M],
+                              t_stats)
 end
 """
     believed_true_count(p0::Real, M::Integer) -> Int
@@ -625,7 +643,7 @@ Where:
  1. For each column of `W`, draw the indices of one resample with [`bootstrap_indices`](@ref), and count how often it draws each observation.
  2. Write the sums of the standardised returns to `A` and those of their squares to `B`, with two matrix products. Write the counts to `C` with [`resample_counts!`](@ref).
  3. For each trial and resample, compute the mean and the variance. Write the mean to `A` and the factor ``b`` to `B`.
- 4. When the variance is not above its rounding error, write zero to both. The resample then has no return of the trial, or no spread, and it does not reject the trial.
+ 4. When the variance is not above its rounding error and that of the returns, write zero to both. The resample then has no return of the trial, or its returns are constant to round-off, and it does not reject the trial.
 
 # Arguments
 
@@ -659,19 +677,21 @@ function draw_resamples!(A::MatNum, B::MatNum, C::MatNum, W::MatNum, st::Standar
     LinearAlgebra.mul!(B, st.Z2', W)
     resample_counts!(C, st.O, W)
     u = eps(eltype(A))
-    for k in eachindex(A, B, C)
-        c = C[k]
-        a = A[k] / c
-        q = B[k] / c
+    for j in axes(A, 2), k in axes(A, 1)
+        c = C[k, j]
+        a = A[k, j] / c
+        q = B[k, j] / c
         v = q - a^2
         # The rounding error of `v` is at most `(3c + 5) u q / 2`, from the two sums of at most
-        # `c` terms. With no return, `v` is `NaN`, and the comparison is false.
-        if v > 4 * c * u * q
-            A[k] = a
-            B[k] = sqrt((c - 1) / v)
+        # `c` terms. Returns that are constant to round-off lie within `c e` of their mean, and
+        # their variance is at most the square of it. With no return, `v` is `NaN`, and the
+        # comparison is false.
+        if v > 4 * c * u * q + abs2(c * st.e[k])
+            A[k, j] = a
+            B[k, j] = sqrt((c - 1) / v)
         else
-            A[k] = zero(a)
-            B[k] = zero(a)
+            A[k, j] = zero(a)
+            B[k, j] = zero(a)
         end
     end
     return nothing
@@ -851,7 +871,13 @@ Find the hurdle that the t-statistic of a trial must exceed, when a search tests
 
 The null of each trial is that the mean of its returns is `rf`, and the alternative is a larger mean. The t-statistic of a trial is its mean excess return over the standard error of the mean. [`mean_test`](@ref) reads one series alone, and its p-value is two-sided.
 
-A trial with fewer than three entries that are not `NaN`, or with a constant series, is not tested. All the trials share the periods of a resample, and trials of different lengths keep their dependence. A resample that holds no spread of a trial does not reject it.
+A trial with fewer than three entries that are not `NaN`, or with a series that is constant to round-off, is not tested. All the trials share the periods of a resample, and trials of different lengths keep their dependence. A resample that holds no spread of a trial does not reject it.
+
+!!! warning
+
+    Leave out the trials with a short history. A resample of a few returns can have almost no spread by chance, and its t-statistic is then very large. Several such trials raise the hurdle of all the trials, or make it `NaN`. [harveyliu2020](@cite) drops such trials too, in Section II.B.
+
+    For 60 trials with no skill and 250 periods, the hurdle at a Type I Rate of 5 % is 3.2. When 12 of the trials have 8 returns, it is 4.8 to 5.8 over four samples. When they have 24 returns, it is 3.3 to 3.5.
 
 !!! note
 
@@ -862,7 +888,7 @@ A trial with fewer than three entries that are not `NaN`, or with a constant ser
  1. Check `R` and `rf`, as `# Validation` states. Standardise the trials with [`StandardisedTrials`](@ref).
  2. Take `K`, the number of true trials, with [`believed_true_count`](@ref).
  3. When `K` is positive, draw one resample with [`draw_resamples!`](@ref), and choose the true trials and their means with [`choose_true_trials!`](@ref).
- 4. Draw `n_sim` resamples, in blocks of at most as many resamples as there are observations. For each one, count the rejections with [`count_rejections!`](@ref), and add its error rates with [`add_error_rates!`](@ref).
+ 4. Draw `n_sim` resamples in batches. A batch holds no more resamples than there are observations. It also holds no more than 256, or than the number of tested trials when that is larger. The size of a batch does not change the draws. For each one, count the rejections with [`count_rejections!`](@ref), and add its error rates with [`add_error_rates!`](@ref).
  5. Repeat steps 3 and 4 `n_perturb` times, and divide the sums by the number of resamples.
  6. Search the grid with [`least_hurdle`](@ref).
 
@@ -878,7 +904,8 @@ A trial with fewer than three entries that are not `NaN`, or with a constant ser
   - $(val_dict[:R_trials_one])
   - $(val_dict[:rf])
   - When `p0` is not zero, it takes one tested trial or more as true, and not all of them. Raises a `DomainError`.
-  - The checks of [`choose_true_trials!`](@ref) and of [`bootstrap_indices`](@ref).
+  - The `block_size` of `db` is less than the number of observations. Raises a `DomainError`.
+  - The check of [`choose_true_trials!`](@ref).
 
 # Returns
 
@@ -917,8 +944,12 @@ julia> round.(res.t_stats; digits = 4)
 function multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0)
     @argcheck(!any(isinf, R), IsNonFiniteError("R must not hold an infinite entry"))
     @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
+    T = size(R, 1)
+    @argcheck(db.block_size < T,
+              DomainError(db.block_size,
+                          "`block_size` must be less than the $T periods of `R`. A resample of one block is a copy of the sample, and every hurdle then meets the target. State a block that is short against the number of periods."))
     st = StandardisedTrials(R, rf)
-    T, M = size(st.Z)
+    M = size(st.Z, 2)
     K = believed_true_count(db.p0, M)
     @argcheck(db.p0 isa Real || 0 < K < M,
               DomainError(K,
@@ -928,7 +959,9 @@ function multiple_testing_hurdle(db::DoubleBootstrap, R::MatNum; rf::Number = 0)
     type1, type2, odds, no_miss = ntuple(_ -> zeros(length(hs)), 4)
     fp, tp = zeros(Int, length(hs) + 1), zeros(Int, length(hs) + 1)
     is_true, d = falses(M), zeros(eltype(st.Z), M)
-    b = min(db.n_sim, T)
+    # A batch of resamples holds `T * b` counts and `3M * b` moments. A long sample of few
+    # trials takes a small batch, and its memory then follows the size of the data.
+    b = min(db.n_sim, T, max(M, 256))
     A, B, C = ntuple(_ -> similar(st.Z, M, b), 3)
     W = similar(st.Z, T, b)
     for _ in 1:(db.n_perturb)

@@ -275,6 +275,68 @@ end
     @test run(10) >= run(1) + 0.5
 end
 
+@testset "Double bootstrap: returns that are constant to round-off" begin
+    lo, hi = 0.3 / 1000, (0.1 + 0.2) / 1000
+    @test hi > lo
+    X = hurdle_trials(StableRNG(71), 40, 6, 1, 0.8)
+    flat = [isodd(t) ? lo : hi for t in 1:40]
+    run(R) = multiple_testing_hurdle(DoubleBootstrap(; p0 = CountOf(1), n_perturb = 3,
+                                                     n_sim = 50, rng = StableRNG(1)), R)
+    a, b = run(X), run(hcat(X[:, 1:3], flat, X[:, 4:6]))
+    # The computed standard deviation of the column is positive, and its spread is round-off.
+    @test std(flat) > 0
+    @test isnan(b.t_stats[4])
+    @test isapprox(b.t_stats[[1:3; 5:7]], a.t_stats; rtol = 1e-12)
+    @test rate_matrix(a) == rate_matrix(b)
+
+    # A trial with one return away from the others is tested. A resample that does not draw
+    # this return holds values one unit in the last place apart, and it has no spread.
+    one_off = [isodd(t) ? 1.0 : nextfloat(1.0) for t in 1:40]
+    one_off[7] = 1 - 1e-9
+    st = PortfolioOptimisers.StandardisedTrials(hcat(X[:, 1], one_off), 0)
+    @test size(st.Z, 2) == 2
+    A, B, C, W = zeros(2, 200), zeros(2, 200), zeros(2, 200), zeros(40, 200)
+    PortfolioOptimisers.draw_resamples!(A, B, C, W, st, DoubleBootstrap(; p0 = 0),
+                                        StableRNG(1))
+    absent = findall(iszero, W[7, :])
+    @test 0 < length(absent) < 200
+    @test all(iszero, B[2, absent])
+    @test all(>(0), B[2, setdiff(1:200, absent)])
+    @test all(>(0), B[1, :])
+end
+
+@testset "Double bootstrap: the batches of resamples" begin
+    PO = PortfolioOptimisers
+    # The verb draws 600 resamples in batches of 256, 256 and 88. Here they are one batch.
+    X = hurdle_trials(StableRNG(81), 700, 3, 0, 0.0)
+    db = DoubleBootstrap(; p0 = 0, hurdles = 0.33:0.4:4.4, n_perturb = 1, n_sim = 600,
+                         rng = StableRNG(1))
+    st = PO.StandardisedTrials(X, 0)
+    A, B, C, W = zeros(3, 600), zeros(3, 600), zeros(3, 600), zeros(700, 600)
+    PO.draw_resamples!(A, B, C, W, st, db, StableRNG(1))
+    res = multiple_testing_hurdle(db, X)
+    top = vec(maximum(A .* B; dims = 1))
+    @test isapprox(res.type1, [mean(top .> h) for h in res.hurdles]; atol = 1e-12)
+
+    # The counts of a batch take `8T * 256` bytes, and not `8T * n_sim`. The indices of the
+    # resamples take `8T * n_sim` bytes in total.
+    T = 20_000
+    L = hurdle_trials(StableRNG(82), T, 2, 0, 0.0)
+    long = DoubleBootstrap(; p0 = 0, n_perturb = 1, n_sim = 1_000, rng = StableRNG(1))
+    multiple_testing_hurdle(long, L)
+    @test (@allocated multiple_testing_hurdle(long, L)) < 8 * T * (1_000 + 400)
+end
+
+@testset "Double bootstrap: several short trials raise the hurdle" begin
+    X = hurdle_trials(StableRNG(91), 250, 60, 0, 0.0)
+    G = copy(X)
+    G[9:end, 1:12] .= NaN
+    run(R) = multiple_testing_hurdle(DoubleBootstrap(; p0 = 0, hurdles = 1.5:0.1:12,
+                                                     n_perturb = 1, n_sim = 4_000,
+                                                     rng = StableRNG(1)), R).hurdle
+    @test run(G) > run(X) + 1
+end
+
 @testset "Double bootstrap: refusals" begin
     PO = PortfolioOptimisers
     @test_throws DomainError TypeOneRateTarget(; q = 0)
@@ -294,6 +356,9 @@ end
     end
     @test_throws PO.IsEmptyError DoubleBootstrap(; p0 = 0, hurdles = Float64[])
     @test_throws DomainError DoubleBootstrap(; p0 = 0, hurdles = [1.0, Inf])
+    # A resample with no spread of a trial has a t-statistic of zero, which must reject nothing.
+    @test_throws DomainError DoubleBootstrap(; p0 = 0, hurdles = [-0.5, 0.5])
+    @test DoubleBootstrap(; p0 = 0, hurdles = [0, 1]).hurdles == [0, 1]
     @test_throws ArgumentError DoubleBootstrap(; p0 = 0, hurdles = [2.0, 1.0])
     @test_throws ArgumentError DoubleBootstrap(; p0 = 0, hurdles = [1.0, 1.0])
     @test_throws DomainError DoubleBootstrap(; p0 = 0, n_perturb = 0)
@@ -319,10 +384,18 @@ end
     @test_throws DomainError run(CountOf(7))
     # The second trial has a mean far below zero in every resample.
     @test_throws DomainError run(CountOf(2), hcat(X[:, 1], X[:, 2] .- 1, X[:, 3] .- 1))
-    @test_throws DomainError multiple_testing_hurdle(DoubleBootstrap(; p0 = 0,
-                                                                     block_size = 31,
-                                                                     bootstrap = MovingBootstrap()),
-                                                     X)
+    # A resample of one block is a copy or a rotation of the sample.
+    for alg in (StationaryBootstrap(), CircularBootstrap(), MovingBootstrap())
+        blocks(block_size) = multiple_testing_hurdle(DoubleBootstrap(; p0 = 0,
+                                                                     n_perturb = 1,
+                                                                     n_sim = 10,
+                                                                     bootstrap = alg,
+                                                                     block_size = block_size,
+                                                                     seed = 1), X)
+        @test_throws DomainError blocks(30)
+        @test_throws DomainError blocks(31)
+        @test blocks(29) isa DoubleBootstrapResult
+    end
     @test_throws DimensionMismatch DoubleBootstrapResult(; hurdle = 1.0, hurdles = [1.0],
                                                          type1 = [0.1], type2 = [0.1],
                                                          odds = [0.1, 0.2], no_miss = [0.0],
