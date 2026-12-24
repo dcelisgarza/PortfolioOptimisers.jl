@@ -813,7 +813,7 @@ A state of [`SharedRowVariance`](@ref) holds all that [`OwnRowVariance`](@ref) r
 
 # Returns
 
-  - `D::Option{<:MatNum}`: The variances, with the entry `[i, j]` for asset `i` over the observations that it shares with asset `j`. It is `nothing` under [`OwnRowVariance`](@ref), and where every asset has the same observations.
+  - `D::Option{<:MatNum}`: The variances, with the entry `[i, j]` for asset `i` over the observations that it shares with asset `j`. It is `nothing` under [`OwnRowVariance`](@ref), and where `V` holds no matrix.
 
 # Related
 

@@ -880,7 +880,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Normalises each pair of an available-case covariance under the `pair_variance` rule of its [`CoveragePolicy`](@ref).
 
-Every available-case arm of [`coverage_covariance`](@ref) calls it after the frame. It asks the rule for the variances of each pair with [`shared_row_variance`](@ref), and [`pair_covariance`](@ref) applies them. Where every asset has the same observations, the rule answers `nothing`, and the function returns `C` itself.
+Every available-case arm of [`coverage_covariance`](@ref) calls it after the frame. It asks the rule for the variances of each pair with [`shared_row_variance`](@ref), and [`pair_covariance`](@ref) applies them. Where `V` holds no matrix, the diagonal of `C` holds the variances of each pair. The rule then answers `nothing`, and the function returns `C` itself.
 
 # Mathematical definition
 
@@ -933,7 +933,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Writes the own square of an asset into each entry of a pair that shares all the observations of that asset.
 
-The two sums hold the same terms there, with the same weights, and two matrix products can round them differently. One number for both keeps every bit of a pair of assets with one history. Its covariance is then that of a fit of the two, whatever the gaps of the other assets are. The fold of the full moment needs no such step, because its two recursions take the same operations.
+The two sums hold the same terms there, and two matrix products can round them differently. One number for both keeps every bit of a pair of assets with one history. Its covariance is then that of a fit of the two, whatever the gaps of the other assets are. The fold of the full moment needs no such step, because its two recursions take the same operations. The weighted arm compares the weights too, with [`is_own_sample`](@ref).
 
 # Arguments
 
@@ -948,7 +948,7 @@ The two sums hold the same terms there, with the same weights, and two matrix pr
 # Related
 
   - [`coverage_pair_covariance`](@ref)
-  - [`weighted_pair_block!`](@ref)
+  - [`is_own_sample`](@ref)
 """
 function own_row_entries!(A::MatNum, S::MatNum, nu::AbstractMatrix{<:Integer})
     for j in axes(A, 2), i in axes(A, 1)

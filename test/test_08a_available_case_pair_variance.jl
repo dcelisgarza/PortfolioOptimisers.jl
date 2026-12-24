@@ -7,6 +7,9 @@ observations that both assets share. The correlation of a pair is then that of a
 the two assets on those observations. `OwnRowVariance` reports the sample covariance of the
 shared observations as it is, and divides by the variances of all the observations of each
 asset, which was the one rule before.
+
+A dynamic weight resolves on each pair, so it can give a pair weights that differ from those of
+its assets, also in a sample with no gap (#3075).
 =#
 using Test, PortfolioOptimisers, Statistics, LinearAlgebra, StableRNGs, StatsBase
 const APV = PortfolioOptimisers
@@ -39,6 +42,34 @@ end
 function APV.get_observation_weights(::ValueProbe3035, X::APV.MatNum; dims::Int = 1,
                                      kwargs...)
     return aweights(vec(inv.(1 .+ sum(abs2, X; dims = 3 - dims))))
+end
+# A dynamic weight of a caller's that marks a row in which a return is large. A pair of assets
+# with no large return takes the weights of each of them.
+struct FlagProbe3075{T} <: APV.DynamicAbstractWeights
+    low::T
+end
+function APV.get_observation_weights(w::FlagProbe3075, X::APV.VecNum; kwargs...)
+    return aweights([abs(x) > 1 ? w.low : one(w.low) for x in X])
+end
+function APV.get_observation_weights(w::FlagProbe3075, X::APV.MatNum; dims::Int = 1,
+                                     kwargs...)
+    return aweights([any(x -> abs(x) > 1, r) ? w.low : one(w.low)
+                     for r in eachslice(X; dims = dims)])
+end
+# The correlation of assets `i` and `j` in a fit of the two alone on their shared rows, under
+# the weights of those rows. The semi-moment clips each asset about its own mean, and takes no
+# other centre.
+function direct_correlation(alg, w, X, i, j)
+    r = isfinite.(X[:, i]) .& isfinite.(X[:, j])
+    c = APV.get_observation_weights(w, X[r, [i, j]])
+    a, b = map((i, j)) do k
+        if isa(alg, FullMoment)
+            return X[r, k] .- mean(X[r, k], c)
+        end
+        x = filter(isfinite, X[:, k])
+        return min.(X[r, k] .- mean(x, APV.get_observation_weights(w, x)), 0)
+    end
+    return sum(c .* a .* b) / sqrt(sum(c .* a .^ 2) * sum(c .* b .^ 2))
 end
 
 function pair_policy(rule; kwargs...)
@@ -120,9 +151,7 @@ end
             end
             @test !isapprox(S, O; rtol = 1e-3)
             # Assets 4 and 5 have one history, so the gaps of the other assets do not reach them.
-            # A dynamic weight resolves on each pair, so its two fits can round differently.
-            @test isapprox(S[4:5, 4:5], O[4:5, 4:5];
-                           rtol = isa(w, DecayProbe3035) ? 1e-12 : 0)
+            @test S[4:5, 4:5] == O[4:5, 4:5]
         end
     end
 end
@@ -137,6 +166,88 @@ end
     ρ = cov([x y], w; corrected = true)
     @test cor(ce, X)[1, 2] ≈ ρ[1, 2] / sqrt(ρ[1, 1] * ρ[2, 2])
     @test cor(ce, X)[1, 2] ≈ 0.9712648023817375
+end
+
+@testset "The pair keeps its variances in a sample with no gap (#3075)" begin
+    X = [0.5 3.0; -0.5 -3.0; 0.2 1.0; -0.2 -0.5]
+    w = ValueProbe3035()
+    for (alg, before) in ((FullMoment(), 0.8394), (SemiMoment(), nothing))
+        shared = Covariance(; alg = alg, w = w, cvg = CoveragePolicy())
+        own = Covariance(; alg = alg, w = w, cvg = pair_policy(OwnRowVariance()))
+        ρ = direct_correlation(alg, w, X, 1, 2)
+        S = cov(shared, X)
+        @test cor(shared, X)[1, 2] ≈ ρ
+        @test S[1, 2] ≈ ρ * sqrt(S[1, 1] * S[2, 2])
+        # The other rule divides the same product by the variances of other weights.
+        @test diag(S) == diag(cov(own, X))
+        @test abs(cor(own, X)[1, 2] - ρ) > 0.05
+        isnothing(before) && continue
+        @test ρ ≈ 0.9713 atol = 5e-5
+        @test cor(own, X)[1, 2] ≈ before atol = 5e-5
+    end
+end
+
+@testset "A pair whose weights are those of its assets keeps every bit" begin
+    # Assets 3 to 5 have no large return, so each pair of them takes the weights of each one.
+    rng = StableRNG(30751)
+    X = randn(rng, 80, 5) / 10
+    X[3:7:80, 1] .*= 30
+    X[5:9:80, 2] .*= 30
+    G = copy(X)
+    G[1:25, 5] .= NaN
+    G[[30, 41], 1] .= NaN
+    for alg in (FullMoment(), SemiMoment()), Y in (X, G)
+        # The weights read the number of rows alone.
+        for w in (DecayProbe3035(), FlagProbe3075(1.0))
+            S = cov(Covariance(; alg = alg, w = w, cvg = CoveragePolicy()), Y)
+            O = cov(Covariance(; alg = alg, w = w, cvg = pair_policy(OwnRowVariance())), Y)
+            i = Y === X ? (1:5) : (2:4)
+            @test S[i, i] == O[i, i]
+            @test (S == O) == (Y === X)
+        end
+        # The weights of some pairs differ from those of an asset.
+        w = FlagProbe3075(0.25)
+        ce = Covariance(; alg = alg, w = w, cvg = CoveragePolicy())
+        S, R = cov(ce, Y), cor(ce, Y)
+        O = cov(Covariance(; alg = alg, w = w, cvg = pair_policy(OwnRowVariance())), Y)
+        @test diag(S) == diag(O)
+        i = Y === X ? (3:5) : (3:4)
+        @test S[i, i] == O[i, i]
+        @test S[1, 3] != O[1, 3]
+        for i in 1:5, j in (i + 1):5
+            @test R[i, j] ≈ direct_correlation(alg, w, Y, i, j) rtol = 1e-10
+        end
+        # A pair reads its two assets, so a cut of the assets keeps each pair.
+        @test isapprox(cov(ce, Y[:, [1, 3, 5]]), S[[1, 3, 5], [1, 3, 5]]; rtol = 1e-12)
+        # The composite repairs the matrix, and its report is a correlation.
+        P = cor(PortfolioOptimisersCovariance(; ce = ce), Y)
+        @test all(isfinite, P) && isposdef(Symmetric(P))
+    end
+end
+
+@testset "A pair with no weight in a sample with no gap" begin
+    # Assets 1 and 2 have a large return in turn, so each has a variance and the pair has no
+    # row of positive weight.
+    rng = StableRNG(30752)
+    X = randn(rng, 40, 4) / 10
+    X[1:2:40, 1] .= 2
+    X[2:2:40, 2] .= 2
+    w = FlagProbe3075(0.0)
+    for alg in (FullMoment(), SemiMoment())
+        ce = Covariance(; alg = alg, w = w, cvg = CoveragePolicy(; peel = nothing))
+        S, R = cov(ce, X), cor(ce, X)
+        @test findall(isnan, S) == [CartesianIndex(2, 1), CartesianIndex(1, 2)]
+        @test all(>(0), diag(S))
+        for (i, j) in ((1, 3), (1, 4), (2, 3), (2, 4), (3, 4))
+            @test R[i, j] ≈ direct_correlation(alg, w, X, i, j) rtol = 1e-10
+        end
+        # The peel takes one asset of the pair out, and the others keep their numbers.
+        P = @test_logs (:warn,) match_mode = :any cov(Covariance(; alg = alg, w = w,
+                                                                 cvg = CoveragePolicy()), X)
+        k = findall(isfinite, diag(P))
+        @test length(k) == 3 && issubset([3, 4], k)
+        @test P[k, k] == S[k, k]
+    end
 end
 
 @testset "The sample of the issue" begin

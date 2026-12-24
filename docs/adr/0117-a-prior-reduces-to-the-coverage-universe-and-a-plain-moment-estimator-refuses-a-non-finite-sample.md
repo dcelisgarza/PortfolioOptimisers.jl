@@ -637,11 +637,18 @@ V[i, j] = Σ (x_i - m_i|j)²                      over the shared observations
   observations, `V[i, j]` is `M[i, i]`. The state makes the matrix at the first observation that
   breaks this, from the diagonal of `M`, and the start is exact. A sample with no gap keeps every
   bit and makes no matrix. The batch arm of the full moment stays the fold.
-- **A dynamic weight keeps the variances of the pair.** It can read the values, so the weights of an
-  asset can differ from pair to pair.
+- **A dynamic weight can give a pair weights of its own** (#3075). It can read the values, and it
+  resolves on the two assets of a pair, so the weights of an asset can differ from pair to pair, also
+  with no gap. The fit compares the resolved weights of the pair with those of the diagonal entry of
+  each asset, with no tolerance. Equal weights cover the same observations, and the pair then takes
+  the diagonal. Otherwise it takes its own variance. One comparison serves a sample with gaps and one
+  with none. A dynamic weight that reads the number of rows alone keeps every bit with no gap.
+  `X = [0.5 3; -0.5 -3; 0.2 1; -0.2 -0.5]` under the weights `1 / (1 + Σ x²)` of each row gave the
+  correlation 0.8394, and a direct fit of the two assets gives 0.9713.
 - **The arms with no fold** take `V` from the block. The semi-moment takes one matrix product more.
-  The fit of a pair under weights already holds both variances. Each arm skips them where the counts
-  of all the pairs are equal, which is exactly where every asset has the same observations.
+  The fit of a pair under weights already holds both variances. Under no weights and under fixed
+  weights, each arm skips them where the counts of all the pairs are equal, which is exactly where
+  every asset has the same observations.
 - **`merge_states`** adds to `V` the square of the term that `M` takes, and refuses two states of two
   rules. A read of `SharedRowVariance()` refuses a state of `OwnRowVariance()`, as in ADR 0181.
 - **`min_coverage` and `peel` stay as they are.** A pair with two shared observations passes the
@@ -680,4 +687,6 @@ matrix is 3.705 under `OwnRowVariance()` and 3.803 under the default. With gaps,
 | The repair | Clamp the implied correlation to `[-1, 1]`. | It hides the cause, and it keeps the error after a fall of the volatility, where no correlation exceeds one. |
 | The state | Refit each pair when the estimate is read. | It needs the observations, so the fold would lose its state. |
 | The state | Always hold the matrix. | It costs `assets²` numbers on data with no gap. |
+| A dynamic weight | Hold `V` under every one. | It moves the last bits of a sample with no gap, where the weights read the number of rows alone. |
+| A dynamic weight | Put the two forms behind a type. | They give one number up to round-off where the weights are equal, and one is wrong where they differ. |
 | A pair with two shared observations | Peel it. | It removes an asset that has a covariance, and ADR 0181 reports such a pair. |

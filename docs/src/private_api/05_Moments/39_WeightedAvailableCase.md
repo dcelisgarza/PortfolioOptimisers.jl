@@ -16,6 +16,8 @@ PortfolioOptimisers.weighted_correlation_estimator
 PortfolioOptimisers.coverage_inner_corrected
 PortfolioOptimisers.weighted_pair_sample
 PortfolioOptimisers.weighted_pair_covariance
+PortfolioOptimisers.own_sample_weights
+PortfolioOptimisers.is_own_sample
 PortfolioOptimisers.weighted_pair_block!
 PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:FullMoment, <:PortfolioOptimisers.ObsWeights}, cvg::CoveragePolicy, X::PortfolioOptimisers.MatNum)
 PortfolioOptimisers.weighted_comoment_cell

@@ -599,7 +599,7 @@ A covariance normalises each pair by the variances of its shared observations. T
 
 The default, [`SharedRowVariance`](@ref), reads the shared observations, so a change of volatility outside them does not move the correlation, and no correlation exceeds one. The covariance is that correlation times the two volatilities of the answer. [`OwnRowVariance`](@ref) divides the product by its count alone, and the correlation that it implies can exceed one.
 
-The two rules give one variance for each asset, and one matrix where every asset has the same observations. Three pairs can read three sets of observations, so the matrix can be indefinite under either rule. A mean, a variance and a higher co-moment hold no such pair, so the rule binds on a covariance and a correlation alone.
+The two rules give one variance for each asset, and one matrix where every asset has the same observations. A [`DynamicAbstractWeights`](@ref) that reads the values is the exception, because it gives each pair weights of its own. The default then takes the two variances under those weights. Three pairs can read three sets of observations, so the matrix can be indefinite under either rule. A mean, a variance and a higher co-moment hold no such pair, so the rule binds on a covariance and a correlation alone.
 
 A correlation of a few shared observations is a weak estimate under each rule, and with two of them it is one in size. Set `min_coverage` to keep an asset with a short history out of the answer.
 

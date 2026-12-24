@@ -364,7 +364,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Returns the weighted covariance of the pair of assets `i` and `j` over the observations that both share, and the two weighted variances over them. Each one is `NaN` when the sample gives it no value.
+Returns the weighted covariance of the pair of assets `i` and `j` over the observations that both share, and the two weighted variances over them. Each one is `NaN` when the sample gives it no value. The weights of the fit come last, under a dynamic weight.
 
 The pair reads the rows at which both assets are valid, with their weights, through [`observed_sample`](@ref). A [`DynamicAbstractWeights`](@ref) resolves on those rows of `Xo`. The covariance goes through [`robust_cov`](@ref) with a `StatsBase.SimpleCovariance`, the call of the weighted path of [`GeneralCovariance`](@ref). It takes the divisor of [`weighted_moment`](@ref), which writes `NaN` when the divisor of the weights is not positive. A pair with no observation of positive weight is `NaN`.
 
@@ -380,7 +380,7 @@ The pair reads the rows at which both assets are valid, with their weights, thro
 
 # Returns
 
-  - `(sigma_ij, v_i, v_j)::Tuple`: The weighted covariance of the pair, and the weighted variances of assets `i` and `j` over its observations. The three are `NaN` together.
+  - `(sigma_ij, v_i, v_j, w_ij)::Tuple`: The weighted covariance of the pair, the weighted variances of assets `i` and `j` over its observations, and the weights of those observations. The three numbers are `NaN` together. Fixed weights need no comparison with [`is_own_sample`](@ref), so the last entry is `nothing` for them.
 
 # Related
 
@@ -393,13 +393,87 @@ function weighted_pair_covariance(D::MatNum, Xo::MatNum, msk::AbstractMatrix{Boo
                                   mean)
     obs = view(msk, :, i) .& view(msk, :, j)
     _, wo = observed_sample(view(Xo, :, [i, j]), w, obs)
+    # Fixed weights that store a range change their type at a cut, and a return of them allocates.
+    w_ij = isa(w, DynamicAbstractWeights) ? wo : nothing
     Tf = eltype(D)
     if !has_positive_weight(wo, count(obs))
-        return Tf(NaN), Tf(NaN), Tf(NaN)
+        return Tf(NaN), Tf(NaN), Tf(NaN), w_ij
     end
     sigma = robust_cov(StatsBase.SimpleCovariance(; corrected = corrected), D[obs, [i, j]],
                        wo; mean = mean)
-    return Tf(sigma[1, 2]), Tf(sigma[1, 1]), Tf(sigma[2, 2])
+    return Tf(sigma[1, 2]), Tf(sigma[1, 1]), Tf(sigma[2, 2]), w_ij
+end
+"""
+    own_sample_weights(Xo::MatNum, msk::AbstractMatrix{Bool}, w::DynamicAbstractWeights) -> AbstractVector
+    own_sample_weights(::MatNum, ::AbstractMatrix{Bool}, ::StatsBase.AbstractWeights) -> Nothing
+
+Returns the weights that the variance of each asset takes on the diagonal of a weighted available-case covariance.
+
+A [`DynamicAbstractWeights`](@ref) can read the values, so the weights of a pair can differ from the weights of each of its assets. [`is_own_sample`](@ref) compares the two. The weights resolve as in the fit of the diagonal, which reads the asset as a pair with itself. Fixed weights do not depend on the values. They need no comparison, and their method returns `nothing`.
+
+# Arguments
+
+  - `Xo`: The oriented block, on which a dynamic weight resolves.
+  - `msk`: The valid entries of the block.
+  - $(arg_dict[:oow])
+
+# Returns
+
+  - `own::Option{<:AbstractVector}`: The resolved weights of each asset over its valid observations, or `nothing` for fixed weights.
+
+# Related
+
+  - [`is_own_sample`](@ref)
+  - [`weighted_pair_block!`](@ref)
+  - [`observed_sample`](@ref)
+"""
+function own_sample_weights(Xo::MatNum, msk::AbstractMatrix{Bool},
+                            w::DynamicAbstractWeights)
+    return map(axes(Xo, 2)) do j
+        return last(observed_sample(view(Xo, :, [j, j]), w, view(msk, :, j)))
+    end
+end
+function own_sample_weights(::MatNum, ::AbstractMatrix{Bool}, ::StatsBase.AbstractWeights)
+    return nothing
+end
+"""
+    is_own_sample(::Nothing, ::Nothing, nu::AbstractMatrix{<:Integer}, i::Integer, j::Integer) -> Bool
+    is_own_sample(own::AbstractVector, wo::VecNum, ::AbstractMatrix{<:Integer}, i::Integer, ::Integer) -> Bool
+
+Returns `true` when the fit of the pair `i`, `j` reads asset `i` as the fit of asset `i` alone does.
+
+The two fits then take one variance of asset `i`, and the pair divides by the entry on the diagonal. Two fits of the same terms can round differently, and the one number keeps every bit.
+
+# Algorithm
+
+The method that Julia selects on `own` is the algorithm.
+
+ 1. `nothing`, for fixed weights: compare the counts of the observations. The observations of the pair are among those of the asset, so equal counts are equal observations, and their weights are the same.
+ 2. The weights of each asset, for a dynamic weight: compare them with the weights of the pair, with no tolerance. Equal weights have one length, so their observations are the same too.
+
+# Arguments
+
+  - `own`: The weights of [`own_sample_weights`](@ref).
+  - `wo`: The weights of the pair, or `nothing` for fixed weights.
+  - `nu`: The count of the shared observations of each pair, with the count of each asset on its diagonal.
+  - `i`, `j`: The two assets.
+
+# Returns
+
+  - `flag::Bool`: `true` when the pair and the asset take one sample with one set of weights.
+
+# Related
+
+  - [`own_sample_weights`](@ref)
+  - [`weighted_pair_block!`](@ref)
+"""
+function is_own_sample(::Nothing, ::Nothing, nu::AbstractMatrix{<:Integer}, i::Integer,
+                       j::Integer)
+    return nu[i, j] == nu[i, i]
+end
+function is_own_sample(own::AbstractVector, wo::VecNum, ::AbstractMatrix{<:Integer},
+                       i::Integer, ::Integer)
+    return own[i] == wo
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -408,9 +482,11 @@ Returns the weighted covariance of every pair of assets over its shared observat
 
 # Algorithm
 
- 1. Compare the counts of the pairs. They are equal exactly where every asset has the same observations. The variances of a pair are then those of the diagonal, and `V` stays empty.
- 2. Fit each pair of the upper triangle with [`weighted_pair_covariance`](@ref), and mirror the covariance.
- 3. Where `V` takes a matrix, write the variance of asset `i` in the entry `[i, j]` and that of asset `j` in the entry `[j, i]`. Under fixed weights, an asset that shares all its observations takes its own variance, with [`own_row_entries!`](@ref). A [`DynamicAbstractWeights`](@ref) can read the values of the pair, so its variances stay those of the pair.
+ 1. Take the weights of each asset with [`own_sample_weights`](@ref), which gives `nothing` for fixed weights.
+ 2. Compare the counts of the pairs under fixed weights. They are equal exactly where every asset has the same observations. The variances of a pair are then those of the diagonal, and the method makes no matrix for `V`.
+ 3. Fit each pair of the upper triangle with [`weighted_pair_covariance`](@ref), and mirror the covariance. The diagonal entry of each asset comes before the pairs of that column.
+ 4. Write the variance of asset `i` in the entry `[i, j]` of the matrix and that of asset `j` in the entry `[j, i]`. An asset that [`is_own_sample`](@ref) finds in the pair takes its entry on the diagonal.
+ 5. Put the matrix in `V` when an entry is not one of the diagonal. Otherwise `V` stays empty, and the covariance keeps every bit.
 
 # Arguments
 
@@ -430,6 +506,7 @@ Returns the weighted covariance of every pair of assets over its shared observat
 # Related
 
   - [`weighted_pair_covariance`](@ref)
+  - [`is_own_sample`](@ref)
   - [`shared_row_squares`](@ref)
   - [`coverage_pair_covariance`](@ref)
 """
@@ -437,17 +514,23 @@ function weighted_pair_block!(V::Option{<:Base.RefValue}, D::MatNum, Xo::MatNum,
                               msk::AbstractMatrix{Bool}, w::ObsWeights,
                               nu::AbstractMatrix{<:Integer}, corrected::Bool, mean)
     sigma = Matrix{eltype(D)}(undef, size(nu))
-    A = isnothing(V) || allequal(nu) ? nothing : similar(sigma)
-    for j in axes(nu, 2), i in 1:j
-        sij, vi, vj = weighted_pair_covariance(D, Xo, msk, w, i, j, corrected, mean)
+    own = isnothing(V) ? nothing : own_sample_weights(Xo, msk, w)
+    A = isnothing(V) || (isnothing(own) && allequal(nu)) ? nothing : similar(sigma)
+    one_variance = true
+    # The descent of `i` fits the diagonal entry of `j` before the pairs that read it.
+    for j in axes(nu, 2), i in j:-1:1
+        sij, vi, vj, wo = weighted_pair_covariance(D, Xo, msk, w, i, j, corrected, mean)
         sigma[i, j] = sigma[j, i] = sij
         if !isnothing(A)
-            A[i, j], A[j, i] = vi, vj
+            own_i = is_own_sample(own, wo, nu, i, j)
+            own_j = is_own_sample(own, wo, nu, j, i)
+            A[i, j] = ifelse(own_i, sigma[i, i], vi)
+            A[j, i] = ifelse(own_j, sigma[j, j], vj)
+            one_variance &= own_i & own_j
         end
     end
-    if !isnothing(A)
-        # A dynamic weight can read the values, so one asset has a variance for each pair.
-        V[] = isa(w, DynamicAbstractWeights) ? A : own_row_entries!(A, sigma, nu)
+    if !isnothing(V) && !one_variance
+        V[] = A
     end
     return sigma
 end
@@ -458,7 +541,7 @@ The weighted [`FullMoment`](@ref) and [`SemiMoment`](@ref) method of the availab
 
 Each pair reads the observations that its two assets share, with their weights, through [`weighted_pair_covariance`](@ref). The arm reads the valid entries, the admission and the peel of the unweighted arms, so the two arms read one universe. The counts of the admission are counts of observations, and the weights do not change them. A pair whose weighted sample gives no covariance is `NaN`, also when it shares observations: every shared observation can have a weight of zero, or the divisor of the weights can be not positive. The peel counts no observation for such a pair, so the pair is undetermined, and the peel removes an asset of it or refuses it under `strict`, as it does for a pair with no shared observation.
 
-The fit of a pair gives the two variances over its shared observations too. The `pair_variance` rule of the policy normalises the pair by them, as in the unweighted arms.
+The fit of a pair gives the two variances over its shared observations too. The `pair_variance` rule of the policy normalises the pair by them, as in the unweighted arms. A [`DynamicAbstractWeights`](@ref) that reads the values gives a pair weights of its own. [`SharedRowVariance`](@ref) then normalises the pair by the two variances under those weights, also when every asset has the same observations.
 
 # Algorithm
 
