@@ -221,8 +221,8 @@ commit = "b0bd54d7d67"
 "src/08_Phylogeny/13_Seriation.jl" = { long_sentence = 8, modal = 1, summary_link = 1, words = 1325 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { long_sentence = 10, modal = 2, so_opener = 3, private_word = 1, summary_link = 2, summary_long = 1, words = 2267 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { long_paragraph = 2, so_opener = 3, words = 1465 }
-"src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { long_sentence = 50, modal = 3, so_opener = 1, rationale = 2, private_word = 7, notjust = 1, words = 8616 }
-"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { long_sentence = 20, long_paragraph = 1, modal = 2, semicolon = 1, rationale = 4, words = 6001 }
+"src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { long_sentence = 50, modal = 3, so_opener = 1, rationale = 2, private_word = 7, notjust = 1, words = 8679 }
+"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { long_sentence = 20, long_paragraph = 1, modal = 2, semicolon = 1, rationale = 4, words = 6684 }
 "src/09_ConstraintGeneration/03_RiskBudgetConstraintGeneration.jl" = { long_sentence = 1, so_opener = 2, rationale = 1, words = 1896 }
 "src/09_ConstraintGeneration/04_PhylogenyConstraintGeneration.jl" = { long_sentence = 4, modal = 1, so_opener = 5, summary_long = 1, words = 3294 }
 "src/09_ConstraintGeneration/05_WeightBoundsConstraintGeneration.jl" = { long_sentence = 5, modal = 2, so_opener = 2, private_word = 1, words = 2455 }
@@ -243,15 +243,15 @@ commit = "b0bd54d7d67"
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 3, private_word = 1, bold_label = 1, words = 2490 }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { long_sentence = 2, long_paragraph = 3, so_opener = 3, private_word = 1, bold_label = 2, section_order = 1, words = 3222 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { long_sentence = 4, so_opener = 2, words = 1791 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { long_sentence = 1, long_paragraph = 1, words = 3636 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { long_sentence = 1, long_paragraph = 1, words = 4457 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { long_sentence = 19, long_paragraph = 1, so_opener = 4, rationale = 2, summary_link = 4, summary_long = 1, section_order = 2, words = 5043 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { long_sentence = 5, so_opener = 8, words = 2476 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { long_sentence = 8, so_opener = 15, rationale = 2, words = 6504 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { long_sentence = 8, so_opener = 15, rationale = 2, words = 6772 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { long_sentence = 12, long_paragraph = 1, so_opener = 3, summary_long = 2, section_order = 1, field_prose_repeat = 8, words = 3323 }
-"src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { long_sentence = 20, long_paragraph = 3, so_opener = 10, private_word = 12, words = 7050 }
+"src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { long_sentence = 20, long_paragraph = 3, so_opener = 10, private_word = 12, words = 7065 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { long_sentence = 16, long_paragraph = 1, so_opener = 6, bold_label = 6, summary_long = 6, section_order = 7, words = 7004 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { long_sentence = 18, so_opener = 7, rationale = 1, words = 5679 }
-"src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { long_sentence = 40, long_paragraph = 2, so_opener = 13, private_word = 5, words = 8021 }
+"src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { long_sentence = 40, long_paragraph = 2, so_opener = 13, private_word = 5, words = 8097 }
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { long_sentence = 10, modal = 1, so_opener = 5, private_word = 2, bold_label = 1, words = 2999 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 3, words = 3744 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { long_sentence = 41, long_paragraph = 1, so_opener = 8, private_word = 4, unknown_section = 10, words = 7216 }

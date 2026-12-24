@@ -643,7 +643,7 @@ The record of how a draw ran. It holds the route that the sampler took (exact, r
 *Avoid*: reading it as importance weights. A weighted draw states its weights in `w` of the Prior Result and their Kish count in `eoc`. The default importance route resamples, so both stay `nothing`.
 
 **Group Pair View**
-An entropy pooling correlation or covariance view whose two sides are groups and not single assets, `"(gA, gB) == 0.35"`. The two groups must have equal length. The view **spans** one asset pair per position. It emits one constraint row for each pair, and a `prior(gA, gB)` reference inside it resolves to the prior value of that pair. See ADR 0079.
+An entropy pooling correlation or covariance view whose two sides are groups and not single assets, `"(gA, gB) == 0.35"`. The two groups must have equal length. The view **spans** one asset pair per position. It emits one constraint row for each pair, and a `prior(gA, gB)` reference inside it resolves to the prior value of that pair. A function of the reference, such as `sqrt(prior(gA, gB))`, acts on each value. See ADR 0079.
 *Avoid*: reading it as a statement about one summary of the correlation block. The library defines no such aggregate.
 
 **Departed View**

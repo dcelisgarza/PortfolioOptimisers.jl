@@ -967,7 +967,7 @@ end
 
 Record what a group shed to a departure, for the entry of the fit to report through [`announce_non_investable`](@ref).
 
-A group that loses some of its members still describes the rest, so its row stays, with the coefficient spread over the survivors. A group that loses all of its members describes nothing, and its row goes. The two cases tell the caller different things, so the function writes a different phrase for each, and no other function writes either phrase. [`shed_departed_members`](@ref) is the only caller, and [`replace_group_by_assets`](@ref) reaches it from each of its four expansion branches.
+A group that loses some of its members still describes the rest, so its row stays, with the coefficient spread over the survivors. A group that loses all of its members describes nothing, and its row goes. The two cases tell the caller different things, so the function writes a different phrase for each, and no other function writes either phrase. [`shed_departed_members`](@ref) is the only caller, and [`replace_group_by_assets`](@ref) reaches it for a name, for a pair and for each `prior(...)` reference.
 
 The phrases give counts and not names. The entry of the fit names the departed assets once, and a list per group makes the message longer than the facts that it reports.
 
@@ -1629,13 +1629,14 @@ An equation string can come from a configuration file, a spreadsheet or a user i
 
 The operator `//` is not in the table, because [`eval_numeric_functions`](@ref) reads it as `/`.
 
-The `prior(...)` marker is not in the table. It names assets or groups and not numbers, so [`eval_numeric_functions`](@ref) keeps it and [`replace_group_by_assets`](@ref) expands it, and no function evaluates it as a number.
+The `prior(...)` marker is not in the table. It names assets or groups and not numbers, so [`eval_numeric_functions`](@ref) keeps it and [`replace_group_by_assets`](@ref) expands it. An entropy pooling view can apply the functions of this table to the marker, as in `sqrt(prior(A))`. [`prior_term_value`](@ref) then calls them on the prior values, so one table states what a view can call.
 
 # Related
 
   - [`eval_numeric_functions`](@ref)
   - [`parse_equation`](@ref)
   - [`replace_group_by_assets`](@ref)
+  - [`prior_term_value`](@ref)
 """
 const allowed_functions = Dict{Symbol, Function}(:+ => +, :- => -, :* => *, :/ => /,
                                                  :^ => ^, :sqrt => sqrt, :cbrt => cbrt,
@@ -1773,7 +1774,7 @@ The function walks the expression tree of a linear equation and appends one `(co
  4. For a division `a / b`, recurse into `a` with `coeff` divided by `b`, when `b` is a number.
  5. For an addition, recurse into every argument with `coeff` unchanged.
  6. For a subtraction, recurse into every argument but the last with `coeff`, and into the last with `-coeff`. A unary minus holds no argument but the last, so this negates its one operand.
- 7. Append any other call whole, as `(coeff, string(expr))`. A division by a denominator that is not a number is such a call. This step makes a term such as `sqrt(x)` opaque. It becomes one variable named by its own text, and the row builder resolves that text against the universe like any other name.
+ 7. Append any other call whole, as `(coeff, term_name(expr))`, with the text that [`term_name`](@ref) gives. A division by a denominator that is not a number is such a call. This step makes a term such as `sqrt(x)` opaque. It becomes one variable named by its own text, and the row builder resolves that text against the universe like any other name. In an entropy pooling view, a function of prior values such as `sqrt(prior(A))` is such a term, and [`replace_prior_views`](@ref) puts its value in its place.
 
 # Arguments
 
@@ -1789,6 +1790,7 @@ The function walks the expression tree of a linear equation and appends one `(co
 
   - [`_collect_terms`](@ref)
   - [`_parse_equation`](@ref)
+  - [`term_name`](@ref)
 """
 function collect_terms!(expr, coeff, terms)::Nothing
     if isa(expr, Number)
@@ -1809,7 +1811,7 @@ function collect_terms!(expr, coeff, terms)::Nothing
         if isone(length(rest))
             collect_terms!(only(rest), c, terms)
         else
-            push!(terms, (c, isempty(rest) ? nothing : string(Expr(:call, :*, rest...))))
+            push!(terms, (c, isempty(rest) ? nothing : term_name(Expr(:call, :*, rest...))))
         end
     elseif expr.args[1] == :/ && isa(expr.args[3], Number)
         collect_terms!(expr.args[2], coeff / oftype(coeff, expr.args[3]), terms)
@@ -1824,7 +1826,7 @@ function collect_terms!(expr, coeff, terms)::Nothing
         collect_terms!(expr.args[length(expr.args)], -coeff, terms)
     else
         # Any other call, `x/y` and `sqrt(x)` among them, is one opaque variable.
-        push!(terms, (coeff, string(expr)))
+        push!(terms, (coeff, term_name(expr)))
     end
     return nothing
 end

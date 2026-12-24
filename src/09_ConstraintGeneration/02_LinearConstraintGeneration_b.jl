@@ -387,19 +387,30 @@ function parse_equation(eqn::VecStr_Expr; ops1::Tuple = ("==", "<=", ">="),
     return parse_equation.(eqn; ops1 = ops1, ops2 = ops2, datatype = datatype)
 end
 """
+    prior_reference_pattern = r"\\bprior\\(([^()]*)\\)"
+
+Matches each `prior(...)` reference in the name of a term. Its capture is the name, the group or the pair that the reference holds.
+
+The text between the parentheses holds no other parentheses, so `prior(sqrt(A))` has no match.
+
+# Related
+
+  - [`prior_reference`](@ref)
+  - [`prior_term_names`](@ref)
+  - [`expand_prior_term`](@ref)
+  - [`prior_term_value`](@ref)
+"""
+const prior_reference_pattern = r"\bprior\(([^()]*)\)"
+"""
     prior_reference(v::AbstractString) -> Option{<:AbstractString}
 
-Return the text between the parentheses of a `prior(...)` reference, or `nothing` for a name that holds none.
+Return the text between the parentheses of a name that is one `prior(...)` reference, or `nothing` for any other name.
 
-A view is linear in its terms, so the parser gives the coefficient of `0.5*prior(A)`, of `prior(A)/2` and of `-prior(A)` apart from the name `prior(A)`. It keeps any other expression as one name, such as `sqrt(prior(A))`, `prior(A)^2` or `prior(A)*prior(B)`. The function refuses such a name. A search for `prior(A)` inside it finds the prior value of `A`, which is not the value of the expression.
+A view is linear in its terms, so the parser gives the coefficient of `0.5*prior(A)`, of `prior(A)/2` and of `-prior(A)` apart from the name `prior(A)`. It keeps any other expression as one name, such as `sqrt(prior(A))`, `prior(A)^2` or `prior(A)*prior(B)`. Such a name is a function of prior values and not a reference, so the function returns `nothing`. [`holds_prior`](@ref) tells it from the name of an asset.
 
 # Arguments
 
   - `v`: The name of a term of a [`ParsingResult`](@ref).
-
-# Validation
-
-  - `v` is a `prior(...)` reference as a whole, or it holds none. Raises an `ArgumentError` that names `v` otherwise. The text between the parentheses holds no other parentheses.
 
 # Returns
 
@@ -407,15 +418,130 @@ A view is linear in its terms, so the parser gives the coefficient of `0.5*prior
 
 # Related
 
+  - [`holds_prior`](@ref)
   - [`replace_group_by_assets`](@ref)
   - [`replace_prior_views`](@ref)
   - [`replace_coprior_views`](@ref)
 """
 function prior_reference(v::AbstractString)
     m = match(r"^prior\(([^()]*)\)$", v)
-    @argcheck(!isnothing(m) || !occursin(r"\bprior\(", v),
-              ArgumentError("An entropy pooling view reads `prior(...)` as a term of its own, with a number as its coefficient, such as `0.5*prior(A)`. The term `$(v)` puts it in another expression, or puts an expression in it. Calculate the value of the term, and write it in the view as a number."))
     return isnothing(m) ? nothing : m.captures[1]
+end
+"""
+    holds_prior(v::AbstractString) -> Bool
+
+Return `true` when the name of a term holds `prior(`, alone or inside a function.
+
+# Arguments
+
+  - `v`: The name of a term of a [`ParsingResult`](@ref).
+
+# Returns
+
+  - `flag::Bool`: `true` for `prior(A)`, for `sqrt(prior(A))` and for `B * prior(A)`. `false` for `A` and for `myprior(A)`.
+
+# Related
+
+  - [`prior_reference`](@ref)
+  - [`prior_term_names`](@ref)
+"""
+function holds_prior(v::AbstractString)::Bool
+    return occursin(r"\bprior\(", v)
+end
+"""
+    prior_term_names(v::AbstractString) -> Vector{<:AbstractString}
+
+Return the names that a term of a view reads.
+
+A view drops as a whole when the universe does not hold one of its names. A function of prior values gives the name inside each of its references, and not the name of the function.
+
+# Algorithm
+
+ 1. Return `v` alone when it holds no `prior(...)`, as [`holds_prior`](@ref) states.
+ 2. Return the text inside each reference of `v` in every other case, in the order of the text. Leave out the empty group `prior([])`, which [`expand_prior_term`](@ref) writes and which holds no name.
+
+# Arguments
+
+  - `v`: The name of a term of a [`ParsingResult`](@ref).
+
+# Returns
+
+  - `names::Vector{<:AbstractString}`: The names, or the pairs of a covariance or correlation view.
+
+# Related
+
+  - [`replace_prior_views`](@ref)
+  - [`report_dropped_pair_view`](@ref)
+"""
+function prior_term_names(v::AbstractString)
+    if !holds_prior(v)
+        return [v]
+    end
+    names = [something(m.captures[1]) for m in eachmatch(prior_reference_pattern, v)]
+    return filter!(!=("[]"), names)
+end
+"""
+    exact_literals(x)
+
+Write each number of an expression in a form that `Meta.parse` reads back with no change.
+
+An `Int`, a `Float32` and a `Float64` read back as they print, unless they are not finite. A `BigFloat` reads back as a `Float64`, and a `Float16` reads back as a call. The function writes each of them as a `big` literal, which [`read_literal_macro`](@ref) reads.
+
+# Algorithm
+
+ 1. For an `Expr`, apply the function to each argument, and build the `Expr` again.
+ 2. For a finite `Int`, `Float32` or `Float64`, return the number.
+ 3. For any other real number, return the macro call of its `big` literal.
+ 4. Return anything else unchanged.
+
+# Arguments
+
+  - `x`: An expression that [`eval_numeric_functions`](@ref) returned, or one of its leaves.
+
+# Returns
+
+  - The expression, or the leaf.
+
+# Related
+
+  - [`term_name`](@ref)
+  - [`read_literal_macro`](@ref)
+"""
+function exact_literals(x)
+    return if isa(x, Expr)
+        Expr(x.head, (exact_literals(a) for a in x.args)...)
+    elseif isa(x, Union{Int, Float32, Float64}) && isfinite(x)
+        x
+    elseif isa(x, Union{AbstractFloat, Integer, Rational, AbstractIrrational})
+        Expr(:macrocall, Symbol("@big_str"), nothing, string(one(BigFloat) * x))
+    else
+        x
+    end
+end
+"""
+    term_name(expr::Expr) -> String
+
+Return the name of a term that the parser keeps whole, which is the text of its expression.
+
+[`prior_term_value`](@ref) reads the text of a function of prior values a second time. The numbers of such a text take the form of [`exact_literals`](@ref), so the second reading gives the same numbers. Any other text is a reference or the name of a variable, and it prints as Julia prints it.
+
+# Arguments
+
+  - `expr`: The expression, such as `:(sqrt(prior(A)))`.
+
+# Returns
+
+  - `name::String`: The text.
+
+# Related
+
+  - [`collect_terms!`](@ref)
+  - [`exact_literals`](@ref)
+"""
+function term_name(expr::Expr)::String
+    name = string(expr)
+    is_function = expr.args[1] !== :prior && holds_prior(name)
+    return is_function ? string(exact_literals(expr)) : name
 end
 """
     pair_group_term(head::AbstractString, n::RegexMatch, eqn::AbstractString,
@@ -424,7 +550,7 @@ end
 
 Write the members of a pair of groups into one term of a correlation or covariance view.
 
-[`replace_group_by_assets`](@ref) calls it for a pair `(a, b)` and for a reference `prior(a, b)`.
+[`replace_group_by_assets`](@ref) calls it for a pair `(a, b)`, and [`expand_prior_term`](@ref) for a reference `prior(a, b)`.
 
 # Algorithm
 
@@ -477,6 +603,83 @@ function pair_group_term(head::AbstractString, n::RegexMatch, eqn::AbstractStrin
     return "$(head)([$(join(ga, ", "))], [$(join(gb, ", "))])"
 end
 """
+    expand_prior_term(v::AbstractString, eqn::AbstractString, sets::UniverseSets,
+                      other::VecStr, ledger::Option{<:AbstractVector},
+                      rho_flag::Bool) -> Option{Vector{String}}
+
+Write each group of a `prior(...)` term as its members.
+
+The value of `prior(g)` is the sum of the prior values of the members of `g`. A function acts on that sum, so `sqrt(prior(g))` over the members `A` and `B` is `sqrt((prior(A) + prior(B)))`.
+
+# Algorithm
+
+ 1. When `v` is a function of prior values, apply this function to each `prior(...)` reference in its text. Write one term as it is, and more terms as one sum between parentheses. Write a group with no member as `prior([])`, whose value is zero. Return the new text as one term, or `nothing` when no reference names a group.
+ 2. When `v` is a reference to one name, look the name up in `sets.dict`. Return `nothing` when it is no group. Shed the departed members with [`shed_departed_members`](@ref), and return one `prior(...)` for each other member.
+ 3. When `v` is a reference to a pair, return the one term that [`pair_group_term`](@ref) writes, or `nothing` when the pair names no group.
+
+# Arguments
+
+  - `v`: The name of the term, a reference or a function of references.
+  - `eqn`: The equation of the view, for the ledger.
+  - `sets`: Universe sets that hold the groups.
+  - `other`: The names of the counterpart axis, from [`counterpart_axis_names`](@ref).
+  - $(arg_dict[:ledger])
+  - `rho_flag`: If `true`, the view is over pairs, and each reference is a pair.
+
+# Validation
+
+  - A reference to a pair is only for a view over pairs. It raises an `ArgumentError` when `rho_flag` is `false`.
+  - A reference in a view over pairs has the form `prior(a, b)`. Any other form raises an `ArgumentError`.
+
+# Returns
+
+  - `terms::Option{Vector{String}}`: The terms that replace `v`, or `nothing` when `v` stays.
+
+# Related
+
+  - [`replace_group_by_assets`](@ref)
+  - [`prior_reference_pattern`](@ref)
+  - [`prior_term_value`](@ref)
+"""
+function expand_prior_term(v::AbstractString, eqn::AbstractString, sets::UniverseSets,
+                           other::VecStr, ledger::Option{<:AbstractVector},
+                           rho_flag::Bool)::Option{Vector{String}}
+    name = prior_reference(v)
+    if isnothing(name)
+        text = replace(v,
+                       prior_reference_pattern =>
+                           ref -> begin
+                               terms = expand_prior_term(ref, eqn, sets, other, ledger,
+                                                         rho_flag)
+                               if isnothing(terms)
+                                   ref
+                               elseif isempty(terms)
+                                   "prior([])"
+                               elseif isone(length(terms))
+                                   only(terms)
+                               else
+                                   "($(join(terms, " + ")))"
+                               end
+                           end)
+        return text == v ? nothing : [text]
+    end
+    n = match(r"^\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)\s*$", name)
+    if isnothing(n) && !rho_flag
+        members = get(sets.dict, name, nothing)
+        if isnothing(members)
+            return nothing
+        end
+        members = shed_departed_members(members, other, ledger, name, eqn)
+        return ["prior($a)" for a in members]
+    end
+    @argcheck(rho_flag,
+              ArgumentError("The pattern 'prior(a, b)' can only be used for rho_views (rho_flag is true) in entropy pooling (ep_flag is true). Got\nv => $(v)\nrho_flag => $(rho_flag)."))
+    @argcheck(!isnothing(n),
+              ArgumentError("Correlation views prior can only be of the form 'prior(a, b)'. Got\nv => $v"))
+    term = pair_group_term("prior", n, eqn, sets, other, ledger)
+    return isnothing(term) ? nothing : [term]
+end
+"""
     replace_group_by_assets(res::PR_VecPR, sets::UniverseSets, bl_flag::Bool = false,
                             ep_flag::Bool = false, rho_flag::Bool = false;
                             ledger::Option{<:AbstractVector} = nothing)
@@ -506,14 +709,13 @@ The two lines are different operations. The first repeats the coefficient on eve
 # Algorithm
 
  1. Copy `res.vars` and `res.coef` into `variables_new` and `coeffs_new`, and open the empty accumulators `variables_tmp`, `coeffs_tmp` and `idx_rm`.
- 2. For each variable name of `res.vars`, match it against the prior pattern `prior(...)`, with [`prior_reference`](@ref), and against the correlation pattern `(a, b)`. A name that holds a pattern and something else raises. The four combinations of the two matches select steps 3 to 6.
+ 2. For each variable name of `res.vars`, test whether it holds `prior(...)`, with [`holds_prior`](@ref), and match a name that does not against the correlation pattern `(a, b)`. A name that holds the correlation pattern and something else raises. The result selects one of steps 3 to 5.
  3. A name matching neither pattern, with `rho_flag` false, is a plain name. Look it up in `sets.dict`, and leave it where it stands when the dictionary does not hold it, because a name that is not a group is already the name of one column. A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
  4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. [`pair_group_term`](@ref) writes the entry. The two lists shed jointly, so a pair survives only when both of its names did.
- 5. A name matching the prior pattern expands the name inside `prior(...)` exactly as step 3 does, and wraps each member back in `prior(...)`.
- 6. A name matching both patterns expands as step 4 does, and wraps each of the two member lists in `prior(...)`.
- 7. Return `res` unchanged when nothing was struck, so an equation written in asset names costs no allocation.
- 8. Delete the entries at `idx_rm` from `variables_new` and `coeffs_new`, append the two accumulators to them, and render the expanded equation string.
- 9. Return the [`ParsingResult`](@ref) built from the new names and coefficients, together with the operator and the right-hand side of `res`, which the expansion leaves untouched.
+ 5. A name that holds `prior(...)` expands through [`expand_prior_term`](@ref), and each term that it gives carries the coefficient of the name. A reference sheds and expands as steps 3 and 4 do, and wraps each member, or the two member lists, in `prior(...)`. A function of references stays one entry, and each group inside it becomes the sum of its members.
+ 6. Return `res` unchanged when nothing was struck, so an equation written in asset names costs no allocation.
+ 7. Delete the entries at `idx_rm` from `variables_new` and `coeffs_new`, append the two accumulators to them, and render the expanded equation string.
+ 8. Return the [`ParsingResult`](@ref) built from the new names and coefficients, together with the operator and the right-hand side of `res`, which the expansion leaves untouched.
 
 # Arguments
 
@@ -534,7 +736,7 @@ The three flags are not independent, and five guards hold the grammar they descr
   - The pattern `prior(a)` can only be used when `ep_flag` is `true`.
   - The pattern `prior(a, b)` can only be used when `rho_flag` is `true`.
 
-A `prior(...)` reference is a term of its own, as [`prior_reference`](@ref) states. A function of one, such as `sqrt(prior(a))`, raises an `ArgumentError`.
+The last two patterns can be inside a function, such as `sqrt(prior(a))`. The function expands the groups of such a term and does not read the function. [`prior_term_value`](@ref) calculates its value, and refuses a term that also holds a name of the posterior.
 
 Two further guards hold the shape of a correlation view.
 
@@ -575,7 +777,8 @@ ParsingResult
   - [`parse_equation`](@ref)
   - [`get_linear_constraints`](@ref)
   - [`linear_constraints`](@ref)
-  - [`prior_reference`](@ref)
+  - [`holds_prior`](@ref)
+  - [`expand_prior_term`](@ref)
   - [`pair_group_term`](@ref)
   - [`shed_departed_members`](@ref)
   - [`record_group_shed!`](@ref)
@@ -601,8 +804,7 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
     idx_rm = Vector{Int}(undef, 0)
     corr_pattern = r"\(\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)\s*\)"
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        grp = prior_reference(v)
-        if isnothing(grp)
+        if !holds_prior(v)
             n = match(corr_pattern, v)
             if isnothing(n) && !rho_flag
                 asset = get(sets.dict, v, nothing)
@@ -631,30 +833,13 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
         else
             @argcheck(ep_flag,
                       ArgumentError("The pattern 'prior(a)' can only be used in entropy pooling (ep_flag is true). Got\nep_flag => $(ep_flag)."))
-            n = match(corr_pattern, v)
-            if isnothing(n) && !rho_flag
-                asset = get(sets.dict, grp, nothing)
-                if isnothing(asset)
-                    continue
-                end
-                asset = shed_departed_members(asset, other, ledger, grp, res.eqn)
-                push!(idx_rm, i)
-                c = !bl_flag ? coeffs[i] : coeffs[i] / length(asset)
-                append!(variables_tmp, ["prior($a)" for a in asset])
-                append!(coeffs_tmp, Iterators.repeated(c, length(asset)))
-            else
-                @argcheck(rho_flag,
-                          ArgumentError("The pattern 'prior(a, b)' can only be used for rho_views (rho_flag is true) in entropy pooling (ep_flag is true). Got\nep_flag => $(ep_flag)\nrho_flag => $(rho_flag)."))
-                @argcheck(!isnothing(n),
-                          ArgumentError("Correlation views prior can only be of the form 'prior(a, b)'. Got\nv => $v"))
-                term = pair_group_term("prior", n, res.eqn, sets, other, ledger)
-                if isnothing(term)
-                    continue
-                end
-                push!(idx_rm, i)
-                push!(variables_tmp, term)
-                push!(coeffs_tmp, coeffs[i])
+            terms = expand_prior_term(v, res.eqn, sets, other, ledger, rho_flag)
+            if isnothing(terms)
+                continue
             end
+            push!(idx_rm, i)
+            append!(variables_tmp, terms)
+            append!(coeffs_tmp, Iterators.repeated(c, length(terms)))
         end
     end
     # `idx_rm`, not `variables_tmp`: a group that holds no member expands to nothing

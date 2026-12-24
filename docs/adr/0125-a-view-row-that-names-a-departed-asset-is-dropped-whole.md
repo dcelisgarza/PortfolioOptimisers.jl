@@ -388,3 +388,18 @@ fitted as `A == 0`, and `(A, X) + (A, B) == 0.1` as `(A, B) == 0.1`.
 | --- | --- |
 | Report and drop the row in `replace_prior_views` | It is a second copy of the rule of `get_linear_constraints`, and the verb has no way to return a dropped row to a caller that reads a matrix of rows. |
 | Drop only the pair of a group with an unknown member | It keeps the rows that are correct, but a group with a typo then behaves in one way in a mean view and in another in a correlation view. |
+
+## Amendment (2026-12-24), from [#3030](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3030)
+
+### A name inside a function of prior values follows the rule of the row
+
+A view can apply a function to prior values ([ADR 0025](0025-enumerated-parser-allowlist.md), its
+amendment of 2026-12-24). The names of the row are then the names inside the references, and the function
+has none of its own. `A == sqrt(prior(X))` with an unknown `X` warns that `X` is not in the universe and
+drops the row, or raises under `strict = true`. With `X` departed, the row goes in silence and joins the
+ledger. A group sheds its departed members before the function acts, so `sqrt(prior(g))` is the root of the
+sum over the members that stay. A view that holds functions of prior values alone states a constant, as
+`prior(A) == 0.01` does.
+
+A group with no member left has the value zero inside a function. The expansion writes it as `prior([])`
+and not as `0`, because `sqrt(0)` holds no reference and would become the name of an asset.

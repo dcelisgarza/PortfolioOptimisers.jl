@@ -18,11 +18,17 @@ constraint_row_term
 add_constraint_row_term!
 report_unresolved_names
 pair_group_term
+expand_prior_term
 zero_round_off_sum
 _parse_equation
 read_literal_macro
 has_invalid_plus
 _expr_depth_exceeds
+prior_reference_pattern
 prior_reference
+holds_prior
+prior_term_names
+exact_literals
+term_name
 assert_investable_constraint_width
 ```

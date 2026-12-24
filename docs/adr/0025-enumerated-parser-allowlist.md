@@ -120,3 +120,34 @@ allowlist, and neither one runs a macro.
 
 A plain decimal stays a `Float64`, as in Julia, also under a wider `datatype`. **Rejected:** a field
 `datatype` in the estimators, because the expression can state the precision by itself.
+
+## Amendment (2026-12-24), from [#3030](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3030)
+
+An entropy pooling view can apply a function to prior values, such as `A == sqrt(prior(A))`. The
+maintainer ruled the meaning on 2026-12-23: a view evaluates the prior, and then applies the function.
+The table of this ADR is the only source of the functions, and nothing runs `eval`.
+
+- **The parser keeps the function as the text of one term.** It cannot give a value, because it does not
+  know the prior. `term_name` writes the numbers of the text, so that a second parse reads each one
+  back exactly. `Int64`, `Float32` and `Float64` keep their own text, and every other type, `Inf` and `NaN`
+  become a `big` literal. Only a term that holds a `prior(...)` reference takes this form, so the text
+  of every other term is as before.
+- **`prior_term_value` gives the value.** It reads the text of each reference first and writes reference
+  `k` as `prior(k)`, because `Meta.parse` reads `prior(BTC-USD)` as a difference. It then walks the tree.
+  A leaf is a number or a reference, and a call is a name of the table with a count of arguments
+  that the function takes. Any other tree raises an `ArgumentError` that names the view. `B*prior(A)` is
+  such a tree: it holds a posterior term.
+- **A group is summed before the function acts.** `prior(g)` is the sum over the members in a view with
+  no function, so `sqrt(prior(g))` is the root of that sum. A reference to a pair of groups holds one
+  value for each spanned pair ([ADR 0079](0079-a-group-pair-view-is-one-row-per-spanned-pair.md)), and
+  the function acts on each value. Two references with different numbers of pairs raise, also when one
+  of them holds one pair, because a departed member can shed a group pair to one.
+- **The value of the full term is real and finite**, or a `DomainError` names the term, the view and the
+  prior values. `log(prior(A))` at a negative prior value can only fail, so it does not depend on
+  `strict`. A part of the term can be infinite, as in `min(1/prior(A), 2)` at zero.
+
+| Alternative | Why not |
+| --- | --- |
+| Apply the function to each member of a group | `prior(g)` then means one thing alone and another thing inside a function. |
+| Keep the refusal of #3016 | The user computes the prior a first time by hand to write the number, and the number goes stale with the data. |
+| Give the parser the prior | The parser also serves the linear constraints and the Black-Litterman views, which have no prior value to read. They still refuse `prior(...)`. |
