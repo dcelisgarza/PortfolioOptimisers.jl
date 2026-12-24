@@ -3076,6 +3076,8 @@ EntropyPoolingPrior(; sets, sigma_views = LinearConstraintEstimator(; val = "A =
 
 A linear use needs no change. `0.5*prior(A)`, `prior(A)/2`, `-prior(A)` and `prior(A) + prior(B)` give the same numbers as before.
 
+A later version evaluates a function of prior values, such as `A == prior(A)^2`, so you do not calculate it first. A function that holds a pair or an asset beside a reference still raises.
+
 ## From v0.70.2 to v0.70.3
 
 ### [The test paths of a `TargetReturnForecast`](@id migration-next-target-forecast-paths)

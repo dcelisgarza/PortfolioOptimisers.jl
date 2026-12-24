@@ -401,5 +401,12 @@ ledger. A group sheds its departed members before the function acts, so `sqrt(pr
 sum over the members that stay. A view that holds functions of prior values alone states a constant, as
 `prior(A) == 0.01` does.
 
-A group with no member left has the value zero inside a function. The expansion writes it as `prior([])`
-and not as `0`, because `sqrt(0)` holds no reference and would become the name of an asset.
+Both verbs find every name of the row, those of the posterior terms too, before they calculate a value. So
+a function with no real value, such as `log(prior(C))` at a negative prior value, raises only in a row that
+is kept. `Z == log(prior(C))` with `Z` departed goes in silence. A row of constants alone, and a row whose
+own terms cancel, also go to their report before a value is calculated.
+
+A group that is declared with no member has the value zero inside a function. A group that lost every
+member to a departure still drops the row. The expansion writes the declared empty group as `prior()` and
+not as `0`, because `sqrt(0)` holds no reference and would become the name of an asset. The parser refuses
+`prior()` in an equation, so no name that a user writes has this meaning.

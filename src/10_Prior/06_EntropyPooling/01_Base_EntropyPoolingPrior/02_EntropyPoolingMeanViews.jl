@@ -319,8 +319,8 @@ Return `true` when an expression tree is a function of numbers and of prior valu
 
 # Algorithm
 
- 1. Return `true` for a number and for the macro call of a literal. Return `false` for any other leaf, such as the name of an asset.
- 2. Return `true` for `prior(k)` with an integer `k`, the form in which [`prior_term_value`](@ref) writes reference `k`.
+ 1. Return `true` for a number and for the macro call of a literal that is not `NaN`. Return `false` for any other leaf, such as the name of an asset.
+ 2. Return `true` for `prior(k)` with an integer `k`, the form in which [`prior_term_form`](@ref) writes reference `k`.
  3. For any other call, find the function in [`allowed_functions`](@ref). Return `true` when it takes this count of arguments of type `T`, and each argument is such a tree.
  4. Return `false` for any other expression, such as a pair `(A, B)`.
 
@@ -335,14 +335,14 @@ Return `true` when an expression tree is a function of numbers and of prior valu
 
 # Related
 
-  - [`prior_term_value`](@ref)
+  - [`prior_term_form`](@ref)
   - [`evaluate_prior_function`](@ref)
 """
 function is_prior_function(x, ::Type{T})::Bool where {T}
     if !isa(x, Expr)
         return isa(x, Number)
     elseif x.head != :call
-        return x.head == :macrocall
+        return x.head == :macrocall && last(x.args) != "NaN"
     end
     head, args = x.args[1], view(x.args, 2:length(x.args))
     if head === :prior
@@ -392,65 +392,103 @@ function evaluate_prior_function(x, vals::AbstractVector, ::Type{T}) where {T}
     return broadcast(allowed_functions[x.args[1]], args...)
 end
 """
-    prior_term_value(look, v::AbstractString, eqn::AbstractString, ::Type{T}) where {T}
+    prior_term_form(v::AbstractString, eqn::AbstractString,
+                    ::Type{T}) where {T} -> Union{Expr, AbstractString}
+
+Return the text inside a term that is one `prior(...)` reference, or the expression tree of a function of prior values.
+
+The function reads the form of the term and no value, so its answer does not depend on the universe or on the prior.
+
+# Algorithm
+
+ 1. When `v` is one reference, return the text that [`prior_reference`](@ref) gives.
+ 2. Write reference `k` of `v` as `prior(k)`, and parse the text. The names go before the parse, because `Meta.parse` reads `prior(BTC-USD)` as a difference.
+ 3. Refuse a tree that [`is_prior_function`](@ref) does not accept.
+
+# Arguments
+
+  - `v`: The name of the term, with its groups written as their members.
+  - `eqn`: The equation of the view, for the message.
+  - `T`: Number type of the view.
+
+# Validation
+
+  - `v` holds numbers, `prior(...)` references and the functions of [`allowed_functions`](@ref) alone. A posterior term, a function inside a reference, a `NaN`, or a wrong count of arguments raises an `ArgumentError`.
+
+# Returns
+
+  - `form::Union{Expr, AbstractString}`: The tree of a function, or the text of a reference.
+
+# Related
+
+  - [`prior_term_value`](@ref)
+  - [`is_prior_function`](@ref)
+"""
+function prior_term_form(v::AbstractString, eqn::AbstractString, ::Type{T}) where {T}
+    name = prior_reference(v)
+    if !isnothing(name)
+        return name
+    end
+    k = Ref(0)
+    tree = Meta.parse(replace(v, prior_reference_pattern => _ -> "prior($(k[] += 1))"))
+    @argcheck(is_prior_function(tree, T),
+              ArgumentError("The term `$(v)` of the view `$(eqn)` is not linear in the posterior, or it is not a function that a view can call. A function in an entropy pooling view reads numbers and `prior(...)` references alone, such as `sqrt(prior(A))`, and takes its usual count of arguments. `NaN` is not a number here. Write each posterior term as a name with a number as its coefficient, such as `0.5*A`."))
+    return tree
+end
+"""
+    prior_term_value(look, v::AbstractString, form::Union{Expr, AbstractString},
+                     eqn::AbstractString, ::Type{T}) where {T}
 
 Return the value of a `prior(...)` term, such as `prior(A)` or `sqrt(prior(A))`.
 
 The value of a function of references comes in two steps. The prior values are read first, and the function is then applied to them. The value of a group is the sum over its members. `sqrt(prior(g))` is the root of the sum, and not the sum of the roots. Over a pair of groups, a reference holds one value for each spanned pair, and the function acts on each value.
 
+The caller calls it only for a view that it keeps, whose names the universe holds. A `DomainError` then never comes from a view that a departed or an unknown name drops.
+
 A function can increase rounding. `sqrt(abs(prior(A)))` of a prior value that is rounding error near `1e-17` is near `3e-9`, and no check reads that value as zero.
 
 # Algorithm
 
- 1. When `v` is one reference, return the value that `look` gives. The next steps are for a function of references.
- 2. Read the text of each reference of `v` with [`prior_reference_pattern`](@ref) into `refs`. Write reference `k` as `prior(k)`, and parse the text into `tree`. The names go before the parse, because `Meta.parse` reads `prior(BTC-USD)` as a difference.
- 3. Refuse a tree that [`is_prior_function`](@ref) does not accept.
- 4. Read the value of each reference with `look`. The value of the empty group `prior([])` is zero. Return `nothing` when the universe does not hold one of the names.
- 5. Evaluate the tree with [`evaluate_prior_function`](@ref).
+ 1. When `form` is a text, `v` is one reference. Return the value that `look` gives. The next steps are for a function of references.
+ 2. Read the value of each reference of `v` with `look`. The value of the empty group `prior()`, which [`expand_prior_term`](@ref) writes, is zero.
+ 3. Evaluate the tree with [`evaluate_prior_function`](@ref).
 
 # Arguments
 
-  - `look`: Function of the text of one reference. It returns the prior value, or `nothing` when the universe does not hold the name.
+  - `look`: Function of the text of one reference. It returns the prior value.
   - `v`: The name of the term, with its groups written as their members.
+  - `form`: The answer of [`prior_term_form`](@ref) for `v`.
   - `eqn`: The equation of the view, for the messages.
   - `T`: Number type of the view.
 
 # Validation
 
-  - `v` holds numbers, `prior(...)` references and the functions of [`allowed_functions`](@ref) alone. A posterior term, a function inside a reference, or a wrong count of arguments raises an `ArgumentError`. The check runs before the names are read, so it does not depend on the universe.
   - The references to pairs of groups in `v` have equal lengths. Raises a `DimensionMismatch` otherwise.
   - The value of a function is real and finite. Raises a `DomainError` that names the term, the view and the prior values otherwise. `log(prior(A))` of a negative prior value is such a value, and `1/prior(A)` of a zero is one too.
 
 # Returns
 
-  - `val`: The value, a number or a vector with one value for each spanned pair. `nothing` when the universe does not hold one of the names.
+  - `val`: The value, a number or a vector with one value for each spanned pair.
 
 # Related
 
+  - [`prior_term_form`](@ref)
   - [`replace_prior_views`](@ref)
   - [`replace_coprior_views`](@ref)
   - [`expand_prior_term`](@ref)
-  - [`allowed_functions`](@ref)
 """
-function prior_term_value(look, v::AbstractString, eqn::AbstractString, ::Type{T}) where {T}
-    name = prior_reference(v)
-    if !isnothing(name)
-        return look(name)
+function prior_term_value(look, v::AbstractString, form::Union{Expr, AbstractString},
+                          eqn::AbstractString, ::Type{T}) where {T}
+    if isa(form, AbstractString)
+        return look(form)
     end
     refs = [something(m.captures[1]) for m in eachmatch(prior_reference_pattern, v)]
-    k = Ref(0)
-    tree = Meta.parse(replace(v, prior_reference_pattern => _ -> "prior($(k[] += 1))"))
-    @argcheck(is_prior_function(tree, T),
-              ArgumentError("The term `$(v)` of the view `$(eqn)` is not linear in the posterior, or it is not a function that a view can call. A function in an entropy pooling view reads numbers and `prior(...)` references alone, such as `sqrt(prior(A))`, and takes its usual count of arguments. Write each posterior term as a name with a number as its coefficient, such as `0.5*A`."))
-    vals = [ref == "[]" ? zero(T) : look(ref) for ref in refs]
-    if any(isnothing, vals)
-        return nothing
-    end
+    vals = [isempty(ref) ? zero(T) : look(ref) for ref in refs]
     @argcheck(allequal(length(x) for x in vals if isa(x, AbstractVector)),
               DimensionMismatch("The term `$(v)` of the view `$(eqn)` holds pairs of groups with different numbers of pairs."))
     at() = join(("`prior($(ref))` = $(x)" for (ref, x) in zip(refs, vals)), ", ")
     val = try
-        evaluate_prior_function(tree, vals, T)
+        evaluate_prior_function(form, vals, T)
     catch err
         if !(isa(err, DomainError))
             rethrow()
@@ -462,35 +500,6 @@ function prior_term_value(look, v::AbstractString, eqn::AbstractString, ::Type{T
               DomainError(val,
                           "The term `$(v)` of the view `$(eqn)` is not finite at $(at())."))
     return val
-end
-"""
-    prior_reference_value(pr::AbstractPriorResult, name::AbstractString, nx::VecStr,
-                          key::Symbol, params...) -> Option{<:Number}
-
-Return the prior value that `prior(name)` reads, or `nothing` when the universe does not hold `name`.
-
-# Arguments
-
-  - `pr`: Prior result that gives the prior values.
-  - `name`: The text of the reference, the name of one asset.
-  - `nx`: Names of the assets of the universe.
-  - `key`: Tag of the statistic, such as `:mu`, `:var` or `:cvar`.
-  - `params...`: The significance level and the other parameters of the statistic, which the function passes to [`get_pr_value`](@ref).
-
-# Returns
-
-  - `val::Option{<:Number}`: The prior value, or `nothing`.
-
-# Related
-
-  - [`replace_prior_views`](@ref)
-  - [`coprior_reference_value`](@ref): the counterpart for asset pairs.
-  - [`get_pr_value`](@ref)
-"""
-function prior_reference_value(pr::AbstractPriorResult, name::AbstractString, nx::VecStr,
-                               key::Symbol, params...)
-    j = findfirst(==(name), nx)
-    return isnothing(j) ? nothing : get_pr_value(pr, j, Val(key), params...)
 end
 """
     replace_prior_views(res::ParsingResult, pr::AbstractPriorResult, sets::UniverseSets,
@@ -520,14 +529,14 @@ Where:
 
 # Algorithm
 
- 1. Take each term in turn. When its variable holds no reference, as [`holds_prior`](@ref) states, take the next term.
- 2. Calculate the value of the term with [`prior_term_value`](@ref), which reads each reference `prior(<asset>)` with [`prior_reference_value`](@ref).
- 3. When the universe does not hold a named asset, there is no value. Record that the view has an unresolved reference, and take the next term.
- 4. Subtract the value times the coefficient of the term from `rhs`, and record the term for removal.
- 5. Return `res` unchanged when the view has no reference.
- 6. When the view has an unresolved reference, write the bare names in place of each reference and of each function, with [`prior_term_names`](@ref). Return that row with the `rhs` and the `eqn` of `res`. [`get_linear_constraints`](@ref) then drops the whole row, and reports a name that is not on the Non-Investable Axis.
- 7. When every term is a reference or a function of references, the view states only constants. Return a [`ParsingResult`](@ref) with no term, and with the `rhs` and the `eqn` of `res`. [`get_linear_constraints`](@ref) then reports the view and drops it.
- 8. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`ParsingResult`](@ref) that holds the adjusted `rhs`.
+ 1. Find the terms whose variable holds a reference, as [`holds_prior`](@ref) states. Return `res` unchanged when there is none.
+ 2. Read the form of each such term with [`prior_term_form`](@ref), which refuses a term that is not a function of prior values.
+ 3. Find whether the universe holds each name of the view, which [`prior_term_names`](@ref) reads from each term. The names of the other terms count too.
+ 4. When it does not, write the bare names in place of each reference and of each function. Return that row with the `rhs` and the `eqn` of `res`. [`get_linear_constraints`](@ref) then drops the whole row, and reports a name that is not on the Non-Investable Axis.
+ 5. When no other term is left, or the coefficient of each one is zero, the view states only constants. Return a [`ParsingResult`](@ref) with the other terms, and with the `rhs` and the `eqn` of `res`. [`get_linear_constraints`](@ref) then reports the view and drops it.
+ 6. Calculate the value of each term of step 1 with [`prior_term_value`](@ref), which reads the prior value of an asset with [`get_pr_value`](@ref).
+ 7. Subtract each value times the coefficient of its term from `rhs`.
+ 8. Drop the terms of step 1 from `vars` and `coef`, make the equation string again, and return a [`ParsingResult`](@ref) that holds the adjusted `rhs`.
 
 # Arguments
 
@@ -545,11 +554,12 @@ Where:
 
 # Validation
 
-  - A term that holds a reference holds no name of the posterior, so `B*prior(A)` raises an `ArgumentError`. The value of a function is real and finite, or a `DomainError` names the view. Neither depends on `strict`. [`prior_term_value`](@ref) states the rules.
+  - A term that holds a reference holds no name of the posterior, so `B*prior(A)` raises an `ArgumentError`. [`prior_term_form`](@ref) states the rule.
+  - In a view that the function does not drop, the value of a function is real and finite. [`prior_term_value`](@ref) raises a `DomainError` that names the view otherwise. Neither rule depends on `strict`.
 
 # Returns
 
-  - `res::ParsingResult`: The parsing result, with each prior reference replaced by its value. When the universe does not hold the asset of a reference, each reference is replaced by its bare name instead. When every term is a reference, the result has no term.
+  - `res::ParsingResult`: The parsing result, with each prior reference replaced by its value. When the universe does not hold a name of the view, each reference is replaced by its bare name instead. When every term is a reference, the result has no term.
 
 # Related
 
@@ -566,43 +576,45 @@ function replace_prior_views(res::ParsingResult, pr::AbstractPriorResult,
                              sets::UniverseSets, key::Symbol,
                              alpha::Option{<:Number} = nothing, params...)
     nx = sets.dict[sets.xkey]
-    variables, coeffs = res.vars, res.coef
-    idx_rm = Vector{Int}(undef, 0)
-    rhs::typeof(res.rhs) = res.rhs
-    unresolved = false
-    for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        if !holds_prior(v)
-            continue
-        end
-        val = prior_term_value(v, res.eqn, typeof(res.rhs)) do name
-            return prior_reference_value(pr, name, nx, key, alpha, params...)
-        end
-        if isnothing(val)
-            unresolved = true
-            continue
-        end
-        rhs -= val * c
-        push!(idx_rm, i)
-    end
-    if isempty(idx_rm) && !unresolved
+    variables, coeffs, T = res.vars, res.coef, typeof(res.rhs)
+    if !any(holds_prior, variables)
         return res
     end
-    # A row is one statement, so a reference that the universe does not hold takes the row
-    # with it: `A == prior(X)` without its reference states `A == 0` (#3021). The bare names
-    # give the row to `get_linear_constraints`, which is the one place that drops a row and
-    # tells a typo from a departed asset. See ADR 0125.
-    if unresolved
+    idx_rm = findall(holds_prior, variables)
+    idx = setdiff(1:length(variables), idx_rm)
+    forms = Union{Expr, SubString{String}}[prior_term_form(variables[i], res.eqn, T)
+                                           for i in idx_rm]
+    # A row is one statement, so a name that the universe does not hold takes the row with
+    # it: `A == prior(X)` without its reference states `A == 0` (#3021). The bare names give
+    # the row to `get_linear_constraints`, which is the one place that drops a row and tells
+    # a typo from a departed asset. It goes before any value is calculated, so no value of a
+    # dropped row can raise. See ADR 0125.
+    held(i, form) =
+        if isa(form, Expr)
+            all(in(nx), prior_term_names(variables[i]))
+        else
+            form in nx
+        end
+    if !(all(i -> variables[i] in nx, idx) && all(splat(held), zip(idx_rm, forms)))
         vars = eltype(variables)[n for v in variables for n in prior_term_names(v)]
         coef = eltype(coeffs)[c for (v, c) in zip(variables, coeffs)
                               for _ in prior_term_names(v)]
         return rebuild_struct(res, (; vars = vars, coef = coef))
     end
-    # A view of references alone states constants, and it follows `strict` as every other
-    # row does (#3021). It keeps its equation, which the report of the drop names.
-    if length(idx_rm) == length(variables)
-        return rebuild_struct(res, (; vars = empty(variables), coef = empty(coeffs)))
+    # A view of references alone states constants, and so does a view whose other terms
+    # cancel. It follows `strict` as every other row does (#3021), and it keeps its
+    # equation, which the report of the drop names.
+    if all(iszero, view(coeffs, idx))
+        return rebuild_struct(res, (; vars = variables[idx], coef = coeffs[idx]))
     end
-    idx = setdiff(1:length(variables), idx_rm)
+    rhs::T = res.rhs
+    for (i, form) in zip(idx_rm, forms)
+        val = prior_term_value(variables[i], form, res.eqn, T) do name
+            j = something(findfirst(==(name), nx))
+            return get_pr_value(pr, j, Val(key), alpha, params...)
+        end
+        rhs -= val * coeffs[i]
+    end
     variables_new = variables[idx]
     coeffs_new = coeffs[idx]
     eqn = join(string.(coeffs_new) .* "*" .* variables_new, " + ")

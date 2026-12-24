@@ -13,8 +13,8 @@ ep_view_row_label
 announce_ep_departures
 is_prior_function
 evaluate_prior_function
+prior_term_form
 prior_term_value
-prior_reference_value
 replace_prior_views
 get_pr_value
 ep_mu_views!

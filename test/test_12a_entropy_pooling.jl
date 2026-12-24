@@ -2552,8 +2552,8 @@ end
     #=
     A search for the reference inside the name read `A == sqrt(prior(A))` as `A == prior(A)`,
     and `abs((A, B)) == 0.1` as `(A, B) == 0.1`. No message said that the function was ignored.
-    The first form is now a function of a prior value (#3030). A function of a posterior term is
-    not linear, so it raises.
+    The first form is now a function of a prior value (#3030). A posterior term beside a prior
+    value in one term is not linear, so it raises, and so does a pair in a function.
     =#
     PO = PortfolioOptimisers
     lce(v) = LinearConstraintEstimator(; val = v)
@@ -2629,7 +2629,7 @@ end
     dict = Dict("nx" => nx, "g" => ["A", "B"], "h" => ["B", "C"], "q" => ["A", "BTC-USD"],
                 "one" => ["A"], "e" => String[], "gz" => ["A", "Z", "B"],
                 "u" => ["A", "typo"], "g3" => ["A", "B", "C"], "h3" => ["B", "C", "A"],
-                "x3" => ["Z", "C", "Z"])
+                "x3" => ["Z", "C", "Z"], "dead" => ["Z", "Z"])
     se = PO.non_investable_sets(UniverseSets(; dict = dict), ["Z"])
     rho = [1 0.1 0.2 0; 0.1 1 0.4 0; 0.2 0.4 1 0; 0 0 0 1]
     lop(T) = LowOrderPrior(; X = zeros(T, 2, 4), mu = T.([0.04, 0.09, -0.01, 0.25]),
@@ -2736,6 +2736,95 @@ end
         empty!(ledger)
         r = @test_logs pair("(A, B) == sqrt(prior(A, Z))"; strict = strict, ledger = ledger)
         @test isempty(r.vars) && length(ledger) == 1
+    end
+    # Every name of the row is found before a value is calculated, so a value that does not
+    # exist raises only in a row that is kept. The mean of `C` is negative.
+    none = "log(prior(C))"
+    pnone = "log(prior(A, B) - 1)"
+    drops = ("Z == $(none)", "A == $(none) + prior(Z)", "A == prior(Z) + $(none)",
+             "A == $(none)*prior(Z)", "A == prior(Z)*$(none)")
+    pdrops = ("(A, Z) == $(pnone)", "(A, B) == $(pnone) + prior(A, Z)",
+              "(A, B) == $(pnone)*prior(A, Z)", "(A, B) == prior(A, Z)*$(pnone)")
+    for v in drops, strict in (false, true)
+        ledger = String[]
+        @test isnothing(@test_logs glc(lin(v), se; strict = strict, ledger = ledger))
+        @test length(ledger) == 1
+        r = lin(replace(v, "Z" => "typo"))
+        if strict
+            @test_throws r"`typo` not in asset universe" glc(r, se; strict = true)
+        else
+            @test isnothing(@test_logs (:warn, typo) glc(r, se))
+        end
+    end
+    for v in pdrops, strict in (false, true)
+        ledger = String[]
+        @test isempty(@test_logs(pair(v; strict = strict, ledger = ledger)).vars)
+        @test length(ledger) == 1
+        x = replace(v, "Z" => "typo")
+        if strict
+            @test_throws r"`typo` not in asset universe" pair(x; strict = true)
+        else
+            @test isempty(@test_logs((:warn, typo), pair(x)).vars)
+        end
+    end
+    # A dictionary gives the order of the terms of a parsed view, so each order is written here.
+    for name in ("Z", "typo"), vars in Iterators.product(fill(1:3, 3)...)
+        allunique(vars) || continue
+        res = PO.ParsingResult(["A", none, "prior($(name))"][collect(vars)],
+                               [1.0, -2.0, -3.0][collect(vars)], "==", 0.0, "row")
+        r = PO.replace_prior_views(res, lop(Float64), se, :mu)
+        @test sort(r.vars) == sort(["A", "C", name])
+        res = PO.ParsingResult(["(A, B)", pnone, "prior(A, $(name))"][collect(vars)],
+                               [1.0, -2.0, -3.0][collect(vars)], "==", 0.0, "row")
+        ledger = String[]
+        r = with_logger(NullLogger()) do
+            return PO.replace_coprior_views(res, lop(Float64), se, :rho; ledger = ledger)
+        end
+        @test isempty(r.vars) && length(ledger) == (name == "Z")
+    end
+    # The row that is kept still raises, and so does a term of a wrong form in a dropped row.
+    @test_throws DomainError lin("A == $(none) + prior(B)")
+    @test_throws DomainError pair("(A, C) == $(pnone) + prior(B, C)")
+    @test_throws r"not linear in the posterior" lin("Z == B*prior(A)")
+    @test_throws r"not linear in the posterior" pair("(A, Z) == (A, B)*prior(A, B)")
+    # A row of constants alone and a row whose own terms cancel are dropped too.
+    for v in ("$(none) == 0.1", "A - A == $(none)")
+        @test isnothing(@test_logs (:warn, r"row dropped$") glc(lin(v), se))
+        @test_throws IsZeroError glc(lin(v), se; strict = true)
+    end
+    @test isempty(@test_logs((:warn, r"row dropped$"), pair("$(pnone) == 0.1")).vars)
+    r = pair("(A, B) - (A, B) == $(pnone)")
+    @test r.vars == ["(A, B)"] && iszero(r.coef)
+
+    # A user cannot write the text of the empty group, and `[]` is the name of no asset.
+    for v in ("A == prior([])", "A == 0.3 + prior([])", "A == sqrt(prior([]))")
+        r = @test_logs lin(v)
+        @test sort(r.vars) == ["A", "[]"]
+        @test isnothing(@test_logs (:warn, r"`\[\]` not in asset universe.*; row dropped$") glc(r,
+                                                                                                se))
+        @test_throws r"`\[\]` not in asset universe" glc(r, se; strict = true)
+    end
+    for v in ("A == prior()", "A == sqrt(prior())", "A == sqrt(prior(B) + prior())"),
+        x in (v, Meta.parse(v))
+
+        @test_throws Meta.ParseError lin(x)
+    end
+    # A `NaN` has no use in a function, and the error names the view.
+    for T in (Float64, Float32, BigFloat)
+        @test_throws r"of the view .*not a function that a view can call.*`NaN` is not a number" lin("A == max(prior(A), 0/0)",
+                                                                                                     T)
+    end
+
+    # A group that lost every member to departures drops the row. It is not the declared empty
+    # group, whose value is zero.
+    for v in ("A == sqrt(prior(dead))", "A == sqrt(prior(B) + prior(dead))"),
+        strict in (false, true)
+
+        ledger = String[]
+        r = @test_logs lin(v; ledger = ledger)
+        @test "Z" in r.vars
+        @test isnothing(@test_logs glc(r, se; strict = strict, ledger = ledger))
+        @test length(ledger) == 2
     end
     # A group sheds its departed member first.
     ledger = String[]

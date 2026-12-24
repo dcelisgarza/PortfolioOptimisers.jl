@@ -129,11 +129,12 @@ The table of this ADR is the only source of the functions, and nothing runs `eva
 
 - **The parser keeps the function as the text of one term.** It cannot give a value, because it does not
   know the prior. `term_name` writes the numbers of the text, so that a second parse reads each one
-  back exactly. `Int64`, `Float32` and `Float64` keep their own text, and every other type, `Inf` and `NaN`
-  become a `big` literal. Only a term that holds a `prior(...)` reference takes this form, so the text
+  back exactly. `Int64`, `Float32` and `Float64` keep their own text, and every other type and `Inf`
+  become a `big` literal. A `NaN` is refused, with an `ArgumentError` that names the view. Only a term that holds a `prior(...)` reference takes this form, so the text
   of every other term is as before.
-- **`prior_term_value` gives the value.** It reads the text of each reference first and writes reference
-  `k` as `prior(k)`, because `Meta.parse` reads `prior(BTC-USD)` as a difference. It then walks the tree.
+- **`prior_term_form` reads the form, and `prior_term_value` gives the value.** The first writes
+  reference `k` as `prior(k)`, because `Meta.parse` reads `prior(BTC-USD)` as a difference, and walks the
+  tree. The second runs only for a row that is kept ([ADR 0125](0125-a-view-row-that-names-a-departed-asset-is-dropped-whole.md)).
   A leaf is a number or a reference, and a call is a name of the table with a count of arguments
   that the function takes. Any other tree raises an `ArgumentError` that names the view. `B*prior(A)` is
   such a tree: it holds a posterior term.

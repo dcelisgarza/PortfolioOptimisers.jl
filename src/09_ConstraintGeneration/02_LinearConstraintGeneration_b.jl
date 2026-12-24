@@ -458,7 +458,7 @@ A view drops as a whole when the universe does not hold one of its names. A func
 # Algorithm
 
  1. Return `v` alone when it holds no `prior(...)`, as [`holds_prior`](@ref) states.
- 2. Return the text inside each reference of `v` in every other case, in the order of the text. Leave out the empty group `prior([])`, which [`expand_prior_term`](@ref) writes and which holds no name.
+ 2. Return the text inside each reference of `v` in every other case, in the order of the text. Leave out the empty group `prior()`, which [`expand_prior_term`](@ref) writes and which holds no name.
 
 # Arguments
 
@@ -478,14 +478,14 @@ function prior_term_names(v::AbstractString)
         return [v]
     end
     names = [something(m.captures[1]) for m in eachmatch(prior_reference_pattern, v)]
-    return filter!(!=("[]"), names)
+    return filter!(!isempty, names)
 end
 """
     exact_literals(x)
 
 Write each number of an expression in a form that `Meta.parse` reads back with no change.
 
-An `Int`, a `Float32` and a `Float64` read back as they print, unless they are not finite. A `BigFloat` reads back as a `Float64`, and a `Float16` reads back as a call. The function writes each of them as a `big` literal, which [`read_literal_macro`](@ref) reads.
+An `Int`, a `Float32` and a `Float64` read back as they print, unless they are not finite. A `BigFloat` reads back as a `Float64`, and a `Float16` reads back as a call. The function writes each of them as a `big` literal, which [`read_literal_macro`](@ref) reads. A `NaN` takes that form too, and [`prior_term_form`](@ref) then refuses the term.
 
 # Algorithm
 
@@ -523,7 +523,7 @@ end
 
 Return the name of a term that the parser keeps whole, which is the text of its expression.
 
-[`prior_term_value`](@ref) reads the text of a function of prior values a second time. The numbers of such a text take the form of [`exact_literals`](@ref), so the second reading gives the same numbers. Any other text is a reference or the name of a variable, and it prints as Julia prints it.
+[`prior_term_form`](@ref) reads the text of a function of prior values a second time. The numbers of such a text take the form of [`exact_literals`](@ref), so the second reading gives the same numbers. Any other text is a reference or the name of a variable, and it prints as Julia prints it.
 
 # Arguments
 
@@ -613,7 +613,7 @@ The value of `prior(g)` is the sum of the prior values of the members of `g`. A 
 
 # Algorithm
 
- 1. When `v` is a function of prior values, apply this function to each `prior(...)` reference in its text. Write one term as it is, and more terms as one sum between parentheses. Write a group with no member as `prior([])`, whose value is zero. Return the new text as one term, or `nothing` when no reference names a group.
+ 1. When `v` is a function of prior values, apply this function to each `prior(...)` reference in its text. Write one term as it is, and more terms as one sum between parentheses. Write a group with no member as `prior()`, whose value is zero. The parser refuses `prior()` in an equation, so no user writes it. Return the new text as one term, or `nothing` when no reference names a group.
  2. When `v` is a reference to one name, look the name up in `sets.dict`. Return `nothing` when it is no group. Shed the departed members with [`shed_departed_members`](@ref), and return one `prior(...)` for each other member.
  3. When `v` is a reference to a pair, return the one term that [`pair_group_term`](@ref) writes, or `nothing` when the pair names no group.
 
@@ -654,7 +654,7 @@ function expand_prior_term(v::AbstractString, eqn::AbstractString, sets::Univers
                                if isnothing(terms)
                                    ref
                                elseif isempty(terms)
-                                   "prior([])"
+                                   "prior()"
                                elseif isone(length(terms))
                                    only(terms)
                                else
@@ -736,7 +736,7 @@ The three flags are not independent, and five guards hold the grammar they descr
   - The pattern `prior(a)` can only be used when `ep_flag` is `true`.
   - The pattern `prior(a, b)` can only be used when `rho_flag` is `true`.
 
-The last two patterns can be inside a function, such as `sqrt(prior(a))`. The function expands the groups of such a term and does not read the function. [`prior_term_value`](@ref) calculates its value, and refuses a term that also holds a name of the posterior.
+The last two patterns can be inside a function, such as `sqrt(prior(a))`. The function expands the groups of such a term and does not read the function. [`prior_term_form`](@ref) refuses a term that also holds a name of the posterior, and [`prior_term_value`](@ref) calculates the value of every other one.
 
 Two further guards hold the shape of a correlation view.
 
