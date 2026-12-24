@@ -1025,6 +1025,9 @@ end
 function reads_active_mask(ce::GeodesicShrinkageCovariance)
     return reads_active_mask(ce.ce)
 end
+function restarts_history(ce::GeodesicShrinkageCovariance)
+    return restarts_history(ce.ce)
+end
 function reads_panel_fields(ce::GeodesicShrinkageCovariance)
     return reads_panel_fields(ce.ce)
 end

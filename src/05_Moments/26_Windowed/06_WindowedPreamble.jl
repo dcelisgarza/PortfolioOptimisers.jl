@@ -534,6 +534,9 @@ end
 function reads_active_mask(est::Union{WindowedVariance, WindowedCovariance})
     return reads_active_mask(getfield(est, 1))
 end
+function restarts_history(est::Union{WindowedVariance, WindowedCovariance})
+    return restarts_history(getfield(est, 1))
+end
 function fold_mask_keywords(est::Union{WindowedVariance, WindowedCovariance}, amsk, emsk)
     return fold_mask_keywords(getfield(est, 1), amsk, emsk)
 end

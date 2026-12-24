@@ -50,6 +50,16 @@ a pair.
    number of a refit. A pair needs `min_obs = 10` shared rows for a refit, a field of the rule.
    The `min_obs` of `ce` does not raise that count. The window of a windowed `ce` is resolved one time over the sample, and each
    refit reads shared rows inside it.
+   **The shared rows are rows that `ce` reads.** With an active mask, an exponentially weighted
+   estimator and `ResetCoverage()` restart an asset after its last inactive row, and `DecayCoverage()`
+   and `ExpireCoverage()` keep the rows before it. `restarts_history(ce)` gives the answer, and a
+   wrapper gives that of its inner estimator. The fallback is `true`, because each estimator reads
+   the rows after the last inactive one. A wrong `true` leaves observations out. A wrong `false` counts
+   rows that `ce` dropped, so it takes a placeholder for an estimate.
+   In a block of `JointRows()` with no joint fit, each pair is judged on its own shared rows. It is
+   unfitted when it shares fewer than `min_obs` of them, when one of its assets is constant over them,
+   or when `ce` gives it no finite entry. A number of the caller thus reaches the same pairs under the
+   two rules, up to a fit of the pair that fails for another cause.
    A pair with no refit takes the rule of the field `unfitted`. `KeepInnerEntry()`, the default,
    keeps the entry of `ce`. `StatedCorrelation(; rho)` gives the pair a number of the caller, for a
    pair of a Known Group alone. Its field `inferred` holds the rule of the other unfitted pairs of a

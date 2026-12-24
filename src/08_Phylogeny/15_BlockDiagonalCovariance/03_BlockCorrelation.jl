@@ -19,7 +19,7 @@ $(DocStringExtensions.TYPEDFIELDS)
     """
     X
     """
-    Valid rows, `observations × assets`. A row of an asset is valid where its return is finite and the asset is active from that row to the last one.
+    Valid rows, `observations × assets`. A row of an asset is valid where its return is finite, the asset is active, and the covariance estimator reads the row, see [`restarts_history`](@ref).
     """
     V
     """
@@ -43,11 +43,14 @@ Collect what the refits of one fit read.
 # Algorithm
 
  1. Mark each row at which the return of an asset is finite.
- 2. With an active mask, clear each row up to the last one at which the asset is inactive. An exponentially weighted estimator restarts the history of an asset there.
+ 2. With an active mask, clear each row at which the asset is inactive. When [`restarts_history`](@ref) answers `true` for `ce`, clear each row up to the last such one too.
  3. Number the distinct columns of the marks.
+
+The marks are then the rows that `ce` itself reads. A refit of a pair, the count of a link and the test for too few rows thus agree with the entry of `ce`.
 
 # Arguments
 
+  - `ce`: The covariance estimator.
   - `X`: Returns, `observations × assets`.
   - `amsk`: Active mask of the size of `X`, or `nothing`.
   - `grp`: The [`KnownGroups`](@ref) of the fit, or `nothing`.
@@ -64,16 +67,21 @@ Collect what the refits of one fit read.
 # Related
 
   - [`SharedRowSample`](@ref)
+  - [`restarts_history`](@ref)
 """
-function shared_row_sample(X::MatNum, amsk::Option{<:AbstractMatrix{<:Bool}},
+function shared_row_sample(ce::StatsBase.CovarianceEstimator, X::MatNum,
+                           amsk::Option{<:AbstractMatrix{<:Bool}},
                            grp::Option{<:KnownGroups}, kw::NamedTuple)
     V = isfinite.(X)
     if !isnothing(amsk)
         @argcheck(size(amsk) == size(X),
                   DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(amsk)) for returns of the size $(size(X))."))
-        for i in axes(V, 2)
-            s = something(findlast(!, view(amsk, :, i)), 0)
-            V[1:s, i] .= false
+        V .&= amsk
+        if restarts_history(ce)
+            for i in axes(V, 2)
+                s = something(findlast(!, view(amsk, :, i)), 0)
+                V[1:s, i] .= false
+            end
         end
     end
     seen = Dict{BitVector, Int}()
@@ -384,7 +392,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that give the correlation of a pair with too few shared observations.
 
-[`PairwiseRows`](@ref) and [`JointRows`](@ref) refit a correlation on shared observations. A pair is unfitted when it shares fewer observations than their `min_obs`. Under [`PairwiseRows`](@ref), a pair whose own fit gives no finite correlation is unfitted too.
+[`PairwiseRows`](@ref) and [`JointRows`](@ref) refit a correlation on shared observations. A pair is unfitted in three cases:
+
+  - It shares fewer observations than their `min_obs`.
+  - Under [`PairwiseRows`](@ref), its own fit gives no finite correlation.
+  - Under [`JointRows`](@ref), its block has no joint fit, and the covariance estimator did not measure the pair, see [`unfitted_pairs!`](@ref).
 
 # Interfaces
 
@@ -395,7 +407,7 @@ Abstract supertype for the rules that give the correlation of a pair with too fe
 ### Arguments
 
   - `rule`: The concrete subtype instance.
-  - `r`: The entry of the covariance estimator for the pair, as a correlation.
+  - `r`: The entry of the covariance estimator for the pair, as a correlation, or `NaN` when it gives none.
   - `known`: `true` when the two assets are in one Known Group at the last observation. `false` for an inferred pair, which makes no link of its own and is in the block through the links of other assets. The rule in the field `inferred` of a [`StatedCorrelation`](@ref) gets `true` for its pairs.
 
 # Related
@@ -414,6 +426,8 @@ The rule keeps the correlation that the covariance estimator states, and the est
 
   - An [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with [`SharedRowVariance`](@ref), their default, read the shared observations of the pair. The entry is then close to a refit. Under [`EstimatedCentring`](@ref), the default, it is not equal to one. The entry takes each deviation from a location that reads the whole history of its asset, and a refit from one over the shared observations. Under [`PreCentred`](@ref) no location is estimated, and the two are equal up to rounding, before the repair of the whole matrix. With one shared observation the entry is one in size, and its sign is the sign of one product.
   - The same estimators with [`OwnRowVariance`](@ref), and a [`Covariance`](@ref) with a [`CoveragePolicy`](@ref), read the variances of the two whole histories. A change of volatility outside the shared observations then moves the entry.
+
+A pair for which the estimator gives no finite entry takes zero.
 
 The entry is a number from the data, and its error is large for few shared observations under each of them. [`StatedCorrelation(; rho)`](@ref StatedCorrelation) gives a pair of a Known Group a number that chance does not move.
 
@@ -508,13 +522,13 @@ Return the correlation of a pair that has no refit.
 
 The method that Julia selects is the algorithm.
 
- 1. [`KeepInnerEntry`](@ref): return `r`.
+ 1. [`KeepInnerEntry`](@ref): return `r`, or zero when `r` is `NaN`.
  2. [`StatedCorrelation`](@ref): return `rule.rho` for a pair of one Known Group. For another pair, ask the rule in `rule.inferred`, which speaks of that pair as `rule` speaks of a pair of a Known Group.
 
 # Arguments
 
   - `rule`: The rule of the unfitted pairs.
-  - `r`: The entry of the covariance estimator for the pair, as a correlation.
+  - `r`: The entry of the covariance estimator for the pair, as a correlation, or `NaN` when it gives none.
   - `known`: `true` when `rule` states the correlation of the pair itself. Such a pair is in one Known Group, or it is an inferred pair under the rule in `inferred`.
 
 # Returns
@@ -527,7 +541,7 @@ The method that Julia selects is the algorithm.
   - [`refit_pairs`](@ref)
 """
 function unfitted_correlation(::KeepInnerEntry, r::Number, ::Bool)
-    return r
+    return ifelse(isnan(r), zero(r), r)
 end
 function unfitted_correlation(rule::StatedCorrelation, r::Number, known::Bool)
     return known ? oftype(r, rule.rho) : unfitted_correlation(rule.inferred, r, true)
@@ -561,7 +575,7 @@ Fit the correlation of each pair on the observations that the pair shares.
 
 This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one asset changes no refit of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
 
-A pair whose two assets have the same valid rows, and at least `min_obs` of them, has no refit. It keeps the entry of the covariance estimator, which reads the rows of a refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
+A pair whose two assets have the same valid rows, and at least `min_obs` of them, has no refit. It keeps the entry of the covariance estimator, which reads the rows of a refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. When the estimator gives the pair no finite entry, a refit runs. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
 
 A pair with fewer shared observations than `min_obs`, or with no finite correlation from its fit, makes no inferred link, at any cutoff. With few shared observations, the correlation reads a few products, and chance alone makes it large. That holds for two assets with the same few valid rows too. A smaller `min_obs` admits such links. A pair of a Known Group needs no link, so the rule does not reach it.
 
@@ -580,7 +594,7 @@ The default `min_obs` is `10`. At that count the error of a refit is at most 10 
 
 Where:
 
-  - ``\\mathcal{V}_{i}``: Valid rows of asset ``i``: its return is finite, and it is active from that row to the last one.
+  - ``\\mathcal{V}_{i}``: Valid rows of asset ``i``: its return is finite, it is active, and the inner estimator reads the row. An estimator that restarts at an inactive row reads the later rows alone, see [`restarts_history`](@ref).
   - ``s_{ij}``: First row of the last stretch in which the two assets share a Known Group, and ``1`` for a pair that shares none.
   - ``\\mathcal{T}_{ij}``: Shared rows of the pair.
   - ``\\hat{\\sigma}(\\mathcal{T})``: Covariance that the inner estimator gives over the rows ``\\mathcal{T}`` of the two assets.
@@ -643,7 +657,15 @@ Fit the correlations of each block on the observations that all its assets share
 
 One fit gives the whole block, so its matrix is a matrix that the covariance estimator returns. An estimator that gives positive definite matrices needs no repair. The price is the sample. One asset with a gap or a late listing takes its missing rows from each pair of the block.
 
-A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite. Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`.
+A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite.
+
+Inside a block with no joint fit, each pair is judged on the observations that it shares itself. A pair is unfitted in three cases, and the rule in `unfitted` then gives its correlation:
+
+  - It shares fewer observations than `min_obs`.
+  - One of the two assets has a single value over the shared observations, so they give no correlation.
+  - The covariance estimator gives the pair no finite entry.
+
+The other pairs keep the entries of the covariance estimator, also a pair whose correlation in the joint fit is not finite.
 
 # Fields
 
@@ -813,9 +835,10 @@ The method that Julia selects is the algorithm.
  1. `bcor` is `nothing`: return the block of `L`, which holds the entries of the covariance estimator.
  2. [`PairwiseRows`](@ref): return the block of `L`, which holds the correlation of each fitted pair already. An inferred pair with no fit has `NaN` in `L`. A chain of links can still put it in the block, and it then takes [`unfitted_correlation`](@ref) of its entry in `R`.
  3. [`JointRows`](@ref):
-     1. Take the rows of [`joint_rows`](@ref). When there are enough, and they are all the valid rows of each asset of the block, return the block of `R`.
-     2. With fewer rows than `bcor.min_obs` asks for, return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).
-     3. Fit `ce` on the assets of the block over those rows with [`refit_correlation`](@ref). When each entry of the fit is finite, return it, and otherwise return the block of `R`.
+     1. Take the rows of [`joint_rows`](@ref). With fewer rows than `bcor.min_obs` asks for, go to step 4.
+     2. When they are all the valid rows of each asset of the block, and the block of `R` is finite, return it.
+     3. Otherwise fit `ce` on the assets of the block over them with [`refit_correlation`](@ref). When each entry of the fit is finite, return it.
+     4. The block has no joint fit. Return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).
 
 # Arguments
 
@@ -855,25 +878,35 @@ function block_correlation(bcor::JointRows, ce::StatsBase.CovarianceEstimator, R
     B = R[mem, mem]
     n = length(rows)
     m = cross_sectional_least_count(bcor.min_obs, size(smp.X, 1))
-    if n < m
-        return unfitted_pairs!(bcor.unfitted, B, smp, mem, m)
-    elseif all(i -> count(view(smp.V, :, i)) == n, mem)
-        return B
+    if n >= m
+        if all(i -> count(view(smp.V, :, i)) == n, mem) && all(isfinite, B)
+            return B
+        end
+        C = refit_correlation(obs_weights_view(ce, rows), smp.X[rows, mem];
+                              refit_keywords(smp.kw, rows, mem)...)
+        if all(isfinite, C)
+            return convert(typeof(B), clamp.(C, -1, 1))
+        end
     end
-    C = refit_correlation(obs_weights_view(ce, rows), smp.X[rows, mem];
-                          refit_keywords(smp.kw, rows, mem)...)
-    return all(isfinite, C) ? convert(typeof(B), clamp.(C, -1, 1)) : B
+    return unfitted_pairs!(bcor.unfitted, B, smp, mem, m)
 end
 """
-    unfitted_pairs!(rule::KeepInnerEntry, B::MatNum, smp, mem::VecInt, m::Integer) -> MatNum
-    unfitted_pairs!(rule::AbstractUnfittedPairRule, B::MatNum, smp, mem::VecInt, m::Integer) -> MatNum
+$(DocStringExtensions.TYPEDSIGNATURES)
 
-Write the correlation of each pair of a block that shares fewer observations than a refit needs.
+Write the correlation of each unfitted pair of a block that has no joint fit.
+
+The block holds the entries of the covariance estimator, so the question for each pair is whether the estimator measured it. A pair is unfitted in three cases:
+
+  - It shares fewer than `m` observations.
+  - Its shared observations give no correlation, see [`both_vary`](@ref).
+  - Its entry in `B` is not finite.
+
+Each other pair keeps its entry.
 
 # Arguments
 
-  - `rule`: The rule of the unfitted pairs. [`KeepInnerEntry`](@ref) changes no entry.
-  - `B`: The correlation of the block from the entries of the covariance estimator, mutated in place.
+  - `rule`: The rule of the unfitted pairs.
+  - `B`: The correlation of the block from the entries of the covariance estimator, mutated in place. An entry of `NaN` is a pair with no entry, see [`mark_gaps!`](@ref).
   - `smp`: The [`SharedRowSample`](@ref) of the fit.
   - `mem`: The assets of the block.
   - `m`: The fewest shared observations of a refit.
@@ -885,24 +918,53 @@ Write the correlation of each pair of a block that shares fewer observations tha
 # Related
 
   - [`unfitted_correlation`](@ref)
+  - [`both_vary`](@ref)
   - [`JointRows`](@ref)
 """
-function unfitted_pairs!(::KeepInnerEntry, B::MatNum, ::SharedRowSample, ::VecInt,
-                         ::Integer)
-    return B
-end
 function unfitted_pairs!(rule::AbstractUnfittedPairRule, B::MatNum, smp::SharedRowSample,
                          mem::VecInt, m::Integer)
     code = known_group_codes(smp.grp, size(smp.X, 2))
     rows = falses(size(smp.X, 1))
     for (q, j) in pairs(mem), p in 1:(q - 1)
         i = mem[p]
-        if shared_rows!(rows, smp, i, j) < m
+        if shared_rows!(rows, smp, i, j) < m ||
+           !both_vary(smp, rows, i, j) ||
+           !isfinite(B[p, q])
             B[p, q] = B[q, p] = unfitted_correlation(rule, B[p, q],
                                                      in_one_group(code, i, j))
         end
     end
     return B
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return whether each of two assets has two different values over some observations.
+
+An asset with a single value there has no variance about its mean, so the pair has no correlation. A covariance estimator can still write a number for it, from a centre that reads other observations or as a placeholder. One observation, or none, gives no asset two values.
+
+Under [`PreCentred`](@ref) the moments are about zero, and a constant that is not zero has one. The fit of such a pair then gives a finite number, and the function still answers `false`. The function reads the returns and not the centring, because a return series that is constant and not zero is no realistic sample.
+
+# Arguments
+
+  - `smp`: The sample.
+  - `rows`: One mark for each observation. A marked one is valid for both assets.
+  - `i`: The first asset.
+  - `j`: The second asset.
+
+# Returns
+
+  - `flag::Bool`: `true` when the observations can give a correlation.
+
+# Related
+
+  - [`unfitted_pairs!`](@ref)
+"""
+function both_vary(smp::SharedRowSample, rows::BitVector, i::Integer, j::Integer)
+    t = findfirst(rows)
+    return !isnothing(t) &&
+           all(k -> any(s -> rows[s] && smp.X[s, k] != smp.X[t, k], eachindex(rows)),
+               (i, j))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -967,7 +1029,7 @@ Refit the correlation of the pairs of assets that `takes` selects, each on the o
 
 For each pair `(i, j)` where `takes(i, j)` is `true`:
 
- 1. Keep the entry of `R` when [`shares_every_row`](@ref) answers `true` and the pair has as many rows as `bcor.min_obs` asks for. A fraction is a part of the observations of the sample, and rounds up by default, see [`cross_sectional_least_count`](@ref).
+ 1. Keep a finite entry of `R` when [`shares_every_row`](@ref) answers `true` and the pair has as many rows as `bcor.min_obs` asks for. A fraction is a part of the observations of the sample, and rounds up by default, see [`cross_sectional_least_count`](@ref).
  2. Mark the shared rows with [`shared_rows!`](@ref). With enough rows, fit `ce` on the pair with [`shared_row_correlation`](@ref), and write a finite result, clamped to the closed interval from minus one to one.
  3. With too few rows, or a result that is not finite, write [`unfitted_correlation`](@ref) of the entry under `bcor.unfitted` for a pair of one Known Group. Write `NaN` for another pair, which then makes no link.
 
@@ -976,7 +1038,7 @@ For each pair `(i, j)` where `takes(i, j)` is `true`:
   - `takes`: Function of two assets.
   - `bcor`: The rule that holds `min_obs` and `unfitted`.
   - `ce`: The covariance estimator.
-  - `R`: Correlation from the entries of `ce`, `assets × assets`.
+  - `R`: Correlation from the entries of `ce`, `assets × assets`. An entry of `NaN` is a pair with no entry, see [`mark_gaps!`](@ref).
   - `smp`: The sample.
 
 # Returns
@@ -998,7 +1060,7 @@ function refit_pairs(takes, bcor::Union{PairwiseRows, JointRows},
     enough = [count(view(smp.V, :, i)) >= m for i in axes(smp.V, 2)]
     rows = falses(T)
     for j in axes(L, 2), i in 1:(j - 1)
-        if !takes(i, j) || (enough[i] && shares_every_row(smp, i, j))
+        if !takes(i, j) || (enough[i] && isfinite(R[i, j]) && shares_every_row(smp, i, j))
             continue
         end
         r = if shared_rows!(rows, smp, i, j) < m

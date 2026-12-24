@@ -192,7 +192,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 
  1. Put the observations of the returns, the mask, the codes and the keywords on the rows. The active mask is the keyword, or the mask of the panel when the call gives none.
  2. Resolve the Known Groups and the window of the inner estimator with [`block_frame`](@ref). Cut the sample to the window. Warn with the assets that lose a label, see [`warn_lost_labels`](@ref).
- 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero.
+ 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero, or `NaN` under a rule that refits, see [`mark_gaps!`](@ref).
  4. Collect the valid rows of these assets with [`shared_row_sample`](@ref), and number the units with [`known_group_units`](@ref).
  5. Take the correlation that decides the links from [`link_correlation`](@ref), the cutoffs from [`link_cutoffs`](@ref), and the blocks from [`linked_blocks`](@ref).
  6. Number the blocks with [`block_labels`](@ref), and clear each pair outside them with [`clear_pairs!`](@ref). The diagonal stays.
@@ -244,13 +244,15 @@ function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
     v = LinearAlgebra.diag(sigma)
     idx = findall(x -> isfinite(x) && x > zero(x), v)
     s = sqrt.(view(v, idx))
-    R = scaled_correlation(view(sigma, idx, idx), s)
+    S = view(sigma, idx, idx)
+    R = mark_gaps!(ce.bcor, scaled_correlation(S, s), S)
     if !isnothing(amsk)
         @argcheck(size(amsk) == size(Xo),
                   DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(amsk)) for returns of the size $(size(Xo))."))
         amsk = view(amsk, rows, idx)
     end
-    smp = shared_row_sample(view(Xo, rows, idx), amsk, known_groups_view(grp, :, idx),
+    smp = shared_row_sample(inner, view(Xo, rows, idx), amsk,
+                            known_groups_view(grp, :, idx),
                             refit_keywords(asset_keywords(dims; kwargs...), rows, idx))
     code = known_group_codes(smp.grp, length(idx))
     unit = known_group_units(code)
@@ -404,12 +406,51 @@ Return the correlation of a covariance matrix with a finite entry at each pair a
 # Related
 
   - [`block_diagonal!`](@ref)
+  - [`mark_gaps!`](@ref)
 """
 function scaled_correlation(S::MatNum, s::VecNum)
     R = S ./ (s .* transpose(s))
     o = one(eltype(R))
     R .= ifelse.(isfinite.(R), clamp.(R, -o, o), zero(o))
     R[LinearAlgebra.diagind(R)] .= o
+    return R
+end
+"""
+    mark_gaps!(bcor::Option{<:AbstractBlockCorrelation}, R::MatNum, S::MatNum) -> MatNum
+    mark_gaps!(bcor::Union{PairwiseRows, JointRows}, R::MatNum, S::MatNum) -> MatNum
+
+Write `NaN` at each pair for which the covariance estimator gives no finite entry, under a rule that refits.
+
+[`scaled_correlation`](@ref) writes zero at such a pair, and the zero is no estimate. The mark tells it apart from a correlation of zero. No link changes, because `NaN` exceeds no cutoff and neither does zero.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`, or a rule that a caller implements: return `R`. [`AbstractBlockCorrelation`](@ref) gives such a rule finite entries.
+ 2. [`PairwiseRows`](@ref) or [`JointRows`](@ref): write `NaN` where `S` is not finite. The rule refits such a pair, and it counts as unfitted when the refit gives no number.
+
+# Arguments
+
+  - `bcor`: The rule of the correlation inside a block, or `nothing`.
+  - `R`: The correlation of [`scaled_correlation`](@ref), mutated in place.
+  - `S`: The covariance that `R` comes from.
+
+# Returns
+
+  - `R::MatNum`: The correlation.
+
+# Related
+
+  - [`block_diagonal!`](@ref)
+  - [`refit_pairs`](@ref)
+  - [`unfitted_pairs!`](@ref)
+"""
+function mark_gaps!(::Option{<:AbstractBlockCorrelation}, R::MatNum, ::MatNum)
+    return R
+end
+function mark_gaps!(::Union{PairwiseRows, JointRows}, R::MatNum, S::MatNum)
+    R .= ifelse.(isfinite.(S), R, eltype(R)(NaN))
     return R
 end
 """
@@ -695,6 +736,9 @@ function gap_fill_value(ce::BlockDiagonalCovariance)
 end
 function reads_active_mask(ce::BlockDiagonalCovariance)
     return reads_active_mask(ce.ce)
+end
+function restarts_history(ce::BlockDiagonalCovariance)
+    return restarts_history(ce.ce)
 end
 function fold_mask_keywords(ce::BlockDiagonalCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)
