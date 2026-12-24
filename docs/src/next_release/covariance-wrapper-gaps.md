@@ -25,7 +25,10 @@ With an inner estimator of the library and `dims = 1`, a sample with no gap and 
 
 - `cov` and `cor` of a `PortfolioOptimisersCovariance` around a `WindowedCovariance` over a gap-aware estimator, on returns with gaps.
 - `forecast_location` of a weighted `Covariance` with a `CoveragePolicy`, and an evaluation of it. The location is the weighted mean of each asset over its own valid observations.
-- `variance_series` of an estimator that gives a matrix `groups` to a `BlockDiagonalCovariance` with `links = nothing` in its `ce`, its `me` or its `ve`, such as a `Covariance`. A row with no group is `NaN`. The call has no asset panel, or a `PortfolioOptimisersCovariance` or a `WindowedCovariance` holds the estimator.
+- `variance_series` of an estimator that gives a matrix `groups` to a `BlockDiagonalCovariance` with `links = nothing` in its `ce`, its `me` or its `ve`, such as a `Covariance`. A row with no group is `NaN`. The call can have an asset panel or none.
+- `variance_series` over an asset panel with `iv`, for an `ImpliedVolatility` or an estimator that holds one. A gap in `iv` takes the asset out of the rows from that gap on, as it does in one fit. The keyword `active_mask` also works in this series.
+- Every moment over an asset panel with a gap and a `mean`, or an `estimation_mask`, that holds each asset. The estimator now gets the values of the assets that it fits.
+- `ImpliedVolatility` over an asset panel, around a `BlockDiagonalCovariance`, with the codes `groups` and a gap, or with the name of a field of the panel in `group`.
 - A call with `dims = 2` and a keyword of the table below, with the axes of the returns matrix that you pass. When the number of observations is the number of assets, the call raised no error and read the keyword with its axes swapped.
 
 **With `dims = 2`, turn each mask, `iv` and a matrix `groups` as you turn the returns matrix.** The estimators of the table read them as `observations × assets` before, also with `dims = 2`. Such a call now raises a `DimensionMismatch`. When the number of observations is the number of assets, it raises no error and the result is wrong.
@@ -37,6 +40,10 @@ With an inner estimator of the library and `dims = 1`, a sample with no gap and 
 | `ImpliedVolatility` | `active_mask`, `estimation_mask`, `mean` and a matrix `groups`, for its inner estimator |
 | `GerberCovariance`, `SmythBrobyCovariance`, `GerberIQCovariance` | `active_mask` and `mean`, for a `ve` or a `me` that reads it |
 | `Coskewness`, `Cokurtosis` | `mean` |
+| `TylerCovariance`, `SCovariance`, `MMCovariance`, `MinimumCovarianceDeterminant` | `active_mask` and `estimation_mask`, for a `me` or a `ve` that reads it |
+| `prior` of a returns matrix, for `EmpiricalPrior`, the high order, Black-Litterman, entropy pooling and opinion pooling priors | `active_mask`, `estimation_mask`, `iv`, and `E` for a prior that they hold |
+| `prior` of a returns matrix, for `CrossSectionalFactorPrior` | `iv` |
+| `partial_fit!` of an `EmpiricalPrior` | `active_mask` |
 
 So change the call from this form:
 

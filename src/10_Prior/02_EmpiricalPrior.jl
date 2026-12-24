@@ -374,6 +374,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
                dims::Int = 1, strict::Bool = false,
                fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     # The limit resolves against the arms' coverage floor at the fit, not at construction,
     # because a floor is a field of the arm and the estimator cannot see it from its own
     # constructor. A limit looser than admission refuses here (see
@@ -454,7 +455,7 @@ The `X` of the returned [`LowOrderPrior`](@ref) is the arithmetic returns matrix
 
 Steps 5 to 7 must run in this order. Step 6 reads the `mu` that step 5 left, which is ``\\hat{\\mu}_i + 1``, because step 7 has not yet subtracted the one. The second closed form needs that factor, so the order supplies it with no second computation. If step 7 runs before step 6, each ``\\hat{\\mu}_i + 1`` becomes ``\\hat{\\mu}_i``. Entry ``(i,\\, j)`` of the covariance then falls by the factor ``\\hat{\\mu}_i \\hat{\\mu}_j / ((\\hat{\\mu}_i + 1)(\\hat{\\mu}_j + 1))``, which is about six orders of magnitude on a daily return series. Steps 4 to 7 are [`horizon_moments`](@ref).
 
- 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
  2. Take the log-returns `X_log`, as `log1p.(X)`.
  3. Fit the log-return mean `mu` on `X_log` with `pe.me`, and the log-return covariance `sigma` on `X_log` with `pe.ce`.
  4. Scale both by `pe.horizon` to get ``\\tilde{\\boldsymbol{\\mu}}`` and ``\\tilde{\\mathbf{\\Sigma}}``.
@@ -512,6 +513,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
                dims::Int = 1, strict::Bool = false,
                fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     X_log = log1p.(X)
     msg = fit_rows_message(pe, X_log, pnl; kwargs...)

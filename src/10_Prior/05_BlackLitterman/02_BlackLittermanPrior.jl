@@ -1414,7 +1414,7 @@ Where:
 
 # Algorithm
 
- 1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
+ 1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.views` resolves names, check that the length of the asset universe is equal to the number of columns of `X`, with [`assert_bl_views_axis`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so this step does not check it. [`bl_preroll`](@ref) checks its width in step 6.
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_model`.
  4. When `prior_model` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_model` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
@@ -1463,6 +1463,7 @@ function prior(pe::BlackLittermanPrior, X::MatNum, F::Option{<:MatNum} = nothing
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                kwargs...)
     X, F = dims_oriented(dims, X, F)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_bl_views_axis(pe, X)
     prior_model = prior(pe.pe, X, F, pnl; strict = strict, kwargs...)
     return bl_posterior(pe, prior_model, strict; kwargs...)

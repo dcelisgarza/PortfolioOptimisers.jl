@@ -670,6 +670,10 @@ Neither wrapper here reweights observations. The testset below covers the three 
     @testset "The returns-matrix method fits from the panel alone" begin
         @test all(isfinite, pr.mu)
         prm = prior(pe, rd.X, nothing, rd.pnl)
+        # The implied volatilities have the axes of the returns, so they turn with them.
+        iv = fill(0.2, size(rd.X))
+        prt = prior(pe, permutedims(rd.X), nothing, rd.pnl; dims = 2, iv = permutedims(iv))
+        @test isapprox(prt.sigma, prm.sigma; nans = true)
         @test prm.mu == pr.mu
         @test prm.sigma == pr.sigma
         @test prm.X == pr.X

@@ -14,6 +14,8 @@ Issue #3031: a `GeodesicShrinkageCovariance` turned the sample and not the keywo
 forecast location was the column means whatever its inner estimator was. Issue #3040: `var` and
 `std` of a `WindowedCovariance` over a panel reduced the whole sample, so a gap before the window
 removed the asset, and the gap fill value of the window was the one of a plain estimator.
+Issue #3042: the reduce-and-expand route of a plain estimator cut the sample to the covered assets,
+and some of its keywords kept each asset and each observation.
 =#
 using Test, PortfolioOptimisers, Statistics, LinearAlgebra, StableRNGs, StatsBase
 
@@ -470,4 +472,126 @@ end
     @test PO.standardisation_mean(geodesic(Covariance(; me = me)), nothing) === me
     w = pweights(range(0.5, 1.5; length = T))
     @test PO.standardisation_mean(geodesic(EW), w).w === w
+end
+
+const PREMIUM = ImpliedVolatilityPremium()
+implied(ce) = ImpliedVolatility(; ce = ce, ppy = 252, alg = PREMIUM)
+# The assets that a plain estimator covers when asset 3 has a gap.
+const KEEP = [1, 2, 4]
+
+@testset "A series cuts each keyword to the rows and the assets of its fit" begin
+    IVG = copy(IV)
+    IVG[40, 1] = NaN
+    rows = (2, 39, 40, 49, 50, T)
+    for ce in
+        (implied(PLAIN), Covariance(; ce = implied(PLAIN)), processed(implied(PLAIN))),
+        ivpa in (1.1, [1.1, 1.2, 1.3, 1.4])
+
+        vs = PO.variance_series(ce, X_IN, PNL; iv = IVG, ivpa = ivpa)
+        for t in rows
+            v = vec(var(ce, X_IN[1:t, :], full_panel(t); iv = IVG[1:t, :], ivpa = ivpa))
+            @test same(vs[t, :], v)
+            # The gap of the surface takes asset 1 out, and the gap of the returns asset 3.
+            @test isfinite.(v) == [t < 40, true, t < 50, true]
+        end
+        @test same(PO.variance_series(ce, turned(X_IN), PNL; dims = 2, iv = turned(IVG),
+                                      ivpa = ivpa), turned(vs))
+    end
+    # An estimator that reads no surface keeps the asset, with the surface in the call.
+    @test isequal(PO.variance_series(PLAIN, X_IN, PNL; iv = IVG),
+                  PO.variance_series(PLAIN, X_IN, PNL))
+    # The keyword `active_mask` takes the place of the mask of the panel, as in one fit.
+    for ce in (PLAIN, POLICY), pnl in (nothing, PNL)
+        vs = PO.variance_series(ce, X_IN, pnl; active_mask = AMSK)
+        @test isequal(vs, PO.variance_series(ce, X_IN, PNL_GAPS))
+        @test same(vs[T, :], vec(var(ce, X_IN, pnl; active_mask = AMSK)))
+        @test isequal(vs, PO.variance_series(ce, X_IN, pnl; active_mask = nothing)) == false
+    end
+    # A fixed centre holds one value for each asset, and has no row to cut.
+    m = mean(X; dims = 1) .+ 0.001
+    vs = PO.variance_series(PLAIN, X_IN, PNL; mean = m)
+    for t in (2, 49, 50, T)
+        @test same(vs[t, :], vec(var(PLAIN, X_IN[1:t, :], full_panel(t); mean = m)))
+    end
+    @test isnan(vs[T, 3])
+    @test same(vs[T, KEEP], vec(var(PLAIN, X[:, KEEP]; mean = m[:, KEEP])))
+end
+
+@testset "One fit over a panel cuts the centre and the estimation mask to its assets" begin
+    m = mean(X; dims = 1) .+ 0.001
+    kw = (; iv = IV, ivpa = [1.1, 1.2, 1.3, 1.4])
+    kc = (; iv = IV[:, KEEP], ivpa = [1.1, 1.2, 1.4])
+    for (ce, ka, kb) in
+        ((PLAIN, (;), (;)), (GeneralCovariance(), (;), (;)), (GerberCovariance(), (;), (;)),
+         (implied(PLAIN), kw, kc)), verb in (cov, cor, var, std)
+
+        ref = verb(ce, X[:, KEEP]; mean = m[:, KEEP], kb...)
+        val = verb(ce, X_IN, PNL; mean = m, ka...)
+        mat = verb in (cov, cor)
+        @test same(mat ? val[KEEP, KEEP] : val[:, KEEP], ref)
+        @test all(isnan, val[:, 3])
+        kt = haskey(ka, :iv) ? merge(ka, (; iv = turned(ka.iv))) : ka
+        @test same(verb(ce, turned(X_IN), PNL; dims = 2, mean = turned(m), kt...),
+                   mat ? val : turned(val))
+    end
+    sk, V = coskewness(Coskewness(), X_IN, PNL; mean = m)
+    skr, Vr = coskewness(Coskewness(), X[:, KEEP]; mean = m[:, KEEP])
+    msk = BitVector([1, 1, 0, 1])
+    idx = PO.coverage_pair_index(msk)
+    @test same(sk[KEEP, idx], skr) && same(V[KEEP, KEEP], Vr)
+    kt = cokurtosis(Cokurtosis(), X_IN, PNL; mean = m)
+    @test same(kt[idx, idx], cokurtosis(Cokurtosis(), X[:, KEEP]; mean = m[:, KEEP]))
+    # A mask-aware estimator inside a reduced fit reads the estimation mask of its assets.
+    ce = implied(REGIME)
+    C = cor(ce, X_IN, PNL; estimation_mask = EMSK, kw...)
+    @test all(isfinite, C[KEEP, KEEP])
+    @test same(C[KEEP, KEEP], cor(ce, X[:, KEEP]; estimation_mask = EMSK[:, KEEP], kc...))
+    @test !same(C, cor(ce, X_IN, PNL; kw...))
+end
+
+@testset "A robust fit and a prior turn their keywords with the sample" begin
+    me = ExpWeightedExpectedReturns(; min_obs = 5)
+    for ce in
+        (TylerCovariance(; me = me), TylerCovariance(; ve = REGIME), SCovariance(; me = me),
+         MMCovariance(; s = SCovariance(; me = me)),
+         MinimumCovarianceDeterminant(; me = me))
+        C = cov(ce, X; active_mask = AMSK)
+        @test same(cov(ce, turned(X); dims = 2, active_mask = turned(AMSK)), C)
+        # The estimator reads the mask, so the comparison above is not vacuous.
+        @test !same(cov(ce, X), C)
+    end
+    nx, nf = ["a", "b", "c", "d"], ["f", "g"]
+    F = X[:, 1:2] .+ 0.001 .* randn(StableRNG(3042), T, 2)
+    sets = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    a_views = LinearConstraintEstimator(; val = ["a == 0.001"])
+    f_views = LinearConstraintEstimator(; val = ["f == 0.001"])
+    ivp = EmpiricalPrior(; ce = processed(implied(PLAIN)))
+    masked = EmpiricalPrior(; me = me, ce = EW)
+    fp = FactorPrior(; pe = EmpiricalPrior())
+    kw_iv = (; iv = IV, ivpa = 1.1)
+    kw_am = (; active_mask = AMSK)
+    kt(kw) = map(x -> isa(x, AbstractMatrix) ? turned(x) : x, kw)
+    bl(pe) = BlackLittermanPrior(; pe = pe, sets = sets, views = a_views)
+    abl = AugmentedBlackLittermanPrior(; a_pe = ivp, f_pe = EmpiricalPrior(), sets = sets,
+                                       a_views = a_views, f_views = f_views)
+    bbl = BayesianBlackLittermanPrior(; pe = fp, sets = sets, views = f_views)
+    for (pe, kw) in ((masked, kw_am), (ivp, kw_iv),
+                     (EmpiricalPrior(; me = me, ce = EW, horizon = 5), kw_am),
+                     (HighOrderPriorEstimator(; pe = ivp), kw_iv), (bl(ivp), kw_iv), (abl, kw_iv),
+                     (bbl, kw_am), (MeucciEntropyPoolingPrior(; pe = ivp), kw_iv),
+                     (EntropyPoolingPrior(; pe = ivp), kw_iv),
+                     (OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = ivp)], pe2 = ivp), kw_iv),
+                     (HighOrderFactorPriorEstimator(; pe = fp), kw_am))
+        a = prior(pe, X, F; kw...)
+        b = prior(pe, turned(X), turned(F); dims = 2, kt(kw)...)
+        @test same(b.mu, a.mu) && same(b.sigma, a.sigma)
+        @test any(isfinite, a.mu) && any(isfinite, a.sigma)
+    end
+    # The fold of a prior turns its mask too.
+    pe = EmpiricalPrior(; me = me, ce = EW)
+    a = prior(partial_fit!(pe, X; active_mask = AMSK))
+    b = prior(partial_fit!(pe, turned(X); dims = 2, active_mask = turned(AMSK)))
+    @test same(b.mu, a.mu) && same(b.sigma, a.sigma)
+    # The observed series of a cross-sectional prior turn in a prior that wraps it.
+    @test PO.dims_oriented_keywords(2; E = F) == (; E = turned(F))
 end

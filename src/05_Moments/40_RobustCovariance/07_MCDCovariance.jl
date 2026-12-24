@@ -394,7 +394,7 @@ Fits the minimum covariance determinant of [`MinimumCovarianceDeterminant`](@ref
 # Algorithm
 
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
- 2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
+ 2. Orient `X` with [`dims_oriented`](@ref) and the keywords with [`dims_oriented_keywords`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
  3. Refuse a sample that is too small with the cause of [`mcd_fit_message`](@ref): the subset, then the small-sample factors. The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`. Compute the subset size `h` with [`mcd_subset_size`](@ref).
  4. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  5. Standardise the data with [`mcd_sample`](@ref), and find the subset and the shrinkage intensity with [`mcd_search`](@ref).
@@ -433,6 +433,7 @@ function StatsAPI.fit(ce::MinimumCovarianceDeterminant, X::MatNum; dims::Int = 1
                       mean = nothing, kwargs...)
     ce = reset_time_dependent_fit(ce)
     X = dims_oriented(dims, X)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_finite_sample(X)
     n, p = size(X)
     # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).

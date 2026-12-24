@@ -1,5 +1,5 @@
 ```@meta
-Description = "Implied Volatility, private API of PortfolioOptimisers.jl: realised_vol, implied_vol, coverage_reduced_ivpa, assert_implied_volatility, show_fields, …"
+Description = "Implied Volatility, private API of PortfolioOptimisers.jl: realised_vol, implied_vol, implied_volatility_moment, implied_volatility_panel_moment, …"
 ```
 
 # Implied Volatility: private API
@@ -7,6 +7,9 @@ Description = "Implied Volatility, private API of PortfolioOptimisers.jl: realis
 ```@docs
 realised_vol
 implied_vol
+PortfolioOptimisers.implied_volatility_moment
+PortfolioOptimisers.implied_volatility_panel_moment
+PortfolioOptimisers.covered_field_panel
 PortfolioOptimisers.coverage_reduced_ivpa
 PortfolioOptimisers.assert_implied_volatility
 PortfolioOptimisers.show_fields(::ImpliedVolatility)

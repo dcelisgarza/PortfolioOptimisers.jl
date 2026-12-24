@@ -791,7 +791,7 @@ The low order block can give the probabilities ``\\mathbf{w}`` of its scenarios.
 
 # Algorithm
 
- 1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref).
+ 1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref). Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. Compute the low order block `pr` with `pe.pe`, and pass `F` to it.
  3. Read the probabilities `w = pr.w` of its scenarios. Cut `X` and `pnl` to the rows that `w` weighs, with [`scenario_rows`](@ref).
     The mean estimator of `pe.kte` or `pe.ske` can need more observations than these rows hold. Then return the `NaN` estimate with a warning that names the cause, see [`high_order_rows_message`](@ref).
@@ -830,6 +830,7 @@ The low order block can give the probabilities ``\\mathbf{w}`` of its scenarios.
 function prior(pe::HighOrderPriorEstimator, X::MatNum, F::Option{<:MatNum} = nothing,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, kwargs...)
     X, F = dims_oriented(dims, X, F)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     pr = prior(pe.pe, X, F, pnl; kwargs...)
     # The co-moments are fitted as the low order moments are: the panel travels as the
     # third positional argument, the tensor is fitted on the Coverage Universe, and it is

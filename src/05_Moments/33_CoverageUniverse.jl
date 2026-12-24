@@ -444,40 +444,12 @@ function coverage_reduction(cmsk::BitVector, rd::AbstractReturnsResult)
     return cmsk, port_opt_view(rd, findall(cmsk))
 end
 """
-    coverage_reduced_pair(A::MatNum, B::MatNum, cmsk::Nothing) -> Tuple{MatNum, MatNum}
-    coverage_reduced_pair(A::MatNum, B::MatNum, cmsk::BitVector) -> Tuple{MatNum, MatNum}
-
-Slice two `observations × assets` matrices onto the same Coverage Universe.
-
-An estimator that reads a second per-asset panel beside its returns, as [`ImpliedVolatility`](@ref) reads an implied volatility surface, must slice both, so that the two describe the same assets. The `nothing` sentinel returns both unchanged.
-
-# Arguments
-
-  - `A`, `B`: Two matrices, both `observations × assets`.
-  - `cmsk`: The Coverage Universe, or `nothing`.
-
-# Returns
-
-  - `(A, B)::Tuple{MatNum, MatNum}`: The two matrices on the Coverage Universe.
-
-# Related
-
-  - [`coverage_mask`](@ref)
-  - [`coverage_reduction`](@ref)
-"""
-function coverage_reduced_pair(A::MatNum, B::MatNum, ::Nothing)
-    return A, B
-end
-function coverage_reduced_pair(A::MatNum, B::MatNum, cmsk::BitVector)
-    return A[:, cmsk], B[:, cmsk]
-end
-"""
     coverage_keyword_reduction(est, X::MatNum, pnl::Option{<:AssetPanel}, dims::Int,
                                active_mask::Option{<:AbstractMatrix{<:Bool}}; kwargs...)
 
 Reduce `X` and its per-asset keywords to the Coverage Universe of one fit.
 
-The reduce-and-expand root of a moment verb forwards its keywords to the estimator. A prior gives every moment the implied volatility surface `iv` and the premium `ivpa` as keywords, and both carry one entry for each asset. The root reduces `X`, so it must reduce them too, or a wrapped [`ImpliedVolatility`](@ref) reads `N` columns of `iv` against fewer columns of `X`.
+The reduce-and-expand root of a moment verb forwards its keywords to the estimator. A prior gives every moment the implied volatility surface `iv` and the premium `ivpa` as keywords, and both carry one entry for each asset. A caller can also give a centre `mean`, the codes `groups` and an `estimation_mask`. The root reduces `X`, so it must reduce them too, or a wrapped [`ImpliedVolatility`](@ref) reads `N` columns of `iv` against fewer columns of `X`.
 
 A gap in `iv` puts an asset outside the Coverage Universe only of a fit that reads the surface. So the function narrows the universe by `iv` when [`reads_implied_volatility`](@ref) answers `true` for `est`, through the surface method of [`coverage_mask`](@ref).
 
@@ -485,7 +457,7 @@ A gap in `iv` puts an asset outside the Coverage Universe only of a fit that rea
 
  1. Choose the active mask with [`coverage_mask_source`](@ref).
  2. Derive the Coverage Universe from `X` and the mask, and also from `iv` when `est` reads it and the keywords carry it.
- 3. Slice `X`, `iv` and `ivpa` onto the Coverage Universe with [`coverage_keyword_columns`](@ref).
+ 3. Slice `X` and each per-asset keyword onto the Coverage Universe with [`coverage_keyword_columns`](@ref).
 
 # Arguments
 
@@ -494,7 +466,7 @@ A gap in `iv` puts an asset outside the Coverage Universe only of a fit that rea
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - $(arg_dict[:cvg_active_mask])
-  - `kwargs...`: The keywords of the call, which can carry `iv` and `ivpa`.
+  - `kwargs...`: The keywords of the call. [`coverage_keyword_columns`](@ref) states which of them it reduces.
 
 # Validation
 
@@ -502,7 +474,7 @@ A gap in `iv` puts an asset outside the Coverage Universe only of a fit that rea
 
 # Returns
 
-  - `(cmsk, Xc, kw)`: The Coverage Universe or `nothing`, the reduced `X`, and the keywords with `iv` and `ivpa` reduced.
+  - `(cmsk, Xc, kw)`: The Coverage Universe or `nothing`, the reduced `X`, and the reduced keywords.
 
 # Related
 
@@ -521,25 +493,29 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Slice `X` and its per-asset keywords `iv`, `ivpa` and `groups` onto a Coverage Universe that the caller derived.
+Slice `X` and its per-asset keywords onto a Coverage Universe that the caller derived.
 
-[`coverage_keyword_reduction`](@ref) derives the Coverage Universe and refuses one with no asset, then calls this function. A caller that derived the flags itself with [`coverage_keyword_flags`](@ref), and handled a window with no asset, calls it directly, so the window is scanned one time. [`panel_series_row`](@ref) is that caller.
+[`coverage_keyword_reduction`](@ref) derives the Coverage Universe and refuses one with no asset, then calls this function. A caller that derived the flags itself with [`coverage_keyword_flags`](@ref), and handled a window with no asset, calls it directly, so the window is scanned one time. [`panel_series_row`](@ref) and [`coverage_variance_series`](@ref) are such callers.
+
+Every reduce-and-expand method slices its keywords here, so this function alone states which keywords have an asset axis.
 
 # Algorithm
 
- 1. Slice `iv` along the asset axis of `dims` with [`coverage_columns`](@ref), and `ivpa` with [`coverage_reduced_ivpa`](@ref). Slice the Known Group codes `groups` of a [`BlockDiagonalCovariance`](@ref) as `iv` when they are a matrix, and as `ivpa` when they are a vector. A keyword that the caller did not give stays absent.
- 2. Slice `X` the same way.
+ 1. Slice `iv` and `estimation_mask` along the asset axis of `dims` with [`coverage_columns`](@ref).
+ 2. Slice `ivpa` with [`coverage_reduced_ivpa`](@ref), and the centre `mean` with [`coverage_reduced_mean`](@ref).
+ 3. Slice the Known Group codes `groups` of a [`BlockDiagonalCovariance`](@ref) as `iv` when they are a matrix, and as `ivpa` when they are a vector.
+ 4. Slice `X` as `iv`. A keyword that the caller did not give stays absent, and every other keyword passes through unchanged.
 
 # Arguments
 
   - `cmsk`: The Coverage Universe, or `nothing` when every asset is in it.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: The keywords of the call, which can carry `iv`, `ivpa` and `groups`.
+  - `kwargs...`: The keywords of the call, which can carry `iv`, `estimation_mask`, `ivpa`, `mean` and `groups`.
 
 # Returns
 
-  - `(cmsk, Xc, kw)`: The Coverage Universe, the reduced `X`, and the keywords with `iv`, `ivpa` and `groups` reduced.
+  - `(cmsk, Xc, kw)`: The Coverage Universe, the reduced `X`, and the reduced keywords.
 
 # Related
 
@@ -551,8 +527,15 @@ function coverage_keyword_columns(cmsk::Option{BitVector}, X::MatNum, dims::Int;
     if haskey(kw, :iv)
         kw = merge(kw, (; iv = coverage_columns(kw.iv, cmsk, dims)))
     end
+    if haskey(kw, :estimation_mask)
+        kw = merge(kw,
+                   (; estimation_mask = coverage_columns(kw.estimation_mask, cmsk, dims)))
+    end
     if haskey(kw, :ivpa)
         kw = merge(kw, (; ivpa = coverage_reduced_ivpa(kw.ivpa, cmsk)))
+    end
+    if haskey(kw, :mean)
+        kw = merge(kw, (; mean = coverage_reduced_mean(kw.mean, cmsk)))
     end
     if haskey(kw, :groups)
         g = kw.groups
@@ -570,7 +553,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Flag each asset in the Coverage Universe of one fit of a plain estimator, by the rule of [`coverage_keyword_reduction`](@ref), and refuse nothing.
 
-The flags read the active mask of `active_mask` or of `pnl`, as [`coverage_mask_source`](@ref) chooses, and the implied volatility `iv` when [`reads_implied_volatility`](@ref) answers `true` for `est`. All flags are `false` for a window that covers no asset. [`panel_series_row`](@ref) and [`covers_an_asset`](@ref) read them.
+The flags read the active mask of `active_mask` or of `pnl`, as [`coverage_mask_source`](@ref) chooses, and the implied volatility `iv` when [`reads_implied_volatility`](@ref) answers `true` for `est`. All flags are `false` for a window that covers no asset. [`panel_series_row`](@ref), [`coverage_variance_series`](@ref) and [`covers_an_asset`](@ref) read them.
 
 # Arguments
 
@@ -618,6 +601,42 @@ function coverage_columns(A::MatNum, ::Nothing, ::Int)
 end
 function coverage_columns(A::MatNum, cmsk::BitVector, dims::Int)
     return isone(dims) ? A[:, cmsk] : A[cmsk, :]
+end
+"""
+    coverage_reduced_mean(mean, cmsk::Option{BitVector}) -> Any
+    coverage_reduced_mean(mean::VecNum, cmsk::BitVector) -> VecNum
+    coverage_reduced_mean(mean::MatNum, cmsk::BitVector) -> MatNum
+
+Slice the `mean` keyword of a moment call onto the Coverage Universe.
+
+A caller states a centre as a vector, as a row or as a column, and each form holds one value for each asset. The shape of the centre thus names its asset axis, and the slice keeps the form. A number, `nothing` and a centre over a complete Coverage Universe pass through unchanged. An array whose length is not the number of assets passes through too, and the estimator that reads it refuses it.
+
+# Arguments
+
+  - `mean`: The centre that the caller gives.
+  - `cmsk`: The Coverage Universe, or `nothing` when every asset is in it.
+
+# Returns
+
+  - `mean`: The centre on the Coverage Universe.
+
+# Related
+
+  - [`coverage_keyword_columns`](@ref)
+  - [`coverage_columns`](@ref)
+"""
+function coverage_reduced_mean(mean, ::Option{<:BitVector})
+    return mean
+end
+function coverage_reduced_mean(mean::VecNum, cmsk::BitVector)
+    return length(mean) == length(cmsk) ? mean[cmsk] : mean
+end
+function coverage_reduced_mean(mean::MatNum, cmsk::BitVector)
+    return if length(mean) != length(cmsk)
+        mean
+    else
+        coverage_columns(mean, cmsk, isone(size(mean, 1)) ? 1 : 2)
+    end
 end
 """
     coverage_nan_frame(frame::AbstractArray) -> AbstractArray
@@ -1344,13 +1363,14 @@ A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and
 
 # Algorithm
 
- 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
- 2. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref).
- 3. For each observation `t`, take `Xt`, rows `1` to `t` of `X`.
- 4. Set `cmsk` to the assets whose returns are finite at every row of `Xt` and, when `amsk` is not `nothing`, whose entries of `amsk` are `true` at every one of those rows.
- 5. Skip row `t` when `cmsk` holds no asset, so the whole row keeps its `NaN`.
- 6. Otherwise fit the variance of the estimator on the columns `cmsk` of `Xt`, and write it into the entries `cmsk` of row `t` of `val`. The fit reads the observation weights of the estimator at rows `1` to `t`, cut with [`obs_weights_view`](@ref).
- 7. Return `val`, transposed when `dims == 2`.
+ 1. An estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), needs the panel at each row. Return the refit of [`expanding_panel_series`](@ref).
+ 2. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
+ 3. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). The keyword `active_mask`, when the caller gives one, takes the place of `amsk`, as in one fit.
+ 4. For each observation `t`, take `Xt`, rows `1` to `t` of `X`, and cut the keywords to the same rows with [`windowed_keywords`](@ref).
+ 5. Set `cmsk` to the assets whose returns are finite at every row of `Xt` and, when `amsk` is not `nothing`, whose entries of `amsk` are `true` at every one of those rows. When the estimator reads the implied volatilities `iv`, they must be finite at those rows too. [`coverage_keyword_flags`](@ref) states the rule.
+ 6. Skip row `t` when `cmsk` holds no asset, so the whole row keeps its `NaN`. In a call with `groups`, skip it also when a part of the estimator has no fit there, see [`parts_fit`](@ref).
+ 7. Otherwise slice `Xt` and the keywords to `cmsk` with [`coverage_keyword_columns`](@ref). Fit the variance of the estimator on them, and write it into the entries `cmsk` of row `t` of `val`. The fit reads the observation weights of the estimator at rows `1` to `t`, cut with [`obs_weights_view`](@ref).
+ 8. Return `val`, transposed when `dims == 2`.
 
 # Mathematical definition
 
@@ -1363,7 +1383,7 @@ v_{t,\\,i} &= \\begin{cases} \\left[ \\hat{\\boldsymbol{\\sigma}}^{2}\\left( \\m
 Where:
 
   - ``v_{t,\\,i}``: Entry of the series for asset ``i`` at observation ``t``.
-  - ``\\mathcal{C}_{t}``: Coverage Universe of the window of rows ``1`` to ``t``, the assets whose returns are finite, and whose active mask entries are ``1``, at each of those rows.
+  - ``\\mathcal{C}_{t}``: Coverage Universe of the window of rows ``1`` to ``t``, the assets whose returns are finite, and whose active mask entries are ``1``, at each of those rows. When the estimator reads the implied volatilities, they are finite there too.
   - ``\\mathbf{X}_{1:t,\\,\\mathcal{C}_{t}}``: Rows ``1`` to ``t`` of the returns matrix, over the columns of ``\\mathcal{C}_{t}``.
   - ``\\hat{\\boldsymbol{\\sigma}}^{2}(\\cdot)``: Variance vector that the estimator fits on a block, indexed by asset.
 
@@ -1394,55 +1414,16 @@ Where:
 """
 function variance_series(ce::AbstractCovarianceEstimator, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    return coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
+    return if reads_panel_fields(ce)
+        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
+    else
+        coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
+    end
 end
 # The library wraps an estimator of another package, as the matrix method of the verb does.
 function variance_series(ce::StatsBase.CovarianceEstimator, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     return variance_series(library_covariance_estimator(ce), X, pnl; dims = dims, kwargs...)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Run the reduce-and-expand variance series over an Asset Panel, the body of the root method of [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref).
-
-The root method states the rule and the `# Algorithm`. The body is a function of its own, because a [`PortfolioOptimisersCovariance`](@ref) over a plain leaf estimator, by [`reduces_each_window`](@ref), takes this series too. Its own panel method of `variance_series` overrides the root, so it calls this function and does not refit through [`panel_series_row`](@ref), which costs more for each row and gives the same values.
-
-# Arguments
-
-  - $(arg_dict[:ce])
-  - $(arg_dict[:X])
-  - $(arg_dict[:pnl_moment])
-  - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments passed to the estimator.
-
-# Returns
-
-  - `val::Matrix{<:Number}`: The variance series, as the root method returns it.
-
-# Related
-
-  - [`PortfolioOptimisersCovariance`](@ref)
-  - [`reduces_each_window`](@ref)
-"""
-function coverage_variance_series(ce::AbstractCovarianceEstimator, X::MatNum,
-                                  pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    X = dims_oriented(dims, X)
-    kw = dims_oriented_keywords(dims; kwargs...)
-    val, amsk = coverage_series_frame(X, pnl)
-    for t in axes(X, 1)
-        Xt = view(X, 1:t, :)
-        cmsk = vec(all(isfinite, Xt; dims = 1))
-        if !isnothing(amsk)
-            cmsk .&= vec(all(view(amsk, 1:t, :); dims = 1))
-        end
-        if !any(cmsk)
-            continue
-        end
-        val[t, cmsk] = vec(Statistics.var(obs_weights_view(ce, 1:t), Xt[:, cmsk]; dims = 1,
-                                          kw...))
-    end
-    return isone(dims) ? val : permutedims(val)
 end
 """
     covers_an_asset(est::StatsBase.CovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel};
@@ -1457,6 +1438,9 @@ end
                     kwargs...) -> Bool
     covers_an_asset(est::GeodesicShrinkageCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                     kwargs...) -> Bool
+    covers_an_asset(est::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
+                    dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                    kwargs...) -> Bool
     covers_an_asset(est::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                     dims::Int = 1, groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
                     kwargs...) -> Bool
@@ -1469,6 +1453,7 @@ Answer whether the panel method of `Statistics.cov` of `est` can fit the window 
   - A plain estimator reads the window as [`coverage_keyword_reduction`](@ref) does. The answer is `true` when [`coverage_keyword_flags`](@ref) flags an asset. In a call with `groups`, each covariance or expected returns estimator that it holds, and that the fit reads, must also have a fit on those assets. [`parts_fit`](@ref) states the rule and its exceptions. A [`Covariance`](@ref), a [`GeneralCovariance`](@ref) and an [`ImpliedVolatility`](@ref) over a [`BlockDiagonalCovariance`](@ref) are examples.
   - A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) cuts `X`, `pnl`, `iv` and the masks to its window, as its panel method of `cov` does, and asks its inner estimator.
   - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) give the window to their inner estimator without change, so they ask it.
+  - An [`ImpliedVolatility`](@ref) is a plain estimator. When its inner estimator reads a Panel Field, by [`reads_panel_fields`](@ref), it asks that estimator on the covered assets, with their part of the panel.
   - A [`BlockDiagonalCovariance`](@ref) asks its inner estimator too. With `links = nothing`, the answer is `false` when no asset has a Known Group at the last observation, because the fit throws there.
 
 # Arguments
@@ -1729,7 +1714,7 @@ It fits each window over the whole universe, and does not reduce it to its own C
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
  2. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). The active mask of an Asset Panel is `observations × assets` already.
- 3. For each observation `t`, fit the variance of the estimator on rows `1` to `t` of `X`, with rows `1` to `t` of `amsk` as its active mask, and write it into row `t` of `val`. The fit reads the observation weights of the estimator at the same rows, cut with [`obs_weights_view`](@ref).
+ 3. For each observation `t`, fit the variance of the estimator on rows `1` to `t` of `X`, with rows `1` to `t` of `amsk` as its active mask, and write it into row `t` of `val`. Cut the keywords to the same rows with [`windowed_keywords`](@ref). The fit reads the observation weights of the estimator at the same rows, cut with [`obs_weights_view`](@ref).
  4. Return `val`, transposed when `dims == 2`.
 
 # Arguments
@@ -1764,7 +1749,8 @@ function variance_series(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:Cove
     val, amsk = coverage_series_frame(X, pnl)
     for t in axes(X, 1)
         val[t, :] = vec(Statistics.var(obs_weights_view(ce, 1:t), view(X, 1:t, :); dims = 1,
-                                       active_mask = windowed_rows(amsk, 1:t, 1), kw...))
+                                       active_mask = windowed_rows(amsk, 1:t, 1),
+                                       windowed_keywords(1:t, 1; kw...)...))
     end
     return isone(dims) ? val : permutedims(val)
 end

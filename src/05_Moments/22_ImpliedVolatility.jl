@@ -816,15 +816,9 @@ function Statistics.cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = 
                         ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_implied_volatility(iv)
     X, iv = dims_oriented(dims, X, iv)
-    kw = dims_oriented_keywords(dims; mean = mean, kwargs...)
-    @argcheck(size(X) == size(iv), DimensionMismatch)
-    assert_finite_sample(X)
-    assert_nonempty_nonneg_finite_val(iv, :iv)
-    sigma = Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, iv = iv, kw...)
-    iv = iv / sqrt(ce.ppy)
-    iv = predict_realised_vols(ce.alg, iv, X, ivpa)
-    StatsBase.cor2cov!(sigma, iv)
-    return sigma
+    return implied_volatility_moment(StatsBase.cor2cov!, ce, X, nothing, iv, ivpa;
+                                     dims_oriented_keywords(dims; mean = mean,
+                                                            kwargs...)...)
 end
 """
     Statistics.cor(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing,
@@ -880,14 +874,59 @@ function Statistics.cor(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = 
                         ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_implied_volatility(iv)
     X, iv = dims_oriented(dims, X, iv)
-    kw = dims_oriented_keywords(dims; mean = mean, kwargs...)
+    # The prediction is discarded. It runs so that `cor` refuses what `cov` refuses.
+    return implied_volatility_moment(ce, X, nothing, iv, ivpa;
+                                     dims_oriented_keywords(dims; mean = mean,
+                                                            kwargs...)...) do rho, _
+        return cov2cor_nan!(rho)
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Fit the correlation and the volatilities of an [`ImpliedVolatility`](@ref) on a sample with no gap, and combine them.
+
+The four methods of `cov` and `cor` share this function. A matrix method gives no panel. The panel methods give the panel of the covered assets when the inner estimator reads a Panel Field, see [`covered_field_panel`](@ref).
+
+# Algorithm
+
+ 1. Check that `X` and `iv` have the same size. Refuse a gap in `X` with [`assert_finite_sample`](@ref), and a gap or a negative entry in `iv` with [`assert_nonempty_nonneg_finite_val`](@ref).
+ 2. Fit `Statistics.cor` of `ce.ce` on `X`, with `pnl` when it is not `nothing`. The call forwards `iv`.
+ 3. Predict the realised volatilities from `iv / sqrt(ce.ppy)` with [`predict_realised_vols`](@ref).
+ 4. Return `finish` of the correlation and the volatilities.
+
+# Arguments
+
+  - `finish`: The function that makes the result from the correlation and the predicted volatilities. It is `StatsBase.cor2cov!` for `cov`. For `cor` it normalises the correlation with [`cov2cor_nan!`](@ref) and does not read the volatilities.
+  - `ce`: Implied volatility covariance estimator.
+  - `X`: Returns, `observations × assets`.
+  - `pnl`: The panel for the inner estimator, or `nothing`.
+  - `iv`: Annual implied volatilities, of the size of `X`.
+  - `ivpa`: Implied volatility premium adjustment factor, or `nothing`.
+  - `kwargs...`: Keywords of the inner estimator, with the observations on the rows.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance matrix or the correlation matrix of `X`.
+
+# Related
+
+  - [`ImpliedVolatility`](@ref)
+  - [`implied_volatility_panel_moment`](@ref)
+"""
+function implied_volatility_moment(finish, ce::ImpliedVolatility, X::MatNum,
+                                   pnl::Option{<:AssetPanel}, iv::MatNum,
+                                   ivpa::Option{<:Num_VecNum}; kwargs...)
     @argcheck(size(X) == size(iv), DimensionMismatch)
     assert_finite_sample(X)
     assert_nonempty_nonneg_finite_val(iv, :iv)
-    rho = Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, iv = iv, kw...)
-    # The prediction is discarded. It runs so that `cor` refuses what `cov` refuses.
-    predict_realised_vols(ce.alg, iv / sqrt(ce.ppy), X, ivpa)
-    return cov2cor_nan!(rho)
+    est = library_covariance_estimator(ce.ce)
+    rho = if isnothing(pnl)
+        Statistics.cor(est, X; dims = 1, iv = iv, kwargs...)
+    else
+        Statistics.cor(est, X, pnl; dims = 1, iv = iv, kwargs...)
+    end
+    return finish(rho, predict_realised_vols(ce.alg, iv / sqrt(ce.ppy), X, ivpa))
 end
 """
     coverage_reduced_ivpa(ivpa::Option{<:Number}, cmsk) -> Option{<:Number}
@@ -974,29 +1013,31 @@ function reads_implied_volatility(::Any)
 end
 """
     Statistics.cov(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
-                   dims::Int = 1, mean = nothing, iv::Option{<:MatNum} = nothing,
+                   dims::Int = 1, iv::Option{<:MatNum} = nothing,
                    ivpa::Option{<:Num_VecNum} = nothing,
                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                    kwargs...) -> MatNum
     Statistics.cor(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
-                   dims::Int = 1, mean = nothing, iv::Option{<:MatNum} = nothing,
+                   dims::Int = 1, iv::Option{<:MatNum} = nothing,
                    ivpa::Option{<:Num_VecNum} = nothing,
                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                    kwargs...) -> MatNum
 
 Fits an implied volatility estimate on the Coverage Universe, and expands it to the full asset universe.
 
-[`ImpliedVolatility`](@ref) has its own method of the reduce-and-expand root of its verb. The reason is that it reads two per-asset inputs that the root does not know. One is the implied volatility surface `iv`, `observations × assets`. The other is the premium `ivpa`, which has one number for each asset when it is a vector. Both take the slice that `X` takes, so the three inputs describe the same universe.
+[`ImpliedVolatility`](@ref) has its own method of the reduce-and-expand root of its verb. The reason is that it reads two per-asset inputs that the root does not know. One is the implied volatility surface `iv`, `observations × assets`. The other is the premium `ivpa`, which has one number for each asset when it is a vector. Both take the slice that `X` takes, so the three inputs describe the same universe. The other per-asset keywords, such as the centre `mean`, take it too.
 
 The surface can also make that universe smaller. An implied volatility holds `NaN` where it has no value, as a return does. So the Coverage Universe of this fit is the one that [`coverage_mask`](@ref) finds from `X` and `iv`. The fit excludes an asset whose returns are complete but whose implied volatilities are not. [`expand_moment`](@ref) then writes `NaN` into the row and the column of that asset.
+
+The inner estimator can be a [`BlockDiagonalCovariance`](@ref) that names a `group`. It then reads its Known Groups from the panel, cut to the covered assets. Every other inner estimator gets no panel.
 
 # Algorithm
 
  1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Check `dims`, and orient `X` and `iv` to `observations × assets`. Orient `mean` and the other keywords with [`dims_oriented_keywords`](@ref).
  2. Check that `X` and `iv` have the same size.
  3. Find the Coverage Universe of `X` and `iv` with [`coverage_mask`](@ref). When the caller gives `active_mask`, [`coverage_mask_source`](@ref) puts it in the place of the active mask of `pnl`.
- 4. Slice `X`, `iv` and `ivpa` to the Coverage Universe.
- 5. Call the two-argument method on the slices.
+ 4. Slice `X` and its per-asset keywords to the Coverage Universe with [`coverage_keyword_columns`](@ref), and the panel with [`covered_field_panel`](@ref).
+ 5. Fit the slices with [`implied_volatility_moment`](@ref), as the two-argument method does.
  6. Expand the matrix with [`expand_moment`](@ref).
 
 # Arguments
@@ -1005,11 +1046,10 @@ The surface can also make that universe smaller. An implied volatility holds `Na
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - $(arg_dict[:omean])
   - `iv`: Implied volatility surface `observations × assets`.
   - `ivpa`: Implied volatility premium adjustment factor, or `nothing`.
   - $(arg_dict[:cvg_active_mask])
-  - `kwargs...`: More keyword arguments for the two-argument method.
+  - `kwargs...`: More keyword arguments for the base estimator, such as `mean`.
 
 # Validation
 
@@ -1029,34 +1069,118 @@ The surface can also make that universe smaller. An implied volatility holds `Na
   - [`expand_moment`](@ref)
 """
 function Statistics.cov(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
-                        dims::Int = 1, mean = nothing, iv::Option{<:MatNum} = nothing,
-                        ivpa::Option{<:Num_VecNum} = nothing,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    assert_implied_volatility(iv)
-    src = coverage_mask_source(pnl, active_mask, dims)
-    X, iv = dims_oriented(dims, X, iv)
-    kw = dims_oriented_keywords(dims; mean = mean, kwargs...)
-    @argcheck(size(X) == size(iv), DimensionMismatch)
-    cmsk = coverage_mask(X, iv, src; dims = 1)
-    Xc, ivc = coverage_reduced_pair(X, iv, cmsk)
-    sigma = Statistics.cov(ce, Xc; dims = 1, iv = ivc,
-                           ivpa = coverage_reduced_ivpa(ivpa, cmsk), kw...)
-    return expand_moment(sigma, cmsk)
+                        dims::Int = 1, kwargs...)
+    return implied_volatility_panel_moment(StatsBase.cor2cov!, ce, X, pnl; dims = dims,
+                                           kwargs...)
 end
 function Statistics.cor(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
-                        dims::Int = 1, mean = nothing, iv::Option{<:MatNum} = nothing,
-                        ivpa::Option{<:Num_VecNum} = nothing,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                        dims::Int = 1, kwargs...)
+    return implied_volatility_panel_moment(ce, X, pnl; dims = dims, kwargs...) do rho, _
+        return cov2cor_nan!(rho)
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Reduce the sample of an [`ImpliedVolatility`](@ref) to its Coverage Universe, fit it, and expand the matrix.
+
+The panel methods of `cov` and `cor` state the rule and the `# Algorithm`, and this function is the body of both.
+
+# Arguments
+
+  - `finish`: The function that makes the result from the correlation and the predicted volatilities. It is `StatsBase.cor2cov!` for `cov`. For `cor` it normalises the correlation with [`cov2cor_nan!`](@ref) and does not read the volatilities.
+  - `ce`: Implied volatility covariance estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `iv`: Implied volatility surface, with the orientation of `X`.
+  - `ivpa`: Implied volatility premium adjustment factor, or `nothing`.
+  - $(arg_dict[:cvg_active_mask])
+  - `kwargs...`: Keywords of the inner estimator.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance matrix or the correlation matrix on the full asset universe.
+
+# Related
+
+  - [`implied_volatility_moment`](@ref)
+  - [`coverage_keyword_columns`](@ref)
+  - [`covered_field_panel`](@ref)
+"""
+function implied_volatility_panel_moment(finish, ce::ImpliedVolatility, X::MatNum,
+                                         pnl::Option{<:AssetPanel}; dims::Int = 1,
+                                         iv::Option{<:MatNum} = nothing,
+                                         ivpa::Option{<:Num_VecNum} = nothing,
+                                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                                         kwargs...)
     assert_implied_volatility(iv)
     src = coverage_mask_source(pnl, active_mask, dims)
     X, iv = dims_oriented(dims, X, iv)
-    kw = dims_oriented_keywords(dims; mean = mean, kwargs...)
+    kw = dims_oriented_keywords(dims; kwargs...)
     @argcheck(size(X) == size(iv), DimensionMismatch)
-    cmsk = coverage_mask(X, iv, src; dims = 1)
-    Xc, ivc = coverage_reduced_pair(X, iv, cmsk)
-    rho = Statistics.cor(ce, Xc; dims = 1, iv = ivc,
-                         ivpa = coverage_reduced_ivpa(ivpa, cmsk), kw...)
-    return expand_moment(rho, cmsk)
+    cmsk, Xc, kw = coverage_keyword_columns(coverage_mask(X, iv, src; dims = 1), X, 1;
+                                            iv = iv, ivpa = ivpa, kw...)
+    kwc = Base.structdiff(kw, NamedTuple{(:iv, :ivpa)})
+    sigma = implied_volatility_moment(finish, ce, Xc, covered_field_panel(ce, pnl, cmsk),
+                                      kw.iv, kw.ivpa; kwc...)
+    return expand_moment(sigma, cmsk)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Give the panel of the covered assets to an estimator that reads a Panel Field, and `nothing` to every other estimator.
+
+A reduced fit reads returns with no gap, and it passes no mask to its inner estimator. The one estimator that needs the panel as well is a [`BlockDiagonalCovariance`](@ref) that names a `group`. The masks of the result are `true` at every cell. The keyword `active_mask` can take the place of the active mask of `pnl`, and the inner fit reads each cell that the Coverage Universe admits. A Known Group from the field `group` thus gives the same matrix as the same codes in the keyword `groups`.
+
+# Arguments
+
+  - `est`: The estimator of the fit.
+  - $(arg_dict[:pnl_moment])
+  - `cmsk`: The Coverage Universe, or `nothing` when every asset is in it.
+
+# Returns
+
+  - `pnlc::Option{<:AssetPanel}`: The panel over the covered assets, or `nothing`.
+
+# Related
+
+  - [`reads_panel_fields`](@ref)
+  - [`implied_volatility_panel_moment`](@ref)
+"""
+function covered_field_panel(est, pnl::Option{<:AssetPanel}, cmsk::Option{BitVector})
+    if isnothing(pnl) || !reads_panel_fields(est)
+        return nothing
+    end
+    pnlc = isnothing(cmsk) ? pnl : port_opt_view(pnl, findall(cmsk))
+    if isnothing(pnlc.amsk)
+        return pnlc
+    end
+    live = trues(size(pnlc.amsk))
+    return AssetPanel(; pf = pnlc.pf, amsk = live, emsk = live)
+end
+# The variances are the diagonal of the covariance, as in the matrix methods. The root would
+# fit the reduced sample with no panel, and an inner estimator can read a Panel Field.
+function Statistics.var(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, kwargs...)
+    val = LinearAlgebra.diag(Statistics.cov(ce, X, pnl; dims = dims, kwargs...))
+    return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
+end
+function Statistics.std(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
+                        dims::Int = 1, kwargs...)
+    return sqrt.(Statistics.var(ce, X, pnl; dims = dims, kwargs...))
+end
+# `covers_an_asset` documents every method.
+function covers_an_asset(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
+                         dims::Int = 1,
+                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    flags = coverage_keyword_flags(ce, X, pnl, dims, active_mask; kwargs...)
+    if !(any(flags) && reads_panel_fields(ce))
+        return parts_fit(ce, flags, X, dims; kwargs...)
+    end
+    cmsk, Xc, kw = coverage_keyword_columns(coverage_sentinel(flags), X, dims; kwargs...)
+    return covers_an_asset(library_covariance_estimator(ce.ce), Xc,
+                           covered_field_panel(ce, pnl, cmsk); dims = dims, kw...)
 end
 # The correlation of `ce.ce` over `X` is the only part that the observations weight, so the
 # count is the count of `ce.ce`. The fit keeps `ivpa` and gives every other keyword to `ce.ce`.

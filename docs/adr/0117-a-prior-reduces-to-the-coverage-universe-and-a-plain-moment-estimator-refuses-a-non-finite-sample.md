@@ -633,3 +633,23 @@ gives the sample and `dims` to its inner estimator as they are, and turns nothin
 that is `true` at every cell. The masked route gives the same bits for it as the route with no mask,
 and costs a pass over the mask at each observation. So each masked fit checks the size of the mask,
 and then drops it with `excluding_mask`. A panel with no gap then costs what the matrix costs.
+
+## Amendment (2026-12-24, #3042)
+
+**A reduced fit gets each keyword reduced, and one function does it.** The reduce-and-expand methods
+cut the sample to the covered assets. `coverage_keyword_columns` cuts every keyword that has an
+asset axis with it: `iv`, `ivpa`, `estimation_mask`, `mean` and `groups`. The roots of the moment
+verbs, the panel methods of `ImpliedVolatility` and both forms of the variance series call it, so
+the next such keyword has one place. `ImpliedVolatility` cut its own keywords before, and missed
+`mean` and `groups`.
+
+**Row `t` of a variance series is the fit of the rows `1` to `t`, in its keywords too.**
+`windowed_keywords` cuts the rows of `iv` as it cuts the rows of a mask. The Coverage Universe of
+the row reads the implied volatilities when the estimator does, and a keyword `active_mask` takes
+the place of the mask of the panel. A row whose codes give a part of the estimator no fit is `NaN`.
+
+**A reduced fit passes a panel only to an estimator that reads a Panel Field.** An
+`ImpliedVolatility` around a `BlockDiagonalCovariance` that names a `group` gives it the fields of
+the covered assets, with masks that exclude no cell. The field then gives the matrix that the same
+codes give in `groups`. A `Covariance` or a `GeneralCovariance` around such an estimator passes no
+panel, so its fit still raises an `ArgumentError`, which names the keyword `groups`.

@@ -407,7 +407,7 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
 
 # Algorithm
 
- 1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
+ 1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref), through [`assert_bbl_views_axis`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_result`. [`bbl_posterior`](@ref) does the rest of this step and steps 4 to 16. So the refit of [`scenario_prior`](@ref) under new scenario weights uses the same code to blend the views into the refit `prior_result`. When `prior_result` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_result` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, check that `prior_result` carries a regression with [`assert_prior_regression`](@ref).
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
@@ -460,6 +460,7 @@ function prior(pe::BayesianBlackLittermanPrior, X::MatNum, F::MatNum,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                kwargs...)
     X, F = dims_oriented(dims, X, F)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     assert_bbl_views_axis(pe, F)
     prior_result = prior(pe.pe, X, F, pnl; strict = strict, kwargs...)
     return bbl_posterior(pe, prior_result, F, strict; kwargs...)

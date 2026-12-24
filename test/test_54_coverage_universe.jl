@@ -132,10 +132,25 @@ end
     @test v[1:3] == [1.0, 2.0, 3.0]
     @test isnan(v[4])
 
-    # The two-matrix slice an estimator with a second per-asset panel needs.
+    # One function cuts the sample and each keyword that has an asset axis. A centre keeps its
+    # form, and an array of another length goes to the estimator, which refuses it.
     A = reshape(collect(1.0:8.0), 2, 4)
-    @test PO.coverage_reduced_pair(A, A, nothing) == (A, A)
-    @test PO.coverage_reduced_pair(A, A, cmsk) == (A[:, 1:3], A[:, 1:3])
+    m = [1.0 2.0 3.0 4.0]
+    kw = (; iv = A, estimation_mask = A .> 2, ivpa = [4.0, 3.0, 2.0, 1.0], mean = m,
+          groups = [1, 2, 3, 4], strict = true)
+    @test PO.coverage_keyword_columns(nothing, A, 1; kw...) === (nothing, A, kw)
+    @test PO.coverage_keyword_columns(cmsk, A, 1; kw...) == (cmsk, A[:, 1:3],
+                                                             (; iv = A[:, 1:3], estimation_mask = A[:, 1:3] .> 2, ivpa = [4.0, 3.0, 2.0],
+                                                              mean = m[:, 1:3], groups = [1, 2, 3], strict = true))
+    At = permutedims(A)
+    @test PO.coverage_keyword_columns(cmsk, At, 2; iv = At, estimation_mask = At .> 2,
+                                      mean = permutedims(m)) == (cmsk, At[1:3, :],
+                                                                 (; iv = At[1:3, :], estimation_mask = At[1:3, :] .> 2,
+                                                                  mean = permutedims(m)[1:3, :]))
+    @test PO.coverage_reduced_mean(vec(m), cmsk) == [1.0, 2.0, 3.0]
+    for x in (nothing, 0, [1.0, 2.0], [1.0 2.0])
+        @test PO.coverage_reduced_mean(x, cmsk) === x
+    end
 
     # An idiosyncratic covariance expands in either of the two shapes it takes.
     @test isnothing(PO.expand_moment(nothing, cmsk))

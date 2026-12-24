@@ -1380,7 +1380,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 
 # Algorithm
 
- 1. Orient a matrix `X` and a matrix `iv` to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. Under a matrix `X`, take its unmarked observations and their active mask with [`shared_series_member_rows`](@ref).
+ 1. Orient a matrix `X` and a matrix `iv` to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. Orient the other keywords with [`dims_oriented_keywords`](@ref). Under a matrix `X`, take its unmarked observations and their active mask with [`shared_series_member_rows`](@ref).
  2. Under the horizon method, take `log1p` of the observations of step 1.
  3. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state.
  4. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
@@ -1430,6 +1430,7 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                       iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
                       gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
     X, iv = dims_oriented(dims, X, iv)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...)
     pe = fold_carry_members(pe, Xm; dims = 1, kw...)
     cache = fold_carry(pe.cache, X; dims = 1, iv = iv, ivpa = ivpa, gaps = gaps, kwargs...)
@@ -1451,6 +1452,7 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                       iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
                       gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
     X, iv = dims_oriented(dims, X, iv)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...)
     Xl = log1p.(Xm)
     pe = fold_carry_members(pe, Xl; dims = 1, kw...)

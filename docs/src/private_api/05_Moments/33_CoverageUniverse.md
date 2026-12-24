@@ -19,7 +19,6 @@ PortfolioOptimisers.coverage_mask_source
 PortfolioOptimisers.coverage_sentinel
 PortfolioOptimisers.coverage_reduction(X::MatNum, pnl::Option{<:AssetPanel})
 PortfolioOptimisers.coverage_reduction(rd::AbstractReturnsResult)
-PortfolioOptimisers.coverage_reduced_pair
 PortfolioOptimisers.panel_moment_masks
 ```
 
@@ -49,7 +48,6 @@ PortfolioOptimisers.inactive_as_nonfinite
 
 ```@docs
 PortfolioOptimisers.variance_series(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-PortfolioOptimisers.coverage_variance_series
 PortfolioOptimisers.covers_an_asset
 ```
 
@@ -68,4 +66,5 @@ PortfolioOptimisers.coverage_keyword_reduction
 PortfolioOptimisers.coverage_keyword_columns
 PortfolioOptimisers.coverage_keyword_flags
 PortfolioOptimisers.coverage_columns
+PortfolioOptimisers.coverage_reduced_mean
 ```

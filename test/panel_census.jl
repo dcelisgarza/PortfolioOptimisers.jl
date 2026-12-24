@@ -191,6 +191,9 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :windowed_probe => "a step of covers_an_asset and fits_a_variance on a windowed estimator",
                                            :block_diagonal! => "a step of cov on a BlockDiagonalCovariance, whose case is below",
                                            :block_frame => "a step of cov on a BlockDiagonalCovariance",
+                                           :implied_volatility_panel_moment => "a step of cov on an ImpliedVolatility, whose case is below",
+                                           :implied_volatility_moment => "a step of cov on an ImpliedVolatility: passes the panel to its inner estimator",
+                                           :covered_field_panel => "a cut of the Panel Fields to the covered assets, for an inner estimator that reads one",
                                            :warn_lost_labels => "a step of cov on a BlockDiagonalCovariance: it warns and gives no value",
                                            :prior_forecast_location => "a step of forecast_location on a prior",
                                            # Steps of the fit of the Cross-Sectional Factor Prior, whose `prior` has a case below.

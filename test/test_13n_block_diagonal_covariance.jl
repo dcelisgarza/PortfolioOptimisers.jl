@@ -534,6 +534,25 @@ end
     V = BDC.variance_series(e, Y, late; groups = h)
     @test all(isnan, V[1:60, :]) && all(isnan, V[:, 1]) && all(isfinite, V[70, 2:6])
     @test V[70, 2:6] ≈ vec(var(e, Y[:, 2:6]; groups = h[:, 2:6]))
+    # A plain estimator does the same on its reduce-and-expand route, in the series and in one
+    # fit. Asset 3 has a gap in the last rows too.
+    Z = copy(Y)
+    Z[68, 3] = NaN
+    keep = [2, 4, 5, 6]
+    for (e, kw, kwc) in
+        ((Covariance(; ce = b), (;), (;)), (GeneralCovariance(; ce = b), (;), (;)),
+         (premium, (; iv = iv, ivpa = 1.1), (; iv = iv[:, keep], ivpa = 1.1)))
+        V = BDC.variance_series(e, Z, late; groups = h, kw...)
+        @test all(isnan, V[1:60, :]) && all(isnan, V[:, 1]) && isnan(V[70, 3])
+        @test all(isfinite, V[61:67, 2:6]) && all(isfinite, V[70, keep])
+        @test V[70, keep] ≈ vec(var(e, Y[:, keep]; groups = h[:, keep], kwc...))
+        for codes in (h, h[70, :])
+            C = cov(e, Z, late; groups = codes, kw...)
+            cut = isa(codes, Matrix) ? codes[:, keep] : codes[keep]
+            @test C[keep, keep] ≈ cov(e, Y[:, keep]; groups = cut, kwc...)
+            @test all(isnan, C[[1, 3], :])
+        end
+    end
     # An estimator of a user whose `cov` takes the matrix alone fits and refits.
     ce = BlockDiagonalCovariance(; ce = BDCMatrixOnly(), links = nothing, weak = nothing)
     R = cor(ce, X; groups = G)
@@ -641,6 +660,47 @@ end
           cov(ce, X[21:T, :]; groups = [1, 1, 2, 3])
     rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = X, pnl = pnl(M))
     @test prior(EmpiricalPrior(; ce = pce), rd).sigma ≈ cov(ce, X, pnl(M))
+    # An `ImpliedVolatility` gives the estimator the panel of the covered assets, so the field
+    # gives the matrix of the same codes.
+    IV = 0.2 .+ 0.01 .* abs.(randn(StableRNG(77), T, 4))
+    kw = (; iv = IV, ivpa = 1.1)
+    ive = ImpliedVolatility(; ce = ce, ppy = 252, alg = ImpliedVolatilityPremium())
+    Z = copy(X)
+    Z[50, 3] = NaN
+    keep = [1, 2, 4]
+    for f in (cov, cor, var, std)
+        a = f(ive, Z, pnl(M); kw...)
+        @test isequal(a, f(ive, Z, pnl(M); groups = [1, 1, 2, 3], kw...))
+        @test all(isnan, a[:, 3])
+    end
+    C = cov(ive, Z, pnl(M); kw...)
+    @test C[keep, keep] ≈
+          cov(ive, X[:, keep]; groups = [1, 1, 3], iv = IV[:, keep], ivpa = 1.1)
+    @test !iszero(C[1, 2]) && iszero(C[1, 4])
+    @test isapprox(cov(ive, collect(Z'), pnl(M); dims = 2, iv = collect(IV'), ivpa = 1.1),
+                   C; nans = true)
+    # The keyword takes the place of the active mask of the panel, and a panel can be static.
+    B = trues(T, 4)
+    B[1:5, 4] .= false
+    f = CategoricalPanelField(; name = "issuer", levels = ["a", "b", "c"],
+                              codes = repeat([1 1 2 3], T))
+    pb = AssetPanel(; pf = [f], amsk = B, emsk = B)
+    @test all(isnan, cov(ive, X, pb; kw...)[:, 4])
+    @test cov(ive, X, pb; active_mask = trues(T, 4), kw...) ≈
+          cov(ive, X; groups = [1, 1, 2, 3], kw...)
+    st = CategoricalPanelField(; name = "issuer", levels = ["a", "b"], codes = [1, 1, 2, 2])
+    @test isequal(cov(ive, Z, AssetPanel(; pf = [st]); kw...),
+                  cov(ive, Z, nothing; groups = [1, 1, 2, 2], kw...))
+    @test_throws ArgumentError cov(ive, X, nothing; kw...)
+    # The series passes the field at each row, and a row before the first label is `NaN`.
+    S = copy(M)
+    S[1:60, :] .= missing
+    for e in (ive, PortfolioOptimisersCovariance(; ce = ive))
+        V = BDC.variance_series(e, Z, pnl(S); kw...)
+        @test all(isnan, V[1:60, :]) && all(isnan, V[61:T, 3])
+        @test all(isfinite, V[61:T, keep])
+        @test isapprox(V[T, :], vec(var(e, Z, pnl(S); kw...)); nans = true)
+    end
 end
 
 @testset "8. Zero variance, no variance, a flat pair, and the weak groups" begin
