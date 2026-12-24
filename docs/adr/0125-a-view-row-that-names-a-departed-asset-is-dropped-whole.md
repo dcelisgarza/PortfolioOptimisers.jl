@@ -388,3 +388,64 @@ fitted as `A == 0`, and `(A, X) + (A, B) == 0.1` as `(A, B) == 0.1`.
 | --- | --- |
 | Report and drop the row in `replace_prior_views` | It is a second copy of the rule of `get_linear_constraints`, and the verb has no way to return a dropped row to a caller that reads a matrix of rows. |
 | Drop only the pair of a group with an unknown member | It keeps the rows that are correct, but a group with a typo then behaves in one way in a mean view and in another in a correlation view. |
+
+## Amendment (2026-12-24), from [#3030](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3030)
+
+### A name inside a function of prior values follows the rule of the row
+
+A view can apply a function to prior values ([ADR 0025](0025-enumerated-parser-allowlist.md), its
+amendment of 2026-12-24). The names of the row are then the names inside the references, and the function
+has none of its own. `A == sqrt(prior(X))` with an unknown `X` warns that `X` is not in the universe and
+drops the row, or raises under `strict = true`. With `X` departed, the row goes in silence and joins the
+ledger. A group sheds its departed members before the function acts, so `sqrt(prior(g))` is the root of the
+sum over the members that stay. A view that holds functions of prior values alone states a constant, as
+`prior(A) == 0.01` does.
+
+Both verbs find every name of the row, those of the posterior terms too, before they apply a function. The
+pass that finds the names also reads the value of each plain `prior(A)`, as it did before, so a view with no
+function pays nothing for this rule. A function waits for a second pass, which only a row that is kept
+reaches. So a function with no real value, such as `log(prior(C))` at a negative prior value, raises only in a row that
+is kept. `Z == log(prior(C))` with `Z` departed goes in silence. A row of constants alone, and a row whose
+own terms cancel, also go to their report before a function is applied. The terms of `g - A - B` over the
+members `A` and `B` of `g` cancel too, because `own_terms_cancel` sums the coefficients of each name as
+`get_linear_constraints` does.
+
+A group that is declared with no member has the value zero inside a function. A group that lost every
+member to a departure still drops the row. The expansion writes the declared empty group as `prior()` and
+not as `0`, because `sqrt(0)` holds no reference and would become the name of an asset. The parser refuses
+`prior()` in an equation, so no name that a user writes has this meaning.
+
+## Amendment (2026-12-24), from [#3061](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3061)
+
+### Every pair of groups of one view sheds the same positions
+
+A covariance or correlation view can hold more than one pair of groups, such as `(p, q) == prior(r, s)`.
+The pairs match by position ([ADR 0079](0079-a-group-pair-view-is-one-row-per-spanned-pair.md)), so one
+position is one statement. Each pair shed its departed positions by itself. Two pairs that lost different
+positions could then have the same length, and a row read the prior value of another row, with no message.
+
+`surviving_pair_positions` now finds the positions that survive in every pair of groups of the view, those
+inside a function too, and each pair is cut to them. The statement at a position goes as a whole when a
+departed asset is in any part of it, as a row does. When no position survives, the view goes and joins the
+ledger. In the ledger, each pair of groups records the positions that it lost itself.
+
+Before, two pairs that kept different numbers of positions raised a `DimensionMismatch`. The view now
+keeps the positions that survive in both, or goes.
+
+A name on neither axis is a typo, and a view of groups with an unknown member goes whole. So
+`surviving_pair_positions` cuts no position when a pair of groups holds such a name. The verb then reads the
+full groups and reports the typo, also when a departed asset is at the same position in another pair.
+
+Two pairs of plain groups with different stated numbers of members raise a `DimensionMismatch`, also when a
+departure makes their lengths equal. A key that starts with `xkey` is a partition of the universe, which the
+reduction has already cut to the investable assets, so its lost positions are not known. A view that pairs
+such a key with a plain group that holds a departed asset raises the same error, and the message states this
+cause.
+
+A view of single groups, such as `p == prior(r)`, sums over the survivors of each group and matches no
+positions, so it does not change.
+
+| Alternative | Why not |
+| --- | --- |
+| Refuse a view whose pairs lose different positions | No caller can foresee a departure, and the positions that are complete still state what the caller wrote. |
+| Drop the whole view | The view states one row for each position, and a departed member takes its own position alone, as in a view with one pair. |

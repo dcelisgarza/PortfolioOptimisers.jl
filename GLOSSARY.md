@@ -34,7 +34,7 @@ The combination of two Partial Fit States, fitted on disjoint blocks of observat
 
 **Sample Buffer**
 The observations that a member keeps verbatim in the Partial Fit State slot, non-finite entries included. A buffer has one of two roles. The two roles take two state types, because the type of the state is the route. A **refit** has no recursion at all. Its call with no data runs the batch verb over the rows of the buffer, so the cap of the buffer *is* a window. A **carry** folds its estimate exactly. It keeps the rows only because a consumer downstream reads them. For example, a Prior Result carries `X` for the scenario risk measures. So the cap of a carry bounds the carried rows alone, and the estimate stays fitted over every observation. The `Online` wrapper is the declaration that seeds a refit buffer. A carrying member seeds its own buffer. It has no choice, because its Result must carry the rows.
-A refit buffer records factor returns beside its rows when the fold carries them. The estimator tree of a member decides whether the member reads them: required, never read, or *take what is given*. The type of the estimator that holds the member does not decide it. ADR 0106, ADR 0136.
+A refit buffer records factor returns beside its rows when the fold carries them. The estimator tree of a member decides whether the member reads them: required, never read, or *take what is given*. The type of the estimator that holds the member does not decide it. A buffer of each role also records the Panel Fields, the Exogenous Series and the timestamps, when the estimator tree reads them. ADR 0106, ADR 0136, ADR 0200.
 A buffer that holds the returns also records the implied volatilities beside its rows, cell for cell. The first append pins the premium adjustment `ivpa`. So the volatility surface goes wherever the returns go, and the call with no data gives it to the batch verb. ADR 0137.
 When its member reads the panel, a refit buffer also records a time-varying Asset Panel beside its rows, both masks and every Panel Field. A time-varying Panel Field is sample, not fold context. So the buffer of the prior owns it once, and the Fold Context reads it back, as it reads the factor returns. The online step then carries an estimation mask to every prior whose route honours it. ADR 0136 amended, ADR 0193.
 The Exogenous Series follows the same rule. When a member of the tree of the prior reads one series, the state of the prior records every series and its names, on the refit and on the carry. The Fold Context reads them back. ADR 0193.
@@ -644,7 +644,7 @@ The record of how a draw ran. It holds the route that the sampler took (exact, r
 *Avoid*: reading it as importance weights. A weighted draw states its weights in `w` of the Prior Result and their Kish count in `eoc`. The default importance route resamples, so both stay `nothing`.
 
 **Group Pair View**
-An entropy pooling correlation or covariance view whose two sides are groups and not single assets, `"(gA, gB) == 0.35"`. The two groups must have equal length. The view **spans** one asset pair per position. It emits one constraint row for each pair, and a `prior(gA, gB)` reference inside it resolves to the prior value of that pair. See ADR 0079.
+An entropy pooling correlation or covariance view whose two sides are groups and not single assets, `"(gA, gB) == 0.35"`. The two groups must have equal length. The view **spans** one asset pair per position. It emits one constraint row for each pair, and a `prior(gA, gB)` reference inside it resolves to the prior value of that pair. A function of the reference, such as `sqrt(prior(gA, gB))`, acts on each value. When an asset departed, every pair of groups of the view loses the positions that departed in any of them, so each row still reads its own reference. See ADR 0079 and ADR 0125.
 *Avoid*: reading it as a statement about one summary of the correlation block. The library defines no such aggregate.
 
 **Departed View**
@@ -1516,6 +1516,21 @@ The rule in the field `fractional_count` of `LinearMoment`, an `AbstractFraction
 - **ExpectedReturn**: the scalar expected return of a portfolio for given weights. It is not the per-asset mean vector in the Prior.
 - **MeanReturn**, **ThirdCentralMoment**: reporting statistics.
 - **ExpectedReturnRiskRatio** / **MeanReturnRiskRatio**: a configurable return-to-risk ratio. The choice of risk measure gives the Sharpe, Calmar and Sortino ratios.
+
+**Hurdle**
+The value that the t-statistic of a trial must exceed, when a search tests many trials on one sample. The test is one-sided, and its null is a mean of the risk-free rate. `multiple_testing_hurdle` finds it on a grid with a `DoubleBootstrap`, for a stated share `p0` of true trials and a member of `AbstractHurdleTarget`. The method measures the error rates under the belief `p0`, and it does not control them.
+*Avoid*: threshold and cutoff for this value. Also critical value, which belongs to the test of one series, `mean_test`.
+
+**Type I Rate**
+The expected share of the false trials among the trials that exceed the Hurdle, with zero for a sample that has none. It is a false discovery rate. With no true trial it is the probability that one trial or more exceeds the Hurdle.
+
+**Type II Rate**
+The expected share of the true trials among the trials that do not exceed the Hurdle, with zero for a sample that has none. It is a false omission rate.
+*Avoid*: one less the power, which divides the misses by the true trials.
+
+**Odds Ratio**
+The expected number of false discoveries for each miss at a Hurdle. A resample with no miss counts as zero, so the ratio can be small at a low Hurdle too. An `OddsRatioTarget` states the largest one that the caller accepts, the cost of a miss over the cost of a false discovery.
+*Avoid*: the ratio of two odds of a contingency table.
 
 **Probabilistic Sharpe Ratio**
 The probability that the true Sharpe ratio of a return series is greater than a benchmark Sharpe ratio, given the length of the series and the skewness and kurtosis of its returns. Every quantity is per period. `probabilistic_sharpe_ratio` computes it.

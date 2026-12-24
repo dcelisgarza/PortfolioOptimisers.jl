@@ -1304,7 +1304,7 @@ A batch fit drops an observation with a Shared Series gap at its entry, see [`sh
 # Algorithm
 
  1. Refuse returns data that no fold takes with [`assert_prior_fold_returns`](@ref). Give a step with no panel the mask-only panel of [`returns_with_universe`](@ref), as the ingestion layer emits no panel for a block with no gap and no Panel Field. Refuse a static panel. Take the Exogenous Series of the step with [`exogenous_step_kwargs`](@ref), which refuses a step with no series when the prior reads it.
- 2. Append the returns, both masks, the implied volatilities, the series and the marks `gaps` of every observation of the step to the buffer `buf`. Take the observations with no mark with [`shared_series_step`](@ref). When there is none, return the state with the new buffer.
+ 2. Append the returns, both masks, the implied volatilities, the series and the marks `gaps` of every observation of the step to the buffer `buf`. Append the timestamps too, when the Return Forecast reads them. The buffer checks the order of the timestamps of every observation, also of one with a mark. Take the observations with no mark with [`shared_series_step`](@ref). When there is none, return the state with the new buffer.
  3. Append the rows of those observations, their series and their implied volatilities to the carried panel rows with [`cross_sectional_window_append`](@ref).
  4. Compute the neutralised exposures, the observed factors and the derived series of the new observations with [`cross_sectional_fold_rows`](@ref), and append the rows after the warm-up to the histories with [`cross_sectional_fold_histories`](@ref), and their Descriptor scores with [`cross_sectional_carry_scores`](@ref). Keep the panel rows and their derived series that [`cross_sectional_carry_rows`](@ref) names.
  5. Before the first fit, fit every observation with [`cross_sectional_fold_refit`](@ref) once `lag + 2` observations follow the warm-up, as the batch fit needs.
@@ -1346,6 +1346,7 @@ function cross_sectional_carry_fold(pe::CrossSectionalFactorPrior,
               ArgumentError("a Cross-Sectional Factor Prior reads its Factor Exposures off a time-varying Asset Panel, and the step carries a static panel. Fold a ReturnsResult whose `pnl` is the one asset_panel returns."))
     buf = partial_fit!(st.buf, rd.X; active_mask = pnl.amsk, estimation_mask = pnl.emsk,
                        iv = rd.iv, ivpa = rd.ivpa, gaps = gaps,
+                       ts = forecast_timestamps(pe.rfe, rd.ts),
                        exogenous_step_kwargs(pe, rd)...)
     rd = shared_series_step(rd, gaps)
     if isnothing(rd)
