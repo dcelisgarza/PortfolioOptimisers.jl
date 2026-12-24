@@ -1,5 +1,5 @@
 ```@meta
-Description = "A covariance estimator that holds another one passes each gap, mask and location question to it, so some results over gapped returns and some forecast evaluations move."
+Description = "A covariance estimator that holds another one passes it each gap, mask and location question, so some results over gapped returns move."
 ```
 
 # [The gaps and the location of a nested covariance estimator](@id migration-next-covariance-wrapper-gaps)

@@ -1049,7 +1049,7 @@ Cut the keywords of a co-moment to the scenarios that the probabilities `w` of a
 
 # Algorithm
 
- 1. When `w` is `nothing`, return the keywords with no change.
+ 1. When `w` is `nothing`, or weighs each of the `t` rows, return the keywords with no change.
  2. Otherwise cut the keywords to the last `length(w)` rows of the `t` rows, with [`windowed_keywords`](@ref).
 
 # Arguments
@@ -1073,7 +1073,11 @@ function scenario_keywords(::Nothing, ::Integer; kwargs...)
     return values(kwargs)
 end
 function scenario_keywords(w::ObsWeights, t::Integer; kwargs...)
-    return windowed_keywords((t - length(w) + 1):t, 1; kwargs...)
+    s = length(w)
+    if s == t
+        return values(kwargs)
+    end
+    return windowed_keywords((t - s + 1):t, 1; kwargs...)
 end
 """
     high_order_rows_message(kte, ske, X::MatNum, pnl::Option{<:AssetPanel};
