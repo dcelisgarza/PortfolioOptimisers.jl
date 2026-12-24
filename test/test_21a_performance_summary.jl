@@ -156,6 +156,19 @@ end
     @test isnan(ps.sharpe) && isnan(ps.sharpe_stderr)
     ps32 = performance_summary([isodd(t) ? 3.0f-4 : nextfloat(3.0f-4) for t in 1:250])
     @test iszero(ps32.ann_volatility) && isnan(ps32.sharpe) && ps32.sharpe isa Float32
+    # Cash whose returns come from its prices. The round-off has the size of the price ratio.
+    for (T, g) in ((Float64, 1e-4), (Float64, 1e-6), (Float32, 1.0f-4))
+        p = T(100) .* T(1 + g) .^ (0:252)
+        r = p[2:end] ./ p[1:(end - 1)] .- 1
+        @test std(r) > length(r) * eps(T) * maximum(abs, r)
+        pc = performance_summary(r; ppy = 252)
+        @test iszero(pc.ann_volatility) && isnan(pc.sharpe)
+        @test isnan(probabilistic_sharpe_ratio(r))
+        # Its excess over a second cash account is constant too.
+        q = T(50) .* T(1 + 2g) .^ (0:252)
+        pq = performance_summary(r; benchmark = q[2:end] ./ q[1:(end - 1)] .- 1)
+        @test iszero(pq.tracking_error) && isnan(pq.information_ratio)
+    end
     # One observation still has no volatility at all.
     @test isnan(performance_summary([0.01]).ann_volatility)
     # A fund that beats its benchmark by a constant has no tracking error. The difference has

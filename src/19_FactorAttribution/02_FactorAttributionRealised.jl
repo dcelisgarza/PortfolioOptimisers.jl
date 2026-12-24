@@ -682,7 +682,7 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     f, eps = al.f, al.eps
     T, K = size(f)
     N = size(eps, 2)
-    total_mu, total_vol = sample_mean_std(ret)
+    total_mu, total_vol = sample_mean_std(ret, one(eltype(ret)))
     @argcheck(total_vol > zero(total_vol),
               DomainError(total_vol,
                           "the portfolio return series must have a positive volatility for an attribution to divide by it"))
@@ -709,7 +709,7 @@ function realised_attribution(W::VecNum_MatNum, ret::VecNum, al::AlignedAttribut
     idio_pnl = [LinearAlgebra.dot(attribution_weights(W, t), view(eps, t, :)) for t in 1:T]
     unattr_pnl = attribution_remainder(ret .- sys_pnl .- idio_pnl, mag, N + K + 2)
     f_mu, g_mu = sample_mean(f), sample_mean(g)
-    f_vol = [last(sample_mean_std(view(f, :, k))) for k in 1:K]
+    f_vol = [last(sample_mean_std(view(f, :, k), one(eltype(f)))) for k in 1:K]
     f_cov = [attribution_cov(view(f, :, k), retc) for k in 1:K]
     f_var_contrib = [attribution_cov(view(fpnl, :, k), retc) for k in 1:K]
     sers = se ? attribution_standard_errors(g, al, fam, sc.s1, T, kinds) : nothing
@@ -1582,8 +1582,8 @@ function realised_attribution_assets(assets::Bool, W::VecNum_MatNum,
         a = attribution_standalone_pairs(unknown, view(al.act, :, i))
         x = ar[a, i]
         y = ret[a]
-        mx, v = sample_mean_std(x)
-        my, sy = sample_mean_std(y)
+        mx, v = sample_mean_std(x, one(eltype(x)))
+        my, sy = sample_mean_std(y, one(eltype(y)))
         return (; vol = v, mu = mx,
                 corr = attribution_safe_corr(attribution_cov(x, y .- my), v, sy))
     end

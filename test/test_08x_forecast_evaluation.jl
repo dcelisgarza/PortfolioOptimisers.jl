@@ -1424,7 +1424,7 @@ end
             @test all(isapprox.(PO.sample_mean_std(v), (mean(v), std(v)); rtol = 1e-12))
             @test PO.sample_mean_std(v)[2] > 0
         end
-        # A greater scale is the scale of the terms of a difference.
+        # A difference has the round-off of its terms, whose size the second argument gives.
         @test iszero(PO.sample_mean_std(0.3 .+ repeat([0.0, 1e-13], 20), 1e3)[2])
         @test !PO.is_round_off_spread(NaN, 1.0, 10)
         a = 0.3 .+ repeat([0.0, 1e-13], 20)

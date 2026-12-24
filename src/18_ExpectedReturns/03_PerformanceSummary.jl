@@ -559,8 +559,10 @@ function excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, ::Number
     @argcheck(length(benchmark) == length(ret),
               DimensionMismatch("`length(benchmark) == length(ret)` must hold.\nlength(benchmark) => $(length(benchmark))\nlength(ret) => $(length(ret))"))
     e = ret .- benchmark
-    # The difference has the round-off of its two terms, which can be larger than that of `e`.
-    me, se = sample_mean_std(e, max(maximum(abs, ret), maximum(abs, benchmark)))
+    # The difference has the round-off of its two returns, and each one is a price ratio less one.
+    me, se = sample_mean_std(e,
+                             one(eltype(e)) +
+                             max(maximum(abs, ret), maximum(abs, benchmark)))
     excess_ret = me * ann
     tracking_error = se * sqrt(ann)
     information_ratio = if tracking_error > zero(tracking_error)
@@ -825,7 +827,7 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     compound = opts.compound
     T = length(ret)
     ann = opts.ppy
-    m, s = sample_mean_std(ret)
+    m, s = sample_mean_std(ret, one(eltype(ret)))
     ann_ret = m * ann
     ann_vol = s * sqrt(ann)
     # The excess over the risk-free rate. At `rf = 0` it is `m` exactly, so no figure moves.

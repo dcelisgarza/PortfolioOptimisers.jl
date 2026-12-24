@@ -92,7 +92,7 @@ function sharpe_ratio_moments(x::VecNum, rf::Number)
     if T < 3
         return T, nan, nan
     end
-    m, s = sample_mean_std(x)
+    m, s = sample_mean_std(x, o)
     if !(s > zero(s))
         return T, nan, nan
     end

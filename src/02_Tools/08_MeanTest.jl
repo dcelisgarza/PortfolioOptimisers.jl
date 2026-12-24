@@ -1611,14 +1611,14 @@ Where:
   - ``d``: Largest absolute deviation of an entry from the mean of the series.
   - ``n``: Number of entries.
   - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
-  - ``c``: Largest absolute entry of the series.
+  - ``c``: Size of the numbers that the round-off of the series comes from: at least its largest absolute entry.
 
 The bound comes from the data and from their number type. [`mean_test_centred`](@ref) states why a smaller spread cannot be told apart from the error of the mean. A `NaN` deviation gives `false`.
 
 # Arguments
 
   - `d`: The largest absolute deviation from the mean.
-  - `c`: The largest absolute entry. For a difference of two series, it is the largest absolute entry of the two, because the difference has the round-off of its terms.
+  - `c`: The size of the numbers that the round-off comes from. It is the largest absolute entry for a series of data, and more for a series that is a difference, such as a return. [`sample_mean_std`](@ref) states the two cases.
   - `n`: The number of entries.
 
 # Returns
@@ -1641,17 +1641,19 @@ Return the sample mean of a series and its corrected sample standard deviation, 
 
 A statistic that divides by the standard deviation of a series has no value for a constant series. Two entries one unit in the last place apart, such as `0.3 / 1000` and `(0.1 + 0.2) / 1000`, have a standard deviation of round-off. The statistic is then of the order of ``1 / \\epsilon``. This function reads such a series as [`mean_test`](@ref) does, so each caller tests for a zero alone.
 
+A difference has the round-off of its terms. A return is a ratio of two prices less one, so its round-off has the size of the ratio, which is near one. Cash whose returns come from its prices has a spread of about ``\\epsilon``, and not of ``\\epsilon`` times its small return. The caller gives the size of such a term in `c`.
+
 # Algorithm
 
  1. Return two `NaN` values when `x` is empty.
  2. Take the least and the greatest entry of `x`, and clamp the mean of `x` to them, giving `m`. The clamp changes nothing in exact arithmetic. It makes the mean of an exactly constant series its common value.
  3. Take the corrected standard deviation `s` of `x` about `m`.
- 4. When [`is_round_off_spread`](@ref) is `true` for the largest deviation from `m`, set `s` to zero. The scale is the largest absolute entry of `x`, or `c` when `c` is greater.
+ 4. When [`is_round_off_spread`](@ref) is `true` for the largest deviation from `m`, set `s` to zero. The scale is the largest absolute entry of `x` plus `c`.
 
 # Arguments
 
   - `x`: The series.
-  - `c`: The largest absolute term of a series that is a difference. It defaults to zero, for a series of data.
+  - `c`: The size of the terms that a difference takes away from. It is one for a series of returns. It is one plus the largest absolute return for the difference of two series of returns. It defaults to zero, for a series that is no difference, such as a coefficient.
 
 # Returns
 
@@ -1675,7 +1677,7 @@ function sample_mean_std(x::VecNum, c::Number = zero(eltype(x)))
     s = std(x; mean = m)
     # One entry has a `NaN` standard deviation, which the first check keeps.
     flat = s > zero(s) &&
-           is_round_off_spread(max(hi - m, m - lo), max(abs(lo), abs(hi), c), length(x))
+           is_round_off_spread(max(hi - m, m - lo), max(abs(lo), abs(hi)) + c, length(x))
     return m, flat ? zero(s) : s
 end
 """

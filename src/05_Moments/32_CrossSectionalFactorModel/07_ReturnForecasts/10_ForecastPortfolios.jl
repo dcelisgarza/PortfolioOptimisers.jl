@@ -129,7 +129,7 @@ Where:
 function forecast_series_summary(x::AbstractVector{<:Real}, ppy::Real)
     Tf = eltype(x)
     s = x[isfinite.(x)]
-    m, v = sample_mean_std(s)
+    m, v = sample_mean_std(s, one(Tf))
     ann_mean = m * ppy
     ann_vol = v * sqrt(Tf(ppy))
     ann_ir = ann_vol > zero(Tf) ? ann_mean / ann_vol : Tf(NaN)

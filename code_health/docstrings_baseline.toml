@@ -45,7 +45,7 @@ commit = "b0bd54d7d67"
 "src/02_Tools/05_Propagatable.jl" = { long_sentence = 22, long_paragraph = 1, modal = 1, so_opener = 12, rationale = 3, bold_label = 4, words = 7332 }
 "src/02_Tools/06_ForwardProperties.jl" = { long_sentence = 14, long_paragraph = 5, modal = 1, so_opener = 5, unknown_section = 1, words = 3431 }
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { long_sentence = 2, so_opener = 4, bold_label = 1, words = 2008 }
-"src/02_Tools/08_MeanTest.jl" = { long_sentence = 34, long_paragraph = 3, so_opener = 7, filler = 5, summary_link = 2, summary_long = 8, unknown_section = 1, field_prose_repeat = 6, words = 5967 }
+"src/02_Tools/08_MeanTest.jl" = { long_sentence = 34, long_paragraph = 3, so_opener = 7, filler = 5, summary_link = 2, summary_long = 8, unknown_section = 1, field_prose_repeat = 6, words = 6077 }
 "src/02_Tools/09_MeanTestDraws.jl" = { long_sentence = 9, filler = 1, summary_link = 3, summary_long = 3, words = 2284 }
 "src/03_InputData/01_AssetPanel.jl" = { long_sentence = 21, long_paragraph = 1, modal = 2, so_opener = 6, private_word = 1, filler = 1, bold_label = 3, summary_link = 1, unknown_section = 4, field_prose_repeat = 8, words = 5496 }
 "src/03_InputData/02_AssetPanelBuilder.jl" = { long_sentence = 19, long_paragraph = 1, modal = 10, so_opener = 6, filler = 2, summary_link = 2, field_prose_repeat = 8, words = 5668 }

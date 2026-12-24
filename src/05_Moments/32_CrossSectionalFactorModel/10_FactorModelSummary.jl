@@ -230,7 +230,7 @@ function factor_summary_return_stats(f::MatNum, ppy::Number)
     s = sqrt(Tr(ppy))
     for k in 1:K
         v = factor_summary_finite_column(f, k)
-        m, sd = sample_mean_std(v)
+        m, sd = sample_mean_std(v, one(eltype(v)))
         ann_return[k] = Tr(m) * Tr(ppy)
         ann_volatility[k] = Tv(sd) * s
         sharpe[k] = factor_summary_ratio(ann_return[k], ann_volatility[k])
@@ -295,8 +295,8 @@ function factor_summary_autocorrelation(f::MatNum)
     for k in 1:K
         a = view(f, 1:(T - 1), k)
         b = view(f, 2:T, k)
-        ma, sa = sample_mean_std(a)
-        mb, sb = sample_mean_std(b)
+        ma, sa = sample_mean_std(a, one(Tf))
+        mb, sb = sample_mean_std(b, one(Tf))
         # A `NaN` deviation, of one pair or of an absent return, fails the test too.
         if sa > zero(sa) && sb > zero(sb)
             cab = sum((x - ma) * (y - mb) for (x, y) in zip(a, b)) / (T - 2)
