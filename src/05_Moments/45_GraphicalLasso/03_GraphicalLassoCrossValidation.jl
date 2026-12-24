@@ -242,8 +242,8 @@ function graphical_lasso_fold_weight(::Any, ::Integer, rows::VecInt)
     return length(rows)
 end
 """
-    fold_rows(idx::VecInt) -> VecInt
-    fold_rows(idx::VecVecInt) -> VecInt
+    graphical_lasso_fold_rows(idx::VecInt) -> VecInt
+    graphical_lasso_fold_rows(idx::VecVecInt) -> VecInt
 
 Return the rows of one part of a fold as one vector, where a scheme such as [`CombinatorialCrossValidation`](@ref) gives them in blocks.
 
@@ -259,10 +259,10 @@ Return the rows of one part of a fold as one vector, where a scheme such as [`Co
 
   - [`calibration_folds`](@ref)
 """
-function fold_rows(idx::VecInt)
+function graphical_lasso_fold_rows(idx::VecInt)
     return idx
 end
-function fold_rows(idx::VecVecInt)
+function graphical_lasso_fold_rows(idx::VecVecInt)
     return reduce(vcat, idx)
 end
 """
@@ -501,8 +501,8 @@ function graphical_lasso_fold_scores(cv::CrossValidationEstimator,
     end
     law = observation_law(est, smp.X; smp.kwargs...)
     scores = map(folds...) do train_idx, test_idx
-        rows = fold_rows(test_idx)
-        train = graphical_lasso_fold_matrix(est, smp, fold_rows(train_idx))
+        rows = graphical_lasso_fold_rows(test_idx)
+        train = graphical_lasso_fold_matrix(est, smp, graphical_lasso_fold_rows(train_idx))
         test = graphical_lasso_fold_matrix(est, smp, rows)
         if isnothing(train) || isnothing(test)
             return nothing

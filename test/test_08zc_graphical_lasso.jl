@@ -557,7 +557,8 @@ end
                                                                                        grid = grid)),
                             X)
         sp = split(s, ReturnsResult(; nx = string.(1:N), X = X))
-        fo = [(tr, GLP.fold_rows(te)) for (tr, te) in zip(sp.train_idx, sp.test_idx)]
+        fo = [(tr, GLP.graphical_lasso_fold_rows(te))
+              for (tr, te) in zip(sp.train_idx, sp.test_idx)]
         @test isapprox(f.curve.loss, gl_reference_curve(X, gamma, fo); rtol = 1e-6)
     end
     # A random scheme draws windows of the rows, and its seed gives the same folds again.

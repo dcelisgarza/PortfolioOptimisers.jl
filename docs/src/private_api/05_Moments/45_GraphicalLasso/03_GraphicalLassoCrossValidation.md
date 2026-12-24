@@ -18,5 +18,5 @@ PortfolioOptimisers.graphical_lasso_fold_matrix
 PortfolioOptimisers.graphical_lasso_fold_assets
 PortfolioOptimisers.graphical_lasso_fold_losses
 PortfolioOptimisers.graphical_lasso_fold_weight
-PortfolioOptimisers.fold_rows
+PortfolioOptimisers.graphical_lasso_fold_rows
 ```
