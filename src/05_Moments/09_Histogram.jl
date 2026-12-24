@@ -88,7 +88,7 @@ To add a bin width rule, subtype `BinWidthBins`, keep its parameters in the fiel
 
 A rule that also accepts observation weights adds the method `bin_width(bins, x, w::StatsBase.AbstractWeights)`. A weighted estimate of the mutual information calls it. A rule without it raises a `MethodError` on observation weights.
 
-[`calc_num_bins`](@ref) rounds the quotient of the range and the width to a count by [`bin_rounding`](@ref). Its fallback is `RoundNearestTiesUp`. A rule whose struct holds a `rounding` field adds a method of `bin_rounding` that returns it.
+[`calc_num_bins`](@ref) rounds the quotient of the range and the width to a count by [`bin_rounding`](@ref). Its fallback is `RoundNearestTiesUp`. A rule whose struct holds a `rounding` field adds a method of `bin_rounding` that returns it. A quotient that is a whole number can be one rounding below it, and `RoundDown` then gives one bin less. The default mode recovers the whole number.
 
 ## Arguments
 
@@ -410,6 +410,36 @@ function bin_width(::Scott, x::VecNum, w::StatsBase.AbstractWeights)
     return Statistics.std(x, w; corrected = false) * cbrt(24 * sqrt(pi) / n)
 end
 """
+    interquartile_range(x::VecNum, w::Option{<:StatsBase.AbstractWeights}) -> Number
+
+Return the range between the lower and the upper quartile of `x`, with or without observation weights.
+
+The [`FreedmanDiaconis`](@ref) rule reads it for its width and for its bin count.
+
+# Arguments
+
+  - `x`: Data vector.
+  - `w`: The observation weights of `x`, which `StatsBase.quantile` reads, or `nothing` for unweighted quartiles.
+
+# Returns
+
+  - `iqr::Number`: The interquartile range. It is zero when the middle half of the sorted data holds one value.
+
+# Related
+
+  - [`FreedmanDiaconis`](@ref)
+  - [`bin_width`](@ref)
+  - [`axis_bin_count`](@ref)
+"""
+function interquartile_range(x::VecNum, w::Option{<:StatsBase.AbstractWeights})
+    q25, q75 = if isnothing(w)
+        Statistics.quantile(x, [0.25, 0.75])
+    else
+        StatsBase.quantile(x, w, [0.25, 0.75])
+    end
+    return q75 - q25
+end
+"""
     bin_width(::FreedmanDiaconis, x::VecNum,
               w::Option{<:StatsBase.AbstractWeights} = nothing)
 
@@ -452,12 +482,7 @@ A zero interquartile range gives a zero width, and so an infinite bin count. Dat
 """
 function bin_width(::FreedmanDiaconis, x::VecNum,
                    w::Option{<:StatsBase.AbstractWeights} = nothing)
-    q25, q75 = if isnothing(w)
-        Statistics.quantile(x, [0.25, 0.75])
-    else
-        StatsBase.quantile(x, w, [0.25, 0.75])
-    end
-    dx = 2 * (q75 - q25) / cbrt(observation_weight_count(w, length(x)))
+    dx = 2 * interquartile_range(x, w) / cbrt(observation_weight_count(w, length(x)))
     if !iszero(dx)
         return dx
     end
@@ -578,6 +603,154 @@ function bin_rounding(bins::Union{FreedmanDiaconis, Scott})
     return bins.rounding
 end
 """
+    round_root(side, x::Real, r::Union{RoundingMode{:Down}, RoundingMode{:ToZero}}) -> Int
+    round_root(side, x::Real, r::Union{RoundingMode{:Up}, RoundingMode{:FromZero}}) -> Int
+    round_root(side, x::Real, r::RoundingMode{:Nearest}) -> Int
+    round_root(side, x::Real,
+               r::Union{RoundingMode{:NearestTiesUp}, RoundingMode{:NearestTiesAway}}) -> Int
+
+Return the root of an equation, at least zero, rounded to a count by the mode `r`.
+
+The number `x` is the closed form of the root, and it can be one rounding below or above a whole root. A plain `round(Int, x, RoundDown)` then gives one less than the root, and `RoundUp` gives one more. This function reads the equation itself at a count next to `x`, through `side`, and it needs no tolerance.
+
+The two modes that send a half up, the default of the library among them, read `x` alone, and [`round_count`](@ref) rounds it. They recover each whole root. A root that is an exact half can round down there, because `x` can be one rounding below the half.
+
+# Algorithm
+
+ 1. For `RoundDown` or `RoundToZero`, round `x` to the nearest integer `c`. Return `c - 1` when `c` is above the root, and `c` otherwise.
+ 2. For `RoundUp` or `RoundFromZero`, round `x` to the nearest integer `c`. Return `c + 1` when `c` is below the root, and `c` otherwise.
+ 3. For `RoundNearest`, take the floor `c` of `x`, and compare `c + 1/2` with the root. Return `c + 1` when the half is below the root, and `c` when it is above. A half that equals the root goes to the even one of `c` and `c + 1`.
+ 4. For `RoundNearestTiesUp` or `RoundNearestTiesAway`, return [`round_count`](@ref)`(x, r)`.
+
+# Arguments
+
+  - `side`: A function of a number `h` of halves. It returns the sign of `h / 2` minus the root, as `cmp` does.
+  - `x`: The closed form of the root. Its error is less than one half.
+  - `r`: The `RoundingMode`.
+
+# Returns
+
+  - `c::Int`: The count.
+
+# Examples
+
+The root of `m^3 = 27` is 3.
+
+```jldoctest
+julia> PortfolioOptimisers.round_root(h -> cmp(h^3, 8 * 27), prevfloat(3.0), RoundDown)
+3
+
+julia> PortfolioOptimisers.round_root(h -> cmp(h^3, 8 * 27), nextfloat(3.0), RoundUp)
+3
+```
+
+# Related
+
+  - [`round_count`](@ref)
+  - [`fraction_round`](@ref)
+  - [`axis_bin_count`](@ref)
+  - [`calc_num_bins`](@ref)
+"""
+function round_root(side, x::Real, ::Union{RoundingMode{:Down}, RoundingMode{:ToZero}})::Int
+    c = round(Int, x)
+    return side(2 * c) > 0 ? c - 1 : c
+end
+function round_root(side, x::Real, ::Union{RoundingMode{:Up}, RoundingMode{:FromZero}})::Int
+    c = round(Int, x)
+    return side(2 * c) < 0 ? c + 1 : c
+end
+function round_root(side, x::Real, ::RoundingMode{:Nearest})::Int
+    c = floor(Int, x)
+    s = side(2 * c + 1)
+    # An exact half goes to the even neighbour.
+    return s < 0 || (iszero(s) && isodd(c)) ? c + 1 : c
+end
+function round_root(::Any, x::Real,
+                    r::Union{RoundingMode{:NearestTiesUp}, RoundingMode{:NearestTiesAway}})::Int
+    return round_count(x, r)
+end
+"""
+    axis_bin_count(bins::BinWidthBins, x::VecNum,
+                   w::Option{<:StatsBase.AbstractWeights}) -> Int
+    axis_bin_count(bins::FreedmanDiaconis, x::VecNum,
+                   w::Option{<:StatsBase.AbstractWeights}) -> Int
+
+Return the number of bins that a [`BinWidthBins`](@ref) rule gives for one variable.
+
+The count is the range of `x` over the width of [`bin_width`](@ref), rounded by [`bin_rounding`](@ref). Under a mode that rounds down it can be zero, and [`calc_num_bins`](@ref) returns at least one bin.
+
+The quotient of the [`FreedmanDiaconis`](@ref) rule can be a whole number or an exact half. Evenly spaced data give a whole number when the number of rows is a cube. The method of that rule therefore rounds with [`round_root`](@ref). The width of [`Scott`](@ref) holds ``\\sqrt[6]{\\pi}``, so its quotient is never a rational number, and the general method rounds it.
+
+# Mathematical definition
+
+The count of the [`FreedmanDiaconis`](@ref) rule is the root ``M`` of a linear equation:
+
+```math
+\\begin{align}
+2 M \\, \\mathrm{IQR}(x) &= n^{1/3} \\, R\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``M``: Number of bins before the rounding.
+  - ``\\mathrm{IQR}(x)``: Interquartile range of the data.
+  - ``n``: Number of observations. With weights, it is the count of [`observation_weight_count`](@ref).
+  - ``R``: Range of the data.
+
+# Algorithm
+
+ 1. Read the range of `x` into `rx`. Return one bin when it is zero, because the width of a constant is zero too, and their quotient is `NaN`.
+ 2. In the general method, divide `rx` by the width, and round the quotient with [`round_count`](@ref).
+ 3. In the [`FreedmanDiaconis`](@ref) method, take the width from [`interquartile_range`](@ref). Return five bins when it is zero, the count that [`bin_width`](@ref) states for this case.
+ 4. Otherwise, round the quotient with [`round_root`](@ref), which compares the two sides of the equation. Each side is one product, so two sides that are equal round to the same number.
+
+# Arguments
+
+  - $(arg_dict[:bins])
+  - `x`: Data vector.
+  - `w`: The observation weights of `x`, or `nothing` for an unweighted count.
+
+# Returns
+
+  - `k::Int`: The number of bins of `x`.
+
+# Related
+
+  - [`calc_num_bins`](@ref)
+  - [`bin_width`](@ref)
+  - [`bin_rounding`](@ref)
+  - [`round_root`](@ref)
+"""
+function axis_bin_count(bins::BinWidthBins, x::VecNum,
+                        w::Option{<:StatsBase.AbstractWeights})::Int
+    xl, xu = extrema(x)
+    rx = xu - xl
+    # A constant column has a zero range and a zero width, and 0 / 0 is NaN. One bin holds it.
+    if iszero(rx)
+        return 1
+    end
+    # An unweighted call reads the two-argument method, the one that every rule defines.
+    wa = isnothing(w) ? () : (w,)
+    return round_count(rx / bin_width(bins, x, wa...), bin_rounding(bins))
+end
+function axis_bin_count(bins::FreedmanDiaconis, x::VecNum,
+                        w::Option{<:StatsBase.AbstractWeights})::Int
+    xl, xu = extrema(x)
+    rx = xu - xl
+    if iszero(rx)
+        return 1
+    end
+    iqr = interquartile_range(x, w)
+    c = cbrt(observation_weight_count(w, length(x)))
+    dx = 2 * iqr / c
+    # The width is then a fifth of the range, as `bin_width` states.
+    if iszero(dx)
+        return 5
+    end
+    return round_root(h -> cmp(h * iqr, c * rx), rx / dx, bins.rounding)
+end
+"""
     calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
                   T::Any = nothing, w::Option{<:StatsBase.AbstractWeights} = nothing)
     calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
@@ -592,9 +765,9 @@ The function dispatches on the type of `bins`, and the three methods read differ
 
 The [`BinWidthBins`](@ref) method turns a bin width into a bin count.
 
- 1. Read the range of `xj` into `rxj`, and divide it by [`bin_width`](@ref) of `xj` and `w`. The result is `k1`. A constant `xj` has a zero range and a zero width, and their quotient is `NaN`, so `k1` is one bin.
- 2. When `j` and `i` differ, repeat step 1 for `xi` to get `k2`, and select the larger of `k1` and `k2`. The joint histogram is square, so one count is for both axes, and the larger of the two keeps the finer resolution. When `j` and `i` are equal, the pair is a variable against itself, so select `k1` and do not read `xi`.
- 3. Round the selected value to an integer by [`bin_rounding`](@ref) of `bins`, and return it, at least one. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up. A range of less than one width is one bin, also under `RoundDown`.
+ 1. Take the count `k1` of `xj` from [`axis_bin_count`](@ref), which rounds by [`bin_rounding`](@ref) of `bins`.
+ 2. When `j` and `i` differ, take the count of `xi` too, and select the larger of the two. The joint histogram is square, so one count is for both axes, and the larger of the two keeps the finer resolution. When `j` and `i` are equal, the pair is a variable against itself, so select `k1` and do not read `xi`.
+ 3. Return the selected count, at least one. A range of less than one width is one bin, also under `RoundDown`.
 
 The [`HacineGharbiRavier`](@ref) method reads the pair instead of a width.
 
@@ -602,7 +775,7 @@ The [`HacineGharbiRavier`](@ref) method reads the pair instead of a width.
  2. Take the Pearson correlation of the pair into `corr`. With weights, it is the weighted Pearson correlation, clamped to ``[-1, 1]``. A pair of equal columns gives exactly one.
  3. Return one bin when `corr` is `NaN`, as for a variance that rounds to zero.
  4. Select the closed form of [`HacineGharbiRavier`](@ref) that `corr` falls under.
- 5. Round the selected value to an integer by the field `rounding` of `bins` with [`round_count`](@ref), and return it.
+ 5. Round the selected value to an integer by the field `rounding` of `bins` with [`round_root`](@ref), and return it. The sign that `round_root` reads comes from the polynomial equation of the closed form.
 
 The `Integer` method returns `bins` unchanged.
 
@@ -630,29 +803,15 @@ The `Integer` method returns `bins` unchanged.
   - [`Scott`](@ref)
   - [`HacineGharbiRavier`](@ref)
   - [`bin_width`](@ref)
+  - [`axis_bin_count`](@ref)
+  - [`round_root`](@ref)
 """
 function calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
                        ::Any = nothing, w::Option{<:StatsBase.AbstractWeights} = nothing)
-    # A constant column has a zero range and a zero width, and 0 / 0 is NaN. One bin holds it.
-    # An unweighted call reads the two-argument method, the one that every rule defines.
-    wa = isnothing(w) ? () : (w,)
-    xjl, xju = extrema(xj)
-    rxj = xju - xjl
-    k1 = iszero(rxj) ? one(rxj) : rxj / bin_width(bins, xj, wa...)
+    k1 = axis_bin_count(bins, xj, w)
     # A range of less than one width rounds to zero bins under `RoundDown`, and a histogram
     # holds at least one bin.
-    return max(1,
-               round_count(if j != i
-                               xil, xiu = extrema(xi)
-                               rxi = xiu - xil
-                               max(k1, if iszero(rxi)
-                                       one(rxi)
-                                   else
-                                       rxi / bin_width(bins, xi, wa...)
-                                   end)
-                           else
-                               k1
-                           end, bin_rounding(bins)))
+    return max(1, j != i ? max(k1, axis_bin_count(bins, xi, w)) : k1)
 end
 function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
                        i::Integer, T::Number,
@@ -687,15 +846,31 @@ function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Inte
     into the singular branch, where `24T/0` is `Inf` and `round(Int, Inf)` raises an
     `InexactError`.
     =#
-    return round_count(if isone(abs(corr))
-                           # `T` is the sum of the weights under frequency weights, and
-                           # `729 * T^2` leaves `Int` from a sum of about 1.1e8.
-                           n = convert(float_if_integer(typeof(T)), T)
-                           z = cbrt(8 + 324 * n + 12 * sqrt(36 * n + 729 * n^2))
-                           z / 6 + 2 / (3 * z) + 1 / 3
-                       else
-                           sqrt(1 + sqrt(1 + 24 * one(corr) * T / (1 - corr^2))) / sqrt(2)
-                       end, bins.rounding)
+    if isone(abs(corr))
+        # `T` is the sum of the weights under frequency weights, and `729 * T^2` leaves `Int`
+        # from a sum of about 1.1e8.
+        n = convert(float_if_integer(typeof(T)), T)
+        z = cbrt(8 + 324 * n + 12 * sqrt(36 * n + 729 * n^2))
+        #=
+        The root `M` solves `M^2 * (M - 1) = 3 * T`. A count of `h` half bins thus compares
+        `h^2 * (h - 2)` with `24 * T`. The part `16 * T` goes to the other side, because
+        `24 * T` can round for a Kish count, and `8 * T` and `16 * T` cannot.
+        =#
+        return round_root(z / 6 + 2 / (3 * z) + 1 / 3, bins.rounding) do h
+            return cmp(widen_if_integer(h)^2 * (h - 2) - 16 * widen_if_integer(T),
+                       8 * widen_if_integer(T))
+        end
+    end
+    #=
+    The root `M` solves `M^2 * (M^2 - 1) * (1 - corr^2) = 6 * T`. A count of `h` half bins thus
+    compares `k * (1 - corr^2)` with `32 * T`, where `k = h^2 * (h^2 - 4) / 3` is a whole number.
+    The product `k * corr^2` alone reads the correlation, so a zero correlation compares integers.
+    =#
+    return round_root(sqrt(1 + sqrt(1 + 24 * one(corr) * T / (1 - corr^2))) / sqrt(2),
+                      bins.rounding) do h
+        k = div(widen_if_integer(h)^2 * (widen_if_integer(h)^2 - 4), 3)
+        return cmp(k - 32 * widen_if_integer(T), k * corr^2)
+    end
 end
 function calc_num_bins(bins::Integer, args...)
     return bins

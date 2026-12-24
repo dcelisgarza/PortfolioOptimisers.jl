@@ -1,11 +1,14 @@
 ```@meta
-Description = "Histogram, private API of PortfolioOptimisers.jl: Int_Bin, calc_hist_data, intrinsic_mutual_info, gapped_columns, pair_entropies, variation_info, …"
+Description = "Histogram, private API of PortfolioOptimisers.jl: Int_Bin, round_root, interquartile_range, axis_bin_count, calc_hist_data, intrinsic_mutual_info, …"
 ```
 
 # Histogram: private API
 
 ```@docs
 Int_Bin
+round_root
+interquartile_range
+axis_bin_count
 calc_hist_data
 intrinsic_mutual_info
 gapped_columns
