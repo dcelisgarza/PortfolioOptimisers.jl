@@ -275,7 +275,7 @@ function SampleShapeGerberIQDelay(;
 end
 function (e::SampleShapeGerberIQDelay)(X::MatNum)
     T, N = size(X)
-    return round(Int, T - T / N, e.rounding)
+    return round_count(T - T / N, e.rounding)
 end
 """
     gerber_iq_eps(e::Number, ::MatNum) -> Number

@@ -1166,7 +1166,7 @@ function elastic_net_counts(tgt::ElasticNet, sys::NamedTuple)
     tH = LinearAlgebra.tr(B)
     df = tH + strength_divergence(tgt.sdiv, tgt, (; sys..., A = A, Mi = Mi))
     rss = isnothing(w) ? sum(abs2, res) : LinearAlgebra.dot(w, abs2.(res))
-    nobs = isnothing(w) ? size(P, 1) : sum(w)
+    nobs = observation_weight_count(w, size(P, 1))
     rdof = size(P, 1) - (2 * tH - LinearAlgebra.dot(B, transpose(B)))
     return ElasticNetCounts(df, rss, nobs, rdof)
 end

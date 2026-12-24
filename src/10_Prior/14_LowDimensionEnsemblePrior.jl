@@ -329,5 +329,10 @@ end
 function assert_scenario_model(::LowDimensionEnsemblePrior)
     return throw(ArgumentError("An entropy pooling prior refits the prior that it embeds under its posterior weights. LowDimensionEnsemblePrior reads no observation weights, so its moments would ignore the views. Give the entropy pooling prior a prior that reads weights, such as EmpiricalPrior."))
 end
+# A method of `keeps_series`, which `src/10_Prior/12_PriorPartialFit_b.jl` documents. The
+# ensemble gives the returns back as they are.
+function keeps_series(::LowDimensionEnsemblePrior, ::VecNum)::Bool
+    return true
+end
 
 export LowDimensionEnsemblePrior
