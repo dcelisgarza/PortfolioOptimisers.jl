@@ -5,9 +5,11 @@ Solves a lasso exactly, along the path of its coefficients from the largest stre
 
 It is the lasso form of least angle regression of [efron2004](@citet). [osborne2000](@citet) follow the same path with a homotopy method. It serves [`ElasticNet`](@ref) at `theta = 1`, and it is the `alg` of a [`Lasso`](@ref) by default. The constructor of [`ElasticNet`](@ref) refuses it at any other `theta`, because the path is linear between two knots at `theta = 1` alone. [`CoordinateDescent`](@ref) serves every `theta`.
 
-The algorithm has no iteration limit and no tolerance to set. It is exact but for rounding, also when the columns are almost collinear. [`strength_path`](@ref) returns the fit at each knot.
+The algorithm has no iteration limit and no tolerance to set. It is exact but for rounding. [`strength_path`](@ref) returns the fit at each knot.
 
-A lasso can have more than one minimiser, for example when two columns are equal, or when the design has more columns than observations. The algorithm returns a minimiser whose active columns are linearly independent. It has at most one nonzero coefficient for each observation, and one column alone of a set of equal columns gets a coefficient. [tibshirani2013](@citet) takes the minimiser of the smallest ``L_2`` norm in this case, which splits the coefficient over the equal columns.
+Rounding sets one limit. When the difference of two columns, relative to their norm, is near the square root of the rounding unit of the element type, the algorithm can take a wrong active set. That size is about `3e-4` for `Float32` and `1e-8` for `Float64`. The coefficients of the two columns can then be large with opposite signs, on a narrow range of strengths. The duality gap of such a fit is large, and the fit warns. A wider element type gives the exact path.
+
+A lasso can have more than one minimiser, for example when two columns are equal, or when the design has more columns than observations. The algorithm returns a minimiser whose active columns are linearly independent. It has at most one nonzero coefficient for each observation. Of a set of equal columns, the first one alone gets a coefficient. [tibshirani2013](@citet) takes the minimiser of the smallest ``L_2`` norm in this case, which splits the coefficient over the equal columns.
 
 # Mathematical definition
 
@@ -67,6 +69,10 @@ Where:
   - $(math_dict[:K_enet])
 
 The next knot is the largest of these strengths below the present one. A column that depends on the active columns never joins. Let ``\\mathbf{P}_j = \\mathbf{P}_{\\mathcal{A}} \\boldsymbol{g}`` with ``c_j = \\gamma s_j``. Then ``c_j = \\boldsymbol{g}^\\intercal \\boldsymbol{c}_{\\mathcal{A}} = \\gamma \\boldsymbol{g}^\\intercal \\boldsymbol{s}``, which gives ``q_j = \\boldsymbol{g}^\\intercal \\boldsymbol{s} = s_j``. The condition ``s_j q_j < 1`` of a join is then false.
+
+# Validation
+
+  - Each observation weight is non-negative. The fit throws a `DomainError` otherwise.
 
 # Examples
 
@@ -564,7 +570,7 @@ Return the largest strength at which the active set of a lasso moves, with the c
 
  1. For each active column whose coefficient falls toward zero with the strength, compute the strength at which it is zero.
  2. For each other column and each sign, compute the strength at which the column joins. Skip a sign whose denominator is at or below its rounding, because the column then never leaves the bound.
- 3. In both steps, skip a column whose value at a strength of zero is at or below its rounding, because its strength is then zero.
+ 3. In both steps, skip a column whose value at a strength of zero is at or below its rounding, because its strength is then zero. A column joins before an event that came first only when its strength is above that one by more than its rounding. The first of two equal columns thus joins.
  4. Return the largest strength, its sign and its column. The sign is zero when the coefficient falls to zero.
 
 # Arguments
@@ -597,8 +603,7 @@ function lasso_path_event(st::LassoPathState, line::LassoPathLine)
         den = one(h) - sgn * q[k]
         if !out[k] &&
            den > tol * (one(h) + fct.nrm[k] * nu) &&
-           sgn * p[k] > eta * fct.nrm[k] &&
-           sgn * p[k] / den > h
+           sgn * p[k] > h * den + eta * fct.nrm[k]
             h, sj, j = sgn * p[k] / den, oftype(h, sgn), k
         end
     end
@@ -612,7 +617,7 @@ Return the coefficients of a lasso at one strength of a segment of its path.
 # Algorithm
 
  1. Compute the coefficient `x` of each active column at the strength `lam` from its line, and add it to the coefficient of the start point.
- 2. Put zero in place of a penalised coefficient that adds at most `eta` to the fitted response. A coefficient that falls to zero at the strength has rounding on either side of zero.
+ 2. Put zero in place of a penalised coefficient that adds at most `eta` to the fitted response. Do the same when the coefficient is at or below the rounding of its value `alpha` at a strength of zero. A coefficient that falls to zero at the strength has rounding of that size on either side of zero, and `alpha` can be far above the coefficients of the path when two columns are almost equal.
 
 # Arguments
 
@@ -632,12 +637,12 @@ Return the coefficients of a lasso at one strength of a segment of its path.
 """
 function lasso_path_coefficients(st::LassoPathState, line::LassoPathLine, z0::VecNum,
                                  lam::Number)
-    (; fct, eta) = st
+    (; fct, tol, eta) = st
     (; alpha, beta) = line
     z = copy(z0)
     for (i, k) in enumerate(fct.A)
         x = alpha[i] - lam * beta[i]
-        if !iszero(z0[k]) || abs(x) * fct.nrm[k] > eta
+        if !iszero(z0[k]) || abs(x) > max(eta / fct.nrm[k], tol * abs(alpha[i]))
             z[k] += x
         end
     end
@@ -652,15 +657,16 @@ Return the knots of a lasso from its largest strength down to the strength `a`, 
 
 Two knots are one knot in the result when they are closer than the rounding of the correlation of the column that moves.
 
+A response or a design with a `NaN` has no path, so each coefficient is `NaN`, as it is with [`CoordinateDescent`](@ref).
+
 # Algorithm
 
- 1. Take the state `st` of the start point with [`lasso_path_state`](@ref).
+ 1. Take the state `st` of the start point with [`lasso_path_state`](@ref). When a product of a column with the response is not finite, return `NaN` for each coefficient at the strength `a`.
  2. Compute the lines of the active set with [`lasso_path_line`](@ref).
  3. Move the direction with [`lasso_path_turn!`](@ref). When a column stops the move, delete it from the active set with [`lasso_path_leave!`](@ref), and go to step 2.
- 4. Take the next strength `h`, the column `j` that moves there and its new sign `sj` with [`lasso_path_event`](@ref). The path ends when `h` is not above `a`, and its last strength is `a`.
- 5. When the strength falls, record it with its coefficients from [`lasso_path_coefficients`](@ref), and clear the marks `pin`. No coefficient of an active column is then zero. When more than one column moves at a knot, the strength does not fall between their events.
- 6. At the end of the path, return the knots.
- 7. When `j` is in the active set, delete it. Otherwise add it with [`lasso_path_join!`](@ref) and the sign `sj`. Go to step 2.
+ 4. Take the next strength `h`, the column `j` that moves there and its new sign `sj` with [`lasso_path_event`](@ref). When `h` is not above `a`, record `a` with its coefficients from [`lasso_path_coefficients`](@ref), and return the knots.
+ 5. When the strength falls, record `h` with its coefficients, and clear the marks `pin`. No coefficient of an active column is then zero. When more than one column moves at a knot, the strength does not fall between their events.
+ 6. When `j` is in the active set, delete it. Otherwise add it with [`lasso_path_join!`](@ref) and the sign `sj`. Go to step 2.
 
 # Arguments
 
@@ -683,6 +689,9 @@ function lasso_path(prob::ElasticNetProblem, a::Number)
     (; fct, pin, eta) = st
     lam = typemax(eltype(z))
     gammas, Z = eltype(z)[], typeof(z)[]
+    if !all(isfinite, fct.g)
+        return push!(gammas, a), push!(Z, fill(convert(eltype(z), NaN), length(z)))
+    end
     while true
         line = lasso_path_line(st)
         k = lasso_path_turn!(st, line, lam)
@@ -691,17 +700,18 @@ function lasso_path(prob::ElasticNetProblem, a::Number)
             continue
         end
         h, sj, j = lasso_path_event(st, line)
-        nxt = max(h, oftype(h, a))
-        if nxt < lam
-            if h <= a || isempty(gammas) || last(gammas) - nxt > eta * fct.nrm[j]
-                push!(gammas, nxt)
-                push!(Z, lasso_path_coefficients(st, line, z, nxt))
-            end
-            lam = nxt
-            fill!(pin, false)
-        end
         if h <= a
+            push!(gammas, a)
+            push!(Z, lasso_path_coefficients(st, line, z, last(gammas)))
             return gammas, Z
+        end
+        if h < lam
+            if isempty(gammas) || last(gammas) - h > eta * fct.nrm[j]
+                push!(gammas, h)
+                push!(Z, lasso_path_coefficients(st, line, z, h))
+            end
+            lam = h
+            fill!(pin, false)
         end
         k = findfirst(==(j), fct.A)
         if isnothing(k)

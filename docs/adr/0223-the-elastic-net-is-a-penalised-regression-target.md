@@ -151,9 +151,10 @@ the parameters that a penalised fit spends.
     estimates no larger error. A term that also reads the norms of the terms of the fit,
     `eps(T) * (sqrt(yy) + S)^2`, still warned at the optimum over `Float32`, and gave the same answers
     over `Float64`.
-14. **`Lasso(; kwargs...)` is `ElasticNet(; theta = 1, kwargs...)`** (#2931). It is a preset and not
-    a type, so each reader of an `ElasticNet` serves it. It refuses `theta`. Item 17 sets its
-    algorithm.
+14. **`Lasso(; kwargs...)` is `ElasticNet(; theta = 1, alg = LeastAngleRegression(), kwargs...)`**
+    (#2931, #2932). It is a preset and not a type, so each reader of an `ElasticNet` serves it. It
+    refuses `theta`. `ElasticNet(; theta = 1)` keeps the coordinate sweeps. Item 17 gives the reason
+    for the algorithm.
 15. **`TargetRegression(; tgt, choice)` fits a target to each asset on every factor** (#2930). It
     makes no search, so the penalty alone selects the factors. It names its column of ones with
     `factory(tgt, InterceptColumn(1))`. A penalised fit is not orthogonal to its residual, so a
@@ -178,7 +179,14 @@ the parameters that a penalised fit spends.
       non-negative least-squares fit, and drops that column. efron2004 leaves a tie to the caller.
     - A column that depends on the active columns, within rounding, does not join. The lasso then
       has more than one minimiser, and the fit returns the one that leaves that column out.
+    - The first of two equal columns joins. An event replaces an earlier one only when its strength
+      is above it by more than the rounding of the correlation. Rounding does not choose the factor,
+      so equal factors get the loadings of every asset on the same column.
     - The tolerances come from `eps(T)` and the size of the data, so the algorithm has no field.
+    - Two columns whose relative difference is near the square root of `eps(T)` can give a wrong
+      active set on a narrow range of strengths. The gap of such a fit is large and the fit warns. A
+      wider element type cures it, so the docstring states the limit and the kernel has no repair.
+      A trial that refused a join whose coefficient has the wrong sign made other fits worse.
 18. **`strength_path(tgt, X, y)` returns the fit at each knot** (#2932), as a vector of
     `ElasticNetFit` in decreasing order of the strength. The optional interface method
     `elastic_net_knots` gives the knots. `CoordinateDescent` has none, so it throws an
@@ -240,8 +248,11 @@ the parameters that a penalised fit spends.
 
 ## Consequences
 
-- #2932 changes the signature of `elastic_net_solve`, and it moves the results of a `Lasso` within
-  the tolerance of the sweeps. `Lasso(; alg = CoordinateDescent())` keeps the bits.
+- #2932 changes the signature of `elastic_net_solve`, and it moves the results of a `Lasso`. The
+  move is within the tolerance of the sweeps when they reach the optimum. It is larger when they stop
+  before the optimum, and when the lasso has more than one minimiser.
+  `Lasso(; alg = CoordinateDescent())` keeps the bits.
+- #2932 refuses an infinite `gamma` in `FixedStrength`. No algorithm had a fit there.
 - #2931 moves the keywords `iters` and `tol` of `ElasticNet` to `alg = CoordinateDescent(; max_iters,
   tol)`, with no deprecation.
 - A clean break with no deprecation, as ADR 0044 and ADR 0213 set. `ElasticNetPath(; theta, ratio,

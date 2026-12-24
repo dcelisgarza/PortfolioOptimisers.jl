@@ -12,6 +12,8 @@ This change is for you when you fit a [`Lasso`](@ref), or when you wrote an algo
 Lasso(; alg = CoordinateDescent())
 ```
 
+`ElasticNet(; theta = 1)` also keeps the coordinate sweeps.
+
 **The method that an algorithm adds has a new signature.** `PortfolioOptimisers.elastic_net_solve` now takes one [`PortfolioOptimisers.ElasticNetProblem`](@ref) in place of seven arguments:
 
 | Before | Now |

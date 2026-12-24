@@ -149,7 +149,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `gamma > 0`. A `DomainError` is thrown otherwise.
+  - `0 < gamma < Inf`. A `DomainError` is thrown otherwise.
 
 # Examples
 
@@ -176,7 +176,8 @@ FixedStrength
     """
     gamma
     function FixedStrength(gamma::Real)
-        @argcheck(gamma > zero(gamma), DomainError(gamma, "gamma must be positive"))
+        @argcheck(zero(gamma) < gamma < Inf,
+                  DomainError(gamma, "gamma must be positive and finite"))
         return new{typeof(gamma)}(gamma)
     end
 end

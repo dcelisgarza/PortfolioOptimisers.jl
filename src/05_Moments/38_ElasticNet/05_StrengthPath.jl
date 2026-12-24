@@ -48,11 +48,13 @@ The coefficients are linear in the strength between two knots, and the fits of t
 
 The function reads neither the strength rule nor the `sdiv` field of `tgt`. Each fit states its effective degrees of freedom at a fixed strength. An information criterion of `StatsAPI` reads it.
 
+When the units of the columns are many orders of magnitude apart, the gap of a fit at a small strength can warn although the fit is right. The rounding of the largest column is then large against the strength. State a variance estimator in the `ve` field of `tgt`, which gives each penalised column the same scale.
+
 # Algorithm
 
  1. Build the problem `prob`, the scale `s` of the columns and the limit `lim` of the duality gap with [`elastic_net_problem`](@ref).
  2. Compute the knots of the path and the coefficients at each knot with [`elastic_net_knots`](@ref).
- 3. Return the fitted model at each knot with [`elastic_net_fit`](@ref), without the rule `sdiv`.
+ 3. Compute the ridge term of each column at each knot. Return the fitted model at each knot with [`elastic_net_fit`](@ref), without the rule `sdiv`.
 
 # Arguments
 
@@ -103,7 +105,9 @@ function strength_path(tgt::ElasticNet, X::MatNum, y::VecNum)
     prob, s, lim = elastic_net_problem(tgt, X, y)
     gammas, Z = elastic_net_knots(tgt.alg, prob)
     fixed = rebuild_struct(tgt, (; sdiv = nothing))
-    return [elastic_net_fit(fixed, prob, s, z, lam, lim) for (lam, z) in zip(gammas, Z)]
+    return [elastic_net_fit(fixed, prob, s, z, lam,
+                            (lam * (one(tgt.theta) - tgt.theta)) .* prob.pen, lim)
+            for (lam, z) in zip(gammas, Z)]
 end
 
 export strength_path

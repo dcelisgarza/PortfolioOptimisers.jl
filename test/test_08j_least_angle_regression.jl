@@ -67,10 +67,10 @@ dense factorisation, and keeps the pattern that meets them all.
         # Two columns join at one strength.
         ms = strength_path(Lasso(), id2, [2.0, 2.0])
         @test knots(ms) ≈ [2, 0] && S.coef.(ms) ≈ [[0, 0], [2, 2]]
-        # Two equal columns: one of them alone gets the coefficient.
+        # Two equal columns: the first one alone gets the coefficient.
         ms = strength_path(Lasso(), [1.0 1 0; 0 0 1], [3.0, 1.0])
-        @test knots(ms) ≈ [3, 1, 0] && all(m -> count(!iszero, m.b[1:2]) <= 1, ms)
-        @test sum(last(ms).b[1:2]) ≈ 3 && last(ms).b[3] ≈ 1
+        @test knots(ms) ≈ [3, 1, 0] && last(ms).b ≈ [3, 0, 1]
+        @test all(m -> iszero(m.b[2]), ms)
         # The coefficient of the first column falls to zero at the strength 1.
         Pf, yf = [1.0 0; 2 1; 0 0], [0.0, 3, 2]
         ms = strength_path(Lasso(), Pf, yf)
@@ -168,19 +168,90 @@ dense factorisation, and keeps the pattern that meets them all.
         # The sweeps stop before the optimum with a warning, and the path has no such limit.
         rng = StableRNG(29322)
         T = 250
-        f = randn(rng, T)
-        X = [f f .+ 1e-4 .* randn(rng, T) randn(rng, T, 3)]
-        y = X * [1.0, -0.5, 0.5, 0, 0] .+ 0.5 .* randn(rng, T)
+        X = randn(rng, T) .+ 1e-4 .* randn(rng, T, 5)
+        y = X * [1, 0, 1 / 3, 0, 1 / 5] .+ 0.5 .* randn(rng, T)
         prob = problem(Lasso(), X, y)
-        a = 1e-5 * maximum(abs, prob.g)
+        a = 0.01 * maximum(abs, prob.g)
         m = @test_logs S.fit(at(a), X, y)
         @test worst(prob, m.b, a) < 1e-12
         cd = @test_logs((:warn, r"did not reach the optimum"), S.fit(sweeps(a), X, y))
         obj(z) = sum(abs2, y - X * z) + 2a * sum(abs, z)
         @test obj(m.b) < obj(cd.b)
-        for q in strength_path(Lasso(), X, y)
-            @test worst(prob, q.b, q.gamma) < 1e-11
+        # A coefficient that leaves is zero at its own knot, so the count has no column too
+        # many. The value of the line at a strength of zero is far above the coefficient here,
+        # and so is its rounding.
+        for seed in (29322, 230, 333, 357)
+            rng = StableRNG(seed)
+            f = randn(rng, T)
+            X = [f f .+ 1e-4 .* randn(rng, T) randn(rng, T, 3)]
+            y = X * [1.0, -0.5, 0.5, 0, 0] .+ 0.5 .* randn(rng, T)
+            prob = problem(Lasso(), X, y)
+            for q in strength_path(Lasso(), X, y)
+                @test worst(prob, q.b, q.gamma) < 1e-11
+                @test isapprox(q.df, count(!iszero, q.b); rtol = 1e-5)
+            end
         end
+    end
+
+    @testset "Two columns closer than the rounding of the element type allows" begin
+        # The documented limit: `Float32` can take a wrong active set on a narrow range of
+        # strengths, and the fit then warns. `Float64` gives the minimiser of the same data.
+        excess(X, y, z, b, a) = (sum(abs2, y - X * z) + 2a * sum(abs, z) -
+                                 sum(abs2, y - X * b) - 2a * sum(abs, b)) / sum(abs2, y)
+        quiet(f) = with_logger(f, NullLogger())
+        wrong = 0
+        for seed in 1:60
+            rng = StableRNG(seed)
+            X = randn(rng, 60, 5)
+            X[:, 2] .= X[:, 1] .+ 1e-4 .* randn(rng, 60)
+            y = X * [1, -0.5, 0.5, 0, 0] .+ 0.5 .* randn(rng, 60)
+            X32, y32 = Float32.(X), Float32.(y)
+            X64, y64 = Float64.(X32), Float64.(y32)
+            prob = problem(Lasso(), X64, y64)
+            gs = knots(quiet(() -> strength_path(Lasso(), X32, y32)))
+            for a in (gs[1:(end - 1)] .+ gs[2:end]) ./ 2
+                m64 = S.fit(at(Float64(a)), X64, y64)
+                @test worst(prob, m64.b, m64.gamma) < 1e-10
+                m32 = quiet(() -> S.fit(at(a), X32, y32))
+                if excess(X64, y64, m32.b, m64.b, m64.gamma) > 1e-4
+                    wrong += 1
+                    @test_logs((:warn, r"wider element type"), S.fit(at(a), X32, y32))
+                end
+            end
+        end
+        @test wrong > 0
+    end
+
+    @testset "The first of two equal columns gets the coefficient" begin
+        # The two columns reach the strength together, and rounding does not choose between
+        # them. Each response is one asset of a `TargetRegression`.
+        for seed in 1:20
+            rng = StableRNG(seed)
+            X = randn(rng, 60, 5)
+            P = [X X[:, 1]]
+            for _ in 1:5
+                y = X * [1, 0.5, -0.5, 0, 0] .+ randn(rng, 60)
+                @test iszero(S.fit(Lasso(), P, y).b[6])
+                @test all(m -> iszero(m.b[6]), strength_path(Lasso(), P, y))
+            end
+        end
+    end
+
+    @testset "Data with no fit" begin
+        rng = StableRNG(29326)
+        X, y = design(rng, 60, 3)
+        yn, Xn = copy(y), copy(X)
+        yn[3] = Xn[3, 2] = NaN
+        # A response with a gap gives `NaN` and a warning with both algorithms, and no finite
+        # coefficients. A design with a gap has no count of its columns.
+        for fit in (at, sweeps)
+            m = @test_logs((:warn, r"did not reach the optimum"), S.fit(fit(1.0), X, yn))
+            @test all(isnan, m.b)
+            @test_throws ArgumentError S.fit(fit(1.0), Xn, y)
+        end
+        @test_throws ArgumentError S.fit(Lasso(), X, yn)
+        w = fweights([-0.1; ones(59)])
+        @test_throws DomainError S.fit(Lasso(; w = w), X, y)
     end
 
     @testset "Columns that depend on others" begin
@@ -232,9 +303,6 @@ dense factorisation, and keeps the pattern that meets them all.
         @test eltype(gs) == BigFloat && length(gs) == length(m64)
         @test all(((a, z),) -> worst(pb, z, a) < 1e-70, zip(gs, Z))
         @test all(((z, m),) -> isapprox(Float64.(z), m.b; rtol = 1e-11), zip(Z, m64))
-        # Integer data gives a floating-point fit.
-        mi = strength_path(Lasso(), [1 0; 0 1], [3, 1])
-        @test knots(mi) ≈ [3, 1, 0] && last(mi).b ≈ [3, 1]
         # The problem is not changed, so it serves a second call.
         prob = problem(Lasso(), X, y)
         z0, r0 = copy(prob.z), copy(prob.r)

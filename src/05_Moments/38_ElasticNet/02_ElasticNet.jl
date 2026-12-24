@@ -309,9 +309,9 @@ end
 
 Fits each response by the lasso, a least-squares fit with a penalty on the ``L_1`` norm of the coefficients alone.
 
-It is an [`ElasticNet`](@ref) at `theta = 1`, with [`LeastAngleRegression`](@ref) as its algorithm and every other default of that target. The fit is then exact, also when the columns are almost collinear. `alg = CoordinateDescent()` gives the coordinate sweeps. They can be faster when the columns have little correlation, and they can stop before the optimum when the columns are almost collinear.
+It is an [`ElasticNet`](@ref) at `theta = 1`, with [`LeastAngleRegression`](@ref) as its algorithm and every other default of that target. The fit is then exact but for rounding, and the docstring of [`LeastAngleRegression`](@ref) states the limit that rounding sets for columns that are almost equal. `alg = CoordinateDescent()` gives the coordinate sweeps. They can be faster when the columns have little correlation, and they can stop before the optimum when the columns are almost collinear.
 
-A lasso can have more than one minimiser when two columns are equal, or when the design has more columns than observations. The fit returns one of them. The docstring of [`LeastAngleRegression`](@ref) states which one.
+A lasso can have more than one minimiser when two columns are equal, or when the design has more columns than observations. The fit returns one of them, and that docstring states which one.
 
 # Arguments
 
@@ -837,13 +837,13 @@ function elastic_net_problem(tgt::ElasticNet, X::MatNum, y::VecNum)
     return ElasticNetProblem(P, Q, y, v, pen, nrm2, z, r, g), s, lim
 end
 """
-    elastic_net_fit(tgt::ElasticNet, prob::ElasticNetProblem, s::Option{<:VecNum}, z::VecNum, lam::Number, lim::Number) -> ElasticNetFit
+    elastic_net_fit(tgt::ElasticNet, prob::ElasticNetProblem, s::Option{<:VecNum}, z::VecNum, lam::Number, ridge::VecNum, lim::Number) -> ElasticNetFit
 
 Return the fitted model of an [`ElasticNet`](@ref) from its coefficients at one strength.
 
 # Algorithm
 
- 1. Compute the ridge term `ridge` of each column, zero at the intercept column, and the residual `res` of the coefficients.
+ 1. Compute the residual `res` of the coefficients.
  2. Compute the counts of the fit with [`elastic_net_counts`](@ref), and its duality gap `gap` with [`elastic_net_gap!`](@ref).
  3. Warn with [`warn_elastic_net_gap`](@ref) when `gap` is above `lim`.
  4. Divide the coefficients by `s`, and return them with `lam`, the counts and `gap` in an [`ElasticNetFit`](@ref).
@@ -855,6 +855,7 @@ Return the fitted model of an [`ElasticNet`](@ref) from its coefficients at one 
   - `s`: The scale of the columns, or `nothing`.
   - `z`: The coefficients on the columns of `prob.P`.
   - `lam`: The strength.
+  - `ridge`: The ridge term of each column, zero at the intercept column.
   - `lim`: The largest gap that raises no warning.
 
 # Returns
@@ -868,9 +869,8 @@ Return the fitted model of an [`ElasticNet`](@ref) from its coefficients at one 
   - [`strength_path`](@ref)
 """
 function elastic_net_fit(tgt::ElasticNet, prob::ElasticNetProblem, s::Option{<:VecNum},
-                         z::VecNum, lam::Number, lim::Number)
+                         z::VecNum, lam::Number, ridge::VecNum, lim::Number)
     (; P, Q, y, v, pen, nrm2, g) = prob
-    ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
     res = P * z
     res .= y .- res
     sys = (; P = P, Q = Q, y = y, z = z, res = res, pen = pen, ridge = ridge, g = g,
@@ -891,8 +891,8 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
 # Algorithm
 
  1. Build the problem `prob`, the scale `s` of the columns and the limit `lim` of the duality gap with [`elastic_net_problem`](@ref).
- 2. Compute the strength `lam` with [`penalty_strength`](@ref) from `prob.g`.
- 3. When every entry of `prob.g` is zero, the start point is the optimum. Otherwise compute the threshold `a` and the ridge term `ridge` of each column, zero at the intercept column, and solve the problem with [`elastic_net_solve`](@ref).
+ 2. Compute the strength `lam` with [`penalty_strength`](@ref) from `prob.g`, and the ridge term `ridge` of each column, zero at the intercept column.
+ 3. When every entry of `prob.g` is zero, the start point is the optimum. Otherwise compute the threshold `a` of each column, zero at the intercept column, and solve the problem with [`elastic_net_solve`](@ref).
  4. Return the fitted model with [`elastic_net_fit`](@ref), which measures the counts and the duality gap, and warns when the gap is above `lim`.
 
 # Arguments
@@ -918,12 +918,12 @@ function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
     prob, s, lim = elastic_net_problem(tgt, X, y)
     (; pen, z, g) = prob
     lam = penalty_strength(tgt.strength, g, tgt.theta)
+    ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
     if !all(iszero, g)
         a = (lam * tgt.theta) .* pen
-        ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
         z = elastic_net_solve(tgt.alg, prob, a, ridge)
     end
-    return elastic_net_fit(tgt, prob, s, z, lam, lim)
+    return elastic_net_fit(tgt, prob, s, z, lam, ridge, lim)
 end
 """
     warn_elastic_net_gap(alg::AbstractElasticNetAlgorithm, gap::Number, lim::Number) -> Nothing
@@ -954,7 +954,7 @@ function warn_elastic_net_gap(alg::AbstractElasticNetAlgorithm, gap::Number,
                               lim::Number)::Nothing
     # The negation also catches a gap of `NaN`, which compares below no limit.
     if !(gap <= lim)
-        @warn("The fit of an ElasticNet did not reach the optimum. Its duality gap is $gap, and the tolerance of the target allows $lim. The coefficients are the ones that $(nameof(typeof(alg))) returned. Give an algorithm that iterates more iterations, use LeastAngleRegression at theta = 1, or raise gap_tol when this gap is small enough.",
+        @warn("The fit of an ElasticNet did not reach the optimum. Its duality gap is $gap, and the tolerance of the target allows $lim. The coefficients are the ones that $(nameof(typeof(alg))) returned. Give an algorithm that iterates more iterations, use LeastAngleRegression at theta = 1 when it is not the algorithm, give the data a wider element type, or raise gap_tol when this gap is small enough.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return nothing
