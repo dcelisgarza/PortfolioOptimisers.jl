@@ -1,5 +1,5 @@
 """
-    step_active_mask(est, rd::ReturnsResult) -> Option{<:AbstractMatrix{<:Bool}}
+    step_active_mask(est, rd::ReturnsResult, args...) -> Option{<:AbstractMatrix{<:Bool}}
 
 Reads the active mask of the Asset Panel that a step carries to a fold that is not a prior, and refuses what that fold cannot carry.
 
@@ -19,6 +19,7 @@ The caller gets the active mask alone. The function accepts an estimation mask t
 
   - `est`: The estimator that takes the step, or `nothing` when the caller passes the estimation mask itself.
   - `rd`: The returns data to fold.
+  - `args...`: The other arguments of [`step_reads_estimation_mask`](@ref), such as the Allocation Set of the fold.
 
 # Validation
 
@@ -37,7 +38,7 @@ The caller gets the active mask alone. The function accepts an estimation mask t
   - [`ReturnsBufferState`](@ref)
   - [`AssetPanel`](@ref)
 """
-function step_active_mask(est, rd::ReturnsResult)
+function step_active_mask(est, rd::ReturnsResult, args...)
     assert_prior_fold_returns(rd)
     pnl = rd.pnl
     if isnothing(pnl) || panel_is_static(pnl)
@@ -45,13 +46,13 @@ function step_active_mask(est, rd::ReturnsResult)
     end
     @argcheck(isnothing(pnl.pf),
               ArgumentError("the online step carries a time-varying Asset Panel through its masks alone, and this one holds $(length(pnl.pf)) Panel Field(s): this fold reads no Panel Field and records none, so the step has nowhere to keep them and a call with no returns could not rebuild the panel. Drop the fields from the panel handed to the step, or fit in batch."))
-    @argcheck(pnl.emsk == pnl.amsk || !step_reads_estimation_mask(est),
-              ArgumentError("a member of `$(nameof(typeof(est)))` reads the estimation mask, and this online step records the active mask alone, so the member would fit an estimation universe that is not the one of the panel. This panel's `emsk` differs from its `amsk` at $(count(pnl.emsk .!= pnl.amsk)) cell(s). Pass the active mask as both, or fit in batch."))
+    @argcheck(pnl.emsk == pnl.amsk || !step_reads_estimation_mask(est, args...),
+              ArgumentError("a member of `$(nameof(typeof(est)))` reads the estimation mask, or a schedule that is a function can give a member that reads it, and this online step records the active mask alone, so the member would fit an estimation universe that is not the one of the panel. This panel's `emsk` differs from its `amsk` at $(count(pnl.emsk .!= pnl.amsk)) cell(s). Pass the active mask as both, or fit in batch."))
     return pnl.amsk
 end
 """
     step_reads_estimation_mask(est) -> Bool
-    step_reads_estimation_mask(opt::OnlinePortfolioSelection) -> Bool
+    step_reads_estimation_mask(opt::OnlinePortfolioSelection, set = opt.set) -> Bool
 
 Answer whether the fold that takes the active mask from [`step_active_mask`](@ref) feeds a member that reads the estimation mask.
 
@@ -60,11 +61,12 @@ Answer whether the fold that takes the active mask from [`step_active_mask`](@re
 The method that Julia selects is the algorithm.
 
  1. Any estimator: the answer of [`reads_estimation_mask`](@ref) for its tree.
- 2. An [`OnlinePortfolioSelection`](@ref): the answer for every field but its fallback. [`step_fallback`](@ref) folds the returns data with both masks into the fallback, so the fallback never reads the rows of the head.
+ 2. An [`OnlinePortfolioSelection`](@ref): the answer for `set` and for every other field but its fallback and its fees. [`step_fallback`](@ref) folds the returns data with both masks into the fallback, so the fallback never reads the rows of the head. A fee holds numbers and fits nothing. The fold loop gives the set of the fold, so a schedule of sets answers for the set that the step uses.
 
 # Arguments
 
   - `est`, `opt`: The estimator that takes the step.
+  - `set`: The Allocation Set of the step.
 
 # Returns
 
@@ -303,7 +305,7 @@ Answer whether an optimiser that another optimiser holds reads the estimation ma
 
 `optimise(opt)` with no returns gives the rebuilt returns data to each optimiser that `opt` holds. Such a member fits a prior of its own over the panel. The online step of `opt` thus records the estimation mask when a member reads it, see [`fold_returns`](@ref). No other field of `opt` reads it. A clustering estimator and an uncertainty set get the returns with no panel, in batch and online.
 
-The answer reads types alone, so it is the same at each step. Each member answers through its whole tree, with [`reads_estimation_mask`](@ref). A clustering over a [`RegimeAdjustedExpWeightedCovariance`](@ref) inside a member also gives `true`. The step then records a mask that nothing reads, and no result changes.
+The step does not change these members, so the answer is the same at each step. Each member answers through its whole tree, with [`reads_estimation_mask`](@ref). A [`TimeDependent`](@ref) schedule of a member answers for each of its entries. A schedule that is a function answers `true`, because the function can give a member that reads the mask. A clustering over a [`RegimeAdjustedExpWeightedCovariance`](@ref) inside a member also gives `true`. The step then records a mask that nothing reads, and no result changes.
 
 # Algorithm
 
@@ -443,33 +445,39 @@ end
     fold_optimiser(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
                               HierarchicalEqualRiskContribution,
                               SchurComplementHierarchicalRiskParity},
-                   rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource})
+                   rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                   emsk::Bool = false)
     fold_optimiser(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
                               InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator,
                               BaseSubsetResamplingOptimisationEstimator},
                    rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
-                   emsk::Bool = members_read_estimation_mask(opt))
+                   emsk::Bool = false)
+    fold_optimiser(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, Blend},
+                   rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource}, emsk::Bool = false)
     fold_optimiser(opt::OptimisationEstimator, rd::ReturnsResult,
-                   gsrc::Option{<:AbstractReturnsSource})
+                   gsrc::Option{<:AbstractReturnsSource}, emsk::Bool = false)
 
-Takes the online step of an optimiser that holds a prior, with the marks of a gap of a vector benchmark under the group source `gsrc`.
+Takes the online step of an optimiser, with the marks of a gap of a vector benchmark under the group source `gsrc`.
 
-This is the step of [`partial_fit!`](@ref), which passes the source of the group of `opt` itself, see [`group_source`](@ref). A [`Pipeline`](@ref) whose optimiser owns the rows passes the source of the group of the Pipeline instead, because the steps whose values the optimiser receives join that group, see [`pipeline_gap_sources`](@ref). An optimiser that holds no prior marks no gap, so it takes its own step and ignores `gsrc`.
+This is the step of [`partial_fit!`](@ref), which passes the source of the group of `opt` itself, see [`group_source`](@ref). A [`Pipeline`](@ref) whose optimiser owns the rows passes the source of the group of the Pipeline instead, because the steps whose values the optimiser receives join that group, see [`pipeline_gap_sources`](@ref). An optimiser that holds no prior marks no gap, so it ignores `gsrc`.
+
+`optimise(opt)` with no returns gives the rebuilt returns data to the optimisers that `opt` holds. `fit(pipe)` with no data gives it to the other steps of the Pipeline. `emsk` states that one of those steps reads the estimation mask. The step records the mask when `emsk` is `true`, or when [`members_read_estimation_mask`](@ref) answers `true` for `opt`.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. A JuMP head or a hierarchical head refuses a [`ReturnsTracking`](@ref) in its tree, through [`assert_step_tracks_no_series`](@ref). It folds the bundle it holds in `opt` under `gsrc` with the method of step 2. The bundle does not see the risk measures of the head, nor its fallback, so the head passes `gsrc` and the answer of [`members_read_estimation_mask`](@ref). It rebuilds itself around the result.
- 2. A configuration or a meta-optimiser refuses a `ReturnsTracking` in the same way, and folds through `fold_returns` under `gsrc` and `emsk`. It then steps the prior of its weight finaliser under `gsrc`, with [`step_head_finaliser`](@ref).
- 3. Any other optimiser takes its step through [`partial_fit!`](@ref).
+ 1. A JuMP head or a hierarchical head refuses a [`ReturnsTracking`](@ref) in its tree, through [`assert_step_tracks_no_series`](@ref). It folds the bundle it holds in `opt` under `gsrc` with the method of step 2. The bundle does not see the risk measures of the head, nor its fallback, so the head passes `gsrc`. It passes `true` for `emsk` when one of its own members reads the mask. It rebuilds itself around the result.
+ 2. A configuration or a meta-optimiser refuses a `ReturnsTracking` in the same way, and folds through `fold_returns` under `gsrc`. It then steps the prior of its weight finaliser under `gsrc`, with [`step_head_finaliser`](@ref).
+ 3. A head that holds no prior checks that `rd.X` is present, and folds `rd` into its own context with [`fold_context`](@ref). It then steps the prior of its weight finaliser. A [`Blend`](@ref) also steps its members.
+ 4. Any other optimiser takes its step through [`partial_fit!`](@ref), and ignores `emsk`.
 
 # Arguments
 
   - `opt`: The optimiser to fold into.
   - `rd`: The returns data to fold, `observations × assets`.
   - `gsrc`: The source that decides the marks of a gap of a vector benchmark, see [`group_source`](@ref).
-  - `emsk`: Whether a member optimiser of the head reads the estimation mask, see [`members_read_estimation_mask`](@ref).
+  - `emsk`: Whether a reader outside `opt` reads the estimation mask of the rebuilt returns data, see [`steps_read_estimation_mask`](@ref).
 
 # Validation
 
@@ -488,24 +496,36 @@ The method that Julia selects is the algorithm.
 function fold_optimiser(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
                                    HierarchicalEqualRiskContribution,
                                    SchurComplementHierarchicalRiskParity},
-                        rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource})
+                        rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                        emsk::Bool = false)
     assert_step_tracks_no_series(opt)
-    return rebuild_struct(opt,
-                          (;
-                           opt = fold_optimiser(opt.opt, rd, gsrc,
-                                                members_read_estimation_mask(opt))))
+    emsk = emsk || members_read_estimation_mask(opt)
+    return rebuild_struct(opt, (; opt = fold_optimiser(opt.opt, rd, gsrc, emsk)))
 end
 function fold_optimiser(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
                                    InverseVolatility, NestedClustered,
                                    BaseStackingOptimisationEstimator,
                                    BaseSubsetResamplingOptimisationEstimator},
                         rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
-                        emsk::Bool = members_read_estimation_mask(opt))
+                        emsk::Bool = false)
     assert_step_tracks_no_series(opt)
+    emsk = emsk || members_read_estimation_mask(opt)
     return step_head_finaliser(fold_returns(opt, rd, gsrc, emsk), rd, gsrc)
 end
+function fold_optimiser(opt::Union{EqualWeighted, RandomWeighted,
+                                   BestConstantRebalancedPortfolio}, rd::ReturnsResult,
+                        ::Option{<:AbstractReturnsSource}, emsk::Bool = false)
+    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+    max_history = isnothing(opt.cache) ? nothing : opt.cache.max_history
+    emsk = emsk || members_read_estimation_mask(opt)
+    opt = rebuild_struct(opt,
+                         (;
+                          cache = fold_context(opt.cache, rd, max_history, true, true, true,
+                                               emsk)))
+    return step_head_finaliser(opt, rd)
+end
 function fold_optimiser(opt::OptimisationEstimator, rd::ReturnsResult,
-                        ::Option{<:AbstractReturnsSource})
+                        ::Option{<:AbstractReturnsSource}, ::Bool = false)
     return partial_fit!(opt, rd)
 end
 """
@@ -908,13 +928,7 @@ function set_result_prior(res::Union{RiskJuMPOptimisationResult,
 end
 function partial_fit!(opt::Union{EqualWeighted, RandomWeighted,
                                  BestConstantRebalancedPortfolio}, rd::ReturnsResult)
-    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
-    max_history = isnothing(opt.cache) ? nothing : opt.cache.max_history
-    opt = rebuild_struct(opt,
-                         (;
-                          cache = fold_context(opt.cache, rd, max_history, true, true, true,
-                                               members_read_estimation_mask(opt))))
-    return step_head_finaliser(opt, rd)
+    return fold_optimiser(opt, rd, nothing)
 end
 function partial_fit!(opt::PreviousWeights, rd::ReturnsResult)
     return rebuild_struct(opt, (; fb = step_fallback(opt.fb, rd)))

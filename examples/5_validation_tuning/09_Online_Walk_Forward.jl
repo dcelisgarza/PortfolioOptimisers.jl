@@ -82,9 +82,8 @@ The data is a small factor panel drawn from a seeded generator, with eight asset
 observations and two factors. Five assets list after the first row, and three delist before the
 last. The universe therefore moves inside the window, and an online update must follow it. We
 write the listing calendar out as a fact about the instruments, and the returns are `NaN`
-wherever an asset is not listed. The [`AssetPanel`](@ref) takes the calendar as its active mask.
-We set the estimation mask to the active one, because the online update takes the active mask
-alone. Section 2 shows the error that a narrower estimation mask throws.
+wherever an asset is not listed. The [`AssetPanel`](@ref) takes the calendar as its active mask,
+and as its estimation mask. Section 2 also runs a panel with a narrower estimation mask.
 
 The function `cut` keeps the rows `i` of the returns, of the timestamps and of the panel masks.
 Sections 3 and 7 use it to cut windows by hand. The last line prints the first and the last
@@ -200,17 +199,30 @@ a fold where every asset was investable. Only the prior ran online. `Hierarchica
 clustered and `MeanRisk` solved as they do in batch, over a returns result rebuilt from the
 prior's rows.
 
-The online update takes the active mask of the panel with the rows, and no other part of the
-panel. A panel whose estimation mask differs from its active mask, or that has time-varying panel
-fields, throws an error at the warm-up, the first fit on the first training window. The message
-names the field. The batch walk-forward accepts either kind of panel, because each fold refits
-over its whole window.
+The estimation mask of a panel can be narrower than its active mask. The estimators of this page
+read the active mask alone, in batch and online, so the online update takes such a panel and the
+weights stay the same. The largest weight difference to the run above is zero. An estimator that
+reads the estimation mask, such as [`RegimeAdjustedExpWeightedCovariance`](@ref), gets it at each
+update.
 =#
 
 narrow = ReturnsResult(; nx = rd.nx, X = rd.X, ts = rd.ts,
                        pnl = AssetPanel(; amsk = amsk, emsk = amsk .& (rd.X .> -0.03)))
+maximum(gap(cross_val_predict(hrp, narrow, online), o_hrp))
+
+#=
+Time-varying panel fields are different. An [`EmpiricalPrior`](@ref) reads none here, and its
+update has no place to keep them. So a panel that holds one throws an error at the warm-up, the
+first fit on the first training window, and the message says what to do. The batch walk-forward
+accepts the panel, because each fold refits over its whole window. A
+[`CrossSectionalFactorPrior`](@ref) reads the panel fields, so its update takes them.
+=#
+
+size_field = NumericPanelField(; name = "size", vals = ones(T, N))
+with_field = ReturnsResult(; nx = rd.nx, X = rd.X, ts = rd.ts,
+                           pnl = AssetPanel(; pf = [size_field], amsk = amsk, emsk = amsk))
 try
-    cross_val_predict(mr, narrow, online)
+    cross_val_predict(mr, with_field, online)
 catch err
     showerror(stdout, err)
 end

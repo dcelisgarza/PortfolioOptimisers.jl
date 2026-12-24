@@ -378,15 +378,23 @@ records both. An `EmpiricalPrior` can hold, in `me`, a prior that reads the esti
   gives the rebuilt panel to the fallback of a head and to the inner optimisers of a meta-optimiser.
   Each fits a prior of its own, and that prior can read the estimation mask.
   `members_read_estimation_mask` asks the head, because the bundle of a JuMP head or of a hierarchical
-  head does not see the fallback. The answer reads types alone. When it is `true`, the step sets
+  head does not see the fallback. When the answer is `true`, the step sets
   `RecordEstimationMask()` on a prior that folds the raw returns. A context that keeps the raw rows
   records the mask itself. That is the case under `ExcessSource()`, for a head with no prior and for a
-  `Blend`. A `Pipeline` asks the steps after its prior step. A head with no such member pays one question.
+  `Blend`. A head with no such member pays one question.
+- **A schedule that is a function counts as a reader.** `TimeDependent(ctx -> opt)` gives its value at
+  the fold, after the step. No code can find out which estimator it gives. So the step records the mask,
+  and the cost is one stored mask. The other answer, `false`, gave the resolved member a copy of the active
+  mask, and thus a wrong universe with no message. A vector schedule answers for each entry.
+- **A `Pipeline` asks each step that does not own the rows.** `fit(pipe)` with no data runs them all over
+  the rebuilt returns data, before the owner and after it. A callable step gets the whole context, so
+  it counts as a reader too. An optimiser that owns the rows gets the answer beside that of its own
+  members.
 - **No other field reads the mask.** A clustering estimator and an uncertainty set get the returns with
   no panel, in batch and online.
 - **The head of an online portfolio selection refuses the mask.** Its buffer records the active mask
   alone, and its rule reads that buffer at each row. So it refuses a mask that a member of the rule
-  reads, with the batch fit as the cure. Its fallback steps itself, and gets both masks.
+  or the Allocation Set of the fold reads, with the batch fit as the cure. A fee reads no mask. Its fallback steps itself, and gets both masks.
 
 The other form was a record of both masks at each step. A plain prior would then store a second mask
 of the whole stream that nothing reads. A refusal of a member that reads an unrecorded mask was the

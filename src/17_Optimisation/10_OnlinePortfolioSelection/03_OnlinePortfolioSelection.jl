@@ -632,7 +632,7 @@ function fold_online_rows(opt::OnlinePortfolioSelection,
                           state::OnlinePortfolioSelectionState, rd::ReturnsResult,
                           set::AbstractAllocationSet)
     R = benchmark_relative_returns(rd, opt.x_src)
-    amsk = step_active_mask(opt, rd)
+    amsk = step_active_mask(opt, rd, set)
     w, st, X, n = state.w, state.st, state.X, state.n
     last_amsk = state.amsk
     hold = state.hold
@@ -649,8 +649,9 @@ function fold_online_rows(opt::OnlinePortfolioSelection,
                                          ts = fold_column(state.ts, rd.ts, nothing),
                                          hold = hold)
 end
-function step_reads_estimation_mask(opt::OnlinePortfolioSelection)::Bool
-    return any(f -> f !== :fb && reads_estimation_mask(getfield(opt, f)),
+function step_reads_estimation_mask(opt::OnlinePortfolioSelection, set = opt.set)::Bool
+    return reads_estimation_mask(set) ||
+           any(f -> !(f in (:set, :fees, :fb)) && reads_estimation_mask(getfield(opt, f)),
                fieldnames(typeof(opt)))
 end
 """

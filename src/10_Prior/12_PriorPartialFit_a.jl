@@ -1568,7 +1568,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 
 # Algorithm
 
- 1. Refuse a prior whose fit reads data that a matrix does not carry, with [`assert_matrix_step`](@ref). Orient a matrix `X` and a matrix `iv` to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. A matrix `X` then takes the steps below in [`fold_carry_block`](@ref), over its unmarked observations and their active mask, which [`shared_series_member_rows`](@ref) gives.
+ 1. Refuse a prior whose fit reads data that a matrix does not carry, with [`assert_matrix_step`](@ref). Orient a matrix `X`, a matrix `iv` and the two masks beside them to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. A matrix `X` then takes the steps below in [`fold_carry_block`](@ref), over its unmarked observations and their active mask, which [`shared_series_member_rows`](@ref) gives.
  2. Under the horizon method, take `log1p` of the observations of step 1.
  3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). A member can fold in place, so the carry state checks the step first. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
  4. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state.
@@ -1582,6 +1582,8 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
   - $(arg_dict[:dims])
   - `iv`: The implied volatilities of the observations, oriented as `X` is, or `nothing`. The carry state records them.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`. The carry state pins it.
+  - $(arg_dict[:pf_active_mask])
+  - `estimation_mask`: The estimation mask of the block, of the shape of `X`, or `nothing`. The fold of a covariance that reads it takes it. Under a matrix `X`, the carry state records it when [`records_estimation_mask`](@ref) answers `true`.
   - `gaps`: Under a matrix `X`, one mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`. The carry state records them.
   - `kwargs...`: Additional keyword arguments, forwarded to the two members and to the carry state.
 
@@ -1630,10 +1632,17 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                                          <:Option{<:PriorCarryState}}, X::MatNum,
                       ::Option{<:VecNum_MatNum} = nothing; dims::Int = 1,
                       iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
-                      gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
+                      gaps::Option{<:AbstractVector{Bool}} = nothing,
+                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                      estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                      kwargs...)
     assert_matrix_step(pe)
-    X, iv = dims_oriented(dims, X, iv)
-    return fold_carry_block(pe, X, nothing, gaps, (; iv = iv, ivpa = ivpa); kwargs...)
+    X, iv, amsk, emsk = dims_oriented(dims, X, iv, active_mask, estimation_mask)
+    # A member can take no mask, so the step gives the masks that it has.
+    active = isnothing(amsk) ? (;) : (; active_mask = amsk)
+    estimation = isnothing(emsk) ? (;) : (; estimation_mask = emsk)
+    return fold_carry_block(pe, X, nothing, gaps, (; iv = iv, ivpa = ivpa, estimation...);
+                            active..., kwargs...)
 end
 """
     fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, Nothing}, X::MatNum,

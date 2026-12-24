@@ -314,6 +314,7 @@ end
     reads_estimation_mask(ests::AbstractVector) -> Bool
     reads_estimation_mask(w::VecNum) -> false
     reads_estimation_mask(p::Pair) -> Bool
+    reads_estimation_mask(td::TimeDependent) -> Bool
     reads_estimation_mask(est::Union{AbstractEstimator, AbstractAlgorithm,
                                      StatsBase.CovarianceEstimator}) -> Bool
     reads_estimation_mask(ce::Union{RegimeAdjustedExpWeightedVariance,
@@ -322,7 +323,9 @@ end
 
 Answer whether the fit of an estimator reads the estimation mask of its Asset Panel, from its estimator tree.
 
-Most estimators read the active mask alone. The regime-adjusted estimators and a [`CrossSectionalFactorPrior`](@ref) read the estimation mask too. The carry of an [`EmpiricalPrior`](@ref) records the mask for a prior that answers `true`. The step of an optimiser asks the question of its whole tree. The call with no data rebuilds the panel for each of its members.
+Most estimators read the active mask alone. The regime-adjusted estimators and a [`CrossSectionalFactorPrior`](@ref) read the estimation mask too. The carry of an [`EmpiricalPrior`](@ref) records the mask when a member that the call with no data fits again answers `true`, see [`records_estimation_mask`](@ref). The step of an optimiser asks the question of the optimisers that it holds, see [`members_read_estimation_mask`](@ref). The step of a [`Pipeline`](@ref) asks it of the steps that do not own the rows, see [`steps_read_estimation_mask`](@ref).
+
+A [`TimeDependent`](@ref) schedule with a vector answers for each entry and for its `default`, so the answer is the same at each fold. A schedule with a function answers `true`, because no code can find out which estimator the function gives. A record then costs one stored mask, and an unrecorded mask can give a wrong estimation universe with no message.
 
 Every other estimator answers for its fields with [`any_member`](@ref), a vector for its members, and a Pair for its value. The answer can be `true` for a member that no fit gives the mask, such as an estimator inside the mean of a co-moment. A record then costs its bytes and changes no result. An estimator of your own that reads the estimation mask must define a method that answers `true`.
 
@@ -333,7 +336,8 @@ The method that Julia selects is the algorithm.
  1. Any value that is not an estimator or an algorithm: `false`.
  2. A vector of numbers: `false`. Any other vector: `true` when one of its members answers `true`. A Pair: the answer of its value.
  3. A regime-adjusted estimator or a [`CrossSectionalFactorPrior`](@ref): `true`.
- 4. Any other estimator or algorithm: `true` when one of its fields answers `true`.
+ 4. A schedule: `true` when its `val` is not a vector. Otherwise `true` when an entry of `val` or its `default` answers `true`.
+ 5. Any other estimator or algorithm: `true` when one of its fields answers `true`.
 
 # Arguments
 
@@ -341,10 +345,11 @@ The method that Julia selects is the algorithm.
   - `ests`: A vector of estimators.
   - `w`: A vector of numbers.
   - `p`: A Pair that holds an estimator, such as a member of a factor list.
+  - `td`: A schedule in a field of an estimator.
 
 # Returns
 
-  - `reads::Bool`: `true` when the tree holds a member that reads the estimation mask.
+  - `reads::Bool`: `true` when the tree holds a member that reads the estimation mask, or a schedule that can give one.
 
 # Related
 
@@ -368,6 +373,11 @@ end
 function reads_estimation_mask(est::Union{AbstractEstimator, AbstractAlgorithm,
                                           StatsBase.CovarianceEstimator})::Bool
     return any_member(reads_estimation_mask, est)
+end
+function reads_estimation_mask(td::TimeDependent)::Bool
+    return !isa(td.val, AbstractVector) ||
+           reads_estimation_mask(td.val) ||
+           reads_estimation_mask(td.default)
 end
 function reads_estimation_mask(::Union{RegimeAdjustedExpWeightedVariance,
                                        RegimeAdjustedExpWeightedCovariance,
