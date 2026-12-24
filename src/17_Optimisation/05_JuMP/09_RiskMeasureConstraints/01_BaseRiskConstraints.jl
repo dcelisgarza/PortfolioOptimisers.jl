@@ -561,35 +561,32 @@ function set_risk_upper_bound!(::JuMP.Model, ::RiskConstraintOwner, r_expr, ::No
 end
 function set_risk_upper_bound!(model::JuMP.Model, opt::RiskConstraintOwner, r_expr,
                                ub::TrackedRiskBound, key, flag::Bool = true)
-    own = set_tracked_risk_bound!(model, identity, r_expr, ub)
+    own = set_tracked_risk_bound!(model, r_expr, ub)
     return set_risk_upper_bound!(model, opt, r_expr, own, key, flag)
 end
 """
-    set_tracked_risk_bound!(model::JuMP.Model, bound_expr, r_expr, ub::TrackedRiskBound)
-    set_tracked_risk_bound!(model::JuMP.Model, bound_expr, r_expr, ub)
+    set_tracked_risk_bound!(model::JuMP.Model, r_expr, ub::TrackedRiskBound)
+    set_tracked_risk_bound!(model::JuMP.Model, r_expr, ub)
 
 Registers the answer to the request `ub`, and returns the own bound of the measure.
 
 The builder of a measure converted the request as it converts a bound, so the own bound of the measure takes the same conversion. A bound that is not a request is the own bound, and the method returns it unchanged.
 
-The method gets the expression of degree one from `bound_expr(r_expr)` for a request alone. A bound that is not a request then adds nothing to `model`, as [`set_unindexed_risk_bounds_and_expression!`](@ref) needs.
-
 # JuMP formulation
 
 ## Expressions
 
-  - `tracked_risk_bound`: registered under `ub.prefix`, the pair `(bound_expr(r_expr), ub)`.
+  - `tracked_risk_bound`: registered under `ub.prefix`, the pair `(r_expr, ub)`.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `bound_expr`: A function of `r_expr` that returns the expression of degree one that the bound row acts on, `identity` when `r_expr` is that expression.
-  - `r_expr`: The risk expression.
+  - `r_expr`: The expression of degree one that the bound row acts on.
   - `ub`: The bound that the builder converted, a [`TrackedRiskBound`](@ref) or a bound of the caller.
 
 # Returns
 
-  - `own`: The own bound of the measure, in the units of `bound_expr(r_expr)`, or `nothing`.
+  - `own`: The own bound of the measure, in the units of `r_expr`, or `nothing`.
 
 # Related
 
@@ -598,12 +595,11 @@ The method gets the expression of degree one from `bound_expr(r_expr)` for a req
   - [`set_unindexed_risk_bounds_and_expression!`](@ref)
   - [`variance_risk_bounds_val`](@ref)
 """
-function set_tracked_risk_bound!(model::JuMP.Model, bound_expr, r_expr,
-                                 ub::TrackedRiskBound)
-    state_set!(model, ub.prefix, :tracked_risk_bound, (bound_expr(r_expr), ub))
+function set_tracked_risk_bound!(model::JuMP.Model, r_expr, ub::TrackedRiskBound)
+    state_set!(model, ub.prefix, :tracked_risk_bound, (r_expr, ub))
     return variance_risk_bounds_val(ub, ub.ub)
 end
-function set_tracked_risk_bound!(::JuMP.Model, ::Any, ::Any, ub)
+function set_tracked_risk_bound!(::JuMP.Model, ::Any, ub)
     return ub
 end
 function set_risk_upper_bound!(::JuMP.Model, opt::FactorRiskContribution, r_expr,
@@ -759,16 +755,16 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Bounds the risk expression of a measure that has no index, and adds it to the risk that the objective reads. Only the first measure of the type under `prefix` takes effect.
 
-The builders of [`MaximumDrawdown`](@ref), [`WorstRealisation`](@ref), [`NoRisk`](@ref), [`Range`](@ref) and [`BrownianDistanceVariance`](@ref) do not read the index of the measure. A measure of these types has no parameter that sets two instances apart, so its builder registers the risk expression once, under `name`. The bound row takes the name `<name>_ub`, and a second bound cannot have the same name. So the settings of the first measure take effect. The settings of a later measure have no effect, and the function logs a warning that says so.
+The builders of [`MaximumDrawdown`](@ref), [`WorstRealisation`](@ref), [`NoRisk`](@ref) and [`Range`](@ref) do not read the index of the measure. A measure of these types has no parameter that sets two instances apart, so its builder registers the risk expression once, under `name`. The bound row takes the name `<name>_ub`, and a second bound cannot have the same name. So the settings of the first measure take effect. The settings of a later measure have no effect, and the function logs a warning that says so.
 
 A measure whose settings hold no bound and set `rke` to `false` changes nothing, and the function returns at once. A tail of a range measure is such a measure when it has no bound, so it does not take the place of a later measure. A request in the bound slot is not a bound, and the function registers it first.
 
 # Algorithm
 
- 1. Register a request in `ub` with [`set_tracked_risk_bound!`](@ref), on the expression from `bound_expr(r_expr)`, which gives the own bound `ub` of the measure. When `ub` is `nothing` and `settings.rke` is `false`, return.
+ 1. Register a request in `r.settings.ub` with [`set_tracked_risk_bound!`](@ref), which gives the own bound `ub` of the measure. When `ub` is `nothing` and `settings.rke` is `false`, return.
  2. When the presence flag `<name>_settings` is registered under `prefix`, log a warning that names the type of `r` and its settings, and return.
  3. Register the presence flag with [`mark_state!`](@ref).
- 4. Get the expression that the bound acts on from `bound_expr(r_expr)`, and bound it by `ub` with [`set_risk_upper_bound!`](@ref), under the key of `name`.
+ 4. Bound `r_expr` by `ub` with [`set_risk_upper_bound!`](@ref), under the key of `name`.
  5. Add `r_expr` times `settings.scale` to `risk_vec` with [`set_risk_expression!`](@ref).
 
 # JuMP formulation
@@ -788,8 +784,6 @@ A measure whose settings hold no bound and set `rke` to `false` changes nothing,
 # Keyword arguments
 
   - `prefix::Symbol`: Model State namespace for `name` (default: empty, i.e. the bare key).
-  - `bound_expr`: A function of `r_expr` that returns the expression that the bound row acts on (default: `identity`). A builder whose risk has degree two passes a function that builds its square root, of degree one, as [`set_variance_risk_bounds_and_expression!`](@ref) states. The function runs only after step 2, so a measure whose settings have no effect adds nothing to `model`. A request is the exception: it runs the function in step 1, because its caller reads the expression.
-  - `ub`: The bound, in the units of the expression that `bound_expr` returns (default: `r.settings.ub`).
 
 # Returns
 
@@ -807,13 +801,11 @@ function set_unindexed_risk_bounds_and_expression!(model::JuMP.Model,
                                                    opt::RiskConstraintOwner,
                                                    r_expr::JuMP.AbstractJuMPScalar,
                                                    r::RiskMeasure, name::Symbol;
-                                                   prefix::Symbol = Symbol(""),
-                                                   bound_expr = identity,
-                                                   ub::Option{<:RkRtBounds} = r.settings.ub)
+                                                   prefix::Symbol = Symbol(""))
     settings = r.settings
     # The caller of a request reads its expression also when the measure has no bound of its
-    # own, so a request builds the expression now. Any other bound waits for step 2.
-    ub = set_tracked_risk_bound!(model, bound_expr, r_expr, ub)
+    # own, so the request is registered before the early return.
+    ub = set_tracked_risk_bound!(model, r_expr, settings.ub)
     if isnothing(ub) && !settings.rke
         return nothing
     end
@@ -826,7 +818,7 @@ function set_unindexed_risk_bounds_and_expression!(model::JuMP.Model,
         return nothing
     end
     mark_state!(model, prefix, flag_name)
-    set_risk_upper_bound!(model, opt, bound_expr(r_expr), ub, state_key(prefix, name))
+    set_risk_upper_bound!(model, opt, r_expr, ub, state_key(prefix, name))
     set_risk_expression!(model, r_expr, settings.scale, settings.rke)
     return nothing
 end
