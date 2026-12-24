@@ -4,7 +4,7 @@ Description = "A return series that is constant to round-off has no volatility: 
 
 # [A return series that is constant to round-off](@id migration-next-constant-series-sharpe)
 
-The returns of a cash account or of a hedged position can differ in their last digit alone. Before, the standard deviation of such a series was that round-off. Its Sharpe ratio was about `1e16`, and its Probabilistic Sharpe Ratio was `1`. Now the series has a volatility of zero, as an exactly constant series has. The rule is that of the Mean Test. A series is constant when no entry is further from the mean than the number of entries times `eps` times the largest absolute entry. A series with a greater spread keeps its numbers.
+The returns of a cash account or of a hedged position can differ in their last digit alone. Before, the standard deviation of such a series was that round-off. Its Sharpe ratio was about `1e16`, and its [`probabilistic_sharpe_ratio`](@ref) was `1`. Now the series has a volatility of zero, as an exactly constant series has. The rule is that of the default test of a mean, [`WildBootstrapMeanTest`](@ref). A series is constant when no entry is further from the mean than the number of entries times `eps` times the largest absolute entry. A series with a greater spread keeps its numbers.
 
 **These numbers are now `NaN` for such a series.**
 
