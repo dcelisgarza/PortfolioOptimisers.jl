@@ -1776,6 +1776,11 @@ end
                 # The scheme splits at that count, and every fold trains on a sample.
                 @test all(!isempty, split(cv, samples(m)).train_idx)
             end
+            # A scheme of a caller with no method of its own needs two samples for each split.
+            fallback(m) = invoke(PO.calibrates_out_of_fold,
+                                 Tuple{PO.CrossValidationEstimator, ReturnsResult},
+                                 HeldScheme(KFold(; n = 5)), samples(m))
+            @test !fallback(9) && fallback(10)
             # A window longer than the samples is a wait, and one too short to split is not.
             @test !PO.calibrates_out_of_fold(randomised(; w = rd -> 99), samples(40))
             @test_throws DomainError fit_uncalibrated(randomised(; w = 6))
@@ -1915,6 +1920,7 @@ end
 
             # A scheme of a caller states that it cuts at dates.
             @test fit_dated(HeldScheme(daily(3, 2))).calib == fit_dated(daily(3, 2)).calib
+            @test isnothing(dated(HeldScheme(daily(20, 1))))
             @test !PO.splits_by_date(KFold())
 
             # A closure of two weeks leaves the fold that tests the first week after it with
