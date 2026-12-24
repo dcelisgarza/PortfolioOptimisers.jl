@@ -412,7 +412,7 @@ Keep the entry of the covariance estimator for an unfitted pair, the default rul
 
 The rule keeps the correlation that the covariance estimator states, and the estimator decides which observations the variances of that correlation read:
 
-  - An [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with [`SharedRowVariance`](@ref), their default, read the shared observations of the pair. The entry is then close to a refit. Under [`EstimatedCentring`](@ref), the default, it is not equal to one, because each deviation is taken from a location that reads the whole history of its asset. A refit takes it from a location over the shared observations. Under [`PreCentred`](@ref) no location is estimated, and the two are equal up to rounding, before the repair of the whole matrix. With one shared observation the entry is one in size, and its sign is the sign of one product.
+  - An [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with [`SharedRowVariance`](@ref), their default, read the shared observations of the pair. The entry is then close to a refit. Under [`EstimatedCentring`](@ref), the default, it is not equal to one. The entry takes each deviation from a location that reads the whole history of its asset, and a refit from one over the shared observations. Under [`PreCentred`](@ref) no location is estimated, and the two are equal up to rounding, before the repair of the whole matrix. With one shared observation the entry is one in size, and its sign is the sign of one product.
   - The same estimators with [`OwnRowVariance`](@ref), and a [`Covariance`](@ref) with a [`CoveragePolicy`](@ref), read the variances of the two whole histories. A change of volatility outside the shared observations then moves the entry.
 
 The entry is a number from the data, and its error is large for few shared observations under each of them. [`StatedCorrelation`](@ref) gives a pair of a Known Group a number that chance does not move.
@@ -515,7 +515,7 @@ The method that Julia selects is the algorithm.
 
   - `rule`: The rule of the unfitted pairs.
   - `r`: The entry of the covariance estimator for the pair, as a correlation.
-  - `known`: `true` when `rule` states the correlation of the pair itself: a pair of one Known Group, or an inferred pair under the rule in `inferred`.
+  - `known`: `true` when `rule` states the correlation of the pair itself. Such a pair is in one Known Group, or it is an inferred pair under the rule in `inferred`.
 
 # Returns
 
@@ -561,13 +561,13 @@ Fit the correlation of each pair on the observations that the pair shares.
 
 This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one asset changes no refit of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
 
-A pair whose two assets have the same valid rows, and at least `min_obs` of them, keeps the entry of the covariance estimator, with no refit. The entry reads the rows of a refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
+A pair whose two assets have the same valid rows, and at least `min_obs` of them, has no refit. It keeps the entry of the covariance estimator, which reads the rows of a refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
 
 A pair with fewer shared observations than `min_obs`, or with no finite correlation from its fit, makes no inferred link, at any cutoff. With few shared observations, the correlation reads a few products, and chance alone makes it large. That holds for two assets with the same few valid rows too. A smaller `min_obs` admits such links. A pair of a Known Group needs no link, so the rule does not reach it.
 
 The rule in `unfitted` gives the correlation of a pair with no refit. [`KeepInnerEntry`](@ref), the default, keeps the entry too, and [`StatedCorrelation`](@ref) gives a pair of a Known Group a number of the caller. Its field `inferred` can give another pair a number too. The pairs of one block read different observations, so the block need not be positive definite. The field `pdm` of the block estimator repairs it.
 
-The default `min_obs` is `10`. At that count the error of a refit is at most 10 % above that of the entry of an [`ExpWeightedCovariance`](@ref), for true correlations of `0`, `0.5` and `0.95`. From 20 observations on the two are equal within 3 % at the first two of them. Against an entry that reads the variances of the whole histories, a pair of a high correlation gains from three shared observations on. The `min_obs` of an exponentially weighted estimator does not refuse a refit that the `min_obs` of the rule admits, see [`refit_estimator`](@ref).
+The default `min_obs` is `10`. At that count the error of a refit is at most 10 % above that of the entry of an [`ExpWeightedCovariance`](@ref). This holds for true correlations of `0`, `0.5` and `0.95`. From 20 observations on the two are equal within 3 % at the first two of them. Against an entry that reads the variances of the whole histories, a pair of a high correlation gains from three shared observations on. The `min_obs` of an exponentially weighted estimator does not refuse a refit that the `min_obs` of the rule admits, see [`refit_estimator`](@ref).
 
 # Mathematical definition
 
@@ -643,7 +643,7 @@ Fit the correlations of each block on the observations that all its assets share
 
 One fit gives the whole block, so its matrix is a matrix that the covariance estimator returns. An estimator that gives positive definite matrices needs no repair. The price is the sample. One asset with a gap or a late listing takes its missing rows from each pair of the block.
 
-A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`, and a pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite. Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`.
+A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite. Inside such a block, the rule in `unfitted` gives the correlation of each pair that itself shares fewer observations than `min_obs`.
 
 # Fields
 
