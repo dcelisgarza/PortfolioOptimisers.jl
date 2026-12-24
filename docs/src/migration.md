@@ -3257,7 +3257,7 @@ A gap in the calendar can leave a fold with no training observation. The calibra
 
 **A windowed expected returns estimator over a prior.** A `WindowedExpectedReturns` that holds a `PriorExpectedReturns` now cuts the exogenous series and the timestamps to its window. Before, it gave the whole exogenous series to the prior.
 
-The refit route of `partial_fit!` keeps no timestamps. `Online(CrossSectionalFactorPrior(...))` with such a forecast raises an error that says so, and so does an online step that refits a prior around it. The online steps of `BlackLittermanPrior` and `HighOrderPriorEstimator` fold the prior that they hold, and they work.
+The online steps of `CrossSectionalFactorPrior`, and of `BlackLittermanPrior` and `HighOrderPriorEstimator` around it, work with such a forecast. In v0.73.2, a prior under `Online` keeps no timestamps, so its call with no data raises an error. A later patch release corrects this.
 
 **The purge.** The default `purged_size` of a scheme is zero. With `horizon > 1`, state a purge, or the training targets hold returns of the test period. The docstring of `TargetReturnForecast` gives the count for each scheme.
 

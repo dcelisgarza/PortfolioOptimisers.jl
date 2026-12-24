@@ -13,9 +13,11 @@ The buffer holds the Panel Fields of a time-varying [`AssetPanel`](@ref) on the 
 
 The buffer holds the Exogenous Series on the same terms, for a prior whose estimator tree reads it. [`reads_exogenous_series`](@ref) answers whether a tree reads it. An observed factor reads its return from the series by name, so for such a prior the series is sample and not fold context. `E` is a backing matrix of `capacity × series`, and `ne` holds the name of each column. The buffer keeps every column, not only the columns that the tree names, so the Fold Context keeps no copy. The same `off` and `n` index `E` and `X`. So `E` means the Exogenous Series on the whole online step, as it does on a [`ReturnsResult`](@ref).
 
+The buffer holds the timestamps of the observations on the same terms, for a prior whose estimator tree reads them. [`reads_timestamps`](@ref) answers whether a tree reads them. A [`TargetReturnForecast`](@ref) that calibrates on folds cut at dates is such a member. `ts` is a backing vector of `capacity` entries, and the same `off` and `n` index `ts` and `X`. The timestamps increase from each row to the next, as [`assert_buffer_time_order`](@ref) checks. A buffer of any other estimator holds no timestamp.
+
 The buffer holds the implied volatilities on the same terms as the masks, for every estimator. A row of `iv` belongs to the asset observation of the same row, so `iv` is a backing matrix of the shape of `X`, and [`ImpliedVolatility`](@ref) reads it beside the returns. Its regression reads windows that end at the last observation, so a new row moves every window, and no statistic of the regression folds. The call with no data refits it over the rows of the buffer. `ivpa` is one adjustment for each asset or one for all, so it has no observation axis, and the first append pins it.
 
-The first append fixes whether the buffer records a mask, whether it records factor rows, whether it records the Exogenous Series, whether it records implied volatilities and whether it records Panel Fields, as it fixes the width and the element type. It also fixes the names of the series and the adjustment `ivpa`. A later fold that disagrees is refused with an error that names the disagreement, in both directions. The masks have one exception. A block with no masks states no universe beyond the finiteness of its returns, so where the other side records masks, [`buffer_universe_masks`](@ref) writes an all-true active mask and an estimation mask equal to that finiteness. A buffer that holds no observations records nothing about them, so the next fold seeds it again from its block.
+The first append fixes whether the buffer records a mask, whether it records factor rows, whether it records the Exogenous Series, whether it records timestamps, whether it records implied volatilities and whether it records Panel Fields, as it fixes the width and the element type. It also fixes the names of the series and the adjustment `ivpa`. A later fold that disagrees is refused with an error that names the disagreement, in both directions. The masks have one exception. A block with no masks states no universe beyond the finiteness of its returns, so where the other side records masks, [`buffer_universe_masks`](@ref) writes an all-true active mask and an estimation mask equal to that finiteness. A buffer that holds no observations records nothing about them, so the next fold seeds it again from its block.
 
 The buffer marks the observations of a Shared Series gap in `G`, and keeps them. A Shared Series is a vector benchmark of a group that reads the Excess Frame, or the factor returns of a prior that reads them, and a batch fit drops an observation with a gap in one of them, see [`shared_series_view`](@ref). An online step cannot drop the row, because the buffer of a prior and the Fold Context of its optimiser hold one row each for every observation, and the call with no data rebuilds the returns data from both. So the step keeps the row and marks it, and every fit through the buffer reads the rows of [`shared_series_buffer`](@ref), which drops the marked rows. A cap counts every row, as the training window of a batch walk-forward counts the observations before the drop. A fold that marks no gap leaves `G` at `nothing`, so a buffer that never meets a gap records nothing.
 
@@ -38,6 +40,7 @@ $(DocStringExtensions.FIELDS)
         F::Option{<:MatNum} = nothing,
         ne::Option{<:VecStr} = nothing,
         E::Option{<:MatNum} = nothing,
+        ts::Option{<:AbstractVector} = nothing,
         iv::Option{<:MatNum} = nothing,
         ivpa::Option{<:Num_VecNum} = nothing,
         P::Option{<:AbstractVector} = nothing,
@@ -45,7 +48,7 @@ $(DocStringExtensions.FIELDS)
         max_history::Option{<:Integer} = nothing
     ) -> SampleBufferState
 
-Keywords correspond to the struct's fields. The default is the empty seed that [`Online`](@ref) builds. It carries the cap and no observations. The first append replaces every backing matrix, so the width, the element type, the masks, the factor rows, the Exogenous Series, the implied volatilities and the Panel Fields come from the observations of that append.
+Keywords correspond to the struct's fields. The default is the empty seed that [`Online`](@ref) builds. It carries the cap and no observations. The first append replaces every backing matrix, so the width, the element type, the masks, the factor rows, the Exogenous Series, the timestamps, the implied volatilities and the Panel Fields come from the observations of that append.
 
 ## Validation
 
@@ -57,6 +60,7 @@ Keywords correspond to the struct's fields. The default is the empty seed that [
   - `A`, `M` and `iv`, when they are not `nothing`, have the shape of `X`. A `DimensionMismatch` is thrown otherwise.
   - `F`, when it is not `nothing`, has as many rows as `X`. A `DimensionMismatch` is thrown otherwise.
   - The rules of [`assert_buffer_series_shape`](@ref) hold for `ne` and `E`.
+  - `ts`, when it is not `nothing`, has one entry for each row of `X`. A `DimensionMismatch` is thrown otherwise.
   - `P`, when it is not `nothing`, holds time-varying Panel Fields over `n` observations and the assets of `X`. The rules of [`assert_buffer_panel_shape`](@ref) apply.
   - `G`, when it is not `nothing`, has one entry for each row of `X`. A `DimensionMismatch` is thrown otherwise.
 
@@ -69,6 +73,7 @@ Keywords correspond to the struct's fields. The default is the empty seed that [
   - `M`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `F`: Copied unchanged, because the selection indexes assets and this backing describes factors.
   - `ne`, `E`: Copied unchanged, because the selection indexes assets and the Exogenous Series belongs to no asset.
+  - `ts`: Copied unchanged, because the selection indexes assets and a timestamp belongs to the observation.
   - `iv`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `ivpa`: Sliced to the selected indices when it is a vector, and kept when it is one number or `nothing`.
   - `P`: Each Panel Field viewed over the selected assets with [`panel_fields_view`](@ref).
@@ -89,6 +94,7 @@ PortfolioOptimisers.SampleBufferState
             F ┼ nothing
            ne ┼ nothing
             E ┼ nothing
+           ts ┼ nothing
            iv ┼ nothing
          ivpa ┼ nothing
             P ┼ nothing
@@ -109,8 +115,10 @@ PortfolioOptimisers.SampleBufferState
   - [`needs_factor_returns`](@ref)
   - [`reads_panel_fields`](@ref)
   - [`reads_exogenous_series`](@ref)
+  - [`reads_timestamps`](@ref)
   - [`sample_buffer_panel`](@ref)
   - [`exogenous_buffer_kwargs`](@ref)
+  - [`timestamp_buffer_kwargs`](@ref)
   - [`implied_volatility_buffer_kwargs`](@ref)
   - [`shared_series_buffer`](@ref)
 """
@@ -148,6 +156,10 @@ PortfolioOptimisers.SampleBufferState
     """
     E
     """
+    Backing vector of the timestamps, `capacity` long, or `nothing` when the fold carries none. The same `off` and `n` index it and `X`. The first append that carries them fixes the element type.
+    """
+    ts
+    """
     Backing matrix of the implied volatilities, `capacity × assets`, or `nothing` when the fold carries none. The same `off` and `n` index it and `X`.
     """
     iv
@@ -173,18 +185,20 @@ PortfolioOptimisers.SampleBufferState
                                A::Option{<:AbstractMatrix{<:Bool}},
                                M::Option{<:AbstractMatrix{<:Bool}}, F::Option{<:MatNum},
                                ne::Option{<:VecStr}, E::Option{<:MatNum},
-                               iv::Option{<:MatNum}, ivpa::Option{<:Num_VecNum},
-                               P::Option{<:AbstractVector}, G::Union{Nothing, Vector{Bool}},
+                               ts::Option{<:AbstractVector}, iv::Option{<:MatNum},
+                               ivpa::Option{<:Num_VecNum}, P::Option{<:AbstractVector},
+                               G::Union{Nothing, Vector{Bool}},
                                max_history::Option{<:Integer})
         assert_sample_buffer_state(n, off, X, max_history)
         assert_buffer_mask_shape(X, A, M, iv)
         assert_buffer_factor_shape(X, F)
         assert_buffer_series_shape(X, ne, E)
+        assert_buffer_time_shape(X, ts)
         assert_buffer_panel_shape(X, n, P)
         assert_buffer_gap_shape(X, G)
         return new{typeof(n), typeof(off), typeof(X), typeof(A), typeof(M), typeof(F),
-                   typeof(ne), typeof(E), typeof(iv), typeof(ivpa), typeof(P),
-                   typeof(max_history)}(n, off, X, A, M, F, ne, E, iv, ivpa, P, G,
+                   typeof(ne), typeof(E), typeof(ts), typeof(iv), typeof(ivpa), typeof(P),
+                   typeof(max_history)}(n, off, X, A, M, F, ne, E, ts, iv, ivpa, P, G,
                                         max_history)
     end
 end
@@ -193,13 +207,15 @@ function SampleBufferState(; n::Integer = 0, off::Integer = 0,
                            A::Option{<:AbstractMatrix{<:Bool}} = nothing,
                            M::Option{<:AbstractMatrix{<:Bool}} = nothing,
                            F::Option{<:MatNum} = nothing, ne::Option{<:VecStr} = nothing,
-                           E::Option{<:MatNum} = nothing, iv::Option{<:MatNum} = nothing,
+                           E::Option{<:MatNum} = nothing,
+                           ts::Option{<:AbstractVector} = nothing,
+                           iv::Option{<:MatNum} = nothing,
                            ivpa::Option{<:Num_VecNum} = nothing,
                            P::Option{<:AbstractVector} = nothing,
                            G::Option{<:AbstractVector{Bool}} = nothing,
                            max_history::Option{<:Integer} = nothing)::SampleBufferState
     G = isnothing(G) ? G : convert(Vector{Bool}, G)
-    return SampleBufferState(n, off, X, A, M, F, ne, E, iv, ivpa, P, G, max_history)
+    return SampleBufferState(n, off, X, A, M, F, ne, E, ts, iv, ivpa, P, G, max_history)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -422,6 +438,42 @@ function assert_buffer_series_shape(X::AbstractMatrix, ne::Option{<:VecStr},
     return nothing
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuses timestamps that are not one timestamp for each row of the observations.
+
+# Algorithm
+
+ 1. Skip timestamps that are `nothing`.
+ 2. Refuse timestamps whose count is not `size(X, 1)`.
+
+# Arguments
+
+  - `X`: The observations that the timestamps belong to.
+  - `ts`: The timestamps, or `nothing`.
+
+# Validation
+
+  - `ts`, when it is not `nothing`, has one entry for each row of `X`. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`SampleBufferState`](@ref)
+  - [`assert_buffer_time_order`](@ref)
+  - [`reads_timestamps`](@ref)
+"""
+function assert_buffer_time_shape(X::AbstractMatrix, ts::Option{<:AbstractVector})
+    if !isnothing(ts)
+        @argcheck(length(ts) == size(X, 1),
+                  DimensionMismatch("size(X, 1) ($(size(X, 1))) must match length(ts) ($(length(ts))): a timestamp belongs to the observation of the same row."))
+    end
+    return nothing
+end
+"""
     buffer_rows_view(M::Nothing, rows) -> Nothing
     buffer_rows_view(M::AbstractMatrix, rows) -> SubArray
     buffer_rows_view(G::AbstractVector, rows) -> SubArray
@@ -432,7 +484,7 @@ The buffer slices a mask or the factor rows on the observation axis only through
 
 # Arguments
 
-  - `M`: The backing to slice, or `nothing`. A vector is the backing of the marks of the Shared Series gaps, one entry per row.
+  - `M`: The backing to slice, or `nothing`. A vector is the backing of the timestamps, or of the marks of the Shared Series gaps, one entry per row.
   - `rows`: The rows to keep.
 
 # Returns
@@ -577,6 +629,36 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Reads the timestamps a sample buffer holds, as the keyword a batch verb takes.
+
+The call with no data of a refit gives this keyword to the batch verb. In the same way, `prior(pe, rd)` gives `rd.ts` to a prior that reads the timestamps. Each entry of `ts` belongs to the row of [`sample_buffer`](@ref) of the same index, because the same `off` and `n` index the two backings. A buffer that records no timestamp gives an empty set of keywords, so the call is the same as before for every other prior.
+
+# Arguments
+
+  - `state`: The buffer to read.
+
+# Returns
+
+  - `kwargs::NamedTuple`: `ts`, a view of the valid region of the timestamps, or an empty `NamedTuple`.
+
+# Related
+
+  - [`SampleBufferState`](@ref)
+  - [`sample_buffer`](@ref)
+  - [`exogenous_buffer_kwargs`](@ref)
+  - [`reads_timestamps`](@ref)
+  - [`ts_kwargs`](@ref)
+"""
+function timestamp_buffer_kwargs(state::SampleBufferState)
+    return if isnothing(state.ts)
+        (;)
+    else
+        (; ts = buffer_rows_view(state.ts, (state.off + 1):(state.off + state.n)))
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Reads the implied volatilities a sample buffer holds, and the pinned adjustment, as the keywords a batch verb takes.
 
 This is the fifth function that reads the buffer out. The call with no data of a refit splats these keywords into the batch verb, as `prior(pe, rd)` passes `rd.iv` and `rd.ivpa`, and the Fold Context reads them back into the `ReturnsResult` that it rebuilds. Each row of `iv` belongs to the row of [`sample_buffer`](@ref) of the same index, because the same `off` and `n` index the two backings. A buffer that records neither gives an empty set of keywords.
@@ -710,7 +792,7 @@ Return the buffer that a fit reads, with the observations of a Shared Series gap
 
 This is the buffer form of [`shared_series_view`](@ref). An online step keeps an observation with a Shared Series gap in the buffer and marks it in `G`, because the buffer of a prior and the Fold Context of its optimiser hold one row each for every observation, see [`SampleBufferState`](@ref). A fit drops the observation, as the batch fit over the same rows drops it at its entry. So every reader that fits on the rows of the buffer of a prior reads this buffer, and the call with no data gives the batch fit over the same observations. A reader that rebuilds the returns data, [`returns_result`](@ref), reads the buffer itself, because the batch fit that it hands the data to drops the same observations again.
 
-The rows are copied. The masks, the factor rows, the Exogenous Series, the implied volatilities and the Panel Fields keep the same rows. The result has no marks, so the function is idempotent.
+The rows are copied. The masks, the factor rows, the Exogenous Series, the timestamps, the implied volatilities and the Panel Fields keep the same rows. The result has no marks, so the function is idempotent.
 
 # Algorithm
 
@@ -753,6 +835,7 @@ function shared_series_buffer(state::SampleBufferState)::SampleBufferState
                              M = trim_merged_array(state.M, r),
                              F = trim_merged_array(state.F, r), ne = state.ne,
                              E = trim_merged_array(state.E, r),
+                             ts = trim_merged_array(state.ts, r),
                              iv = trim_merged_array(state.iv, r), ivpa = state.ivpa,
                              P = panel_fields_view(state.P, rows, :),
                              max_history = state.max_history)
@@ -864,24 +947,24 @@ Folds every observation of a block into a [`SampleBufferState`](@ref).
 
 This is the block arm of the [`partial_fit!`](@ref) interface, and all of the fold of the buffer. The single-observation arm reshapes its argument and calls this arm. A cap truncates the incoming rows before the copy, so the fold never copies the whole of a block longer than the cap. [`reserve_sample_buffer`](@ref) grows the backing matrices, and its docstring states why an append costs amortised `O(1)`.
 
-The masks, the factor rows, the Exogenous Series, the implied volatilities and the Panel Fields stay with their rows through each step: the orientation, the truncation, the growth and the copy. The first append fixes whether the buffer records a mask, whether it records factor rows, whether it records the Exogenous Series, whether it records implied volatilities and whether it records Panel Fields, as it fixes the width and the element type. It also fixes the names of the series and the adjustment `ivpa`. [`assert_buffer_presence_agreement`](@ref) refuses a later fold that disagrees. A side that gives neither mask, where the other side records masks, is not a disagreement: [`buffer_universe_masks`](@ref) writes the masks that its finiteness states. A buffer that knows the activity of some of its rows and not of others answers neither question. A buffer with factor rows for some observations and not for others describes no regression. A buffer that holds no observations has nothing to disagree with, so the fold seeds it again from the block.
+The masks, the factor rows, the Exogenous Series, the timestamps, the implied volatilities and the Panel Fields stay with their rows through each step: the orientation, the truncation, the growth and the copy. The first append fixes whether the buffer records a mask, whether it records factor rows, whether it records the Exogenous Series, whether it records timestamps, whether it records implied volatilities and whether it records Panel Fields, as it fixes the width and the element type. It also fixes the names of the series and the adjustment `ivpa`. [`assert_buffer_presence_agreement`](@ref) refuses a later fold that disagrees. A side that gives neither mask, where the other side records masks, is not a disagreement: [`buffer_universe_masks`](@ref) writes the masks that its finiteness states. A buffer that knows the activity of some of its rows and not of others answers neither question. A buffer with factor rows for some observations and not for others describes no regression. A buffer that holds no observations has nothing to disagree with, so the fold seeds it again from the block.
 
 The Panel Fields keep the layout of the Panel Fields of an [`AssetPanel`](@ref) whatever `dims` is: a numeric or a categorical field is `observations × assets`, and a tensor field is `assets × labels × observations`. They keep the rows of the buffer that the cap keeps, and [`panel_fields_append`](@ref) joins them to the rows of the block.
 
-The marks `gaps` of the Shared Series gaps are one entry for each observation whatever `dims` is. They travel with their rows as the masks do, but they have no presence rule: a buffer with no marks has no gap, so [`append_buffer_gaps`](@ref) writes the marks of a later fold onto `false` marks for the rows before it, and a fold with no marks gives `false` to a buffer that has them.
+The timestamps `ts` and the marks `gaps` of the Shared Series gaps are one entry for each observation whatever `dims` is. The marks travel with their rows as the masks do, but they have no presence rule. A buffer with no marks has no gap, so [`append_buffer_gaps`](@ref) writes the marks of a later fold onto `false` marks for the rows before it, and a fold with no marks gives `false` to a buffer that has them.
 
 # Algorithm
 
  1. Orient `X`, the masks, `iv`, `F` and `E` to `observations × assets`, `observations × factors` and `observations × series`. Transpose them when `dims == 2`.
- 2. Refuse a mask or an `iv` that does not have the shape of the block, a factor block whose row count is not the row count of the block, a series that [`assert_buffer_series_shape`](@ref) refuses, and marks that [`assert_buffer_gap_shape`](@ref) refuses.
+ 2. Refuse a mask or an `iv` that does not have the shape of the block, a factor block whose row count is not the row count of the block, a series that [`assert_buffer_series_shape`](@ref) refuses, timestamps that [`assert_buffer_time_shape`](@ref) refuses, and marks that [`assert_buffer_gap_shape`](@ref) refuses.
  3. Return the state unchanged when the block is empty.
- 4. Refuse Panel Fields that do not make a time-varying Asset Panel with the masks of the block, over the observations and the assets of the block.
- 5. When a cap is set, truncate the incoming rows, their masks, their implied volatilities, their factor rows, their series, their Panel Fields and their marks to the last `max_history` of them.
- 6. When the buffer holds no observations, seed it from the block with [`seed_sample_buffer`](@ref), and return it. The seed fixes the width, the element type, the masks, the implied volatilities with `ivpa`, the factor rows, the series with its names, and the Panel Fields.
- 7. Refuse a block whose width is not the fixed width. Write the masks of a side that gives neither mask where the other side records masks, with [`buffer_universe_masks`](@ref). Refuse masks, implied volatilities, factor rows, a series or Panel Fields that are absent where the buffer records them or present where it does not, factor rows of a different width, a series under other names with [`assert_buffer_series_names`](@ref), and an `ivpa` that is not the pinned one with [`assert_pinned_value`](@ref).
+ 4. Refuse timestamps that do not increase, or that are not after the last timestamp of the buffer, with [`assert_buffer_time_order`](@ref). Refuse Panel Fields that do not make a time-varying Asset Panel with the masks of the block, over the observations and the assets of the block.
+ 5. When a cap is set, truncate the incoming rows, their masks, their implied volatilities, their factor rows, their series, their timestamps, their Panel Fields and their marks to the last `max_history` of them.
+ 6. When the buffer holds no observations, seed it from the block with [`seed_sample_buffer`](@ref), and return it. The seed fixes the width, the element type, the masks, the implied volatilities with `ivpa`, the factor rows, the series with its names, the timestamps, and the Panel Fields.
+ 7. Refuse a block whose width is not the fixed width. Write the masks of a side that gives neither mask where the other side records masks, with [`buffer_universe_masks`](@ref). Refuse masks, implied volatilities, factor rows, a series, timestamps or Panel Fields that are absent where the buffer records them or present where it does not, factor rows of a different width, a series under other names with [`assert_buffer_series_names`](@ref), and an `ivpa` that is not the pinned one with [`assert_pinned_value`](@ref).
  8. Join the Panel Fields of the buffer to the Panel Fields of the block over the rows that the buffer keeps, with [`panel_fields_append`](@ref). The join comes before any change to the buffer, so a refused block leaves the buffer as it was.
  9. Make room for the block with [`reserve_sample_buffer`](@ref), which drops the rows that the cap pushes out and grows the backing matrices.
-10. Copy the block, its masks, its implied volatilities, its factor rows and its series after the valid region, and write its marks with [`append_buffer_gaps`](@ref). Build the buffer with the joined Panel Fields and the new `n` through the positional constructor.
+10. Copy the block, its masks, its implied volatilities, its factor rows, its series and its timestamps after the valid region, and write its marks with [`append_buffer_gaps`](@ref). Build the buffer with the joined Panel Fields and the new `n` through the positional constructor.
 
 # Arguments
 
@@ -893,6 +976,7 @@ The marks `gaps` of the Shared Series gaps are one entry for each observation wh
   - $(arg_dict[:pf_estimation_mask])
   - `ne`: The names of the Exogenous Series of the block, or `nothing`.
   - `E`: The Exogenous Series of the block, oriented as `X` is, or `nothing`.
+  - `ts`: The timestamps of the block, one entry for each observation, or `nothing`.
   - `iv`: The implied volatilities of the block, oriented as `X` is, or `nothing`.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`.
   - `panel_fields`: The time-varying Panel Fields of the block, in the layout of an [`AssetPanel`](@ref), or `nothing`.
@@ -907,8 +991,9 @@ The marks `gaps` of the Shared Series gaps are one entry for each observation wh
   - `ivpa` equals the adjustment that the first append pinned. An `ArgumentError` is thrown otherwise.
   - `F`, when it is not `nothing`, has as many rows as `X`, and the width that the first append with factor rows fixed. A `DimensionMismatch` is thrown otherwise.
   - `ne` and `E` obey the rules of [`assert_buffer_series_shape`](@ref), and `ne` equals the names that the first append with a series fixed. An `ArgumentError` is thrown otherwise.
+  - `ts` obeys the rules of [`assert_buffer_time_shape`](@ref) and [`assert_buffer_time_order`](@ref).
   - `panel_fields`, when it is not `nothing`, obeys the rules of [`assert_buffer_panel_block`](@ref), and it holds the Panel Fields that the first append with Panel Fields fixed, as `vcat` of two Asset Panels states them.
-  - A buffer that holds observations receives the masks that it records, or no mask, and it receives implied volatilities, factor rows, a series and Panel Fields if and only if it records them. An `ArgumentError` is thrown otherwise.
+  - A buffer that holds observations receives the masks that it records, or no mask, and it receives implied volatilities, factor rows, a series, timestamps and Panel Fields if and only if it records them. An `ArgumentError` is thrown otherwise.
 
 # Returns
 
@@ -929,6 +1014,7 @@ function partial_fit!(state::SampleBufferState, X::MatNum, F::Option{<:MatNum} =
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                       estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                       ne::Option{<:VecStr} = nothing, E::Option{<:MatNum} = nothing,
+                      ts::Option{<:AbstractVector} = nothing,
                       iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
                       panel_fields::Option{<:AbstractVector} = nothing,
                       gaps::Option{<:AbstractVector{Bool}} = nothing)
@@ -936,12 +1022,16 @@ function partial_fit!(state::SampleBufferState, X::MatNum, F::Option{<:MatNum} =
     assert_buffer_mask_shape(Xo, Ao, Mo, Vo)
     assert_buffer_factor_shape(Xo, Fo)
     assert_buffer_series_shape(Xo, ne, Eo)
+    assert_buffer_time_shape(Xo, ts)
     assert_buffer_gap_shape(Xo, gaps)
+    To = ts
     Go = gaps
     t = size(Xo, 1)
     if iszero(t)
         return state
     end
+    assert_buffer_time_order(buffer_rows_view(state.ts,
+                                              (state.off + 1):(state.off + state.n)), To)
     assert_buffer_panel_block(Xo, Ao, Mo, panel_fields)
     Po = panel_fields
     w = state.max_history
@@ -952,13 +1042,14 @@ function partial_fit!(state::SampleBufferState, X::MatNum, F::Option{<:MatNum} =
         Mo = buffer_rows_view(Mo, rows)
         Fo = buffer_rows_view(Fo, rows)
         Eo = buffer_rows_view(Eo, rows)
+        To = buffer_rows_view(To, rows)
         Vo = buffer_rows_view(Vo, rows)
         Po = panel_fields_view(Po, rows, :)
         Go = buffer_rows_view(Go, rows)
         t = w
     end
     if iszero(state.n)
-        return seed_sample_buffer(state, Xo, Ao, Mo, Fo, ne, Eo, Vo, ivpa, Po, Go)
+        return seed_sample_buffer(state, Xo, Ao, Mo, Fo, ne, Eo, To, Vo, ivpa, Po, Go)
     end
     N = size(Xo, 2)
     B = state.X
@@ -970,6 +1061,7 @@ function partial_fit!(state::SampleBufferState, X::MatNum, F::Option{<:MatNum} =
     assert_buffer_presence_agreement(state.M, Mo, "estimation_mask")
     assert_buffer_presence_agreement(state.F, Fo, "factor returns")
     assert_buffer_presence_agreement(state.E, Eo, "Exogenous Series")
+    assert_buffer_presence_agreement(state.ts, To, "timestamps")
     assert_buffer_presence_agreement(state.iv, Vo, "implied volatilities")
     assert_buffer_presence_agreement(state.P, Po, "Panel Fields")
     assert_buffer_factor_width(state.F, Fo)
@@ -983,10 +1075,11 @@ function partial_fit!(state::SampleBufferState, X::MatNum, F::Option{<:MatNum} =
     copy_buffer_rows!(state.M, rows, Mo)
     copy_buffer_rows!(state.F, rows, Fo)
     copy_buffer_rows!(state.E, rows, Eo)
+    copy_buffer_rows!(state.ts, rows, To)
     copy_buffer_rows!(state.iv, rows, Vo)
     state = append_buffer_gaps(state, rows, Go)
     return SampleBufferState(state.n + t, state.off, state.X, state.A, state.M, state.F,
-                             state.ne, state.E, state.iv, state.ivpa, P, state.G,
+                             state.ne, state.E, state.ts, state.iv, state.ivpa, P, state.G,
                              state.max_history)
 end
 """
@@ -1060,6 +1153,52 @@ function assert_buffer_series_names(ne::VecStr, neo::VecStr)
     return nothing
 end
 """
+    assert_buffer_time_order(held::Option{<:AbstractVector}, ts::Nothing) -> Nothing
+    assert_buffer_time_order(held::Option{<:AbstractVector}, ts::AbstractVector) -> Nothing
+
+Refuses timestamps that do not increase over the rows of a sample buffer and the rows that come after them.
+
+A [`ReturnsResult`](@ref) refuses a repeated timestamp, and a [`DateWalkForward`](@ref) refuses timestamps that are not in increasing order. A batch fit thus reads rows whose timestamps increase strictly. A buffer whose timestamps do not increase is a buffer that no batch fit accepts. The check refuses the step before the buffer changes, so the caller can correct the step and go on.
+
+# Algorithm
+
+ 1. Return when `ts` is `nothing`. [`assert_buffer_presence_agreement`](@ref) refuses timestamps on one side alone.
+ 2. Refuse `ts` that do not increase strictly.
+ 3. Refuse `ts` whose first entry is not after the last timestamp of `held`, when `held` holds one.
+
+# Arguments
+
+  - `held`: The timestamps of the rows before the block, or `nothing`.
+  - `ts`: The timestamps of the block, or `nothing`.
+
+# Validation
+
+  - `ts` increases strictly, and its first entry is after the last entry of `held`. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`SampleBufferState`](@ref)
+  - [`partial_fit!`](@ref)
+  - [`merge_states`](@ref)
+  - [`cross_sectional_window_append`](@ref)
+"""
+function assert_buffer_time_order(::Option{<:AbstractVector}, ::Nothing)
+    return nothing
+end
+function assert_buffer_time_order(held::Option{<:AbstractVector}, ts::AbstractVector)
+    @argcheck(issorted(ts; lt = <=),
+              ArgumentError("the timestamps of a step must increase from each observation to the next. Sort the observations from the oldest to the newest, and give each timestamp once."))
+    if !isnothing(held) && !isempty(held) && !isempty(ts)
+        @argcheck(last(held) < first(ts),
+                  ArgumentError("the timestamps of a step must come after the timestamps of the observations before it, but the last one is $(last(held)) and the step starts at $(first(ts)). Fold the observations from the oldest to the newest, and fold each observation once."))
+    end
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Refuses a fold whose masks, factor rows, Exogenous Series or Panel Fields disagree with what the buffer records.
@@ -1097,13 +1236,13 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Fills a buffer that holds no observations from a block, which fixes the width, the element type, the masks, the implied volatilities with `ivpa`, the factor rows, the Exogenous Series, the Panel Fields and the marks of the Shared Series gaps.
+Fills a buffer that holds no observations from a block, which fixes the width, the element type, the masks, the implied volatilities with `ivpa`, the factor rows, the Exogenous Series, the timestamps, the Panel Fields and the marks of the Shared Series gaps.
 
 [`partial_fit!`](@ref) calls it for the first append, and for each append to a buffer that holds no observations. Each backing matrix is an exact fit for the block, so a buffer that is folded once and read once allocates no spare row. Each array comes from `similar` on the argument that it holds, so the function chooses no element type. The Panel Fields are not copied, because nothing writes into the arrays of a panel.
 
 # Algorithm
 
- 1. Copy the block, its masks, its implied volatilities, its factor rows and its series with [`seed_buffer_array`](@ref), and the marks with [`seed_buffer_gaps`](@ref).
+ 1. Copy the block, its masks, its implied volatilities, its factor rows, its series and its timestamps with [`seed_buffer_array`](@ref), and the marks with [`seed_buffer_gaps`](@ref).
  2. Build the buffer through the positional constructor with these copies, the names of the series, `ivpa`, the Panel Fields of the block, `off` set to zero, `n` set to the row count of the block, and the cap of `state`.
 
 # Arguments
@@ -1115,6 +1254,7 @@ Fills a buffer that holds no observations from a block, which fixes the width, t
   - `Fo`: The oriented factor rows of the block, or `nothing`.
   - `ne`: The names of the series of the block, or `nothing`.
   - `Eo`: The oriented Exogenous Series of the block, or `nothing`.
+  - `To`: The timestamps of the block, or `nothing`.
   - `Vo`: The oriented implied volatilities of the block, or `nothing`.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`.
   - `Po`: The Panel Fields of the block, or `nothing`.
@@ -1122,7 +1262,7 @@ Fills a buffer that holds no observations from a block, which fixes the width, t
 
 # Returns
 
-  - `state::SampleBufferState`: The buffer holding the block, its masks, its implied volatilities, its factor rows, its series, its Panel Fields and its marks.
+  - `state::SampleBufferState`: The buffer holding the block, its masks, its implied volatilities, its factor rows, its series, its timestamps, its Panel Fields and its marks.
 
 # Related
 
@@ -1135,29 +1275,30 @@ function seed_sample_buffer(state::SampleBufferState, Xo::MatNum,
                             Ao::Option{<:AbstractMatrix{<:Bool}},
                             Mo::Option{<:AbstractMatrix{<:Bool}}, Fo::Option{<:MatNum},
                             ne::Option{<:VecStr}, Eo::Option{<:MatNum},
-                            Vo::Option{<:MatNum}, ivpa::Option{<:Num_VecNum},
-                            Po::Option{<:AbstractVector},
+                            To::Option{<:AbstractVector}, Vo::Option{<:MatNum},
+                            ivpa::Option{<:Num_VecNum}, Po::Option{<:AbstractVector},
                             Go::Option{<:AbstractVector{Bool}})
     return SampleBufferState(size(Xo, 1), 0, seed_buffer_array(Xo), seed_buffer_array(Ao),
                              seed_buffer_array(Mo), seed_buffer_array(Fo), ne,
-                             seed_buffer_array(Eo), seed_buffer_array(Vo), ivpa, Po,
-                             seed_buffer_gaps(Go), state.max_history)
+                             seed_buffer_array(Eo), seed_buffer_array(To),
+                             seed_buffer_array(Vo), ivpa, Po, seed_buffer_gaps(Go),
+                             state.max_history)
 end
 """
     seed_buffer_array(Mo::Nothing) -> Nothing
-    seed_buffer_array(Mo::AbstractMatrix) -> AbstractMatrix
+    seed_buffer_array(Mo::AbstractArray) -> AbstractArray
 
-Copies an incoming block into a backing matrix of its own, and passes a backing that is not there through.
+Copies an incoming block into a backing array of its own, and passes a backing that is not there through.
 
-The block of a fold is an array of the caller, and the buffer lives after the call. A later fold writes into the backing matrix, so the buffer takes a copy, as [`Base.copy`](@ref) and [`port_opt_view`](@ref) do. Without the copy, the fold would change the array of the caller. `similar` reads the element type from the block, so an observation, a mask and a factor row each keep their own element type.
+The block of a fold is an array of the caller, and the buffer lives after the call. A later fold writes into the backing matrix, so the buffer takes a copy, as [`Base.copy`](@ref) and [`port_opt_view`](@ref) do. Without the copy, the fold would change the array of the caller. `similar` reads the element type from the block, so an observation, a mask, a factor row and a timestamp each keep their own element type.
 
 # Arguments
 
-  - `Mo`: The oriented block, mask or factor rows, or `nothing`.
+  - `Mo`: The oriented block, mask, factor rows or timestamps, or `nothing`.
 
 # Returns
 
-  - `M`: A backing matrix holding the block, or `nothing`.
+  - `M`: A backing array holding the block, or `nothing`.
 
 # Related
 
@@ -1167,22 +1308,23 @@ The block of a fold is an array of the caller, and the buffer lives after the ca
 function seed_buffer_array(::Nothing)
     return nothing
 end
-function seed_buffer_array(Mo::AbstractMatrix)
+function seed_buffer_array(Mo::AbstractArray)
     return copyto!(similar(Mo, size(Mo)...), Mo)
 end
 """
     copy_buffer_rows!(M::Nothing, rows, Mo) -> Nothing
     copy_buffer_rows!(M::AbstractMatrix, rows, Mo::AbstractMatrix) -> AbstractMatrix
+    copy_buffer_rows!(ts::AbstractVector, rows, To::AbstractVector) -> AbstractVector
 
 Copies an incoming backing into the rows of the buffer's backing matrix that were just made room for.
 
-This is the optional part of the append. The two masks and the factor rows each take one line of the fold, and the `nothing` case has one method. [`assert_buffer_presence_agreement`](@ref) runs first, so the two arguments are both `nothing` or both matrices.
+This is the optional part of the append. The two masks, the factor rows and the timestamps each take one line of the fold, and the `nothing` case has one method. [`assert_buffer_presence_agreement`](@ref) runs first, so the two arguments are both `nothing` or both arrays.
 
 # Arguments
 
-  - `M`: The buffer's backing matrix for this mask or the factor rows, or `nothing`.
+  - `M`, `ts`: The backing matrix of the buffer for this mask or the factor rows, the backing vector of its timestamps, or `nothing`.
   - `rows`: The rows of `M` to write.
-  - `Mo`: The oriented mask or factor rows of the block, or `nothing`.
+  - `Mo`, `To`: The oriented mask, factor rows or timestamps of the block, or `nothing`.
 
 # Returns
 
@@ -1199,6 +1341,9 @@ function copy_buffer_rows!(::Nothing, args...)
 end
 function copy_buffer_rows!(M::AbstractMatrix, rows, Mo::AbstractMatrix)
     return copyto!(view(M, rows, :), Mo)
+end
+function copy_buffer_rows!(ts::AbstractVector, rows, To::AbstractVector)
+    return copyto!(view(ts, rows), To)
 end
 """
     seed_buffer_gaps(Go::Nothing) -> Nothing
@@ -1264,7 +1409,7 @@ function append_buffer_gaps(state::SampleBufferState, rows, Go::AbstractVector{B
     G = isnothing(state.G) ? fill(false, size(state.X, 1)) : state.G
     copyto!(view(G, rows), Go)
     return SampleBufferState(state.n, state.off, state.X, state.A, state.M, state.F,
-                             state.ne, state.E, state.iv, state.ivpa, state.P, G,
+                             state.ne, state.E, state.ts, state.iv, state.ivpa, state.P, G,
                              state.max_history)
 end
 """
@@ -1274,14 +1419,14 @@ Makes room for `t` further observations in a [`SampleBufferState`](@ref), and re
 
 This is the growth part of the fold of the buffer. It writes no observation. It drops the rows that the cap pushes out, moves the valid region to the front of the backing matrices, and allocates larger matrices when the front does not have enough room.
 
-These steps make an append cost amortised `O(1)`. A drop moves `off` and copies no row, so a capped buffer pays nothing for the observation that it drops. The masks, the factor rows and the series of that observation drop with it, because the same `off` and `n` index them. A compaction in place happens only when the valid region and the block fill at most half of the backing matrix. So it copies at most half of the matrix, and at least half of the matrix is free after the append. A growth at least doubles the capacity until the clamp at twice the cap stops it, and it copies fewer rows than the old capacity. So all the growths of a buffer copy fewer rows than its last capacity. A block longer than twice the capacity grows the matrix to fit the valid region and the block, and the next growth doubles it. A capped buffer never holds more than twice its cap, so a cap of `w` costs at most `2w` rows.
+These steps make an append cost amortised `O(1)`. A drop moves `off` and copies no row, so a capped buffer pays nothing for the observation that it drops. The masks, the factor rows, the series and the timestamp of that observation drop with it, because the same `off` and `n` index them. A compaction in place happens only when the valid region and the block fill at most half of the backing matrix. So it copies at most half of the matrix, and at least half of the matrix is free after the append. A growth at least doubles the capacity until the clamp at twice the cap stops it, and it copies fewer rows than the old capacity. So all the growths of a buffer copy fewer rows than its last capacity. A block longer than twice the capacity grows the matrix to fit the valid region and the block, and the next growth doubles it. A capped buffer never holds more than twice its cap, so a cap of `w` costs at most `2w` rows.
 
 # Algorithm
 
  1. Drop the oldest observations the cap pushes out, by moving `off` forward and `n` back. Keep the last `n` rows of the Panel Fields with [`panel_fields_tail`](@ref), because `n` indexes them.
  2. Return when the valid region and the block already fit inside the backing matrix.
  3. Take a capacity of twice the current one, or of the room needed if that is larger, when the valid region and the block would fill more than half of the current one. Clamp it to twice the cap when a cap is set.
- 4. Compact the observations, each mask, the factor rows, the series and the marks of the Shared Series gaps that the buffer records to that capacity with [`compact_buffer_array`](@ref), which allocates only when the capacity changes, and set `off` to zero.
+ 4. Compact the observations, each mask, the factor rows, the series, the timestamps and the marks of the Shared Series gaps that the buffer records to that capacity with [`compact_buffer_array`](@ref), which allocates only when the capacity changes, and set `off` to zero.
 
 # Arguments
 
@@ -1307,7 +1452,7 @@ function reserve_sample_buffer(state::SampleBufferState, t::Integer)
         off += drop
         n -= drop
         state = SampleBufferState(n, off, state.X, state.A, state.M, state.F, state.ne,
-                                  state.E, state.iv, state.ivpa,
+                                  state.E, state.ts, state.iv, state.ivpa,
                                   panel_fields_tail(state.P, n), state.G, w)
     end
     B = state.X
@@ -1327,6 +1472,7 @@ function reserve_sample_buffer(state::SampleBufferState, t::Integer)
                              compact_buffer_array(state.M, off, n, newcap),
                              compact_buffer_array(state.F, off, n, newcap), state.ne,
                              compact_buffer_array(state.E, off, n, newcap),
+                             compact_buffer_array(state.ts, off, n, newcap),
                              compact_buffer_array(state.iv, off, n, newcap), state.ivpa,
                              state.P, compact_buffer_array(state.G, off, n, newcap), w)
 end
@@ -1335,9 +1481,9 @@ end
     compact_buffer_array(B::AbstractMatrix, off::Integer, n::Integer, newcap::Integer) -> AbstractMatrix
     compact_buffer_array(G::AbstractVector, off::Integer, n::Integer, newcap::Integer) -> AbstractVector
 
-Moves the valid region of one backing matrix to the front, allocating a matrix of `newcap` rows when the capacity changes. The backing vector of the marks of the Shared Series gaps has one entry per row, and compacts in the same way.
+Moves the valid region of one backing matrix to the front, allocating a matrix of `newcap` rows when the capacity changes. The backing vectors of the timestamps and of the marks of the Shared Series gaps have one entry per row. They compact in the same way.
 
-This is the array part of [`reserve_sample_buffer`](@ref). The buffer carries five backing matrices with one index, and this function compacts each of them. A copy in place with an increasing row index is safe, because the destination row `i` is never after the source row `off + i`. So the loop reads each source row before a write can reach it.
+This is the array part of [`reserve_sample_buffer`](@ref). The buffer indexes each of its backing arrays with the same `off` and `n`, and this function compacts each of them. A copy in place with an increasing row index is safe, because the destination row `i` is never after the source row `off + i`. So the loop reads each source row before a write can reach it.
 
 # Algorithm
 
@@ -1448,303 +1594,4 @@ function observation_row(::Nothing)
 end
 function observation_row(m::AbstractVector)
     return reshape(m, 1, length(m))
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Folds two [`SampleBufferState`](@ref) fitted on disjoint blocks into the buffer of the concatenated block.
-
-The merge is a concatenation, and it is exact. A buffer holds its observations verbatim, so the buffer of two blocks holds the rows of the first block followed by the rows of the second. When a cap is set, the result keeps the last `max_history` rows of the concatenation. The masks, the factor rows, the Exogenous Series and the Panel Fields concatenate with their rows. Two buffers that disagree about what they record, or that name their series differently, are refused, for the reason that [`assert_buffer_presence_agreement`](@ref) states for a fold. A buffer that holds no observations records nothing, so the merge returns a copy of the other buffer.
-
-The method does not call [`assert_mergeable_states`](@ref). That check compares every array field on every axis. The backing matrix of a buffer has the observation axis as well as the asset axis, so the check refuses two buffers over the same assets with different numbers of observations. This method checks the cap, the width, the masks and the factor rows itself.
-
-# Algorithm
-
- 1. Refuse two buffers of different caps.
- 2. Return a copy of the other buffer when one buffer holds no observations.
- 3. Refuse two buffers of different widths.
- 4. Write the masks of a buffer that records neither mask where the other records masks, with [`buffer_universe_masks`](@ref). Refuse two buffers that do not record the same masks, that disagree about factor rows, a series or Panel Fields, whose factor rows have different widths, or whose series have different names.
- 5. Concatenate the valid region of the first with the valid region of the second, and each mask, the factor rows and the series with their own. Concatenate the marks of the Shared Series gaps with [`merge_buffer_gaps`](@ref).
- 6. Keep the last `max_history` rows when a cap is set.
- 7. Join the Panel Fields of the two buffers over the rows that the result keeps, with [`panel_fields_append`](@ref).
-
-# Arguments
-
-  - `a`: The buffer of the first block of observations.
-  - `b`: The buffer of the second block of observations.
-
-# Validation
-
-  - `a` and `b` carry the same cap. An `ArgumentError` is thrown otherwise.
-  - `a` and `b` describe the same number of assets, when both hold observations. A `DimensionMismatch` is thrown otherwise.
-  - `a` and `b` record the same masks, or one of them records no mask, both record factor rows or neither does, both record a series under the same names or neither does, and both record Panel Fields or neither does, when both hold observations. An `ArgumentError` is thrown otherwise.
-  - `a` and `b` describe the same number of factors, when they record factor rows. A `DimensionMismatch` is thrown otherwise.
-
-# Returns
-
-  - `state::SampleBufferState`: The buffer the two blocks give when they are folded as one block.
-
-# Related
-
-  - [`SampleBufferState`](@ref)
-  - [`merge_states`](@ref)
-  - [`assert_buffer_presence_agreement`](@ref)
-  - [`sample_buffer`](@ref)
-"""
-function merge_states(a::SampleBufferState, b::SampleBufferState)
-    w = a.max_history
-    @argcheck(w == b.max_history,
-              ArgumentError("two sample buffers of different caps cannot be merged, but `a` has a `max_history` of $(w) and `b` has $(b.max_history)."))
-    if iszero(a.n)
-        return copy(b)
-    elseif iszero(b.n)
-        return copy(a)
-    end
-    Xa = sample_buffer(a)
-    Xb = sample_buffer(b)
-    @argcheck(size(Xa, 2) == size(Xb, 2),
-              DimensionMismatch("two sample buffers over different numbers of assets cannot be merged, but `a` describes $(size(Xa, 2)) assets and `b` describes $(size(Xb, 2))."))
-    b = buffer_universe_state(b, (a.A, a.M))
-    a = buffer_universe_state(a, (b.A, b.M))
-    assert_buffer_presence_agreement(a.A, b.A, "active_mask")
-    assert_buffer_presence_agreement(a.M, b.M, "estimation_mask")
-    assert_buffer_presence_agreement(a.F, b.F, "factor returns")
-    assert_buffer_presence_agreement(a.E, b.E, "Exogenous Series")
-    assert_buffer_presence_agreement(a.iv, b.iv, "implied volatilities")
-    assert_buffer_presence_agreement(a.P, b.P, "Panel Fields")
-    assert_buffer_factor_width(a.F, b.F)
-    assert_buffer_series_names(a.ne, b.ne)
-    assert_pinned_value(a.ivpa, b.ivpa, :ivpa)
-    ra = (a.off + 1):(a.off + a.n)
-    rb = (b.off + 1):(b.off + b.n)
-    X = vcat(Xa, Xb)
-    A = merge_buffer_array(buffer_rows_view(a.A, ra), buffer_rows_view(b.A, rb))
-    M = merge_buffer_array(buffer_rows_view(a.M, ra), buffer_rows_view(b.M, rb))
-    F = merge_buffer_array(buffer_rows_view(a.F, ra), buffer_rows_view(b.F, rb))
-    E = merge_buffer_array(buffer_rows_view(a.E, ra), buffer_rows_view(b.E, rb))
-    V = merge_buffer_array(buffer_rows_view(a.iv, ra), buffer_rows_view(b.iv, rb))
-    G = merge_buffer_gaps(a, b)
-    t = size(X, 1)
-    if !isnothing(w) && t > w
-        rows = (t - w + 1):t
-        X = X[rows, :]
-        A = trim_merged_array(A, rows)
-        M = trim_merged_array(M, rows)
-        F = trim_merged_array(F, rows)
-        E = trim_merged_array(E, rows)
-        V = trim_merged_array(V, rows)
-        G = trim_merged_array(G, rows)
-        t = w
-    end
-    return SampleBufferState(t, 0, X, A, M, F, a.ne, E, V, a.ivpa,
-                             panel_fields_append(a.P, b.P, t), G, w)
-end
-"""
-    merge_buffer_array(Ma::Nothing, Mb::Nothing) -> Nothing
-    merge_buffer_array(Ma::AbstractMatrix, Mb::AbstractMatrix) -> AbstractMatrix
-
-Concatenates the same mask, or the factor rows, of two buffers, and passes a backing neither records through.
-
-This is the optional part of [`merge_states`](@ref). [`assert_buffer_presence_agreement`](@ref) runs first, so the two arguments are both `nothing` or both matrices.
-
-# Arguments
-
-  - `Ma`: The backing of the first buffer, or `nothing`.
-  - `Mb`: The backing of the second buffer, or `nothing`.
-
-# Returns
-
-  - `M`: The two backings stacked, or `nothing`.
-
-# Related
-
-  - [`SampleBufferState`](@ref)
-  - [`merge_states`](@ref)
-"""
-function merge_buffer_array(::Nothing, ::Any)
-    return nothing
-end
-function merge_buffer_array(Ma::AbstractMatrix, Mb::AbstractMatrix)
-    return vcat(Ma, Mb)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Concatenates the marks of the Shared Series gaps of two buffers over their valid regions.
-
-The marks have no presence rule, because a buffer with no marks has no gap. So two buffers with no marks give no marks, and a buffer with no marks gives `false` for each of its observations beside a buffer that has them.
-
-# Arguments
-
-  - `a`: The buffer of the first block of observations.
-  - `b`: The buffer of the second block of observations.
-
-# Returns
-
-  - `G::Option{Vector{Bool}}`: The marks of the rows of `a` followed by the marks of the rows of `b`, or `nothing` when neither buffer has marks.
-
-# Related
-
-  - [`merge_states`](@ref)
-  - [`SampleBufferState`](@ref)
-"""
-function merge_buffer_gaps(a::SampleBufferState, b::SampleBufferState)
-    if isnothing(a.G) && isnothing(b.G)
-        return nothing
-    end
-    return vcat(buffer_gap_marks(a), buffer_gap_marks(b))
-end
-"""
-    trim_merged_array(M::Nothing, rows) -> Nothing
-    trim_merged_array(M::AbstractMatrix, rows) -> AbstractMatrix
-    trim_merged_array(G::AbstractVector, rows) -> AbstractVector
-
-Keeps the rows a cap admits of a merged mask or of the merged factor rows, by index copy, and passes a backing that is not there through.
-
-This is the cap part of [`merge_states`](@ref). It copies the rows and does not take a view. A view would keep the whole concatenation in memory, with the rows that the cap drops, and the merged buffer would carry a backing of a different type from the backing that a fold makes.
-
-# Arguments
-
-  - `M`: The merged backing, or `nothing`. A vector is the backing of the marks of the Shared Series gaps.
-  - `rows`: The rows the cap admits.
-
-# Returns
-
-  - `M`: The admitted rows, or `nothing`.
-
-# Related
-
-  - [`SampleBufferState`](@ref)
-  - [`merge_states`](@ref)
-"""
-function trim_merged_array(::Nothing, ::Any)
-    return nothing
-end
-function trim_merged_array(M::AbstractMatrix, rows)
-    return M[rows, :]
-end
-function trim_merged_array(G::AbstractVector, rows)
-    return G[rows]
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Copies a [`SampleBufferState`](@ref), so the copy shares no array with the original.
-
-This is the `copy` method of the [`AbstractPartialFitState`](@ref) interface, which [`partial_fit`](@ref) calls before it folds. It copies each backing matrix whole, spare capacity included. So the copy appends on the same terms as the original, and the same `off` and `n` index the masks, the factor rows, the series and the observations. The copy shares the Panel Fields and the names of the series with the original. Nothing writes into the arrays of a panel or into the names, and an append makes new arrays.
-
-# Arguments
-
-  - `x`: The buffer to copy.
-
-# Returns
-
-  - `state::SampleBufferState`: A fresh buffer, equal to `x`, whose backing matrices are fresh matrices and whose Panel Fields are the Panel Fields of `x`.
-
-# Related
-
-  - [`SampleBufferState`](@ref)
-  - [`partial_fit`](@ref)
-  - [`AbstractPartialFitState`](@ref)
-"""
-function Base.copy(x::SampleBufferState)
-    return SampleBufferState(x.n, x.off, copy(x.X), copy_buffer_array(x.A),
-                             copy_buffer_array(x.M), copy_buffer_array(x.F), x.ne,
-                             copy_buffer_array(x.E), copy_buffer_array(x.iv),
-                             copy_column(x.ivpa), x.P, copy_buffer_array(x.G),
-                             x.max_history)
-end
-"""
-    copy_buffer_array(M::Nothing) -> Nothing
-    copy_buffer_array(M::AbstractArray) -> AbstractArray
-
-Copies one backing matrix of a buffer, and passes a matrix that is not there through.
-
-This is the `nothing` case of `copy` for the two masks, the factor rows, the series and the backing vector of the marks of the Shared Series gaps. [`Base.copy`](@ref) and [`port_opt_view`](@ref) use it to copy each optional field in one line.
-
-# Arguments
-
-  - `M`: The backing matrix to copy, or `nothing`.
-
-# Returns
-
-  - `M`: A fresh matrix equal to it, or `nothing`.
-
-# Related
-
-  - [`SampleBufferState`](@ref)
-  - [`Base.copy`](@ref)
-"""
-function copy_buffer_array(::Nothing)
-    return nothing
-end
-function copy_buffer_array(M::AbstractArray)
-    return copy(M)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Slices a [`SampleBufferState`](@ref) to the selected assets.
-
-A buffer holds its observations verbatim, so the slice of the buffer is the buffer of the sliced universe, column for column. The observation axis does not change. The masks and the implied volatilities are per cell, so they slice on the asset axis by the same indices, and a vector `ivpa` slices with them. The factor rows and the Exogenous Series are copied and not sliced, because the selection indexes assets, a factor and a series belong to no asset, and a fit over a subset of the universe reads the same factors and the same series. The Panel Fields are viewed over the selected assets and not copied, because nothing writes into the arrays of a panel. A tensor Panel Field keeps its whole label axis, because the buffer holds no asset names to find the square case with. The slice copies by index and does not take a `view`. A later [`partial_fit!`](@ref) on the viewed estimator writes into its backing matrices, and with a view it would change the buffer of the original estimator. A buffer that holds no observations has no width to slice, so its view is the empty seed with the same cap.
-
-# Algorithm
-
- 1. Return the empty seed with the same cap when the buffer holds no observations.
- 2. Copy the columns `i` of `X`, of each mask and of `iv`, view a vector `ivpa` over the entries `i`, copy `F`, `E` and the marks `G` whole, and view each Panel Field over the columns `i`.
-
-# Arguments
-
-  - `x`: The buffer to slice.
-  - `i`: Index or indices of the assets to keep.
-  - `args...`: Additional positional arguments (ignored).
-
-# Returns
-
-  - `state::SampleBufferState`: The buffer of the same observations over the selected assets.
-
-# Related
-
-  - [`SampleBufferState`](@ref)
-  - [`port_opt_view`](@ref)
-  - [`partial_fit!`](@ref)
-"""
-function port_opt_view(x::SampleBufferState, i, args...)
-    if iszero(x.n)
-        return SampleBufferState(; max_history = x.max_history)
-    end
-    return SampleBufferState(x.n, x.off, x.X[:, i], slice_buffer_mask(x.A, i),
-                             slice_buffer_mask(x.M, i), copy_buffer_array(x.F), x.ne,
-                             copy_buffer_array(x.E), slice_buffer_mask(x.iv, i),
-                             nothing_scalar_array_view(x.ivpa, i),
-                             panel_fields_view(x.P, :, i), copy_buffer_array(x.G),
-                             x.max_history)
-end
-"""
-    slice_buffer_mask(M::Nothing, i) -> Nothing
-    slice_buffer_mask(M::AbstractMatrix, i) -> AbstractMatrix
-
-Slices one backing matrix of a buffer that has an asset axis to the selected assets, and passes a matrix that is not there through.
-
-This is the per-asset part of [`port_opt_view`](@ref) for this state, so the slice is one line for each field. It slices the two masks and the implied volatilities. It copies by index, for the reason that the method states.
-
-# Arguments
-
-  - `M`: The backing mask or implied volatilities to slice, or `nothing`.
-  - `i`: Index or indices of the assets to keep.
-
-# Returns
-
-  - `M`: The matrix over the selected assets, or `nothing`.
-
-# Related
-
-  - [`SampleBufferState`](@ref)
-  - [`port_opt_view`](@ref)
-"""
-function slice_buffer_mask(::Nothing, ::Any)
-    return nothing
-end
-function slice_buffer_mask(M::AbstractMatrix, i)
-    return M[:, i]
 end

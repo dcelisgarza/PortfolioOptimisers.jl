@@ -262,3 +262,31 @@ another meaning here than on returns data.
 `DateWalkForward` refuses timestamps that are not in increasing order, on returns data and in the
 calibration. It finds the rows of a date by a sorted search. `ReturnsResult` does not refuse them,
 because a scheme that counts rows reads no order, and such data works there today.
+
+## Amendment (2026-12-24)
+
+**The sample buffer records the timestamps of a prior that reads them.** Issues #3063 and #3064.
+The refit route of the online step now has a slot for the timestamps, so `Online` of a
+`CrossSectionalFactorPrior`, and of each prior that wraps one, gives the answer of the batch fit
+under a `DateWalkForward`. The exception that this ADR stated for the refit route is gone.
+
+- `SampleBufferState` holds `ts`, which is `nothing` for a prior whose `reads_timestamps` answers
+  `false`. The type decides it, so any other stream has no new check. The slot follows the rows in
+  each operation: the append, the growth, the compaction, the cap, the drop of a Shared Series gap,
+  the merge, the copy and the asset view.
+- A step whose timestamps do not increase, or do not come after the last row, is refused before the
+  buffer changes. A batch fit refuses the same rows, because `ReturnsResult` refuses a repeated
+  timestamp and `DateWalkForward` refuses a decreasing one. The carry fold of a
+  `CrossSectionalFactorPrior` has the same check.
+- `reads_panel_fields` and `reads_exogenous_series` walk the fields of a moment estimator, as
+  `reads_timestamps` does, and `EmpiricalPrior` answers for `me` and `ce`.
+- The carry of an `EmpiricalPrior` whose `me` holds a prior fits that prior again over the carried
+  rows, as it does for each member that does not fold. The carried buffer records the Panel Fields,
+  the Exogenous Series and the timestamps that the prior reads.
+- The matrix form of `partial_fit!` refuses, by name, a prior that reads one of the three, because a
+  matrix carries none of them.
+
+Rejected: the carry folds the prior in `me` with a state of its own, as `BlackLittermanPrior` folds
+the prior that it holds. The `EmpiricalPrior` already carries the rows, so a second state holds the
+rows, the panel and the series twice. A `WindowedExpectedReturns` between the two has no fold, so it
+needs the refit in any case.

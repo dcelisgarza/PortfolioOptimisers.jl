@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "b5998b8742"
+commit = "af68bce3bd"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
@@ -53,8 +53,8 @@ commit = "b5998b8742"
 "src/01_Base/12_NormError.jl" = { code = 107 }
 "src/01_Base/13_KappaLog.jl" = { code = 3 }
 "src/01_Base/14_PartialFit.jl" = { code = 102 }
-"src/01_Base/15_Online_a.jl" = { code = 494 }
-"src/01_Base/15_Online_b.jl" = { code = 377 }
+"src/01_Base/15_Online_a.jl" = { code = 440 }
+"src/01_Base/15_Online_b.jl" = { code = 483 }
 "src/01_Base/16_CoveragePolicy.jl" = { code = 383 }
 "src/01_Base/17_ReturnsSource.jl" = { code = 144 }
 "src/01_Base/18_CountFraction.jl" = { code = 132 }
@@ -93,7 +93,7 @@ commit = "b5998b8742"
 "src/03_InputData/16_PanelDataFrame.jl" = { code = 152 }
 "src/03_InputData/17_ReturnsBufferState.jl" = { code = 271 }
 "src/03_InputData/18_PreprocessingPartialFit.jl" = { code = 420 }
-"src/03_InputData/19_AssetPanelConcat.jl" = { code = 241 }
+"src/03_InputData/19_AssetPanelConcat.jl" = { code = 243 }
 "src/03_InputData/20_PanelFieldValues.jl" = { code = 62 }
 "src/03_InputData/21_AssetPanelSummary.jl" = { code = 249 }
 "src/03_InputData/22_PanelRoundTrip.jl" = { code = 347 }
@@ -303,11 +303,11 @@ commit = "b5998b8742"
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 469 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 497 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 158 }
-"src/10_Prior/12_PriorPartialFit_a.jl" = { code = 410 }
+"src/10_Prior/12_PriorPartialFit_a.jl" = { code = 473 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { code = 263 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 100 }
-"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 493 }
+"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 498 }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 41 }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 403 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { code = 364 }

@@ -388,6 +388,7 @@ The Descriptors of a batch fit read `iv` and `ivpa` off the returns data, so the
 
   - `win.iv` and `rd.iv` are both `nothing`, or neither is, as [`assert_buffer_presence_agreement`](@ref) checks. An `ArgumentError` is thrown otherwise.
   - `win.ts` and `ts` are both `nothing`, or neither is, as [`assert_buffer_presence_agreement`](@ref) checks. An `ArgumentError` is thrown otherwise.
+  - `ts` increases, and it starts after the last timestamp of `win`, as [`assert_buffer_time_order`](@ref) checks. An `ArgumentError` is thrown otherwise.
   - `rd.ivpa` equals `win.ivpa`, as [`assert_pinned_value`](@ref) checks. An `ArgumentError` is thrown otherwise.
 
 # Returns
@@ -400,6 +401,7 @@ The Descriptors of a batch fit read `iv` and `ivpa` off the returns data, so the
 """
 function cross_sectional_window_append(::Nothing, rd::ReturnsResult, xk::NamedTuple,
                                        ts::Option{<:AbstractVector})
+    assert_buffer_time_order(nothing, ts)
     return ReturnsResult(; nx = rd.nx, X = rd.X, pnl = rd.pnl, ts = ts, iv = rd.iv,
                          ivpa = rd.ivpa, xk...)
 end
@@ -407,6 +409,7 @@ function cross_sectional_window_append(win::ReturnsResult, rd::ReturnsResult,
                                        xk::NamedTuple, ts::Option{<:AbstractVector})
     assert_buffer_presence_agreement(win.iv, rd.iv, "implied volatilities")
     assert_buffer_presence_agreement(win.ts, ts, "timestamps")
+    assert_buffer_time_order(win.ts, ts)
     assert_pinned_value(win.ivpa, rd.ivpa, :ivpa)
     return ReturnsResult(; nx = rd.nx, X = vcat(win.X, rd.X), pnl = vcat(win.pnl, rd.pnl),
                          ne = win.ne,

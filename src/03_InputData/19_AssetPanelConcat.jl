@@ -801,14 +801,14 @@ end
 
 Gives the keywords that a fit over the rows of a sample buffer passes to the batch verb of a prior, beside the panel `pnl` of [`sample_buffer_panel`](@ref).
 
-The call with no data of a refit prior, [`buffer_prior`](@ref), and the Choice Rule of an online step, [`pin_buffer_choice`](@ref), both read them, so the two fits read the same data. A buffer that records no Panel Field gives its masks as keywords, as a matrix call of the batch verb takes them. A buffer that records Panel Fields gives its masks inside `pnl`, so the keywords hold no mask. Both give the Exogenous Series and the implied volatilities that the buffer records.
+The call with no data of a refit prior, [`buffer_prior`](@ref), and the Choice Rule of an online step, [`pin_buffer_choice`](@ref), both read them, so the two fits read the same data. A buffer that records no Panel Field gives its masks as keywords, as a matrix call of the batch verb takes them. A buffer that records Panel Fields gives its masks inside `pnl`, so the keywords hold no mask. Both give the Exogenous Series, the timestamps and the implied volatilities that the buffer records.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. `pnl` is `nothing`: merge [`sample_buffer_kwargs`](@ref), [`exogenous_buffer_kwargs`](@ref) and [`implied_volatility_buffer_kwargs`](@ref) of `state`.
- 2. `pnl` is an Asset Panel: merge [`exogenous_buffer_kwargs`](@ref) and [`implied_volatility_buffer_kwargs`](@ref) of `state`.
+ 1. `pnl` is `nothing`: merge [`sample_buffer_kwargs`](@ref), [`exogenous_buffer_kwargs`](@ref), [`timestamp_buffer_kwargs`](@ref) and [`implied_volatility_buffer_kwargs`](@ref) of `state`.
+ 2. `pnl` is an Asset Panel: merge [`exogenous_buffer_kwargs`](@ref), [`timestamp_buffer_kwargs`](@ref) and [`implied_volatility_buffer_kwargs`](@ref) of `state`.
 
 # Arguments
 
@@ -828,10 +828,11 @@ The method that Julia selects is the algorithm.
 """
 function sample_buffer_fit_kwargs(state::SampleBufferState, ::Nothing)
     return (; sample_buffer_kwargs(state)..., exogenous_buffer_kwargs(state)...,
-            implied_volatility_buffer_kwargs(state)...)
+            timestamp_buffer_kwargs(state)..., implied_volatility_buffer_kwargs(state)...)
 end
 function sample_buffer_fit_kwargs(state::SampleBufferState, ::AssetPanel)
-    return (; exogenous_buffer_kwargs(state)..., implied_volatility_buffer_kwargs(state)...)
+    return (; exogenous_buffer_kwargs(state)..., timestamp_buffer_kwargs(state)...,
+            implied_volatility_buffer_kwargs(state)...)
 end
 """
     buffer_asset_panel(state::SampleBufferState) -> Option{<:AssetPanel}
@@ -959,5 +960,6 @@ function buffer_universe_state(state::SampleBufferState, ref::Tuple)::SampleBuff
         return state
     end
     return SampleBufferState(state.n, state.off, state.X, A, M, state.F, state.ne, state.E,
-                             state.iv, state.ivpa, state.P, state.G, state.max_history)
+                             state.ts, state.iv, state.ivpa, state.P, state.G,
+                             state.max_history)
 end
