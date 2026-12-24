@@ -16,11 +16,11 @@ To add a rule, subtype `AbstractPenaltyScale`, keep its parameters in the fields
 ### Arguments
 
   - `scale`: The new rule.
-  - `sigma`: The covariance matrix of the assets with a finite positive variance.
+  - `sigma`: The covariance matrix of the assets with a finite positive variance. A [`FullMatrixPenalty`](@ref) can give a constant asset a variance. The estimator then also calls the method on a matrix that holds the constant assets, and reads their scales.
 
 ### Returns
 
-  - `d::VecNum`: The scales, one per asset, positive and finite.
+  - `d::VecNum`: The scales, one per asset, positive and finite. The scale of a constant asset can be zero, which keeps its variance of zero.
 
 # Related
 
@@ -139,24 +139,166 @@ struct OffDiagonalPenalty <: AbstractMatrixPenalty end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules that set the variance of a constant asset under a penalty on the full precision matrix.
+
+A constant asset has a variance of zero, for example a column of cash. The `constant` field of [`FullMatrixPenalty`](@ref) holds the rule.
+
+# Interfaces
+
+To add a rule, subtype `AbstractConstantAssetRule`, keep its parameters in the fields of the struct, and add the method below.
+
+## `constant_asset_variance`
+
+  - `constant_asset_variance(rule::MyConstantAssetRule, delta::Number) -> Number`: Return the variance of a constant asset on the scale of the problem.
+
+### Arguments
+
+  - `rule`: The new rule.
+  - `delta`: The strength of the penalty on the diagonal.
+
+### Returns
+
+  - `v::Number`: The variance, finite and not negative.
+
+# Related
+
+  - [`PenalisedConstantAsset`](@ref)
+  - [`UnpenalisedConstantAsset`](@ref)
+  - [`FullMatrixPenalty`](@ref)
+  - [`constant_asset_variance`](@ref)
+"""
+abstract type AbstractConstantAssetRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Gives a constant asset the variance that the penalty adds to each diagonal entry.
+
+This is the exact solution of the problem. The precision of the asset is the inverse of its variance, and it has no covariance with the others. The covariance matrix is then positive definite with a constant asset in it.
+
+# Examples
+
+```jldoctest
+julia> PenalisedConstantAsset()
+PenalisedConstantAsset()
+```
+
+# Related
+
+  - [`AbstractConstantAssetRule`](@ref)
+  - [`UnpenalisedConstantAsset`](@ref)
+  - [`FullMatrixPenalty`](@ref)
+"""
+struct PenalisedConstantAsset <: AbstractConstantAssetRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Keeps the variance of a constant asset at zero, so that a column of cash has no risk.
+
+# Examples
+
+```jldoctest
+julia> UnpenalisedConstantAsset()
+UnpenalisedConstantAsset()
+```
+
+# Related
+
+  - [`AbstractConstantAssetRule`](@ref)
+  - [`PenalisedConstantAsset`](@ref)
+  - [`FullMatrixPenalty`](@ref)
+"""
+struct UnpenalisedConstantAsset <: AbstractConstantAssetRule end
+"""
+    constant_asset_variance(rule::PenalisedConstantAsset, delta::Number) -> Number
+    constant_asset_variance(rule::UnpenalisedConstantAsset, delta::Number) -> Number
+    constant_asset_variance(penalty::AbstractMatrixPenalty, delta::Number) -> Number
+    constant_asset_variance(penalty::FullMatrixPenalty, delta::Number) -> Number
+
+Return the variance of a constant asset of a graphical lasso, on the scale of the problem.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`PenalisedConstantAsset`](@ref): `delta`.
+ 2. [`UnpenalisedConstantAsset`](@ref): zero.
+ 3. [`FullMatrixPenalty`](@ref): the answer of its `constant` field.
+ 4. Every other penalty: zero.
+
+# Arguments
+
+  - `rule`: The rule.
+  - `penalty`: The penalty of the graphical lasso.
+  - `delta`: The strength of the penalty on the diagonal.
+
+# Returns
+
+  - `v::Number`: The variance.
+
+# Related
+
+  - [`AbstractConstantAssetRule`](@ref)
+  - [`AbstractMatrixPenalty`](@ref)
+"""
+function constant_asset_variance(::PenalisedConstantAsset, delta::Number)
+    return delta
+end
+function constant_asset_variance(::UnpenalisedConstantAsset, delta::Number)
+    return zero(delta)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Penalises every entry of the precision matrix, with the diagonal.
 
 The problem is that of [`OffDiagonalPenalty`](@ref) on ``\\mathbf{S} + \\gamma \\mathbf{I}``. Each variance rises by the strength times the square of the scale of its asset. Under a [`CorrelationScale`](@ref) it is ``1 + \\gamma`` times the variance of the inner estimator. The higher variances lower the loss out of sample when the sample is short for its number of assets.
+
+`constant` sets the variance of an asset whose own variance is zero. It has an effect when the asset has a scale, as with `scale = nothing`. Under a [`CorrelationScale`](@ref) the scale of the asset is zero, and ``1 + \\gamma`` times zero is zero, so each rule keeps the variance of zero.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    FullMatrixPenalty(; constant::AbstractConstantAssetRule = PenalisedConstantAsset()) -> FullMatrixPenalty
+
+Keywords correspond to the struct's fields.
 
 # Examples
 
 ```jldoctest
 julia> FullMatrixPenalty()
-FullMatrixPenalty()
+FullMatrixPenalty
+  constant ┴ PenalisedConstantAsset()
 ```
 
 # Related
 
   - [`AbstractMatrixPenalty`](@ref)
   - [`OffDiagonalPenalty`](@ref)
+  - [`AbstractConstantAssetRule`](@ref)
   - [`GraphicalLassoCovariance`](@ref)
 """
-struct FullMatrixPenalty <: AbstractMatrixPenalty end
+@concrete struct FullMatrixPenalty <: AbstractMatrixPenalty
+    """
+    The rule that sets the variance of a constant asset.
+    """
+    constant
+    function FullMatrixPenalty(constant::AbstractConstantAssetRule)
+        return new{typeof(constant)}(constant)
+    end
+end
+function FullMatrixPenalty(;
+                           constant::AbstractConstantAssetRule = PenalisedConstantAsset())::FullMatrixPenalty
+    return FullMatrixPenalty(constant)
+end
+function constant_asset_variance(::AbstractMatrixPenalty, delta::Number)
+    return zero(delta)
+end
+function constant_asset_variance(penalty::FullMatrixPenalty, delta::Number)
+    return constant_asset_variance(penalty.constant, delta)
+end
 """
     diagonal_penalty(penalty::OffDiagonalPenalty, g::Number) -> Number
     diagonal_penalty(penalty::FullMatrixPenalty, g::Number) -> Number
@@ -204,6 +346,8 @@ A zero in the inverse, the precision matrix, states that two assets have no part
 The default strength is `MiddleOfPath(; ratio = 1e-2)`, one tenth of the largest strength. The ratio of `1e-3` of an [`ElasticNet`](@ref) is too weak here. A simulation of 12 assets gave it a higher loss at 24, 60 and 250 observations.
 
 `penalty` states the entries that take the penalty. [`OffDiagonalPenalty`](@ref), the default, leaves out the diagonal of the precision matrix, so the variances are those of `ce`. [`FullMatrixPenalty`](@ref) penalises the diagonal too, so each variance rises with the strength.
+
+Under a [`CrossValidatedStrength`](@ref) each part of a fold is a sample of its own. The ages of an exponential decay start again at the last row of the part. A `mean` that the caller gives is the centre of every part. A mean of the whole sample thus tells each training part something about its test rows. A windowed `ce` cuts the sample to its window before the folds. A window that states its rows inside another estimator has no such cut, and [`assert_fold_windows`](@ref) refuses it.
 
 # Mathematical definition
 
@@ -417,7 +561,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the answer of a graphical lasso: the covariance matrix, its sparse inverse, the strength and the duality gap.
 
-[`graphical_lasso`](@ref) returns it. An asset with no finite variance has `NaN` in its row and its column of both matrices. An asset with a variance of zero has a zero row and column, and `Inf` on the diagonal of `theta`.
+[`graphical_lasso`](@ref) returns it. An asset with no finite variance has `NaN` in its row and its column of both matrices. An asset with a variance of zero has a zero row and column, and `Inf` on the diagonal of `theta`. A [`FullMatrixPenalty`](@ref) can give it a variance and a finite precision.
 
 # Fields
 
@@ -555,13 +699,13 @@ Solve the graphical lasso of a covariance matrix, and write the solution into it
 
 # Algorithm
 
- 1. Find the assets `idx` with [`graphical_lasso_assets`](@ref). Without one, return a fit with a strength and a gap of zero.
- 2. Build the scaled block `S` and the scales `d` with [`graphical_lasso_problem`](@ref).
+ 1. Find the assets `idx` with [`graphical_lasso_assets`](@ref), and set the rows and the columns of each zero variance to zero with [`graphical_lasso_frame!`](@ref).
+ 2. Without an asset in `idx`, read the strength of an empty matrix, take step 4 and step 7, and return a gap of zero. Otherwise build the scaled block `S` and the scales `d` with [`graphical_lasso_problem`](@ref).
  3. Read the strength `g` and its curve with [`graphical_lasso_strength`](@ref).
- 4. Add the strength of [`diagonal_penalty`](@ref) to the diagonal of `S`.
+ 4. Add the strength of [`graphical_lasso_diagonal`](@ref) to the diagonal of `S`.
  5. Solve the problem with [`graphical_lasso_solve`](@ref) from the start of [`graphical_lasso_start`](@ref), in the wider number type of `S` and `g`.
  6. Warn with [`warn_graphical_lasso_gap`](@ref) when the gap is above its limit.
- 7. Write the covariance matrix on the scales of the assets. Keep the diagonal of `sigma`, plus the penalty of step 4 on the scales. Set the rows and the columns of each zero variance to zero, and leave each `NaN` row and column.
+ 7. Write the covariance matrix on the scales of the assets. Keep the diagonal of `sigma`, plus the penalty of step 4 on the scales. Leave each `NaN` row and column. Write the constant assets with [`graphical_lasso_constant!`](@ref).
 
 # Arguments
 
@@ -582,17 +726,21 @@ function graphical_lasso_fit!(ce::GraphicalLassoCovariance, sigma::MatNum,
                               smp)::GraphicalLassoResult
     idx = graphical_lasso_assets(sigma)
     theta = graphical_lasso_frame!(sigma)
-    if isempty(idx)
-        z = zero(eltype(sigma))
-        return GraphicalLassoResult(sigma, theta, z, z, nothing)
+    S, d = if isempty(idx)
+        sigma[idx, idx], zeros(eltype(sigma), 0)
+    else
+        graphical_lasso_problem(ce.pdm, ce.scale, sigma, idx)
     end
-    S, d = graphical_lasso_problem(ce.pdm, ce.scale, sigma, idx)
     g, curve = graphical_lasso_strength(ce.strength, ce, S, smp)
     @argcheck(isfinite(g) && g >= zero(g),
               DomainError(g,
                           "the strength of a GraphicalLassoCovariance must be finite and not negative"))
     S, g = graphical_lasso_promote(S, g)
-    delta = diagonal_penalty(ce.penalty, g)
+    delta = graphical_lasso_diagonal(ce.penalty, g)
+    graphical_lasso_constant!(sigma, theta, ce, delta)
+    if isempty(idx)
+        return GraphicalLassoResult(sigma, theta, g, zero(g), curve)
+    end
     start = graphical_lasso_start(S)
     view(S, LinearAlgebra.diagind(S)) .+= delta
     sol = graphical_lasso_solve(ce.alg, S, g, start, ce.gap_tol, ce.max_iters)
@@ -603,6 +751,87 @@ function graphical_lasso_fit!(ce::GraphicalLassoCovariance, sigma::MatNum,
     sigma[LinearAlgebra.diagind(sigma)] = v
     theta[idx, idx] = sol.Th ./ (d .* transpose(d))
     return GraphicalLassoResult(sigma, theta, g, sol.gap, curve)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the strength of the penalty on the diagonal, and refuse one that no problem can have.
+
+# Arguments
+
+  - `penalty`: The penalty of the graphical lasso.
+  - `g`: The strength of the penalty off the diagonal.
+
+# Validation
+
+  - The strength on the diagonal is finite and not negative. An error is thrown otherwise, as [`assert_nonempty_nonneg_finite_val`](@ref) states.
+
+# Returns
+
+  - `delta::Number`: The answer of [`diagonal_penalty`](@ref).
+
+# Related
+
+  - [`diagonal_penalty`](@ref)
+  - [`graphical_lasso_fit!`](@ref)
+  - [`graphical_lasso_fold_losses`](@ref)
+"""
+function graphical_lasso_diagonal(penalty::AbstractMatrixPenalty, g::Number)
+    delta = diagonal_penalty(penalty, g)
+    assert_nonempty_nonneg_finite_val(delta, :delta)
+    return delta
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write the variance and the precision that the penalty gives each constant asset of a graphical lasso.
+
+A constant asset has no covariance with another asset, so its part of the problem has the exact solution ``W_{i i} = v`` and ``\\Theta_{i i} = 1 / v``.
+
+# Algorithm
+
+ 1. Read the variance `v` on the scale of the problem with [`constant_asset_variance`](@ref). When it is zero or no asset is constant, change nothing.
+ 2. Read the scales of all assets with a finite variance with [`penalty_scale`](@ref).
+ 3. For each constant asset, write `v` times the square of its scale into `sigma`, and the inverse into `theta`.
+
+# Arguments
+
+  - $(arg_dict[:sigrho]) The function writes into it.
+  - `theta`: The precision matrix. The function writes into it.
+  - `ce`: The graphical lasso covariance estimator.
+  - `delta`: The strength of the penalty on the diagonal.
+
+# Validation
+
+  - The variance and each scale are finite and not negative. An error is thrown otherwise, as [`assert_nonempty_nonneg_finite_val`](@ref) states.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`AbstractConstantAssetRule`](@ref)
+  - [`graphical_lasso_fit!`](@ref)
+"""
+function graphical_lasso_constant!(sigma::MatNum, theta::MatNum,
+                                   ce::GraphicalLassoCovariance, delta::Number)::Nothing
+    v = constant_asset_variance(ce.penalty, delta)
+    assert_nonempty_nonneg_finite_val(v, :v)
+    s = LinearAlgebra.diag(sigma)
+    if iszero(v) || !any(iszero, s)
+        return nothing
+    end
+    k = findall(isfinite, s)
+    d = penalty_scale(ce.scale, sigma[k, k])
+    assert_nonempty_nonneg_finite_val(d, :d)
+    for (j, dj) in zip(k, d)
+        if iszero(s[j])
+            sigma[j, j] = v * abs2(dj)
+            theta[j, j] = inv(sigma[j, j])
+        end
+    end
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -699,8 +928,6 @@ Fit a graphical lasso, and return the covariance matrix with its sparse inverse,
 # Examples
 
 ```jldoctest
-julia> S = [1.0 0.5; 0.5 1.0];
-
 julia> X = [1.0 0.5; -1.0 -0.5; 0.0 1.0; 0.0 -1.0];
 
 julia> fit = graphical_lasso(GraphicalLassoCovariance(; strength = FixedStrength(; gamma = 0.1)),
@@ -981,7 +1208,8 @@ end
 function fold_mask_keywords(ce::GraphicalLassoCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)
 end
-function variance_count(ce::GraphicalLassoCovariance, X::MatNum,
+# Under another penalty the variance is not a sum of squares, so the fallback states no count.
+function variance_count(ce::OffDiagonalGraphicalLasso, X::MatNum,
                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     return variance_count(ce.ce, X, amsk)
 end
@@ -1007,6 +1235,6 @@ function fitted_centre_estimator(ce::GraphicalLassoCovariance, ddof::Integer)
 end
 
 export CorrelationScale, FullMatrixPenalty, GraphicalLassoCovariance, OffDiagonalPenalty,
-       graphical_lasso
-public AbstractMatrixPenalty, AbstractPenaltyScale, GraphicalLassoResult, diagonal_penalty,
-       penalty_scale
+       PenalisedConstantAsset, UnpenalisedConstantAsset, graphical_lasso
+public AbstractConstantAssetRule, AbstractMatrixPenalty, AbstractPenaltyScale,
+       GraphicalLassoResult, constant_asset_variance, diagonal_penalty, penalty_scale

@@ -210,6 +210,7 @@
         :AbstractCompactRadiusAlgorithm,
         :AbstractConcentrationAlgorithm,
         :AbstractConfidenceUpdate,
+        :AbstractConstantAssetRule,
         :AbstractConstantChoiceRule,
         :AbstractConstantViewRule,
         :AbstractConstraintEstimator,

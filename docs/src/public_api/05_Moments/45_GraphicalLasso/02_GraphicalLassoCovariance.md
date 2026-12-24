@@ -28,6 +28,15 @@ FullMatrixPenalty
 PortfolioOptimisers.diagonal_penalty
 ```
 
+## Constant assets
+
+```@docs
+PortfolioOptimisers.AbstractConstantAssetRule
+PenalisedConstantAsset
+UnpenalisedConstantAsset
+PortfolioOptimisers.constant_asset_variance
+```
+
 ## Penalty scales
 
 ```@docs

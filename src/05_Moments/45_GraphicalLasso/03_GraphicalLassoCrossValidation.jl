@@ -58,9 +58,15 @@ end
     graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
                                 smp::GraphicalLassoSample, rows::VecInt) -> Option{<:MatNum}
 
-Return the covariance matrix of the rows of one part of a fold, or `nothing` when these rows cover no asset.
+Return the covariance matrix of the rows of one part of a fold, or `nothing` when the estimator cannot fit them.
 
 [`WindowedCovariance`](@ref) cuts the observations, the Asset Panel, the masks and the observation weights of `ce` to the rows.
+
+# Algorithm
+
+ 1. Return `nothing` when the part has no row.
+ 2. Return `nothing` when the caller gave an Asset Panel and the rows cover no asset, as [`covers_an_asset`](@ref) states.
+ 3. Fit the estimator. Return `nothing` when the fit raises a [`SingularFitError`](@ref), as a robust estimator does on fewer rows than it needs.
 
 # Arguments
 
@@ -86,7 +92,14 @@ function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
     if !isempty(smp.pnl) && !covers_an_asset(ce, smp.X, smp.pnl...; smp.kwargs...)
         return nothing
     end
-    return Matrix(Statistics.cov(ce, smp.X, smp.pnl...; smp.kwargs...))
+    return try
+        Matrix(Statistics.cov(ce, smp.X, smp.pnl...; smp.kwargs...))
+    catch err
+        if !isa(err, SingularFitError)
+            rethrow()
+        end
+        nothing
+    end
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -152,7 +165,7 @@ The loss is the negative log-likelihood of a normal sample with the covariance m
 # Algorithm
 
  1. Build the scaled matrix of each part of the fold with [`graphical_lasso_problem`](@ref), each on its own scales. Only the training matrix needs the repair of `ce.pdm`.
- 2. Take the strengths in descending order. Add the strength of [`diagonal_penalty`](@ref) to the diagonal of the training matrix. Solve each problem with [`graphical_lasso_solve`](@ref) from the solution of the strength before it.
+ 2. Take the strengths in descending order. Add the strength of [`graphical_lasso_diagonal`](@ref) to the diagonal of the training matrix. Solve each problem with [`graphical_lasso_solve`](@ref) from the solution of the strength before it.
  3. Compute the loss of each solution on the test matrix.
 
 # Arguments
@@ -183,7 +196,7 @@ function graphical_lasso_fold_losses(ce::GraphicalLassoCovariance, train::MatNum
     excess = typemin(eltype(S))
     loss = similar(gamma)
     for (m, g) in pairs(gamma)
-        S[LinearAlgebra.diagind(S)] .= v .+ diagonal_penalty(ce.penalty, g)
+        S[LinearAlgebra.diagind(S)] .= v .+ graphical_lasso_diagonal(ce.penalty, g)
         sol = graphical_lasso_solve(ce.alg, S, g, sol, ce.gap_tol, ce.max_iters)
         excess = max(excess, sol.gap - sol.lim)
         F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(sol.Th); check = false)
@@ -266,7 +279,7 @@ For a [`CrossValidatedStrength`](@ref):
 
  1. Take the largest absolute entry `gmax` of `S` off the diagonal. Return it with `nothing` when it is zero, because each strength then gives the same matrix.
  2. Build the strengths `gamma` with [`strength_grid`](@ref). The default grid holds 20 strengths from `gmax` to `gmax / 100`.
- 3. Split the observations with [`calibration_folds`](@ref).
+ 3. Cut the sample to the window of the inner estimator with [`graphical_lasso_window`](@ref), and split its observations with [`calibration_folds`](@ref).
  4. For each fold, compute the two covariance matrices with [`graphical_lasso_fold_matrix`](@ref) and the assets that both hold with [`graphical_lasso_fold_assets`](@ref). Leave out a fold with no such asset or no weight.
  5. Compute the losses of the fold with [`graphical_lasso_fold_losses`](@ref). The weight of the fold is that of its test rows times its number of assets.
  6. When no fold remains, warn, and return `gmax` with `nothing`. The estimate is then diagonal.
@@ -306,7 +319,7 @@ function graphical_lasso_strength(strength::CrossValidatedStrength,
                           gmax)
     scores = graphical_lasso_fold_scores(strength.cv, ce, smp, gamma)
     if isempty(scores)
-        @warn("The cross validation of a GraphicalLassoCovariance has no fold to score, because the sample is too short for its scheme or no asset has a variance in both parts of a fold. The estimator uses the largest strength, which gives a diagonal matrix. Give more observations, or fewer folds.",
+        @warn("The cross validation of a GraphicalLassoCovariance has no fold to score, because the sample is too short for its scheme, the inner estimator cannot fit a part of a fold, or no asset has a variance in both parts. The estimator uses the largest strength, which gives a diagonal matrix. Give more observations, or fewer folds.",
               maxlog = log_limit(:warn), _id = @log_id())
         return first(gamma), nothing
     end
@@ -320,9 +333,135 @@ function graphical_lasso_strength(strength::CrossValidatedStrength,
     return gamma[curve.i], curve
 end
 """
+    graphical_lasso_window(ce::StatsBase.CovarianceEstimator, smp::GraphicalLassoSample)
+        -> Tuple{StatsBase.CovarianceEstimator, GraphicalLassoSample}
+    graphical_lasso_window(ce::WindowedCovariance, smp::GraphicalLassoSample)
+        -> Tuple{StatsBase.CovarianceEstimator, GraphicalLassoSample}
+    graphical_lasso_window(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
+                                     GeodesicShrinkageCovariance, GraphicalLassoCovariance},
+                           smp::GraphicalLassoSample)
+        -> Tuple{StatsBase.CovarianceEstimator, GraphicalLassoSample}
+
+Cut the sample of a cross validation to the window that the inner estimator fits, and return the estimator inside that window.
+
+The folds then split the rows that the estimate reads, and a fold has no row outside them. The observation weights of the window go with its rows.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. On a [`WindowedCovariance`](@ref), cut the observations, the keywords and the weights with [`windowed_preamble`](@ref), and the Asset Panel with [`windowed_panel`](@ref). Then take the estimator inside the window, which can hold a window too.
+ 2. On a wrapper that gives the observations to its `ce` without change, take its `ce`, and rebuild the wrapper around the answer.
+ 3. On every other estimator, return the two arguments.
+
+# Arguments
+
+  - `ce`: The covariance estimator.
+  - `smp`: The observations.
+
+# Returns
+
+  - `ce::StatsBase.CovarianceEstimator`: The estimator inside the window.
+  - `smp::GraphicalLassoSample`: The observations of the window.
+
+# Related
+
+  - [`graphical_lasso_fold_scores`](@ref)
+  - [`assert_fold_windows`](@ref)
+"""
+function graphical_lasso_window(ce::StatsBase.CovarianceEstimator,
+                                smp::GraphicalLassoSample)
+    return ce, smp
+end
+function graphical_lasso_window(ce::WindowedCovariance, smp::GraphicalLassoSample)
+    win = get_window(ce.window, smp.X, 1)
+    pnl = map(p -> windowed_panel(p, win), smp.pnl)
+    inner, X, iv, kw = windowed_preamble(ce.ce, ce.w, ce.window, smp.X; dims = 1,
+                                         smp.kwargs...)
+    return graphical_lasso_window(inner, GraphicalLassoSample(X, pnl, (; iv = iv, kw...)))
+end
+function graphical_lasso_window(ce::Union{PortfolioOptimisersCovariance,
+                                          CorrelationCovariance,
+                                          GeodesicShrinkageCovariance,
+                                          GraphicalLassoCovariance},
+                                smp::GraphicalLassoSample)
+    inner, cut = graphical_lasso_window(ce.ce, smp)
+    return cut === smp ? ce : rebuild_struct(ce, (; ce = inner)), cut
+end
+"""
+    states_window_rows(est) -> Bool
+
+Answer whether an estimator, or one that it holds, has a window that states its rows as an index vector.
+
+# Algorithm
+
+ 1. A windowed moment estimator answers `true` when its `window` is an index vector, and otherwise answers for its inner estimator.
+ 2. Another expected returns or covariance estimator answers for its fields.
+ 3. Every other value answers `false`.
+
+# Arguments
+
+  - `est`: The estimator, or one field of an estimator.
+
+# Returns
+
+  - `flag::Bool`: `true` when a window states its rows.
+
+# Related
+
+  - [`assert_fold_windows`](@ref)
+"""
+function states_window_rows(::Any)::Bool
+    return false
+end
+function states_window_rows(est::Union{AbstractExpectedReturnsEstimator,
+                                       AbstractCovarianceEstimator})::Bool
+    fields = ntuple(i -> getfield(est, i), Val(fieldcount(typeof(est))))
+    return any(map(states_window_rows, fields))
+end
+function states_window_rows(est::Union{WindowedExpectedReturns, WindowedCovariance,
+                                       WindowedVariance})::Bool
+    return isa(est.window, VecInt) || states_window_rows(getfield(est, 1))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuse an estimator whose folds cannot follow the rows that a window inside it states.
+
+A fold has rows of its own. An index vector inside the estimator names rows of the whole sample, and a fold does not hold all of them. A window that counts observations has no such limit, because each part of a fold has its own last observations.
+
+# Arguments
+
+  - `ce`: The estimator inside the window that [`graphical_lasso_window`](@ref) cuts.
+
+# Validation
+
+  - No window of `ce` states its rows, as [`states_window_rows`](@ref) answers. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`graphical_lasso_window`](@ref)
+  - [`states_window_rows`](@ref)
+"""
+function assert_fold_windows(ce::StatsBase.CovarianceEstimator)::Nothing
+    @argcheck(!states_window_rows(ce),
+              ArgumentError("a window inside the `ce` of the GraphicalLassoCovariance states its rows as an index vector, and a fold of the CrossValidatedStrength does not hold all of these rows. Put the window outside, as `WindowedCovariance(; ce = GraphicalLassoCovariance(...), window = rows)`, or state the window as a number of observations."))
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Score each strength on each fold of a cross validation of a graphical lasso.
+
+# Algorithm
+
+ 1. Cut the sample to the window of the inner estimator with [`graphical_lasso_window`](@ref).
+ 2. Split the observations of the window with [`calibration_folds`](@ref).
+ 3. Fit and score each fold with [`graphical_lasso_fold_matrix`](@ref) and [`graphical_lasso_fold_losses`](@ref). Leave out a fold with a part that the inner estimator cannot fit, with no asset to score, or with no weight.
 
 # Arguments
 
@@ -330,6 +469,10 @@ Score each strength on each fold of a cross validation of a graphical lasso.
   - `ce`: The graphical lasso covariance estimator.
   - `smp`: The observations.
   - `gamma`: The strengths, in descending order.
+
+# Validation
+
+  - The rules of [`assert_fold_windows`](@ref).
 
 # Returns
 
@@ -343,16 +486,18 @@ Score each strength on each fold of a cross validation of a graphical lasso.
 function graphical_lasso_fold_scores(cv::CrossValidationEstimator,
                                      ce::GraphicalLassoCovariance,
                                      smp::GraphicalLassoSample, gamma::VecNum)
+    est, smp = graphical_lasso_window(library_covariance_estimator(ce.ce), smp)
+    assert_fold_windows(est)
     T = size(smp.X, 1)
     folds = calibration_folds(cv, eltype(gamma), trues(T), 1, nothing)
     if isnothing(folds)
         return ()
     end
-    law = observation_law(ce.ce, smp.X; smp.kwargs...)
+    law = observation_law(est, smp.X; smp.kwargs...)
     scores = map(folds...) do train_idx, test_idx
         rows = fold_rows(test_idx)
-        train = graphical_lasso_fold_matrix(ce.ce, smp, fold_rows(train_idx))
-        test = graphical_lasso_fold_matrix(ce.ce, smp, rows)
+        train = graphical_lasso_fold_matrix(est, smp, fold_rows(train_idx))
+        test = graphical_lasso_fold_matrix(est, smp, rows)
         if isnothing(train) || isnothing(test)
             return nothing
         end

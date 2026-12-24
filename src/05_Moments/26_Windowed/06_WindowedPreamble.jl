@@ -402,7 +402,7 @@ The second method holds a wrapper, whose panel method of `var` cuts the window a
 # Algorithm
 
  1. Cut `X`, the observation weights, `iv` and the two universe masks to `rows` with [`windowed_preamble`](@ref). The results are `inner`, `Xt`, `ivt` and `kw`. Cut the masks of `pnl` to `rows` with [`windowed_mask_panel`](@ref), which gives `pt`.
- 2. An inner estimator that reads the window itself, for which [`reduces_each_window`](@ref) answers `false`: when [`covers_an_asset`](@ref) answers `true`, return `Statistics.var(inner, Xt, pt; dims, iv = ivt, kw...)` as a vector.
+ 2. An inner estimator that reads the window itself, for which [`reduces_each_window`](@ref) answers `false`: when [`covers_an_asset`](@ref) answers `true`, return `Statistics.var(inner, Xt, pt; dims, iv = ivt, kw...)` as a vector. A window that covers no asset goes on to step 3, which gives the `NaN` vector.
  3. A plain leaf: flag the covered assets with [`coverage_keyword_flags`](@ref). Return a `NaN` vector with one entry for each asset when no flag is `true`. Otherwise slice `Xt`, `iv` and `ivpa` with [`coverage_keyword_columns`](@ref), fit the matrix method of `var` on the slice, and expand it with [`expand_moment`](@ref).
  4. A wrapper: return the `NaN` vector when [`covers_an_asset`](@ref) answers `false`, and the panel method of `var` as a vector otherwise.
 
@@ -471,7 +471,7 @@ end
 """
     reduces_each_window(est::StatsBase.CovarianceEstimator) -> Bool
     reduces_each_window(est::Union{WindowedVariance, WindowedCovariance}) -> Bool
-    reduces_each_window(est::PortfolioOptimisersCovariance) -> Bool
+    reduces_each_window(est::Union{PortfolioOptimisersCovariance, GraphicalLassoCovariance}) -> Bool
 
 Answer whether the panel method of the variance of `est` is the fit over the Coverage Universe of the window that it is given.
 

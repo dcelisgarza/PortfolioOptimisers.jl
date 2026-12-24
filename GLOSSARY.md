@@ -507,6 +507,10 @@ The rule that states which entries of the Precision Matrix a Graphical Lasso pen
 In code it is the `penalty` field of `GraphicalLassoCovariance`: `OffDiagonalPenalty()`, the default, or `FullMatrixPenalty()`. A rule of the user subtypes `AbstractMatrixPenalty`.
 *Avoid*: shrinkage of the variances, because the penalty raises them.
 
+**Constant Asset**
+An asset whose variance is zero in a sample, such as a column of cash. A Matrix Penalty on the full matrix gives it the Penalty Strength as its variance on the scale of the covariances, or keeps the variance of zero. ADR 0258.
+In code the rule subtypes `AbstractConstantAssetRule`: `PenalisedConstantAsset()`, the default, or `UnpenalisedConstantAsset()`, in the `constant` field of `FullMatrixPenalty`.
+
 **Precision Matrix**
 The inverse of a covariance matrix. In code it is the field `theta` of a `GraphicalLassoResult`.
 
@@ -515,7 +519,7 @@ The size that divides each asset before a Graphical Lasso applies its penalty. O
 In code it is the `scale` field of `GraphicalLassoCovariance`: `CorrelationScale()`, the default, or `nothing`. A rule of the user subtypes `AbstractPenaltyScale`.
 
 **Duality Gap**
-An upper bound on the distance between the objective of a Penalised Regression Target or a Graphical Lasso at the answer of a fit and its minimum. It reads the answer alone, so it holds for every algorithm. ADR 0223.
+An upper bound on the distance between the objective of a Penalised Regression Target or a Graphical Lasso at the answer of a fit and its minimum. It reads the answer alone, so it holds for every algorithm. ADR 0223, ADR 0258.
 In code the fit records it in `gap`, and warns when it is above the tolerance `gap_tol` of the target.
 *Avoid*: convergence tolerance, which names the rule that stops one algorithm.
 

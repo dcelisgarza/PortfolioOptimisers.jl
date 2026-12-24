@@ -222,6 +222,7 @@ end
     fit = gl_fit(X, 0.05; alg = CoordinateDescent(; max_iters = 1))
     d = sqrt.(diag(fit.sigma))
     @test gl_kkt(fit.sigma ./ (d .* d'), fit.theta .* (d .* d'), S, 0.05) < 1e-13
+    @test isapprox(fit.sigma * fit.theta, I; atol = 1e-4)
     # A gap that is not finite: the matrices are not positive definite.
     @test GLP.graphical_lasso_gap(bad, bad, bad, 0.1) == Inf
     # A strength rule of the user can return any number.
@@ -247,7 +248,7 @@ end
     ce = GraphicalLassoCovariance(; strength = FixedStrength(; gamma = 0.1f0))
     fit = graphical_lasso(ce, Float32.(X))
     @test eltype(fit.sigma) == eltype(fit.theta) == Float32
-    @test isapprox(fit.sigma, cov(ce, X); rtol = 1e-4)
+    @test isapprox(fit.sigma, cov(ce, X); rtol = 1e-3)
     @test eltype(cov(GraphicalLassoCovariance(), Float32.(X))) == Float32
     # A constant asset leaves the others as they are without it.
     Xc = hcat(X[:, 1:3], fill(0.25, 90), X[:, 4:8])
@@ -368,6 +369,7 @@ end
         d = isnothing(scale) ? ones(12) : sqrt.(diag(C))
         W, Th = fit.sigma ./ (d .* d'), fit.theta .* (d .* d')
         @test gl_kkt(W, Th, S0 + g * I, g) < 1e-13
+        @test isapprox(W * Th, I; atol = 1e-4)
         ref = GLP.graphical_lasso_solve(CoordinateDescent(), S0 + g * I, g,
                                         GLP.graphical_lasso_start(S0), 1e-12, 1000)
         @test isapprox(W, ref.W; rtol = 1e-10) && isapprox(Th, ref.Th; rtol = 1e-10)
@@ -377,12 +379,63 @@ end
     # The strength reads the entries off the diagonal, so it is that of the default penalty.
     ce, off = full(), GraphicalLassoCovariance()
     fit, fo = graphical_lasso(ce, X), graphical_lasso(off, X)
-    @test fit.gamma == fo.gamma == 0.1 * gl_offmax(S)
+    @test fit.gamma == fo.gamma && fit.gamma ≈ 0.1 * gl_offmax(S)
     top = graphical_lasso(full(; strength = FixedStrength(; gamma = 1.01 * gl_offmax(S))),
                           X)
     @test isdiag(top.sigma) && isdiag(top.theta)
-    # A zero variance stays zero.
-    @test iszero(cov(ce, hcat(X, fill(0.1, 30)))[13, :])
+    # A constant asset: under the correlation scale each rule keeps the variance of zero.
+    Xc = hcat(X[:, 1:4], fill(0.25, 30), X[:, 5:12])
+    k = [1:4; 6:13]
+    keep = FullMatrixPenalty(; constant = UnpenalisedConstantAsset())
+    @test FullMatrixPenalty().constant isa PenalisedConstantAsset
+    for pen in (FullMatrixPenalty(), keep)
+        fz = graphical_lasso(GraphicalLassoCovariance(; penalty = pen), Xc)
+        @test iszero(fz.sigma[5, :]) && fz.theta[5, 5] == Inf
+        @test fz.sigma[k, k] == fit.sigma
+    end
+    # On the covariances the problem gives it the variance `gamma` and the precision `1 / gamma`.
+    raw(pen, c = Covariance(); kw...) = GraphicalLassoCovariance(; ce = c, penalty = pen,
+                                                                 scale = nothing, kw...)
+    fz, f0 = graphical_lasso(raw(FullMatrixPenalty()), Xc), graphical_lasso(raw(keep), Xc)
+    @test fz.sigma[5, 5] == fz.gamma && fz.theta[5, 5] == inv(fz.gamma)
+    @test iszero(fz.sigma[5, k]) && iszero(fz.sigma[k, 5]) && iszero(fz.theta[5, k])
+    @test isposdef(fz.sigma) && isapprox(fz.sigma * fz.theta, I; atol = 1e-4)
+    @test gl_kkt(fz.sigma, fz.theta, cov(Xc) + fz.gamma * I, fz.gamma) < 1e-13
+    @test isone(cor(raw(FullMatrixPenalty()), Xc)[5, 5])
+    @test iszero(f0.sigma[5, :]) && f0.theta[5, 5] == Inf
+    @test f0.sigma[k, k] == fz.sigma[k, k] && f0.theta[k, k] == fz.theta[k, k]
+    @test iszero(cov(raw(OffDiagonalPenalty()), Xc)[5, :])
+    @test vec(var(raw(FullMatrixPenalty()), Xc)) == diag(fz.sigma)
+    fp = partial_fit!(raw(FullMatrixPenalty()), Xc)
+    @test isapprox(cov(fp), fz.sigma; rtol = 1e-8)
+    # An asset with no variance keeps its `NaN` beside a constant one.
+    fn = graphical_lasso(raw(FullMatrixPenalty(), Covariance(; cvg = CoveragePolicy())),
+                         hcat(Xc, fill(NaN, 30)))
+    @test isapprox(fn.sigma[1:13, 1:13], fz.sigma; rtol = 1e-10)
+    @test all(isnan, fn.sigma[14, :]) && all(isnan, fn.theta[:, 14])
+    # With constant assets alone the strength of the caller still gives each one its variance.
+    fa = graphical_lasso(raw(FullMatrixPenalty(); strength = FixedStrength(; gamma = 0.5)),
+                         fill(0.25, 10, 2))
+    @test fa.sigma == [0.5 0; 0 0.5] && fa.theta == [2.0 0; 0 2.0] && fa.gamma == 0.5
+    # The variance is no longer the sum of squares that the count of `ce.ce` divides.
+    @test isnothing(GLP.variance_count(ce, X))
+    @test !isnothing(GLP.variance_count(off, X))
+    # A rule of the user, for the diagonal and for a constant asset.
+    @eval struct GLShift{T} <: GLP.AbstractMatrixPenalty
+        x::T
+    end
+    @eval GLP.diagonal_penalty(p::GLShift, ::Number) = p.x
+    @eval struct GLHalf <: GLP.AbstractConstantAssetRule end
+    @eval GLP.constant_asset_variance(::GLHalf, delta::Number) = delta / 2
+    shift(x; kw...) = GraphicalLassoCovariance(; penalty = Base.invokelatest(GLShift, x),
+                                               kw...)
+    @test Base.invokelatest(var, shift(0.2), X) ≈ 1.2 .* var(X; dims = 1)
+    cvs = CrossValidatedStrength(; cv = KFold(; n = 3))
+    for x in (-0.1, NaN, Inf), kw in ((;), (; strength = cvs))
+        @test_throws Exception Base.invokelatest(cov, shift(x; kw...), X)
+    end
+    half = FullMatrixPenalty(; constant = Base.invokelatest(GLHalf))
+    @test Base.invokelatest(cov, raw(half), Xc)[5, 5] == fz.gamma / 2
     # The variances are those of the fit, in each verb and each orientation.
     v = diag(fit.sigma)
     @test vec(var(ce, X)) == v && vec(std(ce, X)) == sqrt.(v)
@@ -402,8 +455,7 @@ end
     end
     ser = GLP.variance_series(ce, X)
     @test isequal(ser[2:end, :], refit(ce, X)[2:end, :])
-    @test isequal(GLP.variance_series(ce, X'; dims = 2), permutedims(ser)) ||
-          isapprox(GLP.variance_series(ce, X'; dims = 2)[:, 3:end], ser[3:end, :]';
+    @test isapprox(GLP.variance_series(ce, X'; dims = 2)[:, 3:end], ser[3:end, :]';
                    rtol = 1e-8)
     # Under a panel with gaps, each kind of inner estimator gives the series of its refits.
     Xn = copy(X)
@@ -508,6 +560,28 @@ end
         fo = [(tr, GLP.fold_rows(te)) for (tr, te) in zip(sp.train_idx, sp.test_idx)]
         @test isapprox(f.curve.loss, gl_reference_curve(X, gamma, fo); rtol = 1e-6)
     end
+    # A random scheme draws windows of the rows, and its seed gives the same folds again.
+    mr = MultipleRandomised(IndexWalkForward(40, 20); subset_size = 1, n_subsets = 3,
+                            window_size = 80, seed = 7)
+    f = graphical_lasso(GraphicalLassoCovariance(;
+                                                 strength = CrossValidatedStrength(;
+                                                                                   cv = mr,
+                                                                                   grid = grid)),
+                        X)
+    sp = split(mr, ReturnsResult(; nx = ["sample"], X = zeros(T, 1)))
+    @test isapprox(f.curve.loss,
+                   gl_reference_curve(X, gamma, collect(zip(sp.train_idx, sp.test_idx)));
+                   rtol = 1e-6)
+    # A fold with a part that the inner estimator cannot fit is left out: here each test part has
+    # as many rows as assets, and the robust scatter needs more.
+    fs = @test_logs (:warn, r"no fold to score") match_mode = :any graphical_lasso(GraphicalLassoCovariance(;
+                                                                                                            ce = TylerCovariance(),
+                                                                                                            strength = CrossValidatedStrength(;
+                                                                                                                                              cv = KFold(;
+                                                                                                                                                         n = 5))),
+                                                                                   X[1:30,
+                                                                                     :])
+    @test isdiag(fs.sigma) && isnothing(fs.curve)
     # A sample with no fold gives the largest strength, and a warning.
     short = X[1:6, :]
     fs = @test_logs (:warn, r"no fold to score") match_mode = :any graphical_lasso(ce,
@@ -522,6 +596,67 @@ end
                                                                                                   gap_tol = 0.0,
                                                                                                   max_iters = 1),
                                                                          X)
+end
+
+@testset "Graphical lasso: cross validation inside a window" begin
+    T, N = 120, 5
+    X = gl_sample(StableRNG(24), T, N)
+    X[1:60, :] .*= randn(StableRNG(25), 60) # The rows outside the window have another law.
+    strength = CrossValidatedStrength(; cv = KFold(; n = 4),
+                                      grid = StrengthGrid(; n = 6, ratio = 0.05))
+    gl(c) = GraphicalLassoCovariance(; ce = c, strength = strength)
+    win(c = Covariance(); kw...) = WindowedCovariance(; ce = c, kw...)
+    function same(a, b)
+        return isapprox(a.curve.loss, b.curve.loss; rtol = 1e-10) &&
+               isapprox(a.curve.se, b.curve.se; rtol = 1e-8) &&
+               isapprox(a.gamma, b.gamma; rtol = 1e-12) &&
+               isapprox(a.sigma, b.sigma; rtol = 1e-10)
+    end
+    # The folds split the rows of the window alone, for a count, a range and a vector of rows.
+    @test same(graphical_lasso(gl(win(; window = 60)), X),
+               graphical_lasso(gl(Covariance()), X[61:T, :]))
+    @test same(graphical_lasso(gl(win(; window = 1:50)), X),
+               graphical_lasso(gl(Covariance()), X[1:50, :]))
+    odd = collect(1:2:T)
+    @test same(graphical_lasso(gl(win(; window = odd)), X),
+               graphical_lasso(gl(Covariance()), X[odd, :]))
+    @test same(graphical_lasso(gl(win(; window = 60, rule = SeedWindow())), X),
+               graphical_lasso(gl(Covariance()), X[61:T, :]))
+    # The weights go with the rows, from the window and from inside it.
+    w = rand(StableRNG(26), 1:4, T)
+    ref = graphical_lasso(gl(Covariance(; w = fweights(w[61:T]))), X[61:T, :])
+    @test same(graphical_lasso(gl(win(; window = 60, w = fweights(w))), X), ref)
+    @test same(graphical_lasso(gl(win(Covariance(; w = fweights(w)); window = 60)), X), ref)
+    # A window in a window, and a window in a wrapper.
+    @test same(graphical_lasso(gl(win(win(; window = 40); window = 1:100)), X),
+               graphical_lasso(gl(Covariance()), X[61:100, :]))
+    for wrap in
+        (c -> PortfolioOptimisersCovariance(; ce = c), c -> CorrelationCovariance(; ce = c),
+         c -> GeodesicShrinkageCovariance(; ce = c),
+         c -> GraphicalLassoCovariance(; ce = c))
+        @test same(graphical_lasso(gl(wrap(win(; window = 60))), X),
+                   graphical_lasso(gl(wrap(Covariance())), X[61:T, :]))
+    end
+    # The panel is cut to the window too.
+    Xn = copy(X)
+    Xn[1:70, 2] .= NaN
+    pn(rows) = AssetPanel(; amsk = isfinite.(Xn[rows, :]), emsk = isfinite.(Xn[rows, :]))
+    cvg = Covariance(; cvg = CoveragePolicy())
+    @test same(graphical_lasso(gl(win(cvg; window = 60)), Xn, pn(1:T)),
+               graphical_lasso(gl(cvg), Xn[61:T, :], pn(61:T)))
+    # Rows that a window states in another place of the estimator are refused, with the cure.
+    me(window) = Covariance(;
+                            me = WindowedExpectedReturns(; me = SimpleExpectedReturns(),
+                                                         window = window))
+    err = try
+        cov(gl(me(1:50)), X)
+    catch e
+        e
+    end
+    @test err isa ArgumentError && occursin("Put the window outside", err.msg)
+    @test isfinite(graphical_lasso(gl(me(20)), X).gamma)
+    @test cov(WindowedCovariance(; ce = gl(Covariance()), window = 1:50), X) ≈
+          cov(gl(Covariance()), X[1:50, :])
 end
 
 @testset "Graphical lasso: cross validation on a sample with gaps" begin

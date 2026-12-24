@@ -23,6 +23,12 @@ that the elastic net and the graphical lasso share one family of strength rules.
    `FullMatrixPenalty()` is the same problem on `S + γ I`. Its variances follow the strength, so the three
    verbs read the fit. The strengths of a path are the same in both forms, because only the entries off
    the diagonal set the largest one. The table under *Measurements* holds the losses.
+   A constant asset has one exact answer under `FullMatrixPenalty()` with `scale = nothing`: the variance `γ`
+   and the precision `1 / γ`. `PenalisedConstantAsset()`, the default of the field `constant`, gives it.
+   `UnpenalisedConstantAsset()` keeps the variance of zero, for a universe that holds cash. A rule of the
+   user adds a method of `constant_asset_variance`. Under `CorrelationScale()` the variance is `(1 + γ)` times
+   zero, so each rule keeps zero. `GeodesicShrinkageCovariance` takes no rule, because each point of its
+   geodesic before the target holds the zero exactly.
 3. **The scale is a rule.** `CorrelationScale()`, the default, solves on the correlations, so the answer
    moves with the units of the assets. `nothing` solves the published problem on the covariances, where
    a pair of two quiet assets is cut first. A rule of the user adds a method of `penalty_scale`.
@@ -39,13 +45,17 @@ that the elastic net and the graphical lasso share one family of strength rules.
    takes its own scales, so a change of volatility between the parts does not enter the score. A
    fold weighs as the observation weights of its test rows times the number of assets that it scores. The grid
    comes from the whole sample.
-7. **A sample with no fold to score takes the largest strength and warns.** The estimate is then diagonal, the
+7. **The folds split the rows that the estimate reads.** A windowed `ce` cuts the sample to its window
+   first, also inside a wrapper that gives the observations to its `ce` without change. An estimator that
+   holds an index window in another place, such as the mean of a `Covariance`, is refused with the cure: put
+   the window outside. A fold with a part that the inner estimator cannot fit is left out.
+8. **A sample with no fold to score takes the largest strength and warns.** The estimate is then diagonal, the
    answer with the fewest parameters. The same rule holds for the elastic net by the design of #2926.
-8. **The default strength is `MiddleOfPath(; ratio = 1e-2)`,** by the ruling of the maintainer on 2026-12-24.
+9. **The default strength is `MiddleOfPath(; ratio = 1e-2)`,** by the ruling of the maintainer on 2026-12-24.
    The ratio of `1e-3` of `ElasticNet` gives a strength that is too weak here: its loss is almost two times
    as high on 24 observations. The cross validation is better still on a short sample, and it costs a path
    for each fold. `ElasticNet` keeps its own default.
-9. **A rule that reads the observations says so.** `reads_observations(strength)` is `false` by
+10. **A rule that reads the observations says so.** `reads_observations(strength)` is `false` by
    default. An incremental fit keeps the folded matrix alone, so it refuses such a rule, and `Online`
    carries it. `ElasticNet` refuses it until #2933 gives it a score.
 
@@ -78,5 +88,6 @@ cases, so it stays the default scale.
 - `CrossValidatedStrength`, `StrengthGrid`, `LowestError`, `StandardErrorRule` and `StrengthCurveResult` belong
   to the shared family. #2933 adds the score of the elastic net and the strength for each observation.
 - The default grid of the graphical lasso holds 20 strengths down to 1 % of the largest one, because each
-  strength is a whole solve for each fold. A `StrengthGrid` in the rule replaces it.
+  strength is a whole solve for each fold. A `StrengthGrid` in the rule replaces it. A grid of 60 strengths
+  down to 0.1 % gave the same loss in the 12 cases of the simulation.
 - Nothing breaks. Each name is new.
