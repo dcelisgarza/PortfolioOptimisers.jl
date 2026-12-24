@@ -28,6 +28,11 @@ struct TimestampProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
 end
 TimestampProbe(; cache = nothing) = TimestampProbe(cache)
 PortfolioOptimisers.reads_timestamps(::TimestampProbe) = true
+# An expected returns estimator of a caller that holds its members in a vector.
+struct PooledProbe{T1, T2} <: PortfolioOptimisers.AbstractExpectedReturnsEstimator
+    mes::T1
+    w::T2
+end
 # The bytes of the three questions on one prior.
 function question_bytes(pe, rd)
     return @allocated (PortfolioOptimisers.reads_panel_fields(pe),
@@ -188,7 +193,16 @@ end
         # A host that folds the prior that it holds records them through it.
         ho = HighOrderPriorEstimator(; pe = pe)
         @test agrees(prior(folded(ho)), prior(ho, rdt))
-        # The carry states of two blocks, and a view of the assets.
+        # The merge of the carry states of two blocks is the state of the stream.
+        c1 = folded(pe, rdt; cuts = (1:70,)).cache
+        c2 = folded(pe, rdt; cuts = (71:T,)).cache
+        c = PO.merge_states(c1, c2)
+        @test PO.timestamp_buffer_kwargs(c.buf).ts == ts
+        @test PO.exogenous_buffer_kwargs(c.buf).E == rdt.E
+        @test length(c.buf.P) == length(rdt.pnl.pf)
+        @test agrees(prior(PO.rebuild_struct(o, (; cache = c))), prior(pe, rdt))
+        @test_throws ArgumentError PO.merge_states(c2, c1)
+        # A view of the assets.
         i = 1:(N - 2)
         ri = PO.port_opt_view(rdt, :, i)
         v = PO.port_opt_view(folded(pe, rdt; cuts = (1:100,)), i)
@@ -209,6 +223,29 @@ end
                                                   PO.rebuild_struct(rdt,
                                                                     (; ne = nothing,
                                                                      E = nothing)))))
+    end
+    @testset "The weights and the decay of a prior in the expected returns" begin
+        # The prior is fitted over every carried row, so a weight for each row of the stream
+        # and a decay weigh the rows as the batch fit weighs them.
+        w = StatsBase.pweights(collect(1.0:T))
+        decay = ExpWeightedExpectedReturns(; decay = 0.9)
+        for inner in (EmpiricalPrior(; me = SimpleExpectedReturns(; w = w)),
+                      EmpiricalPrior(; me = decay), csfp(; pe = EmpiricalPrior(; me = decay)))
+            for pe in (EmpiricalPrior(; me = moment(inner)),
+                       EmpiricalPrior(; me = moment(inner), horizon = 5))
+                rd = if inner isa EmpiricalPrior
+                    PO.rebuild_struct(full, (; pnl = nothing))
+                else
+                    full
+                end
+                b = prior(pe, rd)
+                @test !isapprox(b.mu, prior(EmpiricalPrior(; horizon = pe.horizon), rd).mu;
+                                rtol = 1e-3)
+                for e in (pe, Online(pe))
+                    @test agrees(prior(folded(e, rd)), b)
+                end
+            end
+        end
     end
     @testset "A solve with no returns data reads the recorded parts" begin
         for pe in (Online(dated), EmpiricalPrior(; me = moment(dated)))
@@ -235,6 +272,18 @@ end
             # The refused steps left the state as it was.
             @test agrees(prior(partial_fit!(o, rows(rdt, 101:T))),
                          prior(pe isa Online ? dated : pe, rdt))
+        end
+        # The timestamp of an observation with a gap counts too, also when the step has no other.
+        B = 0.5 .* m
+        B[101] = NaN
+        rg = PO.rebuild_struct(rdt, (; nb = ["bench"], B = B))
+        for pe in (csfp(; rfe = dates, x_src = ExcessSource()),
+                   Online(csfp(; rfe = dates, x_src = ExcessSource())))
+            o = partial_fit!(folded(pe, rg; cuts = (1:100,)), rows(rg, 101:101))
+            again = PO.rebuild_struct(rows(rg, 102:T), (; ts = ts[101:(T - 1)]))
+            @test occursin("must come after", message(() -> partial_fit!(o, again)))
+            @test agrees(prior(partial_fit!(o, rows(rg, 102:T))),
+                         prior(csfp(; rfe = dates, x_src = ExcessSource()), rg))
         end
         # A prior that reads no timestamp has no rule for them.
         o = folded(Online(plain), rdt; cuts = (1:100,))
@@ -283,6 +332,13 @@ end
                 @test PO.reads_exogenous_series(host(pe), rdt)
                 @test PO.reads_timestamps(host(pe))
             end
+        end
+        # A vector of members answers for each one, and a vector of numbers for none.
+        for (p, ans) in ((dated, true), (EmpiricalPrior(), false))
+            est = PooledProbe([moment(p)], ones(3))
+            @test PO.reads_panel_fields(est) == ans
+            @test PO.reads_exogenous_series(est) == ans
+            @test PO.reads_timestamps(est) == ans
         end
         weighted = EmpiricalPrior(;
                                   me = SimpleExpectedReturns(;

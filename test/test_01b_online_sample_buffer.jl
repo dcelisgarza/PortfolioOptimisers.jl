@@ -930,6 +930,27 @@ using InteractiveUtils: subtypes
         @test_throws DimensionMismatch fresh(; n = 2, X = Y[1:2, :], ts = ts[1:3])
         @test held(fresh(; n = 1, off = 1, X = Y[1:2, :], ts = ts[1:2])) == ts[2:2]
     end
+    @testset "A block of a wider type keeps its time of day" begin
+        # `Date` and then `DateTime`, as the concatenation of the two blocks promotes them.
+        late = DateTime(ts[4]) .+ Hour.(9:3:21)
+        both = vcat(ts[1:4], late)
+        for cap in (nothing, 7)
+            st = blk(fresh(; max_history = cap), 1:4)
+            wide = blk(blk(st, 5:6; t = late[1:2]), 7:T; t = late[3:5])
+            @test held(wide) == last(both, something(cap, T))
+            @test eltype(wide.ts) == DateTime
+            # The state before the step keeps its type and its rows.
+            @test held(st) == ts[1:4] && eltype(st.ts) == Date
+            @test_throws ArgumentError blk(wide, 5:5; t = late[5:5])
+        end
+        # A block of a narrower type takes the type of the buffer.
+        st = blk(blk(fresh(), 1:4; t = DateTime.(ts[1:4])), 5:T)
+        @test held(st) == ts && eltype(st.ts) == DateTime
+        st = blk(fresh(), 1:4)
+        @test po.buffer_time_state(st, ts) === st
+        @test po.buffer_time_state(st, nothing) === st
+        @test held(po.merge_states(st, blk(fresh(), 5:T; t = late))) == both
+    end
     @testset "merge_states, copy and port_opt_view" begin
         a = blk(fresh(), 1:4)
         b = blk(fresh(), 5:T)

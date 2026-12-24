@@ -156,7 +156,7 @@ PortfolioOptimisers.SampleBufferState
     """
     E
     """
-    Backing vector of the timestamps, `capacity` long, or `nothing` when the fold carries none. The same `off` and `n` index it and `X`. The first append that carries them fixes the element type.
+    Backing vector of the timestamps, `capacity` long, or `nothing` when the fold carries none. The same `off` and `n` index it and `X`. A block with timestamps of a wider type widens it, with [`buffer_time_state`](@ref).
     """
     ts
     """
@@ -963,7 +963,7 @@ The timestamps `ts` and the marks `gaps` of the Shared Series gaps are one entry
  6. When the buffer holds no observations, seed it from the block with [`seed_sample_buffer`](@ref), and return it. The seed fixes the width, the element type, the masks, the implied volatilities with `ivpa`, the factor rows, the series with its names, the timestamps, and the Panel Fields.
  7. Refuse a block whose width is not the fixed width. Write the masks of a side that gives neither mask where the other side records masks, with [`buffer_universe_masks`](@ref). Refuse masks, implied volatilities, factor rows, a series, timestamps or Panel Fields that are absent where the buffer records them or present where it does not, factor rows of a different width, a series under other names with [`assert_buffer_series_names`](@ref), and an `ivpa` that is not the pinned one with [`assert_pinned_value`](@ref).
  8. Join the Panel Fields of the buffer to the Panel Fields of the block over the rows that the buffer keeps, with [`panel_fields_append`](@ref). The join comes before any change to the buffer, so a refused block leaves the buffer as it was.
- 9. Make room for the block with [`reserve_sample_buffer`](@ref), which drops the rows that the cap pushes out and grows the backing matrices.
+ 9. Widen the timestamps of the buffer to the type of the block with [`buffer_time_state`](@ref). Make room for the block with [`reserve_sample_buffer`](@ref), which drops the rows that the cap pushes out and grows the backing matrices.
 10. Copy the block, its masks, its implied volatilities, its factor rows, its series and its timestamps after the valid region, and write its marks with [`append_buffer_gaps`](@ref). Build the buffer with the joined Panel Fields and the new `n` through the positional constructor.
 
 # Arguments
@@ -1068,7 +1068,7 @@ function partial_fit!(state::SampleBufferState, X::MatNum, F::Option{<:MatNum} =
     assert_buffer_series_names(state.ne, ne)
     assert_pinned_value(state.ivpa, ivpa, :ivpa)
     P = panel_fields_append(state.P, Po, isnothing(w) ? state.n + t : min(state.n + t, w))
-    state = reserve_sample_buffer(state, t)
+    state = reserve_sample_buffer(buffer_time_state(state, To), t)
     rows = (state.off + state.n + 1):(state.off + state.n + t)
     copyto!(view(state.X, rows, :), Xo)
     copy_buffer_rows!(state.A, rows, Ao)
@@ -1197,6 +1197,49 @@ function assert_buffer_time_order(held::Option{<:AbstractVector}, ts::AbstractVe
                   ArgumentError("the timestamps of a step must come after the timestamps of the observations before it, but the last one is $(last(held)) and the step starts at $(first(ts)). Fold the observations from the oldest to the newest, and fold each observation once."))
     end
     return nothing
+end
+"""
+    buffer_time_state(state::SampleBufferState, ts::Nothing) -> SampleBufferState
+    buffer_time_state(state::SampleBufferState, ts::AbstractVector) -> SampleBufferState
+
+Gives a [`SampleBufferState`](@ref) a backing vector of timestamps that holds the timestamps of a block without a loss.
+
+A stream can start with `Date` and go on with `DateTime`. A copy of a `DateTime` into a vector of `Date` keeps the day alone, and Julia raises no error. The concatenation of the two blocks, which a batch fit reads, promotes the type. The buffer does the same. The types of the two vectors decide it, so a block of the type of the buffer costs nothing.
+
+# Algorithm
+
+ 1. Return `state` when `ts` is `nothing`, or when the promoted type of the two vectors is the type of the buffer.
+ 2. Otherwise copy the valid region into a new vector of the promoted type and of the same capacity. Rebuild the buffer with it through the positional constructor.
+
+# Arguments
+
+  - `state`: The buffer. It records timestamps when `ts` is not `nothing`, as [`assert_buffer_presence_agreement`](@ref) checks.
+  - `ts`: The timestamps of the block, or `nothing`.
+
+# Returns
+
+  - `state′::SampleBufferState`: The buffer, with a wider vector of timestamps when it needed one.
+
+# Related
+
+  - [`SampleBufferState`](@ref)
+  - [`partial_fit!`](@ref)
+  - [`buffer_universe_state`](@ref)
+"""
+function buffer_time_state(state::SampleBufferState, ::Nothing)
+    return state
+end
+function buffer_time_state(state::SampleBufferState, ts::AbstractVector)
+    T = promote_type(eltype(state.ts), eltype(ts))
+    if T === eltype(state.ts)
+        return state
+    end
+    rows = (state.off + 1):(state.off + state.n)
+    D = similar(state.ts, T)
+    copyto!(view(D, rows), view(state.ts, rows))
+    return SampleBufferState(state.n, state.off, state.X, state.A, state.M, state.F,
+                             state.ne, state.E, D, state.iv, state.ivpa, state.P, state.G,
+                             state.max_history)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

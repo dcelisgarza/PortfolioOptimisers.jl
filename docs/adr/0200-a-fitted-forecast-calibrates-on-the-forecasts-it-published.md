@@ -277,7 +277,11 @@ under a `DateWalkForward`. The exception that this ADR stated for the refit rout
 - A step whose timestamps do not increase, or do not come after the last row, is refused before the
   buffer changes. A batch fit refuses the same rows, because `ReturnsResult` refuses a repeated
   timestamp and `DateWalkForward` refuses a decreasing one. The carry fold of a
-  `CrossSectionalFactorPrior` has the same check.
+  `CrossSectionalFactorPrior` has the same check, because its buffer records the timestamps of every
+  observation, also of one with a Shared Series gap.
+- A block whose timestamps have a wider type widens the buffer, for example `DateTime` after `Date`,
+  as the concatenation of the two blocks does. A copy into the narrower type cuts the time of day
+  with no error.
 - `reads_panel_fields` and `reads_exogenous_series` walk the fields of a moment estimator, as
   `reads_timestamps` does, and `EmpiricalPrior` answers for `me` and `ce`.
 - The carry of an `EmpiricalPrior` whose `me` holds a prior fits that prior again over the carried

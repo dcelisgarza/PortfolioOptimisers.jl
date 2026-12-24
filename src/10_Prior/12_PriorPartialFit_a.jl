@@ -676,6 +676,8 @@ function any_member(f::F, est)::Bool where {F}
 end
 """
     reads_panel_fields(est) -> false
+    reads_panel_fields(ests::AbstractVector) -> Bool
+    reads_panel_fields(w::VecNum) -> false
     reads_panel_fields(est::Union{AbstractExpectedReturnsEstimator,
                                   AbstractCovarianceEstimator}) -> Bool
     reads_panel_fields(pe::EmpiricalPrior) -> Bool
@@ -693,11 +695,13 @@ Every prior receives the Asset Panel, but most read its masks alone. A [`CrossSe
 
 Each outer estimator of the library that embeds a prior passes the panel to it, and never reads a Panel Field itself. So each one recurses into the prior it embeds, as [`needs_factor_returns`](@ref) does. [`OpinionPoolingPrior`](@ref) answers `true` when any prior it holds reads them. An [`Online`](@ref) answers for the estimator it wraps. The answer is a `Bool`, because no prior reads the Panel Fields as an option. A caller's own prior that reads them must define a method that answers `true`.
 
-A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, so it answers for its fields with [`any_member`](@ref). An [`EmpiricalPrior`](@ref) answers for `me` and `ce`. Any other value answers `false`.
+A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, so it answers for its fields with [`any_member`](@ref). A vector answers `true` when one of its members does. An [`EmpiricalPrior`](@ref) answers for `me` and `ce`. Any other value answers `false`.
 
 # Arguments
 
   - `est`: A moment estimator of the tree, or one field of an estimator.
+  - `ests`: A vector of estimators.
+  - `w`: A vector of numbers.
   - `pe`: The prior estimator, or the wrapper around one.
 
 # Returns
@@ -712,6 +716,12 @@ A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, s
   - [`partial_fit!`](@ref)
 """
 function reads_panel_fields(::Any)
+    return false
+end
+function reads_panel_fields(ests::AbstractVector)
+    return any(reads_panel_fields, ests)
+end
+function reads_panel_fields(::VecNum)
     return false
 end
 function reads_panel_fields(est::Union{AbstractExpectedReturnsEstimator,
@@ -857,6 +867,8 @@ function reads_exogenous_series(pe::OpinionPoolingPrior,
 end
 """
     reads_timestamps(est) -> Bool
+    reads_timestamps(ests::AbstractVector) -> Bool
+    reads_timestamps(w::VecNum) -> false
     reads_timestamps(est::Union{AbstractExpectedReturnsEstimator,
                                 AbstractCovarianceEstimator}) -> Bool
     reads_timestamps(rfe::TargetReturnForecast) -> Bool
@@ -873,7 +885,7 @@ Answer whether the fit of an estimator needs the timestamps `rd.ts` of the retur
 
 The [`ReturnsResult`](@ref) method of [`prior`](@ref) passes the timestamps to a prior that answers `true`, and to no other prior. The online step of such a prior records them in its [`SampleBufferState`](@ref), and the call with no data gives them to the fit. A [`CrossSectionalFactorPrior`](@ref) gives them to a Return Forecast Estimator that answers `true`. A Return Forecast Estimator that reads `rd.ts` must define a method that answers `true`. A prior or a forecast that holds another estimator must define a method that returns the answer of that estimator.
 
-A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, and a wrapper such as a [`WindowedExpectedReturns`](@ref) can hold that estimator. A moment estimator therefore answers for its fields with [`any_member`](@ref), and needs no method. A [`HighOrderPriorEstimator`](@ref) answers for its low order prior alone. The mean of a co-moment gets no Asset Panel, so a [`CrossSectionalFactorPrior`](@ref) cannot fit there.
+A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, and a wrapper such as a [`WindowedExpectedReturns`](@ref) can hold that estimator. A moment estimator therefore answers for its fields with [`any_member`](@ref), and needs no method. A vector answers `true` when one of its members does. A [`HighOrderPriorEstimator`](@ref) answers for its low order prior alone. The mean of a co-moment gets no Asset Panel, so a [`CrossSectionalFactorPrior`](@ref) cannot fit there.
 
 A [`FactorPrior`](@ref) records the timestamps as the row key of its result, and its fit does not need them. It answers `false`.
 
@@ -893,6 +905,8 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `est`: A moment estimator of the tree, or one field of an estimator.
+  - `ests`: A vector of estimators.
+  - `w`: A vector of numbers.
   - `rfe`: The fitted Return Forecast Estimator.
   - `pe`: The prior estimator.
 
@@ -908,6 +922,12 @@ The method that Julia selects is the algorithm.
   - [`forecast_timestamps`](@ref)
 """
 function reads_timestamps(::Any)::Bool
+    return false
+end
+function reads_timestamps(ests::AbstractVector)::Bool
+    return any(reads_timestamps, ests)
+end
+function reads_timestamps(::VecNum)::Bool
     return false
 end
 function reads_timestamps(est::Union{AbstractExpectedReturnsEstimator,
