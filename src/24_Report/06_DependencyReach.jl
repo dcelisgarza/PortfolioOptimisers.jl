@@ -116,7 +116,7 @@ function resolve_separation(sep::HopCount{<:FractionOf}, ::AbstractDependencyRea
     v = [h for h in view(H, :, held) if 0 < h < typemax(h)]
     @argcheck(!isempty(v),
               ArgumentError("a FractionOf hop budget of a dependency exposure takes a quantile of the hops from each held asset to each node that the direction reaches, and the held assets reach no other node"))
-    return HopCount(round_count(Statistics.quantile(v, sep.n.val), sep.rounding),
+    return HopCount(CountOf(round_count(Statistics.quantile(v, sep.n.val), sep.rounding)),
                     sep.rounding)
 end
 """
