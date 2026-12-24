@@ -449,7 +449,8 @@ end
     assert_mask_aware_variance(ce::Union{WindowedVariance, WindowedCovariance},
                                beta_min_obs::Integer)
     assert_mask_aware_variance(ce::PortfolioOptimisersCovariance, beta_min_obs::Integer)
-    assert_mask_aware_variance(ce::GeodesicShrinkageCovariance, beta_min_obs::Integer)
+    assert_mask_aware_variance(ce::Union{GeodesicShrinkageCovariance, BlockDiagonalCovariance},
+                               beta_min_obs::Integer)
 
 Refuses a variance estimator whose [`variance_series`](@ref) over an Asset Panel is `NaN` at every cell of the residual, as the `ce` of an [`ExpWeightedResidualVolatility`](@ref).
 
@@ -459,7 +460,7 @@ Refuses a variance estimator whose [`variance_series`](@ref) over an Asset Panel
   - A windowed estimator with an integer window drops the first observations once its window is full, so it is admitted over any inner estimator. Its rows before the window leaves the warm-up are `NaN`.
   - A windowed estimator with an index window holds its first index at every row that keeps an observation. It is admitted when that index is past the warm-up, and otherwise it is admitted only when its inner estimator is.
   - A windowed estimator with no window is admitted only when its inner estimator is.
-  - A [`PortfolioOptimisersCovariance`](@ref) and a [`GeodesicShrinkageCovariance`](@ref) pass each window to their inner estimator, so each is admitted when its inner estimator is.
+  - A [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref) and a [`BlockDiagonalCovariance`](@ref) pass each window to their inner estimator, so each is admitted when its inner estimator is.
 
 A variance estimator of your own whose [`variance_series`](@ref) over an Asset Panel reads the active mask of each asset adds a method of [`reads_active_mask`](@ref) that returns `true`, as the admitted types do. Without that method the constructor refuses it, because the generic method cannot see the panel method of the type. The same method tells a windowed series and a [`PortfolioOptimisersCovariance`](@ref) that the type reads the window itself.
 
@@ -506,7 +507,7 @@ end
     fits_correlation(ce::CorrelationCovariance) -> Bool
     fits_correlation(ce::Union{PortfolioOptimisersCovariance, WindowedCovariance, Covariance,
                                GeneralCovariance}) -> Bool
-    fits_correlation(ce::GeodesicShrinkageCovariance) -> Bool
+    fits_correlation(ce::Union{GeodesicShrinkageCovariance, BlockDiagonalCovariance}) -> Bool
 
 Answer whether the covariance of an estimator is the correlation matrix of a [`CorrelationCovariance`](@ref), at any depth of its wrappers.
 

@@ -507,7 +507,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
  1. Orient `X`, and the masks, to `observations × assets` with [`dims_oriented`](@ref). The panel method orients its keywords with [`dims_oriented_keywords`](@ref). It allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
- 3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and otherwise the series of [`expanding_panel_series`](@ref).
+ 3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator and the call has no `groups`, and otherwise the series of [`expanding_panel_series`](@ref).
  4. Return the series, transposed when `dims == 2`.
 
 # Arguments
@@ -516,6 +516,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
+  - `groups`: Codes of the Known Groups of a [`BlockDiagonalCovariance`](@ref) inner estimator, or `nothing`. With codes, the panel method refits each row.
   - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask` in the matrix method.
 
 # Validation
@@ -548,9 +549,12 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum; dims::Int
     return isone(dims) ? val : permutedims(val)
 end
 function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
-                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+                         pnl::Option{<:AssetPanel}; dims::Int = 1,
+                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
     if !series_folds(ce)
-        return if reduces_each_window(ce.ce)
+        return if !isnothing(groups)
+            expanding_panel_series(ce, X, pnl; dims = dims, groups = groups, kwargs...)
+        elseif reduces_each_window(ce.ce)
             coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
         else
             expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)

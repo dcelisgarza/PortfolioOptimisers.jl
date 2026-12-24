@@ -18,7 +18,7 @@ With an inner estimator of the library and `dims = 1`, a sample with no gap and 
 
 **The forecast location moves**, with gaps or without. `forecast_location` and `covariance_forecast_evaluation` of these estimators, and of a `GeneralCovariance` over an estimator of the library, now centre the realised returns on the location of the inner estimator, over the observations of its window. Before, most of them centred on the mean of the whole sample. An evaluation over an inner estimator with `PreCentred()` centring moves most, because its location is zero.
 
-**The intercept of a `DimensionReductionRegression` moves** when its `ve` is a `GeodesicShrinkageCovariance` over a `Covariance` with a mean estimator of its own. The regression now standardises about that mean.
+**The intercept of a `DimensionReductionRegression` moves** when its `ve` is a `GeodesicShrinkageCovariance` or a `BlockDiagonalCovariance` over a `Covariance` with a mean estimator of its own. The regression now standardises about that mean.
 
 **These calls now have an answer.** Before, each one raised an error:
 
@@ -26,13 +26,13 @@ With an inner estimator of the library and `dims = 1`, a sample with no gap and 
 - `forecast_location` of a weighted `Covariance` with a `CoveragePolicy`, and an evaluation of it. The location is the weighted mean of each asset over its own valid observations.
 - A call with `dims = 2` and a keyword of the table below, with the axes of the returns matrix that you pass. When the number of observations is the number of assets, the call raised no error and read the keyword with its axes swapped.
 
-**With `dims = 2`, turn each mask and `iv` as you turn the returns matrix.** The estimators of the table read a mask or an `iv` of `observations × assets` before, also with `dims = 2`. Such a call now raises a `DimensionMismatch`. When the number of observations is the number of assets, it raises no error and the result is wrong.
+**With `dims = 2`, turn each mask, `iv` and a matrix `groups` as you turn the returns matrix.** The estimators of the table read them as `observations × assets` before, also with `dims = 2`. Such a call now raises a `DimensionMismatch`. When the number of observations is the number of assets, it raises no error and the result is wrong.
 
 | Estimator | Keywords |
 | --- | --- |
-| `PortfolioOptimisersCovariance` | `iv`, `estimation_mask`, `mean`, and `active_mask` beside an Asset Panel |
-| `GeodesicShrinkageCovariance` | `iv`, `active_mask`, `estimation_mask`, `mean` |
-| `ImpliedVolatility` | `active_mask`, `estimation_mask` and `mean`, for its inner estimator |
+| `PortfolioOptimisersCovariance` | `iv`, `estimation_mask`, `mean`, a matrix `groups`, and `active_mask` beside an Asset Panel |
+| `GeodesicShrinkageCovariance` | `iv`, `active_mask`, `estimation_mask`, `mean`, a matrix `groups` |
+| `ImpliedVolatility` | `active_mask`, `estimation_mask`, `mean` and a matrix `groups`, for its inner estimator |
 | `GerberCovariance`, `SmythBrobyCovariance`, `GerberIQCovariance` | `active_mask` and `mean`, for a `ve` or a `me` that reads it |
 | `Coskewness`, `Cokurtosis` | `mean` |
 
@@ -47,5 +47,5 @@ A `mean` of `1 × assets` with `dims = 2` keeps its result.
 
 **These calls now raise an error:**
 
-- A `Covariance` over a `GeodesicShrinkageCovariance` or a `CorrelationCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
+- A `Covariance` over a `GeodesicShrinkageCovariance`, a `CorrelationCovariance` or a `BlockDiagonalCovariance` that holds a robust estimator refuses a sample with too few observations for the centre of its `me`, with a `DomainError`. A `Covariance` over the robust estimator itself already refused it.
 - `ExpWeightedVolatility` and `ExpWeightedResidualVolatility`, and their downside forms, refuse a `ce` that is a `CorrelationCovariance` or holds one, with an `ArgumentError`. Each variance of a correlation matrix is one, so the Descriptor was constant. Pass the estimator inside the `CorrelationCovariance`.

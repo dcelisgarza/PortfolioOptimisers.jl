@@ -743,9 +743,10 @@ refuses the fill.
 no block of filled gaps. It therefore reads a core of the assets, and two settings handle the rest.
 
   - `mincore` is the share or number of observations at which an asset must have a return to join
-    the core. The default is `FractionOf(0.5)`, more than half. A [`CountOf`](@ref) states a number
-    of observations, and `nothing` sets no bound. An asset that is not active on every date stays
-    outside the core.
+    the core. The default is `FractionOf(0.5)`, more than half. With a rounding mode, such as
+    `FractionOf(0.5; rounding = RoundUp)`, exactly half is enough. A [`CountOf`](@ref) states a
+    number of observations, and `nothing` sets no bound. An asset that is not active on every date
+    stays outside the core.
   - `scomp` states the correlations of an asset outside the core. [`DiagonalCompletion`](@ref), the
     default, gives it none. [`PairwiseCompletion`](@ref) fits `ce` on each pair over the dates that
     the two share, when there are at least `minobs` of them.

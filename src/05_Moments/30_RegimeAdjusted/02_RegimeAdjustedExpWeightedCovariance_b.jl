@@ -1394,7 +1394,7 @@ true
 function partial_fit!(ce::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
-                                                              <:Any, <:Any, <:Any,
+                                                              <:Any, <:Any, <:Any, <:Any,
                                                               <:Option{<:RegimeAdjustedCovarianceState}},
                       X::MatNum; dims::Int = 1,
                       estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
@@ -1460,7 +1460,7 @@ true
 function partial_fit!(ce::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
-                                                              <:Any, <:Any, <:Any,
+                                                              <:Any, <:Any, <:Any, <:Any,
                                                               <:Option{<:RegimeAdjustedCovarianceState}},
                       x::VecNum;
                       estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing,
@@ -1743,8 +1743,8 @@ function Base.copy(x::RegimeAdjustedCovarianceState)
     cor_weight = isnothing(x.cor_weight) ? nothing : copy(x.cor_weight)
 
     return RegimeAdjustedCovarianceState(copy(x.covariance), weight, variance, cor_state,
-                                         cor_weight, copy(x.XXt), copy(x.Xi),
-                                         copy(x.location), copy(x.obs_count),
+                                         cor_weight, deepcopy(x.shared), copy(x.XXt),
+                                         copy(x.Xi), copy(x.location), copy(x.obs_count),
                                          copy(x.active), x.regime_state, x.n_regime_obs,
                                          deepcopy(x.bias), deepcopy(x.overlap),
                                          deepcopy(x.hac), deepcopy(x.hac_variance),

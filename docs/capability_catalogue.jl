@@ -633,6 +633,26 @@ const CATALOGUE = [Section("Core abstractions",
                                                    Cap(:ScaledIdentityTarget),
                                                    Cap(:CommonCovarianceTarget),
                                                    Cap(:ConstantCorrelationTarget)])]),
+                                     Group(Cap(:BlockDiagonalCovariance;
+                                               label = "Correlations inside blocks alone, with the variances of any covariance estimator [`BlockDiagonalCovariance`](@ref)"),
+                                           [Cap(:CorrelationLinks;
+                                                label = "Blocks from the correlations [`CorrelationLinks`](@ref)"),
+                                            Cap(:AdaptiveLinkThreshold;
+                                                label = "A cutoff that grows as the pair has fewer observations [`AdaptiveLinkThreshold`](@ref)"),
+                                            Cap(:SharedObservationCount;
+                                                label = "A cutoff from the observations that the pair shares [`SharedObservationCount`](@ref)"),
+                                            Cap(:OwnObservationCount;
+                                                label = "A cutoff from the observations of each asset [`OwnObservationCount`](@ref)"),
+                                            Cap(:PairwiseRows;
+                                                label = "Correlations of each pair over the observations that it shares [`PairwiseRows`](@ref)"),
+                                            Cap(:JointRows;
+                                                label = "Correlations of each block over the observations that all its assets share [`JointRows`](@ref)"),
+                                            Cap(:KeepInnerEntry;
+                                                label = "The entry of the inner estimator for a pair with few shared observations [`KeepInnerEntry`](@ref)"),
+                                            Cap(:StatedCorrelation;
+                                                label = "A stated correlation for a pair with few shared observations [`StatedCorrelation`](@ref)"),
+                                            Cap(:covariance_blocks;
+                                                label = "The block of each asset [`covariance_blocks`](@ref)")]),
                                      Cap(:ProcessedCovariance),
                                      Group(Cap(:ImpliedVolatility),
                                            [Cap(:ImpliedVolatilityPremium),
@@ -647,7 +667,10 @@ const CATALOGUE = [Section("Core abstractions",
                                                    Cap(:PreCentred),
                                                    Cap(:ZeroStartCentring)]),
                                             Group("Holiday pair rules",
-                                                  [Cap(:ScaleHolidayPairs)])]),
+                                                  [Cap(:ScaleHolidayPairs)]),
+                                            Group("Pair variance rules",
+                                                  [Cap(:SharedRowVariance),
+                                                   Cap(:OwnRowVariance)])]),
                                      Group("Regime-adjusted covariance and variance",
                                            [Cap(:RegimeAdjustedExpWeightedCovariance),
                                             Cap(:RegimeAdjustedExpWeightedVariance),
@@ -809,7 +832,7 @@ const CATALOGUE = [Section("Core abstractions",
                                             Cap(:optimal_number_clusters)]),
                                      Cap(:assignments),
                                      Cap(:cut_dendrogram, :cophenetic_heights;
-                                         label = "The cut of a dendrogram in the cophenetic order [`cut_dendrogram`](@ref), which gives `k` clusters on a tree with an inversion too, and the monotone heights [`cophenetic_heights`](@ref)"),
+                                         label = "The cut of a dendrogram in the cophenetic order [`cut_dendrogram`](@ref), which gives `k` clusters or the clusters below a height, on a tree with an inversion too, and the monotone heights [`cophenetic_heights`](@ref)"),
                                      Section("Hierarchical",
                                              [Group(Cap(:HierarchicalClusteringAlgorithm),
                                                     [Group("Linkage, the field `linkage` of [`HierarchicalClusteringAlgorithm`](@ref)",

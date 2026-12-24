@@ -423,7 +423,8 @@ end
     r = [0.02, -0.01, 0.015, -0.02, 0.01, 0.03, -0.025, 0.02]
     Xh = vcat(hcat(r, r), [zeros(5) fill(NaN, 5)])
     ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.7, min_obs = 1,
-                                             centring = PreCentred())
+                                             centring = PreCentred(),
+                                             pair_variance = OwnRowVariance())
     st = partial_fit!(ce, Xh).cache
     short = partial_fit!(RegimeAdjustedExpWeightedCovariance(; decay = 0.7, min_obs = 1,
                                                              centring = PreCentred()),
@@ -435,15 +436,23 @@ end
     sh = cov(ce, Xh)
     @test isapprox(sh[1, 2] / sqrt(sh[1, 1] * sh[2, 2]), 1; rtol = 1e-12)
     @test minimum(eigvals(Symmetric(sh))) > -1e-14 * maximum(abs, sh)
+    # Under the shared rows the pair is one before any repair (#3005).
+    cr = RegimeAdjustedExpWeightedCovariance(; decay = 0.7, min_obs = 1,
+                                             centring = PreCentred())
+    R = PO.regime_adjusted_covariance(partial_fit!(cr, Xh).cache, cr; repair = false)
+    @test isapprox(R[1, 2] / sqrt(R[1, 1] * R[2, 2]), 1; rtol = 1e-12)
 
-    # The report is positive semidefinite for every pattern of holidays.
+    # The report is positive semidefinite for every pattern of holidays, under each rule of the
+    # pairs.
     rng = StableRNG(1343)
     worst = Inf
-    for _ in 1:100
+    for k in 1:100
+        rule = isodd(k) ? OwnRowVariance() : SharedRowVariance()
         T, N = rand(rng, 10:40), rand(rng, 2:5)
         X = randn(rng, T, N) / 100
         X[rand(rng, T, N) .< 0.3] .= NaN
-        S = cov(RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 1), X)
+        S = cov(RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 1,
+                                                    pair_variance = rule), X)
         f = findall(isfinite, LinearAlgebra.diag(S))
         length(f) < 2 && continue
         m = maximum(abs, S[f, f])
@@ -459,8 +468,11 @@ end
     # holds, and the report restores a correlation of one.
     r = [0.02, -0.01, 0.015, -0.02, 0.01, 0.03, -0.025, 0.02]
     Xh = vcat(hcat(r, r), [zeros(5) fill(NaN, 5)])
-    mk() = RegimeAdjustedExpWeightedCovariance(; decay = 0.7, cor_decay = 0.9, min_obs = 1,
-                                               centring = PreCentred())
+    function mk(rule = OwnRowVariance())
+        return RegimeAdjustedExpWeightedCovariance(; decay = 0.7, cor_decay = 0.9,
+                                                   min_obs = 1, centring = PreCentred(),
+                                                   pair_variance = rule)
+    end
     ce = mk()
     @test PO.has_separate_cor_decay(ce)
     st = partial_fit!(ce, Xh).cache
@@ -469,17 +481,23 @@ end
     @test st.cor_weight[:, 2] == short.cor_weight[:, 2]
     @test isnothing(st.weight)
     @test isapprox(cor(ce, Xh)[1, 2], 1; rtol = 1e-12)
+    # Under the shared rows the pair is one before any repair (#3005).
+    cr = mk(SharedRowVariance())
+    R = PO.regime_adjusted_covariance(partial_fit!(cr, Xh).cache, cr; repair = false)
+    @test isapprox(R[1, 2] / sqrt(R[1, 1] * R[2, 2]), 1; rtol = 1e-12)
 
-    # The report is positive semidefinite for every pattern of holidays. Before #1346 these
-    # panels gave a smallest eigenvalue of -0.1075 times the largest entry.
+    # The report is positive semidefinite for every pattern of holidays, under each rule of the
+    # pairs. Before #1346 these panels gave a smallest eigenvalue of -0.1075 times the largest
+    # entry.
     rng = StableRNG(7)
     worst_cov = Inf
-    for _ in 1:200
+    for k in 1:200
+        rule = isodd(k) ? OwnRowVariance() : SharedRowVariance()
         T, N = rand(rng, 20:60), rand(rng, 3:5)
         X = randn(rng, T, N) / 100
         X[rand(rng, T, N) .< 0.3] .= NaN
         ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.97,
-                                                 min_obs = 1)
+                                                 min_obs = 1, pair_variance = rule)
         s = cov(ce, X)
         if all(isfinite, s)
             worst_cov = min(worst_cov, minimum(eigvals(Symmetric(s))) / maximum(abs, s))
@@ -528,8 +546,11 @@ end
                         PO.regime_covariance_block(c, ce, idx)]
             if PO.has_separate_cor_decay(ce) && !isempty(idx)
                 push!(reads,
-                      PO.pair_weighted_correlation(c.cor_state, c.cor_weight, idx,
-                                                   ce.min_val))
+                      PO.pair_weighted_correlation(PO.reported_pairs(nothing,
+                                                                     ce.pair_variance,
+                                                                     c.cor_state,
+                                                                     c.cor_weight, c.shared,
+                                                                     idx)..., ce.min_val))
             end
             exact &= all(symmetric, reads)
         end

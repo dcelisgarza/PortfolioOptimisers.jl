@@ -997,7 +997,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the point-in-time variance series of a [`GeodesicShrinkageCovariance`](@ref) or a [`CorrelationCovariance`](@ref) over an Asset Panel.
 
-When `ce.ce` is plain, by [`reduces_each_window`](@ref), the series is the reduce-and-expand series of [`coverage_variance_series`](@ref). When `ce.ce` is mask-aware or windowed, each row fits the panel method of `var` on the observations `1` to `t`, with [`expanding_panel_series`](@ref). A mask-aware `ce.ce` then reads the gaps of the window, and a gap before the window of a windowed one removes no asset.
+When `ce.ce` is plain, by [`reduces_each_window`](@ref), the series is the reduce-and-expand series of [`coverage_variance_series`](@ref). When `ce.ce` is mask-aware or windowed, each row fits the panel method of `var` on the observations `1` to `t`, with [`expanding_panel_series`](@ref). A mask-aware `ce.ce` then reads the gaps of the window, and a gap before the window of a windowed one removes no asset. A call with `groups`, the codes of the Known Groups of a [`BlockDiagonalCovariance`](@ref), takes that series too.
 
 # Arguments
 
@@ -1020,7 +1020,7 @@ When `ce.ce` is plain, by [`reduces_each_window`](@ref), the series is the reduc
 """
 function variance_series(ce::Union{CorrelationCovariance, GeodesicShrinkageCovariance},
                          X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    return if reduces_each_window(ce)
+    return if reduces_each_window(ce) && !haskey(kwargs, :groups)
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
     else
         expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
@@ -1033,6 +1033,9 @@ function reads_active_mask(ce::GeodesicShrinkageCovariance)
 end
 function reduces_each_window(ce::GeodesicShrinkageCovariance)
     return reduces_each_window(ce.ce)
+end
+function reads_panel_fields(ce::GeodesicShrinkageCovariance)
+    return reads_panel_fields(ce.ce)
 end
 function covers_an_asset(ce::GeodesicShrinkageCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; kwargs...)

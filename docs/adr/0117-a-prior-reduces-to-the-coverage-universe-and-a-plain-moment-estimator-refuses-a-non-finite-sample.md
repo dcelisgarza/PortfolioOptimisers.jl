@@ -604,7 +604,8 @@ keeps that error.
 **Each wrapper passes every question about a gap to its inner estimator.** The section "A composite
 forwards the panel" names `PortfolioOptimisersCovariance`. The rule holds for each estimator that
 gives the sample to an inner estimator and reads no cell of it: `CorrelationCovariance`,
-`GeodesicShrinkageCovariance` and `WindowedCovariance` too. Such a wrapper forwards the panel
+`GeodesicShrinkageCovariance` and `WindowedCovariance` too. A `BlockDiagonalCovariance` (ADR 0256)
+answers for its inner estimator by the same rule. Such a wrapper forwards the panel
 methods of `cov`, `cor`, `var` and `std`, and the traits `gap_fill_value`, `reads_active_mask` and
 `covers_an_asset`. Before, `var` and `std` of a `WindowedCovariance` took the reduce-and-expand
 root. The root reads the whole sample, so a gap before the window removed an asset that `cov` kept.
@@ -621,10 +622,11 @@ rows `1` to `t`. So its series refits each row, and only a wrapper over a plain 
 reduce-and-expand series.
 
 **A wrapper gives its keywords the orientation that it gives the sample.** The masks, the implied
-volatilities and the `mean` have the axes of the sample. A wrapper that turns the sample, as
-`PortfolioOptimisersCovariance` and `GeodesicShrinkageCovariance` do, turns them with
-`dims_oriented_keywords`. The matrix verbs of these two name no `dims` in the inner call, so an
-estimator whose `cov` takes the matrix alone is a valid inner estimator. `CorrelationCovariance`
+volatilities, a matrix of the codes `groups` and the `mean` have the axes of the sample. A wrapper
+that turns the sample, as `PortfolioOptimisersCovariance`, `GeodesicShrinkageCovariance` and
+`BlockDiagonalCovariance` do, turns them with `dims_oriented_keywords`. The matrix method of `cov`
+of these three names no `dims` in the inner call, so an estimator whose `cov` takes the matrix alone
+is a valid inner estimator. `CorrelationCovariance`
 gives the sample and `dims` to its inner estimator as they are, and turns nothing.
 
 **A mask that excludes no cell is read as no mask.** The panel of a universe with no gap has a mask
