@@ -480,6 +480,7 @@ commit = "9f32a47389"
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 476 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { code = 91 }
+"src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { code = 303 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { code = 470 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { code = 55 }
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { code = 472 }
