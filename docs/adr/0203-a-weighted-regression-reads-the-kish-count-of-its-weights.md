@@ -132,9 +132,10 @@ the minimum variance portfolio over that of the optimal one:
 - **A whole count stays whole.** `AnalyticalNonlinearShrinkage` rounds the sum down. The rounded sum
   of equal weights is below the number of rows in about half of all cases, in `Float32`, `Float64`
   and `BigFloat` alike, so a wider type does not cure it. The extension reads a count that is whole
-  but for rounding as that number. The comparison reads the count from compensated sums, whose
-  rounding does not grow with the rows. It was at most 1.9 units for 60 to 20000 weights, in
-  `Float32`, `Float64` and `BigFloat`, and the tolerance is 8 units of rounding of the type. The
+  but for rounding as that number. The comparison reads the count from sums with two corrections. The
+  rounding of the count was at most 3.7 units for 60 to 1000000 equal weights in `Float32` and
+  `Float64`, and the tolerance is 8 units of rounding of the type. With one correction, a count of
+  100000 rows in `Float32` was 20 units off. The
   first form compared the plain sum, with 32 units and one more for each row in a type such as
   `BigFloat`. A plain sum follows the order in which Julia adds, and a process that checks each
   bound passed 32 units, so equal weights lost an observation there (#3060). A `Rational` count is

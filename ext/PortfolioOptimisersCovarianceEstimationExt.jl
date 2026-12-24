@@ -128,17 +128,40 @@ function Statistics.cov(ce::FittedCentreShrinkage{<:AnalyticalNonlinearShrinkage
                zeros(eltype(F), 1, p), StatsBase.fweights([m + 1]); mean = nothing)
 end
 """
+    sum_with_rounding(a, b) -> Tuple
+
+Return the rounded sum of `a` and `b`, and the part that the rounding lost.
+
+# Arguments
+
+  - `a`: The first number.
+  - `b`: The second number.
+
+# Returns
+
+  - `s`: The sum `a + b` in its type.
+  - `e`: The lost part. In floating point, `s + e` is exactly `a + b`.
+
+# Related
+
+  - [`compensated_sum`](@ref)
+"""
+function sum_with_rounding(a, b)
+    s = a + b
+    return s, abs(a) >= abs(b) ? (a - s) + b : (b - s) + a
+end
+"""
     compensated_sum(f, x) -> Number
 
 Return the sum of `f` over the elements of `x`, and add the rounding of each step back at the end.
 
-The rounding of `sum` grows with the number of terms, and it follows the order of the additions. Julia adds in another order when the process checks each bound, as the tests of a package do. A tolerance on the result of `sum` then holds on some computers alone. The rounding of this sum is about one unit of its type for any number of terms and any order.
+The rounding of `sum` grows with the number of terms, and it follows the order of the additions. Julia adds in another order when the process checks each bound, as the tests of a package do. A tolerance on the result of `sum` then holds on some computers alone. The sum of the lost parts is a sum with a rounding of its own, which equal terms push in one direction. A second correction holds it. A million equal `Float32` terms then have a rounding of a few units.
 
 # Algorithm
 
- 1. Start the sum `s` and the correction `c` at zero.
- 2. For each element, add `f(xi)` to `s`, and add to `c` the part of the smaller of the two that the addition lost.
- 3. Return `s + c`.
+ 1. Start the sum `s` and the corrections `c` and `d` at zero, in the type of the first element.
+ 2. For each element, add `f(xi)` to `s` with [`sum_with_rounding`](@ref). Add the lost part to `c` in the same way, and the part that this second addition loses to `d`.
+ 3. Return `s + (c + d)`.
 
 # Arguments
 
@@ -151,18 +174,18 @@ The rounding of `sum` grows with the number of terms, and it follows the order o
 
 # Related
 
+  - [`sum_with_rounding`](@ref)
   - [`shrinkage_weights`](@ref)
 """
 function compensated_sum(f, x)
-    s = f(zero(eltype(x)))
-    c = zero(s)
+    s = f(zero(isempty(x) ? eltype(x) : typeof(first(x))))
+    c = d = zero(s)
     for xi in x
-        y = f(xi)
-        t = s + y
-        c += abs(s) >= abs(y) ? (s - t) + y : (y - t) + s
-        s = t
+        s, e = sum_with_rounding(s, f(xi))
+        c, e = sum_with_rounding(c, e)
+        d += e
     end
-    return s + c
+    return s + (c + d)
 end
 """
     shrinkage_weights(w::StatsBase.FrequencyWeights) -> StatsBase.FrequencyWeights
@@ -201,11 +224,13 @@ function shrinkage_weights(w::StatsBase.AbstractWeights)
     # `AnalyticalNonlinearShrinkage` reads the floor of the stored sum. About half of all equal
     # weights have a rounded count just below their number, in each floating-point type. The
     # rounding of `n` grows with the rows, and it follows the order in which Julia adds. That of
-    # `k` was at most 1.9 units for 60 to 20000 weights, in `Float32`, `Float64` and `BigFloat`.
+    # `k` was at most 3.7 units for 60 to 1000000 weights in `Float32` and `Float64`. The square
+    # of the sum can leave the type where the count does not, so the product takes the quotient.
     # The default tolerance of `isapprox` is the square root of one unit, which is 0.35 at a
     # `Float32` count of 1000. A `Rational` count is exact.
     x = PortfolioOptimisers.widen_if_integer(w)
-    k = convert(typeof(n), compensated_sum(identity, x)^2 / compensated_sum(abs2, x))
+    s = compensated_sum(identity, x)
+    k = convert(typeof(n), s * (s / compensated_sum(abs2, x)))
     r = round(k)
     rtol = isa(r, Rational) ? zero(r) : 8 * eps(typeof(r))
     return if isapprox(k, r; rtol = rtol)

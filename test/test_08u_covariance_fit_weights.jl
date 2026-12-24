@@ -120,13 +120,21 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
         end
         # The count of a wrapper of the weights that adds one term at a time, as Julia does in a
         # process that checks each bound (#3060).
-        for Tf in (Float32, Float64), t in (1000, 20000)
-            @test all(range(Tf(1) / 100, Tf(3); length = 100)) do c
+        for Tf in (Float32, Float64), t in (1000, 20000, 200_000)
+            @test all(range(Tf(1) / 100, Tf(3); length = 40)) do c
                 return sum(CFW.covariance_fit_weights(ans,
                                                       aweights(TermByTerm(fill(c, t))))) ==
                        t
             end
         end
+        # The square of the sum leaves the type, and the count does not.
+        for c in (10^8 // 1, 1.0f17, 1e152)
+            @test sum(CFW.covariance_fit_weights(ans, aweights(fill(c, T)))) == T
+        end
+        # Elements of two types, which have no common `zero`.
+        @test sum(CFW.covariance_fit_weights(ans,
+                                             aweights(Union{Float32, Float64}[1.0f0, 2.0]))) ≈
+              1.8
         # The tolerance follows the type. With the one of `isapprox`, a `Float32` count of
         # 1332.3 was 1332. The rounding of a plain `BigFloat` sum grows with the rows.
         for Tf in (Float32, Float64, BigFloat), t in (60, 252, 1000, 5000)
