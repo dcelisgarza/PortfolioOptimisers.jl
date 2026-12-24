@@ -122,8 +122,7 @@ function ep_tail_views!(tail_views::AbstractEntropyPoolingTailViewEstimator,
     views = parse_equation(tail_views.views.val; ops1 = ("==", ">=", "<="),
                            ops2 = (:call, :(==), :(>=), :(<=)), datatype = eltype(X))
     views = replace_group_by_assets(views, sets, false, true, false; ledger = ledger)
-    views = replace_prior_views(views, pr, sets, ep_tail_view_prior_args(tail_views, w)...;
-                                strict = strict)
+    views = replace_prior_views(views, pr, sets, ep_tail_view_prior_args(tail_views, w)...)
     if !isa(views, AbstractVector)
         views = [views]
     end
