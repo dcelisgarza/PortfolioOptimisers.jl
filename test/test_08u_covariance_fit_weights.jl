@@ -29,6 +29,13 @@ function Statistics.cov(::UnweightedForeignCovariance, X::AbstractMatrix; dims::
     return cov(X; dims = dims)
 end
 
+# A vector with no linear index, which Julia sums one term at a time in every process.
+struct TermByTerm{T} <: AbstractVector{T}
+    x::Vector{T}
+end
+Base.size(v::TermByTerm) = size(v.x)
+Base.getindex(v::TermByTerm, i::Int) = v.x[i]
+
 kish_count(w) = sum(w)^2 / sum(abs2, w)
 # The call of the package with the scale that the issue states.
 function package_cov(est, X, w; kwargs...)
@@ -104,8 +111,32 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
                    cov(ans, X))
         @test !near(cov(ans, X), cov(ans, X, FrequencyWeights(ones(T), T - 1.0));
                     rtol = 1e-7)
+        # Weights that differ can have a whole count too: ``(3T/2)^2 / (5T/2) = 9T/10``.
+        for Tf in (Float32, Float64, BigFloat), t in (200, 1000, 5000)
+            @test all(range(Tf(1) / 100, Tf(3); length = 100)) do c
+                v = aweights([isodd(i) ? c : 2c for i in 1:t])
+                return sum(CFW.covariance_fit_weights(ans, v)) == 9t ÷ 10
+            end
+        end
+        # The count of a wrapper of the weights that adds one term at a time, as Julia does in a
+        # process that checks each bound (#3060).
+        for Tf in (Float32, Float64), t in (1000, 20000, 200_000)
+            @test all(range(Tf(1) / 100, Tf(3); length = 40)) do c
+                return sum(CFW.covariance_fit_weights(ans,
+                                                      aweights(TermByTerm(fill(c, t))))) ==
+                       t
+            end
+        end
+        # The square of the sum leaves the type, and the count does not.
+        for c in (10^8 // 1, 1.0f17, 1e152)
+            @test sum(CFW.covariance_fit_weights(ans, aweights(fill(c, T)))) == T
+        end
+        # Elements of two types, which have no common `zero`.
+        @test sum(CFW.covariance_fit_weights(ans,
+                                             aweights(Union{Float32, Float64}[1.0f0, 2.0]))) ≈
+              1.8
         # The tolerance follows the type. With the one of `isapprox`, a `Float32` count of
-        # 1332.3 was 1332. The rounding of a `BigFloat` sum grows with the rows.
+        # 1332.3 was 1332. The rounding of a plain `BigFloat` sum grows with the rows.
         for Tf in (Float32, Float64, BigFloat), t in (60, 252, 1000, 5000)
             cs = range(Tf(1) / 100, Tf(3); length = 100)
             @test all(cs) do c
