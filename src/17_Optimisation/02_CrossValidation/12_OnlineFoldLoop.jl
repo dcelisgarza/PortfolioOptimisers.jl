@@ -313,11 +313,37 @@ An estimator with no schedule, and one whose schedules are all in fields with no
   - [`resolve_step_schedules`](@ref)
 """
 function step_scheduled_estimator(est)
-    if !is_time_dependent(est)
-        return est
-    end
-    entries = last(resolve_step_schedules(identity, est))
-    return isempty(entries) ? est : ScheduledOnlineEstimator(; est = est)
+    return holds_step_schedule(est) ? ScheduledOnlineEstimator(; est = est) : est
+end
+"""
+    holds_step_schedule(td::TimeDependent) -> Bool
+    holds_step_schedule(est) -> Bool
+
+Answers whether an estimator holds a Step Schedule, so that its state is that of one entry.
+
+A schedule in the place of the estimator is one. In any other estimator, [`resolve_step_schedules`](@ref) finds them. An estimator with no schedule answers before that walk.
+
+Two callers read it. [`step_scheduled_estimator`](@ref) reads it at the root of an online walk-forward. An [`OnlinePortfolioSelection`](@ref) head reads it on its fallback, because a fallback with such a schedule does not step with the head, see [`step_fallback`](@ref).
+
+# Arguments
+
+  - `td`, `est`: The estimator, or a schedule in its place.
+
+# Returns
+
+  - `flag::Bool`: Whether the estimator holds a Step Schedule.
+
+# Related
+
+  - [`resolve_step_schedules`](@ref)
+  - [`step_scheduled_estimator`](@ref)
+  - [`step_fallback`](@ref)
+"""
+function holds_step_schedule(::TimeDependent)::Bool
+    return true
+end
+function holds_step_schedule(est)::Bool
+    return is_time_dependent(est) && !isempty(last(resolve_step_schedules(identity, est)))
 end
 """
     swap_step_schedules(est, ctx, last_end::Integer, pws)

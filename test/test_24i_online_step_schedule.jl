@@ -292,11 +292,17 @@ The fixture is synthetic, because the identities are structural.
         wf = JuMPWeightFinaliser(; pe = TimeDependent(fill(po.Online(plain), n)), slv = slv)
         msg = refusal(() -> cross_val_predict(InverseVolatility(; wf = wf), rd, online_cv))
         @test occursin("wf.pe.val[1]", msg)
-        # The loop does not resolve a schedule in the fallback of an online selection head.
-        ops = OnlinePortfolioSelection(; alg = BuyAndHold(),
-                                       fb = iv(TimeDependent(fill(plain, n))))
-        msg = refusal(() -> cross_val_predict(ops, rd, online_cv))
-        @test occursin("fallback `fb` of an `OnlinePortfolioSelection`", msg)
+        # The entries of a schedule in the fallback of an online selection head meet the same
+        # checks before the first fold, at each depth of the chain (#2991).
+        for fb in
+            (iv(TimeDependent(pick(plain, warm))), TimeDependent(pick(iv(plain), iv(warm))),
+             PreviousWeights(; fb = TimeDependent(pick(iv(plain), iv(warm)))))
+            ops = OnlinePortfolioSelection(; alg = BuyAndHold(), fb = fb)
+            for est in (ops, OnlinePortfolioSelection(; alg = BuyAndHold(), fb = ops))
+                msg = refusal(() -> cross_val_predict(est, rd, online_cv))
+                @test occursin("carrying a partial-fit state", msg)
+            end
+        end
         # A step by hand has no fold.
         for est in (iv(TimeDependent(fill(plain, n))), mrp(TimeDependent(fill(plain, n))),
                     TimeDependent(fill(iv(plain), n)),

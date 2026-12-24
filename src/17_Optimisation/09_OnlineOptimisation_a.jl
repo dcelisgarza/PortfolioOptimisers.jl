@@ -158,7 +158,7 @@ function fold_prior(pe::AbstractPriorResult, ::ReturnsResult,
 end
 function fold_prior(pe::TimeDependent, ::ReturnsResult,
                     ::Option{<:AbstractReturnsSource} = nothing)
-    return throw(ArgumentError("`pe` holds a `TimeDependent` schedule of priors, and a step taken by hand has no fold to read its entry from. The fold loop of an Online Scheme resolves the schedule at each fold and fits a new entry again from the rows of the fold: run `cross_val_predict(opt, rd, OnlineIndexWalkForward(…))`. To step by hand, hold one prior in `pe`. The loop does not resolve a schedule in the prior of the fallback `fb` of an `OnlinePortfolioSelection` head, so hold one prior there too."))
+    return throw(ArgumentError("`pe` holds a `TimeDependent` schedule of priors, and a step taken by hand has no fold to read its entry from. The fold loop of an Online Scheme resolves the schedule at each fold and fits a new entry again from the rows of the fold: run `cross_val_predict(opt, rd, OnlineIndexWalkForward(…))`. To step by hand, hold one prior in `pe`."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -827,9 +827,9 @@ end
 
 Folds the rows of an online step into the fallback of a head that rebuilds no returns data.
 
-Two heads read out with no returns data to hand on: an [`OnlinePortfolioSelection`](@ref) head reads out a Recursion Result, and a [`PreviousWeights`](@ref) reads only its `w`. So their fallback gets no rows when `optimise(opt)` runs with no data. A fallback that steps with the head holds its own state, and `optimise(fb)` with no data reads that state out as the online step of any optimiser does. So every fallback that the batch verb admits also answers online, and so does the fallback of a `PreviousWeights` that is itself a fallback. A fallback estimator steps through [`partial_fit!`](@ref). Any other value passes unchanged: `nothing`, a precomputed result, which answers itself, and a [`TimeDependent`](@ref) schedule of an [`OnlinePortfolioSelection`](@ref) head, whose entries carry no state.
+Two heads read out with no returns data to hand on: an [`OnlinePortfolioSelection`](@ref) head reads out a Recursion Result, and a [`PreviousWeights`](@ref) reads only its `w`. So their fallback gets no rows when `optimise(opt)` runs with no data. A fallback that steps with the head holds its own state, and `optimise(fb)` with no data reads that state out as the online step of any optimiser does. So every fallback that the batch verb admits also answers online, and so does the fallback of a `PreviousWeights` that is itself a fallback. A fallback estimator steps through [`partial_fit!`](@ref). Any other value passes unchanged: `nothing`, and a precomputed result, which answers itself.
 
-In the fold loop, the entry of a schedule in the fallback of a `PreviousWeights` is in place before this step, see [`resolve_step_schedules`](@ref).
+In the fold loop, the entry of a schedule in the fallback of a `PreviousWeights` is in place before this step, see [`resolve_step_schedules`](@ref). A fallback of an `OnlinePortfolioSelection` head that holds a Step Schedule does not step. A swap of its entry must not start the recursion of the head again. The head keeps its rows instead, and [`fallback_result`](@ref) fits the entry of the fold on them.
 
 # Arguments
 
@@ -858,22 +858,71 @@ function step_fallback(fb, ::ReturnsResult)
     return fb
 end
 """
-    read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult; kwargs...)
+    fallback_result(fb, ::Nothing; kwargs...)
+    fallback_result(fb, rows::ReturnsBufferState; kwargs...)
+
+Returns the Result of the fallback `fb` of a head that reads out with no data.
+
+A fallback that stepped with the head holds its own state, and the head keeps no rows for it. The first method reads that state out. A fallback that holds a Step Schedule does not step, see [`holds_step_schedule`](@ref), and the head keeps every row for it in `rows`. The fold loop puts the entry of the fold in `fb`, and the second method fits it on these rows, as the batch walk-forward does. It runs only at a fold whose head fails, so an entry that no fold needs costs no fit.
+
+# Algorithm
+
+ 1. With no kept rows, return `optimise(fb; kwargs...)`.
+ 2. With kept rows, refuse an entry that is not the configuration alone with [`assert_online_entry`](@ref). The entry of a function schedule meets its first check here. Then rebuild the returns data of the rows with [`returns_result`](@ref), giving `rd`.
+ 3. When no [`Online`](@ref) is in `fb`, return the batch answer of `fb` on `rd`, from [`batch_optimise`](@ref). A precomputed result answers itself.
+ 4. Otherwise resolve the wrappers with [`update_online_estimator`](@ref), fold `rd` with [`partial_fit!`](@ref), and read the state out. The batch verb refuses a wrapper, and each entry declares its own window.
+
+# Arguments
+
+  - `fb`: The fallback of the head, with the entry of the fold in place.
+  - `rows`: The rows that the head keeps for the fallback.
+  - `kwargs`: The keyword arguments of `optimise`, passed on unchanged.
+
+# Validation
+
+  - Everything that `optimise` refuses on `fb`.
+  - With kept rows, everything that [`assert_online_entry`](@ref) refuses on `fb`.
+
+# Returns
+
+  - `res::OptimisationResult`: The Result of the fallback.
+
+# Related
+
+  - [`read_out_fallback`](@ref)
+  - [`step_fallback`](@ref)
+  - [`holds_step_schedule`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+"""
+function fallback_result(fb, ::Nothing; kwargs...)
+    return optimise(fb; kwargs...)
+end
+function fallback_result(fb, rows::ReturnsBufferState; kwargs...)
+    assert_online_entry(fb)
+    rd = returns_result(rows, rows.X)
+    if isnothing(online_wrapper_path(fb))
+        return batch_optimise(fb, rd; kwargs...)
+    end
+    return optimise(partial_fit!(update_online_estimator(fb), rd); kwargs...)
+end
+"""
+    read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult, rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
 
 Walks the fallback chain of a head that reads out with no data, after its own result `res`. The two callers are the methods of `optimise(opt)` with no data for [`OnlinePortfolioSelection`](@ref) and [`PreviousWeights`](@ref).
 
-The batch verb hands the returns data of the head to each fallback. A head that reads out with no data has none to hand on, so each fallback reads itself out with `optimise(fb)` and no data, from the rows that [`step_fallback`](@ref) folded into it. The chain of the answer then starts with the failed pair of the head, and the chain that the fallback walked follows it, as in the batch verb.
+The batch verb hands the returns data of the head to each fallback. A head that reads out with no data has none to hand on. Each fallback then answers from the rows that [`step_fallback`](@ref) folded into it, or from the rows that the head keeps for it. The chain of the answer then starts with the failed pair of the head, and the chain that the fallback walked follows it, as in the batch verb.
 
 # Algorithm
 
  1. Return `res` when [`any_solved`](@ref) holds of its return code, or when `opt.fb` is `nothing`.
- 2. Otherwise warn, and read the fallback out with `optimise(opt.fb; kwargs...)`, giving `fbres`.
+ 2. Otherwise warn, and read the fallback out with [`fallback_result`](@ref), giving `fbres`.
  3. Return `fbres` through [`factory`](@ref) with the chain of the failed pair of `opt` and `res`, followed by the chain of `fbres` when the fallback is an estimator that walked one. A precomputed result answers itself, and its own `fb` is not a chain that this function walked.
 
 # Arguments
 
   - `opt`: The head, with its [`TimeDependent`](@ref) schedules reset.
   - `res`: The result of the head with no data.
+  - `rows`: The rows that the head keeps for a fallback that did not step, or `nothing`.
   - `kwargs`: The keyword arguments of `optimise` with no data on the fallback, passed on unchanged.
 
 # Returns
@@ -882,18 +931,20 @@ The batch verb hands the returns data of the head to each fallback. A head that 
 
 # Related
 
+  - [`fallback_result`](@ref)
   - [`step_fallback`](@ref)
   - [`optimise`](@ref)
   - [`FbChain`](@ref)
 """
-function read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult; kwargs...)
+function read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult,
+                           rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
     if any_solved(res.retcode) || isnothing(opt.fb)
         return res
     end
     fb = Tuple{OptimisationEstimator, OptimisationResult}[(opt, res)]
     @warn("Using fallback method. Please ignore previous optimisation failure warnings.",
           maxlog = log_limit(:warn), _id = @log_id(typeof(opt)))
-    fbres = optimise(opt.fb; kwargs...)
+    fbres = fallback_result(opt.fb, rows; kwargs...)
     if isa(opt.fb, OptimisationEstimator) && isa(fbres.fb, FbChain)
         append!(fb, fbres.fb)
     end
@@ -963,7 +1014,7 @@ The memory reaches a bare HRP or Schur. It reaches an inner or the outer optimis
     In these cases each fold fits the seriation from its configuration, with no memory of the last fold:
 
       - A [`TimeDependent`](@ref) schedule in `ser`. A schedule replaces the value of its field at each fold, and no schedule carries a state across a swap.
-      - A fold at which a schedule of priors or of optimisers swaps its entry, see [`swap_step_schedules`](@ref). The refit starts cold.
+      - A fold at which a Step Schedule swaps its entry, see [`swap_step_schedules`](@ref). The refit starts cold.
       - An inner or the outer optimiser of a [`NestedClustered`](@ref). The clusters change from fold to fold, so the universe of an inner optimiser changes, and the coordinates of two clusters are not comparable.
       - The inner optimiser of a [`SubsetResampling`](@ref). Each subset is another universe, so the coordinates of two subsets are not comparable.
       - The optimisation step of a `Pipeline` nested in the optimisation step of a `Pipeline`.

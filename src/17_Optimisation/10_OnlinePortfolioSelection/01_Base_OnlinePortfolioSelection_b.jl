@@ -452,7 +452,8 @@ $(DocStringExtensions.FIELDS)
         pnl::Option{<:AssetPanel} = nothing,
         amsk::Option{<:AbstractVector{<:Bool}} = nothing,
         ts::Option{<:AbstractVector} = nothing,
-        hold::Option{<:HeldStep} = nothing
+        hold::Option{<:HeldStep} = nothing,
+        fbr::Option{<:ReturnsBufferState} = nothing
     ) -> OnlinePortfolioSelectionState
 
 Keywords correspond to the struct's fields.
@@ -467,10 +468,10 @@ Keywords correspond to the struct's fields.
 
 `OnlinePortfolioSelectionState` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
-  - The method passes `args...` to the view of the state of the rule and to the view of the rows buffer.
+  - The method passes `args...` to the view of the state of the rule and to the views of the two rows buffers.
   - `w` is sliced and renormalised through [`renormalised_view`](@ref), as a copy. The recursion keeps the full `w`.
   - `st` goes to the view of the state of the rule through [`rule_state_view`](@ref).
-  - `X`, `nx`, `pnl` and `amsk` are sliced along the asset axis.
+  - `X`, `fbr`, `nx`, `pnl` and `amsk` are sliced along the asset axis.
   - `nb` is sliced along the asset axis when it holds one name per asset, which is the names of a matrix benchmark. A single name is that of a vector benchmark, which every asset shares, so it is copied.
   - `n`, `ts` and `hold` pass through, and `ts` is copied.
 
@@ -523,13 +524,18 @@ Keywords correspond to the struct's fields.
     The [`HeldStep`](@ref) record of the last folded row when the step held a projection of that row, or `nothing` when every projection of it met the budget. The return code of the Recursion Result carries it.
     """
     hold
+    """
+    Every folded row, for a fallback `fb` that holds a Step Schedule, see [`holds_step_schedule`](@ref). It is a [`ReturnsBufferState`](@ref) with no cap, and no rule reads it. It is `nothing` for every other fallback.
+    """
+    fbr
     function OnlinePortfolioSelectionState(n::Integer, w::AbstractVector, st,
                                            X::Option{<:ReturnsBufferState},
                                            nx::Option{<:VecStr}, nb::Option{<:VecStr},
                                            pnl::Option{<:AssetPanel},
                                            amsk::Option{<:AbstractVector{<:Bool}},
                                            ts::Option{<:AbstractVector},
-                                           hold::Option{<:HeldStep})
+                                           hold::Option{<:HeldStep},
+                                           fbr::Option{<:ReturnsBufferState})
         assert_nonneg(n, :n)
         if !isnothing(nx)
             @argcheck(length(nx) == length(w),
@@ -544,8 +550,14 @@ Keywords correspond to the struct's fields.
                       ArgumentError("an OnlinePortfolioSelectionState pins a static Asset Panel and never a time-varying one: the masks of a time-varying panel are per-observation, so the state keeps the mask of the last row in `amsk` and the rest beside the rows."))
         end
         return new{typeof(n), typeof(w), typeof(st), typeof(X), typeof(nx), typeof(nb),
-                   typeof(pnl), typeof(amsk), typeof(ts), typeof(hold)}(n, w, st, X, nx, nb,
-                                                                        pnl, amsk, ts, hold)
+                   typeof(pnl), typeof(amsk), typeof(ts), typeof(hold), typeof(fbr)}(n, w,
+                                                                                     st, X,
+                                                                                     nx, nb,
+                                                                                     pnl,
+                                                                                     amsk,
+                                                                                     ts,
+                                                                                     hold,
+                                                                                     fbr)
     end
 end
 function OnlinePortfolioSelectionState(; n::Integer = 0, w::AbstractVector, st = nothing,
@@ -555,8 +567,9 @@ function OnlinePortfolioSelectionState(; n::Integer = 0, w::AbstractVector, st =
                                        pnl::Option{<:AssetPanel} = nothing,
                                        amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                                        ts::Option{<:AbstractVector} = nothing,
-                                       hold::Option{<:HeldStep} = nothing)::OnlinePortfolioSelectionState
-    return OnlinePortfolioSelectionState(n, w, st, X, nx, nb, pnl, amsk, ts, hold)
+                                       hold::Option{<:HeldStep} = nothing,
+                                       fbr::Option{<:ReturnsBufferState} = nothing)::OnlinePortfolioSelectionState
+    return OnlinePortfolioSelectionState(n, w, st, X, nx, nb, pnl, amsk, ts, hold, fbr)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -582,7 +595,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Copies an [`OnlinePortfolioSelectionState`](@ref) so that the copy shares no array with the original.
 
-The method calls `copy` on `w`, `st`, `X`, `nx`, `nb`, `amsk` and `ts`. The state of the rule and the rows buffer copy their own arrays through their `Base.copy` methods. `n`, `pnl` and `hold` pass through unchanged.
+The method calls `copy` on `w`, `st`, `X`, `nx`, `nb`, `amsk`, `ts` and `fbr`. The state of the rule and the rows buffers copy their own arrays through their `Base.copy` methods. `n`, `pnl` and `hold` pass through unchanged.
 
 # Related
 
@@ -594,14 +607,14 @@ function Base.copy(x::OnlinePortfolioSelectionState)
                                          X = copy_column(x.X), nx = copy_column(x.nx),
                                          nb = copy_column(x.nb), pnl = x.pnl,
                                          amsk = copy_column(x.amsk), ts = copy_column(x.ts),
-                                         hold = x.hold)
+                                         hold = x.hold, fbr = copy_column(x.fbr))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Slices an [`OnlinePortfolioSelectionState`](@ref) to the selected assets, giving the state of the same observations over those assets.
 
-The method slices `w` and renormalises it. It sends the state of the rule to its own view through [`rule_state_view`](@ref), and the rows buffer to the view of [`ReturnsBufferState`](@ref). It slices the names, the panel and the mask, and the benchmark names when there is one name per asset. It keeps the count, the timestamps and the hold record. The view is a copy for `optimise(opt)` with no data, and the recursion keeps the full `w`.
+The method slices `w` and renormalises it. It sends the state of the rule to its own view through [`rule_state_view`](@ref), and each rows buffer to the view of [`ReturnsBufferState`](@ref). It slices the names, the panel and the mask, and the benchmark names when there is one name per asset. It keeps the count, the timestamps and the hold record. The view is a copy for `optimise(opt)` with no data, and the recursion keeps the full `w`.
 
 # Arguments
 
@@ -630,7 +643,8 @@ function port_opt_view(x::OnlinePortfolioSelectionState, i, args...)
                                              nothing_scalar_array_view(x.nb, i)
                                          end, pnl = port_opt_view(x.pnl, i),
                                          amsk = nothing_scalar_array_view(x.amsk, i),
-                                         ts = copy_column(x.ts), hold = x.hold)
+                                         ts = copy_column(x.ts), hold = x.hold,
+                                         fbr = port_opt_view(x.fbr, i, args...))
 end
 """
     renormalised_view(w::Nothing, i)

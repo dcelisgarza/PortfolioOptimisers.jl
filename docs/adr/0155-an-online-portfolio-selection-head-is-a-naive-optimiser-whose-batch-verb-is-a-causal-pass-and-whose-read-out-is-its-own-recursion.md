@@ -283,3 +283,34 @@ fallbacks that batch admits, and to give the fallback the rows the head buffers,
 every step, paid also when the fallback never runs. A reconstitution pays no such cost, and
 [ADR 0137](0137-an-optimiser-forwards-to-its-prior-alone-and-a-read-out-reconstitutes-the-carrier-and-runs-the-batch-path.md)
 states why its fallback does not step.
+
+## Amendment (2026-12-24, #2991)
+
+**A fallback that holds a Step Schedule does not step. The head keeps its rows, and a fold that
+needs the fallback fits its entry on them.** The amendment of 2026-10-12 says that a schedule of
+fallbacks steps not at all, and that an entry that needs rows refuses at the read-out. The batch arm
+takes every such entry, so
+[#2991](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2991) replaces that rule.
+
+- **When.** `holds_step_schedule(fb)` answers `true` for a schedule in the place of the fallback,
+  and for a schedule in a slot of it that carries a state, such as its prior. Every other fallback
+  steps with the head as before, and the head keeps no rows for it.
+- **The rows** are in the field `fbr` of the state, a `ReturnsBufferState` with no cap. No rule reads
+  them, so a fallback does not change the recursion. The state follows the head into a `Blend`, a
+  `PreviousWeights`, a `Pipeline` and a `Resume`, so the rows do too.
+- **The read-out** calls `fallback_result`. It runs the batch verb of the entry on the rows, which is
+  the batch answer by definition. An entry with an `Online` folds the rows into its own window
+  instead, because the batch verb refuses a wrapper.
+- **The cost** is one buffer of rows, and one fit at each fold whose head fails. A fold whose head
+  succeeds fits no fallback. A head with a static fallback pays one question of its type at each
+  step.
+
+Considered and not taken:
+
+- **Step the entry, and refit it when it changes**, as the loop does for the prior of an optimiser.
+  Each swap costs a fit, also when no fold needs the fallback, and each host must hand the context of
+  the fold to the head.
+- **Refit the whole head at a swap.** The recursion does not read the fallback, so the pass gives the
+  state that the head already has.
+- **Lift the cap of the buffer of the rules.** A rule that reads no rows would then get rows, and a
+  fallback must not change the recursion.

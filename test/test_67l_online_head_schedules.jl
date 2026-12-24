@@ -3,8 +3,9 @@ The schedules of an `OnlinePortfolioSelection` head under an Online Scheme.
 
 The step of the head projects every row onto `set`, and a leader of the rule tree solves at every
 row. So a schedule there is a Step Schedule: fold `i` runs its whole history under entry `i`, as
-the batch walk-forward does (#2992). The oracle is the batch expanding walk-forward and, on the
-doubling asset, the recursion by hand.
+the batch walk-forward does (#2992). A schedule in the fallback swaps the fallback alone: the head
+keeps its rows, and a fold whose head fails fits the entry on them (#2991). The oracle is the batch
+expanding walk-forward, and on small markets the weights by hand.
 =#
 @testset "The schedules of an online selection head" begin
     using Test, PortfolioOptimisers, StableRNGs, Dates, TimeSeries
@@ -173,5 +174,151 @@ doubling asset, the recursion by hand.
                           cross_val_predict(capped, rd, bub).pred)
             @test maxdiff(a, b) < 1e-12
         end
+    end
+
+    #=
+    Assets A and B leave at row 4, and the head holds only them. The caps of C and D are 0.4, so
+    no book of C and D sums to one, and the Recursion Result fails at each fold. C returns 0.01
+    and -0.01 in turn, and D returns twice C. So the volatility of D is twice that of C, and the
+    inverse volatility weights are 2/3 and 1/3 on every window.
+    =#
+    c = [isodd(t) ? 0.01 : -0.01 for t in 1:12]
+    Xf = hcat(fill(0.001, 12), fill(0.002, 12), c, 2 .* c)
+    amsk = trues(12, 4)
+    amsk[4:end, 1:2] .= false
+    Xf[4:end, 1:2] .= NaN
+    rdf = ReturnsResult(; nx = nx, X = Xf, ts = ts[1:12],
+                        pnl = AssetPanel(; amsk = amsk, emsk = copy(amsk)))
+    caps = box([1.0, 1.0, 0.4, 0.4])
+    failing(fb; set = caps) = OPS(; alg = BuyAndHold(), set = set,
+                                  w0 = [0.5, 0.5, 0.0, 0.0], fb = fb)
+    onf = OnlineIndexWalkForward(6, 2)
+    baf = IndexWalkForward(6, 2; expand_train = true)
+    ew, iv = [0, 0, 1 / 2, 1 / 2], [0, 0, 2 / 3, 1 / 3]
+    turns = [ew, iv, ew]
+    gives(res, w; atol = 1e-12) = length(res.pred) == length(w) &&
+                                  all(isapprox(a, b; atol = atol)
+                                      for (a, b) in zip(weights(res), w))
+    vecf = TimeDependent([EqualWeighted(), InverseVolatility(), EqualWeighted()])
+    funf = TimeDependent(ctx -> ctx.i == 2 ? InverseVolatility() : EqualWeighted())
+
+    @testset "A schedule of fallbacks fits the entry of the fold (#2991)" begin
+        @test n_splits(onf, rdf) == 3
+        for fb in (vecf, funf, PreviousWeights(; fb = vecf))
+            @test po.holds_step_schedule(fb)
+            head = failing(fb)
+            b = cross_val_predict(head, rdf, baf)
+            o = cross_val_predict(head, rdf, onf)
+            @test maxdiff(o, b) < 1e-14
+            @test [length(q.res.fb) for q in o.pred] == [length(q.res.fb) for q in b.pred]
+        end
+        for head in (failing(vecf), failing(funf), failing(failing(vecf)))
+            @test gives(cross_val_predict(head, rdf, baf), turns)
+            # The head alone, as a member of a `Blend`, and as an entry of a schedule.
+            for est in (head, Blend(; members = [head]), TimeDependent(ctx -> head))
+                @test gives(cross_val_predict(est, rdf, onf), turns)
+            end
+        end
+        # Fold 1 has no previous weights, so the head answers it as the fallback.
+        pw = cross_val_predict(PreviousWeights(; fb = failing(vecf)), rdf, onf)
+        @test isapprox(pw.pred[1].res.w, ew; atol = 1e-12)
+        # An inner head with a scheduled `set` runs its history under the entry of the fold.
+        open_set = TimeDependent([box(0.5), box([1.0, 1.0, 0.7, 0.7]), box(0.5)])
+        inner = OPS(; alg = BuyAndHold(), set = open_set, w0 = [0.0, 0.0, 0.8, 0.2])
+        @test po.holds_step_schedule(inner)
+        o = cross_val_predict(failing(inner), rdf, onf)
+        b = cross_val_predict(failing(inner), rdf, baf)
+        @test maxdiff(o, b) < 1e-14
+        @test isapprox(o.pred[1].res.w, ew; atol = 1e-12)
+        @test maximum(abs, o.pred[2].res.w - ew) > 0.1
+    end
+
+    @testset "A schedule in the prior of the fallback (#2991)" begin
+        # Rows 1 to 6 of C swing ten times wider than its rows after them, so a window of
+        # four rows and the whole history give other weights.
+        Xs = copy(Xf)
+        Xs[1:6, 3] .*= 10
+        rds = ReturnsResult(; nx = nx, X = Xs, ts = ts[1:12], pnl = rdf.pnl)
+        plain = EmpiricalPrior()
+        capped = po.Online(plain; max_history = 4)
+        pes = TimeDependent([plain, EmpiricalPrior(; me = ShrunkExpectedReturns()), plain])
+        head = failing(InverseVolatility(; pe = pes))
+        @test maxdiff(cross_val_predict(head, rds, onf),
+                      cross_val_predict(head, rds, baf)) < 1e-12
+        # An entry declares its own window, in the prior and in the place of the fallback.
+        for fb in (InverseVolatility(; pe = TimeDependent([plain, capped, capped])),
+                   TimeDependent([InverseVolatility(), InverseVolatility(; pe = capped),
+                                  InverseVolatility(; pe = capped)]),
+                   TimeDependent(ctx -> InverseVolatility(; pe = ctx.i == 1 ? plain : capped)))
+            for est in (failing(fb), failing(failing(fb)))
+                o = cross_val_predict(est, rds, onf)
+                hand = [optimise(InverseVolatility(), rows(rds, i)).w
+                        for i in (1:6, 5:8, 7:10)]
+                @test gives(o, hand)
+                @test maximum(abs, hand[2] - hand[3]) > 1e-2
+            end
+        end
+        # The value of a function schedule meets the entry checks at the fold that fits it.
+        warm = po.partial_fit!(plain, randn(StableRNG(1), 5, 4))
+        late = TimeDependent(ctx -> InverseVolatility(; pe = ctx.i == 2 ? warm : plain))
+        @test_throws ArgumentError cross_val_predict(failing(late), rdf, onf)
+        # A fold whose head succeeds fits no entry, so that value meets no check.
+        free = OPS(; alg = BuyAndHold(), fb = late)
+        @test length(cross_val_predict(free, rd, OnlineIndexWalkForward(20, 10)).pred) == K
+    end
+
+    @testset "Entries that read no rows, and the kept rows (#2991)" begin
+        held = optimise(EqualWeighted(), rows(rdf, 1:6))
+        fitted = InverseVolatility(; pe = prior(EmpiricalPrior(), rdf))
+        for fb in (TimeDependent(po.OptE_Opt[held, InverseVolatility(), held]),
+                   TimeDependent([fitted, InverseVolatility(), EqualWeighted()]))
+            head = failing(fb)
+            @test maxdiff(cross_val_predict(head, rdf, onf),
+                          cross_val_predict(head, rdf, baf)) < 1e-14
+        end
+        # An entry `nothing` turns the fallback off, and the fold keeps the failure of the head.
+        off = cross_val_predict(failing(TimeDependent([EqualWeighted(), nothing,
+                                                       EqualWeighted()])), rdf, onf)
+        @test isapprox(off.pred[1].res.w, ew; atol = 1e-12)
+        @test isa(off.pred[2].res.retcode, OptimisationFailure)
+        @test isapprox(off.pred[3].res.w, ew; atol = 1e-12)
+        # The schedule does not change the recursion, and a static fallback keeps no rows.
+        step(head) = po.partial_fit!(po.partial_fit!(head, rows(rdf, 1:7)), rows(rdf, 8:12))
+        stat, sched = step(failing(InverseVolatility())), step(failing(vecf))
+        @test isnothing(stat.cache.fbr) && !isnothing(stat.fb.cache)
+        @test sched.cache.w == stat.cache.w == step(failing(nothing)).cache.w
+        @test sched.fb === vecf
+        @test isequal(po.returns_result(sched.cache.fbr, sched.cache.fbr.X).X, rdf.X)
+        # Only a schedule in a slot with a state keeps the rows.
+        fees = InverseVolatility(; fees = TimeDependent([nothing, nothing, nothing]))
+        @test po.is_time_dependent(fees) && !po.holds_step_schedule(fees)
+        @test isnothing(step(failing(fees)).cache.fbr)
+        # A step by hand reads the `default` of the schedule on the kept rows.
+        byhand = step(failing(TimeDependent([EqualWeighted()];
+                                            default = InverseVolatility())))
+        @test isapprox(optimise(byhand).w, iv; atol = 1e-12)
+        # The copy shares no row with the original, and a view slices the rows.
+        dup = copy(sched.cache)
+        po.partial_fit!(po.rebuild_struct(sched, (; cache = dup)), rows(rdf, 12:12))
+        @test sched.cache.fbr.n == 12
+        @test po.port_opt_view(sched.cache, 3:4).fbr.nx == ["C", "D"]
+    end
+
+    @testset "A resume keeps the rows of the fallback (#2991)" begin
+        head = failing(funf)
+        one = cross_val_predict(head, rdf, onf)
+        for est in (head, Blend(; members = [head])), m in (8, 10)
+            old = cross_val_predict(est, rows(rdf, 1:m), onf)
+            new = cross_val_predict(Resume(old), rdf, onf)
+            @test maxdiff(vcat(old, new), one) < 1e-14
+        end
+        # The `set` swaps at fold 2, so the head starts again, and its rows do too.
+        both = failing(funf; set = TimeDependent(ctx -> if ctx.i == 1
+                                                     caps
+                                                 else
+                                                     box([0.9, 0.9, 0.4, 0.4])
+                                                 end))
+        @test gives(cross_val_predict(both, rdf, onf), turns)
+        @test gives(cross_val_predict(both, rdf, baf), turns)
     end
 end

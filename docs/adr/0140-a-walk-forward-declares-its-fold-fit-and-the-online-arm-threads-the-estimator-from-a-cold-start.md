@@ -251,9 +251,11 @@ its own rows. The amendment of 2026-12-24 to
 [ADR 0030](0030-time-dependent-constraints.md) gives the example and the alternatives. A leader is
 one entry, whatever number of its fields holds a schedule.
 
-**The fallback of an `OnlinePortfolioSelection` head is no such slot.** A schedule there would need
-a refit of the fallback alone, because a refit of the head runs its recursion again under the
-allocation set of another fold. A schedule in the prior of that fallback is refused at the warm-up.
+**The fallback of an `OnlinePortfolioSelection` head refits alone**
+([#2991](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2991)). Its schedule does not
+start the recursion of the head again. The amendment of 2026-12-24 to
+[ADR 0155](0155-an-online-portfolio-selection-head-is-a-naive-optimiser-whose-batch-verb-is-a-causal-pass-and-whose-read-out-is-its-own-recursion.md)
+states the rule.
 
 **An entry can be an `Online`.** Each entry resolves its own wrapper at the fold that takes it.
 `TimeDependent(Online(pe))` gives the same declaration at every fold.

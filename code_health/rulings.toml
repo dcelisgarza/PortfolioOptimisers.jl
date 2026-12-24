@@ -421,6 +421,15 @@ definition = "OnlinePortfolioSelection"
 metric = "arg"
 rationale = "keyword-constructor-arity"
 
+# The state of the online head takes one field for each record of the recursion, and the rows of a
+# scheduled fallback `fbr` joined them (#2991). So `OnlinePortfolioSelectionState` takes 11
+# arguments.
+[[exemption]]
+path = "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl"
+definition = "OnlinePortfolioSelectionState"
+metric = "arg"
+rationale = "keyword-constructor-arity"
+
 # The MCD estimator takes one field for each option of its fit, and the test of an exact fit
 # `exact_fit_test` joined the rule `exact_fit` (#2832). So `MinimumCovarianceDeterminant` takes 11
 # arguments.

@@ -123,7 +123,7 @@ The weights agree to the tolerance of the moment layer and of the solver. The tr
 
 The timestamp check reads the training ends of the scheme. It refuses a scheme with a different window, step or purge, because such a scheme moves the training ends. A change of the Weight Drift or of the Previous-Weights Source moves no training end, so the check does not see it. The new folds then run under the scheme handed, and the identity above does not hold. Under a cap the state holds its last rows only, and the check pins those rows and nothing before them.
 
-A run with a [`TimeDependent`](@ref) schedule of priors or of optimisers resumes from the entry of its last fold. The Result carries that entry, see [`ScheduledOnlineEstimator`](@ref). When the schedule gives the same entry at the first new fold, by `===`, the fold steps from the state that the Result holds. Otherwise it fits the new entry again from every row that it trains on, as a swap in a one-shot run does.
+A run with a Step Schedule, see [`resolve_step_schedules`](@ref), resumes from the entry of its last fold. The Result carries that entry, see [`ScheduledOnlineEstimator`](@ref). When the schedule gives the same entry at the first new fold, by `===`, the fold steps from the state that the Result holds. Otherwise it fits the new entry again from every row that it trains on, as a swap in a one-shot run does.
 
 A vector schedule has one entry for each fold. Its length fits either the old history or the longer one, so only a function schedule can resume. The deserialised copy of an entry that holds an array is another object. The first new fold after a deserialisation can fit such an entry again, which does not change the weights.
 

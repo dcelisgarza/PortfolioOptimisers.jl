@@ -22,6 +22,7 @@ PortfolioOptimisers.assert_online_entry(::TimeDependent)
 PortfolioOptimisers.assert_online_fee_source(::Any, ::Any)
 PortfolioOptimisers.assert_step_tracks_no_series
 PortfolioOptimisers.step_fallback
+PortfolioOptimisers.fallback_result
 PortfolioOptimisers.read_out_fallback
 PortfolioOptimisers.returns_result(host::Union{JuMPOptimiser, PortfolioOptimisers.BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
 PortfolioOptimisers.held_timestamps

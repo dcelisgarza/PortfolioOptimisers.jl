@@ -142,8 +142,9 @@ that its rule can hold, in the same way. Fold `i` runs the rule over every row t
 from the start weights, inside the set of entry `i`. So the weights at each of those rows, and the
 weights that the fold reports, lie inside that set. An online walk-forward gives the same weights as
 [`IndexWalkForward`](@ref) with `expand_train = true`. It runs the rule over all the rows again at a
-fold whose entry changes, and it adds only the new rows at every other fold. Each entry is a whole allocation set. To change one bound and keep the
-others, write the whole set in each entry, or build it in a function of the fold's context.
+fold whose entry changes, and it adds only the new rows at every other fold. Each entry is a whole
+allocation set. To change one bound and keep the others, write the whole set in each entry, or build
+it in a function of the fold's context.
 =#
 
 caps_online = TimeDependent([BoundedAllocationSet(; wb = wb) for wb in bounds])
