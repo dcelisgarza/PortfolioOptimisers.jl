@@ -33,13 +33,13 @@ end
 struct CBCCounted <: CBC.AbstractCovarianceEstimator
     n::Base.RefValue{Int}
 end
-function CBC.Statistics.cov(ce::CBCCounted, X::AbstractMatrix; dims::Int = 1, kwargs...)
+function CBC.Statistics.cov(ce::CBCCounted, X::CBC.MatNum; dims::Int = 1, kwargs...)
     ce.n[] += 1
     return cov(Covariance(; cvg = CoveragePolicy()), X; dims = dims, kwargs...)
 end
 # A covariance estimator that gives the pair of the first two assets no entry, unless it is alone.
 struct CBCGap <: CBC.AbstractCovarianceEstimator end
-function CBC.Statistics.cov(::CBCGap, X::AbstractMatrix; dims::Int = 1, kwargs...)
+function CBC.Statistics.cov(::CBCGap, X::CBC.MatNum; dims::Int = 1, kwargs...)
     S = cov(Covariance(), X; dims = dims)
     if size(S, 1) > 2
         S[1, 2] = S[2, 1] = NaN
