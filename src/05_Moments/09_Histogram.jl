@@ -935,7 +935,7 @@ function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Inte
     d = 1 - corr^2
     M = sqrt(1 + sqrt(1 + 24 * one(corr) * T / d)) / sqrt(2)
     return round_root(M, bins.rounding) do h
-        h2 = float(h)^2
+        h2 = convert(float_if_integer(typeof(h)), h)^2
         return count_side(t -> cmp(fma(h2 * (h2 - 4) / 3, d, -32 * t), 0), n, w)
     end
 end
