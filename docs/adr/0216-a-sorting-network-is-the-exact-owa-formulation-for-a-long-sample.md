@@ -138,7 +138,7 @@ that differ. The error names the three formulations that are exact there:
 `ExactOrderedWeightsArray`. Two other rules were rejected:
 
 - **The default builds the pair rows in place of the network.** The call works, but at `T = 1000`
-  the model grows from about 48 000 variables to 499 500, and nothing says so.
+  the model grows from about 54 000 variables to 499 500, and nothing says so.
 - **A pair formulation becomes the default.** Each user with no weights would pay for it.
 
 Weights that are all equal build the network, as they do for the other OWA measures.

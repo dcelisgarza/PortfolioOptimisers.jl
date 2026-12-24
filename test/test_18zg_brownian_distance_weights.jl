@@ -2,6 +2,19 @@
 # here from the definition of the measure, or from the sample with each observation repeated.
 using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, Test, StableRNGs, LinearAlgebra,
       JuMP, Logging
+
+# Weights that resolve against the data, one method for a series and one for a matrix.
+struct RampBrownianWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::RampBrownianWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return AnalyticWeights(collect(1.0:length(X)))
+end
+function PortfolioOptimisers.get_observation_weights(::RampBrownianWeights,
+                                                     X::PortfolioOptimisers.MatNum;
+                                                     dims::Int = 1, kwargs...)
+    return AnalyticWeights(collect(1.0:size(X, dims)))
+end
 @testset "BrownianDistanceVariance: observation weights" begin
     PO = PortfolioOptimisers
     # The definition, a double sum over the pairs.
@@ -57,6 +70,16 @@ using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, Test, StableRNGs, LinearA
             w0 = AnalyticWeights([0.0; collect(ew)])
             @test isapprox(r(y), BrownianDistanceVariance(; w = w0)([z; y]); rtol = 1e-12)
         end
+        # The square of the sum of these integers is above the largest `Int64`.
+        big_w = FrequencyWeights(rand(rng, 0:3, T) .* 10^9)
+        @test isapprox(BrownianDistanceVariance(; w = big_w)(y), bdv(y, Float64.(big_w));
+                       rtol = 1e-12)
+        # Weights that hold a range.
+        @test isapprox(BrownianDistanceVariance(; w = AnalyticWeights(1:T))(y),
+                       bdv(y, 1.0:T); rtol = 1e-12)
+        # Weights that resolve against the returns.
+        @test isapprox(BrownianDistanceVariance(; w = RampBrownianWeights())(y),
+                       bdv(y, 1.0:T); rtol = 1e-12)
         # No weights and equal weights give the same bits.
         for w in (AnalyticWeights(fill(0.3, T)), FrequencyWeights(fill(2, T)), uweights(T))
             @test BrownianDistanceVariance(; w = w)(y) === BrownianDistanceVariance()(y)
@@ -166,6 +189,53 @@ using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, Test, StableRNGs, LinearA
         res = solve(BrownianDistanceVariance(; w = own, alg2 = exact))
         @test isapprox(JuMP.value(res.model[:bdvariance_risk_1]), bdv(X * res.w, own);
                        rtol = 5e-5)
+        # Large integer weights give the model of the small ones. The products of two of them
+        # and the square of their sum are above the largest `Int64`.
+        large = FrequencyWeights(count .* 4 * 10^9)
+        for a2 in (inequality, norm_one, exact)
+            r1 = BrownianDistanceVariance(; w = fw, alg2 = a2)
+            r2 = BrownianDistanceVariance(; w = large, alg2 = a2)
+            one, two = solve(r1, pr0), solve(r2, pr0)
+            @test isapprox(two.w, one.w; atol = 1e-6)
+            key = a2 === exact ? :bdvariance_owa_d_1 : :Dt_1
+            c1, c2 = map((one.model, two.model)) do m
+                return JuMP.coefficient.(Ref(m[:bdvariance_md_ub_1]), m[key])
+            end
+            @test all(>(0), c2)
+            @test isapprox(c2, c1; rtol = 1e-12)
+        end
+        # Weights that hold a range.
+        for a2 in (inequality, norm_one, exact)
+            r1 = BrownianDistanceVariance(; w = FrequencyWeights(1:T), alg2 = a2)
+            r2 = BrownianDistanceVariance(; w = FrequencyWeights(collect(1:T)), alg2 = a2)
+            @test isapprox(solve(r1).w, solve(r2).w; rtol = 1e-10)
+        end
+        # Weights that resolve against the returns of the prior.
+        ramp = AnalyticWeights(collect(1.0:T))
+        res = solve(BrownianDistanceVariance(; w = RampBrownianWeights(), alg2 = exact))
+        @test isapprox(res.w, solve(BrownianDistanceVariance(; w = ramp, alg2 = exact)).w;
+                       atol = 1e-6)
+        @test isapprox(JuMP.value(res.model[:bdvariance_risk_1]), bdv(X * res.w, ramp);
+                       rtol = 5e-5)
+        # One observation of positive weight has no pair and no dispersion.
+        lone = prior_of(X, FrequencyWeights([t == 5 ? 2 : 0 for t in 1:T]))
+        for (a1, a2) in algs
+            res = solve(BrownianDistanceVariance(; alg1 = a1, alg2 = a2), lone)
+            @test isa(res.retcode, OptimisationSuccess)
+            @test isapprox(sum(res.w), 1; rtol = 1e-6)
+            @test abs(JuMP.value(res.model[:bdvariance_risk_1])) < 1e-8
+        end
+        # The case of the issue: the posterior weights of an entropy pooling prior.
+        view = LinearConstraintEstimator(; val = "1 == $(1.5 * maximum(abs, pr0.mu))")
+        ep = EntropyPoolingPrior(; sets = UniverseSets(; dict = Dict("nx" => string.(1:N))),
+                                 mu_views = view)
+        post = prior(ep, rd)
+        @test maximum(post.w) > 1.01 * minimum(post.w)
+        res = solve(BrownianDistanceVariance(; alg2 = exact), ep)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(JuMP.value(res.model[:bdvariance_risk_1]), bdv(X * res.w, post.w);
+                       rtol = 5e-5)
+        @test_throws ArgumentError solve(BrownianDistanceVariance(), ep)
         # HiGHS takes the quadratic form with linear rows.
         highs = Solver(; name = :highs, solver = HiGHS.Optimizer,
                        settings = Dict("log_to_console" => false))

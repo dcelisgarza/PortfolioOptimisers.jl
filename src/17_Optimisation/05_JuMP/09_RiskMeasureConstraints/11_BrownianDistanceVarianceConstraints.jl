@@ -59,8 +59,9 @@ function set_brownian_distance_pairs!(model::JuMP.Model, i::Any, net_X::VecNum,
         c2 = 2 * inv(N^2)
         JuMP.@expression(model, c2 * sum(Dt))
     else
-        W2 = sum(w)^2
-        c = [2 * w[m] * w[n] / W2 for (m, n) in zip(I, J)]
+        # The quotient first, because a product of integer weights can overflow.
+        p = w / sum(w)
+        c = 2 * p[I] .* p[J]
         JuMP.@expression(model, LinearAlgebra.dot(c, Dt))
     end
     return Dt, Dx, state_set!(model, prefix, :bdvariance_md_ub_, i, md_ub)
@@ -318,7 +319,7 @@ function set_brownian_distance_centre!(model::JuMP.Model, i::Any, net_X::VecNum,
     sc = get_constraint_scale(model)
     rows = findall(!iszero, w)
     x = net_X[rows]
-    p = w[rows] / sum(w)
+    p = (w / sum(w))[rows]
     mu = state_set!(model, prefix, :bdvariance_mu_, i, JuMP.@variable(model))
     state_set!(model, prefix, :cbdvariance_mu_, i,
                JuMP.@constraint(model, sc * (mu - LinearAlgebra.dot(p, x)) == 0))

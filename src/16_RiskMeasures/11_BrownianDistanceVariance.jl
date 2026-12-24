@@ -450,7 +450,8 @@ end
 function brownian_distance_variance(x::VecNum, w::StatsBase.AbstractWeights)
     rows = findall(!iszero, w)
     y = x[rows] .- x[first(rows)]
-    v = w[rows]
+    # Weights that hold a range take no vector of indices.
+    v = StatsBase.weights([w[i] for i in rows])
     md = owa_risk(brownian_distance_distortion(y), y, v)
     p = v / sum(v)
     mu = LinearAlgebra.dot(p, y)

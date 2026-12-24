@@ -117,7 +117,8 @@ function set_exact_owa!(model::JuMP.Model, i::Any, owa::VecNum,
                         keys::NamedTuple; prefix::Symbol = Symbol(""))
     idx = findall(!iszero, w)
     x = owa[idx]
-    p = w[idx] / sum(w)
+    # The quotient first, because weights that hold a range take no vector of indices.
+    p = (w / sum(w))[idx]
     step = set_owa_transport!(model, i, x, d, p, length(w), keys; prefix = prefix)
     pairs = set_owa_pairs!(model, i, x, d.q, p, keys; prefix = prefix)
     lo = set_owa_jump!(model, i, x, d.lo, keys.lo, keys.lo_rows; prefix = prefix)
@@ -497,7 +498,7 @@ function set_approximate_owa!(model::JuMP.Model, i::Any, net_X::VecNum,
                               prefix::Symbol = Symbol(""))
     idx = findall(!iszero, w)
     x = net_X[idx]
-    pw = w[idx] / sum(w)
+    pw = (w / sum(w))[idx]
     T = length(w)
     d = arrange_distortion(d)
     # The gain tail reads the negated returns.

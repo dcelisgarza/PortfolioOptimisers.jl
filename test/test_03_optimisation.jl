@@ -1367,6 +1367,10 @@ struct HookObjective03d <: PortfolioOptimisers.CustomJuMPObjective end
         p = Symbol("")
         @test PO.state_key(p, :ret_, 1) == :ret_1
         @test PO.state_key(:a_, :x) == :a_x
+        # An integer index and an index that is a symbol give the same spelling.
+        for i in (1, 12, Int32(7), big(3))
+            @test PO.state_key(:a_, :x_, i) === PO.state_key(:a_, :x_, Symbol(i))
+        end
         # Two different sets of parts give one key, and the second registration raises.
         @test PO.state_key(p, :tr_dr_, 11) == PO.state_key(p, :tr_dr_1, 1)
         @test PO.state_set!(model, p, :tr_dr_1, 1, :first) == :first

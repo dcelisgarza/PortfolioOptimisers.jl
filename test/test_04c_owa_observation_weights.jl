@@ -490,6 +490,16 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
                 @test a.w ≈ b.w rtol = 1e-6
             end
         end
+        @testset "Weights that hold a range" begin
+            n = size(TX, 1)
+            for alg in (exact, ApproximateOrderedWeightsArray())
+                a, b = map((aweights(1:n), aweights(collect(1:n)))) do v
+                    return solve(OrderedWeightsArray(; alg = alg, w = v), opt0)
+                end
+                @test isa(a.retcode, OptimisationSuccess)
+                @test a.w ≈ b.w rtol = 1e-10
+            end
+        end
         @testset "The gain side of a range" begin
             # A model with the measure on the negated returns is the measure of `-X`.
             wp = collect(range(0.1, 0.3; length = N))

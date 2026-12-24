@@ -16,7 +16,7 @@ BrownianDistanceVariance(; alg2 = ExactOrderedWeightsArray())
 
 [`InequalityBrownianDistanceVariance`](@ref), [`NormOneConeBrownianDistanceVariance`](@ref) and [`ExactOrderedWeightsArray`](@ref) are all exact, and the last one solves fastest on many assets. Each one holds a variable for each pair of observations of positive weight, so the model of a long sample is larger: 499 500 variables at 1000 observations. [`expected_risk`](@ref) and the hierarchical optimisers need no change. To keep the unweighted risk of the last release, give the measure equal weights, `w = uweights(T)`.
 
-**Two measures in one model both count.** Before, the second one logged a warning, and its bound and its scale had no effect.
+**Two measures in one model both count.** Before, the second one logged a warning, and its bound and its scale had no effect. Each measure now builds rows of its own, also with no weights, so a second one adds its variables to the model. With the default formulation that is about 54 000 variables at 1000 observations, so state the same measure one time in a model.
 
 **These names change.**
 

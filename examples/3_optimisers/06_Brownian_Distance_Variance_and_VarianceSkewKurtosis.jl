@@ -140,10 +140,10 @@ exact formulations of an [`OrderedWeightsArray`](@ref).
 [`NormOneConeBrownianDistanceVariance`](@ref) and [`InequalityBrownianDistanceVariance`](@ref), the
 two pair formulations, there are four choices. All four state the same problem, so they reach the
 same risk. Under observation weights that differ, such as those of an [`EntropyPoolingPrior`](@ref),
-the sorting network raises an error, and the other three stay exact. The risk changes little near its minimum, so the weights differ more than the risks.
-The table prints the largest difference between the weights of each formulation and those of the
-sorting network, and the size of each model: its variables, and its rows, where a cone of
-dimension `n` counts as `n` rows.
+the sorting network raises an error, and the other three stay exact. The risk changes little near
+its minimum, so the weights differ more than the risks. The table prints the largest difference
+between the weights of each formulation and those of the sorting network, and the size of each
+model: its variables, and its rows, where a cone of dimension `n` counts as `n` rows.
 =#
 
 function model_rows(model)
