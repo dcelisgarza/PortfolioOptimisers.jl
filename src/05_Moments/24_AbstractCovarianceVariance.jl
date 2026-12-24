@@ -629,6 +629,73 @@ function variance_count(ce::GeneralCovariance{<:StatsBase.SimpleCovariance}, X::
                                          corrected = ce.ce.corrected), X, amsk)
 end
 """
+    restarts_history(ce::StatsBase.CovarianceEstimator) -> Bool
+    restarts_history(ce::Union{Covariance, SimpleVariance}) -> Bool
+    restarts_history(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
+                               CorrelationCovariance, ImpliedVolatility}) -> Bool
+    restarts_history(ce::Union{WindowedVariance, WindowedCovariance}) -> Bool
+    restarts_history(ce::GeodesicShrinkageCovariance) -> Bool
+    restarts_history(ce::BlockDiagonalCovariance) -> Bool
+    restarts_history(cvg::Nothing) -> Bool
+    restarts_history(cvg::CoveragePolicy) -> Bool
+    restarts_history(alg::AbstractCoverageAlgorithm) -> Bool
+    restarts_history(alg::Union{DecayCoverage, ExpireCoverage}) -> Bool
+
+Answer whether `ce` reads the observations of an asset after its last inactive row alone.
+
+A caller that counts or refits the observations of an estimator must take the rows that the estimator itself reads. An estimator that restarts the history of an asset at an inactive row reads no return from before it. An estimator that keeps the history reads each finite return at an active row, on the two sides of an inactive stretch.
+
+# Interfaces
+
+The fallback answers `true`, the safe answer. The rows after the last inactive one are in the fit of each of the two kinds of estimator. A caller with a wrong `true` thus leaves out observations that the estimator reads. No number of the estimator changes.
+
+A wrong `false` is the worse error. It counts observations that the estimator dropped. A caller can then take a placeholder for an estimate, or fit a pair on the returns of an earlier listing.
+
+Add a method that returns `false` for an estimator of your own that keeps the history of an asset over an inactive stretch. Do the same for an [`AbstractCoverageAlgorithm`](@ref) of your own.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any other estimator: `true`. It is the answer of [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), whose recursion restarts at an inactive row. An estimator that reads no active mask refuses a sample with an inactive cell, or reduces an Asset Panel to its Coverage Universe. Each of its assets is then active at each row, and the two answers name the same rows.
+ 2. [`Covariance`](@ref) or [`SimpleVariance`](@ref): the answer of its field `cvg`. `nothing` is an estimator that reads no active mask, as in step 1. A [`CoveragePolicy`](@ref) gives the answer of its field `alg`. It is `false` for [`DecayCoverage`](@ref) and [`ExpireCoverage`](@ref), which keep the history. It is `true` for [`ResetCoverage`](@ref) and for an algorithm of the caller.
+ 3. A wrapper: the answer of its inner estimator, which reads the rows.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - `cvg`: The coverage policy of the estimator, or `nothing`.
+  - `alg`: The coverage algorithm of the policy.
+
+# Returns
+
+  - `flag::Bool`: `true` when the estimator reads no row up to the last inactive one of an asset.
+
+# Related
+
+  - [`variance_count`](@ref)
+  - [`reads_active_mask`](@ref)
+  - [`shared_row_sample`](@ref)
+  - [`coverage_inactive_block!`](@ref)
+"""
+function restarts_history(::Union{StatsBase.CovarianceEstimator, AbstractCoverageAlgorithm,
+                                  Nothing})
+    return true
+end
+function restarts_history(::Union{DecayCoverage, ExpireCoverage})
+    return false
+end
+function restarts_history(cvg::CoveragePolicy)
+    return restarts_history(cvg.alg)
+end
+function restarts_history(ce::Union{Covariance, SimpleVariance})
+    return restarts_history(ce.cvg)
+end
+function restarts_history(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
+                                    CorrelationCovariance, ImpliedVolatility})
+    return restarts_history(ce.ce)
+end
+"""
     effective_observation_count(ce::StatsBase.CovarianceEstimator, X::MatNum; kwargs...) -> Real
     effective_observation_count(me::AbstractExpectedReturnsEstimator, X::MatNum; kwargs...) -> Real
     effective_observation_count(ce, state::AbstractPartialFitState = partial_fit_cache(ce);
@@ -784,4 +851,4 @@ end
 function Statistics.std(ve::AbstractVarianceEstimator)
     return Statistics.std(ve, partial_fit_cache(ve))
 end
-public effective_observation_count, reads_active_mask, fit_rows_message
+public effective_observation_count, reads_active_mask, restarts_history, fit_rows_message

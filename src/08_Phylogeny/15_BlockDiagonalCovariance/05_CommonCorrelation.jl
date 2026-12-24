@@ -173,6 +173,14 @@ function block_correlation(::CommonCorrelation{<:Union{VectorToScalarMeasure, Fu
     end
     return B
 end
+function mark_gaps!(bcor::CommonCorrelation, R::MatNum, S::MatNum)
+    return mark_gaps!(bcor.bcor, R, S)
+end
+function mark_gaps!(::CommonCorrelation{<:Union{VectorToScalarMeasure, Function}, Nothing},
+                    R::MatNum, S::MatNum)
+    R .= ifelse.(isfinite.(S), R, eltype(R)(NaN))
+    return R
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -321,7 +329,7 @@ Write the number of each unfitted pair of a block.
   - `rule`: The rule of the unfitted pairs.
   - `P`: The correlation of the block, mutated in place. An entry of `NaN` is an unfitted pair.
   - `a`: The average of the fitted pairs of the block, or `NaN` for a block with none.
-  - `R`: The correlation from the entries of the covariance estimator. An entry of `NaN` stands for zero, see [`mark_gaps!`](@ref).
+  - `R`: The correlation from the entries of the covariance estimator. An entry of `NaN` is a pair with no entry, see [`mark_gaps!`](@ref).
   - `code`: The code of the Known Group of each asset of `R`.
   - `mem`: The assets of the block, as positions in `R`.
 
@@ -339,8 +347,7 @@ function write_unfitted!(rule::AbstractUnfittedPairRule, P::MatNum, a::Number, R
     for (q, j) in pairs(mem), p in 1:(q - 1)
         i = mem[p]
         if isnan(P[p, q])
-            r = ifelse(isnan(R[i, j]), zero(R[i, j]), R[i, j])
-            P[p, q] = P[q, p] = block_unfitted_correlation(rule, a, r,
+            P[p, q] = P[q, p] = block_unfitted_correlation(rule, a, R[i, j],
                                                            in_one_group(code, i, j))
         end
     end

@@ -7,11 +7,10 @@ A late listing shares few observations with the other assets of its block, and t
 
 The rule treats the pairs as follows:
 
-  - A pair is unfitted when it shares fewer observations than `min_obs`, or when its fit gives no finite correlation. A pair for which the covariance estimator gives no entry is unfitted too, unless a refit gives it a number. No placeholder of the estimator enters the mean, and a measured correlation of zero does.
+  - The unfitted pairs are those of every other rule in the field, see [`AbstractUnfittedPairRule`](@ref). No placeholder of the covariance estimator enters the mean, and a measured correlation of zero does.
   - The mean reads the fitted pairs alone. A number that a [`StatedCorrelation`](@ref) gives a pair does not enter it.
   - A block with no fitted pair has no mean. Each pair then takes the rule in the field `unfitted` of this rule.
-  - Under [`JointRows`](@ref), a block whose joint fit runs has no unfitted pair. A block with too few joint observations has no joint fit, and keeps the entries of the covariance estimator. There, a pair that shares at least `min_obs` observations counts as fitted, and the mean of these entries goes to the other pairs. A pair where one asset has a single value over the shared observations has no correlation, and is unfitted.
-  - Under [`JointRows`](@ref), a joint fit can give some pairs no finite correlation, as those of a flat asset. The block then keeps the entries of the covariance estimator, and those pairs are unfitted.
+  - Under [`JointRows`](@ref), a block with a joint fit has no unfitted pair. A block with too few joint observations, or with a joint fit that is not finite, has none. Each pair is then judged on the observations that it shares itself. A pair that the covariance estimator measured there keeps its entry, and the mean of these entries goes to the other pairs.
   - In the field `inferred` of a [`StatedCorrelation`](@ref), the rule acts for the inferred pairs, and the pairs of a Known Group take the stated number.
 
 The number makes no link, because the blocks form before the rule runs. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the fitted pairs alone, also in a block with none. The repair of the block runs after the rule.
@@ -171,92 +170,6 @@ function block_unfitted_correlation(rule::StatedCorrelation{<:Any,
     else
         block_unfitted_correlation(rule.inferred, a, r, true)
     end
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Return whether each of two assets has two different values over some observations.
-
-An asset with a single value there has no variance, so the pair has no correlation, whatever the covariance estimator writes for it. One observation, or none, gives no asset two values.
-
-# Arguments
-
-  - `smp`: The sample.
-  - `rows`: One mark for each observation. A marked one is valid for both assets.
-  - `i`: The first asset.
-  - `j`: The second asset.
-
-# Returns
-
-  - `flag::Bool`: `true` when the observations can give a correlation.
-
-# Related
-
-  - [`unfitted_pairs!`](@ref)
-"""
-function both_vary(smp::SharedRowSample, rows::BitVector, i::Integer, j::Integer)
-    t = findfirst(rows)
-    return !isnothing(t) &&
-           all(k -> any(s -> rows[s] && smp.X[s, k] != smp.X[t, k], eachindex(rows)),
-               (i, j))
-end
-function unfitted_pairs!(::BkA_StcBkA, B::MatNum, smp::SharedRowSample, mem::VecInt,
-                         m::Integer)
-    rows = falses(size(smp.X, 1))
-    for (q, j) in pairs(mem), p in 1:(q - 1)
-        i = mem[p]
-        if shared_rows!(rows, smp, i, j) < m || !both_vary(smp, rows, i, j)
-            B[p, q] = B[q, p] = eltype(B)(NaN)
-        end
-    end
-    return B
-end
-function failed_joint_fit!(::BkA_StcBkA, B::MatNum, C::MatNum)
-    B .= ifelse.(isfinite.(C), B, eltype(B)(NaN))
-    B[LinearAlgebra.diagind(B)] .= one(eltype(B))
-    return B
-end
-"""
-    mark_gaps!(bcor::Option{<:AbstractBlockCorrelation}, R::MatNum, S::MatNum) -> MatNum
-    mark_gaps!(bcor::Union{PairwiseRows, JointRows}, R::MatNum, S::MatNum) -> MatNum
-    mark_gaps!(bcor::CommonCorrelation, R::MatNum, S::MatNum) -> MatNum
-
-Write `NaN` at each pair for which the covariance estimator gives no finite entry, under a rule that averages a block.
-
-[`scaled_correlation`](@ref) writes zero at such a pair, and an average reads the zero as a measurement. No link changes, because `NaN` exceeds no cutoff and neither does zero.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. A rule that averages no block: return `R`. The same holds for a [`CommonCorrelation`](@ref) over a rule that a caller implements, because [`AbstractBlockCorrelation`](@ref) gives that rule finite entries.
- 2. [`PairwiseRows`](@ref) or [`JointRows`](@ref) with a rule of [`BkA_StcBkA`](@ref) in `unfitted`, or a [`CommonCorrelation`](@ref) with a reduction in `rho`: write `NaN` where `S` is not finite.
-
-# Arguments
-
-  - `bcor`: The rule of the correlation inside a block, or `nothing`.
-  - `R`: The correlation of [`scaled_correlation`](@ref), mutated in place.
-  - `S`: The covariance that `R` comes from.
-
-# Returns
-
-  - `R::MatNum`: The correlation.
-
-# Related
-
-  - [`block_diagonal!`](@ref)
-  - [`complete_block!`](@ref)
-"""
-function mark_gaps!(::Option{<:AbstractBlockCorrelation}, R::MatNum, ::MatNum)
-    return R
-end
-function mark_gaps!(::Union{PairwiseRows{<:Any, <:BkA_StcBkA},
-                            JointRows{<:Any, <:Any, <:BkA_StcBkA},
-                            CommonCorrelation{<:Union{VectorToScalarMeasure, Function},
-                                              <:Option{<:Union{PairwiseRows, JointRows}}}},
-                    R::MatNum, S::MatNum)
-    R .= ifelse.(isfinite.(S), R, eltype(R)(NaN))
-    return R
 end
 function complete_block!(bcor::Union{PairwiseRows{<:Any, <:BkA_StcBkA},
                                      JointRows{<:Any, <:Any, <:BkA_StcBkA}}, P::MatNum,

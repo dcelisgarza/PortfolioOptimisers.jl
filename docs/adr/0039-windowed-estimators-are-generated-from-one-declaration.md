@@ -183,9 +183,10 @@ ways.
   returns are cut. So the inner estimator reads the panel over the rows it fits, and a plain inner
   estimator reduces to the Coverage Universe of the window. `windowed_panel` is the second
   collaborator of the macro, beside `windowed_preamble`.
-- **The masks are cut to the window.** `windowed_preamble` cuts the `active_mask` and
-  `estimation_mask` keywords with the returns, through `windowed_keywords`. Every other keyword
-  passes through unchanged.
+- **The keywords with one entry for each observation are cut to the window.** `windowed_preamble`
+  cuts the `active_mask` and `estimation_mask` keywords, the Exogenous Series `E` and the timestamps
+  `ts` with the returns, through `windowed_keywords`. A `PriorExpectedReturns` gives the last two to
+  its prior. Every other keyword passes through unchanged.
 - **The variance series rolls.** `WindowedCovariance` and `WindowedVariance` define
   `variance_series` through `windowed_variance_series`. Row `t` is the wrapper fitted on the rows
   that its window keeps among `1:t`, so the window rolls with `t`, and the last row equals the batch

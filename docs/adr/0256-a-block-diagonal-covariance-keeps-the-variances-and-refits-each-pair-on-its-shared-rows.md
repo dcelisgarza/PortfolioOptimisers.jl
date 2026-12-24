@@ -50,6 +50,16 @@ a pair.
    number of a refit. A pair needs `min_obs = 10` shared rows for a refit, a field of the rule.
    The `min_obs` of `ce` does not raise that count. The window of a windowed `ce` is resolved one time over the sample, and each
    refit reads shared rows inside it.
+   **The shared rows are rows that `ce` reads.** With an active mask, an exponentially weighted
+   estimator and `ResetCoverage()` restart an asset after its last inactive row, and `DecayCoverage()`
+   and `ExpireCoverage()` keep the rows before it. `restarts_history(ce)` gives the answer, and a
+   wrapper gives that of its inner estimator. The fallback is `true`, because each estimator reads
+   the rows after the last inactive one. A wrong `true` leaves observations out. A wrong `false` counts
+   rows that `ce` dropped, so it takes a placeholder for an estimate.
+   In a block of `JointRows()` with no joint fit, each pair is judged on its own shared rows. It is
+   unfitted when it shares fewer than `min_obs` of them, when one of its assets is constant over them,
+   or when `ce` gives it no finite entry. A number of the caller thus reaches the same pairs under the
+   two rules, up to a fit of the pair that fails for another cause.
    A pair with no refit takes the rule of the field `unfitted`. `KeepInnerEntry()`, the default,
    keeps the entry of `ce`. `StatedCorrelation(; rho)` gives the pair a number of the caller, for a
    pair of a Known Group alone. Its field `inferred` holds the rule of the other unfitted pairs of a
@@ -214,7 +224,7 @@ pair.
 2. **An unfitted pair is left out of the reduction and takes the number of its block.** A block with no
    fitted pair takes the rule in the field `unfitted` of `bcor`. With `bcor = nothing`, a pair is
    unfitted when `ce` gives it no finite entry, or when one of the two assets has a single value over the
-   rows that they share. `ExpWeightedCovariance` writes zero for a pair with no shared row, and the mean
+   rows that they share and that `ce` reads. `ExpWeightedCovariance` writes zero for a pair with no shared row, and the mean
    of 0, 0.6 and 0.6 would be 0.4. A pair with one shared row is unfitted by the same rule.
 3. **The check of `weak` reads the measured correlations.** The mean would hide the one low correlation
    that a wrong label gives. So the rule writes its number after the check, in `complete_block!`, and
@@ -272,17 +282,19 @@ Refused forms:
    no pairs to read either.
 4. **`StatedCorrelation(; rho, inferred = BlockAverageCorrelation())` works.** The stated number of a
    Known Group does not enter the mean.
-5. **Under `JointRows()` the rule acts in a block with too few joint rows.** Such a block keeps the entries
-   of `ce`. A pair that itself shares `min_obs` rows counts as fitted, and the mean of these entries goes
-   to the other pairs. A pair where one asset has a single value over the shared rows is unfitted there. A
-   joint fit that is not finite leaves the entries of `ce`, and each pair that it does not determine is
-   unfitted. A block whose joint fit is finite has no unfitted pair.
+5. **Under `JointRows()` the rule acts in a block with no joint fit.** The joint rows are too few, or the
+   joint fit is not finite. Such a block keeps the entries of `ce`, so the question for each pair is
+   whether `ce` measured it on the rows that the pair shares. A pair is unfitted by the three cases of the
+   decision above, for this rule as for each other. Take assets A and B with 12 shared rows and a
+   correlation of 0.466, B and C with 100 rows and 0.650, and C flat over the rows of A. The joint fit is
+   not finite. AC takes the mean of 0.558, and BC keeps its 0.650. A block with a finite joint fit has no
+   unfitted pair.
 6. **The check of `weak` reads the fitted pairs alone.** An average of other pairs says nothing about the
    label of an unfitted pair. A block with no fitted pair gives no warning, also when `KeepInnerEntry()`
    then gives a small number.
-7. **An entry that `ce` does not give is `NaN` for the rules that average, and zero for the others.** The
-   verb `mark_gaps!` separates the placeholder from a measured zero, which stays in the mean. The other
-   rules keep the numbers of the decision above.
+7. **A measured zero stays in the mean, and an entry that `ce` does not give does not enter it.** The verb
+   `mark_gaps!` of the decision above tells the two apart. It also acts for a `CommonCorrelation` over
+   `bcor = nothing`.
 8. **Fixed weights of a reduction hold one weight for each pair of a block.** The weights of the unfitted
    pairs are cut, as `PairwiseCorrelation` does for an undefined correlation.
 

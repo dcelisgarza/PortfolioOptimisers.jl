@@ -15,8 +15,8 @@ PortfolioOptimisers.link_cutoffs
 PortfolioOptimisers.sample_row_count
 PortfolioOptimisers.joint_rows
 PortfolioOptimisers.refit_pairs
-PortfolioOptimisers.failed_joint_fit!
 PortfolioOptimisers.unfitted_pairs!
+PortfolioOptimisers.both_vary
 PortfolioOptimisers.in_one_group
 PortfolioOptimisers.stated_correlation
 PortfolioOptimisers.shared_row_correlation

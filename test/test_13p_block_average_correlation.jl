@@ -178,11 +178,13 @@ end
     keep = cor(Covariance(; cvg = CoveragePolicy()), X)
     @test abs(keep[1, 3]) < 1e-12 && keep[1, 2] > 0.2 && keep[2, 3] > 0.2
     average(rule) = rule(; unfitted = BlockAverageCorrelation())
-    # The joint fit of the first three assets has 12 rows, and it determines the pair (1, 2) alone.
+    # The joint fit of the first three assets has 12 rows, and it is not finite. Each pair is then
+    # judged on its own rows. The pair (2, 3) has 100 of them, so it keeps its correlation.
     Y, g = X[:, 1:3], ones(Int, 3)
-    a = keep[1, 2]
+    a = (keep[1, 2] + keep[2, 3]) / 2
     @test bac_off(cor(bac_block(JointRows()), Y; groups = g)) ≈ bac_off(keep[1:3, 1:3])
-    @test bac_off(cor(bac_block(average(JointRows)), Y; groups = g)) ≈ fill(a, 3)
+    @test bac_off(cor(bac_block(average(JointRows)), Y; groups = g)) ≈
+          [keep[1, 2], a, keep[2, 3]]
     c = CommonCorrelation(; bcor = JointRows())
     @test bac_off(cor(bac_block(c), Y; groups = g)) ≈ fill(a, 3)
     # The default rule keeps the zero, and the check of `weak` warns on it. The average does not.
@@ -192,7 +194,6 @@ end
     # The fourth asset has 5 rows, so no joint fit runs. The pair (1, 3) has 12 rows, and still
     # no correlation.
     g = ones(Int, 4)
-    a = (keep[1, 2] + keep[2, 3]) / 2
     R = cor(bac_block(average(JointRows)), X; groups = g)
     @test bac_off(R) ≈ [keep[1, 2], a, keep[2, 3], a, a, a]
     @test bac_off(cor(bac_block(c), X; groups = g)) ≈ fill(a, 6)

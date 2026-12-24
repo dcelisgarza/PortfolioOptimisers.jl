@@ -13,5 +13,6 @@ PortfolioOptimisers.block_frame
 PortfolioOptimisers.clear_pairs!
 PortfolioOptimisers.write_blocks!
 PortfolioOptimisers.scaled_correlation
+PortfolioOptimisers.mark_gaps!
 PortfolioOptimisers.block_labels
 ```

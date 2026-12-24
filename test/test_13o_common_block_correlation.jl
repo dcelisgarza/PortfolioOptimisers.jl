@@ -252,11 +252,33 @@ end
     codes = [ones(Int, 50, 2) [zeros(Int, 49); 1]]
     @test cbc_off(cor(cbc_block(c; ce = Covariance()), X; groups = codes)) ≈
           fill(sum(cbc_off(cor(X))) / 3, 3)
-    # An estimator that gives a pair no entry, over assets with the same rows.
+    # An estimator that gives a pair no entry, over assets with the same rows. The refit of the
+    # pair alone measures it, and a joint fit does not.
     r = cbc_off(cor(X))
-    for bcor in (nothing, PairwiseRows(), JointRows())
+    for (bcor, a) in ((nothing, (r[2] + r[3]) / 2), (JointRows(), (r[2] + r[3]) / 2),
+                      (PairwiseRows(), sum(r) / 3))
         b = cbc_block(CommonCorrelation(; bcor = bcor); ce = CBCGap(), weak = 0.2)
-        @test_logs @test cbc_off(cor(b, X; groups = g)) ≈ fill((r[2] + r[3]) / 2, 3)
+        @test_logs @test cbc_off(cor(b, X; groups = g)) ≈ fill(a, 3)
+        # A stated number has the links of the rule that measures.
+        links(v) = BlockDiagonalCovariance(; ce = CBCGap(), bcor = v, weak = nothing)
+        @test covariance_blocks(links(CommonCorrelation(; rho = 0.4, bcor = bcor)), X) ==
+              covariance_blocks(links(bcor), X)
+    end
+    # A pair counts by the rows that the estimator reads. Asset 1 is inactive in the rows 51 to
+    # 60, and asset 2 has no return after row 55. An estimator that keeps the history measures
+    # the pair on the rows 1 to 50, and one that restarts writes a placeholder of zero.
+    H = cbc_returns(StableRNG(9), 100, 3, 0.6)
+    H[56:100, 2] .= NaN
+    A = trues(100, 3)
+    A[51:60, 1] .= false
+    pnl = AssetPanel(; amsk = A, emsk = A)
+    for (ce, counts) in
+        ((Covariance(; cvg = CoveragePolicy()), true), (ExpWeightedCovariance(), false),
+         (RegimeAdjustedExpWeightedCovariance(), false))
+        r = cbc_off(cor(cbc_block(nothing; ce = ce), H, pnl; groups = g))
+        @test counts ? r[1] > 0.2 : iszero(r[1])
+        a = counts ? sum(r) / 3 : (r[2] + r[3]) / 2
+        @test cbc_off(cor(cbc_block(c; ce = ce), H, pnl; groups = g)) ≈ fill(a, 3)
     end
     # A measured correlation of zero stays in the mean.
     x, y, w = repeat([1.0, -1, 1, -1], 5), repeat([1.0, 1, -1, -1], 5),
