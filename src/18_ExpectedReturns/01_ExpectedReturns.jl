@@ -338,7 +338,9 @@ Use this function to get the figures of an optimisation result. A result holds t
 rk, rt, rr = expected_risk_ret_ratio(res.r, res.ret, res.w, res.pr; sca = res.sca, rf = rf)
 ```
 
-A result stores `res.r` and `res.ret` **resolved**. So this call gives the aggregates that the optimisation optimised, for one item or for many items on each axis. A measure whose `settings.rke` is `false` is the exception. The objective does not read it and [`expected_risk`](@ref) counts it, so filter such a measure out of the vector first. A caller can also name the measures by hand. Then the figure is equal to that of the optimisation only when the caller names the same measures **and** the same scalariser. The same holds for `fees` and `rf`.
+A result stores `res.r` and `res.ret` **resolved**. So this call gives the aggregates that the optimisation optimised, for one item or for many items on each axis. A caller can also name the measures by hand. Then the figure is equal to that of the optimisation only when the caller names the same measures **and** the same scalariser. The same holds for `fees` and `rf`.
+
+A measure whose `settings.rke` is `false` is an exception. The objective does not read it, and [`expected_risk`](@ref) counts it. Filter such a measure out of the vector first.
 
 A [`NonRiskJuMPOptimisationResult`](@ref) has no `r`, because its solve resolved no measure. With such a result, the caller must name a measure.
 
