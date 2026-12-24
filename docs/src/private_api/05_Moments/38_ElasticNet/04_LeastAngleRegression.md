@@ -16,6 +16,7 @@ PortfolioOptimisers.LassoPathState
 PortfolioOptimisers.lasso_path_state
 PortfolioOptimisers.lasso_path_join!
 PortfolioOptimisers.lasso_path_leave!
+PortfolioOptimisers.lasso_path_move!
 PortfolioOptimisers.LassoPathLine
 PortfolioOptimisers.lasso_path_line
 PortfolioOptimisers.lasso_path_turn!

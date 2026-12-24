@@ -138,7 +138,7 @@ the worked step the paper prints for five assets at its defaults.
         @test_throws DomainError MiddleOfPath(; ratio = 1)
         @test_throws DomainError MiddleOfPath(; ratio = 0)
         @test_throws DomainError FixedStrength(; gamma = 0)
-        # No algorithm has a fit at an infinite strength.
+        # A fit at an infinite strength has no duality gap.
         @test_throws DomainError FixedStrength(; gamma = Inf)
         @test_throws DomainError CoordinateDescent(; max_iters = 0)
         @test_throws DomainError CoordinateDescent(; tol = 0)

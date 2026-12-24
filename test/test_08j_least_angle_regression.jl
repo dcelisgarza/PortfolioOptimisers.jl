@@ -6,8 +6,16 @@ Two oracles are independent of the algorithm. `worst` measures the optimality co
 point. `dense_lasso` solves the conditions of each active set and each sign pattern with a
 dense factorisation, and keeps the pattern that meets them all.
 =#
+using Test, PortfolioOptimisers, StableRNGs, StatsBase, LinearAlgebra, Logging
+# A strength rule of a caller, which returns the number that it holds.
+struct StatedStrength2932{T} <: PortfolioOptimisers.AbstractPenaltyStrength
+    gamma::T
+end
+function PortfolioOptimisers.penalty_strength(s::StatedStrength2932, ::AbstractVector,
+                                              ::Real)
+    return s.gamma
+end
 @testset "LeastAngleRegression follows the path of a lasso (#2932)" begin
-    using Test, PortfolioOptimisers, StableRNGs, StatsBase, LinearAlgebra, Logging
     PO = PortfolioOptimisers
     S = PO.StatsAPI
     ic1 = InterceptColumn(1)
@@ -188,7 +196,7 @@ dense factorisation, and keeps the pattern that meets them all.
             prob = problem(Lasso(), X, y)
             for q in strength_path(Lasso(), X, y)
                 @test worst(prob, q.b, q.gamma) < 1e-11
-                @test isapprox(q.df, count(!iszero, q.b); rtol = 1e-5)
+                @test isapprox(q.df, count(>(1e-10), abs.(q.b)); rtol = 1e-5)
             end
         end
     end
@@ -234,6 +242,41 @@ dense factorisation, and keeps the pattern that meets them all.
                 @test iszero(S.fit(Lasso(), P, y).b[6])
                 @test all(m -> iszero(m.b[6]), strength_path(Lasso(), P, y))
             end
+            # A copy with the other sign, a copy in other units under `ve`, and two copies.
+            y = X * [1, 0.5, -0.5, 0, 0] .+ randn(rng, 60)
+            scaled = Lasso(; ve = SimpleVariance())
+            for (tgt, C) in
+                ((Lasso(), -X[:, 1]), (scaled, 0.7 .* X[:, 1]), (scaled, -1e6 .* X[:, 1]),
+                 (Lasso(), X[:, [1, 1]]))
+                m = S.fit(tgt, [X C], y)
+                @test all(iszero, m.b[6:end]) && !iszero(m.b[1])
+                @test all(q -> all(iszero, q.b[6:end]), strength_path(tgt, [X C], y))
+            end
+        end
+    end
+
+    @testset "A strength that is not finite, or above the range of the data" begin
+        rng = StableRNG(29327)
+        X, y = design(rng, 60, 3)
+        P = [ones(60) X]
+        algs = ((1, LeastAngleRegression()), (1, CoordinateDescent()),
+                (0.5, CoordinateDescent()))
+        for (th, alg) in algs
+            # A rule of the caller can return any number. The fit refuses it for each algorithm.
+            for gamma in (NaN, Inf, -1.0), z in (y, zero(y))
+                tgt = ElasticNet(; theta = th, alg = alg, ic = 1,
+                                 strength = StatedStrength2932(gamma))
+                @test_throws DomainError S.fit(tgt, P, z)
+            end
+            # Above the largest strength the intercept alone is left, also when the strength has
+            # no finite value in the element type of the data.
+            for Tf in (Float32, Float64)
+                tgt = ElasticNet(; theta = th, alg = alg, ic = 1,
+                                 strength = FixedStrength(; gamma = 1e300))
+                m = @test_logs S.fit(tgt, Tf.(P), Tf.(y))
+                @test all(iszero, m.b[2:end])
+                @test isapprox(m.b[1], sum(y) / 60; rtol = 10 * eps(Tf))
+            end
         end
     end
 
@@ -249,7 +292,9 @@ dense factorisation, and keeps the pattern that meets them all.
             @test all(isnan, m.b)
             @test_throws ArgumentError S.fit(fit(1.0), Xn, y)
         end
-        @test_throws ArgumentError S.fit(Lasso(), X, yn)
+        for alg in (LeastAngleRegression(), CoordinateDescent())
+            @test_throws DomainError S.fit(Lasso(; alg = alg), X, yn)
+        end
         w = fweights([-0.1; ones(59)])
         @test_throws DomainError S.fit(Lasso(; w = w), X, y)
     end

@@ -179,7 +179,7 @@ the parameters that a penalised fit spends.
       non-negative least-squares fit, and drops that column. efron2004 leaves a tie to the caller.
     - A column that depends on the active columns, within rounding, does not join. The lasso then
       has more than one minimiser, and the fit returns the one that leaves that column out.
-    - The first of two equal columns joins. An event replaces an earlier one only when its strength
+    - The first of two equal columns joins. A join replaces an earlier event only when its strength
       is above it by more than the rounding of the correlation. Rounding does not choose the factor,
       so equal factors get the loadings of every asset on the same column.
     - The tolerances come from `eps(T)` and the size of the data, so the algorithm has no field.
@@ -252,7 +252,9 @@ the parameters that a penalised fit spends.
   move is within the tolerance of the sweeps when they reach the optimum. It is larger when they stop
   before the optimum, and when the lasso has more than one minimiser.
   `Lasso(; alg = CoordinateDescent())` keeps the bits.
-- #2932 refuses an infinite `gamma` in `FixedStrength`. No algorithm had a fit there.
+- #2932 refuses an infinite `gamma` in `FixedStrength`, and a strength of any rule that is negative or
+  not finite. An infinite strength had the right coefficients at `0 < theta < 1`, with a gap of `NaN`
+  and a warning, and it raised at `theta = 1`. A large finite `gamma` gives the same coefficients.
 - #2931 moves the keywords `iters` and `tol` of `ElasticNet` to `alg = CoordinateDescent(; max_iters,
   tol)`, with no deprecation.
 - A clean break with no deprecation, as ADR 0044 and ADR 0213 set. `ElasticNetPath(; theta, ratio,

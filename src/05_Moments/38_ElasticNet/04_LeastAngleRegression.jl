@@ -9,7 +9,7 @@ The algorithm has no iteration limit and no tolerance to set. It is exact but fo
 
 Rounding sets one limit, for two columns that are almost equal. Divide the norm of their difference by the norm of a column. When this ratio is near the square root of the rounding unit of the element type, the algorithm can take a wrong active set. That size is about `3e-4` for `Float32` and `1e-8` for `Float64`.
 
-The coefficients of the two columns can then be large with opposite signs, on a narrow range of strengths. The duality gap of such a fit is large, and the fit warns. A wider element type gives the exact path.
+The coefficients of the two columns can then be large with opposite signs, on a narrow range of strengths. The duality gap of such a fit is large, and the fit warns. A wider element type gives the exact path. Within the rounding of a knot, a smaller error of the same kind starts at a larger ratio. It falls with the square of the ratio.
 
 A lasso can have more than one minimiser, for example when two columns are equal, or when the design has more columns than observations. The algorithm returns a minimiser whose active columns are linearly independent. It has at most one nonzero coefficient for each observation. Of a set of equal columns, the first one alone gets a coefficient. [tibshirani2013](@citet) takes the minimiser of the smallest ``L_2`` norm in this case, which splits the coefficient over the equal columns.
 
@@ -483,6 +483,41 @@ function lasso_path_leave!(st::LassoPathState, k::Integer)::Nothing
     return nothing
 end
 """
+    lasso_path_move!(st::LassoPathState, j::Integer, sj::Number) -> Nothing
+
+Move a column into or out of the active set of a lasso path.
+
+# Algorithm
+
+ 1. When `j` is in the active set, remove it with [`lasso_path_leave!`](@ref).
+ 2. Otherwise add it with [`lasso_path_join!`](@ref) and the sign `sj`.
+
+# Arguments
+
+  - `st`: The state, which the function changes.
+  - `j`: The index of the column.
+  - `sj`: The sign of its coefficient below the knot, zero when the column leaves.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`lasso_path`](@ref)
+  - [`lasso_path_join!`](@ref)
+  - [`lasso_path_leave!`](@ref)
+"""
+function lasso_path_move!(st::LassoPathState, j::Integer, sj::Number)::Nothing
+    k = findfirst(==(j), st.fct.A)
+    if isnothing(k)
+        lasso_path_join!(st, j, sj)
+    else
+        lasso_path_leave!(st, k)
+    end
+    return nothing
+end
+"""
     lasso_path_line(st::LassoPathState) -> LassoPathLine
 
 Return the lines that a lasso follows while its active set and its signs do not move.
@@ -668,7 +703,7 @@ A response or a design with a `NaN` has no path, so each coefficient is `NaN`, a
  3. Move the direction with [`lasso_path_turn!`](@ref). When a column stops the move, delete it from the active set with [`lasso_path_leave!`](@ref), and go to step 2.
  4. Take the next strength `h`, the column `j` that moves there and its new sign `sj` with [`lasso_path_event`](@ref). When `h` is not above `a`, record `a` with its coefficients from [`lasso_path_coefficients`](@ref), and return the knots.
  5. When the strength falls, record `h` with its coefficients, and clear the marks `pin`. No coefficient of an active column is then zero. When more than one column moves at a knot, the strength does not fall between their events.
- 6. When `j` is in the active set, delete it. Otherwise add it with [`lasso_path_join!`](@ref) and the sign `sj`. Go to step 2.
+ 6. Move the column `j` into or out of the active set with [`lasso_path_move!`](@ref), and go to step 2.
 
 # Arguments
 
@@ -715,17 +750,13 @@ function lasso_path(prob::ElasticNetProblem, a::Number)
             lam = h
             fill!(pin, false)
         end
-        k = findfirst(==(j), fct.A)
-        if isnothing(k)
-            lasso_path_join!(st, j, sj)
-        else
-            lasso_path_leave!(st, k)
-        end
+        lasso_path_move!(st, j, sj)
     end
 end
 function elastic_net_solve(::LeastAngleRegression, prob::ElasticNetProblem, a::VecNum,
                            ::VecNum)
-    return last(lasso_path(prob, maximum(a))[2])
+    # A strength above the range of the element type is infinite in it, and `Inf * 0` is `NaN`.
+    return last(lasso_path(prob, min(maximum(a), floatmax(eltype(prob.z))))[2])
 end
 
 export LeastAngleRegression

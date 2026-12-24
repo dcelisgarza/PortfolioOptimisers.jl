@@ -891,7 +891,7 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
 # Algorithm
 
  1. Build the problem `prob`, the scale `s` of the columns and the limit `lim` of the duality gap with [`elastic_net_problem`](@ref).
- 2. Compute the strength `lam` with [`penalty_strength`](@ref) from `prob.g`, and the ridge term `ridge` of each column, zero at the intercept column.
+ 2. Compute the strength `lam` with [`penalty_strength`](@ref) from `prob.g`, and refuse one that is negative or not finite. Compute the ridge term `ridge` of each column, zero at the intercept column.
  3. When every entry of `prob.g` is zero, the start point is the optimum. Otherwise compute the threshold `a` of each column, zero at the intercept column, and solve the problem with [`elastic_net_solve`](@ref).
  4. Return the fitted model with [`elastic_net_fit`](@ref), which measures the counts and the duality gap, and warns when the gap is above `lim`.
 
@@ -900,6 +900,10 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
   - `tgt`: The regression target.
   - `X`: The design matrix `observations × regressors`.
   - `y`: The response vector.
+
+# Validation
+
+  - `0 <= lam < Inf`, whichever rule and algorithm the target holds. A `DomainError` is thrown otherwise. Data with a `NaN` give such a strength under [`MiddleOfPath`](@ref).
 
 # Returns
 
@@ -918,6 +922,9 @@ function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
     prob, s, lim = elastic_net_problem(tgt, X, y)
     (; pen, z, g) = prob
     lam = penalty_strength(tgt.strength, g, tgt.theta)
+    @argcheck(zero(lam) <= lam < Inf,
+              DomainError(lam,
+                          "the strength rule must return a strength that is not negative and is finite. A NaN in the design or in the response makes MiddleOfPath return NaN"))
     ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
     if !all(iszero, g)
         a = (lam * tgt.theta) .* pen

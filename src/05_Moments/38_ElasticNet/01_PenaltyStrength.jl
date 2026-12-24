@@ -23,7 +23,7 @@ To add a strength rule, subtype `AbstractPenaltyStrength`, keep its parameters i
 
 ### Returns
 
-  - `gamma::Real`: The regularisation strength, non-negative.
+  - `gamma::Real`: The regularisation strength, non-negative and finite. The fit throws a `DomainError` otherwise, also when every entry of `g` is zero.
 
 ## `penalty_strength_gradient`
 
