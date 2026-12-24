@@ -52,6 +52,18 @@ function ics_residuals(pe, pr, rd)
 end
 ics_investable(pr) = findall(isfinite, diag(pr.sigma))
 ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
+# A plain estimator with no repair of its own, whose matrix is indefinite: each three assets
+# in turn have the correlations 0.9, 0.9 and -0.9, so the smallest eigenvalue is -0.8.
+struct IcsIndefiniteCov <: ICS.AbstractCovarianceEstimator end
+function Statistics.cov(::IcsIndefiniteCov, X::ICS.MatNum; kwargs...)
+    N = size(X, 2)
+    R = Matrix{Float64}(I, N, N)
+    for k in 1:3:(N - 2)
+        R[k, k + 1] = R[k + 1, k] = R[k, k + 2] = R[k + 2, k] = 0.9
+        R[k + 1, k + 2] = R[k + 2, k + 1] = -0.9
+    end
+    return R
+end
 
 @testset "The idiosyncratic covariance slot" begin
     rd = ics_panel()
@@ -123,8 +135,8 @@ ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
                                                                                                            BlockDiagonalCovariance(;
                                                                                                                                    ce = ew))
         pe = ics_prior(ce)
-        # A plain estimator gets no repair, so the square root of the block can refuse it. This
-        # check reads the step itself.
+        # This check reads the step itself, so no square root stands between the estimator
+        # and the block.
         pr = prior(ics_prior(nothing), rd)
         S, amr, r = ics_residuals(pe, pr, rd)
         ev = pr.rr.vs[end, :]
@@ -138,9 +150,7 @@ ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
         @test isapprox(D[i, i], ifelse.(isfinite.(R), R, 0.0) .* sqrt.(ev[i] * ev[i]');
                        rtol = 1e-10)
         @test isequal(diag(D), ev) && issymmetric(D[i, i])
-        if !isa(ce, ExpWeightedCovariance)
-            @test ics_close(prior(pe, rd).rr.esigma, D)
-        end
+        @test ics_close(prior(pe, rd).rr.esigma, D)
     end
 
     @testset "Known Groups keep the pairs of one issuer alone" begin
@@ -160,28 +170,17 @@ ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
     @testset "The correlation does not read the warm-up of the variance" begin
         # `min_obs` states when the prior publishes a variance. The variance itself does not
         # read it, so the correlation of two assets with a published variance does not either.
-        for ce in (ThresholdedCovariance(; ce = ew, t = 0.2), shares)
+        # `ew` and `shares` get no repair from the prior that reads the whole block, so the
+        # block of the assets with a variance in both fits is the same in both.
+        for ce in (ew, shares)
             D1, D40 = map((1, 40)) do m
                 ve = ExpWeightedVariance(; centring = PreCentred(), min_obs = m)
                 return prior(ics_prior(ce; ve = ve), rd).rr.esigma
             end
             i = findall(isfinite, diag(D40))
-            # The block of the assets with a variance in both fits, before the repair, which
-            # reads the whole block. `shares` repairs each issuer alone.
-            if ce === shares
-                @test D1[i, i] ≈ D40[i, i]
-            end
-            @test count(isfinite, diag(D1)) >= length(i) > 10
+            @test D1[i, i] ≈ D40[i, i]
+            @test count(isfinite, diag(D1)) > length(i) > 10
         end
-        raw = ThresholdedCovariance(; ce = ew, t = 0.2, pdm = nothing)
-        cors = map((1, 40)) do m
-            ve = ExpWeightedVariance(; centring = PreCentred(), min_obs = m)
-            pe = ics_prior(raw; ve = ve)
-            pr = prior(ics_prior(nothing; ve = ve), rd)
-            S, amr, _ = ics_residuals(pe, pr, rd)
-            return S
-        end
-        @test ics_close(cors[1], cors[2])
         # The published variances hold no value there, so the scenarios keep their average.
         ve = ExpWeightedVariance(; centring = PreCentred(), min_obs = 40)
         a, b = prior(ics_prior(nothing; ve = ve), rd), prior(ics_prior(shares; ve = ve),
@@ -238,20 +237,23 @@ ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
         # A Panel Field that the panel does not hold is refused by the fit.
         bad = BlockDiagonalCovariance(; group = "not_there", links = nothing,
                                       weak = nothing)
-        @test_throws Exception prior(ics_prior(bad), rd)
+        @test_throws KeyError prior(ics_prior(bad), rd)
+        @test_throws r"holds no Panel Field named `not_there`" prior(ics_prior(bad), rd)
     end
 
     @testset "A plain estimator with an indefinite block gives the `NaN` estimate, and a threshold of zero repairs it" begin
-        # The pairwise weights of the late listings make the block of 40 assets over 60 rows
-        # indefinite. The threshold of zero keeps every correlation and repairs the block.
-        short = ics_panel(; n_observations = 60)
+        # The prior repairs no plain estimator. The threshold of zero keeps each correlation
+        # that is not zero and repairs the block.
+        ce = IcsIndefiniteCov()
         raw = @test_logs((:warn, r"has no square root"), match_mode = :any,
-                         prior(ics_prior(ew), short))
+                         prior(ics_prior(ce), rd))
         @test ICS.prices_no_asset(raw)
-        fixed = prior(ics_prior(ThresholdedCovariance(; ce = ew, t = 0.0)), short)
+        fixed = prior(ics_prior(ThresholdedCovariance(; ce = ce, t = 0.0)), rd)
         i = ics_investable(fixed)
-        @test isposdef(fixed.rr.esigma[i, i])
-        @test count(iszero, fixed.rr.esigma[i, i]) == 0
+        D = fixed.rr.esigma[i, i]
+        @test isposdef(D)
+        @test diag(D) == fixed.rr.vs[end, i]
+        @test count(!iszero, D) > length(i)
     end
 
     @testset "The steps have one type" begin
