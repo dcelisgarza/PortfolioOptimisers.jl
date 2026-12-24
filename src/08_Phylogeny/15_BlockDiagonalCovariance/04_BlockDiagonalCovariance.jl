@@ -673,15 +673,17 @@ end
 function covers_an_asset(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1,
                          groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
-    if isnothing(ce.links)
-        codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
-        N = size(X, 3 - dims)
+    codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
+    N = size(X, 3 - dims)
+    # With no inferred links, a fit needs an asset with a Known Group.
+    has_block = if isnothing(ce.links)
         grp = last(block_frame(ce, codes, pnl, size(X, dims), N))
-        if !any(!iszero, known_group_codes(grp, N))
-            return false
-        end
+        any(!iszero, known_group_codes(grp, N))
+    else
+        true
     end
-    return covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
+    return has_block &&
+           covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
                            kwargs...)
 end
 function gap_fill_value(ce::BlockDiagonalCovariance)
