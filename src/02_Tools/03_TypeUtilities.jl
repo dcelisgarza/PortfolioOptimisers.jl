@@ -295,13 +295,15 @@ float_if_integer(::Nothing) = nothing
 
 Numeric type that holds the product of two sums of numbers of type `T`, or the number `x` or the array `X` in that type. The type is an exact, wider, signed integer type when `T` is an `Integer`, and `T` for every other type.
 
-An integer that leaves its type wraps, and Julia gives no message. Observation weights keep the integer type of the user, because the sum of frequency weights is a count. A statistic that squares their sum, or sums their squares, thus wraps from a sum of about ``3 \\times 10^{9}`` in `Int64`. A product of two pair weights, as in [`kendall_tau`](@ref), wraps from a sum of about ``8 \\times 10^{4}``. A traded volume of each day as the weight reaches these sums.
+An integer that leaves its type wraps, and Julia gives no message. Observation weights keep the integer type of the user, because the sum of frequency weights is a count. A traded volume of each day as the weight reaches the sums below.
+
+For `Int64` weights, a statistic that squares their sum, or sums their squares, wraps from a sum of about ``3 \\times 10^{9}``. A product of two pair weights, as in [`kendall_tau`](@ref), wraps from a sum of about ``8 \\times 10^{4}``. A narrower type wraps earlier, because the square of each weight stays in it. One `Int32` weight of 46341 is enough, or one `UInt8` weight of 16.
 
 This function gives the type in which the statistic computes such a product. The type is signed because a statistic subtracts two of these products, and a negative difference wraps in an unsigned type.
 
 The product stays an integer, so the statistic is exact until its first division. It then rounds once, to the bits of the narrower integer type wherever that type holds the product. [`float_if_integer`](@ref) is the function for data that a floating-point type must hold.
 
-The sum of the weights itself must be in the range of `Int64`. `StatsBase` computes that sum when it builds the weights.
+The sum of the weights itself must be in the range of `Int64`. `StatsBase` computes that sum when it builds the weights. A larger sum wraps, with no message.
 
 # Algorithm
 
@@ -310,7 +312,7 @@ The method that Julia selects is the algorithm.
  1. `T` is a subtype of `Integer`: promote `T` with `Int`, the type in which Julia sums a narrower integer. Return the signed type of `widen` of the result. It is `Int128` for `Int32`, `Int64` and `UInt64`, and `BigInt` for `BigInt`.
  2. `T` is any other type: return `T`.
  3. `x` is a number: return `x` in the type of step 1 or 2. A number that is not an `Integer` returns itself.
- 4. `X` has an `Integer` element type: return a copy of `X` in the type of step 1. `X` has any other element type: return `X` itself, with no copy.
+ 4. `X` has an `Integer` element type: return a new array of its elements, each converted as in step 3. The element type can thus be abstract, such as `Integer` itself. `X` has any other element type: return `X` itself, with no copy.
 
 # Arguments
 
@@ -356,9 +358,7 @@ end
 widen_if_integer(::Type{T}) where {T} = T
 widen_if_integer(x::Integer) = convert(widen_if_integer(typeof(x)), x)
 widen_if_integer(x::Number) = x
-function widen_if_integer(X::AbstractArray{T}) where {T <: Integer}
-    return convert(AbstractArray{widen_if_integer(T)}, X)
-end
+widen_if_integer(X::AbstractArray{<:Integer}) = widen_if_integer.(X)
 widen_if_integer(X::AbstractArray) = X
 """
     signed_if_integer(::Type{T}) -> Type

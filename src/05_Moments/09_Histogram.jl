@@ -310,7 +310,7 @@ Where:
   - ``\\rho``: Pearson correlation between the two series.
   - ``[\\cdot]``: Rounding to an integer by the field `rounding`. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up.
 
-Under frequency weights, ``T`` is the sum of the weights. At ``\\rho^2 = 1``, as for a variable against itself, the count of bins grows with the cube root of ``T``, and the joint histogram holds ``M^2`` cells. A sum of ``6 \\times 10^{10}`` asks for about 5600 bins on each axis, and one of ``6 \\times 10^{14}`` for more memory than a machine holds. A traded volume is a relative weight and not a count of observations. Give such weights as `StatsBase.aweights`, or give a number of bins as an `Integer`.
+Under frequency weights, ``T`` is the sum of the weights. At ``\\rho^2 = 1``, as for a variable against itself, the count of bins grows with the cube root of ``T``, and the joint histogram holds ``M^2`` cells. A sum of ``6 \\times 10^{10}`` asks for about 5600 bins on each axis, and one of ``6 \\times 10^{14}`` for about 120000, which is 118 GB of cells. A traded volume is a relative weight and not a count of observations. Give such weights as `StatsBase.aweights`, or give a number of bins as an `Integer`.
 
 Equation 13 of [hacinegharbi2012](@cite) states the univariate form, and its Section 3.1 says that no earlier work on histogram estimation used that approach. Equations 36 and 37 of [hacinegharbi2013](@cite) state it again, as the bin count that minimises the mean square error. Equation 19 of [hacinegharbi2018](@cite) states the bi-histogram form, and its Equation 20 restates the univariate one from [hacinegharbi2012](@cite). Snippet 3.3 in Section 3.9 of [mlp1](@cite) gives both closed forms as code, and this method follows that code with one change. At sample sizes of 50, 250 and 1000, the method returns the bin counts that the two formulas give for the correlations of the pairs. The change is the guard at ``\\rho^2 = 1``, which the library adds. No equation of the cited works covers that case, and Snippet 3.3 applies the bi-histogram form at every correlation. Equation 16 of [hacinegharbi2012](@cite) and Equation 26 of [hacinegharbi2013](@cite) give a different bi-histogram form for the mutual information. The library does not use that form.
 
@@ -690,7 +690,7 @@ function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Inte
     return round_count(if isone(abs(corr))
                            # `T` is the sum of the weights under frequency weights, and
                            # `729 * T^2` leaves `Int` from a sum of about 1.1e8.
-                           n = float_if_integer(T)
+                           n = convert(float_if_integer(typeof(T)), T)
                            z = cbrt(8 + 324 * n + 12 * sqrt(36 * n + 729 * n^2))
                            z / 6 + 2 / (3 * z) + 1 / 3
                        else

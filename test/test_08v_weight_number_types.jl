@@ -104,6 +104,9 @@ end
         x = [0.5, 1.5]
         @test PO.widen_if_integer(x) === x
         @test PO.widen_if_integer(Int32[1, 2]) isa Vector{Int128}
+        # A vector of an abstract integer type converts each element.
+        @test PO.widen_if_integer(Integer[1, 0x02]) isa Vector{Int128}
+        @test PO.widen_if_integer(Integer[1, big(2)]) == [1, 2]
         for S in (Bool, Int32, Int64, UInt8, UInt16, UInt32)
             @test PO.signed_if_integer(S) === Int64
         end
@@ -225,6 +228,12 @@ end
         # The statistic of weights of the scale of a count keeps its bits in each type.
         k = PO.kendall_tau(X, Float64.(b))
         @test PO.kendall_tau(X, b) == PO.kendall_tau(X, Int32.(b)) == k
+        # An abstract element type gives the statistic of its values.
+        bi = Integer[b...]
+        @test PO.kendall_tau(X, bi) == k
+        for kind in WNT_KINDS, ce in (KendallCovariance(), LowerTailDependenceCovariance())
+            @test cor(PO.factory(ce, kind(bi)), X) == cor(PO.factory(ce, kind(b)), X)
+        end
     end
 
     @testset "the histogram of large frequency weights" begin
@@ -255,6 +264,33 @@ end
         H = [40 3 1; 2 50 7; 0 5 60]
         @test PO.intrinsic_mutual_info(H * 10^9) ≈ PO.intrinsic_mutual_info(H)
         @test PO.intrinsic_mutual_info(H) ≈ PO.intrinsic_mutual_info(Float64.(H))
+    end
+
+    @testset "the default bin rule of a matrix" begin
+        # The diagonal of each matrix reads the form for equal columns.
+        x = X[:, 1]
+        @test PO.calc_num_bins(HacineGharbiRavier(), x, x, 1, 1, 60) === 6
+        @test diag(cor(MutualInformationCovariance(), X)) ≈ ones(4)
+        for v in (b, UInt8.(b)), kind in WNT_KINDS
+            ce = PO.factory(MutualInformationCovariance(), kind(v))
+            @test cor(ce, X) ≈
+                  cor(PO.factory(MutualInformationCovariance(), kind(Float64.(v))), X)
+        end
+    end
+
+    @testset "the likelihood of an elastic net under frequency weights" begin
+        S = PO.StatsAPI
+        fit_of(v) = S.fit(Lasso(; w = fweights(v)), X[:, 2:4], X[:, 1])
+        m = fit_of(b)
+        @test S.nobs(m) === sum(b)
+        for U in (UInt8, UInt16, UInt32, UInt64)
+            mu = fit_of(U.(b))
+            @test S.nobs(mu) == sum(b)
+            for f in (S.loglikelihood, S.aic, S.aicc, S.bic)
+                @test f(mu) ≈ f(m)
+            end
+        end
+        @test S.nobs(S.fit(Lasso(), X[:, 2:4], X[:, 1])) === T
     end
 
     @testset "weights that store a range" begin
