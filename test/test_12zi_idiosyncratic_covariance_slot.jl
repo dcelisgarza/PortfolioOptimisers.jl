@@ -173,13 +173,15 @@ end
         # `ew` and `shares` get no repair from the prior that reads the whole block, so the
         # block of the assets with a variance in both fits is the same in both.
         for ce in (ew, shares)
-            D1, D40 = map((1, 40)) do m
+            rr1, rr40 = map((1, 40)) do m
                 ve = ExpWeightedVariance(; centring = PreCentred(), min_obs = m)
-                return prior(ics_prior(ce; ve = ve), rd).rr.esigma
+                return prior(ics_prior(ce; ve = ve), rd).rr
             end
-            i = findall(isfinite, diag(D40))
-            @test D1[i, i] ≈ D40[i, i]
-            @test count(isfinite, diag(D1)) > length(i) > 10
+            i = findall(isfinite, diag(rr40.esigma))
+            @test length(i) > 10
+            # The longer warm-up hides variances of these assets, so the rule has rows to read.
+            @test count(isfinite, rr1.vs[:, i]) > count(isfinite, rr40.vs[:, i])
+            @test rr1.esigma[i, i] ≈ rr40.esigma[i, i]
         end
         # The published variances hold no value there, so the scenarios keep their average.
         ve = ExpWeightedVariance(; centring = PreCentred(), min_obs = 40)
