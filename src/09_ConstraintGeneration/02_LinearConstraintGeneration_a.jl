@@ -1189,8 +1189,7 @@ end
                           ledger::Option{<:AbstractVector}, group::AbstractString,
                           eqn::AbstractString) -> AbstractVector
     shed_departed_members(members1::AbstractVector, members2::AbstractVector,
-                          other::VecStr, ledger::Option{<:AbstractVector},
-                          group::AbstractString, eqn::AbstractString) -> Tuple
+                          keep::Option{<:AbstractVector{Bool}}) -> Tuple
 
 Remove from the member list of a group the names that are on the counterpart axis, and record the removal in the Departure Ledger of the entry of the fit.
 
@@ -1198,16 +1197,15 @@ The data resolves a group, and the caller does not choose its members. `"tech"` 
 
 A group that loses every member keeps its first member and does not return empty. The row then names a departed asset, so [`get_linear_constraints`](@ref) drops the whole row in silence, by the counterpart rule. An empty return leaves a row with no variable, the same row as a caller who writes `1 == 0.004`, and that row gets a diagnostic. A group that holds no member at all stays empty.
 
-The second method is the pair form, for a correlation view over two groups. It walks the two lists together and keeps a position only when both of its names survived. A pair is one correlation, so a pair that lost one side has nothing to measure. The joint shed also keeps the two lists the same length, which [`replace_group_by_assets`](@ref) checked before. When no pair survives, the method keeps the first pair, for the same reason as the first method.
+The second method is the pair form, for a covariance or correlation view over two groups. It keeps the positions that `keep` holds, which [`surviving_pair_positions`](@ref) reads from every pair of groups of the view, and which also writes the record. One position is one row of the view, so all the pairs of groups lose the same positions. When no position survives, the method keeps the first one, for the same reason as the first method. At least one pair of the view then names a departed asset, and the whole view drops.
 
-An empty `other` means that every asset is investable. Both methods then return their arguments unchanged and record nothing, so a problem with no departure costs one comparison and no allocation.
-
-The record is written here and not at the four call sites, so each branch of [`replace_group_by_assets`](@ref) needs one line for the shed, the record and the fallback. Four copies of those steps can drift apart.
+An empty `other` means that every asset is investable, and `keep` is then `nothing`. Both methods return the members unchanged and record nothing, so a problem with no departure costs one comparison and no allocation.
 
 # Arguments
 
   - `members` / `members1`, `members2`: The group's member names, as `sets.dict` holds them.
   - `other`: The counterpart axis, read with [`counterpart_axis_names`](@ref). Usually the Non-Investable Axis.
+  - `keep`: One flag for each position, `true` for a position that stays. `nothing` keeps each one.
   - $(arg_dict[:ledger])
   - `group`: The group name as the caller wrote it, for the ledger.
   - `eqn`: The row the group appears in, for the ledger.
@@ -1215,11 +1213,12 @@ The record is written here and not at the four call sites, so each branch of [`r
 # Returns
 
   - `members::AbstractVector`: The members that are not on `other`, in their original order, or the first departed member when none survived. An empty `members` stays empty.
-  - `(members1, members2)::Tuple`: The pair form, restricted to the positions both lists survived, or the first pair when none did.
+  - `(members1, members2)::Tuple`: The pair form, restricted to the positions that `keep` holds, or the first pair when it holds none. Two empty lists stay empty.
 
 # Related
 
   - [`replace_group_by_assets`](@ref)
+  - [`surviving_pair_positions`](@ref)
   - [`record_group_shed!`](@ref)
   - [`counterpart_axis_names`](@ref)
   - [`non_investable_sets`](@ref)
@@ -1236,13 +1235,10 @@ function shed_departed_members(members::AbstractVector, other::VecStr,
     return isempty(kept) ? first(members, 1) : kept
 end
 function shed_departed_members(members1::AbstractVector, members2::AbstractVector,
-                               other::VecStr, ledger::Option{<:AbstractVector},
-                               group::AbstractString, eqn::AbstractString)
-    if isempty(other)
+                               keep::Option{<:AbstractVector{Bool}})
+    if isnothing(keep) || isempty(members1)
         return members1, members2
     end
-    keep = map((m1, m2) -> m1 ∉ other && m2 ∉ other, members1, members2)
-    record_group_shed!(ledger, group, count(!, keep), count(keep), eqn)
     return if any(keep)
         members1[keep], members2[keep]
     else

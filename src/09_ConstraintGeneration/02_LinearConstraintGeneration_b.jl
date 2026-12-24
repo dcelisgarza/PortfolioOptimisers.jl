@@ -544,9 +544,83 @@ function term_name(expr::Expr)::String
     return is_function ? string(exact_literals(expr)) : name
 end
 """
+    pair_names_pattern
+
+Matches each pair of names `(a, b)` or `prior(a, b)` in the name of a term. Its two captures are the names, each one an asset or a group.
+
+# Related
+
+  - [`surviving_pair_positions`](@ref)
+  - [`replace_group_by_assets`](@ref)
+"""
+const pair_names_pattern = r"(?:prior)?\(\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)\s*\)"
+"""
+    surviving_pair_positions(res::ParsingResult, sets::UniverseSets, other::VecStr,
+                             ledger::Option{<:AbstractVector},
+                             rho_flag::Bool) -> Option{Vector{Bool}}
+
+Find the positions that survive in every pair of groups of a covariance or correlation view.
+
+The pairs of groups of one view match by position. In `(p, q) == prior(r, s)`, row `i` constrains the pair `(p[i], q[i])` and reads the prior value of `(r[i], s[i])`. A position is thus one statement. It goes from each pair of groups when a departed asset is at that position in any of them. A shed of each pair alone can leave lists of the same length whose positions do not match. A row then reads the reference of another row.
+
+# Algorithm
+
+ 1. Return `nothing` when `rho_flag` is `false`, because a view over single assets holds no pair. Do the same when `other` is empty, because no asset departed.
+ 2. Find each pair of groups in the names of `res.vars` with [`pair_names_pattern`](@ref), also a pair inside a function of prior values. Leave out a pair of groups that hold no member. Leave out two groups of different lengths too, which [`pair_group_term`](@ref) refuses.
+ 3. For each pair of groups, mark the positions at which one of the two names is on `other`. Record their count in the ledger with [`record_group_shed!`](@ref). Each pair records what it lost itself.
+ 4. Return `nothing` when no position is marked.
+ 5. Return the positions that no pair marks.
+
+# Arguments
+
+  - `res`: Parsed view, whose names can be groups.
+  - `sets`: Universe sets that hold the groups.
+  - `other`: The names of the counterpart axis, from [`counterpart_axis_names`](@ref).
+  - $(arg_dict[:ledger])
+  - `rho_flag`: If `true`, the view is over pairs.
+
+# Validation
+
+  - When a position is marked, all the pairs of groups have the same number of members. Raises a `DimensionMismatch` otherwise. A view with no departed asset gets the same error from [`replace_coprior_views`](@ref) or from the verb that reads its rows.
+
+# Returns
+
+  - `keep::Option{Vector{Bool}}`: One flag for each position, `true` for a position that survives in every pair, or `nothing` when each position does.
+
+# Related
+
+  - [`replace_group_by_assets`](@ref)
+  - [`shed_departed_members`](@ref)
+  - [`pair_group_term`](@ref)
+"""
+function surviving_pair_positions(res::ParsingResult, sets::UniverseSets, other::VecStr,
+                                  ledger::Option{<:AbstractVector},
+                                  rho_flag::Bool)::Option{Vector{Bool}}
+    if !rho_flag || isempty(other)
+        return nothing
+    end
+    marks = Vector{Bool}[]
+    for v in res.vars, n in eachmatch(pair_names_pattern, v)
+        ga = get(sets.dict, something(n.captures[1]), nothing)
+        gb = get(sets.dict, something(n.captures[2]), nothing)
+        if isnothing(ga) || isnothing(gb) || isempty(ga) || length(ga) != length(gb)
+            continue
+        end
+        mark = Bool[a in other || b in other for (a, b) in zip(ga, gb)]
+        record_group_shed!(ledger, n.match, count(mark), count(!, mark), res.eqn)
+        push!(marks, mark)
+    end
+    if !any(any, marks)
+        return nothing
+    end
+    @argcheck(allequal(length, marks),
+              DimensionMismatch("The view `$(res.eqn)` holds pairs of groups with different numbers of pairs."))
+    return [!any(mark -> mark[i], marks) for i in eachindex(first(marks))]
+end
+"""
     pair_group_term(head::AbstractString, n::RegexMatch, eqn::AbstractString,
-                    sets::UniverseSets, other::VecStr,
-                    ledger::Option{<:AbstractVector}) -> Option{String}
+                    sets::UniverseSets, other::VecStr, ledger::Option{<:AbstractVector},
+                    keep::Option{<:AbstractVector{Bool}}) -> Option{String}
 
 Write the members of a pair of groups into one term of a correlation or covariance view.
 
@@ -556,7 +630,7 @@ Write the members of a pair of groups into one term of a correlation or covarian
 
  1. Look up both names of the pair in `sets.dict`. Return `nothing` when neither is a group.
  2. When one name is a group and the other is not, raise when the other is an asset. When it is a name that no axis holds, write the group as its surviving members and keep the name. [`replace_coprior_views`](@ref) then reports the name and drops the view.
- 3. When both names are groups, shed the departed members of the two lists jointly with [`shed_departed_members`](@ref), and write both lists.
+ 3. When both names are groups, cut the two lists to the positions of `keep` with [`shed_departed_members`](@ref), and write both lists.
 
 # Arguments
 
@@ -566,6 +640,7 @@ Write the members of a pair of groups into one term of a correlation or covarian
   - `sets`: Universe sets that hold the groups.
   - `other`: The names of the counterpart axis, from [`counterpart_axis_names`](@ref).
   - $(arg_dict[:ledger])
+  - `keep`: The answer of [`surviving_pair_positions`](@ref) for the view.
 
 # Validation
 
@@ -581,10 +656,12 @@ Write the members of a pair of groups into one term of a correlation or covarian
   - [`replace_group_by_assets`](@ref)
   - [`replace_coprior_views`](@ref)
   - [`shed_departed_members`](@ref)
+  - [`surviving_pair_positions`](@ref)
 """
 function pair_group_term(head::AbstractString, n::RegexMatch, eqn::AbstractString,
                          sets::UniverseSets, other::VecStr,
-                         ledger::Option{<:AbstractVector})::Option{String}
+                         ledger::Option{<:AbstractVector},
+                         keep::Option{<:AbstractVector{Bool}})::Option{String}
     a, b = something(n.captures[1]), something(n.captures[2])
     ga, gb = get(sets.dict, a, nothing), get(sets.dict, b, nothing)
     if isnothing(ga) && isnothing(gb)
@@ -599,13 +676,13 @@ function pair_group_term(head::AbstractString, n::RegexMatch, eqn::AbstractStrin
         return isnothing(ga) ? "$(head)($(a), $(members))" : "$(head)($(members), $(b))"
     end
     @argcheck(length(ga) == length(gb), DimensionMismatch)
-    ga, gb = shed_departed_members(ga, gb, other, ledger, "$(head)($(a), $(b))", eqn)
+    ga, gb = shed_departed_members(ga, gb, keep)
     return "$(head)([$(join(ga, ", "))], [$(join(gb, ", "))])"
 end
 """
     expand_prior_term(v::AbstractString, eqn::AbstractString, sets::UniverseSets,
-                      other::VecStr, ledger::Option{<:AbstractVector},
-                      rho_flag::Bool) -> Option{Vector{String}}
+                      other::VecStr, ledger::Option{<:AbstractVector}, rho_flag::Bool,
+                      keep::Option{<:AbstractVector{Bool}}) -> Option{Vector{String}}
 
 Write each group of a `prior(...)` term as its members.
 
@@ -625,6 +702,7 @@ The value of `prior(g)` is the sum of the prior values of the members of `g`. A 
   - `other`: The names of the counterpart axis, from [`counterpart_axis_names`](@ref).
   - $(arg_dict[:ledger])
   - `rho_flag`: If `true`, the view is over pairs, and each reference is a pair.
+  - `keep`: The answer of [`surviving_pair_positions`](@ref) for the view, or `nothing` for a view over single assets.
 
 # Validation
 
@@ -642,15 +720,15 @@ The value of `prior(g)` is the sum of the prior values of the members of `g`. A 
   - [`prior_term_value`](@ref)
 """
 function expand_prior_term(v::AbstractString, eqn::AbstractString, sets::UniverseSets,
-                           other::VecStr, ledger::Option{<:AbstractVector},
-                           rho_flag::Bool)::Option{Vector{String}}
+                           other::VecStr, ledger::Option{<:AbstractVector}, rho_flag::Bool,
+                           keep::Option{<:AbstractVector{Bool}})::Option{Vector{String}}
     name = prior_reference(v)
     if isnothing(name)
         text = replace(v,
                        prior_reference_pattern =>
                            ref -> begin
                                terms = expand_prior_term(ref, eqn, sets, other, ledger,
-                                                         rho_flag)
+                                                         rho_flag, keep)
                                if isnothing(terms)
                                    ref
                                elseif isempty(terms)
@@ -676,7 +754,7 @@ function expand_prior_term(v::AbstractString, eqn::AbstractString, sets::Univers
               ArgumentError("The pattern 'prior(a, b)' can only be used for rho_views (rho_flag is true) in entropy pooling (ep_flag is true). Got\nv => $(v)\nrho_flag => $(rho_flag)."))
     @argcheck(!isnothing(n),
               ArgumentError("Correlation views prior can only be of the form 'prior(a, b)'. Got\nv => $v"))
-    term = pair_group_term("prior", n, eqn, sets, other, ledger)
+    term = pair_group_term("prior", n, eqn, sets, other, ledger, keep)
     return isnothing(term) ? nothing : [term]
 end
 """
@@ -711,7 +789,7 @@ The two lines are different operations. The first repeats the coefficient on eve
  1. Copy `res.vars` and `res.coef` into `variables_new` and `coeffs_new`, and open the empty accumulators `variables_tmp`, `coeffs_tmp` and `idx_rm`.
  2. For each variable name of `res.vars`, test whether it holds `prior(...)`, with [`holds_prior`](@ref), and match a name that does not against the correlation pattern `(a, b)`. A name that holds the correlation pattern and something else raises. The result selects one of steps 3 to 5.
  3. A name matching neither pattern, with `rho_flag` false, is a plain name. Look it up in `sets.dict`, and leave it where it stands when the dictionary does not hold it, because a name that is not a group is already the name of one column. A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
- 4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. [`pair_group_term`](@ref) writes the entry. The two lists shed jointly, so a pair survives only when both of its names did.
+ 4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. [`pair_group_term`](@ref) writes the entry. Every pair of groups of the view sheds the positions that departed in any of them. Each row thus still reads its own reference. [`surviving_pair_positions`](@ref) states the rule.
  5. A name that holds `prior(...)` expands through [`expand_prior_term`](@ref), and each term that it gives carries the coefficient of the name. A reference sheds and expands as steps 3 and 4 do, and wraps each member, or the two member lists, in `prior(...)`. A function of references stays one entry, and each group inside it becomes the sum of its members.
  6. Return `res` unchanged when nothing was struck, so an equation written in asset names costs no allocation.
  7. Delete the entries at `idx_rm` from `variables_new` and `coeffs_new`, append the two accumulators to them, and render the expanded equation string.
@@ -781,6 +859,7 @@ ParsingResult
   - [`expand_prior_term`](@ref)
   - [`pair_group_term`](@ref)
   - [`shed_departed_members`](@ref)
+  - [`surviving_pair_positions`](@ref)
   - [`record_group_shed!`](@ref)
 """
 function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
@@ -797,15 +876,15 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
     # written out in the equation is the caller pointing at one asset, and that one takes
     # its row with it later, in `get_linear_constraints`. See ADR 0125.
     other = counterpart_axis_names(sets, sets.xkey)
+    keep = surviving_pair_positions(res, sets, other, ledger, rho_flag)
     variables, coeffs = res.vars, res.coef
     variables_new, coeffs_new = copy(variables), copy(coeffs)
     variables_tmp = Vector{eltype(variables)}(undef, 0)
     coeffs_tmp = Vector{eltype(coeffs)}(undef, 0)
     idx_rm = Vector{Int}(undef, 0)
-    corr_pattern = r"\(\s*([A-Za-z0-9_]+)\s*,\s*([A-Za-z0-9_]+)\s*\)"
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
         if !holds_prior(v)
-            n = match(corr_pattern, v)
+            n = match(pair_names_pattern, v)
             if isnothing(n) && !rho_flag
                 asset = get(sets.dict, v, nothing)
                 if isnothing(asset)
@@ -822,7 +901,7 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
                 # The pair is the whole term: `abs((a, b))` and `max(a, b)` hold one too (#3016).
                 @argcheck(!isnothing(n) && n.match == v,
                           ArgumentError("Correlation views can only be of the form '(a, b)'. Got\nv => $v"))
-                term = pair_group_term("", n, res.eqn, sets, other, ledger)
+                term = pair_group_term("", n, res.eqn, sets, other, ledger, keep)
                 if isnothing(term)
                     continue
                 end
@@ -833,7 +912,7 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
         else
             @argcheck(ep_flag,
                       ArgumentError("The pattern 'prior(a)' can only be used in entropy pooling (ep_flag is true). Got\nep_flag => $(ep_flag)."))
-            terms = expand_prior_term(v, res.eqn, sets, other, ledger, rho_flag)
+            terms = expand_prior_term(v, res.eqn, sets, other, ledger, rho_flag, keep)
             if isnothing(terms)
                 continue
             end

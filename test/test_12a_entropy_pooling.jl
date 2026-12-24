@@ -2727,11 +2727,7 @@ end
         @test pair(v; key = key).rhs ≈ val rtol = 1e-12
         @test eltype(pair(v, Float32; key = key).rhs) == Float32
     end
-    for v in ("(g3, h3) == max(prior(g3, h3), prior(g, h))",
-              "(g3, h3) == max(prior(g3, h3), prior(x3, g3))")
-        # The second reference sheds to one pair, which is not one value for all pairs.
-        @test_throws r"different numbers of pairs" pair(v)
-    end
+    @test_throws r"different numbers of pairs" pair("(g3, h3) == max(prior(g3, h3), prior(g, h))")
     @test_throws DimensionMismatch pair("(A, B) == sqrt(prior(g, h))")
 
     # A value that is not real or not finite raises, and the error names the view.
@@ -3013,6 +3009,90 @@ end
         end
         @test isa(err, DomainError)
         @test occursin(name, sprint(showerror, err))
+    end
+end
+
+# #3061: each pair of groups shed its departed positions by itself, so two pairs that lost
+# different positions had the same length, and a row read the reference of another row.
+@testset "The pairs of groups of one view shed the same positions (#3061)" begin
+    PO = PortfolioOptimisers
+    nx = ["A", "B", "C", "D"]
+    dict = Dict("nx" => nx, "p" => ["A", "Z", "C"], "q" => ["B", "A", "D"],
+                "r" => ["A", "B", "C"], "s" => ["C", "D", "Z"], "r2" => ["A", "B"],
+                "s2" => ["C", "D"], "l" => ["Z", "B", "Z"], "e1" => String[],
+                "e2" => String[], "u" => ["A", "B", "typo"])
+    s0 = UniverseSets(; dict = dict)
+    sz = PO.non_investable_sets(s0, ["Z"])
+    # Each pair has its own prior value, so the value names the pair that a row reads.
+    rho = [1 0.12 0.13 0.14; 0.12 1 0.23 0.24; 0.13 0.23 1 0.34; 0.14 0.24 0.34 1]
+    pr = LowOrderPrior(; X = zeros(2, 4), mu = [0.01, 0.02, 0.03, 0.04], sigma = rho)
+    function pair(v; sets = sz, key = :cov, strict = false, ledger = nothing)
+        res = PO.replace_group_by_assets(parse_equation(v), sets, false, true, true;
+                                         ledger = ledger)
+        return PO.replace_coprior_views(res, pr, sets, key; strict = strict,
+                                        ledger = ledger)
+    end
+    # With `Z` departed, `(p, q)` holds the pairs `(A, B)`, none and `(C, D)`, and `(r, s)`
+    # holds `(A, C)`, `(B, D)` and none. The first position alone holds a pair and its
+    # reference: the row on `(A, B)` reads the prior value of `(A, C)`, 0.13. The row on
+    # `(C, D)` goes with its reference `(C, Z)`.
+    for (ref, val) in
+        (("prior(r, s)", 0.13), ("0.5*prior(r, s) + 0.1", 0.165), ("prior(r, s)^2", 0.0169),
+         ("max(prior(r, s), prior(p, q))", 0.13), ("max(prior(p, q), 0.125)", 0.125),
+         ("prior(r, s) + prior(p, q)", 0.25)), key in (:cov, :rho), strict in (false, true)
+
+        ledger = String[]
+        r = @test_logs pair("(p, q) == $(ref)"; key = key, strict = strict, ledger = ledger)
+        # `(p, q)` alone keeps its two pairs.
+        rows = occursin("r, s", ref) ? ([1], [2]) : ([1, 3], [2, 4])
+        @test only(r.ij) == rows
+        @test length(r.rhs) == length(rows[1])
+        @test r.rhs[1] / only(r.coef) ≈ val rtol = 1e-12
+        # Each pair of groups records what it lost itself.
+        @test length(ledger) == 1 + count("prior(", ref)
+        @test all(startswith("1 departed member(s) of the group"), ledger)
+    end
+    # The same view with the third position alive reads each reference in its own row.
+    alive = UniverseSets(;
+                         dict = merge(dict,
+                                      Dict("s" => ["C", "D", "B"], "p" => ["A", "B", "C"],
+                                           "q" => ["B", "A", "D"])))
+    r = pair("(p, q) == prior(r, s)"; sets = alive)
+    @test only(r.ij) == ([1, 2, 3], [2, 1, 4])
+    @test r.rhs ≈ [0.13, 0.24, 0.23] rtol = 1e-12
+    # A departed asset in the universe that no group holds changes nothing.
+    ledger = String[]
+    r2 = pair("(p, q) == prior(r, s)"; sets = PO.non_investable_sets(alive, ["Y"]),
+              ledger = ledger)
+    @test (r2.rhs, r2.ij, r2.eqn) == (r.rhs, r.ij, r.eqn) && isempty(ledger)
+    # No position survives in both pairs, so the whole view goes, with no typo to report.
+    for v in ("(p, q) == prior(l, s)", "(p, q) == sqrt(prior(l, s))"),
+        strict in (false, true)
+
+        ledger = String[]
+        r = @test_logs pair(v; strict = strict, ledger = ledger)
+        @test isempty(r.vars) && isempty(r.ij)
+        @test length(ledger) == 3
+        @test occursin("`prior(l, s)`", ledger[findfirst(contains("2 departed"), ledger)])
+        @test startswith(ledger[end], "the row")
+    end
+    # Groups of different stated lengths raise, also when a departure makes them equal.
+    for v in ("(p, q) == prior(r2, s2)", "(p, q) == max(prior(r, s), prior(r2, s2))"),
+        strict in (false, true)
+
+        @test_throws r"different numbers of pairs" pair(v; strict = strict)
+    end
+    # A group with a typo and a pair of empty groups keep their reports.
+    typo = r"`typo` not in asset universe.*; row dropped$"
+    @test isempty(@test_logs((:warn, typo), pair("(p, q) == prior(u, r)")).vars)
+    @test isempty(@test_logs((:warn, r"groups that hold no asset.*; row dropped$"),
+                             pair("(p, q) == prior(e1, e2)")).vars)
+    # A mean view sums each group over its survivors and matches no positions.
+    for (v, rhs) in (("p == prior(s)", 0.07), ("p == prior(p)", 0.04))
+        res = PO.replace_group_by_assets(parse_equation(v), sz, false, true, false)
+        r = PO.replace_prior_views(res, pr, sz, :mu)
+        @test sort(r.vars) == ["A", "C"] && r.coef == [1.0, 1.0]
+        @test r.rhs ≈ rhs rtol = 1e-12
     end
 end
 

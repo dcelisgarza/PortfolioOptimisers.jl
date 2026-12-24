@@ -142,7 +142,7 @@ The table of this ADR is the only source of the functions, and nothing runs `eva
   no function, so `sqrt(prior(g))` is the root of that sum. A reference to a pair of groups holds one
   value for each spanned pair ([ADR 0079](0079-a-group-pair-view-is-one-row-per-spanned-pair.md)), and
   the function acts on each value. Two references with different numbers of pairs raise, also when one
-  of them holds one pair, because a departed member can shed a group pair to one.
+  of them holds one pair, because a group pair has one value for each of its positions.
 - **The value of the full term is real and finite**, or a `DomainError` names the term, the view and the
   prior values. `log(prior(A))` at a negative prior value can only fail, so it does not depend on
   `strict`. A part of the term can be infinite, as in `min(1/prior(A), 2)` at zero.

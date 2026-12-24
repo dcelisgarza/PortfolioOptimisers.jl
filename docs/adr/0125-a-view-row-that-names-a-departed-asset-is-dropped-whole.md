@@ -414,3 +414,26 @@ A group that is declared with no member has the value zero inside a function. A 
 member to a departure still drops the row. The expansion writes the declared empty group as `prior()` and
 not as `0`, because `sqrt(0)` holds no reference and would become the name of an asset. The parser refuses
 `prior()` in an equation, so no name that a user writes has this meaning.
+
+## Amendment (2026-12-24), from [#3061](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3061)
+
+### Every pair of groups of one view sheds the same positions
+
+A covariance or correlation view can hold more than one pair of groups, such as `(p, q) == prior(r, s)`.
+The pairs match by position ([ADR 0079](0079-a-group-pair-view-is-one-row-per-spanned-pair.md)), so one
+position is one statement. Each pair shed its departed positions by itself. Two pairs that lost different
+positions could then have the same length, and a row read the prior value of another row, with no message.
+
+`surviving_pair_positions` now finds the positions that survive in every pair of groups of the view, those
+inside a function too, and each pair is cut to them. The statement at a position goes as a whole when a
+departed asset is in any part of it, as a row does. When no position survives, the view goes and joins the
+ledger. In the ledger, each pair of groups records the positions that it lost itself.
+
+Two pairs of groups with different stated numbers of members raise a `DimensionMismatch`, also when a
+departure makes their lengths equal. A view of single groups, such as `p == prior(r)`, sums over the
+survivors of each group and matches no positions, so it does not change.
+
+| Alternative | Why not |
+| --- | --- |
+| Refuse a view whose pairs lose different positions | No caller can foresee a departure, and the positions that are complete still state what the caller wrote. |
+| Drop the whole view | The view states one row for each position, and a departed member takes its own position alone, as in a view with one pair. |
