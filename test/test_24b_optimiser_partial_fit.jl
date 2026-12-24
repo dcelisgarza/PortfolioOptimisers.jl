@@ -411,7 +411,7 @@ end
                                                               ts = r11.ts))
         # The mask reader leaves the surface to its caller. The exact fold of a covariance
         # estimator ignores it, as its batch fit does (#1643).
-        @test isnothing(po.step_active_mask(r11))
+        @test isnothing(po.step_active_mask(nothing, r11))
         r5 = rows(rdi, 1:5)
         @test cov(partial_fit!(Covariance(), r5)) == cov(partial_fit!(Covariance(), r5.X))
     end
@@ -436,20 +436,12 @@ end
         # And it still answers the fold-less entry it always had.
         @test optimise(InverseVolatility(; pe = pr)).w ==
               optimise(InverseVolatility(; pe = pr), rd).w
-        # A time-varying Panel Field, and an estimation mask narrower than the active one.
+        # A time-varying Panel Field that the prior does not read.
         tv = AssetPanel(; pf = [NumericPanelField(; name = "cap", vals = ones(1, N))],
                         amsk = trues(1, N), emsk = trues(1, N))
         @test_throws ArgumentError partial_fit!(opt,
                                                 ReturnsResult(; nx = nx, X = X[1:1, :],
                                                               pnl = tv))
-        em = trues(1, N)
-        em[1, 1] = false
-        @test_throws ArgumentError partial_fit!(opt,
-                                                ReturnsResult(; nx = nx, X = X[1:1, :],
-                                                              pnl = AssetPanel(;
-                                                                               amsk = trues(1,
-                                                                                            N),
-                                                                               emsk = em)))
         # The pinned context, and the column presence.
         o = partial_fit!(opt, r1)
         @test_throws ArgumentError partial_fit!(o,

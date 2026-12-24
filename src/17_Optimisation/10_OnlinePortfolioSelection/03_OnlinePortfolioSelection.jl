@@ -632,7 +632,7 @@ function fold_online_rows(opt::OnlinePortfolioSelection,
                           state::OnlinePortfolioSelectionState, rd::ReturnsResult,
                           set::AbstractAllocationSet)
     R = benchmark_relative_returns(rd, opt.x_src)
-    amsk = step_active_mask(rd)
+    amsk = step_active_mask(opt, rd)
     w, st, X, n = state.w, state.st, state.X, state.n
     last_amsk = state.amsk
     hold = state.hold
@@ -1003,7 +1003,7 @@ end
 
 Returns the active masks of a rows buffer as the [`AssetPanel`](@ref) of a Returns Result, or `nothing` when the buffer records none, which is the static panel.
 
-The panel uses the active mask as its estimation mask too, because [`step_active_mask`](@ref) admits only that panel.
+The panel uses the active mask as its estimation mask too. The buffer records no other mask, and [`step_active_mask`](@ref) refuses a step whose estimation mask differs when a member of the head reads that mask.
 
 # Related
 

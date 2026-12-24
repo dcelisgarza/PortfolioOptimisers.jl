@@ -48,7 +48,7 @@ end
                                  delisting_proba = 0.0, missing_ratio = 0.0).rd
     m = 0.004 .* randn(StableRNG(3_064), T)
     ts = collect(Date(2024, 1, 1):Day(1):(Date(2024, 1, 1) + Day(T - 1)))
-    # The estimation mask is the active mask, as the carry of an `EmpiricalPrior` needs it.
+    # The estimation mask is the active mask here. `test_12zk` steps a narrower one.
     pnl = AssetPanel(; pf = base.pnl.pf, amsk = base.pnl.amsk, emsk = copy(base.pnl.amsk))
     full = PO.rebuild_struct(base,
                              (; X = base.X .+ m, ne = ["SPX"], E = reshape(m, :, 1),
@@ -207,15 +207,14 @@ end
         ri = PO.port_opt_view(rdt, :, i)
         v = PO.port_opt_view(folded(pe, rdt; cuts = (1:100,)), i)
         @test agrees(prior(partial_fit!(v, rows(ri, 101:T))), prior(pe, ri))
-        # The Asset Panel of a step still needs an estimation mask that equals the active one.
+        # The carry records a narrower estimation mask, because the inner prior reads it.
         emsk = copy(rdt.pnl.emsk)
         emsk[1:3, 1] .= false
         rn = PO.rebuild_struct(rdt,
                                (;
                                 pnl = AssetPanel(; pf = rdt.pnl.pf, amsk = rdt.pnl.amsk,
                                                  emsk = emsk)))
-        @test occursin("the exact folds of the moment layer",
-                       message(() -> partial_fit!(pe, rn)))
+        @test agrees(prior(folded(pe, rn)), prior(pe, rn))
         @test agrees(prior(folded(Online(pe), rn)), prior(pe, rn))
         # A step with no series is refused by name, as the batch fit refuses it.
         @test occursin("Exogenous Series",

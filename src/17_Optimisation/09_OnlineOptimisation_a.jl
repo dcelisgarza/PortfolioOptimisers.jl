@@ -1,29 +1,30 @@
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    step_active_mask(est, rd::ReturnsResult) -> Option{<:AbstractMatrix{<:Bool}}
 
-Reads the active mask of the Asset Panel that a step carries to an exact fold that is not a prior, and refuses what that fold cannot carry.
+Reads the active mask of the Asset Panel that a step carries to a fold that is not a prior, and refuses what that fold cannot carry.
 
 The step of a covariance estimator in [`covariance_forecast_evaluation`](@ref) and the step of an online portfolio selection read the mask through this function. Each caller decides on the implied volatilities itself: the head of an online portfolio selection records them with its rows, and the covariance step gives them to a buffer and nothing to an exact fold. A prior does not: it folds through [`partial_fit!`](@ref) over the `ReturnsResult`, whose route decides what the step honours. A [`ReturnsResult`](@ref) with no panel, or with a static one, gives no mask, because the fold context pins a static panel. A time-varying panel that holds masks alone, which is the shape the ingestion layer writes, gives its active mask, and the fold records the mask beside the rows. This function refuses a time-varying panel that holds Panel Fields, because these folds read none and hold numbers alone.
 
-The estimation mask does not travel these folds. The exact folds of the moment layer take an active mask and no estimation mask, so a step whose estimation universe is narrower than its active universe would fit the wrong universe without a word. The function refuses such a panel with an `ArgumentError`.
+The caller gets the active mask alone. The function accepts an estimation mask that differs from it only when no member of `est` reads the estimation mask, as [`reads_estimation_mask`](@ref) answers. Without the refusal, a member that reads it fits the wrong universe, and nothing reports it. The step of a covariance estimator takes the estimation mask itself, through [`step_mask_kwargs`](@ref).
 
 # Algorithm
 
  1. Refuse `rd` without returns with [`assert_prior_fold_returns`](@ref).
  2. Return `nothing` when `rd` holds no panel, or when its panel is static.
  3. Refuse a time-varying panel that holds a Panel Field.
- 4. Refuse a time-varying panel whose estimation mask differs from its active mask.
+ 4. Refuse a time-varying panel whose estimation mask differs from its active mask, when `est` reads the estimation mask.
  5. Return the active mask `pnl.amsk`.
 
 # Arguments
 
+  - `est`: The estimator that takes the step, or `nothing` when the caller passes the estimation mask itself.
   - `rd`: The returns data to fold.
 
 # Validation
 
   - The rules of [`assert_prior_fold_returns`](@ref).
   - A time-varying `rd.pnl` holds no Panel Field. An `ArgumentError` is thrown otherwise.
-  - A time-varying `rd.pnl` has an estimation mask equal to its active mask. An `ArgumentError` is thrown otherwise.
+  - When `est` reads the estimation mask, a time-varying `rd.pnl` has an estimation mask equal to its active mask. An `ArgumentError` is thrown otherwise.
 
 # Returns
 
@@ -32,10 +33,11 @@ The estimation mask does not travel these folds. The exact folds of the moment l
 # Related
 
   - [`partial_fit!`](@ref)
+  - [`reads_estimation_mask`](@ref)
   - [`ReturnsBufferState`](@ref)
   - [`AssetPanel`](@ref)
 """
-function step_active_mask(rd::ReturnsResult)
+function step_active_mask(est, rd::ReturnsResult)
     assert_prior_fold_returns(rd)
     pnl = rd.pnl
     if isnothing(pnl) || panel_is_static(pnl)
@@ -43,8 +45,8 @@ function step_active_mask(rd::ReturnsResult)
     end
     @argcheck(isnothing(pnl.pf),
               ArgumentError("the online step carries a time-varying Asset Panel through its masks alone, and this one holds $(length(pnl.pf)) Panel Field(s): this fold reads no Panel Field and records none, so the step has nowhere to keep them and a call with no returns could not rebuild the panel. Drop the fields from the panel handed to the step, or fit in batch."))
-    @argcheck(pnl.emsk == pnl.amsk,
-              ArgumentError("the estimation mask does not travel the online step: the exact folds of the moment layer take an active mask and no estimation mask, so an estimation universe narrower than the active one cannot be honoured online. This panel's `emsk` differs from its `amsk` at $(count(pnl.emsk .!= pnl.amsk)) cell(s). Pass the active mask as both, or fit in batch."))
+    @argcheck(pnl.emsk == pnl.amsk || !reads_estimation_mask(est),
+              ArgumentError("a member of `$(nameof(typeof(est)))` reads the estimation mask, and this online step records the active mask alone, so the member would fit an estimation universe that is not the one of the panel. This panel's `emsk` differs from its `amsk` at $(count(pnl.emsk .!= pnl.amsk)) cell(s). Pass the active mask as both, or fit in batch."))
     return pnl.amsk
 end
 """
@@ -104,7 +106,7 @@ end
 
 Forwards the observations of `rd` to the prior, in the arity of the prior's own step.
 
-This is the one forward that the step of an optimiser makes. An optimiser forwards each observation to its prior and to nothing else. `optimise(opt)` with no returns fits every other member in batch, from the fold context it rebuilds. The step folds `rd` through [`fold_prior_step`](@ref), the verb of [`partial_fit!`](@ref) over the `ReturnsResult`, which reads it as [`prior`](@ref) reads it in batch. The route of the prior decides what the step honours. A refit honours the estimation mask and records the Panel Fields of a prior that reads them. The carry of [`EmpiricalPrior`](@ref) refuses an estimation mask that differs from the active mask, and each route refuses a Panel Field that its prior does not read. The tree of the prior decides what to do with `F`, as its batch function does.
+This is the one forward that the step of an optimiser makes. An optimiser forwards each observation to its prior and to nothing else. `optimise(opt)` with no returns fits every other member in batch, from the fold context it rebuilds. The step folds `rd` through [`fold_prior_step`](@ref), the verb of [`partial_fit!`](@ref) over the `ReturnsResult`, which reads it as [`prior`](@ref) reads it in batch. The route of the prior decides what the step records. A refit records both masks, and the Panel Fields of a prior that reads them. The carry of [`EmpiricalPrior`](@ref) records the estimation mask as its field `mask_record` states, and each route refuses a Panel Field that its prior does not read. The tree of the prior decides what to do with `F`, as its batch function does.
 
 A prior that is already an [`AbstractPriorResult`](@ref) has no state to fold into. It is batch configuration, and an optimiser that holds one runs `optimise(opt, rd)`. This function also refuses a [`TimeDependent`](@ref) schedule on the prior. A schedule swaps the estimator that carries the state, and a member that never saw the folded rows cannot take them over.
 
@@ -210,9 +212,11 @@ The prior folds the returns in the frame that its own `x_src` states. Under [`Ex
 
 One place holds `F`. The context keeps the factor column only when the tree of the prior never reads it, that is, when [`needs_factor_returns`](@ref) answers `false`. Otherwise the buffer of the prior records it, and `optimise(opt)` with no returns reads it back through [`prior_returns_buffer`](@ref), as it reads the returns. One place holds the Exogenous Series on the same terms. The context keeps it only when [`reads_exogenous_series`](@ref) answers `false`, and the buffer of the prior records it otherwise.
 
+The prior also owns the masks of a time-varying Asset Panel. A plain [`EmpiricalPrior`](@ref) records the active mask alone, and the rebuilt panel then has a copy of it as its estimation mask. [`assert_estimation_mask_recorded`](@ref) refuses a step whose two masks differ when a member of `opt` reads the estimation mask and the prior does not record it.
+
 # Algorithm
 
- 1. Fold `rd` into `opt.pe` with [`fold_prior`](@ref) under the source of the group `gsrc`, giving the folded prior `pe`.
+ 1. Check the estimation mask of the step with [`assert_estimation_mask_recorded`](@ref). Fold `rd` into `opt.pe` with [`fold_prior`](@ref) under the source of the group `gsrc`, giving the folded prior `pe`.
  2. Read the buffer `rows` of `pe` with [`prior_returns_buffer`](@ref).
  3. Set `own_factors` to `true` when `needs_factor_returns(pe) === false`, and `own_exogenous` to `true` when `reads_exogenous_series(pe)` is `false`.
  4. Fold `rd` into `opt.cache` with [`fold_context`](@ref), under the cap `rows.max_history`, giving `cache`. The context keeps the raw returns when the prior states a source other than `nothing` and [`DataSource`](@ref), because the buffer of the prior then holds another matrix. Otherwise it keeps no returns.
@@ -226,7 +230,7 @@ One place holds `F`. The context keeps the factor column only when the tree of t
 
 # Validation
 
-  - Everything [`fold_prior`](@ref) and [`fold_context`](@ref) refuse.
+  - Everything [`assert_estimation_mask_recorded`](@ref), [`fold_prior`](@ref) and [`fold_context`](@ref) refuse.
 
 # Returns
 
@@ -242,6 +246,7 @@ One place holds `F`. The context keeps the factor column only when the tree of t
 """
 function fold_returns(opt, rd::ReturnsResult,
                       gsrc::Option{<:AbstractReturnsSource} = group_source(opt))
+    assert_estimation_mask_recorded(opt, opt.pe, rd.pnl)
     pe = fold_prior(opt.pe, rd, gsrc)
     rows = prior_returns_buffer(pe)
     own_factors = needs_factor_returns(pe) === false
@@ -251,6 +256,56 @@ function fold_returns(opt, rd::ReturnsResult,
     cache = fold_context(opt.cache, rd, rows.max_history, own_returns, own_factors,
                          !reads_exogenous_series(pe))
     return rebuild_struct(opt, (; pe = pe, cache = cache))
+end
+"""
+    assert_estimation_mask_recorded(opt, pe, pnl) -> nothing
+    assert_estimation_mask_recorded(opt, pe::AbstractPriorEstimator,
+                                    pnl::AssetPanel{<:Any, <:AbstractMatrix{Bool},
+                                                    <:AbstractMatrix{Bool}}) -> nothing
+
+Refuses the online step of an optimiser whose members read an estimation mask that its prior does not record.
+
+`optimise(opt)` with no returns rebuilds the Asset Panel from the masks that the prior recorded, and gives it to each member of the optimiser. A prior that records the active mask alone gives a panel whose estimation mask is a copy of the active mask. A member that reads the estimation mask, such as a clustering over a [`RegimeAdjustedExpWeightedCovariance`](@ref), then fits another universe than the batch call fits. An optimiser with no such member takes the step.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. No panel, a static panel, or a `pe` that is not a prior estimator: return.
+ 2. A time-varying panel: return when the two masks are equal, when [`records_estimation_mask`](@ref) answers `true` for `pe`, or when [`reads_estimation_mask`](@ref) answers `false` for `opt`. Refuse the step otherwise.
+
+# Arguments
+
+  - `opt`: The estimator that holds the prior and the fold context.
+  - `pe`: The prior of `opt`, before the step.
+  - `pnl`: The Asset Panel of the step, or `nothing`.
+
+# Validation
+
+  - The prior records the estimation mask that a member of `opt` reads, when it differs from the active mask. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`fold_returns`](@ref)
+  - [`reads_estimation_mask`](@ref)
+  - [`records_estimation_mask`](@ref)
+  - [`RecordEstimationMask`](@ref)
+"""
+function assert_estimation_mask_recorded(::Any, ::Any, ::Any)::Nothing
+    return nothing
+end
+function assert_estimation_mask_recorded(opt, pe::AbstractPriorEstimator,
+                                         pnl::AssetPanel{<:Any, <:AbstractMatrix{Bool},
+                                                         <:AbstractMatrix{Bool}})::Nothing
+    @argcheck(records_estimation_mask(pe) ||
+              pnl.emsk == pnl.amsk ||
+              !reads_estimation_mask(opt),
+              ArgumentError("a member of `$(nameof(typeof(opt)))` outside its prior reads the estimation mask, and the carry of its `EmpiricalPrior` does not record it, so `optimise(opt)` with no returns would give that member the active mask. This panel's `emsk` differs from its `amsk` at $(count(pnl.emsk .!= pnl.amsk)) cell(s). Set `mask_record = RecordEstimationMask()` on the prior, or wrap the prior in `Online`."))
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

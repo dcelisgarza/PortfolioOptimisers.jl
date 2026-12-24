@@ -10,6 +10,7 @@ PortfolioOptimisers.prior_step_returns
 PortfolioOptimisers.fold_prior
 PortfolioOptimisers.fold_context
 PortfolioOptimisers.fold_returns
+PortfolioOptimisers.assert_estimation_mask_recorded
 PortfolioOptimisers.fold_optimiser
 PortfolioOptimisers.online_state_seed(::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio}, max_history::PortfolioOptimisers.Option{<:Integer})
 PortfolioOptimisers.carry_fold_state(est::Union{PortfolioOptimisers.HierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}, PortfolioOptimisers.SchurComplementHierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}}, res::Union{PortfolioOptimisers.HierarchicalRiskParityResult{<:Any, <:PortfolioOptimisers.SpectralSeriationResult}, PortfolioOptimisers.SchurComplementHierarchicalRiskParityResult{<:Any, <:Any, <:PortfolioOptimisers.SpectralSeriationResult}}, umap::PortfolioOptimisers.Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)

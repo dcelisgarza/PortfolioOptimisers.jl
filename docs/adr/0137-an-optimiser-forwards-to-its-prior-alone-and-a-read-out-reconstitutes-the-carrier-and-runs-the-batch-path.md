@@ -360,3 +360,26 @@ refusal into an `OptimisationFailure` (ADR 0117, amendment of #2503).
   `read_folded_prior` puts a `LowOrderPrior` with `NaN` at every entry in `pe`. The solve meets
   the `NoInvestableAssetError` of `investable_mask` inside `optimise`, and the fallback chain
   runs, as in the batch solve over the same window.
+
+## Amendment (2026-12-24, #3070): the step takes an estimation mask that differs from the active mask
+
+The refusal of *An estimation mask narrower than the active mask* is withdrawn. Three facts changed
+after the decision. The fold of a regime-adjusted covariance takes both masks. The state of a refit
+records both. An `EmpiricalPrior` can hold, in `me`, a prior that reads the estimation mask.
+
+- **The carry of `EmpiricalPrior` records the mask that a member reads.** `reads_estimation_mask(est)`
+  answers from the tree, as the other questions of the step do. The field `mask_record` of the prior
+  states the rule. `nothing`, the default, records the estimation mask only when a member reads it, so
+  a plain prior stores one mask, as before. `RecordEstimationMask()` records it at each step.
+- **A covariance folds the masks of its batch fit.** `fold_mask_keywords` gives them, for the carry
+  and for the step of `covariance_forecast_evaluation`.
+- **The optimiser refuses one case.** `optimise(opt)` rebuilds the panel for each member from what the
+  prior recorded. When a member outside the prior reads the estimation mask, the prior did not record
+  it, and the two masks differ, the step refuses by name. The message names
+  `mask_record = RecordEstimationMask()` and `Online`. The head of an online portfolio selection has no
+  prior, and its buffer records the active mask alone. So it refuses the same case, with the batch fit
+  as the cure.
+
+The other form was a record of both masks at each step. A plain prior would then store a second mask
+of the whole stream that nothing reads. Option 5 above does not return: each member gets the masks that
+its own batch fit reads, so no plain member meets a keyword that it does not take.

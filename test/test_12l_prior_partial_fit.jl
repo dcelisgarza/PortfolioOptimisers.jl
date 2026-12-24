@@ -875,10 +875,9 @@ end
     end
 end
 # Issue #1467 (ADR 0193): `partial_fit!(pe, rd)` is the fold of every prior, and it mirrors
-# `prior(pe, rd)`. The route of the prior decides what the step honours: a refit records the
-# estimation mask and the Panel Fields of a prior that reads them, the carry of
-# `EmpiricalPrior` refuses what its exact folds cannot take, and a host forwards `rd`. Each
-# refusal names its route.
+# `prior(pe, rd)`. The route of the prior decides what the step records: a refit records both
+# masks and the Panel Fields of a prior that reads them, the carry of `EmpiricalPrior` refuses a
+# Panel Field that no member reads, and a host forwards `rd`. Each refusal names its route.
 @testset "The fold of every prior over a ReturnsResult, by route" begin
     using Test, PortfolioOptimisers, Statistics, StableRNGs, LinearAlgebra
     po = PortfolioOptimisers
@@ -966,10 +965,7 @@ end
                        prior(PanelFieldProbe(), rows(rd(full), (T - w + 1):T)).mu;
                        rtol = 1e-12, nans = true)
     end
-    @testset "The carry refuses what its exact folds cannot honour, by name" begin
-        m = message(() -> partial_fit!(EmpiricalPrior(), rd(masks)))
-        @test occursin("the carry of `EmpiricalPrior` folds its moments exactly", m)
-        @test occursin("$(count(Em .!= M)) cell(s)", m)
+    @testset "The carry refuses a Panel Field that no member reads, by name" begin
         m = message(() -> partial_fit!(EmpiricalPrior(), rd(full)))
         @test occursin("the carry of `EmpiricalPrior` reads no Panel Field", m)
         # With equal masks the carry folds the active mask, as its matrix form does.
@@ -1001,7 +997,7 @@ end
                        prior(BlackLittermanPrior(; pe = PanelFieldProbe(), views = views),
                              rg).mu)
         # The host of a carry refuses what the carry refuses.
-        m = message(() -> partial_fit!(HighOrderPriorEstimator(), rd(masks)))
+        m = message(() -> partial_fit!(HighOrderPriorEstimator(), rd(full)))
         @test occursin("the carry of `EmpiricalPrior`", m)
     end
     @testset "The buffer records the implied volatilities beside the returns (#1632)" begin

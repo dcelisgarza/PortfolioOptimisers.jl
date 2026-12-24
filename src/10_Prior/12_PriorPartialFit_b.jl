@@ -310,6 +310,143 @@ function fold_coverage(state::PriorCarryState, x::VecNum;
                          active_mask = observation_row(active_mask))
 end
 """
+    reads_estimation_mask(est) -> false
+    reads_estimation_mask(ests::AbstractVector) -> Bool
+    reads_estimation_mask(w::VecNum) -> false
+    reads_estimation_mask(p::Pair) -> Bool
+    reads_estimation_mask(est::Union{AbstractEstimator, AbstractAlgorithm,
+                                     StatsBase.CovarianceEstimator}) -> Bool
+    reads_estimation_mask(ce::Union{RegimeAdjustedExpWeightedVariance,
+                                    RegimeAdjustedExpWeightedCovariance}) -> true
+    reads_estimation_mask(pe::CrossSectionalFactorPrior) -> true
+
+Answer whether the fit of an estimator reads the estimation mask of its Asset Panel, from its estimator tree.
+
+Most estimators read the active mask alone. The regime-adjusted estimators and a [`CrossSectionalFactorPrior`](@ref) read the estimation mask too. The carry of an [`EmpiricalPrior`](@ref) records the mask for a prior that answers `true`. The step of an optimiser asks the question of its whole tree. The call with no data rebuilds the panel for each of its members.
+
+Every other estimator answers for its fields with [`any_member`](@ref), a vector for its members, and a Pair for its value. The answer can be `true` for a member that no fit gives the mask, such as an estimator inside the mean of a co-moment. A record then costs its bytes and changes no result. An estimator of your own that reads the estimation mask must define a method that answers `true`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any value that is not an estimator or an algorithm: `false`.
+ 2. A vector of numbers: `false`. Any other vector: `true` when one of its members answers `true`. A Pair: the answer of its value.
+ 3. A regime-adjusted estimator or a [`CrossSectionalFactorPrior`](@ref): `true`.
+ 4. Any other estimator or algorithm: `true` when one of its fields answers `true`.
+
+# Arguments
+
+  - `est`, `ce`, `pe`: An estimator of the tree, or one field of an estimator.
+  - `ests`: A vector of estimators.
+  - `w`: A vector of numbers.
+  - `p`: A Pair that holds an estimator, such as a member of a factor list.
+
+# Returns
+
+  - `reads::Bool`: `true` when the tree holds a member that reads the estimation mask.
+
+# Related
+
+  - [`records_estimation_mask`](@ref)
+  - [`reads_panel_fields`](@ref)
+  - [`fold_mask_keywords`](@ref)
+  - [`any_member`](@ref)
+"""
+function reads_estimation_mask(::Any)::Bool
+    return false
+end
+function reads_estimation_mask(ests::AbstractVector)::Bool
+    return any(reads_estimation_mask, ests)
+end
+function reads_estimation_mask(::VecNum)::Bool
+    return false
+end
+function reads_estimation_mask(p::Pair)::Bool
+    return reads_estimation_mask(last(p))
+end
+function reads_estimation_mask(est::Union{AbstractEstimator, AbstractAlgorithm,
+                                          StatsBase.CovarianceEstimator})::Bool
+    return any_member(reads_estimation_mask, est)
+end
+function reads_estimation_mask(::Union{RegimeAdjustedExpWeightedVariance,
+                                       RegimeAdjustedExpWeightedCovariance,
+                                       CrossSectionalFactorPrior})::Bool
+    return true
+end
+"""
+    records_estimation_mask(pe::AbstractPriorEstimator) -> true
+    records_estimation_mask(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior}) -> Bool
+    records_estimation_mask(pe::EmpiricalPrior) -> Bool
+    records_estimation_mask(record::Nothing, pe::EmpiricalPrior) -> Bool
+    records_estimation_mask(record::RecordEstimationMask, pe::EmpiricalPrior) -> true
+
+Answer whether the online step of a prior records the estimation mask of its Asset Panel.
+
+A prior under [`Online`](@ref) and the carry of a [`CrossSectionalFactorPrior`](@ref) record both masks at each step. The carry of an [`EmpiricalPrior`](@ref) follows its field `mask_record`, so a plain prior stores one mask. The step of an optimiser asks the question before it folds, because its members read the mask that the prior recorded.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any other prior: `true`.
+ 2. A prior that forwards its fold: the answer of the prior that it embeds.
+ 3. An [`EmpiricalPrior`](@ref) with a [`SampleBufferState`](@ref): `true`, because [`Online`](@ref) gave it the buffer, which records both masks. Otherwise the answer of its `mask_record`.
+ 4. `mask_record` is `nothing`: `true` when [`reads_panel_fields`](@ref) or [`reads_estimation_mask`](@ref) answers `true` for the prior.
+ 5. `mask_record` is [`RecordEstimationMask`](@ref): `true`.
+
+# Arguments
+
+  - `record`: The rule in the field `mask_record`, or `nothing`.
+  - `pe`: The prior.
+
+# Returns
+
+  - `records::Bool`: `true` when the step records the estimation mask.
+
+# Related
+
+  - [`AbstractMaskRecord`](@ref)
+  - [`reads_estimation_mask`](@ref)
+  - [`carry_step_kwargs`](@ref)
+"""
+function records_estimation_mask(::AbstractPriorEstimator)::Bool
+    return true
+end
+function records_estimation_mask(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior})::Bool
+    return records_estimation_mask(pe.pe)
+end
+function records_estimation_mask(pe::EmpiricalPrior)::Bool
+    return isa(pe.cache, SampleBufferState) || records_estimation_mask(pe.mask_record, pe)
+end
+function records_estimation_mask(::Nothing, pe::EmpiricalPrior)::Bool
+    return reads_panel_fields(pe) || reads_estimation_mask(pe)
+end
+function records_estimation_mask(::RecordEstimationMask, ::EmpiricalPrior)::Bool
+    return true
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Give the estimation mask that a step of a carry records as the keyword that the members fold with.
+
+# Arguments
+
+  - `rows`: The keywords that the carry state records, see [`fold_carry_block`](@ref).
+
+# Returns
+
+  - `kwargs::NamedTuple`: `estimation_mask` when `rows` holds one, or no keyword.
+
+# Related
+
+  - [`fold_carry_block`](@ref)
+  - [`fold_carry_members`](@ref)
+"""
+function member_estimation_kwargs(rows::NamedTuple)
+    return haskey(rows, :estimation_mask) ? (; estimation_mask = rows.estimation_mask) : (;)
+end
+"""
     partial_fit!(pe::BlackLittermanPrior, X, F = nothing; kwargs...)
 
 Folds observations into a [`BlackLittermanPrior`](@ref) by forwarding them to its embedded prior.
@@ -816,3 +953,5 @@ function adopt_pinned_choice(pe::OpinionPoolingPrior, pinned::OpinionPoolingPrio
                           (; pe1 = adopt_pinned_choice(pe.pe1, pinned.pe1), pes = pes,
                            pe2 = adopt_pinned_choice(pe.pe2, pinned.pe2)))
 end
+
+public reads_estimation_mask, records_estimation_mask

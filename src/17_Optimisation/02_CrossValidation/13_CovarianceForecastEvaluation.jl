@@ -1018,16 +1018,16 @@ end
 
 Fold the observations of the returns data `rd` into a covariance estimator.
 
-This is the `ReturnsResult` arity that [`online_folds`](@ref), the online arm of the fold loop, calls for the two kinds of estimator that [`covariance_forecast_evaluation`](@ref) threads through it. A prior has a `ReturnsResult` arity of its own, [`partial_fit!`](@ref) over a `ReturnsResult`, which is the fold of every prior and the forward that the step of an optimiser makes. A covariance estimator folds `rd.X` in its own arity. When the Asset Panel varies in time, the method reads its active mask through [`step_active_mask`](@ref) and passes it as the `active_mask` keyword. That verb also refuses a mask that the step cannot carry.
+This is the `ReturnsResult` arity that [`online_folds`](@ref), the online arm of the fold loop, calls for the two kinds of estimator that [`covariance_forecast_evaluation`](@ref) threads through it. A prior has a `ReturnsResult` arity of its own, [`partial_fit!`](@ref) over a `ReturnsResult`, which is the fold of every prior and the forward that the step of an optimiser makes. A covariance estimator folds `rd.X` in its own arity. When the Asset Panel varies in time, the method gives the estimator the masks that its batch fit reads, with [`step_mask_kwargs`](@ref).
 
 An estimator that carries a [`SampleBufferState`](@ref) also takes `rd.iv` and `rd.ivpa`, and the buffer records them beside the rows. The call with no data gives them back to the batch verb, so a buffered [`ImpliedVolatility`](@ref) answers what a batch fit over the same rows answers. An exact fold keeps numbers alone, and no exact fold reads an implied volatility, so it does not take them. The batch fit of such an estimator ignores them too.
 
 # Algorithm
 
  1. Check that `rd.X` is not `nothing`.
- 2. Read the active mask of the step through [`step_active_mask`](@ref), giving `amsk`.
+ 2. Read the masks of the step with [`step_mask_kwargs`](@ref), giving `masks`.
  3. Read the implied-volatility keywords of the state through [`step_implied_volatility_kwargs`](@ref).
- 4. Fold `rd.X` into `ce` through `partial_fit!(ce, rd.X)`, with `active_mask = amsk` when `amsk` is not `nothing`, and with the keywords of step 3.
+ 4. Fold `rd.X` into `ce` through `partial_fit!(ce, rd.X)`, with the keywords of steps 2 and 3.
 
 # Arguments
 
@@ -1037,7 +1037,7 @@ An estimator that carries a [`SampleBufferState`](@ref) also takes `rd.iv` and `
 # Validation
 
   - `rd.X` is not `nothing`. An `IsNothingError` is thrown otherwise.
-  - Everything [`step_active_mask`](@ref) refuses.
+  - Everything [`step_mask_kwargs`](@ref) refuses.
 
 # Returns
 
@@ -1045,23 +1045,63 @@ An estimator that carries a [`SampleBufferState`](@ref) also takes `rd.iv` and `
 
 # Related
 
-  - [`step_active_mask`](@ref)
+  - [`step_mask_kwargs`](@ref)
   - [`step_implied_volatility_kwargs`](@ref)
   - [`online_folds`](@ref)
   - [`covariance_forecast_evaluation`](@ref)
 """
 function partial_fit!(ce::AbstractCovarianceEstimator, rd::ReturnsResult)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
-    amsk = step_active_mask(rd)
     # The first fold meets `nothing`, so the state is read without the refusal of
     # `partial_fit_cache`.
     cache = hasfield(typeof(ce), :cache) ? getfield(ce, :cache) : nothing
-    vols = step_implied_volatility_kwargs(cache, rd)
+    return partial_fit!(ce, rd.X; step_mask_kwargs(ce, cache, rd)...,
+                        step_implied_volatility_kwargs(cache, rd)...)
+end
+"""
+    step_mask_kwargs(ce::AbstractCovarianceEstimator, state::SampleBufferState,
+                     rd::ReturnsResult) -> NamedTuple
+    step_mask_kwargs(ce::AbstractCovarianceEstimator, state, rd::ReturnsResult) -> NamedTuple
+
+Give the masks of a step to the fold of a covariance estimator, as keywords of [`partial_fit!`](@ref).
+
+A [`SampleBufferState`](@ref) records both masks when the estimator reads the estimation mask, and the active mask alone otherwise. An exact fold takes the masks that its batch fit reads, which [`fold_mask_keywords`](@ref) gives. The type of the state selects the method.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - `state`: The state that the estimator carries, or `nothing` before the first fold.
+  - `rd`: The returns data of the step.
+
+# Validation
+
+  - Everything [`step_active_mask`](@ref) refuses, but the estimation mask that differs from the active mask.
+
+# Returns
+
+  - `kwargs::NamedTuple`: The masks of the fold. It is empty when `rd` holds no time-varying panel.
+
+# Related
+
+  - [`step_active_mask`](@ref)
+  - [`fold_mask_keywords`](@ref)
+  - [`reads_estimation_mask`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function step_mask_kwargs(ce::AbstractCovarianceEstimator, ::SampleBufferState,
+                          rd::ReturnsResult)
+    amsk = step_active_mask(nothing, rd)
     return if isnothing(amsk)
-        partial_fit!(ce, rd.X; vols...)
+        (;)
+    elseif reads_estimation_mask(ce)
+        (; active_mask = amsk, estimation_mask = rd.pnl.emsk)
     else
-        partial_fit!(ce, rd.X; active_mask = amsk, vols...)
+        (; active_mask = amsk)
     end
+end
+function step_mask_kwargs(ce::AbstractCovarianceEstimator, ::Any, rd::ReturnsResult)
+    amsk = step_active_mask(nothing, rd)
+    return isnothing(amsk) ? (;) : fold_mask_keywords(ce, amsk, rd.pnl.emsk)
 end
 """
     step_implied_volatility_kwargs(state::SampleBufferState, rd::ReturnsResult)
