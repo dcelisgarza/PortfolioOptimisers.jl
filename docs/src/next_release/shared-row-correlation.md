@@ -16,12 +16,15 @@ ExpWeightedCovariance(; decay = 0.98, pair_variance = OwnRowVariance())
 
 - **The positional constructors** of the two estimators take `pair_variance` after `holiday`. `ExpWeightedCovariance(decay, min_obs, centring, holiday, cache)` becomes `ExpWeightedCovariance(decay, min_obs, centring, holiday, pair_variance, cache)`. The keyword constructors keep every call.
 - **The type parameters** of the two estimators gain one, before the parameter of `cache`. A method that names the parameter of `cache` by its position needs one more `<:Any`.
-- **`PortfolioOptimisers.holiday_step!`** takes the squares of the shared observations after the state. A holiday rule of your own must change its method. `V` is `nothing` or a `Ref`. A rule that scales a pair of `S` scales the same pair of `V`, or the correlation of the pair moves.
+- **`PortfolioOptimisers.holiday_step!`** takes the squares of the shared observations after the state. A holiday rule of your own must change its method. `V` is `nothing` or a `Ref`. A rule that scales a pair of `S` scales the same pair of `V`, or the correlation of the pair moves. The method of the release before has this signature:
 
   ```julia
-  # Before
   PortfolioOptimisers.holiday_step!(rule::MyRule, S, stepped, decay)
-  # After
+  ```
+
+  It becomes:
+
+  ```julia
   PortfolioOptimisers.holiday_step!(rule::MyRule, S, V, stepped, decay)
   ```
 
