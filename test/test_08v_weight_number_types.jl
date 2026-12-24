@@ -107,6 +107,15 @@ end
         # A vector of an abstract integer type converts each element.
         @test PO.widen_if_integer(Integer[1, 0x02]) isa Vector{Int128}
         @test PO.widen_if_integer(Integer[1, big(2)]) == [1, 2]
+        # So does a vector of an abstract type that can hold an integer, and an empty one of an
+        # abstract type returns itself.
+        @test PO.widen_if_integer(Real[1, 2]) isa Vector{Int128}
+        @test PO.widen_if_integer(Real[1, 0.5]) == [1, 0.5]
+        for e in (Integer[], Real[], Float64[])
+            @test PO.widen_if_integer(e) === e
+        end
+        @test @inferred(PO.widen_if_integer(Int[])) isa Vector{Int128}
+        @test @inferred(PO.widen_if_integer(x)) === x
         for S in (Bool, Int32, Int64, UInt8, UInt16, UInt32)
             @test PO.signed_if_integer(S) === Int64
         end
@@ -131,6 +140,30 @@ end
                 @test sum(PO.kish_frequency_weights(w)) ≈ n
                 @test PO.simple_variance_count(w, false, trues(T)).n ≈ n
             end
+        end
+        # Integers in a vector of an abstract type are exact too, and no weights are worth no
+        # number of observations.
+        v = [3, 1, 4, 1, 5, 9, 2, 6] .* 10^9
+        w = aweights(Real[v...])
+        @test eltype(w) === Real
+        @test PO.weight_observation_count(KishObservationCount(), w) ≈
+              Float64(exact_kish(v))
+        @test sum(PO.kish_frequency_weights(w)) ≈ Float64(exact_kish(v))
+        Y = X[1:8, 1:2]
+        @test PO.kendall_tau(Y, w) ≈ PO.kendall_tau(Y, aweights(float.(v)))
+        for e in (Int[], Integer[], Real[], Float64[])
+            @test isnan(PO.weight_observation_count(KishObservationCount(), aweights(e)))
+        end
+        # A 128-bit integer gives the floating-point type of its sum, and not a `BigFloat`.
+        for S in (Int128, UInt128)
+            w = aweights(S.(v))
+            n = PO.weight_observation_count(KishObservationCount(), w)
+            @test n isa Float64 && n ≈ Float64(exact_kish(v))
+            @test eltype(PO.kish_frequency_weights(w)) === Float64
+            p = pweights(S.(v))
+            @test PO.weighted_moment_correction(p, true) isa Float64
+            d = PO.calc_dcov2(ones(8, 8), ones(8, 8), w)
+            @test d isa Float64 && d ≈ 1
         end
         # Weights of the scale of a count, and weights in floating point, keep their bits, and
         # exact weights stay exact.

@@ -233,7 +233,9 @@ function calc_dcov2(A::MatNum, B::MatNum, ::Nothing)
     return LinearAlgebra.dot(A, B) / length(A)
 end
 function calc_dcov2(A::MatNum, B::MatNum, w::StatsBase.AbstractWeights)
-    return LinearAlgebra.dot(w, A ⊙ B, w) / widen_if_integer(sum(w))^2
+    s = sum(w)
+    d = LinearAlgebra.dot(w, A ⊙ B, w)
+    return convert(typeof(d / s), d / widen_if_integer(s)^2)
 end
 """
     cor_distance(ce::DistanceCovariance, v1::VecNum, v2::VecNum,

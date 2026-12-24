@@ -252,7 +252,11 @@ function kish_frequency_weights(w::StatsBase.FrequencyWeights)
     return w
 end
 function kish_frequency_weights(w::StatsBase.AbstractWeights)
-    return StatsBase.fweights(w .* (sum(w) / sum(abs2, widen_if_integer(w))))
+    s = sum(w)
+    # A quotient by a `BigInt` is a `BigFloat`, and a fit in it is slow. The scale takes the type
+    # of the sum of the weights in floating point.
+    return StatsBase.fweights(w .* convert(typeof(s / one(s)),
+                                           s / sum(abs2, widen_if_integer(w))))
 end
 function kish_frequency_weights(::Nothing)
     return nothing
@@ -425,7 +429,8 @@ function weighted_moment_correction(w::StatsBase.ProbabilityWeights{<:Integer},
         return f
     end
     n = count(!iszero, w)
-    return n / (widen_if_integer(sum(w)) * (n - 1))
+    s = sum(w)
+    return convert(typeof(s / one(s)), n / (widen_if_integer(s) * (n - 1)))
 end
 """
     weight_product_root(a::Number, b::Number) -> Number
@@ -602,7 +607,7 @@ struct KishObservationCount <: AbstractObservationCountAlgorithm end
 
 Return the number of observations that the weights `w` are worth, under the rule `alg`.
 
-The two sums of integer weights are exact, because they sum in the type of [`widen_if_integer`](@ref). Large integer weights, such as the traded volume of each day, thus give the count of the same weights in floating point.
+The square of the sum and the sum of the squares of integer weights are exact, because the type of [`widen_if_integer`](@ref) holds them. The count is in the floating-point type of the sum of the weights. Large integer weights, such as the traded volume of each day, thus give the count of the same weights in floating point.
 
 # Mathematical definition
 
@@ -646,7 +651,9 @@ Where:
 function weight_observation_count(::KishObservationCount, w::AbstractVector)
     # The conversion stays out of the function that `sum` maps. A function of the package there
     # stops the vector loop of a coverage run, and the sum of floats then moves its last bits.
-    return widen_if_integer(sum(w))^2 / sum(abs2, widen_if_integer(w))
+    s = sum(w)
+    return convert(typeof(s / one(s)),
+                   widen_if_integer(s)^2 / sum(abs2, widen_if_integer(w)))
 end
 function weight_observation_count(alg::AbstractObservationCountAlgorithm, ::AbstractVector)
     return throw(ArgumentError("$(typeof(alg)) subtypes AbstractObservationCountAlgorithm but does not implement weight_observation_count. Extension authors: a count rule must implement weight_observation_count(alg, w) -> Real, the number of observations that the weights w are worth."))
