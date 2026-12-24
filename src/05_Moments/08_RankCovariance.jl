@@ -375,11 +375,11 @@ With unit weights, each sum is the count of the unweighted ``\\tau_b``. With fre
 
 # Algorithm
 
-With weights:
+With weights, in the type of [`widen_if_integer`](@ref), which holds each product of two integer weights:
 
  1. For each column, compute the sort order with `sortperm` and the dense ranks with `StatsBase.denserank`. Compute the weight of its pairs that are not tied, ``n_0 - n_x``, with [`untied_pair_weight`](@ref).
  2. For each pair ``(i, j)`` with ``i \\leq j``, compute two sums with [`kendall_pair_sums`](@ref). They are the weight ``D`` of the discordant pairs, and the sum of the squared weights of the groups that tie in both returns.
- 3. The weight of the pairs that tie in neither return is ``(n_0 - n_x) + (n_0 - n_y) - (s^2 - \\sum_{gh} U_{gh}^2) / 2``, where ``U_{gh}`` is the weight of a group that ties in both returns. Subtract ``2 D`` to get ``S``. Divide ``S`` by the square root of the product of the two denominators, and write the result into `rho[i, j]` and into `rho[j, i]`.
+ 3. The weight of the pairs that tie in neither return is ``(n_0 - n_x) + (n_0 - n_y) - (s^2 - \\sum_{gh} U_{gh}^2) / 2``, where ``U_{gh}`` is the weight of a group that ties in both returns. Subtract ``2 D`` to get ``S``. Divide ``S`` by the square root of the product of the two denominators, from [`weight_product_root`](@ref), and write the result into `rho[i, j]` and into `rho[j, i]`.
 
 The function sums the denominators over the pairs of distinct groups, and does not subtract the tie sums from ``s^2``. A column whose weight is in one tie group thus has a denominator of exactly zero. No rounding of a subtraction can make a denominator negative.
 
@@ -409,17 +409,19 @@ function kendall_tau(X::MatNum, ::Nothing)
 end
 function kendall_tau(X::MatNum, w::VecNum)
     T, N = size(X)
+    # The sums below hold products of two weights, which leave the type of integer weights.
+    v = widen_if_integer(w)
     perms = [sortperm(view(X, :, j)) for j in axes(X, 2)]
     ranks = [StatsBase.denserank(view(X, :, j)) for j in axes(X, 2)]
-    px = [untied_pair_weight(perms[j], ranks[j], w) for j in axes(X, 2)]
-    s2 = sum(w)^2
-    tree = Vector{eltype(w)}(undef, T)
+    px = [untied_pair_weight(perms[j], ranks[j], v) for j in axes(X, 2)]
+    s2 = sum(v)^2
+    tree = Vector{eltype(v)}(undef, T)
     rho = Matrix{promote_type(eltype(X), eltype(w))}(undef, N, N)
     for j in axes(X, 2), i in 1:j
-        d, c = kendall_pair_sums(perms[j], ranks[j], ranks[i], w, tree)
+        d, c = kendall_pair_sums(perms[j], ranks[j], ranks[i], v, tree)
         # Twice the weight of the concordant pairs minus the discordant pairs.
         S2 = 2 * (px[j] + px[i]) - s2 + c - 4 * d
-        rho[j, i] = rho[i, j] = S2 / (2 * sqrt(px[j] * px[i]))
+        rho[j, i] = rho[i, j] = S2 / (2 * weight_product_root(px[j], px[i]))
     end
     return rho
 end

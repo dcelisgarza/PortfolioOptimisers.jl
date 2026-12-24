@@ -288,6 +288,70 @@ function float_if_integer(A::TimeSeries.TimeArray{T}) where {T <: Integer}
 end
 float_if_integer(A::TimeSeries.TimeArray) = A
 float_if_integer(::Nothing) = nothing
+"""
+    widen_if_integer(::Type{T}) -> Type
+    widen_if_integer(x::Number) -> Number
+    widen_if_integer(X::AbstractArray) -> AbstractArray
+
+Numeric type that holds the product of two sums of numbers of type `T`, or the number `x` or the array `X` in that type. The type is an exact, wider integer type when `T` is an `Integer`, and `T` for every other type.
+
+An integer that leaves its type wraps, and Julia gives no message. Observation weights keep the integer type of the user, because the sum of frequency weights is a count. A statistic that squares their sum, or sums their squares, thus wraps from a sum of about ``3 \\times 10^{9}`` in `Int64`. A traded volume of each day as the weight reaches that sum. This function gives the type in which the statistic computes such a product.
+
+The product stays an integer, so the statistic is exact until its first division. It then rounds once, to the bits of the narrower integer type wherever that type holds the product. [`float_if_integer`](@ref) is the function for data that a floating-point type must hold.
+
+The sum of the weights itself must be in the range of `Int64`. `StatsBase` computes that sum when it builds the weights.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `T` is a subtype of `Integer`: promote `T` with `Int`, the type in which Julia sums a narrower integer, and return `widen` of the result. It is `Int128` for `Int32` and `Int64`, and `BigInt` for `BigInt`.
+ 2. `T` is any other type: return `T`.
+ 3. `x` is a number: return `x` in the type of step 1 or 2. A number that is not an `Integer` returns itself.
+ 4. `X` has an `Integer` element type: return a copy of `X` in the type of step 1. `X` has any other element type: return `X` itself, with no copy.
+
+# Arguments
+
+  - `T`: The type of the numbers.
+  - `x`: A number, such as the sum of the observation weights.
+  - `X`: An array of numbers, such as the observation weights.
+
+# Returns
+
+  - `Tw::Type`: The wider integer type of `T` if `T <: Integer`, else `T`.
+  - `xw`: `x` or `X` in that type, or the argument itself.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.widen_if_integer(Int32)
+Int128
+
+julia> PortfolioOptimisers.widen_if_integer(Float32)
+Float32
+
+julia> 12_000_000_000^2
+-3573952589676412928
+
+julia> PortfolioOptimisers.widen_if_integer(12_000_000_000)^2
+144000000000000000000
+```
+
+# Related
+
+  - [`float_if_integer`](@ref)
+  - [`weight_observation_count`](@ref)
+  - [`kish_frequency_weights`](@ref)
+  - [`kendall_tau`](@ref)
+"""
+widen_if_integer(::Type{T}) where {T <: Integer} = widen(promote_type(T, Int))
+widen_if_integer(::Type{T}) where {T} = T
+widen_if_integer(x::Integer) = convert(widen_if_integer(typeof(x)), x)
+widen_if_integer(x::Number) = x
+function widen_if_integer(X::AbstractArray{T}) where {T <: Integer}
+    return convert(AbstractArray{widen_if_integer(T)}, X)
+end
+widen_if_integer(X::AbstractArray) = X
 
 export concrete_typed_array
 public traverse_concrete_subtypes

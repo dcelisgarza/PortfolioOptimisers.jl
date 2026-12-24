@@ -600,7 +600,7 @@ The [`HacineGharbiRavier`](@ref) method reads the pair instead of a width.
  2. Take the Pearson correlation of the pair into `corr`. With weights, it is the weighted Pearson correlation, clamped to ``[-1, 1]``. A pair of equal columns gives exactly one.
  3. Return one bin when `corr` is `NaN`, as for a variance that rounds to zero.
  4. Select the closed form of [`HacineGharbiRavier`](@ref) that `corr` falls under.
- 5. Round the selected value to an integer by the field `rounding` of `bins`, and return it.
+ 5. Round the selected value to an integer by the field `rounding` of `bins` with [`round_count`](@ref), and return it.
 
 The `Integer` method returns `bins` unchanged.
 
@@ -640,14 +640,17 @@ function calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i
     # A range of less than one width rounds to zero bins under `RoundDown`, and a histogram
     # holds at least one bin.
     return max(1,
-               round(Int,
-                     if j != i
-                         xil, xiu = extrema(xi)
-                         rxi = xiu - xil
-                         max(k1, iszero(rxi) ? one(rxi) : rxi / bin_width(bins, xi, wa...))
-                     else
-                         k1
-                     end, bin_rounding(bins)))
+               round_count(if j != i
+                               xil, xiu = extrema(xi)
+                               rxi = xiu - xil
+                               max(k1, if iszero(rxi)
+                                       one(rxi)
+                                   else
+                                       rxi / bin_width(bins, xi, wa...)
+                                   end)
+                           else
+                               k1
+                           end, bin_rounding(bins)))
 end
 function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
                        i::Integer, T::Number,
@@ -682,12 +685,15 @@ function calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Inte
     into the singular branch, where `24T/0` is `Inf` and `round(Int, Inf)` raises an
     `InexactError`.
     =#
-    return round(Int, if isone(abs(corr))
-                     z = cbrt(8 + 324 * T + 12 * sqrt(36 * T + 729 * T^2))
-                     z / 6 + 2 / (3 * z) + 1 / 3
-                 else
-                     sqrt(1 + sqrt(1 + 24 * T / (1 - corr^2))) / sqrt(2)
-                 end, bins.rounding)
+    return round_count(if isone(abs(corr))
+                           # `T` is the sum of the weights under frequency weights, and its
+                           # square leaves `Int` from a sum of about 1e8.
+                           n = widen_if_integer(T)
+                           z = cbrt(8 + 324 * n + 12 * sqrt(36 * n + 729 * n^2))
+                           z / 6 + 2 / (3 * z) + 1 / 3
+                       else
+                           sqrt(1 + sqrt(1 + 24 * T / (1 - corr^2))) / sqrt(2)
+                       end, bins.rounding)
 end
 function calc_num_bins(bins::Integer, args...)
     return bins
@@ -794,7 +800,7 @@ An empty bin adds nothing to the sum, because ``p \\log p`` tends to zero as ``p
  2. When either marginal has length one, return zero.
  3. Find the indices of the non-zero entries of `X` into `mask`, and read those entries into the vector `nz`.
  4. Take the logarithm of `nz` into `log_nz`. Sum `nz` into `nz_sum`, the total count, and divide `nz` by it into the joint probabilities `nz_nm`.
- 5. Take the outer product of the two marginal counts at the masked indices into `outer`. Negate the logarithm of `outer` and add the logarithm of each marginal total. The result is `log_outer`, the negated logarithm of the product of the marginal probabilities.
+ 5. Take the outer product of the two marginal counts at the masked indices into `outer`, in floating point. Negate the logarithm of `outer` and add the logarithm of each marginal total. The result is `log_outer`, the negated logarithm of the product of the marginal probabilities.
  6. Make the contribution `mi` of each bin from `nz_nm`, `log_nz`, `nz_sum` and `log_outer`, and set to zero every contribution whose magnitude is below the machine epsilon.
  7. Return the sum of `mi`.
 
@@ -821,9 +827,10 @@ function intrinsic_mutual_info(X::MatNum)
     p_i = vec(sum(X; dims = 2))
     p_j = vec(sum(X; dims = 1))
 
+    # The counts of a histogram are integers, and the sum below is of their frequencies.
+    Tf = float_if_integer(eltype(X))
     if length(p_i) == 1 || length(p_j) == 1
-        # The counts of a histogram are integers, and the sum below is of their frequencies.
-        return zero(float_if_integer(eltype(X)))
+        return zero(Tf)
     end
 
     mask = findall(.!iszero.(X))
@@ -833,7 +840,8 @@ function intrinsic_mutual_info(X::MatNum)
     log_nz = log.(nz)
     nz_nm = nz / nz_sum
 
-    outer = p_i[getindex.(mask, 1)] ⊙ p_j[getindex.(mask, 2)]
+    # The product of two counts leaves an integer type when the weights are large.
+    outer = convert.(Tf, p_i[getindex.(mask, 1)]) .* p_j[getindex.(mask, 2)]
     log_outer = .-log.(outer) .+ (log(sum(p_i)) + log(sum(p_j)))
 
     mi = (nz_nm ⊙ (log_nz .- log(nz_sum)) + nz_nm ⊙ log_outer)
@@ -910,7 +918,7 @@ The method for the weights reads the complete rows of positive weight.
 
  1. Find the rows `r` of positive weight. When `gaps` flags `j` or `i`, keep only the rows where both columns are finite.
  2. When no row is left, return three `NaN` values.
- 3. Cut the weights to `r`. The cut keeps the type of the weights, so frequency weights keep their sum as the count.
+ 3. Cut the weights to `r`. The cut keeps the kind of the weights, so frequency weights keep their sum as the count.
  4. Return the result of the vector method on the two columns and the weights cut to `r`. The count of [`observation_weight_count`](@ref) is `T`.
 
 # Arguments
@@ -979,8 +987,8 @@ function pair_entropies(bins::Int_Bin, gaps::Option{<:AbstractVector{Bool}}, X::
         nan = n / n
         return nan, nan, nan
     end
-    # A cut of `StatsBase.AbstractWeights` keeps the type of the weights.
-    wr = w[r]
+    # The cut keeps the kind of the weights, also when they store a range.
+    wr = nothing_scalar_array_getindex(w, r)
     return pair_entropies(bins, X[r, j], X[r, i], j, i, observation_weight_count(wr, n), wr)
 end
 """

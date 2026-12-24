@@ -210,7 +210,7 @@ With observation weights:
  1. Allocate the result as a matrix of zeros. If `alpha` is not positive, or `X` has no observation, return it.
  2. For each column, sort the returns with `sortperm`, and add the weights in that order. The quantile is the first return at which the added weight is at least `alpha * s`, where `s` is the sum of the weights. The sums take the type of that test, which promotes the types of `alpha`, of the returns and of the weights. The test allows the rounding of the sums, `T * eps(s)`. Equal weights then select the same order statistic as [`fraction_ceil`](@ref) does without weights, except for an `alpha` that lies within that rounding above a level ``k / T``. The quantile is a return of positive weight. When no added weight reaches the level, the quantile is the largest return.
  3. Fill the boolean mask one column at a time, as in step 4 above, and sum the weights of each column of the mask. That sum is the tail weight `m`.
- 4. For each pair ``(i, j)`` with ``i \\leq j``, sum the weights of the observations at which the two mask entries are true. Divide the sum by `sqrt(m[i] * m[j])`, and clamp the ratio to ``[\\sqrt{\\varepsilon},\\, 1]``. Write the clamped value into `rho[i, j]` and into `rho[j, i]`. The executor `ex` runs this loop.
+ 4. For each pair ``(i, j)`` with ``i \\leq j``, sum the weights of the observations at which the two mask entries are true. Divide the sum by the square root of `m[i] * m[j]`, from [`weight_product_root`](@ref), and clamp the ratio to ``[\\sqrt{\\varepsilon},\\, 1]``. Write the clamped value into `rho[i, j]` and into `rho[j, i]`. The executor `ex` runs this loop.
 
 # Arguments
 
@@ -300,7 +300,8 @@ function lower_tail_dependence(X::MatNum, alpha::Number, ex::FLoops.Transducers.
     FLoops.@floop ex for j in axes(X, 2)
         for i in 1:j
             jw = sum(t -> mask[t, i] && mask[t, j] ? w[t] : zw, axes(mask, 1))
-            rho[j, i] = rho[i, j] = clamp(jw / sqrt(m[i] * m[j]), mv, one(eltype(X)))
+            rho[j, i] = rho[i, j] = clamp(jw / weight_product_root(m[i], m[j]), mv,
+                                          one(eltype(X)))
         end
     end
     return rho
