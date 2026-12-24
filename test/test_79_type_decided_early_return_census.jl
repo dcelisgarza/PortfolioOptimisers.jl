@@ -269,7 +269,7 @@ end
                 # `SampleBufferState.G` declares `Union{Nothing, Vector{Bool}}`, so that the type
                 # of the buffer does not depend on whether a block has a gap.
                 "src/01_Base/15_Online_a.jl: buffer_kept_rows: isnothing(state.G)",
-                "src/01_Base/15_Online_a.jl: merge_buffer_gaps: isnothing(a.G) && isnothing(b.G)",
+                "src/01_Base/15_Online_b.jl: merge_buffer_gaps: isnothing(a.G) && isnothing(b.G)",
                 "src/01_Base/15_Online_a.jl: shared_series_buffer: isnothing(state.G)",
                 # `WoodburyEstimator` of CovarianceEstimation.jl declares
                 # `σ²::Union{Real, Nothing}`, so the estimator does not tell which it holds.
