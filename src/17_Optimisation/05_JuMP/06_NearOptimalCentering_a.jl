@@ -246,7 +246,7 @@ Where:
 
   - $(math_dict[:w_port])
   - $(math_dict[:W_feas]) [`UnconstrainedNearOptimalCentering`](@ref) and [`ConstrainedNearOptimalCentering`](@ref) state which constraints of `opt` it holds.
-  - $(math_dict[:R_w]) The anchors read it with [`expected_risk`](@ref).
+  - $(math_dict[:R_w]) The anchors read it with [`near_optimal_centering_risks`](@ref), which leaves out a measure with `rke = false`, as the model does.
   - $(math_dict[:ret_model]) The anchors read it with [`expected_return`](@ref).
   - ``\\boldsymbol{w}_{\\min}``, ``\\boldsymbol{w}_{\\mathrm{opt}}``, ``\\boldsymbol{w}_{\\max}``: The anchors of minimum risk, of `obj`, and of maximum return, the fields `w_min`, `w_opt` and `w_max` when they are given.
   - ``m``: Number of bins, `bins`. The default is ``T / N``, so a wider universe or a shorter history gives a wider region.

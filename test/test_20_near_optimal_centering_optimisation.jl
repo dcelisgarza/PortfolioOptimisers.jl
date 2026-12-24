@@ -558,8 +558,8 @@
         w2 = collect(1:20) / 210
         w3 = reverse(w2)
         opt(sca) = JuMPOptimiser(; pe = pr, slv = slv, sca = sca)
-        noc(r, sca) = NearOptimalCentering(; r = r, w_min = w1, w_opt = w2, w_max = w3,
-                                           opt = opt(sca))
+        noc(r, sca; kw...) = NearOptimalCentering(; r = r, w_min = w1, w_opt = w2,
+                                                  w_max = w3, opt = opt(sca), kw...)
         sd = StandardDeviation(; settings = RiskMeasureSettings(; scale = 2.0))
         cvar = ConditionalValueatRisk(; settings = RiskMeasureSettings(; scale = 0.5))
         # Its value is the largest one, so each scalariser moves when the target reads it.
@@ -578,10 +578,19 @@
             sigma(w) = sqrt(dot(w, pr.sigma, w))
             @test all(isapprox.(x, 2 .* sigma.((w1, w2, w3)); rtol = 1e-12))
         end
-        res = optimise(noc([sd, cvar], nothing), rd)
-        res_off = optimise(noc([sd, cvar, off], nothing), rd)
-        @test isa(res.retcode, OptimisationSuccess)
-        @test isapprox(res_off.w, res.w; rtol = 1e-4)
+        # The constrained centre keeps the bound of the measure, which does not bind here.
+        bounded = ConditionalValueatRisk(; alpha = 0.01,
+                                         settings = RiskMeasureSettings(; rke = false,
+                                                                        scale = 9.0,
+                                                                        ub = 1.0))
+        for (r3, kw) in
+            ((off, (;)), (bounded, (; alg = ConstrainedNearOptimalCentering())))
+            res = optimise(noc([sd, cvar], nothing; kw...), rd)
+            res_off = optimise(noc([sd, cvar, r3], nothing; kw...), rd)
+            @test isa(res.retcode, OptimisationSuccess)
+            @test isa(res_off.retcode, OptimisationSuccess)
+            @test isapprox(res_off.w, res.w; rtol = 1e-4)
+        end
     end
     @testset "A QuadExpr risk measure warns, alone or in a vector (#1753)" begin
         opt = JuMPOptimiser(; pe = pr, slv = slv)
