@@ -45,9 +45,11 @@ a pair.
    rows that all the assets of the block share, so the matrix of the block is positive semidefinite
    by construction, and it can have few rows. `nothing` keeps the entries of `ce`. A pair that
    shares each row of each of its assets, and `min_obs` of them, needs no refit, because its entry
-   reads the same rows.
-   `ExpWeightedCovariance` repairs its whole matrix last, so that entry can differ a little from the
-   number of a refit. A pair needs `min_obs = 10` shared rows for a refit, a field of the rule.
+   reads the same rows. It does not read the same assets: the entry comes from a fit on every asset,
+   and a refit reads the pair, or the block under `JointRows()`. `ExpWeightedCovariance` repairs its
+   whole matrix last, so that entry can differ a little from the number of a refit. A `ce` that shrinks
+   or denoises over every asset can differ more, and a gap then decides which of the two numbers a block
+   gets. A pair needs `min_obs = 10` shared rows for a refit, a field of the rule.
    The `min_obs` of `ce` does not raise that count. The window of a windowed `ce` is resolved one time over the sample, and each
    refit reads shared rows inside it.
    **The shared rows are rows that `ce` reads.** With an active mask, an exponentially weighted

@@ -121,7 +121,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether a pair of assets shares each valid row of each of the two.
 
-The entry of the covariance estimator then reads the rows that a refit reads, so the entry stays and no refit runs. An estimator that repairs its whole matrix, such as [`ExpWeightedCovariance`](@ref), can move the entry a little from the number of a refit.
+The entry of the covariance estimator then reads the rows that a refit reads, so the entry stays and no refit runs. An estimator that repairs its whole matrix, such as [`ExpWeightedCovariance`](@ref), can move the entry a little from the number of a refit. One that shrinks or denoises over every asset can move it more.
 
 # Arguments
 
@@ -575,7 +575,9 @@ Fit the correlation of each pair on the observations that the pair shares.
 
 This is the default rule of a [`BlockDiagonalCovariance`](@ref). A gap of one asset changes no refit of two other assets. A holiday or a late listing costs a pair its own observations alone. The correlation that decides a link is the same correlation, so a late share class links as soon as its own observations show the link.
 
-A pair whose two assets have the same valid rows, and at least `min_obs` of them, has no refit. It keeps the entry of the covariance estimator, which reads the rows of a refit. That entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. When the estimator gives the pair no finite entry, a refit runs. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
+A pair whose two assets have the same valid rows, and at least `min_obs` of them, has no refit. It keeps the entry of the covariance estimator, which reads the rows of a refit, and not the same assets. A refit reads the two assets of the pair alone. The entry carries the repair of the whole matrix where the estimator runs one, as [`ExpWeightedCovariance`](@ref) does. It also carries a shrinkage or a denoising over every asset.
+
+When the estimator gives the pair no finite entry, a refit runs. A pair with fewer shared observations than `min_obs` has no refit. A pair whose fit gives no finite correlation, such as a pair with a flat asset, counts as one with no refit.
 
 A pair with fewer shared observations than `min_obs`, or with no finite correlation from its fit, makes no inferred link, at any cutoff. With few shared observations, the correlation reads a few products, and chance alone makes it large. That holds for two assets with the same few valid rows too. A smaller `min_obs` admits such links. A pair of a Known Group needs no link, so the rule does not reach it.
 
@@ -658,6 +660,8 @@ Fit the correlations of each block on the observations that all its assets share
 One fit gives the whole block, so its matrix is a matrix that the covariance estimator returns. An estimator that gives positive definite matrices needs no repair. The price is the sample. One asset with a gap or a late listing takes its missing rows from each pair of the block.
 
 A block forms before its joint fit, so the links read the pairwise correlations of [`PairwiseRows`](@ref) at the same `min_obs`. A pair with fewer shared observations makes no inferred link. A block whose assets all have the same valid rows keeps the entries of the covariance estimator, with no refit. A block with fewer shared observations than `min_obs` keeps them too, and so does a block whose fit gives a correlation that is not finite.
+
+The joint fit reads the assets of the block alone, and a kept entry comes from a fit on every asset. The two are close for an estimator that gives each pair a number of its own. An estimator that shrinks or denoises the matrix reads the other assets too. Its number for a block then depends on whether the block has a gap.
 
 Inside a block with no joint fit, each pair is judged on the observations that it shares itself. A pair is unfitted in three cases, and the rule in `unfitted` then gives its correlation:
 
