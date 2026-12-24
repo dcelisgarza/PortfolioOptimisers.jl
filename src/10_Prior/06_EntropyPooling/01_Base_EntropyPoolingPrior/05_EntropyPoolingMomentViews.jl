@@ -479,9 +479,9 @@ Report why a covariance or correlation view is dropped.
 
 # Algorithm
 
- 1. Read each name of the pairs and of the `prior(a, b)` references of `res`.
+ 1. Read each name of the pairs and of the `prior(a, b)` references of `res`, with [`prior_term_names`](@ref). A function of references gives the names inside its references.
  2. When the universe does not hold each name, report the names with [`report_unresolved_names`](@ref).
- 3. When it does, and every term is a `prior(a, b)` reference, the view states only constants. Report it through [`strict_diagnostic`](@ref) with [`empty_row_msg`](@ref).
+ 3. When it does, and every term is a `prior(a, b)` reference or a function of them, the view states only constants. Report it through [`strict_diagnostic`](@ref) with [`empty_row_msg`](@ref).
  4. In the other case, a pair of the view is over two groups that hold no asset. Report the row through [`strict_diagnostic`](@ref).
 
 # Arguments
@@ -503,18 +503,19 @@ Report why a covariance or correlation view is dropped.
 
   - [`replace_coprior_views`](@ref)
   - [`pair_half_indices`](@ref)
+  - [`prior_term_names`](@ref)
   - [`report_unresolved_names`](@ref)
   - [`empty_row_msg`](@ref)
 """
 function report_dropped_pair_view(res::ParsingResult, sets::UniverseSets, strict::Bool,
                                   ledger::Option{<:AbstractVector})::Nothing
-    names = String[m.match for v in res.vars
-                   for m in eachmatch(r"[A-Za-z0-9_]+", something(prior_reference(v), v))]
+    names = String[m.match for v in res.vars for term in prior_term_names(v)
+                   for m in eachmatch(r"[A-Za-z0-9_]+", term)]
     universe = constraint_row_universe(nothing, sets, sets.xkey)
     k, nx, axis = universe
     if !all(in(nx), names)
         report_unresolved_names(names, "the row `$(res.eqn)`", universe, strict, ledger)
-    elseif all(!isnothing ∘ prior_reference, res.vars)
+    elseif all(holds_prior, res.vars)
         strict_diagnostic(empty_row_msg(res.eqn, nx, k; noun = "view", axis = axis,
                                         constant = true), strict; id = @log_id(res.eqn, k),
                           exception = IsZeroError, consequence = "row dropped")
@@ -526,12 +527,58 @@ function report_dropped_pair_view(res::ParsingResult, sets::UniverseSets, strict
     return nothing
 end
 """
+    pair_term_pattern
+
+Matches a term of a covariance or correlation view that is one pair `(a, b)` or one reference `prior(a, b)`. Its two captures are the halves of the pair, each one asset or a group in brackets.
+
+# Related
+
+  - [`pair_reference_indices`](@ref)
+  - [`pair_half_indices`](@ref)
+  - [`replace_coprior_views`](@ref)
+"""
+const pair_term_pattern = r"^(?:prior)?\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)$"
+"""
+    pair_reference_indices(ref::AbstractString, nx::VecStr) -> Tuple
+
+Return the positions of the two halves of a reference inside a function of prior values.
+
+# Arguments
+
+  - `ref`: The text between the parentheses of the reference, such as `"A, B"` or `"[A, B], [C, D]"`.
+  - `nx`: Names of the assets of the universe.
+
+# Validation
+
+  - `ref` holds two assets, or two groups in brackets, and nothing else. Raises an `ArgumentError` otherwise.
+
+# Returns
+
+  - `j`: The position of the first half, or a vector of positions for a group. `nothing` when the universe does not hold one of its names, or when a group holds no name.
+  - `k`: The same for the second half.
+
+# Related
+
+  - [`pair_term_pattern`](@ref)
+  - [`replace_coprior_views`](@ref)
+  - [`pair_half_indices`](@ref)
+"""
+function pair_reference_indices(ref::AbstractString, nx::VecStr)
+    n = match(pair_term_pattern, "prior($(ref))")
+    @argcheck(!isnothing(n),
+              ArgumentError("Correlation prior view prior($(ref)) must be of the form `prior(a, b)`."))
+    return pair_half_indices(something(n.captures[1]), nx),
+           pair_half_indices(something(n.captures[2]), nx)
+end
+"""
     replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult, sets::UniverseSets, key::Symbol;
                           strict::Bool = false, ledger::Option{<:AbstractVector} = nothing)
 
 Replace the prior references of a parsed correlation or covariance view with their prior values.
 
 `replace_coprior_views` finds each reference of the form `prior(A, B)` in a parsed correlation or covariance view constraint, a [`ParsingResult`](@ref). It replaces the reference with the prior value that `pr` gives. The optimisation then reads such a term as a constant, not as a variable.
+
+A term can also be a function of prior values, such as `sqrt(prior(A, B))`. Its value is the function of the prior values. Over a pair of groups, the function acts on the value of each spanned pair.
 
 It is the counterpart of [`replace_prior_views`](@ref) for asset pairs, and it returns a [`RhoParsingResult`](@ref), not a [`ParsingResult`](@ref). A pair view holds the index pair of every term, and the verb that places the view in the covariance matrix reads it.
 
@@ -540,7 +587,7 @@ It is the counterpart of [`replace_prior_views`](@ref) for asset pairs, and it r
 A parsed pair view is the row ``\\sum_{k} c_{k} v_{k} \\lessgtr b``, whose variables name asset pairs. A term whose variable is `prior(a, b)` holds a constant. The function moves each such term to the right-hand side, which gives an equivalent row:
 
 ```math
-\\sum_{k \\notin \\mathcal{P}} c_{k} v_{k} \\lessgtr b - \\sum_{k \\in \\mathcal{P}} c_{k} \\pi_{a_{k},\\, b_{k}}\\,.
+\\sum_{k \\notin \\mathcal{P}} c_{k} v_{k} \\lessgtr b - \\sum_{k \\in \\mathcal{P}} c_{k} \\pi_{k}\\,.
 ```
 
 A `prior(gA, gB)` reference over a pair of groups holds one constant for each spanned asset pair. So the subtraction broadcasts, and ``b`` becomes a vector of that length, with one right-hand side for each row of the view.
@@ -549,19 +596,19 @@ Where:
 
   - ``c_{k}``, ``v_{k}``: Coefficient and variable of the ``k``-th term of the view.
   - ``b``: Right-hand side of the view.
-  - ``\\mathcal{P}``: Terms whose variable is a `prior(...)` reference.
+  - ``\\mathcal{P}``: Terms whose variable holds a `prior(...)` reference.
   - ``\\pi_{a,\\,b}``: Prior value of the statistic `key` for the asset pair ``(a, b)``, which [`get_pr_value`](@ref) reads.
+  - ``\\pi_{k}``: Constant of term ``k``. It is ``\\pi_{a,\\,b}`` for the term `prior(a, b)`, and the function of such values for a function of references.
 
 # Algorithm
 
- 1. Find whether the variable of each term in turn is a `prior(...)` reference, with [`prior_reference`](@ref).
- 2. When a term is no reference, read its own pair `(a, b)` instead. Raise when the term is not of the form `(a, b)`.
- 3. Find both halves of the pair in the universe with [`pair_half_indices`](@ref). A name in brackets is a group, and every other name is one asset. When the universe does not hold one of the names, record that the view has an unresolved pair, and take the next term.
- 4. For a pair of the view, record the index pair in `jk_idx`.
- 5. For a reference, subtract [`get_pr_value`](@ref) times the coefficient of the term from `rhs` with the broadcasting operators, and record the term for removal.
- 6. When the view has an unresolved pair, or no pair of its own, report it with [`report_dropped_pair_view`](@ref). Return a [`RhoParsingResult`](@ref) with no term, and the caller drops the view.
- 7. Return a [`RhoParsingResult`](@ref) over the unchanged terms when step 5 recorded no term.
- 8. Drop the recorded terms from `vars` and `coef`, make the equation string again, and return a [`RhoParsingResult`](@ref) that holds the adjusted `rhs` and `jk_idx`.
+ 1. Take each term in turn, and match it with [`pair_term_pattern`](@ref). Find both halves of a match in the universe with [`pair_half_indices`](@ref). A name in brackets is a group, and every other name is one asset.
+ 2. For a pair `(a, b)` of the view, record the index pair in `jk_idx`. For a reference `prior(a, b)`, subtract its prior value from [`get_pr_value`](@ref), times the coefficient of the term, from `rhs` with the broadcasting operators.
+ 3. A term with no match is a function of references. Raise when it holds no reference. Read its form with [`prior_term_form`](@ref), and find each of its references in the universe with [`pair_reference_indices`](@ref). Record the term, and apply no function yet.
+ 4. Find whether the view keeps a pair of its own, and whether the universe holds each name of the view. When one of the two is false, report the view with [`report_dropped_pair_view`](@ref). Return a [`RhoParsingResult`](@ref) with no term, and the caller drops the view.
+ 5. When no term holds a reference, return a [`RhoParsingResult`](@ref) over `res` and `jk_idx`.
+ 6. When step 3 recorded a term, subtract the value of each function from `rhs` with [`subtract_prior_functions`](@ref).
+ 7. Return the row of the pairs with [`row_without_references`](@ref), which holds the adjusted `rhs` and `jk_idx`. The caller drops a pair with the coefficient zero.
 
 # Arguments
 
@@ -575,9 +622,11 @@ Where:
 # Validation
 
   - Every term that is not a `prior(...)` reference must be of the form `(a, b)` as a whole. Any other form raises an `ArgumentError`, and `abs((a, b))` is one.
-  - Every `prior(...)` reference must be of the form `prior(a, b)`. Any other form raises an `ArgumentError`.
+  - Every `prior(...)` reference must be of the form `prior(a, b)`, alone or in a function. Any other form raises an `ArgumentError`.
+  - A term that holds a reference holds no pair of the posterior, so `(A, B)*prior(A, C)` raises an `ArgumentError`. [`prior_term_form`](@ref) states the rule.
+  - In a view that the method does not drop, the value of a function is real and finite. [`prior_term_value`](@ref) raises a `DomainError` that names the view otherwise. Neither rule depends on `strict`.
   - A pair or a reference with an asset that the universe does not hold raises an `ArgumentError` when `strict` is `true`, and warns otherwise. The method drops the whole view, and not the one term. An asset on the Non-Investable Axis drops the view with no error and no warning, whatever `strict` is.
-  - A view in which every term is a `prior(...)` reference states only constants. It raises an [`IsZeroError`](@ref) when `strict` is `true`, and warns and drops otherwise. A view with no term, such as `1 == 0.1`, does the same.
+  - A view in which every term is a `prior(...)` reference, or a function of them, states only constants. It raises an [`IsZeroError`](@ref) when `strict` is `true`, and warns and drops otherwise. A view with no term, such as `1 == 0.1`, does the same.
 
 # Returns
 
@@ -588,10 +637,11 @@ Where:
   - [`ParsingResult`](@ref)
   - [`RhoParsingResult`](@ref)
   - [`replace_prior_views`](@ref): the counterpart for single assets.
-  - [`pair_half_indices`](@ref)
+  - [`pair_half_indices`](@ref): finds one half of a pair in the universe.
+  - [`pair_reference_indices`](@ref): finds a reference inside a function in the universe.
   - [`report_dropped_pair_view`](@ref)
-  - [`prior_reference`](@ref)
-  - [`get_pr_value`](@ref): reads the prior value that replaces each reference.
+  - [`subtract_prior_functions`](@ref): applies each function of a view that is kept.
+  - [`row_without_references`](@ref)
   - [`LowOrderPrior`](@ref)
   - [`UniverseSets`](@ref)
   - [`prior`](@ref)
@@ -599,32 +649,31 @@ Where:
 function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
                                sets::UniverseSets, key::Symbol; strict::Bool = false,
                                ledger::Option{<:AbstractVector} = nothing)
-    prior_corr_pattern = r"prior\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)"
-    corr_pattern = r"^\(\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*,\s*([A-Za-z0-9_]+|\[[A-Za-z0-9_,\s]*\])\s*\)$"
     nx = sets.dict[sets.xkey]
     variables, coeffs = res.vars, res.coef
     jk_idx = Vector{Union{Tuple{Int, Int}, Tuple{Vector{Int}, Vector{Int}}}}(undef, 0)
     idx_rm = Vector{Int}(undef, 0)
+    fns::Option{Vector{Pair{Int, Expr}}} = nothing
     rhs = res.rhs
-    non_prior = false
     unresolved = false
     for (i, (v, c)) in enumerate(zip(variables, coeffs))
-        plain = isnothing(prior_reference(v))
-        if plain
-            non_prior = true
-            n = match(corr_pattern, v)
-            @argcheck(!isnothing(n),
+        n = match(pair_term_pattern, v)
+        if isnothing(n)
+            @argcheck(holds_prior(v),
                       ArgumentError("Correlation view $(v) must be of the form `(a, b)`."))
-        else
-            n = match(prior_corr_pattern, v)
-            @argcheck(!isnothing(n),
-                      ArgumentError("Correlation prior view $(v) must be of the form `prior(a, b)`."))
+            fns = push!(@something(fns, Pair{Int, Expr}[]),
+                        i => prior_term_form(v, res.eqn, typeof(res.rhs)))
+            unresolved |= any(prior_term_names(v)) do ref
+                return any(isnothing, pair_reference_indices(ref, nx))
+            end
+            push!(idx_rm, i)
+            continue
         end
-        j = pair_half_indices(n.captures[1], nx)
-        k = pair_half_indices(n.captures[2], nx)
+        j = pair_half_indices(something(n.captures[1]), nx)
+        k = pair_half_indices(something(n.captures[2]), nx)
         if isnothing(j) || isnothing(k)
             unresolved = true
-        elseif plain
+        elseif startswith(v, "(")
             push!(jk_idx, (j, k))
         else
             # A group pair view emits one row per spanned pair, so `get_pr_value` answers
@@ -635,21 +684,25 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
     end
     # A row is one statement, so a pair that the universe does not hold takes the row with
     # it, and a view of references alone has no pair to constrain (#3021). The emptied
-    # variable list tells the builder that the row is gone.
-    if unresolved || !non_prior
+    # variable list tells the builder that the row is gone. It goes before any function is
+    # applied, so no function of a dropped row can raise.
+    if unresolved || length(idx_rm) == length(variables)
         report_dropped_pair_view(res, sets, strict, ledger)
         return RhoParsingResult(empty(variables), empty(coeffs), res.op, res.rhs, res.eqn,
                                 empty(jk_idx))
     end
     if isempty(idx_rm)
-        return RhoParsingResult(res.vars, res.coef, res.op, res.rhs, res.eqn, jk_idx)
+        return RhoParsingResult(variables, coeffs, res.op, res.rhs, res.eqn, jk_idx)
     end
     idx = setdiff(1:length(variables), idx_rm)
-    variables_new = variables[idx]
-    coeffs_new = coeffs[idx]
-    eqn = join(string.(coeffs_new) .* "*" .* variables_new, " + ")
-    return RhoParsingResult(variables_new, coeffs_new, res.op, rhs,
-                            "$(eqn) $(res.op) $(rhs)", jk_idx)
+    if !isnothing(fns)
+        total = subtract_prior_functions(rhs, fns, res, idx) do ref
+            j, k = something.(pair_reference_indices(ref, nx))
+            return get_pr_value(pr, j, k, Val(key))
+        end
+        return row_without_references(res, total, idx, jk_idx)
+    end
+    return row_without_references(res, rhs, idx, jk_idx)
 end
 """
     replace_coprior_views(res::VecPR, args...; kwargs...)

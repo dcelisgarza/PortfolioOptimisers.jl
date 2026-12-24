@@ -3076,6 +3076,8 @@ EntropyPoolingPrior(; sets, sigma_views = LinearConstraintEstimator(; val = "A =
 
 A linear use needs no change. `0.5*prior(A)`, `prior(A)/2`, `-prior(A)` and `prior(A) + prior(B)` give the same numbers as before.
 
+A later version evaluates a function of prior values, such as `A == prior(A)^2`, so you do not calculate it first. A function that holds a pair or an asset beside a reference still raises.
+
 ## From v0.70.2 to v0.70.3
 
 ### [The test paths of a `TargetReturnForecast`](@id migration-next-target-forecast-paths)
@@ -3266,3 +3268,24 @@ The refit route of `partial_fit!` keeps no timestamps. `Online(CrossSectionalFac
 **Your own estimators.** A forecast or a prior that needs `rd.ts` states it with a method of `PortfolioOptimisers.reads_timestamps`. A cross-validation scheme that cuts at dates adds a method of `PortfolioOptimisers.splits_by_date`, and one whose split count grows with the rows adds a method of `PortfolioOptimisers.calibrates_out_of_fold`. Estimators with no such method work as before.
 
 Every other coefficient that was finite before keeps every bit.
+
+## From v0.73.2 to v0.73.3
+
+### [The positions of the groups in a covariance or correlation view](@id migration-next-view-group-pair-positions)
+
+This change is for you when a covariance or correlation view of [`EntropyPoolingPrior`](@ref) or [`MeucciEntropyPoolingPrior`](@ref) has two or more pairs of groups, such as `(p, q) == prior(r, s)`, and an asset of a group can leave the investable universe.
+
+**The numbers of such a view can move.** The groups match by position. Before, each pair of groups dropped its departed positions by itself, so a row could read the prior value of another row. Now a position goes from every pair of the view when an asset at that position left in any of them.
+
+**A call that worked can now raise a `DimensionMismatch`.** The groups of one view must have the same number of members. Before, a departure could make groups of different lengths equal, and the fit gave numbers from the wrong rows. With `Z` departed, this view raises now:
+
+```julia
+sets = UniverseSets(;
+                    dict = Dict("nx" => ["A", "B", "C", "D", "Z"], "p" => ["A", "Z", "C"],
+                                "q" => ["B", "A", "D"], "r" => ["A", "B"], "s" => ["C", "D"]))
+EntropyPoolingPrior(; sets, cov_views = LinearConstraintEstimator(; val = "(p, q) == prior(r, s)"))
+```
+
+Write groups that match position by position. Here `r` and `s` take three members each, one for each member of `p`.
+
+The same error comes from a view that pairs `nx`, or a key that starts with `nx`, with a plain group that holds a departed asset. Such a key holds the investable assets alone. Write its assets as a plain group.
