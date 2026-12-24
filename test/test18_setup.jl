@@ -100,7 +100,8 @@ slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
                               "reduced_tol_infeas_rel" => 1e-4))]
 # The default absolute gap of Pajarito, `1e-4`, is as large as the daily variance of this panel, and
 # a solve then stops at its first feasible portfolio (#3034). `1e-6` is never looser than the
-# default, whatever the size of the objective.
+# default, whatever the size of the objective. `mip8` keeps the default: its conic solver stops
+# at 1e-4, so it does not close a gap of 1e-6, and one solve does not end within minutes.
 mip_slv = [Solver(; name = :mip1,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
                                                      "oa_solver" =>
@@ -235,7 +236,6 @@ mip_slv = [Solver(; name = :mip1,
                                                                                        1e-4,
                                                                                    "reduced_tol_infeas_rel" =>
                                                                                        1e-4)),
-                  settings = "tol_abs_gap" => 1e-6,
                   check_sol = (; allow_local = true, allow_almost = true))]
 
 # At its default tolerances SCS stops far from the optimum of `mr_block5`'s programmes: the
