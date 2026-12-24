@@ -361,7 +361,11 @@ The default strength is `MiddleOfPath(; ratio = 1e-2)`, one tenth of the largest
 
 `penalty` states the entries that take the penalty. [`OffDiagonalPenalty`](@ref), the default, leaves out the diagonal of the precision matrix, so the variances are those of `ce`. [`FullMatrixPenalty`](@ref) penalises the diagonal too, so each variance rises with the strength.
 
-Under a [`CrossValidatedStrength`](@ref) each part of a fold is a sample of its own. The ages of an exponential decay start again at the last row of the part. A `mean` that the caller gives is the centre of every part. A mean of the whole sample thus tells each training part something about its test rows. A windowed `ce` cuts the sample to its window before the folds. A window that states its rows inside another estimator has no such cut, and [`assert_fold_windows`](@ref) refuses it.
+Under a [`CrossValidatedStrength`](@ref) each part of a fold is a sample of its own. The ages of an exponential decay start again at the last row of the part. A `mean` that the caller gives is the centre of every part. A mean of the whole sample thus tells each training part something about its test rows.
+
+The keyword `strict` holds for the estimate and not for a fold. Two assets can share enough observations in the sample and too few in a part of it. An available-case `ce` then leaves an asset out of that fold with a warning, and the asset stays in the estimate.
+
+A windowed `ce` cuts the sample to its window before the folds. A window that states its rows inside another estimator has no such cut, and [`assert_fold_windows`](@ref) refuses it.
 
 # Mathematical definition
 
@@ -575,7 +579,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the answer of a graphical lasso: the covariance matrix, its sparse inverse, the strength and the duality gap.
 
-[`graphical_lasso`](@ref) returns it. An asset with no finite variance has `NaN` in its row and its column of both matrices. An asset with a variance of zero has a zero row and column, and `Inf` on the diagonal of `theta`. A penalty on the diagonal can give it a variance and a finite precision.
+[`graphical_lasso`](@ref) returns it. An asset with no finite variance has `NaN` in its row and its column of both matrices. An asset with a variance of zero, as [`is_zero_variance`](@ref) states, has a zero row and column, and `Inf` on the diagonal of `theta`. A penalty on the diagonal can give it a variance and a finite precision.
 
 # Fields
 
@@ -612,7 +616,32 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the assets that a graphical lasso can solve, the ones with a finite variance that is not zero.
+State whether a variance is zero up to rounding, so that a graphical lasso reads its asset as constant.
+
+Not every inner estimator gives a constant asset a variance of exactly zero. [`GerberCovariance`](@ref), [`GerberIQCovariance`](@ref) and [`SmythBrobyCovariance`](@ref) raise each standard deviation to at least `eps`. A recursive mean can leave rounding noise. The bound is a standard deviation of `2 * eps`, which is twice that floor. A later step on the matrix can thus round the variance.
+
+The bound is far below the variance of a return in `Float64` and in `Float32`. In `Float16` it is a standard deviation of `0.002`, which a quiet asset can have. Use a wider number type for such an asset.
+
+# Arguments
+
+  - `v`: The variance.
+
+# Returns
+
+  - `flag::Bool`: `true` when `v` is from zero to the square of `2 * eps`. It is `false` for a negative or a `NaN` variance.
+
+# Related
+
+  - [`graphical_lasso_assets`](@ref)
+  - [`graphical_lasso_frame!`](@ref)
+"""
+function is_zero_variance(v::Number)::Bool
+    return zero(v) <= v <= abs2(2 * eps(typeof(v)))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the assets that a graphical lasso can solve, the ones with a finite variance that [`is_zero_variance`](@ref) does not read as zero.
 
 # Arguments
 
@@ -624,10 +653,11 @@ Return the assets that a graphical lasso can solve, the ones with a finite varia
 
 # Related
 
+  - [`is_zero_variance`](@ref)
   - [`graphical_lasso_problem`](@ref)
 """
 function graphical_lasso_assets(sigma::MatNum)
-    return findall(v -> isfinite(v) && !iszero(v), LinearAlgebra.diag(sigma))
+    return findall(v -> isfinite(v) && !is_zero_variance(v), LinearAlgebra.diag(sigma))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -810,7 +840,7 @@ A constant asset has no covariance with another asset, so its part of the proble
 
 # Arguments
 
-  - $(arg_dict[:sigrho]) The function writes into it.
+  - $(arg_dict[:sigrho]) The function writes into it. [`graphical_lasso_frame!`](@ref) sets the variance of each constant asset to zero before.
   - `theta`: The precision matrix. The function writes into it.
   - `ce`: The graphical lasso covariance estimator.
   - `delta`: The strength of the penalty on the diagonal.
@@ -875,6 +905,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Clear the rows and the columns of the zero variances of a covariance matrix, and build the frame of its precision matrix.
 
+A variance that [`is_zero_variance`](@ref) reads as zero becomes an exact zero, so each later step tests the diagonal with `iszero`.
+
 # Arguments
 
   - $(arg_dict[:sigrho]) The function writes into it.
@@ -885,12 +917,13 @@ Clear the rows and the columns of the zero variances of a covariance matrix, and
 
 # Related
 
+  - [`is_zero_variance`](@ref)
   - [`graphical_lasso_fit!`](@ref)
 """
 function graphical_lasso_frame!(sigma::MatNum)
     v = LinearAlgebra.diag(sigma)
     theta = zero(sigma)
-    for i in findall(iszero, v)
+    for i in findall(is_zero_variance, v)
         sigma[i, :] .= zero(eltype(sigma))
         sigma[:, i] .= zero(eltype(sigma))
         theta[i, i] = eltype(theta)(Inf)

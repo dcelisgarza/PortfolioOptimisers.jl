@@ -10,6 +10,7 @@ These are the helpers of [`GraphicalLassoCovariance`](@ref). `graphical_lasso_fi
 PortfolioOptimisers.GraphicalLassoCovariance_NoCache
 PortfolioOptimisers.OffDiagonalGraphicalLasso
 PortfolioOptimisers.graphical_lasso_fit!
+PortfolioOptimisers.is_zero_variance
 PortfolioOptimisers.graphical_lasso_assets
 PortfolioOptimisers.graphical_lasso_problem
 PortfolioOptimisers.graphical_lasso_diagonal

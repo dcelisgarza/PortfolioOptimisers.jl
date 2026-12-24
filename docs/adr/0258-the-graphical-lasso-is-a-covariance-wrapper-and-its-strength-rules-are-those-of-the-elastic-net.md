@@ -28,8 +28,10 @@ that the elastic net and the graphical lasso share one family of strength rules.
    `UnpenalisedConstantAsset()` keeps the variance of zero, for a universe that holds cash. A rule of the
    user adds a method of `constant_asset_variance`. A penalty of the user gives the exact answer, its
    strength on the diagonal, with no method of its own. Under `CorrelationScale()` the variance is
-   `(1 + γ)` times zero, so each rule keeps zero. `GeodesicShrinkageCovariance` takes no rule, because
-   each point of its geodesic before the target holds the zero exactly.
+   `(1 + γ)` times zero, so each rule keeps zero. A variance is zero up to rounding, a standard deviation
+   of `2 eps`, because the three Gerber estimators raise the standard deviation of a constant asset to `eps`.
+   `GeodesicShrinkageCovariance` takes no rule, because each point of its geodesic before the target holds
+   the zero exactly.
 3. **The scale is a rule.** `CorrelationScale()`, the default, solves on the correlations, so the answer
    moves with the units of the assets. `nothing` solves the published problem on the covariances, where
    a pair of two quiet assets is cut first. A rule of the user adds a method of `penalty_scale`.
@@ -49,7 +51,8 @@ that the elastic net and the graphical lasso share one family of strength rules.
 7. **The folds split the rows that the estimate reads.** A windowed `ce` cuts the sample to its window
    first, also inside a wrapper that gives the observations to its `ce` without change. An estimator that
    holds an index window in another place, such as the mean of a `Covariance`, is refused with the cure: put
-   the window outside. A fold with a part that the inner estimator cannot fit is left out.
+   the window outside. A fold with a part that the inner estimator cannot fit is left out. `strict` holds for the
+   estimate alone, because a pair of assets can share enough rows of the sample and too few of a part of it.
 8. **A sample with no fold to score takes the largest strength and warns.** The estimate is then diagonal, the
    answer with the fewest parameters. The same rule holds for the elastic net by the design of #2926.
 9. **The default strength is `MiddleOfPath(; ratio = 1e-2)`,** by the ruling of the maintainer on 2026-12-24.

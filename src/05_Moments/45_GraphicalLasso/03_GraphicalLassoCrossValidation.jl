@@ -62,6 +62,8 @@ Return the covariance matrix of the rows of one part of a fold, or `nothing` whe
 
 [`WindowedCovariance`](@ref) cuts the observations, the Asset Panel, the masks and the observation weights of `ce` to the rows.
 
+The function drops the keyword `strict`, which refuses an estimate with a peeled asset. A part of a fold is no estimate, and it can leave out an asset that the sample keeps.
+
 # Algorithm
 
  1. Return `nothing` when the part has no row.
@@ -91,15 +93,16 @@ function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
         return nothing
     end
     ce = WindowedCovariance(; ce = library_covariance_estimator(ce), window = rows)
-    if !isempty(smp.pnl) && !covers_an_asset(ce, smp.X, smp.pnl...; smp.kwargs...)
+    kw = Base.structdiff(smp.kwargs, NamedTuple{(:strict,)})
+    if !isempty(smp.pnl) && !covers_an_asset(ce, smp.X, smp.pnl...; kw...)
         return nothing
     end
     if !isnothing(fit_rows_message(ce, smp.X, smp.pnl...;
-                                   active_mask = get(smp.kwargs, :active_mask, nothing)))
+                                   active_mask = get(kw, :active_mask, nothing)))
         return nothing
     end
     return try
-        Matrix(Statistics.cov(ce, smp.X, smp.pnl...; smp.kwargs...))
+        Matrix(Statistics.cov(ce, smp.X, smp.pnl...; kw...))
     catch err
         if !isa(err, SingularFitError)
             rethrow()
@@ -114,7 +117,7 @@ Return the assets that one fold of a cross validation can score.
 
 # Algorithm
 
- 1. Start from the assets with a finite variance that is not zero in both matrices.
+ 1. Start from the assets that [`graphical_lasso_assets`](@ref) returns for both matrices. A constant asset is not one of them.
  2. While a covariance of two of these assets is not finite in one of the matrices, remove the asset with the most of them. An available-case estimator gives such a pair when its two assets share no observation in the fold.
 
 # Arguments

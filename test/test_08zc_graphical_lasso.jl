@@ -406,6 +406,19 @@ end
     @test f0.sigma[k, k] == fz.sigma[k, k] && f0.theta[k, k] == fz.theta[k, k]
     @test iszero(cov(raw(OffDiagonalPenalty()), Xc)[5, :])
     @test vec(var(raw(FullMatrixPenalty()), Xc)) == diag(fz.sigma)
+    # A Gerber estimator raises the variance of a constant asset to the square of `eps`, and the
+    # rule still finds the asset.
+    for inner in (GerberCovariance(), GerberIQCovariance(), SmythBrobyCovariance())
+        fg, g0 = graphical_lasso(raw(FullMatrixPenalty(), inner), Xc),
+                 graphical_lasso(raw(keep, inner), Xc)
+        @test fg.sigma[5, 5] == fg.gamma && fg.theta[5, 5] == inv(fg.gamma)
+        @test iszero(fg.sigma[5, k]) && iszero(fg.theta[k, 5])
+        @test iszero(g0.sigma[5, :]) && iszero(g0.sigma[:, 5]) && g0.theta[5, 5] == Inf
+        @test g0.sigma[k, k] == fg.sigma[k, k]
+        @test iszero(cov(GraphicalLassoCovariance(; ce = inner), Xc)[5, :])
+    end
+    @test all(GLP.is_zero_variance, (0.0, abs2(eps()), abs2(2 * eps()), abs2(eps(Float32))))
+    @test !any(GLP.is_zero_variance, (abs2(3 * eps()), 1e-20, -1e-40, NaN, Inf))
     fp = partial_fit!(raw(FullMatrixPenalty()), Xc)
     @test isapprox(cov(fp), fz.sigma; rtol = 1e-8)
     # An asset with no variance keeps its `NaN` beside a constant one.
@@ -626,6 +639,19 @@ end
     fs = @test_logs (:warn, r"no fold to score") match_mode = :any graphical_lasso(ce,
                                                                                    short)
     @test isdiag(fs.sigma) && isnothing(fs.curve)
+    # A constant asset is in no fold, also where the inner estimator raises its variance.
+    for inner in (Covariance(), GerberCovariance()),
+        pen in (OffDiagonalPenalty(), FullMatrixPenalty(),
+                FullMatrixPenalty(; constant = UnpenalisedConstantAsset())),
+        scale in (nothing, CorrelationScale())
+
+        cc = GraphicalLassoCovariance(; ce = inner, penalty = pen, scale = scale,
+                                      strength = strength)
+        fc, fr = graphical_lasso(cc, hcat(X[:, 1:2], fill(3e-4, T), X[:, 3:N])),
+                 graphical_lasso(cc, X)
+        @test isapprox(fc.curve.loss, fr.curve.loss; rtol = 1e-6) &&
+              fc.curve.i == fr.curve.i
+    end
     # A sample with no correlation needs no fold.
     f1 = graphical_lasso(ce, X[:, 1:1])
     @test isnothing(f1.curve) && iszero(f1.gamma)
@@ -716,6 +742,21 @@ end
     # A plain estimator reduces each part of a fold to the assets that it covers.
     fit = graphical_lasso(GraphicalLassoCovariance(; strength = st), X, pnl)
     @test all(isfinite, fit.curve.loss) && all(isnan, fit.sigma[:, 3])
+    # `strict` holds for the estimate: a pair that shares 9 rows of the sample shares none of the
+    # training rows of one fold, and that fold does not refuse the estimate.
+    Xs = gl_sample(StableRNG(23), T, 3)
+    Xs[61:T, 1] .= NaN
+    Xs[1:51, 2] .= NaN
+    cs = GraphicalLassoCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
+                                  strength = CrossValidatedStrength(; cv = KFold(; n = 5),
+                                                                    grid = grid))
+    for args in ((Xs,), (Xs, AssetPanel(; amsk = isfinite.(Xs), emsk = isfinite.(Xs))))
+        fs = graphical_lasso(cs, args...; strict = true)
+        @test all(isfinite, fs.sigma) && all(isfinite, fs.curve.loss)
+        @test fs.curve.loss == graphical_lasso(cs, args...).curve.loss
+    end
+    @test_throws ArgumentError cov(cs.ce, Xs[[1:51; 61:T], :]; strict = true)
+    @test_throws ArgumentError graphical_lasso(cs, Xs[[1:51; 61:T], :]; strict = true)
     # A part of a fold that covers no asset is left out.
     A = trues(T, N)
     Y = gl_sample(StableRNG(22), T, N)
