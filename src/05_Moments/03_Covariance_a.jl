@@ -290,7 +290,7 @@ A covariance estimator of your own, or of another package, gets the weights unch
 
 The method that Julia selects on the type of `ce` is the algorithm. `n` is the sum of the weights that the method returns.
 
- 1. On a `LinearShrinkage`, an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` of CovarianceEstimation.jl, return frequency weights unchanged, and scale the other weights to sum to their Kish count. When `n` differs from a whole number by rounding alone, `n` is that number. The tolerance is 32 units of rounding of the type of `n`. A type other than `Float32` and `Float64` gets one unit more for each row. A `Rational` count is exact and gets no tolerance. `AnalyticalNonlinearShrinkage` rounds `n` down, so without this step equal weights can lose an observation.
+ 1. On a `LinearShrinkage`, an `AnalyticalNonlinearShrinkage` or a `WoodburyEstimator` of CovarianceEstimation.jl, return frequency weights unchanged, and scale the other weights to sum to their Kish count. When `n` differs from a whole number by rounding alone, `n` is that number. The comparison reads the count from sums that keep the rounding of each step. It holds in every process, also for a million rows of `Float32`. The tolerance is 8 units of rounding of the type of `n`. A `Rational` count is exact and gets no tolerance. `AnalyticalNonlinearShrinkage` rounds `n` down, so without this step equal weights can lose an observation.
  2. On a `BiweightMidcovariance` of CovarianceEstimation.jl, raise an `ArgumentError`. The package has no weighted form of it. [`TylerCovariance`](@ref) is a robust estimator that takes weights.
  3. On every other estimator, return `w`.
 

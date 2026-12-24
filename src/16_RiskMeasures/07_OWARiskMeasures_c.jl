@@ -445,7 +445,7 @@ function fractional_count_distortion(rule::RoundedCount, owa::LinearMoment,
     # The count comes from a quotient, so a half can lie a last bit below or above itself.
     h = round(2 * n)
     n = isapprox(2 * n, h) ? h / 2 : n
-    return owa_interpolant(owa_weights(owa, round(Int, n, rule.rounding), sym))
+    return owa_interpolant(owa_weights(owa, round_count(n, rule.rounding), sym))
 end
 function fractional_count_distortion(::PolynomialCount, owa::LinearMoment,
                                      w::StatsBase.AbstractWeights, n::Number, sym::Symbol)
