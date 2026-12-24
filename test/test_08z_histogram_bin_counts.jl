@@ -3,12 +3,14 @@ The rounding of a bin count, against exact arithmetic (#3053).
 
 The bin count before the rounding comes from a closed form in floating point, and it can be one
 rounding below or above a whole number. `RoundDown` then gave one bin too few, and `RoundUp` one
-too many. `HacineGharbiRavier` had the defect at each such whole root of its two equations, and
+too many. `HacineGharbiRavier` had the defect at many such whole roots of its two equations, and
 `FreedmanDiaconis` at a number of rows that is a cube. Each nearest mode, the default
 `RoundNearestTiesUp` among them, sent some exact halves to the wrong integer in the same way. The
 references below solve each equation in `Rational{BigInt}`.
 
-The default mode keeps the count of the closed form at each root that is not an exact half.
+The default mode moves at an exact half, and where the root is within the rounding of the closed
+form of a half. That rounding is the one of `Float32` for `Float32` data. The count of relative
+weights has a rounding of its own, and the rules decide on the exact count of the weights.
 =#
 using Test, PortfolioOptimisers, Statistics, StatsBase, StableRNGs
 
@@ -43,6 +45,9 @@ function quartile_data(R, q, n)
     a = (R - q) / 2
     return [0.0; fill(a, m); a + q / 2; fill(a + q, m); R]
 end
+
+# A rounding mode of the user, with the one method that Julia asks for.
+Base.round(::Type{Int}, x::Float64, ::RoundingMode{:HistogramBinCounts}) = ceil(Int, x)
 
 @testset "The rounding of a bin count" begin
     x = randn(StableRNG(3053), 40)
@@ -113,6 +118,62 @@ end
               PO.mutual_info(X[:, 1:1], 6, false) rtol = 1e-10
     end
 
+    @testset "Relative weights that are worth a whole number of rows" begin
+        up, down = hgr(RoundUp), hgr(RoundDown)
+        # Equal weights are worth each row, whatever their value. The sums of the count round.
+        whole = [(div(m^2 * (m - 1), 3), m) for m in 3:60 if iszero(mod(m^2 * (m - 1), 3))]
+        for v in (0.1, 1 / 252, 0.3, 0.1f0), (n, k) in whole
+            z = randn(StableRNG(n), n)
+            wn = aweights(fill(v, n))
+            T = PO.observation_weight_count(wn, n)
+            @test PO.calc_num_bins(down, z, z, 1, 1, T, wn) === k
+            @test PO.calc_num_bins(up, z, z, 1, 1, T, wn) === k
+        end
+        # The count of these weights is 100 / 3 or 448 / 3, which no float holds.
+        for (v, k) in (([ones(12); fill(2.0, 24)], 5), ([ones(16); fill(4.0, 26)], 5),
+                       ([ones(112); fill(2.0, 56)], 8), ([ones(196); fill(4.0, 35)], 8))
+            z = randn(StableRNG(k), length(v))
+            for s in (1.0, 0.1, 0.3)
+                ws = aweights(s .* v)
+                T = PO.observation_weight_count(ws, length(v))
+                # A product with `0.1` rounds, so the weights state another count.
+                q = Rational{BigInt}.(s .* v)
+                root = equal_root(sum(q)^2 // sum(abs2, q))
+                @test isone(s) <= iszero(root(2 * k))
+                for r in HBC_MODES
+                    @test PO.calc_num_bins(hgr(r), z, z, 1, 1, T, ws) ==
+                          exact_count(root, r)
+                end
+            end
+        end
+        # Two columns with a correlation of zero, at whole roots.
+        for (n, k) in ((12, 3), (392, 7), (2420, 11), (13872, 17)), v in
+                                                                    (0.1, 1 / 252, 0.3)
+
+            a, b = repeat([1.0, 1.0, -1.0, -1.0], div(n, 4)), repeat([1.0, -1.0],
+                                                                     div(n, 2))
+            wn = aweights(fill(v, n))
+            T = PO.observation_weight_count(wn, n)
+            @test PO.calc_num_bins(down, a, b, 1, 2, T, wn) === k
+            @test PO.calc_num_bins(up, a, b, 1, 2, T, wn) === k
+        end
+        for (R, q, n, k) in
+            ((35.0, 3.5, 27, 15), (33.0, 5.5, 125, 15), (17.0, 4.25, 343, 14)),
+            v in (0.1, 1 / 252, 0.3), r in HBC_MODES
+
+            z = quartile_data(R, q, n)
+            @test PO.calc_num_bins(FreedmanDiaconis(; rounding = r), z, z, 1, 1, n,
+                                   aweights(fill(v, n))) === k
+        end
+        # The sum of frequency weights is the count, and the weights are not read again.
+        z = randn(StableRNG(3055), 6)
+        @test PO.calc_num_bins(down, z, z, 1, 1, 60, fweights(fill(10, 6))) === 6
+        # Through the estimate that reads the count.
+        Z = randn(StableRNG(3056), 6, 1)
+        @test PO.mutual_info(Z, down, false, nothing, aweights(fill(0.1, 6))) ≈
+              PO.mutual_info(Z, 3, false) rtol = 1e-10
+    end
+
     @testset "HacineGharbiRavier, two columns" begin
         # Two columns of signs with a correlation of exactly zero, and two of exactly one half.
         a, b = repeat([1.0, 1.0, -1.0, -1.0], 3), repeat([1.0, -1.0], 6)
@@ -146,6 +207,16 @@ end
             @test iszero(pair_root(T, 0.0)(2 * k + 1))
             @test PO.calc_num_bins(hgr(RoundNearestTiesUp), a, b, 1, 2, T) === k + 1
             @test PO.calc_num_bins(hgr(RoundNearest), a, b, 1, 2, T) === k + isodd(k)
+        end
+        # The default for `Float32` data and a whole number of rows. The root is beside a half, by
+        # less than one rounding of `Float32`, and the closed form was on its other side.
+        for (u, v, T, k) in
+            (([5, 3, -9, 5, -4, 6, -3, -3], [2, -2, -6, 6, 9, 8, -3, -14], 5481, 15),
+             ([8, 8, -8, -5, 8, 5, -7, -9], [8, 3, -8, -6, -5, -8, 6, 10], 4022, 13),
+             ([8, -6, 2, 5, 9, -1, 6, -23], [-2, 6, -4, 2, 7, 5, -5, -9], 3300, 13))
+            u, v = Float32.(u), Float32.(v)
+            @test exact_count(pair_root(T, cor(u, v)), RoundNearestTiesUp) == k
+            @test PO.calc_num_bins(HacineGharbiRavier(), u, v, 1, 2, T) === k
         end
         # Two columns that are almost equal. The factor `1 - rho^2` is about 1e-12, and a test
         # of the root that subtracts `rho^2` later would lose the count.
@@ -200,7 +271,19 @@ end
         end
     end
 
-    @testset "the default mode keeps the count of a root that is not a half" begin
+    @testset "A rounding mode of the user" begin
+        # `round_count` reads the closed form, as `round` does with the mode.
+        r = RoundingMode{:HistogramBinCounts}()
+        y = randn(StableRNG(3057), 40)
+        m = sqrt(1 + sqrt(1 + 24 * 40 / (1 - cor(x, y)^2))) / sqrt(2)
+        @test equal_bins(40, r) === 6
+        @test PO.calc_num_bins(hgr(r), x, y, 1, 2, 40) === ceil(Int, m)
+        kx = (maximum(x) - minimum(x)) / PO.bin_width(FreedmanDiaconis(), x)
+        @test PO.calc_num_bins(FreedmanDiaconis(; rounding = r), x, x, 1, 1) ===
+              ceil(Int, kx)
+    end
+
+    @testset "the default mode keeps the count of a whole number of rows" begin
         # A whole number of rows has no root that is an exact half.
         for T in 1:2000
             z = cbrt(8 + 324 * T + 12 * sqrt(36 * T + 729 * T^2))
