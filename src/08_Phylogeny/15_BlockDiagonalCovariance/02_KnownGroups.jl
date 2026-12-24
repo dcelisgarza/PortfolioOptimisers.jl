@@ -298,22 +298,25 @@ function known_group_units(code::VecInt)
     return unit
 end
 """
-    known_group_start(grp::Nothing, i::Integer, j::Integer) -> Int
-    known_group_start(grp::KnownGroups, i::Integer, j::Integer) -> Int
+    known_group_start(grp::Option{<:KnownGroups}, amsk::Option{<:AbstractMatrix{<:Bool}},
+                      i::Integer, j::Integer) -> Int
 
 Return the first observation of the last stretch in which two assets share a Known Group.
 
 A pair that a new label joins has a history from the observation of that label. A new code that both assets take at one observation does not end the stretch, so a rename of a group resets no pair.
 
+An observation at which one of the two assets is inactive does not end the stretch either. An inactive cell holds no label, and the pair shares no return there, so the observation does not show that the groups differ. The covariance estimator decides alone whether it reads the rows before an inactive stretch, see [`restarts_history`](@ref). A pair whose labels differ, or that has no label, at an observation where both assets are active starts after that observation.
+
 # Algorithm
 
  1. With no group, or with codes that hold at each observation, return `1`.
  2. When the two assets share no group at the last observation, return `1`. A link that the correlations show reads the whole history of the pair.
- 3. Find the last observation at which the two codes differ or are `0`, and return the observation after it.
+ 3. Find the last observation at which both assets are active and the two codes differ or are `0`. Return the observation after it, or `1` when there is none.
 
 # Arguments
 
   - `grp`: The Known Groups, or `nothing`.
+  - `amsk`: Active mask of the size of the codes, or `nothing` when each asset is active at each observation.
   - `i`: The first asset.
   - `j`: The second asset.
 
@@ -326,16 +329,22 @@ A pair that a new label joins has a history from the observation of that label. 
   - [`KnownGroups`](@ref)
   - [`shared_rows!`](@ref)
 """
-function known_group_start(::Union{Nothing, KnownGroups{<:AbstractVector}}, ::Integer,
-                           ::Integer)
+function known_group_start(::Union{Nothing, KnownGroups{<:AbstractVector}},
+                           ::Option{<:AbstractMatrix{<:Bool}}, ::Integer, ::Integer)
     return 1
 end
-function known_group_start(grp::KnownGroups{<:AbstractMatrix}, i::Integer, j::Integer)
+function known_group_start(grp::KnownGroups{<:AbstractMatrix},
+                           amsk::Option{<:AbstractMatrix{<:Bool}}, i::Integer, j::Integer)
     g = grp.codes
     function apart(t)
         return iszero(g[t, i]) || g[t, i] != g[t, j]
     end
-    return apart(lastindex(g, 1)) ? 1 : something(findlast(apart, axes(g, 1)), 0) + 1
+    if apart(lastindex(g, 1))
+        return 1
+    end
+    # An inactive cell holds no label, so it is no evidence that the two groups differ.
+    ends(t) = apart(t) && (isnothing(amsk) || (amsk[t, i] && amsk[t, j]))
+    return something(findlast(ends, axes(g, 1)), 0) + 1
 end
 """
     known_groups_view(grp::Nothing, rows, idx) -> nothing
