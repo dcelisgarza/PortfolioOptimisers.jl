@@ -294,7 +294,7 @@ Append a column to the active set of a lasso path, unless the column depends on 
 # Algorithm
 
  1. Remove the projection onto the basis from column `j` two times, which gives `x` and the coefficients `h` of the projection. The second pass removes the rounding of the first.
- 2. When the norm `rho` of `x` is at or below `16 tol` times the norm of the column, the column depends on the active columns. So does each column when the basis has no column left. Return `false` in both cases.
+ 2. When the norm `rho` of `x` is at or below `16 tol` times the norm of the column, the column depends on the active columns. When the basis has no column left, each column does. Return `false` in both cases.
  3. Append `x / rho` to the basis, and `h` and `rho` to the triangular factor. Append the products of the new basis vector with the design and with the residual. Return `true`.
 
 # Arguments
