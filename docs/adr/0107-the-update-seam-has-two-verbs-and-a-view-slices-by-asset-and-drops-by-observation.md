@@ -207,3 +207,44 @@ The `obs` row of `PROP_TAG_CHANNELS` now opens on `@wprop`, `@fprop` and the new
 is dropped, as the table of the Decision says. `PortfolioOptimisersCovariance` and
 `EmpiricalPrior` now drop their state in an observation view. A batch fit reads no state, so the
 drop changes no batch answer, and the view is a copy that only the fit of the cut reads.
+
+## Amendment (2026-12-24)
+
+The Decision gives `partial_fit!` no promise about a kept estimator. A step that throws broke more
+than that (#3086). An outer estimator folds its members one after the other, and each member wrote
+into the arrays of its state. When a later part threw, the caller had no new estimator to rebind,
+and the old one was half updated. Its next read gave wrong numbers with no error, and a corrected
+retry counted the observation twice in one member and once in the other.
+
+**A step of a prior, an optimiser, a Pipeline or a Blend writes into no array that the estimator it
+started from reads.** So the estimator from before the step reads the same after an error or an
+interrupt at any point of the step, and a retry from it equals a stream that never failed, to the
+last bit. No verb needs a `catch` or a restore, and an outer verb needs no code: each member keeps
+the rule by itself.
+
+Three mechanisms keep the rule.
+
+- A member whose fold writes in place folds into its **Spare State**. `PriorCarryState` holds the
+  two members from before the last step, and the next step writes over their arrays. So two sets of
+  arrays swap roles, and a steady stream makes no new array. The sample covariance folds from the
+  old arrays into the spare ones, which costs no more than a fold in place. The other states copy
+  into the spare arrays first.
+- A buffer appends after the rows that the old state reads, and a compaction writes a new matrix.
+  A vector column of the Fold Context is a view of a longer vector.
+- A small state, such as the variance of the Cross-Sectional Factor Prior or the state of an online
+  selection rule, is copied at the start of the step.
+
+What stays outside the rule is in the docstring of `partial_fit!`: a step on a moment estimator
+itself, two folds that start from one estimator, and an estimator from two steps ago. `partial_fit`
+has none of these limits. Of the pitfalls of the Decision, the first now holds for a moment
+estimator that the caller steps itself, and the second holds for every estimator.
+
+A restore of the old values after a `catch` was the alternative. It doubles the step at 500 assets,
+because it copies the accumulator before a fold that then reads it again. Each verb needs the
+`catch`, and a second interrupt during the restore breaks it. An order that folds the covariance
+last, with a copy of the mean, costs less and is wrong for an interrupt inside that last fold.
+
+`copy`, `merge_states` and `port_opt_view` give a state with no Spare State. `Serialization` writes
+the fields that a state has, and the library does not depend on it. So a prior that is serialised
+directly takes its Spare State with it, and a `copy_states` of it first gives the smaller file. The
+two files read the same.

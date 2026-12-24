@@ -466,9 +466,10 @@ A plain estimator, as [`reads_active_mask`](@ref) answers, has no correct answer
 # Algorithm
 
  1. When `ve` does not fold, return its batch series and `ve`.
- 2. When `seed > 0`, take the batch series of the first `seed` rows, which refuses a gap itself, and fold those rows as one block.
- 3. When `ve` is plain, refuse a gap in the later rows with [`assert_finite_sample`](@ref), before a row writes into the state.
- 4. Fold each later row with [`partial_fit!`](@ref), and read the variance after it. Each fold takes the masks that [`fold_mask_keywords`](@ref) gives.
+ 2. Copy the state of `ve` with [`spare_states`](@ref), because each row folds in place and the state from before the step keeps its `ve`.
+ 3. When `seed > 0`, take the batch series of the first `seed` rows, which refuses a gap itself, and fold those rows as one block.
+ 4. When `ve` is plain, refuse a gap in the later rows with [`assert_finite_sample`](@ref), before a row writes into the state.
+ 5. Fold each later row with [`partial_fit!`](@ref), and read the variance after it. Each fold takes the masks that [`fold_mask_keywords`](@ref) gives.
 
 # Arguments
 
@@ -490,6 +491,7 @@ A plain estimator, as [`reads_active_mask`](@ref) answers, has no correct answer
 
   - [`variance_series`](@ref)
   - [`partial_fit!`](@ref)
+  - [`spare_states`](@ref)
   - [`fold_mask_keywords`](@ref)
   - [`reads_active_mask`](@ref)
   - [`cross_sectional_carry_fold`](@ref)
@@ -499,6 +501,7 @@ function cross_sectional_fold_variance(ve, E::MatNum, em::AbstractMatrix{Bool},
     if !supports_partial_fit(ve)
         return variance_series(ve, E; dims = 1, estimation_mask = em, active_mask = am), ve
     end
+    ve = spare_states(ve, nothing)
     # Each row folds the estimator into the next, so the rows are not a comprehension. A row
     # is a matrix of numbers (#1979).
     rows = MatNum[]
@@ -1451,7 +1454,7 @@ The method that Julia selects is the algorithm.
  1. The carry fold, `cache` at `nothing` or a [`CrossSectionalCarryState`](@ref):
 
      1. Seed an empty [`CrossSectionalCarryState`](@ref) when `cache` is `nothing`, after the refusal of a member that holds a state, with [`assert_cold_carry_entry`](@ref). Copy a state that is not the newest one of its lineage with [`cross_sectional_carry_own`](@ref), because the step appends to its histories in place.
-     2. Fold `rd` and `gaps` with [`cross_sectional_carry_fold`](@ref). The step succeeded, so record the state it returns as the newest one of its lineage in `tip`. A step that throws leaves the counter, and the next step of the same state writes the same spare rows.
+     2. Fold `rd` and `gaps` with [`cross_sectional_carry_fold`](@ref). The step succeeded, so record the state it returns as the newest one of its lineage in `tip`. A step that throws leaves the counter and every value that `cache` reads. The next step of the same state writes the same spare rows.
      3. Rebuild the prior with the state.
 
  2. The refit, any other state: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref) with [`pin_buffer_choice`](@ref).

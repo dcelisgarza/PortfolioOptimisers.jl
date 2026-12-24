@@ -325,13 +325,44 @@ The last line is the Welford update ``\\boldsymbol{d} (\\boldsymbol{x} - \\bolds
  6. Build the state with the new count through its positional constructor, and return it.
 """
 function partial_fit!(state::CovarianceState, x::VecNum)
+    return covariance_step!(state.mu, state.M, state, x)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Folds one observation into a [`CovarianceState`](@ref), and writes the new mean and the new accumulator into `mu` and `M`.
+
+`mu` and `M` are the arrays of `state` in a fold in place, and other arrays in [`fold_spare`](@ref), which leaves `state` as it was. The arithmetic is the one of [`partial_fit!`](@ref), so the two folds are equal to the last bit.
+
+# Arguments
+
+  - `mu`: The array that takes the new mean.
+  - `M`: The array that takes the new accumulator.
+  - `state`: The state before the observation. It holds no coverage counts.
+  - `x`: The observation, one entry per asset.
+
+# Validation
+
+  - `length(x) == length(state.mu)`. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `state::CovarianceState`: The state after the observation, which holds `mu` and `M`.
+
+# Related
+
+  - [`CovarianceState`](@ref)
+  - [`partial_fit!`](@ref)
+  - [`fold_spare`](@ref)
+"""
+function covariance_step!(mu::VecNum, M::MatNum, state::CovarianceState, x::VecNum)
     @argcheck(length(x) == length(state.mu),
               DimensionMismatch("the observation must have one entry per asset, but the state describes $(length(state.mu)) assets and `x` has $(length(x)) entries."))
     n = state.n + 1
     d = x .- state.mu
-    state.mu .+= d ./ n
-    state.M .+= (d .* transpose(d)) .* ((n - 1) // n)
-    return CovarianceState(n, state.mu, state.M, state.cvg)
+    mu .= state.mu .+ d ./ n
+    M .= state.M .+ (d .* transpose(d)) .* ((n - 1) // n)
+    return CovarianceState(n, mu, M, state.cvg)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -493,7 +524,7 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
 function partial_fit!(ce::GeneralCovariance{<:Any, <:Any, <:Option{<:CovarianceState}},
                       X::MatNum; dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(ce, X, dims, active_mask)
+    return fold_rows(partial_fit!, ce, X, dims, active_mask)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -548,7 +579,7 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
 function partial_fit!(ce::Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
                                      <:Option{<:CovarianceState}}, X::MatNum; dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(ce, X, dims, active_mask)
+    return fold_rows(partial_fit!, ce, X, dims, active_mask)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -580,6 +611,48 @@ function partial_fit!(ce::Covariance{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
                                      <:Option{<:CovarianceState}}, ::VecNum_MatNum;
                       kwargs...)
     return throw(ArgumentError("an incremental covariance fit folds one observation into a Welford accumulator, which reproduces the `FullMoment` sample covariance alone. `$(typeof(ce.alg))` reads the whole sample at every observation, so use the batch method."))
+end
+"""
+    fold_spare(ce::Union{GeneralCovariance, Covariance}, spare, x::VecNum; active_mask = nothing)
+    fold_spare(ce::Union{GeneralCovariance, Covariance}, spare, X::MatNum; dims::Int = 1,
+               active_mask = nothing)
+
+Folds observations into a sample covariance that holds a state, and writes the new state into the arrays of a Spare State.
+
+The fold of the first observation reads the old arrays and writes the spare ones, with [`covariance_step!`](@ref). It needs no copy of the accumulator before the fold. A state with coverage counts folds in place in the copy that [`spare_states`](@ref) gives, because that fold writes one cell at a time.
+
+# Algorithm
+
+ 1. For a block, fold the first row through step 2 and each later row in place, with [`fold_rows`](@ref).
+ 2. For one observation, take the arrays of `spare` through [`spare_array`](@ref), and fold into them.
+
+# Related
+
+  - [`fold_spare`](@ref)
+  - [`covariance_step!`](@ref)
+  - [`spare_states`](@ref)
+"""
+function fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState},
+                              Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
+                                         <:CovarianceState}}, spare, X::MatNum;
+                    dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    first_fold(est, x; kwargs...) = fold_spare(est, spare, x; kwargs...)
+    return fold_rows(first_fold, ce, X, dims, active_mask)
+end
+function fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState},
+                              Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
+                                         <:CovarianceState}}, spare, x::VecNum;
+                    active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
+    state = covariance_state_seed(ce.cache, x, coverage_policy(ce))
+    if !isnothing(state.cvg)
+        return partial_fit!(spare_states(ce, spare), x; active_mask = active_mask)
+    end
+    partial_fit_corrected(ce)
+    old = isa(spare, typeof(ce)) ? spare.cache : nothing
+    mu = spare_array(state.mu, spare_field(old, :mu))
+    M = spare_array(state.M, spare_field(old, :M))
+    cache = covariance_step!(mu, M, state, inactive_as_nonfinite(x, active_mask))
+    return rebuild_struct(ce, (; cache = cache))
 end
 """
     Statistics.cov(

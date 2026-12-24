@@ -1310,7 +1310,7 @@ Fold observations into a [`HighOrderPriorEstimator`](@ref), and pass them to its
 
 The estimator keeps no buffer. It builds `HighOrderPrior(; pr = pr, ...)` around the result of its embedded prior. The rows that `prior(pe)` with no data needs are the rows that the embedded prior holds. A buffer in this estimator is a second copy of the sample.
 
-The estimator always passes the fold to `pe.pe`, because that member holds the rows. An embedded prior that cannot fold refuses here, and names the wrapper that gives it a buffer. This refusal is correct, because the estimator has no rows of its own to give it. The factor observations go with the rows, as the batch verb passes `F` to the embedded prior. The tree of the embedded prior decides what to do with them. `pe.kte` and `pe.ske` go through [`fold_member`](@ref). `prior(pe)` with no data has rows for them, and it refits a co-moment that cannot fold. So `HighOrderPriorEstimator(; ske = Coskewness(; alg = SemiMoment()))` needs no wrapper, and it keeps one copy of the sample.
+The estimator always passes the fold to `pe.pe`, because that member holds the rows. An embedded prior that cannot fold refuses here, and names the wrapper that gives it a buffer. This refusal is correct, because the estimator has no rows of its own to give it. The factor observations go with the rows, as the batch verb passes `F` to the embedded prior. The tree of the embedded prior decides what to do with them. `pe.kte` and `pe.ske` go through [`fold_member`](@ref), which changes no array of the two members. `pe` keeps its values when a part of the step throws. `prior(pe)` with no data has rows for them, and it refits a co-moment that cannot fold. So `HighOrderPriorEstimator(; ske = Coskewness(; alg = SemiMoment()))` needs no wrapper, and it keeps one copy of the sample.
 
 # Algorithm
 
@@ -1352,8 +1352,8 @@ function partial_fit!(pe::HighOrderPriorEstimator, X::VecNum_MatNum,
     Xm, kw = comoment_step(X; kwargs...)
     return rebuild_struct(pe,
                           (; pe = partial_fit!(pe.pe, X, F; kwargs...),
-                           kte = fold_member(pe.kte, Xm; kw...),
-                           ske = fold_member(pe.ske, Xm; kw...)))
+                           kte = fold_member(pe.kte, nothing, Xm; kw...),
+                           ske = fold_member(pe.ske, nothing, Xm; kw...)))
 end
 """
     comoment_step(x::VecNum; active_mask = nothing, kwargs...) -> Tuple{VecNum, NamedTuple}
@@ -1443,8 +1443,8 @@ function fold_prior_step(pe::HighOrderPriorEstimator, rd::ReturnsResult,
     X, kw = shared_series_member_rows(rd.X, gaps; step_active_kwargs(rd.pnl)...)
     return rebuild_struct(pe,
                           (; pe = fold_prior_step(pe.pe, rd, gaps),
-                           kte = fold_member(pe.kte, X; kw...),
-                           ske = fold_member(pe.ske, X; kw...)))
+                           kte = fold_member(pe.kte, nothing, X; kw...),
+                           ske = fold_member(pe.ske, nothing, X; kw...)))
 end
 """
     prior(pe::HighOrderPriorEstimator; kwargs...)

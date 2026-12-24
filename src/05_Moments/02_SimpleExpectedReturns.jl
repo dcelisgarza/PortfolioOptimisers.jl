@@ -715,7 +715,7 @@ function partial_fit!(me::SimpleExpectedReturns{<:Any, <:Any,
                                                 <:Option{<:SimpleExpectedReturnsState}},
                       X::MatNum; dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(me, X, dims, active_mask)
+    return fold_rows(partial_fit!, me, X, dims, active_mask)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

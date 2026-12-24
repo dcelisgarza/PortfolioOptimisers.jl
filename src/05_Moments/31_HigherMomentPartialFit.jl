@@ -540,6 +540,19 @@ The `copy` method of the [`AbstractPartialFitState`](@ref) interface. The count 
 function Base.copy(x::CokurtosisPartialFitState)
     return CokurtosisPartialFitState(x.n, copy(x.mu), copy(x.M2), copy(x.M3), copy(x.M4))
 end
+# The folds of the two higher moments make new arrays.
+function spare_state(state::Union{CoskewnessPartialFitState, CokurtosisPartialFitState},
+                     ::Any)
+    return state
+end
+# The folds of the lower moments write into the arrays of the state.
+function spare_state(state::Union{SimpleExpectedReturnsState, SimpleVarianceState,
+                                  CovarianceState, ExpWeightedExpectedReturnsState,
+                                  ExpWeightedVarianceState, ExpWeightedCovarianceState,
+                                  RegimeAdjustedVarianceState,
+                                  RegimeAdjustedCovarianceState}, spare)
+    return spare_fields(state, spare)
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 

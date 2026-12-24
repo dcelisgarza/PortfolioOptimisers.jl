@@ -623,17 +623,21 @@ Folds every row of `rd` into the state `state` of the head, and returns the new 
 
 The resolved set and the state that [`online_selection_pin`](@ref) gives have no type that Julia infers from the arguments of [`fold_online_selection`](@ref). The call of this function is the barrier at which Julia dispatches once for each fold, so the loop over the rows compiles with the concrete types of the state and the set.
 
+A rule can write its state in place, so the rows fold into a copy of `state.st`, which [`spare_value`](@ref) makes once for the block. The buffers append after the rows that `state` reads, and `state` keeps its values when a row of the block throws.
+
 # Related
 
   - [`fold_online_selection`](@ref)
   - [`online_selection_row!`](@ref)
+  - [`spare_value`](@ref)
 """
 function fold_online_rows(opt::OnlinePortfolioSelection,
                           state::OnlinePortfolioSelectionState, rd::ReturnsResult,
                           set::AbstractAllocationSet)
     R = benchmark_relative_returns(rd, opt.x_src)
     amsk = step_active_mask(opt, rd, set)
-    w, st, X, n = state.w, state.st, state.X, state.n
+    # A rule writes its state in place, and a later row can throw.
+    w, st, X, n = state.w, spare_value(state.st, nothing), state.X, state.n
     last_amsk = state.amsk
     hold = state.hold
     for t in axes(rd.X, 1)

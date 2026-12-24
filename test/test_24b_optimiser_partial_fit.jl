@@ -775,10 +775,18 @@ end
         @test po.pinned_repr(nothing) == "nothing"
         @test po.pinned_repr(spnl) == summary(spnl)
 
-        # The vector arm appends in place and keeps the last `max_history` entries.
+        # The vector arm keeps the last `max_history` entries, and changes no entry that the
+        # vector before the step reads. The steps share one backing vector while it has room.
         buf = [1, 2, 3]
-        @test po.fold_column(buf, 4:6, 4) === buf
-        @test buf == [3, 4, 5, 6]
+        @test po.fold_column(buf, 4:6, 4) == [3, 4, 5, 6]
+        @test buf == [1, 2, 3]
+        c4 = po.fold_column(buf, 4:4, 4)
+        c5 = po.fold_column(c4, 5:5, 4)
+        @test c4 == [1, 2, 3, 4] && c5 == [2, 3, 4, 5]
+        @test parent(c4) === parent(c5) && typeof(c4) === typeof(c5)
+        c8 = foldl((c, t) -> po.fold_column(c, t:t, 4), 6:20; init = c5)
+        @test c8 == 17:20 && c4 == 1:4 && length(parent(c8)) <= 8
+        @test po.fold_column(c5, 9:14, 4) == 11:14 && c5 == 2:5
         @test po.fold_column(nothing, 1:3, nothing) == [1, 2, 3]
         # A block of a wider type gives a new vector, so a time of day is not cut to its day.
         days = [Dates.Date(2024, 1, 1), Dates.Date(2024, 1, 2)]

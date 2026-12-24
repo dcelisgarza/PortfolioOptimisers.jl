@@ -255,7 +255,7 @@ Brings the input of the idiosyncratic correlation of the carry fold of a Cross-S
  1. Return no rows and no estimator when `t` is zero, because the correlation reads no residual.
  2. Standardise the rows of the step with no fill with [`cross_sectional_standardised_residuals`](@ref).
  3. When [`folds_correlation_rows`](@ref) of `pe.ce` is `false`, append the rows to `Sc0`. The call with no data estimates the correlation over them again.
- 4. Otherwise, fold the rows into `ce0` with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keep no row. When `ce0` is `nothing`, fold them into `pe.ce`. The call with no data reads the correlation from the state of `ce`. A step that this rule leaves with no row folds nothing and keeps `ce0`. While `ce0` is `nothing`, the state carries no `ce`. The call with no data then estimates the correlation over every fitted observation, as the batch fit does.
+ 4. Otherwise, fold the rows into new arrays from the state of `ce0` with [`fold_spare`](@ref). The state from before the step keeps its `ce`. The fold follows the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keeps no row. When `ce0` is `nothing`, fold them into `pe.ce`. The call with no data reads the correlation from the state of `ce`. A step that this rule leaves with no row folds nothing and keeps `ce0`. While `ce0` is `nothing`, the state carries no `ce`. The call with no data then estimates the correlation over every fitted observation, as the batch fit does.
 
 # Arguments
 
@@ -275,6 +275,7 @@ Brings the input of the idiosyncratic correlation of the carry fold of a Cross-S
   - [`cross_sectional_carry_standardised`](@ref)
   - [`cross_sectional_correlation_rows`](@ref)
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
+  - [`fold_spare`](@ref)
 """
 function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, ce0,
                                            E::MatNum, V::MatNum, A::AbstractMatrix{<:Bool})
@@ -294,7 +295,8 @@ function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, c
     ce1 = something(ce0, pe.ce)
     # The fold keeps `ce1`, whose state the view of its weights would drop.
     _, X, kw, _ = cross_sectional_correlation_rows(ce1, pe.mincore, Sc, A)
-    return (; Sc = nothing, ce = isempty(X) ? ce0 : partial_fit!(ce1, X; dims = 1, kw...))
+    return (; Sc = nothing,
+            ce = isempty(X) ? ce0 : fold_spare(ce1, nothing, X; dims = 1, kw...))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
