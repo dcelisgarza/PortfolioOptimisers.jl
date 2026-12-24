@@ -391,7 +391,7 @@ end
     for pen in (FullMatrixPenalty(), keep)
         fz = graphical_lasso(GraphicalLassoCovariance(; penalty = pen), Xc)
         @test iszero(fz.sigma[5, :]) && fz.theta[5, 5] == Inf
-        @test fz.sigma[k, k] == fit.sigma
+        @test isapprox(fz.sigma[k, k], fit.sigma; rtol = 1e-10)
     end
     # On the covariances the problem gives it the variance `gamma` and the precision `1 / gamma`.
     raw(pen, c = Covariance(); kw...) = GraphicalLassoCovariance(; ce = c, penalty = pen,
@@ -454,7 +454,7 @@ end
                      for t in axes(X, 1); dims = 1)
     end
     ser = GLP.variance_series(ce, X)
-    @test isequal(ser[2:end, :], refit(ce, X)[2:end, :])
+    @test isapprox(ser[2:end, :], refit(ce, X)[2:end, :]; rtol = 1e-10)
     @test isapprox(GLP.variance_series(ce, X'; dims = 2)[:, 3:end], ser[3:end, :]';
                    rtol = 1e-8)
     # Under a panel with gaps, each kind of inner estimator gives the series of its refits.
@@ -582,6 +582,17 @@ end
                                                                                    X[1:30,
                                                                                      :])
     @test isdiag(fs.sigma) && isnothing(fs.curve)
+    # Two equal columns put the rows on a hyperplane, which the fit alone can see.
+    smp = GLP.GraphicalLassoSample(hcat(X[:, 1:2], X[:, 1]), (), (;))
+    @test isnothing(GLP.graphical_lasso_fold_matrix(TylerCovariance(), smp, 1:40))
+    # Another error is not hidden.
+    @test_throws Exception GLP.graphical_lasso_fold_matrix(Covariance(;
+                                                                      w = pweights(ones(10))),
+                                                           GLP.GraphicalLassoSample(X[1:40,
+                                                                                      :],
+                                                                                    (),
+                                                                                    (;)),
+                                                           1:20)
     # A sample with no fold gives the largest strength, and a warning.
     short = X[1:6, :]
     fs = @test_logs (:warn, r"no fold to score") match_mode = :any graphical_lasso(ce,

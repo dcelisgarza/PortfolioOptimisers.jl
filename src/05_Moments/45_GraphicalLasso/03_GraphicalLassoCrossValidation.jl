@@ -66,7 +66,8 @@ Return the covariance matrix of the rows of one part of a fold, or `nothing` whe
 
  1. Return `nothing` when the part has no row.
  2. Return `nothing` when the caller gave an Asset Panel and the rows cover no asset, as [`covers_an_asset`](@ref) states.
- 3. Fit the estimator. Return `nothing` when the fit raises a [`SingularFitError`](@ref), as a robust estimator does on fewer rows than it needs.
+ 3. Return `nothing` when the estimator needs more rows, as [`fit_rows_message`](@ref) states. A robust estimator needs more rows than assets.
+ 4. Fit the estimator. Return `nothing` when the fit raises a [`SingularFitError`](@ref), as a robust estimator does when its rows lie on a hyperplane.
 
 # Arguments
 
@@ -82,6 +83,7 @@ Return the covariance matrix of the rows of one part of a fold, or `nothing` whe
 
   - [`GraphicalLassoSample`](@ref)
   - [`covers_an_asset`](@ref)
+  - [`fit_rows_message`](@ref)
 """
 function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
                                      smp::GraphicalLassoSample, rows::VecInt)
@@ -90,6 +92,10 @@ function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
     end
     ce = WindowedCovariance(; ce = library_covariance_estimator(ce), window = rows)
     if !isempty(smp.pnl) && !covers_an_asset(ce, smp.X, smp.pnl...; smp.kwargs...)
+        return nothing
+    end
+    if !isnothing(fit_rows_message(ce, smp.X, smp.pnl...;
+                                   active_mask = get(smp.kwargs, :active_mask, nothing)))
         return nothing
     end
     return try
