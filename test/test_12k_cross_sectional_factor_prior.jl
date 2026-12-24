@@ -2090,8 +2090,9 @@ end
     rd60 = csfp_panel(; n_assets = 40, n_observations = 60, late_listing_proba = 0,
                       delisting_proba = 0, missing_ratio = 0).rd
     # Each scatter names its own count: the observations (MCD), the observations of positive
-    # weight (Tyler) or the size of a start subset (S, MM).
-    msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the .+ to be larger than p, got .+ and p = 40"
+    # weight (Tyler) or the size of a start subset (S, MM). The joint location of Tyler needs
+    # one observation more (#2994).
+    msg = r"returns the `NaN` estimate: a robust scatter of p assets (with the joint location )?needs the .+ to be larger than p( \+ 1)?, got .+ and p = 40"
     for ce in ces
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                        ce = ce, minra = 5)
