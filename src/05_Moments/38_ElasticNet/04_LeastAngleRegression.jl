@@ -7,7 +7,9 @@ It is the lasso form of least angle regression of [efron2004](@citet). [osborne2
 
 The algorithm has no iteration limit and no tolerance to set. It is exact but for rounding. [`strength_path`](@ref) returns the fit at each knot.
 
-Rounding sets one limit. When the difference of two columns, relative to their norm, is near the square root of the rounding unit of the element type, the algorithm can take a wrong active set. That size is about `3e-4` for `Float32` and `1e-8` for `Float64`. The coefficients of the two columns can then be large with opposite signs, on a narrow range of strengths. The duality gap of such a fit is large, and the fit warns. A wider element type gives the exact path.
+Rounding sets one limit, for two columns that are almost equal. Divide the norm of their difference by the norm of a column. When this ratio is near the square root of the rounding unit of the element type, the algorithm can take a wrong active set. That size is about `3e-4` for `Float32` and `1e-8` for `Float64`.
+
+The coefficients of the two columns can then be large with opposite signs, on a narrow range of strengths. The duality gap of such a fit is large, and the fit warns. A wider element type gives the exact path.
 
 A lasso can have more than one minimiser, for example when two columns are equal, or when the design has more columns than observations. The algorithm returns a minimiser whose active columns are linearly independent. It has at most one nonzero coefficient for each observation. Of a set of equal columns, the first one alone gets a coefficient. [tibshirani2013](@citet) takes the minimiser of the smallest ``L_2`` norm in this case, which splits the coefficient over the equal columns.
 
@@ -617,7 +619,7 @@ Return the coefficients of a lasso at one strength of a segment of its path.
 # Algorithm
 
  1. Compute the coefficient `x` of each active column at the strength `lam` from its line, and add it to the coefficient of the start point.
- 2. Put zero in place of a penalised coefficient that adds at most `eta` to the fitted response. Do the same when the coefficient is at or below the rounding of its value `alpha` at a strength of zero. A coefficient that falls to zero at the strength has rounding of that size on either side of zero, and `alpha` can be far above the coefficients of the path when two columns are almost equal.
+ 2. Put zero in place of a penalised coefficient that adds at most `eta` to the fitted response. Do the same when the coefficient is at or below the rounding of its value `alpha` at a strength of zero. A coefficient that falls to zero at the strength has rounding of that size on either side of zero. When two columns are almost equal, `alpha` can be far above the coefficients of the path.
 
 # Arguments
 
