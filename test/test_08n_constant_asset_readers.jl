@@ -13,6 +13,34 @@ const CAR = PortfolioOptimisers
 # A rule with no method, so a step that reads it raises.
 struct UnreadRule <: CAR.AbstractConstantViewRule end
 
+# A prior that counts the fits of the prior that it holds. `K` says whether it states what its
+# returns keep, as `keeps_series` does for the priors of the library.
+struct FitCounter{K, P} <: CAR.AbstractLowOrderPriorEstimator_AssetFactor
+    pe::P
+    n::Base.RefValue{Int}
+end
+FitCounter(pe; keeps::Bool = false) = FitCounter{keeps, typeof(pe)}(pe, Ref(0))
+function CAR.prior(pe::FitCounter, X::CAR.MatNum, F::Union{Nothing, <:CAR.MatNum} = nothing,
+                   pnl::Union{Nothing, <:AssetPanel} = nothing; kwargs...)
+    pe.n[] += 1
+    return prior(pe.pe, X, F, pnl; kwargs...)
+end
+CAR.keeps_series(pe::FitCounter{true}, x::CAR.VecNum) = CAR.keeps_series(pe.pe, x)
+
+# A regression of the caller that states its choice with no question about the rows. The pin
+# writes the number of rows.
+struct CallerRegression <: CAR.AbstractTimeSeriesRegressionEstimator
+    pin::Union{Nothing, Int}
+end
+CAR.pending_choice(re::CallerRegression) = isnothing(re.pin)
+function CAR.pin_regression_choice(::CallerRegression, ::CAR.MatNum, F::CAR.MatNum,
+                                   ::CAR.Option{<:CAR.ObsWeights} = nothing)
+    return CallerRegression(size(F, 1))
+end
+
+# A rule for a constant asset with no method of `constant_factor_set`.
+struct UnreadConstantRule <: CAR.AbstractConstantChoiceRule end
+
 # Returns with three factors, and the same returns with cash as asset 5.
 function cash_fixture(; T = 250, N = 11, c = 0.0003)
     rng = StableRNG(2973)
@@ -203,7 +231,246 @@ end
         empty, moving = on(EmptyConstantChoice(), Xc), on(PendingConstantChoice(), X)
         @test CAR.pin_buffer_choice(empty) === empty
         @test pin_bytes(empty) == pin_bytes(moving)
-        @test pin_bytes(on(PendingConstantChoice(), Xc)) > 100 * pin_bytes(empty)
+        # A step that waits for cash to move reads its returns, and fits no prior either. The
+        # fit of `pe1` alone takes more than 100 times the bytes of this bound.
+        @test pin_bytes(on(PendingConstantChoice(), Xc)) < 20_000
+    end
+    @testset "A step of a pool fits a prior only when the fit can pin a choice (#3002)" begin
+        function sw(r = PendingConstantChoice(); tgt = LinearModel(), crit = :aic)
+            return StepwiseRegression(; crit = crit, tgt = tgt,
+                                      choice = PinnedChoice(; constant = r))
+        end
+        dr() = DimensionReductionRegression(; choice = PinnedChoice())
+        fp(re) = FactorPrior(; pe = EmpiricalPrior(), re = re)
+        sets(re::StepwiseRegression) = re.included
+        sets(re::DimensionReductionRegression) = re.proj
+        function sets(pe::Union{FactorPrior, FactorBlackLittermanPrior,
+                                AugmentedBlackLittermanPrior})
+            return sets(pe.re)
+        end
+        sets(pe::Union{EntropyPoolingPrior, FitCounter}) = sets(pe.pe)
+        sets(::Union{Nothing, EmpiricalPrior, TargetRegression}) = nothing
+        sets(pe::OpinionPoolingPrior) = (sets(pe.pe1), map(sets, pe.pes), sets(pe.pe2))
+        # The pin with no question about the rows: it fits `pe1` and the opinions while a
+        # choice is pending.
+        function pin_all(pe, X, F, w = nothing, pnl = nothing)
+            pin(p, Y, v) = CAR.pin_prior_choice(p, Y, F, v, pnl)
+            pin(p::OpinionPoolingPrior, Y, v) = pin_all(p, Y, F, v, pnl)
+            function pin(p::EntropyPoolingPrior, Y, v)
+                q = pin(p.pe, Y, CAR.embedded_pin_weights(p, v))
+                return CAR.rebuild_struct(p, (; pe = q))
+            end
+            pe1 = pin(pe.pe1, X, w)
+            q1 = isnothing(w) ? pe1 : CAR.factory(pe1, w)
+            X1 = isnothing(q1) ? X : prior(q1, X, F, pnl).X
+            pe = CAR.rebuild_struct(pe,
+                                    (; pe1 = pe1, pes = [pin(p, X1, w) for p in pe.pes]))
+            if !CAR.pending_choice(pe.pe2)
+                return pe
+            end
+            pw = isnothing(w) ? pe : CAR.factory(pe, w)
+            wp = first(CAR.opinion_pooling_weights(pw, X1, F, pnl))
+            return CAR.rebuild_struct(pe, (; pe2 = pin(pe.pe2, X1, wp)))
+        end
+        # The two pins agree after each step of a stream of windows.
+        function same_pins(pe, X, F, windows; w = _ -> nothing, pnl = _ -> nothing)
+            a = b = pe
+            for r in windows
+                a = CAR.pin_prior_choice(a, X[r, :], F[r, :], w(r), pnl(r))
+                b = pin_all(b, X[r, :], F[r, :], w(r), pnl(r))
+                @test isequal(sets(a), sets(b))
+            end
+            return a
+        end
+        k = 60
+        grow = [1:t for t in (k - 1):(k + 6)]
+        roll = [(t - k + 1):t for t in k:(k + 8)]
+        # Each stream needs no more than the first rows, and one more asset than cash.
+        Xs, Fs = Xc[1:80, 4:6], F[1:80, :]          # cash is asset 2
+        Xm = copy(Xs)
+        Xm[(k + 2):end, 2] .+= Fs[(k + 2):end, 1]   # cash moves at row `k + 2`
+        Xg = copy(Xs)
+        Xg[1:4, 2] .= NaN                           # cash lists at row 5
+        Xl = copy(Xs)
+        Xl[:, 2] .= 0.01 .* Fs[:, 1] .+ X[1:80, 9]
+        Xl[1:4, 2] .= NaN                           # a moving asset lists at row 5
+        pool(re; pe1 = fp(sw()), pe2 = EmpiricalPrior()) = OpinionPoolingPrior(;
+                                                                               pes = [EntropyPoolingPrior(;
+                                                                                                          pe = fp(re))],
+                                                                               pe1 = pe1,
+                                                                               pe2 = pe2)
+        log_link = GeneralisedLinearModel(; args = (Gamma(), LogLink()))
+        us = UniverseSets(;
+                          dict = Dict("nx" => ["a", "b", "c"], "nf" => ["f1", "f2", "f3"]))
+        av = LinearConstraintEstimator(; val = "a == 0.001")
+        fv = LinearConstraintEstimator(; val = "f1 == 0.001")
+        fbl(re) = FactorBlackLittermanPrior(; re = re, views = fv, sets = us)
+        abl(a, re) = AugmentedBlackLittermanPrior(; a_pe = a, re = re, a_views = av,
+                                                  f_views = fv, sets = us)
+        @testset "The pins stay those of a fit at each step" begin
+            # The asset moves, and `pe2` waits with it.
+            for pe1 in (nothing, fp(sw()), fp(TargetRegression()), fp(dr()), fbl(sw()),
+                        abl(EmpiricalPrior(), sw()), EmpiricalPrior(; max_scenarios = 100))
+                p = same_pins(pool(sw(); pe1 = pe1, pe2 = fp(sw())), Xm, Fs, grow)
+                @test !CAR.pending_choice(p)
+                @test CAR.pending_choice(same_pins(pool(sw(); pe1 = pe1, pe2 = fp(sw())),
+                                                   Xs, Fs, grow))
+            end
+            # The rule gives a set for a constant asset.
+            p = same_pins(pool(sw(EmptyConstantChoice())), Xs, Fs, grow)
+            @test p.pes[1].pe.re.included[2] == Int[]
+            # A target with a log link cannot give the constant back, in `pe1` or in `pes`. Its
+            # fit of a constant has no residual, so an information criterion is infinite.
+            sl = sw(; tgt = log_link, crit = PValue())
+            for (re, pe1) in
+                ((sw(), fp(TargetRegression(; tgt = log_link))), (sl, nothing),
+                 (sl, fp(sw())))
+                @test !CAR.pending_choice(same_pins(pool(re; pe1 = pe1), 1 .+ Xs, 1 .+ Fs,
+                                                    grow[1:3]).pes[1])
+            end
+            # A gap leaves the buffer, and the asset is constant or moves.
+            for Y in (Xg, Xl), r in (PendingConstantChoice(), EmptyConstantChoice()),
+                pe1 in (nothing, fp(sw(r)), fbl(sw(r)), abl(EmpiricalPrior(), sw(r)))
+
+                p = same_pins(pool(sw(r); pe1 = pe1, pe2 = fp(sw(r))), Y, Fs, roll)
+                @test CAR.pending_choice(p) == (Y === Xg && r === PendingConstantChoice())
+            end
+            # `pe1` fills the gap, so the fit covers the asset while the gap is in `X`.
+            cvg = CoveragePolicy()
+            ep = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg),
+                                ce = Covariance(; cvg = cvg), fill_limit = 1)
+            p = same_pins(pool(sw(); pe1 = ep), Xl, Fs, [1:t for t in k:(k + 2)])
+            @test !CAR.pending_choice(p)
+            # A Scenario Cap that cuts rows gives the opinions fewer rows than the factors have.
+            # The components read the factors alone, so both pins write them.
+            cap = EmpiricalPrior(; max_scenarios = 50)
+            @test !CAR.pending_choice(same_pins(pool(dr(); pe1 = cap), Xs, Fs, grow[1:2]))
+            # A factor set reads the returns of its asset. The cap cuts the gap away, so the
+            # step makes the fit, and both pins refuse the rows. A constant waits.
+            q = pool(CAR.rebuild_struct(sw(), (; included = [[1], nothing, [1]]));
+                     pe1 = cap)
+            for pin in (CAR.pin_prior_choice, pin_all)
+                @test_throws DimensionMismatch pin(q, Xl[1:k, :], Fs[1:k, :])
+            end
+            @test CAR.pending_choice(same_pins(q, Xs, Fs, grow[1:3]))
+            # The panel marks the asset inactive on its first rows, whose prices are finite.
+            amsk = trues(80, 3)
+            amsk[1:4, 2] .= false
+            Xa = copy(Xs)
+            Xa[1:4, 2] .+= Fs[1:4, 1]
+            same_pins(pool(sw(EmptyConstantChoice())), Xa, Fs, roll;
+                      pnl = r -> AssetPanel(; amsk = amsk[r, :], emsk = amsk[r, :]))
+            # The components are ready at the first fit.
+            @test !CAR.pending_choice(same_pins(pool(dr()), Xs, Fs, grow[1:2]).pes[1])
+            # Weights of zero pin nothing, and the first step that weighs a row pins.
+            z = (r -> pweights(fill(last(r) > k ? 1.0 : 0.0, length(r))))
+            p = same_pins(pool(sw(EmptyConstantChoice()); pe1 = nothing), Xs, Fs, grow;
+                          w = z)
+            @test !CAR.pending_choice(p)
+            # A pool inside a pool, as an opinion and as the first prior.
+            inner = pool(sw(); pe2 = fp(sw()))
+            for q in (OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = inner)],
+                                          pe1 = fp(sw())),
+                      OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = fp(sw()))],
+                                          pe1 = inner))
+                @test !CAR.pending_choice(same_pins(q, Xm, Fs, grow))
+                @test CAR.pending_choice(same_pins(q, Xs, Fs, grow[1:3]))
+            end
+        end
+        @testset "A step that pins nothing fits nothing" begin
+            function fits(pe, cnt, Y, windows)
+                pe = CAR.pin_prior_choice(pe, Y[windows[1], :], Fs[windows[1], :])
+                n1 = cnt.n[]
+                for r in windows[2:end]
+                    pe = CAR.pin_prior_choice(pe, Y[r, :], Fs[r, :])
+                end
+                return cnt.n[] - n1
+            end
+            m = length(grow) - 1
+            # A prior of the caller, which does not state what it keeps, is fitted.
+            for keeps in (true, false)
+                cnt = FitCounter(fp(sw()); keeps = keeps)
+                @test fits(pool(sw(); pe1 = cnt), cnt, Xs, grow) == (keeps ? 0 : m)
+            end
+            # A gap in the buffer, under either rule.
+            for r in (PendingConstantChoice(), EmptyConstantChoice())
+                cnt = FitCounter(fp(sw(r)); keeps = true)
+                @test fits(pool(sw(r); pe1 = cnt), cnt, Xl, grow) == 0
+            end
+            # The step fits `pe1` once, when cash moves.
+            cnt = FitCounter(fp(sw()); keeps = true)
+            @test fits(pool(sw(); pe1 = cnt), cnt, Xm, grow) == 1
+            # A pending `pe2` runs no opinion.
+            cnt = FitCounter(EmpiricalPrior())
+            q = OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = cnt)],
+                                    pe2 = fp(sw()))
+            @test fits(q, cnt, Xs, grow) == 0
+            # A regression of the caller states no answer about the rows, so the step pins it, as
+            # an opinion and in `pe2`.
+            caller = fp(CallerRegression(nothing))
+            @test CAR.pending_choice(caller) && CAR.pending_choice(caller, Xs, ())
+            q = CAR.pin_prior_choice(pool(caller.re), Xs[1:k, :], Fs[1:k, :])
+            @test q.pes[1].pe.re.pin == k && !CAR.pending_choice(q.pes[1], Xs, ())
+            q = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()], pe2 = caller)
+            @test CAR.pin_prior_choice(q, Xs[1:k, :], Fs[1:k, :]).pe2.re.pin == k
+            # The online step, one observation at a time.
+            cnt = FitCounter(fp(sw()); keeps = true)
+            on = CAR.update_online_estimator(Online(pool(sw(); pe1 = cnt)))
+            on = partial_fit!(on, Xs[1:k, :], Fs[1:k, :])
+            n0 = cnt.n[]
+            for t in (k + 1):(k + 10)
+                on = partial_fit!(on, Xs[t, :], Fs[t, :])
+            end
+            @test cnt.n[] == n0 && CAR.pending_choice(on)
+            @test isapprox(prior(on).sigma,
+                           prior(pool(sw()), Xs[1:(k + 10), :], Fs[1:(k + 10), :]).sigma;
+                           rtol = 1e-10)
+        end
+        @testset "What the returns of a prior keep" begin
+            const_x, gap_x = Xs[:, 2], Xg[:, 2]
+            keeps(pe) = (CAR.keeps_series(pe, const_x), CAR.keeps_series(pe, gap_x))
+            lin, lg = TargetRegression(), TargetRegression(; tgt = log_link)
+            bl(pe) = BlackLittermanPrior(; pe = pe, views = av, sets = us)
+            bbl(pe) = BayesianBlackLittermanPrior(; pe = pe, views = fv, sets = us)
+            for (pe, ans) in ((nothing, (true, true)), (EmpiricalPrior(), (true, false)),
+                              (LowDimensionEnsemblePrior(), (true, true)), (fp(lin), (true, true)),
+                              (fp(sw()), (true, true)), (fp(dr()), (true, true)),
+                              (fp(lg), (false, true)), (fbl(lin), (true, true)),
+                              (fbl(lg), (false, true)), (abl(EmpiricalPrior(), lin), (true, false)),
+                              (abl(EmpiricalPrior(), lg), (false, false)),
+                              (abl(FitCounter(EmpiricalPrior()), lin), (false, false)),
+                              (bl(fp(lin)), (true, true)), (bbl(fp(lin)), (true, true)),
+                              (bbl(fp(lg)), (false, true)),
+                              (EntropyPoolingPrior(; pe = EmpiricalPrior()), (true, false)),
+                              (pool(sw(); pe1 = fp(lin), pe2 = EmpiricalPrior()), (true, false)),
+                              (pool(sw(); pe1 = nothing, pe2 = fp(lin)), (true, true)),
+                              (FitCounter(fp(lin)), (false, false)))
+                @test keeps(pe) == ans
+                # Where the answer is `true`, the returns of the fit hold what it states. The
+                # log link needs returns above zero.
+                column(Y) = isnothing(pe) ? Y[:, 2] : prior(pe, 1 .+ Y, Fs).X[:, 2]
+                if first(ans)
+                    y = column(Xs)
+                    @test allequal(y) || !all(isfinite, y)
+                end
+                if last(ans)
+                    @test !all(isfinite, column(Xg))
+                end
+            end
+            # The intercept of an elastic net has a name in the fit.
+            @test CAR.is_constant_preserving(TargetRegression(; tgt = ElasticNet()))
+            # The first fit of a regression reads the rows, and so does a set of the wrong
+            # length, which the pin refuses.
+            re = CAR.rebuild_struct(sw(), (; included = [[1], nothing]))
+            @test CAR.pending_choice(sw(), Xs, ()) && CAR.pending_choice(re, Xs, ())
+            # Only a constant asset reads its rule.
+            ru = CAR.rebuild_struct(sw(UnreadConstantRule()),
+                                    (; included = [[1], nothing, [1]]))
+            @test !CAR.pending_choice(ru, Xg, ()) && CAR.pending_choice(ru, Xm[k:80, :], ())
+            @test_throws MethodError CAR.pending_choice(ru, Xs, ())
+            @test_throws DimensionMismatch CAR.pin_prior_choice(pool(re; pe1 = nothing), Xs,
+                                                                Fs)
+        end
     end
 end
 

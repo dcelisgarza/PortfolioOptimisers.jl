@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6406f6dbbd"
+commit = "b1431674dd"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
@@ -44,7 +44,7 @@ commit = "6406f6dbbd"
 "src/01_Base/03_PrettyShow.jl" = { code = 121 }
 "src/01_Base/04_ScopedConfig.jl" = { code = 215 }
 "src/01_Base/05_Preferences.jl" = { code = 152 }
-"src/01_Base/06_Messages.jl" = { code = 109 }
+"src/01_Base/06_Messages.jl" = { code = 112 }
 "src/01_Base/07_Errors.jl" = { code = 48 }
 "src/01_Base/08_TypeAliases.jl" = { code = 54 }
 "src/01_Base/09_ObservationWeights.jl" = { code = 222 }
@@ -267,7 +267,7 @@ commit = "6406f6dbbd"
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { code = 246 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { code = 58 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { code = 493 }
-"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { code = 415 }
+"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { code = 427 }
 "src/09_ConstraintGeneration/03_RiskBudgetConstraintGeneration.jl" = { code = 50 }
 "src/09_ConstraintGeneration/04_PhylogenyConstraintGeneration.jl" = { code = 242 }
 "src/09_ConstraintGeneration/05_WeightBoundsConstraintGeneration.jl" = { code = 137 }
@@ -282,21 +282,21 @@ commit = "6406f6dbbd"
 "src/10_Prior/02_EmpiricalPrior.jl" = { code = 171 }
 "src/10_Prior/03_FactorPrior.jl" = { code = 266 }
 "src/10_Prior/04_HighOrderPrior.jl" = { code = 366 }
-"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 140 }
+"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 134 }
 "src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { code = 327 }
 "src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { code = 139 }
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { code = 146 }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { code = 218 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { code = 70 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { code = 176 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { code = 170 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { code = 193 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { code = 231 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { code = 409 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { code = 384 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { code = 195 }
-"src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { code = 434 }
+"src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { code = 429 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { code = 488 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { code = 477 }
-"src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { code = 483 }
+"src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { code = 482 }
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { code = 199 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 305 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { code = 406 }
@@ -346,7 +346,7 @@ commit = "6406f6dbbd"
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { code = 41 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { code = 41 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { code = 31 }
-"src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { code = 36 }
+"src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { code = 58 }
 "src/16_RiskMeasures/12_WorstRealisation.jl" = { code = 15 }
 "src/16_RiskMeasures/13_NoRisk.jl" = { code = 49 }
 "src/16_RiskMeasures/14_Range.jl" = { code = 15 }
@@ -423,7 +423,7 @@ commit = "6406f6dbbd"
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_b.jl" = { code = 157 }
 "src/17_Optimisation/05_JuMP/07_RiskBudgeting.jl" = { code = 366 }
 "src/17_Optimisation/05_JuMP/08_RelaxedRiskBudgeting.jl" = { code = 219 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/01_BaseRiskConstraints.jl" = { code = 365 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/01_BaseRiskConstraints.jl" = { code = 362 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/02_VarianceConstraints.jl" = { code = 485 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/03_MomentRiskMeasureConstraints.jl" = { code = 311 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { code = 141 }
@@ -437,7 +437,7 @@ commit = "6406f6dbbd"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/08_AverageDrawdownConstraints.jl" = { code = 17 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/09_UlcerIndexConstraints.jl" = { code = 22 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/10_MaximumDrawdownConstraints.jl" = { code = 16 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { code = 152 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { code = 176 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/12_WorstRealisationConstraints.jl" = { code = 24 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/13_NoRiskConstraints.jl" = { code = 10 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/14_RangeConstraints.jl" = { code = 17 }
