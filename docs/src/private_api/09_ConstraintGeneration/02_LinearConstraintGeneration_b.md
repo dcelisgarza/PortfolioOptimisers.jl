@@ -15,9 +15,12 @@ universe_axis
 constraint_row_universe
 constraint_row_length
 constraint_row_term
+add_constraint_row_term!
+zero_round_off_sum
 _parse_equation
 read_literal_macro
 has_invalid_plus
 _expr_depth_exceeds
+prior_reference
 assert_investable_constraint_width
 ```

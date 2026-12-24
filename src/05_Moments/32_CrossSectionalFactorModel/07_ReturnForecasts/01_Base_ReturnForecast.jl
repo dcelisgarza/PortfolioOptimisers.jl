@@ -81,6 +81,8 @@ struct IdiosyncraticSharpeUnit <: AbstractForecastUnit end
                           vs::Option{<:MatNum}) -> MatNum
     forecast_return_units(unit::IdiosyncraticSharpeUnit, F::MatNum, vs::Nothing) -> MatNum
     forecast_return_units(unit::IdiosyncraticSharpeUnit, F::MatNum, vs::MatNum) -> MatNum
+    forecast_return_units(unit::AbstractForecastUnit, Fs::VecMatNum,
+                          vs::Option{<:MatNum}) -> VecMatNum
 
 Convert a Return Forecast history from its Forecast Unit to return units.
 
@@ -108,11 +110,13 @@ The method that Julia selects is the algorithm.
  1. [`IdiosyncraticReturnUnit`](@ref): return `F` unchanged. The method does not read `vs`.
  2. [`IdiosyncraticSharpeUnit`](@ref) with no `vs`: refuse the call, because the conversion needs the idiosyncratic volatility.
  3. [`IdiosyncraticSharpeUnit`](@ref) with a `vs`: check the size of `vs`, and multiply every cell of `F` by its unit factor. A negative variance raises a `DomainError` from `sqrt`.
+ 4. A vector of histories, one for each test path of a calibration: convert each history by the method of `unit`.
 
 # Arguments
 
   - `unit`: The Forecast Unit the member scores in.
   - `F`: The Return Forecast history in that unit, `observations × assets`.
+  - `Fs`: Several such histories.
   - `vs`: Idiosyncratic variance history, `observations × assets`, or `nothing`.
 
 # Validation
@@ -122,7 +126,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `F::MatNum`: The Return Forecast history in return units.
+  - `F::MatNum`: The Return Forecast history in return units, or a vector of them for `Fs`.
 
 # Examples
 
@@ -150,6 +154,10 @@ function forecast_return_units(::IdiosyncraticSharpeUnit, F::MatNum, vs::MatNum)
     @argcheck(size(vs) == size(F),
               DimensionMismatch("vs ($(size(vs, 1))×$(size(vs, 2))) must match the Return Forecast history ($(size(F, 1))×$(size(F, 2)))"))
     return F .* sqrt.(vs)
+end
+function forecast_return_units(unit::AbstractForecastUnit, Fs::VecMatNum,
+                               vs::Option{<:MatNum})::VecMatNum
+    return map(F -> forecast_return_units(unit, F, vs), Fs)
 end
 """
     return_forecast_weights(rd::ReturnsResult) -> MatNum

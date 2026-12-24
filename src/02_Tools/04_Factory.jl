@@ -11,7 +11,7 @@ Rebuild an estimator, an algorithm or a result with runtime values. These two me
 previous portfolio weights, down a tree of composed structs. `port_opt_view` passes an
 **index selection**, a subset of the assets, down the same tree.
 
-`factory` is a traversal, so it owns the identity on every leaf, as `fmap` in Functors.jl and `adapt_structure` in Adapt.jl do. A value that has no method of its own comes back with no change: a data field, a scalar, `nothing`, a set of observation weights and a covariance estimator of `StatsBase`. So a [`@propagatable`](@ref) struct sends each `@fprop` field to `factory` directly, whatever the field holds.
+`factory` is a traversal, so it owns the identity on every leaf, as `fmap` in Functors.jl and `adapt_structure` in Adapt.jl do. A value that has no method of its own comes back with no change: a data field, a scalar, `nothing` and a set of observation weights. A covariance estimator of another package has a method that puts it in a [`GeneralCovariance`](@ref) when the call passes observation weights. So a [`@propagatable`](@ref) struct sends each `@fprop` field to `factory` directly, whatever the field holds.
 
 The array method is the **one forwarding contract** for every propagation field that holds an array of estimators, algorithms, results or covariance estimators. It applies `factory` to each element, and it forwards `args...` and `kwargs...` with no change. A family that accepts an array of them needs no method of its own. A family that needs more than the forward defines its own, more specific method. A concrete element type, through [`concrete_typed_array_if_abstract`](@ref), is an example. An array of data, such as a vector of numbers, is a leaf, and it comes back with no change and with no copy.
 

@@ -1,11 +1,13 @@
 ```@meta
-Description = "Entropy pooling mean views, private API of PortfolioOptimisers.jl: add_ep_constraint!, ep_assert_attainable_rows, ep_view_row_label, announce_ep_departures, …"
+Description = "Entropy pooling mean views, private API of PortfolioOptimisers.jl: add_ep_constraint!, zero_round_off_row!, zero_round_off_rows!, ep_assert_attainable_rows, …"
 ```
 
 # [Entropy pooling mean views: private API](@id private-api-entropy-pooling-mean-views)
 
 ```@docs
 add_ep_constraint!
+zero_round_off_row!
+zero_round_off_rows!
 ep_assert_attainable_rows
 ep_view_row_label
 announce_ep_departures

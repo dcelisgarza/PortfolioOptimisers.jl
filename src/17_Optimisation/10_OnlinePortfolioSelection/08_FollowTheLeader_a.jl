@@ -511,14 +511,14 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects the periods whose preceding windows are the `neighbours` nearest to the latest window (BNN).
 
-This is the nearest-neighbour rule of [gyorfi2008](@citet), in the Euclidean norm of the flattened windows. [lihoi2014](@citet) call its log-optimal rule BNN. The rule of [gyorfi2008](@cite) invests at period ``n = t + 1`` with ``\\lfloor p\\, n \\rfloor`` neighbours, a count that grows with the history. So `neighbours` is a [`CountOf`](@ref) or a [`FractionOf`](@ref). The fraction applies to the ``t - w`` candidates and not to the period, so the count never exceeds the candidates. It is below the count of [gyorfi2008](@cite) by at most ``\\lceil p (w + 1) \\rceil``. A fraction that rounds down to zero gives the empty sample. [gyorfi2008](@citet) assume that ties have zero probability. Here the earlier period wins a tie at the boundary.
+This is the nearest-neighbour rule of [gyorfi2008](@citet), in the Euclidean norm of the flattened windows. [lihoi2014](@citet) call its log-optimal rule BNN. The rule of [gyorfi2008](@cite) invests at period ``n = t + 1`` with ``\\lfloor p\\, n \\rfloor`` neighbours, a count that grows with the history. So `neighbours` is a [`CountOf`](@ref) or a [`FractionOf`](@ref). The fraction applies to the ``t - w`` candidates and not to the period, so the count never exceeds the candidates. A fraction rounds down by default, as in the source, and a [`FractionOf`](@ref) can state another mode. With the default, the count is below the count of [gyorfi2008](@cite) by at most ``\\lceil p (w + 1) \\rceil``. A fraction that rounds to zero gives the empty sample. [gyorfi2008](@citet) assume that ties have zero probability. Here the earlier period wins a tie at the boundary.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
 C_t &= \\left\\lbrace w < i \\leq t : \\boldsymbol{x}_{i-w}^{i-1} \\text{ is one of the } \\ell \\text{ windows nearest to } \\boldsymbol{x}_{t-w+1}^{t} \\right\\rbrace\\,, \\\\
-\\ell &= \\begin{cases} \\min(k,\\, t - w) & \\text{for a count } k\\,, \\\\ \\lfloor p\\, (t - w) \\rfloor & \\text{for a fraction } p\\,. \\end{cases}
+\\ell &= \\begin{cases} \\min(k,\\, t - w) & \\text{for a count } k\\,, \\\\ \\mathrm{round}\\left(p\\, (t - w)\\right) & \\text{for a fraction } p\\,. \\end{cases}
 \\end{align}
 ```
 
@@ -530,6 +530,7 @@ Where:
   - ``\\ell``: Neighbour count at period ``t``.
   - ``k``: Count, the `val` of the `neighbours` field when it is a [`CountOf`](@ref).
   - ``p``: Fraction, the `val` of the `neighbours` field when it is a [`FractionOf`](@ref).
+  - ``\\mathrm{round}``: The mode that the [`FractionOf`](@ref) states, or the floor when it states none.
   - $(math_dict[:t_period])
 
 The distance between two windows is the Euclidean norm of their difference.
@@ -605,18 +606,18 @@ Returns the number of neighbours that a nearest-neighbour selector keeps out of 
 
 # Returns
 
-  - `l::Integer`: `min(neighbours.val, n)` for a count, and [`fraction_floor`](@ref)`(neighbours.val, n)` for a fraction.
+  - `l::Integer`: `min(neighbours.val, n)` for a count, and [`fraction_count`](@ref)`(neighbours, n, RoundDown)` for a fraction.
 
 # Related
 
   - [`NearestNeighbourMatch`](@ref)
-  - [`fraction_floor`](@ref)
+  - [`fraction_count`](@ref)
 """
 function neighbour_count(neighbours::CountOf, n::Integer)
     return min(neighbours.val, n)
 end
 function neighbour_count(neighbours::FractionOf, n::Integer)
-    return fraction_floor(neighbours.val, n)
+    return fraction_count(neighbours, n, RoundDown)
 end
 function matched_rows(sel::NearestNeighbourMatch, ::AbstractMatrix, cands::AbstractVector,
                       latest::AbstractVector)

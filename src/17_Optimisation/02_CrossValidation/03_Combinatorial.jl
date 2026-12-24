@@ -251,6 +251,9 @@ end
 function n_splits(ccv::CombinatorialCrossValidation, ::Option{<:Prices_RR} = nothing)
     return n_splits(ccv.n_folds, ccv.n_test_folds)
 end
+function calibration_fold_count(ccv::CombinatorialCrossValidation, ::ReturnsResult)::Integer
+    return ccv.n_folds
+end
 """
     n_test_paths(n_folds, n_test_folds)
     n_test_paths(ccv::CombinatorialCrossValidation)

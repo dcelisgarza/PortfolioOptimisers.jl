@@ -687,12 +687,15 @@ end
 """
     row_text(key, map) -> String
 
-The baseline row of one struct: its read parameters by position, each with its fields.
+The baseline row of one struct: its read parameters by position, each with its fields. A key with
+a module, such as that of a struct of an extension, is quoted. TOML reads an unquoted dot as a
+nested table.
 """
 function row_text(key::AbstractString, map::AbstractDict)
     cells = ["$i = [" * join(("\"$f\"" for f in map[i]), ", ") * "]"
              for i in sort!(collect(keys(map)))]
-    return string(key, " = { ", join(cells, ", "), " }")
+    name = occursin('.', key) ? repr(String(key)) : key
+    return string(name, " = { ", join(cells, ", "), " }")
 end
 
 """
