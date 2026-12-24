@@ -21,7 +21,7 @@ This change corrects the calibration of a `TargetReturnForecast` whose `cv` is a
 
 A gap in the calendar can leave a fold with no training observation. The calibration leaves that fold out and keeps the others. A `MultipleRandomised` scheme over dates draws its windows among those that hold a fold, so the coefficient does not go away on a longer history. The split of a backtest still raises on such a fold or window.
 
-**A windowed expected returns estimator over a prior.** A `WindowedExpectedReturns` that holds a `PriorExpectedReturns` now cuts the Exogenous Series and the timestamps to its window. Before, it gave the whole Exogenous Series to the prior.
+**A windowed expected returns estimator over a prior.** A `WindowedExpectedReturns` that holds a `PriorExpectedReturns` now cuts the exogenous series and the timestamps to its window. Before, it gave the whole exogenous series to the prior.
 
 The refit route of `partial_fit!` keeps no timestamps. `Online(CrossSectionalFactorPrior(...))` with such a forecast raises an error that says so, and so does an online step that refits a prior around it. The online steps of `BlackLittermanPrior` and `HighOrderPriorEstimator` fold the prior that they hold, and they work.
 
