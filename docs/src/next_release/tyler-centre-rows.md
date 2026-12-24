@@ -20,7 +20,7 @@ The scale of the covariance still counts every observation. With no shrinkage an
 
 - With `p + 1` observations of positive weight, no location and no shape is unique. The fit raises a `DomainError` before it starts, as it did with `p` observations.
 - With `p + 2` observations, the fit is unique only when its location lies on one of them. Otherwise it raises a `SingularFitError`. In 200 normal windows, 183 raise.
-- Equal observations count as one. A window of `p + 2` different observations raises too, whatever its length.
+- Equal observations count as one. A long window of `p + 2` different observations thus follows the same rule.
 - When the location lies on an observation, the others must fix the shape, as about a fixed centre below. On some short windows, the fit also left out an observation far from its location, and returned a wrong covariance with no message. It now leaves out the observations at the location alone, or raises.
 
 Use `shr = TylerShrinkage()` or a longer window. A fixed centre, such as `me = MedianExpectedReturns()`, fits when more than `p` observations lie away from it.
@@ -39,7 +39,7 @@ A prior over the estimator gives its `NaN` estimate with a warning, where it gav
 - The intensity of `SphericityIntensity`, `OracleIntensity` and `AsymptoticIntensity` in a `TylerShrinkage`. Their sample size counts the other observations. With no weights or with frequency weights it falls, so the intensity rises. With probability or analytic weights, a heavy observation at the centre made the effective count too small, and the intensity falls.
 - The intensity of `SphericityIntensity` in a `MinimumCovarianceDeterminantShrinkage`, for the same reason. About a fixed centre, the count of the subset leaves out its observations at the centre too, so the intensity rises.
 - The intensity of `ConditionNumberIntensity` with `PenalisedShrinkage`, whose search starts at the bound.
-- The intensity of `ConditionNumberIntensity(; joint_fit = BisectJointFit())` on `p + 1` or `p + 2` observations, on some windows. The search accepted the intensity zero, where the joint fit is not unique. It now gives a small positive intensity.
+- The intensity of `ConditionNumberIntensity(; joint_fit = BisectJointFit())` on some short windows, mostly of `p + 1` or `p + 2` observations. The search accepted the intensity zero, where the joint fit is not unique. It now gives a small positive intensity.
 
 **These errors change.**
 
