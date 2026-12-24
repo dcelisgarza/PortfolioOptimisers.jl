@@ -58,7 +58,8 @@ const MOMENT_SURFACES = (PortfolioOptimisers.AbstractExpectedReturnsEstimator,
 # The instance a leaf's default constructor gives. A leaf whose constructor requires a keyword
 # takes it from `LEAF_KWARGS`: `ImpliedVolatility` states its annualisation `ppy`, which has no
 # default.
-const LEAF_KWARGS = Dict{Symbol, NamedTuple}(:ImpliedVolatility => (; ppy = 252))
+const LEAF_KWARGS = Dict{Symbol, NamedTuple}(:ImpliedVolatility => (; ppy = 252),
+                                             :ThresholdedCovariance => (; t = 0.1))
 function default_instance(S::Type)
     return S(; get(LEAF_KWARGS, nameof(S), (;))...)
 end

@@ -365,6 +365,7 @@ end
         @test ticket2983_seen(gc, X) == PO.effective_observation_count(gc, X)
         for wrap in
             (CorrelationCovariance(; ce = ew), GeodesicShrinkageCovariance(; ce = ew),
+             ThresholdedCovariance(; ce = ew, t = 0.1),
              PortfolioOptimisersCovariance(; ce = ew),
              ImpliedVolatility(; ce = ew, ppy = 252))
             @test PO.observation_law(wrap, X) ≈ 0.9 .^ (0:79)

@@ -881,7 +881,7 @@ using InteractiveUtils: subtypes
             LowerTailDependenceCovariance(), MutualInformationCovariance(),
             RankOneCovariance(), WindowedCovariance(; window = 60), GerberCovariance(),
             GerberIQCovariance(), SmythBrobyCovariance(), KendallCovariance(),
-            SpearmanCovariance())
+            SpearmanCovariance(), ThresholdedCovariance(; ce = GerberCovariance(), t = 0.2))
     @testset "$(nameof(typeof(e)))" for e in covs
         o = stepped(e)
         @test isa(o.cache, po.SampleBufferState) && po.supports_partial_fit(o)

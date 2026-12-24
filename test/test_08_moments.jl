@@ -2220,6 +2220,7 @@
                          () -> ProcessedCovariance(; ce = ve),
                          () -> CorrelationCovariance(; ce = ve),
                          () -> GeodesicShrinkageCovariance(; ce = ve),
+                         () -> ThresholdedCovariance(; ce = ve, t = 0.1),
                          () -> ImpliedVolatility(; ce = ve, ppy = 252),
                          () -> WindowedCovariance(; ce = ve),
                          () -> ShrunkExpectedReturns(; ce = ve),

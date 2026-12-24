@@ -855,7 +855,7 @@ The prior holds a rule in its `scomp` field. To implement a new rule, subtype `A
 
 ## `cross_sectional_complete_scatter`
 
-  - `cross_sectional_complete_scatter(scomp::MyScatterCompletion, ce::StatsBase.CovarianceEstimator, C::MatNum, S::MatNum, cmsk::BitVector) -> MatNum`: The matrix that the threshold reads. The batch fit and the carry fold both call it.
+  - `cross_sectional_complete_scatter(scomp::MyScatterCompletion, ce::StatsBase.CovarianceEstimator, C::MatNum, S::MatNum, cmsk::BitVector) -> MatNum`: The matrix whose correlations the prior reads. The batch fit and the carry fold both call it.
 
 ### Arguments
 
@@ -900,7 +900,7 @@ For each such pair, the rule fits the covariance estimator of the prior on the t
 
 A pair with fewer shared rows than `minobs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `minobs` is a part of the rows that the joint fit of the core keeps, and rounds up by default with [`cross_sectional_least_count`](@ref).
 
-A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. The `pdm` of the prior repairs it after the threshold, and the repair moves the core block only when it acts.
+A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. A [`ThresholdedCovariance`](@ref) in the `ce` of the prior repairs it, and the repair moves the core block only when it acts. `ThresholdedCovariance(; ce, t = 0)` keeps every correlation.
 
 # Fields
 
@@ -1778,7 +1778,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the Carry Rule of a [`CrossSectionalFactorPrior`](@ref), the rule that says whether the carry fold accepts a part whose step cost grows with the stream.
 
-The carry fold folds each part that has a fold of its own. It fits every other part again at each step, over every row that the part reads. That refit is exact, but its cost grows with the number of folded observations. Five kinds of part do that, as [`carry_growing_parts`](@ref) states: a factor with no finite look-back, a Return Forecast with no bounded fold, a `ve` that does not fold, a factor prior `pe` that does not fold, and the idiosyncratic correlation under `t > 0` with a `ce` that does not fold. Every test reads the configuration alone, so the constructor of the prior applies the rule. A batch fit and the refit under [`Online`](@ref) ignore it.
+The carry fold folds each part that has a fold of its own. It fits every other part again at each step, over every row that the part reads. That refit is exact, but its cost grows with the number of folded observations. Five kinds of part do that, as [`carry_growing_parts`](@ref) states: a factor with no finite look-back, a Return Forecast with no bounded fold, a `ve` that does not fold, a factor prior `pe` that does not fold, and a `ce` that does not fold. Every test reads the configuration alone, so the constructor of the prior applies the rule. A batch fit and the refit under [`Online`](@ref) ignore it.
 
 # Interfaces
 

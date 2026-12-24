@@ -627,12 +627,13 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
                          (;
                           uf = cross_sectional_unfitted(cs_dropped_design(ud.Z, ud.P,
                                                                           csr.dc), W)))
-    vs = variance_series(pe.ve, csr.eps; dims = 1, estimation_mask = emr, active_mask = amr)
+    vs, vp = cross_sectional_variance_history(pe.ce, pe.ve, csr.eps, emr, amr)
     ca = cross_sectional_observed_append(cb, csr.f, view(fb.Ms, :, :, r[end]),
                                          view(Msw, :, :, r), nf, fam, fb.fcb)
-    fit = (; csr = csr, W = W, vs = vs, cnt = variance_count(pe.ve, csr.eps, amr),
+    fit = (; csr = csr, W = W, vs = vs, vp = vp, cnt = variance_count(pe.ve, csr.eps, amr),
            amr = amr, bwr = bwr, Xo = Xw[r, :], r = r, hist = nothing, S = nothing,
            Sc = nothing, ce = nothing, idx = rw[r],
+           grp = cross_sectional_known_groups(pe.ce, rde.pnl, rw[r]),
            ts = isnothing(ts) ? nothing : ts[rw[r]], rf = nothing)
     # An Observed Factor carries the return the caller observed, so it is never empty.
     return RegressionStage(ca, vcat(lv, trues(size(ca.f, 2) - length(lv))), fit, rde)

@@ -1,0 +1,266 @@
+#=
+The slot `ce` of the `CrossSectionalFactorPrior` (#3006): the estimator of the correlations of the
+idiosyncratic returns.
+
+The reference of each check is the definition. The slot gives the correlations of its estimator on
+the standardised idiosyncratic returns, and the published variances give the scale:
+`esigma[i, j] = rho[i, j] * sqrt(ev[i] * ev[j])`, with `esigma[i, i] = ev[i]`. The first test set
+builds returns with a known idiosyncratic covariance, so it reads the truth.
+=#
+using Statistics, LinearAlgebra, StableRNGs, Random, Dates, Distributions
+include(joinpath(@__DIR__, "test06c_setup.jl"))
+const ICS = PortfolioOptimisers
+
+function ics_factors()
+    return ["market" => ConstantExposure(),
+            "industry" => OneHotExposure(; field = "industry", family = "industry"),
+            "size" => CompositeExposure(; descriptors = [LogMarketCap()], family = "style"),
+            "value" => CompositeExposure(; descriptors = [BookToPrice()], family = "style")]
+end
+# A panel with late listings, delistings and missing returns. `issuer` names pairs of assets, and
+# the assets of one issuer share half of their variance beyond the factors.
+function ics_panel(; n_assets = 40, n_observations = 160, seed = 3006, kw...)
+    rd = synthetic_asset_panel(; n_assets, n_observations, n_industries = 3,
+                               rng = StableRNG(seed), kw...).rd
+    return ics_issuers(rd,
+                       repeat(permutedims(["i$(cld(i, 2))" for i in 1:n_assets]),
+                              n_observations))
+end
+function ics_issuers(rd, issuer)
+    T, N = size(rd.X)
+    z = 0.02 .* randn(StableRNG(77), T, N)
+    X = rd.X .+ [z[t, cld(i, 2)] for t in 1:T, i in 1:N]
+    f = asset_panel([CategoricalPanelInput(; name = "issuer", vals = issuer)];
+                    amsk = rd.pnl.amsk, emsk = rd.pnl.emsk)
+    pnl = AssetPanel(; pf = vcat(rd.pnl.pf, f.pf), amsk = rd.pnl.amsk, emsk = rd.pnl.emsk)
+    return ReturnsResult(; nx = rd.nx, X = X, ts = rd.ts, pnl = pnl)
+end
+ics_rows(rd, r) = ICS.port_opt_view(rd, r, :)
+function ics_prior(ce; kw...)
+    return CrossSectionalFactorPrior(; lambda = 1, factors = ics_factors(), minra = 5,
+                                     ce = ce, kw...)
+end
+# The standardised idiosyncratic returns that the slot reads, and the active mask of their rows.
+function ics_residuals(pe, pr, rd)
+    r = (size(rd.X, 1) - size(pr.rr.vs, 1) + 1):size(rd.X, 1)
+    amr, emr = rd.pnl.amsk[r, :], rd.pnl.emsk[r, :]
+    eps = ICS.leverage_one_residuals(pe.l1mask, pr.rr.csr.h1, pr.rr.csr.eps)
+    _, V = ICS.warmup_variance_series(pe.ve, pr.rr.csr.eps; dims = 1, estimation_mask = emr,
+                                      active_mask = amr)
+    return ICS.cross_sectional_standardised_residuals(eps, V, amr; filled = false), amr, r
+end
+ics_investable(pr) = findall(isfinite, diag(pr.sigma))
+ics_close(a, b; rtol = 1e-10) = isapprox(a, b; rtol = rtol, nans = true)
+
+@testset "The idiosyncratic covariance slot" begin
+    rd = ics_panel()
+    shares = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
+    ew = ExpWeightedCovariance(; centring = PreCentred())
+
+    @testset "The risk of a pair of share classes reads their common part" begin
+        # Assets 1 and 2 are two share classes: their idiosyncratic returns share one part, so
+        # their correlation is 0.9. The variance of `x1 - x2` is `2 s^2 (1 - 0.9)`, and a
+        # diagonal gives `2 s^2`, ten times too much. The share classes load on the market
+        # alike, so the systematic part of the pair is zero.
+        rng = StableRNG(5)
+        T, N, s, rho = 3000, 24, 0.02, 0.9
+        c = randn(rng, T)
+        E = s .* randn(rng, T, N)
+        for i in 1:2
+            E[:, i] .= sqrt(rho) .* s .* c .+ sqrt(1 - rho) .* E[:, i]
+        end
+        X = 0.01 .* randn(rng, T) .+ E
+        issuer = repeat(permutedims([i <= 2 ? "one" : "i$i" for i in 1:N]), T)
+        pnl = asset_panel([NumericPanelInput(; name = "market_cap", vals = ones(T, N)),
+                           CategoricalPanelInput(; name = "issuer", vals = issuer)])
+        rs = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X, pnl = pnl)
+        function risk(ce)
+            pr = prior(CrossSectionalFactorPrior(; lambda = 1, bp = 0.0, minra = 5,
+                                                 factors = ["market" => ConstantExposure()],
+                                                 ve = SimpleVariance(), ce = ce), rs)
+            w = [1.0; -1.0; zeros(N - 2)]
+            return dot(w, pr.sigma, w), pr
+        end
+        truth = 2 * s^2 * (1 - rho)
+        v0, p0 = risk(nothing)
+        @test isapprox(v0, 2 * s^2; rtol = 0.1)
+        inner = Covariance()
+        for ce in (BlockDiagonalCovariance(; ce = inner, group = "issuer", links = nothing,
+                                           weak = nothing),
+                   ThresholdedCovariance(; ce = inner, t = 0.3))
+            v, p = risk(ce)
+            @test isapprox(v, truth; rtol = 0.15)
+            # The slot adds the correlation alone: the means and the variances do not move.
+            @test p.mu == p0.mu && diag(p.sigma) ≈ diag(p0.sigma)
+            @test diag(p.rr.esigma) == p.rr.vs[end, :] == p0.rr.esigma
+            @test count(!iszero, p.rr.esigma) == N + 2
+            @test transpose(p.chol) * p.chol ≈ p.sigma
+        end
+    end
+
+    @testset "An empty slot gives the diagonal of the latest variances" begin
+        pr = prior(ics_prior(nothing), rd)
+        @test isnothing(CrossSectionalFactorPrior(; factors = ics_factors()).ce)
+        @test isequal(pr.rr.esigma, pr.rr.vs[end, :])
+    end
+
+    @testset "The block is the correlation of the estimator at the scale of the variances: $name" for (name,
+                                                                                                       ce) in
+                                                                                                      ("a plain estimator" =>
+                                                                                                           ExpWeightedCovariance(;
+                                                                                                                                 centring = PreCentred()),
+                                                                                                       "a threshold" =>
+                                                                                                           ThresholdedCovariance(;
+                                                                                                                                 ce = ew,
+                                                                                                                                 t = 0.2),
+                                                                                                       "known groups" =>
+                                                                                                           shares,
+                                                                                                       "links" =>
+                                                                                                           BlockDiagonalCovariance(;
+                                                                                                                                   ce = ew))
+        pe = ics_prior(ce)
+        # A plain estimator gets no repair, so the square root of the block can refuse it. This
+        # check reads the step itself.
+        pr = prior(ics_prior(nothing), rd)
+        S, amr, r = ics_residuals(pe, pr, rd)
+        ev = pr.rr.vs[end, :]
+        grp = ICS.cross_sectional_known_groups(ce, rd.pnl, r)
+        D = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.mincore, S, ev,
+                                                         amr, grp)
+        kw = isnothing(grp) ? (;) : (; groups = grp.codes)
+        C = cov(ce, S; active_mask = amr, kw...)
+        i = findall(isfinite, ev)
+        R = cov2cor(C[i, i])
+        @test isapprox(D[i, i], ifelse.(isfinite.(R), R, 0.0) .* sqrt.(ev[i] * ev[i]');
+                       rtol = 1e-10)
+        @test isequal(diag(D), ev) && issymmetric(D[i, i])
+        if !isa(ce, ExpWeightedCovariance)
+            @test ics_close(prior(pe, rd).rr.esigma, D)
+        end
+    end
+
+    @testset "Known Groups keep the pairs of one issuer alone" begin
+        pr = prior(ics_prior(shares), rd)
+        i = ics_investable(pr)
+        D = pr.rr.esigma
+        same = [cld(a, 2) == cld(b, 2) for a in i, b in i]
+        @test all(iszero, D[i, i][.!same])
+        @test count(!iszero, D[i, i]) > length(i)
+        @test isposdef(D[i, i])
+        # The pairs carry the common part that the panel adds.
+        off = [D[a, b] / sqrt(D[a, a] * D[b, b]) for a in i
+               for b in i if b == a + 1 && isodd(a)]
+        @test !isempty(off) && mean(off) > 0.2
+    end
+
+    @testset "The correlation does not read the warm-up of the variance" begin
+        # `min_obs` states when the prior publishes a variance. The variance itself does not
+        # read it, so the correlation of two assets with a published variance does not either.
+        for ce in (ThresholdedCovariance(; ce = ew, t = 0.2), shares)
+            D1, D40 = map((1, 40)) do m
+                ve = ExpWeightedVariance(; centring = PreCentred(), min_obs = m)
+                return prior(ics_prior(ce; ve = ve), rd).rr.esigma
+            end
+            i = findall(isfinite, diag(D40))
+            # The block of the assets with a variance in both fits, before the repair, which
+            # reads the whole block. `shares` repairs each issuer alone.
+            if ce === shares
+                @test D1[i, i] ≈ D40[i, i]
+            end
+            @test count(isfinite, diag(D1)) >= length(i) > 10
+        end
+        raw = ThresholdedCovariance(; ce = ew, t = 0.2, pdm = nothing)
+        cors = map((1, 40)) do m
+            ve = ExpWeightedVariance(; centring = PreCentred(), min_obs = m)
+            pe = ics_prior(raw; ve = ve)
+            pr = prior(ics_prior(nothing; ve = ve), rd)
+            S, amr, _ = ics_residuals(pe, pr, rd)
+            return S
+        end
+        @test ics_close(cors[1], cors[2])
+        # The published variances hold no value there, so the scenarios keep their average.
+        ve = ExpWeightedVariance(; centring = PreCentred(), min_obs = 40)
+        a, b = prior(ics_prior(nothing; ve = ve), rd), prior(ics_prior(shares; ve = ve),
+                                                             rd)
+        @test isequal(a.X, b.X) && isequal(a.mu, b.mu) && isequal(a.rr.vs, b.rr.vs)
+    end
+
+    @testset "The carry fold gives the batch fit: $(nameof(typeof(ce)))" for ce in
+                                                                             (ThresholdedCovariance(;
+                                                                                                    ce = ew,
+                                                                                                    t = 0.2),
+                                                                              ThresholdedCovariance(;
+                                                                                                    ce = Covariance(),
+                                                                                                    t = 0.2),
+                                                                              BlockDiagonalCovariance(;
+                                                                                                      group = "issuer",
+                                                                                                      links = nothing,
+                                                                                                      weak = nothing),
+                                                                              BlockDiagonalCovariance(;
+                                                                                                      ce = ExpWeightedCovariance()))
+        # The label of asset 5 changes inside the rows of the second step, so the fold must
+        # read the labels again.
+        T, N = size(rd.X)
+        issuer = repeat(permutedims(["i$(cld(i, 2))" for i in 1:N]), T)
+        issuer[111:end, 5] .= "i1"
+        rn = ics_issuers(rd, issuer)
+        pe = ics_prior(ce)
+        for r in ((60, 160), (60, 100, 130, 160), (60, 61, 62, 160))
+            st = partial_fit!(pe, ics_rows(rn, 1:r[1]))
+            for k in 2:length(r)
+                @test ics_close(prior(st).sigma, prior(pe, ics_rows(rn, 1:r[k - 1])).sigma;
+                                rtol = 1e-9)
+                st = partial_fit!(st, ics_rows(rn, (r[k - 1] + 1):r[k]))
+            end
+            a, b = prior(st), prior(pe, rn)
+            @test ics_close(a.sigma, b.sigma; rtol = 1e-9) && isequal(a.mu, b.mu)
+            @test ics_close(a.rr.esigma, b.rr.esigma; rtol = 1e-9)
+        end
+        if ICS.cross_sectional_correlation_folds(ce)
+            @test ics_prior(ce; carry = FoldOnly()).ce === ce
+        else
+            @test_throws r"`ce` \(BlockDiagonalCovariance\) does not fold" ics_prior(ce;
+                                                                                     carry = FoldOnly())
+        end
+    end
+
+    @testset "The constructor refuses an estimator that the prior cannot fit" begin
+        @test_throws ArgumentError ics_prior(SimpleVariance())
+        for ce in (ThresholdedCovariance(; ce = shares, t = 0.1),
+                   PortfolioOptimisersCovariance(; ce = shares),
+                   BlockDiagonalCovariance(; ce = shares))
+            @test_throws r"reads a Panel Field inside a" ics_prior(ce)
+        end
+        # A Panel Field that the panel does not hold is refused by the fit.
+        bad = BlockDiagonalCovariance(; group = "not_there", links = nothing,
+                                      weak = nothing)
+        @test_throws Exception prior(ics_prior(bad), rd)
+    end
+
+    @testset "A plain estimator with an indefinite correlation is refused by the square root" begin
+        # The pairwise weights of the late listings make the block of 40 assets over 60 rows
+        # indefinite. The threshold of zero keeps every correlation and repairs the block.
+        short = ics_panel(; n_observations = 60)
+        fixed = prior(ics_prior(ThresholdedCovariance(; ce = ew, t = 0.0)), short)
+        i = ics_investable(fixed)
+        @test isposdef(fixed.rr.esigma[i, i])
+        @test count(iszero, fixed.rr.esigma[i, i]) == 0
+    end
+
+    @testset "The steps have one type" begin
+        S = randn(StableRNG(1), 80, 4)
+        am = trues(80, 4)
+        ev = [1.0, 2.0, 3.0, 4.0]
+        g = ICS.KnownGroups([1, 1, 2, 2], ["a", "b"])
+        f(ce) = ICS.cross_sectional_idiosyncratic_covariance(ce, DiagonalCompletion(),
+                                                             FractionOf(0.5), S, ev, am, g)
+        @test @inferred(ICS.cross_sectional_rescaled_covariance([4.0 1.0; 1.0 1.0],
+                                                                [1.0, 9.0])) ≈
+              [1.0 1.5; 1.5 9.0]
+        @test f(nothing) === ev
+        @test f(BlockDiagonalCovariance(; group = "x", links = nothing, weak = nothing)) isa
+              Matrix{Float64}
+        @test eltype(ICS.cross_sectional_rescaled_covariance(Float32[4 1; 1 1],
+                                                             Float32[1, 9])) === Float32
+    end
+end

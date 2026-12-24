@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "d7fae031ea"
+commit = "8d5ca4b36a"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
@@ -228,6 +228,7 @@ commit = "d7fae031ea"
 "src/05_Moments/41_FittedCentre.jl" = { code = 28 }
 "src/05_Moments/42_ObservationLaw.jl" = { code = 48 }
 "src/05_Moments/43_WarmupVariance.jl" = { code = 49 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { code = 153 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
 "src/06_Distance/02_Distance.jl" = { code = 168 }
 "src/06_Distance/03_DistanceDistance.jl" = { code = 42 }
@@ -267,8 +268,8 @@ commit = "d7fae031ea"
 "src/08_Phylogeny/13_Seriation.jl" = { code = 76 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { code = 246 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/01_CorrelationLinks.jl" = { code = 69 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { code = 182 }
-"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { code = 362 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/02_KnownGroups.jl" = { code = 188 }
+"src/08_Phylogeny/15_BlockDiagonalCovariance/03_BlockCorrelation.jl" = { code = 364 }
 "src/08_Phylogeny/15_BlockDiagonalCovariance/04_BlockDiagonalCovariance.jl" = { code = 258 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { code = 58 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { code = 493 }
@@ -306,18 +307,18 @@ commit = "d7fae031ea"
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 305 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { code = 406 }
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 469 }
-"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 497 }
+"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 489 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 158 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { code = 410 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { code = 263 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 100 }
-"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 493 }
-"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 41 }
-"src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 386 }
+"src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 472 }
+"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 43 }
+"src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 466 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { code = 364 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { code = 323 }
-"src/10_Prior/19_PriorScenarios_a.jl" = { code = 498 }
+"src/10_Prior/19_PriorScenarios_a.jl" = { code = 499 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { code = 74 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { code = 351 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { code = 427 }
@@ -388,7 +389,7 @@ commit = "d7fae031ea"
 "src/17_Optimisation/02_CrossValidation/10_GridSearchCrossValidation.jl" = { code = 84 }
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { code = 80 }
 "src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { code = 75 }
-"src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { code = 495 }
+"src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { code = 498 }
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { code = 318 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { code = 151 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { code = 308 }

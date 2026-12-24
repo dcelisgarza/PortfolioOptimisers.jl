@@ -633,6 +633,8 @@ const CATALOGUE = [Section("Core abstractions",
                                                    Cap(:ScaledIdentityTarget),
                                                    Cap(:CommonCovarianceTarget),
                                                    Cap(:ConstantCorrelationTarget)])]),
+                                     Cap(:ThresholdedCovariance;
+                                         label = "Correlations above a threshold alone, with the variances of any covariance estimator [`ThresholdedCovariance`](@ref)"),
                                      Group(Cap(:BlockDiagonalCovariance;
                                                label = "Correlations inside blocks alone, with the variances of any covariance estimator [`BlockDiagonalCovariance`](@ref)"),
                                            [Cap(:CorrelationLinks;
@@ -974,6 +976,7 @@ const CATALOGUE = [Section("Core abstractions",
                                           Cap(:FoldOrRefit), Cap(:FoldOnly),
                                           Prose("The exposures lag the returns, so the zero-sum condition of a constrained family of factors reads earlier benchmark weights, which can still weight a member after its last asset delists. The `unseen` field says what return such a member gets. [`ZeroUnseenMember`](@ref), the default, gives it a return of zero and holds the condition over the other members, so the factor returns do not depend on the dropped member. [`SolvedUnseenMember`](@ref) keeps it in the condition and lets the solve algorithm of `cre` give its return."),
                                           Cap(:ZeroUnseenMember), Cap(:SolvedUnseenMember),
+                                          Prose("The `ce` field says which correlations the idiosyncratic returns have. `nothing`, the default, gives none. A [`BlockDiagonalCovariance`](@ref) keeps those inside blocks, such as the share classes of one issuer, and a [`ThresholdedCovariance`](@ref) keeps those above a threshold. Any other covariance estimator keeps all of its correlations."),
                                           Prose("An asset that is the only member of its level of a one-hot factor at an observation has a residual of zero whatever its return, so that residual says nothing about its specific risk. The `l1mask` field says how the prior reads it when it scales the residuals into its scenarios. [`MaskedLeverageOne`](@ref), the default, reads it as a gap, so the scenario takes the mean scaled residual of the other assets of that observation, and the idiosyncratic correlation leaves it out. [`UnmaskedLeverageOne`](@ref) reads the zero as it stands."),
                                           Cap(:MaskedLeverageOne),
                                           Cap(:UnmaskedLeverageOne),

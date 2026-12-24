@@ -1341,8 +1341,8 @@ end
     # The default `mp` repairs alone and reads no count. A denoiser reads `T = size(X, 1)` on
     # the batch route, and the fold reads the same rows.
     for ce in (ExpWeightedCovariance(), RegimeAdjustedExpWeightedCovariance(),
-               GeodesicShrinkageCovariance(; ce = ExpWeightedCovariance())),
-        mp in (MatrixProcessing(), dn)
+               GeodesicShrinkageCovariance(; ce = ExpWeightedCovariance()),
+               ThresholdedCovariance(; t = 0.1)), mp in (MatrixProcessing(), dn)
 
         pcb = PortfolioOptimisersCovariance(; ce = ce, mp = mp)
         pc = partial_fit!(pcb, X)
@@ -1427,6 +1427,7 @@ end
     for ce in
         (PortfolioOptimisersCovariance(; ce = PortfolioOptimisersCovariance(; ce = ew)),
          CorrelationCovariance(; ce = ew), GeodesicShrinkageCovariance(; ce = ew),
+         ThresholdedCovariance(; ce = ew, t = 0.1),
          ImpliedVolatility(; ce = ew, ppy = 252))
         @test pe.effective_observation_count(ce, X) ≈ Tew
     end

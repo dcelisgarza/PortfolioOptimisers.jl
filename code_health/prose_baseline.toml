@@ -7,8 +7,8 @@
 
 [provenance]
 julia = "1.13.5"
-commit = "b5f972c3fc"
-glossary_terms = 296
+commit = "8d5ca4b36a"
+glossary_terms = 302
 
 [file]
 "docs/src/migration.md" = { comment = 2, words = 76693 }

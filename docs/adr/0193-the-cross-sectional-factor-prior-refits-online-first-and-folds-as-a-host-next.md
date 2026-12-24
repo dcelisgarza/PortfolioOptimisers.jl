@@ -456,3 +456,12 @@ these fits pinned it.
 Two other forms were rejected. A scan of `X` with no question to `pe1` pins later than the batch fit
 does under a `pe1` that fills a gap, or whose regression has a log link. A cache of the returns of
 `pe1` between the steps saves nothing, because each new row changes the fit.
+
+## Amendment (2026-12-24, the slot of the idiosyncratic correlations)
+
+[#3006](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3006) removes the field `t` of the
+prior (ADR 0257), so the text above that names `th > 0` reads "a covariance estimator in `ce`". The
+default `ce = nothing` states no correlation, and it folds. A `ThresholdedCovariance` folds when its inner
+estimator does. A `BlockDiagonalCovariance` does not fold: the prior refits it over every row at the
+call with no data, and `FoldOnly()` refuses it. The state keeps every panel row when `ce` reads the
+labels of a Panel Field, because the last run of a label can start at any row.

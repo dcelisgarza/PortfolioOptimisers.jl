@@ -203,7 +203,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `active_mask`: Active mask of the size of `X`, or `nothing`.
-  - `groups`: Codes of the Known Groups, or `nothing`.
+  - `groups`: Codes of the Known Groups, resolved [`KnownGroups`](@ref) with the observations on the rows, or `nothing`.
   - `kwargs...`: The other keywords of the call.
 
 # Validation
@@ -224,7 +224,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
+                         groups::Option{<:IntCodes_KnownGroups} = nothing, kwargs...)
     Xo = dims_oriented(dims, X)
     amsk = if isnothing(active_mask)
         first(panel_moment_masks(pnl))
@@ -268,7 +268,7 @@ The labels are read over the whole sample and then cut. A window of the inner es
 # Arguments
 
   - `ce`: The block estimator.
-  - `codes`: Codes of the Known Groups with the observations on the rows, or `nothing`.
+  - `codes`: Codes of the Known Groups or resolved [`KnownGroups`](@ref), with the observations on the rows, or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
   - `T`: Number of observations.
   - `N`: Number of assets.
@@ -285,8 +285,7 @@ The labels are read over the whole sample and then cut. A window of the inner es
   - [`known_groups`](@ref)
   - [`block_diagonal!`](@ref)
 """
-function block_frame(ce::BlockDiagonalCovariance,
-                     codes::Option{<:AbstractVecOrMat{<:Integer}},
+function block_frame(ce::BlockDiagonalCovariance, codes::Option{<:IntCodes_KnownGroups},
                      pnl::Option{<:AssetPanel}, T::Integer, N::Integer)
     inner, rows = refit_estimator(library_covariance_estimator(ce.ce), 1:T,
                                   refit_min_obs(ce.bcor))

@@ -189,6 +189,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :block_diagonal! => "a step of cov on a BlockDiagonalCovariance, whose case is below",
                                            :block_frame => "a step of cov on a BlockDiagonalCovariance",
                                            :warn_lost_labels => "a step of cov on a BlockDiagonalCovariance: it warns and gives no value",
+                                           :cross_sectional_known_groups => "a step of prior on a CrossSectionalFactorPrior, whose Known Groups have a case below",
                                            :prior_forecast_location => "a step of forecast_location on a prior",
                                            # Steps of the fit of the Cross-Sectional Factor Prior, whose `prior` has a case below.
                                            :cross_sectional_benchmark_stage => "a step of prior on a CrossSectionalFactorPrior",
@@ -429,6 +430,11 @@ function census_cases(rd::ReturnsResult)
                           factors = [factors;
                                      "industry" => OneHotExposure(; field = "industry",
                                                                   family = "industry")])),
+                ((:prior, :cross_sectional_known_groups),
+                 "CrossSectionalFactorPrior with the Known Groups of a Panel Field",
+                 r -> fit(r;
+                          ce = BlockDiagonalCovariance(; group = "industry",
+                                                       weak = nothing))),
                 ((:prior,), "EmpiricalPrior on a ReturnsResult",
                  r -> prior(EmpiricalPrior(), r)),
                 ((:IdiosyncraticReturnUnit,), "a fixed-weight forecast",
