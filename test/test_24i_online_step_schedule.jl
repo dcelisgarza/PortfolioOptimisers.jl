@@ -108,7 +108,7 @@ The fixture is synthetic, because the identities are structural.
         e1, l1 = po.swap_step_schedules(est, ctx(1), 99, nothing)
         @test l1 == 0
         @test isnothing(po.online_entry_state(e1.step))
-        e1 = po.online_step_fold(e1, ctx(1), rows(rd, 1:ends[1]))
+        e1 = po.online_step_fold(e1, rows(rd, 1:ends[1]))
         e2, l2 = po.swap_step_schedules(e1, ctx(2), ends[1], nothing)
         @test e2 === e1
         @test l2 == ends[1]
@@ -120,11 +120,11 @@ The fixture is synthetic, because the identities are structural.
             if i in (1, 3, 5)
                 @test l == 0
                 @test isnothing(po.online_entry_state(alt.step))
-                alt = po.online_step_fold(alt, ctx(i), rows(rd, 1:ends[i]))
+                alt = po.online_step_fold(alt, rows(rd, 1:ends[i]))
             else
                 @test alt === prev
                 @test l == ends[i - 1]
-                alt = po.online_step_fold(alt, ctx(i), rows(rd, (l + 1):ends[i]))
+                alt = po.online_step_fold(alt, rows(rd, (l + 1):ends[i]))
             end
             @test po.returns_result(alt.step).X == X[1:ends[i], :]
         end

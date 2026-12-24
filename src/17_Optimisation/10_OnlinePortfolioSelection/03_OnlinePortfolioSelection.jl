@@ -80,7 +80,9 @@ $(DocStringExtensions.FIELDS)
         cache::Option{<:OnlinePortfolioSelectionState} = nothing
     ) -> OnlinePortfolioSelection
 
-Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `alg`, `w0`, `relist`, `restart`, `unpriced`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `alg` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too. The fold loop resolves it at each fold, before the step of the fold reads the leader, see [`online_step_fold`](@ref).
+Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `alg`, `w0`, `relist`, `restart`, `unpriced`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `alg` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too.
+
+In a walk-forward, fold `i` runs its whole history under entry `i` of the schedule on `set` and of the schedules in the leaders. The step projects every row onto `set`, and a leader solves at every row, so each allocation depends on both. Fold `i` thus starts from the Start Allocation and runs over every row that it trains on. An Online Scheme does so at a fold whose entry changes, and it folds the new rows alone at every other fold, see [`swap_step_schedules`](@ref). Each fold gives the allocation of its batch fit, also when the head is a member of a [`Blend`](@ref) or the fallback of a [`PreviousWeights`](@ref). A schedule on `fees` or `fb` does not enter the recursion, and it starts nothing again.
 
 ## Validation
 
@@ -154,7 +156,7 @@ OnlinePortfolioSelection
     """
     alg
     """
-    The Allocation Set every allocation of the recursion lies in, or a [`TimeDependent`](@ref) schedule of one set per fold. Entry `i` is the complete set of fold `i`. The fold loop puts it in place before it folds the rows of fold `i`, so those rows step inside entry `i`, and the Recursion Result reports it.
+    The Allocation Set every allocation of the recursion lies in, or a [`TimeDependent`](@ref) schedule of one set per fold. Entry `i` is the complete set of fold `i`. Every row that fold `i` trains on steps inside entry `i`, and the Recursion Result reports it.
     """
     set
     """
@@ -343,7 +345,7 @@ The update of the head:
 # Related
 
   - [`OnlinePortfolioSelection`](@ref)
-  - [`online_step_fold`](@ref)
+  - [`resolve_step_schedules`](@ref)
   - [`is_time_dependent`](@ref)
   - [`update_time_dependent_estimator`](@ref)
 """
@@ -368,6 +370,21 @@ function update_time_dependent_estimator(opt::OnlinePortfolioSelection,
     return rebuild_struct(opt,
                           (; fb = update_time_dependent_estimator(opt.fb, ctx, all_binds),
                            alg = update_time_dependent_estimator(opt.alg, ctx, all_binds)))
+end
+function resolve_step_schedules(f, opt::OnlinePortfolioSelection)
+    # The step reads the set and the leaders. It reads no fee, and the fallback steps apart.
+    set, sets = if isa(opt.set, TimeDependent)
+        resolve_schedule_value(f, opt.set)
+    else
+        (opt.set, ())
+    end
+    alg, leaders = resolve_leader_schedules(f, opt.alg)
+    entries = (sets..., leaders...)
+    return if isempty(entries)
+        (opt, ())
+    else
+        (rebuild_struct(opt, (; alg = alg, set = set)), entries)
+    end
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -437,41 +454,20 @@ function non_investable_universe(opt::OnlinePortfolioSelection, ::VecStr)
     return opt
 end
 """
-    rows_needed(td::TimeDependent)
-
-Returns the number of rows that a per-fold schedule of Allocation Sets needs.
-
-The count is the maximum over every entry of a vector schedule and over its explicit `default`. A callable schedule answers `nothing`, which is unbounded. The seed sizes the rows buffer once and never resizes it, so the cap must answer for every fold, and not only for the fold in which the seed runs. The entries of a callable do not exist before their fold, so the cap keeps every row folded so far, and no set of a fold can read a row that the cap dropped.
-
-# Related
-
-  - [`rows_needed`](@ref)
-  - [`TimeDependent`](@ref)
-  - [`OnlinePortfolioSelection`](@ref)
-"""
-function rows_needed(td::TimeDependent)
-    v = td.val
-    if !isa(v, AbstractVector)
-        return nothing
-    end
-    need = mapreduce(rows_needed, rows_needed_max, v)
-    d = td.default
-    return isa(d, AbstractAllocationSet) ? rows_needed_max(need, rows_needed(d)) : need
-end
-"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the number of rows that the head's buffer keeps, the maximum over the rule tree and the Allocation Set.
 
-A count of `nothing` is unbounded, and it wins the maximum. A schedule on `set` answers over every entry it holds, because the seed sizes the buffer once and every fold reads it.
+A count of `nothing` is unbounded, and it wins the maximum. The seed sizes the buffer once, for the set under which the state folds. In the fold loop that is the entry of the fold, because another entry starts another state. For a schedule outside every fold loop it is the set of [`static_allocation_set`](@ref).
 
 # Related
 
   - [`rows_needed`](@ref)
+  - [`static_allocation_set`](@ref)
   - [`OnlinePortfolioSelection`](@ref)
 """
 function rows_needed(opt::OnlinePortfolioSelection)
-    return rows_needed_max(rows_needed(opt.alg), rows_needed(opt.set))
+    return rows_needed_max(rows_needed(opt.alg), rows_needed(static_allocation_set(opt)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -571,8 +567,8 @@ This is the Block Step, and a fold of the whole Returns Result from no state is 
 
 # Algorithm
 
- 1. Check that every [`UniverseSets`](@ref) in the tree of the head and in `set` names the columns of `rd`, in order, through [`assert_universe_axis_order`](@ref). A rule that holds an optimiser checks that optimiser when it runs on the rows.
- 2. Resolve the Allocation Set over the pinned universe through [`resolve_allocation_set`](@ref), giving `set`.
+ 1. Read the Allocation Set of the head through [`static_allocation_set`](@ref), giving `set`.
+ 2. Check that every [`UniverseSets`](@ref) in the tree of the head and in `set` names the columns of `rd`, in order, through [`assert_universe_axis_order`](@ref). A rule that holds an optimiser checks that optimiser when it runs on the rows. Then resolve `set` over the pinned universe through [`resolve_allocation_set`](@ref).
  3. Seed the state on the first block, or pin and check the carried state, through [`online_selection_pin`](@ref), giving `state`. Pass the rest to [`fold_online_rows`](@ref).
  4. Read the returns of the block in the head's frame through [`benchmark_relative_returns`](@ref), giving `R`. `R` is `rd.X - rd.B` when the head's `x_src` is [`ExcessSource`](@ref), and `rd.X` otherwise.
  5. Read the active mask of `rd` through [`step_active_mask`](@ref), giving `amsk`.
@@ -584,7 +580,6 @@ This is the Block Step, and a fold of the whole Returns Result from no state is 
   - `opt`: The head.
   - `cache`: The state, or `nothing` before the first row.
   - `rd`: The returns data of the block, `observations × assets`.
-  - `set`: The block's Allocation Set, before resolution over the pinned universe. It defaults to the head's own, and the fold loop's online arm passes the fold's entry of a schedule (see [`online_step_fold`](@ref)).
 
 # Validation
 
@@ -608,9 +603,9 @@ This is the Block Step, and a fold of the whole Returns Result from no state is 
 """
 function fold_online_selection(opt::OnlinePortfolioSelection,
                                cache::Option{<:OnlinePortfolioSelectionState},
-                               rd::ReturnsResult,
-                               set::AbstractAllocationSet = static_allocation_set(opt))
+                               rd::ReturnsResult)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+    set = static_allocation_set(opt)
     assert_universe_axis_order(opt, rd)
     assert_universe_axis_order(set, rd)
     set = resolve_allocation_set(set, size(rd.X, 2), opt.strict, eltype(rd.X))
@@ -1136,42 +1131,6 @@ function partial_fit!(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, 
                       rd::ReturnsResult)
     return rebuild_struct(opt,
                           (; cache = fold_online_selection(opt, opt.cache, rd),
-                           fb = step_fallback(opt.fb, rd)))
-end
-"""
-    online_step_fold(opt::OnlinePortfolioSelection, ctx::TimeDependentContext, rd::ReturnsResult)
-
-Folds the fold's rows into the head inside the fold's own Allocation Set and the fold's own rule tree.
-
-The head is the one family whose online step is the optimisation. The Constrained Update projects the raw step of every row onto `set`, so the step reads a schedule on `set`, and not only `optimise(opt)` with no data. A leader in the rule tree on `alg` solves at each row, so the step also reads each schedule in a field of the leader, see [`rule_tree_fields`](@ref). So the method resolves the entry of `set` and the schedules of `alg` here, in the same fold and before `optimise(opt)` with no data resolves the other schedules. The rows fold through a head that holds the resolved rule. A rule that holds no schedule comes back as the same object, and the head is then not rebuilt. The head that the loop threads on keeps every schedule, so fold `i + 1` resolves from the schedule and not from entry `i`. The step writes no field but the state and the fallback, so the method returns the head with its `cache` rebound and its fallback stepped through [`step_fallback`](@ref).
-
-# Arguments
-
-  - `opt`: The head the loop threads, with its schedules unresolved.
-  - `ctx`: The fold's context.
-  - `rd`: The returns data of the rows that the fold has gained.
-
-# Returns
-
-  - `opt`: The head, with its `cache` rebound and its schedules unresolved.
-
-# Related
-
-  - [`OnlinePortfolioSelection`](@ref)
-  - [`online_step_fold`](@ref)
-  - [`fold_online_selection`](@ref)
-  - [`thread_online_folds!`](@ref)
-"""
-function online_step_fold(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                                        <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                        <:Option{<:OnlinePortfolioSelectionState}},
-                          ctx::TimeDependentContext, rd::ReturnsResult)
-    set = opt.set
-    set = isa(set, TimeDependent) ? time_dependent_value(set, ctx) : set
-    alg = update_time_dependent_estimator(opt.alg, ctx)
-    step = alg === opt.alg ? opt : rebuild_struct(opt, (; alg = alg))
-    return rebuild_struct(opt,
-                          (; cache = fold_online_selection(step, opt.cache, rd, set),
                            fb = step_fallback(opt.fb, rd)))
 end
 """

@@ -202,7 +202,7 @@ end
 
 Walks the rule tree for the schedules in the optimisers that the rules hold.
 
-A rule is static, but the leader of a [`FollowTheLeader`](@ref) is an optimiser, and a field of the leader can hold a [`TimeDependent`](@ref). The leader solves at each step of the head, and its `optimise` resets every schedule to its fold-less value first. So the fold loop of the head must resolve these schedules at the fold, before the step reads the leader. The [`OnlinePortfolioSelection`](@ref) methods of the three verbs call these methods on `alg`, as a JuMP head calls them on its inner [`JuMPOptimiser`](@ref).
+A rule is static, but the leader of a [`FollowTheLeader`](@ref) is an optimiser, and a field of the leader can hold a [`TimeDependent`](@ref). The leader solves at each step of the head, and its `optimise` resets every schedule to its fold-less value first. So the fold loop of the head must resolve these schedules at the fold, before the step reads the leader. The online arm does so through [`resolve_leader_schedules`](@ref), because its step is not in the fit of the fold. The [`OnlinePortfolioSelection`](@ref) methods of the three verbs call these methods on `alg`, as a JuMP head calls them on its inner [`JuMPOptimiser`](@ref).
 
 The walk reads the fields of [`rule_tree_fields`](@ref). A field that holds a rule or a vector of rules recurses, and a field that holds an optimiser takes the method of the optimiser. A rule that holds no schedule answers `false`, checks nothing, and comes back as the same object, so the head is not rebuilt for it. The leader has no inner fold loop, so the head's loop is the nearest loop of each schedule in it, and the walk passes `all_binds` on unchanged. The fold-less value needs no walk, because each leader resets its own schedules in its own `optimise`.
 
@@ -238,7 +238,7 @@ The update of a vector of rules returns `v` unchanged when no rule in it holds a
 
   - [`rule_tree_fields`](@ref)
   - [`OnlinePortfolioSelection`](@ref)
-  - [`online_step_fold`](@ref)
+  - [`resolve_leader_schedules`](@ref)
   - [`TimeDependent`](@ref)
 """
 function is_time_dependent(alg::AbstractOnlinePortfolioSelectionAlgorithm)
@@ -283,6 +283,66 @@ function update_time_dependent_estimator(v::AbstractVector{<:AbstractOnlinePortf
         return v
     end
     return map(alg -> update_time_dependent_estimator(alg, ctx, all_binds), v)
+end
+"""
+    resolve_leader_schedules(f, alg::AbstractOnlinePortfolioSelectionAlgorithm) -> (alg′, entries)
+    resolve_leader_schedules(f, v::AbstractVector{<:AbstractOnlinePortfolioSelectionAlgorithm}) -> (v′, entries)
+    resolve_leader_schedules(f, lead) -> (lead′, entries)
+
+Replaces each leader of a rule tree that holds a schedule with its value under `f`.
+
+The leader of a [`FollowTheLeader`](@ref) solves at every row of the online step, so the state of the head describes a run under that leader. A schedule in any field of the leader is thus a Step Schedule, see [`resolve_step_schedules`](@ref). The whole leader is one entry, because the step reads every field of it. The function gives `f` the leader as a function schedule, whose value at a fold is the leader with each of its schedules resolved there.
+
+A leader whose resolution builds a new array at each fold is another entry at each fold, by the `===` rule of [`swap_step_schedules`](@ref). The loop then runs the recursion again at each fold. That costs time, and it does not change a weight.
+
+# Algorithm
+
+ 1. For a rule, read the names of the fields of its rule tree with [`rule_tree_fields`](@ref), and resolve the value of each field with this function. For a vector of rules, resolve each rule.
+ 2. For a leader that holds no schedule, return it and no entry.
+ 3. For any other leader, call `f` on the function schedule of the leader, giving the entry. When the entry is itself a schedule, keep the leader as it is.
+ 4. When the fields or the rules give no entry, return the value unchanged. Otherwise rebuild the rule through [`rebuild_struct`](@ref), or build a new vector.
+
+# Arguments
+
+  - `f`: The function that gives the value of one schedule, as [`resolve_step_schedules`](@ref) takes it.
+  - `alg`: The rule.
+  - `v`: A vector of rules, such as the experts of an [`ExpertMixture`](@ref).
+  - `lead`: The leader.
+
+# Returns
+
+  - The rule, the vector or the leader, with the values in place.
+  - `entries::Tuple`: The resolved leaders, in the order of the walk.
+
+# Related
+
+  - [`resolve_step_schedules`](@ref)
+  - [`update_time_dependent_estimator`](@ref)
+  - [`rule_tree_fields`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+"""
+function resolve_leader_schedules(f, alg::AbstractOnlinePortfolioSelectionAlgorithm)
+    fns = rule_tree_fields(alg)
+    resolved = map(fn -> resolve_leader_schedules(f, getfield(alg, fn)), fns)
+    entries = reduce((a, b) -> (a..., b...), map(last, resolved); init = ())
+    return if isempty(entries)
+        (alg, ())
+    else
+        (rebuild_struct(alg, NamedTuple{fns}(map(first, resolved))), entries)
+    end
+end
+function resolve_leader_schedules(f,
+                                  v::AbstractVector{<:AbstractOnlinePortfolioSelectionAlgorithm})
+    resolved = [resolve_leader_schedules(f, alg) for alg in v]
+    entries = mapreduce(last, (a, b) -> (a..., b...), resolved; init = ())
+    return isempty(entries) ? (v, ()) : (map(first, resolved), entries)
+end
+function resolve_leader_schedules(f, lead)
+    if !is_time_dependent(lead)
+        return lead, ()
+    end
+    val = f(TimeDependent(ctx -> update_time_dependent_estimator(lead, ctx)))
+    return isa(val, TimeDependent) ? (lead, (val,)) : (val, (val,))
 end
 """
     rule_state_view(st::Nothing, i, args...)

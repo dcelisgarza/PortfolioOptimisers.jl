@@ -155,10 +155,9 @@ Eight groups:
                                                         default = nothing)), rd, cv)
         p0 = cross_val_predict(OPS(; alg = BuyAndHold()), rd, cv)
         @test all(<(0), pf.mrd.X .- p0.mrd.X)
-        # The Allocation Set is problem definition too, and it is the one scheduled field
-        # the recursion's *step* reads: every row's raw step is projected onto it. So the
-        # fold loop resolves it one fold ahead of the read-out, before the fold's rows are
-        # folded, and fold `i` steps inside entry `i` (#1243).
+        # The Allocation Set is problem definition too, and the *step* of the recursion reads
+        # it: every row's raw step is projected onto it. So a schedule there is a Step
+        # Schedule, and fold `i` runs its whole history under entry `i` (#2992).
         ubs = collect(range(0.65, 0.26, K))
         sets = [BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = u)) for u in ubs]
         caps = TimeDependent(sets; default = BoundedAllocationSet())
@@ -173,29 +172,31 @@ Eight groups:
         loose = cross_val_predict(OPS(; alg = BuyAndHold(), set = first(sets), w0 = w0), rd,
                                   cv)
         @test all(i -> maximum(loose.pred[i].res.w) > ubs[i] + 1e-8, 4:K)
-        # A callable entry is resolved the same way, and its rows cap is `nothing` —
-        # uncapped — because its entries do not exist before the fold does.
+        # A callable entry is resolved the same way.
         cb = TimeDependent(; val = ctx -> sets[ctx.i], default = BoundedAllocationSet())
-        @test isnothing(po.rows_needed(cb))
         cbres = cross_val_predict(OPS(; alg = BuyAndHold(), set = cb, w0 = w0), rd, cv)
         @test isapprox(cbres.pred[end].res.w, capped.pred[end].res.w; atol = 1e-12)
-        # A vector schedule's rows cap is the maximum over its entries, so a buffer sized
-        # at the seed still holds what a later entry reads.
-        @test iszero(po.rows_needed(caps))
+        # The rows cap is the need of the set that steps. Outside every fold that is the
+        # `default`.
+        @test iszero(po.rows_needed(OPS(; alg = BuyAndHold(), set = cb)))
         # Outside a fold loop the schedule is inert: the fold-less solve runs the
         # schedule's own `default`, which is the simplex, so no cap binds.
         @test maximum(optimise(OPS(; alg = BuyAndHold(), set = caps, w0 = w0), rd).w) >
               ubs[end]
-        # The batch arm takes the same schedule, as it takes every other one.
-        @test isa(cross_val_predict(OPS(; alg = BuyAndHold(), set = caps, w0 = w0), rd,
-                                    IndexWalkForward(20, 5)), MultiPeriodPredictionResult)
+        # The batch arm gives the same allocation at each fold.
+        bcap = cross_val_predict(OPS(; alg = BuyAndHold(), set = caps, w0 = w0), rd,
+                                 IndexWalkForward(20, 5; expand_train = true))
+        @test length(bcap.pred) == K
+        for i in 1:K, run in (capped, cbres)
+            @test isapprox(run.pred[i].res.w, bcap.pred[i].res.w; atol = 1e-12)
+        end
         # `Resume` re-enters a scheduled run: the Result carries the head with its schedule
         # unresolved, so the resumed folds resolve from the schedule and not from the entry
         # the last run stopped in. The schedule is the callable one, because a vector states
         # one entry per fold and the short run enumerates fewer folds than the full one.
         short = cross_val_predict(OPS(; alg = BuyAndHold(), set = cb, w0 = w0),
                                   rows(rd, 1:45), cv)
-        @test isa(short.opt.set, TimeDependent)
+        @test isa(short.opt.est.set, TimeDependent)
         @test isapprox(cross_val_predict(Resume(short), rd, cv).pred[end].res.w,
                        cbres.pred[end].res.w; atol = 1e-12)
         # A vector schedule states one entry per fold, and the loop counts them.

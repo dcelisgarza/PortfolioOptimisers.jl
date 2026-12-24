@@ -549,7 +549,7 @@ end
 
 Replace each Step Schedule in the members of a [`Blend`](@ref) with its value under `f`.
 
-Each member steps and carries its own state. A [`TimeDependent`](@ref) schedule of `members`, of one member, or of the prior of a member is thus a Step Schedule, see [`resolve_step_schedules`](@ref). The method for a schedule goes on in the vector that it gives. A member under `Online(pipe)` or `Online(blend)` folds no member of its own, so the walk does not go on in it.
+Each member steps and carries its own state. A [`TimeDependent`](@ref) schedule of `members`, or of one member, is thus a Step Schedule. A schedule in a slot that the step of a member reads, such as its prior or its Allocation Set, is one too, see [`resolve_step_schedules`](@ref). The method for a schedule goes on in the vector that it gives. A member under `Online(pipe)` or `Online(blend)` folds no member of its own, so the walk does not go on in it.
 
 # Arguments
 

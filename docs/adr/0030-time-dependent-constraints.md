@@ -465,3 +465,45 @@ views of the priors that take views, with the machinery of the amendment of 2026
   that names an asset is wrong with no universe. So `time_dependent_field_defaults` lists both
   with `NoDefault`, and a fit with no fold asks for the `default` of the schedule. The view fields
   of the entropy pooling priors are optional, so there a schedule resets to `nothing`, no view.
+
+## Amendment (2026-12-24, #2992)
+
+[#2992](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2992) replaces the rule of the
+amendment of 2026-09-22 for the `set` of `OnlinePortfolioSelection`. Fold `i` runs its whole history
+under entry `i`.
+
+The older rule ran the rows that fold `j` gained under entry `j`, and carried the allocation from
+entry to entry. Two answers followed from it, and neither was the answer of the batch arm:
+
+| Run, two assets, caps 3/5 and 1 | Fold 1 | Fold 2 |
+| --- | --- | --- |
+| Batch, expanding | `[3/5, 2/5]` | `[8/9, 1/9]` |
+| Online, the head alone | `[3/5, 2/5]` | `[3/4, 1/4]` |
+| Online, the head in a `Blend` | `[4/5, 1/5]` | `[8/9, 1/9]` |
+
+The first asset doubles at each row, the second is flat, and `BuyAndHold` starts at `[1/2, 1/2]`. A
+`Blend` gave the step no fold, so its member stepped inside the `default` of the schedule and broke
+the cap of fold 1.
+
+- **The schedule is a Step Schedule** of
+  [ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md).
+  The head gives `resolve_step_schedules` its `set` and the leaders of its rule tree. The swap of
+  #2861 then starts the head cold at a fold whose entry changes, and folds every row that the fold
+  trains on. A `Blend`, a `PreviousWeights`, a `Pipeline` and a schedule of optimisers forward that
+  function already, so each host is right with no code of its own.
+- **`online_step_fold` takes no context.** The head was the one family with a method of its own, and
+  no step now reads a schedule. The rule for a new family is on `resolve_step_schedules`: a family
+  whose online step reads a scheduled field names that field there.
+- **`rows_needed` answers for one set.** Another entry starts another state, so the seed sizes the
+  buffer for the set of the fold. The method for a schedule is gone.
+- **The cost** is one pass over the rows at a fold whose entry changes, which is the cost of the
+  batch arm there. A head with a static `set` and static leaders pays nothing.
+
+Considered and not taken:
+
+- **The older rule with the context passed down through each host.** Batch and online still differ.
+  A `Blend` whose other member swaps folds its rows again in one block, so the head in it would
+  run all of them under one entry.
+- **Both rules, behind a type.** The maintainer ruled that the whole history under the current set
+  is the default and lands first, and that the path through the sets follows as a second form
+  ([#3012](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3012)).

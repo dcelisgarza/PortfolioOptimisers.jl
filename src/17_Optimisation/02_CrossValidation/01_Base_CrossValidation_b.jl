@@ -811,7 +811,7 @@ arm, [`online_folds`](@ref), runs when the scheme is an Online Scheme. It warms 
 on the first training window, folds the new rows of each fold into it, and hands the callback a
 [`Fold`](@ref) whose `train` is `nothing`. Steps 5 and 6 below run on a per-fold copy of the
 threaded estimator, and a schedule that the *step* reads is resolved earlier in the same fold
-through [`online_step_fold`](@ref). Otherwise the folds run in order only when the folds of `cv`
+through [`swap_step_schedules`](@ref). Otherwise the folds run in order only when the folds of `cv`
 are a timeline *and* `est` needs the weights of the previous fold. Every other case runs in
 parallel, because such a fold does not depend on the other folds.
 

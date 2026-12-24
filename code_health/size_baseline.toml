@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "6406f6dbbd"
+commit = "6317dec69f"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 128 }
@@ -382,7 +382,7 @@ commit = "6406f6dbbd"
 "src/17_Optimisation/02_CrossValidation/09_Base_SearchCrossValidation.jl" = { code = 493 }
 "src/17_Optimisation/02_CrossValidation/10_GridSearchCrossValidation.jl" = { code = 84 }
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { code = 80 }
-"src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { code = 75 }
+"src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { code = 149 }
 "src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { code = 485 }
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { code = 318 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { code = 151 }
@@ -456,9 +456,9 @@ commit = "6406f6dbbd"
 "src/17_Optimisation/09_OnlineOptimisation_a.jl" = { code = 431 }
 "src/17_Optimisation/09_OnlineOptimisation_b.jl" = { code = 122 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { code = 294 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { code = 216 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { code = 239 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { code = 458 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { code = 482 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { code = 475 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { code = 300 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { code = 443 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { code = 402 }

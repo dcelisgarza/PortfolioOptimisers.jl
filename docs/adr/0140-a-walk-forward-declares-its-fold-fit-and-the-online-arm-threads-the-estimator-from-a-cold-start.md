@@ -235,13 +235,21 @@ in batch.
 
 **A swap starts cold and folds the training window.** A `TimeDependent` in a slot that carries a
 state is a Step Schedule. The slots are the `pe` of the optimiser that steps, the place of an
-optimiser itself, the fallback of `PreviousWeights`, the members of a `Blend`, and the row owner of
-a `Pipeline`. At each fold the loop resolves the Step Schedules before the step. When the entries
+optimiser itself, the `set` and the leaders of an `OnlinePortfolioSelection`, the fallback of
+`PreviousWeights`, the members of a `Blend`, and the row owner of a `Pipeline`. At each fold the loop resolves the Step Schedules before the step. When the entries
 are the entries of the last fold, by `===`, the fold steps. Otherwise the loop starts the whole
 estimator cold and folds rows `1 : last(train_idx[i])`. The fold then has the state that a run of
 the new entry alone has there, so the two identities of this ADR hold with a schedule in any field.
 Fact 4 above stands: no state passes from one entry to another. What it does not give is a reason to
 refuse, because the rows of the fold are at hand and a refit is exact.
+
+**The `set` and the leaders of an `OnlinePortfolioSelection` are such slots**
+([#2992](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2992)). The step of the head
+projects every row onto `set`, and a leader of its rule tree solves at every row. So the state of
+the head describes a run under one set and one group of leaders, as the state of a prior describes
+its own rows. The amendment of 2026-12-24 to
+[ADR 0030](0030-time-dependent-constraints.md) gives the example and the alternatives. A leader is
+one entry, whatever number of its fields holds a schedule.
 
 **The fallback of an `OnlinePortfolioSelection` head is no such slot.** A schedule there would need
 a refit of the fallback alone, because a refit of the head runs its recursion again under the
