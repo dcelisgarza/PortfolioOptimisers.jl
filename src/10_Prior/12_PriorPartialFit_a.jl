@@ -799,8 +799,11 @@ function reads_exogenous_series(pe::OpinionPoolingPrior,
     return any(p -> reads_exogenous_series(p, rd), (pe.pe1, pe.pe2, pe.pes...))
 end
 """
-    reads_timestamps(est::Option{<:AbstractEstimator}) -> Bool
+    reads_timestamps(est) -> Bool
+    reads_timestamps(est::Union{AbstractExpectedReturnsEstimator,
+                                AbstractCovarianceEstimator}) -> Bool
     reads_timestamps(rfe::TargetReturnForecast) -> Bool
+    reads_timestamps(pe::EmpiricalPrior) -> Bool
     reads_timestamps(pe::CrossSectionalFactorPrior) -> Bool
     reads_timestamps(pe::Online) -> Bool
     reads_timestamps(pe::Union{HighOrderPriorEstimator, BlackLittermanPrior,
@@ -813,22 +816,26 @@ Answer whether the fit of an estimator needs the timestamps `rd.ts` of the retur
 
 The [`ReturnsResult`](@ref) method of [`prior`](@ref) passes the timestamps to a prior that answers `true`, and to no other prior. A [`CrossSectionalFactorPrior`](@ref) gives them to a Return Forecast Estimator that answers `true`. A Return Forecast Estimator that reads `rd.ts` must define a method that answers `true`. A prior or a forecast that holds another estimator must define a method that returns the answer of that estimator.
 
+A moment estimator can hold a prior, as a [`PriorExpectedReturns`](@ref) does, and a wrapper such as a [`WindowedExpectedReturns`](@ref) can hold that estimator. A moment estimator therefore answers for its fields, and needs no method. A [`HighOrderPriorEstimator`](@ref) answers for its low order prior alone. The mean of a co-moment gets no Asset Panel, so a [`CrossSectionalFactorPrior`](@ref) cannot fit there.
+
 A [`FactorPrior`](@ref) records the timestamps as the row key of its result, and its fit does not need them. It answers `false`.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. Any estimator, or `nothing`: `false`.
- 2. [`TargetReturnForecast`](@ref): `true` when it calibrates under a scheme that cuts its folds at dates, as [`splits_by_date`](@ref) answers.
- 3. [`CrossSectionalFactorPrior`](@ref): the answer of its Return Forecast Estimator.
- 4. [`Online`](@ref), and a prior that wraps one prior: the answer of the estimator that it holds.
- 5. [`AugmentedBlackLittermanPrior`](@ref): the answer of its asset prior.
- 6. [`OpinionPoolingPrior`](@ref): `true` when one of its priors answers `true`.
+ 1. Any value: `false`.
+ 2. An expected returns, variance or covariance estimator: `true` when one of its fields answers `true`.
+ 3. [`TargetReturnForecast`](@ref): `true` when it calibrates under a scheme that cuts its folds at dates, as [`splits_by_date`](@ref) answers.
+ 4. [`EmpiricalPrior`](@ref): `true` when `me` or `ce` answers `true`.
+ 5. [`CrossSectionalFactorPrior`](@ref): the answer of its Return Forecast Estimator.
+ 6. [`Online`](@ref), and a prior that wraps one prior: the answer of the estimator that it holds.
+ 7. [`AugmentedBlackLittermanPrior`](@ref): the answer of its asset prior.
+ 8. [`OpinionPoolingPrior`](@ref): `true` when one of its priors answers `true`.
 
 # Arguments
 
-  - `est`: An estimator of the tree, or `nothing`.
+  - `est`: A moment estimator of the tree, or one field of an estimator.
   - `rfe`: The fitted Return Forecast Estimator.
   - `pe`: The prior estimator.
 
@@ -843,11 +850,21 @@ The method that Julia selects is the algorithm.
   - [`ts_kwargs`](@ref)
   - [`forecast_timestamps`](@ref)
 """
-function reads_timestamps(::Option{<:AbstractEstimator})::Bool
+function reads_timestamps(::Any)::Bool
     return false
+end
+function reads_timestamps(est::Union{AbstractExpectedReturnsEstimator,
+                                     AbstractCovarianceEstimator})::Bool
+    # A tuple of the fields, unrolled at a constant count, reads each field at its own type, so
+    # the walk of a tree that holds no prior is a constant.
+    fields = ntuple(i -> getfield(est, i), Val(fieldcount(typeof(est))))
+    return any(map(reads_timestamps, fields))
 end
 function reads_timestamps(rfe::TargetReturnForecast)::Bool
     return rfe.calibrate && splits_by_date(rfe.cv)
+end
+function reads_timestamps(pe::EmpiricalPrior)::Bool
+    return reads_timestamps(pe.me) || reads_timestamps(pe.ce)
 end
 function reads_timestamps(pe::CrossSectionalFactorPrior)::Bool
     return reads_timestamps(pe.rfe)
@@ -868,15 +885,15 @@ function reads_timestamps(pe::OpinionPoolingPrior)::Bool
     return any(reads_timestamps, (pe.pe1, pe.pe2, pe.pes...))
 end
 """
-    ts_kwargs(pe::AbstractPriorEstimator, rd::ReturnsResult) -> NamedTuple
+    ts_kwargs(est::AbstractEstimator, rd::ReturnsResult) -> NamedTuple
 
-Return the keyword argument that gives the timestamps of `rd` to the returns-matrix method of a prior.
+Return the keyword argument that gives the timestamps of `rd` to the returns-matrix method of a prior or of an expected returns estimator.
 
-A prior that needs no timestamp gets no keyword. A prior that states each of its keywords, and takes no `kwargs...`, thus accepts returns data with timestamps.
+An estimator that needs no timestamp gets no keyword. A prior that states each of its keywords, and takes no `kwargs...`, thus accepts returns data with timestamps.
 
 # Arguments
 
-  - `pe`: The prior estimator.
+  - `est`: The prior estimator, or the expected returns estimator.
   - `rd`: The returns data.
 
 # Returns
@@ -888,8 +905,8 @@ A prior that needs no timestamp gets no keyword. A prior that states each of its
   - [`prior`](@ref)
   - [`reads_timestamps`](@ref)
 """
-function ts_kwargs(pe::AbstractPriorEstimator, rd::ReturnsResult)::NamedTuple
-    return reads_timestamps(pe) ? (; ts = rd.ts) : (;)
+function ts_kwargs(est::AbstractEstimator, rd::ReturnsResult)::NamedTuple
+    return reads_timestamps(est) ? (; ts = rd.ts) : (;)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

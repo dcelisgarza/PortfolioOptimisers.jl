@@ -62,8 +62,6 @@ through a composite that forwards the sample untouched, and `test_08z` gates the
 using Statistics, Distributions, Dates, Random, Clarabel
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 
-# The four factors every fast testset fits: a market intercept, the one-hot industry block and two
-# style composites. Seven factors over sixty assets keeps `minra` at thirty and the fit quick.
 # A prior of a caller that states each keyword of the returns-data method and takes no other.
 struct StatedKeywordPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset end
 function PortfolioOptimisers.prior(::StatedKeywordPrior, X::PortfolioOptimisers.MatNum, F,
@@ -92,6 +90,8 @@ function PortfolioOptimisers.reads_timestamps(f::HoldingForecast)
     return PortfolioOptimisers.reads_timestamps(f.rfe)
 end
 
+# The four factors every fast testset fits: a market intercept, the one-hot industry block and two
+# style composites. Seven factors over sixty assets keeps `minra` at thirty and the fit quick.
 function csfp_factors()
     return ["market" => ConstantExposure(),
             "industry" => OneHotExposure(; field = "industry", family = "industry"),
@@ -730,8 +730,9 @@ Neither wrapper here reweights observations. The testset below covers the three 
                                                                       descriptors = [Reversal(;
                                                                                               window = 5)]),
                                             half_life = 10.0, cv = cv)
-        over(rfe) = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5,
-                                              factors = csfp_factors(), rfe = rfe)
+        over(rfe; k...) = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5,
+                                                    factors = csfp_factors(), rfe = rfe,
+                                                    k...)
         inner = over(forecast(weekly))
         b = prior(inner, rdt)
         @test isfinite(b.rr.rf.calib)
@@ -746,7 +747,10 @@ Neither wrapper here reweights observations. The testset below covers the three 
         @test prior(HighOrderPriorEstimator(; pe = inner), rdt).pr.rr.rf.calib ==
               b.rr.rf.calib
         @test prior(HoldingPrior(inner), rdt).mu == b.mu
-        @test prior(over(HoldingForecast(forecast(weekly))), rdt).mu ≈ b.mu rtol = 1e-12
+        # The holder does not opt in to the neutralisation of its scores, so neither side has it.
+        whole = (; ofit = UnadjustedForecast())
+        @test prior(over(HoldingForecast(forecast(weekly)); whole...), rdt).mu ≈
+              prior(over(forecast(weekly); whole...), rdt).mu rtol = 1e-12
         for wrap in (bl, ep, pool, HoldingPrior)
             @test PO.reads_timestamps(wrap(inner))
             @test all(isfinite, prior(wrap(inner), rdt).mu)
@@ -756,6 +760,29 @@ Neither wrapper here reweights observations. The testset below covers the three 
             @test !PO.reads_timestamps(counted)
             @test all(isfinite, prior(counted, rdn).mu)
         end
+        # An expected returns estimator that holds the prior gets the timestamps too.
+        moment(p) = PriorExpectedReturns(; pe = p)
+        late = (T - 49):T
+        windowed(p) = WindowedExpectedReturns(; me = moment(p), window = 50)
+        for (me, r) in ((moment, rdt), (windowed, PO.port_opt_view(rdt, late, :)))
+            pw = prior(EmpiricalPrior(; me = me(inner)), rdt)
+            @test pw.mu ≈ prior(inner, r).mu rtol = 1e-10
+            @test PO.reads_timestamps(EmpiricalPrior(; me = me(inner)))
+            @test PO.reads_timestamps(HighOrderPriorEstimator(;
+                                                              pe = EmpiricalPrior(;
+                                                                                  me = me(inner))))
+            @test_throws PO.IsNothingError prior(EmpiricalPrior(; me = me(inner)), rdn)
+            @test all(isfinite, prior(EmpiricalPrior(; me = me(pe)), rdn).mu)
+            # The refit arm of an online selection rule reads the rows as the batch prior does.
+            x = rdt.X[end, :]
+            @test PO.refit_rows((m, X, pnl, kw) -> vec(mean(m, X, pnl; kw...)), me(inner),
+                                rdt, x, nothing) ≈ pw.mu rtol = 1e-10
+            @test !haskey(PO.refit_rows((m, X, pnl, kw) -> kw, me(pe), rdt, x, nothing),
+                          :ts)
+        end
+        @test PO.reads_timestamps(ShrunkExpectedReturns(; me = moment(inner)))
+        @test !@inferred(PO.reads_timestamps(EmpiricalPrior()))
+        @test @inferred(PO.ts_kwargs(EmpiricalPrior(), rdt)) === (;)
         # A prior that reads no timestamp gets no keyword, so it can refuse one.
         @test !PO.reads_timestamps(StatedKeywordPrior())
         @test prior(StatedKeywordPrior(), rdt).mu == vec(mean(rd.X; dims = 1))

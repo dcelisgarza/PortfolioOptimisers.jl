@@ -513,6 +513,8 @@ TargetReturnForecast
 
     The sizes and the purge of the estimator count valid samples, which are pairs of an observation and an asset. [`DateWalkForward`](@ref) cuts between observations and never inside one, so its sizes count dates and its purge counts observations. It needs the timestamps `ts` of the returns data, in increasing order.
 
+    A gap in the timestamps or the purge can leave a fold of a [`DateWalkForward`](@ref) with no training observation. The calibration leaves the fold out and keeps the others. When the purge leaves no fold, it raises an [`IsEmptyError`](@ref). A [`MultipleRandomised`](@ref) scheme over dates draws its windows among the windows that hold a fold. A window that is shorter than one training period and one test period can never hold one, and the forecast then stays in its warm-up. Give the window the rows of at least one period more than these two.
+
     The calibration is causal when the target of each training sample has matured at the first test observation of its fold. The purge of the scheme decides this, and its default is zero. With ``N`` assets, lag ``\\ell`` and horizon ``h``, a [`DateWalkForward`](@ref) needs `purged_size` of at least ``\\ell + h - 2`` observations. Zero is enough at ``\\ell = h = 1``. An [`IndexWalkForward`](@ref) can cut inside an observation, and it needs `purged_size` of at least ``N (\\ell + h - 1) - 1`` samples. A smaller purge puts returns of the test period in the training targets, and biases the coefficient.
 
     No purge makes [`KFold`](@ref) or [`CombinatorialCrossValidation`](@ref) causal, because they also train on the observations after the test fold. [`PrequentialCalibration`](@ref) is causal at every lag and horizon with no purge.
